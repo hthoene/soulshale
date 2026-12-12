@@ -41,6 +41,7 @@ mod scheduler;
 mod serial_lock;
 mod server;
 mod settings;
+mod sink;
 pub mod snapshot;
 mod timing;
 mod user;
@@ -1088,13 +1089,13 @@ impl PluginHost {
         // Save the state and stop the old build.
         let mut state = Vec::new();
         if let Some(save) = old.info.save_state {
-            let sink = abi::ByteSink {
-                size: abi::size_of::<abi::ByteSink>(),
-                state: std::ptr::from_mut(&mut state).cast(),
-                write: collect_bytes,
-            };
-            // SAFETY: validated entry; the sink lives for the call.
-            old.call("save_state", || unsafe { save(&raw const sink) });
+            sink::with_byte_sink(
+                |bytes| state.extend_from_slice(bytes),
+                |sink| {
+                    // SAFETY: validated entry; the sink lives for the call.
+                    old.call("save_state", || unsafe { save(sink) })
+                },
+            );
         }
         if old.enabled.load(Ordering::Acquire) {
             let mut ctx = context::CallCtx::new(None, &old);
@@ -1298,20 +1299,6 @@ const WITHOUT: &str = "WARNING: what it provides is off while players can join: 
 
 fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
-}
-
-/// Collects bytes into the `Vec<u8>` behind `state` (a plugin's saved state).
-unsafe extern "C" fn collect_bytes(state: *mut std::ffi::c_void, data: abi::Bytes) {
-    let _ = std::panic::catch_unwind(|| {
-        // SAFETY: the host passes its own `Vec<u8>` as state for the call.
-        let Some(out) = (unsafe { state.cast::<Vec<u8>>().as_mut() }) else {
-            return;
-        };
-        if data.len > 0 && !data.ptr.is_null() {
-            // SAFETY: the plugin passes bytes valid for the call.
-            out.extend_from_slice(unsafe { data.as_slice() });
-        }
-    });
 }
 
 #[cfg(test)]
