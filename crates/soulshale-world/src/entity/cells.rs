@@ -39,6 +39,17 @@ impl EntityStore {
         Some(self.part_of_cell(cell_of(section)))
     }
 
+    /// The cell of the section `id` is in.
+    pub fn cell_of(&self, id: EntityId) -> Option<(i32, i32)> {
+        let loc = self.rows.get(id)?;
+        let part = self.parts.get(loc.part as usize)?;
+        part.core
+            .section
+            .get(loc.row as usize)
+            .copied()
+            .map(cell_of)
+    }
+
     /// Moves the row of `id` to partition `to`. Its kind row stays: the caller moves the kind
     /// data and reports the new row with [`Self::set_kind_row`]. Returns where it was; `None`
     /// when nothing moved.

@@ -209,7 +209,7 @@ impl Chunks {
         holder.touch(chunk_pos, &mut self.changed);
         self.block_changes.push(pos);
         if self.slots.light.changes_light(old, state) {
-            self.relight.entry(chunk_pos).or_default().push(pos);
+            Self::queue_relight(&mut self.relight, &mut self.lane_round, chunk_pos, pos);
         }
         Some(old)
     }
@@ -258,7 +258,7 @@ impl Chunks {
             );
             self.block_changes.push(block);
             if self.slots.light.changes_light(old, state) {
-                self.relight.entry(pos).or_default().push(block);
+                Self::queue_relight(&mut self.relight, &mut self.lane_round, pos, block);
             }
             changed(block, old, state);
             any = true;

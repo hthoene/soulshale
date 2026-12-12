@@ -221,15 +221,10 @@ impl Entities {
     /// Takes the player data of all partitions out, to change some of it while the rest of
     /// the world is lent elsewhere; give it back with [`Entities::restore_players`].
     pub fn lend_players(&mut self) -> LentPlayers {
-        let count = if self.zone.is_some() {
-            self.parts.len()
-        } else {
-            1
-        };
         LentPlayers(
             self.parts
                 .iter_mut()
-                .take(count)
+                .take(1)
                 .map(|p| std::mem::take(&mut p.players))
                 .collect(),
         )
@@ -352,6 +347,10 @@ impl Entities {
         store: KindStore,
         of: fn(&KindPart) -> &Dense<T>,
     ) -> impl Iterator<Item = (EntityId, &'a T)> + 'a {
+        if self.round.is_some() {
+            // No runner of a lane round holds every entity.
+            self.store.lane_escape();
+        }
         match self.kind_order(store) {
             None => Sweep::One(self.parts.iter().flat_map(move |p| of(p).iter())),
             Some(order) => Sweep::Ordered(order.ids().iter().filter_map(move |&id| {
@@ -371,6 +370,9 @@ impl Entities {
         store: KindStore,
         of: fn(&mut KindPart) -> &mut Dense<T>,
     ) -> impl Iterator<Item = (EntityId, &'a mut T)> + 'a {
+        if self.round.is_some() {
+            self.store.lane_escape();
+        }
         let order = self
             .kind_orders
             .as_ref()
@@ -398,21 +400,22 @@ impl Entities {
         self.player_parts().iter().flat_map(|p| p.players.iter())
     }
 
-    /// The partitions players can be in: a world's first (players never leave it outside a
-    /// tiled round), every partition of a zone's (it holds the players lent to it).
+    /// The partition players are in: the first (players never leave it). A lane of a round
+    /// holds no player data (an escape; [`Entities::player_facts`] is what it may read).
     #[inline]
     fn player_parts(&self) -> &[KindPart] {
-        if self.zone.is_some() {
-            &self.parts
-        } else {
-            self.parts.get(..1).unwrap_or_default()
+        if self.is_lane() {
+            self.store.lane_escape();
+            return &[];
         }
+        self.parts.get(..1).unwrap_or_default()
     }
 
     /// The players of all partitions with their data, mutably.
     pub fn all_players_mut(&mut self) -> impl Iterator<Item = (EntityId, &mut PlayerData)> {
-        let parts = if self.zone.is_some() {
-            &mut self.parts[..]
+        let parts: &mut [KindPart] = if self.is_lane() {
+            self.store.lane_escape();
+            &mut []
         } else {
             self.parts.get_mut(..1).unwrap_or_default()
         };
@@ -442,6 +445,15 @@ impl Entities {
     /// The mobs of all partitions with their data.
     pub fn all_mobs(&self) -> impl Iterator<Item = (EntityId, &MobData)> {
         self.sweep(KindStore::Mobs, |p| &p.mobs)
+    }
+
+    /// The mobs this runner holds with their data, partition by partition: every mob outside
+    /// lane rounds. Only for sweeps whose effect on each mob does not depend on the others or
+    /// on their order, and that cannot reach a mob beyond its reach
+    /// ([`crate::mob::nav::block_shape_changed`]): the planner gives a lane every mob whose
+    /// reach covers its territory.
+    pub fn held_mobs(&self) -> impl Iterator<Item = (EntityId, &MobData)> {
+        self.parts.iter().flat_map(|p| p.mobs.iter())
     }
 
     /// The mobs of all partitions with their data, mutably.

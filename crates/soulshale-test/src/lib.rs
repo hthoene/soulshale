@@ -37,6 +37,7 @@ pub mod fuzz;
 pub mod game_world;
 pub mod generate;
 pub mod golden;
+pub mod lane_identity;
 pub mod packet_stream;
 pub mod runner;
 pub mod scenario;
@@ -48,7 +49,6 @@ pub mod stream_identity;
 pub mod trace;
 pub mod vanilla_cache;
 pub mod world;
-pub mod zone_identity;
 
 /// Why `profile` cannot run parity, if it cannot: parity runs on the `vanilla` profile only
 /// (#319; the default is `paper`).

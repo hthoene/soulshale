@@ -61,6 +61,7 @@ impl GameWorld {
                     });
                     continue;
                 }
+                soulshale_game::riding::Walk::UnitEnd => continue,
             };
             if !soulshale_game::entities::in_ticking_range(&self.level, id) {
                 continue;

@@ -356,36 +356,38 @@ impl SectionIndex {
         }
     }
 
-    /// Moves the sections of chunk (`x`, `z`) into `zone`, a zone's index from
-    /// [`Self::zone_index`].
-    pub(super) fn drain_chunk(&mut self, x: i32, z: i32, zone: &mut SectionIndex) {
+    /// Moves the sections of chunk (`x`, `z`) into `lane`, a lane's index from
+    /// [`Self::lane_index`].
+    pub(super) fn drain_chunk(&mut self, x: i32, z: i32, lane: &mut SectionIndex) {
         let Some(ys) = self.columns.remove(&(x, z)) else {
             return;
         };
         for &y in &ys {
             let key = SectionPos::new(x, y, z).as_long();
             if let Some(section) = self.sections.remove(&key) {
-                zone.sections.insert(key, section);
+                lane.sections.insert(key, section);
             }
         }
-        zone.columns.insert((x, z), ys);
+        lane.columns.insert((x, z), ys);
     }
 
-    /// An empty index for a zone, with this one's counts per type (typed queries in the zone
-    /// skip what the world has none of). The players stay in this one's regions.
-    pub(super) fn zone_index(&self) -> SectionIndex {
+    /// An empty index for a lane of a round, with this one's counts per type (typed queries
+    /// skip what the world has none of) and a copy of its player regions (the players stay in
+    /// this one).
+    pub(super) fn lane_index(&self) -> SectionIndex {
         SectionIndex {
             totals: self.totals.clone(),
             present: self.present,
+            player_regions: self.player_regions.clone(),
             ..SectionIndex::default()
         }
     }
 
-    /// Takes a zone's index back: its sections return, after the entities that other zones
-    /// moved into the same section, and the counts follow what changed since `start` (the
-    /// zone's counts when it was split off).
-    pub(super) fn absorb(&mut self, zone: SectionIndex, start: &[u32]) {
-        for (key, section) in zone.sections {
+    /// Takes a lane's index back: its sections return (after entities that strayed into the
+    /// same section here), and the counts follow what changed since `start` (the lane's counts
+    /// when it was split off). Its copy of the player regions goes.
+    pub(super) fn absorb(&mut self, lane: SectionIndex, start: &[u32]) {
+        for (key, section) in lane.sections {
             match self.sections.entry(key) {
                 std::collections::hash_map::Entry::Vacant(e) => {
                     let pos = SectionPos::from_long(key);
@@ -398,10 +400,7 @@ impl SectionIndex {
                 std::collections::hash_map::Entry::Occupied(mut e) => e.get_mut().append(section),
             }
         }
-        for (region, list) in zone.player_regions {
-            self.player_regions.entry(region).or_default().extend(list);
-        }
-        for (k, &now) in zone.totals.iter().enumerate() {
+        for (k, &now) in lane.totals.iter().enumerate() {
             let before = start.get(k).copied().unwrap_or(0);
             if now == before {
                 continue;

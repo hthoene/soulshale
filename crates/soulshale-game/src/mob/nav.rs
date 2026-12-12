@@ -474,14 +474,15 @@ fn create_path_limited(
     {
         return Found::Path(None);
     }
-    if t.cx.path_budget == 0 {
+    let budget = t.cx.path_budget.get();
+    if budget == 0 {
         return Found::Path(None);
     }
     let mob = path_mob(t);
     let m = t.mob_ref();
     let max_len = max_path_length
         .unwrap_or_else(|| (m.attrs.follow_range as f32).max(m.nav.required_path_length));
-    let budget = i32::try_from(t.cx.path_budget).unwrap_or(i32::MAX);
+    let budget = i32::try_from(budget).unwrap_or(i32::MAX);
     let max_nodes = (m.nav.max_visited_nodes as f32 * m.nav.max_visited_nodes_multiplier) as i32;
     let search = Search {
         max_path_length: max_len,
@@ -500,8 +501,9 @@ fn create_path_limited(
             .find_path(&t.level.view(), &mob, targets, search, &mut random);
     t.mob().random = random;
     let visited = t.cx.finder.take_visited();
-    if t.cx.path_budget != u64::MAX {
-        t.cx.path_budget = t.cx.path_budget.saturating_sub(visited);
+    let budget = t.cx.path_budget.get_mut();
+    if *budget != u64::MAX {
+        *budget = budget.saturating_sub(visited);
     }
     if let Some(p) = &path {
         t.mob().nav.took_path(p, reach_range);
@@ -519,17 +521,18 @@ fn queue(
     max_path_length: Option<f32>,
     want: Want,
 ) {
-    let reserved = if t.cx.path_budget == u64::MAX {
+    let budget = t.cx.path_budget.get_mut();
+    let reserved = if *budget == u64::MAX {
         None
     } else {
         let limit = u64::try_from(search.max_visited_nodes).unwrap_or(0);
-        t.cx.path_budget = t.cx.path_budget.saturating_sub(limit);
+        *budget = budget.saturating_sub(limit);
         Some(limit)
     };
     let at = t.game_time();
     let random = t.mob_ref().random.clone();
     let paths = &mut t.cx.paths;
-    paths.ticket = paths.ticket.wrapping_add(1);
+    paths.ticket = paths.ticket.wrapping_add(paths.ticket_step.max(1));
     let ticket = paths.ticket;
     paths.requests.push(PathRequest {
         owner: t.id,
@@ -657,6 +660,11 @@ pub struct PathQueue {
     /// The lanes of the running phase.
     used: usize,
     ticket: u32,
+    /// How far each new ticket moves on: 1, or in a lane round the number of runners' queues,
+    /// so that every queue issues tickets of its own ([`PathQueue::lend`]).
+    ticket_step: u32,
+    /// What the queue keeps aside in a lane round.
+    round: Option<Box<QueueRound>>,
     /// Reserved nodes the searches did not use, for the next tick's budget.
     carry: u64,
     /// The waiting searches and their results by the mob whose navigation asked.
@@ -771,50 +779,98 @@ impl PathQueue {
         }
     }
 
-    /// Splits off one queue per zone of a tiled round: the waiting searches of the mobs
-    /// `zone_of` places in a zone move into its queue.
-    pub fn split_zones(
-        &mut self,
-        count: usize,
-        zone_of: impl Fn(soulshale_world::entity::EntityId) -> Option<usize>,
-    ) -> Vec<PathQueue> {
-        let mut zones: Vec<PathQueue> = (0..count)
-            .map(|_| PathQueue {
-                enabled: self.enabled,
-                ticket: self.ticket,
-                now: self.now,
-                ..PathQueue::default()
-            })
-            .collect();
-        if !self.pending.is_empty() {
-            let pending = std::mem::take(&mut self.pending);
-            for (id, d) in pending {
-                match zone_of(id).and_then(|z| zones.get_mut(z)) {
-                    Some(zone) => {
-                        zone.pending.insert(id, d);
-                    }
-                    None => {
-                        self.pending.insert(id, d);
-                    }
-                }
-            }
-        }
-        zones
-    }
-
-    /// Takes a zone's queue back: its searches run with the world's, after them.
-    pub fn absorb(&mut self, mut zone: PathQueue) {
-        self.requests.append(&mut zone.requests);
-        self.pending.extend(zone.pending);
-        self.ticket = self.ticket.max(zone.ticket);
-        self.now = self.now.max(zone.now);
-        self.carry = self.carry.saturating_add(zone.carry);
-    }
-
     /// The unused reserved nodes of the last phase (taken once).
     pub fn take_carry(&mut self) -> u64 {
         std::mem::take(&mut self.carry)
     }
+
+    /// Starts a lane round with `lanes` other queues: from now on this queue issues every
+    /// `lanes + 1`th ticket, and its requests are recorded per unit.
+    pub(crate) fn begin_round(&mut self, lanes: usize) {
+        self.ticket_step = u32::try_from(lanes + 1).unwrap_or(u32::MAX);
+        self.round = Some(Box::new(QueueRound {
+            runs: soulshale_base::order::Runs::default(),
+            start: self.ticket,
+        }));
+    }
+
+    /// The queue of lane `index` (from 1) of a round: the deferred searches of the entities
+    /// `owns` holds move into it, and it issues tickets of its own.
+    pub(crate) fn lend(
+        &mut self,
+        index: usize,
+        owns: impl Fn(soulshale_world::entity::EntityId) -> bool,
+    ) -> PathQueue {
+        let pending = self.pending.extract_if(|&id, _| owns(id)).collect();
+        PathQueue {
+            enabled: self.enabled,
+            ticket: self
+                .ticket
+                .wrapping_add(u32::try_from(index).unwrap_or(u32::MAX)),
+            ticket_step: self.ticket_step,
+            round: Some(Box::new(QueueRound {
+                runs: soulshale_base::order::Runs::default(),
+                start: self.ticket,
+            })),
+            pending,
+            now: self.now,
+            ..PathQueue::default()
+        }
+    }
+
+    /// The unit at `position` of the round ended.
+    pub(crate) fn mark_unit(&mut self, position: u64) {
+        if let Some(round) = &mut self.round {
+            round.runs.mark(position, self.requests.len());
+        }
+    }
+
+    /// Ends the round: the lanes' requests join this queue's in walk order, their deferred
+    /// searches come back, and the next ticket follows the last one any queue issued.
+    pub(crate) fn end_round(&mut self, lanes: Vec<PathQueue>) {
+        let Some(own) = self.round.take() else {
+            return;
+        };
+        let start = own.start;
+        let mut last = self.ticket.wrapping_sub(start);
+        let mut lists = Vec::with_capacity(lanes.len() + 1);
+        lists.push((std::mem::take(&mut self.requests), own.runs));
+        for lane in lanes {
+            // Every field, so that a new one needs a decision here.
+            let PathQueue {
+                enabled: _,
+                requests,
+                lanes: _,
+                used: _,
+                ticket,
+                ticket_step: _,
+                round,
+                carry: _,
+                pending,
+                now,
+                phases: _,
+            } = lane;
+            last = last.max(ticket.wrapping_sub(start));
+            self.now = self.now.max(now);
+            self.pending.extend(pending);
+            lists.push((requests, round.map(|r| r.runs).unwrap_or_default()));
+        }
+        self.ticket = start.wrapping_add(last);
+        self.ticket_step = 1;
+        let lists = lists
+            .iter_mut()
+            .map(|(l, r)| (std::mem::take(l), &*r))
+            .collect();
+        soulshale_base::order::merge_runs(&mut self.requests, lists);
+    }
+}
+
+/// What a [`PathQueue`] keeps aside in a lane round.
+#[derive(Debug)]
+struct QueueRound {
+    runs: soulshale_base::order::Runs,
+    /// The ticket at the start of the round.
+    start: u32,
 }
 
 /// The deferred searches of one navigation.
@@ -1085,12 +1141,14 @@ fn recompute_path(t: &mut Tick<'_, '_>) {
 /// `ServerLevel.sendBlockUpdated` for the navigating mobs after the collision shape at `pos`
 /// changed: every mob whose remaining path passes near it (`shouldRecomputePath`) recomputes
 /// its path (`recomputePath`): at once if its last computation is more than 20 ticks ago,
-/// else on its next navigation tick.
+/// else on its next navigation tick. Each mob only changes its own path, so the order does
+/// not matter, and a mob only reacts within its path, which lies within its reach: a lane
+/// visits the mobs it holds.
 pub fn block_shape_changed(level: &mut crate::level::Level, pos: BlockPos) {
     let mut due: Vec<soulshale_world::entity::EntityId> = Vec::new();
     {
         let ents = &level.entities;
-        for (id, m) in ents.all_mobs() {
+        for (id, m) in ents.held_mobs() {
             let nav = &m.nav;
             if nav.has_delayed_recomputation {
                 continue;
@@ -1140,7 +1198,7 @@ pub fn block_shape_changed(level: &mut crate::level::Level, pos: BlockPos) {
         return;
     }
     crate::level::mob_env::with_mob_env(level, |level, ents, env, cx| {
-        cx.path_budget = u64::MAX;
+        cx.path_budget.set(u64::MAX);
         for id in due {
             let mut t = Tick {
                 level,

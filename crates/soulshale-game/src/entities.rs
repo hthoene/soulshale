@@ -18,10 +18,11 @@ use crate::player::PlayerData;
 
 mod access;
 mod cells;
+mod lane;
 mod part;
-mod zone;
 
 pub use access::{LentPlayers, PlayerSlot, Riding, SplitWorld};
+pub use lane::PlayerFact;
 pub use part::KindPart;
 
 /// A leash knot (`LeashFenceKnotEntity`).
@@ -242,10 +243,9 @@ pub struct Entities {
     kind_orders: Option<Box<[soulshale_world::entity::RowOrder]>>,
     /// Reused id buffer of [`Entities::rehome`].
     rehome_scratch: Vec<EntityId>,
-    /// A zone's link to its world while split off ([`Entities::split_zones`]).
-    zone: Option<Box<zone::KindZone>>,
-    /// The players lent to the zones of a tiled round (back to partition 0 at the join).
-    zone_players: Vec<EntityId>,
+    /// What a runner of a lane round keeps aside ([`Entities::begin_lanes`]); `None` outside
+    /// rounds.
+    round: Option<Box<lane::KindRound>>,
 }
 
 impl Default for Entities {
@@ -278,8 +278,7 @@ impl Default for Entities {
             leashes: FxHashMap::default(),
             kind_orders: None,
             rehome_scratch: Vec::new(),
-            zone: None,
-            zone_players: Vec::new(),
+            round: None,
         }
     }
 }
@@ -1137,18 +1136,7 @@ impl Entities {
             // Dropping them frees the plugins' data.
             self.plugin_goals.remove_mob(id);
         }
-        if let Some(zone) = &mut self.zone {
-            zone.network_gone(removed);
-        }
-        if self.by_network_id.get(&removed.network_id.0) == Some(&id) {
-            self.by_network_id.remove(&removed.network_id.0);
-            if removed.kind == ids::ENDER_DRAGON {
-                for i in 1..=8 {
-                    self.by_network_id
-                        .remove(&removed.network_id.0.wrapping_add(i));
-                }
-            }
-        }
+        self.forget_network_id(&removed);
         let moved = self.parts[p].remove_kind_row(removed.kind, removed.kind_row);
         if let Some(moved) = moved {
             self.store.set_kind_row(moved, removed.kind_row);
@@ -1219,9 +1207,15 @@ impl Entities {
     #[inline]
     pub fn player(&self, id: EntityId) -> Option<&PlayerData> {
         let loc = self.store.loc(id)?;
-        (loc.kind == ids::PLAYER)
-            .then(|| self.parts.get(loc.part as usize)?.players.get(loc.kind_row))
-            .flatten()
+        if loc.kind != ids::PLAYER {
+            return None;
+        }
+        let data = self.parts.get(loc.part as usize)?.players.get(loc.kind_row);
+        if data.is_none() {
+            // A lane holds no player data ([`PlayerFact`] is what it may read).
+            self.store.lane_escape();
+        }
+        data
     }
 
     /// The player data of an entity, mutably.

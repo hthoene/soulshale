@@ -42,6 +42,7 @@ use crate::trace::{EntityObs, TickObs};
 use crate::world::{Execution, ScenarioWorld, SectionRead};
 
 mod folder;
+mod lanes;
 
 use folder::{install_datapack, install_level};
 
@@ -197,6 +198,8 @@ impl ChunkStoreProvider for MemoryStores {
 /// The server of a scenario across dimensions.
 pub struct ServerWorld {
     server: Server,
+    /// The entity walks run in lane rounds ([`ServerWorld::with_lanes`]).
+    lanes: bool,
     spec: WorldSpec,
     dir: PathBuf,
     /// The world block ops and observations work in.
@@ -273,12 +276,6 @@ impl ServerWorld {
     /// The server of `spec`, with the chunks of the region and the views ticking.
     pub fn new(spec: &WorldSpec) -> Result<Self, String> {
         Self::with_scheduler(spec, Box::new(soulshale_server::InlineScheduler))
-    }
-
-    /// The tiled rounds of the selected world's entity phase, their entity ticks and their
-    /// escapes.
-    pub fn zone_rounds(&mut self) -> (u64, u64, u64) {
-        self.server.world(self.selected).entity_zones()
     }
 
     /// [`ServerWorld::new`] with the server's jobs on `scheduler` instead of inline (the
@@ -363,6 +360,7 @@ impl ServerWorld {
         }
         let selected = world_id(&server, &spec.dimension)?;
         let mut world = Self {
+            lanes: false,
             server,
             spec: spec.clone(),
             dir,
@@ -518,11 +516,6 @@ impl ServerWorld {
             return Err(format!("the scenario regions do not become ticking: {why}"));
         }
         Ok(())
-    }
-
-    /// [`crate::world::WorldFactory`] of scenarios across dimensions.
-    pub fn factory(spec: &WorldSpec, _execution: Execution) -> Box<dyn ScenarioWorld> {
-        Box::new(Self::new(spec).unwrap_or_else(|e| panic!("{e}")))
     }
 
     /// The level random of every world (and with `rand_value` the LCG of random tick
@@ -883,6 +876,9 @@ impl ScenarioWorld for ServerWorld {
     fn step(&mut self) {
         self.settle_chunks();
         self.server.step();
+        if self.lanes {
+            self.assert_no_escapes();
+        }
     }
 
     fn block_entities(&self, min: BlockPos, max: BlockPos, out: &mut Vec<String>) {

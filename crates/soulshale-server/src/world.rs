@@ -982,7 +982,9 @@ impl ServerWorld {
         self.level.chunks.release_memory(keep_generator);
         self.packets.release_memory();
         self.level.entities.shrink_to_fit();
-        self.survival.tracker.release_memory();
+        if let Some(tracker) = self.survival.tracker_mut() {
+            tracker.release_memory();
+        }
         self.entity_updates.release_memory();
         self.memory_released = !keep_generator;
     }

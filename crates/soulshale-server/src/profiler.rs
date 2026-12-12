@@ -137,6 +137,16 @@ impl EntityProfile {
         self.current = Some((kind, chunk, now));
     }
 
+    /// Adds the times of `other` (a lane's of the same walk).
+    pub(crate) fn absorb(&mut self, mut other: EntityProfile) {
+        other.finish();
+        for (key, (spent, count)) in other.by {
+            let slot = self.by.entry(key).or_default();
+            slot.0 += spent;
+            slot.1 += count;
+        }
+    }
+
     /// The last entity's tick ended.
     pub(crate) fn finish(&mut self) {
         self.close(Instant::now());
