@@ -218,6 +218,34 @@ impl Compute {
             .spawn_background(priority, Self::with_game_data(job));
     }
 
+    /// Runs `job` at once on a thread of its own at the calling thread's OS priority (inline
+    /// when this scheduler runs jobs inline): rare, short work a waiting player needs. As a
+    /// background job it would queue behind the others and run at the workers' lower
+    /// priority, which gets almost no CPU time on a busy host. Without a thread it becomes a
+    /// background job.
+    pub fn spawn_prompt(&self, name: &str, job: impl FnOnce() + Send + 'static) {
+        let job = Self::with_game_data(job);
+        if self.scheduler.workers() == 0 {
+            job();
+            return;
+        }
+        let slot = Arc::new(Mutex::new(Some(job)));
+        let taken = Arc::clone(&slot);
+        let body: Job = Box::new(move || {
+            let job = taken.lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let Some(job) = job {
+                job();
+            }
+        });
+        if let Err(e) = self.scheduler.spawn_thread(name.to_owned(), body) {
+            log::debug!("Cannot start the thread {name}, running it as a background job: {e}");
+            let job = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let Some(job) = job {
+                self.scheduler.spawn_background(0, job);
+            }
+        }
+    }
+
     /// Queues a background job that runs plugin code; see [`Scheduler::spawn_plugin`].
     pub fn spawn_plugin(&self, priority: u32, job: impl FnOnce() + Send + 'static) {
         self.scheduler

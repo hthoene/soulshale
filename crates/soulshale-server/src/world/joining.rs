@@ -166,9 +166,10 @@ impl ServerWorld {
         }
     }
 
-    /// Places the waiting joins whose spawn chunks are full.
+    /// Places the waiting joins whose spawn chunks are full, once the advancements are not
+    /// being read in the background: the world's thread waits for neither.
     pub(super) fn place_ready_spawns(&mut self, global: &Global) {
-        if self.spawn_waiting.is_empty() {
+        if self.spawn_waiting.is_empty() || !global.systems.advancements_ready() {
             return;
         }
         let radius = i32::from(PREPARE_CHUNK_RADIUS);
