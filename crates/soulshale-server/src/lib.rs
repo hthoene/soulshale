@@ -51,6 +51,8 @@ mod startup;
 mod survival;
 mod systems;
 mod test_bot;
+#[cfg(test)]
+mod test_level;
 mod tick_rate;
 mod trim_tool;
 mod tunnel;

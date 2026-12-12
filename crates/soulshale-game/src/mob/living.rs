@@ -1164,6 +1164,26 @@ pub fn check_despawn_idle(
     ents.mob(id).is_some_and(|m| m.removed)
 }
 
+/// How far patrols may be from the nearest player before they despawn
+/// (`PatrollingMonster.removeWhenFarAway`).
+pub const PATROL_DESPAWN_RANGE: f64 = 128.0;
+
+/// The distances to the nearest player that `Mob.checkDespawn` compares with for a mob of
+/// `kind`: the soft range, the hard range of its category and the patrols' range. Nothing
+/// else of a player's position decides a despawn (the lane planner relies on it).
+pub fn despawn_ranges(
+    settings: &super::MobSettings,
+    kind: soulshale_data::entity::EntityTypeId,
+) -> [f64; 3] {
+    let category = super::spawn::Category::of(kind);
+    let despawn = f64::from(category.map_or(128, super::spawn::Category::despawn_distance));
+    [
+        settings.soft_despawn_range,
+        settings.hard_despawn_range.unwrap_or(despawn),
+        PATROL_DESPAWN_RANGE,
+    ]
+}
+
 fn despawn(
     ents: &mut crate::entities::Entities,
     cx: &super::MobContext,
@@ -1192,13 +1212,10 @@ fn despawn(
         || super::fam::requires_custom_persistence(m)
         || ents.vehicle_of(id).is_some()
         || ents.is_leashed(id);
-    let category = super::spawn::Category::of(kind);
-    let despawn = f64::from(category.map_or(128, super::spawn::Category::despawn_distance));
-    let hard = cx.settings.hard_despawn_range.unwrap_or(despawn);
-    let soft = cx.settings.soft_despawn_range;
-    // `getNearestPlayer(this, -1.0)`: the distance is only compared with the two ranges, so
-    // players farther than both on an axis need not be found.
-    let reach = hard.max(soft).max(128.0);
+    let [soft, hard, patrol] = despawn_ranges(&cx.settings, kind);
+    // `getNearestPlayer(this, -1.0)`: the distance is only compared with the ranges, so
+    // players farther than all of them on an axis need not be found.
+    let reach = hard.max(soft).max(patrol);
     let mut nearest = f64::MAX;
     let mut found = false;
     // `getNearestPlayer` skips spectators; Paper's `affectsSpawning`.

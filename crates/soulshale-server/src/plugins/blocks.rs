@@ -732,7 +732,7 @@ mod tests {
     #[test]
     fn section_box_matches_block_reads() {
         use soulshale_data::block::BlockId;
-        let mut level = crate::plugins::chunk_batch::tests::flat_level();
+        let mut level = crate::test_level::flat_level();
         let stone = BlockId::by_name("minecraft:stone")
             .expect("block")
             .default_state();
@@ -784,7 +784,7 @@ mod tests {
     #[test]
     fn no_physics_skips_on_place() {
         use soulshale_data::block::BlockId;
-        let mut level = crate::plugins::chunk_batch::tests::flat_level();
+        let mut level = crate::test_level::flat_level();
         let block = |name: &str| BlockId::by_name(name).expect("block").default_state();
         let (sponge, tnt) = (block("minecraft:sponge"), block("minecraft:tnt"));
         let mut place = |x: i32, mode: u32, beside: &str, new| {
@@ -816,7 +816,7 @@ mod tests {
     #[test]
     fn skip_block_entity_drops_bit() {
         use soulshale_data::block::BlockId;
-        let mut level = crate::plugins::chunk_batch::tests::flat_level();
+        let mut level = crate::test_level::flat_level();
         let chest = BlockId::by_name("minecraft:chest").expect("block");
         let air = BlockId::by_name("minecraft:air").expect("block");
         let nbt = soulshale_nbt::snbt::parse_compound(

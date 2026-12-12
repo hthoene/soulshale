@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn plugin_container_write_wakes_hopper() {
         use soulshale_game::level::{BlockEntity, update};
-        let mut level = crate::plugins::chunk_batch::tests::flat_level();
+        let mut level = crate::test_level::flat_level();
         let hopper = BlockPos::new(4, -59, 4);
         let chest = BlockPos::new(4, -58, 4);
         for (pos, name) in [(hopper, "minecraft:hopper"), (chest, "minecraft:chest")] {
