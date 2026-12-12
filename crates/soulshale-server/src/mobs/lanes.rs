@@ -16,6 +16,7 @@ mod plan;
 mod reach;
 
 use std::cell::Cell;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use soulshale_base::order::{DONE, Runner, Sequencer};
@@ -24,6 +25,7 @@ use soulshale_game::lanes::streams;
 use soulshale_game::level::Level;
 use soulshale_game::mob::MobContext;
 use soulshale_game::riding::Walk;
+use soulshale_plugin_host::{OnEscape, RoundThread};
 use soulshale_world::entity::EntityId;
 
 use self::plan::Unit;
@@ -55,6 +57,18 @@ thread_local! {
 #[cfg(feature = "test-support")]
 pub fn force_lanes(lanes: Option<ForcedLanes>) {
     FORCED.with(|f| *f.borrow_mut() = lanes);
+}
+
+/// The escape count of a round's plugin events and the handler its runner threads count them
+/// with ([`RoundThread`]).
+fn plugin_escapes() -> (Arc<AtomicU32>, OnEscape) {
+    let count = Arc::new(AtomicU32::new(0));
+    let counted = Arc::clone(&count);
+    let on_escape: OnEscape = Arc::new(move |what| {
+        soulshale_base::order::escape(what);
+        counted.fetch_add(1, Ordering::Relaxed);
+    });
+    (count, on_escape)
 }
 
 /// Ticks without rounds after a round escaped.
@@ -228,6 +242,7 @@ impl WorldMobs {
             self.lanes.partitioned = true;
         }
         let back: Mutex<Vec<(usize, LaneParts)>> = Mutex::new(Vec::new());
+        let (plugin_escapes, on_escape) = plugin_escapes();
         let round = compute.scope(|scope| {
             let gang = scope.gang(plan.wanted(helpers));
             if gang.threads() == 0 {
@@ -270,10 +285,12 @@ impl WorldMobs {
                     .as_ref()
                     .map(soulshale_base::order::Ordered::lane_copy);
                 let (sequencer, back) = (Arc::clone(&sequencer), &back);
+                let on_escape = Arc::clone(&on_escape);
                 jobs.push(Box::new(move || {
                     let own = streams::enter(settings);
                     {
                         let runner = Runner::enter(&sequencer, index + 1);
+                        let _plugins = RoundThread::enter(on_escape);
                         parts.level.prepare_lane();
                         let mut lane_run =
                             shared.run(&mut parts.survival, tnt, parts.profile.take());
@@ -291,6 +308,7 @@ impl WorldMobs {
             gang.spawn(jobs);
             {
                 let runner = Runner::enter(&sequencer, 0);
+                let _plugins = RoundThread::enter(on_escape);
                 self.run_units(level, run, &main_units, &runner);
             }
             Some(sequencer)
@@ -300,7 +318,8 @@ impl WorldMobs {
         };
         let mut lanes = back.into_inner().unwrap_or_else(PoisonError::into_inner);
         lanes.sort_by_key(|(index, _)| *index);
-        self.end_round(level, run, &sequencer, lanes);
+        let plugin_escapes = plugin_escapes.load(Ordering::Relaxed);
+        self.end_round(level, run, &sequencer, lanes, plugin_escapes);
         true
     }
 
@@ -346,13 +365,15 @@ impl WorldMobs {
     }
 
     /// Ends a round: the lanes' states come back and their outputs join the main lane's in
-    /// walk order; escapes are logged and stop rounds for a while.
+    /// walk order; escapes (with the `plugin_escapes` of events for plugins that are not
+    /// region-safe) are logged and stop rounds for a while.
     fn end_round(
         &mut self,
         level: &mut Level,
         run: &mut PhaseRun<'_>,
         sequencer: &Sequencer,
         lanes: Vec<(usize, LaneParts)>,
+        plugin_escapes: u32,
     ) {
         let mut levels = Vec::with_capacity(lanes.len());
         let mut cxs = Vec::with_capacity(lanes.len());
@@ -372,6 +393,7 @@ impl WorldMobs {
             }
         }
         let (mut escapes, walk) = level.end_lanes(levels, sequencer);
+        escapes += plugin_escapes;
         escapes += self.cx.end_round(cxs, sequencer);
         self.activation.end_round(sequencer);
         escapes += run.survival.end_round(survivals, walk, level, run.global);

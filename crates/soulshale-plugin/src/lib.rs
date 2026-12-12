@@ -105,10 +105,11 @@ pub trait Plugin: Send + Sized + 'static {
     /// instead of the global owner. Only for what needs it.
     const EXCLUSIVE_LIFECYCLE: bool = false;
 
-    /// Whether every handler may run on several threads at once, each for one zone of a
-    /// world's tiled entity phase (`performance.region-threading.entities`): it reads and
-    /// changes only what its event names and changes anything else through tasks. A world's
-    /// entity phase runs tiled only while every plugin with a handler says so.
+    /// Whether every handler may run on several threads at once, each for one lane of a
+    /// world's entity walk (`performance.region-threading.entity-lanes`): it reads and changes
+    /// only what its event names and changes anything else through tasks. A world's entity
+    /// walk runs in lanes only while every plugin with a handler of an event kind that can
+    /// fire in it (`soulshale_abi::meta::fires_in_walk`) says so.
     const REGION_SAFE: bool = false;
 
     /// Creates the plugin and registers its handlers, commands and providers. Called once per

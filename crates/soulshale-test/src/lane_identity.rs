@@ -9,6 +9,9 @@
 //! every player's state and the bytes each player's connection got, with what differs between
 //! runs by itself normalised as in [`crate::stream_identity`] (criteria times, sound seeds) and
 //! joins at the world spawn without its random offset.
+//!
+//! Every run listens to every event kind ([`crate::walk_events::EveryKind`]): a round that asks
+//! for a kind whose flag says it cannot fire in the walk fails the check.
 
 use std::fmt::Write as _;
 
@@ -309,6 +312,9 @@ fn run(scenario: &Value, lanes: Run) -> Result<Outcome, String> {
         shake: lanes.shake,
     });
     let mut world = ServerWorld::with_scheduler(&scenario.world, scheduler)?;
+    let kinds = std::sync::Arc::new(crate::walk_events::EveryKind::default());
+    let hooks: std::sync::Arc<dyn soulshale_game::hooks::GameHooks + Send> = kinds.clone();
+    world.set_game_hooks(&hooks);
     world.settle_light();
     world.add_entities(&scenario.entities, 0)?;
     world.settle_light();
@@ -328,6 +334,13 @@ fn run(scenario: &Value, lanes: Run) -> Result<Outcome, String> {
     let ticked = tick(&mut world, &scenario, &mut take_streams);
     soulshale_base::order::set_shake(None);
     ticked?;
+    let unflagged = kinds.unflagged();
+    if !unflagged.is_empty() {
+        return Err(format!(
+            "{lanes:?}: rounds asked for event kinds without their walk flag: {}",
+            unflagged.join(", ")
+        ));
+    }
     let mut obs = Vec::new();
     world.entities(
         BlockPos::new(-64, -64, -64),

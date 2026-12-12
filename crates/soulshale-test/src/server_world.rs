@@ -555,6 +555,20 @@ impl ServerWorld {
         }
     }
 
+    /// Replaces the plugin hooks of every world ([`Level::set_hooks`]).
+    pub(crate) fn set_game_hooks(
+        &mut self,
+        hooks: &Arc<dyn soulshale_game::hooks::GameHooks + Send>,
+    ) {
+        let worlds: Vec<WorldId> = self.server.global().dimensions.worlds().collect();
+        for id in worlds {
+            self.server
+                .world(id)
+                .level_mut()
+                .set_hooks(Arc::clone(hooks));
+        }
+    }
+
     pub(crate) fn level(&self) -> &Level {
         self.server.world_ref(self.selected).level()
     }
