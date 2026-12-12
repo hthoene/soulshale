@@ -5,7 +5,6 @@
 //! they would wait for may be the hanging ones.
 
 use std::cell::Cell;
-use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError, mpsc};
 use std::time::Duration;
@@ -164,20 +163,20 @@ fn run(reports: &[Arc<Report>], output: &Output) {
                 truncated: false,
                 finished: false,
             });
-        let target = Target { output, index };
-        let sink = abi::ByteSink {
-            size: abi::size_of::<abi::ByteSink>(),
-            state: std::ptr::from_ref(&target).cast_mut().cast(),
-            write: write_sink,
-        };
         let user = report.user.ptr();
         let write = report.write;
-        // Without the plugin's lock: a hanging thread may hold it.
-        report.plugin.call_unlocked("its hang report", || {
-            // SAFETY: the plugin's report function with its data; the sink lives for the call.
-            unsafe { write(user, &raw const sink) };
-            status::OK
-        });
+        crate::sink::with_byte_sink(
+            |bytes| append(output, index, bytes),
+            |sink| {
+                // Without the plugin's lock: a hanging thread may hold it.
+                report.plugin.call_unlocked("its hang report", || {
+                    // SAFETY: the plugin's report function with its data; the sink lives for
+                    // the call.
+                    unsafe { write(user, sink) };
+                    status::OK
+                })
+            },
+        );
         if let Some(entry) = output
             .entries
             .lock()
@@ -189,26 +188,13 @@ fn run(reports: &[Arc<Report>], output: &Output) {
     }
 }
 
-/// Where a report's sink writes.
-struct Target<'a> {
-    output: &'a Output,
-    index: usize,
-}
-
-/// The sink of a report: appends up to [`MAX_REPORT_BYTES`].
-unsafe extern "C" fn write_sink(state: *mut c_void, data: abi::Bytes) {
-    // SAFETY: `state` is the `Target` of the running report.
-    let Some(target) = (unsafe { state.cast::<Target<'_>>().as_ref() }) else {
-        return;
-    };
-    // SAFETY: the plugin's bytes are valid for the call.
-    let bytes = unsafe { data.as_slice() };
-    let mut entries = target
-        .output
+/// Appends what report `index` wrote, up to [`MAX_REPORT_BYTES`].
+fn append(output: &Output, index: usize, bytes: &[u8]) {
+    let mut entries = output
         .entries
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    let Some(entry) = entries.get_mut(target.index) else {
+    let Some(entry) = entries.get_mut(index) else {
         return;
     };
     let room = MAX_REPORT_BYTES.saturating_sub(entry.text.len());

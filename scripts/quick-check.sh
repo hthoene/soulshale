@@ -211,6 +211,9 @@ step() {
         echo "   (not run: the deadline has passed)"
     fi
 }
+# The unsafe-code ratchet first: seconds, and a check failure even when a later step is stopped
+# at the deadline (it also runs inside `lints`, which comes last).
+step cargo xtask unsafe-count
 # The checks that need no build run beside the others, their output comes last (#400).
 fmt_log=$(mktemp)
 {

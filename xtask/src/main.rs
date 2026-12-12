@@ -44,7 +44,7 @@
 //! cargo xtask bench gate <results.json> [--baseline <latest.json>] [--steps <done.txt>] [--present-only | --scenarios <a,b>]
 //! cargo xtask bench commands <scenario>
 //! cargo xtask bench pins [<minecraft version>]
-//! cargo xtask lints [--since <rev>] | affected <rev>
+//! cargo xtask lints [--since <rev>] | affected <rev> | unsafe-count
 //! cargo xtask size [--update] | size --binary <file> --key <os-arch/file> [--update] [--warn]
 //! cargo xtask idle-cpu [--binary <file>] [--loadbot <file>] [--seconds N]
 //! cargo xtask callgrind -p <package> (--test <name> | --bench <name> | --lib) [--base <rev>] [--set K=V,...]... [-- <args>]
@@ -501,6 +501,10 @@ pub const USAGE: &str = "usage:
       The clean-code check (#502): runs clippy over the workspace and fails on any warning
       and on any source file longer than 1500 lines. --since lints only the packages a
       change since <rev> can affect (the quick check; see `affected`).
+  cargo xtask unsafe-count
+      The unsafe-code ratchet alone (part of `lints`): the `unsafe` keywords of every crate
+      against unsafe-baseline.toml. Seconds, no build; the quick check runs it first, so a
+      check stopped later at its deadline still fails on it.
   cargo xtask affected <rev>
       The workspace packages a change since <rev> (committed, uncommitted, untracked) can
       affect: the changed packages and all that depend on them; the whole workspace when a
@@ -616,6 +620,7 @@ fn main() -> ExitCode {
         ["bench", rest @ ..] => bench::run(&repo_root(), rest),
         ["lints", rest @ ..] => lints::run(&repo_root(), rest),
         ["affected", rest @ ..] => affected::run(&repo_root(), rest),
+        ["unsafe-count"] => unsafe_count::check(&repo_root()),
         ["size", rest @ ..] => size::run(&repo_root(), rest),
         ["idle-cpu", rest @ ..] => idlecpu::run(&repo_root(), rest),
         ["callgrind", rest @ ..] => callgrind::run(&repo_root(), rest),
