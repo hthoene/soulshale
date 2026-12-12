@@ -194,9 +194,15 @@ impl BossBarsGlobal for Services {
 
     fn list(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&Str)) -> Result<()> {
         let global = self.live()?;
-        let bars = global.systems.bossbars();
-        for bar in bars.events() {
-            out(&Str::new(&bar.custom_id));
+        // Copied before the plugin's sink runs: it may call back into the boss bars.
+        let ids: Vec<String> = global
+            .systems
+            .bossbars()
+            .events()
+            .map(|bar| bar.custom_id.clone())
+            .collect();
+        for id in &ids {
+            out(&Str::new(id));
         }
         Ok(())
     }
@@ -209,17 +215,22 @@ impl BossBarsGlobal for Services {
     ) -> Result<()> {
         let global = self.live()?;
         let key = plugin_key(*caller, key)?;
-        let bars = global.systems.bossbars();
-        let bar = bars
-            .get(&key)
-            .ok_or_else(|| Error::not_found("no such boss bar"))?;
-        let name = bar.name().to_json().to_string();
-        let players: Vec<AbiUuid> = bar.shown().iter().map(|&p| AbiUuid::from_u128(p)).collect();
+        // Copied before the plugin's sink runs: it may call back into the boss bars.
+        let (id, name, bar_state, players) = {
+            let bars = global.systems.bossbars();
+            let bar = bars
+                .get(&key)
+                .ok_or_else(|| Error::not_found("no such boss bar"))?;
+            let name = bar.name().to_json().to_string();
+            let players: Vec<AbiUuid> =
+                bar.shown().iter().map(|&p| AbiUuid::from_u128(p)).collect();
+            (bar.custom_id.clone(), name, state(bar), players)
+        };
         out(&BossBarInfo {
             size: soulshale_abi::size_of::<BossBarInfo>(),
-            key: Str::new(&bar.custom_id),
+            key: Str::new(&id),
             name: Str::new(&name),
-            state: state(bar),
+            state: bar_state,
             players: Items::new(&players),
         });
         Ok(())

@@ -166,8 +166,11 @@ impl DataGlobal for Services {
 
     fn data_packs(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&Str)) -> Result<()> {
         let global = self.global.upgrade().ok_or_else(Error::wrong_phase)?;
-        let repo = global.packs.repository();
-        repo.selected().iter().for_each(|p| out(&Str::new(p)));
+        // Copied first: the plugin's sink may call back into the server.
+        let selected = global.packs.repository().selected().to_vec();
+        for p in &selected {
+            out(&Str::new(p));
+        }
         Ok(())
     }
 

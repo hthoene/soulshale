@@ -34,10 +34,14 @@ thread_local! {
 pub(crate) fn run(f: impl FnOnce() -> Result<()>) -> Status {
     let result = panic::catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
         log::error!("A host function panicked; the call failed");
-        Err(Error::new(status::ERROR, "the host function panicked"))
+        Err(Error::new(status::PANICKED, "the host function panicked"))
     });
     match result {
-        Ok(()) => status::OK,
+        Ok(()) => {
+            // `last_error` answers for the last call: NOT_FOUND after a success.
+            LAST_ERROR.with_borrow_mut(|last| last.0 = status::OK);
+            status::OK
+        }
         Err(e) => {
             LAST_ERROR.with_borrow_mut(|last| {
                 last.0 = e.code;

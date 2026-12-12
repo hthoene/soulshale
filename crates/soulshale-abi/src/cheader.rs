@@ -19,7 +19,7 @@ const GENERICS: [&str; 3] = ["Items", "ItemsMut", "ListSink"];
 
 /// A parsed Rust type of the definition.
 #[derive(Debug, Clone, PartialEq)]
-enum Ty {
+pub(crate) enum Ty {
     /// A named type with an optional type argument.
     Named(String, Option<Box<Ty>>),
     /// `*const T` (true) or `*mut T`.
@@ -133,7 +133,7 @@ impl Parser {
 }
 
 /// Parses a type of the definition.
-fn parse(s: &str) -> Ty {
+pub(crate) fn parse(s: &str) -> Ty {
     Parser {
         tokens: tokens(s),
         at: 0,
@@ -142,7 +142,7 @@ fn parse(s: &str) -> Ty {
 }
 
 /// The aliases that are spelled out in C.
-fn resolve(ty: Ty) -> Ty {
+pub(crate) fn resolve(ty: Ty) -> Ty {
     let Ty::Named(name, arg) = ty else {
         return match ty {
             Ty::Ptr(c, t) => Ty::Ptr(c, Box::new(resolve(*t))),
@@ -173,7 +173,7 @@ fn resolve(ty: Ty) -> Ty {
 }
 
 /// The C name of a named type.
-fn c_name(name: &str, arg: Option<&Ty>) -> String {
+pub(crate) fn c_name(name: &str, arg: Option<&Ty>) -> String {
     let prim = match name {
         "u8" => "uint8_t",
         "u16" => "uint16_t",
@@ -199,7 +199,7 @@ fn c_name(name: &str, arg: Option<&Ty>) -> String {
 }
 
 /// A C declaration of `decl` (a name, possibly empty) with type `ty`.
-fn declare(ty: &Ty, decl: &str) -> String {
+pub(crate) fn declare(ty: &Ty, decl: &str) -> String {
     match ty {
         Ty::Named(name, arg) => {
             let base = c_name(name, arg.as_deref());
@@ -457,7 +457,7 @@ fn normalize_ty(ty: &str) -> String {
 }
 
 /// `PlayerJoin` as `PLAYER_JOIN`.
-fn upper(name: &str) -> String {
+pub(crate) fn upper(name: &str) -> String {
     let mut out = String::new();
     for (i, c) in name.chars().enumerate() {
         if c.is_uppercase() && i > 0 {
