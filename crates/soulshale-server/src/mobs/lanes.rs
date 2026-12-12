@@ -23,6 +23,7 @@ mod reach;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use soulshale_base::order::{DONE, Runner, Sequencer};
 use soulshale_game::entities::Entities;
@@ -80,7 +81,8 @@ fn plugin_escapes() -> (Arc<AtomicU32>, OnEscape) {
 /// Ticks without rounds after a round escaped.
 const ESCAPE_BACKOFF: u32 = 1200;
 
-/// Ticks without planning a phase after the planner found too little to tick apart in it.
+/// Ticks without planning a phase after the planner found too little to tick apart in it or
+/// its last round took longer than the phase serially ([`Payoff`]).
 const PLAN_BACKOFF: u32 = 40;
 
 /// Ticks without a round after which the entities leave their cell partitions again.
@@ -113,8 +115,13 @@ pub(super) struct Lanes {
     /// Ticks left without rounds after an escape.
     escape_backoff: u32,
     /// Per phase ([`PhaseKind`]), ticks left without planning after a plan without enough
-    /// units.
+    /// units or a round that did not pay off.
     plan_backoff: [u32; 2],
+    /// Per phase, its serial time per unit against which its rounds are judged.
+    payoff: [Payoff; 2],
+    /// Whether a round that did not pay off stops the phase's rounds for a while (tests turn
+    /// it off to run rounds whenever anything can tick apart).
+    judge_payoff: bool,
     /// Ticks since the last round.
     idle: u32,
     /// Whether the rounds put the entities into cell partitions (and take them out again).
@@ -186,6 +193,40 @@ impl LaneStats {
     }
 }
 
+/// Whether the rounds of a phase pay off: the phase's serial time per unit, measured in the
+/// ticks without a round, against a round's time from its planning to its end. The rounds are
+/// exact either way; this only decides whether they are worth their cost (planning, lending
+/// and merging grow with all units, not only those that tick apart).
+#[derive(Clone, Copy, Debug, Default)]
+struct Payoff {
+    /// The phase's serial nanoseconds per unit (a moving average); `None` before the first
+    /// serial tick.
+    serial_ns: Option<f64>,
+}
+
+impl Payoff {
+    /// Weight of the newest serial tick in the average.
+    const WEIGHT: f64 = 0.125;
+
+    /// Notes a serial tick of `units` that took `took`.
+    fn serial(&mut self, units: usize, took: Duration) {
+        if units == 0 {
+            return;
+        }
+        let ns = took.as_nanos() as f64 / units as f64;
+        self.serial_ns = Some(
+            self.serial_ns
+                .map_or(ns, |old| old + (ns - old) * Self::WEIGHT),
+        );
+    }
+
+    /// Whether a round of `units` that took `took` was faster than the phase serially.
+    fn paid(&self, units: usize, took: Duration) -> bool {
+        self.serial_ns
+            .is_none_or(|ns| (took.as_nanos() as f64) < ns * units as f64)
+    }
+}
+
 impl Lanes {
     pub(super) fn new(enabled: bool) -> Lanes {
         Lanes {
@@ -194,6 +235,8 @@ impl Lanes {
             min_players: MIN_LANE_PLAYERS,
             escape_backoff: 0,
             plan_backoff: [0; 2],
+            payoff: [Payoff::default(); 2],
+            judge_payoff: true,
             idle: 0,
             partitioned: false,
             stats: LaneStats::default(),
@@ -208,6 +251,21 @@ impl Lanes {
     /// A lane's copy: no rounds of its own.
     fn lend() -> Lanes {
         Lanes::new(false)
+    }
+
+    /// Tests: rounds whenever at least `units` units (in the players' ticks: players) can
+    /// tick apart, whether they pay off or not.
+    pub(super) fn set_min_units(&mut self, units: usize) {
+        self.min_units = units.max(1);
+        self.min_players = units.max(1);
+        self.judge_payoff = false;
+    }
+
+    /// Notes a tick in which the walk ticked its `units` serially in `took`.
+    pub(super) fn walk_ran_serially(&mut self, units: usize, took: Duration) {
+        if self.enabled {
+            self.payoff[PhaseKind::Walk as usize].serial(units, took);
+        }
     }
 
     /// A tick without a round: the entities leave the cell partitions the rounds made after a
@@ -476,10 +534,18 @@ impl WorldMobs {
             return false;
         }
         self.lanes.escape_backoff = self.lanes.escape_backoff.saturating_sub(1);
+        let started = Instant::now();
         let ran = self
             .plan_round(level, run.hooks, PhaseKind::Walk)
             .is_some_and(|plan| {
-                self.round(level, &mut EntityWalk { run }, &plan, compute, helpers)
+                self.round(
+                    level,
+                    &mut EntityWalk { run },
+                    &plan,
+                    compute,
+                    helpers,
+                    started,
+                )
             });
         if !ran {
             self.lanes.idle(level);
@@ -504,7 +570,12 @@ impl WorldMobs {
                 self.players_in_lanes(level, survival, global, dimension, portals, &c)
             })
         {
+            let started = Instant::now();
             survival.do_tick(level, &mut self.cx, global, dimension, portals);
+            if self.lanes.enabled {
+                self.lanes.payoff[PhaseKind::Players as usize]
+                    .serial(level.entities.player_count(), started.elapsed());
+            }
         }
     }
 
@@ -523,6 +594,7 @@ impl WorldMobs {
             return false;
         }
         let hooks = crate::plugins::Hooks::of(global, dimension);
+        let started = Instant::now();
         let Some(plan) = self.plan_round(level, &hooks, PhaseKind::Players) else {
             return false;
         };
@@ -537,7 +609,7 @@ impl WorldMobs {
             },
             out: PlayerTicksOut::default(),
         };
-        if !self.round(level, &mut phase, &plan, compute, helpers) {
+        if !self.round(level, &mut phase, &plan, compute, helpers, started) {
             return false;
         }
         let Players {
@@ -599,7 +671,8 @@ impl WorldMobs {
     /// Runs a round of `phase` over `plan`: the level, mob state and survival state go to
     /// the lanes, every runner runs its units, and everything comes back with every output in
     /// walk order. `false` (and nothing happened) when no tick helper is free or the entities
-    /// cannot be split.
+    /// cannot be split. A round slower than the phase serially (from `started`, the start of
+    /// its planning) stops the phase's rounds for [`PLAN_BACKOFF`] ticks.
     fn round<P: RoundPhase>(
         &mut self,
         level: &mut Level,
@@ -607,6 +680,7 @@ impl WorldMobs {
         plan: &Plan,
         compute: &Compute,
         helpers: usize,
+        started: Instant,
     ) -> bool {
         // A round lends cell partitions of the entities.
         if !level.entities.is_partitioned() {
@@ -679,6 +753,10 @@ impl WorldMobs {
         lanes.sort_by_key(|(index, ..)| *index);
         let plugin_escapes = plugin_escapes.load(Ordering::Relaxed);
         self.end_round(level, phase, &sequencer, lanes, plugin_escapes, units);
+        let kind = P::KIND as usize;
+        if self.lanes.judge_payoff && !self.lanes.payoff[kind].paid(units.0, started.elapsed()) {
+            self.lanes.plan_backoff[kind] = PLAN_BACKOFF;
+        }
         true
     }
 
