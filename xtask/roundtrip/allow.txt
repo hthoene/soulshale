@@ -125,11 +125,23 @@ s0x-s0xs value players/data/<uuid>.dat/Pos[]
 * value players/data/<uuid>.dat/OnGround
 
 # --- Old worlds upgraded (old) -----------------------------------------------------------------
-# Both servers save every chunk, entity and POI record they upgraded (#1049). Vanilla reruns the
-# statuses of an old chunk from noise_biomes (`retrogen`), so it loads and generates a wider ring
-# of proto chunks than Soulshale and brings some of them further (new features and loot chests,
-# block and fluid ticks, heightmaps, biomes, post-processing, carving mask); records only it
-# loaded stay in the old version on Soulshale's side, with the old status tag and blending data.
+# Both servers save every chunk, entity and POI record they upgraded (#1049), but they load a
+# different area (#1092). 26.4's MoveNoiseBiomesFix sets an old chunk back to noise_biomes with
+# `retrogen` (only the biomes step runs again). Vanilla's ChunkGenerationTask then can't load the
+# chunk without generation and schedules it with the radii of the generation pyramid: every chunk
+# up to 11 around each chunk that must be full is loaded (1213 records of the 1.20.4 world, 225 in
+# Soulshale, which only loads the neighbours the biome zoom reads), and the old chunks it needs
+# at `biomes` or later (two rings further than Soulshale) finish their retrogen and are full
+# again. That is a loading detail with no result in the world: the blocks of every upgraded old
+# chunk stay as stored in both servers, the chunks full in both are the same in blocks and
+# biomes (1.20.4), and the records only Vanilla rewrote are what Soulshale reads from the old
+# record through the same data fixers. The only effect of where the upgrade stops is the biome
+# zoom at that edge: a chunk reads a neighbour's noise biomes, or its zoomed biomes if the
+# neighbour already finished; that depends on thread timing in Vanilla itself (two Vanilla runs
+# of the 1.20.4 world differ in three such chunks), so Soulshale keeps the noise biomes for its
+# neighbours instead. Further differences of the proto chunks around (new features and loot
+# chests, block and fluid ticks, heightmaps, post-processing, carving mask) come from which of
+# them each server generated further before the save.
 o1204v-o1204x,o1214v-o1214x,o12111v-o12111x value dimensions/*/region/r.mca@/DataVersion
 o1204v-o1204x,o1214v-o1214x,o12111v-o12111x value dimensions/*/poi/r.mca@/DataVersion
 o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only * dimensions/*/region/r.mca@/Status
