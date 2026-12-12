@@ -1,7 +1,7 @@
 //! `cargo xtask parity fuzz`: random parity scenarios against Vanilla (#132); `cargo xtask
 //! parity replay`: recorded server sessions against Vanilla (#152); `cargo xtask parity
 //! soak`: long scenarios against Vanilla (#166); `cargo xtask parity quick`: the quick tier of
-//! the parity scenarios for the quick check (#257).
+//! the parity scenarios (#257).
 //!
 //! Compiles the Java recorder on the pinned jar (like `golden regen`) and runs the
 //! `parity_fuzz` binary of `soulshale-test` with its class path; that binary generates (or
@@ -259,8 +259,8 @@ pub fn soak(root: &Path, args: &[&str]) -> Result<()> {
 ///
 /// Both test binaries are built once; then three processes run side by side: the scenarios that
 /// share the process, the data pack scenarios that must run alone in theirs
-/// (`SOULSHALE_SCENARIO_ALONE`), and the stream identity check. A given `command` (the quick
-/// check's clippy) runs beside them once the build is done, so it does not wait for the tests
+/// (`SOULSHALE_SCENARIO_ALONE`), and the stream identity check. A given `command` (e.g.
+/// `cargo xtask lints`) runs beside them once the build is done, so it does not wait for the tests
 /// nor they for it; it fails the run like a failing test.
 pub fn quick(root: &Path, beside: &[&str]) -> Result<()> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
@@ -310,7 +310,7 @@ pub fn quick(root: &Path, beside: &[&str]) -> Result<()> {
     let test = |bin: &str, name: &str, alone: Option<&str>| {
         let mut cmd = Command::new(bin);
         cmd.current_dir(&dir)
-            .args(["--ignored", "--exact", name])
+            .args(["--include-ignored", "--exact", name])
             .stdin(std::process::Stdio::null());
         if let Some(a) = alone {
             cmd.env("SOULSHALE_SCENARIO_ALONE", a);

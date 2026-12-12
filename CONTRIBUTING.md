@@ -48,10 +48,12 @@ Before you push, run
 scripts/quick-check.sh
 ```
 
-It runs what CI checks first: `cargo fmt`, the provenance scan (below), the generated-file
-checks (`cargo xtask codegen --check`, `egg --check`, `golden check`), clippy with the clean-code
-rules (`cargo xtask lints`, below) and the quick tier of the parity scenarios. `cargo deny check` checks the
-licences and advisories of dependencies.
+It runs what CI checks first, in a minute or two: `cargo fmt`, the provenance scan (below), the
+package check, the generated-file checks (`cargo xtask codegen --check`, `egg --check`, `golden
+check`) and clippy with the clean-code rules (`cargo xtask lints`, below) over the packages your
+change can affect (`cargo xtask affected origin/dev` lists them). The tests run in the full check;
+`cargo xtask parity quick` runs the quick tier of the parity scenarios by hand. `cargo deny check`
+checks the licences and advisories of dependencies.
 
 ## Clean code
 

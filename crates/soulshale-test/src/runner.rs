@@ -10,7 +10,7 @@
 //! `SOULSHALE_SCENARIO_SHARD=<k>/<n>` runs only part k of n (CI jobs side by side): the
 //! scenarios in name order, every n-th from the k-th on, so the parts together run all of them.
 //!
-//! [`check_quick`] is the quick tier (`cargo xtask parity quick`, part of the quick check): the
+//! [`check_quick`] is the quick tier (`cargo xtask parity quick`): the
 //! fast scenarios without the slow ones listed in `scenarios/quick-skip.txt`.
 
 use std::collections::HashMap;

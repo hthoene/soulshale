@@ -50,10 +50,12 @@ struct Found {
 }
 
 pub fn run(root: &Path, args: &[&str]) -> Result<()> {
-    if !args.is_empty() {
-        return Err("usage: cargo xtask lints".to_owned());
-    }
-    let found = clippy(root)?;
+    let packages = match args {
+        [] => None,
+        ["--since", rev] => crate::affected::packages(root, rev)?,
+        _ => return Err("usage: cargo xtask lints [--since <rev>]".to_owned()),
+    };
+    let found = clippy(root, packages.as_deref())?;
     let lines = file_lines(root)?;
     let harness = harness_exits(root)?;
     let failures: Vec<String> = [
@@ -110,18 +112,24 @@ fn check(found: &Found, lines: &BTreeMap<String, usize>, harness: &[String]) -> 
     Ok(())
 }
 
-/// Runs clippy with JSON messages and counts its warnings per file and lint. Errors fail.
-fn clippy(root: &Path) -> Result<Found> {
-    println!("== cargo clippy --workspace --all-targets --all-features --locked");
+/// Runs clippy with JSON messages over `packages` (`None`: the workspace) and counts its warnings
+/// per file and lint. Errors fail.
+fn clippy(root: &Path, packages: Option<&[String]>) -> Result<Found> {
+    let select: Vec<&str> = match packages {
+        None => vec!["--workspace"],
+        Some([]) => {
+            println!("lints: the change affects no package, no clippy run");
+            return Ok(Found::default());
+        }
+        Some(p) => p.iter().flat_map(|p| ["-p", p.as_str()]).collect(),
+    };
+    let flags = ["--all-targets", "--all-features", "--locked"];
+    println!("== cargo clippy {} {}", select.join(" "), flags.join(" "));
     let mut child = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned()))
         .current_dir(root)
-        .args([
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--all-features",
-            "--locked",
-        ])
+        .arg("clippy")
+        .args(&select)
+        .args(flags)
         .arg("--message-format=json")
         .stdout(Stdio::piped())
         .spawn()

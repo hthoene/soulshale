@@ -27,7 +27,7 @@ fn bulk_scenarios() {
 }
 
 #[test]
-#[ignore = "quick tier: a subset of fast_scenarios for the quick check (cargo xtask parity quick)"]
+#[ignore = "quick tier: a subset of fast_scenarios, run by hand (cargo xtask parity quick)"]
 fn quick_scenarios() {
     let failures = check_quick(WORLD);
     assert!(failures.is_empty(), "\n{}", failures.join("\n\n"));
