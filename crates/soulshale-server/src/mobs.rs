@@ -202,8 +202,8 @@ impl WorldMobs {
         self.lanes.stats()
     }
 
-    /// Tests: the units (in the players' ticks: players) that must be able to tick apart for
-    /// a lane round (1 runs a round whenever anything can tick apart), paid off or not.
+    /// Tests: lane rounds on, whenever at least `units` units (in the players' ticks: players)
+    /// can tick apart (1 runs a round whenever anything can tick apart), paid off or not.
     pub(crate) fn set_lane_min_units(&mut self, units: usize) {
         self.lanes.set_min_units(units);
     }

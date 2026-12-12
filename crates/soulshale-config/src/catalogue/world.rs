@@ -340,8 +340,10 @@ rules! {
             /// tick threads, and the plugins listening to events that fire while entities tick
             /// (damage, deaths, spawns; not chat, commands, clicks or menus) must be
             /// region-safe; otherwise, or when the entities are too few or a round would take
-            /// longer than ticking serially, they tick serially at no cost.
-            entity_lanes: bool = "entity-lanes", Performance, vanilla = true;
+            /// longer than ticking serially, they tick serially. Off in every profile until
+            /// the rounds pay off under load: while on, the partitioned entity store costs the
+            /// entity phases even in ticks without a round.
+            entity_lanes: bool = "entity-lanes", Performance, vanilla = false;
         }
         /// World simulation: scheduled ticks, neighbour updates and light after block changes.
         /// Work over a budget waits for the next tick.
