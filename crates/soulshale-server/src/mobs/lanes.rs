@@ -253,9 +253,10 @@ impl Lanes {
         Lanes::new(false)
     }
 
-    /// Tests: rounds whenever at least `units` units (in the players' ticks: players) can
-    /// tick apart, whether they pay off or not.
+    /// Tests: rounds on (whatever the configuration says), whenever at least `units` units
+    /// (in the players' ticks: players) can tick apart, whether they pay off or not.
     pub(super) fn set_min_units(&mut self, units: usize) {
+        self.enabled = true;
         self.min_units = units.max(1);
         self.min_players = units.max(1);
         self.judge_payoff = false;

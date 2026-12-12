@@ -10,8 +10,9 @@ impl ServerWorld {
         self.mobs.lane_stats()
     }
 
-    /// Tests: lane rounds run whenever at least `units` units (in the players' ticks:
-    /// players) can tick apart (the server waits for enough of them to pay off).
+    /// Tests: lane rounds on (whatever the configuration says), whenever at least `units`
+    /// units (in the players' ticks: players) can tick apart (the server waits for enough of
+    /// them to pay off).
     pub fn set_entity_lane_min_units(&mut self, units: usize) {
         self.mobs.set_lane_min_units(units);
     }
