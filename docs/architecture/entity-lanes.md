@@ -157,6 +157,14 @@ Plugins), and at least 48 units (about 0.5 ms of entity ticks; for the players' 
 players) can tick apart. Otherwise the entities and players tick serially, with no planner
 and no extra work: one core pays nothing.
 
+A round must also pay off: planning, lending and merging grow with all units of the phase, not
+only with those that tick apart. Every phase keeps its serial time per unit (a moving average
+over the ticks without a round); a round that took longer, from the start of its planning to
+its end, than its units would have taken serially stops the phase's rounds for 40 ticks, as a
+plan without enough units does. The rounds stay exact either way; the check only decides
+whether they are worth their cost (a world where nearly everything is joined to the main lane
+ticks serially).
+
 ## Plugins
 
 - Every ABI event kind says in the catalogue whether it can fire in the entity walk
