@@ -11,8 +11,9 @@ use crate::level::{BlockEntity, Level};
 /// `ShulkerBoxBlockEntity.tick` → `updateAnimation`: the lid moves a tenth per tick; when it
 /// starts and stops moving the box updates its neighbours (`doNeighborUpdates`), which is what
 /// observers and other neighbours see of a box being opened or closed.
+/// The lid is no slot: its ticks leave the box unchanged for hoppers.
 pub(crate) fn shulker_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
-    let Some(BlockEntity::Container(c)) = level.block_entity_mut(pos) else {
+    let Some(BlockEntity::Container(c)) = level.block_entities.get_mut_unchanged(pos) else {
         return;
     };
     let Some(lid) = c.lid.as_mut() else {

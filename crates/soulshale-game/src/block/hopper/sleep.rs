@@ -21,6 +21,10 @@ struct Watched {
     state: BlockState,
     /// Whether it had a block entity.
     block_entity: bool,
+    /// Whether that block entity is a container: the attempt reads its slots, so its changes
+    /// count. Of any other block entity only its presence counts (a campfire or beehive above
+    /// changes every tick, but the attempt reads none of it).
+    container: bool,
 }
 
 impl Default for Watched {
@@ -29,6 +33,7 @@ impl Default for Watched {
             pos: BlockPos::default(),
             state: BlockState::AIR,
             block_entity: false,
+            container: false,
         }
     }
 }
@@ -157,6 +162,7 @@ impl Sleep {
                 pos,
                 state: level.block(pos),
                 block_entity: level.block_entity(pos).is_some(),
+                container: ContainerRef::at(level, pos).is_some(),
             };
             self.len += 1;
         }
@@ -174,7 +180,7 @@ impl Sleep {
                 return false;
             }
             match store.changed(w.pos) {
-                Some(c) if !w.block_entity || c > since => return false,
+                Some(c) if !w.block_entity || (w.container && c > since) => return false,
                 None if w.block_entity => return false,
                 _ => {}
             }
@@ -184,7 +190,7 @@ impl Sleep {
             // The suck box (`Block.column(16, 11, 32)`), which holds the container entity
             // search box of the block above.
             let suck = Aabb::new(x, y + 11.0 / 16.0, z, x + 1.0, y + 2.0, z + 1.0);
-            if any_entity(level, &suck) {
+            if any_entity(level, &suck, true) {
                 return false;
             }
         }
@@ -192,7 +198,7 @@ impl Sleep {
             let facing = state.direction("facing").unwrap_or(Direction::Down);
             let front = pos.relative(facing);
             let (x, y, z) = (f64::from(front.x), f64::from(front.y), f64::from(front.z));
-            if any_entity(level, &Aabb::new(x, y, z, x + 1.0, y + 1.0, z + 1.0)) {
+            if any_entity(level, &Aabb::new(x, y, z, x + 1.0, y + 1.0, z + 1.0), false) {
                 return false;
             }
         }
@@ -200,13 +206,16 @@ impl Sleep {
     }
 }
 
-/// Whether any entity's box intersects `aabb`.
-fn any_entity(level: &Level, aabb: &Aabb) -> bool {
+/// Whether the box of an entity the attempt reads intersects `aabb`: a container entity
+/// (`EntitySelector.CONTAINER_ENTITY_SELECTOR`), and with `items` an item entity
+/// (`getItemsAtAndAbove`). Other entities (a mob walking over the hopper) change nothing the
+/// attempt reads.
+fn any_entity(level: &Level, aabb: &Aabb, items: bool) -> bool {
+    let ents = &level.entities;
     let mut any = false;
-    level
-        .entities
-        .store
-        .for_each_in(aabb, false, |_| any = true);
+    ents.store.for_each_in(aabb, false, |id| {
+        any = any || ents.container_items(id).is_some() || (items && ents.item(id).is_some());
+    });
     any
 }
 

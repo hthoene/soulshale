@@ -716,10 +716,11 @@ rules! {
             check_cooldown: u8 = "check-cooldown", Performance, range = [1, 64],
                 vanilla = 1, performance = 4;
             /// A hopper whose last attempt moved nothing sleeps until something it reads
-            /// changes: its own stacks or state, the blocks and containers above and in front
-            /// of it, entities in its pick-up area or where it looks for container entities,
-            /// or a plugin listening to hopper events. A sleeping hopper only counts down its
-            /// cooldown; every item still moves in the same tick as in Vanilla.
+            /// changes: its own stacks or state, the blocks above and in front of it and the
+            /// slots of containers there, items in its pick-up area, container entities where
+            /// it looks for them, or a plugin listening to hopper events. A sleeping hopper
+            /// only counts down its cooldown; every item still moves in the same tick as in
+            /// Vanilla.
             sleep: bool = "sleep", Performance, vanilla = true;
         }
         /// Server-side checks of block breaking.

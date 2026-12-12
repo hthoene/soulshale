@@ -542,7 +542,8 @@ fn song_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
             1.0,
         );
     }
-    if let Some(j) = jukebox_mut(level, pos) {
+    // The song's time is no slot: it leaves the jukebox unchanged for hoppers.
+    if let Some(BlockEntity::Jukebox(j)) = level.block_entities.get_mut_unchanged(pos) {
         j.ticks_since_song_started += 1;
     }
 }

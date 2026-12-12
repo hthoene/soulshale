@@ -284,10 +284,13 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
     let recipes = &data.recipes;
     let hooks = level.hooks_for(event::BREW);
     let start_hooks = level.hooks_for(event::BREWING_START);
-    let Some(BlockEntity::BrewingStand(stand)) = level.block_entity_mut(pos) else {
+    // The timers and the fuel uses are no slots: only a tick that changes the stacks
+    // (`contents`) counts as a change for the hoppers at the stand.
+    let Some(BlockEntity::BrewingStand(stand)) = level.block_entities.get_mut_unchanged(pos) else {
         return;
     };
     let mut changed = false;
+    let mut contents = false;
     if stand.fuel <= 0 && is_fuel(&stand.items[4]) {
         let fuel = stand.items[4].clone();
         let (uses, speed) = fuel_values(level, pos, &fuel);
@@ -309,7 +312,8 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
                 }
             }
         };
-        let Some(BlockEntity::BrewingStand(stand)) = level.block_entity_mut(pos) else {
+        let Some(BlockEntity::BrewingStand(stand)) = level.block_entities.get_mut_unchanged(pos)
+        else {
             return;
         };
         stand.fuel = uses;
@@ -317,6 +321,7 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
         stand.speed = speed;
         changed = true;
         if consume {
+            contents = true;
             stand.items[4].shrink(1);
             // The fuel's crafting remainder replaces a used-up fuel, else it drops.
             let rest = crate::recipe::crafting_remainder(fuel.item).map(|r| ItemStack::new(r, 1));
@@ -329,7 +334,7 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
             }
         }
     }
-    let Some(BlockEntity::BrewingStand(stand)) = level.block_entity_mut(pos) else {
+    let Some(BlockEntity::BrewingStand(stand)) = level.block_entities.get_mut_unchanged(pos) else {
         return;
     };
     let reagent = stand.items[3].clone();
@@ -369,6 +374,7 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
                 }
             }
             finished = true;
+            contents = true;
         } else if !brewable || reagent.item != stand.ingredient {
             stand.brew_time = 0;
         }
@@ -407,6 +413,9 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
     }
     if finished {
         level.level_event(None, BREW_FINISHED, pos, 0);
+    }
+    if contents {
+        level.block_entities.mark_changed(pos);
     }
     if changed {
         super::container::set_changed(level, pos);

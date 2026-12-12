@@ -523,13 +523,32 @@ impl Entities {
         self.sweep(KindStore::Mobs, |p| &p.mobs)
     }
 
-    /// The mobs this runner holds with their data, partition by partition: every mob outside
+    /// The mobs this runner holds that were given a path since they last had none
+    /// ([`super::part::KindPart::pathing`]), partition by partition: every such mob outside
     /// lane rounds. Only for sweeps whose effect on each mob does not depend on the others or
     /// on their order, and that cannot reach a mob beyond its reach
     /// ([`crate::mob::nav::block_shape_changed`]): the planner gives a lane every mob whose
     /// reach covers its territory.
-    pub fn held_mobs(&self) -> impl Iterator<Item = (EntityId, &MobData)> {
-        self.parts.iter().flat_map(|p| p.mobs.iter())
+    pub fn held_pathing(&self) -> impl Iterator<Item = EntityId> + '_ {
+        self.parts.iter().flat_map(|p| p.pathing.iter().copied())
+    }
+
+    /// Notes that the mob `id` was given a path ([`Self::held_pathing`]).
+    pub(crate) fn note_pathing(&mut self, id: EntityId) {
+        if let Some(loc) = self.store.loc(id)
+            && let Some(part) = self.parts.get_mut(loc.part as usize)
+        {
+            part.pathing.insert(id);
+        }
+    }
+
+    /// Forgets mobs of [`Self::held_pathing`] that are gone or have no path any more.
+    pub(crate) fn forget_pathing(&mut self, ids: &[EntityId]) {
+        for part in &mut self.parts {
+            for id in ids {
+                part.pathing.remove(id);
+            }
+        }
     }
 
     /// The mobs of all partitions with their data, mutably.

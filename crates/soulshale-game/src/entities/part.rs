@@ -1,6 +1,6 @@
 //! One partition's kind data and side state ([`KindPart`]).
 
-use soulshale_base::hash::FxHashMap;
+use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_world::entity::{Dense, EntityId, RowOrder};
 
 use soulshale_data::entity::{EntityTypeId, ids};
@@ -91,6 +91,10 @@ pub struct KindPart {
     /// `EQUIPMENT_CHANGE` last saw them (`lastEquipmentItems`, by `EquipmentSlot` ordinal):
     /// empty while no plugin listens ([`crate::mob::equipment::changed_event`]).
     pub equipment_seen: FxHashMap<EntityId, Box<[crate::item::ItemStack; 8]>>,
+    /// The mobs given a path since they last had none (`ServerLevel.navigatingMobs` narrowed
+    /// to those that can react): a block shape change looks at these only
+    /// ([`crate::mob::nav::block_shape_changed`]), which also drops those without a path.
+    pub(crate) pathing: FxHashSet<EntityId>,
 }
 
 /// Calls `$m!` with every kind store as `Variant => field`, in the order kinds are matched
@@ -235,6 +239,7 @@ impl KindPart {
             one.max_damage_cooldown.extend(p.max_damage_cooldown);
             one.registered_attributes.extend(p.registered_attributes);
             one.equipment_seen.extend(p.equipment_seen);
+            one.pathing.extend(p.pathing);
         }
         one
     }
@@ -297,6 +302,9 @@ impl KindPart {
             id,
         );
         mv(&mut self.equipment_seen, &mut to.equipment_seen, id);
+        if !self.pathing.is_empty() && self.pathing.remove(&id) {
+            to.pathing.insert(id);
+        }
     }
 
     /// Drops the side state of a removed entity.
@@ -316,6 +324,9 @@ impl KindPart {
         self.forget_player(id);
         if !self.combat.is_empty() {
             self.combat.remove(&id);
+        }
+        if !self.pathing.is_empty() {
+            self.pathing.remove(&id);
         }
     }
 

@@ -321,12 +321,25 @@ impl BlockEntities {
     }
 
     /// The block entity at `pos`, mutably, without counting as a change: only for data no
-    /// other block entity's behaviour reads (a hopper's own timing).
+    /// other block entity's behaviour reads (timers, a lid; hoppers read the slots only).
     #[inline]
     pub(crate) fn get_mut_unchanged(&mut self, pos: BlockPos) -> Option<&mut BlockEntity> {
         self.chunk_map_mut(pos.chunk())?
             .get_mut(&pos)
             .map(|e| &mut e.entity)
+    }
+
+    /// Counts the block entity at `pos` as changed ([`Self::changed`]): for tickers that
+    /// change their timers unchanged and their slots now and then.
+    #[inline]
+    pub(crate) fn mark_changed(&mut self, pos: BlockPos) {
+        if let Some(entry) = Self::map_in(&mut self.chunks, self.round.as_deref(), pos.chunk())
+            .and_then(|chunk| chunk.get_mut(&pos))
+        {
+            let counters = self.counters.get_mut();
+            counters.change_seq += 1;
+            entry.changed = counters.change_seq;
+        }
     }
 
     /// The change sequence: grows with every mutable access to a block entity and every

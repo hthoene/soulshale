@@ -229,6 +229,18 @@ const SCENARIOS: &[Scenario] = &[
         },
     },
     Scenario {
+        name: "smelters",
+        title: "Smelters: 256 furnaces fed and emptied by hoppers",
+        what: "256 burning furnaces, each with a hopper above that feeds it and a hopper below \
+               that moves its results into a shulker box: hoppers that wait at busy blocks.",
+        servers: WORLD_SERVERS,
+        headline: ("mean MSPT", "ms", Better::Lower),
+        kind: Kind::Built {
+            setup: smelters,
+            cycle: None,
+        },
+    },
+    Scenario {
         name: "tnt",
         title: "TNT: chain explosions",
         what: "A 16 × 10 × 16 block of TNT (2 560) ignited in the air every 20 s, three times.",

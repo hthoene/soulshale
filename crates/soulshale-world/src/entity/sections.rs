@@ -284,7 +284,7 @@ impl SectionIndex {
         kind: EntityTypeId,
         id: EntityId,
         aabb: Aabb,
-    ) {
+    ) -> u32 {
         let entry = self.sections.entry(section.as_long()).or_insert_with(|| {
             let ys = self.columns.entry((section.x, section.z)).or_default();
             if let Err(index) = ys.binary_search(&section.y) {
@@ -292,6 +292,7 @@ impl SectionIndex {
             }
             Section::default()
         });
+        let slot = u32::try_from(entry.all.len()).unwrap_or(u32::MAX);
         entry.all.push(id);
         entry.boxes.push(aabb);
         entry.kinds.push(kind);
@@ -307,6 +308,7 @@ impl SectionIndex {
             EntityClass::Other => entry.others.push(id),
         }
         self.count(kind, true);
+        slot
     }
 
     pub(super) fn remove(&mut self, section: SectionPos, class: EntityClass, id: EntityId) {
@@ -426,12 +428,28 @@ impl SectionIndex {
         &self.totals
     }
 
-    /// Records the new bounding box of `id` in `section`.
+    /// Records the new bounding box of `id` in `section`. `slot` is where `id` was last seen in
+    /// the section's list: used when it still holds `id`, else the list is searched (an
+    /// entity before it left) and `slot` learns the new place.
     #[inline]
-    pub(super) fn set_box(&mut self, section: SectionPos, id: EntityId, aabb: Aabb) {
-        if let Some(entry) = self.sections.get_mut(&section.as_long())
-            && let Some(index) = entry.all.iter().position(|&e| e == id)
-        {
+    pub(super) fn set_box(
+        &mut self,
+        section: SectionPos,
+        id: EntityId,
+        aabb: Aabb,
+        slot: &mut u32,
+    ) {
+        let Some(entry) = self.sections.get_mut(&section.as_long()) else {
+            return;
+        };
+        let hint = usize::try_from(*slot).unwrap_or(usize::MAX);
+        let index = if entry.all.get(hint) == Some(&id) {
+            Some(hint)
+        } else {
+            entry.all.iter().position(|&e| e == id)
+        };
+        if let Some(index) = index {
+            *slot = u32::try_from(index).unwrap_or(u32::MAX);
             entry.boxes.set(index, aabb);
         }
     }
