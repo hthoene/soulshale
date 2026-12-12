@@ -1,0 +1,304 @@
+//! The `old` leg of `cargo xtask roundtrip`: worlds made by older Minecraft releases.
+//!
+//! Each release's official server jar (from Mojang's version manifest, SHA-1 checked, cached)
+//! makes a world from `xtask/roundtrip/old-<release>.commands`. A release the server upgrades
+//! (1.20 and newer) is then loaded by the pinned Vanilla server twice (the second run is the
+//! noise baseline) and once by Soulshale, and both results are compared record by record; the
+//! newest one is also loaded by Soulshale from Spigot's layout before 26.1 (the nether and the
+//! end in `world_nether/DIM-1` and `world_the_end/DIM1`) and must give the same world. A
+//! release the server does not upgrade (before 1.20) must be refused at the start with every
+//! file of the world left as it was.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use crate::Result;
+use crate::parity_worlds::free_port;
+use crate::vanilla::{download, http_json, java_tool};
+
+use super::{Ctx, Kind, Phase, Rcon, Server, clean_env, copy_worlds, serve};
+
+/// One older release and its run folders: the world it makes, Vanilla's two loads of it and
+/// Soulshale's load, and (for the newest) Soulshale's load of the Spigot layout.
+pub(super) struct Release {
+    pub(super) version: &'static str,
+    /// Whether this server upgrades its worlds (else it must refuse them).
+    pub(super) upgraded: bool,
+    pub(super) made: &'static str,
+    pub(super) vanilla: &'static str,
+    pub(super) again: &'static str,
+    pub(super) soulshale: &'static str,
+    /// The run of the Spigot layout, for the newest release only.
+    pub(super) spigot: Option<&'static str>,
+}
+
+const fn release(
+    version: &'static str,
+    upgraded: bool,
+    runs: [&'static str; 4],
+    spigot: Option<&'static str>,
+) -> Release {
+    let [made, vanilla, again, soulshale] = runs;
+    Release {
+        version,
+        upgraded,
+        made,
+        vanilla,
+        again,
+        soulshale,
+        spigot,
+    }
+}
+
+/// The releases: before the flattening, before 1.20 (refused); before item components, before
+/// text components in NBT, and the last release before 26.1's file layout (upgraded).
+pub(super) const RELEASES: &[Release] = &[
+    release("1.12.2", false, ["o1122", "", "", "o1122x"], None),
+    release("1.16.5", false, ["o1165", "", "", "o1165x"], None),
+    release("1.19.4", false, ["o1194", "", "", "o1194x"], None),
+    release(
+        "1.20.4",
+        true,
+        ["o1204", "o1204v", "o1204w", "o1204x"],
+        None,
+    ),
+    release(
+        "1.21.4",
+        true,
+        ["o1214", "o1214v", "o1214w", "o1214x"],
+        None,
+    ),
+    release(
+        "1.21.11",
+        true,
+        ["o12111", "o12111v", "o12111w", "o12111x"],
+        Some("o12111s"),
+    ),
+];
+
+/// Runs the `old` leg: every release, each failure collected.
+pub(super) fn leg(ctx: &Ctx, root: &Path) -> Result<()> {
+    let cache = soulshale_datagen::cache::cache_root(root).join("roundtrip");
+    let mut failures = Vec::new();
+    for r in RELEASES {
+        if let Err(e) = release_runs(ctx, &cache, r) {
+            failures.push(format!("{}: {e}", r.version));
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("; "))
+    }
+}
+
+fn release_runs(ctx: &Ctx, cache: &Path, r: &Release) -> Result<()> {
+    let jar = release_jar(cache, r.version)?;
+    let commands = crate::read(
+        &ctx.root
+            .join(format!("xtask/roundtrip/old-{}.commands", r.version)),
+    )?;
+    make_world(ctx, &jar, r.made, &commands)?;
+    if !r.upgraded {
+        copy_worlds(ctx, r.made, r.soulshale)?;
+        return refused(ctx, r.made, r.soulshale);
+    }
+    for run in [r.vanilla, r.again] {
+        copy_worlds(ctx, r.made, run)?;
+        serve(ctx, Kind::Vanilla, run, Phase::Load)?;
+    }
+    copy_worlds(ctx, r.made, r.soulshale)?;
+    serve(
+        ctx,
+        Kind::Soulshale("vanilla", None),
+        r.soulshale,
+        Phase::Load,
+    )?;
+    if let Some(spigot) = r.spigot {
+        copy_worlds(ctx, r.made, spigot)?;
+        spigot_layout(&ctx.out.join(spigot))?;
+        serve(ctx, Kind::Soulshale("vanilla", None), spigot, Phase::Load)?;
+    }
+    Ok(())
+}
+
+/// Moves the nether and the end of `run/world` into Spigot's folders before 26.1, each with
+/// a copy of `level.dat` like Spigot keeps.
+fn spigot_layout(run: &Path) -> Result<()> {
+    for (dim, suffix) in [("DIM-1", "_nether"), ("DIM1", "_the_end")] {
+        let from = run.join("world").join(dim);
+        if !from.is_dir() {
+            return Err(format!("{}: missing", from.display()));
+        }
+        let side = run.join(format!("world{suffix}"));
+        std::fs::create_dir_all(&side).map_err(|e| format!("{}: {e}", side.display()))?;
+        std::fs::rename(&from, side.join(dim)).map_err(|e| format!("{}: {e}", from.display()))?;
+        std::fs::copy(run.join("world/level.dat"), side.join("level.dat"))
+            .map_err(|e| format!("{}: {e}", side.display()))?;
+    }
+    Ok(())
+}
+
+/// Soulshale must refuse the world in `run` and leave every file of it as in `made`.
+fn refused(ctx: &Ctx, made: &str, run: &str) -> Result<()> {
+    let dir = ctx.out.join(run);
+    super::prepare_soulshale(ctx, &dir, "vanilla")?;
+    crate::write(
+        &dir.join("server.properties"),
+        &format!(
+            "online-mode=false\nserver-ip=127.0.0.1\nserver-port={}\nlevel-name=world\n",
+            free_port()?
+        ),
+    )?;
+    println!("roundtrip: {run}: Soulshale must refuse the world");
+    let mut cmd = Command::new(&ctx.soulshale);
+    clean_env(&mut cmd);
+    cmd.env("SOULSHALE_EULA", "true")
+        .env("SOULSHALE_PLUGINS__OPENBUKKIT__AUTO_SETUP", "false");
+    let mut server = Server::spawn(cmd, &dir, None)?;
+    let until = Instant::now() + Duration::from_secs(300);
+    while server.pump() {
+        if Instant::now() > until {
+            let _ = server.child.kill();
+            return Err(format!(
+                "{run}: Soulshale started instead of refusing the world"
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if !server.seen_word("older than 1.20") {
+        return Err(format!(
+            "{run}: Soulshale did not refuse the world; see {}",
+            dir.join("run.log").display()
+        ));
+    }
+    for w in ["world", "world_nether", "world_the_end"] {
+        let (a, b) = (ctx.out.join(made).join(w), dir.join(w));
+        if a.is_dir() && !same_files(&a, &b)? {
+            return Err(format!("{run}: {} changed although refused", b.display()));
+        }
+    }
+    Ok(())
+}
+
+/// Whether two folders hold the same files with the same bytes.
+fn same_files(a: &Path, b: &Path) -> Result<bool> {
+    fn walk(dir: &Path, base: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) -> Result<()> {
+        let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, base, out)?;
+            } else if path.file_name().is_some_and(|n| n != "session.lock") {
+                let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                out.push((path.strip_prefix(base).unwrap_or(&path).to_owned(), bytes));
+            }
+        }
+        Ok(())
+    }
+    let (mut fa, mut fb) = (Vec::new(), Vec::new());
+    walk(a, a, &mut fa)?;
+    if b.is_dir() {
+        walk(b, b, &mut fb)?;
+    }
+    fa.sort();
+    fb.sort();
+    Ok(fa == fb)
+}
+
+/// The official server jar of `version`, from Mojang's version manifest (SHA-1 checked).
+fn release_jar(cache: &Path, version: &str) -> Result<PathBuf> {
+    let jar = cache.join(format!("vanilla-{version}.jar"));
+    let manifest = http_json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")?;
+    let url = manifest["versions"]
+        .as_array()
+        .and_then(|v| v.iter().find(|e| e["id"] == version))
+        .and_then(|e| e["url"].as_str())
+        .ok_or(format!("Minecraft {version}: not in the version manifest"))?;
+    let meta = http_json(url)?;
+    let server = &meta["downloads"]["server"];
+    let (Some(jar_url), Some(sha1)) = (server["url"].as_str(), server["sha1"].as_str()) else {
+        return Err(format!("Minecraft {version}: no server download"));
+    };
+    if !jar.exists() || sha1_file(&jar)? != sha1 {
+        println!("roundtrip: downloading the {version} server");
+        download(jar_url, &jar)?;
+        let actual = sha1_file(&jar)?;
+        if actual != sha1 {
+            return Err(format!(
+                "{}: SHA-1 {actual}, expected {sha1}",
+                jar.display()
+            ));
+        }
+    }
+    Ok(jar)
+}
+
+fn sha1_file(path: &Path) -> Result<String> {
+    use sha1::Digest as _;
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(sha1::Sha1::digest(&bytes)
+        .iter()
+        .fold(String::new(), |mut hex, b| {
+            let _ = write!(hex, "{b:02x}");
+            hex
+        }))
+}
+
+/// The old server makes its world in run folder `name` from `commands` (one per line, sent
+/// over RCON), saves and stops.
+fn make_world(ctx: &Ctx, jar: &Path, name: &str, commands: &str) -> Result<()> {
+    let dir = ctx.out.join(name);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let (port, rcon_port) = (free_port()?, free_port()?);
+    let password = format!("roundtrip{}", std::process::id());
+    crate::write(
+        &dir.join("server.properties"),
+        &format!(
+            "online-mode=false\nserver-ip=127.0.0.1\nserver-port={port}\nenable-rcon=true\n\
+             rcon.port={rcon_port}\nrcon.password={password}\nlevel-seed=461\n\
+             difficulty=hard\nview-distance=4\nsimulation-distance=4\nspawn-protection=0\n\
+             level-name=world\nenable-query=false\nmax-tick-time=-1\n"
+        ),
+    )?;
+    crate::write(&dir.join("eula.txt"), "eula=true\n")?;
+    println!(
+        "roundtrip: {name}: Minecraft {} makes the old world",
+        jar.display()
+    );
+    let mut cmd = Command::new(java_tool("java"));
+    clean_env(&mut cmd);
+    cmd.args(["-Xmx2G", "-jar"]).arg(jar).arg("nogui");
+    let mut server = Server::spawn(cmd, &dir, None)?;
+    let result = (|| -> Result<()> {
+        // Old releases start RCON only after "Done".
+        server.wait_for("RCON running on", super::RUN_LIMIT)?;
+        let mut rcon = Rcon::connect(rcon_port, &password)?;
+        let mut rlog = String::new();
+        for line in commands.lines().map(str::trim) {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            server.pump();
+            let reply = rcon.command(line)?;
+            let _ = writeln!(rlog, "> {line}\n{}", reply.trim());
+        }
+        server.pause(Duration::from_secs(3));
+        rlog.push_str(&rcon.command("save-all flush")?);
+        crate::write(&dir.join("rcon.log"), &rlog)?;
+        server.pause(Duration::from_secs(3));
+        let _ = rcon.command("stop");
+        Ok(())
+    })();
+    let until = Instant::now() + Duration::from_secs(120);
+    while server.pump() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if server.pump() {
+        let _ = server.child.kill();
+        let _ = server.child.wait();
+    }
+    result.map_err(|e| format!("{name}: {e}; see {}", dir.join("run.log").display()))
+}

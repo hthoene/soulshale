@@ -123,3 +123,64 @@ s0x-s0xs value players/data/<uuid>.dat/Pos[]
 # Motion and onGround of the player who joins for a few seconds.
 * value players/data/<uuid>.dat/Motion[]
 * value players/data/<uuid>.dat/OnGround
+
+# --- Old worlds upgraded (old) -----------------------------------------------------------------
+# Soulshale upgrades chunk, entity and POI records of older versions on every read and saves
+# them when they change; Vanilla saves every upgraded chunk it loaded at once, so the stored
+# records differ in format. Which records exist stays compared (#1049).
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x * dimensions/*/region/r.mca@/*
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x * dimensions/*/entities/r.mca@/*
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x * dimensions/*/poi/r.mca@/*
+# Saved data is written in the version that saves it: Vanilla keeps the upgraded file of 4772
+# until it changes, Soulshale writes weather and clocks on each save and the upgraded files at
+# once. Vanilla 26.4 leaves out fields at their default value (boss bar flags, objective
+# criteria and render type, team options), Soulshale keeps them as stored; both read alike.
+# Vanilla's kept clock file still has `paused`, Soulshale's has the End clock Vanilla adds
+# once it writes the file; Vanilla writes an empty stopwatch file.
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x value *data/minecraft/*.dat/DataVersion
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only B data/minecraft/custom_boss_events.dat/data/*/*
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only B data/minecraft/scoreboard.dat/data/Objectives[]/*
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only B data/minecraft/scoreboard.dat/data/Teams[]/*
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only A data/minecraft/world_clocks.dat/data/*/paused
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only B data/minecraft/world_clocks.dat/data/minecraft:the_end
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x file only A data/minecraft/stopwatches.dat
+# The first start upgrades the spawn area of the old world on the server thread (#1049).
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x,o12111x-o12111s log WARN Server thread has been busy for *
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x,o12111x-o12111s log WARN The server has not responded for *
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x log WARN Can't keep up! Is the server overloaded? Running *
+# Vanilla keeps the moved raids file as it was stored until it changes (read with the renames
+# of 4309); Soulshale writes it upgraded. Vanilla leaves out ticks_left:0 of forced tickets.
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only A */data/minecraft/raids.dat/data/NextAvailableID
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only A */data/minecraft/raids.dat/data/Raids
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only A */data/minecraft/raids.dat/data/Tick
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only B */data/minecraft/raids.dat/data/next_id
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only B */data/minecraft/raids.dat/data/raids
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only B */data/minecraft/raids.dat/data/tick
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only B */data/minecraft/chunk_tickets.dat/data/tickets[]/ticks_left
+# Scores are listed in hash order.
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x value data/minecraft/scoreboard.dat/data/PlayerScores[]/*
+# The test player joins these worlds for the first time: Soulshale does not unlock the crafting
+# table recipe, count the play statistics of the frozen ticks or write the default brain,
+# Invulnerable and Fire:-20 (#1052).
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only A players/advancements/<uuid>.json/*
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only A players/stats/<uuid>.json/stats/minecraft:custom/*
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x * players/data/<uuid>.dat/recipeBook/*
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only A players/data/<uuid>.dat/Brain
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only A players/data/<uuid>.dat/Invulnerable
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x value players/data/<uuid>.dat/Fire
+# The joining player's spawn spot is spread at random.
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x,o12111x-o12111s value players/data/<uuid>.dat/Pos[]
+# Both are Soulshale runs: their join times differ. Spigot's layout keeps level.dat in the
+# dimension folders it moves the dimensions out of.
+o12111x-o12111s value players/data/<uuid>.dat/Paper/*
+o12111x-o12111s value players/data/<uuid>.dat/bukkit/*
+o12111x-o12111s file only B level.dat
+
+# --- Data of mods and other servers (mod) -------------------------------------------------------
+# Lost on load, like in Vanilla or worse (#1050): unknown root fields of entities and block
+# entities, a block entity without its block, unknown items, unknown biomes (Vanilla: plains).
+m0-m0x only A */Entities[U]/neoforge:attachments
+m0-m0x only A */region/r.mca@/block_entities[P]
+m0-m0x only A */region/r.mca@/block_entities[P]/neoforge:attachments
+m0-m0x value */region/r.mca@/sections[]/biomes
+m0-m0x * players/data/<uuid>.dat/Inventory*
