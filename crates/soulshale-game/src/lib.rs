@@ -41,6 +41,7 @@ pub mod inventory;
 pub mod inventory_events;
 pub mod item;
 pub mod item_entity;
+pub mod item_name;
 pub mod item_nbt;
 pub mod item_obfuscation;
 pub mod lanes;

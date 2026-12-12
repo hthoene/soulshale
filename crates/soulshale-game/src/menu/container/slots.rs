@@ -294,11 +294,10 @@ impl MenuSlots for ContainerView<'_> {
         match (self.menu.kind, i) {
             (MenuKind::Merchant, 2) => self.merchant_take_result(taken),
             (MenuKind::BrewingStand, 0..=2) => {
-                // `PotionSlot.onTake`: `BREWED_POTION` with the potion contents.
-                if taken
-                    .component(soulshale_protocol::components::ids::POTION_CONTENTS)
-                    .is_some()
-                {
+                // `PotionSlot.onTake`: `BREWED_POTION` with the potion contents (also the
+                // item's default ones).
+                let contents = soulshale_protocol::components::ids::POTION_CONTENTS;
+                if crate::item_nbt::effective_component(taken, contents).is_some() {
                     let potion = crate::recipe::potion_of(taken)
                         .and_then(|p| soulshale_data::registry::POTION.name(p))
                         .map(str::to_owned);
@@ -599,6 +598,8 @@ impl ContainerView<'_> {
         if !moved {
             return ItemStack::EMPTY;
         }
-        super::super::finish_quick_move(self, index, stack, original, ctx, drops)
+        // `slot.onTake(player, clicked)`: the potion slots see the whole stack taken.
+        let taken = super::super::Taken::Original;
+        super::super::finish_quick_move_taking(self, index, stack, original, taken, ctx, drops)
     }
 }

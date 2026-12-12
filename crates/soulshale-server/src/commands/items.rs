@@ -11,17 +11,16 @@ use soulshale_command::error::CommandError;
 
 use soulshale_command::{Arg as ErrArg, Args, GameValue, ItemArg};
 use soulshale_data::entity::ids as entity_ids;
-use soulshale_data::item::{ItemId, Rarity};
-use soulshale_data::registry::{BLOCK, DATA_COMPONENT_TYPE, ITEM};
+use soulshale_data::registry::{DATA_COMPONENT_TYPE, ITEM};
 use soulshale_game::entities::Entities;
 use soulshale_game::item::{self, ItemStack};
 use soulshale_game::level::Level;
 use soulshale_nbt::{Compound, Tag};
-use soulshale_protocol::codec::{DecodeLimited as _, Encode as _, Reader, write_varint};
+use soulshale_protocol::codec::{Encode as _, write_varint};
 use soulshale_protocol::components::ids as component_ids;
 use soulshale_protocol::components_nbt;
 use soulshale_protocol::item::InstalledRegistries;
-use soulshale_protocol::text::{Arg, Color, Component, HoverEvent, NamedColor, OpaqueNbt};
+use soulshale_protocol::text::{Arg, Component, OpaqueNbt};
 use soulshale_world::entity::EntityId;
 
 use super::Env;
@@ -110,64 +109,16 @@ pub(crate) fn sync_inventory(entities: &mut Entities, id: EntityId) {
 // --- Item stacks ------------------------------------------------------------------------------
 
 /// The translation key of an item's default name (`Item.getDescriptionId`).
-pub(crate) fn item_name_key(item: u16) -> String {
-    let info = ItemId(item).info();
-    let path = info.name.rsplit(':').next().unwrap_or("");
-    let block_named = (info.block != u16::MAX && BLOCK.name(info.block) == Some(info.name))
-        && !matches!(info.name, "minecraft:resin_clump" | "minecraft:nether_wart")
-        || info.name == "minecraft:air";
-    if block_named {
-        format!("block.minecraft.{path}")
-    } else {
-        format!("item.minecraft.{path}")
-    }
-}
-
-/// `ItemStack.getHoverName`: the custom name or the item's name.
-fn hover_name(stack: &ItemStack) -> (Component, bool) {
-    if let Some(bytes) = stack.component(component_ids::CUSTOM_NAME)
-        && let Ok(name) = Component::decode_limited(&mut Reader::new(bytes), bytes.len())
-    {
-        return (name, true);
-    }
-    (
-        Component::translatable(item_name_key(stack.item), vec![]),
-        false,
-    )
-}
-
-/// `ItemStack.getRarity`: enchanted items are one step rarer.
-fn rarity_color(stack: &ItemStack) -> NamedColor {
-    let enchanted = !item::enchantments(stack).is_empty();
-    match (ItemId(stack.item).info().rarity, enchanted) {
-        (Rarity::Common, false) => NamedColor::White,
-        (Rarity::Uncommon, false) => NamedColor::Yellow,
-        (Rarity::Common | Rarity::Uncommon | Rarity::Rare, true) | (Rarity::Rare, false) => {
-            NamedColor::Aqua
-        }
-        (Rarity::Epic, _) => NamedColor::LightPurple,
-    }
-}
+pub(crate) use soulshale_game::item_name::description_id as item_name_key;
+pub(crate) use soulshale_game::item_name::hover_name;
 
 /// `ItemStack.getDisplayName`: the name in brackets in the rarity colour, showing the item on
 /// hover; `components` is the component patch as NBT when known.
 pub(crate) fn item_display(stack: &ItemStack, components: Option<&Compound>) -> Component {
-    let (name, custom) = hover_name(stack);
-    let mut name = Component::empty().append(name);
-    if custom {
-        name = name.italic(true);
-    }
-    let mut out = Component::translatable("chat.square_brackets", vec![name]);
-    if !stack.is_empty() {
-        out = out
-            .color(Color::Named(rarity_color(stack)))
-            .hover(HoverEvent::ShowItem {
-                id: ITEM.name(stack.item).unwrap_or("minecraft:air").to_owned(),
-                count: stack.count,
-                components: components.map(|c| OpaqueNbt(Tag::Compound(c.clone()))),
-            });
-    }
-    out
+    soulshale_game::item_name::display_name(
+        stack,
+        components.map(|c| OpaqueNbt(Tag::Compound(c.clone()))),
+    )
 }
 
 fn qualify(id: &str) -> String {

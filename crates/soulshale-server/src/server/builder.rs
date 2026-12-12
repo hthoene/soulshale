@@ -1057,8 +1057,14 @@ fn start_net(
             n => usize::from(n),
         },
         budget.thread_release().is_some().then(|| {
-            let budget = Arc::clone(budget);
-            soulshale_net::IdleHook(Arc::new(move || budget.release_thread_memory()))
+            // Weak: the budget keeps the network's idle waker (a runtime handle), so a strong
+            // reference from the runtime's park hook would keep both alive after the server.
+            let budget = Arc::downgrade(budget);
+            soulshale_net::IdleHook(Arc::new(move || {
+                if let Some(budget) = budget.upgrade() {
+                    budget.release_thread_memory();
+                }
+            }))
         }),
         // One core: the writers frame and compress after the tick, not in the middle of it.
         budget.scarce().then(Arc::default),

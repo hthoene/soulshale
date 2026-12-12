@@ -286,7 +286,8 @@ impl Connection {
         });
     }
 
-    /// `handleSetBeaconPacket`: the powers of the open beacon menu.
+    /// `handleSetBeaconPacket`: the powers of the open beacon menu; powers the beacon cannot
+    /// give or a missing payment kick the player.
     #[allow(
         clippy::unused_self,
         reason = "Vanilla instance method, kept as a method of its type like in Java"
@@ -296,31 +297,40 @@ impl Connection {
         primary: Option<i32>,
         secondary: Option<i32>,
         play: &mut PlayContext<'_>,
-    ) {
+    ) -> Result<(), Kick> {
         let actor = play.actor;
         let PlayContext {
             level, inventory, ..
         } = play;
         let Some(level) = level.level_mut() else {
-            return;
+            return Ok(());
         };
         if inventory
             .container
             .as_ref()
             .is_none_or(|m| m.kind != crate::menu::container::MenuKind::Beacon)
         {
-            return;
+            return Ok(());
         }
         let in_range = |pos| actor.within_block_range(pos, 4.0);
         if !crate::menu::container::still_valid(inventory, level, actor.entity, &in_range, &|b| {
             actor.within_entity_range(b, 4.0)
         }) {
             log::debug!("A player interacted with an invalid menu");
-            return;
+            return Ok(());
         }
-        crate::menu::container::with_view(inventory, level, actor.pos, None, None, |view| {
-            view.update_beacon(primary, secondary);
-        });
+        let updated =
+            crate::menu::container::with_view(inventory, level, actor.pos, None, None, |view| {
+                view.update_beacon(primary, secondary)
+            });
+        if updated == Some(false) {
+            log::warn!("A player tried to set invalid beacon effects");
+            return Err(Kick(Box::new(Component::translatable(
+                "multiplayer.disconnect.generic",
+                vec![],
+            ))));
+        }
+        Ok(())
     }
 
     /// `handleSelectTrade`: the offer picked in the open merchant menu.

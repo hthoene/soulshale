@@ -944,7 +944,7 @@ impl Connection {
             }
             ServerboundPlay::RenameItem(p) => self.rename_item(&p.name, play),
             ServerboundPlay::SelectTrade(p) => self.select_trade(p.item, play),
-            ServerboundPlay::SetBeacon(p) => self.set_beacon(p.primary, p.secondary, play),
+            ServerboundPlay::SetBeacon(p) => self.set_beacon(p.primary, p.secondary, play)?,
             ServerboundPlay::ContainerSlotStateChanged(p) => {
                 self.container_slot_state(p.slot_id, p.container_id, p.new_state, play);
             }

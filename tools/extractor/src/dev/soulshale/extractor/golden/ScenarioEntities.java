@@ -109,6 +109,13 @@ final class ScenarioEntities {
   /** Also records the sound and hand swing packets ({@code "client_effects"}). */
   boolean clientEffects;
 
+  /** Also records the recipe book packets ({@code "client_recipes"}). */
+  boolean clientRecipes;
+
+  private static final java.util.Set<String> RECIPE_PACKETS =
+      java.util.Set.of(
+          "recipe_book_add", "recipe_book_remove", "recipe_book_settings", "place_ghost_recipe");
+
   /** Also records the particle and block event packets ({@code "client_particles"}). */
   boolean clientParticles;
 
@@ -686,6 +693,7 @@ final class ScenarioEntities {
             && !(clientAttributes && path.equals("update_attributes"))
             && !(clientCombat && COMBAT_PACKETS.contains(path))
             && !(clientEffects && EFFECT_PACKETS.contains(path))
+            && !(clientRecipes && RECIPE_PACKETS.contains(path))
             && !(clientParticles && PARTICLE_PACKETS.contains(path))
             && !(clientWaypoints && path.equals("waypoint"))) {
           continue;

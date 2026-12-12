@@ -246,18 +246,25 @@ pub(crate) fn preload_snapshot(
     Ok(())
 }
 
+/// The Vanilla data pack, extracted into `$SOULSHALE_CACHE` (default
+/// `<workspace>/target/vanilla-cache`) from the pinned server jar (`$SOULSHALE_SERVER_JAR` for
+/// an offline copy) on first use.
+pub(crate) fn vanilla_pack() -> Result<PathBuf, String> {
+    let cache = std::env::var_os("SOULSHALE_CACHE").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla-cache"),
+        PathBuf::from,
+    );
+    let jar = std::env::var_os("SOULSHALE_SERVER_JAR").map(PathBuf::from);
+    soulshale_datapack::vanilla::ensure_vanilla_pack(&cache, jar.as_deref())
+        .map_err(|e| format!("{e} (set SOULSHALE_SERVER_JAR for an offline copy)"))
+}
+
 /// Installs the chunk facts and the block tags behaviour reads from the Vanilla data pack
 /// (extracted into `$SOULSHALE_CACHE`, default `<workspace>/target/vanilla-cache`), once.
 pub(crate) fn install() {
     static DONE: OnceLock<()> = OnceLock::new();
     DONE.get_or_init(|| {
-        let cache = std::env::var_os("SOULSHALE_CACHE").map_or_else(
-            || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla-cache"),
-            PathBuf::from,
-        );
-        let jar = std::env::var_os("SOULSHALE_SERVER_JAR").map(PathBuf::from);
-        let pack = soulshale_datapack::vanilla::ensure_vanilla_pack(&cache, jar.as_deref())
-            .expect("Vanilla data pack (set SOULSHALE_SERVER_JAR for an offline copy)");
+        let pack = vanilla_pack().expect("Vanilla data pack");
         let packs = soulshale_datapack::load(&[pack.as_path()]).expect("load Vanilla data pack");
         // The heightmap tags and the biome count, as the server installs them.
         let tag = |name: &str| {

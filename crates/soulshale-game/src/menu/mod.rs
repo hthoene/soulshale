@@ -485,6 +485,28 @@ pub fn finish_quick_move<S: MenuSlots + ?Sized>(
     ctx: ClickContext,
     drops: &mut Vec<Drop>,
 ) -> ItemStack {
+    finish_quick_move_taking(s, slot, stack, original, Taken::Rest, ctx, drops)
+}
+
+/// What `slot.onTake` of a `quickMoveStack` gets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Taken {
+    /// The stack the slot keeps (`slot.onTake(player, stack)`, most menus).
+    Rest,
+    /// The slot's stack before the move (`slot.onTake(player, clicked)`, the brewing stand).
+    Original,
+}
+
+/// [`finish_quick_move`] whose `onTake` gets `taken`.
+pub fn finish_quick_move_taking<S: MenuSlots + ?Sized>(
+    s: &mut S,
+    slot: usize,
+    stack: ItemStack,
+    original: &ItemStack,
+    taken: Taken,
+    ctx: ClickContext,
+    drops: &mut Vec<Drop>,
+) -> ItemStack {
     let same_count = stack.count == original.count;
     if stack.is_empty() {
         set_by_player(s, slot, ItemStack::EMPTY);
@@ -498,7 +520,10 @@ pub fn finish_quick_move<S: MenuSlots + ?Sized>(
     if same_count {
         return ItemStack::EMPTY;
     }
-    let mut taken = stack;
+    let mut taken = match taken {
+        Taken::Rest => stack,
+        Taken::Original => original.clone(),
+    };
     s.on_take(slot, &mut taken, ctx, drops);
     original.clone()
 }

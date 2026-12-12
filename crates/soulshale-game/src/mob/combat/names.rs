@@ -87,43 +87,13 @@ pub fn attacker_name(ents: &Entities, env: &Env<'_>, id: EntityId) -> Option<Att
     })
 }
 
-/// `ItemStack.getDisplayName` of a stack with a custom name: the italic name in brackets in
-/// the rarity colour, showing the item on hover.
+/// `ItemStack.getDisplayName` of a stack with a custom name (death messages name only those).
 pub(crate) fn custom_named_item(stack: &crate::item::ItemStack) -> Option<Component> {
-    use soulshale_data::item::Rarity;
-    use soulshale_protocol::codec::DecodeLimited as _;
-    use soulshale_protocol::text::{Color, NamedColor};
-    if stack.is_empty() {
-        return None;
-    }
-    let bytes = stack.component(soulshale_protocol::components::ids::CUSTOM_NAME)?;
-    let name = Component::decode_limited(
-        &mut soulshale_protocol::codec::Reader::new(bytes),
-        bytes.len(),
-    )
-    .ok()?;
-    let enchanted = !crate::item::enchantments(stack).is_empty();
-    let color = match (crate::item::item_id(stack).info().rarity, enchanted) {
-        (Rarity::Common, false) => NamedColor::White,
-        (Rarity::Uncommon, false) => NamedColor::Yellow,
-        (Rarity::Common | Rarity::Uncommon | Rarity::Rare, true) | (Rarity::Rare, false) => {
-            NamedColor::Aqua
-        }
-        (Rarity::Epic, _) => NamedColor::LightPurple,
-    };
-    let name = Component::empty().append(name).italic(true);
-    Some(
-        Component::translatable("chat.square_brackets", vec![name])
-            .color(Color::Named(color))
-            .hover(HoverEvent::ShowItem {
-                id: soulshale_data::registry::ITEM
-                    .name(stack.item)
-                    .unwrap_or("minecraft:air")
-                    .to_owned(),
-                count: stack.count,
-                components: None,
-            }),
-    )
+    (!stack.is_empty()
+        && stack
+            .component(soulshale_protocol::components::ids::CUSTOM_NAME)
+            .is_some())
+    .then(|| crate::item_name::display_name(stack, None))
 }
 
 /// The names of a damage source's entities for the death message of a player.
