@@ -32,10 +32,18 @@ thread_local! {
 
 /// Runs a host function: catches a panic and records the error of a failure.
 pub(crate) fn run(f: impl FnOnce() -> Result<()>) -> Status {
-    let result = panic::catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
-        log::error!("A host function panicked; the call failed");
-        Err(Error::new(status::PANICKED, "the host function panicked"))
-    });
+    let result = if crate::hang_report::reporting() {
+        // The threads the call may wait for may be the hanging ones.
+        Err(Error::new(
+            status::WRONG_OWNER,
+            "host functions are refused in a hang report",
+        ))
+    } else {
+        panic::catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
+            log::error!("A host function panicked; the call failed");
+            Err(Error::new(status::PANICKED, "the host function panicked"))
+        })
+    };
     match result {
         Ok(()) => {
             // `last_error` answers for the last call: NOT_FOUND after a success.

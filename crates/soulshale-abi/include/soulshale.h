@@ -304,6 +304,7 @@ typedef struct SoulGeneratorSpec SoulGeneratorSpec;
 typedef struct SoulPopulatorSpec SoulPopulatorSpec;
 typedef struct SoulHostedPlugin SoulHostedPlugin;
 typedef struct SoulChildPlugin SoulChildPlugin;
+typedef struct SoulHangReport SoulHangReport;
 typedef struct SoulBedrockPlayer SoulBedrockPlayer;
 typedef struct SoulLootParams SoulLootParams;
 typedef struct SoulRaidInfo SoulRaidInfo;
@@ -731,6 +732,12 @@ typedef SoulStatus (*SoulPopulateFn)(void *user, const SoulGenWorld *world, Soul
  * A permission provider: writes one of `commands::permission` to `out`.
  */
 typedef SoulStatus (*SoulPermissionFn)(void *user, SoulUuid player, SoulStr node, uint32_t *out);
+
+/**
+ * Since 1.2. Writes a plugin's report about a hang into `sink` (see
+ * `set_hang_report`).
+ */
+typedef void (*SoulHangReportFn)(void *user, const SoulByteSink *sink);
 
 /**
  * A block transformer: the block `current` (the structure's, or what an earlier
@@ -9294,6 +9301,28 @@ struct SoulChildPlugin {
 };
 
 /**
+ * Since 1.2. What a plugin tells when the server hangs (`set_hang_report`).
+ */
+struct SoulHangReport {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Writes the report as UTF-8 text into the sink.
+     */
+    SoulHangReportFn write;
+    /**
+     * Frees `user` when the report is replaced, cleared or the plugin removed.
+     */
+    SoulDropFn drop;
+    /**
+     * Passed to `write` and `drop`.
+     */
+    void *user;
+};
+
+/**
  * What the Bedrock frontend knows about a player (`player`).
  */
 struct SoulBedrockPlayer {
@@ -11828,7 +11857,7 @@ struct SoulSlots {
 /* Tier: extension. */
 #define SOUL_HOSTING_NAME "soulshale.hosting"
 #define SOUL_HOSTING_MAJOR 1
-#define SOUL_HOSTING_MINOR 1
+#define SOUL_HOSTING_MINOR 2
 struct SoulHosting {
     uint32_t size;
     uint16_t major;
@@ -11870,6 +11899,20 @@ struct SoulHosting {
      * Since 1.1. Changes the state of a child (`child_state`).
      */
     SoulStatus (*set_child_state)(SoulPluginId plugin, SoulPluginId child, uint32_t state);
+    /**
+     * Since 1.2. Sets the plugin's hang report, which replaces its earlier one (whose
+     * `drop` runs); null clears it. From any thread. When the server stops responding, the
+     * watchdog asks every report on a thread of its own at each early warning and at the
+     * hard limit (`max-tick-time`) and logs the text (also into the crash details at the
+     * hard limit): e.g. the thread dump of a runtime the plugin hosts.
+     *
+     * `write` runs while the server's threads may hang with locks held: it may only write
+     * into `sink`, which is valid during the call; every host function called from it
+     * fails with `status::WRONG_OWNER`. The host waits at most 3 seconds for all reports
+     * and keeps the first MiB of each; a report still running when the next is due is not
+     * asked again meanwhile. `drop` may run on any thread, after the last `write` returned.
+     */
+    SoulStatus (*set_hang_report)(SoulPluginId plugin, const SoulHangReport *report);
 };
 
 /**

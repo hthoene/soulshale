@@ -88,8 +88,11 @@ struct Running {
 impl Inner {
     /// Drops what a restarted plugin registered; its generators and populators stay.
     fn drop_registrations(&self, local: u32) {
-        if let (Some(server), Some(plugin)) = (self.server(), self.plugin(local)) {
-            server.plugin_disabled(plugin.id());
+        if let Some(plugin) = self.plugin(local) {
+            crate::hang_report::remove_plugin(plugin.abi_id);
+            if let Some(server) = self.server() {
+                server.plugin_disabled(plugin.id());
+            }
         }
         self.events.remove_plugin(self, local);
         self.packets.remove(local, None);

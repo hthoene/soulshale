@@ -187,5 +187,7 @@ impl Inner {
         self.commands.drop_plugin(child.local);
         self.commands.request_rebuild();
         child.removed.store(true, Ordering::Release);
+        // Again after the flag: a report set meanwhile got in before `set` saw it.
+        crate::hang_report::remove_plugin(child.abi_id);
     }
 }

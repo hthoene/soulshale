@@ -4,7 +4,11 @@
 use super::prelude::*;
 
 decl! {
-    types {}
+    types {
+        /// Since 1.2. Writes a plugin's report about a hang into `sink` (see
+        /// `set_hang_report`).
+        pub type HangReportFn = unsafe extern "C" fn(user: *mut c_void, sink: *const ByteSink);
+    }
     consts {
         /// Limits of hosting.
         pub mod hosting_limits: u32 {
@@ -69,6 +73,17 @@ decl! {
             /// The SHA-256 of its code as lowercase hex, for crash reports; may be empty.
             pub sha256: Str,
         }
+        /// Since 1.2. What a plugin tells when the server hangs (`set_hang_report`).
+        pub struct HangReport {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Writes the report as UTF-8 text into the sink.
+            pub write: HangReportFn,
+            /// Frees `user` when the report is replaced, cleared or the plugin removed.
+            pub drop: Option<DropFn>,
+            /// Passed to `write` and `drop`.
+            pub user: *mut c_void,
+        }
     }
 }
 
@@ -81,7 +96,7 @@ interface! {
     /// its id) and drops what it registered when it is removed. The hosting plugin calls into
     /// the host with the child's id and passes the contexts the host hands to the child's
     /// callbacks; it runs the child's lifecycle itself.
-    pub interface Hosting = "soulshale.hosting" (1, 1), export soulshale_hosting {
+    pub interface Hosting = "soulshale.hosting" (1, 2), export soulshale_hosting {
         /// Replaces the plugins this plugin hosts (at most
         /// [`hosting_limits::MAX_HOSTED_PLUGINS`]; none clears them), from any thread. On
         /// [`status::INVALID_ARGUMENT`] (bad UTF-8, too long, too many) the previous list stays.
@@ -107,6 +122,18 @@ interface! {
         fn remove_child(plugin: PluginId, child: PluginId) [host];
         /// Since 1.1. Changes the state of a child ([`child_state`]).
         fn set_child_state(plugin: PluginId, child: PluginId, state: u32) [host];
+        /// Since 1.2. Sets the plugin's hang report, which replaces its earlier one (whose
+        /// `drop` runs); null clears it. From any thread. When the server stops responding, the
+        /// watchdog asks every report on a thread of its own at each early warning and at the
+        /// hard limit (`max-tick-time`) and logs the text (also into the crash details at the
+        /// hard limit): e.g. the thread dump of a runtime the plugin hosts.
+        ///
+        /// `write` runs while the server's threads may hang with locks held: it may only write
+        /// into `sink`, which is valid during the call; every host function called from it
+        /// fails with [`status::WRONG_OWNER`]. The host waits at most 3 seconds for all reports
+        /// and keeps the first MiB of each; a report still running when the next is due is not
+        /// asked again meanwhile. `drop` may run on any thread, after the last `write` returned.
+        fn set_hang_report(plugin: PluginId, report: Opt<HangReport>) [host];
     }
 }
 
