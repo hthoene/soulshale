@@ -198,10 +198,7 @@ impl GameSystems {
             advancements: CheckedRwLock::new("systems.advancements", None),
             advancement_roots: CheckedRwLock::new("systems.advancement_roots", Vec::new()),
             advancements_loading: CheckedMutex::new("systems.advancements_loading", false),
-            plugin_advancements: CheckedMutex::new(
-                "systems.plugin_advancements",
-                Default::default(),
-            ),
+            plugin_advancements: CheckedMutex::new("systems.plugin_advancements", BTreeMap::new()),
             post_reload: AtomicBool::new(false),
             function_level,
             level_dir,
