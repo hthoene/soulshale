@@ -207,7 +207,10 @@ fn install_handlers() {
     #[cfg(unix)]
     signals::install();
     #[cfg(windows)]
-    exceptions::install();
+    {
+        exceptions::install();
+        crate::stack_growth::install();
+    }
 }
 
 /// The line of a fatal crash, built without the heap inside a signal or exception handler.
