@@ -11,7 +11,9 @@ decl! {
         pub mod set_mode: u32 {
             /// Vanilla's `setBlock` with neighbour and shape updates.
             UPDATE = 0,
-            /// Without neighbour and shape updates (no physics); clients still see the change.
+            /// Without physics (Paper API semantics of `Block.setType(type, false)`): no
+            /// neighbour or shape updates and no `onPlace` of the new block (a sponge does not
+            /// absorb, TNT does not prime, fluids do not flow); clients still see the change.
             NO_PHYSICS = 1,
             /// Since 1.8. A bit for `UPDATE` or `NO_PHYSICS`: a block entity the change removes
             /// goes without its side effects (Vanilla's `UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS`),
