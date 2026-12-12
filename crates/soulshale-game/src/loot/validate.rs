@@ -281,10 +281,18 @@ impl Validator<'_> {
     }
 
     fn entry(&mut self, e: &Entry) {
-        if self.can_pass(e.condition.as_deref())
-            && let Some(m) = &e.modifier
-        {
-            self.func(m);
+        let can_pass = self.can_pass(e.condition.as_deref());
+        if let Some(m) = &e.modifier {
+            // `UniformContainerBase.validate` (every entry but the composites) validates its
+            // modifier again after the conditional `LootPoolEntryContainer` part, so a leaf
+            // entry's modifier counts even behind a condition that can never pass.
+            let composite = matches!(
+                e.kind,
+                EntryKind::Alternatives(_) | EntryKind::Sequence(_) | EntryKind::Group(_)
+            );
+            if can_pass || !composite {
+                self.func(m);
+            }
         }
         match &e.kind {
             EntryKind::Tables { tables, .. } => {

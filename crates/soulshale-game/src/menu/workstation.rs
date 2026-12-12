@@ -137,29 +137,9 @@ fn set_repair_cost(stack: &mut ItemStack, cost: i32) {
     }
 }
 
-/// `getHoverName().getString()` with the server's language: the custom name, a written book's
-/// title, else the item's `item_name`.
+/// `getHoverName().getString()` with the server's language.
 fn hover_name(stack: &ItemStack) -> String {
-    use soulshale_protocol::codec::{DecodeLimited, Reader};
-    let decode = |bytes: &[u8]| {
-        Component::decode_limited(&mut Reader::new(bytes), 2_097_152)
-            .ok()
-            .map(|c| c.to_string_in(&crate::player::language::translate))
-    };
-    if let Some(name) = stack.component(components::CUSTOM_NAME).and_then(decode) {
-        return name;
-    }
-    // `WrittenBookContent.title().raw()` (a `Filterable<String>`: the raw text first).
-    if let Some(bytes) =
-        crate::item_nbt::effective_component(stack, components::WRITTEN_BOOK_CONTENT)
-        && let Ok(title) = Reader::new(&bytes).string(32767)
-        && !title.trim().is_empty()
-    {
-        return title.to_owned();
-    }
-    crate::item_nbt::effective_component(stack, components::ITEM_NAME)
-        .and_then(|bytes| decode(&bytes))
-        .unwrap_or_default()
+    crate::item_name::hover_name(stack).to_string_in(&crate::player::language::translate)
 }
 
 fn set_custom_name(stack: &mut ItemStack, name: Option<&str>) {

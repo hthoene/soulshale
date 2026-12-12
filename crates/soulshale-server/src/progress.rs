@@ -620,9 +620,12 @@ fn inventory_checks(player: &mut PlayerData, events: Option<PlayerHooks<'_>>) {
             let stat = Stat::of(StatType::Crafted, crafted.stack.item);
             player.stats.award(stat, crafted.stack.count);
         }
+        // `awardUsedRecipes`: `recipe_crafted`, then the recipe unlocked (special ones stay
+        // out of the book).
         if let Some(recipe) = crafted.recipe {
-            let event = Event::RecipeCrafted(recipe, crafted.ingredients);
+            let event = Event::RecipeCrafted(recipe.clone(), crafted.ingredients);
             player.advancements.trigger(event);
+            player.unlock_recipes(events, &[recipe.as_str()]);
         }
     }
     player

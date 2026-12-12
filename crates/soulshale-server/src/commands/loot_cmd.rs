@@ -793,9 +793,12 @@ pub(crate) fn run(
 }
 
 /// [`items::sync_inventory`] without the container listener: the slots only (`Inventory.add` of
-/// `/loot give`, which leaves `inventory_changed` to the player's next tick like Vanilla).
+/// `/loot give`, which leaves `inventory_changed` to the player's next tick like Vanilla). With
+/// a container open, the open menu's broadcast in the player's tick sends the change.
 fn send_inventory(entities: &mut soulshale_game::entities::Entities, id: EntityId) {
-    if let Some(player) = entities.player_mut(id) {
+    if let Some(player) = entities.player_mut(id)
+        && player.inventory.container.is_none()
+    {
         let sink = std::sync::Arc::clone(&player.connection.sink);
         player.inventory.broadcast_changes(sink.as_ref());
     }

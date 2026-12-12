@@ -347,7 +347,7 @@ pub(crate) fn enchant(
             if single {
                 return Err(error(
                     "commands.enchant.failed.incompatible",
-                    vec![ErrArg::Str(hover_name(stack).0.plain())],
+                    vec![ErrArg::Str(hover_name(stack).plain())],
                 ));
             }
             continue;

@@ -677,10 +677,7 @@ pub fn try_start(t: &mut Tick<'_, '_>, node: u16, now: i64) -> bool {
             }
         }
         Shape::Idle => {
-            let d = n.min_duration
-                + t.env
-                    .random
-                    .next_int_bounded(n.max_duration + 1 - n.min_duration);
+            let d = start_duration(t, &n);
             set_status(t, node, Status::Running);
             write(t, node, |x| x.end = now + i64::from(d));
             true
@@ -698,10 +695,7 @@ pub fn try_start(t: &mut Tick<'_, '_>, node: u16, now: i64) -> bool {
                 write(t, node, |x| x.behavior = b);
                 return false;
             }
-            let d = n.min_duration
-                + t.env
-                    .random
-                    .next_int_bounded(n.max_duration + 1 - n.min_duration);
+            let d = start_duration(t, &n);
             set_status(t, node, Status::Running);
             write(t, node, |x| x.end = now + i64::from(d));
             start(t, &mut b, now);
@@ -1165,3 +1159,11 @@ pub fn same_variant(a: &Behavior, b: &Behavior) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+/// `Behavior.tryStart`'s duration: `minDuration + nextInt(maxDuration + 1 - minDuration)` in
+/// Java's wrapping `int` arithmetic: an `Integer.MAX_VALUE` maximum must not overflow.
+fn start_duration(t: &mut Tick<'_, '_>, n: &super::Node) -> i32 {
+    let bound = n.max_duration.wrapping_add(1).wrapping_sub(n.min_duration);
+    n.min_duration
+        .wrapping_add(t.env.random.next_int_bounded(bound))
+}

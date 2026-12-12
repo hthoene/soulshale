@@ -362,12 +362,18 @@ pub fn with_player_hooks<R>(
 
 /// `containerMenu.broadcastChanges` of a player: sends the changed slots, then the inventory's
 /// container listener (`slotChanged`) checks `inventory_changed` at once and fires
-/// `INVENTORY_SLOT_CHANGE`.
+/// `INVENTORY_SLOT_CHANGE`. With a container open, the inventory menu is not the
+/// `containerMenu`: the open menu's broadcast in the player's tick sends the change.
 pub fn sync_inventory(
     entities: &mut crate::entities::Entities,
     id: soulshale_world::entity::EntityId,
 ) {
-    send_inventory(entities, id);
+    if entities
+        .player(id)
+        .is_some_and(|p| p.inventory.container.is_none())
+    {
+        send_inventory(entities, id);
+    }
     let kinds = [soulshale_abi::events::event::INVENTORY_SLOT_CHANGE];
     with_player_hooks(entities, id, &kinds, |p, events| {
         p.advancements.check_inventory(&p.inventory, events);
