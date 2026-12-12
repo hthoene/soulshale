@@ -13,13 +13,14 @@ use crate::event::Event;
 #[derive(Debug)]
 pub struct ResultPrepareEvent<'a> {
     raw: &'a mut abi::events::ResultPrepareEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for ResultPrepareEvent<'a> {
     type Raw = abi::events::ResultPrepareEvent;
 
-    fn wrap(raw: &'a mut abi::events::ResultPrepareEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::ResultPrepareEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -44,8 +45,7 @@ impl<'a> ResultPrepareEvent<'a> {
 
     ///  The menu type, e.g. `minecraft:smithing`.
     pub fn menu_type(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.menu_type) }
+        self.lent.str(self.raw.menu_type)
     }
 
     ///  The result; changeable (write another stack, which the host copies, or change
@@ -61,13 +61,14 @@ impl<'a> ResultPrepareEvent<'a> {
 #[derive(Debug)]
 pub struct EnchantPrepareEvent<'a> {
     raw: &'a mut abi::events::EnchantPrepareEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for EnchantPrepareEvent<'a> {
     type Raw = abi::events::EnchantPrepareEvent;
 
-    fn wrap(raw: &'a mut abi::events::EnchantPrepareEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::EnchantPrepareEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -107,9 +108,7 @@ impl<'a> EnchantPrepareEvent<'a> {
 
     ///  The three offers; changeable in place.
     pub fn offers(&mut self) -> &mut [abi::events::EnchantOffer] {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a` and only
-        // this view uses it.
-        unsafe { self.raw.offers.as_mut_slice() }
+        self.lent.items_mut(self.raw.offers)
     }
 }
 
@@ -119,13 +118,14 @@ impl<'a> EnchantPrepareEvent<'a> {
 #[derive(Debug)]
 pub struct CookStartEvent<'a> {
     raw: &'a mut abi::events::CookStartEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for CookStartEvent<'a> {
     type Raw = abi::events::CookStartEvent;
 
-    fn wrap(raw: &'a mut abi::events::CookStartEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::CookStartEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -165,8 +165,7 @@ impl<'a> CookStartEvent<'a> {
 
     ///  The recipe, empty for brewing.
     pub fn recipe(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.recipe) }
+        self.lent.str(self.raw.recipe)
     }
 
     ///  The ticks it takes; changeable.
@@ -369,13 +368,14 @@ impl<'a> HopperSearchEvent<'a> {
 #[derive(Debug)]
 pub struct CrafterCraftEvent<'a> {
     raw: &'a mut abi::events::CrafterCraftEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for CrafterCraftEvent<'a> {
     type Raw = abi::events::CrafterCraftEvent;
 
-    fn wrap(raw: &'a mut abi::events::CrafterCraftEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::CrafterCraftEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -405,8 +405,7 @@ impl<'a> CrafterCraftEvent<'a> {
 
     ///  The recipe.
     pub fn recipe(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.recipe) }
+        self.lent.str(self.raw.recipe)
     }
 
     ///  The result; changeable.
@@ -513,13 +512,14 @@ impl<'a> TradeSelectEvent<'a> {
 #[derive(Debug)]
 pub struct PlayerTradeEvent<'a> {
     raw: &'a mut abi::events::PlayerTradeEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for PlayerTradeEvent<'a> {
     type Raw = abi::events::PlayerTradeEvent;
 
-    fn wrap(raw: &'a mut abi::events::PlayerTradeEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::PlayerTradeEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -555,8 +555,7 @@ impl<'a> PlayerTradeEvent<'a> {
     ///  The trade as Vanilla's offer SNBT (`buy`, `buyB`, `sell`, `uses`, `maxUses`,
     ///  `rewardExp`, `xp`, `priceMultiplier`, `specialPrice`, `demand`).
     pub fn trade(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.trade) }
+        self.lent.str(self.raw.trade)
     }
 
     ///  Whether the trade gives experience; changeable.
@@ -586,13 +585,14 @@ impl<'a> PlayerTradeEvent<'a> {
 #[derive(Debug)]
 pub struct TradeEvent<'a> {
     raw: &'a mut abi::events::TradeEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for TradeEvent<'a> {
     type Raw = abi::events::TradeEvent;
 
-    fn wrap(raw: &'a mut abi::events::TradeEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::TradeEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -627,14 +627,12 @@ impl<'a> TradeEvent<'a> {
 
     ///  The trade as Vanilla's offer SNBT (`PlayerTradeEvent::trade`).
     pub fn trade(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.trade) }
+        self.lent.str(self.raw.trade)
     }
 
     ///  Replaces the trade (offer SNBT).
     pub fn set_trade(&mut self, text: &crate::Text) {
-        // SAFETY: a view of a record the host lent (`Lent`): its out record is valid.
-        unsafe { crate::event::set_text(self.raw.trade_out, text) };
+        self.lent.set_text(self.raw.trade_out, text);
     }
 }
 
@@ -705,13 +703,14 @@ impl<'a> SlotChangeEvent<'a> {
 #[derive(Debug)]
 pub struct RecipeDiscoverEvent<'a> {
     raw: &'a mut abi::events::RecipeDiscoverEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for RecipeDiscoverEvent<'a> {
     type Raw = abi::events::RecipeDiscoverEvent;
 
-    fn wrap(raw: &'a mut abi::events::RecipeDiscoverEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::RecipeDiscoverEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -736,8 +735,7 @@ impl<'a> RecipeDiscoverEvent<'a> {
 
     ///  The recipe.
     pub fn recipe(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.recipe) }
+        self.lent.str(self.raw.recipe)
     }
 
     ///  Whether the client shows a toast; changeable.
@@ -757,13 +755,14 @@ impl<'a> RecipeDiscoverEvent<'a> {
 #[derive(Debug)]
 pub struct MenuSelectEvent<'a> {
     raw: &'a mut abi::events::MenuSelectEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for MenuSelectEvent<'a> {
     type Raw = abi::events::MenuSelectEvent;
 
-    fn wrap(raw: &'a mut abi::events::MenuSelectEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::MenuSelectEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -788,8 +787,7 @@ impl<'a> MenuSelectEvent<'a> {
 
     ///  The menu type (`minecraft:stonecutter` or `minecraft:loom`).
     pub fn menu_type(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.menu_type) }
+        self.lent.str(self.raw.menu_type)
     }
 
     ///  The index selected.
@@ -799,14 +797,12 @@ impl<'a> MenuSelectEvent<'a> {
 
     ///  The recipe or banner pattern selected.
     pub fn key(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.key) }
+        self.lent.str(self.raw.key)
     }
 
     ///  Replaces the selection with another recipe or pattern of the menu's list.
     pub fn set_key(&mut self, text: &crate::Text) {
-        // SAFETY: a view of a record the host lent (`Lent`): its out record is valid.
-        unsafe { crate::event::set_text(self.raw.key_out, text) };
+        self.lent.set_text(self.raw.key_out, text);
     }
 }
 

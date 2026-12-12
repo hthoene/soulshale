@@ -768,6 +768,16 @@ pub trait GameHooks: Sync {
     ) -> bool {
         true
     }
+
+    /// A structure search is about to run (`STRUCTURES_LOCATE`, Paper's
+    /// `StructuresLocateEvent`); the handlers' changes are written back. Sites go through
+    /// [`crate::level::locate::search_with_event`].
+    fn structures_locate(
+        &self,
+        _world: HookWorld<'_>,
+        _locate: &mut crate::level::locate::StructuresLocate,
+    ) {
+    }
 }
 
 /// The block of [`GameHooks::player_interact`]: its position, the clicked face as `Direction`

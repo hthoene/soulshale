@@ -58,7 +58,7 @@ pub fn use_item(
     // `player.startUsingItem(hand)`: the eye's use duration is 0, so it stays in use until the
     // client releases it or the hand changes.
     crate::player::using::start_using(ents, env, player, hand, stack, 0);
-    let Some(target) = nearest_stronghold(level, pos) else {
+    let Some(target) = nearest_stronghold(level, ents, pos) else {
         return Used::Started;
     };
     let mut own = LegacyRandom::new(crate::mob::new_entity_seed());
@@ -164,9 +164,10 @@ pub fn signal_to(ents: &mut Entities, eye: EntityId, to: Vec3) -> bool {
 }
 
 /// `findNearestMapStructure(#eye_of_ender_located, pos, 100, false)`.
-fn nearest_stronghold(level: &Level, pos: Vec3) -> Option<BlockPos> {
+fn nearest_stronghold(level: &Level, ents: &Entities, pos: Vec3) -> Option<BlockPos> {
     crate::level::locate::nearest_named(
         level,
+        crate::hooks::HookWorld::split(level, ents),
         &["minecraft:stronghold"],
         BlockPos::containing(pos.x, pos.y, pos.z),
         crate::level::locate::MAX_STRUCTURE_SEARCH_RADIUS,

@@ -761,6 +761,14 @@ impl GameHooks for WorldHooks {
         self.hooks()
             .player_interact(world, player, action, hand, item, block)
     }
+
+    fn structures_locate(
+        &self,
+        world: HookWorld<'_>,
+        locate: &mut soulshale_game::level::locate::StructuresLocate,
+    ) {
+        self.hooks().structures_locate(world, locate);
+    }
 }
 
 /// Fires a game event of `world` from outside its tick (commands, global state): handlers get
@@ -1094,5 +1102,44 @@ impl GameHooks for Hooks<'_> {
             &soulshale_game::hooks::item_snbt(stack),
             target,
         )
+    }
+
+    fn structures_locate(
+        &self,
+        world: HookWorld<'_>,
+        locate: &mut soulshale_game::level::locate::StructuresLocate,
+    ) {
+        use soulshale_abi::events::event;
+        let mut ev = soulshale_game::hooks::Event {
+            pos: locate.origin,
+            text: locate.structures.join(" "),
+            value: i64::from(locate.radius),
+            flags: u32::from(locate.find_unexplored),
+            ..soulshale_game::hooks::Event::new(event::STRUCTURES_LOCATE)
+        };
+        GameHooks::event(self, world, &mut ev);
+        locate.cancelled = ev.cancelled;
+        if let Some(text) = ev.text_out {
+            locate.structures = text
+                .as_str()
+                .split_ascii_whitespace()
+                .map(str::to_owned)
+                .collect();
+        }
+        locate.radius = i32::try_from(ev.value).unwrap_or(locate.radius);
+        locate.find_unexplored = ev.flags & 1 != 0;
+        let structure = u32::try_from(ev.extra)
+            .ok()
+            .and_then(soulshale_plugin_host::api::keys::name);
+        locate.result = match structure {
+            Some(name) if ev.flags & 2 != 0 => {
+                let [x, y, z] = ev.to.pos;
+                Some((
+                    BlockPos::new(x.floor() as i32, y.floor() as i32, z.floor() as i32),
+                    name.to_owned(),
+                ))
+            }
+            _ => None,
+        };
     }
 }

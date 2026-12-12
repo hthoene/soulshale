@@ -670,6 +670,13 @@ decl! {
             /// hang the server). A handler may add block and entity transformers to the part
             /// (`soulshale.worldgen`).
             STRUCTURE_GENERATE = 0x716,
+            /// Since 1.27. A structure search is about to run
+            /// ([`StructuresLocateEvent`](crate::events::StructuresLocateEvent); Paper's
+            /// `StructuresLocateEvent`): `/locate structure`, exploration maps of loot and
+            /// cartographers, eyes of ender, dolphins and `worlds.locate_structure`; cancellable:
+            /// nothing is found. A handler may change what is searched or give the result. Runs
+            /// on the world's owner, read-only.
+            STRUCTURES_LOCATE = 0x717,
             /// Since 1.7. A raid is about to start ([`RaidEvent`](crate::events::RaidEvent)); cancellable.
             RAID_TRIGGER = 0x801,
             /// Since 1.7. A raid's wave spawned ([`RaidEvent`](crate::events::RaidEvent)).

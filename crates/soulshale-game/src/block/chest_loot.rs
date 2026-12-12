@@ -335,6 +335,7 @@ fn with_context(
     let (min_y, height) = (level.min_y(), level.max_y() - level.min_y() + 1);
     let sea_level = generation.as_ref().map_or(63, |g| g.terrain().sea_level());
     let searches = level.settings.structure_searches;
+    let hooks = level.hooks_for(soulshale_abi::events::event::STRUCTURES_LOCATE);
     let explore = |request: &crate::loot::ExplorationMap, origin: Vec3| {
         if !searches.treasure_maps {
             return None;
@@ -349,6 +350,7 @@ fn with_context(
             origin,
             &refs,
             searches.skip_known(request.skip_existing_chunks, false),
+            hooks.clone(),
         )
     };
     let mut random = level.lend_random();

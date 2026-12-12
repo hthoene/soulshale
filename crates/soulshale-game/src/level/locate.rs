@@ -1,11 +1,18 @@
 //! `ChunkGenerator.findNearestMapStructure` on a world's terrain generator (`/locate
-//! structure`, eyes of ender).
+//! structure`, exploration maps, eyes of ender, dolphins), with its plugin event
+//! (`STRUCTURES_LOCATE`, [`search_with_event`]).
 
+use std::sync::Arc;
+
+use soulshale_abi::events::event;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_worldgen::generator::TerrainGenerator;
 use soulshale_worldgen::structure::placement::StructurePlacement;
 use soulshale_worldgen::structure::state::StructureState;
 use soulshale_worldgen::structure::{LevelHeight, StructureId, StructureSetId};
+
+use crate::hooks::{GameHooks, HookWorld};
+use crate::level::structure_refs::StructureReferences;
 
 /// `LocateCommand.MAX_STRUCTURE_SEARCH_RADIUS` (the radius eyes of ender search too).
 pub const MAX_STRUCTURE_SEARCH_RADIUS: i32 = 100;
@@ -47,10 +54,106 @@ fn generating_at(
     })
 }
 
-/// `ServerLevel.findNearestMapStructure` for the structures `names` (the content of a
-/// structure tag) around `origin`: `None` in a world that generates no structures.
+/// A structure search: the structures, where it starts, how far it goes (chunks, or placement
+/// spacings of spread structures) and whether it only takes starts no exploration map leads
+/// to yet (`skipKnownStructures`), referencing the one found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Search {
+    /// The structures.
+    pub wanted: Vec<StructureId>,
+    /// Where it starts.
+    pub origin: BlockPos,
+    /// How far it goes.
+    pub radius: i32,
+    /// Only unreferenced starts.
+    pub find_unexplored: bool,
+}
+
+/// A structure search as plugins see it before it runs (`STRUCTURES_LOCATE`, Paper's
+/// `StructuresLocateEvent`): they may cancel it, change what it searches or give its result.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StructuresLocate {
+    /// Where the search starts.
+    pub origin: BlockPos,
+    /// The structures searched (their ids); changeable.
+    pub structures: Vec<String>,
+    /// How far it goes; changeable.
+    pub radius: i32,
+    /// Only unreferenced starts; changeable.
+    pub find_unexplored: bool,
+    /// Cancelled: nothing is found.
+    pub cancelled: bool,
+    /// The result a handler gave in place of the search: position and structure id.
+    pub result: Option<(BlockPos, String)>,
+}
+
+/// `ChunkGenerator.findNearestMapStructure` with its plugin event: when `hooks` (the world's,
+/// as [`crate::level::Level::hooks_for`] gives them for `STRUCTURES_LOCATE`) are given,
+/// the handlers see the search first (with `world` to read) and may cancel it (nothing is
+/// found), give the result (no search runs) or change its structures, radius and
+/// `find_unexplored`. Then it searches the start-referencing way with `refs` when it finds
+/// unexplored starts only. The result is the position and the structure's id.
+pub fn search_with_event(
+    hooks: Option<Arc<dyn GameHooks + Send>>,
+    world: HookWorld<'_>,
+    terrain: &TerrainGenerator,
+    mut search: Search,
+    level: LevelHeight,
+    refs: &StructureReferences,
+) -> Option<(BlockPos, String)> {
+    let registry = terrain.structures();
+    if let Some(hooks) = hooks {
+        let mut locate = StructuresLocate {
+            origin: search.origin,
+            structures: search
+                .wanted
+                .iter()
+                .map(|&id| registry.structure(id).name.clone())
+                .collect(),
+            radius: search.radius,
+            find_unexplored: search.find_unexplored,
+            cancelled: false,
+            result: None,
+        };
+        hooks.structures_locate(world, &mut locate);
+        if locate.cancelled {
+            return None;
+        }
+        if locate.result.is_some() {
+            return locate.result;
+        }
+        search = Search {
+            wanted: locate
+                .structures
+                .iter()
+                .filter_map(|name| registry.structure_id(name))
+                .collect(),
+            origin: search.origin,
+            radius: locate.radius,
+            find_unexplored: locate.find_unexplored,
+        };
+    }
+    let found = if search.find_unexplored {
+        nearest_structure_claiming(
+            terrain,
+            &search.wanted,
+            search.origin,
+            level,
+            search.radius,
+            &mut |chunk, id| refs.try_add_reference(chunk, &registry.structure(id).name),
+        )
+    } else {
+        nearest_structure(terrain, &search.wanted, search.origin, level, search.radius)
+    };
+    found.map(|(pos, id)| (pos, registry.structure(id).name.clone()))
+}
+
+/// `ServerLevel.findNearestMapStructure(structures, origin, max_radius, false)` for the
+/// structures `names` (the content of a structure tag) with its plugin event (`world` is what
+/// the handlers read): `None` in a world that generates no structures.
 pub fn nearest_named(
     level: &crate::level::Level,
+    world: HookWorld<'_>,
     names: &[&str],
     origin: BlockPos,
     max_radius: i32,
@@ -68,7 +171,67 @@ pub fn nearest_named(
             .saturating_sub(level.min_y())
             .saturating_add(1),
     };
-    nearest_structure(&terrain, &wanted, origin, height, max_radius).map(|(p, _)| p)
+    let search = Search {
+        wanted,
+        origin,
+        radius: max_radius,
+        find_unexplored: false,
+    };
+    search_with_event(
+        level.hooks_for(event::STRUCTURES_LOCATE),
+        world,
+        &terrain,
+        search,
+        height,
+        level.structure_refs(),
+    )
+    .map(|(pos, _)| pos)
+}
+
+/// `ExplorationMapFunction.claimStructureAt`: references the start of one of `wanted` whose
+/// box holds `pos` (`StructureManager.getStructureAt`: the starts within reach, 8 chunks),
+/// if it can be referenced.
+pub fn claim_structure_at(
+    terrain: &TerrainGenerator,
+    wanted: &[StructureId],
+    pos: BlockPos,
+    level: LevelHeight,
+    refs: &StructureReferences,
+) {
+    let state = StructureState::new(terrain);
+    let registry = terrain.structures();
+    let sets: Vec<_> = state
+        .possible_structure_sets()
+        .iter()
+        .copied()
+        .filter(|&id| {
+            registry
+                .set(id)
+                .structures
+                .iter()
+                .any(|(s, _)| wanted.contains(s))
+        })
+        .collect();
+    let center = ChunkPos::new(pos.x >> 4, pos.z >> 4);
+    for dx in -8..=8 {
+        for dz in -8..=8 {
+            let chunk = ChunkPos::new(center.x + dx, center.z + dz);
+            for &set in &sets {
+                let Some(id) = terrain.structure_start_in(&state, set, chunk, level) else {
+                    continue;
+                };
+                if !wanted.contains(&id) {
+                    continue;
+                }
+                let inside = soulshale_worldgen::place::structure_start(terrain, id, chunk, level)
+                    .is_some_and(|start| start.bounding_box().is_inside(pos));
+                if inside {
+                    refs.try_add_reference(chunk, &registry.structure(id).name);
+                    return;
+                }
+            }
+        }
+    }
 }
 
 /// `ChunkGenerator.findNearestMapStructure(level, structures, pos, radius, false)`.

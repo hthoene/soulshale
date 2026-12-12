@@ -89,12 +89,65 @@ pub trait Event<'a>: Sized {
 #[derive(Debug)]
 pub struct Lent(());
 
+#[allow(
+    clippy::unused_self,
+    reason = "the token is the proof that the record its view reads is lent"
+)]
 impl Lent {
     /// # Safety
     /// The record to wrap is one the host passed to the running handler: its strings, lists
     /// and out records are valid while the handler runs.
     pub(crate) unsafe fn new() -> Lent {
         Lent(())
+    }
+
+    /// A string of the lent record, valid for the view's lifetime `'a`.
+    pub(crate) fn str<'a>(&self, s: abi::Str) -> &'a str {
+        // SAFETY: the record is lent (`Lent::new`): its strings are valid while the view is.
+        unsafe { crate::text::str(s) }
+    }
+
+    /// Bytes of the lent record.
+    pub(crate) fn bytes<'a>(&self, bytes: abi::Bytes) -> &'a [u8] {
+        // SAFETY: as `str`.
+        unsafe { bytes.as_slice() }
+    }
+
+    /// A list of the lent record.
+    pub(crate) fn items<'a, T>(&self, items: abi::Items<T>) -> &'a [T] {
+        // SAFETY: as `str`.
+        unsafe { items.as_slice() }
+    }
+
+    /// A changeable list of the lent record; only the view of the record uses it.
+    pub(crate) fn items_mut<'a, T>(&self, items: abi::ItemsMut<T>) -> &'a mut [T] {
+        // SAFETY: as `str`; the view hands it out for its own `&mut self` only.
+        unsafe { items.as_mut_slice() }
+    }
+
+    /// A list of strings of the lent record.
+    pub(crate) fn strs<'a>(&self, items: abi::Items<abi::Str>) -> Vec<&'a str> {
+        // SAFETY: as `str`.
+        unsafe { strs(items) }
+    }
+
+    /// Replaces a text through an [`abi::TextOut`] of the lent record.
+    pub(crate) fn set_text(&self, out: *const abi::TextOut, text: &crate::Text) {
+        // SAFETY: the record is lent: `out` is null or its out record, valid for the call.
+        if let Some(out) = unsafe { out.as_ref() } {
+            let raw = text.raw();
+            // SAFETY: the function takes its own state and the text for the call.
+            unsafe { (out.set)(out.state, raw.text, raw.format) };
+        }
+    }
+
+    /// Replaces a list of stacks through an [`abi::ItemsOut`] of the lent record.
+    pub(crate) fn set_items(&self, out: *const abi::ItemsOut, items: &[abi::ItemStack]) {
+        // SAFETY: as `set_text`.
+        if let Some(out) = unsafe { out.as_ref() } {
+            // SAFETY: the function takes its own state and the handles for the call.
+            unsafe { (out.set)(out.state, abi::Items::new(items)) };
+        }
     }
 }
 
@@ -163,29 +216,4 @@ pub(crate) unsafe fn strs<'a>(items: abi::Items<abi::Str>) -> Vec<&'a str> {
         // SAFETY: as above.
         .map(|s| unsafe { crate::text::str(*s) })
         .collect()
-}
-
-/// Replaces a text through a record's [`abi::TextOut`].
-///
-/// # Safety
-/// `out` is null or an out record the host lent for the running call.
-pub(crate) unsafe fn set_text(out: *const abi::TextOut, text: &crate::Text) {
-    // SAFETY: guaranteed by the caller.
-    if let Some(out) = unsafe { out.as_ref() } {
-        let raw = text.raw();
-        // SAFETY: the function takes its own state and the text for the call.
-        unsafe { (out.set)(out.state, raw.text, raw.format) };
-    }
-}
-
-/// Replaces a list of stacks through a record's [`abi::ItemsOut`].
-///
-/// # Safety
-/// As [`set_text`].
-pub(crate) unsafe fn set_items(out: *const abi::ItemsOut, items: &[abi::ItemStack]) {
-    // SAFETY: guaranteed by the caller.
-    if let Some(out) = unsafe { out.as_ref() } {
-        // SAFETY: the function takes its own state and the handles for the call.
-        unsafe { (out.set)(out.state, abi::Items::new(items)) };
-    }
 }
