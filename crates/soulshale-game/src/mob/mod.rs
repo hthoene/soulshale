@@ -305,8 +305,6 @@ pub struct MobData {
     /// The attribute values without effect modifiers while modifiers are active; `attrs`
     /// holds the modified values then.
     pub base_attrs: Option<Box<Attrs>>,
-    /// Wears a saddle (`EquipmentSlot.SADDLE`).
-    pub saddled: bool,
     /// `ItemBasedSteering`: boosting, the ticks boosted and the boost length
     /// (`DATA_BOOST_TIME`).
     pub boosting: bool,
@@ -471,7 +469,6 @@ impl MobData {
             absorption: 0.0,
             base_attrs: None,
             last_pos: BlockPos::new(i32::MIN, i32::MIN, i32::MIN),
-            saddled: false,
             boosting: false,
             boost_time: 0,
             boost_total: 0,

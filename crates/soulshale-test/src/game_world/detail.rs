@@ -14,11 +14,12 @@ use soulshale_game::mob::goals::{Goal, MeleeKind, Slot};
 use soulshale_game::mob::movement::{MoveGoal, RemoveSounds};
 use soulshale_game::mob::{self, Environment, Kind, MobData, kinds};
 use soulshale_game::survival::rules::Difficulty;
+use soulshale_game::vehicle::{BoatData, BoatKind, spawn_boat};
 use soulshale_world::entity::{EntityId, NetworkIds, Rotation};
 use std::sync::Mutex;
 
-/// A scenario entity besides players like `ScenarioEntities.mob` makes it: a minecart, a leash
-/// knot, or a mob created with its seed, `finalizeSpawn` with the level random, made a baby if
+/// A scenario entity besides players like `ScenarioEntities.mob` makes it: a minecart, a boat,
+/// a leash knot, or a mob created with its seed, `finalizeSpawn` with the level random, made a baby if
 /// asked.
 pub(crate) fn spawn_mob(
     level: &mut Level,
@@ -45,6 +46,28 @@ pub(crate) fn spawn_mob(
         );
         if let (Some(m), Some(mut e)) = (spec.motion, level.entities.store.get_mut(id)) {
             e.set_velocity(Vec3::new(m[0], m[1], m[2]));
+        }
+        return Ok(id);
+    }
+    if let Some(kind) = EntityTypeId::by_name(&spec.kind).and_then(BoatKind::of) {
+        let pos = Vec3::new(spec.pos[0], spec.pos[1], spec.pos[2]);
+        let id = spawn_boat(
+            &mut level.entities,
+            network_ids,
+            spec.uuid(index),
+            pos,
+            spec.rot[0],
+            BoatData::new(kind, spec.seed),
+        );
+        if let Some(mut e) = level.entities.store.get_mut(id) {
+            e.set_rot(Rotation {
+                y_rot: spec.rot[0],
+                x_rot: spec.rot[1],
+                y_head_rot: spec.rot[0],
+            });
+            if let Some(m) = spec.motion {
+                e.set_velocity(Vec3::new(m[0], m[1], m[2]));
+            }
         }
         return Ok(id);
     }

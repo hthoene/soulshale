@@ -157,9 +157,14 @@ impl ServerWorld {
                 let entity = self.level.entities.store.get(id)?;
                 let (pos, (width, height)) = (entity.pos(), size(&entity.aabb()));
                 let mut entry = portal::entry_portal(&self.level, entry, pos, width, height);
-                // `LivingEntity.getRelativePortalPosition`: a living entity arrives in the
-                // middle of the exit portal's depth (`resetForwardDirectionOfRelativePortalPosition`).
-                if soulshale_game::block::plate::is_living(entity.kind()) {
+                // `getRelativePortalPosition` of living entities, minecarts and boats: they
+                // arrive in the middle of the exit portal's depth
+                // (`resetForwardDirectionOfRelativePortalPosition`).
+                let kind = entity.kind();
+                if soulshale_game::block::plate::is_living(kind)
+                    || soulshale_game::block::rail::is_minecart(kind)
+                    || soulshale_game::vehicle::BoatKind::of(kind).is_some()
+                {
                     entry.offset.z = 0.0;
                 }
                 let types = &global.dimensions;

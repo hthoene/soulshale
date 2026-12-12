@@ -1,0 +1,207 @@
+//! Boat items: placing a boat (`BoatItem.use`) and the entity data a vehicle item carries.
+
+#[allow(clippy::wildcard_imports, reason = "split out of the boat module")]
+use super::*;
+
+/// `BoatItem.use`: places a boat where the player looks at a block (outline shapes) or fluid
+/// within its block interaction range, facing like the player, unless a pickable entity holds
+/// the player's eyes or the boat would collide with blocks, entities or the world border.
+/// Returns whether the item was used (the stack shrinks unless `infinite`).
+pub fn use_boat_item(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut Env<'_>,
+    network_ids: &NetworkIds,
+    player: EntityId,
+    stack: &mut ItemStack,
+    infinite: bool,
+) -> bool {
+    let item_name = crate::item::item_id(stack).name();
+    let Some(kind) = soulshale_data::registry::ENTITY_TYPE
+        .id(item_name)
+        .map(EntityTypeId)
+        .and_then(BoatKind::of)
+    else {
+        return false;
+    };
+    // `blockInteractionRange()` with the creative mode modifier.
+    let reach = ents.player(player).map_or(4.5, |p| {
+        crate::player::play::interaction_ranges(&p.inventory, p.game_mode).0
+    });
+    let Some(e) = ents.store.get(player) else {
+        return false;
+    };
+    let rot = e.rot();
+    let eye = e.pos() + Vec3::new(0.0, f64::from(e.kind().info().eye_height), 0.0);
+    let look = crate::mob::missile::direction_from_rotation(rot.x_rot, rot.y_rot, 0.0);
+    let to = eye + look * reach;
+    let Some((_, hit)) = physics::clip_outline_fluids(level, eye, to) else {
+        return false;
+    };
+    // A pickable entity around the player's eyes blocks it.
+    let view = e
+        .aabb()
+        .expand_towards(look.x * 5.0, look.y * 5.0, look.z * 5.0)
+        .inflate(1.0, 1.0, 1.0);
+    let mut blocked = false;
+    ents.store.for_each_in(&view, false, |o| {
+        if o != player
+            && can_be_picked(ents, o)
+            && ents
+                .store
+                .get(o)
+                .is_some_and(|oe| oe.aabb().contains(eye.x, eye.y, eye.z))
+        {
+            blocked = true;
+        }
+    });
+    if blocked {
+        return false;
+    }
+    let info = kind.kind.info();
+    let half = f64::from(info.width) / 2.0;
+    let boat_box = Aabb::new(
+        hit.x - half,
+        hit.y,
+        hit.z - half,
+        hit.x + half,
+        hit.y + f64::from(info.height),
+        hit.z + half,
+    );
+    let mut scratch = Vec::new();
+    if !physics::no_collision(&level.view(), &boat_box, &mut scratch) {
+        return false;
+    }
+    // `Level.noCollision(boat, box)`: entities it collides with and the world border too.
+    let mut collides = false;
+    ents.store
+        .for_each_in(&boat_box.inflate(1.0e-7, 1.0e-7, 1.0e-7), false, |o| {
+            if blocks_boat(&level.chunks, ents, o) {
+                collides = true;
+            }
+        });
+    if collides
+        || !level
+            .border
+            .is_within_bounds(boat_box.min_x, boat_box.min_z)
+        || !level
+            .border
+            .is_within_bounds(boat_box.max_x, boat_box.max_z)
+    {
+        return false;
+    }
+    let mut data = BoatData::new(kind, crate::mob::new_entity_seed());
+    data.custom_name = stack
+        .component(soulshale_protocol::components::ids::CUSTOM_NAME)
+        .map(Into::into);
+    let uuid = crate::mob::new_uuid();
+    let id = spawn_boat(ents, network_ids, uuid, hit, rot.y_rot, data);
+    apply_stack_entity_data(ents, id, stack, false);
+    if !crate::minecart::hooks::created(level, ents, id, Some(player))
+        || !ents.spawned(
+            Some(level),
+            id,
+            soulshale_abi::events::spawn_reason::DEFAULT,
+            0,
+        )
+    {
+        return false;
+    }
+    // `gameEvent(player, ENTITY_PLACE, hitLocation)`.
+    crate::survival::game_event(
+        env.out,
+        crate::level::game_event::events().entity_place,
+        hit,
+        Some(player),
+    );
+    if !infinite {
+        stack.shrink(1);
+    }
+    true
+}
+
+/// `EntityType.createDefaultStackConfig` on a new boat or minecart (after its custom name):
+/// the stack's `custom_data` (`applyComponentsFromItemStack`) and its `entity_data`
+/// (`updateCustomEntityTag`: same type only; command block and spawner minecarts only for an
+/// operator, `op`), loaded like `TypedEntityData.loadInto` (the saved data merged with it, the
+/// UUID kept).
+pub fn apply_stack_entity_data(ents: &mut Entities, id: EntityId, stack: &ItemStack, op: bool) {
+    use soulshale_nbt::{Compound, Tag};
+    use soulshale_protocol::components::ids;
+    if let Some(data) = stack.component(ids::CUSTOM_DATA).and_then(|w| {
+        crate::item_nbt::component_to_nbt(ids::CUSTOM_DATA, w).and_then(|t| match t {
+            Tag::Compound(c) => Some(c),
+            _ => None,
+        })
+    }) {
+        let mut extra = ents.extra(id).cloned().unwrap_or_default();
+        extra.data = (!data.is_empty()).then_some(data);
+        ents.set_extra(id, extra);
+    }
+    let Some(Tag::Compound(mut data)) = stack.component(ids::ENTITY_DATA).and_then(|w| {
+        soulshale_protocol::components_nbt::to_nbt(
+            ids::ENTITY_DATA,
+            w,
+            &soulshale_protocol::item::InstalledRegistries,
+        )
+        .ok()
+    }) else {
+        return;
+    };
+    let Some(kind) = ents.store.get(id).map(|e| e.kind()) else {
+        return;
+    };
+    let same = match data.remove("id") {
+        Some(Tag::String(t)) => {
+            let t = if t.contains(':') {
+                t
+            } else {
+                format!("minecraft:{t}")
+            };
+            t == kind.name()
+        }
+        _ => false,
+    };
+    let op_only = crate::mob::animal::only_op_can_set_nbt(kind);
+    if !same || (op_only && !op) {
+        return;
+    }
+    let tag: Option<Compound> = {
+        let Some(e) = ents.store.get(id) else {
+            return;
+        };
+        if let Some(b) = ents.boat(id) {
+            Some(crate::mob::nbt::save_boat(&e, b, None))
+        } else {
+            ents.minecart(id)
+                .map(|m| crate::mob::nbt::save_minecart(&e, m))
+        }
+    };
+    let Some(mut tag) = tag else {
+        return;
+    };
+    crate::mob::entity_nbt::save_base(ents, id, &mut tag);
+    crate::decoration::stand::merge(&mut tag, &data);
+    if let Some(b) = ents.boat_mut(id) {
+        crate::mob::nbt::apply_boat(b, &tag);
+    } else if let Some(m) = ents.minecart_mut(id) {
+        crate::mob::nbt::apply_minecart(m, &tag);
+    }
+    crate::mob::entity_nbt::load_base(ents, id, &tag, true);
+    let rotation = crate::mob::entity_nbt::rotation(tag.get("Rotation"));
+    if let Some(mut e) = ents.store.get_mut(id) {
+        if let Some(pos) = crate::mob::entity_nbt::vec3(tag.get("Pos")) {
+            e.set_pos(pos);
+        }
+        if let Some(motion) = crate::mob::entity_nbt::motion(tag.get("Motion")) {
+            e.set_velocity(motion);
+        }
+        if let Some((y, x)) = rotation {
+            let mut rot = e.as_ref().rot();
+            rot.y_rot = y;
+            rot.x_rot = x;
+            e.set_rot(rot);
+        }
+        e.mark_data_dirty();
+    }
+}

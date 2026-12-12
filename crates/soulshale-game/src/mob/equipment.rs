@@ -397,13 +397,10 @@ pub fn broadcast(t: &mut Tick<'_, '_>) {
 pub fn tracking_update(ents: &crate::entities::Entities, id: EntityId) -> Option<Effect> {
     let entity_id = ents.store.get(id)?.network_id().0;
     let m = ents.mob(id)?;
-    let mut slots: Vec<(u8, ItemStack)> = SLOTS
+    let slots: Vec<(u8, ItemStack)> = SLOTS
         .iter()
         .map(|&s| (s.ordinal(), m.equipment.get(s).clone()))
         .collect();
-    if m.saddled {
-        slots[usize::from(EquipmentSlot::Saddle.ordinal())].1 = stack("minecraft:saddle");
-    }
     Some(Effect::Tracking {
         entity: id,
         with_self: false,
@@ -649,6 +646,11 @@ pub fn death_drops(
         }
         out.push(s);
     }
+}
+
+/// `Mob.isSaddled`: a saddle (any stack the slot took) in the saddle slot.
+pub fn is_saddled(m: &MobData) -> bool {
+    !m.equipment.get(EquipmentSlot::Saddle).is_empty()
 }
 
 /// The non-empty slots for `set_equipment`.

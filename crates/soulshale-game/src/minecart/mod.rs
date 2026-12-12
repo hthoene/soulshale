@@ -172,9 +172,11 @@ pub struct MinecartData {
     pub vertical_collision: bool,
     /// `firstTick` (saved as `HasTicked`).
     pub first_tick: bool,
-    /// `wasTouchingWater` / lava after the last fluid update.
+    /// `wasTouchingWater` / lava after the last fluid update, and whether that update kept a
+    /// fluid tracker (the next one applies currents then too).
     pub in_water: bool,
     pub in_lava: bool,
+    pub fluid_tracked: bool,
     pub fall_distance: f64,
     /// Custom name, encoded like the `custom_name` component.
     pub custom_name: Option<Box<[u8]>>,
@@ -241,6 +243,7 @@ impl MinecartData {
             first_tick: true,
             in_water: false,
             in_lava: false,
+            fluid_tracked: false,
             fall_distance: 0.0,
             custom_name: None,
             tick_count: 0,
@@ -407,7 +410,7 @@ pub fn tick(
     if cx.discarded.contains(&id) {
         return;
     }
-    update_fluids(ents, env, id);
+    update_fluids(level, ents, env, id);
     if ents.minecart(id).is_some_and(|m| m.in_lava) {
         // `lavaIgnite` (minecarts never burn: they do not tick fire), `lavaHurt`.
         let source = DamageSource::of(env.types.lava);
@@ -433,22 +436,35 @@ pub fn tick(
 }
 
 /// `updateFluidInteraction`: whether the minecart touches water or lava now; falling into
-/// water splashes (`doWaterSplashEffect`, with draws from the minecart's random).
-fn update_fluids(ents: &mut Entities, env: &mut Env<'_>, id: EntityId) {
+/// water splashes (`doWaterSplashEffect`, with draws from the minecart's random); flowing
+/// water and lava push it (`applyCurrentsTo`).
+fn update_fluids(level: &Level, ents: &mut Entities, env: &mut Env<'_>, id: EntityId) {
     let Some(e) = ents.store.get(id) else {
         return;
     };
     let (pos, velocity) = (e.pos(), e.velocity());
     let info = e.kind().info();
     let eye = pos + Vec3::new(0.0, f64::from(info.eye_height), 0.0);
-    let contact = crate::survival::blocks::fluid_contact(env.blocks, env.facts, e.aabb(), eye);
+    let (contact, currents) = crate::mob::living::fluid_currents(level, env.facts, e.aabb(), eye);
     let Some(m) = ents.minecart_mut(id) else {
         return;
     };
     let splash = (contact.in_water() && !m.in_water && !m.first_tick)
         .then(|| crate::mob::living::water_splash_draws(&mut m.random, velocity, info.width, 0.2));
+    let was_tracked = m.fluid_tracked;
     m.in_water = contact.in_water();
     m.in_lava = contact.in_lava();
+    m.fluid_tracked = contact.tracked();
+    let scale = crate::experience_orb::lava_current_scale(level);
+    let pushed = currents.apply(
+        velocity,
+        (contact.in_water(), contact.in_lava()),
+        was_tracked,
+        scale,
+    );
+    if let Some(mut e) = ents.store.get_mut(id) {
+        e.set_velocity(pushed);
+    }
     if let Some((volume, pitch)) = splash {
         crate::survival::play_sound(
             env.out,

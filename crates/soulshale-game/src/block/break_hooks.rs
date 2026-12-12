@@ -195,7 +195,7 @@ fn spawn_infestation(level: &mut Level, pos: BlockPos) {
         crate::mob::fam::SpawnReason::Triggered,
     );
     // `silverfish.spawnAnim()`: entity event 20 (poof particles).
-    level.broadcast_entity_event(id, crate::mob::living::event::SPAWN_POOF);
+    level.spawn_anim(id);
 }
 
 /// `IceBlock.playerDestroy` after the drops: without a melting-preventing enchantment, the ice

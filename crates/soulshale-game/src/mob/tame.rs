@@ -543,9 +543,6 @@ fn shear_equipment(
     let height = ents.store.get(target).map_or(0.0, |e| e.dims().height);
     if let Some(m) = ents.mob_mut(target) {
         m.equipment.set(slot, ItemStack::default());
-        if slot == crate::item::EquipmentSlot::Saddle {
-            m.saddled = false;
-        }
     }
     let event = crate::level::game_event::events().shear;
     super::animal::entity_game_event(ents, env, target, event, Some(player));

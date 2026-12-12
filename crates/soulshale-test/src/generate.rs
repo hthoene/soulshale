@@ -26,9 +26,12 @@
 //!   ([`scoreboard`]).
 //! - `gamemodes`: every game mode and hardcore doing every kind of thing a player does
 //!   ([`gamemodes`]).
+//! - `vehicles`: every minecart, boat and rideable mob doing every kind of thing a vehicle
+//!   does: tracks, collisions, crowds, falls, riders, menus, chunk borders and portals
+//!   ([`vehicles`]).
 //!
-//! A family meets content it does not know (a new recipe or loot table type, menu or trigger)
-//! with an error, so a new version cannot leave it out unnoticed.
+//! A family meets content it does not know (a new recipe or loot table type, menu, trigger or
+//! vehicle) with an error, so a new version cannot leave it out unnoticed.
 //!
 //! Names are `gen_<family>_<variant>_<registry path>`. `shard` (`k/n`) keeps every n-th
 //! scenario from the k-th on, to spread a family over several runs.
@@ -40,6 +43,7 @@ mod loot;
 mod menus;
 mod recipes;
 mod scoreboard;
+mod vehicles;
 
 use serde_json::{Value, json};
 
@@ -57,6 +61,7 @@ pub const FAMILIES: &[&str] = &[
     "advancements",
     "scoreboard",
     "gamemodes",
+    "vehicles",
 ];
 
 /// Blocks no player can have in a world.
@@ -109,6 +114,7 @@ pub fn family(name: &str, shard: Shard) -> Result<Vec<(String, Value)>, String> 
         "advancements" => advancements::advancements()?,
         "scoreboard" => scoreboard::scoreboard()?,
         "gamemodes" => gamemodes::gamemodes()?,
+        "vehicles" => vehicles::vehicles_family()?,
         other => {
             return Err(format!(
                 "unknown family {other} (known: {})",

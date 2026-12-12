@@ -649,22 +649,24 @@ fn tick_ridden(t: &mut Tick<'_, '_>, rider: EntityId) {
     };
     let kind = t.mob_ref().kind;
     let mut rot = t.core().rot();
-    let y_rot = match kind {
+    let (y_rot, x_rot) = match kind {
         // `AbstractNautilus` and `HappyGhast`: a part of the way each tick.
         Kind::Nautilus | Kind::ZombieNautilus | Kind::HappyGhast => {
             let turn = if kind == Kind::HappyGhast { 0.08 } else { 0.5 };
-            rot.y_rot + soulshale_base::math::wrap_degrees_f(r.y_rot - rot.y_rot) * turn
+            let y = rot.y_rot + soulshale_base::math::wrap_degrees_f(r.y_rot - rot.y_rot) * turn;
+            (y, r.x_rot * 0.5)
         }
-        // `Camel.getRiddenRotation`: its own while it refuses to move.
+        // `Camel.getRiddenRotation`: its own while it refuses to move (the head and body
+        // still turn to it).
         Kind::Camel | Kind::CamelHusk
             if super::fam::mount::camel::refuse_to_move(t.mob_ref(), t.env.game_time) =>
         {
-            return;
+            (rot.y_rot, rot.x_rot)
         }
-        _ => r.y_rot,
+        _ => (r.y_rot, r.x_rot * 0.5),
     };
     rot.y_rot = y_rot;
-    rot.x_rot = r.x_rot * 0.5;
+    rot.x_rot = x_rot;
     rot.y_head_rot = y_rot;
     t.core_mut().set_rot(rot);
     t.mob().y_body_rot = y_rot;

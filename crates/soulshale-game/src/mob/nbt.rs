@@ -244,16 +244,7 @@ pub fn save_mob(core: &EntityRef<'_>, m: &MobData) -> Compound {
     {
         out.insert("CustomName", tag);
     }
-    {
-        let mut equipment = m.equipment.clone();
-        if m.saddled {
-            equipment.set(
-                crate::item::EquipmentSlot::Saddle,
-                super::equipment::stack("minecraft:saddle"),
-            );
-        }
-        super::equipment::save_equipment(&equipment, &mut out);
-    }
+    super::equipment::save_equipment(&m.equipment, &mut out);
     if let Some(owner) = m.owner {
         out.insert("Owner", uuid_ints(owner));
     }
@@ -535,17 +526,14 @@ fn read_mob(m: &mut MobData, tag: &Compound) {
     m.custom_name = tag.get("CustomName").and_then(tag_component);
     super::fam::reload_brain(m, tag);
     super::equipment::load(m, tag);
+    // Pigs saved before their saddle lived in the slot kept it as a flag that always dropped
+    // it: a saddle without a saved drop chance stays a guaranteed drop.
+    if m.kind == Kind::Pig
+        && super::equipment::is_saddled(m)
+        && !matches!(tag.get("drop_chances"), Some(Tag::Compound(c)) if c.get("saddle").is_some())
     {
-        use crate::item::EquipmentSlot;
-        let saddle = m.equipment.get(EquipmentSlot::Saddle);
-        // The classic pig keeps its saddle in `saddled`; family mobs in the slot.
-        m.saddled = m.kind == Kind::Pig
-            && !saddle.is_empty()
-            && crate::item::item_id(saddle).name() == "minecraft:saddle";
-        if m.saddled {
-            m.equipment
-                .set(EquipmentSlot::Saddle, crate::item::ItemStack::default());
-        }
+        m.equipment
+            .set_guaranteed_drop(crate::item::EquipmentSlot::Saddle);
     }
     m.can_pick_up_loot = boolean(tag, "CanPickUpLoot");
     m.left_handed = boolean(tag, "LeftHanded");
