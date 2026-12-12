@@ -41,7 +41,8 @@ pub struct Hooks;
 pub enum State {
     #[default]
     None,
-    Zombie(zombies::ZombieState),
+    /// Boxed: the largest record of the family, it would size every mob's [`super::Ext`].
+    Zombie(Box<zombies::ZombieState>),
     Skeleton(skeletons::SkeletonState),
     Arthropod(arthropods::ArthropodState),
     Cube(cubes::CubeState),
