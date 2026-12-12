@@ -23,14 +23,24 @@ entity-lanes = true   # every profile
   write. Mobs reach their follow range plus a margin, types that teleport, explode or spread
   (endermen, creepers, clouds) have their own entry, and every entity reaches as far again as
   it moves in one tick. Types whose tick touches world-wide state (players, bosses, the End
-  fight, raids, villagers and the POI, pearls and other projectiles owned by players) are
-  *main* types.
+  fight, raids, villagers and the POI) are *main* types.
 - The **planner** (`mobs/lanes/plan.rs`) merges the entity cells (4 × 4 chunks) that each
-  entity's reach box touches (union-find). A component joins the **main lane** when it holds a
-  player, a main type, an entity linked beyond itself (riders, leashes, NPCs, plugin goals,
-  tamed mobs), a section with a block whose reaction reaches beyond it (the chunk section flag
-  `INTERACTIVE`: redstone sources and outputs, powered, triggered or attached blocks, portals,
-  TNT) or a POI. The other components can tick apart.
+  entity's reach box touches (union-find). It also merges the cells at both ends of every
+  **link** of a tick (`Entities::lane_links`): the owners of pets, projectiles, pearls, hooks,
+  primed TNT and clouds, the love cause of breeding animals, the player that hurt a mob within
+  its memory, anger targets, shulker bullet targets, hooked entities, the entity a rocket is
+  attached to, a merchant's trading player and a player's open container. A link to a player
+  of another world joins the main lane.
+- The **despawn boundary** (`mobs/lanes/boundary.rs`): a runner sees a player another runner
+  holds where it was at the start of the round. `Mob.checkDespawn` only compares the distance
+  to the nearest player with the despawn ranges (`despawn_ranges`), so a mob for which some
+  player might cross one of them during the walk (riding a vehicle, or where one of its pearls
+  lands) joins that player's component.
+- A component joins the **main lane** when it holds a player, a main type, an entity linked
+  through state only the main lane holds (riders, leashes, NPCs, plugin goals), a section with
+  a block whose reaction reaches beyond it (the chunk section flag `INTERACTIVE`: redstone
+  sources and outputs, powered, triggered or attached blocks, portals, TNT) or a POI. The other
+  components can tick apart.
 - The components are spread over the runners by their number of units (the main lane counts
   its own), the largest first. A component left with the main lane simply stays in it.
 

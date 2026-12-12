@@ -11,6 +11,7 @@
 //! What a lane reaches beyond its territory is an *escape* (the reach data missed a case): it
 //! is counted, logged, and stops rounds of the world for a while.
 
+mod boundary;
 mod plan;
 mod reach;
 
@@ -181,7 +182,7 @@ impl WorldMobs {
         if !run.hooks.host.region_safe() {
             return false;
         }
-        let Some(plan) = plan::plan(level, self.lanes.min_units) else {
+        let Some(plan) = plan::plan(level, self.cx.settings, self.lanes.min_units) else {
             self.lanes.backoff = PLAN_BACKOFF;
             return false;
         };
