@@ -193,8 +193,11 @@ impl ServerWorld {
             self.entity_updates.clear();
             let entities = &self.level.entities;
             // The players `tickDeath` removed since the viewers were collected.
-            self.viewers
-                .retain(|v| entities.player(v.entity).is_none_or(|p| !p.survival.removed));
+            self.viewers.retain(|v| {
+                entities
+                    .player(v.entity)
+                    .is_none_or(|p| !p.survival.removed)
+            });
             let input = TrackerInput {
                 entities: entities.store.flat_rows(&mut self.flat_rows),
                 viewers: &self.viewers,
