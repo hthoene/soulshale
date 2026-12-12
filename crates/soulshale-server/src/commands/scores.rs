@@ -276,7 +276,7 @@ pub(crate) fn run(
 ) -> Result<i32, CommandError> {
     use ScoreboardOp as S;
     match op {
-        S::ObjectivesList => list_objectives(source, env),
+        S::ObjectivesList => Ok(list_objectives(source, env)),
         S::ObjectivesAdd => add_objective(args, source, env),
         S::ObjectivesRemove => remove_objective(args, source, env),
         S::ObjectiveDisplayName => set_display_name(args, source, env),
@@ -288,7 +288,7 @@ pub(crate) fn run(
         | S::ObjectiveFormatStyled => set_objective_format(op, args, source, env),
         S::SetDisplayClear => clear_display_slot(args, source, env),
         S::SetDisplay => set_display_slot(args, source, env),
-        S::PlayersList => list_tracked_players(source, env),
+        S::PlayersList => Ok(list_tracked_players(source, env)),
         S::PlayersListTarget => list_tracked_player_scores(args, source, env),
         S::Get => get_score(args, source, env),
         S::Set | S::Add | S::Remove => set_add_remove_score(op, args, source, env),
@@ -305,7 +305,7 @@ pub(crate) fn run(
 }
 
 /// `listObjectives`: lists every objective.
-fn list_objectives(source: &CommandSource, env: &mut Env<'_>) -> Result<i32, CommandError> {
+fn list_objectives(source: &CommandSource, env: &mut Env<'_>) -> i32 {
     let systems = &env.global.systems;
     let board = systems.scoreboard();
     let list: Vec<Component> = board
@@ -323,7 +323,7 @@ fn list_objectives(source: &CommandSource, env: &mut Env<'_>) -> Result<i32, Com
         )
     };
     source.send_success(env.global, message, false);
-    Ok(n)
+    n
 }
 
 /// `addObjective`: adds an objective.
@@ -586,7 +586,7 @@ fn set_display_slot(
 }
 
 /// `listTrackedPlayers`: lists every score holder.
-fn list_tracked_players(source: &CommandSource, env: &mut Env<'_>) -> Result<i32, CommandError> {
+fn list_tracked_players(source: &CommandSource, env: &mut Env<'_>) -> i32 {
     let systems = &env.global.systems;
     let holders: Vec<String> = systems.scoreboard().holders().map(str::to_owned).collect();
     let n = i32::try_from(holders.len()).unwrap_or(i32::MAX);
@@ -607,7 +607,7 @@ fn list_tracked_players(source: &CommandSource, env: &mut Env<'_>) -> Result<i32
         )
     };
     source.send_success(env.global, message, false);
-    Ok(n)
+    n
 }
 
 /// `listTrackedPlayerScores`: lists the scores of one holder.
