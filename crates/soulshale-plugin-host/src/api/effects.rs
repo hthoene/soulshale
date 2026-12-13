@@ -63,6 +63,17 @@ pub(crate) const CHANGES: &[(&str, &[&str])] = &[
     ),
     ("Slots", &["generator", "populator"]),
     ("Structures", &["store", "forget"]),
+    (
+        "Trim",
+        &[
+            "run_create",
+            "run_write",
+            "run_remove",
+            "remove",
+            "restore",
+            "backup",
+        ],
+    ),
     ("Worldgen", &["transform"]),
     (
         "Worlds",
@@ -365,6 +376,23 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
     ),
     ("Slots", &["permissions", "player_data"]),
     ("Structures", &["load", "save", "find", "info", "release"]),
+    (
+        "Trim",
+        &[
+            "world",
+            "generator",
+            "dimension",
+            "regions",
+            "scan_region",
+            "places",
+            "poi_places",
+            "runs",
+            "run_info",
+            "run_read",
+            "undo_files",
+            "busy",
+        ],
+    ),
     (
         "Worlds",
         &[
