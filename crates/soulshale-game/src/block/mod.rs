@@ -29,6 +29,7 @@ pub mod contact;
 pub mod container;
 pub mod crafter;
 pub mod creaking_heart;
+pub(crate) mod decide;
 pub mod decor;
 pub mod dispenser;
 mod dripleaf;
@@ -248,6 +249,9 @@ pub struct Behaviours {
     blocks: Box<[BlockBehaviour]>,
     /// Redstone wire has Vanilla's behaviour (no plugin or rule replaced it).
     vanilla_wire: bool,
+    /// Per block: its behaviour is Vanilla's (nothing replaced it), so a random tick may be
+    /// decided ahead ([`decide::random_tick`]).
+    vanilla: Box<[bool]>,
 }
 
 impl Behaviours {
@@ -263,6 +267,7 @@ impl Behaviours {
         Behaviours {
             blocks,
             vanilla_wire: true,
+            vanilla: vec![true; BLOCK_COUNT].into_boxed_slice(),
         }
     }
 
@@ -275,7 +280,17 @@ impl Behaviours {
     /// Replaces the behaviour of a block (plugins, before the world starts).
     pub fn set(&mut self, block: BlockId, behaviour: BlockBehaviour) {
         self.vanilla_wire &= block != ids::REDSTONE_WIRE;
+        self.vanilla[usize::from(block.0)] = false;
         self.blocks[usize::from(block.0)] = behaviour;
+    }
+
+    /// Whether the block has Vanilla's behaviour: no plugin or rule replaced it.
+    #[inline]
+    pub(crate) fn is_vanilla(&self, block: BlockId) -> bool {
+        self.vanilla
+            .get(usize::from(block.0))
+            .copied()
+            .unwrap_or(false)
     }
 
     /// Whether redstone wire has Vanilla's behaviour: its neighbour updates may take the

@@ -356,7 +356,10 @@ rules! {
             /// player's room below the mob cap (by the player's spawning chunks in the tile,
             /// in lots of 4 mobs), so the cap can be exceeded by one pack per tile with a share
             /// instead of one pack, and what a tile's share finds no place for this tick
-            /// spawns in the next ticks. On in
+            /// spawns in the next ticks; the random ticks of grass, mycelium, nylium, ice and
+            /// snow and the precipitation checks are decided on the world as it is when the
+            /// phase starts, not after the earlier random ticks of the same tick (each write
+            /// is re-checked before it is applied). On in
             /// the balanced, performance and crowd profiles; `false` (vanilla, spigot)
             /// keeps Vanilla's exact serial order at no cost. A `soulshale.toml` that sets
             /// the key keeps its value.

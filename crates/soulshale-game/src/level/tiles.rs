@@ -48,8 +48,12 @@ use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::section::Section;
 use soulshale_chunk::{HeightmapKind, ProtoChunk};
 use soulshale_data::block::BlockState;
+use soulshale_worldgen::behaviour::PosExt;
 
 use super::Level;
+use super::timings::{BlockCost, Timer};
+use crate::block::decide::{self, DecidedWrite, Decision};
+use crate::block::hook_events as he;
 
 /// Runs `job(0)`, …, `job(n - 1)`, on several threads if it likes, and returns when all are
 /// done. The server passes its compute pool; tests run inline.
@@ -215,6 +219,8 @@ pub enum Phase {
     Spawning = 2,
     /// The seeds of the mobs natural spawning adds.
     SpawnSeeds = 3,
+    /// The draws of random tick behaviours decided in the tile jobs.
+    RandomTickDecisions = 4,
 }
 
 impl<'a> TileRun<'a> {
@@ -439,13 +445,34 @@ pub(crate) fn tile_seed(level_seed: i64, game_time: i64, tile: TilePos, phase: P
     h as i64
 }
 
-/// What a tile's random tick round picked: the changes of its [`TileReply`].
+/// What a tile's random tick round picked: with [`Picks::writes`] the changes of its
+/// [`TileReply`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
     /// `tickPrecipitation` at this column.
     Precipitation(BlockPos),
     /// A random tick of the block or fluid at this position.
     Block(BlockPos),
+    /// A random tick decided in the tile job: the block at `pos` was `state`, and its next
+    /// `writes` entries of [`Picks::writes`] are what it changes.
+    Decided {
+        /// The ticked block.
+        pos: BlockPos,
+        /// What it was when the tick was decided.
+        state: BlockState,
+        /// Its writes.
+        writes: u8,
+    },
+}
+
+/// A tile's random tick round: its picks in tick order and the block writes of the decided
+/// ones, in the same order.
+#[derive(Debug, Default)]
+pub struct Picks {
+    /// The picks.
+    pub picks: Vec<Pick>,
+    /// The writes of the [`Pick::Decided`] picks.
+    pub(crate) writes: Vec<DecidedWrite>,
 }
 
 impl Level {
@@ -474,7 +501,18 @@ impl Level {
                 Phase::RandomTicks,
             ));
             let mut rand_value = random.next_int();
-            let mut out = Vec::new();
+            // The behaviours' own draws (`decide`): a stream of their own, so the positions
+            // are drawn as before.
+            let mut decide = Decide {
+                level,
+                random: LegacyRandom::new(tile_seed(
+                    level.seed,
+                    level.game_time,
+                    tile,
+                    Phase::RandomTickDecisions,
+                )),
+            };
+            let mut out = Picks::default();
             sort_chunks(&mut chunks);
             let mut ticking = Vec::with_capacity(chunks.len());
             level.chunks.random_ticking_of(&chunks, &mut ticking);
@@ -501,19 +539,22 @@ impl Level {
                 );
                 while drawn.len() > PICK_LAG {
                     if let Some(d) = drawn.pop_front() {
-                        d.resolve(&mut out);
+                        decide.resolve(d, &mut out);
                     }
                 }
             }
             for d in drawn {
-                d.resolve(&mut out);
+                decide.resolve(d, &mut out);
             }
             out
         });
-        let picks: Vec<Pick> = replies
-            .into_iter()
-            .flat_map(|reply| reply.changes)
-            .collect();
+        let mut picks: Vec<Pick> = Vec::new();
+        let mut writes: Vec<DecidedWrite> = Vec::new();
+        for mut reply in replies {
+            picks.append(&mut reply.changes.picks);
+            writes.append(&mut reply.changes.writes);
+        }
+        let mut next_write = 0;
         for (i, &pick) in picks.iter().enumerate() {
             // The picks ahead start loading into the cache while this one ticks.
             for (ahead, stage) in [(8, 0), (5, 1), (3, 2)] {
@@ -524,7 +565,45 @@ impl Level {
             match pick {
                 Pick::Precipitation(pos) => self.tick_precipitation_at(pos),
                 Pick::Block(pos) => self.random_tick_at(pos),
+                Pick::Decided {
+                    pos,
+                    state,
+                    writes: n,
+                } => {
+                    let end = next_write + usize::from(n);
+                    let these = writes.get(next_write..end).unwrap_or(&[]);
+                    next_write = end;
+                    self.apply_decided(pos, state, these);
+                }
             }
+        }
+    }
+
+    /// Applies the writes of the random tick decided for the block `state` at `pos`
+    /// ([`block::decide`](crate::block::decide)). A block that is no longer `state` gets its
+    /// random tick now, as in the serial phase. A write whose two blocks (the target and the
+    /// one above it) changed since the decision is left out, as the tick would have left it
+    /// out on the changed blocks; if it is the ticked block's own write (it decays), the
+    /// block's random tick runs now instead, on the changed blocks. Timed like a random tick
+    /// while the server measures.
+    fn apply_decided(&mut self, pos: BlockPos, state: BlockState, writes: &[DecidedWrite]) {
+        let start = self.timings.is_some().then(soulshale_platform::time::now);
+        if self.block(pos) == state {
+            for w in writes {
+                if self.block(w.target) == w.seen && self.block(w.target.above()) == w.above {
+                    he::set_block_and_update(self, w.kind, w.target, w.to);
+                } else if w.target == pos {
+                    self.random_tick_at(pos);
+                    break;
+                }
+            }
+        } else {
+            self.random_tick_at(pos);
+        }
+        if let (Some(start), Some(timings)) = (start, self.timings.as_mut()) {
+            Timer::record(&mut **timings, pos, start, || {
+                BlockCost::RandomTick(state.block().0)
+            });
         }
     }
 
@@ -532,14 +611,14 @@ impl Level {
     /// pick or the heightmap of a precipitation pick, 2 the block. Only reads; the ticks
     /// before it may change what it reads, which only costs the cache lines.
     fn prefetch_pick(&self, pick: Pick, stage: u8) {
-        let (Pick::Precipitation(pos) | Pick::Block(pos)) = pick;
+        let (Pick::Precipitation(pos) | Pick::Block(pos) | Pick::Decided { pos, .. }) = pick;
         let Some(c) = self.chunks.chunk(pos.chunk()) else {
             return;
         };
         let chunk = &c.chunk;
         match (stage, pick) {
             (0, _) => soulshale_base::prefetch::read(chunk),
-            (1, Pick::Block(_)) => {
+            (1, Pick::Block(_) | Pick::Decided { .. }) => {
                 let index = (pos.y >> 4) - (chunk.min_y() >> 4);
                 if let Ok(index) = usize::try_from(index) {
                     chunk.prefetch_section(index);
@@ -550,7 +629,7 @@ impl Level {
                     map.prefetch();
                 }
             }
-            (_, Pick::Block(_)) => {
+            (_, Pick::Block(_) | Pick::Decided { .. }) => {
                 chunk.prefetch_block((pos.x & 15) as u32, pos.y, (pos.z & 15) as u32);
             }
             (_, Pick::Precipitation(_)) => {}
@@ -606,6 +685,7 @@ impl Level {
 const PICK_LAG: usize = 24;
 
 /// A random tick position drawn by [`Level::draw_random_ticks`], its block not read yet.
+#[derive(Clone, Copy)]
 enum Drawn<'a> {
     /// `tickPrecipitation` at this column.
     Precipitation(BlockPos),
@@ -613,20 +693,44 @@ enum Drawn<'a> {
     Block(&'a Section, BlockPos),
 }
 
-impl Drawn<'_> {
-    /// Adds the pick to `out` unless it is a block that does not tick randomly.
+/// What a tile job needs to decide its random ticks ([`block::decide`](crate::block::decide)).
+struct Decide<'a> {
+    /// The world at the start of the phase.
+    level: &'a Level,
+    /// The behaviours' random stream of the tile.
+    random: LegacyRandom,
+}
+
+impl Decide<'_> {
+    /// Adds the pick to `out` unless its block or fluid does not tick randomly or its tick
+    /// was decided to do nothing; a tick decided to write blocks becomes a [`Pick::Decided`].
     #[inline]
-    fn resolve(self, out: &mut Vec<Pick>) {
-        match self {
-            Drawn::Precipitation(pos) => out.push(Pick::Precipitation(pos)),
+    fn resolve(&mut self, drawn: Drawn<'_>, out: &mut Picks) {
+        match drawn {
+            Drawn::Precipitation(pos) => {
+                if decide::precipitation(self.level, pos) != Decision::Nothing {
+                    out.picks.push(Pick::Precipitation(pos));
+                }
+            }
             Drawn::Block(section, pos) => {
                 let state = BlockState(section.block(
                     (pos.x & 15) as u32,
                     (pos.y & 15) as u32,
                     (pos.z & 15) as u32,
                 ));
-                if state.random_ticks() || state.fluid_state().info().random_ticks {
-                    out.push(Pick::Block(pos));
+                if !state.random_ticks() && !state.fluid_state().info().random_ticks {
+                    return;
+                }
+                let start = out.writes.len();
+                match decide::random_tick(self.level, state, pos, &mut self.random, &mut out.writes)
+                {
+                    Decision::Nothing => {}
+                    Decision::Serial => out.picks.push(Pick::Block(pos)),
+                    Decision::Writes => out.picks.push(Pick::Decided {
+                        pos,
+                        state,
+                        writes: u8::try_from(out.writes.len() - start).unwrap_or(u8::MAX),
+                    }),
                 }
             }
         }
@@ -840,5 +944,58 @@ mod tests {
         assert_ne!(with(run(fork), false), serial);
         // A synchronous load at the border of the loaded chunks: still tiled, same result.
         assert_eq!(with(run(fork), true), with(run(fork), false));
+    }
+
+    /// Microbenchmark of a tiled random tick round on the flat test world (grass, a third of
+    /// it dirt at the start): the whole round inline and the serial commit alone (the round
+    /// minus the tile jobs), per tick. `cargo test --release -p soulshale-game
+    /// bench_tiled_random_ticks -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "microbenchmark"]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "nanoseconds of a benchmark print as f64"
+    )]
+    fn bench_tiled_random_ticks() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        let jobs = AtomicU64::new(0);
+        let fork = |n: usize, job: &(dyn Fn(usize) + Sync)| {
+            let start = soulshale_platform::time::now();
+            inline_fork(n, job);
+            let nanos = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
+            jobs.fetch_add(nanos, Ordering::Relaxed);
+        };
+        let mut level = flat_level();
+        for x in -48..48 {
+            for z in -48..48 {
+                if (x + z) % 3 == 0 {
+                    level.set_block(
+                        BlockPos::new(x, -61, z),
+                        ids::DIRT.default_state(),
+                        update::ALL,
+                    );
+                }
+            }
+        }
+        let run = TileRun {
+            threads: 4,
+            ..TileRun::new(2, 0, &fork)
+        };
+        let mut scratch = Vec::new();
+        for (name, ticks) in [("warm-up", 2_000u32), ("measured", 20_000)] {
+            jobs.store(0, Ordering::Relaxed);
+            let start = soulshale_platform::time::now();
+            for _ in 0..ticks {
+                level.tick_time();
+                level.tick_chunks_tiled(&mut scratch, &run);
+            }
+            let total = start.elapsed().as_nanos() as f64 / f64::from(ticks);
+            let jobs = jobs.load(Ordering::Relaxed) as f64 / f64::from(ticks);
+            println!(
+                "{name}: round {:.0} ns/tick, tile jobs {jobs:.0} ns/tick, commit {:.0} ns/tick",
+                total,
+                total - jobs
+            );
+        }
     }
 }

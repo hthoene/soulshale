@@ -7,6 +7,7 @@ use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockKind, BlockState, flags, ids};
 use soulshale_worldgen::behaviour::{PosExt, StateExt, merged_face_occludes};
 
+use super::decide::{DecidedWrite, Decision};
 use super::hook_events as he;
 use super::{block_tags, drops, fluid};
 use crate::level::{Level, update};
@@ -82,6 +83,88 @@ pub(super) fn spreading_snowy_dirt_random_tick(
             he::set_block_and_update(level, EventKind::BlockSpread, target, grown);
         }
     }
+}
+
+/// [`spreading_snowy_dirt_random_tick`] decided ahead against the world at the start of the
+/// random tick phase ([`super::decide`]), drawing from `random`: the dirt it would turn into
+/// grass or mycelium, or itself turning into dirt. A target right below an earlier target of
+/// the same tick would see the new block: then the commit runs the behaviour.
+pub(crate) fn spreading_snowy_dirt_decide(
+    level: &Level,
+    state: BlockState,
+    pos: BlockPos,
+    random: &mut impl RandomSource,
+    writes: &mut Vec<DecidedWrite>,
+) -> Decision {
+    let base = ids::DIRT;
+    if !can_stay_alive(level, state, pos) {
+        writes.push(DecidedWrite {
+            target: pos,
+            seen: state,
+            above: level.block(pos.above()),
+            to: base.default_state(),
+            kind: EventKind::BlockFade,
+        });
+        return Decision::Writes;
+    }
+    if level.max_local_raw_brightness(pos.above()) < 9 {
+        return Decision::Nothing;
+    }
+    let spread = state.block().default_state();
+    let start = writes.len();
+    for _ in 0..4 {
+        let dx = random.next_int_bounded(3) - 1;
+        let dy = random.next_int_bounded(5) - 3;
+        let dz = random.next_int_bounded(3) - 1;
+        let target = pos.offset(dx, dy, dz);
+        // An earlier target of this tick is no dirt any more.
+        let seen = level.block(target);
+        if !seen.is(base) || writes[start..].iter().any(|w| w.target == target) {
+            continue;
+        }
+        let above_pos = target.above();
+        if writes[start..].iter().any(|w| w.target == above_pos) {
+            writes.truncate(start);
+            return Decision::Serial;
+        }
+        if can_propagate(level, spread, target) {
+            let above = level.block(above_pos);
+            let snowy = block_tags().snow.contains(above);
+            writes.push(DecidedWrite {
+                target,
+                seen,
+                above,
+                to: spread.set_flag("snowy", snowy),
+                kind: EventKind::BlockSpread,
+            });
+        }
+    }
+    if writes.len() == start {
+        Decision::Nothing
+    } else {
+        Decision::Writes
+    }
+}
+
+/// [`nylium_random_tick`] decided ahead ([`super::decide`]).
+pub(crate) fn nylium_decide(
+    level: &Level,
+    state: BlockState,
+    pos: BlockPos,
+    writes: &mut Vec<DecidedWrite>,
+) -> Decision {
+    let above = level.block(pos.above());
+    if light_dampening_into(state, above, Direction::Up) < 15 {
+        return Decision::Nothing;
+    }
+    writes.push(DecidedWrite {
+        target: pos,
+        seen: state,
+        above,
+        to: ids::NETHERRACK.default_state(),
+        kind: EventKind::BlockFade,
+    });
+    Decision::Writes
 }
 
 /// `NyliumBlock.randomTick`: covered nylium becomes netherrack.

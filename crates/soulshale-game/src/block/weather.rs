@@ -13,6 +13,7 @@ use soulshale_data::block::{BLOCK_COUNT, BlockId, BlockState, ids};
 use soulshale_worldgen::behaviour::{PosExt, StateExt, with_properties_of};
 use soulshale_worldgen::biome::{BiomeManager, BiomeRegistry};
 
+use super::decide::Decision;
 use super::hook_events as he;
 use super::{drops, fluid, is_liquid};
 use crate::level::{Level, update};
@@ -93,6 +94,33 @@ pub fn tick_precipitation(level: &mut Level, pos: BlockPos) {
     if precipitation != Precipitation::None {
         let state = level.block(below);
         handle_precipitation(level, state, below, precipitation);
+    }
+}
+
+/// Whether [`tick_precipitation`] at the column of `pos` may change anything on the world as
+/// it is now: the same checks up to its first random draw or block write
+/// ([`super::decide::precipitation`]).
+pub(crate) fn precipitation_may_act(level: &Level, pos: BlockPos) -> bool {
+    let top = BlockPos::new(
+        pos.x,
+        level.heightmap_y(HeightmapKind::MotionBlocking, pos),
+        pos.z,
+    );
+    let below = top.below();
+    if should_freeze(level, top, below) {
+        return true;
+    }
+    if !level.is_raining() {
+        return false;
+    }
+    if level.settings.max_snow_accumulation_height > 0 && should_snow(level, top) {
+        return true;
+    }
+    biome_precipitation(level, top, below) != Precipitation::None && {
+        let state = level.block(below);
+        state.is(ids::CAULDRON)
+            || state.is(ids::WATER_CAULDRON)
+            || state.is(ids::POWDER_SNOW_CAULDRON)
     }
 }
 
@@ -204,8 +232,22 @@ fn should_freeze(level: &Level, biome_pos: BlockPos, pos: BlockPos) -> bool {
 
 /// `IceBlock.randomTick` (frosted ice too): melts next to bright block light.
 pub(super) fn ice_random_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
-    if level.light(pos).1 > 11 - i32::from(state.light_dampening()) {
+    if ice_melts(level, state, pos) {
         melt(level, state, pos);
+    }
+}
+
+/// Whether ice melts in a random tick: bright block light.
+fn ice_melts(level: &Level, state: BlockState, pos: BlockPos) -> bool {
+    level.light(pos).1 > 11 - i32::from(state.light_dampening())
+}
+
+/// [`ice_random_tick`] decided ahead ([`super::decide`]): melting stays serial.
+pub(crate) fn ice_decide(level: &Level, state: BlockState, pos: BlockPos) -> Decision {
+    if ice_melts(level, state, pos) {
+        Decision::Serial
+    } else {
+        Decision::Nothing
     }
 }
 
@@ -403,7 +445,7 @@ fn fewer_frosted_neighbours(level: &Level, pos: BlockPos, block: BlockId, limit:
 
 /// `SnowLayerBlock.randomTick`: melts next to bright block light.
 pub(super) fn snow_random_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
-    if level.light(pos).1 > 11 && he::allows(level, EventKind::BlockFade, pos, BlockState::AIR) {
+    if snow_melts(level, pos) && he::allows(level, EventKind::BlockFade, pos, BlockState::AIR) {
         drops::drop_resources(level, pos, state, None);
         level.remove_block(pos, false);
         level.game_event_block(
@@ -411,6 +453,21 @@ pub(super) fn snow_random_tick(level: &mut Level, state: BlockState, pos: BlockP
             pos,
             crate::level::game_event::GameEventContext::with_state(None, state),
         );
+    }
+}
+
+/// Whether a snow layer melts in a random tick: bright block light.
+fn snow_melts(level: &Level, pos: BlockPos) -> bool {
+    level.light(pos).1 > 11
+}
+
+/// [`snow_random_tick`] decided ahead ([`super::decide`]): melting (it drops the snow) stays
+/// serial.
+pub(crate) fn snow_decide(level: &Level, pos: BlockPos) -> Decision {
+    if snow_melts(level, pos) {
+        Decision::Serial
+    } else {
+        Decision::Nothing
     }
 }
 
