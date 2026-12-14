@@ -230,7 +230,12 @@ On a machine with fewer than two cores, background work and disk writers run bet
 1. A player's view creates chunk tickets; the chunk scheduler (`soulshale-world`) asks the
    storage slot for the chunk and generates it with the generator slot when it does not exist.
    Records of older versions go through `soulshale-datafix` first.
-2. Generation and light run on the compute pool; the finished chunk joins its world.
+2. Generation and light run on the compute pool; the finished chunk joins its world. Chunks
+   nobody waits for (pregeneration, the edge of the view) that need the same generation step
+   in one 8×8 area run as one job (`soulshale-world`, `chunks/system/group.rs`): the job gets
+   them and their neighbours once, the generator keeps the chunks their features write into
+   in its working form across the group, and the world thread applies the result like any
+   other step. The output is the same as one job per chunk.
 3. The chunk packet is encoded once and sent to every player who sees the chunk; clients of
    older versions and Bedrock clients get it through their translation layer.
 4. Changed chunks are saved in save rounds after the world tick and on unload, and written by

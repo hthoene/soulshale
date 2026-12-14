@@ -117,6 +117,10 @@ impl ChunkGenerator for TimedGenerator {
         self.0.generate(status, targets, neighbours);
         self.1.record(status.index(), start);
     }
+
+    fn generates_groups(&self) -> bool {
+        self.0.generates_groups()
+    }
 }
 
 struct TimedLight(Arc<dyn LightEngine>, Arc<Timings>);
@@ -181,6 +185,10 @@ impl Executor for PoolExecutor {
     fn spawn(&self, priority: u32, job: Box<dyn FnOnce() + Send>) {
         self.0.spawn_background(priority, job);
     }
+
+    fn parallelism(&self) -> usize {
+        self.0.scheduler().workers().max(1)
+    }
 }
 
 struct Args {
@@ -197,6 +205,8 @@ struct Args {
     anti_xray: bool,
     cold: bool,
     fly: i32,
+    group: u8,
+    hash: bool,
 }
 
 fn args() -> Args {
@@ -214,6 +224,8 @@ fn args() -> Args {
         cold: false,
         fly: 0,
         max_jobs: ChunkSettings::default().max_jobs,
+        group: ChunkSettings::default().group_side,
+        hash: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -232,6 +244,8 @@ fn args() -> Args {
             "--anti-xray" => a.anti_xray = true,
             "--cold" => a.cold = true,
             "--fly" => a.fly = value().parse().expect("fly"),
+            "--group" => a.group = value().parse().expect("group side"),
+            "--hash" => a.hash = true,
             other => panic!("unknown flag {other}"),
         }
     }
@@ -361,7 +375,8 @@ fn report(
     println!(
         "{{\"phase\":\"{phase}\",\"radius\":{},\"threads\":{},\"tick_ms\":{},\"full_chunks\":{full},\
          \"loaded_chunks\":{},\"first_ms\":{:.0},\"first_cpu_ms\":{first_cpu:.0},\"wall_ms\":{:.0},\"full_per_s\":{:.1},\
-         \"process_cpu_ms\":{cpu:.0},\"rss_mib\":{},\"peak_rss_mib\":{},\"stages\":{{{}}}}}",
+         \"process_cpu_ms\":{cpu:.0},\"rss_mib\":{},\"peak_rss_mib\":{},\"group_side\":{},\
+         \"group_jobs\":{},\"grouped_steps\":{},\"stages\":{{{}}}}}",
         a.radius,
         a.threads,
         a.tick.as_millis(),
@@ -371,6 +386,9 @@ fn report(
         full / total.as_secs_f64(),
         rss_kib("VmRSS:") / 1024,
         rss_kib("VmHWM:") / 1024,
+        a.group,
+        chunks.group_stats().jobs,
+        chunks.group_stats().chunks,
         stages.join(",")
     );
 }
@@ -468,6 +486,7 @@ fn main() {
         view_distance: a.radius.clamp(2, 32),
         max_jobs: a.max_jobs,
         vanilla_feature_order: a.vanilla_order,
+        group_side: a.group,
         ..ChunkSettings::default()
     };
     let slots = ChunkSlots {
@@ -489,6 +508,9 @@ fn main() {
     let cpu = cpu_ms();
     let times = run(&mut chunks, a.radius, a.tick, wake);
     report("generate", &a, &chunks, &timings, times, cpu_ms() - cpu);
+    if a.hash {
+        hash(&chunks, &*codec, a.radius - 1);
+    }
     if a.anti_xray {
         anti_xray(&chunks, a.radius - 1);
     }
@@ -633,6 +655,31 @@ fn cold(chunks: &Chunks, radius: i32) {
             unpack_ns as f64 / n / 1000.0,
         );
     }
+}
+
+/// Prints a hash of the stored form of every full chunk within `radius` (blocks, biomes,
+/// heightmaps, light, block entities, ticks, structures), to compare the output of builds and
+/// settings bit for bit.
+fn hash(chunks: &Chunks, codec: &dyn ChunkCodec, radius: i32) {
+    use std::hash::Hasher;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut count = 0;
+    for x in -radius..=radius {
+        for z in -radius..=radius {
+            let Some(chunk) = chunks.chunk(ChunkPos::new(x, z)) else {
+                continue;
+            };
+            let mut chunk = ProtoChunk::clone(chunk);
+            chunk.chunk.pack_blocks();
+            let (_, bytes) = codec.encode(&chunk).expect("encode");
+            hasher.write(&bytes);
+            count += 1;
+        }
+    }
+    println!(
+        "{{\"phase\":\"hash\",\"chunks\":{count},\"hash\":\"{:016x}\"}}",
+        hasher.finish()
+    );
 }
 
 fn anti_xray(chunks: &Chunks, radius: i32) {

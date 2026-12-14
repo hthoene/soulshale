@@ -90,7 +90,8 @@ use holders::Holders;
 pub use light_change::LightChange;
 use order::{NOT_URGENT, job_priority};
 pub use ready::ReadyChanges;
-pub use settings::{ChunkSettings, PlayerArea, SaveSettings};
+pub use settings::{ChunkSettings, GROUP_SIDE, PlayerArea, SaveSettings};
+pub use system::GroupStats;
 use soulshale_platform::time::Duration;
 use std::fmt;
 use std::io;
@@ -152,6 +153,13 @@ pub trait Executor: Send + Sync {
     /// priority getting a core. `false` when there is none.
     fn help(&self) -> bool {
         false
+    }
+
+    /// How many jobs run at once (the workers): the chunk system bundles the generation steps
+    /// of an area into one job only while at least this many are queued or running, so no
+    /// worker waits for a bundle another one works through.
+    fn parallelism(&self) -> usize {
+        1
     }
 }
 
@@ -865,6 +873,11 @@ impl Chunks {
     /// (`/soulshale memory`).
     pub fn generator_jobs(&self) -> (usize, usize) {
         self.slots.generator.jobs_in_flight()
+    }
+
+    /// The generation steps that ran grouped so far (#1348, benchmarks).
+    pub fn group_stats(&self) -> GroupStats {
+        self.system.as_ref().map_or_else(GroupStats::default, |s| s.groups.stats())
     }
 
     /// Heap bytes of the loaded chunks' block, light and heightmap data (`/soulshale

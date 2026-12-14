@@ -36,7 +36,7 @@ impl ChunkSystem {
             // Spawn and full steps (first in the queue) need no job slot: they must not wait
             // until the generation of the whole area is through, or every chunk of a new area
             // would become full in the same tick.
-            if job && self.in_flight >= self.settings.max_jobs {
+            if job && self.in_flight + self.forming_weight() >= self.settings.max_jobs {
                 break;
             }
             self.check.remove(&(job, urgency, level, rank, pos));
@@ -51,7 +51,7 @@ impl ChunkSystem {
                 }
             }
         }
-        progress
+        self.start_groups(port) || progress
     }
 
     fn neighbour<'a>(&'a self, pos: ChunkPos, port: &impl LivePort) -> Neighbour<'a> {
@@ -98,7 +98,13 @@ impl ChunkSystem {
         let Some(required) = required_status(holder.level) else {
             return Check::Done;
         };
-        if holder.busy {
+        // A chunk a forming group only writes may still join it ([`super::group`]).
+        let reserved = holder.busy;
+        if reserved
+            && holder
+                .group
+                .is_none_or(|group| !self.may_join_reserved(pos, group))
+        {
             return Check::Blocked(pos);
         }
         let Some(status) = holder.status() else {
@@ -108,9 +114,14 @@ impl ChunkSystem {
             return Check::Done;
         }
         let Some(next) = status.next().filter(|_| status < required) else {
-            port.set_generation_ticket(pos, None);
+            if !reserved {
+                port.set_generation_ticket(pos, None);
+            }
             return Check::Done;
         };
+        if reserved && next != ChunkStatus::Features {
+            return Check::Blocked(pos);
+        }
         // The first check of a step adds every missing neighbour it needs, so they load
         // together; later checks stop at the first one not ready.
         let plan = holder.planned != Some(next);
@@ -180,9 +191,20 @@ impl ChunkSystem {
         if let Some(other) = blocked {
             return Check::Blocked(other);
         }
+        // The group of its area this step may join ([`super::group`]).
+        let own = if self.may_group(pos, next) {
+            self.own_group(pos, next)
+        } else {
+            None
+        };
+        if reserved && own.is_none() {
+            return Check::Blocked(pos);
+        }
         if next == ChunkStatus::Features
             && self.settings.vanilla_feature_order
-            && let Some(other) = self.decorates_before(pos, port)
+            && let Some(other) = self.decorates_before(pos, port, |other| {
+                own.is_some_and(|group| self.is_member(group, other))
+            })
         {
             // It may wait on this chunk after a level change swapped their order: it checks
             // again with the current order.
@@ -193,7 +215,12 @@ impl ChunkSystem {
         for dz in -write..=write {
             for dx in -write..=write {
                 let other = ChunkPos::new(pos.x + dx, pos.z + dz);
-                if self.protos.get(&other).is_some_and(|h| h.busy) {
+                // Reserved by the group it joins: written in the same job.
+                if self
+                    .protos
+                    .get(&other)
+                    .is_some_and(|h| h.busy && (own.is_none() || h.group != own))
+                {
                     return Check::Blocked(other);
                 }
             }
@@ -201,7 +228,11 @@ impl ChunkSystem {
         if guard::stopped(&*self.slots.generator, next) {
             return Check::Done;
         }
-        self.run_step(pos, next, radius, write, port);
+        if self.may_group(pos, next) {
+            self.join_group(pos, next, port);
+        } else {
+            self.run_step(pos, next, radius, write, port);
+        }
         Check::Progress
     }
 

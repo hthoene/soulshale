@@ -505,6 +505,11 @@ impl WorldFactory {
             },
             cold_after: u64::from(rules.chunks.cold_after) * 20,
             player_area: crate::world::player_area(&rules.chunks),
+            // `SOULSHALE_CHUNK_GROUP=<side>` changes the side of the step groups (1: none; A/B).
+            group_side: soulshale_platform::env::var("SOULSHALE_CHUNK_GROUP")
+                .ok()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(soulshale_world::chunks::GROUP_SIDE),
         }
     }
 
