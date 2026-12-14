@@ -10,7 +10,7 @@
 //!   [`Budget::set_blocked`]), and only while the process stays below its CPU quota in the
 //!   current 100 ms period, so the kernel never throttles the tick.
 //! - The compute workers (one per core by default) run at a lower OS priority than the tick
-//!   threads ([`Budget::worker_started`]; with two cores or more in the idle scheduling class,
+//!   threads ([`Budget::worker_started`]; with three cores or more in the idle scheduling class,
 //!   unless the budget is below the CPUs the process may run on): the tick wins a core whenever
 //!   both want it, and generation still gets every core the tick leaves.
 //! - Caches size themselves from [`Budget::cache_bytes`].
@@ -36,6 +36,14 @@ use soulshale_platform::thread::ThreadClass;
 
 /// Below this many cores, background work runs only in the tick's spare time.
 const SCARCE_CORES: f64 = 2.0;
+/// Below this many cores (two or fewer) the compute workers keep the normal scheduling class
+/// (with `compute-nice`) even with `compute-idle`. The tick threads, tick helpers and network
+/// threads, and on a small machine often other software (a game client, a desktop), leave an
+/// idle-class worker so little time that one preempted while it holds a lock shared with a
+/// tick thread holds the tick up for hundreds of milliseconds. The memory allocator's locks
+/// cannot be kept apart: a tick thread that frees what a worker built (unloaded chunks, light,
+/// mob spawning data) or flushes its allocation cache takes them.
+const IDLE_CLASS_CORES: f64 = 3.0;
 /// The accounting period of the CPU quota (the kernel's default `cpu.max` period).
 const PERIOD: Duration = Duration::from_millis(100);
 /// What the allocator holds, in bytes; `None` where it does not tell (`soulshale memory`).
@@ -256,7 +264,8 @@ pub struct Budget {
     paced: bool,
     /// Nice value of the compute workers.
     worker_nice: i32,
-    /// The compute workers run in the idle scheduling class (`compute-idle`, not scarce).
+    /// The compute workers run in the idle scheduling class (`compute-idle`, at least
+    /// [`IDLE_CLASS_CORES`] cores).
     worker_idle: bool,
     /// A tick is running.
     in_tick: AtomicBool,
@@ -305,15 +314,16 @@ impl std::fmt::Debug for Budget {
 
 impl Budget {
     /// A budget for `limits` whose compute workers run at nice value `worker_nice`, and in
-    /// the idle scheduling class with `worker_idle` unless the cores are scarce or shared
-    /// ([`Limits::shares_cpus`]): idle-class threads lose their core to every runnable
-    /// thread of the machine, and their group's share of each core shrinks with their weight,
-    /// so on a busy shared host the workers would get far less than the budget.
+    /// the idle scheduling class with `worker_idle` unless the cores are few
+    /// ([`IDLE_CLASS_CORES`]) or shared ([`Limits::shares_cpus`]): idle-class threads lose
+    /// their core to every runnable thread of the machine, and their group's share of each
+    /// core shrinks with their weight, so on a busy shared host the workers would get far less
+    /// than the budget.
     pub fn new(limits: Limits, worker_nice: u8, worker_idle: bool) -> Self {
         Budget {
             memory: MemoryPlan::of(limits.memory),
             worker_nice: i32::from(worker_nice),
-            worker_idle: worker_idle && limits.cpu >= SCARCE_CORES && !limits.shares_cpus(),
+            worker_idle: worker_idle && limits.cpu >= IDLE_CLASS_CORES && !limits.shares_cpus(),
             scarce: limits.cpu < SCARCE_CORES,
             paced: limits.cpu_source != AVAILABLE_CORES,
             limits,
@@ -749,7 +759,7 @@ mod tests {
     /// normal class (and `compute-nice`).
     #[test]
     fn workers_keep_the_normal_class_on_shared_cpus() {
-        let alone = limits(2.0, None);
+        let alone = limits(3.0, None);
         let shared = Limits {
             allowed_cpus: 8.0,
             ..alone
@@ -766,5 +776,17 @@ mod tests {
             ..alone
         };
         assert!(!fractional.shares_cpus());
+    }
+
+    /// On two cores an idle-class worker preempted while it held an allocator lock stalled the
+    /// tick for up to 500 ms while a player flew into new terrain: the workers keep the normal
+    /// class there. From three cores they stay in the idle class.
+    #[test]
+    fn workers_keep_the_normal_class_on_few_cores() {
+        assert!(!Budget::new(limits(2.0, None), 10, true).worker_idle);
+        assert!(!Budget::new(limits(2.5, None), 10, true).worker_idle);
+        assert!(Budget::new(limits(3.0, None), 10, true).worker_idle);
+        assert!(Budget::new(limits(4.0, None), 10, true).worker_idle);
+        assert_eq!(Budget::new(limits(2.0, None), 10, true).worker_nice, 10);
     }
 }

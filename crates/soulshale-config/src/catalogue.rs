@@ -41,12 +41,14 @@ rules! {
             compute_nice: u8 = "compute-nice", Setting, range = [0, 19], restart = true,
                 vanilla = 10;
             /// Runs the compute workers at the idle CPU priority (Linux `SCHED_IDLE`) when the
-            /// server may use two cores or more: a tick thread, tick helper or network thread
+            /// server may use three cores or more: a tick thread, tick helper or network thread
             /// that wakes takes a core from a worker at once instead of waiting for the end of the
             /// worker's time slice. Workers still get every core nobody else wants, so
             /// generation runs as fast as before on a machine with spare cores. `false`: only
-            /// `compute-nice`. With less than two cores `compute-nice` applies anyway, and so it
-            /// does when the CPU budget is below the CPUs the server may run on (a CPU quota or
+            /// `compute-nice`. With less than three cores `compute-nice` applies anyway: there an
+            /// idle-priority worker gets so little time that one preempted while it holds a lock
+            /// the tick also needs (the memory allocator's) stalls the tick. It applies as well
+            /// when the CPU budget is below the CPUs the server may run on (a CPU quota or
             /// `performance.budget.cpu` on a larger machine): those cores are shared with other
             /// processes, and idle-priority workers would lose them to every one of them.
             compute_idle: bool = "compute-idle", Setting, restart = true, vanilla = true;

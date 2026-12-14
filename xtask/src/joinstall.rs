@@ -6,11 +6,11 @@
 //! spawn area stays loaded (`warm-spawn`) and, while it is empty, it releases what a join
 //! builds again every second (`release-when-empty`). Once the spawn area is there, busy loops
 //! at the normal OS priority share the server's cores, so the compute workers (lowered
-//! priority, the idle scheduling class where the host allows it) get almost no CPU time, as
-//! on a busy host, while the tick threads still get their share. Then players join: one per
-//! second and a burst at once; what their joins need and the workers have not built must not
-//! hold up a tick. Once they are in, they walk, two change dimension, one teleports to chunks
-//! nobody generated and two die and respawn.
+//! priority: nice 19, as two cores keep them out of the idle scheduling class) get almost no
+//! CPU time, as on a busy host, while the tick threads still get their share. Then players
+//! join: one per second and a burst at once; what their joins need and the workers have not
+//! built must not hold up a tick. Once they are in, they walk, two change dimension, one
+//! teleports to chunks nobody generated and two die and respawn.
 //!
 //! The run fails when the watchdog warns (no tick finished for [`STALL_SECONDS`]), the
 //! server falls behind ("Can't keep up"), a player does not get in within [`JOIN_LIMIT`] or
@@ -220,6 +220,7 @@ impl Run {
             .env("SOULSHALE_PERFORMANCE__MEMORY__RELEASE_WHEN_EMPTY", "1")
             .env("SOULSHALE_VIEW_DISTANCE", "4")
             .env("SOULSHALE_SIMULATION_DISTANCE", "4")
+            .env("SOULSHALE_PERFORMANCE__THREADS__COMPUTE_NICE", "19")
             .env(
                 "SOULSHALE_WATCHDOG__EARLY_WARNING_AFTER",
                 STALL_SECONDS.to_string(),

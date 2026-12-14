@@ -70,10 +70,11 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
 
 - **Compute pool** (`compute.rs`, the `scheduler` slot): one pool, workers = cores (at least 1)
   unless `performance.threads.compute` is set, at nice `performance.threads.compute-nice` (10)
-  and, with two cores or more, in the idle scheduling class (`compute-idle`, Linux
+  and, with three cores or more, in the idle scheduling class (`compute-idle`, Linux
   `SCHED_IDLE`; not when the CPU budget is below the CPUs the process may run on, a shared
-  machine, where idle workers would lose those cores to other processes) so the tick threads
-  win a shared core at once, and tick helpers (`performance.threads.tick-phases`,
+  machine, where idle workers would lose those cores to other processes, and not on two cores
+  or fewer, where a worker preempted while it holds an allocator lock stalls the tick) so
+  the tick threads win a shared core at once, and tick helpers (`performance.threads.tick-phases`,
   default cores minus one) at the tick threads' priority. An urgent FIFO for fork-join jobs of
   a running tick phase (`Compute::scope`; only the helpers and the waiting thread take them, so
   a phase never waits for a part starved at the workers' priority) and a background priority
