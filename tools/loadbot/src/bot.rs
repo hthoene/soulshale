@@ -767,7 +767,7 @@ impl Conn {
             None => (config.address.clone(), config.port, Intent::Login),
         };
         self.queue(&Intention {
-            protocol_version: soulshale_protocol::PROTOCOL_VERSION,
+            protocol_version: config.protocol,
             host,
             port,
             intent,

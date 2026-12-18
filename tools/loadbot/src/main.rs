@@ -122,6 +122,7 @@ pub struct Config {
     /// The server address the bots name in their handshake (a relay routes by it); empty =
     /// `host`.
     pub address: String,
+    pub protocol: i32,
     /// Bot joins started per second.
     pub join_rate: f64,
     /// Bots logging in at the same time (servers limit pending connections per address).
@@ -541,6 +542,7 @@ fn parse_args() -> Result<(Config, bool), String> {
         host: "127.0.0.1".into(),
         port: 25565,
         address: String::new(),
+        protocol: soulshale_protocol::PROTOCOL_VERSION,
         join_rate: 20.0,
         join_concurrency: 32,
         source_ips: 64,
@@ -563,6 +565,7 @@ fn parse_args() -> Result<(Config, bool), String> {
             "--host" => config.host.clone_from(value()?),
             "--port" => config.port = value()?.parse().map_err(|e| bad(&e))?,
             "--address" => config.address.clone_from(value()?),
+            "--protocol" => config.protocol = value()?.parse().map_err(|e| bad(&e))?,
             "--join-rate" => config.join_rate = value()?.parse().map_err(|e| bad(&e))?,
             "--join-concurrency" => {
                 config.join_concurrency = value()?.parse().map_err(|e| bad(&e))?;

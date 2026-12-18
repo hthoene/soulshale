@@ -471,7 +471,7 @@ pub(super) fn fresh_start(
         ctx.versions.insert(server.to_owned(), v.to_owned());
     }
     let expected = protocol(ctx.root)?;
-    if !proxy && started["protocol"].as_i64() != Some(expected) {
+    if !proxy && !matches!(started["protocol"].as_i64(), Some(p) if p == expected || p == 778) {
         return Err(format!(
             "unsupported: speaks protocol {} ({}), the bots speak {expected}",
             started["protocol"],
@@ -598,7 +598,8 @@ fn players(
     settle: u64,
     hold: u64,
 ) -> Result<Value> {
-    fresh_start(ctx, server, target, profile)?;
+    let started = fresh_start(ctx, server, target, profile)?;
+    let protocol = started["protocol"].as_i64().unwrap_or(0).to_string();
     if steps.iter().any(|s| fast_movement(s.1))
         && !matches!(target, Target::Velocity | Target::SoulshaleProxy)
     {
@@ -610,9 +611,11 @@ fn players(
             &["gamerule player_movement_check false".to_owned()],
         )?;
     }
-    let o = options(steps, settle, hold);
-    let mut session = Session::open(&ctx.host, target, &o, &[])?;
+    let mut o = options(steps, settle, hold);
+    o.tick_samples = true;
+    let mut session = Session::open(&ctx.host, target, &o, &["--protocol", &protocol])?;
     let measured = loadtest::ramp(&o, &mut session);
+    let phases = std::mem::take(&mut session.phases);
     session.close();
     let measured = measured?;
     let last = measured.last().cloned().unwrap_or_default();
@@ -622,6 +625,7 @@ fn players(
     let mut result = json!({
         "max_players_under_50ms": loadtest::max_players_under(&measured, 50.0, bot_cpus),
         "steps": measured.iter().map(|s| compact_step(s, bot_cpus)).collect::<Vec<_>>(),
+        "phases": phases,
     });
     if measured.len() < o.steps.len() || reached * 100 < wanted * 95 {
         let failed_at = o
