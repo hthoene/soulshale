@@ -506,6 +506,7 @@ impl WorldFactory {
             },
             blocking_tickets: self.harness,
             vanilla_feature_order: rules.chunks.vanilla_feature_order,
+            front_first: rules.chunks.front_first,
             cold_chunks: match rules.chunks.cold_packing {
                 soulshale_config::ColdChunks::Off => None,
                 soulshale_config::ColdChunks::Lz4 => Some(soulshale_chunk::ColdCodec::Lz4),

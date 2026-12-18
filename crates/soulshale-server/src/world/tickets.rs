@@ -262,9 +262,10 @@ impl super::ServerWorld {
     }
 }
 
-/// Where the moving players' views head ([`Chunks::set_focus`]); reused per tick.
+/// Where the moving players' views head ([`Chunks::set_focus`], [`Chunks::set_fronts`]);
+/// reused per tick.
 #[derive(Debug, Default)]
-pub(super) struct Focus(Vec<ChunkPos>);
+pub(super) struct Focus(Vec<ChunkPos>, Vec<(ChunkPos, ChunkPos)>);
 
 impl Focus {
     /// Hands the focus points of this tick to the chunk system.
@@ -281,5 +282,15 @@ impl Focus {
                 .take(MAX_FOCUS),
         );
         chunks.set_focus(&self.0);
+        if chunks.settings().front_first {
+            self.1.clear();
+            self.1.extend(
+                entities
+                    .all_players()
+                    .filter_map(|(_, player)| player.connection.chunks.heading())
+                    .take(MAX_FOCUS),
+            );
+            chunks.set_fronts(&self.1);
+        }
     }
 }

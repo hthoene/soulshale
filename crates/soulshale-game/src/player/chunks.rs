@@ -234,6 +234,28 @@ impl PlayerChunks {
         ))
     }
 
+    /// The centre of a moving view and its front: the point straight ahead in the direction of
+    /// its last step at the edge of the view (a diagonal step: within the round view). `None`
+    /// when [`Self::focus`] is.
+    pub fn heading(&self) -> Option<(ChunkPos, ChunkPos)> {
+        let view = self.view?;
+        self.focus()?;
+        let reach = if self.motion.0 != 0 && self.motion.1 != 0 {
+            view.view_distance.saturating_mul(7) / 10
+        } else {
+            view.view_distance
+        };
+        let front = ChunkPos::new(
+            view.center
+                .x
+                .saturating_add(self.motion.0.saturating_mul(reach)),
+            view.center
+                .z
+                .saturating_add(self.motion.1.saturating_mul(reach)),
+        );
+        Some((view.center, front))
+    }
+
     /// The current view.
     pub fn view(&self) -> Option<ChunkView> {
         self.view

@@ -31,7 +31,7 @@ impl ChunkSystem {
         let Some(holder) = self.protos.get_mut(&pos) else {
             return;
         };
-        let (level, rank, urgent) = (holder.level, holder.rank, holder.urgent);
+        let (level, rank, ahead, urgent) = (holder.level, holder.rank, holder.ahead, holder.urgent);
         // The holder keeps the current version for readers; the job works on a copy
         // (sections are shared until written).
         let Some(target) = holder.chunk.as_deref().cloned() else {
@@ -46,7 +46,7 @@ impl ChunkSystem {
         let (neighbours, written, finished) =
             self.step_neighbours::<false>(&[pos], radius, write, port);
         let tx = self.done_tx.clone();
-        let priority = job_priority(urgency(level, next.reach(), urgent), level, rank);
+        let priority = job_priority(urgency(level, next.reach(), ahead, urgent), level, rank);
         // Set once nobody needs the step any more: it is skipped if it did not start.
         let unneeded_flag = Arc::new(AtomicBool::new(false));
         if let Some(holder) = self.protos.get_mut(&pos) {

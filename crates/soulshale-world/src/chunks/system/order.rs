@@ -8,6 +8,7 @@ use soulshale_chunk::slots::RADIUS_AROUND_FULL;
 use super::{ChunkSystem, LivePort};
 use crate::chunks::MAX_FOCUS;
 use crate::chunks::levels::{FULL_LEVEL, required_status};
+use crate::chunks::order::ahead;
 
 impl ChunkSystem {
     /// The order of a chunk within its level: its chessboard distance to the nearest focus
@@ -18,6 +19,21 @@ impl ChunkSystem {
             .map(|focus| pos.chessboard_distance(*focus))
             .min()
             .map_or(0, |distance| u8::try_from(distance).unwrap_or(u8::MAX))
+    }
+
+    /// How many levels more urgent a chunk ahead of a flying player is queued
+    /// ([`crate::chunks::Chunks::set_fronts`]): half of how much nearer it is to a front than
+    /// to its view's centre, for chunks within the view's distance of that front; 0 without
+    /// [`crate::chunks::ChunkSettings::front_first`] or while the job budget is not used up.
+    pub(super) fn ahead(&self, pos: ChunkPos) -> u8 {
+        if !self.settings.front_first || !self.saturated {
+            return 0;
+        }
+        self.fronts
+            .iter()
+            .map(|&(center, front)| ahead(pos, center, front))
+            .max()
+            .unwrap_or(0)
     }
 
     /// Whether a chunk lies in an urgent area ([`Self::set_urgent`]).
@@ -31,6 +47,12 @@ impl ChunkSystem {
     pub(in crate::chunks) fn set_focus(&mut self, focus: &[ChunkPos]) {
         self.focus.clear();
         self.focus.extend(focus.iter().take(MAX_FOCUS).copied());
+    }
+
+    /// Sets the views of the flying players ([`crate::chunks::Chunks::set_fronts`]).
+    pub(in crate::chunks) fn set_fronts(&mut self, fronts: &[(ChunkPos, ChunkPos)]) {
+        self.fronts.clear();
+        self.fronts.extend(fronts.iter().take(MAX_FOCUS).copied());
     }
 
     /// Sets the areas whose work goes before all other chunk work

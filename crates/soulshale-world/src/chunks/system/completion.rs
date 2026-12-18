@@ -127,7 +127,8 @@ impl ChunkSystem {
             (job_priority(MAX_LEVEL + NOT_URGENT, MAX_LEVEL, 0), false),
             |h| {
                 let reach = ChunkStatus::Empty.reach();
-                let priority = job_priority(urgency(h.level, reach, h.urgent), h.level, h.rank);
+                let priority =
+                    job_priority(urgency(h.level, reach, h.ahead, h.urgent), h.level, h.rank);
                 (priority, h.urgent)
             },
         );

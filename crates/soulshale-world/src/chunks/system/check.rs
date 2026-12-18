@@ -85,6 +85,7 @@ impl ChunkSystem {
             // would become full in the same tick.
             let forming = if GROUP { self.forming_weight() } else { 0 };
             if job && self.in_flight + forming >= self.settings.max_jobs {
+                self.saturated = true;
                 break;
             }
             self.check.remove(&(job, urgency, level, rank, pos));
@@ -94,10 +95,14 @@ impl ChunkSystem {
                 Check::Progress => progress = true,
                 Check::Blocked(on) => self.waiters.entry(on).or_default().push(pos),
                 Check::Full => {
+                    self.saturated = true;
                     self.enqueue(pos, port);
                     break;
                 }
             }
+        }
+        if self.check.is_empty() {
+            self.saturated = false;
         }
         (GROUP && self.start_groups(port)) || progress
     }

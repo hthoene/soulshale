@@ -293,6 +293,13 @@ rules! {
             /// a chunk's neighbours are ready.
             vanilla_feature_order: bool = "vanilla-feature-order", Performance, vanilla = true,
                 balanced = false, spigot = false, performance = false;
+            /// While chunk generation cannot keep up, the chunks ahead of a flying player are
+            /// generated before those at the sides of its view, so the terrain ahead appears
+            /// first and missing chunks stay at the sides. Only the order of the work changes,
+            /// never the terrain. `false`: chunks nearer to the player first, whatever the
+            /// direction, like Vanilla.
+            front_first: bool = "front-first", Performance, vanilla = false,
+                balanced = true, spigot = true, performance = true;
             /// The dragon fight waits for its arena (the chunk row 8 chunks south of the exit
             /// portal) to be generated in the background. `false` (the `vanilla` profile)
             /// loads or generates the missing arena chunks while the End's tick waits, like

@@ -161,7 +161,7 @@ impl ChunkSystem {
             return;
         };
         let priority = job_priority(
-            urgency(holder.level, next.reach(), holder.urgent),
+            urgency(holder.level, next.reach(), holder.ahead, holder.urgent),
             holder.level,
             holder.rank,
         );
@@ -299,7 +299,7 @@ impl ChunkSystem {
             holder.busy = true;
             holder.unneeded = None;
             priority = priority.min(job_priority(
-                urgency(holder.level, next.reach(), holder.urgent),
+                urgency(holder.level, next.reach(), holder.ahead, holder.urgent),
                 holder.level,
                 holder.rank,
             ));

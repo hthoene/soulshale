@@ -33,6 +33,10 @@ pub struct ChunkSettings {
     /// (`Chunks::decorates_before`,
     /// `performance.chunks.vanilla-feature-order`).
     pub vanilla_feature_order: bool,
+    /// While the generation is saturated, the chunks ahead of a flying player go before those
+    /// at the sides of its view (`performance.chunks.front-first`,
+    /// [`super::Chunks::set_fronts`]).
+    pub front_first: bool,
     /// Packs loaded chunks that do not tick (#298, `performance.memory.cold-chunks`); `None`
     /// keeps every chunk unpacked.
     pub cold_chunks: Option<ColdCodec>,
@@ -107,6 +111,7 @@ impl Default for ChunkSettings {
             save: SaveSettings::default(),
             blocking_tickets: false,
             vanilla_feature_order: true,
+            front_first: false,
             cold_chunks: None,
             cold_after: 30 * 20,
             player_area: PlayerArea::Square,

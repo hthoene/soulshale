@@ -136,6 +136,9 @@ pub(super) struct ProtoHolder {
     pub(super) unneeded: Option<Arc<AtomicBool>>,
     /// The order within its level it was last queued with ([`ChunkSystem::set_focus`]).
     pub(super) rank: u8,
+    /// The levels it was last queued more urgent with, ahead of a flying player
+    /// ([`ChunkSystem::ahead`]).
+    pub(super) ahead: u8,
     /// Whether it was last queued within an urgent area ([`ChunkSystem::set_urgent`]).
     pub(super) urgent: bool,
     /// The step whose missing neighbours were last added as dependencies.
@@ -235,6 +238,8 @@ struct Queued {
     level: u8,
     /// The order within its level ([`ChunkSystem::set_focus`]).
     rank: u8,
+    /// Levels more urgent ahead of a flying player ([`ChunkSystem::ahead`]).
+    ahead: u8,
     /// Queued within an urgent area ([`ChunkSystem::set_urgent`]).
     urgent: bool,
 }
@@ -243,7 +248,7 @@ impl Queued {
     fn key(self, pos: ChunkPos) -> CheckKey {
         (
             !self.inline,
-            urgency(self.level, self.reach, self.urgent),
+            urgency(self.level, self.reach, self.ahead, self.urgent),
             self.level,
             self.rank,
             pos,
@@ -270,6 +275,11 @@ pub(super) struct ChunkSystem {
     queued: FxHashMap<ChunkPos, Queued>,
     /// Points the players' views move towards ([`ChunkSystem::set_focus`]).
     focus: Vec<ChunkPos>,
+    /// Centres and fronts of the flying players' views ([`ChunkSystem::set_fronts`]).
+    fronts: Vec<(ChunkPos, ChunkPos)>,
+    /// The last dispatch stopped at the job budget with work left in the queue: chunks ahead
+    /// of flying players go first ([`ChunkSystem::ahead`]).
+    saturated: bool,
     /// Centres and reaches of the areas whose work goes first ([`ChunkSystem::set_urgent`]).
     urgent: Vec<(ChunkPos, u8)>,
     /// Chunks parked on a neighbour.
@@ -336,6 +346,8 @@ impl ChunkSystem {
             check: BTreeSet::new(),
             queued: FxHashMap::default(),
             focus: Vec::new(),
+            fronts: Vec::new(),
+            saturated: false,
             urgent: Vec::new(),
             waiters: FxHashMap::default(),
             in_flight: 0,
@@ -589,12 +601,13 @@ impl ChunkSystem {
         if self.queued.contains_key(&pos) {
             return;
         }
-        let (rank, urgent) = (self.rank(pos), self.is_urgent(pos));
+        let (rank, ahead, urgent) = (self.rank(pos), self.ahead(pos), self.is_urgent(pos));
         let (level, inline, reach) = if let Some(holder) = self.protos.get_mut(&pos) {
             if holder.level > MAX_LEVEL {
                 return;
             }
             holder.rank = rank;
+            holder.ahead = ahead;
             holder.urgent = urgent;
             (holder.level, holder.inline_next(), holder.next_reach())
         } else if let Some((level, _)) = port.full(pos) {
@@ -610,6 +623,7 @@ impl ChunkSystem {
             reach,
             level,
             rank,
+            ahead,
             urgent,
         };
         self.queued.insert(pos, queued);
