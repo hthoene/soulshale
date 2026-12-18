@@ -488,6 +488,8 @@ pub(crate) enum Sample {
 pub(crate) struct Collected {
     pub(crate) clock_ticks: u64,
     pub(crate) server: Vec<Sample>,
+    /// Probe: the rest of each tick log line.
+    pub(crate) notes: Vec<(f64, String)>,
     /// Bot reports with their arrival time.
     pub(crate) bots: Vec<(f64, Value)>,
 }

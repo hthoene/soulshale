@@ -35,3 +35,25 @@ pub use random::{
 pub use slot_map::{RawKey, SlotKey, SlotMap};
 pub use vec3::Vec3;
 pub mod session;
+
+/// Probe only: notes for the tick log line of the current tick.
+pub mod probe {
+    use std::fmt::Write;
+    use std::sync::Mutex;
+    use std::time::Instant;
+    static NOTE: Mutex<String> = Mutex::new(String::new());
+    /// Appends `key=micros since start`.
+    pub fn lap(key: &str, start: Instant) {
+        let mut n = NOTE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = write!(n, " {key}={}", start.elapsed().as_micros());
+    }
+    /// Appends `key=value`.
+    pub fn val(key: &str, v: usize) {
+        let mut n = NOTE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = write!(n, " {key}={v}");
+    }
+    /// Takes the notes.
+    pub fn take() -> String {
+        std::mem::take(&mut *NOTE.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+    }
+}

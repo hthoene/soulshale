@@ -37,6 +37,10 @@ pub(super) fn read_monitor(out: impl std::io::Read, start: Instant, data: &Mutex
             Some("T") => {
                 if let Some(ns) = words.next().and_then(|w| w.parse().ok()) {
                     d.server.push(Sample::Tick(t, ns));
+                    let rest: Vec<&str> = words.collect();
+                    if !rest.is_empty() {
+                        d.notes.push((t, rest.join(" ")));
+                    }
                 }
             }
             Some("Q") => {

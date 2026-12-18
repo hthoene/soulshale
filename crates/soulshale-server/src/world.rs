@@ -1279,18 +1279,25 @@ impl ServerWorld {
     /// The block entities and entities are serialized on `compute`'s threads.
     pub(crate) fn begin_group(&mut self, global: &Global, compute: &Compute) -> Option<bool> {
         let fork = |n: usize, job: &(dyn Fn(usize) + Sync)| compute.for_each(n, job);
-        self.prepare_group(global, &fork)
-            .then(|| self.level.chunks.begin_group(&fork))
+        let probe_t = std::time::Instant::now();
+        let r = self.prepare_group(global, &fork)
+            .then(|| self.level.chunks.begin_group(&fork));
+        soulshale_base::probe::lap("c_world", probe_t);
+        r
     }
 
     /// The players' checkpoints and the live state written into the chunks of a joint cut.
     fn prepare_group(&mut self, global: &Global, fork: &Fork<'_>) -> bool {
+        let probe_t = std::time::Instant::now();
         for (id, _) in self.level.entities.all_players() {
             if !self.players.checkpoint(&self.level, global, id) {
                 return false;
             }
         }
+        soulshale_base::probe::lap("c_players", probe_t);
+        let probe_t = std::time::Instant::now();
         self.level.save_on(false, fork);
+        soulshale_base::probe::lap("c_save", probe_t);
         // Pending chunks keep their disk entities. Wait for the normal load before
         // committing, or a stack moved into such a chunk would be missing.
         let store = &self.level.entities.store;

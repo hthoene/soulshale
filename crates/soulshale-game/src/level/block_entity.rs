@@ -1209,27 +1209,45 @@ impl Level {
         if flush {
             self.load_pending_entities();
         }
+        let probe_t = std::time::Instant::now();
         let mut chunks: Vec<ChunkPos> = self.block_entities.chunks.keys().copied().collect();
         chunks.extend(self.block_entities.touched.iter().copied());
         chunks.sort_unstable_by_key(|c| (c.x, c.z));
         chunks.dedup();
         // The comparison with the stored lists runs on the threads too.
+        soulshale_base::probe::val("s_be_n", chunks.len());
+        soulshale_base::probe::lap("s_be_keys", probe_t);
+        let probe_t = std::time::Instant::now();
         let lists = fork_map(fork, &chunks, |chunk| {
             self.block_entity_list(chunk)
                 .map(|list| (self.stores_block_entities(chunk, &list), list))
         });
+        soulshale_base::probe::lap("s_be_list", probe_t);
+        let probe_t = std::time::Instant::now();
+        let mut probe_put = 0;
         for (chunk, list) in chunks.into_iter().zip(lists) {
             match list {
                 Some((true, _)) => {
                     self.block_entities.touched.remove(&chunk);
                 }
-                Some((false, list)) => self.put_block_entities(chunk, list),
+                Some((false, list)) => {
+                    probe_put += 1;
+                    self.put_block_entities(chunk, list);
+                }
                 None => {}
             }
         }
+        soulshale_base::probe::val("s_be_put_n", probe_put);
+        soulshale_base::probe::lap("s_be_put", probe_t);
+        let probe_t = std::time::Instant::now();
         self.write_all_entities(fork);
+        soulshale_base::probe::lap("s_ent", probe_t);
+        let probe_t = std::time::Instant::now();
         self.write_all_poi();
+        soulshale_base::probe::lap("s_poi", probe_t);
+        let probe_t = std::time::Instant::now();
         self.chunks.save_all(flush);
+        soulshale_base::probe::lap("s_round", probe_t);
     }
 
     /// The full ones of `chunks` as they are now, with their live block entities, entities and

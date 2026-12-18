@@ -228,11 +228,14 @@ impl Chunks {
     /// `fork` runs the check for chunks still being generated on several threads.
     pub fn begin_group(&mut self, fork: &Fork<'_>) -> bool {
         self.wait_for_fence();
+        let probe_t = std::time::Instant::now();
         let pending = self.save.take_round();
+        soulshale_base::probe::val("g_pending", pending.len());
         let generating = match &self.system {
             Some(system) => generation_only(&system.protos, &pending, fork),
             None => vec![false; pending.len()],
         };
+        soulshale_base::probe::lap("g_gen", probe_t);
         let mut captured = Vec::with_capacity(pending.len());
         self.with_system(|system, world| {
             for (pos, generating) in pending.into_iter().zip(generating) {
@@ -243,7 +246,11 @@ impl Chunks {
                 }
             }
         });
+        soulshale_base::probe::val("g_captured", captured.len());
+        soulshale_base::probe::lap("g_capture", probe_t);
+        let probe_t = std::time::Instant::now();
         self.save.submit_group(&captured);
+        soulshale_base::probe::lap("g_submit", probe_t);
         self.save.group_ready()
     }
 

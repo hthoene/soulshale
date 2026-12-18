@@ -104,8 +104,11 @@ impl Server {
         let mut worlds = LentWorlds::new(self);
         worlds.lend();
         // Rare: the previous cut is still being written (a save right after it).
+        let probe_t = std::time::Instant::now();
         worlds.wait_for_fence();
+        soulshale_base::probe::lap("c_fence", probe_t);
         let (begun, ready) = worlds.begin_group();
+        soulshale_base::probe::val("c_ready", usize::from(ready));
         // A job that failed before the cut leaves a record of it unsaved.
         if !ready | fence.take_failed() {
             worlds.finish_group(&begun);
@@ -136,7 +139,9 @@ impl Server {
                 }
             },
         );
+        let probe_t = std::time::Instant::now();
         worlds.finish_group(&begun);
+        soulshale_base::probe::lap("c_finish", probe_t);
     }
 
     pub(super) fn commit_transfers(&mut self, advanced: bool) {
@@ -178,6 +183,7 @@ impl Server {
     /// ticks' remaining time captures what changed so far, and the cut captures only what
     /// changed since. Their records join the cut's group like every record written before it.
     fn start_pre_rounds(&mut self) {
+        soulshale_base::probe::val("preround", 1);
         for id in self.loaded_worlds() {
             self.run_in_world(
                 id,

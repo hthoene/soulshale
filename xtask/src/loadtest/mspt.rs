@@ -133,6 +133,7 @@ pub(super) fn phase(d: &Collected, from: f64, to: f64, movement: &str, mspt: &Va
         "movement": movement,
         "mspt": mspt,
         "tick_ns": (!ticks.is_empty()).then_some(ticks),
+        "tick_notes": d.notes.iter().filter(|(t, _)| (from..=to).contains(t)).map(|(_, n)| n.clone()).collect::<Vec<_>>(),
         "max_received_ms": peak.map(|(_, t)| received_ms(t)),
         "nr_periods": delta(0),
         "nr_throttled": delta(1),

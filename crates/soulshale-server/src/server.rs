@@ -570,11 +570,14 @@ impl Server {
         }
         // `/soulshale profile`: the laps are taken only while a profile runs.
         let profiling = self.global.diagnostics.stats.profiler.is_active();
+        let probe_t = std::time::Instant::now();
         self.heartbeat.phase(ServerPhase::Commands);
         self.global_pre_phase();
         if self.plugin_reload.is_some() {
             return self.leave_held_tick(started);
         }
+        soulshale_base::probe::lap("pre", probe_t);
+        let probe_t = std::time::Instant::now();
         self.heartbeat.phase(ServerPhase::Joins);
         self.tick_clocks();
         // Joins left over from the last tick's limit (others are taken between ticks, see
@@ -583,6 +586,8 @@ impl Server {
         self.joins_this_tick = 0;
         self.accept_joins();
         let before_worlds = profiling.then(|| clock.now());
+        soulshale_base::probe::lap("joins", probe_t);
+        let probe_t = std::time::Instant::now();
         self.heartbeat.phase(ServerPhase::Worlds);
         self.tick_worlds();
         self.global
@@ -590,8 +595,11 @@ impl Server {
             .session
             .end_server_tick(&self.global);
         let after_worlds = profiling.then(|| clock.now());
+        soulshale_base::probe::lap("worlds", probe_t);
+        let probe_t = std::time::Instant::now();
         self.heartbeat.phase(ServerPhase::Post);
         self.global_post_phase();
+        soulshale_base::probe::lap("post", probe_t);
 
         let elapsed_nanos = clock.now().saturating_sub(started);
         if self.global.plugin.plugins.wants_ticks() {
@@ -625,7 +633,13 @@ impl Server {
         let elapsed = elapsed_nanos as f64;
         self.average_tick_nanos = self.average_tick_nanos * 0.8 + elapsed * 0.2;
         if let Some(log) = &mut self.tick_log {
-            let written = writeln!(log, "{}", clock.now().saturating_sub(started));
+            let written = writeln!(
+                log,
+                "{} tick={}{}",
+                clock.now().saturating_sub(started),
+                self.tick_count,
+                soulshale_base::probe::take()
+            );
             if written.is_err() || log.flush().is_err() {
                 log::warn!("Cannot write the tick log, disabling it");
                 self.tick_log = None;
@@ -1058,7 +1072,9 @@ impl Server {
             crate::tunnel::hand_off(tunnel, &self.global.roster.players);
         }
         // Player list maintenance (latency updates, idle kicks) comes with players.
+        let probe_t = std::time::Instant::now();
         self.commit_transfers(true);
+        soulshale_base::probe::lap("commit", probe_t);
         self.ticks_until_autosave -= 1;
         if self.ticks_until_autosave <= 0 {
             self.autosave();
