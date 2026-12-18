@@ -94,6 +94,10 @@ impl Network for Wasi {
         Ok(())
     }
 
+    fn limit_unread(_stream: &TcpStream, _bytes: u32) -> io::Result<()> {
+        Ok(())
+    }
+
     fn duplicate_listener(_listener: &TcpListener) -> io::Result<blocking::TcpListener> {
         Err(io::ErrorKind::Unsupported.into())
     }

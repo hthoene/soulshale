@@ -166,11 +166,13 @@ pub(crate) struct Conn {
     /// The play session the world has the player in, and how many there were.
     session: Option<Arc<crate::outbound::Session>>,
     sessions: u32,
+    held: hold::Held,
 }
 
 mod handover;
 pub(crate) use handover::{adopt, unix_millis};
 
+mod hold;
 mod playing;
 
 mod handshake_tap;
@@ -206,13 +208,17 @@ fn tap_in(
 macro_rules! deliver {
     ($conn:ident, $decode:ident, $play:ident, $body:expr) => {{
         let body: &[u8] = $body;
+        $conn.held.received = body.len();
         let config = &$conn.shared.config;
         let tap = &config.tap;
         match $conn.out.inbound(tap, || {
             tap_in(tap, $conn.peer, $conn.state, body, &config.multiversion)
         }) {
             Verdict::Pass => return Ok(Some($decode(body)?)),
-            Verdict::Replace(replaced) => return Ok(Some($decode(&replaced)?)),
+            Verdict::Replace(replaced) => {
+                $conn.held.received = replaced.len();
+                return Ok(Some($decode(&replaced)?));
+            }
             Verdict::Drop => playing::note_drop($play, body),
         }
     }};
@@ -361,6 +367,7 @@ impl Conn {
             adopted: None,
             session: None,
             sessions: 0,
+            held: hold::Held::default(),
         }
     }
 
@@ -637,6 +644,7 @@ impl Conn {
             // Packets a plugin fed in: validated and counted like the client's own.
             if let Some((body, skip_listeners)) = self.injected.as_ref().and_then(|i| i.take()) {
                 if skip_listeners {
+                    self.held.received = body.len();
                     return Ok(Some(decode(&body)?));
                 }
                 deliver!(self, decode, play, &body);
@@ -734,6 +742,12 @@ impl Conn {
         {
             return Err(End::Timeout);
         }
+        self.keepalive_tick(now, true)
+    }
+
+    /// Sends a keepalive when one is due; with `timeouts`, also ends a connection whose
+    /// client did not answer the last one in time.
+    fn keepalive_tick(&mut self, now: Instant, timeouts: bool) -> Result<()> {
         if !self.keepalive.enabled || self.back_to_configuration() {
             return Ok(());
         }
@@ -750,7 +764,9 @@ impl Conn {
         }
         match self.keepalive.pending {
             Some((_, sent))
-                if now.saturating_duration_since(sent) >= self.shared.config.keepalive_interval =>
+                if timeouts
+                    && now.saturating_duration_since(sent)
+                        >= self.shared.config.keepalive_interval =>
             {
                 Err(End::Timeout)
             }

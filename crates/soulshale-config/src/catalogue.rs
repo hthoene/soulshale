@@ -367,9 +367,26 @@ rules! {
             /// A client whose packets fill it is kicked (`disconnect.exceeded_packet_rate`);
             /// the default holds about a minute of a playing client's packets, so lag spikes
             /// of the server never kick. An operator's packets wait instead (the server reads
-            /// them slower), so thousands of commands in a burst all run, in order.
+            /// them slower), so thousands of commands in a burst all run, in order. With
+            /// `inbound-backpressure-packets` below it, the server stops reading a client
+            /// before.
             max_inbound_packets: u32 = "max-inbound-packets", Security,
                 range = [256, 1_000_000], restart = true, vanilla = 4096;
+            /// Packets of one playing client waiting for the world at which the server stops
+            /// reading the client's connection until the world took some (backpressure): the
+            /// client's further packets wait in the network (TCP flow control) instead of in
+            /// the server's memory; none is lost or reordered, and the client is not kicked.
+            /// Only a server far behind its tick rate gets there (the world takes up to 128
+            /// packets of each player per tick). Keepalive answers that wait meanwhile do not
+            /// time the client out. 0 turns it off: packets then wait up to
+            /// `max-inbound-packets`.
+            inbound_backpressure_packets: u32 = "inbound-backpressure-packets", Security,
+                range = [0, 1_000_000], restart = true, vanilla = 256;
+            /// Like `inbound-backpressure-packets`, for the bytes of the waiting packets
+            /// (after decompression), so large packets (plugin messages) hold the memory
+            /// bounded too. 0 turns it off.
+            inbound_backpressure_bytes: u32 = "inbound-backpressure-bytes", Security,
+                range = [0, 1_073_741_824], restart = true, vanilla = 262_144;
             /// Connections that have not finished logging in, in total (Vanilla: no limit), so
             /// connections that never finish their login cannot take the room of players. At
             /// most 8 of them per IP address (IPv6: per /64). More wait unread for room (as

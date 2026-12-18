@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::task::{Poll, Waker};
 
 use crate::Packet;
 use crate::frame::encode_body;
@@ -292,6 +293,7 @@ pub fn inbound_queue(max: usize) -> (InboundSender, InboundReceiver) {
         InboundSender {
             queue: Arc::clone(&queue),
             max,
+            hold: Hold::default(),
         },
         InboundReceiver { queue },
     )
@@ -300,10 +302,49 @@ pub fn inbound_queue(max: usize) -> (InboundSender, InboundReceiver) {
 /// The packets waiting in an [`inbound_queue`] and which side is gone.
 #[derive(Debug, Default)]
 struct InboundState {
-    packets: VecDeque<Inbound>,
+    /// Each packet with the body size it was offered with.
+    packets: VecDeque<(Inbound, u32)>,
+    /// The sum of the sizes of `packets`.
+    bytes: usize,
+    /// The network side waiting in [`InboundSender::room`].
+    waiter: Option<Waker>,
     position_dropped: bool,
     sender_gone: bool,
     receiver_gone: bool,
+}
+
+impl InboundState {
+    fn pop(&mut self) -> Option<Inbound> {
+        let (inbound, bytes) = self.packets.pop_front()?;
+        self.bytes = self.bytes.saturating_sub(widen(bytes));
+        Some(inbound)
+    }
+
+    /// The network side may read on: the world took packets or is gone.
+    fn wake(&mut self) {
+        if let Some(waiter) = self.waiter.take() {
+            waiter.wake();
+        }
+    }
+}
+
+fn widen(bytes: u32) -> usize {
+    usize::try_from(bytes).unwrap_or(usize::MAX)
+}
+
+/// When the network side stops reading a connection: once this many packets or body bytes
+/// wait (0 = no such limit).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Hold {
+    pub packets: usize,
+    pub bytes: usize,
+}
+
+impl Hold {
+    fn holds(self, queue: &InboundState) -> bool {
+        (self.packets > 0 && queue.packets.len() >= self.packets)
+            || (self.bytes > 0 && queue.bytes >= self.bytes)
+    }
 }
 
 /// Capacity an empty queue keeps after a burst; larger ones are released.
@@ -318,9 +359,45 @@ fn lock(queue: &Mutex<InboundState>) -> MutexGuard<'_, InboundState> {
 pub struct InboundSender {
     queue: Arc<Mutex<InboundState>>,
     max: usize,
+    hold: Hold,
 }
 
 impl InboundSender {
+    /// Backpressure: [`Self::holds`] once `hold` is reached, so the network side reads no
+    /// more of the connection until the world took packets ([`Self::room`]).
+    #[must_use]
+    pub fn hold_at(mut self, hold: Hold) -> Self {
+        self.hold = hold;
+        self
+    }
+
+    /// Whether the packets that wait reached the [`Self::hold_at`] limit while the world
+    /// still takes them.
+    pub fn holds(&self) -> bool {
+        let queue = lock(&self.queue);
+        !queue.receiver_gone && self.hold.holds(&queue)
+    }
+
+    /// Resolves once the world took packets so that the queue is below the
+    /// [`Self::hold_at`] limit, or the world dropped the queue. Only one waiter at a time.
+    pub fn room(&self) -> impl Future<Output = ()> + '_ {
+        std::future::poll_fn(|cx| {
+            let mut queue = lock(&self.queue);
+            if queue.receiver_gone || !self.hold.holds(&queue) {
+                queue.waiter = None;
+                return Poll::Ready(());
+            }
+            if !queue
+                .waiter
+                .as_ref()
+                .is_some_and(|w| w.will_wake(cx.waker()))
+            {
+                queue.waiter = Some(cx.waker().clone());
+            }
+            Poll::Pending
+        })
+    }
+
     /// Coalesce position packets cancelled by listeners behind the packets already queued.
     pub fn position_dropped(&self) {
         lock(&self.queue).position_dropped = true;
@@ -335,6 +412,11 @@ impl InboundSender {
     /// Queues a packet like [`Self::try_send`], but gives it back while `max` packets wait, so
     /// the network side can wait for the world instead.
     pub fn offer(&self, inbound: Inbound) -> Offer {
+        self.offer_sized(inbound, 0)
+    }
+
+    /// [`Self::offer`] for a packet of `bytes` body bytes, counted for [`Hold::bytes`].
+    pub fn offer_sized(&self, inbound: Inbound, bytes: usize) -> Offer {
         let mut queue = lock(&self.queue);
         if queue.receiver_gone {
             Offer::Closed
@@ -351,7 +433,9 @@ impl InboundSender {
             {
                 queue.position_dropped = false;
             }
-            queue.packets.push_back(inbound);
+            let bytes = u32::try_from(bytes).unwrap_or(u32::MAX);
+            queue.bytes = queue.bytes.saturating_add(widen(bytes));
+            queue.packets.push_back((inbound, bytes));
             Offer::Queued
         }
     }
@@ -383,8 +467,11 @@ impl InboundReceiver {
     /// The next packet, like [`std::sync::mpsc::Receiver::try_recv`].
     pub fn try_recv(&self) -> Result<Inbound, TryRecvError> {
         let mut queue = lock(&self.queue);
-        match queue.packets.pop_front() {
-            Some(inbound) => Ok(inbound),
+        match queue.pop() {
+            Some(inbound) => {
+                queue.wake();
+                Ok(inbound)
+            }
             None if queue.sender_gone => Err(TryRecvError::Disconnected),
             None => Err(TryRecvError::Empty),
         }
@@ -394,8 +481,9 @@ impl InboundReceiver {
     /// their order: they come first next time.
     pub fn put_back(&self, packets: impl DoubleEndedIterator<Item = Inbound>) {
         let mut queue = lock(&self.queue);
+        // Not counted again: the network side read on while the world held them.
         for inbound in packets.rev() {
-            queue.packets.push_front(inbound);
+            queue.packets.push_front((inbound, 0));
         }
     }
 
@@ -414,7 +502,16 @@ impl InboundReceiver {
     ) -> Result<bool, TryRecvError> {
         let mut queue = lock(&self.queue);
         let n = queue.packets.len().min(max);
-        out.extend(queue.packets.drain(..n));
+        let state = &mut *queue;
+        let mut bytes = 0usize;
+        out.extend(state.packets.drain(..n).map(|(inbound, b)| {
+            bytes = bytes.saturating_add(widen(b));
+            inbound
+        }));
+        state.bytes = state.bytes.saturating_sub(bytes);
+        if n > 0 {
+            state.wake();
+        }
         if queue.packets.is_empty() && queue.packets.capacity() > IDLE_CAPACITY {
             queue.packets.shrink_to(IDLE_CAPACITY);
         }
@@ -430,6 +527,8 @@ impl Drop for InboundReceiver {
         let mut queue = lock(&self.queue);
         queue.receiver_gone = true;
         queue.packets = VecDeque::new();
+        queue.bytes = 0;
+        queue.wake();
     }
 }
 
@@ -537,5 +636,46 @@ mod tests {
         let (tx, rx) = inbound_queue(4);
         drop(rx);
         assert!(!tx.try_send(packet(1)));
+    }
+
+    /// Backpressure: the network side holds at the packet or byte limit (never with none) and
+    /// reads on once the world took packets or dropped the queue.
+    #[test]
+    fn hold_until_the_world_takes() {
+        let poll = |tx: &InboundSender| {
+            let mut room = std::pin::pin!(tx.room());
+            room.as_mut()
+                .poll(&mut std::task::Context::from_waker(Waker::noop()))
+                .is_ready()
+        };
+        let (tx, rx) = inbound_queue(16);
+        for seq in 0..8 {
+            assert!(matches!(tx.offer_sized(packet(seq), 1000), Offer::Queued));
+        }
+        assert!(!tx.holds() && poll(&tx), "no hold without limits");
+        let tx = tx.hold_at(Hold {
+            packets: 8,
+            bytes: 0,
+        });
+        assert!(tx.holds() && !poll(&tx));
+        let mut out = Vec::new();
+        rx.take(1, &mut out).unwrap();
+        assert!(!tx.holds() && poll(&tx));
+        // Put back: a packet again, but its bytes are not counted again.
+        rx.put_back(out.drain(..));
+        assert!(tx.holds());
+
+        let tx = tx.hold_at(Hold {
+            packets: 0,
+            bytes: 8000,
+        });
+        assert!(matches!(tx.offer_sized(packet(8), 1000), Offer::Queued));
+        assert!(tx.holds() && !poll(&tx));
+        rx.take(2, &mut out).unwrap();
+        assert!(!tx.holds() && poll(&tx));
+        assert!(matches!(tx.offer_sized(packet(9), 2000), Offer::Queued));
+        assert!(tx.holds());
+        drop(rx);
+        assert!(!tx.holds() && poll(&tx));
     }
 }

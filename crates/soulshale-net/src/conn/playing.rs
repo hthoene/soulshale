@@ -73,6 +73,7 @@ impl Conn {
         let (outbound, session) = self.out.session(self.sessions, Arc::clone(&self.holds));
         self.session = Some(Arc::clone(&session));
         let (tx, rx) = soulshale_protocol::inbound_queue(self.shared.config.max_inbound_packets);
+        let tx = tx.hold_at(self.shared.config.inbound_backpressure);
         let joined = Joined {
             profile,
             client_info: client_info.clone(),
@@ -103,6 +104,7 @@ impl Conn {
         }
         let mut seq: u64 = 0;
         loop {
+            self.hold(&tx).await?;
             let Some(packet) = self
                 .recv_or_released(ServerboundPlay::decode, Some(&tx))
                 .await?
@@ -151,11 +153,11 @@ impl Conn {
         }
     }
 
-    /// Queues a packet for the world. A full queue means the world is not draining this
-    /// connection fast enough (SEC-17): a player is kicked, an operator's burst (a schematic
-    /// pasted with commands) waits until the world took packets, so nothing is lost or
-    /// reordered and the queue stays bounded. A packet arriving after the world dropped the
-    /// queue is not handled.
+    /// Queues a packet for the world. With backpressure ([`Conn::hold`]) the queue does not
+    /// fill. A full queue means the world is not draining this connection fast enough
+    /// (SEC-17): a player is kicked, an operator's burst (a schematic pasted with commands)
+    /// waits until the world took packets, so nothing is lost or reordered and the queue
+    /// stays bounded. A packet arriving after the world dropped the queue is not handled.
     async fn queue(
         &mut self,
         tx: &InboundSender,
@@ -163,7 +165,7 @@ impl Conn {
         mut inbound: Inbound,
     ) -> Result<()> {
         loop {
-            match tx.offer(inbound) {
+            match tx.offer_sized(inbound, self.held.received) {
                 Offer::Queued => return Ok(()),
                 Offer::Full(back) if self.details.rate_exempt() => {
                     inbound = back;

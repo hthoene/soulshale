@@ -39,6 +39,10 @@ impl Network for Native {
         Ok(())
     }
 
+    fn limit_unread(stream: &TcpStream, bytes: u32) -> io::Result<()> {
+        socket2::SockRef::from(stream).set_recv_buffer_size(usize::try_from(bytes).unwrap_or(0))
+    }
+
     #[cfg(unix)]
     fn duplicate_listener(listener: &TcpListener) -> io::Result<blocking::TcpListener> {
         use std::os::fd::AsFd as _;

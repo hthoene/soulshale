@@ -33,6 +33,9 @@ pub trait Network {
     /// Limits the bytes the system keeps unsent for `stream` before its writer waits, where the
     /// target can.
     fn limit_unsent(stream: &TcpStream, bytes: u32) -> io::Result<()>;
+    /// Limits the bytes the system receives for `stream` before the reader took them, where
+    /// the target can.
+    fn limit_unread(stream: &TcpStream, bytes: u32) -> io::Result<()>;
     /// A second handle of the listening socket `listener` (it keeps listening when the first is
     /// closed).
     fn duplicate_listener(listener: &TcpListener) -> io::Result<blocking::TcpListener>;
@@ -68,6 +71,13 @@ pub fn lookup(host: &str) -> impl Future<Output = io::Result<Vec<SocketAddr>>> +
 /// seconds of data queued in the system. Does nothing where the target has no such limit.
 pub fn limit_unsent(stream: &TcpStream, bytes: u32) -> io::Result<()> {
     <Current as Network>::limit_unsent(stream, bytes)
+}
+
+/// Limits the bytes the system receives for `stream` before the reader took them
+/// (`SO_RCVBUF`): a connection that is not read then holds its sender back with little memory
+/// of the server. Does nothing where the target has no such limit.
+pub fn limit_unread(stream: &TcpStream, bytes: u32) -> io::Result<()> {
+    <Current as Network>::limit_unread(stream, bytes)
 }
 
 /// A second handle of the listening socket `listener`: it keeps listening when the first is

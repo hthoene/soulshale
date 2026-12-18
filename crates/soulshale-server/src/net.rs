@@ -504,6 +504,10 @@ impl NetState {
                 f32::from(u16::try_from(security.packet_rate_interval).unwrap_or(u16::MAX)),
             ),
             max_inbound_packets: usize::try_from(security.max_inbound_packets).unwrap_or(4096),
+            inbound_backpressure: soulshale_protocol::Hold {
+                packets: usize::try_from(security.inbound_backpressure_packets).unwrap_or(256),
+                bytes: usize::try_from(security.inbound_backpressure_bytes).unwrap_or(256 << 10),
+            },
             degrade_oversized_packets: security.degrade_oversized_packets,
             max_pending_connections: usize::try_from(security.max_pending_connections)
                 .unwrap_or(256),
