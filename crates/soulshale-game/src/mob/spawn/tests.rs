@@ -353,3 +353,83 @@ fn spawn_costs_read_the_biome_only_for_types_some_biome_charges() {
     }
     assert!(spawn_cost(&level, &table, e::ZOMBIE, BlockPos::new(0, -61, 0)).is_some());
 }
+
+/// The animals of a new chunk that is full but hidden (released before its first tick, as by a
+/// pregeneration) join its stored entities, like Vanilla's proto chunk, instead of staying live
+/// in a chunk that is not accessible; a visible chunk keeps them live. The flat test world has
+/// no heightmaps without the Vanilla block tags, so a cow placed in the chunk stands in for the
+/// spawned animals.
+#[test]
+fn generation_animals_of_a_hidden_chunk_are_stored_with_it() {
+    let mut level = flat_level();
+    let table = table();
+    let cow = |x: f64, uuid: i32| {
+        let snbt = format!("{{id:\"minecraft:cow\",Pos:[{x}d,-60.0d,4.5d],UUID:[I;1,2,3,{uuid}]}}");
+        soulshale_nbt::snbt::parse_compound(&snbt).expect("snbt")
+    };
+    let near = ChunkPos::new(0, 0);
+    assert!(level.load_entity(cow(4.5, 1)));
+    spawn_for_chunk_generation(
+        &mut level,
+        &table,
+        &Environment::default(),
+        near,
+        7,
+        Difficulty::Normal,
+    );
+    assert_eq!(
+        level.entities.all_mobs().count(),
+        1,
+        "the visible chunk keeps it live"
+    );
+    assert!(level.chunks.stored_entities(near).is_empty());
+
+    let far = ChunkPos::new(20, 0);
+    let ticket = level.chunks.add_ticket(far, 33);
+    for _ in 0..4 {
+        level.tick_chunk_runtime();
+    }
+    level.chunks.remove_ticket(ticket);
+    level.tick_chunk_runtime();
+    assert!(level.chunks.is_loaded_full(far));
+    assert_eq!(
+        level.chunks.visibility(far),
+        soulshale_world::chunks::Visibility::Hidden
+    );
+    // A spawned animal: live, in the hidden chunk.
+    assert!(level.load_entity(cow(6.5, 2)));
+    let spawned = level
+        .entities
+        .all_mobs()
+        .map(|(id, _)| id)
+        .find(|&id| {
+            level
+                .entities
+                .store
+                .get(id)
+                .is_some_and(|e| e.pos().x > 6.0)
+        })
+        .expect("cow");
+    if let Some(mut e) = level.entities.store.get_mut(spawned) {
+        e.set_pos(Vec3::new(324.5, -60.0, 4.5));
+    }
+    assert_eq!(level.entities.all_mobs().count(), 2);
+    spawn_for_chunk_generation(
+        &mut level,
+        &table,
+        &Environment::default(),
+        far,
+        7,
+        Difficulty::Normal,
+    );
+    assert_eq!(
+        level.entities.all_mobs().count(),
+        1,
+        "none stays live in the hidden chunk"
+    );
+    assert_eq!(
+        level.chunks.stored_entities(far).len(),
+        1,
+        "stored with the chunk"
+    );
+}
