@@ -19,7 +19,7 @@ In game (operator, level 4) or in the console:
 ```
 
 After a moment `/soulshale tunnel` shows the address, for example
-`brave-otter-2741.tunnel.soulshale.org`. Click it to copy it, and give it to your friends: they add
+`calm-amber-otter-2741.tunnel.soulshale.org`. Click it to copy it, and give it to your friends: they add
 it as a server address in Minecraft, like any other server. The address stays the same across
 restarts.
 
@@ -64,8 +64,8 @@ needed:
 - In the browser version, the page opens the check in a small window before the start, and
   skips it while the server still has a valid pass.
 
-The relay gives every server a readable generated name (`brave-otter-2741`); a relay may also
-turn own names off, then `/soulshale tunnel` says so and offers to go back to the generated name.
+The relay gives every server a readable generated name (`calm-amber-otter-2741`), derived from
+its secret key so nobody can predict it; a relay may also turn own names off, then `/soulshale tunnel` says so and offers to go back to the generated name.
 
 ## Several relays
 
