@@ -83,14 +83,16 @@ version shows its section.
   (`World::request_chunk`).
 - World generators written with the Rust plugin SDK can read the id a world passes to them
   (`generator = "plugin:<name>:<id>"`), for example to choose a preset.
-- Native plugins can use all of Paper's command argument types, such as worlds, registry
-  entries, colours, ranges, item and block predicates, signed messages and player profiles.
-  A removed plugin command can be registered again with a new syntax.
 - World generators can shape the server's own terrain and climate with density functions
   computed by the plugin, so caves, aquifers, ore veins, surface rules and structures follow
   the plugin's terrain.
 - World generators can skip or scale single features of the server's own decoration, such as
   trees or ores, per world.
+- Native plugins can use all of Paper's command argument types, such as worlds, registry
+  entries, colours, ranges, item and block predicates, signed messages and player profiles.
+  A removed plugin command can be registered again with a new syntax.
+- World generators written with the Rust plugin SDK can choose where the spawn of a new world
+  is searched, for example to keep it out of the ocean.
 
 ### Fixes
 
