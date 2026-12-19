@@ -942,6 +942,15 @@ typedef SoulStatus (*SoulGeneratorDensitiesFn)(void *instance, const SoulListSin
 typedef SoulStatus (*SoulGeneratorFeaturesFn)(void *instance, const SoulListSink_GenFeatureRule *out);
 
 /**
+ * Since 1.10. Writes the per-chunk factors of the feature rules of a generator instance
+ * (`GenFeatureRule::factor`) for decorating chunk (`chunk_x`, `chunk_z`) to `out`
+ * (one per factor index, prefilled with 1). Each factor is a pure function of the
+ * chunk. Called from many world generation threads at once; `out` is valid only during
+ * the call.
+ */
+typedef SoulStatus (*SoulGeneratorFeatureFactorsFn)(void *instance, int32_t chunk_x, int32_t chunk_z, SoulItemsMut_f32 out);
+
+/**
  * Since 1.2. Writes a plugin's report about a hang into `sink` (see
  * `set_hang_report`).
  */
@@ -10224,6 +10233,11 @@ struct SoulGeneratorSpec {
      * `DECORATIONS`.
      */
     SoulGeneratorFeaturesFn features;
+    /**
+     * Since 1.10. The per-chunk factors of the feature rules that name one; null: they
+     * are 1.
+     */
+    SoulGeneratorFeatureFactorsFn feature_factors;
 };
 
 /**
@@ -10248,6 +10262,12 @@ struct SoulGenFeatureRule {
      * time with probability one half.
      */
     float scale;
+    /**
+     * Since 1.10. 0: the scale holds everywhere; `n`: in each decorated chunk the scale
+     * is multiplied by the factor at index `n - 1` of the generator's `feature_factors`
+     * (`n` at most 64). Records that end before this field have none.
+     */
+    uint32_t factor;
 };
 
 /**
@@ -14263,7 +14283,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 9
+#define SOUL_SLOTS_MINOR 10
 struct SoulSlots {
     uint32_t size;
     uint16_t major;
