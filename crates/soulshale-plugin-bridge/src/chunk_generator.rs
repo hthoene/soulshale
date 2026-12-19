@@ -23,8 +23,8 @@ use soulshale_abi::{self as abi, ItemsMut};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::chunk::Chunk;
 use soulshale_chunk::slots::{
-    ChunkGenerator, ChunkGeneratorProvider, ChunkStatus, FeatureSteps, Neighbours, ProtoChunk,
-    TerrainChunk, TerrainStep, TerrainSteps, WorldInfo,
+    ChunkGenerator, ChunkGeneratorProvider, ChunkStatus, DensitySource, FeatureSteps, Neighbours,
+    PluginDensity, ProtoChunk, TerrainChunk, TerrainStep, TerrainSteps, WorldInfo,
 };
 use soulshale_chunk::{Biomes, PalettedContainer, Section};
 use soulshale_data::block::BlockState;
@@ -99,7 +99,7 @@ pub fn create_named(
         ));
     };
     log::info!("Plugin {} generates {}", named.plugin(), world.dimension);
-    PluginGenerator::create(instance, world, built_in)
+    PluginGenerator::create(instance, world, &generator_world(world, name, id), built_in)
 }
 
 impl ChunkGeneratorProvider for PluginGeneratorProvider {
@@ -117,7 +117,12 @@ impl ChunkGeneratorProvider for PluginGeneratorProvider {
             self.generator.plugin(),
             world.dimension
         );
-        PluginGenerator::create(instance, world, &*self.fallback)
+        PluginGenerator::create(
+            instance,
+            world,
+            &generator_world(world, "", ""),
+            &*self.fallback,
+        )
     }
 }
 
@@ -163,7 +168,7 @@ fn feature_steps(built_in: u32) -> Option<FeatureSteps> {
 
 /// The generator of one world, created by a plugin.
 struct PluginGenerator {
-    inner: GeneratorInstance,
+    inner: Arc<GeneratorInstance>,
     world: WorldInfo,
     /// The world's built-in generator, for the built-in parts.
     built_in: Option<Arc<dyn ChunkGenerator>>,
@@ -180,14 +185,15 @@ impl std::fmt::Debug for PluginGenerator {
 
 impl PluginGenerator {
     /// The adapter of a created instance; creates the world's built-in generator when the
-    /// instance has built-in parts.
+    /// instance has built-in parts, with the plugin's density functions.
     fn create(
         inner: GeneratorInstance,
         world: &WorldInfo,
+        generator_world: &GeneratorWorld<'_>,
         built_in: &dyn ChunkGeneratorProvider,
     ) -> Result<Arc<dyn ChunkGenerator>, String> {
         let mut generator = PluginGenerator {
-            inner,
+            inner: Arc::new(inner),
             world: world.clone(),
             built_in: None,
         };
@@ -198,7 +204,29 @@ impl PluginGenerator {
                 generator.inner.plugin(),
                 world.dimension,
             );
-            generator.built_in = Some(built_in.create(world)?);
+            let densities: Vec<PluginDensity> = generator
+                .inner
+                .densities(generator_world)?
+                .into_iter()
+                .map(|density| {
+                    log::info!(
+                        "{}: plugin density function {} replaces {}",
+                        world.dimension,
+                        density.function(),
+                        density.target()
+                    );
+                    let (min, max) = density.bounds();
+                    PluginDensity {
+                        target: density.target().to_owned(),
+                        function: density.function().to_owned(),
+                        min,
+                        max,
+                        axes: u8::try_from(density.axes()).unwrap_or(0b111),
+                        source: Arc::new(DensityFromPlugin(density)),
+                    }
+                })
+                .collect();
+            generator.built_in = Some(built_in.create_with_densities(world, &densities)?);
         }
         let generator = Arc::new(generator);
         generator.share_biomes();
@@ -259,13 +287,19 @@ impl PluginGenerator {
         }
     }
 
-    /// Calls the plugin's `run_step` on `records`; `false` when it fails or failed before.
-    fn run(&self, step: u32, records: &[GenChunk]) -> bool {
-        self.inner.run(step, records)
+    /// Calls the plugin's `run_step` on `records`, adding the positions it marks for
+    /// post-processing to `marks` (with the index of their record); `false` when it fails or
+    /// failed before.
+    fn run(&self, step: u32, records: &[GenChunk], marks: &mut Vec<(usize, BlockPos)>) -> bool {
+        self.inner.run(
+            step,
+            records,
+            Some(&mut |index, pos| marks.push((index, block_pos(pos)))),
+        )
     }
 
     /// The plugin's terrain without built-in terrain parts: each of `steps` in order, on blocks
-    /// pre-filled with air; blocks and biomes are written back.
+    /// pre-filled with air; blocks, biomes and marks are written back.
     fn terrain(&self, targets: &mut [ProtoChunk], steps: &[u32]) {
         let area = Area::new(0, &self.world);
         let air = u32::from(self.world.air);
@@ -282,8 +316,9 @@ impl PluginGenerator {
             .zip(blocks.iter_mut().zip(biomes.iter_mut()))
             .map(|(t, (b, q))| area.record(t.pos, Some(b), q))
             .collect();
+        let mut marks = Vec::new();
         for &step in steps {
-            if !self.run(step, &records) {
+            if !self.run(step, &records, &mut marks) {
                 return;
             }
         }
@@ -299,6 +334,11 @@ impl PluginGenerator {
                 self.world.biomes.len(),
             );
         }
+        for (index, pos) in marks {
+            if let Some(t) = targets.get_mut(index) {
+                t.post_processing.push(pos);
+            }
+        }
     }
 
     /// The plugin's parts `steps` of one chunk inside the built-in terrain step: its blocks are
@@ -310,12 +350,16 @@ impl PluginGenerator {
         chunk.read_blocks(&mut blocks);
         chunk.read_biomes(&mut biomes);
         let records = [area.record(chunk.pos(), Some(&mut blocks), &mut biomes)];
+        let mut marks = Vec::new();
         for &step in steps {
-            if !self.run(step, &records) {
+            if !self.run(step, &records, &mut marks) {
                 return;
             }
         }
         chunk.write_blocks(&blocks);
+        for (_, pos) in marks {
+            chunk.mark_post_processing(pos);
+        }
     }
 
     /// The plugin's biomes: records with the chunks' noise biomes and no blocks.
@@ -334,7 +378,7 @@ impl PluginGenerator {
             .zip(biomes.iter_mut())
             .map(|(t, q)| area.record(t.pos, None, q))
             .collect();
-        if !self.run(gen_step::BIOMES, &records) {
+        if !self.inner.run(gen_step::BIOMES, &records, None) {
             return;
         }
         drop(records);
@@ -379,29 +423,34 @@ impl PluginGenerator {
                 .collect();
             let mut entities = std::collections::BTreeMap::<ChunkPos, Vec<Tag>>::new();
             let mut tiles = std::collections::BTreeMap::<ChunkPos, TileChanges>::new();
-            if !self.inner.populate(&records, &existing, |bytes| {
-                let Some(mut data) = std::str::from_utf8(bytes)
-                    .ok()
-                    .and_then(|s| soulshale_nbt::snbt::parse_compound(s).ok())
-                else {
-                    return false;
-                };
-                if self.inner.population_blocks() && data.get("id").is_none() {
-                    let Some((at, kind, tile)) = population_block(&mut data, &records) else {
+            let mut marks = Vec::new();
+            let mut mark = |_, pos| marks.push(block_pos(pos));
+            if !self
+                .inner
+                .populate(&records, &existing, &mut mark, |bytes| {
+                    let Some(mut data) = std::str::from_utf8(bytes)
+                        .ok()
+                        .and_then(|s| soulshale_nbt::snbt::parse_compound(s).ok())
+                    else {
                         return false;
                     };
-                    tiles
-                        .entry(at.chunk())
-                        .or_default()
-                        .insert(at, (kind, tile));
-                    return true;
-                }
-                let Some((pos, entity)) = population_entity(data, &records) else {
-                    return false;
-                };
-                entities.entry(pos).or_default().push(Tag::Compound(entity));
-                true
-            }) {
+                    if self.inner.population_blocks() && data.get("id").is_none() {
+                        let Some((at, kind, tile)) = population_block(&mut data, &records) else {
+                            return false;
+                        };
+                        tiles
+                            .entry(at.chunk())
+                            .or_default()
+                            .insert(at, (kind, tile));
+                        return true;
+                    }
+                    let Some((pos, entity)) = population_entity(data, &records) else {
+                        return false;
+                    };
+                    entities.entry(pos).or_default().push(Tag::Compound(entity));
+                    true
+                })
+            {
                 return;
             }
             drop(records);
@@ -460,6 +509,17 @@ impl PluginGenerator {
                     .retain(|old| !added.contains_key(&old.pos));
                 chunk.block_entities.extend(added.into_values());
             }
+            // Finished neighbours take no marks, as Vanilla's `ImposterProtoChunk`.
+            for pos in marks {
+                if let Some(chunk) = group
+                    .iter_mut()
+                    .find(|t| t.pos == pos.chunk())
+                    .or_else(|| neighbours.get_mut(pos.chunk()))
+                    && chunk.status < ChunkStatus::Full
+                {
+                    chunk.post_processing.push(pos);
+                }
+            }
         }
     }
 
@@ -502,6 +562,11 @@ impl PluginGenerator {
             }
         });
     }
+}
+
+/// The server's form of a position the host checked.
+fn block_pos(pos: abi::BlockPos) -> BlockPos {
+    BlockPos::new(pos.x, pos.y, pos.z)
 }
 
 /// Only positions in the batch's writable area can receive generation entities.
@@ -809,6 +874,33 @@ impl soulshale_chunk::slots::CustomBiomes for PluginBiomes {
         match self.0.upgrade() {
             Some(generator) => generator.cell_biomes(quarts, out),
             None => out.fill(0),
+        }
+    }
+}
+
+/// A plugin density function as the built-in generator samples it.
+#[derive(Debug)]
+struct DensityFromPlugin(soulshale_plugin_host::PluginDensity);
+
+impl DensitySource for DensityFromPlugin {
+    fn sample(&self, min: [i32; 3], step: [i32; 3], count: [i32; 3], out: &mut [f32]) {
+        let count = count.map(|c| u32::try_from(c).unwrap_or(0));
+        let grid = abi::slots::DensityGrid {
+            size: abi::size_of::<abi::slots::DensityGrid>(),
+            min_x: min[0],
+            min_y: min[1],
+            min_z: min[2],
+            step_x: step[0],
+            step_y: step[1],
+            step_z: step[2],
+            count_x: count[0],
+            count_y: count[1],
+            count_z: count[2],
+        };
+        if !self.0.sample(&grid, out) {
+            // The generator failed and its step is dropped: values within the bounds keep
+            // the rest of the step well-defined until then.
+            out.fill(self.0.bounds().0);
         }
     }
 }
