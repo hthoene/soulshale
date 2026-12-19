@@ -448,7 +448,7 @@ fn chunk_generation_packs_stay_on_a_failed_start() {
             &table,
             &Environment::default(),
             chunk,
-            seed,
+            (seed, &super::region_random_factory(seed, false)),
             Difficulty::Normal,
         );
         level.entities.all_mobs().count()

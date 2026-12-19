@@ -449,7 +449,9 @@ impl WorldFactory {
                 soulshale_game::level::STRUCTURE_REFS_SAVED_DATA
             ),
         }
-        let mut mobs = crate::mobs::WorldMobs::new(self.spawn_table.clone(), seed, &rules);
+        let legacy_random = place.world_gen.legacy_random_source_of(packs, dimension);
+        let mut mobs =
+            crate::mobs::WorldMobs::new(self.spawn_table.clone(), (seed, legacy_random), &rules);
         mobs.plugin.bonus_chest = place.world_gen.bonus_chest;
         let mut world = ServerWorld::new(
             id,

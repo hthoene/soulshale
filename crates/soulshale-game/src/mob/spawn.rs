@@ -19,6 +19,7 @@ pub(crate) use crate::spawn_data::biome_at;
 pub use crate::spawn_data::{BiomeSpawns, SpawnEntry};
 use soulshale_data::entity::EntityTypeId;
 use soulshale_world::entity::EntityId;
+use soulshale_worldgen::random::{AnyPositional, AnyRandom};
 
 use super::fam::{ExtraMob, GroupData, SpawnReason};
 use super::kinds::Kind;
@@ -735,13 +736,21 @@ pub fn spawn_for_chunk_generation(
     table: &SpawnTable,
     env: &Environment,
     chunk: ChunkPos,
-    seed: i64,
+    (seed, region): (i64, &AnyPositional),
     difficulty: Difficulty,
 ) {
-    spawn_animals(level, table, env, chunk, seed, difficulty);
+    spawn_animals(level, table, env, chunk, (seed, region), difficulty);
     if level.chunks.visibility(chunk) == soulshale_world::chunks::Visibility::Hidden {
         level.unload_hidden_entities(chunk);
     }
+}
+
+/// `RandomState.getOrCreateRandomFactory(WORLDGEN_REGION_RANDOM)` of a dimension: the factory
+/// of `WorldGenRegion.getRandom()`. `legacy`: its noise settings' `legacy_random_source` (the
+/// nether and the end).
+pub fn region_random_factory(seed: i64, legacy: bool) -> AnyPositional {
+    soulshale_worldgen::random_state::RandomState::without_noises(seed, legacy)
+        .random_factory("minecraft:worldgen_region_random")
 }
 
 fn spawn_animals(
@@ -749,7 +758,7 @@ fn spawn_animals(
     table: &SpawnTable,
     env: &Environment,
     chunk: ChunkPos,
-    seed: i64,
+    (seed, region): (i64, &AnyPositional),
     difficulty: Difficulty,
 ) {
     // `sourcePos`: the chunk's corner at the top of the world.
@@ -773,17 +782,15 @@ fn spawn_animals(
     random.set_seed(decoration);
     let (xo, zo) = (chunk.x * 16, chunk.z * 16);
     // `WorldGenRegion.getRandom()`: the region's own random for the spawn rules and
-    // `finalizeSpawn` (Vanilla's positional one; this one is distribution equal), so they
-    // draw nothing from the placement random above.
+    // `finalizeSpawn` (a strider's jockey), so they draw nothing from the placement random
+    // above. Vanilla's own in legacy dimensions; the mobs draw from a legacy random, so a
+    // Xoroshiro one (the overworld) seeds one, distribution equal.
     let mut region = {
         use soulshale_base::random::PositionalRandomFactory;
-        let state = soulshale_worldgen::random_state::RandomState::without_noises(seed, false);
-        LegacyRandom::new(
-            state
-                .random_factory("minecraft:worldgen_region_random")
-                .at(xo, 0, zo)
-                .next_long(),
-        )
+        match region.at(xo, 0, zo) {
+            AnyRandom::Legacy(r) => r,
+            AnyRandom::Xoroshiro(mut r) => LegacyRandom::new(r.next_long()),
+        }
     };
     while random.next_float() < probability {
         let Some(entry) = pick(&mobs, &mut random) else {
