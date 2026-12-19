@@ -765,8 +765,10 @@ impl ChunkSystem {
             return None;
         }
         let chunk = holder.chunk.as_mut()?;
-        // A dense chunk is packed by its encode job ([`super::super::save_pipeline::packed`]),
-        // not on the tick.
+        // Storage sees packed blocks only: a chunk saved during its generation stays packed.
+        if chunk.chunk.is_dense() {
+            Arc::make_mut(chunk).chunk.pack_blocks();
+        }
         let blocks = std::mem::take(&mut holder.saved.dirty);
         let entities = std::mem::take(&mut holder.saved.entities_dirty)
             && (holder.saved.entities_stored || !chunk.entities.is_empty());

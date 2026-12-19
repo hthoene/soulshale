@@ -1,5 +1,5 @@
 /// The kind state of a family mob.
-#[derive(Clone, Debug, Default, soulshale_macros::CutTracked)]
+#[derive(Clone, Debug, Default)]
 pub enum Ext {
     #[default]
     None,

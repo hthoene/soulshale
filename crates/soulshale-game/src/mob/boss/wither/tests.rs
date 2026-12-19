@@ -330,7 +330,7 @@ fn powered_wither_ignores_arrows() {
             fire: 0,
             touching_water: false,
             fluid_tracked: false,
-            item: crate::state::cut::Tracked::new(crate::item::ItemStack::default()),
+            item: crate::item::ItemStack::default(),
             in_ground_time: 0,
             spectral_duration: 200,
             has_been_shot: false,
@@ -338,7 +338,7 @@ fn powered_wither_ignores_arrows() {
             pierced: Vec::new(),
             pierced_killed: Vec::new(),
             crossbow_sound: false,
-            weapon: crate::state::cut::Tracked::new(None),
+            weapon: None,
             last_deflected: None,
         },
     );

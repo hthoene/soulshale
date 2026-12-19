@@ -2,14 +2,14 @@ use crate::item::ItemStack;
 use soulshale_base::{BlockPos, Vec3};
 
 /// The kind data of an item entity.
-#[derive(Clone, Debug, soulshale_macros::CutTracked)]
+#[derive(Clone, Debug)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "independent flags of Vanilla's ItemEntity and Entity fields"
 )]
 pub struct ItemData {
     /// The stack (`DATA_ITEM`).
-    pub stack: crate::state::cut::Tracked<ItemStack>,
+    pub stack: ItemStack,
     /// Ticks lived.
     pub age: i16,
     /// Ticks until it can be picked up.

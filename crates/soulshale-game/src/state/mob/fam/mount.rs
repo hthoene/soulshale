@@ -1,7 +1,7 @@
 use soulshale_base::Vec3;
 
 /// The kind state of the family's mobs (in [`super::Ext::Mount`]).
-#[derive(Clone, Debug, Default, soulshale_macros::CutTracked)]
+#[derive(Clone, Debug, Default)]
 pub enum State {
     #[default]
     None,
@@ -69,10 +69,10 @@ pub(crate) mod allay {
     use soulshale_base::{BlockPos, SectionPos};
 
     /// The allay part of a mob.
-    #[derive(Clone, Debug, Default, PartialEq, soulshale_macros::CutTracked)]
+    #[derive(Clone, Debug, Default, PartialEq)]
     pub struct Allay {
         /// The one slot inventory (`SimpleContainer(1)`).
-        pub inventory: crate::state::cut::Tracked<ItemStack>,
+        pub inventory: ItemStack,
         /// `duplicationCooldown`.
         pub duplication_cooldown: i64,
         /// `DATA_DANCING`.

@@ -906,7 +906,9 @@ impl ServerWorld {
         self.report_rules();
         // Save rounds take only the time left in the tick (#47).
         let left = ctx.deadline.saturating_sub(ctx.global.ticking.clock.now());
-        self.step_save_round(Duration::from_nanos(left));
+        self.level
+            .chunks
+            .autosave_step(std::time::Duration::from_nanos(left));
         lap!(self, Saving);
         self.phase.end();
         let left = ctx.deadline.saturating_sub(ctx.global.ticking.clock.now());
@@ -1168,28 +1170,22 @@ impl ServerWorld {
         self.level.chunks.pending_full()
     }
 
-    /// Takes the journal cut's record round, then the running save round's chunks, for at
-    /// most `budget`: after the world tick's work, or alone in a tick that runs no world.
+    /// Takes the running save round's chunks for at most `budget` in a tick that runs no
+    /// world (paused, plugin reload), as the world tick does after its work.
     pub(crate) fn step_save_round(&mut self, budget: Duration) {
-        let started = soulshale_platform::time::now();
-        self.level.step_record_round(budget);
-        self.level
-            .chunks
-            .autosave_step(budget.saturating_sub(started.elapsed()));
+        self.level.chunks.autosave_step(budget);
     }
 
     /// Saves the world like Vanilla (`saveEverything`): the players always, the chunks and the
     /// dimension's saved data unless `skip_chunks` (`/save-off`). `flush` waits until the
     /// chunks are written and committed (shutdown, `/save-all flush`); otherwise a save round
-    /// starts that captures them from the remaining time of the next ticks. Without `full`
-    /// but with the journal it writes as a journal cut (`Level::save_cut`).
-    pub(crate) fn save(&mut self, flush: bool, skip_chunks: bool, full: bool) {
+    /// starts that captures them from the remaining time of the next ticks.
+    pub(crate) fn save(&mut self, flush: bool, skip_chunks: bool) {
         log::debug!("Saving {} (flush: {flush})", self.dimension);
         self.players.save_all(&self.level);
         if !skip_chunks {
             self.fire_save();
-            let journal = self.frame.global.world.level.writer().journal().is_some();
-            self.save_world_with(flush, full || flush || !journal);
+            self.save_world(flush);
         }
     }
 
@@ -1206,10 +1202,6 @@ impl ServerWorld {
     }
 
     pub(crate) fn save_world(&mut self, flush: bool) {
-        self.save_world_with(flush, true);
-    }
-
-    fn save_world_with(&mut self, flush: bool, full: bool) {
         if let Some(border) = self.level.border.take_dirty() {
             self.data.write(crate::border::SAVED_DATA, border.to_nbt());
         }
@@ -1233,11 +1225,7 @@ impl ServerWorld {
             );
         }
         self.data.save();
-        if full {
-            self.level.save(flush);
-        } else {
-            self.level.save_cut(&soulshale_game::level::inline_fork);
-        }
+        self.level.save(flush);
     }
 
     pub(crate) fn in_transit(&self) -> bool {
@@ -1267,7 +1255,7 @@ impl ServerWorld {
                 return false;
             }
         }
-        self.level.save_cut(fork);
+        self.level.save_on(false, fork);
         // Pending chunks keep their disk entities. Wait for the normal load before
         // committing, or a stack moved into such a chunk would be missing.
         let store = &self.level.entities.store;

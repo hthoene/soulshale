@@ -1,7 +1,7 @@
 use crate::state::mob::boss::{dragon, wither};
 
 /// The kind data of a special entity.
-#[derive(Clone, Debug, PartialEq, soulshale_macros::CutTracked)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SpecialData {
     WitherSkull(Box<wither::Skull>),
     EndCrystal(Box<dragon::Crystal>),

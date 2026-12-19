@@ -323,9 +323,6 @@ impl Entities {
     /// Adds `passenger` to `vehicle` (`addPassenger`), in front with `first` (a player while
     /// the first passenger is no player, see [`Entities::player_goes_first`]).
     pub fn add_passenger(&mut self, passenger: EntityId, vehicle: EntityId, first: bool) {
-        // The passenger moves from its own record into its new root vehicle's.
-        self.cut_mark_record(passenger);
-        self.cut_mark_record(vehicle);
         self.riding.vehicle.insert(passenger, vehicle);
         let list = self.riding.passengers.entry(vehicle).or_default();
         if first {
@@ -344,9 +341,6 @@ impl Entities {
 
     /// Removes `passenger` from its vehicle (`removeVehicle`); returns the vehicle.
     pub fn remove_passenger(&mut self, passenger: EntityId) -> Option<EntityId> {
-        // The passenger moves from its root vehicle's record into its own.
-        self.vehicle_of(passenger)?;
-        self.cut_mark_record(passenger);
         let vehicle = self.riding.vehicle.remove(&passenger)?;
         let passengers = &mut self.riding.passengers;
         if let Some(list) = passengers.get_mut(&vehicle) {
@@ -355,7 +349,6 @@ impl Entities {
                 passengers.remove(&vehicle);
             }
         }
-        self.cut_mark_record(passenger);
         Some(vehicle)
     }
 

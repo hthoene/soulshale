@@ -59,7 +59,7 @@ pub(crate) mod cloud {
     use soulshale_world::entity::EntityId;
 
     /// The kind data of an `area_effect_cloud` entity.
-    #[derive(Clone, Debug, PartialEq, soulshale_macros::CutTracked)]
+    #[derive(Clone, Debug, PartialEq)]
     pub struct CloudData {
         /// `DATA_RADIUS`.
         pub radius: f32,

@@ -18,7 +18,7 @@ pub enum MinecartKind {
 }
 
 /// The kind data of a minecart.
-#[derive(Clone, Debug, soulshale_macros::CutTracked)]
+#[derive(Clone, Debug)]
 pub struct MinecartData {
     pub kind: MinecartKind,
     /// `DATA_ID_HURT`, `DATA_ID_HURTDIR`, `DATA_ID_DAMAGE`.
@@ -55,7 +55,7 @@ pub struct MinecartData {
     /// The entity's own random.
     pub random: LegacyRandom,
     /// The slots of chest and hopper minecarts.
-    pub items: crate::state::cut::Tracked<Vec<ItemStack>>,
+    pub items: Vec<ItemStack>,
     /// `LootTable` and `LootTableSeed` until the loot is rolled
     /// ([`crate::block::chest_loot::unpack_entity`]).
     pub loot_table: Option<(String, i64)>,
@@ -77,7 +77,7 @@ pub struct MinecartData {
     pub command: crate::state::block::technical::command_block::BaseCommandBlock,
     pub last_activated: i32,
     /// What the kind saves that is not simulated (command block output).
-    pub extra: crate::state::cut::Tracked<Compound>,
+    pub extra: Compound,
     /// Spawner minecart: its `BaseSpawner`.
     pub spawner: Option<Box<crate::state::block::spawner::MobSpawner>>,
     /// `NewMinecartBehavior.lerpSteps`: the steps since the tracker last sent them (only with
