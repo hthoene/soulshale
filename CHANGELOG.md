@@ -74,6 +74,8 @@ version shows its section.
   populating chunks.
 - World generators written with the Rust plugin SDK can read the id a world passes to them
   (`generator = "plugin:<name>:<id>"`), for example to choose a preset.
+- World generators written with the Rust plugin SDK can choose where the spawn of a new world
+  is searched, for example to keep it out of the ocean.
 
 ### Fixes
 
