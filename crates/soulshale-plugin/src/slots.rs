@@ -4,9 +4,9 @@
 use std::ffi::c_void;
 
 use soulshale_abi::slots::{
-    DensityFunctionSpec, DensityInstance, GenBlockEntity, GenChunk, GenDensity, GenStepMask,
-    GenWorld, GeneratorSpec, PlayerDataSpec, PlayerDataWorld, PopulatorSpec, density_axis,
-    generator_flag, player_record,
+    DensityFunctionSpec, DensityInstance, GenBlockEntity, GenChunk, GenDensity, GenFeatureRule,
+    GenStepMask, GenWorld, GeneratorSpec, PlayerDataSpec, PlayerDataWorld, PopulatorSpec,
+    density_axis, generator_flag, player_record,
 };
 use soulshale_abi::{self as abi, BlockPos, Status, Uuid, status};
 
@@ -247,6 +247,15 @@ pub trait ChunkGenerator: Send + Sync + 'static {
     fn densities(&self) -> Vec<(String, String)> {
         Vec::new()
     }
+    /// How often the built-in features step places placed features compared to Vanilla, as
+    /// (feature, scale) rules in order, a later rule overriding an earlier one: the feature a
+    /// `worldgen/placed_feature` key (`minecraft:ore_diamond`) or `#` and a tag of them, the
+    /// scale 0 (skip) to 64 (1 keeps Vanilla's, 0.5 places each with probability one half). An
+    /// unknown key or tag or another scale stops the world from starting. Asked once after
+    /// [`Self::steps`]; needs [`Generator::feature_rules`] and built-in `DECORATIONS`.
+    fn feature_rules(&self) -> Vec<(String, f32)> {
+        Vec::new()
+    }
 }
 
 type Create = dyn Fn(&GenWorldView<'_>) -> Result<Box<dyn ChunkGenerator>> + Send + Sync;
@@ -295,6 +304,7 @@ pub struct Generator<'a> {
     population: bool,
     existing: bool,
     densities: bool,
+    feature_rules: bool,
 }
 
 impl<'a> Generator<'a> {
@@ -307,6 +317,7 @@ impl<'a> Generator<'a> {
             population: false,
             existing: false,
             densities: false,
+            feature_rules: false,
         }
     }
 
@@ -348,6 +359,12 @@ impl<'a> Generator<'a> {
         self
     }
 
+    /// The built-in features step places features by [`ChunkGenerator::feature_rules`].
+    pub fn feature_rules(mut self) -> Self {
+        self.feature_rules = true;
+        self
+    }
+
     /// Registers it (`load` only); `create` makes one instance per world.
     pub fn register(
         self,
@@ -382,6 +399,9 @@ impl<'a> Generator<'a> {
             densities: self
                 .densities
                 .then_some(densities as abi::slots::GeneratorDensitiesFn),
+            features: self
+                .feature_rules
+                .then_some(feature_rules as abi::slots::GeneratorFeaturesFn),
         }
     }
 }
@@ -497,6 +517,29 @@ unsafe extern "C" fn densities(
                 size: abi::size_of::<GenDensity>(),
                 target: abi::Str::new(&target),
                 function: abi::Str::new(&function),
+            };
+            // SAFETY: the host's sink is valid for the call and copies the record.
+            unsafe { (out.push)(out.state, &raw const record) };
+        }
+        status::OK
+    })
+}
+
+unsafe extern "C" fn feature_rules(
+    instance: *mut c_void,
+    out: *const abi::ListSink<GenFeatureRule>,
+) -> Status {
+    guard(|| {
+        // SAFETY: `instance` is a boxed instance; the sink is valid for the call.
+        let (i, out) = unsafe { (&*instance.cast::<Instance>(), out.as_ref()) };
+        let Some(out) = out else {
+            return status::INVALID_ARGUMENT;
+        };
+        for (feature, scale) in i.generator.feature_rules() {
+            let record = GenFeatureRule {
+                size: abi::size_of::<GenFeatureRule>(),
+                feature: abi::Str::new(&feature),
+                scale,
             };
             // SAFETY: the host's sink is valid for the call and copies the record.
             unsafe { (out.push)(out.state, &raw const record) };
