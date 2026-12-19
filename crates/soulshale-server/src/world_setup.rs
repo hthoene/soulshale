@@ -582,6 +582,7 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
             let java_math = self.java_math.clone();
             let densities = densities.clone();
             let feature_rules = changes.features.clone();
+            let feature_factors = changes.feature_factors.clone();
             soulshale_worldgen::SharedTerrain::rebuildable(move || {
                 let started = soulshale_platform::time::now();
                 let spec = DimensionSpec {
@@ -619,7 +620,11 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
                     started.elapsed()
                 );
                 if let Ok(t) = &mut terrain
-                    && let Err(e) = t.features_mut().apply_rules(&packs, &feature_rules)
+                    && let Err(e) = t.features_mut().apply_rules(
+                        &packs,
+                        &feature_rules,
+                        feature_factors.clone(),
+                    )
                 {
                     terrain = Err(e);
                 }

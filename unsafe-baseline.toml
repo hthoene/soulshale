@@ -13,7 +13,8 @@
 # `GeneratorDensitiesFn`).
 # 64: + `GeneratorFeaturesFn` of slots 1.9's feature rules.
 # 65: + the function pointer type of slots 1.10's generator spawn origin (`GeneratorSpawnFn`).
-"crates/soulshale-abi" = 65
+# 66: + `GeneratorFeatureFactorsFn` of slots 1.10's per-chunk feature factors.
+"crates/soulshale-abi" = 66
 "crates/soulshale-base" = 17
 # Embedding FFI entry, shims, validated buffer access and callbacks.
 "crates/soulshale-embed" = 14
@@ -48,7 +49,9 @@
 # sink and the push to it.
 # 149: + the generator's spawn origin (`Generator::spawn`): its C callback and the write of
 # the host's position.
-"crates/soulshale-plugin" = 149
+# 151: + per-chunk feature factors (`ChunkGenerator::feature_factors`): their C callback and the
+# write to the host's output array.
+"crates/soulshale-plugin" = 151
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 "crates/soulshale-plugin-bridge" = 27
 # 157: + the calls into a plugin's player data store and the push of its player list
@@ -59,7 +62,8 @@
 # 171: + the call of a generator's `features` and the push of its feature rule records with
 # the reads of their strings (`generator.rs`).
 # 172: + the call of a generator's spawn origin (`GeneratorInstance::spawn`).
-"crates/soulshale-plugin-host" = 172
+# 173: + the call of a generator's `feature_factors` (`generator.rs`).
+"crates/soulshale-plugin-host" = 173
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 21
 "crates/soulshale-proxy" = 3
 # 2: what stayed after the plugin bridge (27) moved to soulshale-plugin-bridge.
