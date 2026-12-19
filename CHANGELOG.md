@@ -93,6 +93,8 @@ version shows its section.
   trees or ores, per world.
 - World generators written with the Rust plugin SDK can choose where the spawn of a new world
   is searched, for example to keep it out of the ocean.
+- World generators can vary how often single features of the server's own decoration are
+  placed from region to region, for example ores richer in some landscapes than in others.
 
 ### Fixes
 
