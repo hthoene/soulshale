@@ -72,6 +72,9 @@ version shows its section.
 - World generators written with the Rust plugin SDK can have villages, monuments and other
   structures follow their own biomes, and can add entities and block entities while
   populating chunks.
+- World generators can shape the server's own terrain and climate with density functions
+  computed by the plugin, so caves, aquifers, ore veins, surface rules and structures follow
+  the plugin's terrain.
 
 ### Fixes
 
