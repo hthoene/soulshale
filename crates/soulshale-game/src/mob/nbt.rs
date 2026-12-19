@@ -874,7 +874,7 @@ pub fn load_boat(
     b.fire_ticks = int(tag, "Fire").unwrap_or(0);
     b.pending_leash = leash_ref(tag);
     if kind.chest {
-        *b.loot_table = load_chest_vehicle(tag, &mut b.items);
+        b.loot_table = load_chest_vehicle(tag, &mut b.items);
     }
     Some((e, b))
 }
@@ -887,7 +887,7 @@ pub fn apply_boat(b: &mut crate::state::vehicle::BoatData, tag: &Compound) {
         b.items
             .iter_mut()
             .for_each(|s| *s = crate::item::ItemStack::EMPTY);
-        *b.loot_table = load_chest_vehicle(tag, &mut b.items);
+        b.loot_table = load_chest_vehicle(tag, &mut b.items);
     }
 }
 
@@ -1020,7 +1020,7 @@ pub fn apply_minecart(m: &mut crate::state::minecart::MinecartData, tag: &Compou
     m.first_tick = tag.get_bool_or("HasTicked", false);
     match kind {
         MinecartKind::Chest | MinecartKind::Hopper => {
-            *m.loot_table = load_chest_vehicle(tag, &mut m.items);
+            m.loot_table = load_chest_vehicle(tag, &mut m.items);
             if kind == MinecartKind::Hopper {
                 m.enabled = tag.get_bool_or("Enabled", true);
             }

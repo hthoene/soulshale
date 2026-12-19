@@ -212,9 +212,6 @@ pub(crate) mod gossip {
         pub(crate) capacity: usize,
         pub(crate) seq: u64,
     }
-
-    /// Gossip names entities and numbers, never stacks.
-    impl crate::state::cut::CutState for Gossips {}
 }
 
 pub(crate) mod trader {
@@ -222,7 +219,7 @@ pub(crate) mod trader {
     use soulshale_world::entity::EntityId;
 
     /// The wandering trader state.
-    #[derive(Clone, Debug, Default, soulshale_macros::CutTracked)]
+    #[derive(Clone, Debug, Default)]
     pub struct Trader {
         /// `despawnDelay`.
         pub despawn_delay: i32,
@@ -284,7 +281,7 @@ pub(crate) mod villager {
 
     /// The villager state (`Villager` fields besides the merchant ones), with what its
     /// behaviours keep between ticks that does not fit their `Copy` values.
-    #[derive(Clone, Debug, soulshale_macros::CutTracked)]
+    #[derive(Clone, Debug)]
     pub struct Villager {
         /// `VillagerData`: type and profession registry ids, level (1 to 5).
         pub villager_type: u16,

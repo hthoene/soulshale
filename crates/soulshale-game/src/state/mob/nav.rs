@@ -74,7 +74,7 @@ pub enum NavVariant {
 }
 
 /// The state of a mob's `PathNavigation` (ground by default, see [`NavKind`]).
-#[derive(Clone, Debug, soulshale_macros::CutTracked)]
+#[derive(Clone, Debug)]
 pub struct Navigation {
     /// The navigation type.
     pub kind: NavKind,

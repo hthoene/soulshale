@@ -607,7 +607,7 @@ impl ScenarioWorld for GameWorld {
             soulshale_game::mob::SpecialData::ThrownPotion(Box::new(ThrownPotion {
                 owner: by,
                 owner_uuid,
-                stack: stack.into(),
+                stack,
                 left_owner: false,
                 tick_count: 0,
                 has_been_shot: false,

@@ -171,7 +171,7 @@ pub struct Slot {
 }
 
 /// `GoalSelector`.
-#[derive(Clone, Debug, soulshale_macros::CutTracked)]
+#[derive(Clone, Debug)]
 pub struct GoalSelector {
     pub slots: Vec<Slot>,
     pub(crate) locked: [u8; 4],

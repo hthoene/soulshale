@@ -13,7 +13,7 @@ pub(crate) mod location {
     }
 
     /// The tracked state of a living entity's location based enchantments.
-    #[derive(Clone, Debug, Default, PartialEq, soulshale_macros::CutTracked)]
+    #[derive(Clone, Debug, Default, PartialEq)]
     pub struct LocationState {
         /// `lastPos` of `LivingEntity.baseTick`.
         pub last_pos: Option<BlockPos>,

@@ -10,7 +10,7 @@ pub enum HookState {
 }
 
 /// The state of a fishing bobber.
-#[derive(Clone, Debug, Default, PartialEq, soulshale_macros::CutTracked)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bobber {
     pub state: HookState,
     pub biting: bool,

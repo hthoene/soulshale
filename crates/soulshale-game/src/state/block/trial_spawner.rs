@@ -40,9 +40,9 @@ pub(crate) mod ominous {
 
     /// `OminousItemSpawner`: drops its item (or shoots it down when it is a projectile) once its
     /// tick count reaches `spawn_item_after_ticks`, then dies.
-    #[derive(Clone, Debug, PartialEq, soulshale_macros::CutTracked)]
+    #[derive(Clone, Debug, PartialEq)]
     pub struct OminousItemSpawner {
-        pub item: crate::state::cut::Tracked<ItemStack>,
+        pub item: ItemStack,
         pub spawn_item_after_ticks: i64,
         /// `tickCount`.
         pub tick_count: i32,

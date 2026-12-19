@@ -18,7 +18,7 @@ pub struct SpawnerEnv {
 }
 
 /// `BaseSpawner` of a `SpawnerBlockEntity`.
-#[derive(Clone, Debug, PartialEq, soulshale_macros::CutTracked)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MobSpawner {
     /// `spawnDelay`: ticks until the next attempt, `-1` to draw a new delay first.
     pub spawn_delay: i32,

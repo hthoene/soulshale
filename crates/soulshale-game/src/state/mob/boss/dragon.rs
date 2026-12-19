@@ -38,15 +38,12 @@ pub struct State {
     /// Health before the current hit, for the sitting damage.
     pub(crate) health_before: f32,
 }
-
-/// The fight state names entities, positions and numbers, never stacks.
-impl crate::state::cut::CutState for State {}
 pub(crate) mod crystal {
     use soulshale_base::BlockPos;
     use soulshale_world::entity::EntityId;
 
     /// The kind data of an `end_crystal`.
-    #[derive(Clone, Debug, PartialEq, soulshale_macros::CutTracked)]
+    #[derive(Clone, Debug, PartialEq)]
     pub struct Crystal {
         /// `DATA_BEAM_TARGET`.
         pub beam_target: Option<BlockPos>,
@@ -61,7 +58,7 @@ pub(crate) mod crystal {
     }
 
     /// The kind data of a `dragon_fireball`.
-    #[derive(Clone, Debug, Default, PartialEq, soulshale_macros::CutTracked)]
+    #[derive(Clone, Debug, Default, PartialEq)]
     pub struct Fireball {
         pub owner: Option<EntityId>,
         pub owner_uuid: Option<u128>,
