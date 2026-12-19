@@ -34,6 +34,13 @@ impl<'a> GenWorldView<'a> {
         unsafe { str(self.raw.name) }
     }
 
+    /// The id the world passes to the generator (`plugin:<name>:<id>`), e.g. a preset name;
+    /// empty without one.
+    pub fn generator_id(&self) -> &'a str {
+        // SAFETY: as above.
+        unsafe { str(self.raw.generator_id) }
+    }
+
     /// The world seed.
     pub fn seed(&self) -> i64 {
         self.raw.seed
@@ -1107,7 +1114,10 @@ mod tests {
         assert!(entities.populate.is_some() && entities.populate_with_data.is_none());
 
         let factory = Box::into_raw(Box::new(Factory {
-            create: Box::new(|_| Ok(Box::new(Lands) as Box<dyn ChunkGenerator>)),
+            create: Box::new(|world| {
+                assert_eq!((world.name(), world.generator_id()), ("world", "calm"));
+                Ok(Box::new(Lands) as Box<dyn ChunkGenerator>)
+            }),
             block_entities: true,
         }));
         let spec = Generator::named("lands")
@@ -1128,7 +1138,7 @@ mod tests {
             height: 384,
             seed: 1,
             name: Str::new("world"),
-            generator_id: Str::new(""),
+            generator_id: Str::new("calm"),
             biomes: Items::EMPTY,
         };
         let mut instance = std::ptr::null_mut();
