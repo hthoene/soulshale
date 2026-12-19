@@ -13,7 +13,10 @@
 //! (queued again when the wait ends). On a host whose other processes keep every core busy, an
 //! idle-class worker gets next to no CPU: a job it started would hold the wait up for seconds,
 //! and the waiting thread alone would generate a new chunk and its neighbours one job after the
-//! other (a plugin's synchronous loads of far chunks stalled the server for a minute).
+//! other (a plugin's synchronous loads of far chunks stalled the server for a minute). The
+//! waiting thread leaves the jobs that lent helpers not yet in a job will take to them
+//! ([`Executor::help_spare`]): only it applies finished jobs and starts the next steps, so a
+//! job it ran while helpers were free held the helpers' next jobs back.
 //!
 //! The jobs a player waits for without blocking a thread (the chunks of a join's spawn or a
 //! traveller's destination, [`Executor::spawn_awaited`]) are taken only by turns on the pool's
@@ -24,7 +27,7 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as AtomicOrdering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use soulshale_world::chunks::Executor;
 
@@ -42,6 +45,8 @@ pub(crate) struct ComputeExecutor {
     budget: Arc<crate::budget::Budget>,
     plugin: bool,
     open: Arc<Mutex<OpenJobs>>,
+    /// Queued jobs no thread has taken yet.
+    untaken: Arc<AtomicUsize>,
     lend: Arc<Lend>,
     prompt: Arc<Prompt>,
 }
@@ -63,6 +68,8 @@ struct Lend {
     waits: AtomicUsize,
     /// Tick helpers lent (queued or running a lent job).
     helpers: AtomicUsize,
+    /// Lent tick helpers in a turn (taking or running a job); the others are still queued.
+    running: AtomicUsize,
     /// Jobs a worker left to the waiting threads, queued again when the last wait ends. A
     /// lock-free list: the workers at the lowered priority add to it, the waiting world thread
     /// takes from it.
@@ -85,6 +92,7 @@ impl ComputeExecutor {
             budget,
             plugin,
             open: Arc::new(Mutex::new(OpenJobs::default())),
+            untaken: Arc::new(AtomicUsize::new(0)),
             lend: Arc::new(Lend::default()),
             prompt: Arc::new(Prompt::default()),
         }
@@ -106,26 +114,21 @@ impl ComputeExecutor {
     /// Puts `job` among the open jobs ([`run_open`]).
     fn open_slot(&self, priority: u32, job: Box<dyn FnOnce() + Send>) -> JobSlot {
         let job: crate::compute::Job = job;
-        let slot = Slot::new(job);
+        let slot = Slot::new(job, Arc::clone(&self.untaken));
         lock(&self.open).push(priority, Arc::clone(&slot));
         slot
     }
 
-    /// Lends idle tick helpers to a waiting thread, one per queued job beyond the one it runs
+    /// Lends idle tick helpers to a waiting thread, one per queued job beyond the `own` it runs
     /// itself, up to the helpers of a tick phase. Not for plugin jobs: they run on threads at
     /// the normal priority anyway.
-    fn lend_helpers(&self) {
+    fn lend_helpers(&self, own: usize) {
         if self.plugin {
             return;
         }
         let helpers = self.compute.phase_threads().saturating_sub(1);
-        // Never wait for a lock here: the waiting thread runs the jobs itself instead.
-        let queued = match self.open.try_lock() {
-            Ok(open) => open.heap.len(),
-            Err(TryLockError::Poisoned(open)) => open.into_inner().heap.len(),
-            Err(TryLockError::WouldBlock) => return,
-        };
-        let want = helpers.min(queued.saturating_sub(1));
+        let queued = self.untaken.load(AtomicOrdering::Acquire);
+        let want = helpers.min(queued.saturating_sub(own));
         let mut lent = self.lend.helpers.load(AtomicOrdering::Acquire);
         while lent < want {
             match self.lend.helpers.compare_exchange_weak(
@@ -185,13 +188,17 @@ type JobSlot = Arc<Slot>;
 struct Slot {
     taken: AtomicBool,
     job: Mutex<Option<crate::compute::Job>>,
+    /// The executor's count of untaken jobs.
+    untaken: Arc<AtomicUsize>,
 }
 
 impl Slot {
-    fn new(job: crate::compute::Job) -> JobSlot {
+    fn new(job: crate::compute::Job, untaken: Arc<AtomicUsize>) -> JobSlot {
+        untaken.fetch_add(1, AtomicOrdering::AcqRel);
         Arc::new(Slot {
             taken: AtomicBool::new(false),
             job: Mutex::new(Some(job)),
+            untaken,
         })
     }
 
@@ -200,6 +207,7 @@ impl Slot {
         if self.taken.swap(true, AtomicOrdering::AcqRel) {
             return None;
         }
+        self.untaken.fetch_sub(1, AtomicOrdering::AcqRel);
         lock(&self.job).take()
     }
 
@@ -312,10 +320,12 @@ fn lent_job(compute: Compute, open: Arc<Mutex<OpenJobs>>, lend: Arc<Lend>) -> bo
     let scheduler = compute.clone();
     let helpers = Arc::clone(&lend);
     let turn: crate::compute::Job = Box::new(move || {
-        if crate::compute::on_tick_helper()
-            && lend.waits.load(AtomicOrdering::Acquire) > 0
-            && run_open(&open)
-        {
+        let helping =
+            crate::compute::on_tick_helper() && lend.waits.load(AtomicOrdering::Acquire) > 0;
+        lend.running.fetch_add(1, AtomicOrdering::AcqRel);
+        let ran = helping && run_open(&open);
+        lend.running.fetch_sub(1, AtomicOrdering::AcqRel);
+        if ran {
             // Not queued: it ended the loan.
             lent_job(compute, open, lend);
         } else {
@@ -411,8 +421,15 @@ impl Executor for ComputeExecutor {
     }
 
     fn help(&self) -> bool {
-        self.lend_helpers();
+        self.lend_helpers(1);
         run_open(&self.open)
+    }
+
+    fn help_spare(&self) -> bool {
+        self.lend_helpers(0);
+        let lent = self.lend.helpers.load(AtomicOrdering::Acquire);
+        let idle = lent.saturating_sub(self.lend.running.load(AtomicOrdering::Acquire));
+        self.untaken.load(AtomicOrdering::Acquire) > idle && run_open(&self.open)
     }
 }
 
@@ -572,5 +589,43 @@ mod tests {
         assert_eq!(helped, 4);
         assert_eq!(ran.load(AtomicOrdering::Relaxed), 4);
         assert_eq!(executor.lend.helpers.load(AtomicOrdering::Acquire), 0);
+    }
+
+    /// A waiting thread leaves the queued jobs to the tick helpers lent to it while enough of
+    /// them are free to take all, so it stays free to apply what they finish; it still runs
+    /// one when it asks for any.
+    #[test]
+    fn a_waiting_thread_leaves_jobs_to_free_lent_helpers() {
+        let limits = Limits {
+            cpu: 4.0,
+            cpu_source: "test",
+            allowed_cpus: 4.0,
+            memory: None,
+            memory_source: "test",
+        };
+        let pool = Arc::new(Held::default());
+        let executor = ComputeExecutor::new(
+            Compute::new(pool.clone()),
+            Arc::new(Budget::new(limits, 0, true)),
+            false,
+        );
+        let ran = Arc::new(AtomicUsize::new(0));
+        for priority in 0..2 {
+            let ran = Arc::clone(&ran);
+            executor.spawn(
+                priority,
+                Box::new(move || {
+                    ran.fetch_add(1, AtomicOrdering::Relaxed);
+                }),
+            );
+        }
+        executor.blocked(true);
+        assert!(!executor.help_spare());
+        assert_eq!(executor.lend.helpers.load(AtomicOrdering::Acquire), 2);
+        assert_eq!(ran.load(AtomicOrdering::Relaxed), 0);
+        assert!(executor.help());
+        assert_eq!(ran.load(AtomicOrdering::Relaxed), 1);
+        assert_eq!(executor.untaken.load(AtomicOrdering::Acquire), 1);
+        executor.blocked(false);
     }
 }

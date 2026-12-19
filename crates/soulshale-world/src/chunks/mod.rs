@@ -159,6 +159,13 @@ pub trait Executor: Send + Sync {
         false
     }
 
+    /// [`Executor::help`], but a job that an idle thread lent to the waiting owner will take
+    /// stays queued for it (`false`): the owner stays free to apply the finished jobs and start
+    /// the next steps at once, instead of holding them back for as long as a job it runs takes.
+    fn help_spare(&self) -> bool {
+        self.help()
+    }
+
     /// How many jobs run at once (the workers): the chunk system bundles the generation steps
     /// of an area into one job only while at least this many are queued or running, so no
     /// worker waits for a bundle another one works through.

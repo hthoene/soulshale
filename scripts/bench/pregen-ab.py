@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Pre-generation run of one Soulshale build for `cargo xtask ab -- pregen` (runs on the A/B machine).
 
-usage: pregen-ab.py <server dir> <cpus|auto> <workers,...> <radius,...> [builtin,chunky,chunky<n>]
-                    [<layer dir>]
+usage: pregen-ab.py <server dir> <cpus|auto> <workers,...> <radius,...>
+                    [builtin,forceload,chunky,chunky<n>] [<layer dir>]
 
 <server dir> holds the `soulshale` binary. Each run: fresh world (fixed seed), the server pinned
 to <cpus> (auto: one thread of each of the first five physical cores of this machine's cpuset),
 a warm-up area (radius 512 blocks around 0,0), then the measured area (square, radius R blocks
 around 1000000,1000000). One JSON line per mode, worker count and radius: chunks/s, CPU ms per
 chunk (CPU time of the whole process tree), peak RSS and world size. Modes: builtin (`/soulshale
-pregen`, default) and chunky (the same areas with the Bukkit plugin Chunky, `Chunky.jar` next to
+pregen`, default), forceload (the same areas through Vanilla's `forceload add` in 16 x 16 chunk
+pieces: synchronous loads on the server thread, each forced chunk loaded before the next; done
+when a `say` after the last piece runs; the forced chunks are released afterwards) and chunky
+(the same areas with the Bukkit plugin Chunky, `Chunky.jar` next to
 this script, through the Open Bukkit Layer the server sets up itself; its RSS includes the JVM),
 chunky<n> the same with n chunks in flight (Chunky's chunky.maxWorkingCount). With <layer dir>
 the Chunky runs install that layer build into plugins/openbukkit/ instead of the released one.
@@ -23,6 +26,7 @@ SEED = "114862964781274189"
 PORT = 30950
 TICK = os.sysconf("SC_CLK_TCK")
 DONE = re.compile(r"Pregeneration of .* finished: ([\d,.]+) chunks")
+FORCELOAD_DONE = re.compile(r"pregen-ab forceload done \((\d+) chunks\)")
 CHUNKY_DONE = re.compile(r"Task finished for \S+\. Processed: ([\d,.]+) chunks")
 LAYER = None
 CHUNKY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Chunky.jar")
@@ -146,6 +150,11 @@ def commands(mode, x, z, r):
     if mode.startswith("chunky"):
         return ("chunky world world", f"chunky center {x} {z}", f"chunky radius {r}",
                 "chunky shape square", "chunky start"), CHUNKY_DONE
+    if mode == "forceload":
+        cx, cz, n = x // 16, z // 16, r // 16
+        tiles = [f"forceload add {tx * 16} {tz * 16} {(tx + 16) * 16 - 1} {(tz + 16) * 16 - 1}"
+                 for tz in range(cz - n, cz + n, 16) for tx in range(cx - n, cx + n, 16)]
+        return tiles + [f"say pregen-ab forceload done ({4 * n * n} chunks)"], FORCELOAD_DONE
     return (f"soulshale pregen start center {x} {z} radius {r} shape square",
             "soulshale pregen confirm"), DONE
 
@@ -222,8 +231,12 @@ def run(folder, cpus, threads, radius, mode):
         for c in cmds:
             p.stdin.write(c + "\n")
             p.stdin.flush()
-            time.sleep(0.2)
+            if mode != "forceload":
+                time.sleep(0.2)
         t, m = wait(done, 7200)
+        if mode == "forceload":
+            p.stdin.write("forceload remove all\n")
+            p.stdin.flush()
         secs = t - s
         n = int(re.sub(r"[,.]", "", m.group(1)))
         used = cpu_s(p.pid) - c0

@@ -250,6 +250,8 @@ impl Chunks {
         done: impl Fn(&Self, &system::ChunkSystem) -> bool,
     ) -> bool {
         let mut last_progress = soulshale_platform::time::now();
+        // Whether the last wait for a finished job ended without one.
+        let mut waited_idle = false;
         loop {
             let mut progress = self.drain_done(system);
             self.apply_level_changes(system);
@@ -260,16 +262,28 @@ impl Chunks {
             // A blocked check may add a generation ticket: its level changes come first.
             if progress || !self.level_changes.is_empty() {
                 last_progress = soulshale_platform::time::now();
+                waited_idle = false;
                 continue;
             }
             if !system.may_progress() {
                 return false;
             }
             // The tick waits anyway: it runs a queued job itself rather than waiting for a
-            // worker (lower priority, maybe without a core on a busy machine).
-            if tell && self.slots.executor.help() {
-                last_progress = soulshale_platform::time::now();
-                continue;
+            // worker (lower priority, maybe without a core on a busy machine). A job the lent
+            // tick helpers take stays theirs while they may, so the finished ones are applied
+            // and their next steps start without waiting for a job running here.
+            if tell {
+                let executor = &self.slots.executor;
+                let helped = if waited_idle {
+                    executor.help()
+                } else {
+                    executor.help_spare()
+                };
+                if helped {
+                    last_progress = soulshale_platform::time::now();
+                    waited_idle = false;
+                    continue;
+                }
             }
             // A job that never reports back (lost, or held by a thread that waits for this
             // one) must not hang the thread until the watchdog ends the server.
@@ -292,8 +306,9 @@ impl Chunks {
                 Ok(job) => {
                     self.apply_done(job, system);
                     last_progress = soulshale_platform::time::now();
+                    waited_idle = false;
                 }
-                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => waited_idle = true,
                 Err(RecvTimeoutError::Disconnected) => return false,
             }
         }
