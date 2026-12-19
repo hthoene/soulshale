@@ -331,7 +331,7 @@ pub(super) fn empties_item(
     let Some(item) = entities.item_mut(id).filter(|_| empty) else {
         return false;
     };
-    *item.stack = soulshale_game::item::ItemStack::EMPTY;
+    item.stack = soulshale_game::item::ItemStack::EMPTY;
     if let Some(mut e) = entities.store.get_mut(id) {
         e.mark_data_dirty();
     }
