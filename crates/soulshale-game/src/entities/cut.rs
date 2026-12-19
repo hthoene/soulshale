@@ -202,19 +202,9 @@ impl Entities {
 
     /// The entities `loaded` of a chunk are loaded from its record and equal what it holds;
     /// the chunk's own mark stays if it was `marked` before (an entity moved into it while
-    /// its record was still loading). A record its load `changed` (a duplicate UUID dropped,
-    /// an entity that lies in another chunk) no longer equals the chunk: it is marked.
-    pub(crate) fn cut_loaded(
-        &mut self,
-        chunk: ChunkPos,
-        loaded: &[EntityId],
-        marked: bool,
-        changed: bool,
-    ) {
-        if changed {
-            self.cut.chunks.insert(chunk);
-        }
-        if marked || changed {
+    /// its record was still loading).
+    pub(crate) fn cut_loaded(&mut self, chunk: ChunkPos, loaded: &[EntityId], marked: bool) {
+        if marked {
             for &id in loaded {
                 self.cut_clean_entity(id);
             }
