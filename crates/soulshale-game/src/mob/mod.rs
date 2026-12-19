@@ -1053,6 +1053,5 @@ mod size_tests {
         );
     }
 
-    /// With the journal cut's change bits of the equipment and `sheared` (every mob's).
-    const LIMIT: usize = 1888;
+    const LIMIT: usize = 1872;
 }
