@@ -8,6 +8,8 @@ version shows its section.
 ### Plugins
 
 - Bundles the Open Bukkit Layer 0.1.45.
+- World generators can make the server's caves and ravines carvers start more or less often,
+  everywhere or per region (plugin ABI 1.13).
 
 ## 0.1.0-beta.35
 
