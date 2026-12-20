@@ -8,6 +8,9 @@ version shows its section.
 ### Plugins
 
 - Bundles the Open Bukkit Layer 0.1.45.
+- World generators see the structure pieces of a chunk already in the terrain steps, so caves
+  and riverbeds they shape there can keep clear of villages, trial chambers and ancient cities
+  (plugin ABI 1.13).
 
 ## 0.1.0-beta.35
 
