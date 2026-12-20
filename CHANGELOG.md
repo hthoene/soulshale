@@ -8,6 +8,9 @@ version shows its section.
 ### Plugins
 
 - Bundles the Open Bukkit Layer 0.1.45.
+- World generators can wrap the server's own density functions instead of replacing them:
+  a plugin density function gets the values of the function it replaces and can carve, fill
+  or scale the built-in caves without recomputing them (plugin ABI 1.13).
 
 ## 0.1.0-beta.35
 
