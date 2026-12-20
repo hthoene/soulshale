@@ -10623,8 +10623,11 @@ struct SoulGenDensity {
     uint32_t size;
     /**
      * What it replaces: a field of the noise router (`final_density`, `depth`,
-     * `continents`, ...) or a `worldgen/density_function` entry the noise settings use
-     * (`minecraft:overworld/offset`), wherever it is used.
+     * `continents`, ...), since 1.13 also of the aquifers (`barrier`,
+     * `fluid_level_floodedness`, `fluid_level_spread`, `lava`, `exclusion`,
+     * `surface_level`), or a `worldgen/density_function` entry the noise settings use
+     * (`minecraft:overworld/offset`, the ore veins'
+     * `minecraft:overworld/ore_vein/toggle`), wherever it is used.
      */
     SoulStr target;
     /**
@@ -14768,7 +14771,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 12
+#define SOUL_SLOTS_MINOR 13
 struct SoulSlots {
     uint32_t size;
     uint16_t major;

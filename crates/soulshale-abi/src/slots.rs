@@ -430,8 +430,11 @@ decl! {
             /// Size of this record in bytes.
             pub size: u32,
             /// What it replaces: a field of the noise router (`final_density`, `depth`,
-            /// `continents`, ...) or a `worldgen/density_function` entry the noise settings use
-            /// (`minecraft:overworld/offset`), wherever it is used.
+            /// `continents`, ...), since 1.13 also of the aquifers (`barrier`,
+            /// `fluid_level_floodedness`, `fluid_level_spread`, `lava`, `exclusion`,
+            /// `surface_level`), or a `worldgen/density_function` entry the noise settings use
+            /// (`minecraft:overworld/offset`, the ore veins'
+            /// `minecraft:overworld/ore_vein/toggle`), wherever it is used.
             pub target: Str,
             /// The density function type (`<plugin>:<name>`, registered with
             /// `density_function`).
@@ -481,7 +484,7 @@ decl! {
 
 interface! {
     /// Providers of replaceable systems.
-    pub interface Slots = "soulshale.slots" (1, 12), export soulshale_slots {
+    pub interface Slots = "soulshale.slots" (1, 13), export soulshale_slots {
         /// Adds a chunk generator (`load` only); [`status::ERROR`] when the name or the slot is
         /// taken.
         fn generator(plugin: PluginId, spec: In<GeneratorSpec>) [host];

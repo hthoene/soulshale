@@ -8,6 +8,8 @@ version shows its section.
 ### Plugins
 
 - Bundles the Open Bukkit Layer 0.1.45.
+- World generators can shape the aquifers with their own density functions: where caves fill
+  with water or lava, how high and behind which barriers (plugin ABI 1.13).
 
 ## 0.1.0-beta.35
 

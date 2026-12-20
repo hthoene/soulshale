@@ -7,6 +7,9 @@
 //! Seed 914, chunks -2..2 × -2..2 of the overworld, `minecraft:overworld/continents` (a column
 //! function: climate, offset, factor, jaggedness) and `minecraft:overworld/sloped_cheese` (the
 //! 3D terrain density inside the final density) replaced.
+//!
+//! The aquifers' functions are targets too: Vanilla's through plugins give Vanilla's water,
+//! lava and barriers, and a flooding plugin function floods the caves.
 
 mod common;
 
@@ -16,7 +19,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use serde_json::json;
 use soulshale_base::{ChunkPos, jcast};
 use soulshale_chunk::slots::{DensitySource, PluginDensity};
-use soulshale_worldgen::density::{DensityCompiler, DensityParser, FnId, Program, SamplerContext};
+use soulshale_worldgen::density::{
+    DensityCompiler, DensityFunction, DensityParser, FnId, Program, SamplerContext,
+};
 use soulshale_worldgen::settings::NoiseGeneratorSettings;
 use soulshale_worldgen::template::StructureTemplateManager;
 use soulshale_worldgen::volume::DensityVolume;
@@ -91,9 +96,19 @@ fn vanilla_density(
     let function = DensityParser::new(common::packs())
         .reference(id)
         .expect("entry");
+    compiled_density(vanilla, target, &function)
+}
+
+/// A plugin density function for `target` computing `function` with the noises of `vanilla`,
+/// and its source.
+fn compiled_density(
+    vanilla: &TerrainGenerator,
+    target: &str,
+    function: &DensityFunction,
+) -> (PluginDensity, Arc<Vanilla>) {
     let range = function.range();
     let mut compiler = DensityCompiler::new(vanilla.random_state());
-    let compiled = compiler.compile(&function);
+    let compiled = compiler.compile(function);
     let source = Arc::new(Vanilla {
         program: compiler.finish(),
         function: compiled,
@@ -102,7 +117,7 @@ fn vanilla_density(
     });
     let density = PluginDensity {
         target: target.to_owned(),
-        function: format!("test:{}", id.replace(':', "_")),
+        function: format!("test:{}", target.replace([':', '/'], "_")),
         // Vanilla's range of a function reading `blend_offset` is unbounded.
         min: range.min().max(-1e6),
         max: range.max().min(1e6),
@@ -194,4 +209,89 @@ fn unknown_targets_are_refused() {
     }
     let twice = [density("continents"), density("continents")];
     assert!(generator(&twice).is_err(), "a target replaced twice");
+}
+
+/// The fluid blocks of the area.
+fn fluids(terrain: &[ProtoChunk]) -> u64 {
+    let mut fluids = 0;
+    for chunk in terrain {
+        let pos = chunk.pos();
+        for x in pos.min_block_x()..pos.min_block_x() + 16 {
+            for z in pos.min_block_z()..pos.min_block_z() + 16 {
+                for y in -64..320 {
+                    fluids += u64::from(!chunk.block(x, y, z).fluid_state().is_empty());
+                }
+            }
+        }
+    }
+    fluids
+}
+
+#[test]
+fn aquifer_and_ore_vein_functions_through_plugins_give_vanilla_terrain() {
+    let vanilla = generator(&[]).expect("vanilla generator");
+    let settings =
+        NoiseGeneratorSettings::load(common::packs(), "minecraft:overworld").expect("settings");
+    let aquifers = settings.aquifers.expect("the overworld has aquifers");
+    let mut densities: Vec<(PluginDensity, Arc<Vanilla>)> = [
+        ("barrier", &aquifers.barrier),
+        ("fluid_level_floodedness", &aquifers.fluid_level_floodedness),
+        ("fluid_level_spread", &aquifers.fluid_level_spread),
+        ("lava", &aquifers.lava),
+        ("exclusion", &aquifers.exclusion),
+        ("surface_level", &aquifers.surface_level),
+    ]
+    .into_iter()
+    .map(|(target, function)| compiled_density(&vanilla, target, function))
+    .collect();
+    densities.push(vanilla_density(
+        &vanilla,
+        "minecraft:overworld/ore_vein/iron_density",
+        "minecraft:overworld/ore_vein/iron_density",
+    ));
+    let plugin = generator(&densities.iter().map(|(d, _)| d.clone()).collect::<Vec<_>>())
+        .expect("plugin generator");
+    let (expected, actual) = (terrain(&vanilla), terrain(&plugin));
+    assert!(fluids(&expected) > 0, "the area has aquifers");
+    for (density, source) in &densities {
+        assert!(
+            source.calls.load(Ordering::Relaxed) > 0,
+            "{} is sampled",
+            density.target
+        );
+    }
+    let mut differing = Vec::new();
+    for (e, a) in expected.iter().zip(&actual) {
+        let pos = e.pos();
+        for x in pos.min_block_x()..pos.min_block_x() + 16 {
+            for z in pos.min_block_z()..pos.min_block_z() + 16 {
+                for y in -64..320 {
+                    let (want, got) = (e.block(x, y, z), a.block(x, y, z));
+                    if want != got && differing.len() < 20 {
+                        differing.push(format!("{x} {y} {z}: {want:?} / plugin {got:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        differing.is_empty(),
+        "terrain with plugin aquifer functions differs (first 20):\n{}",
+        differing.join("\n")
+    );
+}
+
+#[test]
+fn a_flooding_aquifer_function_floods_the_caves() {
+    let vanilla = generator(&[]).expect("vanilla generator");
+    let flooded = DensityParser::new(common::packs())
+        .parse(&json!(1.0))
+        .expect("constant");
+    let (floodedness, _) = compiled_density(&vanilla, "fluid_level_floodedness", &flooded);
+    let plugin = generator(&[floodedness]).expect("plugin generator");
+    let (before, after) = (fluids(&terrain(&vanilla)), fluids(&terrain(&plugin)));
+    assert!(
+        after > before,
+        "{after} fluid blocks flooded, {before} in Vanilla"
+    );
 }
