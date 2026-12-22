@@ -33,10 +33,21 @@ impl Server {
             }
             return;
         }
+        self.run_as_console(line, true);
+    }
+
+    /// The command of a scheduled task: as the console, but not typed there
+    /// ([`CommandSource::attended`](crate::commands::CommandSource::attended)), since players
+    /// and RCON may add tasks.
+    pub(crate) fn run_scheduled_command(&mut self, line: &str) {
+        self.run_as_console(line, false);
+    }
+
+    fn run_as_console(&mut self, line: &str, attended: bool) {
         let global = Arc::clone(&self.global);
         let line = line.to_owned();
         self.run_on_overworld(move |w, others| {
-            crate::commands::run_console_command(w, others, &global.parts(), &line);
+            crate::commands::run_console_command(w, others, &global.parts(), &line, attended);
         });
     }
 

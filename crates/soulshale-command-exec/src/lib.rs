@@ -72,7 +72,7 @@ use soulshale_world::entity::EntityId;
 pub use advancement_cmd::perform_on as perform_advancement;
 pub use bans::ban_reason;
 pub use block_runner::BlockCommands;
-pub use blocked::{BLOCKED_LEVEL, blocked_by};
+pub use blocked::{BLOCKED_LEVEL, block, blocked_by};
 pub use blocks_cmd::{fill_biome_box, resend_biomes};
 pub use data::{apply_entity_nbt, entity_nbt};
 pub use data_cmd::merge_compound;
@@ -108,6 +108,8 @@ pub struct Systems {
     pub packs: crate::packs::DataPacks,
     /// The command tree; replaced (append-only) when plugins add commands after the start.
     pub commands: std::sync::RwLock<Arc<crate::CommandDispatcher>>,
+    /// `commands.blocked` as read at the start ([`block`]).
+    pub blocked: Vec<String>,
 }
 
 impl Systems {
@@ -125,7 +127,8 @@ impl Systems {
 /// The command tree of the server: built once, shared by all worlds.
 pub type CommandDispatcher = soulshale_command::Dispatcher<CommandId>;
 
-/// Builds the dispatcher with the configured limits, commands and `commands.blocked`.
+/// Builds the dispatcher with the configured limits and commands; [`block`] follows once the
+/// plugins' commands are in it.
 pub fn build_dispatcher(
     limits: soulshale_command::limits::Limits,
     config: &soulshale_config::Config,
@@ -138,7 +141,6 @@ pub fn build_dispatcher(
         session: server.debug.session_recording,
     };
     crate::syntax::register_server(&mut dispatcher, options);
-    blocked::block(&mut dispatcher, &server.commands.blocked);
     dispatcher
 }
 
@@ -1181,16 +1183,26 @@ pub fn install_command_runner(
 /// A console command on the overworld; `execute in` continues at once in the levels `others`
 /// lends (`MinecraftServer.handleConsoleInputs` runs between the ticks with every level).
 /// They are taken only while the command runs: its events before (`ServerCommandEvent`,
-/// `UnknownCommandEvent`) find the other worlds free.
+/// `UnknownCommandEvent`) find the other worlds free. `attended`: typed at the console, not
+/// stored in a scheduled task ([`CommandSource::attended`]).
 pub fn run_console_command(
     world: &mut dyn WorldPorts,
     others: &dyn LevelSource,
     global: &Parts<'_>,
     line: &str,
+    attended: bool,
 ) {
     world.frame().record_command("console", line);
     let pos = global.systems.game.spawn();
-    run_server_command_at(world, others, global, line, SourceKind::Console, pos, None);
+    run_server_command_at(
+        world,
+        others,
+        global,
+        line,
+        (SourceKind::Console, attended),
+        pos,
+        None,
+    );
 }
 
 /// An RCON command (`DedicatedServer.runCommand`), run on the overworld with the levels
@@ -1209,7 +1221,7 @@ pub fn run_rcon_command(
     let out = Arc::new(out);
     let pos = global.systems.game.spawn();
     let kind = SourceKind::Rcon(Arc::clone(&out));
-    run_server_command_at(world, others, global, line, kind, pos, None);
+    run_server_command_at(world, others, global, line, (kind, false), pos, None);
     if Arc::strong_count(&out) == 1 {
         reply(out.answer());
         return;
@@ -1267,7 +1279,15 @@ fn run_server_command(
     kind: SourceKind,
 ) {
     let pos = global.systems.game.spawn();
-    run_server_command_at(world, &NoOtherLevels, global, line, kind, pos, None);
+    run_server_command_at(
+        world,
+        &NoOtherLevels,
+        global,
+        line,
+        (kind, false),
+        pos,
+        None,
+    );
 }
 
 /// A server command as the console at `pos` of the world (parity scenarios run theirs at the
@@ -1286,7 +1306,7 @@ pub fn run_console_command_at(
         others,
         global,
         line,
-        SourceKind::Console,
+        (SourceKind::Console, true),
         pos,
         Some(feedback),
     );
@@ -1297,7 +1317,7 @@ fn run_server_command_at(
     others: &dyn LevelSource,
     global: &Parts<'_>,
     line: &str,
-    kind: SourceKind,
+    (kind, attended): (SourceKind, bool),
     pos: soulshale_base::Vec3,
     feedback: Option<Arc<std::sync::Mutex<Vec<String>>>>,
 ) {
@@ -1324,6 +1344,7 @@ fn run_server_command_at(
         (0.0, 0.0),
         None,
     );
+    source.attended = attended;
     source.feedback = feedback;
     if let Some(out) = &source.feedback {
         source.callback = engine::Callback::Record(Arc::clone(out));

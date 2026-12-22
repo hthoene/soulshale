@@ -276,3 +276,37 @@ fn rcon_sees_commands_in_other_dimensions() {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+/// A scheduled task runs as the console, but whoever may add one does not get at the settings
+/// only the console changes; `commands.blocked` binds the console and restart tasks too.
+#[test]
+fn a_scheduled_task_does_not_change_console_only_settings() {
+    let (dir, mut server) = start(
+        "scheduled-config",
+        "[commands]\nblocked = [\"soulshale restart\"]\n",
+    );
+    let endpoint = |server: &Server| server.config().server.backup_remote.endpoint.clone();
+    let set = "soulshale config set backup.remote.endpoint https://backup.example";
+    for line in [
+        set.to_owned(),
+        format!("soulshale schedule add t command \"daily 04:00\" {set}"),
+        "soulshale schedule run t".to_owned(),
+        "soulshale schedule add r restart daily 04:00".to_owned(),
+    ] {
+        server.run_rcon_command(line, "test:1".to_owned(), Box::new(|_| {}));
+        server.step_once();
+        server.step_once();
+    }
+    let schedule = Arc::clone(&server.config().schedule);
+    assert!(schedule.task("t").is_some(), "the task is there");
+    assert!(schedule.task("r").is_none(), "restarts are blocked");
+    assert_eq!(endpoint(&server), "");
+    server.run_console_command("soulshale config set commands.blocked []");
+    server.run_console_command(set);
+    server.step_once();
+    assert_eq!(endpoint(&server), "https://backup.example");
+    let text = fs::read_to_string(dir.join("soulshale.toml")).expect("settings");
+    assert!(text.contains("soulshale restart"), "{text}");
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
