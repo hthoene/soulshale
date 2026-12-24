@@ -2,6 +2,8 @@
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::Ordering;
 
 /// Where a player stands at a saved spawn (the middle of its block), and its yaw.
 fn middle_of_spawn(spawn: &soulshale_storage::level_dat::Spawn) -> (soulshale_base::Vec3, f32) {
@@ -38,6 +40,9 @@ impl Server {
         }
         let id = self.open_world_unannounced(spec, create)?;
         self.announce_world(id);
+        if self.preparations.release.take() == Some(id) {
+            lent::LentWorlds::new(self).release_search(id);
+        }
         Ok(id)
     }
 
@@ -163,37 +168,49 @@ impl Server {
             new.fixed = spec.spawn;
         }
         self.announce_built(&mut world);
+        let crowded = prep.searches() && self.preparations.crowded(self.tick_count);
         if !background || !prep.has_work(&world) {
             let prepared = prep.run(&self.global, &mut world).map(|()| world);
-            return self.finish_open(id, &key, lock, prepared);
+            let id = self.finish_open(id, &key, lock, prepared)?;
+            if crowded {
+                self.preparations.release = Some(id);
+            }
+            return Ok(id);
         }
         world.set_off_tick(true);
         self.preparing.insert(key.clone(), id);
         let preparing = key.clone();
         let handle = self.handle();
         let global = Arc::clone(&self.global);
-        let spawned =
-            soulshale_platform::thread::named(format!("Prepare world {name}")).spawn(move || {
-                let prepared = prep.run(&global, &mut world).map(|()| {
-                    world.set_off_tick(false);
-                    world
-                });
-                handle.run_global(move |server| {
-                    match server.finish_open(id, &key, lock, prepared) {
-                        Ok(id) => server.announce_world(id),
-                        Err(e) => log::error!("Cannot load the world {key}: {e}"),
-                    }
-                });
+        let run = move || {
+            // A panic must not keep the turn of the worlds that wait.
+            let ran = catch_unwind(AssertUnwindSafe(|| prep.run(&global, &mut world)));
+            let ran = ran.unwrap_or_else(|_| Err(StartError::Io("its preparation crashed".into())));
+            let prepared = ran.map(|()| {
+                if crowded {
+                    world.chunks_mut().unload_early();
+                }
+                world.set_off_tick(false);
+                world
             });
-        if let Err(e) = spawned {
-            self.preparing.remove(&preparing);
-            self.factory
-                .extra_gens
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&preparing);
-            return Err(StartError::Io(format!("cannot prepare world {name}: {e}")));
-        }
+            handle.run_global(move |server| {
+                server.preparation_ended();
+                match server.finish_open(id, &key, lock, prepared) {
+                    Ok(id) => {
+                        server.announce_world(id);
+                        if crowded && server.global.plugin.paused.load(Ordering::Relaxed) {
+                            // No tick comes that unloads them.
+                            server.run_in_world(id, Box::new(ServerWorld::release_search));
+                        }
+                    }
+                    Err(e) => log::error!("Cannot load the world {key}: {e}"),
+                }
+            });
+        };
+        self.prepare_later(world_prep::Preparation {
+            key: preparing,
+            run: Box::new(run),
+        });
         Ok(id)
     }
 
@@ -254,16 +271,12 @@ impl Server {
         lock: WorldLock,
         prepared: Result<ServerWorld, StartError>,
     ) -> Result<WorldId, StartError> {
-        self.preparing.remove(key);
         self.global.world.dimensions.set_building_spawn(id, None);
+        self.preparing.remove(key);
         let world = match prepared {
             Ok(world) => world,
             Err(e) => {
-                self.factory
-                    .extra_gens
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .remove(key);
+                self.forget_preparation(key);
                 return Err(e);
             }
         };

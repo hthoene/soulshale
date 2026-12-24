@@ -624,14 +624,14 @@ fn shared_click_runs_once_on_what_its_handlers_left() {
     };
     open(&mut level);
     queue(&mut level);
-    finish(&mut level, 0xABCD, false, None);
+    finish(&mut level, 0xABCD, false, false, None);
     assert_eq!(store.get(0), Some(stack("diamond", 1)));
     // A handler's no-op write (an empty slot emptied) changes nothing, not even the version.
     queue(&mut level);
     let version = store.version();
     assert!(store.set(5, crate::item::ItemStack::EMPTY));
     assert_eq!(store.version(), version);
-    finish(&mut level, 0xABCD, true, None);
+    finish(&mut level, 0xABCD, false, true, None);
     assert!(store.get(0).is_some_and(|s| s.is_empty()));
     assert_eq!(
         super::cursor(&level.entities, viewer),
@@ -641,15 +641,15 @@ fn shared_click_runs_once_on_what_its_handlers_left() {
     // back next to the handler's gold.
     queue(&mut level);
     store.set(1, stack("gold_ingot", 5));
-    finish(&mut level, 0xABCD, true, None);
-    finish(&mut level, 0xABCD, true, None);
+    finish(&mut level, 0xABCD, false, true, None);
+    finish(&mut level, 0xABCD, false, true, None);
     assert_eq!(store.get(0), Some(stack("diamond", 1)));
     assert_eq!(store.get(1), Some(stack("gold_ingot", 5)));
     assert!(super::cursor(&level.entities, viewer).is_some_and(|s| s.is_empty()));
     // A click parked on a menu that was replaced since never runs.
     queue(&mut level);
     open(&mut level);
-    finish(&mut level, 0xABCD, true, None);
+    finish(&mut level, 0xABCD, false, true, None);
     assert_eq!(store.get(0), Some(stack("diamond", 1)));
 }
 
@@ -1265,6 +1265,12 @@ fn an_opened_menu_reports_the_filled_slots() {
     assert_eq!(check(&inv), []);
     inv.container = None;
     assert_eq!(check(&inv), [(37, true)]);
+    // A broadcast of the open menu leaves what the player wears to its tick.
+    show(&mut inv, MenuKind::Crafting, blocks::CRAFTING_TABLE);
+    inv.armor[1] = stack("iron_leggings", 1);
+    assert_eq!(player.shown_changes(&inv).len(), 3);
+    assert_eq!(player.shown_changes(&inv).len(), 0);
+    assert_eq!(player.inventory_changes(&inv).len(), 1);
 }
 
 /// A click's handler reads the clicking player's living data and changes it, its game mode and

@@ -133,7 +133,8 @@ pub struct Tables {
     /// Static registries of the older version that the newer one synchronises, with their
     /// entries by id (their tags map by name).
     pub old_static_synchronized: &'static [(&'static str, &'static [&'static str])],
-    pub old_string_parser: i32,
+    /// The older version's argument parsers by id.
+    pub old_command_argument_types: &'static [&'static str],
     pub old_intentionally_empty: i32,
     /// Tags of the older version the newer one lacks, recreated for its client.
     pub old_tags: &'static [OldTag],

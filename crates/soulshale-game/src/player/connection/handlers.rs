@@ -17,7 +17,7 @@ use soulshale_protocol::chat::{ChatSessionData, LastSeenUpdate, MessageSignature
 use soulshale_protocol::packets::common::ChatVisibility;
 use soulshale_protocol::packets::play::clientbound::SetHeldSlot;
 use soulshale_protocol::packets::play::clientbound::SystemChat;
-use soulshale_protocol::packets::play::serverbound::{ContainerClick, DigAction};
+use soulshale_protocol::packets::play::serverbound::{ContainerClick, ContainerInput, DigAction};
 use soulshale_protocol::text::{Color, Component, NamedColor};
 
 /// A step of a click on the player's own menu ([`Connection::own_click`]).
@@ -257,17 +257,22 @@ impl Connection {
             {
                 return None;
             }
-            // Plugins may cancel the click: nothing changes, the client is corrected.
+            // Plugins may cancel the click: nothing changes, the client is corrected. As on Paper,
+            // a menu a handler opens instead is open at once and the click is over. A drag has
+            // its stacks still on the cursor: it ends before.
             let writes = view.level.plugin_writes();
-            if !view.click_events(
+            view.may_change = p.input != ContainerInput::QuickCraft;
+            let allowed = view.click_events(
                 Some(play.data),
                 hooks,
                 actor.uuid,
                 p.slot,
                 p.button,
                 p.input,
-            ) {
-                crate::menu::send_all(view, sink);
+            );
+            view.may_change = false;
+            if !allowed {
+                crate::menu::send_all(crate::hooks::LentMenu::slots_mut(view), sink);
                 return None;
             }
             // Their handlers may have changed the world under the click (the menu's
@@ -616,11 +621,10 @@ impl Connection {
             let click = (p.slot, p.button, p.input);
             match play.level.level_mut() {
                 Some(level) => {
-                    let mut menu = crate::player::acting::OwnMenu {
-                        inventory: &mut *play.inventory,
-                        level,
-                    };
-                    crate::inventory::click_events(&mut menu, data, hooks, player, click)
+                    crate::menu::container::with_own_menu(play.inventory, level, |menu| {
+                        menu.may_change = p.input != ContainerInput::QuickCraft;
+                        crate::inventory::click_events(menu, data, hooks, player, click)
+                    })
                 }
                 None => crate::inventory::click_events(play.inventory, data, hooks, player, click),
             }

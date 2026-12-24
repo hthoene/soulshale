@@ -10,9 +10,10 @@ use soulshale_abi::inventories::{Holder, MerchantOffer, SlotContent, holder};
 use soulshale_abi::{ItemStack as Handle, Uuid, item_stack, status};
 use soulshale_game::block::{ContainerRef, container_items as block_items};
 use soulshale_game::entities::Entities;
+use soulshale_game::inventory::PlayerInventory;
 use soulshale_game::item::ItemStack;
 use soulshale_game::level::Level;
-use soulshale_game::menu;
+use soulshale_game::menu::{self, MenuSlots};
 use soulshale_gamedata::trading::{ItemCost, MerchantOffer as Offer, MerchantOffers};
 use soulshale_plugin_host::api::{Error, Result};
 use soulshale_world::entity::EntityId;
@@ -100,8 +101,17 @@ pub(super) fn size(w: &impl ReadWorld, stacks: &Stacks, h: &Holder) -> Result<us
         holder::CONTAINER => stacks.containers.get(h.container)?.size(),
         holder::MENU => menu::open_menu_size(w.entities()?, player(w.entities()?, h.entity)?)
             .ok_or_else(|| Error::not_found("no such player in this world"))?,
+        holder::OWN_MENU => own_menu(w.entities()?, h)?.slot_count(),
         _ => return Err(Error::invalid("unknown holder kind")),
     })
+}
+
+/// The inventory menu of an `OWN_MENU` holder's player.
+fn own_menu<'a>(entities: &'a Entities, h: &Holder) -> Result<&'a PlayerInventory> {
+    entities
+        .player(player(entities, h.entity)?)
+        .map(|p| &p.inventory)
+        .ok_or_else(|| Error::not_found("no such player in this world"))
 }
 
 /// The slots `first..first + len` of a holder with `size` slots; [`Error::invalid`] beyond it.
@@ -156,6 +166,10 @@ pub(super) fn read(
         holder::CONTAINER => {
             let shared = stacks.containers.get(h.container)?;
             slots.map(|i| shared.get(i).unwrap_or_default()).collect()
+        }
+        holder::OWN_MENU => {
+            let inventory = own_menu(w.entities()?, h)?;
+            slots.map(|i| inventory.item(i).clone()).collect()
         }
         _ => {
             let (level, entities) = (w.level()?, w.entities()?);
@@ -353,6 +367,19 @@ pub(super) fn write(
                     stack = ItemStack::EMPTY;
                 }
                 shared.set(i, stack);
+            }
+        }
+        // Under another menu: the client learns its slots once that one closes.
+        holder::OWN_MENU if own_menu(w.0.entities(), h)?.container.is_some() => {
+            let data = super::game_data_of(&*w);
+            let id = player(w.0.entities(), h.entity)?;
+            w.link_inventory();
+            if let Some(player) = w.0.level_mut().entities.player_mut(id) {
+                for (i, stack) in slots.zip(new) {
+                    player
+                        .inventory
+                        .container_set_item(data.as_deref(), i, stack);
+                }
             }
         }
         _ => {

@@ -498,15 +498,14 @@ pub(crate) fn data(
     aspect: &Aspect,
     out: &mut dyn FnMut(&abi::DataValue),
 ) -> Option<Result<()>> {
-    let answer = |seen: &Seen| match seen {
-        Seen::Data(Some(v)) => {
-            out(&abi::DataValue::lend(v));
-            Ok(())
-        }
+    let queued = |seen: &Seen| match seen {
+        Seen::Data(Some(v)) => Ok(v.clone()),
         Seen::Data(None) => Err(Error::has_none("no such data")),
         _ => Err(Error::unsupported()),
     };
-    with_overlay(view, subject, |behind| behind.seen(aspect, answer))
+    // `out` is the plugin's code: it gets a copy after the queue is unlocked.
+    let queued = with_overlay(view, subject, |behind| behind.seen(aspect, queued))?;
+    Some(queued.map(|value| out(&abi::DataValue::lend(&value))))
 }
 
 /// What a listing of data keys is told each key by.

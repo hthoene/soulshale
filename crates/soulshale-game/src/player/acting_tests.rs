@@ -321,7 +321,9 @@ impl Command {
         let ran = play.stand_in(&mut stands, &mut |level| {
             assert!(level.entities.acting.is_none());
             let id = level.entities.player_by_uuid(1).expect("the player");
-            assert!(level.entities.menu_in_use(id));
+            // Only a click holds the open menu.
+            let holds = kind == EventKind::InventoryClick;
+            assert_eq!(level.entities.menu_in_use(id), holds);
             let player = level.entities.player_mut(id).expect("the whole player");
             *player.inventory.selected_item_mut().expect("the hand") = ItemStack::EMPTY;
             if let Some(menu) = &mut player.inventory.container {
@@ -457,4 +459,143 @@ fn a_command_in_a_click_finds_the_player_in_its_level() {
     let cart = level.entities.minecart_mut(cart).expect("the minecart");
     assert!(cart.items.iter().all(ItemStack::is_empty));
     assert_eq!(*hooks.ran.lock().unwrap(), [EventKind::InventoryClick]);
+}
+
+/// Opens a plugin menu in the first `kind` event of the player, as Bukkit's `openInventory` does.
+struct Opens {
+    kind: EventKind,
+    menu: Arc<crate::menu::SharedContainer>,
+    opened: Mutex<u32>,
+}
+
+impl GameHooks for Opens {
+    fn wants(&self, kind: EventKind) -> bool {
+        kind == self.kind
+    }
+
+    fn event_lent(&self, _: HookWorld<'_>, _: &mut Event, _: u128, lent: &mut dyn LentMenu) {
+        let mut opened = self.opened.lock().unwrap();
+        *opened = opened.saturating_add(1);
+        // Opening closes the old menu first, whose event comes here too.
+        if *opened > 1 {
+            return;
+        }
+        drop(opened);
+        let play = lent.play_mut().expect("the acting player");
+        let mut stands = |uuid| {
+            (uuid == 1).then(|| crate::hooks::Stand {
+                profile: super::super::GameProfile::default(),
+                connection: PlayerData::placeholder().connection,
+            })
+        };
+        assert!(play.stand_in(&mut stands, &mut |level| {
+            let id = level.entities.player_by_uuid(1).expect("the player");
+            assert!(!level.entities.menu_in_use(id));
+            let title = soulshale_protocol::text::Component::text("plugin");
+            let kind = MenuKind::Generic { rows: 1 };
+            crate::menu::open_shared(level, id, kind, title, &self.menu).expect("open");
+        }));
+    }
+}
+
+fn emeralds(stacks: &[ItemStack]) -> i32 {
+    let emerald = soulshale_data::item::ids::EMERALD.0;
+    let all = stacks.iter().filter(|s| s.item == emerald);
+    all.map(|s| s.count).sum()
+}
+
+/// A menu a click opens is open at once: the old one closed with its cursor back in the inventory,
+/// once, and the click moves nothing in either. In the player's own inventory the cursor and the
+/// grid stay in its menu under the new one, as on Paper.
+#[test]
+fn a_menu_opened_in_a_click_replaces_the_clicked_one() {
+    use soulshale_protocol::packets::play::serverbound::ContainerInput::Pickup;
+    for own in [false, true] {
+        let (mut level, _, [me, _]) = world();
+        let title = soulshale_protocol::text::Component::text("bench");
+        if !own {
+            crate::menu::open_plugin(&mut level, me, MenuKind::Crafting, title, Vec::new())
+                .expect("bench");
+        }
+        let hooks = Arc::new(Opens {
+            kind: EventKind::InventoryClick,
+            menu: crate::menu::SharedContainer::new(9),
+            opened: Mutex::new(0),
+        });
+        level.set_hooks(hooks.clone());
+        let emerald = |n| ItemStack::new(soulshale_data::item::ids::EMERALD.0, n);
+        let mut taken = level.entities.take_player(me).expect("the player");
+        taken.data.inventory.items.fill(ItemStack::EMPTY);
+        if let Some(bench) = &mut taken.data.inventory.container {
+            bench.state.carried = emerald(5);
+            *bench.local.get_mut(1).expect("grid slot") = emerald(2);
+        } else {
+            *taken.data.inventory.carried_mut() = emerald(5);
+            taken.data.inventory.craft[0] = emerald(2);
+        }
+        taken.data.acting(&mut level, me, |p, level| {
+            let allowed = if own {
+                crate::menu::container::with_own_menu(&mut p.inventory, level, |menu| {
+                    menu.may_change = true;
+                    crate::inventory::click_events(menu, None, &*hooks, 1, (1, 0, Pickup))
+                })
+            } else {
+                let at = Vec3::default();
+                crate::menu::container::with_view(&mut p.inventory, level, at, None, None, |view| {
+                    view.acting = true;
+                    view.may_change = true;
+                    view.click_events(None, &*hooks, 1, 1, 0, Pickup)
+                })
+                .expect("the bench")
+            };
+            assert!(!allowed, "the click is over");
+        });
+        let inventory = &taken.data.inventory;
+        let open = inventory.container.as_ref().expect("the plugin's menu");
+        assert!(open.shared.is_some() && open.state.carried.is_empty());
+        assert!((0..9).all(|i| hooks.menu.get(i).is_some_and(|s| s.is_empty())));
+        let under = [inventory.menu.carried.clone(), inventory.craft[0].clone()];
+        assert_eq!(emeralds(&under), if own { 7 } else { 0 });
+        assert_eq!(emeralds(&inventory.items), if own { 0 } else { 7 });
+        level.entities.return_player(taken);
+    }
+}
+
+/// A menu opened while the client closes another one closes with it: nothing stays open, and what
+/// the closed one carried went back once.
+#[test]
+fn a_menu_opened_in_a_close_closes_with_it() {
+    let (mut level, _, [me, _]) = world();
+    let title = soulshale_protocol::text::Component::text("bench");
+    crate::menu::open_plugin(&mut level, me, MenuKind::Crafting, title, Vec::new()).expect("bench");
+    let hooks = Arc::new(Opens {
+        kind: EventKind::InventoryClose,
+        menu: crate::menu::SharedContainer::new(9),
+        opened: Mutex::new(0),
+    });
+    level.set_hooks(hooks.clone());
+    let emerald = |n| ItemStack::new(soulshale_data::item::ids::EMERALD.0, n);
+    let mut taken = level.entities.take_player(me).expect("the player");
+    taken.data.inventory.items.fill(ItemStack::EMPTY);
+    let bench = taken.data.inventory.container.as_mut().expect("the bench");
+    bench.state.carried = emerald(5);
+    *bench.local.get_mut(1).expect("grid slot") = emerald(2);
+    let mut drops = Vec::new();
+    taken.data.acting(&mut level, me, |p, level| {
+        let who = Opener {
+            spectator: false,
+            infinite: false,
+            disconnected: false,
+            dead: false,
+            enchantment_seed: 0,
+            luck: 0.0,
+        };
+        crate::menu::container::close(&mut p.inventory, level, who, &mut drops, None);
+    });
+    // The second close event is that of the bench giving way to the plugin's menu.
+    assert_eq!(*hooks.opened.lock().unwrap(), 2);
+    let inventory = &taken.data.inventory;
+    assert!(inventory.container.is_none() && inventory.carried().is_empty() && drops.is_empty());
+    assert_eq!(emeralds(&inventory.items), 7);
+    level.entities.return_player(taken);
 }

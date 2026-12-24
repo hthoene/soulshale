@@ -160,8 +160,12 @@ flowchart TD
   the same client stands for it, and the real one takes over what happened to that (teleports, game
   mode, camera). Every site reads its slot, stack and menu again afterwards
   (`Level::plugin_writes`), as after any plugin write. Older writes that wait apply first. A menu of
-  the standing player neither opens nor closes meanwhile (`Entities::menu_in_use`): that waits for
-  the event's end. A site that cannot let go of everything (an item that
+  the standing player opens and closes meanwhile where the site has let go of the open one
+  (`LentMenu::may_change`): in every event outside a menu, in a click and in the close of a menu. The
+  site takes the menu back afterwards, or finds another one or none there (`LentMenu::replaced`): the
+  click is over then, and a menu opened in a close closes with it, as on Paper. A drag (its stacks are
+  still on the cursor), the opening of a menu and the preparation of a result hold the menu
+  (`Entities::menu_in_use`): there it waits for the event's end. A site that cannot let go of everything (an item that
   wears, an armor hit, moves, read-only views) answers `false` before anything changed, and the line waits
   in the queue: its answer then tells only whether the command is known and parses
   (`Owned::command_ahead`). Entity actions and a block break with the player's tool go the same way

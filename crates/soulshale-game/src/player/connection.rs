@@ -9,7 +9,9 @@ use soulshale_base::Vec3;
 use soulshale_protocol::InboundReceiver;
 use soulshale_protocol::packets::common::ChatVisibility;
 use soulshale_protocol::packets::common::{ClientInfo, MainHand as WireMainHand};
-use soulshale_protocol::packets::play::clientbound::debug_subscription;
+use soulshale_protocol::packets::play::clientbound::{
+    ContainerCloseClientbound, debug_subscription,
+};
 
 use crate::block::technical;
 
@@ -29,6 +31,7 @@ use super::movement::{Body, Kick, MoveContext, MoveRequest, Movement};
 use super::play::{Digging, PlayContext};
 use super::sink::PacketSink;
 use super::{ClientInformation, MainHand};
+use crate::hooks::codes::menu_flag;
 use crate::inventory::PlayerInventory;
 use crate::item::ItemStack;
 use soulshale_base::BlockPos;
@@ -935,7 +938,7 @@ impl Connection {
                 }
                 Self::recipe_book_settings_event(play, p.book_type, p.open, p.filtering);
             }
-            ServerboundPlay::ContainerClose(_) => close_container(play),
+            ServerboundPlay::ContainerClose(_) => close_container(play, self.sink.as_ref()),
             ServerboundPlay::PickItemFromBlock(p) => {
                 self.pick_item_from_block(p.pos, p.include_data, play);
             }
@@ -1339,9 +1342,22 @@ impl Connection {
     }
 }
 
+/// The player of `play` as one that closes a menu.
+fn who(play: &PlayContext<'_>, infinite: bool) -> crate::menu::container::Opener {
+    crate::menu::container::Opener {
+        spectator: play.actor.game_mode == soulshale_config::GameMode::Spectator,
+        infinite,
+        disconnected: false,
+        dead: false,
+        enchantment_seed: 0,
+        luck: 0.0,
+    }
+}
+
 /// `handleContainerClose`.
-fn close_container(play: &mut PlayContext<'_>) {
+fn close_container(play: &mut PlayContext<'_>, sink: &dyn PacketSink) {
     // `doCloseContainer`: whatever menu is open (Vanilla does not check the id).
+    let opened = play.inventory.container_counter;
     let infinite = play.actor.game_mode == soulshale_config::GameMode::Creative;
     if let Some(menu) = play.inventory.container.as_mut() {
         if menu.shared.is_some()
@@ -1349,19 +1365,18 @@ fn close_container(play: &mut PlayContext<'_>) {
         {
             return;
         }
-        let who = crate::menu::container::Opener {
-            spectator: play.actor.game_mode == soulshale_config::GameMode::Spectator,
-            infinite,
-            disconnected: false,
-            dead: false,
-            enchantment_seed: 0,
-            luck: 0.0,
-        };
+        let who = who(play, infinite);
         play.acting(|play| {
             if let Some(level) = play.level.level_mut() {
                 crate::menu::container::close(play.inventory, level, who, play.drops, None);
             }
         });
+        // One that a handler opened closed with it: its screen came after the client's packet.
+        if play.inventory.container_counter != opened {
+            sink.send(&ContainerCloseClientbound {
+                container_id: play.inventory.container_counter,
+            });
+        }
     } else {
         // Bukkit's `InventoryCloseEvent` of the player's own inventory.
         play.acting(|play| {
@@ -1375,18 +1390,27 @@ fn close_container(play: &mut PlayContext<'_>) {
             let mut ev = crate::hooks::Event {
                 entity: uuid,
                 key: names::creative_mode_tab::INVENTORY.to_owned(),
-                flags: crate::hooks::codes::menu_flag::CLIENT,
+                flags: menu_flag::CLIENT | menu_flag::CHANGES,
                 ..crate::hooks::Event::new(crate::hooks::EventKind::InventoryClose)
             };
-            let mut menu = crate::player::acting::OwnMenu {
-                inventory: &mut *play.inventory,
-                level,
-            };
-            hooks.event_lent(crate::hooks::HookWorld::NONE, &mut ev, uuid, &mut menu);
+            crate::menu::container::with_own_menu(play.inventory, level, |menu| {
+                hooks.event_lent(crate::hooks::HookWorld::NONE, &mut ev, uuid, menu);
+            });
         });
         // Read live: a handler may have changed the game mode.
         let infinite = play.actor.game_mode == soulshale_config::GameMode::Creative;
-        play.inventory.close(infinite, play.drops);
+        if play.inventory.container.is_some() {
+            // A handler opened a menu: that one closes, the inventory menu keeps what it holds.
+            let who = who(play, infinite);
+            play.acting(|play| {
+                if let Some(level) = play.level.level_mut() {
+                    let (inventory, drops) = (&mut *play.inventory, &mut *play.drops);
+                    crate::menu::container::close_opened(inventory, level, who, drops, sink);
+                }
+            });
+        } else {
+            play.inventory.close(infinite, play.drops);
+        }
     }
     play.slot_changes();
 }

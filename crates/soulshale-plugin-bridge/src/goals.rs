@@ -13,6 +13,7 @@ use soulshale_base::{BlockPos, Vec3};
 use soulshale_game::entities::Entities;
 use soulshale_game::hooks::{GoalAction, GoalMob, HookWorld, PluginGoal as GamePluginGoal};
 use soulshale_game::mob::{Family, Kind, Tick, plugin_goals as plugin};
+use soulshale_game::survival::Difficulty;
 use soulshale_plugin_host::PluginGoal;
 use soulshale_world::entity::EntityId;
 
@@ -30,11 +31,15 @@ fn mob_id(entities: &Entities, uuid: u128) -> Result<EntityId> {
     }
 }
 
-/// `Mob.getTarget` (the attack target memory of brain mobs).
+/// `Mob.getTarget` (the attack target memory of brain mobs), none while it is no valid target.
 pub(super) fn mob_target(w: &impl ReadWorld, mob: u128) -> Result<Option<u128>> {
     let entities = w.entities()?;
     let id = mob_id(entities, mob)?;
-    Ok(plugin::target_of(entities.mob(id))
+    // A hook site that does not lend the level still answers for every other rule.
+    let difficulty = w
+        .level()
+        .map_or(Difficulty::Normal, |l| l.values.difficulty());
+    Ok(plugin::readable_target_of(entities, difficulty, id)
         .and_then(|t| entities.store.get(t))
         .map(|e| e.uuid()))
 }

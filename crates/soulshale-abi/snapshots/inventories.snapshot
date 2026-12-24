@@ -1,9 +1,10 @@
-abi 1.13
+abi 1.14
 const holder::ENTITY: u32 = 1
 const holder::BLOCK: u32 = 2
 const holder::BLOCK_ENTITY: u32 = 3
 const holder::CONTAINER: u32 = 4
 const holder::MENU: u32 = 5
+const holder::OWN_MENU: u32 = 6
 const give_effect::LEFT_OVER: u32 = 1
 const give_effect::ADVANCES: u32 = 2
 struct Holder size=56 align=8

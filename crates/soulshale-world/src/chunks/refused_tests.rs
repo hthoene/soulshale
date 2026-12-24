@@ -8,13 +8,16 @@ use std::time::{Duration, Instant};
 
 use soulshale_base::ChunkPos;
 use soulshale_chunk::ProtoChunk;
-use soulshale_chunk::slots::{ChunkCodec, ChunkStatus, RecordMeta, TooOldRecord, WorldInfo};
+use soulshale_chunk::slots::{
+    ChunkCodec, ChunkStatus, ChunkStore, DimensionId, RecordKey, RecordMeta, StoreOp, StoreResult,
+    TooOldRecord, WorldInfo,
+};
 use soulshale_nbt::{Compound, List, Tag};
 use soulshale_storage::region::RegionFile;
 use soulshale_storage::vwr::VwrFile;
 use soulshale_storage::{
     AnvilCodec, Compression, IoPool, KeepUnreadable, OldChunks, OwnCodec, RegionStore,
-    StoreSettings, WorldFormat,
+    StoreSettings, WorldFormat, blocking,
 };
 
 use super::step_tests::{Blank, NoLight};
@@ -207,7 +210,19 @@ fn load(
     format: WorldFormat,
     positions: &[ChunkPos],
 ) -> Vec<Option<Vec<Arc<[u8]>>>> {
-    let (mut chunks, io) = world_as(info.clone(), Arc::clone(codec), format);
+    let (store, io) = store_of(info, format);
+    let found = load_from(info, codec, store, positions);
+    io.shutdown();
+    found
+}
+
+fn load_from(
+    info: &WorldInfo,
+    codec: &Arc<dyn ChunkCodec>,
+    store: Arc<dyn ChunkStore>,
+    positions: &[ChunkPos],
+) -> Vec<Option<Vec<Arc<[u8]>>>> {
+    let mut chunks = world_on(info.clone(), Arc::clone(codec), store);
     for &pos in positions {
         chunks.add_ticket(pos, FULL_LEVEL);
     }
@@ -229,8 +244,6 @@ fn load(
         })
         .collect();
     chunks.save_all(true);
-    drop(chunks);
-    io.shutdown();
     found
 }
 
@@ -280,16 +293,105 @@ fn chunks_without_terrain_are_generated_and_keep_their_entities() {
 /// Damages the bytes of a region file.
 type Damage = fn(&mut Vec<u8>);
 
+/// What a deletion leaves in an Anvil file: an entry without data that still has a save time,
+/// as Vanilla and this server write it, or an empty file. The chunk is generated again.
+#[test]
+fn chunks_with_a_cleared_entry_or_an_empty_file_are_generated() {
+    type Delete = fn(&mut Vec<u8>);
+    soulshale_chunk::facts::install_vanilla(&[], &[], 1);
+    let cases: [(&str, Delete); 3] = [
+        ("one entry", |file| file[..4].fill(0)),
+        ("every entry", |file| file[..4096].fill(0)),
+        ("empty file", Vec::clear),
+    ];
+    let format = WorldFormat::Anvil;
+    for (name, delete) in cases {
+        let (dir, info, codec) = format_world("cleared", format);
+        let cow = ChunkPos::new(0, 0);
+        write_stored(&dir, format, &stored_only(&info, &*codec, cow, true));
+        let first = load(&info, &codec, format, &[cow]);
+        assert_eq!(first[0].as_ref().expect("generated").len(), 1);
+        let path = dir.join("region/r.0.0.mca");
+        let mut bytes = std::fs::read(&path).expect("terrain");
+        assert_ne!(bytes[4096..4100], [0; 4], "a stored chunk has a save time");
+        delete(&mut bytes);
+        std::fs::write(&path, &bytes).expect("delete");
+        for _ in 0..2 {
+            assert_eq!(load(&info, &codec, format, &[cow]), first, "{name}");
+        }
+        let mut region = RegionFile::open(&path, false).expect("open").expect("file");
+        assert!(region.read(cow).expect("read").is_some(), "{name}");
+        drop(region);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Chunks a trim removed from a running world (`/trim`, a plugin's call) are generated again,
+/// also when entities are stored for them afterwards: those are there once.
+#[test]
+fn trimmed_chunks_are_generated_with_the_entities_stored_since() {
+    use soulshale_storage::trim::{Offline, Target, WatchedStore, run, trash::RunDir};
+    soulshale_chunk::facts::install_vanilla(&[], &[], 1);
+    for format in [WorldFormat::Anvil, WorldFormat::Soulshale] {
+        let (dir, info, codec) = format_world("trimmed", format);
+        let (cow, far) = (ChunkPos::new(0, 0), ChunkPos::new(0, 20));
+        let stored = stored_only(&info, &*codec, cow, true);
+        write_stored(&dir, format, &stored);
+        let io = IoPool::new(1).expect("io pool");
+        // Synced writes: the file on disk has the chunk until the next commit.
+        let store = RegionStore::new(dir.clone(), format, StoreSettings::default(), io.clone());
+        let (store, watch) = WatchedStore::wrap(Arc::new(store));
+        let first = load_from(&info, &codec, Arc::clone(&store), &[cow, far]);
+        assert_eq!(first[0].as_ref().expect("generated").len(), 1);
+
+        let target = Target {
+            store: Arc::clone(&store),
+            watch,
+            codec: Arc::clone(&codec),
+            dimension: DimensionId(0),
+            name: info.dimension.clone(),
+            dir: dir.clone(),
+        };
+        let undo = RunDir::create(&dir.join("trash"), &info.dimension).expect("undo store");
+        let trimmed = run::remove_chosen(&target, ((0, 0), &[cow]), &undo, &Offline)
+            .expect("trim")
+            .expect("world");
+        assert_eq!(trimmed.kept, [None], "{format:?}");
+        let empty = load_from(&info, &codec, Arc::clone(&store), &[cow]);
+        assert_eq!(empty, [Some(Vec::new())], "{format:?}");
+
+        // Again, now with entities stored and neither change committed.
+        let Stored(_, pos, meta, bytes) = stored;
+        let ops = vec![
+            StoreOp::Delete(RecordKey::chunk(DimensionId(0), pos)),
+            StoreOp::Put {
+                key: RecordKey::entities(DimensionId(0), pos),
+                meta,
+                bytes,
+            },
+        ];
+        for result in blocking::run(&*store, ops) {
+            assert!(matches!(result, StoreResult::Done), "{result:?}");
+        }
+        for _ in 0..2 {
+            let again = load_from(&info, &codec, Arc::clone(&store), &[cow, far]);
+            assert_eq!(again, first, "{format:?}");
+        }
+        drop((target, store));
+        io.shutdown();
+        assert_eq!(load(&info, &codec, format, &[cow, far]), first);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A region file that is there but damaged keeps its chunks refused, also after a restart, and
 /// neither it nor the entities change.
 #[test]
 fn chunks_with_damaged_terrain_are_refused_and_keep_their_files() {
     soulshale_chunk::facts::install_vanilla(&[], &[], 1);
-    let anvil: [(&str, Damage); 5] = [
-        ("empty", Vec::clear),
+    let anvil: [(&str, Damage); 3] = [
         ("cut header", |file| file.truncate(5000)),
         ("lost header", |file| file[..8192].fill(0)),
-        ("lost entry", |file| file[..512].fill(0)),
         ("damaged record", |file| file[8192..].fill(0xFF)),
     ];
     let own: [(&str, Damage); 3] = [
@@ -321,8 +423,8 @@ fn chunks_with_damaged_terrain_are_refused_and_keep_their_files() {
                 [None],
                 "{format:?}: {name}"
             );
-            // Chunks around the refused one may be saved where only its own entry is lost.
-            if name != "lost entry" && name != "damaged record" {
+            // Chunks around the refused one may be saved where only its own record is lost.
+            if name != "damaged record" {
                 assert_eq!(
                     std::fs::read(path("region")).expect("terrain"),
                     bytes,
@@ -393,10 +495,11 @@ fn blank_world(dir: &Path) -> WorldInfo {
 }
 
 fn world_in(info: WorldInfo, codec: Arc<dyn ChunkCodec>) -> (Chunks, IoPool) {
-    world_as(info, codec, WorldFormat::Anvil)
+    let (store, io) = store_of(&info, WorldFormat::Anvil);
+    (world_on(info, codec, store), io)
 }
 
-fn world_as(info: WorldInfo, codec: Arc<dyn ChunkCodec>, format: WorldFormat) -> (Chunks, IoPool) {
+fn store_of(info: &WorldInfo, format: WorldFormat) -> (Arc<dyn ChunkStore>, IoPool) {
     let io = IoPool::new(1).expect("io pool");
     let store = RegionStore::new(
         info.dir.clone(),
@@ -407,12 +510,16 @@ fn world_as(info: WorldInfo, codec: Arc<dyn ChunkCodec>, format: WorldFormat) ->
         },
         io.clone(),
     );
+    (Arc::new(store), io)
+}
+
+fn world_on(info: WorldInfo, codec: Arc<dyn ChunkCodec>, store: Arc<dyn ChunkStore>) -> Chunks {
     let slots = ChunkSlots {
-        store: Arc::new(store),
+        store,
         codec,
         generator: Arc::new(Blank(info.clone())),
         light: Arc::new(NoLight),
         executor: Arc::new(InlineExecutor),
     };
-    (Chunks::new(info, ChunkSettings::default(), slots), io)
+    Chunks::new(info, ChunkSettings::default(), slots)
 }

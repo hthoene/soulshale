@@ -638,6 +638,7 @@ const menu_flag::REPLACED: u32 = 4
 const menu_flag::WORLD_LEFT: u32 = 8
 const menu_flag::PLAYER_LEFT: u32 = 16
 const menu_flag::UNUSABLE: u32 = 32
+const menu_flag::CHANGES: u32 = 64
 const recipe_book::CRAFTING: u32 = 0
 const recipe_book::FURNACE: u32 = 1
 const recipe_book::BLAST_FURNACE: u32 = 2
@@ -1691,7 +1692,7 @@ struct BlockExpEvent size=56 align=8
   pos: BlockPos @20
   player: Uuid @32
   experience: i32 @48
-struct ItemMoveEvent size=120 align=8
+struct ItemMoveEvent size=152 align=8
   header: EventHeader @0
   world: WorldHandle @12
   from: Vec3 @24
@@ -1700,6 +1701,8 @@ struct ItemMoveEvent size=120 align=8
   item: ItemStack @88
   pushed: Bool @96
   entity: Uuid @104
+  from_entity: Uuid @120
+  to_entity: Uuid @136
 struct EnchantEvent size=96 align=8
   header: EventHeader @0
   player: Uuid @16

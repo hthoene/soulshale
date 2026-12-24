@@ -453,6 +453,9 @@ pub fn click_event<S: crate::hooks::LentMenu>(
     // The handlers' changes to the player's slots, cursor and menu are made at once: the
     // click goes on with them (Bukkit's `setCurrentItem`, `setCursor`).
     hooks.event_lent(info.world, &mut ev, info.player, s);
+    if s.replaced() {
+        return false;
+    }
     if input == ContainerInput::QuickCraft {
         let state = s.slots_mut().state();
         if ev.cancelled {
