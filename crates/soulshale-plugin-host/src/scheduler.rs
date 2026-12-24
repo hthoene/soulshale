@@ -424,6 +424,16 @@ impl Tasks {
         )
     }
 
+    /// Whether tasks wait on the queue of world `world`.
+    pub(crate) fn waits_for_world(&self, world: u32) -> bool {
+        self.existing(Queue::World(world)).is_some_and(|q| {
+            !q.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .due
+                .is_empty()
+        })
+    }
+
     /// The queue of an owner if it has one.
     fn existing(&self, queue: Queue) -> Option<Arc<CheckedMutex<Waiting>>> {
         self.queues

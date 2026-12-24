@@ -110,6 +110,11 @@ impl CappedMean {
 }
 
 impl Regulator {
+    /// Whether nothing is shed.
+    pub(crate) fn is_calm(&self) -> bool {
+        self.level == 0
+    }
+
     /// The levels in their order for `rules`, with the world's own simulation distance and
     /// whether its path finding budget and the players' chunk load rate are limited.
     fn steps(rules: &OverloadRules, simulation_distance: u8, limited: Limited) -> Vec<Step> {

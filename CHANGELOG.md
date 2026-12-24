@@ -18,6 +18,11 @@ version shows its section.
 - **Chests, signs and other such blocks always work, also when a world generator or an editor wrote
   only the block.** Before, such a chest could not be opened and such a sign held no text. In chunks
   saved that way they work as soon as the chunk loads. Vanilla does the same on the first click.
+- **Many worlds no longer freeze the server.** When a plugin creates hundreds of worlds in a row,
+  only a few are prepared at a time. Worlds without players, loaded chunks and waiting work cost
+  almost no computing time.
+- **Unloading a world with a save no longer saves all other worlds too.** When a plugin asks for it
+  with `unload(true)`, the world is written while the server ticks on and is gone some ticks later.
 - When you change the generator of an extra world, `/soulshale config` and
   `/soulshale reload config` say that it applies when the world is loaded the next time. Before,
   they asked for a restart or answered "Nothing changed".

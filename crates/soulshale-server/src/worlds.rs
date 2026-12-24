@@ -503,7 +503,7 @@ impl WorldFactory {
         self.restore_level(&mut level, global, config, &data, dimension, seed);
         let lent_levels = self.attach_level(&mut level, global, frame, id);
         let survival = crate::survival::WorldSurvival::new(
-            dimension,
+            (id, dimension),
             (
                 global.world.dimensions.can_have_weather(id),
                 own_values.is_some() || global.world.dimensions.folder(id).is_none(),
@@ -805,7 +805,8 @@ fn structure_mobs(
     global: &Global,
     dimension: &str,
 ) -> Option<Arc<soulshale_game::mob::GeneratedMobs>> {
-    crate::mobs::update_level_facts(level, global, dimension);
+    let facts = crate::mobs::dimension_facts(global, dimension);
+    crate::mobs::update_level_facts(level, &facts);
     let mobs = soulshale_game::mob::GeneratedMobs::new(level, dimension);
     let shared = &level.generation.as_ref()?.shared;
     shared.set_structure_mobs(Arc::clone(&mobs) as _);
