@@ -1,6 +1,7 @@
 //! `soulshale.chunks`: chunks of a world: how far they are loaded, loading and keeping them,
 //! snapshots for other threads and whole-section batches for world editors.
 
+pub use super::events::EditSource;
 use super::prelude::*;
 use super::scheduler::TaskFn;
 
@@ -39,6 +40,8 @@ decl! {
         pub mod chunk_limits: u32 {
             /// The most chunks one `capture_queued` call captures.
             MAX_CAPTURE_BATCH = 4096,
+            /// Since 1.8. The most captures of `capture_share` a plugin holds at a time.
+            MAX_SHARED_CAPTURES = 1024,
         }
         /// Options of `request`.
         pub mod chunk_request_flag: u32 {
@@ -124,7 +127,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 7), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 8), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -242,6 +245,22 @@ interface! {
         /// outside the world's height. Free the capture with `release_capture` or
         /// `capture_nbt`; those a plugin still holds are freed when it is disabled.
         fn capture_read(plugin: PluginId, capture: u64, data: InOut<ChunkData>) [global];
+        /// Since 1.8. `write` that names its edit for the plugins that hear of it
+        /// ([`BLOCKS_EDITED`](crate::events::event::BLOCKS_EDITED), which `write` fires too).
+        /// [`status::INVALID_ARGUMENT`] for an unknown [`EditSource::cause`] or a label that is
+        /// too long or has control characters; nothing is written then.
+        /// [`status::WRONG_OWNER`] in a read-only context, as `write`.
+        fn write_as(ctx: Ctx, world: WorldHandle, data: InOut<ChunkData>, source: In<EditSource>) [write(world)];
+        /// Since 1.8. `write_queued` that names its edit, as `write_as`.
+        fn write_as_queued(plugin: PluginId, world: WorldHandle, data: InOut<ChunkData>, source: In<EditSource>) [host];
+        /// Since 1.8. Another handle of a capture, the calling plugin's own: of one an event
+        /// lends its handler ([`EditedChunk::before`](crate::events::EditedChunk::before)), to
+        /// keep it, or of one the plugin holds. Both show the same chunk, nothing is copied.
+        /// Free it like any capture, with `release_capture` or `capture_nbt`.
+        /// [`status::LIMIT`] while the plugin holds
+        /// [`chunk_limits::MAX_SHARED_CAPTURES`] of them, [`status::NOT_FOUND`] for an unknown
+        /// handle, one of another plugin and a lent one after its handler.
+        fn capture_share(plugin: PluginId, capture: u64) -> u64 [host];
     }
 }
 

@@ -23,6 +23,7 @@ use soulshale_abi::events::{self as ev, event};
 
 use crate::api::events::convert::Conv;
 use crate::context::CallCtx;
+use crate::events::edits::LentCaptures;
 use crate::user::UserData;
 use crate::{Inner, Plugin};
 
@@ -832,12 +833,15 @@ thread_local! {
     static OUT_WRITES: Cell<u64> = const { Cell::new(0) };
 }
 
-/// A handler's event state on its thread ([`take_stages`], the changes it made), which a call
-/// handed to the holder of the plugin's lock takes along (`Plugin::enter`).
-#[derive(Clone, Copy, Debug)]
+/// A handler's event state on its thread ([`take_stages`], the changes it made, the captures
+/// lent to it), which a call handed to the holder of the plugin's lock takes along
+/// (`Plugin::enter`).
+#[derive(Clone, Debug)]
 pub(crate) struct CallState {
     take: Take,
     writes: u64,
+    /// The captures its event lends it.
+    lent: LentCaptures,
 }
 
 impl CallState {
@@ -846,6 +850,7 @@ impl CallState {
         CallState {
             take: TAKE.get(),
             writes: 0,
+            lent: LentCaptures::current(),
         }
     }
 
@@ -861,10 +866,12 @@ impl CallState {
 pub(crate) fn with_call_state<R>(state: CallState, f: impl FnOnce() -> R) -> (R, CallState) {
     let take = TAKE.replace(state.take);
     let writes = OUT_WRITES.get();
+    let lent = state.lent.enter();
     let result = f();
     let after = CallState {
         take: TAKE.replace(take),
         writes: OUT_WRITES.get().wrapping_sub(writes),
+        lent: lent.enter(),
     };
     OUT_WRITES.set(writes);
     (result, after)

@@ -5,7 +5,7 @@
 //! finds the slot of a world by id for the hooks that do not come from the level
 //! ([`crate::Hooks::of`]); a slot of an unloaded world (an older generation) is not found.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, Weak};
 
 use soulshale_game::hooks::Place;
@@ -26,6 +26,8 @@ pub struct WorldSlot {
     pub writes: WriteBehind,
     /// The threads that wait for the world, lent to them at its safe points (H).
     pub handover: Slot<PluginWorlds>,
+    /// How many events about bulk edits the world fired (`BlocksEditedEvent::number`).
+    pub(crate) edits: AtomicU64,
     /// Set while the world's apply points have work: the level checks it after each step
     /// ([`soulshale_game::level::Level::plugin_safe_point`]).
     due: Arc<AtomicBool>,
@@ -57,6 +59,7 @@ impl WorldSlot {
             generation,
             writes: WriteBehind::new(Arc::clone(&due)),
             handover,
+            edits: AtomicU64::new(0),
             due,
             phase: Arc::new(AtomicBool::new(false)),
             spawn: CheckedMutex::new("world_slot.spawn", None),

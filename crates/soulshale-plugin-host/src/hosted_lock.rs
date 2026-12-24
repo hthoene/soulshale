@@ -145,7 +145,7 @@ pub(crate) unsafe fn wait(plugin: &Plugin, lock: &HostedLock) -> Result<u32> {
             let (Some(call), Ok(_entered)) = (call, crash::enter(tag, true)) else {
                 return false;
             };
-            let (ran, left) = with_call_state(state, || {
+            let (ran, left) = with_call_state(state.clone(), || {
                 context::live_here(lock.ctx, world, || {
                     // SAFETY: the plugin's function with its data; this thread holds the lock,
                     // and the waiting one uses neither its data nor its context meanwhile.

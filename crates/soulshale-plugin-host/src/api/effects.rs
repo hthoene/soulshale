@@ -8,7 +8,7 @@
 /// console commands, packets fed in as a client's).
 pub(crate) const CHANGES: &[(&str, &[&str])] = &[
     ("Advancements", &["load", "remove"]),
-    ("Chunks", &["write_queued", "request"]),
+    ("Chunks", &["write_queued", "write_as_queued", "request"]),
     ("Entities", &["move_now"]),
     (
         "Commands",
@@ -192,6 +192,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "read_queued",
             "capture_queued",
             "capture_read",
+            "capture_share",
             "release_capture",
         ],
     ),

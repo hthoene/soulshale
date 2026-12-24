@@ -34,15 +34,15 @@ pub(super) fn merge_block_entity_nbt(
     [x, y, z]: [i32; 3],
     nbt: &Compound,
 ) -> Result<()> {
-    merge_into(w.level_mut()?, BlockPos::new(x, y, z), nbt)
+    merge_into(w.level_mut()?, BlockPos::new(x, y, z), nbt).map(drop)
 }
 
-/// [`merge_block_entity_nbt`] on the level.
+/// [`merge_block_entity_nbt`] on the level; whether the data changed.
 pub(super) fn merge_into(
     level: &mut soulshale_game::level::Level,
     pos: BlockPos,
     nbt: &Compound,
-) -> Result<()> {
+) -> Result<bool> {
     let old = level.block_entity_nbt(pos).ok_or(status::NOT_FOUND)?;
     let mut merged = old.clone();
     merged.merge(nbt);
@@ -54,7 +54,7 @@ pub(super) fn merge_into(
         }
     }
     if merged == old {
-        return Ok(());
+        return Ok(false);
     }
     let seed = level
         .block_entity(pos)
@@ -73,7 +73,7 @@ pub(super) fn merge_into(
     {
         super::vehicle_props::set_loot(loot, true, seed);
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Paper's data of a dimension's own settings; it holds the plugin-set spawn of the default
@@ -221,7 +221,7 @@ mod tests {
             "{Items:[{Slot:0b,id:\"minecraft:stone\",count:2}]}",
         )
         .expect("snbt");
-        assert_eq!(merge_into(&mut level, chest, &nbt), Ok(()));
+        assert_eq!(merge_into(&mut level, chest, &nbt), Ok(true));
         tick(&mut level);
         assert_eq!(
             items(&level),

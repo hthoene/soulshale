@@ -417,6 +417,11 @@ version shows its section.
   is much faster than its NBT, for example for map plugins and undo. Captures a plugin did not free
   no longer stay in memory after it is disabled. More in
   [Reading chunks on other threads](docs/plugins-worlds.md#reading-chunks-on-other-threads).
+- Plugins that log or map the world hear of the blocks other plugins change in bulk: which plugin,
+  which player and which edit it was, and what each chunk was before (`event::BlocksEdited`, plugin
+  ABI `soulshale.events` 1.71). World editing plugins name their edits for it, also undo and redo
+  (`ChunkWrite::source`, `set_blocks_as`, plugin ABI `soulshale.chunks` 1.8 and `soulshale.blocks`
+  1.18). More in [Bulk edits](docs/plugins-events.md#bulk-edits).
 - World editing plugins can ask protection plugins about a whole area at once, off the tick, and learn
   which blocks in it are protected (`services::may_area`, plugin ABI `soulshale.services` 1.2). A
   protection plugin answers it quickly with `services::register_area_protection`. One that does not,

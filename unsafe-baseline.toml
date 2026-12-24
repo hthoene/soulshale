@@ -105,12 +105,16 @@
 # 385: + functions plugins offer each other (`calls/`): the three C callbacks with the reads of their
 # records, the calls that pass borrowed bytes, and the reads of the listed functions, whose records
 # may be longer than this SDK's.
-"crates/soulshale-plugin" = 385
+# 387: + the source of a bulk edit in `edit.rs`: the call of `blocks.set_box_as`, whose record borrows
+# its label, and the sections of a chunk in the lent record of `BLOCKS_EDITED`.
+"crates/soulshale-plugin" = 387
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
 # 30: + `chunks.capture_read` reads the plugin's record through `read_batch`, as `chunks.read`.
-"crates/soulshale-plugin-bridge" = 30
+# 33: + the source records of `chunks.write_as` and `blocks.set_box_as`, checked by the host's
+# `EditSource::of`, and the test level that answers them (`bulk_edits/tests.rs`).
+"crates/soulshale-plugin-bridge" = 33
 # 157: + the calls into a plugin's player data store and the push of its player list
 # (`player_data.rs`).
 # 166: + the calls into a plugin's density functions (create, sample, destroy), the call of a
@@ -142,7 +146,10 @@
 # 286: + the C event handler of the `HANDLERS_CHANGED` test, which reads the record it is lent.
 # 295: + the calls of a protection provider's two C functions for `may_area` and, in its tests,
 # a provider in C functions of its own.
-"crates/soulshale-plugin-host" = 295
+# 301: + `EditSource::of`, which reads the label of a plugin's record, its call for
+# `chunks.write_as_queued`, and in the tests of `BLOCKS_EDITED` the C event handler, which reads the
+# record it is lent (`route_tests/edits_tests.rs`).
+"crates/soulshale-plugin-host" = 301
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an

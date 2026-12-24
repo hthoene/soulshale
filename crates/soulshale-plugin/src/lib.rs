@@ -63,6 +63,7 @@ mod ctx;
 mod data;
 mod data_holder;
 mod data_nbt;
+pub mod edit;
 mod effects;
 mod entity;
 mod entity_view;

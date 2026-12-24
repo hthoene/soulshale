@@ -26,6 +26,7 @@ pub use bus::BatchTaker;
 use bus::record;
 pub(crate) use bus::{Events, Slot};
 pub use chat::{ChatLine, ChatRenderer};
+pub use edits::{EditSource, EditedChunk};
 pub use game::GameEvent;
 pub use packs::{ConfiguringPlayer, OfferedPack, check_resource_pack};
 pub use server_events::PingStatus;
@@ -764,6 +765,7 @@ pub struct InteractTarget<'a> {
 }
 
 mod death;
+pub(crate) mod edits;
 mod player;
 
 pub use death::{DeathSound, EntityDying, PlayerDeath, Victim};

@@ -155,6 +155,13 @@ pub const HANDLE_SITES: &[HandleSite] = &[
         "capture_read",
         "capture",
     ),
+    site(
+        "chunk-capture",
+        "soulshale.chunks",
+        "capture_share",
+        "capture",
+    ),
+    site("chunk-capture", "soulshale.chunks", "capture_share", RESULT),
     consumed(site(
         "chunk-capture",
         "soulshale.chunks",
@@ -433,6 +440,7 @@ pub const EVENT_RECORDS: &[EventRecord] = &[
     record(event::BLOCK_DESTROY, "BlockDestroyEvent"),
     record(event::COMPOST_ITEM, "CompostEvent"),
     record(event::BLOCK_PHYSICS_BATCH, "PhysicsBatchEvent"),
+    record(event::BLOCKS_EDITED, "BlocksEditedEvent"),
     record(event::INVENTORY_OPEN, "MenuEvent"),
     record(event::INVENTORY_CLICK, "ClickEvent"),
     record(event::INVENTORY_DRAG, "DragEvent"),

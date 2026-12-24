@@ -40,7 +40,12 @@ pub(super) fn chunk_state(w: &impl ReadWorld, x: i32, z: i32) -> Result<u32> {
 
 /// A chunk captured for a plugin's reader on another thread (`chunk_capture`).
 pub(super) fn chunk_capture(w: &impl ReadWorld, x: i32, z: i32) -> Result<Arc<dyn ChunkCaptured>> {
-    Ok(Arc::new(Captured::of(w.level()?, ChunkPos::new(x, z))))
+    Ok(captured(w.level()?, ChunkPos::new(x, z)))
+}
+
+/// The chunk at `pos` as it is now.
+pub(super) fn captured(level: &Level, pos: ChunkPos) -> Arc<dyn ChunkCaptured> {
+    Arc::new(Captured::of(level, pos))
 }
 
 /// A captured chunk and its world's names and ids (for Vanilla's chunk NBT).

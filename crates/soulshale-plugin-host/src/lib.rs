@@ -81,8 +81,9 @@ pub use density::PluginDensity;
 pub use entity_views::EntityView;
 pub use events::{
     BatchTaker, ChatLine, ChatRenderer, ConfiguringPlayer, DamageReductions, DamagedBy, DeathSound,
-    EntityDying, EventWorlds, GameEvent, InteractTarget, LoginOutcome, NewText, OfferedPack,
-    PingStatus, PlaceFacts, PlayerDeath, RespawnPlace, TextDecision, Victim, check_resource_pack,
+    EditSource, EditedChunk, EntityDying, EventWorlds, GameEvent, InteractTarget, LoginOutcome,
+    NewText, OfferedPack, PingStatus, PlaceFacts, PlayerDeath, RespawnPlace, TextDecision, Victim,
+    check_resource_pack,
 };
 pub use generator::{
     GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, Marks,

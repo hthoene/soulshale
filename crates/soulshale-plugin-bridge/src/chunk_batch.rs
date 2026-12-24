@@ -6,6 +6,7 @@ use soulshale_platform::time::Duration;
 use soulshale_plugin_host::lockcheck::CheckedMutex;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, Weak};
 
@@ -15,11 +16,12 @@ use soulshale_chunk::{Chunk, SectionBlocks};
 use soulshale_data::block::BlockState;
 use soulshale_game::level::{Level, update};
 use soulshale_nbt::Tag;
-use soulshale_plugin_host::WorldTask;
 use soulshale_plugin_host::api::chunks::{ChunkRead, ChunkWrite, SectionRead};
+use soulshale_plugin_host::{EditSource, EditedChunk, WorldTask};
 
 use super::bounds::valid_chunk;
-use super::{PluginWorld, ReadWorld};
+use super::bulk_edits::ReportsEdits;
+use super::{PluginWorld, ReadWorld, chunk_state};
 use crate::{PluginFrame, PluginPorts};
 use soulshale_server_state::WorldId;
 
@@ -250,19 +252,98 @@ pub(super) fn read_blocks(chunk: &Chunk, sections: &mut [SectionRead<'_>]) -> Re
     Ok(())
 }
 
-pub(super) fn write_chunk(w: &mut PluginWorld<'_>, write: &ChunkWrite<'_>) -> Result<u32> {
-    let level = w.0.level_mut();
+/// Writes a chunk of the world `w`, whose level is `level`, and tells the plugins that listen.
+pub(super) fn write_chunk<W: ReportsEdits>(
+    w: &mut W,
+    level: impl Fn(&mut W) -> &mut Level,
+    write: &ChunkWrite<'_>,
+    source: &EditSource<'_>,
+) -> Result<u32> {
+    let reports = w.reports_edits();
+    let level = level(w);
     let biome_count = level.climate().map_or(0, |c| c.biomes.all().len());
-    write_sections(level, write, biome_count)
+    if !reports {
+        return write_sections(level, write, biome_count);
+    }
+    let (result, edited) = write_reported(level, write, biome_count);
+    if let Some(edited) = edited {
+        w.report_edit(source, &[edited]);
+    }
+    result
 }
 
 /// [`write_chunk`] on the level, whose biomes have the ids below `biome_count`.
 fn write_sections(level: &mut Level, write: &ChunkWrite<'_>, biome_count: usize) -> Result<u32> {
+    let target = check_write(level, write, biome_count)?;
+    // Nobody asks: whether block entity data differs is not looked at.
+    apply_write(level, write, &target, &mut true)
+}
+
+/// [`write_sections`] with the chunk as it was, if the call changed something in it, also when
+/// it then failed.
+pub(super) fn write_reported(
+    level: &mut Level,
+    write: &ChunkWrite<'_>,
+    biome_count: usize,
+) -> (Result<u32>, Option<EditedChunk>) {
+    let target = match check_write(level, write, biome_count) {
+        Ok(target) => target,
+        Err(e) => return (Err(e), None),
+    };
+    let before = chunk_state::captured(level, target.pos);
+    let mut changed = false;
+    let result = apply_write(level, write, &target, &mut changed);
+    let edited = changed.then(|| EditedChunk {
+        x: target.pos.x,
+        z: target.pos.z,
+        sections: target.sections(write),
+        before,
+    });
+    (result, edited)
+}
+
+/// The chunk a checked batch write goes to.
+struct WriteTarget {
+    pos: ChunkPos,
+    /// The Ys of its sections.
+    heights: Range<i32>,
+    /// The index in the chunk of each section of the write.
+    indices: Vec<usize>,
+}
+
+impl WriteTarget {
+    /// The Ys of the sections `write` has blocks, biomes or block entity data for, ascending.
+    fn sections(&self, write: &ChunkWrite<'_>) -> Vec<i32> {
+        let sections = write
+            .sections
+            .iter()
+            .filter(|s| s.indices.is_some() || s.biomes.is_some())
+            .map(|s| s.y);
+        let block_entities = write
+            .block_entities
+            .iter()
+            .filter_map(position)
+            .filter(|p| p.chunk() == self.pos && self.heights.contains(&(p.y >> 4)))
+            .map(|p| p.y >> 4);
+        let mut all: Vec<i32> = sections.chain(block_entities).collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+}
+
+/// Checks a batch write whole and loads its chunk if it asks for it; nothing is written.
+fn check_write(
+    level: &mut Level,
+    write: &ChunkWrite<'_>,
+    biome_count: usize,
+) -> Result<WriteTarget> {
     let pos = chunk(level, write.x, write.z, write.load)?;
     let (min, count) = {
         let chunk = &level.chunks.chunk(pos).ok_or(status::NOT_LOADED)?.chunk;
         (chunk.min_section(), chunk.section_count())
     };
+    let heights = min..min + jcast::len(count);
     let mut indices = Vec::with_capacity(write.sections.len());
     for section in &write.sections {
         let index = usize::try_from(section.y - min)
@@ -282,13 +363,27 @@ fn write_sections(level: &mut Level, write: &ChunkWrite<'_>, biome_count: usize)
     }
     if write.replace_block_entities
         && !write.block_entities.iter().all(|nbt| {
-            position(nbt).is_some_and(|p| {
-                p.chunk() == pos && (min..min + jcast::len(count)).contains(&(p.y >> 4))
-            })
+            position(nbt).is_some_and(|p| p.chunk() == pos && heights.contains(&(p.y >> 4)))
         })
     {
         return Err(status::INVALID_ARGUMENT);
     }
+    Ok(WriteTarget {
+        pos,
+        heights,
+        indices,
+    })
+}
+
+/// Writes what [`check_write`] checked; how many blocks changed. Sets `any` once something
+/// changed; when it is set from the start, block entity data is not compared for it.
+fn apply_write(
+    level: &mut Level,
+    write: &ChunkWrite<'_>,
+    target: &WriteTarget,
+    any: &mut bool,
+) -> Result<u32> {
+    let pos = target.pos;
     let mut changed = 0usize;
     for section in &write.sections {
         let Some(ids) = section.indices else {
@@ -313,10 +408,12 @@ fn write_sections(level: &mut Level, write: &ChunkWrite<'_>, biome_count: usize)
                     changed += 1;
                 }
             }
+            *any |= changed > 0;
         } else {
             changed += level
                 .set_section_blocks(pos, section.y, state)
                 .ok_or(status::NOT_LOADED)?;
+            *any |= changed > 0;
         }
     }
     if write.sections.iter().any(|s| s.biomes.is_some()) {
@@ -324,7 +421,7 @@ fn write_sections(level: &mut Level, write: &ChunkWrite<'_>, biome_count: usize)
             .chunks
             .modify_chunk(pos, |proto| {
                 let mut any = false;
-                for (section, &index) in write.sections.iter().zip(&indices) {
+                for (section, &index) in write.sections.iter().zip(&target.indices) {
                     let Some(biomes) = section.biomes else {
                         continue;
                     };
@@ -354,6 +451,7 @@ fn write_sections(level: &mut Level, write: &ChunkWrite<'_>, biome_count: usize)
             })
             .ok_or(status::NOT_LOADED)?;
         if biomes_changed {
+            *any = true;
             soulshale_command_exec::resend_biomes(level, &[pos]);
         }
     }
@@ -362,12 +460,15 @@ fn write_sections(level: &mut Level, write: &ChunkWrite<'_>, biome_count: usize)
             continue;
         };
         if write.replace_block_entities {
+            let old = (!*any).then(|| level.block_entity_nbt(at));
             // Refused only where the new block has no block entity: its data goes nowhere.
             level.load_block_entity_nbt_paper(at, nbt);
+            *any |= old.is_some_and(|old| old != level.block_entity_nbt(at));
             continue;
         }
         match super::block_spawn::merge_into(level, at, nbt) {
-            Ok(()) | Err(status::NOT_FOUND) => {}
+            Ok(changed) => *any |= changed,
+            Err(status::NOT_FOUND) => {}
             Err(s) => return Err(s),
         }
     }

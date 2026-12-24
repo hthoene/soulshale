@@ -205,6 +205,9 @@ typedef struct SoulChunkEvent SoulChunkEvent;
 typedef struct SoulStructureGenerateEvent SoulStructureGenerateEvent;
 typedef struct SoulStructuresLocateEvent SoulStructuresLocateEvent;
 typedef struct SoulChunksSavedEvent SoulChunksSavedEvent;
+typedef struct SoulEditSource SoulEditSource;
+typedef struct SoulEditedChunk SoulEditedChunk;
+typedef struct SoulBlocksEditedEvent SoulBlocksEditedEvent;
 typedef struct SoulWorldEvent SoulWorldEvent;
 typedef struct SoulWeatherChangeEvent SoulWeatherChangeEvent;
 typedef struct SoulTimeSkipEvent SoulTimeSkipEvent;
@@ -507,6 +510,9 @@ typedef struct SoulItems_CommandArg { const SoulCommandArg *ptr; size_t len; } S
 
 /** An array the caller passes. */
 typedef struct SoulItems_CommandNode { const SoulCommandNode *ptr; size_t len; } SoulItems_CommandNode;
+
+/** An array the caller passes. */
+typedef struct SoulItems_EditedChunk { const SoulEditedChunk *ptr; size_t len; } SoulItems_EditedChunk;
 
 /** An array the caller passes. */
 typedef struct SoulItems_EquipmentChange { const SoulEquipmentChange *ptr; size_t len; } SoulItems_EquipmentChange;
@@ -7143,6 +7149,116 @@ struct SoulChunksSavedEvent {
      * them at least as new as they were saved.
      */
     SoulItems_i64 chunks;
+};
+
+/**
+ * Since 1.71. Who and what is behind a bulk edit: what `write_as` and `write_as_queued`
+ * of `soulshale.chunks` and `set_box_as` of `soulshale.blocks` take. The server passes
+ * it on in `BlocksEditedEvent` and keeps nothing of it.
+ */
+struct SoulEditSource {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * One of `edit_cause`.
+     */
+    uint32_t cause;
+    /**
+     * The edit, chosen by the plugin: the same id in every call of one edit, also in
+     * other worlds; `Uuid::NIL` for none.
+     */
+    SoulUuid id;
+    /**
+     * The player it is made for; `Uuid::NIL` for none. The plugin's word, unchecked.
+     */
+    SoulUuid player;
+    /**
+     * For `UNDO`, `REDO` and `ROLLBACK` the edit it is about; `Uuid::NIL` otherwise.
+     */
+    SoulUuid of;
+    /**
+     * What people read in a log, such as the command: at most
+     * `edit_limits::MAX_LABEL` bytes without control characters.
+     */
+    SoulStr label;
+};
+
+/**
+ * Since 1.71. A chunk of a `BlocksEditedEvent`.
+ */
+struct SoulEditedChunk {
+    /**
+     * Chunk X.
+     */
+    int32_t x;
+    /**
+     * Chunk Z.
+     */
+    int32_t z;
+    /**
+     * The Ys of the sections the call wrote, in ascending order: those it had blocks,
+     * biomes or block entity data for. Not all of them have to differ.
+     */
+    SoulItems_i32 sections;
+    /**
+     * The chunk right before the call changed it, with the block entities it had: a
+     * capture lent for the handler, on the thread it runs on. `capture_read` of
+     * `soulshale.chunks` reads it at once and `capture_share` keeps it; every other
+     * call, and every call after the handler, answers `status::NOT_FOUND`.
+     */
+    uint64_t before;
+};
+
+/**
+ * `BLOCKS_EDITED`. Since 1.71.
+ */
+struct SoulBlocksEditedEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * The world.
+     */
+    SoulWorldHandle world;
+    /**
+     * Counts the events of this kind in the world, from 1 when it loads. After a jump
+     * the handler missed events: its plugin could not be called, or its own edit fired
+     * one and it is not subscribed with `NESTED`. Nothing is counted while no handler
+     * is armed.
+     */
+    uint64_t number;
+    /**
+     * The id of the plugin that made the call, set by the server.
+     */
+    SoulStr plugin;
+    /**
+     * One of `edit_cause`.
+     */
+    uint32_t cause;
+    /**
+     * The edit (`EditSource::id`); `Uuid::NIL` for a call that named none.
+     */
+    SoulUuid edit;
+    /**
+     * The player it is made for; `Uuid::NIL` for none.
+     */
+    SoulUuid player;
+    /**
+     * The edit an undo, redo or rollback is about; `Uuid::NIL` for none.
+     */
+    SoulUuid of;
+    /**
+     * What the plugin calls the edit; may be empty.
+     */
+    SoulStr label;
+    /**
+     * The chunks in which the call changed something, at most
+     * `edit_limits::MAX_CHUNKS`.
+     */
+    SoulItems_EditedChunk chunks;
 };
 
 /**
@@ -13900,7 +14016,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 70
+#define SOUL_EVENTS_MINOR 71
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -15752,7 +15868,7 @@ struct SoulWorlds {
 /* Tier: common. */
 #define SOUL_BLOCKS_NAME "soulshale.blocks"
 #define SOUL_BLOCKS_MAJOR 1
-#define SOUL_BLOCKS_MINOR 17
+#define SOUL_BLOCKS_MINOR 18
 struct SoulBlocks {
     uint32_t size;
     uint16_t major;
@@ -15993,6 +16109,13 @@ struct SoulBlocks {
      * entity data (e.g. the text of a sign, a jigsaw's joint) and entities are the caller's.
      */
     SoulStatus (*transform_states)(SoulPluginId plugin, SoulItems_BlockState states, uint32_t rotation, uint32_t mirror, SoulItemsMut_BlockState out);
+    /**
+     * Since 1.18. `set_box` that names its edit for the plugins that hear of it
+     * (`BLOCKS_EDITED`, which `set_box` fires too).
+     * `status::INVALID_ARGUMENT` for an unknown `EditSource::cause` or a label that is
+     * too long or has control characters; nothing is set then.
+     */
+    SoulStatus (*set_box_as)(SoulContext *ctx, SoulWorldHandle world, SoulBlockBox area, SoulItems_BlockState states, uint32_t mode, const SoulEditSource *source, uint64_t *out);
 };
 
 /**
@@ -16001,7 +16124,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 7
+#define SOUL_CHUNKS_MINOR 8
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -16177,6 +16300,30 @@ struct SoulChunks {
      */
     /* Tier: extension. */
     SoulStatus (*capture_read)(SoulPluginId plugin, uint64_t capture, SoulChunkData *data);
+    /**
+     * Since 1.8. `write` that names its edit for the plugins that hear of it
+     * (`BLOCKS_EDITED`, which `write` fires too).
+     * `status::INVALID_ARGUMENT` for an unknown `EditSource::cause` or a label that is
+     * too long or has control characters; nothing is written then.
+     * `status::WRONG_OWNER` in a read-only context, as `write`.
+     */
+    SoulStatus (*write_as)(SoulContext *ctx, SoulWorldHandle world, SoulChunkData *data, const SoulEditSource *source);
+    /**
+     * Since 1.8. `write_queued` that names its edit, as `write_as`.
+     */
+    /* Tier: extension. */
+    SoulStatus (*write_as_queued)(SoulPluginId plugin, SoulWorldHandle world, SoulChunkData *data, const SoulEditSource *source);
+    /**
+     * Since 1.8. Another handle of a capture, the calling plugin's own: of one an event
+     * lends its handler (`EditedChunk::before`), to
+     * keep it, or of one the plugin holds. Both show the same chunk, nothing is copied.
+     * Free it like any capture, with `release_capture` or `capture_nbt`.
+     * `status::LIMIT` while the plugin holds
+     * `chunk_limits::MAX_SHARED_CAPTURES` of them, `status::NOT_FOUND` for an unknown
+     * handle, one of another plugin and a lent one after its handler.
+     */
+    /* Tier: extension. */
+    SoulStatus (*capture_share)(SoulPluginId plugin, uint64_t capture, uint64_t *out);
 };
 
 /**
@@ -18483,6 +18630,7 @@ struct SoulInterop {
 #define SOUL_EVENT_BLOCK_DESTROY 1328u
 #define SOUL_EVENT_COMPOST_ITEM 1329u
 #define SOUL_EVENT_BLOCK_PHYSICS_BATCH 1330u
+#define SOUL_EVENT_BLOCKS_EDITED 1332u
 #define SOUL_EVENT_INVENTORY_OPEN 1537u
 #define SOUL_EVENT_INVENTORY_CLICK 1538u
 #define SOUL_EVENT_INVENTORY_DRAG 1539u
@@ -19135,6 +19283,20 @@ struct SoulInterop {
 #define SOUL_LIGHTNING_CAUSE_COMMAND 3u
 #define SOUL_LIGHTNING_CAUSE_TRAP 4u
 #define SOUL_LIGHTNING_CAUSE_CUSTOM 5u
+
+/**
+ * Since 1.71. What a bulk edit is (`EditSource::cause`, `BlocksEditedEvent::cause`).
+ */
+#define SOUL_EDIT_CAUSE_EDIT 0u
+#define SOUL_EDIT_CAUSE_UNDO 1u
+#define SOUL_EDIT_CAUSE_REDO 2u
+#define SOUL_EDIT_CAUSE_ROLLBACK 3u
+
+/**
+ * Since 1.71. Limits of `EditSource` and `BlocksEditedEvent`.
+ */
+#define SOUL_EDIT_LIMITS_MAX_LABEL 256u
+#define SOUL_EDIT_LIMITS_MAX_CHUNKS 1024u
 
 /**
  * Since 1.17. Why the weather changes (`WeatherChangeEvent::cause`).
@@ -20157,6 +20319,7 @@ struct SoulInterop {
  * Since 1.4. Limits of the chunks interface.
  */
 #define SOUL_CHUNK_LIMITS_MAX_CAPTURE_BATCH 4096u
+#define SOUL_CHUNK_LIMITS_MAX_SHARED_CAPTURES 1024u
 
 /**
  * Options of `request`.

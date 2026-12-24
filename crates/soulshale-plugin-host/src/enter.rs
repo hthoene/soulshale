@@ -176,7 +176,7 @@ impl Plugin {
                 let Some((held, f)) = call.take() else {
                     return false;
                 };
-                ran = Some(self.run_helped(what, event, held, f, state));
+                ran = Some(self.run_helped(what, event, held, f, state.clone()));
                 true
             });
             match helped {

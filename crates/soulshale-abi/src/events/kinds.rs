@@ -573,6 +573,14 @@ decl! {
             /// subscribed to `BLOCK_PHYSICS` with [`subscribe_flag::BATCH`]. Not subscribable
             /// itself ([`crate::status::UNSUPPORTED`]) and not among the fired kinds.
             BLOCK_PHYSICS_BATCH = 0x532,
+            /// Since 1.71. A plugin changed blocks, biomes or block entity data in bulk
+            /// ([`BlocksEditedEvent`](crate::events::BlocksEditedEvent)): fired by the server
+            /// inside each call of `write`, `write_queued`, `write_as` and `write_as_queued` of
+            /// `soulshale.chunks` and of `set_box` and `set_box_as` of `soulshale.blocks` that
+            /// changed something, also when the call then fails. Not cancellable. Runs on the
+            /// world's owner, read-only: block writes of a handler wait for the world's next
+            /// apply point, and bulk writes are [`crate::status::WRONG_OWNER`].
+            BLOCKS_EDITED = 0x534,
             /// A player's menu opens ([`MenuEvent`](crate::events::MenuEvent)); cancellable: it stays closed.
             INVENTORY_OPEN = 0x601,
             /// A player clicks in its open menu ([`ClickEvent`](crate::events::ClickEvent)); cancellable: nothing changes
