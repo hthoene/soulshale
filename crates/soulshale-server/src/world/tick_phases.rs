@@ -47,7 +47,7 @@ impl ServerWorld {
         if self.level.settings.spawn_protection != protection {
             self.level.settings.spawn_protection = protection;
         }
-        self.moved_from = positions;
+        self.noted.before_packets = positions;
         self.level.set_game_time(ctx.packet_time);
         self.players
             .begin_input(&mut self.level, ctx.global, ctx.frame, self.id);
@@ -57,7 +57,7 @@ impl ServerWorld {
     /// The rest of [`ServerWorld::tick_network_in`]: the other packets, then the plugins'
     /// tasks.
     fn network_in_rest(&mut self, ctx: &mut TickContext<'_>) {
-        let positions = self.moved_from.take();
+        let positions = self.noted.before_packets.take();
         self.handle_player_packets(ctx, false);
         // The callbacks below get the whole world, which does not show them the writes that wait.
         self.apply_plugin_writes(ctx);
@@ -210,7 +210,7 @@ impl ServerWorld {
                 break;
             }
             let moved = soulshale_abi::events::event::PLAYERS_MOVED;
-            let positions = (self.riders.is_some() || ctx.global.plugin.plugins.wants(moved))
+            let positions = (self.noted.riders.is_some() || ctx.global.plugin.plugins.wants(moved))
                 .then(|| self.player_positions());
             self.handle_player_packets(ctx, true);
             self.apply_plugin_writes(ctx);

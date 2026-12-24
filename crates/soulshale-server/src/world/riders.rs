@@ -11,6 +11,15 @@ use soulshale_world::entity::EntityId;
 use super::ServerWorld;
 use crate::global::Global;
 
+/// Where a world's players were in a tick, noted while plugins listen.
+#[derive(Debug, Default)]
+pub(super) struct Noted {
+    /// Before the tick's packets, for `PLAYERS_MOVED`.
+    pub(super) before_packets: Option<Vec<(u128, [f64; 3])>>,
+    /// After them, for `PLAYERS_CARRIED`.
+    pub(super) riders: Option<Vec<Rider>>,
+}
+
 /// A player after the tick's packets, also one that may only get on a vehicle in this tick.
 #[derive(Debug)]
 pub(super) struct Rider {
@@ -24,7 +33,7 @@ impl ServerWorld {
     /// listener it only asks for one.
     pub(super) fn note_riders(&mut self, global: &Global) {
         let entities = &self.level.entities;
-        self.riders = global
+        self.noted.riders = global
             .plugin
             .plugins
             .wants(event::PLAYERS_CARRIED)
@@ -43,7 +52,7 @@ impl ServerWorld {
     /// Packets that waited for the players' actions moved players again since `before`
     /// (`PLAYERS_MOVED`): they start from there.
     pub(super) fn riders_walked(&mut self, before: Option<&[(u128, [f64; 3])]>) {
-        let (Some(riders), Some(before)) = (&mut self.riders, before) else {
+        let (Some(riders), Some(before)) = (&mut self.noted.riders, before) else {
             return;
         };
         let before: FxHashMap<u128, [f64; 3]> = before.iter().copied().collect();
@@ -59,7 +68,7 @@ impl ServerWorld {
 
     /// The plugins' `PLAYERS_CARRIED`, after the entities ticked.
     pub(super) fn players_carried(&mut self, global: &Global) {
-        let Some(riders) = self.riders.take() else {
+        let Some(riders) = self.noted.riders.take() else {
             return;
         };
         let entities = &self.level.entities;
