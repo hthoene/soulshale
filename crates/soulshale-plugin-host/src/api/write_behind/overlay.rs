@@ -505,13 +505,16 @@ pub(crate) fn data(
     with_overlay(view, subject, |behind| behind.seen(aspect, answer))
 }
 
+/// What a listing of data keys is told each key by.
+type Keys<'a> = &'a mut dyn FnMut(&abi::Str);
+
 /// `entities.data_keys` and `blocks.data_keys`: the keys the world has (`read`) without those
 /// queued writes removed, and those they added.
 pub(crate) fn data_keys(
     view: &dyn WorldRead,
     subject: Subject,
-    read: &mut dyn FnMut(&mut dyn FnMut(&abi::Str)) -> Result<()>,
-    out: &mut dyn FnMut(&abi::Str),
+    read: &mut dyn FnMut(Keys<'_>) -> Result<()>,
+    out: Keys<'_>,
 ) -> Result<()> {
     let queued = with_overlay(view, subject, |behind| {
         let queued: Vec<(String, bool)> = behind.overlay(|overlay| {
@@ -698,7 +701,7 @@ pub(crate) fn aspect_stamp(world: &dyn api::World, aspect: &Aspect) -> Option<u6
         Aspect::Slot(..) | Aspect::HolderSlot(..) => world.stamp(&aspect.slot(world.handle())?),
         Aspect::Target(mob) => {
             let target = api::AiRead::target(read, Uuid::from_u128(*mob));
-            Some(hash(target.map_or(0, |t| t.to_u128())))
+            Some(hash(target.map_or(0, Uuid::to_u128)))
         }
         Aspect::Data(..) | Aspect::BlockData(..) | Aspect::Edits(_) => None,
     }

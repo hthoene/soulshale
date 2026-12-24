@@ -14,6 +14,7 @@ use soulshale_abi::inventories::{
 };
 use soulshale_abi::{ItemStack as Handle, Key, Uuid, status};
 use soulshale_data::registry::qualify;
+use soulshale_game::advancements::{TriggerContext, predicate::EntityView};
 use soulshale_game::entities::Entities;
 use soulshale_game::item::ItemStack;
 use soulshale_game::menu::{self, MenuSlots, SharedContainer};
@@ -489,10 +490,15 @@ fn give_outcome(
         .zip(id)
         .and_then(|(e, id)| e.store.get(id))
         .map(|e| e.pos());
-    if let (Some(data), Some(at), Ok(level)) = (data, at, w.level())
-        && data.advancements.would_award(level, at, inventory, &after)
-    {
-        effects |= give_effect::ADVANCES;
+    if let (Some(data), Some(at), Ok(level)) = (data, at, w.level()) {
+        // The player's own condition sees only where it is.
+        let world = soulshale_game::enchant::PredicateWorld(level);
+        let view = EntityView::new(names::entity_type::PLAYER, at);
+        let ctx = TriggerContext::new(&world, &view, &after);
+        let data_of = level.game_data();
+        if (data.advancements).would_award(data_of, &ctx, inventory, &after) {
+            effects |= give_effect::ADVANCES;
+        }
     }
     effects
 }

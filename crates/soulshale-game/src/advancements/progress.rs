@@ -7,7 +7,6 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use soulshale_base::hash::FxHashMap;
-use soulshale_data::names;
 use soulshale_protocol::packets::play::clientbound::{
     AdvancementProgress, SelectAdvancementsTab, UpdateAdvancements,
 };
@@ -618,28 +617,24 @@ impl PlayerAdvancements {
         }
     }
 
-    /// Whether `inventory_changed` of the slots of the player at `at` that differ between
-    /// `before` and `after` would award a criterion. The player's own condition sees only where
-    /// it is.
+    /// Whether `inventory_changed` of the slots that differ between `before` and `after`, the
+    /// inventory of `ctx`, would award a criterion.
     pub fn would_award(
         &self,
-        level: &crate::level::Level,
-        at: soulshale_base::Vec3,
+        game_data: Option<&soulshale_gamedata::GameData>,
+        ctx: &TriggerContext<'_>,
         before: &PlayerInventory,
         after: &PlayerInventory,
     ) -> bool {
         if !self.listens(TriggerKind::INVENTORY_CHANGED) {
             return false;
         }
-        let world = crate::enchant::PredicateWorld(level);
-        let view = super::predicate::EntityView::new(names::entity_type::PLAYER, at);
-        let ctx = TriggerContext::new(&world, &view, after);
         let changed = slots(before)
             .zip(slots(after))
             .filter(|(old, new)| !crate::item::matches(old, new));
         { changed }.any(|(_, new)| {
             let event = Event::InventoryChanged(new.clone());
-            !self.matched(level.game_data(), &event, &ctx).is_empty()
+            !self.matched(game_data, &event, ctx).is_empty()
         })
     }
 

@@ -444,7 +444,7 @@ fn attribute(
                             modifiers.push((id.clone(), *amount, *operation));
                         }
                         EntityEdit::RemoveModifier(_, id) => {
-                            modifiers.retain(|(old, ..)| old != id)
+                            modifiers.retain(|(old, ..)| old != id);
                         }
                         _ => {}
                     }

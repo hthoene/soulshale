@@ -628,7 +628,8 @@ pub(super) fn entity_set(
     if w.0.entities().player(id).is_some() {
         return set_player(w, entity, id, prop, value);
     }
-    kill_mob(w, id)
+    kill_mob(w, id);
+    Ok(())
 }
 
 /// [`entity_set`] of what only the entity store holds, which an event that lends the entities
@@ -856,7 +857,7 @@ fn live_max_health(entities: &Entities, id: EntityId) -> Option<f64> {
 }
 
 /// CraftBukkit's `setHealth(0)` of a mob: it dies at once.
-fn kill_mob(w: &mut PluginWorld<'_>, id: EntityId) -> Result<()> {
+fn kill_mob(w: &mut PluginWorld<'_>, id: EntityId) {
     let dimension = w.0.dimension().to_owned();
     let dragon =
         w.0.entities()
@@ -865,7 +866,7 @@ fn kill_mob(w: &mut PluginWorld<'_>, id: EntityId) -> Result<()> {
     if dragon {
         let (w_level, w_frame) = w.0.level_and_frame();
         soulshale_command_exec::kill_any(w_level, &w.1.parts(), w_frame, &dimension, id);
-        return Ok(());
+        return;
     }
     // CraftBukkit: `setHealth(0)`, then `die(generic)` at once (no damage, as Paper).
     let source =
@@ -878,7 +879,6 @@ fn kill_mob(w: &mut PluginWorld<'_>, id: EntityId) -> Result<()> {
         }
         soulshale_game::mob::blame_and_die(level, ents, e, cx, id, source);
     });
-    Ok(())
 }
 
 pub(super) fn set_live_mob(
