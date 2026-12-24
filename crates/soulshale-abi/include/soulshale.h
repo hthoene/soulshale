@@ -244,6 +244,7 @@ typedef struct SoulPluginStateEvent SoulPluginStateEvent;
 typedef struct SoulPluginApiEvent SoulPluginApiEvent;
 typedef struct SoulHandlersEvent SoulHandlersEvent;
 typedef struct SoulWhitelistToggleEvent SoulWhitelistToggleEvent;
+typedef struct SoulWhitelistChangeEvent SoulWhitelistChangeEvent;
 typedef struct SoulReloadEvent SoulReloadEvent;
 typedef struct SoulCommandNode SoulCommandNode;
 typedef struct SoulCommandSpec SoulCommandSpec;
@@ -8367,6 +8368,28 @@ struct SoulWhitelistToggleEvent {
 };
 
 /**
+ * `WHITELIST_CHANGE`. Since 1.78.
+ */
+struct SoulWhitelistChangeEvent {
+    /**
+     * Header; cancellable.
+     */
+    SoulEventHeader header;
+    /**
+     * The player.
+     */
+    SoulUuid player;
+    /**
+     * Its name, empty when unknown.
+     */
+    SoulStr name;
+    /**
+     * Whether it is added (else removed).
+     */
+    SoulBool add;
+};
+
+/**
  * `RESOURCES_RELOADED`. Since 1.30.
  */
 struct SoulReloadEvent {
@@ -10081,6 +10104,12 @@ struct SoulGoalInfo {
      * It belongs to the target selector.
      */
     SoulBool target;
+    /**
+     * Since 1.3. A Vanilla goal's number on its mob, for `take_vanilla_goal` and
+     * `add_vanilla_goal`: it keeps it when it is removed and added back; 0 for a plugin
+     * goal.
+     */
+    uint32_t number;
 };
 
 /**
@@ -14230,7 +14259,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 77
+#define SOUL_EVENTS_MINOR 78
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -15320,7 +15349,8 @@ struct SoulServer {
     SoulStatus (*set_setting)(SoulPluginId plugin, uint32_t setting, int32_t value);
     /**
      * Since 1.13. As `Server::access_set`, but only the list changes: nobody is kicked
-     * for a ban or for not being whitelisted any more, and `WHITELIST_TOGGLE` does not fire.
+     * for a ban or for not being whitelisted any more, and neither `WHITELIST_TOGGLE` nor
+     * `WHITELIST_CHANGE` fires.
      */
     SoulStatus (*access_write)(SoulPluginId plugin, const SoulAccessEntry *entry, SoulBool add);
     /**
@@ -15702,7 +15732,7 @@ struct SoulEntities {
 /* Tier: common. */
 #define SOUL_AI_NAME "soulshale.ai"
 #define SOUL_AI_MAJOR 1
-#define SOUL_AI_MINOR 2
+#define SOUL_AI_MINOR 3
 struct SoulAi {
     uint32_t size;
     uint16_t major;
@@ -15742,8 +15772,8 @@ struct SoulAi {
      */
     SoulStatus (*remove_goal)(SoulContext *ctx, SoulUuid mob, uint64_t goal);
     /**
-     * Removes the mob's Vanilla goals (`goal_clear` bits), with its next AI tick; `goals`
-     * leaves them out from now on.
+     * Removes the mob's Vanilla goals (`goal_clear` bits); a running one stops with its
+     * next AI tick, `goals` leaves them out from now on.
      */
     SoulStatus (*clear_goals)(SoulContext *ctx, SoulUuid mob, uint32_t which);
     /**
@@ -15773,8 +15803,8 @@ struct SoulAi {
     SoulStatus (*goals)(SoulContext *ctx, SoulUuid mob, const SoulListSink_GoalInfo *out);
     /**
      * Since 1.1. Removes the mob's Vanilla goals with a key from both selectors
-     * (`MobGoals.removeGoal(mob, key)`), with its next AI tick (a running one stops then);
-     * `goals` leaves them out from now on.
+     * (`MobGoals.removeGoal(mob, key)`); a running one stops with its next AI tick, `goals`
+     * leaves them out from now on.
      * The key is the one `goals` gives; the class name in snake case without `Goal`
      * (`minecraft:hurt_by_target`) works too.
      * `status::NOT_FOUND` when it has none with that key.
@@ -15815,6 +15845,20 @@ struct SoulAi {
      * Since 1.2. `goals` of a prepared mob (`entities.prepare_mob`): its Vanilla goals.
      */
     SoulStatus (*prepared_goals)(SoulPluginId plugin, uint64_t draft, const SoulListSink_GoalInfo *out);
+    /**
+     * Since 1.3. Removes one Vanilla goal by its `GoalInfo::number`
+     * (`MobGoals.removeGoal(mob, goal)`), otherwise as `remove_vanilla_goals`; nothing
+     * happens when it is removed already. `status::NOT_FOUND` when the mob does not know
+     * the number.
+     */
+    SoulStatus (*take_vanilla_goal)(SoulContext *ctx, SoulUuid mob, uint32_t number);
+    /**
+     * Since 1.3. Adds a removed Vanilla goal back with a priority
+     * (`MobGoals.addGoal(mob, priority, goal)`): the mob runs it again, after its other
+     * Vanilla goals of that priority, also once the plugin is gone. A goal the mob has keeps
+     * its priority. `status::NOT_FOUND` when the mob does not know the number.
+     */
+    SoulStatus (*add_vanilla_goal)(SoulContext *ctx, SoulUuid mob, uint32_t number, int32_t priority);
 };
 
 /**
@@ -19099,6 +19143,7 @@ struct SoulInterop {
 #define SOUL_EVENT_PLUGIN_API_REMOVED 2573u
 #define SOUL_EVENT_HANDLERS_CHANGED 2574u
 #define SOUL_EVENT_WHITELIST_TOGGLE 2575u
+#define SOUL_EVENT_WHITELIST_CHANGE 2576u
 #define SOUL_EVENT_FIRST_CUSTOM 65536u
 
 /**
@@ -19128,6 +19173,7 @@ struct SoulInterop {
 #define SOUL_KICK_CAUSE_IDLING 6u
 #define SOUL_KICK_CAUSE_FLYING 7u
 #define SOUL_KICK_CAUSE_SPAM 8u
+#define SOUL_KICK_CAUSE_FLYING_VEHICLE 9u
 
 /**
  * What a player does with an item frame (`ItemFrameChangeEvent::action`). Since 1.30.

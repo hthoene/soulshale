@@ -226,6 +226,10 @@ decl! {
             pub running: Bool,
             /// It belongs to the target selector.
             pub target: Bool,
+            /// Since 1.3. A Vanilla goal's number on its mob, for `take_vanilla_goal` and
+            /// `add_vanilla_goal`: it keeps it when it is removed and added back; 0 for a plugin
+            /// goal.
+            pub number: u32,
         }
         /// Since 1.1. A point of a path (`find_path`, `path`).
         pub struct PathPoint {
@@ -241,7 +245,7 @@ decl! {
 
 interface! {
     /// Mobs' AI and NPCs.
-    pub interface Ai = "soulshale.ai" (1, 2), export soulshale_ai {
+    pub interface Ai = "soulshale.ai" (1, 3), export soulshale_ai {
         /// The mob's target; [`status::NOT_FOUND`] for none.
         fn target(ctx: Ctx, mob: Uuid) -> Uuid [read(mob)];
         /// Sets the mob's target ([`Uuid::NIL`] forgets it), with the target event.
@@ -262,8 +266,8 @@ interface! {
         /// Removes a plugin goal; its `drop` runs. A running one is told with `stop` unless its
         /// own plugin removes it, which knows.
         fn remove_goal(ctx: Ctx, mob: Uuid, goal: u64) [write(mob)];
-        /// Removes the mob's Vanilla goals ([`goal_clear`] bits), with its next AI tick; `goals`
-        /// leaves them out from now on.
+        /// Removes the mob's Vanilla goals ([`goal_clear`] bits); a running one stops with its
+        /// next AI tick, `goals` leaves them out from now on.
         fn clear_goals(ctx: Ctx, mob: Uuid, which: u32) [write(mob)];
         /// Spawns an NPC and writes its UUID: a mob, or a player NPC that clients see as a
         /// player with the spec's profile and tab list entry. It moves with the server's
@@ -283,8 +287,8 @@ interface! {
         /// they list their plugin goals (before 1.2 [`status::UNSUPPORTED`]).
         fn goals(ctx: Ctx, mob: Uuid) -> Each<GoalInfo> [read(mob)];
         /// Since 1.1. Removes the mob's Vanilla goals with a key from both selectors
-        /// (`MobGoals.removeGoal(mob, key)`), with its next AI tick (a running one stops then);
-        /// `goals` leaves them out from now on.
+        /// (`MobGoals.removeGoal(mob, key)`); a running one stops with its next AI tick, `goals`
+        /// leaves them out from now on.
         /// The key is the one `goals` gives; the class name in snake case without `Goal`
         /// (`minecraft:hurt_by_target`) works too.
         /// [`status::NOT_FOUND`] when it has none with that key.
@@ -310,6 +314,16 @@ interface! {
         fn remove_vanilla_goal(ctx: Ctx, mob: Uuid, key: Key) [write(mob)];
         /// Since 1.2. `goals` of a prepared mob (`entities.prepare_mob`): its Vanilla goals.
         fn prepared_goals(plugin: PluginId, draft: u64) -> Each<GoalInfo> [global];
+        /// Since 1.3. Removes one Vanilla goal by its [`GoalInfo::number`]
+        /// (`MobGoals.removeGoal(mob, goal)`), otherwise as `remove_vanilla_goals`; nothing
+        /// happens when it is removed already. [`status::NOT_FOUND`] when the mob does not know
+        /// the number.
+        fn take_vanilla_goal(ctx: Ctx, mob: Uuid, number: u32) [write(mob)];
+        /// Since 1.3. Adds a removed Vanilla goal back with a priority
+        /// (`MobGoals.addGoal(mob, priority, goal)`): the mob runs it again, after its other
+        /// Vanilla goals of that priority, also once the plugin is gone. A goal the mob has keeps
+        /// its priority. [`status::NOT_FOUND`] when the mob does not know the number.
+        fn add_vanilla_goal(ctx: Ctx, mob: Uuid, number: u32, priority: i32) [write(mob)];
     }
 }
 

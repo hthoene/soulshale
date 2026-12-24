@@ -139,7 +139,9 @@ pub use fam::undead::cubes::{
 };
 pub use fam::undead::phantom::{PhantomSpawner, phantom_spawner_tick};
 pub use fam::undead::set_baby;
-pub use fam::undead::skeletons::powder_snow_ticks;
+pub use fam::undead::skeletons::{
+    powder_snow_ticks, reassess_due_now as reassess_weapon_goal_due_now,
+};
 pub use fam::village::ai::prepare_villager_beds;
 pub use fam::village::conversions::zombify as conversions_zombify;
 pub use fam::village::merchant::{

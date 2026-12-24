@@ -116,7 +116,8 @@ pub(crate) fn fire(
         | s::SERVER_RESTART_CANCEL
         | s::SERVER_BACKUP_START
         | s::SERVER_BACKUP_FINISH
-        | s::WHITELIST_TOGGLE => server(e, kind, c, conv, h),
+        | s::WHITELIST_TOGGLE
+        | s::WHITELIST_CHANGE => server(e, kind, c, conv, h),
         _ => return block(e, kind, text, c, conv, h) || block_more(e, kind, c, conv, h),
     }
     true
@@ -219,6 +220,19 @@ fn server(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Ha
         }
         s::WHITELIST_TOGGLE => {
             record!(h, c, kind, ev::WhitelistToggleEvent { on });
+        }
+        s::WHITELIST_CHANGE => {
+            let player = soulshale_abi::Uuid::from_u128(e.entity);
+            record!(
+                h,
+                c,
+                kind,
+                ev::WhitelistChangeEvent {
+                    player,
+                    name: text,
+                    add: on
+                }
+            );
         }
         _ => {
             record!(h, c, kind, ev::BackupEvent { path: text, ok: on });

@@ -56,6 +56,8 @@ decl! {
             FLYING = 7,
             /// Too many messages or commands.
             SPAM = 8,
+            /// Since 1.78. Floating for too long in a vehicle (before: `FLYING`).
+            FLYING_VEHICLE = 9,
         }
         /// What a player does with an item frame ([`ItemFrameChangeEvent::action`]). Since 1.30.
         pub mod item_frame_action: u32 {

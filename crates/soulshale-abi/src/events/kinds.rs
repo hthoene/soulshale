@@ -950,6 +950,12 @@ decl! {
             /// not for `server.set_setting`. Not cancellable. Runs where the command or the call
             /// runs, read-only.
             WHITELIST_TOGGLE = 0xA0F,
+            /// Since 1.78. `/whitelist add|remove` or a plugin's `server.access_set` is about to
+            /// change who is on the whitelist
+            /// ([`WhitelistChangeEvent`](crate::events::WhitelistChangeEvent)); not for
+            /// `server.access_write`. Cancellable: the list stays (the command still reports its
+            /// success, as on Paper). Runs where the command or the call runs, read-only.
+            WHITELIST_CHANGE = 0xA10,
             /// The first kind `kind_of` hands out to plugin events ([`CustomEvent`](crate::events::CustomEvent)).
             FIRST_CUSTOM = 0x10000,
         }
