@@ -155,6 +155,12 @@ version shows its section.
   loaded entities follows right after, as on Paper (`ChunkLoadEvent`, `Chunk.getEntities`,
   `EntitiesLoadEvent`). Before, the list was empty there, so plugins that give mobs a level left out
   some animals. A chunk a plugin loads itself has its entities at once, too.
+- **`World.save()` works in every event.** In a chunk load event it failed with an error, on Paper it
+  does not. The save starts as soon as the running tick is over, so it never writes half a chunk.
+  Only `World.save(true)`, which waits for the disk, is still refused there.
+- Java plugins find an unloading chunk as on Paper: `EntitiesUnloadEvent.getEntities` has its
+  entities, while the chunk and the world no longer list them. What a listener changes on them is
+  saved. A chunk that a plugin asks for while others load has its entities at once.
 - **Plugins can use a chunk while it unloads.** In the chunk unload event the blocks, light and
   containers of the chunk are readable, and changes are saved with it, for Java, native and WASM
   plugins (`ChunkUnloadEvent`). Before, reading failed there. Reading also works in
