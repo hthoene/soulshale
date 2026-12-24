@@ -134,6 +134,7 @@ use crate::seeds::Seeds;
 use soulshale_gamedata::GameData;
 
 /// Adds a status effect to a mob or player, applied by `source`.
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub(crate) fn add_effect(
     data: Option<&GameData>,
     level: Option<&crate::state::Level>,

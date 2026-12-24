@@ -228,6 +228,7 @@ pub fn modifier_ids(ents: &Entities, id: EntityId, attribute: Attribute) -> Vec<
 
 /// The plugins' [`crate::hooks::EventKind::EntityAttributeChange`]: whether the change may
 /// happen. Without listeners one branch.
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 fn allowed(
     level: &crate::state::Level,
     ents: &Entities,

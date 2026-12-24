@@ -300,7 +300,7 @@ pub fn use_while_gliding(
     ) {
         if f.cancelled {
             ents.despawn_in(
-                env.level.into(),
+                env.level,
                 rocket,
                 crate::gameplay_actions::remove_cause::DISCARD,
             );

@@ -889,6 +889,7 @@ fn leashed_to_attachable_around(
 /// get tied to the knot, else (not sneaking) the knot's mobs go onto the player's lead
 /// (`BLOCK_ATTACH`, the tie sound). `Pass` when nothing changed; an emptied knot is discarded
 /// (`notifyLeasheeRemoved`).
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn knot_interact(
     level: &Level,
     ents: &mut Entities,

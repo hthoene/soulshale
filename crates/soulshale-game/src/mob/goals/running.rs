@@ -330,8 +330,7 @@ pub(crate) fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
             nav::move_to_entity(t, o.pos, 1, *speed);
             *love_time += 1;
             if *love_time >= reduced(60) && distance_sqr(t, o.pos) < 9.0 {
-                let id = t.id;
-                animal::breed(t.level, t.ents, t.env, id, p);
+                animal::breed(t.level, t.ents, t.env, t.id, p);
             }
         }
         Goal::Tempt { speed, player, .. } => {

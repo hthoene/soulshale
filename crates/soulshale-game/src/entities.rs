@@ -376,6 +376,7 @@ impl Entities {
     }
 
     /// Adds an item entity (`new ItemEntity`): a random yaw like Vanilla's constructor.
+    #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
     pub fn spawn_item<'a>(
         &mut self,
         level: impl Into<Option<&'a crate::state::Level>>,
@@ -428,8 +429,7 @@ impl Entities {
     /// [`Self::spawn_falling_block`] before it is announced as added to the world
     /// ([`crate::state::Level::added`]).
     pub fn make_falling_block(&mut self, new: NewEntity, data: FallingBlockData) -> EntityId {
-        let id = self.spawn_with(new, |kinds, id| kinds.falling_blocks.push(id, data));
-        id
+        self.spawn_with(new, |kinds, id| kinds.falling_blocks.push(id, data))
     }
 
     /// The falling block data of an entity.
@@ -696,8 +696,7 @@ impl Entities {
     /// [`Self::spawn_primed_tnt`] before it is announced as added to the world
     /// ([`crate::state::Level::added`]).
     pub fn make_primed_tnt(&mut self, new: NewEntity, data: PrimedTntData) -> EntityId {
-        let id = self.spawn_with(new, |kinds, id| kinds.primed_tnts.push(id, data));
-        id
+        self.spawn_with(new, |kinds, id| kinds.primed_tnts.push(id, data))
     }
 
     /// Adds an area effect cloud.
@@ -720,8 +719,7 @@ impl Entities {
         new: NewEntity,
         data: crate::effect::cloud::CloudData,
     ) -> EntityId {
-        let id = self.spawn_with(new, |kinds, id| kinds.clouds.push(id, data));
-        id
+        self.spawn_with(new, |kinds, id| kinds.clouds.push(id, data))
     }
 
     /// The area effect cloud data of an entity.
@@ -940,8 +938,7 @@ impl Entities {
     /// [`Self::spawn_experience_orb`] before it is announced as added to the world
     /// ([`crate::state::Level::added`]).
     pub fn make_experience_orb(&mut self, new: NewEntity, data: ExperienceOrbData) -> EntityId {
-        let id = self.spawn_with(new, |kinds, id| kinds.experience_orbs.push(id, data));
-        id
+        self.spawn_with(new, |kinds, id| kinds.experience_orbs.push(id, data))
     }
 
     /// The experience orb data of an entity.

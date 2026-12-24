@@ -146,21 +146,18 @@ impl Entities {
         {
             return false;
         }
-        match callbacks.entered(self, id) {
-            Some(pairing) => {
-                self.membership.pending.insert(
-                    id,
-                    Pending {
-                        pairing,
-                        sent: AtomicBool::new(false),
-                    },
-                );
-                true
-            }
-            None => {
-                self.membership.pending.remove(&id);
-                false
-            }
+        if let Some(pairing) = callbacks.entered(self, id) {
+            self.membership.pending.insert(
+                id,
+                Pending {
+                    pairing,
+                    sent: AtomicBool::new(false),
+                },
+            );
+            true
+        } else {
+            self.membership.pending.remove(&id);
+            false
         }
     }
 

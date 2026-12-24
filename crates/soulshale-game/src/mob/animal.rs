@@ -369,6 +369,7 @@ pub fn breeding_orb(
 /// about to make the child `child` (its UUID and kind, not added yet; none for an egg) for the player
 /// `breeder` (its UUID or 0): `None` when a plugin cancelled it, else the experience
 /// (`experience` or a handler's).
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn breed_event(
     hooks: &dyn crate::hooks::GameHooks,
     world: crate::hooks::HookWorld<'_>,

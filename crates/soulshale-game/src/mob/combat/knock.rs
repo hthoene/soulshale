@@ -67,6 +67,7 @@ pub(super) fn knockback_event(
 }
 
 /// `knockback(power, xd, zd)` of a mob, by the attacker `by`.
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn apply_knockback_by(
     data: Option<&soulshale_gamedata::GameData>,
     level: Option<&Level>,
