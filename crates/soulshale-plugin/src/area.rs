@@ -74,7 +74,7 @@
 //!         };
 //!         // The chunks must be loaded: here the world has them.
 //!         let _ = scheduler::run_on(Owner::World(world.0), 0, move |ctx| {
-//!             let mut area = ctx.world(world).copy_area(start.chunks(), AreaCopy::new())?;
+//!             let mut area = ctx.world(world.0).copy_area(start.chunks(), AreaCopy::new())?;
 //!             scheduler::run_async(move || {
 //!                 if let Ok(plan) = area.structure(start, 7, 0) {
 //!                     println!("{} blocks", plan.blocks.len());

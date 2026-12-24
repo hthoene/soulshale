@@ -367,7 +367,7 @@ interface! {
         /// [`status::INVALID_ARGUMENT`] for a flag or a chunk outside the world's coordinate
         /// limits, [`status::LIMIT`] beyond [`area_limits::MAX_STARTS`] or, where the starts need
         /// tables of their own, [`area_limits::MAX_SERVER_SEEDS`]. [`status::UNSUPPORTED`] in a
-        /// world without a built-in generator (flat, void and debug worlds, plugins' generators
+        /// world without a built-in generator (debug worlds, plugins' generators
         /// without built-in parts) and where the built-in parts ask a plugin's generator without
         /// [`crate::slots::generator_flag::AREAS`] for biomes or heights. Where it has the flag,
         /// [`status::WRONG_OWNER`] in a plugin callback, as `area_generate`.

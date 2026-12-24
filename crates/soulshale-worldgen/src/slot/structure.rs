@@ -124,7 +124,11 @@ impl LaidStructure {
 fn with_margin(min: ChunkPos, max: ChunkPos, there: impl Fn(ChunkPos) -> bool) -> ChunkRect {
     let more = |from: ChunkPos, dx: i32, dz: i32| {
         let next = |n: &i32| there(ChunkPos::new(from.x + n * dx, from.z + n * dz));
-        (1..=MARGIN).take_while(next).count() as u32
+        (1..=MARGIN)
+            .take_while(next)
+            .last()
+            .unwrap_or(0)
+            .unsigned_abs()
     };
     let (west, north) = (more(min, -1, 0), more(min, 0, -1));
     let (east, south) = (more(max, 1, 0), more(max, 0, 1));
