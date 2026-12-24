@@ -130,6 +130,7 @@ const event::VEHICLE_MOVE: u32 = 1030
 const event::VEHICLE_UPDATE: u32 = 1031
 const event::VEHICLE_BLOCK_COLLISION: u32 = 1032
 const event::VEHICLE_ENTITY_COLLISION: u32 = 1033
+const event::VEHICLE_STEER: u32 = 1034
 const event::BLOCK_BREAK: u32 = 1281
 const event::BLOCK_PLACE: u32 = 1282
 const event::BLOCK_DROP: u32 = 1283
@@ -266,6 +267,7 @@ const event::PERMISSIONS_CHANGED: u32 = 317
 const event::PLAYER_PICK_BLOCK: u32 = 318
 const event::PLAYER_PICK_ENTITY: u32 = 319
 const event::PLAYER_PICKUP_ATTEMPT: u32 = 328
+const event::PLAYERS_CARRIED: u32 = 329
 const event::ENTITIES_LOAD: u32 = 1816
 const event::ENTITIES_UNLOAD: u32 = 1817
 const event::SERVER_LIST_PING: u32 = 2566
@@ -755,6 +757,16 @@ struct PlayersMovedEvent size=40 align=8
   header: EventHeader @0
   world: WorldHandle @12
   moves: Items<PlayerMove> @24
+struct CarriedMove size=96 align=8
+  player: Uuid @0
+  vehicle: Uuid @16
+  root: Uuid @32
+  from: Vec3 @48
+  to: Vec3 @72
+struct PlayersCarriedEvent size=40 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  moves: Items<CarriedMove> @24
 struct PlayerMoveEvent size=120 align=8
   header: EventHeader @0
   player: Uuid @16
@@ -1853,6 +1865,13 @@ struct VehicleMoveEvent size=112 align=8
   vehicle: Uuid @16
   from: Location @32
   to: Location @72
+struct VehicleSteerEvent size=136 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  vehicle: Uuid @32
+  from: Location @48
+  to: Location @88
+  flags: u32 @128
 struct VehicleBlockEvent size=72 align=8
   header: EventHeader @0
   vehicle: Uuid @16

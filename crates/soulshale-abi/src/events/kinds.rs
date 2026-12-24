@@ -445,6 +445,16 @@ decl! {
             /// ([`VehicleCollisionEvent`](crate::events::VehicleCollisionEvent)); cancellable:
             /// neither happens.
             VEHICLE_ENTITY_COLLISION = 0x409,
+            /// Since 1.78. A player's client is about to move or turn the vehicle it steers: a
+            /// boat, a horse, a camel, a pig, a strider, a happy ghast and so on
+            /// ([`VehicleSteerEvent`](crate::events::VehicleSteerEvent)). After Vanilla's checks and
+            /// for the last step a client sent in a tick, so a protection plugin checks the way from
+            /// `from` to `to`, not only `to`. Rarely twice in a tick: a step whose packet waited
+            /// for another action of the player asks again, from where the vehicle is then.
+            /// Cancellable, as a step Vanilla refuses: the vehicle stays where it is (it may turn),
+            /// the client gets that place back, and the riders have not moved yet. Minecarts and
+            /// drifting boats move by themselves and are not asked (`VEHICLE_MOVE`).
+            VEHICLE_STEER = 0x40A,
             /// A player is about to break a block ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)); cancellable.
             BLOCK_BREAK = 0x501,
             /// A player is about to place a block ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)); cancellable.
@@ -899,6 +909,13 @@ decl! {
             /// either way, and one that can be taken after the handlers comes as
             /// `ENTITY_PICKUP_ITEM` in the next tick.
             PLAYER_PICKUP_ATTEMPT = 0x148,
+            /// Since 1.78. The players of a world whose vehicles carried them this tick, in one
+            /// list after the entities ticked
+            /// ([`PlayersCarriedEvent`](crate::events::PlayersCarriedEvent)): everybody who rode
+            /// at the start or the end of the tick, minecarts included, and is not where the
+            /// tick's packets left it (`PLAYERS_MOVED`). To refuse the steps of a steered vehicle,
+            /// use `VEHICLE_STEER`.
+            PLAYERS_CARRIED = 0x149,
             /// Since 1.30. The entities of a chunk were loaded; not again for a chunk that is asked
             /// for again before it was unloaded
             /// ([`ChunkEntitiesEvent`](crate::events::ChunkEntitiesEvent)).

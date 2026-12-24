@@ -241,8 +241,8 @@ pub struct ServerWorld {
     input_started: Option<soulshale_platform::time::Instant>,
     /// The short ticks left before the next whole one while the world is at rest ([`rest`]).
     rested_ticks: u8,
-    /// The players' positions before this tick's packets, for `PLAYERS_MOVED`.
-    moved_from: Option<Vec<(u128, [f64; 3])>>,
+    /// Where the players were earlier in this tick, for the plugins' lists of moves.
+    noted: riders::Noted,
     /// A `/soulshale profile` runs this tick.
     profiling: bool,
     /// What this world measured for the running or last profile, until the server takes it.
@@ -262,6 +262,7 @@ macro_rules! lap {
     };
 }
 
+mod riders;
 mod tick_phases;
 pub(crate) use tick_phases::republish;
 
@@ -431,7 +432,7 @@ impl ServerWorld {
             input_time: None,
             rested_ticks: 0,
             input_started: None,
-            moved_from: None,
+            noted: riders::Noted::default(),
             profiling: false,
             profile: None,
         }

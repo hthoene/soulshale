@@ -1186,6 +1186,9 @@ mod remote_menus;
 #[path = "extra_worlds_tests/shoot_bow.rs"]
 mod shoot_bow;
 
+#[path = "extra_worlds_tests/riders.rs"]
+mod riders;
+
 #[path = "extra_worlds_tests/crashes.rs"]
 mod crashes;
 

@@ -120,6 +120,41 @@ load.on::<event::PlayerInteract>().handle(|this, _ctx, e| {
 - For a left click (`LEFT_CLICK_BLOCK`), a refused item hits the block but does not dig it; a refused
   block is the same as a cancelled click.
 
+## Riders
+
+A riding player does not move by itself, so `PlayerMove` and `PlayersMoved` do not come for it. Two
+events do (events 1.78):
+
+| Event | When | Use it to |
+| --- | --- | --- |
+| `VehicleSteer` | before a vehicle takes a step its rider's client asks for | refuse the step |
+| `PlayersCarried` | once per world and tick, after the entities ticked | follow riders: regions entered, distances, maps |
+
+```rust
+load.on::<event::VehicleSteer>().handle(|this, _ctx, e| {
+    if !this.may_go(e.player(), e.from(), e.to()) {
+        e.cancel(); // the vehicle stays, and its riders on it
+    }
+    Ok(())
+})?;
+```
+
+- **Which vehicles are asked:** everything a client steers: boats, horses and their kin, camels, happy
+  ghasts, nautiluses, and pigs and striders while the rider holds the stick. Minecarts, drifting boats
+  and mobs that walk by themselves move on the server and cannot be refused; their riders are in
+  `PlayersCarried`, too.
+- **Check the way, not only the end.** The server keeps the last step a client sent in a tick, so `from`
+  and `to` can be several blocks apart. A client that stands still asks nothing. In rare cases a vehicle
+  is asked twice in a tick (the packet had to wait for another action of the player): each time for a new
+  step, from where the vehicle is then.
+- **Cancelled**, it is as if Vanilla refused the step: the client gets the old place back, and
+  the vehicle keeps only its turn, so a boat can turn round at a border. The client's packets on their
+  way ask again, from the same place.
+- `to` is read-only. To send a vehicle elsewhere, cancel the event and teleport it.
+- `PlayersCarried` lists who rode at the start or the end of the tick and is not where the tick's packets
+  left it: `from` goes on where the `to` of `PlayersMoved` ended. `vehicle` and `root` (the lowest one)
+  are nil for who got off in this tick. Who changed worlds is not in it.
+
 ## When a handler panics
 
 A handler that returns an error changes nothing: the error is logged and the event goes on, like an

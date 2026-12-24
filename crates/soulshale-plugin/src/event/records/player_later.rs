@@ -854,3 +854,45 @@ impl<'a> PickupAttemptEvent<'a> {
         self.raw.animation = value;
     }
 }
+
+///  Since 1.78. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
+///
+/// The record of [`PlayersCarried`](super::super::PlayersCarried).
+#[derive(Debug)]
+pub struct PlayersCarriedEvent<'a> {
+    raw: &'a mut abi::events::PlayersCarriedEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for PlayersCarriedEvent<'a> {
+    type Raw = abi::events::PlayersCarriedEvent;
+
+    fn wrap(raw: &'a mut abi::events::PlayersCarriedEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> PlayersCarriedEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::PlayersCarriedEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The riders.
+    pub fn moves(&self) -> &'a [abi::events::CarriedMove] {
+        self.lent.items(self.raw.moves)
+    }
+}
