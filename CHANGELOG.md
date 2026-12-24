@@ -743,6 +743,13 @@ version shows its section.
   it can be placed as a block, shot with its own speed and sound, dropped or kept, also with the
   entries of a data pack. Before, the dispenser looked only at the kind of the item. A spawn egg that
   cannot spawn its mob now makes the click of a failed dispenser.
+- **Players on Minecraft versions before 26.4 get the missing command suggestions.** The list
+  of structures at `/locate structure` was missing, and so were the values of `/place`, `/recipe`,
+  `/advancement` and, depending on the version, `/loot`, `/item`, `/team` colors and others. The
+  arguments after such a value, like the position in `/place structure`, are suggested too.
+- `/loot`, `/place feature`, `/place jigsaw`, `/item modify` and `/execute if predicate` suggest the
+  loot tables, features, pools, item modifiers and predicates of the server and its data packs, as in
+  Vanilla. Before, these lists were empty for every version.
 - **Items and levels are no longer lost or doubled when a player quits on the death screen** after a
   plugin changed what the player kept at an earlier death. The old choice stayed in the player's file
   and counted again. A parrot that flew off a player's shoulder no longer comes back with the next join.
