@@ -5,20 +5,41 @@ use std::sync::Arc;
 
 use soulshale_base::ChunkPos;
 use soulshale_base::hash::FxHashSet;
+use soulshale_worldgen::random::AnyPositional;
 
 use super::{SpawnTable, region_random_factory, spawn_for_chunk_generation};
 use crate::rules::Rule;
 use crate::state::Level;
-use crate::state::level::generation::GenerationSpawns;
+use crate::state::level::generation::{AnimalSpawner, GenerationSpawns};
+
+/// The spawn settings of a world's generated chunks.
+#[derive(Debug)]
+struct Packs {
+    table: Arc<SpawnTable>,
+    seed: i64,
+    /// The factory of `WorldGenRegion.getRandom()`.
+    region_random: AnyPositional,
+}
+
+impl AnimalSpawner for Packs {
+    fn spawn(&self, level: &mut Level, chunk: ChunkPos) {
+        let env = level.spawner_env.env;
+        let difficulty = level.values.difficulty();
+        let random = (self.seed, &self.region_random);
+        spawn_for_chunk_generation(level, &self.table, &env, chunk, random, difficulty);
+    }
+}
 
 impl GenerationSpawns {
     /// The spawns of a world of `seed`. `legacy_random`: its noise settings'
     /// `legacy_random_source`.
     pub fn new(table: Arc<SpawnTable>, seed: i64, legacy_random: bool) -> Self {
         GenerationSpawns {
-            table,
-            seed,
-            region_random: region_random_factory(seed, legacy_random),
+            spawner: Arc::new(Packs {
+                table,
+                seed,
+                region_random: region_random_factory(seed, legacy_random),
+            }),
             waiting: Vec::new(),
             due: FxHashSet::default(),
         }
@@ -72,8 +93,6 @@ fn spawn_due(level: &mut Level, chunk: ChunkPos) {
     if !spawns.due.remove(&chunk) || !level.values.rules.bool(Rule::SPAWN_MOBS) {
         return;
     }
-    let (table, seed, region) = (Arc::clone(&spawns.table), spawns.seed, spawns.region_random);
-    let env = level.spawner_env.env;
-    let difficulty = level.values.difficulty();
-    spawn_for_chunk_generation(level, &table, &env, chunk, (seed, &region), difficulty);
+    let spawner = Arc::clone(&spawns.spawner);
+    spawner.spawn(level, chunk);
 }

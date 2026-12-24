@@ -520,7 +520,7 @@ fn generation_animals_are_there_in_the_load_event() {
         animals(&level, None)
     };
     let later = run(None);
-    assert!(!later.is_empty());
+    assert_ne!(later, []);
     let seen = Arc::new(Seen(Mutex::default()));
     assert_eq!(run(Some(Arc::clone(&seen))), later);
     let mut seen = std::mem::take(&mut *seen.0.lock().expect("seen"));
