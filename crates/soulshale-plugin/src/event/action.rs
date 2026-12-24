@@ -508,7 +508,8 @@ impl EventKind for HangingPlace {
 /// `other` is set): the hanging entity `entity` is about to break for `cause`
 /// (`hanging_cause`), removed by `other` (nil for none). Cancellable: it stays.
 /// Since 1.75 also a cushion, for one that lightning strikes with the bolt as `other`
-/// and `DEFAULT`.
+/// and `DEFAULT`; `holder` is then the entity that hit it itself (the arrow, the
+/// lit TNT), where `other` is the one behind it (nil for none).
 ///
 /// Kind: `GAMEPLAY_ACTION`.
 #[derive(Debug)]
