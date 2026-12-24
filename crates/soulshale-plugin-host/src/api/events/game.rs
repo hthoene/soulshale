@@ -1217,7 +1217,13 @@ fn furnace(
             e.value = i64::from(r.experience);
         }
         k::INVENTORY_MOVE_ITEM => {
-            let item = conv.item(e.item);
+            let item = e.stack;
+            // `source`: the entity of the container that does not act (`value`: the source acts).
+            let (from_entity, to_entity) = if e.value != 0 {
+                (0, e.source)
+            } else {
+                (e.source, e.entity)
+            };
             let r = record!(
                 h,
                 c,
@@ -1229,12 +1235,14 @@ fn furnace(
                     minecart: player,
                     item,
                     pushed: u32::from(e.value != 0),
-                    entity: u(e.other)
+                    entity: u(e.other),
+                    from_entity: u(from_entity),
+                    to_entity: u(to_entity)
                 }
             );
-            // Only another stack counts: hoppers fire this too often to compare SNBT.
+            // Only another stack counts: hoppers fire this too often to compare stacks.
             if r.item != item {
-                e.item_out = Some(conv.snbt(r.item).unwrap_or_else(|| "{}".to_owned()));
+                e.stack_out = conv.copy(r.item);
             }
         }
         k::ENCHANT_ITEM => {

@@ -102,6 +102,13 @@ version shows its section.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
   and breaking a cushion, each item a copper golem moves, honeycomb from a dispenser, and TNT hit by
   a burning arrow without a shooter. Turtles, frogs and sniffers that mate fire the breed event.
+- **Hoppers cost less while a plugin watches item movements**, as most protection plugins do. A
+  hopper with nothing to move rests although a plugin listens, and the event no longer turns the
+  item into text and back. A move that finds no room is asked about once per transfer cooldown (8
+  ticks) as on Paper, not in every tick. Hoppers still move every item in the same tick as in
+  Vanilla.
+- **Plugins learn which cart or boat with a chest a hopper fills or empties**
+  (`INVENTORY_MOVE_ITEM`: `from_entity` and `to_entity`, plugin ABI `soulshale.events` 1.76).
 - TNT that another explosion would light stays where it is when a plugin cancels its event. Before,
   the block was gone without an explosion.
 - Plugin events name more: the stem of a melon or pumpkin that grows, the player who used a spawn
