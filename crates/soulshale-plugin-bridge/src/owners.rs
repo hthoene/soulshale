@@ -294,6 +294,27 @@ impl Owned for LevelView<'_> {
             || owns(self, self.handle(), subject)
     }
 
+    fn unreadable(&self) -> Option<&'static str> {
+        if self.level().is_err() {
+            return Some("the blocks");
+        }
+        let Ok(entities) = self.entities() else {
+            return Some("the entities");
+        };
+        let out = entities.store.ids().filter(|&id| {
+            entities.player_row(id).is_some() && entities.player(id).is_none()
+        });
+        for uuid in out.filter_map(|id| Some(entities.store.get(id)?.uuid())) {
+            if self.lent_attributes(uuid).is_none() {
+                return Some("the acting player");
+            }
+            if self.player_inventory(uuid).is_none() {
+                return Some("the acting player's inventory");
+            }
+        }
+        None
+    }
+
     fn may_lack(&self, subject: &Subject) -> bool {
         matches!(subject, Subject::Entity(_)) && self.entities().map_or(true, Entities::stand_in)
     }

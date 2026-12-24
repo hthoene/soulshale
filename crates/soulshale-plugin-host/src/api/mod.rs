@@ -305,6 +305,11 @@ pub trait Owned {
     fn owns_inventory_only(&self, _subject: &Subject) -> bool {
         false
     }
+    /// What a handler of an event with this view cannot read of its world and can on Paper: its
+    /// blocks, or a player whose own action runs. Every event of a world must lend both.
+    fn unreadable(&self) -> Option<&'static str> {
+        None
+    }
     /// The answer of a `[write]` function this world does not implement: `UNSUPPORTED`; a
     /// view that cannot write (a read-only view of a ticking world) answers `WRONG_OWNER`.
     fn missing_write(&self) -> Error {

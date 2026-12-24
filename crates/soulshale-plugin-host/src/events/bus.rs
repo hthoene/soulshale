@@ -612,6 +612,7 @@ impl Inner {
             Scope::Local(world) => world.as_deref_mut().map(|w| w.handle()),
             Scope::Global(_) => None,
         };
+        explore(kind, &scope);
         let mut conv = Conv::new(self, first.plugin, here);
         let mut handlers = |header: *mut abi::EventHeader| {
             // A handler of a nested dispatch must not see or end the outer one's take.
@@ -1012,6 +1013,22 @@ mod tests {
     fn every_kind_is_below_the_mask() {
         for r in soulshale_abi::meta::EVENT_RECORDS {
             assert!(r.kind < super::MASK_BITS, "kind {:#x}", r.kind);
+        }
+    }
+}
+
+fn explore(kind: u32, scope: &Scope<'_>) {
+    static SEEN: std::sync::Mutex<Vec<(u32, &str)>> = std::sync::Mutex::new(Vec::new());
+    let what = match scope {
+        Scope::Local(Some(world)) => world.unreadable(),
+        Scope::Local(None) => Some("no world"),
+        Scope::Global(_) => None,
+    };
+    if let Some(what) = what {
+        let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !seen.contains(&(kind, what)) {
+            seen.push((kind, what));
+            eprintln!("UNREADABLE {kind:#x} {what} {:?}\n{}", abi::meta::event_record(kind), std::backtrace::Backtrace::force_capture());
         }
     }
 }
