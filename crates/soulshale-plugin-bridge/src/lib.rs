@@ -435,7 +435,11 @@ pub trait ReadWorld {
 /// [`Level::plugin_writes`], so the lending site knows the world changed under its action.
 pub trait LevelWrite: ReadWorld + blocks::HeldStacks {
     /// A synchronous break with exclusive access to both participants.
-    fn break_as_player(&mut self, player: u128, pos: BlockPos) -> Result<bool, i32>;
+    fn break_as_player(
+        &mut self,
+        pos: BlockPos,
+        spec: &soulshale_abi::blocks::BlockActionSpec,
+    ) -> soulshale_plugin_host::api::Result<bool>;
     /// The level to change, counting a plugin write; `WRONG_OWNER` when it is not lent here.
     fn level_mut(&mut self) -> Result<&mut Level, i32>;
     /// [`Self::level_mut`] to write the slots of `container`.
@@ -445,8 +449,12 @@ pub trait LevelWrite: ReadWorld + blocks::HeldStacks {
 }
 
 impl LevelWrite for PluginWorld<'_> {
-    fn break_as_player(&mut self, player: u128, pos: BlockPos) -> Result<bool, i32> {
-        Ok(self.0.ports_mut()?.break_as_player(player, pos))
+    fn break_as_player(
+        &mut self,
+        pos: BlockPos,
+        spec: &soulshale_abi::blocks::BlockActionSpec,
+    ) -> soulshale_plugin_host::api::Result<bool> {
+        block_acts::break_as_player(self, pos, spec)
     }
 
     fn level_mut(&mut self) -> Result<&mut Level, i32> {
@@ -457,10 +465,12 @@ impl LevelWrite for PluginWorld<'_> {
 }
 
 impl LevelWrite for LevelView<'_> {
-    fn break_as_player(&mut self, player: u128, pos: BlockPos) -> Result<bool, i32> {
-        self.play_mut()
-            .and_then(|play| play.break_block(player, pos))
-            .ok_or(soulshale_abi::status::WRONG_OWNER)
+    fn break_as_player(
+        &mut self,
+        pos: BlockPos,
+        spec: &soulshale_abi::blocks::BlockActionSpec,
+    ) -> soulshale_plugin_host::api::Result<bool> {
+        block_acts::break_in_event(self, pos, spec)
     }
 
     fn level_mut(&mut self) -> Result<&mut Level, i32> {

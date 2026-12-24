@@ -32,6 +32,22 @@ decl! {
             /// Whether the whitelist is on (`add` switches it on, otherwise off).
             WHITELIST_ON = 4,
         }
+        /// Since 1.13. The settings [`Server::set_setting`] changes.
+        pub mod server_setting: u32 {
+            /// Whether the whitelist is on (`white-list`; 0 or 1).
+            WHITELIST = 0,
+            /// Whether commands that change the whitelist kick who is not on it
+            /// (`enforce-whitelist`; 0 or 1).
+            WHITELIST_ENFORCED = 1,
+            /// The minutes after which an idle player is kicked (`player-idle-timeout`; 0 or
+            /// less: never).
+            IDLE_TIMEOUT = 2,
+            /// How many players may be online (`max-players`; not negative).
+            MAX_PLAYERS = 3,
+            /// The game mode of players who join for the first time (a `game_mode`), saved with
+            /// the world and not in `server.properties`.
+            DEFAULT_GAME_MODE = 4,
+        }
     }
     structs {
         /// What `stats` reports.
@@ -127,14 +143,16 @@ output_by_pointer!(ServerResources);
 
 interface! {
     /// The server as a whole.
-    pub interface Server = "soulshale.server" (1, 12), export soulshale_server {
+    pub interface Server = "soulshale.server" (1, 13), export soulshale_server {
         /// Tick statistics and player counts.
         fn stats(plugin: PluginId) -> ServerStats [global];
         /// Replaces the server list's message of the day.
         fn set_motd(plugin: PluginId, motd: Text) [global];
         /// Sends a system message to every player and the log.
         fn broadcast(plugin: PluginId, message: Text) [global];
-        /// Adds an entry to an access list (non-zero `add`) or removes it.
+        /// Adds an entry to an access list (non-zero `add`) or removes it, as the commands do:
+        /// banned players are kicked, with `enforce-whitelist` also those who are not
+        /// whitelisted any more.
         fn access_set(plugin: PluginId, entry: In<AccessEntry>, add: Bool) [global];
         /// Whether a player (or address) is on an access list (0 or 1).
         fn access_get(plugin: PluginId, list: u32, player: Uuid, name: Str) -> Bool [global];
@@ -239,6 +257,18 @@ interface! {
         /// a second later; until then they are -1. Also in `load` (servers up to
         /// 0.1.0-beta.38: [`status::WRONG_PHASE`] there).
         fn resources(plugin: PluginId) -> ServerResources [global];
+        /// Since 1.13. Changes a setting ([`server_setting`]) for good (`server.properties`) and
+        /// nothing else, as Bukkit's setters do: unlike the commands and
+        /// [`Server::set_whitelist_enforced`] it kicks nobody, changes no player's game mode,
+        /// tells no operator and fires no event. [`status::INVALID_ARGUMENT`] for an unknown
+        /// setting or a value it cannot have.
+        fn set_setting(plugin: PluginId, setting: u32, value: i32) [global];
+        /// Since 1.13. As [`Server::access_set`], but only the list changes: nobody is kicked
+        /// for a ban or for not being whitelisted any more, and `WHITELIST_TOGGLE` does not fire.
+        fn access_write(plugin: PluginId, entry: In<AccessEntry>, add: Bool) [global];
+        /// Since 1.13. Reads `whitelist.json` again. Unlike `/whitelist reload` it kicks nobody,
+        /// tells no operator and leaves `ops.json` alone.
+        fn reload_whitelist(plugin: PluginId) [global];
     }
 }
 

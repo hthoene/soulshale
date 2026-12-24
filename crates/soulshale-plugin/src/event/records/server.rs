@@ -608,3 +608,39 @@ impl<'a> HandlersEvent<'a> {
         self.lent.str(self.raw.name)
     }
 }
+
+///  `WHITELIST_TOGGLE`. Since 1.74.
+///
+/// The record of [`WhitelistToggle`](super::super::WhitelistToggle).
+#[derive(Debug)]
+pub struct WhitelistToggleEvent<'a> {
+    raw: &'a mut abi::events::WhitelistToggleEvent,
+}
+
+impl<'a> Event<'a> for WhitelistToggleEvent<'a> {
+    type Raw = abi::events::WhitelistToggleEvent;
+
+    fn wrap(raw: &'a mut abi::events::WhitelistToggleEvent, _lent: crate::event::Lent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> WhitelistToggleEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::WhitelistToggleEvent {
+        self.raw
+    }
+
+    ///  Whether the whitelist turns on.
+    pub fn on(&self) -> bool {
+        self.raw.on != 0
+    }
+}

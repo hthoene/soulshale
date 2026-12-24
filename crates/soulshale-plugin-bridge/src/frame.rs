@@ -138,6 +138,16 @@ pub trait PluginFrame: CommandFrame {
     /// does not run.
     fn queue_global(&self, task: GlobalTask) -> bool;
 
+    /// Breaks a loaded block with a player of `level`, the whole level of `dimension`; whether
+    /// it broke.
+    fn break_as_player(
+        &self,
+        level: &mut Level,
+        dimension: &str,
+        player: u128,
+        pos: soulshale_base::BlockPos,
+    ) -> bool;
+
     // --- The network edge ---
 
     /// The open connections by number, once the network runs.
@@ -303,9 +313,6 @@ pub trait PluginLevel: LevelPorts {
 /// A world as its owner lends it to a plugin call, implemented by the server's world: the
 /// world's game state ([`WorldPorts`]) plus what only plugins need.
 pub trait PluginPorts: WorldPorts + PluginLevel {
-    /// Break a loaded block with this world's player, returning the removal result.
-    fn break_as_player(&mut self, player: u128, pos: soulshale_base::BlockPos) -> bool;
-
     /// The chunk tickets plugins hold in this world.
     fn plugin_tickets(&mut self) -> &mut crate::PluginTickets;
 

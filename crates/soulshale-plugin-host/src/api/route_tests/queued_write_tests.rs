@@ -120,6 +120,39 @@ fn a_write_over_a_slot_that_waits_is_queued_behind() {
     assert!(set_slot(1, true));
 }
 
+/// An attack where the view cannot make it waits for the world; an action that answers with what
+/// it did is refused.
+#[test]
+fn an_attack_waits_where_the_view_cannot_make_it() {
+    use soulshale_abi::entities::{ActionSpec, entity_action};
+    let (_host, plugin, _server) = host_with(Server::default());
+    for (action, waits) in [
+        (entity_action::PLAYER_ATTACK, true),
+        (entity_action::PLAYER_SLEEP, false),
+    ] {
+        let behind = WriteBehind::new(Arc::new(AtomicBool::new(false)));
+        let mut step = Step {
+            handle: OTHER,
+            behind: &behind,
+        };
+        let mut ctx = CallCtx::new(Some(&mut step), &plugin);
+        let spec = ActionSpec {
+            size: abi::size_of::<ActionSpec>(),
+            action,
+            arg: 0,
+            target: Uuid::from_u128(2),
+            pos: BlockPos { x: 0, y: 0, z: 0 },
+            data: abi::Str::EMPTY,
+        };
+        let Subject::Entity(player) = player_in(OTHER.index) else {
+            panic!("a player");
+        };
+        let answer = api::entities::act_or_queue(ctx.as_raw(), player, &spec);
+        assert_eq!(answer.is_ok_and(|v| v.i == 1), waits);
+        assert_eq!(behind.is_pending(), waits);
+    }
+}
+
 /// A slot of a player and one of a chest, each with what it holds (a stack's handle names its item).
 /// Only the whole world writes the chest.
 struct TwoSlots<'a> {

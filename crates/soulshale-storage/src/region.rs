@@ -166,7 +166,7 @@ impl RegionFile {
             if len != 0 {
                 return Err(invalid(format!("{}: truncated region header", region.name)));
             }
-            if !writable {
+            if !create {
                 return Ok(Some(region));
             }
             // New: start with an empty header (Vanilla pads the same way).
@@ -243,6 +243,30 @@ impl RegionFile {
     /// Whether a chunk is stored, without reading it.
     pub fn contains(&self, pos: ChunkPos) -> bool {
         self.offsets[slot(pos)] != 0
+    }
+
+    /// Whether any chunk is stored.
+    pub(crate) fn holds_any(&self) -> bool {
+        self.offsets.iter().any(|&offset| offset != 0)
+    }
+
+    /// Whether the header is lost: the file is empty, or there is data that no entry points to.
+    pub(crate) fn headless(&self) -> io::Result<bool> {
+        let len = self.file.metadata()?.len();
+        Ok(!self.holds_any() && (len == 0 || len > (HEADER_SECTORS * SECTOR) as u64))
+    }
+
+    /// Fails if a chunk without an entry was stored once: its save time is still
+    /// there. Deleting a chunk ([`RegionFile::delete`]) clears it.
+    pub(crate) fn confirm_missing(&self, pos: ChunkPos) -> io::Result<()> {
+        let lost = if self.contains(pos) {
+            "is stored in"
+        } else if self.timestamps[slot(pos)] != 0 {
+            "has a save time but no data in"
+        } else {
+            return Ok(());
+        };
+        Err(invalid(format!("the terrain {lost} {}", self.name)))
     }
 
     /// Reads the raw data of a chunk: its compression and the compressed bytes.
@@ -457,10 +481,16 @@ impl RegionFile {
     }
 
     /// Points the header entry of `index` to `offset`; the old sectors wait for the next sync.
+    /// A removed chunk has no save time, unlike one whose entry was damaged
+    /// ([`RegionFile::confirm_missing`]).
     fn set_entry(&mut self, index: usize, offset: u32) -> io::Result<()> {
-        let now = soulshale_platform::time::wall()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as u32);
+        let now = if offset == 0 {
+            0
+        } else {
+            soulshale_platform::time::wall()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs() as u32)
+        };
         if self.ordered {
             self.header_dirty = true;
         } else {
