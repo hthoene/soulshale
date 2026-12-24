@@ -5,6 +5,7 @@
 use soulshale_abi::events::kick_cause;
 use soulshale_abi::server::{AccessEntry, access_list, server_setting};
 use soulshale_plugin::{Event, Load, Plugin, event, raw};
+use soulshale_plugin_host::api::ServerGlobal;
 
 use super::*;
 
@@ -78,6 +79,7 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
     };
     let kicked = format!("kick 2 {}", kick_cause::WHITELIST);
     let set = raw::server::set_setting;
+    let (services, caller) = (server.services(), Caller::server());
 
     set(server_setting::WHITELIST_ENFORCED, 1).unwrap();
     set(server_setting::WHITELIST, 1).unwrap();
@@ -90,8 +92,7 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
         (true, access_list::BAN),
         (false, access_list::BAN),
     ] {
-        // SAFETY: the record borrows literals.
-        unsafe { raw::server::access_write(&entry_of(list, 2, "Bob"), add) }.unwrap();
+        ServerGlobal::access_write(&services, &caller, &entry_of(list, 2, "Bob"), add).unwrap();
     }
     raw::server::reload_whitelist().unwrap();
     check(&mut server, "the lists alone", &[]);
@@ -106,8 +107,13 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
         "/whitelist on",
         &["toggle true was false", &kicked],
     );
-    // SAFETY: the record borrows literals.
-    unsafe { raw::server::access_set(&entry_of(access_list::WHITELIST_ON, 0, ""), true) }.unwrap();
+    ServerGlobal::access_set(
+        &services,
+        &caller,
+        &entry_of(access_list::WHITELIST_ON, 0, ""),
+        true,
+    )
+    .unwrap();
     check(
         &mut server,
         "access_set",
