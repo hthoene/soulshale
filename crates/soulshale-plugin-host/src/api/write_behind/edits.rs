@@ -126,7 +126,7 @@ pub fn seen_of_removed_modifier(
     Ok(seen_of_edit(entity, edit))
 }
 
-fn read_nbt(nbt: &[u8]) -> Result<Compound> {
+pub(super) fn read_nbt(nbt: &[u8]) -> Result<Compound> {
     let mut input = nbt;
     let mut budget = Budget::input(nbt.len());
     soulshale_nbt::read::read_named(&mut input, &mut budget)
@@ -203,12 +203,58 @@ fn changes_data(overlay: &Overlay, entity: u128) -> bool {
     !overlay.edits.get(entity).is_empty() || overlay.of_entity(entity).next().is_some()
 }
 
-/// Puts the value a queued property, velocity or place write sets where the entity saves it.
+/// The key under which an entity saves the stack of its equipment slot `slot`; `None` for any
+/// other slot.
+pub(super) fn equipment(slot: &str) -> Option<&'static str> {
+    Some(match slot {
+        "weapon.mainhand" => "mainhand",
+        "weapon.offhand" => "offhand",
+        "armor.head" => "head",
+        "armor.chest" => "chest",
+        "armor.legs" => "legs",
+        "armor.feet" => "feet",
+        "armor.body" => "body",
+        "saddle" => "saddle",
+        _ => return None,
+    })
+}
+
+/// Puts a stack a queued write sets where the entity saves its equipment.
+fn set_equipment(data: &mut Compound, slot: &str, stack: &super::keep::KeptStack) {
+    // A player saves what it holds in its inventory.
+    let Some(key) =
+        equipment(slot).filter(|key| *key != "mainhand" || data.get("SelectedItemSlot").is_none())
+    else {
+        return;
+    };
+    let Ok(stack) = stack.saved() else {
+        return;
+    };
+    if !matches!(data.get("equipment"), Some(Tag::Compound(_))) {
+        data.insert("equipment", Compound::new());
+    }
+    let Some(Tag::Compound(saved)) = data.get_mut("equipment") else {
+        return;
+    };
+    match stack {
+        Some(stack) => saved.insert(key, stack),
+        None => {
+            saved.remove(key);
+        }
+    }
+    if saved.is_empty() {
+        data.remove("equipment");
+    }
+}
+
+/// Puts the value a queued property, velocity, place or equipment write sets where the entity
+/// saves it.
 fn set_value(data: &mut Compound, aspect: &Aspect, seen: &Seen) {
     match (aspect, seen) {
         (Aspect::Prop(_, p), Seen::Value(kept)) => {
             set_property(data, *p, &super::keep::Keep::lend(kept));
         }
+        (Aspect::Slot(_, slot), Seen::Stack(stack)) => set_equipment(data, slot, stack),
         (Aspect::Velocity(_), Seen::Vec3(v)) => data.insert("Motion", doubles(*v)),
         (Aspect::Location(_), Seen::Location(l)) => {
             data.insert("Pos", doubles(l.pos));

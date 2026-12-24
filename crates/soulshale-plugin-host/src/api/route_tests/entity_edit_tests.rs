@@ -11,6 +11,14 @@ use crate::api::{EntitiesRead, keys};
 
 const MOB: Uuid = Uuid::from_u128(7);
 
+/// The data of every stack of the test server.
+pub(super) fn helmet() -> Vec<u8> {
+    let mut out = Vec::new();
+    let stack = Compound::new().with("id", "minecraft:iron_helmet");
+    soulshale_nbt::write::write_named("", &stack, &mut out).expect("NBT");
+    out
+}
+
 /// A view that has a mob named "Old", of 20 health, with a modifier `t:old` of 1 and the data
 /// `t:kept` and `t:gone`, and makes no write.
 struct Mob<'a>(&'a WriteBehind);
@@ -135,6 +143,28 @@ fn a_name_and_data_read_back_before_they_apply() {
         let none = edits::entity_name(mob, MOB).expect("changed");
         assert!(!none.expect_err("no name").may_lack_subject());
         assert!(data(mob).get("CustomName").is_none());
+    });
+}
+
+#[test]
+fn equipment_shows_in_the_data_before_it_applies() {
+    in_a_call(|mob| {
+        let args = CallArgs::new(Arc::new(Server::default()));
+        let set = |slot: &str, stack: abi::ItemStack| {
+            let stack = args.stack(stack).expect("a stack");
+            let aspect = Aspect::Slot(MOB.to_u128(), slot.to_owned());
+            wait(mob, vec![(aspect, Seen::Stack(stack))]).expect("queued");
+        };
+        set("armor.head", 5);
+        let read = data(mob);
+        let Some(Tag::Compound(equipment)) = read.get("equipment") else {
+            panic!("no equipment: {read:?}");
+        };
+        let head = equipment.get("head").and_then(Tag::as_compound);
+        let id = head.and_then(|h| h.get("id")).and_then(Tag::as_str);
+        assert_eq!(id, Some("minecraft:iron_helmet"));
+        set("armor.head", abi::item_stack::EMPTY);
+        assert!(data(mob).get("equipment").is_none());
     });
 }
 
