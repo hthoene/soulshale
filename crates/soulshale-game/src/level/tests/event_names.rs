@@ -301,7 +301,7 @@ fn turtles_ask_before_they_carry_an_egg() {
             if cancelled { cancel } else { |e| e.value = 5 },
         );
         level.set_hooks(hooks.clone());
-        let orbs = with_mob_env(&mut level, |level, ents, env, cx| {
+        with_mob_env(&mut level, |level, ents, env, cx| {
             let mut t = crate::mob::Tick {
                 level,
                 ents,
@@ -310,18 +310,15 @@ fn turtles_ask_before_they_carry_an_egg() {
                 id: turtles[0],
             };
             crate::mob::fam::wildlife::turtle::breed(&mut t, turtles[1]);
-            let orb = |e: &crate::output::Effect| match e {
-                crate::output::Effect::Experience { amount, cause, .. } => {
-                    Some((*amount, cause.reason))
-                }
-                _ => None,
-            };
-            t.env.out.iter().filter_map(orb).collect::<Vec<_>>()
         });
         let e = &hooks.seen()[0];
         assert_eq!((e.entity, e.other, e.source), (0, 1, 2));
         let breed = crate::hooks::codes::xp_orb_reason::BREED;
         let expected = if cancelled { vec![] } else { vec![(5, breed)] };
+        let ents = &level.entities;
+        let orbs: Vec<_> = (ents.all_orbs())
+            .map(|(id, orb)| (orb.value, ents.orb_cause(id).unwrap().reason))
+            .collect();
         assert_eq!(orbs, expected);
         for id in turtles {
             assert_eq!(level.entities.mob(id).unwrap().in_love, 0);

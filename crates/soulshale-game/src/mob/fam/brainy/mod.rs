@@ -809,12 +809,12 @@ impl FamilyHooks for Hooks {
         parent: &MobData,
         partner: &MobData,
         child: &mut MobData,
-        random: &mut LegacyRandom,
+        random: &mut crate::mob::fam::BreedRandom<'_>,
     ) {
         match parent.kind {
             Kind::Hoglin => child.persistent = true,
-            Kind::Goat => goat::breed_offspring(parent, partner, child, random),
-            Kind::Axolotl => axolotl::breed_offspring(parent, partner, child, random),
+            Kind::Goat => goat::breed_offspring(parent, partner, child, random.level),
+            Kind::Axolotl => axolotl::breed_offspring(parent, partner, child, random.parent),
             _ => {}
         }
     }

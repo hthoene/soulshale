@@ -6,8 +6,8 @@ use super::super::{Tick, animal, boss, common, fam, kinds, nav, tame};
 use super::{
     Goal, MeleeKind, TargetState, bottom_center, can_attack, default_random_pos, distance_sqr,
     fluid_jump_threshold, is_creative_or_spectator, land_random_pos, nearest_player,
-    nearest_player_with, other_pos, random_float, random_int, reduced, set_target, tempting_player,
-    test_player, walk_target_value, within_melee_range,
+    nearest_player_to_look_at, nearest_player_with, other_pos, random_float, random_int, reduced,
+    set_target, tempting_player, test_player, walk_target_value, within_melee_range,
 };
 use crate::rules::Rule;
 use crate::state::damage::tag;
@@ -34,7 +34,7 @@ pub(crate) fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             return false;
         }
         if look_at.is_none() {
-            *look_at = nearest_player(t, false, f64::from(*distance), true);
+            *look_at = nearest_player_to_look_at(t, *distance);
         }
         return fam::companion::panda::can_perform(t) && look_at.is_some();
     }
@@ -95,7 +95,7 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             if t.target().is_some() {
                 *look_at = t.target();
             }
-            *look_at = nearest_player(t, false, f64::from(*distance), true);
+            *look_at = nearest_player_to_look_at(t, *distance);
             look_at.is_some()
         }
         Goal::RandomLook { .. } => random_float(t) < 0.02,
