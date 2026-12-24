@@ -139,12 +139,77 @@ fn chained_tnt_names_the_exploding_entity() {
     let hooks = On::new(EventKind::TntPrime, cancel);
     level.set_hooks(hooks.clone());
     let center = POS.offset(3, 0, 0);
-    crate::block::tnt::was_exploded(&mut level, POS, None, Some(tnt), center);
-    crate::block::tnt::was_exploded(&mut level, POS, None, None, center);
+    assert!(!crate::block::tnt::may_explode(
+        &level,
+        POS,
+        None,
+        Some(tnt),
+        center
+    ));
+    assert!(!crate::block::tnt::may_explode(
+        &level, POS, None, None, center
+    ));
     let seen = hooks.seen();
     assert_eq!((seen[0].entity, seen[0].other, seen[0].flags), (1, 1, 0));
     assert_eq!((seen[1].entity, seen[1].other, seen[1].flags), (0, 0, 1));
     assert_eq!(seen[1].from.pos, [7.0, -60.0, 4.0]);
+}
+
+/// The TNT is still there while plugins are asked, and stays when they say no.
+#[test]
+fn an_explosion_asks_before_it_takes_the_tnt() {
+    let nothing: fn(&mut Event) = |_| {};
+    for (change, stays) in [(nothing, false), (cancel, true)] {
+        let mut level = flat_level();
+        let block = ids::TNT.default_state();
+        level.set_block(POS, block, crate::level::update::CLIENTS);
+        let hooks = On::new(EventKind::TntPrime, change);
+        level.set_hooks(hooks.clone());
+        let destroy = crate::level::explosion::BlockInteraction::Destroy;
+        let style = crate::level::explosion::ExplosionStyle::default();
+        level.explode_with(
+            None,
+            None,
+            AT + Vec3::new(1.5, 0.0, 0.0),
+            2.0,
+            destroy,
+            style,
+        );
+        assert_eq!(hooks.seen().len(), 1);
+        let mut lit = 0;
+        let all = soulshale_base::Aabb::new(-50.0, -64.0, -50.0, 50.0, 0.0, 50.0);
+        level.entities.store.for_each_non_player_in(&all, |id| {
+            lit += usize::from(level.entities.primed_tnt(id).is_some());
+        });
+        assert_eq!(
+            (level.block(POS) == block, lit),
+            (stays, usize::from(!stays))
+        );
+    }
+}
+
+/// A cushion rests on what is below it only, west and north of the origin too.
+#[test]
+fn a_cushion_does_not_rest_on_the_block_beside() {
+    use crate::decoration::cushion::would_survive_at;
+    let mut level = flat_level();
+    let stone = ids::STONE.default_state();
+    for (x, z) in [(4, 4), (-1, -1), (-10, -10), (4, -10)] {
+        let at = Vec3::new(f64::from(x) + 0.5, -50.0, f64::from(z) + 0.5);
+        let on = soulshale_world::entity::Dimensions::of(soulshale_data::entity::ids::CUSHION)
+            .bounding_box(at);
+        let below = BlockPos::new(x, -51, z);
+        for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            level.set_block(
+                below.offset(dx, 0, dz),
+                stone,
+                crate::level::update::CLIENTS,
+            );
+        }
+        assert!(!would_survive_at(&level, &on), "{x} {z}");
+        level.set_block(below, stone, crate::level::update::CLIENTS);
+        assert!(would_survive_at(&level, &on), "{x} {z}");
+    }
 }
 
 #[test]
