@@ -24,6 +24,9 @@ version shows its section.
   blocks around them) stay connected. A connection that is behind gets the changed chunks again as
   a whole, at the pace its client takes them. The same holds for thousands of signs or other block
   data changed at once, and a sign the player is writing on stays open meanwhile.
+- **No more black patches after very large building changes.** Players who watched one, or arrived
+  while its light was still being computed, saw dark patches on blocks built there afterwards until
+  they rejoined. Now they see the same light as someone who joins later.
 - Very large building changes need far less memory until their light is computed: about 70 MiB
   instead of 250 MiB for 16.8 million blocks.
 - Chunks from a Paper world at the edge of the area players visited keep their stored light until it

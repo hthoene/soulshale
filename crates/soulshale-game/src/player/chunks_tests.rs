@@ -239,6 +239,21 @@ fn a_chunk_goes_out_whole_until_light_and_predictions_are_settled() {
     player.changes_broadcast(|_| false);
     assert!(!player.needs_light(beside));
 
+    // Light that is not final: the rest follows, around the chunk only with its blocks.
+    player.note_unlit(at, false);
+    assert!(player.needs_light(at) && !player.needs_light(beside));
+    player.note_unlit(at, true);
+    for _ in 0..100 {
+        player.changes_broadcast(|_| true);
+    }
+    assert!(player.needs_light(beside) && !player.needs_light(far));
+    player.changes_broadcast(|_| false);
+    assert!(player.needs_light(beside), "the client may lag");
+    for _ in 0..40 {
+        player.changes_broadcast(|_| false);
+    }
+    assert!(!player.needs_light(at));
+
     // The client predicted before it had the batch: the chunk goes out again. Not for a player
     // far away, and not once the batch is confirmed.
     player.changes_acknowledged(Some(far));

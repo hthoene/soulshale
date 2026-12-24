@@ -357,6 +357,9 @@ pub(super) struct ChunkSystem {
     /// The chunks whose changes the light updates in flight handle (none: no update in
     /// flight). Light updates do not count against the job budget of loading and generation.
     pub(super) relighting: FxHashSet<ChunkPos>,
+    /// The chunks whose changes light updates handled since the world last took its light
+    /// changes: their light may not be broadcast yet.
+    pub(super) just_relit: FxHashSet<ChunkPos>,
     /// The light updates in flight. More than one only while a large backlog waits, and then no
     /// two of them read or write the same chunk ([`Self::start_relights`]); every other update
     /// starts when the one before is applied, so it reads the light that one left.
@@ -421,6 +424,7 @@ impl ChunkSystem {
             promote_now: FxHashSet::default(),
             unload_candidates: FxHashSet::default(),
             relighting: FxHashSet::default(),
+            just_relit: FxHashSet::default(),
             relight_jobs: Vec::new(),
             light_waited: false,
             light_parts: false,

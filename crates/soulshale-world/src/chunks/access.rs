@@ -8,6 +8,13 @@
 use super::*;
 use soulshale_base::SectionPos;
 use soulshale_chunk::SectionWrite;
+use soulshale_chunk::light::unkept_layers;
+use soulshale_chunk::packet::SectionMask;
+
+/// The 3 x 3 chunks around `pos`.
+fn around(pos: ChunkPos) -> impl Iterator<Item = ChunkPos> {
+    (-1..=1).flat_map(move |dz| (-1..=1).map(move |dx| ChunkPos::new(pos.x + dx, pos.z + dz)))
+}
 
 impl Chunks {
     /// A full chunk.
@@ -388,6 +395,11 @@ impl Chunks {
     /// Full chunks whose light changed since the last call (for light update packets).
     pub fn take_light_changes(&mut self, out: &mut Vec<(ChunkPos, LightChange)>) {
         out.extend(self.light_changes.drain());
+        if let Some(system) = &mut self.system
+            && !system.just_relit.is_empty()
+        {
+            system.just_relit.clear();
+        }
     }
 
     /// The [`LightChange::stamp`] of a chunk's light change not taken yet, 0 without one: a
@@ -404,6 +416,46 @@ impl Chunks {
         self.system
             .as_ref()
             .is_some_and(|system| system.relight_reaches(pos, &self.relight))
+    }
+
+    /// Whether the blocks of the chunk at `pos` changed and their light is still to be computed
+    /// or applied.
+    pub fn light_queued(&self, pos: ChunkPos) -> bool {
+        self.relight.contains(pos)
+            || self
+                .system
+                .as_ref()
+                .is_some_and(|system| system.relighting.contains(&pos))
+    }
+
+    /// Whether light updates of the chunk at `pos` or of a chunk next to it may still come for
+    /// the blocks they have now: the light is still to be computed, or was not taken yet
+    /// ([`Self::take_light_changes`]).
+    pub fn light_to_come(&self, pos: ChunkPos) -> bool {
+        self.relight_reaches(pos)
+            || self.system.as_ref().is_some_and(|system| {
+                !system.just_relit.is_empty()
+                    && around(pos).any(|at| system.just_relit.contains(&at))
+            })
+    }
+
+    /// The light layers of a full chunk that belong to blocks that are gone, while the light of
+    /// the change is still to come: the blocks of the 3 x 3 chunks as they are now do not keep
+    /// them ([`unkept_layers`]). A client that has the blocks keeps no light there either; it
+    /// would store the old levels and use them once something is built there. None where a
+    /// neighbour is not full.
+    pub fn stale_layers(&self, pos: ChunkPos) -> SectionMask {
+        if !self.relight_reaches(pos) {
+            return SectionMask::default();
+        }
+        let Some(chunk) = self.chunk(pos) else {
+            return SectionMask::default();
+        };
+        let area = std::iter::once(pos).chain(around(pos).filter(|&at| at != pos));
+        unkept_layers(
+            chunk.chunk.light(),
+            area.map(|at| self.chunk(at).map(|c| &c.chunk)),
+        )
     }
 
     /// Recomputes the light around changed chunks now and applies the results that are done:
