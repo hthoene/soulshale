@@ -55,8 +55,10 @@
 
 use std::marker::PhantomData;
 
-use soulshale_abi::chunks::{ChunkData, ChunkSection as Record, batch_flag};
-use soulshale_abi::{self as abi, ByteSink, Bytes, ItemsMut};
+use soulshale_abi::chunks::{
+    ChunkData, ChunkSection as Record, SectionMask as MaskRecord, batch_flag, block_update_flag,
+};
+use soulshale_abi::{self as abi, ByteSink, Bytes, Items, ItemsMut};
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::nbt::{Compound, Nbt};
@@ -560,6 +562,77 @@ impl<'a> IntoIterator for &'a mut ChunkSections {
     }
 }
 
+/// Marked blocks of one 16×16×16 section, for [`WorldMut::update_blocks`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SectionMask {
+    y: i32,
+    blocks: [u64; SECTION_BLOCKS / 64],
+}
+
+impl SectionMask {
+    /// No block of the section with this Y (block Y >> 4).
+    pub const fn new(y: i32) -> SectionMask {
+        SectionMask {
+            y,
+            blocks: [0; SECTION_BLOCKS / 64],
+        }
+    }
+
+    /// Every block of the section with this Y.
+    pub const fn full(y: i32) -> SectionMask {
+        SectionMask {
+            y,
+            blocks: [u64::MAX; SECTION_BLOCKS / 64],
+        }
+    }
+
+    /// Its section Y.
+    pub const fn y(&self) -> i32 {
+        self.y
+    }
+
+    /// Marks the block at an index ([`ChunkSection::index`]); one outside the section is ignored.
+    pub fn insert(&mut self, index: usize) {
+        if let Some(word) = self.blocks.get_mut(index >> 6) {
+            *word |= 1 << (index & 63);
+        }
+    }
+
+    /// Whether the block at an index is marked.
+    pub fn contains(&self, index: usize) -> bool {
+        let word = self.blocks.get(index >> 6);
+        word.is_some_and(|word| word & (1 << (index & 63)) != 0)
+    }
+
+    /// The bits: bit `i & 63` of word `i >> 6` for the block at index `i`.
+    pub fn words_mut(&mut self) -> &mut [u64; SECTION_BLOCKS / 64] {
+        &mut self.blocks
+    }
+}
+
+/// What [`WorldMut::update_blocks`] runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockUpdates {
+    /// Every marked block takes its shape from its neighbours: fences and walls connect, water
+    /// and sand start to move, what cannot stay breaks and drops its items.
+    Shapes,
+    /// Every marked block and its six neighbours get a neighbour update: redstone, pistons and
+    /// rails without support react.
+    Neighbors,
+    /// [`BlockUpdates::Shapes`] for all blocks of the call, then [`BlockUpdates::Neighbors`].
+    Both,
+}
+
+impl BlockUpdates {
+    const fn flags(self) -> u32 {
+        match self {
+            BlockUpdates::Shapes => block_update_flag::SHAPES,
+            BlockUpdates::Neighbors => block_update_flag::NEIGHBORS,
+            BlockUpdates::Both => block_update_flag::SHAPES | block_update_flag::NEIGHBORS,
+        }
+    }
+}
+
 /// A record of no section.
 const EMPTY: Record = Record {
     size: abi::size_of::<Record>(),
@@ -653,6 +726,48 @@ impl WorldMut<'_> {
             // SAFETY: `ChunkSections` built the record from buffers it lends for the call.
             unsafe { raw::chunks::write(self.ctx, self.world, data) }
         })
+    }
+
+    /// Runs the game's updates for blocks of a chunk that are already there, for example after
+    /// [`WorldMut::write_chunk`] without [`ChunkWrite::updates`] (`soulshale.chunks` 1.9). How many
+    /// marked blocks changed their own shape or broke; what their updates changed in turn, and
+    /// what [`BlockUpdates::Neighbors`] changed, is not counted.
+    ///
+    /// The sections run in the given order, their blocks by y, z and x. For several chunks call it
+    /// with [`BlockUpdates::Shapes`] for all of them first, then with [`BlockUpdates::Neighbors`].
+    /// It is not a placement: rails do not reconnect, and a marked observer pulses.
+    ///
+    /// The updates fire their usual events, no event lists them all, so an undo cannot cover what
+    /// they set off. A fence that connects fires only `BLOCK_PHYSICS`, after the change and without
+    /// a player: ask the protection plugins before, for the marked blocks and one block around.
+    ///
+    /// Updates can run on into further chunks and load them: hold the 3×3 chunks around
+    /// ([`World::hold_chunk`]). Where it may be called is as for [`WorldMut::write_chunk`].
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::NotLoaded`] when the chunk, or one beside it that a marked block touches, is
+    /// not loaded, [`ErrorCode::Limit`] for more than
+    /// [`MAX_UPDATE_BLOCKS`](abi::chunks::chunk_limits::MAX_UPDATE_BLOCKS) marked blocks,
+    /// [`ErrorCode::InvalidArgument`] for a section named twice or outside the world's height.
+    /// Nothing runs then.
+    pub fn update_blocks(
+        &self,
+        x: i32,
+        z: i32,
+        sections: &[SectionMask],
+        updates: BlockUpdates,
+    ) -> Result<u64> {
+        let records: Vec<MaskRecord> = sections
+            .iter()
+            .map(|section| MaskRecord {
+                size: abi::size_of::<MaskRecord>(),
+                y: section.y,
+                blocks: Items::new(&section.blocks),
+            })
+            .collect();
+        // SAFETY: the records borrow the masks of `sections`, which outlive the call.
+        unsafe { raw::chunks::update_blocks(self.ctx, self.world, x, z, &records, updates.flags()) }
     }
 }
 
