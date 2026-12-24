@@ -1,0 +1,192 @@
+//! What a plugin reads of an entity right after it wrote to it, while the writes still wait: its
+//! name, data, attributes, modifiers and the keys of its persistent data.
+
+use soulshale_abi::entities::{AttributeModifier, AttributeValue, attribute_op, prop};
+use soulshale_abi::{Key, Str, Uuid};
+use soulshale_nbt::{Compound, Tag};
+
+use super::*;
+use crate::api::write_behind::{Aspect, Seen, edits, overlay};
+use crate::api::{EntitiesRead, keys};
+
+const MOB: Uuid = Uuid::from_u128(7);
+
+/// A view that has a mob named "Old", of 20 health, with a modifier `t:old` of 1 and the data
+/// `t:kept` and `t:gone`, and makes no write.
+struct Mob<'a>(&'a WriteBehind);
+
+impl Owned for Mob<'_> {
+    fn handle(&self) -> WorldHandle {
+        WORLD
+    }
+
+    fn owns(&self, subject: &Subject) -> bool {
+        matches!(subject, Subject::Entity(e) if e.to_u128() == MOB.to_u128())
+    }
+
+    fn write_behind(&self) -> Option<&WriteBehind> {
+        Some(self.0)
+    }
+}
+
+impl EntitiesRead for Mob<'_> {
+    fn name(&self, _: Uuid) -> Result<String> {
+        Ok("\"Old\"".to_owned())
+    }
+
+    fn nbt_bytes(&self, _: Uuid) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        let data = Compound::new()
+            .with("CustomName", "Old")
+            .with("Health", 20.0f32);
+        soulshale_nbt::write::write_named("", &data, &mut out).expect("NBT");
+        Ok(out)
+    }
+
+    fn attribute(&self, _: Uuid, _: Key) -> Result<AttributeValue> {
+        Ok(AttributeValue {
+            base: 20.0,
+            value: 21.0,
+        })
+    }
+
+    fn modifiers(&self, _: Uuid, _: Key, out: &mut dyn FnMut(&AttributeModifier)) -> Result<()> {
+        out(&modifier("t:old", 1.0));
+        Ok(())
+    }
+
+    fn data(&self, _: Uuid, _: &str, out: &mut dyn FnMut(&abi::DataValue)) -> Result<()> {
+        out(&abi::DataValue {
+            kind: abi::data_type::BYTE,
+            bytes: abi::Bytes::new(&[1]),
+        });
+        Ok(())
+    }
+
+    fn data_keys(&self, _: Uuid, out: &mut dyn FnMut(&Str)) -> Result<()> {
+        out(&Str::new("t:kept"));
+        out(&Str::new("t:gone"));
+        Ok(())
+    }
+}
+
+no_functions_but_entity_reads!(Mob<'_>);
+
+fn modifier(id: &str, amount: f64) -> AttributeModifier {
+    AttributeModifier {
+        id: Str::new(id),
+        amount,
+        operation: attribute_op::ADD_VALUE,
+    }
+}
+
+/// Runs `body` on the mob as a plugin's call.
+fn in_a_call(body: impl Fn(&Mob<'_>)) {
+    let (_host, plugin, _server) = host_with(Server::default());
+    let behind = WriteBehind::new(Arc::new(AtomicBool::new(false)));
+    crate::context::calling_from_thread(&plugin, |_| body(&Mob(&behind)));
+}
+
+fn wait(mob: &Mob<'_>, seen: Vec<(Aspect, Seen)>) -> Result<()> {
+    let write: QueuedWrite = Box::new(|_| Ok(()));
+    mob.0
+        .queue(mob, Subject::Entity(MOB), "", (None, seen, write))
+}
+
+fn data(mob: &Mob<'_>) -> Compound {
+    let bytes = edits::entity_nbt_bytes(mob, MOB)
+        .expect("changed")
+        .expect("NBT");
+    let mut budget = soulshale_nbt::Budget::input(bytes.len());
+    soulshale_nbt::read::read_named(&mut bytes.as_slice(), &mut budget).expect("NBT")
+}
+
+#[test]
+fn a_name_and_data_read_back_before_they_apply() {
+    in_a_call(|mob| {
+        assert!(edits::entity_name(mob, MOB).is_none(), "nothing waits");
+        wait(mob, edits::seen_of_name(MOB, &crate::Text::Plain("New"))).expect("queued");
+        assert_eq!(
+            edits::entity_name(mob, MOB).and_then(Result::ok).as_deref(),
+            Some("\"New\"")
+        );
+        let health = abi::Value {
+            tag: abi::value_tag::FLOAT,
+            i: 0,
+            f: 5.0,
+            v: abi::Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            uuid: Uuid::NIL,
+            key: abi::key::NONE,
+            text: Str::new(""),
+        };
+        wait(mob, overlay::seen_of_set(MOB, prop::HEALTH, &health)).expect("queued");
+        let tags = edits::seen_of_merge(MOB, "{Tags:[\"a\"]}").expect("SNBT");
+        wait(mob, tags).expect("queued");
+        // A plugin that writes back what it reads now keeps all three.
+        let read = data(mob);
+        assert_eq!(read.get("CustomName").and_then(Tag::as_str), Some("New"));
+        assert_eq!(read.get("Health"), Some(&Tag::Float(5.0)));
+        assert!(matches!(read.get("Tags"), Some(Tag::List(l)) if l.0.len() == 1));
+        wait(mob, edits::seen_of_name(MOB, &crate::Text::Plain(""))).expect("queued");
+        let none = edits::entity_name(mob, MOB).expect("changed");
+        assert!(!none.expect_err("no name").may_lack_subject());
+        assert!(data(mob).get("CustomName").is_none());
+    });
+}
+
+#[test]
+fn attributes_read_back_and_a_modifier_is_added_once() {
+    in_a_call(|mob| {
+        let args = CallArgs::new(Arc::new(Server::default()));
+        let health = keys::intern("minecraft:max_health").expect("key");
+        let add = |id: &str| {
+            let seen = edits::seen_of_modifier(MOB, health, &modifier(id, 4.0), &args);
+            wait(mob, seen.expect("a modifier")).map_err(|e| e.code)
+        };
+        wait(
+            mob,
+            edits::seen_of_edit(MOB, edits::EntityEdit::Base(health, 30.0)),
+        )
+        .expect("queued");
+        assert_eq!(add("t:new"), Ok(()));
+        let read = || {
+            let read = edits::entity_attribute(mob, MOB, health);
+            let read = read.expect("changed").expect("attribute");
+            (read.base, read.value)
+        };
+        assert_eq!(read(), (30.0, 35.0));
+        for id in ["t:new", "t:old"] {
+            assert_eq!(add(id), Err(status::INVALID_ARGUMENT), "{id}");
+        }
+        let gone = edits::seen_of_removed_modifier(MOB, health, "t:old").expect("an id");
+        wait(mob, gone).expect("queued");
+        assert_eq!(read(), (30.0, 34.0));
+        assert_eq!(add("t:old"), Ok(()));
+    });
+}
+
+#[test]
+fn removed_and_added_data_keys_are_listed_at_once() {
+    in_a_call(|mob| {
+        let aspect = |key: &str| Aspect::Data(MOB.to_u128(), key.to_owned());
+        wait(mob, vec![(aspect("t:gone"), Seen::Data(None))]).expect("queued");
+        let mut listed = Vec::new();
+        overlay::data_keys(
+            mob,
+            Subject::Entity(MOB),
+            &mut |out| EntitiesRead::data_keys(mob, MOB, out),
+            &mut |key| {
+                // SAFETY: lent for the call.
+                listed.push(unsafe { api::record_str(*key) }.expect("key").to_owned());
+            },
+        )
+        .expect("keys");
+        assert_eq!(listed, ["t:kept"]);
+        let gone = overlay::data(mob, Subject::Entity(MOB), &aspect("t:gone"), &mut |_| {});
+        assert!(!gone.expect("changed").expect_err("gone").may_lack_subject());
+    });
+}

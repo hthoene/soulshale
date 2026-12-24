@@ -617,6 +617,27 @@ impl PlayerAdvancements {
         }
     }
 
+    /// Whether `inventory_changed` of the slots that differ between `before` and `after`, the
+    /// inventory of `ctx`, would award a criterion.
+    pub fn would_award(
+        &self,
+        game_data: Option<&soulshale_gamedata::GameData>,
+        ctx: &TriggerContext<'_>,
+        before: &PlayerInventory,
+        after: &PlayerInventory,
+    ) -> bool {
+        if !self.listens(TriggerKind::INVENTORY_CHANGED) {
+            return false;
+        }
+        let changed = slots(before)
+            .zip(slots(after))
+            .filter(|(old, new)| !crate::item::matches(old, new));
+        { changed }.any(|(_, new)| {
+            let event = Event::InventoryChanged(new.clone());
+            !self.matched(game_data, &event, ctx).is_empty()
+        })
+    }
+
     /// Whether events wait for [`process`](Self::process), also those after a completion.
     pub fn has_events(&self) -> bool {
         !self.events.is_empty() || !self.paused.is_empty()

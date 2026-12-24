@@ -144,6 +144,12 @@ impl Owned for PluginWorld<'_> {
         owns(self, self.handle(), subject)
     }
 
+    fn attribute_value(&self, attribute: soulshale_abi::Key, value: f64) -> f64 {
+        soulshale_plugin_host::api::keys::name(attribute)
+            .and_then(|name| crate::entity_props::attribute_named(name).ok())
+            .map_or(value, |a| a.sanitize(value))
+    }
+
     fn may_lack(&self, subject: &Subject) -> bool {
         matches!(subject, Subject::Entity(_)) && self.0.entities().stand_in()
     }
