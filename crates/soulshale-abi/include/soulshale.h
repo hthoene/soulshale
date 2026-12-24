@@ -7447,9 +7447,10 @@ struct SoulPortalCreateEvent {
      */
     SoulItems_BlockState states;
     /**
-     * Since 1.76. Which portal, one of `portal_kind`: `NETHER`, or
+     * Since 1.77. Which portal, one of `portal_kind`: `NETHER`, or
      * `END` for the exit portal of the End. Without this field (the header's size does not
-     * cover it) it is a nether portal.
+     * cover it) it is a nether portal. `END` reaches only a plugin that asked for
+     * `soulshale.events` 1.77 or newer (`PORTAL_CREATE`).
      */
     uint32_t kind;
 };
@@ -14221,7 +14222,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 76
+#define SOUL_EVENTS_MINOR 77
 struct SoulEvents {
     uint32_t size;
     uint16_t major;

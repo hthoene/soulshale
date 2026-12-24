@@ -42,6 +42,11 @@ version shows its section.
   Vanilla.
 - **Plugins learn which cart or boat with a chest a hopper fills or empties**
   (`INVENTORY_MOVE_ITEM`: `from_entity` and `to_entity`, plugin ABI `soulshale.events` 1.76).
+- **Plugins can keep the exit portal of the End away.** `PORTAL_CREATE` now also asks before the
+  dragon fight places it: when the End is first entered, when the dragon dies, and when its respawn
+  starts or is broken off. The new field `kind` tells it from a nether portal. Only plugins built
+  for `soulshale.events` 1.77 or newer are asked, so one that refuses nether portals does not take
+  the way out of the End away by mistake.
 - TNT that another explosion would light stays where it is when a plugin cancels its event. Before,
   the block was gone without an explosion.
 - Plugin events name more: the stem of a melon or pumpkin that grows, the player who used a spawn
@@ -419,10 +424,6 @@ The complete list follows.
   egg, the conduit behind its effect, the burning entity that empties a cauldron, and the
   block that is there after a fire or after leaves decay. A placed painting, item frame, boat or
   armor stand is no longer found by searches while its event still runs.
-- **Plugins can keep the exit portal of the End away.** `PORTAL_CREATE` now also asks before the
-  dragon fight places it: when the End is first entered, when the dragon dies, and when its respawn
-  starts or is broken off. The new field `kind` tells it from a nether portal
-  (`soulshale.events` 1.76).
 - **Chunk generators of plugins:**
   - The biomes of a generator's biome step are kept when the plugin also writes the terrain, with
     Vanilla's uneven borders. This also holds for Java plugins with a `BiomeProvider`.

@@ -178,9 +178,10 @@ decl! {
             pub blocks: Items<BlockPos>,
             /// Since 1.39. The state each of [`Self::blocks`] gets.
             pub states: Items<BlockState>,
-            /// Since 1.76. Which portal, one of [`portal_kind`](super::portal_kind): `NETHER`, or
+            /// Since 1.77. Which portal, one of [`portal_kind`](super::portal_kind): `NETHER`, or
             /// `END` for the exit portal of the End. Without this field (the header's size does not
-            /// cover it) it is a nether portal.
+            /// cover it) it is a nether portal. `END` reaches only a plugin that asked for
+            /// `soulshale.events` 1.77 or newer ([`PORTAL_CREATE`](super::event::PORTAL_CREATE)).
             pub kind: u32,
         }
         /// `WORLD_INIT`, `WORLD_LOAD` and `WORLD_UNLOAD`.

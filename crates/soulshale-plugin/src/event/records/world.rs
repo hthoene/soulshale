@@ -262,9 +262,10 @@ impl<'a> PortalCreateEvent<'a> {
         self.lent.items(self.raw.states)
     }
 
-    ///  Since 1.76. Which portal, one of `portal_kind`: `NETHER`, or
+    ///  Since 1.77. Which portal, one of `portal_kind`: `NETHER`, or
     ///  `END` for the exit portal of the End. Without this field (the header's size does not
-    ///  cover it) it is a nether portal.
+    ///  cover it) it is a nether portal. `END` reaches only a plugin that asked for
+    ///  `soulshale.events` 1.77 or newer (`PORTAL_CREATE`).
     pub fn kind(&self) -> u32 {
         self.raw.kind
     }
