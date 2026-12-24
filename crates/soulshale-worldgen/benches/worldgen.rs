@@ -427,10 +427,10 @@ fn structures(c: &mut Bench) {
         let lay_out = || live.lay_out(structure, middle, "").unwrap();
         group.bench_function(format!("{structure}/start"), |b| b.iter(lay_out));
         group.bench_function(format!("{structure}/place"), |b| {
-            b.iter_batched(
-                || lay_out().start.downcast::<LaidStructure>().unwrap(),
-                |laid| laid.place(1, 0, &|pos| area.chunk(pos)).unwrap(),
-                BatchSize::LargeInput,
+            b.iter_batched_ref(
+                || lay_out().start.downcast::<LaidStructure>().ok(),
+                |laid| laid.take().unwrap().place(1, 0, &|pos| area.chunk(pos)),
+                BatchSize::SmallInput,
             );
         });
     }
