@@ -724,6 +724,9 @@ mod unload_writes;
 #[path = "extra_worlds_tests/world_uids.rs"]
 mod world_uids;
 
+#[path = "extra_worlds_tests/many_worlds.rs"]
+mod many_worlds;
+
 #[path = "extra_worlds_tests/kills.rs"]
 mod kills;
 

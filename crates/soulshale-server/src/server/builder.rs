@@ -1422,6 +1422,7 @@ impl Server {
             factory: parts.factory,
             extra_locks: soulshale_base::hash::FxHashMap::default(),
             preparing: soulshale_base::hash::FxHashMap::default(),
+            preparations: world_prep::Preparations::default(),
             world_gen: parts.world_gen,
             backup: None,
             io: parts.io,

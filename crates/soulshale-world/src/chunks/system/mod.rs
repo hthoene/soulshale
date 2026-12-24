@@ -797,6 +797,15 @@ impl ChunkSystem {
         })
     }
 
+    /// The chunks that wait for their unload go at tick `at` ([`super::Chunks::unload_early`]).
+    pub(super) fn unload_early(&mut self, at: u64) {
+        for pos in &self.unload_candidates {
+            if let Some(holder) = self.protos.get_mut(pos) {
+                holder.unload_at = holder.unload_at.map(|due| due.min(at));
+            }
+        }
+    }
+
     /// The [`RelightQueue::since`] of the first change whose light update reaches the chunk at
     /// `pos` ([`Self::relight_reaches`]).
     pub(super) fn relight_since(&self, pos: ChunkPos, queue: &RelightQueue) -> Option<u64> {

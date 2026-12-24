@@ -145,7 +145,7 @@ mod turn;
 use handler::Kept;
 pub(crate) use open::Gate;
 use open::OpenWorld;
-pub use open::{Back, away, back, nested, withdraw};
+pub use open::{Back, away, back, nested, opens_worlds, withdraw};
 use turn::{Point, Rests, TURN};
 
 /// The state of a world's slot shared by its owner and its callers.
