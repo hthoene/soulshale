@@ -127,19 +127,15 @@ impl Areas {
         });
         let result = laid.and_then(|(layout, laid)| {
             let mut table = self.lock();
-            match table.starts.get_mut(&handle) {
-                Some(start) => {
-                    start.state = State::Ready(laid);
-                    Ok((handle, layout))
-                }
-                None => {
-                    drop(table);
-                    drop(laid);
-                    Err(Error::not_found(
-                        "the world was unloaded or the plugin disabled",
-                    ))
-                }
+            if let Some(start) = table.starts.get_mut(&handle) {
+                start.state = State::Ready(laid);
+                return Ok((handle, layout));
             }
+            drop(table);
+            drop(laid);
+            Err(Error::not_found(
+                "the world was unloaded or the plugin disabled",
+            ))
         });
         if result.is_err() {
             self.freed(handle, world.index, &*source);

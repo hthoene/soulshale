@@ -254,6 +254,27 @@ fn end_structures_equal_the_command() {
     on_a_thread(|| check("the_end"));
 }
 
+/// Flat and void worlds have the built-in generator too.
+#[test]
+fn flat_and_void_structures_equal_the_command() {
+    on_a_thread(|| {
+        for (name, structures) in [
+            (
+                "flat",
+                &["village_plains", "desert_pyramid", "trial_chambers"][..],
+            ),
+            ("void", &["trial_chambers"]),
+        ] {
+            let dimension = Dimension::new(name, &PACKS, SIDE);
+            for structure in structures {
+                let (start, layout) = starts(&dimension, structure).next().expect("starts");
+                let failed = differences(&dimension, structure, start, layout);
+                assert!(failed.is_empty(), "{name}: {failed:#?}");
+            }
+        }
+    });
+}
+
 /// Without ground a structure is placed the same `OFFSET` blocks higher. A monument stays below the
 /// sea level, to which its water goes: above it is dry and lacks what only replaces water. Settling ones take no offset. Where the position of a block is
 /// the seed of its damage (`minecraft:rule`, `block_rot`) or of a dried ghast, others are drawn.

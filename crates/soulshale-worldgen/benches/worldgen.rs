@@ -28,7 +28,7 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use microbench::{BatchSize, Bench, bench_group, bench_main};
 use serde_json::json;
@@ -420,13 +420,21 @@ fn plans(c: &mut Bench) {
 
 fn structures(c: &mut Bench) {
     let mut group = c.benchmark_group("structure");
-    let live = live(&packs());
-    let (area, _) = generate_area(&live, 0);
+    // Built by the first benchmark the filter lets through.
+    let world = LazyLock::new(|| {
+        let live = live(&packs());
+        let (area, _) = generate_area(&live, 0);
+        (live, area)
+    });
     let middle = ChunkPos::new(8, 8);
     for structure in ["village_plains", "trial_chambers", "mansion"] {
-        let lay_out = || live.lay_out(structure, middle, "").unwrap();
-        group.bench_function(format!("{structure}/start"), |b| b.iter(lay_out));
+        let lay_out = || world.0.lay_out(structure, middle, "").unwrap();
+        group.bench_function(format!("{structure}/start"), |b| {
+            LazyLock::force(&world);
+            b.iter(lay_out);
+        });
         group.bench_function(format!("{structure}/place"), |b| {
+            let area = &world.1;
             b.iter_batched_ref(
                 || lay_out().start.downcast::<LaidStructure>().ok(),
                 |laid| laid.take().unwrap().place(1, 0, &|pos| area.chunk(pos)),

@@ -444,7 +444,7 @@ use soulshale_plugin::area::AreaCopy;
 let start = world.structure_start("minecraft:village_plains", (chunk_x, chunk_z))?;
 let (bounds, chunks) = (start.bounds(), start.chunks());
 // In a callback on the world, with those chunks loaded.
-let mut area = ctx.world(world).copy_area(chunks, AreaCopy::new())?;
+let mut area = ctx.world(world.0).copy_area(chunks, AreaCopy::new())?;
 // On the other thread again.
 let plan = area.structure(start, seed, 0)?;
 ```
@@ -472,8 +472,8 @@ let plan = area.structure(start, seed, 0)?;
 - **Large ones:** a copy has at most 400 chunks, which every structure of the game fits into; one of a
   data pack may not (`Limit`). `area.place_structure` gives no lists: `area.read_chunk` and
   `area.entities` then have the result, which is quicker for a mansion.
-- **Worlds:** those with a built-in generator. Flat, void and debug worlds and plugins' generators
-  without built-in parts answer `Unsupported`. Where a plugin's generator gives the biomes or heights,
+- **Worlds:** those with a built-in generator, also flat and void ones. Debug worlds and plugins'
+  generators without built-in parts answer `Unsupported`. Where a plugin's generator gives the biomes or heights,
   it takes part if it allows [areas](plugins-providers.md), and then only on a thread of your own.
 - **Place a plan once,** as a feature's: every write gives new loot, new villagers and another elytra.
   To undo one, remove the entities it spawned too; what players took from its chests stays with them.

@@ -8,12 +8,16 @@ use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::Section;
 use soulshale_chunk::slots::{Apart, ChunkGenerator, ProtoChunk as Stored, WorldInfo};
 use soulshale_data::block::{BlockId, BlockState};
+use soulshale_data::names;
 use soulshale_datapack::LoadedPacks;
 use soulshale_nbt::Tag;
 use soulshale_world::area::ChunkArea;
 use soulshale_worldgen::feature::region::FarBlocks;
 use soulshale_worldgen::slot::{FeaturePlan, FeaturePlanner, FeatureRequest, PlanError};
-use soulshale_worldgen::{DimensionSpec, ProtoChunk, TerrainGenerator, VanillaChunkGenerator};
+use soulshale_worldgen::template::StructureTemplateManager;
+use soulshale_worldgen::{
+    DimensionSpec, FlatSettings, ProtoChunk, TerrainGenerator, VanillaChunkGenerator,
+};
 
 /// The seed of the dimensions.
 pub const SEED: i64 = 372;
@@ -26,7 +30,8 @@ pub struct Dimension {
 }
 
 impl Dimension {
-    /// Of `side` chunks along each side, for `overworld`, `the_nether` or `the_end`.
+    /// Of `side` chunks along each side, for `overworld`, `the_nether`, `the_end`, or `flat` and
+    /// `void` as the server builds them.
     pub fn new(name: &str, packs: &Arc<LoadedPacks>, side: i32) -> Self {
         Self::around(name, packs, ChunkPos::new(0, 0), side)
     }
@@ -35,7 +40,7 @@ impl Dimension {
     pub fn around(name: &str, packs: &Arc<LoadedPacks>, center: ChunkPos, side: i32) -> Self {
         let preset = |p: &str| json!({"type": "minecraft:multi_noise", "preset": p});
         let (noise_settings, source, min_y, height) = match name {
-            "overworld" => (
+            "overworld" | "flat" | "void" => (
                 "minecraft:overworld",
                 preset("minecraft:overworld"),
                 -64,
@@ -54,9 +59,17 @@ impl Dimension {
             biome_source: &source,
             min_y,
             height,
-            has_sky_light: name == "overworld",
+            has_sky_light: min_y < 0,
         };
-        let terrain = TerrainGenerator::new(packs, spec, SEED).expect("generator");
+        let terrain = match name {
+            "flat" => flat(packs, &FlatSettings::classic()),
+            "void" => {
+                let biome = names::worldgen::biome::THE_VOID;
+                let json = json!({"layers": [], "biome": biome, "structure_overrides": []});
+                flat(packs, &FlatSettings::from_json(&json).expect("settings"))
+            }
+            _ => TerrainGenerator::new(packs, spec, SEED).expect("generator"),
+        };
         let biomes = terrain.biomes();
         let info = WorldInfo {
             dimension: format!("minecraft:{name}"),
@@ -64,7 +77,7 @@ impl Dimension {
             min_y,
             height: height.cast_unsigned(),
             seed: SEED,
-            has_sky_light: name == "overworld",
+            has_sky_light: min_y < 0,
             default_biome: biomes.id_of("minecraft:plains").expect("plains"),
             biomes: biomes.all().iter().map(|b| b.name.clone()).collect(),
             air: 0,
@@ -120,6 +133,12 @@ impl Dimension {
             *self.area.chunk_mut(pos).expect("in the area") = chunk;
         }
     }
+}
+
+fn flat(packs: &LoadedPacks, settings: &FlatSettings) -> TerrainGenerator {
+    let templates = Arc::new(StructureTemplateManager::new(packs));
+    TerrainGenerator::flat_with_templates(packs, settings, -64, 384, true, SEED, templates)
+        .expect("generator")
 }
 
 impl FarBlocks for Dimension {

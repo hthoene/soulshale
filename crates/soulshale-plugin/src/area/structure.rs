@@ -87,7 +87,7 @@ impl World {
     /// [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) for a structure the data packs do not
     /// have. [`ErrorCode::Other`](crate::ErrorCode::Other) when it cannot start in this chunk; try
     /// another one. [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) in a world without
-    /// a built-in generator, such as a flat or void one, and where a plugin's generator gives
+    /// a built-in generator, such as a debug world, and where a plugin's generator gives
     /// biomes or heights without allowing it
     /// ([`Generator::areas`](crate::slots::Generator::areas)); with such a one
     /// [`ErrorCode::WrongOwner`](crate::ErrorCode::WrongOwner) in a callback, as for
@@ -134,6 +134,7 @@ impl Area {
     /// [`ErrorCode::WrongPhase`](crate::ErrorCode::WrongPhase) before the area is finished.
     /// [`ErrorCode::Other`](crate::ErrorCode::Other) when the structure reads beyond the area.
     /// [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) when the world was unloaded.
+    #[expect(clippy::needless_pass_by_value, reason = "a start is placed once")]
     pub fn structure(
         &mut self,
         start: StructureStart,
@@ -163,6 +164,7 @@ impl Area {
     /// # Errors
     ///
     /// As [`Self::structure`].
+    #[expect(clippy::needless_pass_by_value, reason = "a start is placed once")]
     pub fn place_structure(
         &mut self,
         start: StructureStart,
