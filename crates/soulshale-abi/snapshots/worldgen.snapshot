@@ -14,6 +14,7 @@ const area_limits::MAX_SERVER_CHUNKS: u32 = 4096
 const area_limits::MAX_SERVER_SEEDS: u32 = 2
 const area_limits::MAX_MILLIS: u32 = 1000
 const area_limits::MAX_COPY: u32 = 400
+const area_limits::MAX_COPY_BLOCK_ENTITIES: u32 = 4096
 const area_update::MARK: u32 = 0
 const area_update::BLOCK_TICK: u32 = 1
 const area_update::FLUID_TICK: u32 = 2

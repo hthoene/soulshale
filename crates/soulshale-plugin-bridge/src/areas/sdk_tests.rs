@@ -7,10 +7,10 @@ use std::sync::Arc;
 use soulshale_data::block::ids;
 use soulshale_game::level::update;
 use soulshale_plugin::area::{Area, AreaChunks, AreaCopy, Feature, Placement};
-use soulshale_plugin::chunk::{ChunkRead, ChunkSection, ChunkSections};
+use soulshale_plugin::chunk::{ChunkRead, ChunkSection, ChunkSections, ChunkWrite};
 use soulshale_plugin::nbt::Nbt;
 use soulshale_plugin::prelude::{ConcurrentPlugin, Load, Owner, Result};
-use soulshale_plugin::{BlockPos, Concurrent, Ctx, ErrorCode, scheduler};
+use soulshale_plugin::{BlockPos, BlockState, Concurrent, Ctx, ErrorCode, scheduler};
 use soulshale_plugin_host::{NoWorlds, PluginHost};
 use soulshale_worldgen::biome::BiomeRegistry;
 use soulshale_worldgen::slot::{FeaturePlanner, PlannerWorld};
@@ -41,12 +41,13 @@ impl ConcurrentPlugin for Planner {
     fn enable(&self, _: &Ctx<'_>) -> Result<()> {
         scheduler::run_on(Owner::World(WORLD), 0, |ctx| {
             type Check = fn(&Ctx<'_>) -> Result<()>;
-            let checks: [(&str, Check); 5] = [
+            let checks: [(&str, Check); 6] = [
                 ("contents", contents),
                 ("apart", apart),
                 ("next to a chest", next_to_a_chest),
                 ("trees and mobs", trees_and_mobs),
                 ("refusals", refusals),
+                ("many chests", many_chests),
             ];
             for (name, check) in checks {
                 check(ctx).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -109,7 +110,7 @@ fn apart(ctx: &Ctx<'_>) -> Result<()> {
     let mut edit = ChunkSections::new();
     let section = edit.section(6);
     section.fill(state(ids::STONE));
-    world.write_chunk(0, 0, &mut edit, soulshale_plugin::chunk::ChunkWrite::new())?;
+    world.write_chunk(0, 0, &mut edit, ChunkWrite::new())?;
     area.read_chunk(0, 0, [6], ChunkRead::new(), &mut buf)?;
     assert_eq!(
         block(&mut buf, 105),
@@ -117,7 +118,7 @@ fn apart(ctx: &Ctx<'_>) -> Result<()> {
         "still as copied"
     );
     section_of_air(&mut edit);
-    world.write_chunk(0, 0, &mut edit, soulshale_plugin::chunk::ChunkWrite::new())?;
+    world.write_chunk(0, 0, &mut edit, ChunkWrite::new())?;
     Ok(())
 }
 
@@ -241,6 +242,33 @@ fn refusals(ctx: &Ctx<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Only the block entities a copy takes along are limited.
+fn many_chests(ctx: &Ctx<'_>) -> Result<()> {
+    let world = ctx.world(WORLD);
+    let mut edit = ChunkSections::new();
+    let mut fill = |block: BlockState| {
+        edit.clear();
+        edit.section(6).fill(block);
+        world
+            .write_chunk(1, 1, &mut edit, ChunkWrite::new())
+            .map(drop)
+    };
+    fill(state(ids::CHEST))?;
+    let contents = AreaCopy::new().block_entities();
+    let alone = AreaChunks {
+        x: 1,
+        z: 1,
+        width: 1,
+        depth: 1,
+    };
+    world.copy_area(alone, contents)?;
+    // With the chest in the middle chunk it is one too many.
+    let refused = world.copy_area(AROUND, contents).expect_err("refused");
+    assert_eq!(refused.code(), ErrorCode::Limit);
+    world.copy_area(AROUND, AreaCopy::new())?;
+    fill(state(ids::AIR))
+}
+
 /// Where a block entity is.
 fn at(data: &soulshale_plugin::nbt::Compound) -> [i64; 3] {
     ["x", "y", "z"].map(|key| data.get(key).and_then(Nbt::as_i64).expect("a position"))
@@ -248,13 +276,12 @@ fn at(data: &soulshale_plugin::nbt::Compound) -> [i64; 3] {
 
 /// The blocks of a plan, to compare.
 fn blocks(plan: &Placement) -> Vec<([i32; 3], u32)> {
-    let plain =
-        |(pos, state): &(BlockPos, soulshale_plugin::BlockState)| ([pos.x, pos.y, pos.z], state.0);
+    let plain = |(pos, state): &(BlockPos, BlockState)| ([pos.x, pos.y, pos.z], state.0);
     plan.blocks.iter().map(plain).collect()
 }
 
-fn state(block: soulshale_data::block::BlockId) -> soulshale_plugin::BlockState {
-    soulshale_plugin::BlockState(block.default_state().0.into())
+fn state(block: soulshale_data::block::BlockId) -> BlockState {
+    BlockState(block.default_state().0.into())
 }
 
 /// A flat level with the chest, whose features come from the Vanilla data pack (extracted into

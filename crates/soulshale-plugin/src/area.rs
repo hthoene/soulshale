@@ -165,7 +165,8 @@ impl AreaCopy {
 
     /// Also what containers, signs and other block entities hold now, for
     /// [`Area::read_chunk`]; [features](Area::feature) need none of it. It costs the world's owner
-    /// time for each, where the rest of a copy is shared. These are the real contents: written
+    /// time for each, where the rest of a copy is shared, so one copy takes at most 4096 of them.
+    /// These are the real contents: written
     /// somewhere else, or back after players took them, they double the items.
     #[must_use]
     pub const fn block_entities(mut self) -> AreaCopy {
@@ -301,8 +302,8 @@ impl WorldMut<'_> {
     /// # Errors
     ///
     /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) when one of the chunks is not
-    /// loaded. [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 400 chunks and as
-    /// [`World::open_area`].
+    /// loaded. [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 400 chunks, for more than
+    /// 4096 block entities with [`AreaCopy::block_entities`], and as [`World::open_area`].
     pub fn copy_area(&self, chunks: AreaChunks, copy: AreaCopy) -> Result<Area> {
         let flags = if copy.block_entities {
             area_flag::BLOCK_ENTITIES

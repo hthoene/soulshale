@@ -17746,7 +17746,8 @@ struct SoulWorldgen {
      * `area_flag::BLOCK_ENTITIES`, the one flag allowed here; without it `area_read` refuses
      * `block_entities_out` with `status::UNSUPPORTED`, so that a container whose contents
      * were not copied is never taken for an empty one. With it they are the containers' real
-     * contents, as `chunks.read` gives them.
+     * contents, as `chunks.read` gives them; chunks with more than
+     * `area_limits::MAX_COPY_BLOCK_ENTITIES` need several copies, best in different ticks.
      *
      * `status::NOT_LOADED` when one of the chunks is not loaded, `status::LIMIT` beyond
      * `area_limits`, `status::INVALID_ARGUMENT` as `area_open`.
@@ -20998,6 +20999,7 @@ struct SoulInterop {
 #define SOUL_AREA_LIMITS_MAX_SERVER_SEEDS 2u
 #define SOUL_AREA_LIMITS_MAX_MILLIS 1000u
 #define SOUL_AREA_LIMITS_MAX_COPY 400u
+#define SOUL_AREA_LIMITS_MAX_COPY_BLOCK_ENTITIES 4096u
 
 /**
  * Since 1.1. What a finished chunk of an area leaves to the live world

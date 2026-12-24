@@ -76,6 +76,9 @@ decl! {
             MAX_MILLIS = 1000,
             /// Since 1.2. The most chunks one `area_copy` takes.
             MAX_COPY = 400,
+            /// Since 1.2. The most block entities the chunks of one `area_copy` with
+            /// [`area_flag::BLOCK_ENTITIES`] have: it copies them on the world's owner, in its tick.
+            MAX_COPY_BLOCK_ENTITIES = 4096,
         }
         /// Since 1.1. What a finished chunk of an area leaves to the live world
         /// ([`AreaUpdate::kind`]).
@@ -234,7 +237,8 @@ interface! {
         /// [`area_flag::BLOCK_ENTITIES`], the one flag allowed here; without it `area_read` refuses
         /// `block_entities_out` with [`status::UNSUPPORTED`], so that a container whose contents
         /// were not copied is never taken for an empty one. With it they are the containers' real
-        /// contents, as `chunks.read` gives them.
+        /// contents, as `chunks.read` gives them; chunks with more than
+        /// [`area_limits::MAX_COPY_BLOCK_ENTITIES`] need several copies, best in different ticks.
         ///
         /// [`status::NOT_LOADED`] when one of the chunks is not loaded, [`status::LIMIT`] beyond
         /// [`area_limits`], [`status::INVALID_ARGUMENT`] as `area_open`.

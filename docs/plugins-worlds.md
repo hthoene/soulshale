@@ -416,8 +416,11 @@ scheduler::run_async(move || {
   `area.entities` and `area.updates` have only what features added.
 - **Contents of containers** are not copied, since no feature needs them and each costs the world's
   owner time. `read_chunk` with `ChunkRead::block_entities` then answers `Unsupported`, so an
-  unknown container is never taken for an empty one. `AreaCopy::block_entities()` copies them. They are
-  the real contents: written to another place, or back after players took them, they double the items.
+  unknown container is never taken for an empty one. `AreaCopy::block_entities()` copies them, at
+  most 4096 per copy (else `Limit`): that takes the world's owner about 1.5 ms. For more, copy fewer
+  chunks at a time and spread the copies over several ticks; `capture_chunk` takes a single chunk with
+  any number. They are the real contents: written to another place, or back after players took them,
+  they double the items.
 - **Reach:** a feature writes into the 3×3 chunks around its origin, which the area must have. What
   it would write beyond them is dropped, as in generation. It reads up to 8 chunks away; if it needs
   a chunk the area does not have, the call answers `Other` and the area is unchanged. A larger copy

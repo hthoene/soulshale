@@ -397,6 +397,11 @@ impl BlockEntities {
             .flat_map(|entries| entries.iter().map(|(&pos, e)| (pos, &e.entity)))
     }
 
+    /// How many live block entities a chunk has.
+    pub fn len_in_chunk(&self, chunk: ChunkPos) -> usize {
+        self.chunks.get(&chunk).map_or(0, FxHashMap::len)
+    }
+
     /// Marks a chunk whose block entity data changed (written back on save).
     pub fn touch(&mut self, chunk: ChunkPos) {
         self.touched.insert(chunk);

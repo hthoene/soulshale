@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Weak};
 
-use soulshale_abi::worldgen::{AreaSpec, area_flag};
+use soulshale_abi::worldgen::{AreaSpec, area_flag, area_limits};
 use soulshale_abi::{BlockPos, status};
 use soulshale_base::ChunkPos;
 use soulshale_chunk::slots::{
@@ -192,6 +192,17 @@ pub(crate) fn copy(level: &Level, spec: &AreaSpec) -> Result<Box<dyn Area>> {
     });
     if places.clone().any(|pos| level.chunks.chunk(pos).is_none()) {
         return Err(not_loaded());
+    }
+    if contents {
+        let count = places
+            .clone()
+            .map(|pos| level.block_entities_to_capture(pos));
+        if count.sum::<usize>() > area_limits::MAX_COPY_BLOCK_ENTITIES as usize {
+            return Err(Error::new(
+                status::LIMIT,
+                "the chunks have more than 4096 block entities: copy fewer chunks at once",
+            ));
+        }
     }
     let info = Arc::new(level.chunks.info().clone());
     let copied = places.map(|pos| {
