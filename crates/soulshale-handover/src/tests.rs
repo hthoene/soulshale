@@ -1401,3 +1401,41 @@ fn a_host_call_uses_and_lends_the_worlds_it_opened() {
     });
     assert_eq!(nether, ["holder", "caller"]);
 }
+
+#[test]
+fn a_handler_inside_a_host_call_lends_the_other_worlds_too() {
+    // A task has both worlds open; its host call on the overworld fires an event whose handler
+    // waits for a thread that needs the Nether.
+    let overworld_slot = Slot::<Log>::new("overworld");
+    let nether_slot = Arc::new(Slot::<Log>::new("nether"));
+    let done = Arc::new(AtomicBool::new(false));
+    let mut overworld = Vec::new();
+    let mut nether = Vec::new();
+    overworld_slot.open(&mut overworld, true, || {
+        nether_slot.open(&mut nether, true, || {
+            crate::away(|| {
+                let _host_call = crate::back();
+                let caller = note_what_is_lent(&nether_slot, &done);
+                let handled = overworld_slot.call(false, |w, whole| {
+                    overworld_slot.open(w, whole, || {
+                        assert!(overworld_slot.open_again(|| ()).is_ok());
+                        let waited = nether_slot.open_again(|| {
+                            crate::away(|| plugin_wait(&done, std::time::Duration::from_secs(20)))
+                        });
+                        assert!(matches!(waited, Ok(true)), "the caller still waits");
+                    });
+                    assert!(
+                        overworld_slot.open_again(|| ()).is_err(),
+                        "the call uses it"
+                    );
+                });
+                assert_eq!(handled, Ok(()));
+                assert_eq!(caller.join().expect("caller"), Ok((false, true)));
+                nether_slot
+                    .call(true, |w, _| w.push("host call"))
+                    .expect("open around the handler still");
+            });
+        });
+    });
+    assert_eq!(nether, ["caller", "host call"]);
+}
