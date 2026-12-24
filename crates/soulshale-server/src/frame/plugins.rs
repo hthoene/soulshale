@@ -491,6 +491,7 @@ impl PluginPorts for ServerWorld {
 
     fn save_players(&mut self) {
         self.players.save_all(ServerWorld::level(self));
+        self.players.store.request_commit();
     }
 }
 
