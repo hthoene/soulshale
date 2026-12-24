@@ -35,7 +35,7 @@ const MAX_SPEED: f64 = 100.0;
 const MAX_COORD: f64 = 3.0e7;
 
 pub use crate::state::mob::goals::plugin::PluginGoals;
-use crate::state::mob::goals::plugin::{MobGoals, Slot};
+use crate::state::mob::goals::plugin::{MobGoals, Removal, Slot};
 
 impl MobGoals {
     fn list(&self, which: Which) -> &Vec<Slot> {
@@ -52,11 +52,22 @@ impl MobGoals {
         }
     }
 
-    fn removals_mut(&mut self, which: Which) -> &mut Vec<String> {
+    fn removals(&self, which: Which) -> &[Removal] {
+        match which {
+            Which::Goals => &self.remove_goals,
+            Which::Targets => &self.remove_targets,
+        }
+    }
+
+    fn removals_mut(&mut self, which: Which) -> &mut Vec<Removal> {
         match which {
             Which::Goals => &mut self.remove_goals,
             Which::Targets => &mut self.remove_targets,
         }
+    }
+
+    fn clears(&self, which: Which) -> bool {
+        self.clear & clear_bit(which) != 0
     }
 
     fn is_empty(&self) -> bool {
@@ -90,6 +101,13 @@ impl PluginGoals {
         self.mobs
             .get(&id)
             .map_or(0, |g| g.goals.len() + g.targets.len())
+    }
+}
+
+fn clear_bit(which: Which) -> u32 {
+    match which {
+        Which::Goals => goal_clear::GOALS,
+        Which::Targets => goal_clear::TARGETS,
     }
 }
 
@@ -209,28 +227,53 @@ pub fn request_clear(ents: &mut Entities, mob: EntityId, which: u32) -> bool {
 }
 
 /// Asks the mob's next selector ticks to remove its Vanilla goals with `key` (Paper's
-/// `removeGoal(mob, key)`). Returns `false` when the mob has none with that key.
-pub fn request_remove(ents: &mut Entities, mob: EntityId, key: &str) -> bool {
+/// `removeGoal(mob, key)`), or only the first of them (`removeGoal(mob, goal)`). [`list`] leaves
+/// them out from now on. Returns `false` when the mob has none with that key.
+pub fn request_remove(ents: &mut Entities, mob: EntityId, key: &str, only_first: bool) -> bool {
     let Some(m) = ents.mob(mob) else {
         return false;
     };
-    let has = |s: &super::GoalSelector| {
-        s.slots
-            .iter()
-            .any(|g| super::class_of(m, &g.goal).is_some_and(|c| c.is(key)))
+    let entry = ents.plugin_goals.mobs.get(&mob);
+    let has = |which| {
+        let gone = gone(m, which, entry);
+        let slots = &super::selector_of(m, which).slots;
+        slots.iter().enumerate().any(|(i, s)| {
+            !gone.get(i).is_some_and(|g| *g)
+                && super::class_of(m, &s.goal).is_some_and(|c| c.is(key))
+        })
     };
-    let (goals, targets) = (has(&m.goals), has(&m.targets));
-    if !goals && !targets {
+    let mut from: Vec<Which> = [Which::Goals, Which::Targets]
+        .into_iter()
+        .filter(|w| has(*w))
+        .collect();
+    if from.is_empty() {
         return false;
     }
+    if only_first {
+        from.truncate(1);
+    }
+    let count = if only_first { 1 } else { usize::MAX };
     let entry = ents.plugin_goals.mobs.entry(mob).or_default();
-    for (which, yes) in [(Which::Goals, goals), (Which::Targets, targets)] {
+    for which in from {
         let list = entry.removals_mut(which);
-        if yes && !list.iter().any(|k| k == key) {
-            list.push(key.to_owned());
+        if let Some(r) = list.iter_mut().find(|r| r.key == key) {
+            r.count = r.count.saturating_add(count);
+        } else {
+            list.push(Removal {
+                key: key.to_owned(),
+                count,
+            });
         }
     }
     true
+}
+
+/// Which Vanilla goals of a selector a plugin removed that its next tick takes out; empty for
+/// none.
+fn gone(m: &MobData, which: Which, entry: Option<&MobGoals>) -> Vec<bool> {
+    entry.map_or_else(Vec::new, |e| {
+        super::removal::gone(m, which, e.clears(which), e.removals(which))
+    })
 }
 
 /// A goal of a mob as `MobGoals.getAllGoals` lists it.
@@ -250,27 +293,45 @@ pub struct GoalEntry {
     pub target: bool,
 }
 
+/// The Vanilla goals of a selector without the `gone` ones.
+fn list_vanilla(m: &MobData, which: Which, gone: &[bool], out: &mut Vec<GoalEntry>) {
+    for (i, s) in super::selector_of(m, which).slots.iter().enumerate() {
+        if gone.get(i).is_some_and(|g| *g) {
+            continue;
+        }
+        let Some(class) = super::class_of(m, &s.goal) else {
+            continue;
+        };
+        out.push(GoalEntry {
+            key: class.key(),
+            id: 0,
+            priority: i32::from(s.priority),
+            flags: s.goal.flags(),
+            running: s.running,
+            target: which == Which::Targets,
+        });
+    }
+}
+
+/// [`list`] of a mob that is in no world yet.
+pub fn list_prepared(m: &MobData) -> Vec<GoalEntry> {
+    let mut out = Vec::new();
+    for which in [Which::Goals, Which::Targets] {
+        list_vanilla(m, which, &[], &mut out);
+    }
+    out
+}
+
 /// The goals of a mob: the goal selector's, then the target selector's, each with its
-/// Vanilla goals before its plugin goals. `None` when `mob` is no mob.
+/// Vanilla goals before its plugin goals, without those a plugin removed. `None` when `mob` is no
+/// mob.
 pub fn list(ents: &Entities, mob: EntityId) -> Option<Vec<GoalEntry>> {
     let m = ents.mob(mob)?;
     let plugin = ents.plugin_goals.mobs.get(&mob);
     let mut out = Vec::new();
     for which in [Which::Goals, Which::Targets] {
         let target = which == Which::Targets;
-        for s in &super::selector_of(m, which).slots {
-            let Some(class) = super::class_of(m, &s.goal) else {
-                continue;
-            };
-            out.push(GoalEntry {
-                key: class.key(),
-                id: 0,
-                priority: i32::from(s.priority),
-                flags: s.goal.flags(),
-                running: s.running,
-                target,
-            });
-        }
+        list_vanilla(m, which, &gone(m, which, plugin), &mut out);
         for s in plugin.map(|p| p.list(which).as_slice()).unwrap_or_default() {
             out.push(GoalEntry {
                 key: s.goal.key().to_owned(),
@@ -285,9 +346,8 @@ pub fn list(ents: &Entities, mob: EntityId) -> Option<Vec<GoalEntry>> {
     Some(out)
 }
 
-/// The keys of the Vanilla goals of the ticking mob's selector to remove now (the request is
-/// taken).
-pub(super) fn take_removals(t: &mut Tick<'_, '_>, which: Which) -> Vec<String> {
+/// The Vanilla goals of the ticking mob's selector to remove now (the request is taken).
+pub(super) fn take_removals(t: &mut Tick<'_, '_>, which: Which) -> Vec<Removal> {
     if t.ents.plugin_goals.is_empty() {
         return Vec::new();
     }
@@ -308,10 +368,7 @@ pub(super) fn take_clear(t: &mut Tick<'_, '_>, which: Which) -> bool {
     if t.ents.plugin_goals.is_empty() {
         return false;
     }
-    let bit = match which {
-        Which::Goals => goal_clear::GOALS,
-        Which::Targets => goal_clear::TARGETS,
-    };
+    let bit = clear_bit(which);
     let mobs = &mut t.ents.plugin_goals.mobs;
     let Some(entry) = mobs.get_mut(&t.id) else {
         return false;

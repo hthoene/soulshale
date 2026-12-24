@@ -1053,7 +1053,6 @@ impl FamilyHooks for Hooks {
         match g {
             Goal::Swim { .. }
             | Goal::DolphinMoveToItem { .. }
-            | Goal::DolphinPlayWithItems { .. }
             | Goal::MoveTowardsTarget { .. }
             | Goal::TurtlePanic { .. }
             | Goal::TurtleStroll { .. }

@@ -63,7 +63,7 @@ pub mod worlds;
 pub mod write_behind;
 
 pub use advancements::{AdvancementsGlobal, AdvancementsRead};
-pub use ai::{AiRead, AiWrite};
+pub use ai::{AiGlobal, AiRead, AiWrite};
 pub use bedrock::BedrockGlobal;
 pub use blocks::{BlocksGlobal, BlocksRead, BlocksWrite};
 pub use bossbars::{BossBarsGlobal, BossBarsRead, BossBarsWrite};
@@ -459,7 +459,7 @@ macro_rules! super_traits {
 
 super_traits! {
     /// The `[global]` functions of every interface, answered by the server from any thread.
-    Server: Send, Sync, AdvancementsGlobal, BedrockGlobal, BlocksGlobal, BossBarsGlobal,
+    Server: Send, Sync, AdvancementsGlobal, AiGlobal, BedrockGlobal, BlocksGlobal, BossBarsGlobal,
         ChunksGlobal, ClientGlobal, CommandsGlobal, DataGlobal, EntitiesGlobal, HostingGlobal, InventoriesGlobal, ItemsGlobal, MenuStorageGlobal,
         MapsGlobal, NetworkGlobal, PlayersGlobal, RecipesGlobal, SchedulerGlobal, ScoreboardGlobal,
         ServerGlobal, StructuresGlobal, TrimGlobal, WorldsGlobal, WorldHandles

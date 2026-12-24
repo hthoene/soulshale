@@ -417,6 +417,11 @@ impl Plugin {
         self.enter_always(what, Some((u32::MAX, true)), f)
     }
 
+    /// Whether this thread runs a call into the plugin right now.
+    pub(crate) fn runs_here(&self) -> bool {
+        crash::inside(self.tag)
+    }
+
     /// [`Plugin::call`] with the context `ctx` the call gets: while the call waits for the
     /// plugin's lock, the worlds of the context are lent to the threads that wait for them
     /// ([`context::Held`]), so a thread holding the lock and waiting for one of them goes on.

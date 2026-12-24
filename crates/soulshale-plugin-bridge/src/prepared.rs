@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use soulshale_abi::ai::GoalInfo;
 use soulshale_abi::entities::{AttributeModifier, AttributeValue, prop};
 use soulshale_abi::{ItemStack, Key, Str, Uuid, WorldHandle, status};
 use soulshale_data::registry::qualify;
@@ -13,7 +14,7 @@ use soulshale_game::item::EquipmentSlot;
 use soulshale_game::mob::{self, PreparedMob};
 use soulshale_nbt::{Compound, List, Tag};
 use soulshale_plugin_host::api::{
-    Caller, EntitiesGlobal, Error, Result, calling_plugin_id, keys, persistent,
+    AiGlobal, Caller, EntitiesGlobal, Error, Result, calling_plugin_id, keys, persistent,
 };
 use soulshale_plugin_host::lockcheck::CheckedMutex;
 
@@ -238,6 +239,21 @@ fn slot(index: u32) -> Result<EquipmentSlot> {
 
 fn attribute(key: Key) -> Result<Attribute> {
     super::entity_props::attribute_named(keys::require(key)?).map_err(Error::code)
+}
+
+impl AiGlobal for Services {
+    fn prepared_goals(
+        &self,
+        caller: &Caller<'_>,
+        draft: u64,
+        out: &mut dyn FnMut(&GoalInfo),
+    ) -> Result<()> {
+        // The plugin gets them without the lock, as `prepared_modifiers`.
+        let goals = self.stacks.drafts.with(caller.id(), draft, |d| {
+            Ok(mob::plugin_goals::list_prepared(&d.mob.data))
+        })?;
+        super::ai::write_goals(&goals, out)
+    }
 }
 
 impl EntitiesGlobal for Services {

@@ -355,13 +355,12 @@ pub(super) fn remove_goal(w: &mut PluginWorld<'_>, mob: u128, goal: u64) -> Resu
 }
 
 /// `GoalSelector.removeAllGoals` of the mob's Vanilla goals (`goal_clear` bits), done with its
-/// next AI tick. Brain mobs (villagers, piglins, ...) act through their brain, not goals:
-/// `UNSUPPORTED`.
+/// next AI tick. `UNSUPPORTED` for a mob without a goal selector.
 pub(super) fn clear_goals(w: &mut PluginWorld<'_>, mob: u128, which: u32) -> Result<()> {
     let entities = w.0.entities_mut();
     let id = mob_id(entities, mob)?;
     let m = entities.mob(id).ok_or(status::NOT_FOUND)?;
-    if m.brain.is_some() || !runs_goals(m.kind) {
+    if !runs_goals(m.kind) {
         return Err(status::UNSUPPORTED);
     }
     if plugin::request_clear(entities, id, which) {
@@ -371,24 +370,27 @@ pub(super) fn clear_goals(w: &mut PluginWorld<'_>, mob: u128, which: u32) -> Res
     }
 }
 
-/// `MobGoals.removeGoal(mob, key)` of the mob's Vanilla goals, done with its next AI tick.
-pub(super) fn remove_vanilla_goals(w: &mut PluginWorld<'_>, mob: u128, key: &str) -> Result<()> {
+/// `MobGoals.removeGoal(mob, key)` of the mob's Vanilla goals, or of the first with the key
+/// (`removeGoal(mob, goal)`), done with its next AI tick.
+pub(super) fn remove_vanilla_goals(
+    w: &mut PluginWorld<'_>,
+    mob: u128,
+    key: &str,
+    only_first: bool,
+) -> Result<()> {
     let entities = w.0.entities_mut();
     let id = mob_id(entities, mob)?;
-    if plugin::request_remove(entities, id, key) {
+    if plugin::request_remove(entities, id, key, only_first) {
         Ok(())
     } else {
         Err(status::NOT_FOUND)
     }
 }
 
-/// `MobGoals.getAllGoals`: `UNSUPPORTED` for brain mobs.
+/// `MobGoals.getAllGoals`.
 pub(super) fn goals(w: &impl ReadWorld, mob: u128) -> Result<Vec<plugin::GoalEntry>> {
     let entities = w.entities()?;
     let id = mob_id(entities, mob)?;
-    if entities.mob(id).is_some_and(|m| m.brain.is_some()) {
-        return Err(status::UNSUPPORTED);
-    }
     plugin::list(entities, id).ok_or(status::NOT_FOUND)
 }
 

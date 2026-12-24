@@ -148,13 +148,21 @@ impl CommandFrame for Frame {
 
     fn player_kick(
         &self,
-        world: WorldId,
+        (world, level): (WorldId, Option<&Level>),
         player: u128,
         reason: Component,
         cause: u32,
     ) -> Option<Component> {
-        let world = u32::from(world.0);
-        crate::plugins::player_kick(&self.global.plugin.plugins, world, player, reason, cause)
+        let host = &self.global.plugin.plugins;
+        let kick = |view: Option<&mut dyn soulshale_plugin_host::api::World>| {
+            crate::plugins::player_kick(host, (u32::from(world.0), view), player, reason, cause)
+        };
+        let Some(level) = level else {
+            return kick(None);
+        };
+        let hooks = crate::plugins::hooks_of_world(&self.global, world);
+        let mut view = hooks.view(soulshale_game::hooks::HookWorld::of(level));
+        kick(Some(&mut view))
     }
 
     fn unknown_command(

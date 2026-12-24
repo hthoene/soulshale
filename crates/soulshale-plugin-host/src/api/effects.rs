@@ -114,6 +114,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "watch_removal",
         ],
     ),
+    ("Ai", &["prepared_goals"]),
     // Audio only the voice chat's clients hear, and the plugins' own codecs and channels.
     (
         "Audio",

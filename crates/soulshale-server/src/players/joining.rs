@@ -920,7 +920,7 @@ fn idle_timeout(
             );
             match crate::plugins::player_kick(
                 &global.plugin.plugins,
-                u32::from(world.0),
+                (u32::from(world.0), None),
                 uuid,
                 reason,
                 soulshale_abi::events::kick_cause::IDLING,
