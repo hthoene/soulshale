@@ -552,6 +552,53 @@ macro_rules! shim {
     (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident velocity ($entity:ident) $ret:tt $types:tt) => {
         $crate::api::generate::shim!(@overlaid $first $out (entity_velocity $entity) EntitiesRead ($s) velocity ($entity) $ret)
     };
+    (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident name ($entity:ident) $ret:tt $types:tt) => {
+        $crate::api::generate::shim!(@overlaid $first $out (entity_name $entity) EntitiesRead ($s) name ($entity) $ret)
+    };
+    (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident nbt ($entity:ident) $ret:tt $types:tt) => {
+        $crate::api::generate::shim!(@overlaid $first $out (entity_nbt $entity) EntitiesRead ($s) nbt ($entity) $ret)
+    };
+    (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident nbt_bytes ($entity:ident) $ret:tt $types:tt) => {
+        $crate::api::generate::shim!(@overlaid $first $out (entity_nbt_bytes $entity) EntitiesRead ($s) nbt_bytes ($entity) $ret)
+    };
+    (@owner [$g:ident AiRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident target ($entity:ident) $ret:tt $types:tt) => {
+        $crate::api::generate::shim!(@overlaid $first $out (target $entity) AiRead ($s) target ($entity) $ret)
+    };
+    (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident attribute ($entity:ident,$attribute:ident) $ret:tt $types:tt) => {
+        $crate::api::generate::shim!(@overlaid $first $out (entity_attribute $entity, $attribute) EntitiesRead ($s) attribute ($entity, $attribute) $ret)
+    };
+    (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident modifiers ($entity:ident,$attribute:ident) $ret:tt $types:tt) => {
+        $crate::api::generate::each($out, |sink| {
+            $crate::api::read($first, $crate::api::Subject::Entity($entity), |world| {
+                match $crate::api::write_behind::overlay::entity_modifiers(world, $entity, $attribute, sink) {
+                    Some(result) => result,
+                    None => <dyn $crate::api::WorldRead as EntitiesRead>::modifiers(world, $entity, $attribute, sink),
+                }
+            })
+        })
+    };
+    (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident get_many ($entity:ident,$props:ident,$values:ident) [] $types:tt) => {
+        $crate::api::read($first, $crate::api::Subject::Entity($entity), |world| {
+            <dyn $crate::api::WorldRead as EntitiesRead>::get_many(world, $entity, $props, &mut *$values)?;
+            $crate::api::write_behind::overlay::patch_props(world, $entity, $props, $values)
+        })
+    };
+    (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident data_keys ($entity:ident) $ret:tt $types:tt) => {
+        $crate::api::generate::each($out, |sink| {
+            $crate::api::read($first, $crate::api::Subject::Entity($entity), |world| {
+                let read = &mut |sink: &mut dyn FnMut(&soulshale_abi::Str)| <dyn $crate::api::WorldRead as EntitiesRead>::data_keys(world, $entity, sink);
+                $crate::api::write_behind::overlay::data_keys(world, $crate::api::Subject::Entity($entity), read, sink)
+            })
+        })
+    };
+    (@owner [$g:ident BlocksRead $w:ident $h:ident] [read ($sw:ident, $sp:ident)] $first:ident $out:ident data_keys ($world:ident,$pos:ident) $ret:tt $types:tt) => {
+        $crate::api::generate::each($out, |sink| {
+            $crate::api::read($first, $crate::api::Subject::Block($world, $pos), |world| {
+                let read = &mut |sink: &mut dyn FnMut(&soulshale_abi::Str)| <dyn $crate::api::WorldRead as BlocksRead>::data_keys(world, $world, $pos, sink);
+                $crate::api::write_behind::overlay::data_keys(world, $crate::api::Subject::Block($world, $pos), read, sink)
+            })
+        })
+    };
     (@owner [$g:ident BlocksRead $w:ident $h:ident] [read ($sw:ident, $sp:ident)] $first:ident $out:ident get ($world:ident,$pos:ident) $ret:tt $types:tt) => {
         $crate::api::generate::shim!(@overlaid $first $out (block $world, $pos) BlocksRead ($sw, $sp) get ($world, $pos) $ret)
     };

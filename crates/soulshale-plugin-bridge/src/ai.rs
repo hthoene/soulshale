@@ -120,7 +120,7 @@ fn target(w: &impl super::ReadWorld, mob: Uuid) -> Result<Uuid> {
     goals::mob_target(w, mob.to_u128())
         .map_err(err)?
         .map(Uuid::from_u128)
-        .ok_or_else(|| Error::not_found("the mob has no target"))
+        .ok_or_else(|| Error::has_none("the mob has no target"))
 }
 
 impl AiWrite for PluginWorld<'_> {

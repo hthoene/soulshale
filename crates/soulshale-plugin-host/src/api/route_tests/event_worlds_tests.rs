@@ -225,6 +225,18 @@ fn an_entity_the_step_has_out_of_the_world_is_still_found() {
     assert_eq!((read, ended), (Ok(()), false), "it waits for the world");
 }
 
+/// A player the step has that lacks what is asked (no name, no such data) is no missing player:
+/// the thread is answered within the event instead of at its end, for which the handler waits.
+#[test]
+fn what_a_player_does_not_have_is_answered_within_the_event() {
+    let behind = queue();
+    let (read, ended) = during_event(step(&behind, false), ENDS, |ctx| {
+        let none = |_: &dyn api::WorldRead| Err(Error::has_none("no custom name"));
+        read_on_owner(ctx, &player_in(OTHER.index), |w| none(w)).map_err(|e| e.code)
+    });
+    assert_eq!((read, ended), (Err(status::NOT_FOUND), true));
+}
+
 /// A thread that writes into the world of a running event leaves the write in the world's
 /// queue, also one the step's view could make at once: its events could wait for a lock the
 /// handler holds. A write that has no queue waits for the owner.

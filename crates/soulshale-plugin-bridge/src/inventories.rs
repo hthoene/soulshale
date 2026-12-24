@@ -10,6 +10,7 @@ use std::sync::{Arc, PoisonError};
 
 use soulshale_abi::inventories::{
     AnvilState, Holder, MenuSpec, MerchantMenuInfo, MerchantOffer, SlotContent, SlotItem,
+    give_effect,
 };
 use soulshale_abi::{ItemStack as Handle, Key, Uuid, status};
 use soulshale_data::registry::qualify;
@@ -258,7 +259,7 @@ pub(super) fn set_menu_stack(
         });
         true
     })
-    .ok_or_else(|| Error::not_found("the player has no open menu"))?;
+    .ok_or_else(|| Error::has_none("the player has no open menu"))?;
     if !set {
         return Err(Error::invalid("the open menu has no such slot"));
     }
@@ -295,7 +296,7 @@ fn set_menu_title(
     }
     let id = player(w.0.entities(), uuid)?;
     menu::set_title(w.0.level_mut(), id, super::component(title))
-        .ok_or_else(|| Error::not_found("the player has no open menu"))
+        .ok_or_else(|| Error::has_none("the player has no open menu"))
 }
 
 /// `HumanEntity.setItemOnCursor`.
@@ -321,7 +322,7 @@ pub(super) fn close_menu(w: &mut PluginWorld<'_>, uuid: u128) -> Result<()> {
     if menu::close_any_for(w.0.level_mut(), id) {
         Ok(())
     } else {
-        Err(Error::not_found("the player has no open menu"))
+        Err(Error::has_none("the player has no open menu"))
     }
 }
 
@@ -330,7 +331,7 @@ fn menu_data(w: &impl ReadWorld, uuid: Uuid, index: u32) -> Result<i32> {
     let entities = w.entities()?;
     let id = player(entities, uuid.to_u128())?;
     if menu::open_container(entities, id).is_none() {
-        return Err(Error::not_found("the player has no open menu"));
+        return Err(Error::has_none("the player has no open menu"));
     }
     menu::open_menu_data(w.level()?, entities, id, index as usize)
         .ok_or_else(|| Error::invalid("the open menu has no such data slot"))
@@ -340,7 +341,7 @@ fn menu_data(w: &impl ReadWorld, uuid: Uuid, index: u32) -> Result<i32> {
 fn anvil_text(w: &impl ReadWorld, uuid: Uuid) -> Result<String> {
     let entities = w.entities()?;
     let id = player(entities, uuid.to_u128())?;
-    menu::anvil_text(entities, id).ok_or_else(|| Error::not_found("the player has no open anvil"))
+    menu::anvil_text(entities, id).ok_or_else(|| Error::has_none("the player has no open anvil"))
 }
 
 /// The anvil fields of a player's open anvil menu.
@@ -348,7 +349,7 @@ fn anvil_state(w: &impl ReadWorld, uuid: Uuid) -> Result<AnvilState> {
     let entities = w.entities()?;
     let id = player(entities, uuid.to_u128())?;
     let f = menu::anvil_fields(entities, id)
-        .ok_or_else(|| Error::not_found("the player has no open anvil"))?;
+        .ok_or_else(|| Error::has_none("the player has no open anvil"))?;
     Ok(AnvilState {
         size: u32::try_from(size_of::<AnvilState>()).unwrap_or(u32::MAX),
         repair_item_count_cost: f.repair_item_count_cost,
@@ -453,6 +454,52 @@ impl InventoriesRead for PluginWorld<'_> {
             .ok_or_else(|| Error::not_found("no such player"))?;
         stamp_player(&player.inventory, |_| None, out)
     }
+
+    fn give_outcome(&self, player: Uuid, stacks: &[Handle]) -> Result<u32> {
+        let stacks = stacks_of(&self.1.plugin().item_stacks, stacks)?;
+        let entities = self.0.entities();
+        let id = self::player(entities, player.to_u128())?;
+        let data = entities
+            .player(id)
+            .ok_or_else(|| Error::not_found("no such player"))?;
+        Ok(give_outcome(self, player, &data.inventory, &stacks))
+    }
+}
+
+/// `give_outcome`: the stacks put into a copy of `inventory`, the player's.
+fn give_outcome(
+    w: &impl ReadWorld,
+    player: Uuid,
+    inventory: &PlayerInventory,
+    stacks: &[ItemStack],
+) -> u32 {
+    let entities = w.entities().ok();
+    let id = entities.and_then(|e| e.player_by_uuid(player.to_u128()));
+    let data = entities.zip(id).and_then(|(e, id)| e.player(id));
+    let infinite = data.is_some_and(|p| p.game_mode == soulshale_config::GameMode::Creative);
+    let mut after = inventory.clone();
+    let mut effects = 0;
+    for stack in stacks.iter().filter(|s| !s.is_empty()) {
+        let mut rest = stack.clone();
+        if !after.add(None, &mut rest, infinite) {
+            effects |= give_effect::LEFT_OVER;
+        }
+    }
+    let at = entities
+        .zip(id)
+        .and_then(|(e, id)| e.store.get(id))
+        .map(|e| e.pos());
+    if let (Some(data), Some(at), Ok(level)) = (data, at, w.level())
+        && data.advancements.would_award(level, at, inventory, &after)
+    {
+        effects |= give_effect::ADVANCES;
+    }
+    effects
+}
+
+/// The stacks of handles a plugin passed.
+fn stacks_of(stacks: &Stacks, handles: &[Handle]) -> Result<Vec<ItemStack>> {
+    handles.iter().map(|&h| stacks.get(h)).collect()
 }
 
 /// The stacks of a player that `player_stamps` reads, in its order.
@@ -586,7 +633,7 @@ impl InventoriesWrite for PluginWorld<'_> {
         match menu::set_open_menu_data(self.0.level_mut(), id, index as usize, value) {
             Some(true) => Ok(()),
             Some(false) => Err(Error::invalid("the open menu has no such data slot")),
-            None => Err(Error::not_found("the player has no open menu")),
+            None => Err(Error::has_none("the player has no open menu")),
         }
     }
 
@@ -659,7 +706,7 @@ impl InventoriesWrite for PluginWorld<'_> {
             bypass_enchantment_level_restriction: state.bypass_enchantment_level_restriction != 0,
         };
         menu::set_anvil_fields(self.0.level_mut(), id, fields)
-            .ok_or_else(|| Error::not_found("the player has no open anvil"))
+            .ok_or_else(|| Error::has_none("the player has no open anvil"))
     }
 }
 
@@ -842,6 +889,19 @@ impl InventoriesRead for LevelView<'_> {
             }
         }
         self.slot_contents(holder, first, out)
+    }
+
+    fn give_outcome(&self, player: Uuid, stacks: &[Handle]) -> Result<u32> {
+        let stacks = stacks_of(self.stacks, stacks)?;
+        if let Some(inventory) = self.player_inventory(player.to_u128()) {
+            return Ok(give_outcome(self, player, inventory, &stacks));
+        }
+        let entities = self.entities()?;
+        let id = self::player(entities, player.to_u128())?;
+        let data = entities
+            .player(id)
+            .ok_or_else(|| Error::not_found("no such player"))?;
+        Ok(give_outcome(self, player, &data.inventory, &stacks))
     }
 
     fn player_stamps(&self, player: Uuid, out: &mut [u64]) -> Result<()> {

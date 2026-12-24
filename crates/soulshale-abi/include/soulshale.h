@@ -16638,7 +16638,7 @@ struct SoulItems {
 /* Tier: common. */
 #define SOUL_INVENTORIES_NAME "soulshale.inventories"
 #define SOUL_INVENTORIES_MAJOR 1
-#define SOUL_INVENTORIES_MINOR 12
+#define SOUL_INVENTORIES_MINOR 13
 struct SoulInventories {
     uint32_t size;
     uint16_t major;
@@ -16878,6 +16878,13 @@ struct SoulInventories {
      * thread and inside events. `status::NOT_FOUND` for a released container.
      */
     SoulStatus (*set_container_max_stack)(SoulPluginId plugin, uint64_t container, uint32_t max);
+    /**
+     * Since 1.13. What `/give` of `stacks` to a player would do besides filling its
+     * inventory, without doing it: bits of `give_effect`. A queued write to the inventory
+     * does not count yet. An event that lends the player's inventory alone does not tell
+     * `ADVANCES`.
+     */
+    SoulStatus (*give_outcome)(SoulContext *ctx, SoulUuid player, SoulItems_ItemStack stacks, uint32_t *out);
 };
 
 /**
@@ -20546,6 +20553,12 @@ struct SoulInterop {
 #define SOUL_HOLDER_BLOCK_ENTITY 3u
 #define SOUL_HOLDER_CONTAINER 4u
 #define SOUL_HOLDER_MENU 5u
+
+/**
+ * Since 1.13. What giving stacks to a player would do (`give_outcome`), as bits.
+ */
+#define SOUL_GIVE_EFFECT_LEFT_OVER 1u
+#define SOUL_GIVE_EFFECT_ADVANCES 2u
 
 /**
  * The owner of a live menu's top slots.

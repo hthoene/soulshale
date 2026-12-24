@@ -165,11 +165,10 @@ fn max_air(entities: &Entities, id: EntityId) -> Result<i32> {
 
 /// Sets one of this module's properties, `None` for the others. Flags take 0 or 1,
 /// `INCENDIARY` also -1, `MAX_AIR` whole ticks.
-pub(super) fn set(w: &mut PluginWorld<'_>, id: EntityId, p: u32, value: f64) -> Option<Result<()>> {
+pub(super) fn set(entities: &mut Entities, id: EntityId, p: u32, value: f64) -> Option<Result<()>> {
     if !ours(p) {
         return None;
     }
-    let entities = w.0.entities_mut();
     Some(set_in(entities, id, p, value))
 }
 

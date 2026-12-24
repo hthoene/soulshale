@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use soulshale_base::hash::FxHashMap;
+use soulshale_data::names;
 use soulshale_protocol::packets::play::clientbound::{
     AdvancementProgress, SelectAdvancementsTab, UpdateAdvancements,
 };
@@ -615,6 +616,31 @@ impl PlayerAdvancements {
                 self.events.push(Event::InventoryChanged(now.clone()));
             }
         }
+    }
+
+    /// Whether `inventory_changed` of the slots of the player at `at` that differ between
+    /// `before` and `after` would award a criterion. The player's own condition sees only where
+    /// it is.
+    pub fn would_award(
+        &self,
+        level: &crate::level::Level,
+        at: soulshale_base::Vec3,
+        before: &PlayerInventory,
+        after: &PlayerInventory,
+    ) -> bool {
+        if !self.listens(TriggerKind::INVENTORY_CHANGED) {
+            return false;
+        }
+        let world = crate::enchant::PredicateWorld(level);
+        let view = super::predicate::EntityView::new(names::entity_type::PLAYER, at);
+        let ctx = TriggerContext::new(&world, &view, after);
+        let changed = slots(before)
+            .zip(slots(after))
+            .filter(|(old, new)| !crate::item::matches(old, new));
+        { changed }.any(|(_, new)| {
+            let event = Event::InventoryChanged(new.clone());
+            !self.matched(level.game_data(), &event, &ctx).is_empty()
+        })
     }
 
     /// Whether events wait for [`process`](Self::process), also those after a completion.

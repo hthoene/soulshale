@@ -188,9 +188,11 @@ flowchart TD
   never break the invariants of the code that is suspended in the event.
 - **Read your own writes.** A queued write notes what reads see until it applies
   (`write_behind::overlay`, keyed by `Aspect`: entity property, location, removed, velocity,
-  persistent data, block state, block data, named and numbered inventory slots). Reads on the
-  owner consult it first. The check is skipped while nothing is queued. Text properties (names)
-  read from the world until the write applies.
+  persistent data, block state, block data, named and numbered inventory slots, a mob's target).
+  What more than one queued write makes up (an entity's name, NBT, attributes and effects) is kept
+  as edits in their order (`write_behind::edits`), and a read makes them on what the world answers:
+  a plugin that writes back the NBT it read loses nothing it wrote before. Reads on the
+  owner consult both first. The check is skipped while nothing is queued.
 - **Calls that answer.** Setters answer `OK`. `blocks.set` answers whether the state differs from
   the one the view and the queued writes give; `blocks.destroy` whether it differs from the
   fluid the block leaves (`Owned::destroyed`), which reads see until it applies. Writes that add

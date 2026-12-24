@@ -439,7 +439,7 @@ fn data(
     let tag = w
         .persistent(entity.to_u128())?
         .and_then(|d| d.get(&k))
-        .ok_or_else(|| Error::not_found("no value under the key"))?;
+        .ok_or_else(|| Error::has_none("no value under the key"))?;
     persistent::deliver(tag, out);
     Ok(())
 }
@@ -564,7 +564,7 @@ macro_rules! entities_read {
             fn name(&self, entity: Uuid) -> Result<String> {
                 entity_props::entity_name(self, entity.to_u128())
                     .map_err(err)?
-                    .ok_or_else(|| Error::not_found("the entity has no custom name"))
+                    .ok_or_else(|| Error::has_none("the entity has no custom name"))
             }
 
             fn passengers(&self, entity: Uuid, out: &mut dyn FnMut(&Uuid)) -> Result<()> {
@@ -578,7 +578,7 @@ macro_rules! entities_read {
                 entity_props::vehicle(self, entity.to_u128())
                     .map_err(err)?
                     .map(Uuid::from_u128)
-                    .ok_or_else(|| Error::not_found("the entity rides nothing"))
+                    .ok_or_else(|| Error::has_none("the entity rides nothing"))
             }
 
             fn attribute(&self, entity: Uuid, attribute: Key) -> Result<AttributeValue> {
@@ -1089,8 +1089,16 @@ impl EntitiesWrite for LevelView<'_> {
 
     fn set_name(&mut self, entity: Uuid, name: Text<'_>) -> Result<()> {
         let name = (!name.as_str().is_empty()).then_some(name);
-        let (entities, id) = self.waiting_item(entity).ok_or_else(Error::wrong_owner)?;
-        entity_props::set_name_of(entities, id, name).map_err(err)
+        if let Some((entities, id)) = self.waiting_item(entity) {
+            return entity_props::set_name_of(entities, id, name).map_err(err);
+        }
+        let entities = self.event_entities()?;
+        let id = player_props::any_entity(entities, entity.to_u128()).map_err(err)?;
+        entity_props::set_name_of(entities, id, name).map_err(|code| match code {
+            // The step holds what keeps its name, or it has none, which the apply point tells.
+            soulshale_abi::status::UNSUPPORTED => Error::wrong_owner(),
+            code => err(code),
+        })
     }
 
     fn set_velocity(&mut self, entity: Uuid, velocity: Vec3) -> Result<()> {
@@ -1253,6 +1261,7 @@ impl EntitiesWrite for LevelView<'_> {
             return entity_props::set_glowing(entities, id, on).map_err(err);
         }
         if self.lent_play(uuid).is_none() {
+            let (seeds, data) = (crate::seeds_of(&*self), crate::game_data_of(&*self));
             let entities = self.event_entities()?;
             let id = player_props::any_entity(entities, uuid).map_err(err)?;
             // The players are out of the level while one of them acts, and what needs the whole
@@ -1278,16 +1287,14 @@ impl EntitiesWrite for LevelView<'_> {
                 }
                 return player_props::set_live_player(entities, id, p, value).map_err(err);
             }
-            // An entity the event is about may leave right after it (`EntitiesUnloadEvent`).
-            if let Some(r) = entity_props::set_object(entities, id, p, value) {
-                return r.map_err(err);
-            }
-            if entities.mob(id).is_none() || (p == prop::HEALTH && value == 0.0) {
-                return Err(Error::wrong_owner());
-            }
-            let on = matches!(p, prop::NO_AI | prop::SILENT | prop::PERSISTENT)
-                && player_props::whole(value, 0..=1).map_err(err)? == 1;
-            return entity_props::set_live_mob(entities, id, p, value, on).map_err(err);
+            // Another part of the server holds it, or what is set needs more than the entities (a
+            // death, a turn of the entity): the write waits.
+            let stored = entity_props::stored(entities, id, p)
+                .then(|| entity_props::set_stored(entities, &seeds, data.as_deref(), id, p, value));
+            return stored
+                .flatten()
+                .ok_or_else(Error::wrong_owner)?
+                .map_err(err);
         }
         if p == prop::PLAYER_GAME_MODE {
             return player_props::set_acting_game_mode(self, uuid, number(value)?).map_err(err);

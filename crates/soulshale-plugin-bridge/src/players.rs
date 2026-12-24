@@ -1101,13 +1101,15 @@ macro_rules! players_read {
         impl PlayersRead for $ty {
             fn spectator_target(&self, player: AbiUuid) -> Result<AbiUuid> {
                 let entities = self.entities()?;
-                entities
+                let of = entities
                     .player_by_uuid(player.to_u128())
                     .and_then(|id| entities.player(id))
-                    .and_then(|p| p.connection.camera)
+                    .ok_or_else(|| Error::not_found("no such player in this world"))?;
+                of.connection
+                    .camera
                     .and_then(|id| entities.store.get(id))
                     .map(|e| AbiUuid::from_u128(e.uuid()))
-                    .ok_or_else(|| Error::not_found("no spectator target"))
+                    .ok_or_else(|| Error::has_none("no spectator target"))
             }
 
             fn state(&self, player: AbiUuid) -> Result<PlayerState> {

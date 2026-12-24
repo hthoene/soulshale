@@ -100,6 +100,8 @@ pub struct Error {
     message: Cow<'static, str>,
     /// Whether a listener refused the call ([`Error::cancelled`]).
     cancelled: bool,
+    /// Whether the world has the subject, which only lacks what was asked ([`Error::has_none`]).
+    has_none: bool,
 }
 
 impl Error {
@@ -109,6 +111,7 @@ impl Error {
             code,
             message: message.into(),
             cancelled: false,
+            has_none: false,
         }
     }
 
@@ -118,6 +121,7 @@ impl Error {
             code: status::INVALID_ARGUMENT,
             message: Cow::Borrowed(why),
             cancelled: true,
+            has_none: false,
         }
     }
 
@@ -132,6 +136,7 @@ impl Error {
             code,
             message: Cow::Borrowed(""),
             cancelled: false,
+            has_none: false,
         }
     }
 
@@ -143,6 +148,20 @@ impl Error {
     /// Something named does not exist.
     pub fn not_found(what: impl Into<Cow<'static, str>>) -> Error {
         Error::new(status::NOT_FOUND, what)
+    }
+
+    /// The subject is there and has no `what` (an entity without a name): `NOT_FOUND` that no
+    /// other view of its world answers otherwise.
+    pub fn has_none(what: impl Into<Cow<'static, str>>) -> Error {
+        Error {
+            has_none: true,
+            ..Error::not_found(what)
+        }
+    }
+
+    /// Whether the subject itself may be missing ([`Error::has_none`] tells it is not).
+    pub(crate) const fn may_lack_subject(&self) -> bool {
+        self.code == status::NOT_FOUND && !self.has_none
     }
 
     /// An argument is wrong.
@@ -395,6 +414,11 @@ pub trait Owned {
     /// Whether this view has the inventory of `player`, whose packets are handled now.
     fn lends_player(&self, _player: Uuid) -> bool {
         false
+    }
+    /// `value` in the range of `attribute` (`Attribute.sanitizeValue`), for the value queued
+    /// writes will give it.
+    fn attribute_value(&self, _attribute: abi::Key, value: f64) -> f64 {
+        value
     }
     /// The UUID of an entity a queued spawn adds, drawn now as the world draws a new entity's;
     /// `None` when this world queues no spawn.
