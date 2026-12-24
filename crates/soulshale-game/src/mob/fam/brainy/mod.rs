@@ -426,13 +426,6 @@ impl FamilyHooks for Hooks {
         )
     }
 
-    fn fall_damage_immune(kind: Kind) -> bool {
-        // `Goat`, `Frog`: the safe fall distance and fall damage multiplier come from their
-        // attributes; none of the family is immune.
-        let _ = kind;
-        false
-    }
-
     fn malus(kind: Kind) -> &'static crate::mob::path::MalusTable {
         match kind {
             Kind::Piglin | Kind::PiglinBrute => piglin::MALUS,
@@ -517,6 +510,11 @@ impl FamilyHooks for Hooks {
     }
 
     fn dimensions(m: &MobData) -> Option<Dimensions> {
+        if m.kind == Kind::Sniffer
+            && let Some(d) = sniffer::digging_dimensions(m)
+        {
+            return Some(d);
+        }
         if !m.baby {
             return None;
         }

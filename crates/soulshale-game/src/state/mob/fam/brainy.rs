@@ -28,6 +28,8 @@ pub struct State {
     pub right_horn: bool,
     /// `lowerHeadTick` of goats.
     pub lower_head_tick: i32,
+    /// The goat's pose is `LONG_JUMPING`, which makes it smaller. Not saved.
+    pub long_jumping: bool,
     /// Variant index (axolotl variant, frog variant registry id).
     pub variant: i32,
     /// `DATA_PLAYING_DEAD`.
