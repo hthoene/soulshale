@@ -31,31 +31,6 @@ pub use crate::state::entities::{
     Entities, EntityExtra, FallingBlockData, KnotData, PrimedTntData,
 };
 
-/// Why an entity turns into another (`ENTITY_TRANSFORM`).
-#[derive(Clone, Copy, Debug)]
-pub struct TransformCause {
-    /// From `crate::hooks::codes::transform_reason`.
-    reason: u32,
-    /// The bolt that struck it.
-    bolt: Option<EntityId>,
-}
-
-impl TransformCause {
-    /// Struck by lightning, the bolt `bolt`.
-    pub fn struck(bolt: Option<EntityId>) -> Self {
-        TransformCause {
-            reason: crate::hooks::codes::transform_reason::LIGHTNING,
-            bolt,
-        }
-    }
-}
-
-impl From<u32> for TransformCause {
-    fn from(reason: u32) -> Self {
-        TransformCause { reason, bolt: None }
-    }
-}
-
 impl KnotData {
     /// A new knot on the fence at `pos`.
     pub fn new(pos: BlockPos) -> KnotData {
@@ -385,7 +360,7 @@ impl Entities {
         id: EntityId,
         into: EntityTypeId,
         new_uuid: u128,
-        cause: impl Into<TransformCause>,
+        cause: impl Into<crate::output::TransformCause>,
     ) -> bool {
         let Some(hooks) = self.hooks_for(crate::hooks::EventKind::EntityTransform) else {
             return true;
@@ -393,7 +368,7 @@ impl Entities {
         let Some(e) = self.store.get(id) else {
             return true;
         };
-        let TransformCause { reason, bolt } = cause.into();
+        let crate::output::TransformCause { reason, bolt } = cause.into();
         let thrower = bolt.and_then(|b| self.bolt(b)).and_then(|b| b.cause);
         let uuid =
             |id: Option<EntityId>| id.and_then(|i| self.store.get(i)).map_or(0, |e| e.uuid());
@@ -419,7 +394,7 @@ impl Entities {
         &mut self,
         id: EntityId,
         new: EntityId,
-        cause: impl Into<TransformCause>,
+        cause: impl Into<crate::output::TransformCause>,
     ) -> bool {
         let Some((kind, uuid)) = self.store.get(new).map(|e| (e.kind(), e.uuid())) else {
             return true;

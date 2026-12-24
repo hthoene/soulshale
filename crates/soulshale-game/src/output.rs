@@ -50,6 +50,21 @@ pub struct OrbCause {
     pub trigger: u128,
 }
 
+/// Why an entity turns into another (`ENTITY_TRANSFORM`).
+#[derive(Clone, Copy, Debug)]
+pub struct TransformCause {
+    /// From the event codes' `transform_reason`.
+    pub(crate) reason: u32,
+    /// The bolt that struck it.
+    pub(crate) bolt: Option<EntityId>,
+}
+
+impl From<u32> for TransformCause {
+    fn from(reason: u32) -> Self {
+        TransformCause { reason, bolt: None }
+    }
+}
+
 /// Something a world sends to other players after its player loop.
 #[derive(Clone, Debug)]
 pub enum Effect {

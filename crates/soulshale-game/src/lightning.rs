@@ -743,7 +743,10 @@ fn pig_struck(
         Kind::ZombifiedPiglin,
         false,
         true,
-        crate::entities::TransformCause::struck(Some(bolt)),
+        crate::output::TransformCause {
+            reason: crate::hooks::codes::transform_reason::LIGHTNING,
+            bolt: Some(bolt),
+        },
         |z| {
             // `populateDefaultEquipmentSlots(pig.getRandom(), ...)`.
             let item = if random.next_int_bounded(20) == 0 {

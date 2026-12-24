@@ -723,10 +723,6 @@ fn block(
             );
         }
         k::BLOCK_FLUID_FLOW => {
-            let (old_state, new_state) = (
-                conv.state_or(e.key_state, e.key),
-                conv.state_or(e.block_state, e.state),
-            );
             let r = record!(
                 h,
                 c,
@@ -735,8 +731,8 @@ fn block(
                     world,
                     from: block_of(e.from.pos),
                     pos: at,
-                    old_state,
-                    new_state
+                    old_state: conv.state_or(e.key_state, e.key),
+                    new_state: conv.state_or(e.block_state, e.state)
                 }
             );
             e.pos = [r.pos.x, r.pos.y, r.pos.z];

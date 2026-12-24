@@ -229,7 +229,7 @@ pub fn convert_to(
     kind: Kind,
     keep_equipment: bool,
     preserve_loot: bool,
-    reason: impl Into<crate::entities::TransformCause>,
+    reason: impl Into<crate::output::TransformCause>,
     after: impl FnOnce(&mut MobData),
 ) -> Option<EntityId> {
     if t.mob_ref().removed {

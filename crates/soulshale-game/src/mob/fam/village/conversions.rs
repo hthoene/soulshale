@@ -121,7 +121,10 @@ pub(super) fn struck_by_lightning(
         Kind::Witch,
         false,
         false,
-        crate::entities::TransformCause::struck(bolt),
+        crate::output::TransformCause {
+            reason: crate::hooks::codes::transform_reason::LIGHTNING,
+            bolt,
+        },
         |w| {
             crate::mob::spawn::finalize(
                 level,
