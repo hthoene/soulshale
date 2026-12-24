@@ -202,9 +202,7 @@ fn start_use(
         if crate::crossbow::is_charged(&stack) {
             return Some(AtOnce::Shoots(stack));
         }
-        if crossbow_projectile(env.data, ents, player).is_none() {
-            return None;
-        }
+        crossbow_projectile(env.data, ents, player)?;
     }
     // `Item.use`: `Consumable.startConsuming` (`canConsume`: food needs `Player.canEat`).
     if let Some(c) = item_consumable(env.data, &stack) {

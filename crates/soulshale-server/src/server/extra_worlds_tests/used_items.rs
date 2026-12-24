@@ -37,6 +37,8 @@ enum How {
     Attack,
     /// The player breaks a dirt block.
     Break,
+    /// It removes the arrow of the shot.
+    NoArrow,
 }
 
 /// The event the plugin acts in, once, and how.
@@ -44,6 +46,8 @@ static ACT: Mutex<Option<(&'static str, How)>> = Mutex::new(None);
 /// What a command, a drop, an attack or a break of the plugin left when its call returned: the
 /// stack in the hand and whether it worked.
 static AT_ONCE: Mutex<Option<(u32, bool)>> = Mutex::new(None);
+/// The arrow of the shot.
+static ARROW: Mutex<Option<Uuid>> = Mutex::new(None);
 /// The pig and the block of the attack and the break.
 const FOE: u128 = 0x5410;
 const DIRT_BLOCK: soulshale_abi::BlockPos = soulshale_abi::BlockPos { x: 9, y: 180, z: 8 };
@@ -77,7 +81,9 @@ fn act(name: &'static str, ctx: &Ctx<'_>) -> soulshale_plugin::Result<()> {
             TOOK.store(count, Ordering::Relaxed);
             player.set_slot("weapon.mainhand", &ItemStack::of("minecraft:dirt", 3)?)
         }
-        How::Run(_) | How::Drop | How::Attack | How::Break => at_once(how, ctx, &stack, count),
+        How::Run(_) | How::Drop | How::Attack | How::Break | How::NoArrow => {
+            at_once(how, ctx, &stack, count)
+        }
     }
 }
 
@@ -107,6 +113,10 @@ fn at_once(how: How, ctx: &Ctx<'_>, stack: &ItemStack, count: u32) -> soulshale_
             let unhurt = "execute if entity @e[type=pig,nbt={Health:10f}]";
             world.run_command(Sender::Console, unhurt)?.successes == 0
         }
+        How::NoArrow => {
+            let arrow = ARROW.lock().unwrap().take().expect("a shot has an arrow");
+            ctx.entity(arrow).remove().is_ok()
+        }
         _ => {
             let block = world.block_entity_at(DIRT_BLOCK);
             let done = block.act(&BlockAction::break_as_player().target(uuid))?;
@@ -133,7 +143,10 @@ fn listen<E: EventKind>(
 impl Plugin for Taker {
     fn load(load: &mut Load<Self>) -> soulshale_plugin::Result<Self> {
         listen::<event::PlayerItemConsume>(load, "consume")?;
-        listen::<event::EntityShootBow>(load, "shot")?;
+        load.on::<event::EntityShootBow>().handle(|_, ctx, e| {
+            *ARROW.lock().unwrap() = Some(e.projectile());
+            act("shot", ctx)
+        })?;
         listen::<event::PlayerFoodLevelChange>(load, "food")?;
         listen::<event::PlayerLaunchProjectile>(load, "launch")?;
         listen::<event::ProjectileLaunch>(load, "launched")?;
@@ -277,7 +290,7 @@ fn alone(level: &mut soulshale_game::level::Level) {
 }
 
 /// How many of `item` there are: in the player's slots, lying around, and the arrows.
-fn counts(server: &mut Server, item: soulshale_data::item::ItemId) -> (i32, i32, usize) {
+fn counts(server: &mut Server, item: soulshale_data::item::ItemId) -> Counts {
     use soulshale_data::entity::ids as entities_of;
     on(server, WorldId(0), |w| {
         let entities = w.entities();
@@ -295,11 +308,23 @@ fn counts(server: &mut Server, item: soulshale_data::item::ItemId) -> (i32, i32,
     })
 }
 
+/// What [`counts`] finds.
+type Counts = (i32, i32, usize);
+type Case = (
+    soulshale_data::item::ItemId,
+    i32,
+    &'static str,
+    How,
+    u32,
+    Counts,
+    bool,
+);
+
 #[test]
 fn commands_attacks_breaks_and_drops_in_the_events_of_a_use_act_at_once() {
-    use How::{Attack, Break, Drop, Run};
+    use How::{Attack, Break, Drop, NoArrow, Run};
     use soulshale_data::block::ids as blocks;
-    use soulshale_data::item::{ItemId, ids};
+    use soulshale_data::item::ids;
     if !own_process::is_own(
         module_path!(),
         "commands_attacks_breaks_and_drops_in_the_events_of_a_use_act_at_once",
@@ -317,7 +342,7 @@ fn commands_attacks_breaks_and_drops_in_the_events_of_a_use_act_at_once() {
     // its call returns, and at the end how many the player has, how many lie around, the arrows,
     // and the food (10 before).
     #[rustfmt::skip]
-    let cases: Vec<(ItemId, i32, &'static str, How, u32, (i32, i32, usize), bool)> = vec![
+    let cases: Vec<Case> = vec![
         (ids::BREAD, 8, eaten, give, 11, (10, 0, 0), true),
         (ids::BREAD, 8, eaten, clear, 0, (0, 0, 0), false),
         (ids::BREAD, 1, eaten, clear, 0, (0, 0, 0), false),
@@ -329,6 +354,7 @@ fn commands_attacks_breaks_and_drops_in_the_events_of_a_use_act_at_once() {
         (ids::BOW, 1, shot, replace, 2, (0, 0, 1), false),
         (ids::BOW, 1, shot, Attack, 1, (1, 0, 1), false),
         (ids::BOW, 1, shot, Break, 1, (1, 0, 1), false),
+        (ids::BOW, 1, shot, NoArrow, 1, (1, 0, 0), false),
         (ids::BREAD, 8, eaten, kill, 0, (0, 8, 0), false),
     ];
     let (mut seen, mut want) = (Vec::new(), Vec::new());
@@ -361,6 +387,13 @@ fn commands_attacks_breaks_and_drops_in_the_events_of_a_use_act_at_once() {
             let p = entities.player_by_uuid(PLAYER).unwrap();
             entities.player(p).unwrap().survival.food.food_level
         });
+        if how == NoArrow {
+            let bow = on(&mut server, WorldId(0), |w| {
+                let p = w.entities().player_by_uuid(PLAYER).unwrap();
+                w.entities().player(p).unwrap().inventory.get(0).clone()
+            });
+            assert_eq!(bow, Item::new(ids::BOW.0, 1), "no arrow, no wear");
+        }
         let at_once = AT_ONCE.lock().unwrap().take();
         seen.push((case, at_once, counts(&mut server, item), food > 10));
         want.push((case, Some((held, true)), left, eats));
