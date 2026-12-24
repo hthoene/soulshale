@@ -855,7 +855,7 @@ impl<'a> PickupAttemptEvent<'a> {
     }
 }
 
-///  Since 1.77. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
+///  Since 1.78. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
 ///
 /// The record of [`PlayersCarried`](super::super::PlayersCarried).
 #[derive(Debug)]

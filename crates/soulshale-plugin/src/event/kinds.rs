@@ -1337,7 +1337,7 @@ impl EventKind for PlayerPickupAttempt {
     type Event<'a> = PickupAttemptEvent<'a>;
 }
 
-///  Since 1.77. The players of a world whose vehicles carried them this tick, in one
+///  Since 1.78. The players of a world whose vehicles carried them this tick, in one
 ///  list after the entities ticked
 ///  (`PlayersCarriedEvent`): everybody who rode
 ///  at the start or the end of the tick, minecarts included, and is not where the

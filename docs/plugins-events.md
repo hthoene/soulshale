@@ -122,7 +122,7 @@ load.on::<event::PlayerInteract>().handle(|this, _ctx, e| {
 ## Riders
 
 A riding player does not move by itself, so `PlayerMove` and `PlayersMoved` do not come for it. Two
-events do (events 1.77):
+events do (events 1.78):
 
 | Event | When | Use it to |
 | --- | --- | --- |
@@ -143,7 +143,9 @@ load.on::<event::VehicleSteer>().handle(|this, _ctx, e| {
   and mobs that walk by themselves move on the server and cannot be refused; their riders are in
   `PlayersCarried`, too.
 - **Check the way, not only the end.** The server keeps the last step a client sent in a tick, so `from`
-  and `to` can be several blocks apart. A client that stands still asks nothing.
+  and `to` can be several blocks apart. A client that stands still asks nothing. In rare cases a vehicle
+  is asked twice in a tick (the packet had to wait for another action of the player): each time for a new
+  step, from where the vehicle is then.
 - **Cancelled**, it is as if Vanilla refused the step: the client gets the old place back, and
   the vehicle keeps only its turn, so a boat can turn round at a border. The client's packets on their
   way ask again, from the same place.

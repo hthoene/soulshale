@@ -2339,7 +2339,7 @@ struct SoulPlayersMovedEvent {
 };
 
 /**
- * Since 1.77. One player of `PlayersCarriedEvent`.
+ * Since 1.78. One player of `PlayersCarriedEvent`.
  */
 struct SoulCarriedMove {
     /**
@@ -2366,7 +2366,7 @@ struct SoulCarriedMove {
 };
 
 /**
- * Since 1.77. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
+ * Since 1.78. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
  */
 struct SoulPlayersCarriedEvent {
     /**
@@ -7229,7 +7229,7 @@ struct SoulVehicleMoveEvent {
 };
 
 /**
- * Since 1.77. `VEHICLE_STEER`.
+ * Since 1.78. `VEHICLE_STEER`.
  */
 struct SoulVehicleSteerEvent {
     /**
@@ -14312,7 +14312,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 77
+#define SOUL_EVENTS_MINOR 78
 struct SoulEvents {
     uint32_t size;
     uint16_t major;

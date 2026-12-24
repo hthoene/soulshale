@@ -249,7 +249,7 @@ impl<'a> VehicleCollisionEvent<'a> {
     }
 }
 
-///  Since 1.77. `VEHICLE_STEER`.
+///  Since 1.78. `VEHICLE_STEER`.
 ///
 /// The record of [`VehicleSteer`](super::super::VehicleSteer).
 #[derive(Debug)]

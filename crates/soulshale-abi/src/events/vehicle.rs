@@ -42,7 +42,7 @@ decl! {
             /// Where it is now.
             pub to: Location,
         }
-        /// Since 1.77. `VEHICLE_STEER`.
+        /// Since 1.78. `VEHICLE_STEER`.
         pub struct VehicleSteerEvent {
             /// Header; cancellable: the vehicle stays at `from`.
             pub header: EventHeader,

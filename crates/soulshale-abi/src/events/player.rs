@@ -379,7 +379,7 @@ decl! {
             /// The moves.
             pub moves: Items<PlayerMove>,
         }
-        /// Since 1.77. One player of [`PlayersCarriedEvent`].
+        /// Since 1.78. One player of [`PlayersCarriedEvent`].
         pub struct CarriedMove {
             /// The player.
             pub player: Uuid,
@@ -393,7 +393,7 @@ decl! {
             /// Position after the entities ticked.
             pub to: Vec3,
         }
-        /// Since 1.77. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
+        /// Since 1.78. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
         pub struct PlayersCarriedEvent {
             /// Header (not cancellable).
             pub header: EventHeader,

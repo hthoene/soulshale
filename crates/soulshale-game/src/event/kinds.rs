@@ -322,7 +322,7 @@ event_kinds! {
     /// Since 1.5. A boat or minecart is about to push or pick up an entity; cancellable:
     /// neither happens.
     VehicleEntityCollision = 0x409,
-    /// Since 1.77. A player's client is about to move or turn the vehicle it steers;
+    /// Since 1.78. A player's client is about to move or turn the vehicle it steers;
     /// cancellable: the vehicle stays where it is.
     VehicleSteer = 0x40A,
     /// A player is about to break a block; cancellable.

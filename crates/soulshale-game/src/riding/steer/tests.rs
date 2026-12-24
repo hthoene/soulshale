@@ -14,6 +14,7 @@ use crate::level::tests::flat_level;
 use crate::mob::brain::tests::with_tick;
 use crate::player::PacketSink;
 use crate::state::Entities;
+use crate::state::entities::LeftBehind;
 
 const START: Vec3 = Vec3::new(4.5, -60.0, 4.5);
 const VEHICLE: u128 = 1;
@@ -28,6 +29,8 @@ enum Does {
     Teleports(Vec3),
     /// Takes the rider off and lets the step go.
     GetsRiderOff,
+    /// Removes the vehicle and lets the step go.
+    Removes,
 }
 
 #[derive(Default)]
@@ -53,6 +56,7 @@ impl GameHooks for Listener {
                 let rider = entities.store.by_uuid(event.player).unwrap();
                 crate::riding::remove_silently(entities, rider);
             }
+            Does::Removes => assert!(entities.remove_by_plugin_in(level, vehicle)),
             _ => {}
         }
     }
@@ -150,6 +154,8 @@ fn along(x: f64) -> Vec3 {
 }
 
 const BOAT: &str = r#"id:"minecraft:oak_boat""#;
+const CHEST_BOAT: &str =
+    r#"id:"minecraft:oak_chest_boat",Items:[{Slot:0b,id:"minecraft:diamond",count:3}]"#;
 const HORSE: &str =
     r#"id:"minecraft:horse",Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}"#;
 
@@ -228,4 +234,22 @@ fn a_handler_sends_the_vehicle_elsewhere() {
     let mut ride = Ride::new(BOAT);
     let (_, back) = ride.step(Does::GetsRiderOff, along(0.5), 0.0);
     assert_eq!((ride.at().0, back), (START, 0));
+
+    // A removed chest boat spills its contents once; its rider stays, on foot.
+    let mut ride = Ride::new(CHEST_BOAT);
+    let count = ride.level.entities.store.ids().count();
+    let (asked, back) = ride.step(Does::Removes, along(0.5), 0.0);
+    assert_eq!((asked.len(), back), (1, 0));
+    let entities = &ride.level.entities;
+    assert!(entities.store.get(ride.vehicle).is_none());
+    let spilled = entities.left_behind.iter().filter_map(|left| match left {
+        LeftBehind::Contents { at, items, .. } => {
+            Some((*at, items.iter().map(|i| i.count).sum::<i32>()))
+        }
+        _ => None,
+    });
+    assert_eq!(spilled.collect::<Vec<_>>(), [(START, 3)]);
+    assert_eq!(entities.store.ids().count(), count - 1);
+    assert_eq!(entities.vehicle_of(ride.player), None);
+    assert_eq!(entities.store.get(ride.player).unwrap().pos(), START);
 }

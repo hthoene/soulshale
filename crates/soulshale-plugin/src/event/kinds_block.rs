@@ -104,14 +104,15 @@ impl EventKind for VehicleEntityCollision {
     type Event<'a> = VehicleCollisionEvent<'a>;
 }
 
-///  Since 1.77. A player's client is about to move or turn the vehicle it steers: a
+///  Since 1.78. A player's client is about to move or turn the vehicle it steers: a
 ///  boat, a horse, a camel, a pig, a strider, a happy ghast and so on
 ///  (`VehicleSteerEvent`). After Vanilla's checks and
-///  at most once per vehicle and tick: the server keeps a client's last step, so a
-///  protection plugin checks the way from `from` to `to`, not only `to`. Cancellable, as a
-///  step Vanilla refuses: the vehicle stays where it is (it may turn), the client gets
-///  that place back, and the riders have not moved yet. Minecarts and drifting boats
-///  move by themselves and are not asked (`VEHICLE_MOVE`).
+///  for the last step a client sent in a tick, so a protection plugin checks the way from
+///  `from` to `to`, not only `to`. Rarely twice in a tick: a step whose packet waited
+///  for another action of the player asks again, from where the vehicle is then.
+///  Cancellable, as a step Vanilla refuses: the vehicle stays where it is (it may turn),
+///  the client gets that place back, and the riders have not moved yet. Minecarts and
+///  drifting boats move by themselves and are not asked (`VEHICLE_MOVE`).
 #[derive(Debug)]
 pub enum VehicleSteer {}
 
