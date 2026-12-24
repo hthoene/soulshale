@@ -295,6 +295,8 @@ pub struct Server {
     /// The extra worlds being prepared on their own threads, by dimension key
     /// ([`Server::open_world_in_background`]).
     preparing: soulshale_base::hash::FxHashMap<String, WorldId>,
+    /// How many of them run and which wait for their turn.
+    preparations: world_prep::Preparations,
     /// The default world's generator settings (extra worlds may take a dimension's generator).
     world_gen: crate::world_setup::WorldGen,
     /// When the next automatic backup is due.

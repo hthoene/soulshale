@@ -793,6 +793,15 @@ impl ChunkSystem {
         })
     }
 
+    /// The chunks that wait for their unload go at tick `at` ([`super::Chunks::unload_early`]).
+    pub(super) fn unload_early(&mut self, at: u64) {
+        for pos in &self.unload_candidates {
+            if let Some(holder) = self.protos.get_mut(pos) {
+                holder.unload_at = holder.unload_at.map(|due| due.min(at));
+            }
+        }
+    }
+
     /// Unloads a chunk early on a plugin's request ([`super::Chunks::request_unload`]):
     /// `None` if the system has no such chunk.
     pub(super) fn request_unload(&mut self, pos: ChunkPos, save: bool, at: u64) -> Option<bool> {

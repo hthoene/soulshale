@@ -537,6 +537,9 @@ pub struct Chunks {
     /// While a pregeneration runs: the ticks a chunk that leaves the loaded levels waits before
     /// it unloads while no player ticket is in the world ([`Chunks::set_pregen_hold`]).
     pregen_hold: Option<u64>,
+    /// Chunks that leave the loaded levels before this tick while no player ticket is in the
+    /// world unload at once ([`Chunks::unload_early`]).
+    early_until: u64,
     /// Whether plugins' chunk requests are open ([`Chunks::set_requests_open`]).
     requests_open: bool,
     /// While they are open (and one unload delay after) and no player ticket is in the world:
@@ -788,6 +791,7 @@ impl Chunks {
             pregen: TicketLevels::default(),
             player_centers: Vec::new(),
             pregen_hold: None,
+            early_until: 0,
             requests_open: false,
             revisits: revisits::Revisits::default(),
             player_shape: player_shape(&settings, true),
@@ -985,6 +989,25 @@ impl Chunks {
         self.pregen_hold = ticks;
     }
 
+    /// The chunks a new world loaded for its spawn search unload as soon as their tickets end
+    /// (within the next second), those without one with the next tick, not after the unload
+    /// delay: when many worlds are created in a row, the search chunks of all of them would be
+    /// in memory together.
+    pub fn unload_early(&mut self) {
+        self.early_until = self.tick + 20;
+        // Most left the loaded levels while the search went on.
+        let at = self.tick + 1;
+        let holders = self.holders.map_mut();
+        for pos in &self.unload_candidates {
+            if let Some(holder) = holders.get_mut(pos) {
+                holder.unload_at = holder.unload_at.map(|due| due.min(at));
+            }
+        }
+        if let Some(system) = &mut self.system {
+            system.unload_early(at);
+        }
+    }
+
     /// Whether plugins' chunk requests are open (a plugin's pregeneration), set every tick:
     /// while no player ticket is in the world, the saves of unloaded chunks are encoded before
     /// generation, as during a pregeneration, so they do not pile up in memory behind the
@@ -1000,6 +1023,9 @@ impl Chunks {
     pub(super) fn unload_at(&self) -> u64 {
         let mut delay = self.settings.unload_delay;
         if self.player_centers.is_empty() {
+            if self.tick < self.early_until {
+                delay = 0;
+            }
             if let Some(hold) = self.pregen_hold {
                 delay = delay.min(hold);
             }
