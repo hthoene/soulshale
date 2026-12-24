@@ -609,6 +609,45 @@ impl PluginGenerator {
             .collect()
     }
 
+    /// Writes what the plugin changed in the arrays of each target's area into the chunks;
+    /// returns the sections with changed blocks of each chunk.
+    fn write_areas(
+        &self,
+        group: &mut [ProtoChunk],
+        neighbours: &mut Neighbours<'_>,
+        area: &Area,
+        blocks: &[Vec<u32>],
+        biomes: &[Vec<u32>],
+    ) -> Vec<(ChunkPos, Vec<usize>)> {
+        let count = self.world.biomes.len();
+        let mut written = Vec::new();
+        for (t, (b, q)) in group.iter_mut().zip(blocks.iter().zip(biomes)) {
+            for (ox, oz, pos) in area.chunks(t.pos) {
+                let chunk = if pos == t.pos {
+                    &mut *t
+                } else if neighbours
+                    .get(pos)
+                    .is_some_and(|n| area.differs(&n.chunk, ox, oz, b, q, count))
+                    && let Some(n) = neighbours.get_mut(pos)
+                {
+                    n
+                } else {
+                    continue;
+                };
+                area.write_biomes(&mut chunk.chunk, (ox, oz), q, None, count);
+                let changed = area.write_blocks(&mut chunk.chunk, (ox, oz), b, None);
+                if self.inner.population_blocks() {
+                    prune_tiles(chunk);
+                }
+                if !changed.is_empty() {
+                    chunk.note_plugin_blocks();
+                    written.push((pos, changed));
+                }
+            }
+        }
+        written
+    }
+
     /// [`Self::populate`] on the runs of `targets` of the lengths `sizes`, one call each;
     /// `structures` holds the structure boxes of each target.
     fn populate_groups(
@@ -620,7 +659,6 @@ impl PluginGenerator {
     ) {
         let area = Area::new(1, &self.world);
         let air = u32::from(self.world.air);
-        let count = self.world.biomes.len();
         let mut structures = structures.iter();
         for group in runs_mut(targets, sizes) {
             let mut blocks: Vec<Vec<u32>> = Vec::with_capacity(group.len());
@@ -656,8 +694,6 @@ impl PluginGenerator {
                     ..area.record(t.pos, Some(b), q)
                 })
                 .collect();
-            // The sections with changed blocks of each chunk.
-            let mut written: Vec<(ChunkPos, Vec<usize>)> = Vec::new();
             let mut entities = std::collections::BTreeMap::<ChunkPos, Vec<Tag>>::new();
             let mut tiles = std::collections::BTreeMap::<ChunkPos, TileChanges>::new();
             let mut marks = Vec::new();
@@ -706,30 +742,7 @@ impl PluginGenerator {
                     return;
                 }
             }
-            for (t, (b, q)) in group.iter_mut().zip(blocks.iter().zip(&biomes)) {
-                for (ox, oz, pos) in area.chunks(t.pos) {
-                    let chunk = if pos == t.pos {
-                        &mut *t
-                    } else if neighbours
-                        .get(pos)
-                        .is_some_and(|n| area.differs(&n.chunk, ox, oz, b, q, count))
-                        && let Some(n) = neighbours.get_mut(pos)
-                    {
-                        n
-                    } else {
-                        continue;
-                    };
-                    area.write_biomes(&mut chunk.chunk, (ox, oz), q, None, count);
-                    let changed = area.write_blocks(&mut chunk.chunk, (ox, oz), b, None);
-                    if self.inner.population_blocks() {
-                        prune_tiles(chunk);
-                    }
-                    if !changed.is_empty() {
-                        chunk.note_plugin_blocks();
-                        written.push((pos, changed));
-                    }
-                }
-            }
+            let written = self.write_areas(group, neighbours, &area, &blocks, &biomes);
             for (pos, added) in changes {
                 let Some(chunk) = group
                     .iter_mut()

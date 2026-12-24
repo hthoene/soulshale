@@ -1102,8 +1102,8 @@ mod tests {
     /// [`PalettedContainer::set_cells`] gives what setting every block of the cells gives.
     #[test]
     fn cells_set_their_blocks() {
-        test_support::install();
         type Zoomed = PalettedContainer<BlockBiomes>;
+        test_support::install();
         let mut mixed = Zoomed::new(1);
         mixed.set_at(5, 6, 7, 2);
         let some = std::array::from_fn(|i| (i % 5 == 0).then_some((i % 3) as u16));

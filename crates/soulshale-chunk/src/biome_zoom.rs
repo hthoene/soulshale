@@ -489,18 +489,16 @@ fn one_biome<'a>(
     let biome = chunk.noise_biomes.as_deref()?.first()?.single()?;
     let only = |chunk: &ProtoChunk| {
         let noise = chunk.noise_biomes.as_deref();
-        match noise.or(chunk.retrogen_noise_biomes.as_deref()) {
-            Some(noise) => noise.iter().all(|cells| cells.single() == Some(biome)),
-            None => {
-                let mut sections = chunk.chunk.biome_sections().iter();
-                sections.all(|section| section.biomes().single() == Some(biome))
-            }
+        if let Some(noise) = noise.or(chunk.retrogen_noise_biomes.as_deref()) {
+            return noise.iter().all(|cells| cells.single() == Some(biome));
         }
+        let mut sections = chunk.chunk.biome_sections().iter();
+        sections.all(|section| section.biomes().single() == Some(biome))
     };
     let around = (-1..=1).all(|dz| {
         (-1..=1).all(|dx| {
             let at = ChunkPos::new(chunk.pos.x + dx, chunk.pos.z + dz);
-            at == chunk.pos || neighbour(at).is_none_or(&only)
+            at == chunk.pos || neighbour(at).is_none_or(only)
         })
     });
     (only(chunk) && around).then_some(biome)

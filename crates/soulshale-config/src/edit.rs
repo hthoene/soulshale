@@ -177,12 +177,8 @@ impl KeyPath {
 /// world is loaded the next time: its generator is chosen then. The worlds of the default world
 /// are loaded with the server, so those need a restart.
 pub fn applies_on_load(dimension: &str, key: &str) -> bool {
-    let with_server = [
-        "minecraft:overworld",
-        "minecraft:the_nether",
-        "minecraft:the_end",
-    ];
-    key.starts_with("generation.") && !with_server.contains(&dimension)
+    use soulshale_data::names::dimension::{OVERWORLD, THE_END, THE_NETHER};
+    key.starts_with("generation.") && ![OVERWORLD, THE_NETHER, THE_END].contains(&dimension)
 }
 
 /// Splits `<dimension>.<key>` (the dimension quoted when it has dots).
