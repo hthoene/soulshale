@@ -183,7 +183,7 @@ fn an_edit_tells_its_source_and_lends_the_chunks_before_it() {
         assert_eq!((chunk.x, chunk.z), (0, -1));
         let named = e.number == 1;
         assert_eq!(texts, ["gate", if named { "/undo" } else { "" }]);
-        let ids = [e.edit, e.player, e.of].map(Uuid::to_u128);
+        let ids = [e.edit, e.claimed_player, e.of].map(Uuid::to_u128);
         assert_eq!(ids, if named { [1, 2, 3] } else { [0; 3] });
         assert_eq!(
             e.cause,

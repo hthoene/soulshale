@@ -183,7 +183,7 @@ fn move_into(
 ) -> Option<ItemStack> {
     let container = ContainerRef::Block(source.pos);
     let writes = level.plugin_writes();
-    let moved = super::hopper::move_event(level, container, into, &stack, None);
+    let moved = super::hopper::move_event(level, container, into, &stack, None, true);
     // Plugins that wrote the world during the event: the slot keeps what they left there, no
     // stale copy goes back.
     if !super::hopper::unchanged_by_plugins(level, writes, (container, source.slot, &stack), into) {
@@ -540,12 +540,21 @@ fn execute(
             stack
         }
         B::BoneMeal => {
-            if super::bonemeal::fertilize(level, target, &mut stack, 0)
-                || super::bonemeal::grow_water_plant(level, target, &mut stack)
-            {
+            use super::bonemeal::{Fertilized, fertilize};
+            let used = fertilize(
+                level,
+                target,
+                None,
+                &mut stack,
+                super::GrowthCause::Dispenser,
+            );
+            if used == Fertilized::Cancelled {
+                // As on Paper, a dispenser uses the bone meal up although nothing grows.
+                stack.shrink(1);
+            }
+            *success = used != Fertilized::No;
+            if *success {
                 level.level_event(None, PLANT_GROWTH, target, 15);
-            } else {
-                *success = false;
             }
             stack
         }

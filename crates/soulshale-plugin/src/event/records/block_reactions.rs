@@ -1210,7 +1210,91 @@ impl<'a> PhysicsBatchEvent<'a> {
     }
 }
 
-///  `BLOCKS_EDITED`. Since 1.71.
+///  `GROWTH_BLOCKS`. Since 1.71.
+///
+/// The record of [`GrowthBlocks`](super::super::GrowthBlocks).
+#[derive(Debug)]
+pub struct GrowthBlocksEvent<'a> {
+    raw: &'a mut abi::events::GrowthBlocksEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for GrowthBlocksEvent<'a> {
+    type Raw = abi::events::GrowthBlocksEvent;
+
+    fn wrap(raw: &'a mut abi::events::GrowthBlocksEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> GrowthBlocksEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::GrowthBlocksEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The sapling, mushroom or fungus, or the block bone meal was used on; for a
+    ///  dispenser the block or water in front of it.
+    pub fn pos(&self) -> abi::BlockPos {
+        self.raw.pos
+    }
+
+    ///  Its state.
+    pub fn state(&self) -> abi::BlockState {
+        self.raw.state
+    }
+
+    ///  The player that used bone meal (`Uuid::NIL` for none).
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  One of `grow_cause`.
+    pub fn cause(&self) -> u32 {
+        self.raw.cause
+    }
+
+    ///  The tree, huge mushroom or huge fungus that grows, e.g. `minecraft:fancy_oak`;
+    ///  empty for everything else (also for a sapling that only gets older).
+    pub fn feature(&self) -> &'a str {
+        self.lent.str(self.raw.feature)
+    }
+
+    ///  The blocks that change, each once, in the order they are first set: the plants,
+    ///  the saplings and the ground they change.
+    pub fn blocks(&self) -> &'a [abi::BlockPos] {
+        self.lent.items(self.raw.blocks)
+    }
+
+    ///  The state each of `blocks` gets; changeable. A state that does not exist is
+    ///  ignored. Neighbour updates may still adapt it, as after any change of a block.
+    pub fn states(&mut self) -> &mut [abi::BlockState] {
+        self.lent.items_mut(self.raw.states)
+    }
+
+    ///  Per block: 1 changes it; a handler sets 0 to leave it as it is. Every block
+    ///  stands alone: the other half of a double plant or the vine below is an entry of
+    ///  its own, and what cannot stand without a block left out breaks by the normal
+    ///  rules.
+    pub fn keep(&mut self) -> &mut [abi::Bool] {
+        self.lent.items_mut(self.raw.keep)
+    }
+}
+
+///  `BLOCKS_EDITED`. Since 1.74.
 ///
 /// The record of [`BlocksEdited`](super::super::BlocksEdited).
 #[derive(Debug)]
@@ -1254,7 +1338,8 @@ impl<'a> BlocksEditedEvent<'a> {
         self.raw.number
     }
 
-    ///  The id of the plugin that made the call, set by the server.
+    ///  The id of the plugin that made the call, set by the server. The fields from
+    ///  `cause` to `label` are what that plugin says, unchecked.
     pub fn plugin(&self) -> &'a str {
         self.lent.str(self.raw.plugin)
     }
@@ -1269,9 +1354,10 @@ impl<'a> BlocksEditedEvent<'a> {
         self.raw.edit
     }
 
-    ///  The player it is made for; `Uuid::NIL` for none.
-    pub fn player(&self) -> abi::Uuid {
-        self.raw.player
+    ///  The player the plugin says it is made for (`EditSource::player`);
+    ///  `Uuid::NIL` for none. The server does not check it.
+    pub fn claimed_player(&self) -> abi::Uuid {
+        self.raw.claimed_player
     }
 
     ///  The edit an undo, redo or rollback is about; `Uuid::NIL` for none.

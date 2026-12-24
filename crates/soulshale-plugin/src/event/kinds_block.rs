@@ -207,7 +207,11 @@ impl EventKind for BlockIgnite {
     type Event<'a> = IgniteEvent<'a>;
 }
 
-///  A player uses bone meal (`PlayerBlockEvent`); cancellable.
+///  Bone meal is about to be used on a block, or in the water next to it, by a player, a
+///  dispenser (at the block or water in front of it) or the plugin function `bone_meal`
+///  (the player is nil for both) (`PlayerBlockEvent`);
+///  cancellable: nothing grows; a player keeps the bone meal, a dispenser uses it up. The blocks
+///  it changes: `GROWTH_BLOCKS`.
 #[derive(Debug)]
 pub enum BlockFertilize {}
 
@@ -217,7 +221,8 @@ impl EventKind for BlockFertilize {
 }
 
 ///  A sapling or mushroom grows into a tree or huge mushroom
-///  (`StructureGrowEvent`); cancellable.
+///  (`StructureGrowEvent`); cancellable. The blocks it
+///  changes: `GROWTH_BLOCKS`.
 #[derive(Debug)]
 pub enum StructureGrow {}
 
@@ -596,13 +601,29 @@ impl EventKind for BlockPhysicsBatch {
     type Event<'a> = PhysicsBatchEvent<'a>;
 }
 
-///  Since 1.71. A plugin changed blocks, biomes or block entity data in bulk
+///  Since 1.71. A sapling, mushroom or fungus that grows, or bone meal, is about to
+///  change blocks: all of them, before the first one changes
+///  (`GrowthBlocksEvent`). A handler can take
+///  single blocks out or change their states. Cancellable: nothing grows; a player
+///  keeps the bone meal, a dispenser uses it up, `bone_meal` answers false. After
+///  `BLOCK_FERTILIZE`, `STRUCTURE_GROW`, `BLOCK_GROW` and `BLOCK_SPREAD`; not
+///  when no block changes (a tree without room, a flower that only drops) and not
+///  for farmer villagers.
+#[derive(Debug)]
+pub enum GrowthBlocks {}
+
+impl EventKind for GrowthBlocks {
+    const KIND: u32 = abi::events::event::GROWTH_BLOCKS;
+    type Event<'a> = GrowthBlocksEvent<'a>;
+}
+
+///  Since 1.74. A plugin changed blocks, biomes or block entity data in bulk
 ///  (`BlocksEditedEvent`): fired by the server
 ///  inside each call of `write`, `write_queued`, `write_as` and `write_as_queued` of
 ///  `soulshale.chunks` and of `set_box` and `set_box_as` of `soulshale.blocks` that
 ///  changed something, also when the call then fails. Not cancellable. Runs on the
-///  world's owner, read-only: block writes of a handler wait for the world's next
-///  apply point, and bulk writes are `crate::status::WRONG_OWNER`.
+///  world's owner, read-only: block writes of a handler wait until the call is
+///  over or for the world's next apply point, and bulk writes are `crate::status::WRONG_OWNER`.
 #[derive(Debug)]
 pub enum BlocksEdited {}
 

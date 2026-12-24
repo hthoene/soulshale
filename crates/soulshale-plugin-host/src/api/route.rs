@@ -37,13 +37,25 @@ pub(super) fn applied<R>(
     result
 }
 
+/// [`applied`] for a host call: what plugins wrote in the events of `f` is in a whole world when
+/// the call returns, before the caller or another thread uses the world again.
+fn called<R>(
+    world: &mut dyn World,
+    subject: &Subject,
+    f: impl FnOnce(&mut dyn World) -> Result<R>,
+) -> Result<R> {
+    let result = applied(world, subject, f);
+    world.apply_waiting();
+    result
+}
+
 /// Runs the `[write]` call `f` on the world that owns `subject`, reached from `ctx`.
 pub(crate) fn on_owner<R>(
     ctx: &mut CallCtx<'_, '_>,
     subject: &Subject,
     mut f: impl FnMut(&mut dyn World) -> Result<R>,
 ) -> Result<R> {
-    let mut f = |world: &mut dyn World| applied(world, subject, &mut f);
+    let mut f = |world: &mut dyn World| called(world, subject, &mut f);
     if let Some(world) = ctx.world.as_deref_mut()
         && world.owns(subject)
     {
@@ -133,7 +145,7 @@ pub(crate) fn on_owner_or_queue<R>(
     mut f: impl FnMut(&mut dyn World) -> Result<R>,
     queue: impl FnOnce(&CallArgs, &dyn World) -> Result<(R, write_behind::Queued)>,
 ) -> Result<R> {
-    let mut f = |world: &mut dyn World| applied(world, subject, &mut f);
+    let mut f = |world: &mut dyn World| called(world, subject, &mut f);
     let answer = Cell::new(None);
     let call = std::any::type_name_of_val(&f);
     let mut queue = Some(queue);
@@ -150,17 +162,16 @@ pub(crate) fn on_owner_or_queue<R>(
             .is_some_and(|b| b.is_draft(subject) || w.owns(subject))
     }) {
         Some(world) => {
-            if !is_draft(world, subject)
-                && !world
+            let held_back = !is_draft(world, subject)
+                && world
                     .write_behind()
-                    .is_some_and(|b| b.holds_back(world, subject, &mut |w| f(w).map(drop)))
-            {
-                match f(world) {
-                    Err(e) if e.code == status::WRONG_OWNER => {}
-                    done => return done,
-                }
+                    .is_some_and(|b| b.holds_back(world, subject, &mut |w| f(w).map(drop)));
+            if held_back {
+                queue_write(world, subject, plugin, &mut queue)?;
+            } else {
+                let f = &mut |w: &mut dyn World| f(w).map(|r| answer.set(Some(r)));
+                try_or_queue(world, subject, plugin, f, &mut queue)?;
             }
-            queue_write(world, subject, plugin, &mut queue)?;
         }
         None => reach(
             ctx,
@@ -180,7 +191,9 @@ fn is_draft(world: &dyn World, subject: &Subject) -> bool {
 
 /// Tries the write `f` on a view that keeps its world's writes, which owns `subject` or drafts
 /// it; when the view cannot make it now (`WRONG_OWNER`), or the subject is a draft, `queue`
-/// queues it to the world's next apply point and answers as it will.
+/// queues it to the world's next apply point and answers as it will. A write over a slot a
+/// queued write changes waits behind it without trying: made at once, the older one would
+/// apply over it.
 fn try_or_queue(
     world: &mut dyn World,
     subject: &Subject,
@@ -188,13 +201,33 @@ fn try_or_queue(
     f: &mut Call<'_>,
     queue: &mut Queue<'_>,
 ) -> Result<()> {
+    let mut copied = None;
     if !is_draft(world, subject) {
-        match f(world) {
-            Err(e) if e.code == status::WRONG_OWNER => {}
-            done => return done,
+        if slots_wait(world, subject) {
+            copied = copy_write(world, plugin, queue).ok();
+        }
+        let waits = copied.as_ref().is_some_and(|(_, (_, seen, _))| {
+            let behind = world.write_behind();
+            behind.is_some_and(|b| seen.iter().any(|(aspect, _)| b.changed(aspect)))
+        });
+        if !waits {
+            match f(world) {
+                Err(e) if e.code == status::WRONG_OWNER => {}
+                done => return done,
+            }
         }
     }
-    queue_write(world, subject, plugin, queue)
+    match copied {
+        Some(write) => push_write(world, subject, write),
+        None => queue_write(world, subject, plugin, queue),
+    }
+}
+
+/// Whether a write to slots of `subject` waits in the queue of `world`'s view. Those of the acting
+/// player applied already where the view can make them ([`super::Owned::apply_waiting`]): the game
+/// reads what it holds right after the event.
+fn slots_wait(world: &dyn World, subject: &Subject) -> bool {
+    world.write_behind().is_some_and(|b| b.slots_wait(subject))
 }
 
 /// Queues the write `queue` copies to the next apply point of `world`, whose view keeps its
@@ -205,15 +238,31 @@ fn queue_write(
     plugin: abi::PluginId,
     queue: &mut Queue<'_>,
 ) -> Result<()> {
+    let write = copy_write(world, plugin, queue)?;
+    push_write(world, subject, write)
+}
+
+/// The write `queue` copies, inside the host function whose arguments it copies.
+fn copy_write(
+    world: &dyn World,
+    plugin: abi::PluginId,
+    queue: &mut Queue<'_>,
+) -> Result<(&'static str, write_behind::Queued)> {
     let inner = crate::Inner::resolve(plugin)
         .map(|(inner, _)| inner)
         .ok_or_else(Error::wrong_phase)?;
     let server = std::sync::Arc::clone(inner.server().ok_or_else(Error::wrong_phase)?);
-    // Inside the host function whose arguments `queue` copies.
-    let args = CallArgs::new(server);
-    let (call, queued) = queue(&args, &*world)?;
+    queue(&CallArgs::new(server), world)
+}
+
+/// Queues the copied write `queued` of the call `call`.
+fn push_write(
+    world: &dyn World,
+    subject: &Subject,
+    (call, queued): (&'static str, write_behind::Queued),
+) -> Result<()> {
     let behind = world.write_behind().ok_or_else(Error::wrong_owner)?;
-    behind.queue(&*world, *subject, call, queued)
+    behind.queue(world, *subject, call, queued)
 }
 
 /// Runs the `[read]` call `f` on the world that owns `subject`, reached from `ctx`. A read of
@@ -221,7 +270,9 @@ fn queue_write(
 /// callback wrote into that world: then it reads its own writes through the owner (a player
 /// between worlds, which none has, always answers from there). When the owner cannot answer
 /// (it refused, or neither its view nor the whole world could make the read), the player's
-/// last tick answers all the same ([`last_tick`]).
+/// last tick answers all the same ([`last_tick`]). A read through a thread's own context in the
+/// middle of a callback of this thread (a provider that callback's plugin asked) answers from
+/// that callback's worlds.
 pub(crate) fn read_on_owner(
     ctx: &mut CallCtx<'_, '_>,
     subject: &Subject,
@@ -324,6 +375,25 @@ fn read_elsewhere(ctx: &mut CallCtx<'_, '_>, subject: &Subject, f: &mut Call<'_>
         });
         if let Some(result) = result {
             return result;
+        }
+        if ctx.thread {
+            crate::context::visit_enclosing(&mut |ctx| {
+                if matches!(result, Some(Ok(()))) {
+                    return;
+                }
+                match ctx.world.as_deref_mut() {
+                    Some(world) if world.owns(subject) => result = Some(f(world)),
+                    None if ctx.worlds.is_some() => {
+                        result = Some(lent(ctx, subject, |world| f(world)));
+                    }
+                    _ => {}
+                }
+            });
+            match result {
+                Some(Err(e)) if matches!(e.code, status::UNSUPPORTED | status::WRONG_OWNER) => {}
+                Some(result) => return result,
+                None => {}
+            }
         }
     }
     let since = now();
@@ -529,6 +599,7 @@ fn lent<R>(
     let mut f = Some(f);
     let mut result = Err(Error::not_found("the world is not loaded"));
     worlds.with_world(index, &mut |world| {
+        world.apply_waiting();
         if let Some(f) = f.take() {
             result = if world.owns(subject) {
                 f(world)

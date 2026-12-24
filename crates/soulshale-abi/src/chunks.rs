@@ -40,7 +40,10 @@ decl! {
         pub mod chunk_limits: u32 {
             /// The most chunks one `capture_queued` call captures.
             MAX_CAPTURE_BATCH = 4096,
-            /// Since 1.8. The most captures of `capture_share` a plugin holds at a time.
+            /// Since 1.8. The most holds ([`chunk_request_flag::HOLD`]) a plugin has at once, in
+            /// all worlds together.
+            MAX_HOLDS = 512,
+            /// Since 1.9. The most captures of `capture_share` a plugin holds at a time.
             MAX_SHARED_CAPTURES = 1024,
         }
         /// Options of `request`.
@@ -48,6 +51,12 @@ decl! {
             /// Generates the chunk when it never was; without it a chunk that was never
             /// generated is not loaded.
             GENERATE = 1,
+            /// Since 1.8. Holds the chunk loaded after `run` until [`Chunks::release`] ends the
+            /// hold, without letting it tick: the hold alone gives it [`chunk_state::FULL`], and
+            /// the eight chunks around it come only as far as its light needs them. Each request
+            /// is a hold of its own. It also ends when the request ends without the chunk, when
+            /// the world unloads and when the plugin is disabled or reloaded.
+            HOLD = 2,
         }
     }
     structs {
@@ -127,7 +136,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 8), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 9), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -174,7 +183,8 @@ interface! {
         /// generates it with [`chunk_request_flag::GENERATE`], in its parallel chunk pipeline
         /// like the chunks of its players, and `spec.run` runs on the chunk's owner once the
         /// request ended. Writes the request's id. [`status::INVALID_ARGUMENT`] outside the
-        /// world's coordinate limits; when refused, `spec.drop` does not run.
+        /// world's coordinate limits, [`status::LIMIT`] for a hold beyond
+        /// [`chunk_limits::MAX_HOLDS`]; when refused, `spec.drop` does not run.
         fn request(plugin: PluginId, world: WorldHandle, x: i32, z: i32, flags: u32, spec: In<ChunkRequestSpec>) -> u64 [host];
         /// Since 1.2. Unloads a chunk soon (`World.unloadChunk`): one that no ticket keeps
         /// loaded (no player sees it, not force-loaded, no plugin ticket) unloads within the
@@ -245,18 +255,26 @@ interface! {
         /// outside the world's height. Free the capture with `release_capture` or
         /// `capture_nbt`; those a plugin still holds are freed when it is disabled.
         fn capture_read(plugin: PluginId, capture: u64, data: InOut<ChunkData>) [global];
-        /// Since 1.8. `write` that names its edit for the plugins that hear of it
+        /// Since 1.8. Ends the hold of a `request` with [`chunk_request_flag::HOLD`], from any
+        /// thread; `request` is the id that call wrote. The world lets go of the chunk between
+        /// its ticks: when nothing else keeps it loaded, it unloads after the world's unload
+        /// delay, with non-zero `unload` within the next ticks as by `unload` with `save`.
+        /// Before the request ended, it goes on and `run` runs, only the hold is gone. Nothing
+        /// for an id that holds nothing (any more).
+        fn release(plugin: PluginId, request: u64, unload: Bool) [host];
+        /// Since 1.9. `write` that names its edit for the plugins that hear of it
         /// ([`BLOCKS_EDITED`](crate::events::event::BLOCKS_EDITED), which `write` fires too).
         /// [`status::INVALID_ARGUMENT`] for an unknown [`EditSource::cause`] or a label that is
         /// too long or has control characters; nothing is written then.
         /// [`status::WRONG_OWNER`] in a read-only context, as `write`.
         fn write_as(ctx: Ctx, world: WorldHandle, data: InOut<ChunkData>, source: In<EditSource>) [write(world)];
-        /// Since 1.8. `write_queued` that names its edit, as `write_as`.
+        /// Since 1.9. `write_queued` that names its edit, as `write_as`.
         fn write_as_queued(plugin: PluginId, world: WorldHandle, data: InOut<ChunkData>, source: In<EditSource>) [host];
-        /// Since 1.8. Another handle of a capture, the calling plugin's own: of one an event
+        /// Since 1.9. Another handle of a capture, the calling plugin's own: of one an event
         /// lends its handler ([`EditedChunk::before`](crate::events::EditedChunk::before)), to
         /// keep it, or of one the plugin holds. Both show the same chunk, nothing is copied.
-        /// Free it like any capture, with `release_capture` or `capture_nbt`.
+        /// Free it like any capture, with `release_capture`; `capture_nbt` answers
+        /// [`status::UNSUPPORTED`] for one that an event lent, which is no whole chunk.
         /// [`status::LIMIT`] while the plugin holds
         /// [`chunk_limits::MAX_SHARED_CAPTURES`] of them, [`status::NOT_FOUND`] for an unknown
         /// handle, one of another plugin and a lent one after its handler.

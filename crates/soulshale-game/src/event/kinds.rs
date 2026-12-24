@@ -431,6 +431,9 @@ event_kinds! {
     BlockDestroy = 0x530,
     /// Since 1.7. An item is about to be composted by a hopper, villager or player; cancellable.
     CompostItem = 0x531,
+    /// Since 1.71. A growing tree or huge plant, or bone meal, is about to change `blocks`;
+    /// cancellable: nothing grows. A handler may take single ones out or change their states.
+    GrowthBlocks = 0x533,
     /// A player's menu opens; cancellable: it stays closed.
     InventoryOpen = 0x601,
     /// A player clicks in its open menu; cancellable: nothing changes
@@ -455,7 +458,8 @@ event_kinds! {
     FurnaceBurn = 0x609,
     /// A player takes results out of a furnace.
     FurnaceExtract = 0x60A,
-    /// A hopper or hopper minecart moves an item; cancellable.
+    /// A hopper, hopper minecart or dropper moves an item, or a crafter puts what it crafted
+    /// into a container; cancellable.
     InventoryMoveItem = 0x60B,
     /// A player enchants an item at an enchanting table; cancellable.
     EnchantItem = 0x60C,

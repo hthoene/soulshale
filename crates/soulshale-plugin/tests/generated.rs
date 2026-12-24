@@ -353,7 +353,7 @@ fn render() -> Vec<(String, String)> {
             .map_or(0, |c| c.value)
     };
     // The markers in three files (at most 1500 lines each): the player and entity areas, the
-    // vehicle and block areas, then the inventory, world and server areas.
+    // vehicle and block areas, then the inventory and world areas.
     for (file, areas) in [
         ("kinds.rs", 0..=3),
         ("kinds_block.rs", 4..=5),

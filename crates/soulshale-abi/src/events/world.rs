@@ -20,7 +20,7 @@ decl! {
             /// A plugin.
             CUSTOM = 5,
         }
-        /// Since 1.71. What a bulk edit is ([`EditSource::cause`], [`BlocksEditedEvent::cause`]).
+        /// Since 1.74. What a bulk edit is ([`EditSource::cause`], [`BlocksEditedEvent::cause`]).
         pub mod edit_cause: u32 {
             /// A new edit, also of a call that named none.
             EDIT = 0,
@@ -31,7 +31,7 @@ decl! {
             /// Restores what a log or a backup holds.
             ROLLBACK = 3,
         }
-        /// Since 1.71. Limits of [`EditSource`] and [`BlocksEditedEvent`].
+        /// Since 1.74. Limits of [`EditSource`] and [`BlocksEditedEvent`].
         pub mod edit_limits: u32 {
             /// The longest [`EditSource::label`] in bytes.
             MAX_LABEL = 256,
@@ -143,7 +143,7 @@ decl! {
             /// them at least as new as they were saved.
             pub chunks: Items<i64>,
         }
-        /// Since 1.71. Who and what is behind a bulk edit: what `write_as` and `write_as_queued`
+        /// Since 1.74. Who and what is behind a bulk edit: what `write_as` and `write_as_queued`
         /// of `soulshale.chunks` and `set_box_as` of `soulshale.blocks` take. The server passes
         /// it on in [`BlocksEditedEvent`] and keeps nothing of it.
         pub struct EditSource {
@@ -162,7 +162,7 @@ decl! {
             /// [`edit_limits::MAX_LABEL`] bytes without control characters.
             pub label: Str,
         }
-        /// Since 1.71. A chunk of a [`BlocksEditedEvent`].
+        /// Since 1.74. A chunk of a [`BlocksEditedEvent`].
         pub struct EditedChunk {
             /// Chunk X.
             pub x: i32,
@@ -171,13 +171,16 @@ decl! {
             /// The Ys of the sections the call wrote, in ascending order: those it had blocks,
             /// biomes or block entity data for. Not all of them have to differ.
             pub sections: Items<i32>,
-            /// The chunk right before the call changed it, with the block entities it had: a
-            /// capture lent for the handler, on the thread it runs on. `capture_read` of
+            /// The chunk right before the call changed it, with the block entities it had in
+            /// `sections` (those of other sections may be missing: compare only `sections`). A
+            /// capture lent for the handler, on the thread it runs on: `capture_read` of
             /// `soulshale.chunks` reads it at once and `capture_share` keeps it; every other
             /// call, and every call after the handler, answers [`status::NOT_FOUND`](crate::status::NOT_FOUND).
+            /// `capture_nbt` refuses a shared one ([`status::UNSUPPORTED`](crate::status::UNSUPPORTED)):
+            /// it is no whole chunk to restore.
             pub before: u64,
         }
-        /// `BLOCKS_EDITED`. Since 1.71.
+        /// `BLOCKS_EDITED`. Since 1.74.
         pub struct BlocksEditedEvent {
             /// Header (not cancellable).
             pub header: EventHeader,
@@ -188,14 +191,16 @@ decl! {
             /// one and it is not subscribed with `NESTED`. Nothing is counted while no handler
             /// is armed.
             pub number: u64,
-            /// The id of the plugin that made the call, set by the server.
+            /// The id of the plugin that made the call, set by the server. The fields from
+            /// `cause` to `label` are what that plugin says, unchecked.
             pub plugin: Str,
             /// One of [`edit_cause`].
             pub cause: u32,
             /// The edit ([`EditSource::id`]); [`Uuid::NIL`] for a call that named none.
             pub edit: Uuid,
-            /// The player it is made for; [`Uuid::NIL`] for none.
-            pub player: Uuid,
+            /// The player the plugin says it is made for ([`EditSource::player`]);
+            /// [`Uuid::NIL`] for none. The server does not check it.
+            pub claimed_player: Uuid,
             /// The edit an undo, redo or rollback is about; [`Uuid::NIL`] for none.
             pub of: Uuid,
             /// What the plugin calls the edit; may be empty.

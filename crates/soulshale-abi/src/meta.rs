@@ -440,6 +440,7 @@ pub const EVENT_RECORDS: &[EventRecord] = &[
     record(event::BLOCK_DESTROY, "BlockDestroyEvent"),
     record(event::COMPOST_ITEM, "CompostEvent"),
     record(event::BLOCK_PHYSICS_BATCH, "PhysicsBatchEvent"),
+    record(event::GROWTH_BLOCKS, "GrowthBlocksEvent"),
     record(event::BLOCKS_EDITED, "BlocksEditedEvent"),
     record(event::INVENTORY_OPEN, "MenuEvent"),
     record(event::INVENTORY_CLICK, "ClickEvent"),

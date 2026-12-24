@@ -457,10 +457,15 @@ decl! {
             BLOCK_BURN = 0x50A,
             /// A block catches fire ([`IgniteEvent`](crate::events::IgniteEvent)); cancellable.
             BLOCK_IGNITE = 0x50B,
-            /// A player uses bone meal ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)); cancellable.
+            /// Bone meal is about to be used on a block, or in the water next to it, by a player, a
+            /// dispenser (at the block or water in front of it) or the plugin function `bone_meal`
+            /// (the player is nil for both) ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent));
+            /// cancellable: nothing grows; a player keeps the bone meal, a dispenser uses it up. The blocks
+            /// it changes: `GROWTH_BLOCKS`.
             BLOCK_FERTILIZE = 0x50C,
             /// A sapling or mushroom grows into a tree or huge mushroom
-            /// ([`StructureGrowEvent`](crate::events::StructureGrowEvent)); cancellable.
+            /// ([`StructureGrowEvent`](crate::events::StructureGrowEvent)); cancellable. The blocks it
+            /// changes: `GROWTH_BLOCKS`.
             STRUCTURE_GROW = 0x50D,
             /// A piston extends or retracts ([`PistonEvent`](crate::events::PistonEvent)); cancellable:
             /// it stays as it is.
@@ -573,13 +578,22 @@ decl! {
             /// subscribed to `BLOCK_PHYSICS` with [`subscribe_flag::BATCH`]. Not subscribable
             /// itself ([`crate::status::UNSUPPORTED`]) and not among the fired kinds.
             BLOCK_PHYSICS_BATCH = 0x532,
-            /// Since 1.71. A plugin changed blocks, biomes or block entity data in bulk
+            /// Since 1.71. A sapling, mushroom or fungus that grows, or bone meal, is about to
+            /// change blocks: all of them, before the first one changes
+            /// ([`GrowthBlocksEvent`](crate::events::GrowthBlocksEvent)). A handler can take
+            /// single blocks out or change their states. Cancellable: nothing grows; a player
+            /// keeps the bone meal, a dispenser uses it up, `bone_meal` answers false. After
+            /// `BLOCK_FERTILIZE`, `STRUCTURE_GROW`, `BLOCK_GROW` and `BLOCK_SPREAD`; not
+            /// when no block changes (a tree without room, a flower that only drops) and not
+            /// for farmer villagers.
+            GROWTH_BLOCKS = 0x533,
+            /// Since 1.74. A plugin changed blocks, biomes or block entity data in bulk
             /// ([`BlocksEditedEvent`](crate::events::BlocksEditedEvent)): fired by the server
             /// inside each call of `write`, `write_queued`, `write_as` and `write_as_queued` of
             /// `soulshale.chunks` and of `set_box` and `set_box_as` of `soulshale.blocks` that
             /// changed something, also when the call then fails. Not cancellable. Runs on the
-            /// world's owner, read-only: block writes of a handler wait for the world's next
-            /// apply point, and bulk writes are [`crate::status::WRONG_OWNER`].
+            /// world's owner, read-only: block writes of a handler wait until the call is
+            /// over or for the world's next apply point, and bulk writes are [`crate::status::WRONG_OWNER`].
             BLOCKS_EDITED = 0x534,
             /// A player's menu opens ([`MenuEvent`](crate::events::MenuEvent)); cancellable: it stays closed.
             INVENTORY_OPEN = 0x601,
@@ -605,7 +619,8 @@ decl! {
             FURNACE_BURN = 0x609,
             /// A player takes results out of a furnace ([`FurnaceExtractEvent`](crate::events::FurnaceExtractEvent)).
             FURNACE_EXTRACT = 0x60A,
-            /// A hopper or hopper minecart moves an item ([`ItemMoveEvent`](crate::events::ItemMoveEvent)); cancellable.
+            /// A hopper, hopper minecart or dropper moves an item, since 1.72 also a crafter what it
+            /// crafted ([`ItemMoveEvent`](crate::events::ItemMoveEvent)); cancellable.
             INVENTORY_MOVE_ITEM = 0x60B,
             /// A player enchants an item at an enchanting table ([`EnchantEvent`](crate::events::EnchantEvent)); cancellable:
             /// no level or lapis lazuli is taken. Also in a menu a plugin opened.
@@ -837,7 +852,10 @@ decl! {
             /// ([`PermissionsEvent`](crate::events::PermissionsEvent)); the player got its
             /// command tree again. Since 1.69 also when the permission provider announces that
             /// any of them may have changed (`commands.permissions_changed`): the node is empty.
-            /// Runs on the global owner.
+            /// Since 1.72 also in this way when the player became an operator, is none any more or
+            /// got another operator level, however that happened (commands, plugins, `ops.json`
+            /// read again); the permission provider need not announce that. Once per tick and
+            /// player for all announcements together. Runs on the global owner.
             PERMISSIONS_CHANGED = 0x13D,
             /// Since 1.32. A player picks a block (middle click)
             /// ([`PickItemEvent`](crate::events::PickItemEvent)); cancellable.

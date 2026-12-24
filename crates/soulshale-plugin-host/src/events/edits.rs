@@ -261,7 +261,7 @@ impl PluginHost {
                             plugin: abi::Str::new(&plugin),
                             cause: source.cause,
                             edit: source.id,
-                            player: source.player,
+                            claimed_player: source.player,
                             of: source.of,
                             label: abi::Str::new(&source.label),
                             chunks: abi::Items::new(&records),

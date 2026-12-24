@@ -109,9 +109,9 @@ pub use container::Container;
 pub use context_goal::{ContextGoal, MobGoal};
 pub use ctx::{Ctx, Owner};
 pub use data::{
-    Config, block_type, data_dir, find_service, in_tag, item_type, keep_awake, plugins,
-    provide_service, registry_entries, registry_entry, registry_tags, server_rule, tag_entries,
-    withdraw_service,
+    Config, DataVersion, block_type, data_dir, find_service, in_tag, item_type, keep_awake,
+    plugins, provide_service, registry_entries, registry_entry, registry_tags, server_rule,
+    tag_entries, withdraw_service,
 };
 pub use data_holder::{BlockEntityMut, DataHolder, DataType, PluginData};
 pub use effects::{Particles, Sound};
@@ -151,7 +151,7 @@ pub use text::{
 };
 pub use value::Value;
 pub use view::{EquipmentSlot, FakeEntity, PlayerView, TabEntry};
-pub use world::{BlockState, ChunkCapture, World, WorldMut};
+pub use world::{BlockState, ChunkCapture, ChunkHold, World, WorldMut};
 
 /// The usual imports of a plugin.
 pub mod prelude {

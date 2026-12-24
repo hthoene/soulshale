@@ -61,7 +61,8 @@ enabled or disabled, reloaded data packs (`event::ResourcesReloaded`), the entit
 loaded or about to unload (`event::EntitiesLoad`, `event::EntitiesUnload`), book edits,
 harvests of berry bushes and cave vines, item frame changes, cookie answers
 (`event::CookieResponse`) and permission changes (`event::PermissionsChanged`; since events 1.69
-with an empty node when the permission plugin says that any node of the player may have changed, see
+with an empty node when the permission plugin says that any node of the player may have changed,
+since 1.72 also when the player's operator level changed, see
 [Permissions](plugins-commands.md#permissions)). Without a handler none of them costs more
 than a bit test. The crate
 documentation of `soulshale_plugin::event` lists every kind with its record.
@@ -191,6 +192,60 @@ load.on::<event::PlayerChat>().handle(|_, ctx, e| {
 })?;
 ```
 
+## Growing trees and bone meal
+
+`event::GrowthBlocks` (events 1.71) fires before a tree, a huge mushroom or fungus, or bone meal
+changes the world. It names every block that would change and the state it would get: logs, leaves,
+vines and bee nests, the ground below, the saplings of a 2 × 2 tree, and the grass, flowers, moss or
+corals that bone meal spreads. `keep` takes single blocks out, so a protected region stays as it is
+while the rest of the tree grows; `states` changes what a block becomes:
+
+```rust
+load.on::<event::GrowthBlocks>().handle(|this, _ctx, e| {
+    let blocks = e.blocks();
+    for (keep, pos) in e.keep().iter_mut().zip(blocks) {
+        if this.protected(*pos) {
+            *keep = 0;
+        }
+    }
+    Ok(())
+})?;
+```
+
+`cause` tells what made it grow (`grow_cause`), and `feature` which tree, huge mushroom or huge
+fungus it is, for example `minecraft:fancy_oak`:
+
+| Case | Fires | `cause` | `feature` |
+|---|---|---|---|
+| A sapling grows into a tree on its own | yes | `RANDOM_TICK` | the tree |
+| Bone meal grows a tree, a huge mushroom or a huge fungus | yes | `PLAYER`, `DISPENSER` or `PLUGIN` | the tree or huge plant |
+| Bone meal on a sapling that only gets older | yes, one block | as above | empty |
+| Bone meal on grass, moss, nylium, crops, bamboo, vines and all other plants, or in water | yes | as above | empty |
+| Bone meal has no effect, or the tree has no room | no | | |
+| Bone meal only drops an item (tall flowers, full flower beds) | no | | |
+| Farmer villagers, `place_feature`, `/place`, world generation | no | | |
+| A single plant grows on its own (`BlockGrow`, `BlockSpread`) | no | | |
+
+- **Order:** `BlockFertilize` and `StructureGrow` come first and name only the block that grows: cancel
+  there what needs no list. Nothing has changed yet when `GrowthBlocks` fires, so the world still shows
+  the blocks as they are.
+- **Cancelled**, nothing grows, also not in the water next to the block. A player keeps the bone meal,
+  a dispenser uses it up, and the plugin function `bone_meal` answers false. A sapling may try again
+  later.
+- **With single blocks taken out**, the use counts as done, even if no block is left: one bone meal is
+  taken.
+- **Every block stands alone,** as in Bukkit's block lists. The two halves of a tall plant, the parts of
+  a vine and each sapling of a 2 × 2 are entries of their own, and nothing is taken out or added because
+  its neighbour was. What cannot stand then breaks by the normal rules. A protection that wants no half
+  plants takes out both halves. A sapling that is taken out stays and can grow again.
+- **Changed states** are placed as given; one that does not exist is ignored, and the planned one is
+  placed. The bees of a nest come only with the nest: a nest that is taken out or replaced has none.
+- A block that is a different one by the time the growth is placed stays as it is.
+- `pos` is the block the bone meal was used on, also when plants grow in the water next to it. For a
+  dispenser it is the block or water in front of it.
+- The list is made only while a plugin listens. Neighbour updates that follow, as after any change of
+  a block, are not in it.
+
 ## Where players appear
 
 Two events decide where a player appears before anybody sees it there and before its client gets
@@ -232,7 +287,7 @@ the world is loaded.
 
 ## Bulk edits
 
-`event::BlocksEdited` (events 1.71) tells of blocks that a plugin changed in bulk, with each chunk
+`event::BlocksEdited` (events 1.74) tells of blocks that a plugin changed in bulk, with each chunk
 as it was before. It is made for logs, rollbacks and maps. The server fires it inside the call, once
 the call has changed something:
 
@@ -263,9 +318,10 @@ load.on::<event::BlocksEdited>().nested().handle(|this, ctx, e| {
 
 - `plugin()` is the id of the plugin that made the call, set by the server. Edits of Paper plugins
   come through the Open Bukkit Layer and have its id, `openbukkit`.
-- `edit()`, `player()`, `cause()`, `of()` and `label()` are what that plugin says about the edit
-  ([how it names one](plugins-worlds.md#large-edits)). A call that names nothing reports too, with
-  empty values.
+- `edit()`, `claimed_player()`, `cause()`, `of()` and `label()` are what that plugin says about the
+  edit ([how it names one](plugins-worlds.md#large-edits)). The server checks none of them: a log
+  should show the player as named by the plugin, not as a fact. A call that names nothing reports too,
+  with empty values.
 - `edited()` has the chunks in which blocks, biomes or block entity data changed. `sections()` of a
   chunk are those the call wrote, also those it wrote only block entity data in; compare them to see
   which blocks differ. A call that fails after its first change reports as well.
@@ -285,12 +341,15 @@ load.on::<event::BlocksEdited>().nested().handle(|this, ctx, e| {
 
 **In the handler**
 
-- The world is as the edit left it, and read-only. Single block writes wait until the world's step
-  is over. Bulk writes answer `WRONG_OWNER`: make them in a task on the world.
+- The world is as the edit left it, and read-only. Single block writes wait until the
+  edit's call is over, or the world's step when the edit is made in an event. Bulk writes answer `WRONG_OWNER`: make them in a task on the world.
 - A handler runs inside the edit, so its time is taken from the editing plugin and the tick. Share
   the captures and do the work on another thread.
 - `chunk.before()` is valid only in the handler. `read` reads it at once, and `share` keeps it as a
   capture of the plugin's own ([reading captures](plugins-worlds.md#reading-chunks-on-other-threads)).
+- `chunk.before()` has the block entities of `chunk.sections()`; those of other sections may be
+  missing, so compare only these sections. It is no whole chunk to restore: `nbt()` of a shared one
+  answers `UNSUPPORTED`.
 - All captures of a call stay in memory until its events are done. A plugin may hold 1024 shared ones
   (`chunk_limits::MAX_SHARED_CAPTURES`), then `share` answers `LIMIT`: read the chunk in the handler
   instead. Captures of 1024 chunks with 24 replaced sections each hold about 200 MB of old blocks
@@ -304,8 +363,8 @@ entities back creates their items again. Two cases are easy to miss:
   restores them as well.
 
 Without a handler the event costs one check per call: nothing is captured or counted. With
-one, each call copies the block entities of the chunks it reaches. So an editor sets many blocks in one
-call: a call per block is slow in a chunk full of chests.
+one, each call copies the block entities of the sections it writes. So an editor sets many blocks in
+one call: a call per block is slow in a section full of chests.
 
 ## Click callbacks
 

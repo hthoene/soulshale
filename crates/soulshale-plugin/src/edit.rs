@@ -92,7 +92,8 @@ impl<'a> EditSource<'a> {
         Self::with(edit_cause::ROLLBACK, id, of)
     }
 
-    /// The player the edit is made for.
+    /// The player the edit is made for. The server does not check it: listeners get it as
+    /// [`BlocksEditedEvent::claimed_player`].
     #[must_use]
     pub const fn player(mut self, player: Uuid) -> EditSource<'a> {
         self.player = player;
@@ -164,7 +165,8 @@ impl<'a> EditedChunk<'a> {
         self.sections
     }
 
-    /// The chunk right before the call changed it.
+    /// The chunk right before the call changed it, with the block entities it had in
+    /// [`EditedChunk::sections`]; those of other sections may be missing.
     pub fn before(&self) -> &LentCapture<'a> {
         &self.before
     }
@@ -193,7 +195,8 @@ impl LentCapture<'_> {
 
     /// The same capture as the plugin's own: it stays when the handler ends and reads on any
     /// thread. Nothing is copied now, but the memory of what the edit replaced stays in use
-    /// until it is dropped.
+    /// until it is dropped. It is no whole chunk: [`ChunkCapture::nbt`] is
+    /// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported).
     ///
     /// # Errors
     ///

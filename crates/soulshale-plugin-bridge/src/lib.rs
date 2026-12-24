@@ -870,6 +870,7 @@ impl<'a> Hooks<'a> {
         let mut view = self.view(HookWorld::default());
         view.play = Some(play);
         view.packet_frame = self.packet_frame;
+        soulshale_plugin_host::api::Owned::apply_waiting(&mut view);
         view
     }
 
@@ -957,6 +958,7 @@ impl Hooks<'_> {
         {
             return;
         }
+        let mut blocks = planned_blocks(&event.blocks);
         let mut e = soulshale_plugin_host::GameEvent {
             kind: game_codes::abi_kind(event.kind),
             cancelled: event.cancelled,
@@ -985,6 +987,7 @@ impl Hooks<'_> {
             item_out: None,
             text_out: None,
             entities: &event.entities,
+            blocks: blocks.as_mut(),
         };
         self.host.game_event(world, &mut e);
         event.cancelled = e.cancelled;
@@ -1006,7 +1009,32 @@ impl Hooks<'_> {
             NewText::Plain(s) => soulshale_game::hooks::NewText::Plain(s),
             NewText::Json(s) => soulshale_game::hooks::NewText::Json(s),
         });
+        if let Some(planned) = blocks {
+            let answers = planned.states.into_iter().zip(planned.keep);
+            for (block, (state, keep)) in event.blocks.iter_mut().zip(answers) {
+                block.set_state(state);
+                block.keep = keep != 0;
+            }
+        }
     }
+}
+
+/// The blocks of an event as the host passes them; `None` for the kinds without.
+fn planned_blocks(
+    blocks: &[soulshale_game::hooks::PlannedBlock],
+) -> Option<soulshale_plugin_host::PlannedBlocks> {
+    (!blocks.is_empty()).then(|| soulshale_plugin_host::PlannedBlocks {
+        blocks: blocks
+            .iter()
+            .map(|b| soulshale_abi::BlockPos {
+                x: b.pos.x,
+                y: b.pos.y,
+                z: b.pos.z,
+            })
+            .collect(),
+        states: blocks.iter().map(|b| u32::from(b.state.0)).collect(),
+        keep: blocks.iter().map(|b| u32::from(b.keep)).collect(),
+    })
 }
 
 impl GameHooks for Hooks<'_> {
@@ -1103,6 +1131,7 @@ impl GameHooks for Hooks<'_> {
         }
         let mut view = self.view(world).with_lent(player, lent);
         view.packet_frame = self.packet_frame;
+        soulshale_plugin_host::api::Owned::apply_waiting(&mut view);
         self.event_in(Some(&mut view), event);
     }
 
@@ -1113,6 +1142,7 @@ impl GameHooks for Hooks<'_> {
         let mut view = self.lent_view(lent);
         view.taking = (event.kind == soulshale_game::hooks::EventKind::InventoryPickupItem)
             .then_some(event.other);
+        soulshale_plugin_host::api::Owned::apply_waiting(&mut view);
         self.event_in(Some(&mut view), event);
     }
 

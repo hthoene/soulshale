@@ -8,12 +8,14 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::PoisonError;
 
 use soulshale_abi::events::{self as ev, event};
+use soulshale_abi::interop::interop_status;
 use soulshale_abi::{self as abi, Status, status};
 
 use crate::{Inner, PluginHost};
 
 pub(crate) mod bus;
 mod chat;
+pub(crate) mod edits;
 pub(crate) mod failure;
 mod game;
 #[cfg(test)]
@@ -27,7 +29,7 @@ use bus::record;
 pub(crate) use bus::{Events, Slot};
 pub use chat::{ChatLine, ChatRenderer};
 pub use edits::{EditSource, EditedChunk};
-pub use game::GameEvent;
+pub use game::{GameEvent, PlannedBlocks};
 pub use packs::{ConfiguringPlayer, OfferedPack, check_resource_pack};
 pub use server_events::PingStatus;
 
@@ -765,7 +767,6 @@ pub struct InteractTarget<'a> {
 }
 
 mod death;
-pub(crate) mod edits;
 mod player;
 
 pub use death::{DeathSound, EntityDying, PlayerDeath, Victim};
@@ -777,7 +778,9 @@ pub(crate) fn namespace(name: &str) -> Option<&str> {
 
 impl Inner {
     /// Fires a plugin event (`index` of its name) that the plugin `source.1` fires, to every
-    /// plugin except `source.0`; returns whether it ended cancelled.
+    /// plugin except `source.0`; returns whether it ended cancelled. In a call that must not wait
+    /// ([`crate::no_wait`]) it takes the locks of all who hear it first: `BUSY`, and nobody heard
+    /// it, when another thread holds one.
     pub(crate) fn fire_custom(
         &self,
         index: usize,
@@ -799,6 +802,19 @@ impl Inner {
         if namespace(&name) != Some(source.1) && list.iter().any(wants_genuine) {
             list = list.iter().filter(|s| !wants_genuine(s)).cloned().collect();
         }
+        let hearing: Vec<_> = if crate::no_wait::active() {
+            let others = list.iter().filter(|s| Some(s.plugin) != source.0);
+            others.filter_map(|s| self.plugin(s.plugin)).collect()
+        } else {
+            Vec::new()
+        };
+        let serials = hearing.iter().filter_map(|p| p.serialized.as_ref());
+        let _locks: Vec<_> = serials
+            .map(|serial| serial.lock_now().ok_or(interop_status::BUSY))
+            .collect::<Result<_, _>>()?;
+        // No handler is left out: with the locks here, one that waits for a lock of its own is
+        // seen by whoever waits for these.
+        let _may_wait = (!hearing.is_empty()).then(|| crate::no_wait::set(false));
         Ok(self.fire_list(
             &list,
             kind,
