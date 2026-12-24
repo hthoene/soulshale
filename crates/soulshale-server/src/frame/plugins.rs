@@ -486,7 +486,7 @@ impl PluginPorts for ServerWorld {
         receipt: u128,
     ) -> std::io::Result<bool> {
         let frame = Arc::clone(ServerWorld::frame(self));
-        ServerWorld::restore_saved(self, &frame.global, player, stack, receipt)
+        ServerWorld::restore_saved(self, &frame.global, player, &stack, receipt)
     }
 
     fn save_players(&mut self) {

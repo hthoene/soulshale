@@ -73,7 +73,7 @@ impl ServerWorld {
         &mut self,
         global: &Global,
         player: u128,
-        stack: soulshale_game::item::ItemStack,
+        stack: &soulshale_game::item::ItemStack,
         receipt: u128,
     ) -> std::io::Result<bool> {
         self.check_save_owner(global)?;

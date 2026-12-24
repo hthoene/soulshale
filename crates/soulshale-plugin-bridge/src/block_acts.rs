@@ -7,8 +7,8 @@ use soulshale_abi::{BlockPos, Value, status};
 use soulshale_game::level::BlockEntity;
 use soulshale_plugin_host::api::{Error, Result};
 
-use super::LevelWrite;
 use super::entity_gaps::{block, flag, uuid, value};
+use super::{LevelWrite, PluginWorld};
 
 fn at(pos: BlockPos) -> soulshale_base::BlockPos {
     soulshale_base::BlockPos::new(pos.x, pos.y, pos.z)
@@ -16,6 +16,20 @@ fn at(pos: BlockPos) -> soulshale_base::BlockPos {
 
 fn wrong_block() -> Error {
     Error::invalid("the block cannot do this action")
+}
+
+impl PluginWorld<'_> {
+    /// Breaks the block at `pos` as `player`, in its place behind the plugins' waiting writes.
+    pub(super) fn break_in_order(
+        &mut self,
+        player: u128,
+        pos: soulshale_base::BlockPos,
+    ) -> std::result::Result<bool, i32> {
+        self.0.in_order(Some(player))?;
+        let dimension = self.0.dimension().to_owned();
+        let frame = self.1;
+        Ok(frame.break_as_player(self.0.level_mut(), &dimension, player, pos))
+    }
 }
 
 /// Runs an action of the block at `pos`; the value it wrote.

@@ -482,10 +482,7 @@ pub trait LevelWrite: ReadWorld + blocks::HeldStacks {
 
 impl LevelWrite for PluginWorld<'_> {
     fn break_as_player(&mut self, player: u128, pos: BlockPos) -> Result<bool, i32> {
-        self.0.in_order(Some(player))?;
-        let dimension = self.0.dimension().to_owned();
-        let frame = self.1;
-        Ok(frame.break_as_player(self.0.level_mut(), &dimension, player, pos))
+        self.break_in_order(player, pos)
     }
 
     fn level_mut(&mut self) -> Result<&mut Level, i32> {
