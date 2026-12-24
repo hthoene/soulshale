@@ -149,7 +149,7 @@ fn next_to_a_chest(ctx: &Ctx<'_>) -> Result<()> {
             let replaced = blocks(&with).iter().any(|(pos, _)| *pos == [8, -60, 8]);
             if name == "minecraft:end_platform" {
                 assert!(replaced);
-                assert!(with.block_entities.is_empty());
+                assert_eq!(with.block_entities.len(), 0);
             }
             let there = |data| at(data) == [8, -60, 8];
             assert!(replaced || !with.block_entities.iter().any(there), "{name}");

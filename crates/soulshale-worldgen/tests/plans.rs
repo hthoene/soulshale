@@ -487,7 +487,7 @@ fn features_see_each_other_and_only_a_plan_changes() {
         assert_eq!(chunk.extra, before.extra);
     }
     let prepared = dimension.plan(&ore).unwrap().expect("placed");
-    assert!(!plain.blocks.is_empty());
+    assert_ne!(plain.blocks.len(), 0);
     assert_eq!(plain.blocks, prepared.blocks);
 }
 
