@@ -113,7 +113,7 @@ fn access_set(
         access_list::WHITELIST
     };
     if list == unlisted && !quiet {
-        exec::kick_unlisted(&global.parts(), &**global);
+        exec::kick_unlisted(&global.parts(), &**global, None);
     }
     Ok(changed)
 }
@@ -313,7 +313,7 @@ impl ServerGlobal for Services {
         let global = self.live()?;
         let access = &global.parts().roster.access;
         access.set_enforce_whitelist(enforced, false);
-        exec::kick_unlisted(&global.parts(), &*global);
+        exec::kick_unlisted(&global.parts(), &*global, None);
         Ok(())
     }
 

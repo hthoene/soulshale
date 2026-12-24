@@ -9,7 +9,8 @@ use soulshale_plugin_host::api::ServerGlobal;
 
 use super::*;
 
-/// What the plugin heard since the last look. Every kick is refused.
+/// What the plugin heard since the last look, for a kick its cause and whether the handler could read
+/// the player's place. Every kick is refused.
 static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn heard(what: String) {
@@ -27,11 +28,14 @@ impl Plugin for Hears {
                 heard(format!("toggle {} was {was}", e.on()));
                 Ok(())
             })?;
-        load.on::<event::PlayerKick>().nested().handle(|_, _, e| {
-            heard(format!("kick {} {}", e.player().to_u128(), e.cause()));
-            e.cancel();
-            Ok(())
-        })?;
+        load.on::<event::PlayerKick>()
+            .nested()
+            .handle(|_, ctx, e| {
+                let place = ctx.entity(e.player()).location().is_ok();
+                heard(format!("kick {} {place}", e.cause()));
+                e.cancel();
+                Ok(())
+            })?;
         Ok(Self)
     }
 }
@@ -77,7 +81,7 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
             "{way}"
         );
     };
-    let kicked = format!("kick 2 {}", kick_cause::WHITELIST);
+    let kicked = format!("kick {} true", kick_cause::WHITELIST);
     let set = raw::server::set_setting;
     let (services, caller) = (server.services(), Caller::server());
 
@@ -117,8 +121,16 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
     check(
         &mut server,
         "access_set",
-        &["toggle true was true", &kicked],
+        &["toggle true was true", &kicked.replace("true", "false")],
     );
+
+    for (line, cause) in [
+        ("kick Bob", kick_cause::COMMAND),
+        ("ban Bob", kick_cause::BANNED),
+    ] {
+        server.run_console_command(line);
+        check(&mut server, line, &[&format!("kick {cause} true")]);
+    }
 
     set(server_setting::MAX_PLAYERS, 7).unwrap();
     set(server_setting::IDLE_TIMEOUT, -5).unwrap();
