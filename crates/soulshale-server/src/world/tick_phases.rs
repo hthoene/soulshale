@@ -59,6 +59,8 @@ impl ServerWorld {
     fn network_in_rest(&mut self, ctx: &mut TickContext<'_>) {
         let positions = self.moved_from.take();
         self.handle_player_packets(ctx, false);
+        // The callbacks below get the whole world, which does not show them the writes that wait.
+        self.apply_plugin_writes(ctx);
         self.players_moved(ctx, positions);
         lap!(self, NetworkIn);
         let frame = Arc::clone(&self.frame);
@@ -119,9 +121,9 @@ impl ServerWorld {
         }
     }
 
-    /// Lends this world whole to the threads that wait for it (H): between ticks, and in the
-    /// stretches of a tick without a phase boundary. `time`: the game time of another world's
-    /// tick, which this world runs on then (`DerivedLevelData`).
+    /// Lends this world whole to the threads that wait for it (H) in the stretches of a tick
+    /// without a phase boundary. `time`: the game time of another world's tick, which this world
+    /// runs on then (`DerivedLevelData`).
     pub(crate) fn serve_plugin_calls(&mut self, global: &crate::global::Global, time: Option<i64>) {
         let Some(slot) =
             crate::plugins::world_slot(global, self.id).filter(|s| s.handover.pending())
@@ -133,7 +135,17 @@ impl ServerWorld {
         }
         let frame = Arc::clone(&self.frame);
         slot.handover
-            .serve(&mut crate::plugins::PluginWorld(self, &*frame), true);
+            .serve_in_tick(&mut crate::plugins::PluginWorld(self, &*frame), true);
+    }
+
+    /// [`Self::serve_plugin_calls`] between the ticks, for each wake-up of the owner
+    /// ([`crate::plugins::wake_owner_with`]).
+    pub(crate) fn serve_between_ticks(&mut self, global: &crate::global::Global) {
+        if let Some(slot) = crate::plugins::world_slot(global, self.id) {
+            let frame = Arc::clone(&self.frame);
+            slot.handover
+                .serve(&mut crate::plugins::PluginWorld(self, &*frame), true);
+        }
     }
 
     /// The plugins' `PLAYERS_MOVED` of the players that moved since `before`.
@@ -197,6 +209,7 @@ impl ServerWorld {
                 .wants(soulshale_abi::events::event::PLAYERS_MOVED)
                 .then(|| self.player_positions());
             self.handle_player_packets(ctx, true);
+            self.apply_plugin_writes(ctx);
             self.players_moved(ctx, positions);
             self.apply_player_actions_once(ctx);
         }
