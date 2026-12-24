@@ -1335,6 +1335,43 @@ fn a_handler_inside_a_host_call_lends_its_world() {
 }
 
 #[test]
+fn a_handler_inside_a_host_call_uses_the_worlds_held_around_it() {
+    // A plugin moves a player to another world: the events in the one fire while the thread
+    // holds the other, which their handlers get open and read.
+    let slot = Slot::<Log>::new("target");
+    let mut target = Vec::new();
+    slot.hold(&mut target, true, || {
+        let opened = slot.call(false, |w, whole| {
+            slot.open(w, whole, || {
+                crate::away(|| {
+                    let _host_call = crate::back();
+                    assert!(slot.is_free_here());
+                    let own = slot.call(true, |w, whole| {
+                        w.push("handler");
+                        let inner = slot.call(false, |w, _| w.push("twice"));
+                        assert_eq!(inner, Err(Refused::Reentrant));
+                        whole
+                    });
+                    assert_eq!(own, Ok(true));
+                    // An event of a host call of the handler opens it once more.
+                    let again = slot.open_again(|| {
+                        crate::away(|| {
+                            let _host_call = crate::back();
+                            slot.call(true, |w, _| w.push("inner handler"))
+                        })
+                    });
+                    assert!(matches!(again, Ok(Ok(()))));
+                });
+            });
+            w.push("host call");
+        });
+        assert_eq!(opened, Ok(()));
+        slot.call(true, |w, _| w.push("after")).expect("held");
+    });
+    assert_eq!(target, ["handler", "inner handler", "host call", "after"]);
+}
+
+#[test]
 fn a_caller_gives_up_a_world_plugin_code_keeps() {
     // The handler waits for a thread whose call needs the whole world: neither goes on.
     let slot = Arc::new(Slot::<Log>::new("a"));
