@@ -94,7 +94,7 @@ pub(super) fn world_of(
 }
 
 /// Whether the data of a player is out of `entities`, whose own action runs.
-fn player_out(entities: &Entities) -> bool {
+pub(super) fn player_out(entities: &Entities) -> bool {
     let mut ids = entities.store.ids();
     ids.any(|id| entities.player_row(id).is_some() && entities.player(id).is_none())
 }

@@ -426,6 +426,7 @@ impl Level {
             block_entities: BlockEntities::default(),
             pushed_up_players: Vec::new(),
             own_spawn: crate::state::level::OwnSpawn::default(),
+            dragon_fight: crate::mob::FightSlot::default(),
             border: border::WorldBorder::default(),
             forced: forced::ForcedChunks::default(),
             generation: None,

@@ -241,16 +241,23 @@ impl soulshale_plugin_host::api::MenuStorageWrite for PluginWorld<'_> {
         if stack.is_empty() {
             return Err(Error::invalid("empty deposit"));
         }
-        self.0
-            .ports_mut()?
-            .restore_saved(player.to_u128(), stack, receipt.to_u128())
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::WouldBlock {
-                    return Error::new(status::DENIED, "retry after a joint world save");
-                }
-                log::error!("Failed to commit a saved menu return: {e}");
-                Error::new(status::ERROR, "cannot commit menu return")
-            })
+        self.0.in_order(Some(player.to_u128()))?;
+        let (player, receipt) = (player.to_u128(), receipt.to_u128());
+        let restored = if let Ok(world) = self.0.ports_mut() {
+            world.restore_saved(player, stack, receipt)
+        } else {
+            let (id, dimension) = (self.0.id(), self.0.dimension().to_owned());
+            let world = (id, dimension.as_str());
+            self.1
+                .restore_saved_in_step(self.0.level_mut(), world, player, stack, receipt)
+        };
+        restored.map_err(|e| {
+            if e.kind() == std::io::ErrorKind::WouldBlock {
+                return Error::new(status::DENIED, "retry after a joint world save");
+            }
+            log::error!("Failed to commit a saved menu return: {e}");
+            Error::new(status::ERROR, "cannot commit menu return")
+        })
     }
 
     fn attach(&mut self, player: Uuid, session: u64, first: u64, second: u64) -> Result<()> {

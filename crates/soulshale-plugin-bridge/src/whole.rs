@@ -5,11 +5,10 @@
 
 use std::sync::Arc;
 
-use soulshale_abi::{Status, status};
+use soulshale_abi::{Status, Uuid, status};
 use soulshale_command_exec::{CommandFrame, LevelPorts};
 use soulshale_game::hooks::{DamageWorld, HookWorld};
 use soulshale_game::level::Level;
-#[cfg(doc)]
 use soulshale_plugin_host::api::write_behind::WriteBehind;
 use soulshale_plugin_host::api::{Owned, Subject, World};
 use soulshale_server_state::WorldId;
@@ -22,6 +21,7 @@ struct CommandLevel<'a> {
     id: WorldId,
     dimension: String,
     frame: &'a dyn PluginFrame,
+    behind: Option<&'a WriteBehind>,
 }
 
 impl LevelPorts for CommandLevel<'_> {
@@ -61,6 +61,15 @@ impl PluginLevel for CommandLevel<'_> {
 
     fn ports_mut(&mut self) -> Result<&mut dyn PluginPorts, Status> {
         Err(status::WRONG_OWNER)
+    }
+
+    fn in_order(&self, player: Option<u128>) -> Result<(), Status> {
+        let subject = player.map_or(Subject::Any, |p| Subject::Entity(Uuid::from_u128(p)));
+        let waits = self.behind.is_some_and(|b| b.precedes(&subject));
+        if waits || (player.is_some() && crate::owners::player_out(&self.level.entities)) {
+            return Err(status::WRONG_OWNER);
+        }
+        Ok(())
     }
 }
 
@@ -111,6 +120,7 @@ impl LevelView<'_> {
             id,
             dimension: dimensions.name_or_overworld(id).to_owned(),
             frame,
+            behind: self.behind,
         };
         f(&mut PluginWorld(&mut level, frame));
         true

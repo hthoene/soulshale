@@ -7,7 +7,8 @@ use soulshale_abi::worlds::{
 };
 use soulshale_abi::{BlockPos as AbiPos, Uuid, Vec3};
 use soulshale_data::names;
-use soulshale_game::mob::PluginAct;
+use soulshale_game::level::Level;
+use soulshale_game::mob::{FightSlot, PluginAct};
 use soulshale_plugin_host::api::{Error, Result, keys};
 
 use super::PluginWorld;
@@ -177,12 +178,12 @@ pub(crate) fn locate_biome_in(
 }
 
 /// The dragon fight's state.
-pub(super) fn dragon_fight(w: &PluginWorld<'_>) -> Result<DragonFightInfo> {
-    let fight =
-        w.0.ports()?
-            .mobs()
-            .fight()
-            .ok_or_else(|| Error::not_found("the world has no dragon fight"))?;
+pub(super) fn dragon_fight(level: &Level) -> Result<DragonFightInfo> {
+    let fight = match &level.dragon_fight {
+        FightSlot::Here(fight) => fight,
+        FightSlot::None => return Err(no_fight()),
+        FightSlot::Lent => return Err(Error::wrong_owner()),
+    };
     let (stage, gateways, crystals) = fight.plugin_view();
     let portal = fight.exit_portal.unwrap_or_default();
     Ok(DragonFightInfo {
@@ -213,7 +214,17 @@ pub(super) fn dragon_fight_act(w: &mut PluginWorld<'_>, action: u32, arg: i64) -
         dragon_fight_action::SPAWN_GATEWAY => PluginAct::SpawnGateway,
         _ => return Err(Error::invalid("unknown dragon fight action")),
     };
-    w.0.ports_mut()?
-        .dragon_fight_act(act)
-        .ok_or_else(|| Error::not_found("the world has no dragon fight"))
+    w.0.in_order(None)?;
+    let level = w.0.level_mut();
+    if matches!(level.dragon_fight, FightSlot::None) {
+        return Err(no_fight());
+    }
+    let mut fight = level.dragon_fight.lend().ok_or_else(Error::wrong_owner)?;
+    let done = fight.plugin_act(level, act);
+    level.dragon_fight = FightSlot::Here(fight);
+    Ok(done)
+}
+
+fn no_fight() -> Error {
+    Error::not_found("the world has no dragon fight")
 }
