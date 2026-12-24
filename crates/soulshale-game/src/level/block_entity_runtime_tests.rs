@@ -8,6 +8,43 @@ use super::block_entity::BlockEntity as E;
 use super::tests::flat_level;
 use super::update;
 
+/// A loaded chunk whose chest and sign were saved without block entities (a generator or world
+/// editor that writes only states) gets new ones; those it has keep their data, and a moving
+/// piston gets none.
+#[test]
+fn loading_a_chunk_creates_missing_block_entities() {
+    let mut level = flat_level();
+    let [chest, sign, filled, piston] = [0, 2, 4, 6].map(|x| BlockPos::new(x, -60, 8));
+    for (pos, block) in [
+        (chest, ids::CHEST),
+        (sign, ids::OAK_SIGN),
+        (filled, ids::CHEST),
+        (piston, ids::MOVING_PISTON),
+    ] {
+        assert!(level.set_block(pos, block.default_state(), update::ALL));
+        level.block_entities.remove(pos);
+    }
+    let mut nbt = soulshale_nbt::Compound::new();
+    nbt.insert("CustomName", soulshale_nbt::Tag::String("Kept".into()));
+    level.set_block_entity(
+        filled,
+        super::block_entity::new_block_entity(ids::CHEST.default_state()).expect("a chest"),
+    );
+    assert!(level.load_block_entity_nbt(filled, &nbt));
+    let chunk = chest.chunk();
+    let list = level.block_entity_list(chunk).expect("a list");
+    assert_eq!(list.len(), 1);
+    level.put_block_entities(chunk, list);
+    level.block_entities.remove(filled);
+
+    level.load_block_entities(chunk);
+    assert!(matches!(level.block_entity(chest), Some(E::Container(_))));
+    assert!(matches!(level.block_entity(sign), Some(E::Sign(_))));
+    let kept = level.block_entity_nbt(filled).expect("the stored chest");
+    assert_eq!(kept.get("CustomName"), nbt.get("CustomName"));
+    assert!(level.block_entity(piston).is_none());
+}
+
 /// Loading data into a live block entity (`/data merge block`, Paper's `BlockState.update`)
 /// keeps what Vanilla's `loadAdditional` does not load: the ringing bell, the active conduit,
 /// the creaking heart's signal and the chest's viewers.

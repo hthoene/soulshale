@@ -617,6 +617,9 @@ pub struct Chunks {
     generated: Vec<ChunkPos>,
     /// Chunks that became live since the last [`Chunks::take_promoted`].
     promoted: Vec<ChunkPos>,
+    /// Live chunks that got blocks with a block entity from the generation next to them since
+    /// the last [`Chunks::take_patched`].
+    patched: Vec<ChunkPos>,
     /// Chunks that may have become ready to send since [`Chunks::take_ready_changes`].
     ready: ready::ReadyLog,
     /// Chunks whose generation finished since the start of the last [`Chunks::tick`]
@@ -829,6 +832,7 @@ impl Chunks {
             defer_ticking: false,
             generated: Vec::new(),
             promoted: Vec::new(),
+            patched: Vec::new(),
             ready: ready::ReadyLog::default(),
             generated_full: Vec::new(),
             no_save: false,

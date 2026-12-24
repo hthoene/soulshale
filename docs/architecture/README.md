@@ -262,9 +262,16 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    (`players/joint.rs`). Their events see every world (`EventWorlds::All`), so a handler reads
    and changes other worlds and moves the player to another world at once, as on Paper; the
    request then finishes in the world the player is in. The phase runs only while such
-   listeners exist and, for chat, commands and plugin messages, a request is waiting
-   (`ServerWorld::decide_shared_input`); otherwise the worlds handle their input in their own
-   tick and fire these events with their own world only.
+   input waits (`world/joint_input.rs`, `decide_shared_input`): before the worlds tick, the
+   server thread looks at the packets the players' queues hold, at ended connections and at what
+   an earlier tick left (a join whose event has a listener waits for the phase). A packet counts
+   when it can fire an event with a listener (`player/connection/input_class.rs`,
+   `joint_input::sources`): with a listener for block breaking, a click does and a move does not.
+   All worlds up to the last one with such input take part, so the input of the worlds keeps its
+   order; the others handle theirs as they tick, in parallel. A packet that needs the phase but
+   came after that decision waits for the next tick, with the packets behind it. Damage without
+   an attack (a fall, an explosion) is not looked for: it counts as the world's own, like the
+   damage of its entity phase, and other worlds are reached as from there.
 6. **Global post-phase**: console commands first (Vanilla's `handleConsoleInputs` after the
    levels ticked: a command's effects show from the next tick on), then player list and server
    list data, autosave countdown, backups, scheduled operator tasks. RCON and the control socket

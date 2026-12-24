@@ -1264,7 +1264,8 @@ impl Server {
 
     /// Reloads `soulshale.toml` and swaps the rules at this tick boundary (`/soulshale reload
     /// config`); `server.properties` is read at startup only, like Vanilla. Returns the keys
-    /// that take effect now and those that need a restart, or the error that kept the old
+    /// that take effect now, those that wait for their world's next load and those that need a
+    /// restart, or the error that kept the old
     /// values.
     pub(crate) fn reload_config_report(&mut self) -> Result<ReloadReport, String> {
         let mut new = match Config::load(&self.dir) {
@@ -1290,6 +1291,22 @@ impl Server {
                 Some(dimension),
                 &mut report,
             );
+        }
+        let loaded: Vec<&str> = self.global.world.dimensions.names().collect();
+        let sections = self.config.world_sections().chain(new.world_sections());
+        for dimension in sections.filter(|d| !loaded.contains(d)) {
+            let mut later = ReloadReport::default();
+            changed_rules(
+                &self.config.world_rules(dimension),
+                &new.world_rules(dimension),
+                Some(dimension),
+                &mut later,
+            );
+            for key in [later.applied, later.restart, later.on_load].concat() {
+                if !report.on_load.contains(&key) {
+                    report.on_load.push(key);
+                }
+            }
         }
         for key in &report.restart {
             log::warn!("{key} changed; the new value takes effect after a restart");
@@ -1408,6 +1425,8 @@ pub(crate) struct ReloadReport {
     pub(crate) applied: Vec<String>,
     /// Keys that take effect after a restart.
     pub(crate) restart: Vec<String>,
+    /// Keys that take effect when their world is loaded the next time.
+    pub(crate) on_load: Vec<String>,
 }
 
 #[path = "server/backup.rs"]

@@ -1001,7 +1001,7 @@ fn reload_lines(result: &Result<crate::server::ReloadReport, String>) -> Vec<Com
         "Reloaded soulshale.toml",
         vec![],
     ))];
-    if report.applied.is_empty() && report.restart.is_empty() {
+    if *report == crate::server::ReloadReport::default() {
         lines.push(style::text(t(
             "reload.unchanged",
             "Nothing changed",
@@ -1013,6 +1013,19 @@ fn reload_lines(result: &Result<crate::server::ReloadReport, String>) -> Vec<Com
         lines.extend(
             report
                 .applied
+                .iter()
+                .map(|k| style::item(style::name(k.clone()))),
+        );
+    }
+    if !report.on_load.is_empty() {
+        lines.push(style::text(t(
+            "reload.on_load",
+            "Apply when the world is loaded the next time:",
+            vec![],
+        )));
+        lines.extend(
+            report
+                .on_load
                 .iter()
                 .map(|k| style::item(style::name(k.clone()))),
         );
@@ -1308,6 +1321,7 @@ mod tests {
         let report = crate::server::ReloadReport {
             applied: vec!["performance.tick.max-relights".into()],
             restart: vec!["network.threads".into()],
+            on_load: vec!["minecraft:plots/generation.switch".into()],
         };
         let lines: Vec<String> = reload_lines(&Ok(report)).iter().map(english).collect();
         assert_eq!(
@@ -1316,6 +1330,8 @@ mod tests {
                 "Reloaded soulshale.toml",
                 "Applied now:",
                 " • performance.tick.max-relights",
+                "Apply when the world is loaded the next time:",
+                " • minecraft:plots/generation.switch",
                 "Apply after a restart:",
                 " • network.threads",
             ]

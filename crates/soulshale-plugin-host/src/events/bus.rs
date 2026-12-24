@@ -187,6 +187,18 @@ impl Events {
             .is_some_and(|m| m.load(Ordering::Acquire) & (1 << (kind % 64)) != 0)
     }
 
+    /// The built-in kinds [`Self::wants`] is true for.
+    pub(crate) fn wanted(&self) -> impl Iterator<Item = u32> + '_ {
+        self.armed.0.iter().zip(0u32..).flat_map(|(word, at)| {
+            let mut bits = word.load(Ordering::Acquire);
+            std::iter::from_fn(move || {
+                let bit = (bits != 0).then(|| bits.trailing_zeros())?;
+                bits &= bits - 1;
+                Some(at * 64 + bit)
+            })
+        })
+    }
+
     /// Whether any plugin listens to any event (armed or not: a resting handler may be armed
     /// at any time).
     pub(crate) fn any(&self) -> bool {
