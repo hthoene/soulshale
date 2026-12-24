@@ -174,8 +174,11 @@ fn break_part(level: &mut Level, dragon: EntityId, mut blocks: Vec<BlockPos>, ef
 fn remove_with_drops(level: &mut Level, pos: BlockPos, radius: f32, dragon: EntityId) -> bool {
     let state = level.block(pos);
     if state.is(ids::TNT) {
+        if !tnt::may_explode(level, pos, None, Some(dragon), pos) {
+            return false;
+        }
         let removed = level.remove_block(pos, false);
-        tnt::was_exploded(level, pos, None, Some(dragon), pos);
+        tnt::was_exploded(level, pos, None);
         return removed;
     }
     let mut loot = Vec::new();

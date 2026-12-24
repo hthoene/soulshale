@@ -286,7 +286,7 @@ impl Chunks {
             for center in world
                 .relight
                 .chunks()
-                .chain(system.relighting.iter().copied())
+                .chain(system.relighting.keys().copied())
             {
                 for dz in -1..=1 {
                     for dx in -1..=1 {

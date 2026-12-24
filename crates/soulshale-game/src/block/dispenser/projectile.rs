@@ -12,6 +12,7 @@ use super::{SOUND_BLOCKS, Source, sound_id};
 use crate::item::{self, ItemStack};
 use crate::state::Level;
 use soulshale_base::random::RandomSource;
+use soulshale_gamedata::dispense::Shot;
 
 /// The dispense configuration of a projectile item (`ProjectileItem.createDispenseConfig`):
 /// uncertainty, power and the level event that replaces the dispense sound (if any).
@@ -212,8 +213,27 @@ pub(super) fn play_launch_sound(level: &mut Level, source: Source, stack: &ItemS
     } else if id == items::FIREWORK_ROCKET {
         ("entity.firework_rocket.shoot", 1.0, 1.2)
     } else {
-        ("block.dispenser.launch", 1.0, 1.2)
+        LAUNCH
     };
+    launch_sound(level, source, name, volume, pitch);
+}
+
+/// `ShootProjectileDispenseBehavior.DEFAULT_SOUND`.
+const LAUNCH: (&str, f32, f32) = ("block.dispenser.launch", 1.0, 1.2);
+
+/// [`play_launch_sound`] of a `shot` with settings of its own.
+pub(super) fn play_shot_sound(level: &mut Level, source: Source, shot: &Shot) {
+    let Some(sound) = &shot.sound else {
+        let (name, volume, pitch) = LAUNCH;
+        launch_sound(level, source, name, volume, pitch);
+        return;
+    };
+    let volume = sound.volume.sample(level.random());
+    let pitch = sound.pitch.sample(level.random());
+    launch_sound(level, source, &sound.sound, volume, pitch);
+}
+
+fn launch_sound(level: &mut Level, source: Source, name: &str, volume: f32, pitch: f32) {
     let [sx, sy, sz] = source.facing.normal();
     let at = Vec3::new(
         f64::from(source.pos.x) + 0.5 + 0.5 * f64::from(sx),
@@ -236,12 +256,34 @@ pub(super) fn play_launch_sound(level: &mut Level, source: Source, stack: &ItemS
 /// `spawnProjectileUsingShoot` along the facing.
 pub(super) fn shoot_projectile(level: &mut Level, source: Source, stack: &ItemStack) {
     let (scale, up, uncertainty, power, _) = projectile_config(stack);
+    shoot(
+        level,
+        source,
+        stack,
+        ([0.0, up, 0.0], scale),
+        (power, uncertainty),
+    );
+}
+
+/// [`shoot_projectile`] with the settings of `shot`.
+pub(super) fn shoot_shot(level: &mut Level, source: Source, stack: &ItemStack, shot: &Shot) {
+    let start = (shot.offset, shot.scale);
+    shoot(level, source, stack, start, (shot.power, shot.uncertainty));
+}
+
+fn shoot(
+    level: &mut Level,
+    source: Source,
+    stack: &ItemStack,
+    ([ox, oy, oz], scale): ([f64; 3], f64),
+    (power, uncertainty): (f32, f32),
+) {
     let [sx, sy, sz] = source.facing.normal();
     let (sx, sy, sz) = (f64::from(sx), f64::from(sy), f64::from(sz));
     let at = Vec3::new(
-        f64::from(source.pos.x) + 0.5 + scale * sx,
-        f64::from(source.pos.y) + 0.5 + scale * sy + up,
-        f64::from(source.pos.z) + 0.5 + scale * sz,
+        f64::from(source.pos.x) + 0.5 + scale * sx + ox,
+        f64::from(source.pos.y) + 0.5 + scale * sy + oy,
+        f64::from(source.pos.z) + 0.5 + scale * sz + oz,
     );
     let step = source.velocity.unwrap_or(Vec3::new(sx, sy, sz));
     let aim = (source.facing, step);

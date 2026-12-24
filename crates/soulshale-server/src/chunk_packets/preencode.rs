@@ -105,7 +105,12 @@ impl Preencoder {
                 break;
             }
         }
-        wanted.retain(|pos| !cache.contains_key(pos) && encoder.is_ready(*pos));
+        wanted.retain(|pos| {
+            // A packet with light layers left out depends on the blocks around.
+            !cache.contains_key(pos)
+                && encoder.is_ready(*pos)
+                && encoder.chunks.stale_layers(*pos).is_empty()
+        });
         wanted.truncate(MAX_PER_ROUND);
         if wanted.is_empty() {
             return;
@@ -263,6 +268,7 @@ fn is_current(encoder: Encoder<'_>, snapshot: &Snapshot) -> bool {
         .chunk(pos)
         .is_some_and(|chunk| Arc::ptr_eq(chunk, &snapshot.chunk))
         && encoder.chunks.light_stamp(pos) == snapshot.stamp
+        && encoder.chunks.stale_layers(pos).is_empty()
         && ((snapshot.live.is_empty() && encoder.block_entities.in_chunk(pos).next().is_none())
             || encoder.live_tags(pos) == snapshot.live)
 }
@@ -276,7 +282,8 @@ fn run(snapshots: Vec<Snapshot>, trim: bool, stop: &AtomicBool, tx: &mpsc::Sende
         let mut tags = snapshot.live.clone();
         add_stored_chunk_tags(&mut tags, &snapshot.chunk);
         let chunk = &snapshot.chunk.chunk;
-        let packet = encode_packet(snapshot.pos, chunk, chunk.sections(), &mut tags, trim);
+        let own = (chunk.sections(), chunk.light());
+        let packet = encode_packet(snapshot.pos, chunk, own, &mut tags, trim);
         if tx.send(Done { snapshot, packet }).is_err() {
             return;
         }

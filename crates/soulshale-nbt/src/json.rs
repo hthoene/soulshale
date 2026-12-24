@@ -50,6 +50,27 @@ fn structure(json: &Value, number: fn(&Value) -> Tag) -> Tag {
     }
 }
 
+/// The JSON a codec reads `tag` as (`NbtOps` → `JsonOps`), the way back from [`to_nbt`].
+pub fn from_nbt(tag: &Tag) -> Value {
+    match tag {
+        Tag::Byte(v) => Value::from(*v),
+        Tag::Short(v) => Value::from(*v),
+        Tag::Int(v) => Value::from(*v),
+        Tag::Long(v) => Value::from(*v),
+        Tag::Float(v) => Value::from(*v),
+        Tag::Double(v) => Value::from(*v),
+        Tag::String(s) => Value::from(s.as_str()),
+        Tag::ByteArray(a) => a.iter().copied().map(Value::from).collect(),
+        Tag::IntArray(a) => a.iter().copied().map(Value::from).collect(),
+        Tag::LongArray(a) => a.iter().copied().map(Value::from).collect(),
+        Tag::List(l) => l.0.iter().map(from_nbt).collect(),
+        Tag::Compound(c) => {
+            let entries = c.iter().map(|(k, v)| (k.to_string(), from_nbt(v)));
+            Value::Object(entries.collect())
+        }
+    }
+}
+
 /// `BigDecimal.longValueExact()` narrowed to byte, short, int or long; a number with a
 /// fraction or beyond a long is a float when `(float) d == d`, else a double.
 #[allow(

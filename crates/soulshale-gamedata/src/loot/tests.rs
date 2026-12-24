@@ -650,6 +650,15 @@ fn named_and_inline_predicates_modifiers_and_tables() {
     let ctx = LootContext::empty();
     let mut rng = XoroshiroRandom::new(1);
     assert!(tables.has_predicate("test:never"));
+    // What commands suggest.
+    let ids = |registry| tables.registry_ids(registry);
+    assert_eq!(ids("minecraft:predicate"), Some(vec!["test:never".into()]));
+    assert_eq!(
+        ids("minecraft:item_modifier"),
+        Some(vec!["test:five".into()])
+    );
+    assert_eq!(ids("minecraft:loot_table"), Some(Vec::new()));
+    assert_eq!(ids("minecraft:item"), None);
     assert_eq!(
         tables.test_predicate(data, Some("test:never"), None, &ctx, &mut rng),
         Ok(false)

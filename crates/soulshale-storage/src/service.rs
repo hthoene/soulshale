@@ -1339,6 +1339,11 @@ impl ChunkStore for RegionStore {
     }
 
     fn confirm_missing(&self, pos: ChunkPos) -> io::Result<()> {
+        // Asked before the files: what leaves the journal is in them.
+        let staged = self.staging.as_ref();
+        if staged.is_some_and(|stage| stage.deleted(Stream::Chunk, pos)) {
+            return self.inner.check(pos);
+        }
         self.inner.confirm_missing(pos)
     }
 

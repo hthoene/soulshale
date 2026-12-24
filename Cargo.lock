@@ -2189,6 +2189,8 @@ dependencies = [
  "memchr",
  "serde_json",
  "soulshale-base",
+ "soulshale-command",
+ "soulshale-command-exec",
  "soulshale-data",
  "soulshale-datagen",
  "soulshale-game",
