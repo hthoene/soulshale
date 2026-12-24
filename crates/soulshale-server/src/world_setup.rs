@@ -729,7 +729,8 @@ fn flat_settings(
         return Ok(Some(soulshale_worldgen::FlatSettings::classic()));
     };
     let flat = soulshale_worldgen::FlatSettings::from_json(settings);
-    flat.map(Some).map_err(|e| format!("{}: {e}", world.dimension))
+    flat.map(Some)
+        .map_err(|e| format!("{}: {e}", world.dimension))
 }
 
 /// Sets the seed the features of a new generator use, and Java's math for their placement.
