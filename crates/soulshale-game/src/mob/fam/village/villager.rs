@@ -817,6 +817,7 @@ fn try_spawn_golem(t: &mut Tick<'_, '_>) -> bool {
         let uuid = crate::seeds::new_uuid(&t.level.seeds);
         let y_rot = mob.y_body_rot;
         let id = crate::mob::spawn(
+            Some(t.level),
             t.ents,
             t.level.network_ids(),
             uuid,
@@ -1078,6 +1079,7 @@ pub fn breed(t: &mut Tick<'_, '_>, partner: EntityId) -> Option<EntityId> {
         return None;
     }
     let id = crate::mob::spawn(
+        Some(t.level),
         t.ents,
         t.level.network_ids(),
         uuid,

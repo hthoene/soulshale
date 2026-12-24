@@ -306,7 +306,8 @@ fn create_stand(level: &mut Level, pos: Vec3, yaw: f32, stack: &ItemStack) -> En
         // `snapTo` turns the yaw and the body: the head keeps the constructor's yaw.
         y_head_rot: crate::mob::constructor_y_rot(seed),
     };
-    let id = crate::mob::spawn(&mut level.entities, &network_ids, uuid, pos, rot, m);
+    let id = crate::mob::make(&mut level.entities, &network_ids, uuid, pos, rot, m);
+    level.added(id);
     apply_entity_data_component(level_data.as_deref(), &mut level.entities, id, stack);
     id
 }
@@ -578,6 +579,7 @@ fn swap(
     let held = crate::mob::animal::held(ents, player, hand);
     // Bukkit's `PlayerArmorStandManipulateEvent`: cancelled, nothing changes (the use ends).
     if !crate::gameplay_actions::allowed(
+        env.level,
         ents,
         crate::gameplay_actions::action::ARMOR_STAND_MANIPULATE,
         player,

@@ -125,6 +125,7 @@ pub(super) fn make_item(
     let (uuid, y_rot, _, item_random) = crate::seeds::new_item_entity(&level.seeds);
     let network_id = level.network_ids().next();
     let data = ItemData::new(stack, 40, thrower, item_random);
-    let id = (level.entities).spawn_item(network_id, uuid, from, velocity, y_rot, data);
+    let id = (level.entities).make_item(network_id, uuid, from, velocity, y_rot, data);
+    level.added(id);
     (id, uuid)
 }

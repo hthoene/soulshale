@@ -420,7 +420,7 @@ impl BreakDrops {
             return;
         };
         if keep && !item.stack.is_empty() {
-            crate::gameplay_actions::added_to_world(&level.entities, id);
+            level.added(id);
             level.spawned(id, crate::hooks::codes::spawn_reason::DEFAULT, 0);
         } else {
             level.entities.despawn_unspawned(id);
@@ -524,7 +524,7 @@ fn add_item(
     thrower: Option<u128>,
 ) -> Option<EntityId> {
     let network_id = level.network_ids().next();
-    let id = level.entities.spawn_item(
+    let id = level.entities.make_item(
         network_id,
         uuid,
         pos,
@@ -532,6 +532,7 @@ fn add_item(
         y_rot,
         ItemData::new(stack, pickup_delay, thrower, item_random),
     );
+    level.added(id);
     level
         .spawned(id, crate::hooks::codes::spawn_reason::DEFAULT, 0)
         .then_some(id)

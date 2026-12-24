@@ -62,17 +62,17 @@ pub(super) fn set_mob_target(
         return Ok(());
     }
     let hooks = level.hooks_for(soulshale_game::hooks::EventKind::EntityTarget);
-    if plugin::change_target(
-        hooks.as_deref(),
-        &mut level.entities,
-        id,
-        target,
-        abi::events::target_reason::PLUGIN,
-    ) {
-        Ok(())
-    } else {
-        Err(status::ERROR)
-    }
+    let changed = level.with_lent_entities(|level, entities| {
+        plugin::change_target(
+            hooks.as_deref(),
+            Some(level),
+            entities,
+            id,
+            target,
+            abi::events::target_reason::PLUGIN,
+        )
+    });
+    if changed { Ok(()) } else { Err(status::ERROR) }
 }
 
 /// `PathNavigation.moveTo(x, y, z, speed)` of the mob's own navigation; a speed of 0 or less
@@ -506,6 +506,7 @@ pub(super) fn set_target_in_goal(
             .hooks_for(soulshale_game::hooks::EventKind::EntityTarget);
         if plugin::change_target(
             hooks.as_deref(),
+            Some(t.level),
             t.ents,
             t.id,
             target,

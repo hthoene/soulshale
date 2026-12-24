@@ -51,7 +51,7 @@ impl VehicleActions for Game {
         crate::vehicle::push_apart(ents, boat, other);
     }
     #[inline(always)]
-    fn spawn_boat(
+    fn make_boat(
         ents: &mut Entities,
         network_ids: &NetworkIds,
         uuid: u128,
@@ -59,6 +59,6 @@ impl VehicleActions for Game {
         y_rot: f32,
         data: BoatData,
     ) -> EntityId {
-        crate::vehicle::spawn_boat(ents, network_ids, uuid, pos, y_rot, data)
+        crate::vehicle::make_boat(ents, network_ids, uuid, pos, y_rot, data)
     }
 }

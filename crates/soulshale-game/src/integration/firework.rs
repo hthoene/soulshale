@@ -55,7 +55,7 @@ impl FireworkActions for Game {
         crate::firework::save(d, out);
     }
     #[inline(always)]
-    fn spawn_rocket(
+    fn make_rocket(
         seeds: &Seeds,
         ents: &mut Entities,
         network_ids: &NetworkIds,
@@ -65,7 +65,7 @@ impl FireworkActions for Game {
         attached: Option<EntityId>,
         shot: Option<Vec3>,
     ) -> EntityId {
-        crate::firework::spawn_rocket(seeds, ents, network_ids, owner, pos, stack, attached, shot)
+        crate::firework::make_rocket(seeds, ents, network_ids, owner, pos, stack, attached, shot)
     }
     #[inline(always)]
     fn firework_tick(t: &mut MissileTick<'_, '_>) {

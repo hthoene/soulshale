@@ -643,7 +643,7 @@ mod tests {
 
     fn spawn(ents: &mut crate::state::Entities, kind: Kind, nid: i32, x: f64) -> EntityId {
         let new = NewEntity::new(kind.type_id(), NetworkId(nid), 0, Vec3::new(x, 64.0, 0.0));
-        ents.spawn_mob(new, MobData::new(kind, 1))
+        ents.spawn_mob(None, new, MobData::new(kind, 1))
     }
 
     /// `imitateNearbyMobs` (also of a parrot on a player's shoulder): half the time a sound of

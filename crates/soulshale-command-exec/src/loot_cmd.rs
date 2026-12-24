@@ -812,7 +812,7 @@ fn output(
                             used.track(&add, 1);
                         }
                     }
-                    items::sync_inventory(&mut level.entities, id);
+                    items::sync_inventory(level, id);
                 });
             }
         }

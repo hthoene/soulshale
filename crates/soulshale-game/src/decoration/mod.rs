@@ -115,9 +115,10 @@ pub fn ticks(kind: EntityTypeId) -> bool {
         || kind == ids::CUSHION
 }
 
-/// Adds a decoration entity with its bounding box (`setPos` of the kind).
+/// Adds a decoration entity with its bounding box (`setPos` of the kind), not yet announced as
+/// added to the world ([`crate::state::Level::added`]).
 #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
-pub fn spawn(
+pub fn make(
     data: Option<&soulshale_gamedata::GameData>,
     ents: &mut Entities,
     network_ids: &NetworkIds,
@@ -133,7 +134,7 @@ pub fn spawn(
     let pos = hanging_box.map_or(pos, |aabb| aabb.center());
     let mut new = NewEntity::new(kind, network_ids.next(), uuid, pos);
     new.rot = rot;
-    let id = ents.spawn_decor(new, decor);
+    let id = ents.make_decor(new, decor);
     if let Some(aabb) = hanging_box {
         if let Some(mut entity) = ents.store.get_mut(id) {
             entity.set_aabb(aabb);

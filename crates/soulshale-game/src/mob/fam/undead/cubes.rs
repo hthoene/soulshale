@@ -502,6 +502,7 @@ fn split(t: &mut Tick<'_, '_>) {
         let at = Vec3::new(pos.x + f64::from(xd), pos.y + 0.5, pos.z + f64::from(zd));
         let uuid = crate::seeds::new_uuid(&t.level.seeds);
         let id = crate::mob::spawn(
+            Some(t.level),
             t.ents,
             t.level.network_ids(),
             uuid,

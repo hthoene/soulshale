@@ -51,7 +51,7 @@ pub(crate) trait MinecartActions {
         target: EntityId,
     );
     fn passenger_height(ents: &Entities, passenger: EntityId) -> f64;
-    fn minecart_spawn(
+    fn make_minecart(
         ents: &mut Entities,
         network_ids: &NetworkIds,
         uuid: u128,

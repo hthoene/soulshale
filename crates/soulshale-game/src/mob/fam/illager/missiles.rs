@@ -410,7 +410,8 @@ fn explode_fireball(t: &mut MissileTick<'_, '_>, d: &MissileData, at: Vec3) {
         .ents
         .incendiary(me)
         .unwrap_or_else(|| t.env.rules.bool(Rule::MOB_GRIEFING));
-    let Some((radius, fire)) = crate::gameplay_actions::explosion_prime(t.ents, me, radius, fire)
+    let Some((radius, fire)) =
+        crate::gameplay_actions::explosion_prime(Some(t.level), t.ents, me, radius, fire)
     else {
         return;
     };

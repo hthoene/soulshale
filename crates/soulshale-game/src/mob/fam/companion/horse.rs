@@ -1370,7 +1370,15 @@ fn skeleton_trap(t: &mut Tick<'_, '_>) {
         }
         let hp = t.ents.store.get(horse).map_or(pos, |e| e.pos());
         let uuid = crate::seeds::new_uuid(&t.level.seeds);
-        let id = crate::mob::spawn(t.ents, &network_ids, uuid, hp, constructor_rot(seed), sk);
+        let id = crate::mob::spawn(
+            Some(t.level),
+            t.ents,
+            &network_ids,
+            uuid,
+            hp,
+            constructor_rot(seed),
+            sk,
+        );
         // `startRiding(horse)`: `AbstractHorse.addPassenger` turns it the horse's old way.
         Game::start_riding(t.ents, t.env, id, horse, false);
         t.spawned(id, crate::hooks::codes::spawn_reason::TRIGGERED, 0);
@@ -1393,6 +1401,7 @@ fn skeleton_trap(t: &mut Tick<'_, '_>) {
         let dz = t.mob().random.triangle(0.0, 1.1485);
         let uuid = crate::seeds::new_uuid(&t.level.seeds);
         let id = crate::mob::spawn(
+            Some(t.level),
             t.ents,
             &network_ids,
             uuid,

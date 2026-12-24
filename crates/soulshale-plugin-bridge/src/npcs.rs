@@ -177,7 +177,7 @@ pub(super) fn spawn_npc(w: &mut PluginWorld<'_>, npc: &NpcSpawn<'_>) -> api::Res
             id,
             Attribute::MOVEMENT_SPEED,
             0.1,
-            false,
+            None,
         );
         if let Some(m) = entities.mob_mut(id) {
             m.attrs.movement_speed = 0.1;

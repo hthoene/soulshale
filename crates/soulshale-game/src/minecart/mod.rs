@@ -212,7 +212,7 @@ impl MinecartData {
 }
 
 /// Adds a minecart (`EntityType.create` + `setInitialPos`).
-pub fn spawn(
+pub fn make(
     ents: &mut Entities,
     network_ids: &NetworkIds,
     uuid: u128,
@@ -225,7 +225,6 @@ pub fn spawn(
     let network_id = new.network_id.0;
     let id = ents.spawn_with(new, |kinds, id| kinds.minecarts.push(id, data));
     ents.by_network_id.insert(network_id, id);
-    crate::gameplay_actions::added_to_world(ents, id);
     id
 }
 
@@ -557,7 +556,8 @@ pub(crate) fn explode(
         };
         let ignited_by = m.ignited_by;
         // Bukkit's `ExplosionPrimeEvent`: cancelled, the minecart stays.
-        let Some((radius, fire)) = crate::gameplay_actions::explosion_prime(ents, id, radius, fire)
+        let Some((radius, fire)) =
+            crate::gameplay_actions::explosion_prime(env.level, ents, id, radius, fire)
         else {
             return;
         };
@@ -1124,7 +1124,7 @@ pub fn use_item_on(
     data.custom_name = stack
         .component(soulshale_protocol::components::ids::CUSTOM_NAME)
         .map(Into::into);
-    let id = spawn(
+    let id = make(
         ents,
         network_ids,
         crate::block::tnt::insecure_uuid(&level.seeds),
@@ -1133,6 +1133,7 @@ pub fn use_item_on(
         data,
     );
     Game::apply_stack_entity_data(ents, id, stack, op);
+    crate::gameplay_actions::added_to_world(level, ents, id);
     if ents.minecart_improvements {
         // `createMinecart` snaps it onto the rail; it is not placed into another minecart.
         improved::place(level, ents, id);
@@ -1144,7 +1145,11 @@ pub fn use_item_on(
             blocked |= o != id && ents.minecart(o).is_some();
         });
         if blocked {
-            ents.despawn(id);
+            ents.despawn_in(
+                Some(level),
+                id,
+                crate::gameplay_actions::remove_cause::DISCARD,
+            );
             return false;
         }
     }
@@ -1199,7 +1204,7 @@ pub fn dispense(level: &mut Level, kind: MinecartKind, at: Vec3, stack: &mut Ite
         .component(soulshale_protocol::components::ids::CUSTOM_NAME)
         .map(Into::into);
     let network_ids = std::sync::Arc::clone(level.network_ids_arc());
-    let id = spawn(
+    let id = make(
         &mut level.entities,
         &network_ids,
         crate::block::tnt::insecure_uuid(&level.seeds),
@@ -1208,6 +1213,7 @@ pub fn dispense(level: &mut Level, kind: MinecartKind, at: Vec3, stack: &mut Ite
         data,
     );
     Game::apply_stack_entity_data(&mut level.entities, id, stack, false);
+    level.added(id);
     if level.entities.minecart_improvements {
         let mut ents = std::mem::take(&mut level.entities);
         improved::place(level, &mut ents, id);

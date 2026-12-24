@@ -175,7 +175,26 @@ impl MissileData {
 }
 
 /// Adds a projectile (`addFreshEntity`).
-pub fn spawn(
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
+pub fn spawn<'a>(
+    level: impl Into<Option<&'a crate::state::Level>>,
+    ents: &mut Entities,
+    network_ids: &NetworkIds,
+    uuid: u128,
+    pos: Vec3,
+    velocity: Vec3,
+    rot: Rotation,
+    data: MissileData,
+) -> EntityId {
+    let level = level.into();
+    let id = make(ents, network_ids, uuid, pos, velocity, rot, data);
+    crate::gameplay_actions::added_to_world(level, ents, id);
+    id
+}
+
+/// [`spawn`] before the projectile is announced as added to the world
+/// ([`crate::state::Level::added`]).
+pub fn make(
     ents: &mut Entities,
     network_ids: &NetworkIds,
     uuid: u128,
@@ -187,7 +206,7 @@ pub fn spawn(
     let mut new = NewEntity::new(data.kind.type_id(), network_ids.next(), uuid, pos);
     new.velocity = velocity;
     new.rot = rot;
-    ents.spawn_missile(new, data)
+    ents.make_missile(new, data)
 }
 
 /// Spawns a projectile from a mob's tick with a random UUID.
@@ -252,6 +271,7 @@ fn spawn_owned(
     let fangs = data.kind == MissileKind::EvokerFangs;
     let owner = data.owner;
     let id = spawn(
+        t.level,
         t.ents,
         t.level.network_ids(),
         uuid,
@@ -307,6 +327,7 @@ pub fn spawn_from_rotation(
     data.owner_uuid = Some(uuid);
     data.random_state = own.state();
     let id = spawn(
+        level,
         ents,
         network_ids,
         projectile_uuid,

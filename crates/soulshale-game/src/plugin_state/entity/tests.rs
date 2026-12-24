@@ -960,7 +960,7 @@ fn a_removed_passenger_leaves_its_vehicle_once() {
 fn unloading_a_passenger_fires_no_exit() {
     let (mut level, [_, pig, chicken], exits) = ride_with_exits(OnExit::Cancel);
     for id in [chicken, pig] {
-        level.entities.despawn_kept(id);
+        level.entities.despawn_kept(None, id);
     }
     level.post_dismounts();
     assert!(exits.left.lock().expect("left").is_empty());

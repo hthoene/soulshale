@@ -448,17 +448,24 @@ impl EventWorld for crate::state::Level {
     }
 }
 
-impl EventWorld for crate::state::Entities {
+/// The entities lent out of a level next to it.
+#[derive(Debug)]
+pub struct LentWorld<'a> {
+    pub level: Option<&'a crate::state::Level>,
+    pub ents: &'a mut crate::state::Entities,
+}
+
+impl EventWorld for LentWorld<'_> {
     fn entities(&self) -> &crate::state::Entities {
-        self
+        self.ents
     }
 
     fn entities_mut(&mut self) -> &mut crate::state::Entities {
-        self
+        self.ents
     }
 
     fn hook_world(&self) -> crate::hooks::HookWorld<'_> {
-        crate::hooks::HookWorld::entities(self)
+        crate::hooks::HookWorld::split(self.level, self.ents)
     }
 }
 
@@ -586,6 +593,7 @@ pub fn check_inventory_lent(
 /// `INVENTORY_SLOT_CHANGE`. With a container open, the inventory menu is not the
 /// `containerMenu`: the open menu's broadcast in the player's tick sends the change.
 pub fn sync_inventory(
+    level: Option<&crate::state::Level>,
     entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
 ) {
@@ -595,7 +603,11 @@ pub fn sync_inventory(
     {
         send_inventory(entities, id);
     }
-    check_inventory_in(entities, id);
+    let mut world = LentWorld {
+        level,
+        ents: entities,
+    };
+    check_inventory_in(&mut world, id);
 }
 
 /// The slot packets of what a plugin put into a player's inventory, as Paper's

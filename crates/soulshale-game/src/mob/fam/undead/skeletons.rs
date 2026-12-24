@@ -390,6 +390,7 @@ pub fn do_hurt_target(t: &mut Tick<'_, '_>, target: EntityId) -> Option<bool> {
         let me = t.id;
         super::add_effect(
             t.level.game_data(),
+            Some(t.level),
             t.ents,
             target,
             EffectInstance::new(effects::MobEffect::WITHER, 200, 0),

@@ -229,6 +229,7 @@ pub fn modifier_ids(ents: &Entities, id: EntityId, attribute: Attribute) -> Vec<
 /// The plugins' [`crate::hooks::EventKind::EntityAttributeChange`]: whether the change may
 /// happen. Without listeners one branch.
 fn allowed(
+    level: &crate::state::Level,
     ents: &Entities,
     id: EntityId,
     attribute: Attribute,
@@ -253,7 +254,7 @@ fn allowed(
         value: operation.map_or(0, |o| o as i64),
         ..crate::hooks::Event::new(crate::hooks::EventKind::EntityAttributeChange)
     };
-    hooks.event(crate::hooks::HookWorld::entities(ents), &mut ev);
+    hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
     !ev.cancelled
 }
 
@@ -335,19 +336,30 @@ fn set_own_base(m: &mut Modifiers, kind: EntityTypeId, attribute: Attribute, val
     }
 }
 
-/// `getInstance(attribute).setBaseValue(value)` (`/attribute ... base set`); `event` fires the
-/// plugins' event (commands).
+/// `getInstance(attribute).setBaseValue(value)` (`/attribute ... base set`); `event` is the level whose
+/// plugins hear of it (commands).
 pub fn set_base(
     ents: &mut Entities,
     id: EntityId,
     attribute: Attribute,
     value: f64,
-    event: bool,
+    event: Option<&crate::state::Level>,
 ) -> Result<()> {
     let kind = living_with(ents, id, attribute)?;
     let base = base_of(ents, id, kind, attribute);
     with_instances(ents, id, attribute, base, |_| ());
-    if event && !allowed(ents, id, attribute, attribute_change::BASE, "", value, None) {
+    if let Some(level) = event
+        && !allowed(
+            level,
+            ents,
+            id,
+            attribute,
+            attribute_change::BASE,
+            "",
+            value,
+            None,
+        )
+    {
         return Err(AttributeError::Refused);
     }
     store_base(ents, id, kind, attribute, value);
@@ -365,7 +377,7 @@ pub fn reset_base(
     ents: &mut Entities,
     id: EntityId,
     attribute: Attribute,
-    event: bool,
+    event: Option<&crate::state::Level>,
 ) -> Result<f64> {
     let kind = living_with(ents, id, attribute)?;
     let default = attribute.base_of(kind);
@@ -381,8 +393,9 @@ pub fn reset_base(
             .is_some_and(|x| x.attributes.0.iter().any(|a| a.attribute == attribute)),
     };
     if has_instance {
-        if event
+        if let Some(level) = event
             && !allowed(
+                level,
                 ents,
                 id,
                 attribute,
@@ -485,7 +498,7 @@ pub fn add_modifier(
     modifier: &str,
     amount: f64,
     operation: Operation,
-    event: bool,
+    event: Option<&crate::state::Level>,
 ) -> Result<()> {
     let kind = living_with(ents, id, attribute)?;
     let base = base_of(ents, id, kind, attribute);
@@ -500,8 +513,9 @@ pub fn add_modifier(
     {
         return Err(AttributeError::ModifierPresent);
     }
-    if event
+    if let Some(level) = event
         && !allowed(
+            level,
             ents,
             id,
             attribute,
@@ -529,7 +543,7 @@ pub fn remove_modifier(
     id: EntityId,
     attribute: Attribute,
     modifier: &str,
-    event: bool,
+    event: Option<&crate::state::Level>,
 ) -> Result<()> {
     let kind = living_with(ents, id, attribute)?;
     let base = base_of(ents, id, kind, attribute);
@@ -541,8 +555,9 @@ pub fn remove_modifier(
     }) else {
         return Err(AttributeError::NoModifier);
     };
-    if event
+    if let Some(level) = event
         && !allowed(
+            level,
             ents,
             id,
             attribute,

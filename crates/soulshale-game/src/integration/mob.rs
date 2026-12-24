@@ -219,13 +219,16 @@ impl MobBoss for Game {
     #[inline(always)]
     fn apply_darkness_around(
         data: Option<&GameData>,
+        level: Option<&Level>,
         ents: &mut Entities,
         env: Option<&Env<'_>>,
         position: Vec3,
         source: Option<EntityId>,
         radius: f64,
     ) {
-        crate::mob::boss::warden::apply_darkness_around(data, ents, env, position, source, radius);
+        crate::mob::boss::warden::apply_darkness_around(
+            data, level, ents, env, position, source, radius,
+        );
     }
     #[inline(always)]
     fn warden_handle_game_event(
@@ -496,7 +499,7 @@ impl MobMissile for Game {
         crate::mob::missile::shoot_event(out, pos, owner);
     }
     #[inline(always)]
-    fn missile_spawn(
+    fn make_missile(
         ents: &mut Entities,
         network_ids: &NetworkIds,
         uuid: u128,
@@ -505,7 +508,7 @@ impl MobMissile for Game {
         rot: Rotation,
         data: MissileData,
     ) -> EntityId {
-        crate::mob::missile::spawn(ents, network_ids, uuid, pos, velocity, rot, data)
+        crate::mob::missile::make(ents, network_ids, uuid, pos, velocity, rot, data)
     }
 }
 
@@ -786,7 +789,7 @@ impl MobWildlife for Game {
 
 impl Spawn for Game {
     #[inline(always)]
-    fn spawn_mob(
+    fn make_mob(
         entities: &mut Entities,
         network_ids: &NetworkIds,
         uuid: u128,
@@ -794,7 +797,7 @@ impl Spawn for Game {
         rot: Rotation,
         mob: MobData,
     ) -> EntityId {
-        crate::mob::spawn(entities, network_ids, uuid, pos, rot, mob)
+        crate::mob::make(entities, network_ids, uuid, pos, rot, mob)
     }
     #[inline(always)]
     fn add_mob(

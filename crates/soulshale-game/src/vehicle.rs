@@ -114,7 +114,7 @@ impl BoatData {
 }
 
 /// Adds a boat (`EntityType.create` + `setInitialPos`).
-pub fn spawn_boat(
+pub fn make_boat(
     ents: &mut Entities,
     network_ids: &NetworkIds,
     uuid: u128,
@@ -131,7 +131,6 @@ pub fn spawn_boat(
     let network_id = new.network_id.0;
     let id = ents.spawn_with(new, |kinds, id| kinds.boats.push(id, data));
     ents.by_network_id.insert(network_id, id);
-    crate::gameplay_actions::added_to_world(ents, id);
     id
 }
 

@@ -429,8 +429,9 @@ impl Entities {
     }
 
     /// Adds an item entity (`new ItemEntity`): a random yaw like Vanilla's constructor.
-    pub fn spawn_item(
+    pub fn spawn_item<'a>(
         &mut self,
+        level: impl Into<Option<&'a crate::state::Level>>,
         network_id: NetworkId,
         uuid: u128,
         pos: Vec3,
@@ -438,13 +439,14 @@ impl Entities {
         y_rot: f32,
         data: ItemData,
     ) -> EntityId {
+        let level = level.into();
         let id = self.make_item(network_id, uuid, pos, velocity, y_rot, data);
-        crate::gameplay_actions::added_to_world(self, id);
+        crate::gameplay_actions::added_to_world(level, self, id);
         id
     }
 
     /// [`Entities::spawn_item`] before the item is announced as added to the world.
-    pub(crate) fn make_item(
+    pub fn make_item(
         &mut self,
         network_id: NetworkId,
         uuid: u128,
@@ -464,9 +466,22 @@ impl Entities {
     }
 
     /// Adds a falling block entity.
-    pub fn spawn_falling_block(&mut self, new: NewEntity, data: FallingBlockData) -> EntityId {
+    pub fn spawn_falling_block<'a>(
+        &mut self,
+        level: impl Into<Option<&'a crate::state::Level>>,
+        new: NewEntity,
+        data: FallingBlockData,
+    ) -> EntityId {
+        let level = level.into();
+        let id = self.make_falling_block(new, data);
+        crate::gameplay_actions::added_to_world(level, self, id);
+        id
+    }
+
+    /// [`Self::spawn_falling_block`] before it is announced as added to the world
+    /// ([`crate::state::Level::added`]).
+    pub fn make_falling_block(&mut self, new: NewEntity, data: FallingBlockData) -> EntityId {
         let id = self.spawn_with(new, |kinds, id| kinds.falling_blocks.push(id, data));
-        crate::gameplay_actions::added_to_world(self, id);
         id
     }
 
@@ -491,7 +506,21 @@ impl Entities {
     }
 
     /// Adds a mob.
-    pub fn spawn_mob(&mut self, new: NewEntity, data: MobData) -> EntityId {
+    pub fn spawn_mob<'a>(
+        &mut self,
+        level: impl Into<Option<&'a crate::state::Level>>,
+        new: NewEntity,
+        data: MobData,
+    ) -> EntityId {
+        let level = level.into();
+        let id = self.make_mob(new, data);
+        crate::gameplay_actions::added_to_world(level, self, id);
+        id
+    }
+
+    /// [`Self::spawn_mob`] before it is announced as added to the world
+    /// ([`crate::state::Level::added`]).
+    pub fn make_mob(&mut self, new: NewEntity, data: MobData) -> EntityId {
         let network_id = new.network_id.0;
         let parts = if data.kind == crate::mob::Kind::EnderDragon {
             8
@@ -507,37 +536,44 @@ impl Entities {
         for i in 1..=parts {
             self.by_network_id.insert(network_id.wrapping_add(i), id);
         }
-        crate::gameplay_actions::added_to_world(self, id);
         id
     }
 
     /// Adds an arrow.
-    pub fn spawn_arrow(&mut self, new: NewEntity, data: ArrowData) -> EntityId {
+    pub fn spawn_arrow<'a>(
+        &mut self,
+        level: impl Into<Option<&'a crate::state::Level>>,
+        new: NewEntity,
+        data: ArrowData,
+    ) -> EntityId {
+        let level = level.into();
         let id = self.make_arrow(new, data);
-        crate::gameplay_actions::added_to_world(self, id);
+        crate::gameplay_actions::added_to_world(level, self, id);
         id
     }
 
     /// [`Self::spawn_arrow`] of an arrow whose shot plugins may still stop: the caller announces
     /// it (`added_to_world`) once it flies.
-    pub(crate) fn make_arrow(&mut self, new: NewEntity, data: ArrowData) -> EntityId {
+    pub fn make_arrow(&mut self, new: NewEntity, data: ArrowData) -> EntityId {
         self.spawn_with(new, |kinds, id| kinds.arrows.push(id, data))
     }
 
     /// Adds a projectile of the missile store.
-    pub fn spawn_missile(
+    pub fn spawn_missile<'a>(
         &mut self,
+        level: impl Into<Option<&'a crate::state::Level>>,
         new: NewEntity,
         data: crate::mob::missile::MissileData,
     ) -> EntityId {
+        let level = level.into();
         let id = self.make_missile(new, data);
-        crate::gameplay_actions::added_to_world(self, id);
+        crate::gameplay_actions::added_to_world(level, self, id);
         id
     }
 
     /// [`Self::spawn_missile`] of a projectile whose shot plugins may still stop, as
     /// [`Self::make_arrow`].
-    pub(crate) fn make_missile(
+    pub fn make_missile(
         &mut self,
         new: NewEntity,
         data: crate::mob::missile::MissileData,
@@ -571,12 +607,25 @@ impl Entities {
     }
 
     /// Adds a special entity (see [`crate::mob::boss::special`]).
-    pub fn spawn_special(&mut self, new: NewEntity, data: SpecialData) -> EntityId {
+    pub fn spawn_special<'a>(
+        &mut self,
+        level: impl Into<Option<&'a crate::state::Level>>,
+        new: NewEntity,
+        data: SpecialData,
+    ) -> EntityId {
+        let level = level.into();
+        let id = self.make_special(new, data);
+        crate::gameplay_actions::added_to_world(level, self, id);
+        id
+    }
+
+    /// [`Self::spawn_special`] before it is announced as added to the world
+    /// ([`crate::state::Level::added`]).
+    pub fn make_special(&mut self, new: NewEntity, data: SpecialData) -> EntityId {
         let network_id = new.network_id.0;
         let id = self.spawn_with(new, |kinds, id| kinds.specials.push(id, data));
         // End crystals are attacked by players.
         self.by_network_id.insert(network_id, id);
-        crate::gameplay_actions::added_to_world(self, id);
         id
     }
 
@@ -608,11 +657,12 @@ impl Entities {
     pub fn add_effect(
         &mut self,
         game_data: Option<&soulshale_gamedata::GameData>,
+        level: Option<&crate::state::Level>,
         id: EntityId,
         effect: soulshale_item::effect::EffectInstance,
         can_be_affected: bool,
     ) -> bool {
-        can_be_affected && crate::effect::living::add_detached(game_data, self, id, effect)
+        can_be_affected && crate::effect::living::add_detached(game_data, level, self, id, effect)
     }
 
     /// The active effects of a living entity (player or mob), mutably (`removeEffect`,
@@ -684,20 +734,46 @@ impl Entities {
     }
 
     /// Adds a primed TNT entity.
-    pub fn spawn_primed_tnt(&mut self, new: NewEntity, data: PrimedTntData) -> EntityId {
+    pub fn spawn_primed_tnt<'a>(
+        &mut self,
+        level: impl Into<Option<&'a crate::state::Level>>,
+        new: NewEntity,
+        data: PrimedTntData,
+    ) -> EntityId {
+        let level = level.into();
+        let id = self.make_primed_tnt(new, data);
+        crate::gameplay_actions::added_to_world(level, self, id);
+        id
+    }
+
+    /// [`Self::spawn_primed_tnt`] before it is announced as added to the world
+    /// ([`crate::state::Level::added`]).
+    pub fn make_primed_tnt(&mut self, new: NewEntity, data: PrimedTntData) -> EntityId {
         let id = self.spawn_with(new, |kinds, id| kinds.primed_tnts.push(id, data));
-        crate::gameplay_actions::added_to_world(self, id);
         id
     }
 
     /// Adds an area effect cloud.
-    pub fn spawn_cloud(
+    pub fn spawn_cloud<'a>(
+        &mut self,
+        level: impl Into<Option<&'a crate::state::Level>>,
+        new: NewEntity,
+        data: crate::effect::cloud::CloudData,
+    ) -> EntityId {
+        let level = level.into();
+        let id = self.make_cloud(new, data);
+        crate::gameplay_actions::added_to_world(level, self, id);
+        id
+    }
+
+    /// [`Self::spawn_cloud`] before it is announced as added to the world
+    /// ([`crate::state::Level::added`]).
+    pub fn make_cloud(
         &mut self,
         new: NewEntity,
         data: crate::effect::cloud::CloudData,
     ) -> EntityId {
         let id = self.spawn_with(new, |kinds, id| kinds.clouds.push(id, data));
-        crate::gameplay_actions::added_to_world(self, id);
         id
     }
 
@@ -902,9 +978,22 @@ impl Entities {
     }
 
     /// Adds an experience orb.
-    pub fn spawn_experience_orb(&mut self, new: NewEntity, data: ExperienceOrbData) -> EntityId {
+    pub fn spawn_experience_orb<'a>(
+        &mut self,
+        level: impl Into<Option<&'a crate::state::Level>>,
+        new: NewEntity,
+        data: ExperienceOrbData,
+    ) -> EntityId {
+        let level = level.into();
+        let id = self.make_experience_orb(new, data);
+        crate::gameplay_actions::added_to_world(level, self, id);
+        id
+    }
+
+    /// [`Self::spawn_experience_orb`] before it is announced as added to the world
+    /// ([`crate::state::Level::added`]).
+    pub fn make_experience_orb(&mut self, new: NewEntity, data: ExperienceOrbData) -> EntityId {
         let id = self.spawn_with(new, |kinds, id| kinds.experience_orbs.push(id, data));
-        crate::gameplay_actions::added_to_world(self, id);
         id
     }
 
@@ -929,11 +1018,24 @@ impl Entities {
     }
 
     /// Adds a decoration entity (players hit and use them by network id).
-    pub fn spawn_decor(&mut self, new: NewEntity, data: crate::decoration::Decor) -> EntityId {
+    pub fn spawn_decor<'a>(
+        &mut self,
+        level: impl Into<Option<&'a crate::state::Level>>,
+        new: NewEntity,
+        data: crate::decoration::Decor,
+    ) -> EntityId {
+        let level = level.into();
+        let id = self.make_decor(new, data);
+        crate::gameplay_actions::added_to_world(level, self, id);
+        id
+    }
+
+    /// [`Self::spawn_decor`] before it is announced as added to the world
+    /// ([`crate::state::Level::added`]).
+    pub fn make_decor(&mut self, new: NewEntity, data: crate::decoration::Decor) -> EntityId {
         let network_id = new.network_id.0;
         let id = self.spawn_with(new, |kinds, id| kinds.decor.push(id, data));
         self.by_network_id.insert(network_id, id);
-        crate::gameplay_actions::added_to_world(self, id);
         id
     }
 
@@ -1012,7 +1114,7 @@ impl Entities {
         {
             self.destroyed.push(e.uuid());
         }
-        crate::gameplay_actions::removed_from_world(self, level, id, cause);
+        crate::gameplay_actions::removed_from_world(level, self, id, cause);
     }
 
     /// Holds the entity `id` for a plugin event about it (the item a player picks up): a
@@ -1081,11 +1183,15 @@ impl Entities {
     }
 
     /// [`Entities::despawn`] of an entity that unloads into its chunk: it keeps its scores.
-    pub fn despawn_kept(&mut self, id: EntityId) -> Option<Removed> {
+    pub fn despawn_kept(
+        &mut self,
+        level: Option<&crate::state::Level>,
+        id: EntityId,
+    ) -> Option<Removed> {
         self.note_gone(id);
         crate::gameplay_actions::removed_from_world(
+            level,
             self,
-            None,
             id,
             crate::gameplay_actions::remove_cause::UNLOAD,
         );
@@ -1093,9 +1199,13 @@ impl Entities {
     }
 
     /// [`Entities::despawn_kept`] of an entity that moves to another world.
-    pub fn despawn_moved(&mut self, id: EntityId) -> Option<Removed> {
+    pub fn despawn_moved(
+        &mut self,
+        level: Option<&crate::state::Level>,
+        id: EntityId,
+    ) -> Option<Removed> {
         self.note_gone(id);
-        crate::gameplay_actions::moved_from_world(self, id);
+        crate::gameplay_actions::moved_from_world(level, self, id);
         self.take_out(id)
     }
 
@@ -1327,6 +1437,7 @@ mod tests {
         data.owner_uuid = Some(1);
         data.bobber = Some(Box::default());
         let hook = ents.spawn_missile(
+            None,
             NewEntity::new(data.kind.type_id(), NetworkId(3), 3, Vec3::ZERO),
             data,
         );
@@ -1366,12 +1477,12 @@ mod tests {
                 u128::try_from(n).expect("positive id"),
                 Vec3::ZERO,
             );
-            ents.spawn_missile(new, data)
+            ents.spawn_missile(None, new, data)
         };
         let (killed, unloaded) = (missile(3), missile(4));
         assert!(ents.despawn_player(traveller).is_some());
         assert!(ents.despawn(killed).is_some());
-        assert!(ents.despawn_kept(unloaded).is_some());
+        assert!(ents.despawn_kept(None, unloaded).is_some());
         assert!(ents.despawn(quitter).is_some());
         let mut seen = Vec::new();
         ents.drain_gone_network_ids(|gone| seen.extend_from_slice(gone));

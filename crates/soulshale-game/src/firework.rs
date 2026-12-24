@@ -78,9 +78,10 @@ fn new_rocket(seeds: &crate::seeds::Seeds, stack: &ItemStack) -> (MissileData, V
     (d, Vec3::new(x, 0.05, z))
 }
 
-/// Spawns a rocket (`Projectile.spawnProjectile`).
+/// Makes a rocket (`Projectile.spawnProjectile`), not yet announced as added to the world
+/// ([`crate::state::Level::added`]).
 #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
-pub fn spawn_rocket(
+pub fn make_rocket(
     seeds: &crate::seeds::Seeds,
     ents: &mut Entities,
     network_ids: &NetworkIds,
@@ -116,7 +117,7 @@ pub fn spawn_rocket(
             rot.x_rot = crate::mob::atan2_deg(v.y, h) as f32;
         }
     }
-    missile::spawn(ents, network_ids, uuid, pos, velocity, rot, d)
+    missile::make(ents, network_ids, uuid, pos, velocity, rot, d)
 }
 
 /// A crossbow's rocket (`CrossbowItem.createProjectile`, `shootProjectile`): the rocket is made
@@ -182,7 +183,7 @@ pub fn use_on(
         location.y + f64::from(dy) * 0.15,
         location.z + f64::from(dz) * 0.15,
     );
-    spawn_rocket(
+    let rocket = make_rocket(
         env.seeds,
         ents,
         network_ids,
@@ -192,6 +193,7 @@ pub fn use_on(
         None,
         None,
     );
+    crate::gameplay_actions::added_to_world(env.level, ents, rocket);
     let creative = ents
         .player(player)
         .is_some_and(|p| p.game_mode == GameMode::Creative);
@@ -274,7 +276,7 @@ pub fn use_while_gliding(
     let Some(pos) = ents.store.get(player).map(|e| e.pos()) else {
         return Used::Pass;
     };
-    let rocket = spawn_rocket(
+    let rocket = make_rocket(
         env.seeds,
         ents,
         network_ids,
@@ -284,6 +286,7 @@ pub fn use_while_gliding(
         Some(player),
         None,
     );
+    crate::gameplay_actions::added_to_world(env.level, ents, rocket);
     // Paper's `PlayerElytraBoostEvent`: cancelled, the rocket goes again; it may keep the item.
     let mut consume = true;
     if let Some(f) = crate::gameplay_actions::fire(
@@ -718,6 +721,7 @@ pub(crate) fn forced_hit(t: &mut MissileTick<'_, '_>, target: EntityId, at: Vec3
 fn explode(t: &mut MissileTick<'_, '_>, d: &MissileData) {
     // Bukkit's `FireworkExplodeEvent`: cancelled, the rocket goes without stars or damage.
     if !crate::gameplay_actions::allowed(
+        t.level,
         t.ents,
         crate::gameplay_actions::action::FIREWORK_EXPLODE,
         t.id,
@@ -922,7 +926,7 @@ mod tests {
         let player = crate::block::spawner_tests::add_player(&mut level, at, GameMode::Survival);
         let network_ids = Arc::clone(level.network_ids_arc());
         let stack = crate::mob::equipment::stack("minecraft:firework_rocket");
-        let rocket = spawn_rocket(
+        let rocket = make_rocket(
             &level.seeds,
             &mut level.entities,
             &network_ids,

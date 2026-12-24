@@ -217,6 +217,7 @@ fn skull_hit_withers_by_difficulty() {
         let wither = wither.expect("summoned");
         let network_ids = std::sync::Arc::clone(level.network_ids_arc());
         let target = crate::mob::spawn(
+            None,
             &mut level.entities,
             &network_ids,
             7,
@@ -310,6 +311,7 @@ fn powered_wither_ignores_arrows() {
     let (mut level, wither, _) = summon(true, true);
     let wither = wither.expect("summoned");
     let arrow = level.entities.spawn_arrow(
+        None,
         NewEntity::new(
             entity_ids::ARROW,
             level.network_ids().next(),

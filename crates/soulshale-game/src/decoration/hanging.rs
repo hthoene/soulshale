@@ -358,7 +358,7 @@ pub fn use_on(
         DecorData::Painting(p) => rotation_of(kind, p.attached.direction),
         _ => Rotation::default(),
     };
-    let id = super::spawn(
+    let id = super::make(
         level_data.as_deref(),
         &mut level.entities,
         &network_ids,
@@ -368,6 +368,7 @@ pub fn use_on(
         rot,
         decor,
     );
+    level.added(id);
     super::stand::apply_entity_data_component(
         level_data.as_deref(),
         &mut level.entities,

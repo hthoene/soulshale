@@ -385,7 +385,9 @@ pub(crate) fn add_effect(
     new: crate::effect::EffectInstance,
 ) -> bool {
     let data = level.game_data_arc().cloned();
-    crate::effect::add_queued_by_plugin(data.as_deref(), &mut level.entities, id, new)
+    level.with_lent_entities(|level, ents| {
+        crate::effect::add_queued_by_plugin(data.as_deref(), Some(level), ents, id, new)
+    })
 }
 
 impl Level {

@@ -74,18 +74,13 @@ impl<'a> HookWorld<'a> {
         Self::split(level, &level.entities)
     }
 
-    /// A level whose entities are lent out to `entities`.
-    pub fn split(level: &'a Level, entities: &'a Entities) -> Self {
-        Self::within(Some(level), entities)
-    }
-
     /// The `level` whose entities are lent out to `entities`, with the acting player's data among
     /// them ([`Entities::acting`]). As on Paper plugins read blocks in every event of a world:
     /// `None` only where there is no level (tests).
-    pub fn within(level: Option<&'a Level>, entities: &'a Entities) -> Self {
+    pub fn split(level: impl Into<Option<&'a Level>>, entities: &'a Entities) -> Self {
         let acting = entities.acting.as_deref();
         HookWorld {
-            level,
+            level: level.into(),
             entities: Some(entities),
             player: acting.and_then(crate::state::acting::Acting::player),
             attributes: acting.map(crate::state::acting::Acting::attributes),

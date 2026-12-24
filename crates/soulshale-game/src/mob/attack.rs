@@ -568,7 +568,7 @@ fn prepare_attack(
     base_damage *= 0.2 + scale * scale * 0.8;
     // `onAttack`: `resetOnlyAttackStrengthTicker` (Paper's `PlayerAttackEntityCooldownResetEvent`
     // may keep the cooldown going).
-    if crate::gameplay_actions::attack_cooldown_reset(ents, attacker, target, scale)
+    if crate::gameplay_actions::attack_cooldown_reset(level, ents, attacker, target, scale)
         && let Some(p) = ents.player_mut(attacker)
     {
         p.survival.attack_ticker = 0;
@@ -893,6 +893,7 @@ fn finish_hit(
     }
     damage_stats_and_hearts(ents, cx, attacker, target, old_health);
     crate::gameplay_events::exhaust_player(
+        Some(level),
         ents,
         attacker,
         0.1,

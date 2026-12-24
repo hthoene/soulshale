@@ -293,7 +293,10 @@ pub fn recipe(
 // --- attribute ----------------------------------------------------------------------------------
 
 /// An attribute change run in the world of a target in another world.
-type RemoteChange = Box<dyn FnOnce(&mut soulshale_game::entities::Entities, EntityId) + Send>;
+type RemoteChange = Box<
+    dyn FnOnce(&soulshale_game::level::Level, &mut soulshale_game::entities::Entities, EntityId)
+        + Send,
+>;
 
 /// `/attribute <target> <attribute> ...` (`AttributeCommand`) over the entity's attribute map
 /// ([`soulshale_game::effect::attribute_map`]). A target in another world not at hand is changed
@@ -347,7 +350,9 @@ fn attribute_on(
     let local = target.entity;
     // A target in another world: changes run there, reads see the type's defaults.
     let remote = |env: &mut Env<'_>, f: RemoteChange| {
-        on_player(env, target, move |level, id| f(&mut level.entities, id));
+        on_player(env, target, move |level, id| {
+            level.with_lent_entities(|level, ents| f(level, ents, id));
+        });
     };
     match op {
         AttributeOp::Get | AttributeOp::BaseGet => {
@@ -367,12 +372,16 @@ fn attribute_on(
                 .copied()
                 .ok_or_else(|| missing("value"))?;
             match local {
-                Some(id) => map::set_base(&mut env.level.entities, id, attribute, value, true)
+                Some(id) => env
+                    .level
+                    .with_lent_entities(|level, ents| {
+                        map::set_base(ents, id, attribute, value, Some(level))
+                    })
                     .map_err(|e| fail(e, None))?,
                 None => remote(
                     env,
-                    Box::new(move |ents, id| {
-                        let _ = map::set_base(ents, id, attribute, value, true);
+                    Box::new(move |level, ents, id| {
+                        let _ = map::set_base(ents, id, attribute, value, Some(level));
                     }),
                 ),
             }
@@ -385,13 +394,16 @@ fn attribute_on(
         }
         AttributeOp::BaseReset => {
             let value = if let Some(id) = local {
-                map::reset_base(&mut env.level.entities, id, attribute, true)
+                env.level
+                    .with_lent_entities(|level, ents| {
+                        map::reset_base(ents, id, attribute, Some(level))
+                    })
                     .map_err(|e| fail(e, None))?
             } else {
                 remote(
                     env,
-                    Box::new(move |ents, id| {
-                        let _ = map::reset_base(ents, id, attribute, true);
+                    Box::new(move |level, ents, id| {
+                        let _ = map::reset_base(ents, id, attribute, Some(level));
                     }),
                 );
                 attribute.base_of(target.kind)
@@ -411,22 +423,25 @@ fn attribute_on(
                 .ok_or_else(|| missing("value"))?;
             let operation = modifier_operation(operation);
             if let Some(e) = local {
-                map::add_modifier(
-                    &mut env.level.entities,
-                    e,
-                    attribute,
-                    &id,
-                    amount,
-                    operation,
-                    true,
-                )
-                .map_err(|err| fail(err, Some(&id)))?;
+                env.level
+                    .with_lent_entities(|level, ents| {
+                        map::add_modifier(ents, e, attribute, &id, amount, operation, Some(level))
+                    })
+                    .map_err(|err| fail(err, Some(&id)))?;
             } else {
                 let id = id.clone();
                 remote(
                     env,
-                    Box::new(move |ents, e| {
-                        let _ = map::add_modifier(ents, e, attribute, &id, amount, operation, true);
+                    Box::new(move |level, ents, e| {
+                        let _ = map::add_modifier(
+                            ents,
+                            e,
+                            attribute,
+                            &id,
+                            amount,
+                            operation,
+                            Some(level),
+                        );
                     }),
                 );
             }
@@ -440,7 +455,11 @@ fn attribute_on(
         AttributeOp::ModifierRemove => {
             let id = id_arg()?;
             match local {
-                Some(e) => map::remove_modifier(&mut env.level.entities, e, attribute, &id, true)
+                Some(e) => env
+                    .level
+                    .with_lent_entities(|level, ents| {
+                        map::remove_modifier(ents, e, attribute, &id, Some(level))
+                    })
                     .map_err(|err| fail(err, Some(&id)))?,
                 None => return Err(fail(AttributeError::NoModifier, Some(&id))),
             }

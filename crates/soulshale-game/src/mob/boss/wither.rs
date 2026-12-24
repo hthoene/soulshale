@@ -299,7 +299,7 @@ pub fn check_spawn(
     m.y_body_rot = yaw;
     let uuid = crate::seeds::new_uuid(&level.seeds);
     let network_ids = std::sync::Arc::clone(level.network_ids_arc());
-    let id = crate::mob::spawn(
+    let id = crate::mob::make(
         &mut level.entities,
         &network_ids,
         uuid,
@@ -316,6 +316,7 @@ pub fn check_spawn(
         },
         m,
     );
+    level.added(id);
     level.spawned(id, crate::hooks::codes::spawn_reason::TRIGGERED, 0);
     // `SUMMONED_ENTITY` for the players within 50 blocks of the wither's box.
     if let Some(b) = level.entities.store.get(id).map(|e| e.aabb()) {
@@ -919,6 +920,7 @@ pub fn spawn_skull(
         y_head_rot: rot.y_rot,
     };
     let id = ents.spawn_special(
+        level,
         new,
         SpecialData::WitherSkull(Box::new(Skull {
             owner: Some(owner),
@@ -956,7 +958,7 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
             let eye = t.eye_y();
             // Bukkit's `ExplosionPrimeEvent` of the wither's birth blast.
             if let Some((radius, fire)) =
-                crate::gameplay_actions::explosion_prime(t.ents, t.id, 7.0, false)
+                crate::gameplay_actions::explosion_prime(Some(t.level), t.ents, t.id, 7.0, false)
             {
                 t.cx.actions.push(WorldAction::Explode(ExplosionRequest {
                     source: Some(t.id),
@@ -1223,7 +1225,15 @@ pub fn on_death(
     );
     // `setExtendedLifetime`.
     data.age = -6000;
-    let id = ents.spawn_item(level.network_ids().next(), uuid, pos, velocity, y_rot, data);
+    let id = ents.spawn_item(
+        level,
+        level.network_ids().next(),
+        uuid,
+        pos,
+        velocity,
+        y_rot,
+        data,
+    );
     let parent = ents.store.get(target).map_or(0, |e| e.uuid());
     ents.spawned(Some(level), id, spawn_reason::DEFAULT, parent);
 }

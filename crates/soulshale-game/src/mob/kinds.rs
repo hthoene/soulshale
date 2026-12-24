@@ -677,7 +677,7 @@ pub fn explode_creeper(t: &mut Tick<'_, '_>) {
     let radius = c.explosion_radius as f32 * multiplier;
     // Bukkit's `ExplosionPrimeEvent`: cancelled, the creeper calms down.
     let Some((radius, fire)) =
-        crate::gameplay_actions::explosion_prime(t.ents, t.id, radius, false)
+        crate::gameplay_actions::explosion_prime(Some(t.level), t.ents, t.id, radius, false)
     else {
         classic::creeper_mut(t.mob()).swell = 0;
         return;
@@ -874,6 +874,7 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
             super::goals::enderman_set_target(t, None);
             let id = t.id;
             if crate::gameplay_actions::enderman_escape(
+                t.level,
                 t.ents,
                 id,
                 crate::gameplay_actions::escape_reason::RUNAWAY,
@@ -1067,6 +1068,7 @@ pub fn after_hurt(
         && m.random.next_int_bounded(10) != 0
         && m.is_alive()
         && crate::gameplay_actions::enderman_escape(
+            level,
             ents,
             id,
             crate::gameplay_actions::escape_reason::INDIRECT,

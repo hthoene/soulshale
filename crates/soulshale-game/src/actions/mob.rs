@@ -127,6 +127,7 @@ pub(crate) trait MobAnimal {
 pub(crate) trait MobBoss {
     fn apply_darkness_around(
         data: Option<&GameData>,
+        level: Option<&Level>,
         ents: &mut Entities,
         env: Option<&Env<'_>>,
         position: Vec3,
@@ -284,7 +285,7 @@ pub(crate) trait MobMissile {
     ) -> Option<EntityId>;
     fn missile_save(core: &EntityRef<'_>, d: &MissileData, owner: Option<u128>) -> Compound;
     fn shoot_event(out: &mut Vec<Effect>, pos: Vec3, owner: Option<EntityId>);
-    fn missile_spawn(
+    fn make_missile(
         ents: &mut Entities,
         network_ids: &NetworkIds,
         uuid: u128,
@@ -421,7 +422,7 @@ pub(crate) trait MobWildlife {
 }
 
 pub(crate) trait Spawn {
-    fn spawn_mob(
+    fn make_mob(
         entities: &mut Entities,
         network_ids: &NetworkIds,
         uuid: u128,

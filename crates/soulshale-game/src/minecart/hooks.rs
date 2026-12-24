@@ -36,7 +36,7 @@ fn place_of(ents: &Entities, id: EntityId) -> Option<Place> {
 /// events ([`Entities::spawned_by`]). `false`: cancelled, the vehicle is removed again (the
 /// caller keeps the item).
 pub(crate) fn created(level: &Level, ents: &mut Entities, id: EntityId, player: EntityId) -> bool {
-    if !placed(ents, id, Some(player)) {
+    if !placed(level, ents, id, Some(player)) {
         ents.despawn_unspawned(id);
         return false;
     }
@@ -51,12 +51,13 @@ pub(crate) fn created(level: &Level, ents: &mut Entities, id: EntityId, player: 
 }
 
 /// `ENTITY_PLACE` of the vehicle `id` a player placed: whether it may stay.
-fn placed(ents: &Entities, id: EntityId, player: Option<EntityId>) -> bool {
+fn placed(level: &Level, ents: &Entities, id: EntityId, player: Option<EntityId>) -> bool {
     let Some(pos) = ents.store.get(id).map(|e| e.pos()) else {
         return true;
     };
     let below = soulshale_base::BlockPos::containing(pos.x, pos.y - 1.0e-3, pos.z);
     crate::gameplay_actions::allowed(
+        level,
         ents,
         crate::gameplay_actions::action::ENTITY_PLACE,
         id,
@@ -70,13 +71,7 @@ fn placed(ents: &Entities, id: EntityId, player: Option<EntityId>) -> bool {
 
 /// The world plugins may read while a vehicle is hurt.
 fn hurt_world<'w>(ents: &'w Entities, level: Option<&'w Level>) -> HookWorld<'w> {
-    HookWorld {
-        level,
-        entities: Some(ents),
-        player: None,
-        attributes: None,
-        held: None,
-    }
+    HookWorld::split(level, ents)
 }
 
 /// `VehicleDamageEvent` in `VehicleEntity.hurtServer`, before the hit applies: the damage to

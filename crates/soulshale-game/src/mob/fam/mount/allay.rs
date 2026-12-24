@@ -630,6 +630,7 @@ pub fn duplicate_allay(
     }
     let uuid = crate::seeds::new_uuid(&level.seeds);
     let id = crate::mob::spawn(
+        level,
         ents,
         level.network_ids(),
         uuid,

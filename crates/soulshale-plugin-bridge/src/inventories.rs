@@ -262,7 +262,7 @@ fn broadcast_changes(w: &mut PluginWorld<'_>, uuid: u128) -> Result<()> {
     let global = w.1;
     let parts = global.parts();
     let mut env = super::player_props::env(w, &parts);
-    items::sync_inventory(&mut env.level.entities, id);
+    items::sync_inventory(env.level, id);
     let dimension = global.parts().world.dimensions.name_or_overworld(env.world);
     global.settle_advancements(&mut env, dimension);
     Ok(())

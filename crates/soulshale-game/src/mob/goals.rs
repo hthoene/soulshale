@@ -962,8 +962,9 @@ pub(crate) fn enderman_set_target(t: &mut Tick<'_, '_>, target: Option<EntityId>
 /// The plugins' target event (`crate::hooks::EventKind::EntityTarget`) of the mob `id` about
 /// to change its target from `old` to `new` for `reason`: whether it may. Without listeners
 /// (or without a change) one branch.
-pub(crate) fn target_event(
-    ents: &crate::state::Entities,
+pub(crate) fn target_event<'a>(
+    level: impl Into<Option<&'a crate::state::Level>>,
+    ents: &'a crate::state::Entities,
     id: EntityId,
     old: Option<EntityId>,
     new: Option<EntityId>,

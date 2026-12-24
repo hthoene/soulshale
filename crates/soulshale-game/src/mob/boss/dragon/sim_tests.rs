@@ -118,6 +118,7 @@ impl World {
         }
         let ids = std::sync::Arc::clone(self.level.network_ids_arc());
         crate::mob::spawn(
+            None,
             &mut self.level.entities,
             &ids,
             1,

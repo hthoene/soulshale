@@ -333,7 +333,7 @@ pub fn item_despawn(
 /// `ItemMergeEvent` and Paper's `ExperienceOrbMergeEvent`: `id` is about to merge into
 /// `target`. Whether it may.
 pub fn merge(
-    level: &crate::state::Level,
+    level: Option<&crate::state::Level>,
     entities: &crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     target: soulshale_world::entity::EntityId,
@@ -422,6 +422,7 @@ pub fn pre_spawn_in(
 /// `causeFoodExhaustion` of the player `id` of `ents` outside its tick, with
 /// `EntityExhaustionEvent` at once (as Paper fires it).
 pub fn exhaust_player(
+    level: Option<&crate::state::Level>,
     ents: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     amount: f32,

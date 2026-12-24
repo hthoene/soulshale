@@ -1225,7 +1225,7 @@ pub(super) fn set_attribute_base(
     } else {
         a.sanitize(value)
     };
-    soulshale_game::effect::attribute_map::set_base(entities, id, a, value, false)
+    soulshale_game::effect::attribute_map::set_base(entities, id, a, value, None)
         .map_err(|_| status::INVALID_ARGUMENT)
 }
 
@@ -1254,10 +1254,10 @@ pub(super) fn attribute_modifier(
     let id = any_entity(entities, entity)?;
     let a = attribute_of(entities, id, name, false)?;
     let Some((amount, operation)) = change else {
-        return map::remove_modifier(entities, id, a, modifier, false)
+        return map::remove_modifier(entities, id, a, modifier, None)
             .map_err(|_| status::NOT_FOUND);
     };
-    map::add_modifier(entities, id, a, modifier, amount, operation, false)
+    map::add_modifier(entities, id, a, modifier, amount, operation, None)
         .map_err(|_| status::INVALID_ARGUMENT)
 }
 
@@ -1404,7 +1404,7 @@ mod tests {
         };
         tracker.update(&input, seen, &mut TrackerOutput::default());
         let stacks = crate::items::Stacks::default();
-        let view = LevelView::new(HookWorld::entities(&level.entities), 0, 0, &stacks);
+        let view = LevelView::new(HookWorld::of(&level), 0, 0, &stacks);
         let mut tracked_by = Vec::new();
         view.viewers(Uuid::from_u128(1), &mut |v| tracked_by.push(v.to_u128()))
             .expect("the entities answer");

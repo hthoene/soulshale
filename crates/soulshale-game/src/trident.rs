@@ -342,6 +342,7 @@ pub fn check_spin_attack(
     let hit = hit.filter(|&target| {
         let all: &Entities = ents;
         crate::gameplay_actions::allowed(
+            level,
             all,
             crate::gameplay_actions::action::SPIN_ATTACK,
             player,

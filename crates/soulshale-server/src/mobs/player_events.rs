@@ -58,6 +58,7 @@ pub(super) fn player_entity_event(
 /// of the world has (`PLAYER_USE_UNKNOWN_ENTITY`), e.g. one a plugin only sent to the client.
 pub(super) fn unknown_entity_event(
     hooks: &dyn soulshale_game::hooks::GameHooks,
+    level: &Level,
     ents: &Entities,
     player: EntityId,
     action: &EntityAction,
@@ -91,5 +92,8 @@ pub(super) fn unknown_entity_event(
         to: soulshale_game::hooks::Place::at(point),
         ..soulshale_game::hooks::Event::new(kind)
     };
-    hooks.event(soulshale_game::hooks::HookWorld::entities(ents), &mut ev);
+    hooks.event(
+        soulshale_game::hooks::HookWorld::split(level, ents),
+        &mut ev,
+    );
 }

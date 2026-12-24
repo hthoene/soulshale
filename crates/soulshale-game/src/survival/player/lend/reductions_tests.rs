@@ -121,14 +121,8 @@ fn hit(mob_target: bool, kind: fn(&DamageTypes) -> crate::survival::damage::Dama
         }
     }
     for (attribute, value) in [(Attribute::ARMOR, 7.0), (Attribute::ARMOR_TOUGHNESS, 3.0)] {
-        crate::effect::attribute_map::set_base(
-            &mut level.entities,
-            target,
-            attribute,
-            value,
-            false,
-        )
-        .expect("living target");
+        crate::effect::attribute_map::set_base(&mut level.entities, target, attribute, value, None)
+            .expect("living target");
     }
     let uuid = level.entities.store.get(target).map(|e| e.uuid()).unwrap();
     let health = |level: &crate::level::Level| match level.entities.mob(target) {

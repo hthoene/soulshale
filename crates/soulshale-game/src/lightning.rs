@@ -74,7 +74,8 @@ pub fn strike(level: &mut Level, column: BlockPos, input: StrikeInput) -> Option
         let at = Vec3::new(f64::from(pos.x), f64::from(pos.y), f64::from(pos.z));
         let network_ids = std::sync::Arc::clone(level.network_ids_arc());
         let rot = soulshale_world::entity::Rotation::default();
-        crate::mob::spawn(&mut level.entities, &network_ids, uuid, at, rot, horse);
+        let horse = crate::mob::make(&mut level.entities, &network_ids, uuid, at, rot, horse);
+        level.added(horse);
     }
     let id = strike_at(level, center, Bolt::of(trap, cause)).ok()?;
     level
@@ -92,7 +93,7 @@ pub fn strike_at(level: &mut Level, pos: Vec3, bolt: Bolt) -> Result<EntityId, u
         data.cause = bolt.by;
     }
     let Some(hooks) = level.hooks_for(crate::hooks::EventKind::LightningStrike) else {
-        crate::gameplay_actions::added_to_world(&level.entities, id);
+        level.added(id);
         return Ok(id);
     };
     let uuid = level.entities.store.get(id).map_or(0, |e| e.uuid());
@@ -109,7 +110,7 @@ pub fn strike_at(level: &mut Level, pos: Vec3, bolt: Bolt) -> Result<EntityId, u
     if event.cancelled || level.entities.store.get(id).is_none() {
         return Err(uuid);
     }
-    crate::gameplay_actions::added_to_world(&level.entities, id);
+    level.added(id);
     Ok(id)
 }
 
@@ -117,7 +118,7 @@ pub fn strike_at(level: &mut Level, pos: Vec3, bolt: Bolt) -> Result<EntityId, u
 /// flashes from its own random.
 pub fn spawn(level: &mut Level, pos: Vec3, visual_only: bool) -> EntityId {
     let id = make(level, pos, visual_only, None);
-    crate::gameplay_actions::added_to_world(&level.entities, id);
+    level.added(id);
     id
 }
 
@@ -147,7 +148,7 @@ pub fn trap_strike(level: &Level, ents: &mut Entities, pos: Vec3) -> Option<Enti
         }
         ents.store.get(id)?;
     }
-    crate::gameplay_actions::added_to_world(ents, id);
+    crate::gameplay_actions::added_to_world(level, ents, id);
     Some(id)
 }
 
@@ -688,6 +689,7 @@ pub fn thunder_hit(
     // Bukkit's `CreeperPowerEvent` of the bolt.
     if creeper
         && crate::gameplay_actions::allowed(
+            level,
             ents,
             crate::gameplay_actions::action::CREEPER_POWER,
             target,

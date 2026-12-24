@@ -783,6 +783,7 @@ pub fn do_hurt_target(t: &mut Tick<'_, '_>, target: EntityId) -> Option<bool> {
         let me = t.id;
         super::add_effect(
             t.level.game_data(),
+            Some(t.level),
             t.ents,
             target,
             effects::EffectInstance::new(effects::MobEffect::HUNGER, ticks, 0),
@@ -897,7 +898,15 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
             x_rot: 0.0,
             y_head_rot: y_rot,
         };
-        let id = crate::mob::spawn(h.ents, h.level.network_ids(), uuid, at, rot, new);
+        let id = crate::mob::spawn(
+            Some(h.level),
+            h.ents,
+            h.level.network_ids(),
+            uuid,
+            at,
+            rot,
+            new,
+        );
         let parent = h.ents.store.get(h.target).map_or(0, |e| e.uuid());
         if !h.spawned(id, crate::hooks::codes::spawn_reason::REINFORCEMENT, parent) {
             return;
@@ -1012,7 +1021,7 @@ pub fn start_curing(t: &mut Tick<'_, '_>, starter: Option<u128>, time: i32) {
     };
     set_curing(m, starter, time);
     let id = t.id;
-    cure_effects(t.level.game_data(), t.ents, id);
+    cure_effects(t.level.game_data(), Some(t.level), t.ents, id);
     crate::mob::animal::entity_event(t.ents, t.env, id, 16);
     if let Some(mut e) = t.ents.store.get_mut(id) {
         e.mark_data_dirty();
@@ -1020,7 +1029,7 @@ pub fn start_curing(t: &mut Tick<'_, '_>, starter: Option<u128>, time: i32) {
 }
 
 /// Paper's `setConversionTime` below 0: the cure stops and its strength goes.
-pub fn stop_curing(ents: &mut Entities, id: EntityId) {
+pub fn stop_curing(level: Option<&crate::state::Level>, ents: &mut Entities, id: EntityId) {
     let Some(m) = ents.mob_mut(id).filter(|m| m.kind == Kind::ZombieVillager) else {
         return;
     };
@@ -1029,7 +1038,7 @@ pub fn stop_curing(ents: &mut Entities, id: EntityId) {
     z.cure_time = -1;
     z.cure_starter = None;
     let strength = effects::MobEffect::STRENGTH;
-    effects::living::remove_detached_by(ents, id, strength, effect_cause::CONVERSION);
+    effects::living::remove_detached_by(level, ents, id, strength, effect_cause::CONVERSION);
     if let Some(mut e) = ents.store.get_mut(id) {
         e.mark_data_dirty();
     }
@@ -1046,6 +1055,7 @@ fn set_curing(m: &mut MobData, starter: Option<u128>, time: i32) {
 /// The strength's level is always 0 (`Math.min(difficulty.getId() - 1, 0)`).
 pub fn cure_effects(
     data: Option<&soulshale_gamedata::GameData>,
+    level: Option<&crate::state::Level>,
     ents: &mut Entities,
     id: EntityId,
 ) {
@@ -1053,9 +1063,9 @@ pub fn cure_effects(
         return;
     };
     let cause = effect_cause::CONVERSION;
-    effects::living::remove_detached_by(ents, id, effects::MobEffect::WEAKNESS, cause);
+    effects::living::remove_detached_by(level, ents, id, effects::MobEffect::WEAKNESS, cause);
     let strength = effects::EffectInstance::new(effects::MobEffect::STRENGTH, time, 0);
-    effects::living::add_detached_by(data, ents, id, strength, None, cause);
+    effects::living::add_detached_by(data, level, ents, id, strength, None, cause);
 }
 
 /// [`cure_effects`] of one that loads: it is in no world yet, so no plugin hears of it.

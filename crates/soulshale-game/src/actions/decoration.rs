@@ -79,7 +79,7 @@ pub(crate) trait DecorationActions {
         clippy::too_many_arguments,
         reason = "mirror the split borrows of world state in the gameplay function"
     )]
-    fn decoration_spawn(
+    fn make_decoration(
         data: Option<&GameData>,
         ents: &mut Entities,
         network_ids: &NetworkIds,

@@ -185,6 +185,7 @@ pub fn remove(t: &mut Tick<'_, '_>, id: u64) -> bool {
         let hooks = t.level.hooks_for(EventKind::EntityTarget);
         stopped(
             hooks.as_deref(),
+            Some(t.level),
             t.ents,
             mob,
             which,
@@ -407,7 +408,7 @@ pub(super) fn stop(t: &mut Tick<'_, '_>, which: Which, j: usize) {
         return;
     }
     let hooks = t.level.hooks_for(EventKind::EntityTarget);
-    stopped(hooks.as_deref(), t.ents, t.id, which, flags);
+    stopped(hooks.as_deref(), Some(t.level), t.ents, t.id, which, flags);
 }
 
 /// What a stopping plugin goal leaves behind, as Vanilla's goals do in `stop`: a moving goal
@@ -415,6 +416,7 @@ pub(super) fn stop(t: &mut Tick<'_, '_>, which: Which, j: usize) {
 /// (`TargetGoal.stop`).
 fn stopped(
     hooks: Option<&(dyn GameHooks + Send)>,
+    level: Option<&crate::state::Level>,
     ents: &mut Entities,
     mob: EntityId,
     which: Which,
@@ -430,7 +432,7 @@ fn stopped(
         && flags & super::flag::TARGET != 0
         && target_of(ents.mob(mob)).is_some()
     {
-        change_target(hooks, ents, mob, None, target_reason::FORGET);
+        change_target(hooks, level, ents, mob, None, target_reason::FORGET);
     }
 }
 
@@ -488,6 +490,7 @@ fn act(t: &mut Tick<'_, '_>, action: &GoalAction) {
             let hooks = t.level.hooks_for(EventKind::EntityTarget);
             change_target(
                 hooks.as_deref(),
+                Some(t.level),
                 t.ents,
                 t.id,
                 target,
@@ -550,6 +553,7 @@ pub fn valid_target(ents: &Entities, mob: EntityId, target: EntityId) -> bool {
 /// hooks for the event, if a plugin listens.
 pub fn change_target(
     hooks: Option<&(dyn GameHooks + Send)>,
+    level: Option<&crate::state::Level>,
     ents: &mut Entities,
     mob: EntityId,
     target: Option<EntityId>,
@@ -574,7 +578,7 @@ pub fn change_target(
             cause: reason,
             ..crate::hooks::Event::new(EventKind::EntityTarget)
         };
-        hooks.event(crate::hooks::HookWorld::entities(ents), &mut ev);
+        hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
         if ev.cancelled {
             return false;
         }

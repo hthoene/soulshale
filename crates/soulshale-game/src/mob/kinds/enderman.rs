@@ -283,6 +283,7 @@ pub fn enderman_dodge(
     id: EntityId,
 ) {
     if !crate::gameplay_actions::enderman_escape(
+        level,
         ents,
         id,
         crate::gameplay_actions::escape_reason::INDIRECT,
@@ -419,6 +420,7 @@ mod tests {
             });
         let ids = std::sync::Arc::clone(w.level.network_ids_arc());
         let id = crate::mob::spawn(
+            None,
             &mut w.level.entities,
             &ids,
             7,

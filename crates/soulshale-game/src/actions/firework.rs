@@ -34,7 +34,7 @@ pub(crate) trait FireworkActions {
         clippy::too_many_arguments,
         reason = "mirror the split borrows of world state in the gameplay function"
     )]
-    fn spawn_rocket(
+    fn make_rocket(
         seeds: &Seeds,
         ents: &mut Entities,
         network_ids: &NetworkIds,

@@ -323,7 +323,7 @@ pub(super) fn push_entities(t: &mut Tick<'_, '_>) {
     let mut own: Option<Vec3> = None;
     for &other in ids.iter().take(limit) {
         // Paper's `EntityCollideWithEntityEvent`: cancelled, neither pushes.
-        if collide_hooked && !crate::gameplay_actions::collide(t.ents, id, other) {
+        if collide_hooked && !crate::gameplay_actions::collide(t.level, t.ents, id, other) {
             continue;
         }
         if golem {

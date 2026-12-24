@@ -1225,6 +1225,7 @@ fn pick_up_items(
         // Paper's `playerTouch` discards the emptied item again: one more `EntityRemoveEvent`.
         if let Some(uuid) = detached.filter(|_| emptied) {
             soulshale_game::gameplay_actions::removed_again(
+                &*level,
                 &level.entities,
                 uuid,
                 names::entity_type::ITEM,

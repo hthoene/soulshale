@@ -147,6 +147,7 @@ pub fn use_spawn_egg_on_entity(
     ) else {
         return false;
     };
+    crate::gameplay_actions::added_to_world(level, ents, id);
     if !ents.spawned(Some(level), id, spawn_reason::SPAWN_ITEM_USE, 0) {
         return true;
     }
@@ -310,7 +311,7 @@ pub(super) fn spawn_offspring(
         y_head_rot: super::super::constructor_y_rot(seed),
         ..Rotation::default()
     };
-    let id = super::super::spawn(ents, level.network_ids(), uuid, pos, rot, child);
+    let id = super::super::spawn(level, ents, level.network_ids(), uuid, pos, rot, child);
     // `offspring.applyComponentsFromItemStack(spawnEggStack)`.
     super::super::item_components::apply_components(ents, id, &stack);
     let parent = ents.store.get(target).map_or(0, |e| e.uuid());
@@ -377,8 +378,9 @@ pub fn use_spawn_egg_on(
     };
     let uuid = crate::seeds::new_uuid(env.seeds);
     m.y_body_rot = yaw;
-    let id = super::super::spawn(ents, network_ids, uuid, p, rot, m);
+    let id = super::super::spawn(level, ents, network_ids, uuid, p, rot, m);
     super::super::item_components::apply_spawn_item(env.data, ents, id, stack);
+    crate::gameplay_actions::added_to_world(level, ents, id);
     if !ents.spawned(Some(level), id, spawn_reason::SPAWN_ITEM_USE, 0) {
         return true;
     }
@@ -450,11 +452,17 @@ pub fn spawn_from_item(
     };
     let seeds = level.seeds.clone();
     let uuid = crate::seeds::new_uuid(&seeds);
-    let (ents, network_ids, _) = level.entity_parts();
-    let id = super::super::spawn(ents, network_ids, uuid, p, rot, m);
-    super::super::item_components::apply_spawn_item(level_data.as_deref(), ents, id, stack);
+    let network_ids = std::sync::Arc::clone(level.network_ids_arc());
+    let id = super::super::make(&mut level.entities, &network_ids, uuid, p, rot, m);
+    level.added(id);
+    super::super::item_components::apply_spawn_item(
+        level_data.as_deref(),
+        &mut level.entities,
+        id,
+        stack,
+    );
     if reason == super::super::fam::SpawnReason::Bucket {
-        super::super::fam::load_bucket_flags(ents, id, stack);
+        super::super::fam::load_bucket_flags(&mut level.entities, id, stack);
     }
     if !level.spawned(id, reason.code(), 0) {
         return None;

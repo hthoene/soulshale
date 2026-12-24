@@ -4,6 +4,7 @@
 use soulshale_abi::Uuid;
 use soulshale_game::entities::Entities;
 use soulshale_game::hooks::DamageWorld;
+use soulshale_game::level::Level;
 use soulshale_nbt::{Compound, Tag};
 use soulshale_plugin_host::api::{Error, Result};
 use soulshale_world::entity::EntityId;
@@ -93,18 +94,39 @@ impl LevelView<'_> {
     }
 
     pub(super) fn event_entities(&mut self) -> Result<&mut Entities> {
-        if self.peers.is_none() {
-            if self.lent_entities.is_some() {
-                let lent = self.lent_entities.as_deref_mut();
-                return lent.ok_or_else(Error::wrong_owner);
-            }
-            if matches!(self.damage, Some(DamageWorld::Split(..))) {
-                return match &mut self.damage {
-                    Some(DamageWorld::Split(_, entities)) => Ok(entities),
-                    _ => Err(Error::wrong_owner()),
-                };
-            }
+        if self.lends_entities() {
+            return Ok(self.lent_split()?.1);
         }
         Ok(&mut *self.event_level()?.entities)
+    }
+
+    /// Whether the event lends its entities next to the level, not the whole level.
+    fn lends_entities(&self) -> bool {
+        self.peers.is_none()
+            && (self.lent_entities.is_some() || matches!(self.damage, Some(DamageWorld::Split(..))))
+    }
+
+    /// The entities the event lends and the level they are lent out of.
+    fn lent_split(&mut self) -> Result<(Option<&Level>, &mut Entities)> {
+        if let Some(entities) = self.lent_entities.as_deref_mut() {
+            return Ok((self.world.level, entities));
+        }
+        match &mut self.damage {
+            Some(DamageWorld::Split(level, entities)) => Ok((*level, entities)),
+            _ => Err(Error::wrong_owner()),
+        }
+    }
+
+    /// Runs `f` on the entities the event lends and the level they are lent out of.
+    pub(super) fn with_event_entities<R>(
+        &mut self,
+        f: impl FnOnce(Option<&Level>, &mut Entities) -> R,
+    ) -> Result<R> {
+        if self.lends_entities() {
+            let (level, entities) = self.lent_split()?;
+            return Ok(f(level, entities));
+        }
+        let level = self.event_level()?;
+        Ok(level.with_lent_entities(|level, entities| f(Some(level), entities)))
     }
 }

@@ -84,7 +84,7 @@ pub fn spawn_projectile_item(
     }
     if id == items::FIREWORK_ROCKET {
         // `new FireworkRocketEntity(level, stack, x, y, z, true)`, then `shoot`.
-        let rocket = Game::spawn_rocket(
+        let rocket = Game::make_rocket(
             &level.seeds,
             &mut level.entities,
             &network_ids,
@@ -94,6 +94,7 @@ pub fn spawn_projectile_item(
             None,
             Some(Vec3::ZERO),
         );
+        level.added(rocket);
         shoot_missile(level, rocket, dir, power, uncertainty);
         return Some(rocket);
     }
@@ -140,7 +141,7 @@ pub fn spawn_projectile_item(
     let (velocity, rot) = Game::shoot(&mut own, dir, power, uncertainty);
     let mut data = data;
     data.random_state = own.state();
-    Some(Game::missile_spawn(
+    let id = Game::make_missile(
         &mut level.entities,
         &network_ids,
         crate::seeds::new_uuid(&level.seeds),
@@ -148,7 +149,9 @@ pub fn spawn_projectile_item(
         velocity,
         rot,
         data,
-    ))
+    );
+    level.added(id);
+    Some(id)
 }
 
 /// `Projectile.shoot` of a spawned missile with its own random.

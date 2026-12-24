@@ -13,12 +13,14 @@ use soulshale_world::entity::{EntityId, EntityMut, NetworkIds};
 pub(crate) trait EffectActions {
     fn add_detached(
         data: Option<&GameData>,
+        level: Option<&crate::state::Level>,
         ents: &mut Entities,
         id: EntityId,
         new: EffectInstance,
     ) -> bool;
     fn add_to_player(
         data: Option<&GameData>,
+        level: Option<&crate::state::Level>,
         ents: &mut Entities,
         player: EntityId,
         new: EffectInstance,

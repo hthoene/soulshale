@@ -385,6 +385,7 @@ pub(crate) fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
                 if kinds::is_stared_at_by(t, target) {
                     if dist < 16.0
                         && crate::gameplay_actions::enderman_escape(
+                            t.level,
                             t.ents,
                             t.id,
                             crate::gameplay_actions::escape_reason::STARE,

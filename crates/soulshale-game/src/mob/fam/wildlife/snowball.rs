@@ -723,6 +723,7 @@ fn spawn_chick(t: &mut MissileTick<'_, '_>, at: Vec3, y_rot: f32, variant: i32) 
     };
     let network_ids = std::sync::Arc::clone(t.level.network_ids_arc());
     crate::mob::spawn(
+        Some(t.level),
         t.ents,
         &network_ids,
         crate::seeds::new_uuid(&t.level.seeds),
@@ -790,6 +791,7 @@ fn spawn_hatched(t: &mut MissileTick<'_, '_>, kind: Kind, at: Vec3, y_rot: f32) 
     let mob = crate::state::MobData::new(kind, crate::seeds::new_entity_seed(&t.level.seeds));
     let network_ids = std::sync::Arc::clone(t.level.network_ids_arc());
     crate::mob::spawn(
+        Some(t.level),
         t.ents,
         &network_ids,
         crate::seeds::new_uuid(&t.level.seeds),

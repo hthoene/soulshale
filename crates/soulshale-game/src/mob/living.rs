@@ -127,7 +127,9 @@ fn mob_tick(t: &mut Tick<'_, '_>) {
         return;
     }
     // Paper's `EntityMoveEvent` at the end of `aiStep`: a cancelled move goes back.
-    if let Some((pos, y_rot, x_rot)) = crate::gameplay_actions::entity_move(t.ents, t.id, start) {
+    if let Some((pos, y_rot, x_rot)) =
+        crate::gameplay_actions::entity_move(t.level, t.ents, t.id, start)
+    {
         let mut rot = t.core().rot();
         rot.y_rot = y_rot;
         rot.x_rot = x_rot;
@@ -469,7 +471,7 @@ fn tick_jumping(t: &mut Tick<'_, '_>) {
             jump_in_liquid(t);
         } else if on_ground && t.mob_ref().no_jump_delay == 0 {
             // Paper's `EntityJumpEvent`: a cancelled jump stops jumping.
-            if crate::gameplay_actions::entity_jump(t.ents, t.id) {
+            if crate::gameplay_actions::entity_jump(t.level, t.ents, t.id) {
                 jump_from_ground(t);
                 t.mob().no_jump_delay = 10;
             } else {

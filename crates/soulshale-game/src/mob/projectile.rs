@@ -232,7 +232,7 @@ pub(crate) fn shoot_made(
             return shot;
         }
     }
-    crate::gameplay_actions::added_to_world(ents, id);
+    crate::gameplay_actions::added_to_world(level, ents, id);
     if ents.launched(level, id, owner) {
         Shot::Flies(id)
     } else {

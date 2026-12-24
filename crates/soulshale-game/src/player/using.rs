@@ -876,7 +876,7 @@ fn consume(
         use_up_consumed(ents, env, player, hand, stack);
     }
     // The `use_cooldown` of the used stack.
-    crate::gameplay_actions::apply_use_cooldown(ents, player, stack);
+    crate::gameplay_actions::apply_use_cooldown(env.level, ents, player, stack);
     true
 }
 

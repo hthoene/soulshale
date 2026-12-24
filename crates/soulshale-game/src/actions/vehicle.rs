@@ -23,7 +23,7 @@ pub(crate) trait VehicleActions {
     -> Vec3;
     fn player_controlled(ents: &Entities, id: EntityId) -> bool;
     fn push_apart(ents: &mut Entities, boat: EntityId, other: EntityId);
-    fn spawn_boat(
+    fn make_boat(
         ents: &mut Entities,
         network_ids: &NetworkIds,
         uuid: u128,

@@ -158,7 +158,7 @@ impl DecorationActions for Game {
         crate::decoration::save(ents, id)
     }
     #[inline(always)]
-    fn decoration_spawn(
+    fn make_decoration(
         data: Option<&GameData>,
         ents: &mut Entities,
         network_ids: &NetworkIds,
@@ -168,7 +168,7 @@ impl DecorationActions for Game {
         rot: Rotation,
         decor: Decor,
     ) -> EntityId {
-        crate::decoration::spawn(data, ents, network_ids, kind, uuid, pos, rot, decor)
+        crate::decoration::make(data, ents, network_ids, kind, uuid, pos, rot, decor)
     }
     #[inline(always)]
     fn spawn_item(

@@ -141,7 +141,8 @@ pub fn fall(level: &mut Level, pos: BlockPos, state: BlockState, drop_item: bool
         data.hurt_entities = true;
         data.fall_hurt_amount = 2.0;
     }
-    let id = level.entities.spawn_falling_block(new, data);
+    let id = level.entities.make_falling_block(new, data);
+    level.added(id);
     // Bukkit's `EntityChangeBlockEvent` of the block becoming its fluid: cancelled, the block
     // stays and the entity is not added.
     if !crate::hook_events::change_block_in(level, id, pos, below) {

@@ -106,7 +106,7 @@ fn revive_statue(level: &mut Level, state: BlockState, pos: BlockPos) {
         x_rot: 0.0,
         y_head_rot: y_rot,
     };
-    let id = Game::spawn_mob(
+    let id = Game::make_mob(
         &mut level.entities,
         &network_ids,
         crate::seeds::new_uuid(&level.seeds),
@@ -114,6 +114,7 @@ fn revive_statue(level: &mut Level, state: BlockState, pos: BlockPos) {
         rot,
         golem,
     );
+    level.added(id);
     level.spawned(id, crate::hooks::codes::spawn_reason::TRIGGERED, 0);
 }
 
