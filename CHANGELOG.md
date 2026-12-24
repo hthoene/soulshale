@@ -785,6 +785,11 @@ version shows its section.
   plants grow in the water next to the clicked block, which got around the protection of regions. The
   player keeps the bone meal; a dispenser uses it up, as on Paper.
 - Bee nests on trees that grow from saplings have bees in them, as in Vanilla.
+- Animals no longer turn their head to the player that rides them, as in Vanilla.
+- One in twenty baby rabbits gets the colour of its biome, such as white in the snow or gold in the
+  desert. Before, it always got a colour of the plains.
+- The experience from breeding turtles, frogs and sniffers comes as one orb, as in Vanilla, and spawn
+  eggs used on parrots, frogs, camel husks and zombie nautiluses no longer make babies.
 
 ## 0.1.0-beta.38
 

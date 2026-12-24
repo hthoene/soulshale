@@ -1,6 +1,5 @@
 //! Spawn eggs and the offspring they spawn from mobs.
 
-use super::super::fam::classic;
 use super::super::{Kind, MobData, kinds};
 use super::{held, use_item};
 use crate::hooks::codes::spawn_reason;
@@ -217,6 +216,7 @@ pub fn spawn_entity_from_item(
 pub(super) fn spawn_offspring(
     level: &Level,
     ents: &mut Entities,
+    env: &mut Env<'_>,
     player: EntityId,
     target: EntityId,
     hand: Hand,
@@ -228,13 +228,22 @@ pub(super) fn spawn_offspring(
         return false;
     };
     let kind = m.kind;
-    let seed = crate::seeds::new_entity_seed(&level.seeds);
+    let seed;
     let mut child;
     if kind.ageable() {
-        if kind == Kind::WanderingTrader {
+        // No offspring at all, or one that cannot be a baby (`canBeABaby`).
+        if matches!(
+            kind,
+            Kind::WanderingTrader
+                | Kind::Parrot
+                | Kind::Frog
+                | Kind::CamelHusk
+                | Kind::ZombieNautilus
+        ) {
             return false;
         }
         if kind == Kind::Villager {
+            seed = crate::seeds::new_entity_seed(&level.seeds);
             child = super::super::fam::village::villager::egg_offspring(
                 level,
                 ents.mob_mut(target).expect("checked above"),
@@ -242,38 +251,16 @@ pub(super) fn spawn_offspring(
                 seed,
             );
         } else {
-            let child_kind = if kind.family() == super::super::Family::Classic {
-                kind
-            } else {
-                super::super::fam::offspring_kind(m, m)
+            let Some(made) = super::offspring(level, ents, env, target, target) else {
+                return false;
             };
-            child = MobData::new(child_kind, seed);
-            child.variant = m.variant;
-            if let Some(c) = classic::try_sheep_mut(&mut child) {
-                c.color = classic::sheep(m).color;
-            }
-            // `getBreedOffspring(level, this)` draws from the parent's own random.
-            let parent = m.clone();
-            let mut random = parent.random.clone();
-            if kind.family() == super::super::Family::Classic {
-                random.next_boolean();
-            } else {
-                super::super::fam::breed_offspring(
-                    level.game_data(),
-                    &parent,
-                    &parent,
-                    &mut child,
-                    &mut random,
-                );
-            }
-            if let Some(m) = ents.mob_mut(target) {
-                m.random = random;
-            }
+            (child, seed) = made;
         }
         child.age = crate::mob::age_lock::baby_start_age(child.kind);
     } else if super::super::fam::undead::zombies::is_zombie(kind)
         || matches!(kind, Kind::Piglin | Kind::Zoglin)
     {
+        seed = crate::seeds::new_entity_seed(&level.seeds);
         child = MobData::new(kind, seed);
     } else {
         return false;
