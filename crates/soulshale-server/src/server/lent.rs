@@ -2,11 +2,13 @@
 //! no world ticks, so the server thread may borrow every world. In parallel mode each world
 //! thread hands its world over and waits until it gets it back.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender, TryRecvError};
 
 use soulshale_abi::{Status, status};
-use soulshale_game::menu::remote::Ticked;
+use soulshale_game::level::Level;
+use soulshale_game::menu::remote::{Between, Ticked};
 use soulshale_handover::{Owned, PollingWait, Wait, Waker};
 use soulshale_platform::thread::mailbox;
 use soulshale_plugin_host::{GlobalWorlds, WorldCreator};
@@ -19,7 +21,7 @@ mod persistence;
 use super::{Route, Server, ServerMsg, WorldMsg, Worlds};
 use crate::global::Global;
 use crate::plugins::PluginWorld;
-use crate::world::idle::{IdleWorlds, with_registered};
+use crate::world::idle::{IdleWorlds, with_left_level, with_registered};
 use crate::world::{ServerWorld, WorldId};
 
 /// A world a world thread lent to the server thread: the world itself moves over, and dropping
@@ -520,6 +522,7 @@ impl GlobalWorlds for LentWorlds<'_> {
         let (a, b) = (index as usize, target.index as usize);
         Self::link_pair(&self.global, a, b);
         let title = crate::plugins::component(title);
+        let global = Arc::clone(&self.global);
         let (id, binding) = self
             .idle(|worlds| {
                 // The menu open so far closes first, its event's handlers reaching every world.
@@ -527,14 +530,13 @@ impl GlobalWorlds for LentWorlds<'_> {
                 if opens {
                     worlds.with(a, |a| close_replaced(a.level_mut(), player));
                 }
-                worlds.with(a, |a| {
-                    worlds.with(b, |b| {
-                        let (home, target) = (a.level_mut(), b.level_mut());
-                        open(home, target, player, owner, spec.session, name, title)
-                    })
-                })
+                let opened = between(worlds, a, b, |pair| {
+                    open(pair, player, owner, spec.session, name, title)
+                });
+                // What the handlers of its events wrote to the viewer.
+                worlds.with(a, |a| a.apply_waiting_writes(&global));
+                opened
             })
-            .flatten()
             .flatten()
             .ok_or(status::DENIED)?;
         self.server.remote_menus.push(RemoteMenu {
@@ -896,13 +898,9 @@ impl LentWorlds<'_> {
                     return false;
                 }
                 let link = || Self::link_pair(&global, home, target);
-                let ticked = worlds
-                    .with(home, |a| {
-                        worlds.with(target, |b| {
-                            entry.binding.tick_input(a.level_mut(), b.level_mut(), link)
-                        })
-                    })
-                    .flatten();
+                let ticked = between(worlds, home, target, |pair| {
+                    entry.binding.tick_input(pair, link)
+                });
                 // What the click's handlers changed of the storage and of the viewer.
                 worlds.with(target, |w| w.apply_waiting_writes(&global));
                 worlds.with(home, |w| w.apply_waiting_writes(&global));
@@ -920,6 +918,29 @@ impl LentWorlds<'_> {
         });
         self.server.remote_menus = menus;
     }
+}
+
+/// Runs `f` on the worlds of a remote menu, both of `worlds`: the viewer's `home` is held for the
+/// plugins' calls while the menu works in `target`.
+fn between<R>(
+    worlds: &IdleWorlds<'_>,
+    home: usize,
+    target: usize,
+    f: impl FnOnce(Between<'_>) -> R,
+) -> Option<R> {
+    let hold = &mut |level: &mut Level, f: &mut dyn FnMut()| {
+        with_left_level(home, &RefCell::new(level), f);
+    };
+    let both = worlds.with(home, |a| {
+        worlds.with(target, |b| {
+            f(Between {
+                home: a.level_mut(),
+                target: b.level_mut(),
+                hold: Some(hold),
+            })
+        })
+    });
+    both.flatten()
 }
 
 /// Lets threads that wait for the world `id` wake its owner, which `route` leads to

@@ -345,9 +345,9 @@ impl ContainerView<'_> {
         } else if paid && let Some(id) = id {
             let pos = self.player_pos;
             let flags = (reward_exp, increase_uses);
-            if self.lend_level(|level| {
-                merchant::notify_trade_in_level(level, id, active, pos, flags)
-            }) {
+            if self
+                .lend_level(|level| merchant::notify_trade_in_level(level, id, active, pos, flags))
+            {
                 self.menu.merchant.send_offers = true;
             }
             let merchant = crate::advancements::view::snapshot(game_data, &self.level.entities, id);

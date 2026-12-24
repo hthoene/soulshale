@@ -150,6 +150,7 @@ impl Living<'_> {
             moved: std::mem::take(&mut self.moved),
             stood: self.stood.take(),
             outer,
+            home: crate::state::entities::EntityHooks(None),
         }));
     }
 
@@ -207,6 +208,27 @@ impl PlayerData {
             }
             self.follow_action(level, id, changed.stood, changed.moved);
         }
+        result
+    }
+
+    /// Runs `f` with this player's living data and inventory's way ([`with_inventory`]) in
+    /// `target`, the level of another world whose menu it uses. `home`: the hooks of its own
+    /// level, which its entity stays in.
+    pub(crate) fn as_guest<R>(
+        &mut self,
+        target: &mut Level,
+        uuid: u128,
+        home: Option<std::sync::Arc<dyn GameHooks + Send>>,
+        f: impl FnOnce(&mut Self, &mut Level) -> R,
+    ) -> R {
+        let connection = LentConnection::new(&self.connection, self.survival.flying);
+        let id = crate::state::acting::guest_id();
+        self.living(id, uuid, connection).lend(target);
+        if let Some(acting) = target.entities.acting.as_deref_mut() {
+            acting.home.0 = home;
+        }
+        let result = f(self, target);
+        self.living(id, uuid, connection).back(target);
         result
     }
 
@@ -338,7 +360,11 @@ impl<T: ActingMenu> crate::hooks::LentPlay for T {
 
     fn add_effect(&mut self, new: crate::effect::EffectInstance) -> Option<bool> {
         let (level, inventory) = self.world_mut();
-        let id = level.entities.acting.as_deref()?.entity;
+        let acting = level.entities.acting.as_deref()?;
+        if acting.is_guest() {
+            return None;
+        }
+        let id = acting.entity;
         Some(with_inventory(inventory, level, T::MENU_OUT, |level| {
             add_effect(level, id, new)
         }))
@@ -371,7 +397,8 @@ impl<T: ActingMenu> crate::hooks::LentPlay for T {
     }
 
     fn sets_game_mode(&self) -> bool {
-        ActingMenu::world(self).0.entities.acting.is_some()
+        let acting = ActingMenu::world(self).0.entities.acting.as_deref();
+        acting.is_some_and(|acting| !acting.is_guest())
     }
 
     fn set_game_mode(
@@ -381,7 +408,8 @@ impl<T: ActingMenu> crate::hooks::LentPlay for T {
         broadcast: &mut dyn FnMut(),
     ) -> bool {
         let level = self.world_mut().0;
-        let Some(id) = level.entities.acting.as_deref().map(|a| a.entity) else {
+        let acting = level.entities.acting.as_deref();
+        let Some(id) = acting.filter(|a| !a.is_guest()).map(|a| a.entity) else {
             return false;
         };
         let near_ground = mode != GameMode::Spectator && super::in_range_of_ground(level, id);

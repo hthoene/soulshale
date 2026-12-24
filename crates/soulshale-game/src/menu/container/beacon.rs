@@ -55,7 +55,8 @@ impl ContainerView<'_> {
         };
         if self
             .lend_level(|level| crate::block::beacon::set_effects(level, pos, primary, secondary))
-            && consume {
+            && consume
+        {
             self.pay_beacon();
         }
         true

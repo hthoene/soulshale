@@ -305,7 +305,7 @@ fn with_overlay<R>(
     subject: Subject,
     f: impl FnOnce(&WriteBehind) -> Option<Result<R>>,
 ) -> Option<Result<R>> {
-    let behind = world.write_behind().filter(|b| b.is_pending())?;
+    let behind = world.writes_to(&subject).filter(|b| b.is_pending())?;
     world.owns(&subject).then(|| f(behind)).flatten()
 }
 

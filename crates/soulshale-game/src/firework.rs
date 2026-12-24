@@ -302,7 +302,11 @@ pub fn use_while_gliding(
         },
     ) {
         if f.cancelled {
-            ents.despawn_in(env.level.into(), rocket, crate::gameplay_actions::remove_cause::DISCARD);
+            ents.despawn_in(
+                env.level.into(),
+                rocket,
+                crate::gameplay_actions::remove_cause::DISCARD,
+            );
             return Used::Pass;
         }
         consume = f.flags & 1 != 0;

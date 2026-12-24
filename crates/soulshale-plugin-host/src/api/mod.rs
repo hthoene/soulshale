@@ -305,6 +305,22 @@ pub trait Owned {
     fn owns_inventory_only(&self, _subject: &Subject) -> bool {
         false
     }
+    /// Whether this view lends the data of the player `subject`, whose entity is in another world
+    /// (the viewer of a menu here, which [`Self::owns_inventory_only`] too): what its entity
+    /// has answers there.
+    fn lends_guest(&self, _subject: &Subject) -> bool {
+        false
+    }
+    /// Whether the entity of the player `subject` is here and its data is not: its own action has
+    /// it, maybe in a menu of another world ([`Self::lends_guest`]).
+    fn lacks_data(&self, _subject: &Subject) -> bool {
+        false
+    }
+    /// The queue the writes to `subject` take behind: [`Self::write_behind`], or that of the
+    /// own world of a guest ([`Self::lends_guest`]).
+    fn writes_to(&self, _subject: &Subject) -> Option<&write_behind::WriteBehind> {
+        self.write_behind()
+    }
     /// What a handler of an event with this view cannot read of its world and can on Paper: its
     /// blocks, or a player whose own action runs. Every event of a world must lend both.
     fn unreadable(&self) -> Option<&'static str> {

@@ -251,6 +251,7 @@ pub struct Entities {
 pub(crate) struct EntityHooks(
     pub(crate) Option<std::sync::Arc<dyn crate::state::hooks::GameHooks + Send>>,
 );
+
 pub(crate) mod access;
 pub(crate) mod kinds;
 pub(crate) mod membership;
@@ -383,6 +384,16 @@ impl Entities {
     ) -> Option<&crate::state::inventory::PlayerInventory> {
         let acting = self.acting.as_deref()?.find(|a| a.uuid == player)?;
         acting.inventory.as_ref()
+    }
+
+    /// The hooks of the own world of the acting player `player`, whose entity is there and not
+    /// here: it acts in a menu of this world.
+    pub fn guest_hooks(
+        &self,
+        player: u128,
+    ) -> Option<&(dyn crate::state::hooks::GameHooks + Send)> {
+        let acting = self.acting.as_deref()?.find(|a| a.uuid == player)?;
+        acting.home.0.as_deref()
     }
 
     /// The living data of the acting player `player`.

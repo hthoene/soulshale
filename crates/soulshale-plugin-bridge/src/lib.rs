@@ -575,6 +575,14 @@ impl ReadWorld for PluginWorld<'_> {
         Ok(self.0.level())
     }
 
+    fn lent_attributes(&self, player: u128) -> Option<soulshale_game::hooks::LentAttributes<'_>> {
+        self.0.entities().acting_attributes(player)
+    }
+
+    fn lent_inventory(&self, player: u128) -> Option<&soulshale_game::inventory::PlayerInventory> {
+        self.0.entities().acting_inventory(player)
+    }
+
     fn global(&self) -> Option<&dyn PluginFrame> {
         Some(self.1)
     }

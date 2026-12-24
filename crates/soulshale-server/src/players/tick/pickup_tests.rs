@@ -368,7 +368,12 @@ fn an_item_a_pickup_handler_removed_is_removed_again_by_the_pickup() {
                 self.0.lock().unwrap().push(event.cause);
             }
         }
-        fn event_entities(&self, level: Option<&Level>, entities: &mut Entities, event: &mut Event) {
+        fn event_entities(
+            &self,
+            level: Option<&Level>,
+            entities: &mut Entities,
+            event: &mut Event,
+        ) {
             if event.kind == EventKind::EntityPickupItem {
                 let item = entities.store.by_uuid(event.other).unwrap();
                 assert!(entities.remove_by_plugin(item));

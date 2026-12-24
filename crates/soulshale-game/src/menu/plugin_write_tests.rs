@@ -277,8 +277,11 @@ fn live_player_and_transferable_storage_conserve_items() {
     let identity = second.block_entity_identity(CHEST);
     let target = super::remote::Owner::Block(CHEST, None, [identity, None]);
     let (id, remote) = super::remote::open(
-        &mut level,
-        &mut second,
+        super::remote::Between {
+            home: &mut level,
+            target: &mut second,
+            hold: None,
+        },
         0xABCD,
         target,
         17,
@@ -447,8 +450,11 @@ fn detached_storage_follows_its_players_and_never_the_replacement() {
     let (mut target, _) = open_chest(&[("emerald", 7)]);
     let id = target.block_entity_identity(CHEST);
     let (window, binding) = super::remote::open(
-        &mut home,
-        &mut target,
+        super::remote::Between {
+            home: &mut home,
+            target: &mut target,
+            hold: None,
+        },
         0xABCD,
         super::remote::Owner::Block(CHEST, None, [id, None]),
         3,
@@ -1157,8 +1163,11 @@ fn remote_container_entity_menu_ends_with_its_owner() {
     let uuid = (1u128 << 96) | (2 << 64) | (3 << 32) | 4;
     let cart = target.entities.store.by_uuid(uuid).expect("cart");
     let (window, binding) = super::remote::open(
-        &mut home,
-        &mut target,
+        super::remote::Between {
+            home: &mut home,
+            target: &mut target,
+            hold: None,
+        },
         0xABCD,
         super::remote::Owner::Entity(uuid),
         9,

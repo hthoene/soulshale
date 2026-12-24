@@ -642,6 +642,12 @@ impl Inner {
         let before = cancelled;
         let out_writes = OUT_WRITES.with(Cell::get);
         event.fire(&mut cancelled, &mut conv, &mut handlers);
+        for line in crate::api::route::TRACE_FAILED.take() {
+            eprintln!(
+                "FAILEDREAD {kind:#x} {here:?} {line}\n{}ENDREAD",
+                std::backtrace::Backtrace::force_capture()
+            );
+        }
         if OUT_WRITES.with(Cell::get) != out_writes || cancelled != before {
             self.event_changes.fetch_add(1, Ordering::Relaxed);
         }
@@ -1025,10 +1031,16 @@ fn explore(kind: u32, scope: &Scope<'_>) {
         Scope::Global(_) => None,
     };
     if let Some(what) = what {
-        let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut seen = SEEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !seen.contains(&(kind, what)) {
             seen.push((kind, what));
-            eprintln!("UNREADABLE {kind:#x} {what} {:?}\n{}", abi::meta::event_record(kind), std::backtrace::Backtrace::force_capture());
+            eprintln!(
+                "UNREADABLE {kind:#x} {what} {:?}\n{}",
+                abi::meta::event_record(kind),
+                std::backtrace::Backtrace::force_capture()
+            );
         }
     }
 }

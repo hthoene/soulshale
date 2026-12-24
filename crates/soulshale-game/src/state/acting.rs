@@ -3,6 +3,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use soulshale_base::slot_map::{RawKey, SlotKey};
 use soulshale_config::GameMode;
 use soulshale_world::entity::EntityId;
 
@@ -10,6 +11,7 @@ use crate::event::Place;
 use crate::item::ItemStack;
 use crate::recipe::book::PlayerRecipeBook;
 use crate::state::advancements::progress::PlayerAdvancements;
+use crate::state::entities::EntityHooks;
 use crate::state::hooks::{LentAttributes, LentStats};
 use crate::state::inventory::PlayerInventory;
 use crate::state::player::connection::Connection;
@@ -18,6 +20,17 @@ use crate::state::player::movement::Body;
 use crate::state::player::{ChunkView, ClientInformation};
 use crate::state::survival::player::Survival;
 use crate::stats::StatsCounter;
+
+/// The entity id of a player that acts in the menu of another world ([`Acting::home`]): no level
+/// gives it out.
+pub(crate) fn guest_id() -> EntityId {
+    const LAST: u64 = 1 << 32 | u32::MAX as u64;
+    const KEY: RawKey = match RawKey::from_bits(LAST) {
+        Some(key) => key,
+        None => panic!("odd generation"),
+    };
+    EntityId::from_raw(KEY)
+}
 
 /// The living data of the player whose own action runs ([`crate::state::Entities`]).
 #[derive(Debug)]
@@ -44,6 +57,9 @@ pub struct Acting {
     /// The acting player around this one: a handler of its event made this one act
     /// (`Player.breakBlock`).
     pub(crate) outer: Option<Box<Acting>>,
+    /// The hooks of the player's own world, when it acts in the menu of another one: its entity
+    /// is not in this level ([`Self::is_guest`]).
+    pub(crate) home: EntityHooks,
 }
 
 /// What no action of a player reads or changes: moved into its level
@@ -82,6 +98,11 @@ impl LentStats for Mutex<StatsCounter> {
 }
 
 impl Acting {
+    /// Whether the player's entity is in another world ([`Self::home`]).
+    pub(crate) fn is_guest(&self) -> bool {
+        self.entity == guest_id()
+    }
+
     /// This player and those around it, from the inside.
     fn chain(&self) -> impl Iterator<Item = &Self> {
         std::iter::successors(Some(self), |a| a.outer.as_deref())

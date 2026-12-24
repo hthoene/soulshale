@@ -623,6 +623,19 @@ pub struct Opener {
     pub luck: f32,
 }
 
+impl Opener {
+    fn of(p: &crate::state::PlayerData) -> Opener {
+        Opener {
+            spectator: p.game_mode == soulshale_config::GameMode::Spectator,
+            infinite: p.game_mode == soulshale_config::GameMode::Creative,
+            disconnected: false,
+            dead: p.survival.is_dead_or_dying(),
+            enchantment_seed: p.survival.xp.seed,
+            luck: crate::mob::attack::luck(&p.survival),
+        }
+    }
+}
+
 /// `ServerPlayer.openMenu`: closes the open menu, opens the requested one and sends it.
 pub fn open(
     inv: &mut PlayerInventory,
@@ -1035,14 +1048,7 @@ fn with_player<R>(
     let mut taken = level.entities.take_player(player)?;
     let p = &mut taken.data;
     let mut drops = Vec::new();
-    let who = Opener {
-        spectator: p.game_mode == soulshale_config::GameMode::Spectator,
-        infinite: p.game_mode == soulshale_config::GameMode::Creative,
-        disconnected: false,
-        dead: p.survival.is_dead_or_dying(),
-        enchantment_seed: p.survival.xp.seed,
-        luck: crate::mob::attack::luck(&p.survival),
-    };
+    let who = Opener::of(p);
     let sink = std::sync::Arc::clone(&p.connection.sink);
     let result = p.acting(level, player, |p, level| {
         f(&mut p.inventory, level, who, pos, &mut drops, sink.as_ref())
