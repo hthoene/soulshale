@@ -80,6 +80,11 @@ version shows its section.
 
 ### Plugins
 
+- **Plugins that listen to joining, leaving or clicks slow the server down less.** Before, one such
+  plugin (and always the Open Bukkit Layer) made one thread handle the input of all players of all
+  worlds in every tick. Now that happens only in ticks where somebody joins, leaves, clicks or does
+  something else a plugin listens to. Players who only walk are handled by their world's own
+  thread, at the same time as the other worlds. The order of the events stays the same.
 - **Java plugins that change server settings no longer kick players.** With `enforce-whitelist = true`,
   `Server.setWhitelist(true)`, `setWhitelistEnforced`, `reloadWhitelist`, taking a player off the
   whitelist and the ban lists only change the setting or the list, as on Paper; the commands kick as
