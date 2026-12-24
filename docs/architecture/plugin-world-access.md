@@ -132,6 +132,14 @@ flowchart TD
   relaxed loads while nothing waits). So what handlers write in the events of such a call is in
   the world when the call returns, before the callback, or a thread that gets the world while it
   waits, goes on, as on Paper.
+  A plugin's command (`Hooks::command_view`) applies it at the same moments. It has the level
+  only: a write that needs the world's ports waits for the phase, and every write after it waits
+  too, in order. Behind a waiting explosion the command's own writes wait as well. While a write
+  that moves what a player carries waits (`WriteBehind::moves_items`), its other calls on that
+  player do not run at once: a menu would give the cursor back before the write takes it, and the
+  items would exist twice. A call that gives an answer is refused then. In a command that runs
+  while a player acts (a clicked sign), nothing applies before that step's next apply point: the
+  player's data is out of the level.
   Events fired by the applied writes fire there, on the owner, as their own events. Writes the
   handlers of those events queue apply in the same apply point, at most 64 rounds; the rest is
   dropped with an error line.
@@ -518,7 +526,7 @@ microseconds.
 | Scheduler `runTask`, `runTaskTimer`, entity and region tasks | Main thread, everything | Exclusive between ticks (all worlds) or the world's owner | Unchanged (already exact); a cross-world call from a world task uses H |
 | `runTaskAsynchronously`, plugin threads and executors | Racy, `AsyncCatcher` refusals | `onWorldAndWait` for ~30 calls (up to 1 tick each), other calls refused | H for every call, R as Paper |
 | Console, RCON, control socket | Main thread | Global phases; worlds not lent | H. The worlds are between ticks, so they are lent at once |
-| Command blocks, `/execute` | Main thread inside the tick | Inside the world's tick, read-only for plugins | Own world W (or L), others H |
+| Plugin commands: typed by players, command blocks, `/execute`, functions | Main thread inside the tick | Inside the world's tick, read-only for plugins | Own world L: the whole level as in a task (`Hooks::command_view`); a call that needs what the server keeps beside the level answers `WRONG_OWNER` before it changes anything and waits (W); others H |
 | World generation (`ChunkGenerator`, `BlockPopulator`, `LimitedRegion`, `ChunkData`) | Worker threads; only the region API is safe, `World` access racy, chunk loads refused | Region API works, `World` calls refused | Region API unchanged; `World` reads and writes through H, served even while the owner waits for the job; chunk loads R as Paper |
 | `createWorld`, `unloadWorld` | Main thread only | Exclusive (#1829) | Unchanged; from other threads R as Paper |
 | `onLoad`, `STARTUP` plugins, start | No worlds yet: `null`/empty | Status 7 in places | Paper's empty answers |
@@ -529,7 +537,7 @@ microseconds.
 | Hook kind (sweep rows) | Examples | Way |
 |---|---|---|
 | Block updates and redstone (1) | BlockRedstone, BlockPhysics | L (`LentLevel`): the site goes on with the state it read, as Vanilla does, but leaves a block alone that was dropped in the event (measured on Paper 26.4.1: a lamp broken with its drops in its own physics event is placed again, so there are two). BlockPhysics also comes for the changed block itself, between its neighbour updates and its neighbours' shape updates, and for a plant that cannot stay; W for the changed block when a different block is set without neighbour updates outside `/setblock` and `/fill` (a part of a larger change may hold blocks it read before). A batch of physics events ends after a handler's write, so the write's own updates run first. While stacks are between two places (`Level::while_moving_items`: comparator updates of a container that changes, a dispenser's behaviour, a placed container before its contents, the blocks a piston moves, a jumping dragon egg, a golem's or wither's pattern) and for entities W |
-| Scheduled ticks, pistons, explosions, game events (1, 2) | BlockPistonExtend, EntityExplode | W, applied after the scheduled tick or block event with its cascade; dispensing, pistons and explosions lend the level (L), and the blocks to move or destroy are read again after the event; the blocks an ender dragon flies through come as EntityExplode right after its tick, once the entities are back in the level |
+| Scheduled ticks, pistons, explosions, game events (1, 2) | BlockPistonExtend, EntityExplode | W, applied after the scheduled tick or block event with its cascade; dispensing, pistons and explosions (EntityExplode before the damage, ExplosionBlocks after it) lend the level (L), and the blocks to move or destroy are read again after the event; the blocks an ender dragon flies through come as EntityExplode right after its tick, once the entities are back in the level |
 | Growth, spread, fade, fluid flow (3) | BlockGrow, BlockSpread, BlockFromTo | Leaf decay and burning blocks L, the block is read again after the event; the others chunk plugin data L and everything else W: the game writes the same block right after the event, as on Paper |
 | Chunk loads | ChunkLoad, ChunkPopulate | L (`LentWrites::World`) from the chunk runtime, between ticks and loads a plugin asks for (its task or a lent level), as on Paper; a synchronous load inside a running game action (block physics, fluids, travel) lends chunk plugin data only, everything else W |
 | Chunk unloads | ChunkUnload, EntitiesUnload, PlayerChunkUnload | The chunk is hidden already and is opened for the event (`Level::with_hidden_chunk`), so its blocks, light and containers are readable. ChunkUnload: L (`LentWrites::World`); what its handlers change is written back and saved with the chunk, which waits for its light first and fires no second event |
