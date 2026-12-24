@@ -60,8 +60,8 @@ struct ChunkUpdates {
     /// The light update and its [`LightChange::stamp`], for the players the chunk is on the
     /// border of their view.
     light: Option<(Arc<SharedPacket>, u64)>,
-    /// More light of the chunk is still to be computed.
-    light_to_come: bool,
+    /// The light lacks changes the clients got in earlier ticks: more follows.
+    light_behind: bool,
     /// The changed blocks per section, each followed by the data of the block entities there.
     blocks: Vec<Arc<SharedPacket>>,
     /// The bytes of the data of block entities that changed without their block, sent after
@@ -183,7 +183,7 @@ impl WorldUpdates {
                         && gets_light(chunks, pos, *stamp)
                     {
                         player.connection.sink.send_shared(packet);
-                        if updates.light_to_come {
+                        if updates.light_behind {
                             unlit.push((id, pos));
                         }
                     }
@@ -222,17 +222,29 @@ impl WorldUpdates {
             *reuse = output;
         }
         merge_changes(&mut level.output().changed, later);
+        let round = level.chunks.light_round();
         for (id, pos) in unlit {
             if let Some(player) = level.entities.player_mut(id) {
-                player.connection.chunks.note_unlit(pos, false);
+                player.connection.chunks.note_unlit(pos, false, round);
             }
         }
-        let (chunks, held) = (&level.chunks, &self.held);
+        let (chunks, held, owed) = (&level.chunks, &self.held, &self.owed);
+        // Light held back or owed belongs to changes made before.
+        let kept_back = |pos: ChunkPos| {
+            held.contains_key(&pos)
+                || !owed.is_empty()
+                    && (0..9).any(|i| {
+                        owed.contains_key(&ChunkPos::new(pos.x + i % 3 - 1, pos.z + i / 3 - 1))
+                    })
+        };
         for (_, player) in level.entities.all_players_mut() {
-            player
-                .connection
-                .chunks
-                .changes_broadcast(|pos| chunks.relight_reaches(pos) || held.contains_key(&pos));
+            player.connection.chunks.changes_broadcast(|pos| {
+                if kept_back(pos) {
+                    Some(0)
+                } else {
+                    chunks.relight_since(pos)
+                }
+            });
         }
     }
 
@@ -395,7 +407,10 @@ impl WorldUpdates {
             );
             let updates = self.per_chunk.entry(pos).or_default();
             updates.light = Some((Arc::new(SharedPacket::new(body)), change.stamp));
-            updates.light_to_come = level.chunks.relight_reaches(pos);
+            // The changes of this tick go out behind the light: the clients light them.
+            let since = level.chunks.relight_since(pos);
+            updates.light_behind =
+                since.is_some_and(|since| since.saturating_add(1) < level.chunks.light_round());
         }
         let mut sections: Vec<_> = output.changed.drain().collect();
         let mut states = std::mem::take(&mut self.ready_states);

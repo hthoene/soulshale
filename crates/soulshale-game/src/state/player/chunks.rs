@@ -66,7 +66,11 @@ pub struct PlayerChunks {
 pub(crate) struct Unlit {
     /// Its blocks went out as well: the client did not light the chunks around for them.
     pub(crate) blocks: bool,
-    /// Ticks left once its light is final.
+    /// The light of changes up to this round is still to come; `None` once it is out.
+    pub(crate) until: Option<u64>,
+    /// Ticks waited for it so far.
+    pub(crate) waited: u8,
+    /// Ticks left in which light still goes out once it is final.
     pub(crate) ticks: u8,
 }
 

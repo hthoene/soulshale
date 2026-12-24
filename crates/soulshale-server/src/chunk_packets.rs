@@ -717,7 +717,7 @@ impl ChunkSource for WorldChunkSource<'_> {
         self.stamps.borrow().get(&pos).copied().unwrap_or(0)
     }
 
-    fn light_to_come(&self, pos: ChunkPos) -> bool {
+    fn light_to_come(&self, pos: ChunkPos) -> Option<u64> {
         self.encoder.chunks.light_to_come(pos)
     }
 
@@ -786,7 +786,7 @@ impl ChunkSource for Frozen<'_> {
         self.stamps.get(&pos).copied().unwrap_or(0)
     }
 
-    fn light_to_come(&self, pos: ChunkPos) -> bool {
+    fn light_to_come(&self, pos: ChunkPos) -> Option<u64> {
         self.encoder.chunks.light_to_come(pos)
     }
 
