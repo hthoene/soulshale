@@ -429,6 +429,7 @@ impl Level {
             border: border::WorldBorder::default(),
             forced: forced::ForcedChunks::default(),
             generation: None,
+            feature_planner: None,
             pistons: crate::block::piston::Scratch::default(),
             handling_tick: false,
             timings: None,

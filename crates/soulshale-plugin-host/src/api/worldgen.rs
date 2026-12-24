@@ -14,6 +14,7 @@ use soulshale_abi::chunks::ChunkData;
     reason = "the generated code names the types of the definition"
 )]
 use soulshale_abi::worldgen::*;
+use soulshale_abi::worlds::FeatureBlock;
 #[allow(
     unused_imports,
     clippy::wildcard_imports,
@@ -37,6 +38,7 @@ use soulshale_abi::status;
 
 use crate::api::events::convert::Conv;
 use crate::api::{Error, HostCall, Result};
+use crate::areas::FeatureRequest;
 use crate::events::bus::{self, record};
 use crate::user::UserData;
 use crate::{Inner, Plugin};
@@ -114,6 +116,61 @@ impl WorldgenHost for HostCall<'_> {
     fn area_release(&self, area: u64) -> Result<()> {
         self.inner.areas.release(self.plugin.abi_id, area)
     }
+
+    fn area_feature(
+        &self,
+        area: u64,
+        spec: &AreaFeature,
+        out: &mut dyn FnMut(&FeatureBlock),
+    ) -> Result<()> {
+        let result = (self.inner.areas).feature(self.plugin.abi_id, area, &feature(spec)?)?;
+        if !spec.block_entities_out.is_null() {
+            crate::api::chunks::deliver_block_entities(
+                result.block_entities,
+                spec.block_entities_out,
+            )?;
+        }
+        if !spec.entities_out.is_null() {
+            crate::api::generate::Deliver::deliver(result.entities, spec.entities_out)?;
+        }
+        for (pos, state) in result.blocks {
+            out(&FeatureBlock {
+                size: soulshale_abi::size_of::<FeatureBlock>(),
+                pos,
+                state,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// The feature a plugin's record asks for.
+fn feature(spec: &AreaFeature) -> Result<FeatureRequest<'_>> {
+    use area_feature_flag::{ANY_BIOME, DISCARD, PLACED};
+    if (spec.size as usize) < size_of::<AreaFeature>() {
+        return Err(Error::invalid("the feature spec is too small"));
+    }
+    let has = |flag| spec.flags & flag != 0;
+    if has(!(PLACED | ANY_BIOME | DISCARD)) {
+        return Err(Error::invalid("unknown feature flags"));
+    }
+    if has(ANY_BIOME) && !has(PLACED) {
+        return Err(Error::invalid("only a placed feature has a biome rule"));
+    }
+    if has(PLACED) && (spec.origin.x | spec.origin.z) & 15 != 0 {
+        return Err(Error::invalid(
+            "a placed feature starts at the lowest X and Z of a chunk",
+        ));
+    }
+    Ok(FeatureRequest {
+        // SAFETY: a field of the record of the plugin's call, valid for the call.
+        feature: unsafe { crate::api::record_str(spec.feature) }?,
+        placed: has(PLACED),
+        any_biome: has(ANY_BIOME),
+        discard: has(DISCARD),
+        origin: spec.origin,
+        seed: spec.seed,
+    })
 }
 
 /// A structure's part about to be placed in a generating chunk.

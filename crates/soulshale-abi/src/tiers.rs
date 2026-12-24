@@ -96,6 +96,8 @@ const EXTENSION_FUNCTIONS: &[(&str, &[&str])] = &[
             "area_updates",
             "area_entities",
             "area_release",
+            "area_copy",
+            "area_feature",
         ],
     ),
 ];

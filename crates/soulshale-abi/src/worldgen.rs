@@ -8,6 +8,7 @@
 
 use super::chunks::ChunkData;
 use super::prelude::*;
+use super::worlds::FeatureBlock;
 
 decl! {
     types {
@@ -38,6 +39,21 @@ decl! {
             SEED = 1,
             /// Without structures.
             NO_STRUCTURES = 2,
+            /// Since 1.2, for `area_copy` only: with the block entities the chunks have now, else
+            /// their data is not in the area. Copying them costs the world's owner time for each.
+            BLOCK_ENTITIES = 4,
+        }
+        /// Since 1.2. Bits of [`AreaFeature::flags`].
+        pub mod area_feature_flag: u32 {
+            /// The key is a placed feature's (`minecraft:worldgen/placed_feature`): its placement
+            /// rules (count, height, spread) run from the origin, a chunk's lowest X and Z. Without
+            /// it, it is a configured feature's (`minecraft:worldgen/feature`), placed at the
+            /// origin itself.
+            PLACED = 1,
+            /// The biome rule of a placed feature accepts every biome.
+            ANY_BIOME = 2,
+            /// The area stays as it was; only the result is given.
+            DISCARD = 4,
         }
         /// Since 1.1. The limits of areas; beyond one, `area_open` answers
         /// [`crate::status::LIMIT`]. How many of the server's `area_generate` calls work at the
@@ -56,6 +72,8 @@ decl! {
             MAX_SERVER_SEEDS = 2,
             /// The longest one `area_generate` call works, in milliseconds.
             MAX_MILLIS = 1000,
+            /// Since 1.2. The most chunks one `area_copy` takes.
+            MAX_COPY = 400,
         }
         /// Since 1.1. What a finished chunk of an area leaves to the live world
         /// ([`AreaUpdate::kind`]).
@@ -86,6 +104,24 @@ decl! {
             pub flags: u32,
             /// The seed with [`area_flag::SEED`], else ignored.
             pub seed: i64,
+        }
+        /// Since 1.2. A feature to run on an area (`area_feature`).
+        pub struct AreaFeature {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Bits of [`area_feature_flag`].
+            pub flags: u32,
+            /// The feature's key.
+            pub feature: Str,
+            /// Where it is placed.
+            pub origin: BlockPos,
+            /// The seed of its random.
+            pub seed: i64,
+            /// Receives the block entities it created or gave new data, in the form of
+            /// [`ChunkData::block_entities_out`]; null to skip.
+            pub block_entities_out: *const ByteSink,
+            /// Receives the entities it added in the form of `area_entities`; null to skip.
+            pub entities_out: *const ByteSink,
         }
         /// Since 1.1. How far an area is (`area_generate`).
         pub struct AreaProgress {
@@ -133,7 +169,10 @@ interface! {
     /// thread-safe; every handle belongs to the plugin that opened it, for any other it is
     /// unknown. It ends with `area_release`, with the plugin, and with its world: when the world
     /// is unloaded, its areas are gone before its generator is.
-    pub interface Worldgen = "soulshale.worldgen" (1, 1), export soulshale_worldgen {
+    ///
+    /// Since 1.2 an area can also be a copy of loaded chunks (`area_copy`), and features can be
+    /// planned on either kind (`area_feature`).
+    pub interface Worldgen = "soulshale.worldgen" (1, 2), export soulshale_worldgen {
         /// Adds transformers to the structure part whose `STRUCTURE_GENERATE` event the
         /// calling handler runs for, after those added before (each gets what the earlier
         /// made); [`status::WRONG_PHASE`] outside such a handler. The part is placed with them
@@ -167,7 +206,8 @@ interface! {
         fn area_generate(plugin: PluginId, area: u64, max_ms: u32) -> AreaProgress [host];
         /// Since 1.1. Reads sections of a chunk of a finished area as `chunks.read` reads a
         /// loaded one; `data.flags` is 0. The chunk has no light, and its block entities are
-        /// those a new chunk has (containers carry a loot table, not items).
+        /// those a new chunk has (containers carry a loot table, not items); those of a copy are
+        /// at `area_copy`.
         /// [`status::WRONG_PHASE`] before the area is finished, [`status::INVALID_ARGUMENT`]
         /// for a chunk or section outside it.
         fn area_read(plugin: PluginId, area: u64, data: InOut<ChunkData>) [host];
@@ -179,11 +219,42 @@ interface! {
         /// Since 1.1. The entities generation put into the chunk (`x`, `z`) of a finished area
         /// (villagers, shulkers, item frames), as binary NBT: a compound with the list
         /// `entities`, each with its `id` and `Pos` and without a `UUID`. Not the animals a new
-        /// chunk of the world gets, which are spawned after the features. Fails as `area_read`.
+        /// chunk of the world gets, which are spawned after the features, and of a copy only what
+        /// `area_feature` added. Fails as `area_read`.
         fn area_entities(plugin: PluginId, area: u64, x: i32, z: i32) -> Bytes [host];
         /// Since 1.1. Frees an area; an `area_generate` that runs for it ends after its step
         /// with [`status::NOT_FOUND`]. [`status::NOT_FOUND`] for an unknown handle.
         fn area_release(plugin: PluginId, area: u64) [host];
+        /// Since 1.2. Copies loaded chunks of `world` into a new area, which counts as finished,
+        /// and writes its handle. The copy shares the chunks' memory until either side is
+        /// written, so it costs the world's owner little. Later changes of the world do not reach
+        /// it. Scheduled ticks and entities are not copied, and block entities only with
+        /// [`area_flag::BLOCK_ENTITIES`], the one flag allowed here; without it `area_read` refuses
+        /// `block_entities_out` with [`status::UNSUPPORTED`], so that a container whose contents
+        /// were not copied is never taken for an empty one. With it they are the containers' real
+        /// contents, as `chunks.read` gives them.
+        ///
+        /// [`status::NOT_LOADED`] when one of the chunks is not loaded, [`status::LIMIT`] beyond
+        /// [`area_limits`], [`status::INVALID_ARGUMENT`] as `area_open`.
+        fn area_copy(ctx: Ctx, world: WorldHandle, spec: In<AreaSpec>) -> u64 [read(world)];
+        /// Since 1.2. Runs a configured or placed feature of the data packs on a finished area, on
+        /// the calling thread, and gives each block it changed once, with its state after. The
+        /// area keeps the changes, so the next feature sees them. No blocks when it was not
+        /// placed; the area is unchanged then, as after every error. The world is not touched.
+        ///
+        /// It writes into the 3 × 3 chunks around `spec.origin`, which the area must hold; writes
+        /// beyond them are dropped, as in generation. It reads the area's other chunks up to 8
+        /// chunks away. Mobs have their start values already: do not finalize them again.
+        ///
+        /// [`status::NOT_FOUND`] for a feature the data packs do not have,
+        /// [`status::INVALID_ARGUMENT`] for an unknown flag,
+        /// [`area_feature_flag::ANY_BIOME`] without [`area_feature_flag::PLACED`], an origin
+        /// outside the world's height or whose 3 × 3 chunks are not in the area, and with
+        /// [`area_feature_flag::PLACED`] one whose X or Z is not a multiple of 16.
+        /// [`status::WRONG_PHASE`] before the area is finished and while another call uses it.
+        /// [`status::ERROR`] when the feature reads beyond the area.
+        /// [`status::UNSUPPORTED`] in a server without data packs.
+        fn area_feature(plugin: PluginId, area: u64, spec: In<AreaFeature>) -> Each<FeatureBlock> [host];
     }
 }
 

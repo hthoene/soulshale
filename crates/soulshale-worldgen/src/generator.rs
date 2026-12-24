@@ -226,6 +226,8 @@ pub struct TerrainGenerator {
     custom_biomes: OnceLock<Arc<dyn soulshale_chunk::slots::CustomBiomes>>,
     /// Ends its ring searches when the world stops.
     search_control: Arc<SearchControl>,
+    /// The features plugins had planned ([`crate::slot::FeaturePlanner`]).
+    planned: crate::slot::ParsedFeatures,
     /// The layers of a flat generator (`FlatLevelSource`); `None` for the noise generator.
     flat: Option<FlatTerrain>,
 }
@@ -484,6 +486,7 @@ impl TerrainGenerator {
             origin: OnceLock::new(),
             custom_biomes: OnceLock::new(),
             search_control: Arc::default(),
+            planned: crate::slot::ParsedFeatures::default(),
             random_state,
             flat: flat_terrain,
         })
@@ -569,6 +572,16 @@ impl TerrainGenerator {
     pub fn shrink_caches(&mut self, shift: u32) {
         self.surface_levels = Arc::new(SurfaceLevelCache::with_shift(shift));
         self.carver_climates = ClimateCache::with_shift(shift);
+    }
+
+    /// Whether the dimension has sky light.
+    pub(crate) fn has_sky_light(&self) -> bool {
+        self.has_sky_light
+    }
+
+    /// The features plugins had planned.
+    pub(crate) fn planned_features(&self) -> &crate::slot::ParsedFeatures {
+        &self.planned
     }
 
     /// The parsed features and their global order.

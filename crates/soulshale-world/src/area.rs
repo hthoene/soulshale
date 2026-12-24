@@ -122,6 +122,13 @@ impl ChunkArea {
         self.chunks.get(self.index(x, z))?.as_deref()
     }
 
+    /// [`Self::chunk`] to change it.
+    pub fn chunk_mut(&mut self, pos: ChunkPos) -> Option<&mut ProtoChunk> {
+        self.chunk(pos)?;
+        let index = self.index(pos.x - self.min.x, pos.z - self.min.z);
+        self.chunks[index].as_mut().map(Arc::make_mut)
+    }
+
     /// The heap bytes of the chunks held.
     pub fn heap_bytes(&self) -> usize {
         let of = |c: &Arc<ProtoChunk>| {

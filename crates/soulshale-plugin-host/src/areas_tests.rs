@@ -108,6 +108,15 @@ impl Area for MockArea {
     fn entities(&self, _: i32, _: i32) -> Result<Vec<u8>> {
         Ok(Vec::new())
     }
+
+    /// One block at the origin.
+    fn feature(&mut self, request: &FeatureRequest<'_>) -> Result<FeatureResult> {
+        self.advance()?;
+        Ok(FeatureResult {
+            blocks: vec![(request.origin, 1)],
+            ..FeatureResult::default()
+        })
+    }
 }
 
 /// A host with the mock as the generator of [`WORLD`], and a plugin.
@@ -152,17 +161,58 @@ impl Test {
         made.map(|progress| progress.done).map_err(|e| e.code)
     }
 
-    /// An area whose first step waits for the gate.
-    fn gated(&self) -> (u64, Gate) {
+    /// The gate of the area opened next.
+    fn gate(&self) -> Gate {
         let (began, begins) = channel();
         let (open, opens) = channel();
         *self.mock.gate.lock().expect("gate") = Some((began, opens));
-        let area = self.open(&chunks(1, 1)).expect("an area");
-        let gate = Gate {
+        Gate {
             began: begins,
             open,
+        }
+    }
+
+    /// An area whose first step waits for the gate.
+    fn gated(&self) -> (u64, Gate) {
+        let gate = self.gate();
+        (self.open(&chunks(1, 1)).expect("an area"), gate)
+    }
+
+    /// A copy whose first feature waits for the gate.
+    fn gated_copy(&self) -> (u64, Gate) {
+        let gate = self.gate();
+        (self.copy(&chunks(3, 3)).expect("a copy"), gate)
+    }
+
+    /// A copy of the chunks of `spec`.
+    fn copy(&self, spec: &AreaSpec) -> std::result::Result<u64, abi::Status> {
+        let copy = || {
+            self.mock.open(&AreaRequest {
+                plugin: "test",
+                min: [spec.x, spec.z],
+                size: [spec.width, spec.depth],
+                seed: None,
+                structures: true,
+            })
         };
-        (area, gate)
+        let opened = self.areas().open_copy(&self.plugin, WORLD, spec, copy);
+        opened.map_err(|e| e.code)
+    }
+
+    fn feature(&self, area: u64) -> std::result::Result<usize, abi::Status> {
+        let request = FeatureRequest {
+            feature: "test:feature",
+            placed: false,
+            any_biome: false,
+            discard: false,
+            origin: BlockPos { x: 0, y: 0, z: 0 },
+            seed: 0,
+        };
+        let result = self
+            .areas()
+            .feature(self.plugin.abi_id, area, &request)
+            .map_err(|e| e.code)?;
+        Ok(result.blocks.len())
     }
 
     fn alive(&self) -> u32 {
@@ -465,4 +515,78 @@ fn a_disabled_plugin_opens_nothing() {
     test.plugin.enabled.store(false, Ordering::SeqCst);
     assert_eq!(test.open(&chunks(1, 1)), Err(status::DISABLED));
     assert_eq!(test.alive(), 0);
+}
+
+#[test]
+fn a_copy_is_finished_and_counts_as_an_area() {
+    let test = Test::new();
+    let with = |flags, spec| test.copy(&AreaSpec { flags, ..spec });
+    for flags in [area_flag::SEED, area_flag::NO_STRUCTURES, 8] {
+        let copied = with(flags, chunks(1, 1));
+        assert_eq!(copied, Err(status::INVALID_ARGUMENT), "{flags}");
+    }
+    assert_eq!(test.copy(&chunks(0, 1)), Err(status::INVALID_ARGUMENT));
+    assert_eq!(test.copy(&chunks(21, 20)), Err(status::LIMIT));
+    assert_eq!(test.alive(), 0, "nothing was copied for these");
+
+    let area = with(area_flag::BLOCK_ENTITIES, chunks(20, 20)).expect("400 chunks");
+    let plugin = test.plugin.abi_id;
+    assert!(test.areas().finished(plugin, area).is_ok());
+    assert!(test.generate(area, 1).is_ok(), "nothing is left to do");
+    test.open(&chunks(32, 32)).expect("1424 chunks");
+    let more = || test.copy(&chunks(20, 20));
+    more().expect("1824 chunks");
+    assert_eq!(more(), Err(status::LIMIT), "the plugin's 2048");
+    test.host.close_areas(WORLD.index);
+    assert_eq!(test.alive(), 0);
+    assert_eq!(test.feature(area), Err(status::NOT_FOUND));
+    assert_eq!(more(), Err(status::NOT_FOUND));
+}
+
+#[test]
+fn a_feature_needs_a_finished_area_to_itself() {
+    let test = Test::new();
+    let area = test.open(&chunks(3, 3)).expect("an area");
+    assert_eq!(test.feature(area), Err(status::WRONG_PHASE));
+    assert_eq!(test.generate(area, 1000), Ok(STEPS));
+    let reading = (test.areas().finished(test.plugin.abi_id, area)).expect("finished");
+    assert_eq!(test.feature(area), Err(status::WRONG_PHASE));
+    drop(reading);
+    assert_eq!(test.feature(area), Ok(1));
+    let other = plugin_named(&test.host, "other", None).abi_id;
+    assert!(test.areas().finished(other, area).is_err());
+
+    // A failed or panicking one leaves the area to the next.
+    for then in [Then::Fail, Then::Panic, Then::Work] {
+        let (copy, gate) = test.gated_copy();
+        gate.open.send(then).expect("a gate");
+        let expected = match then {
+            Then::Work => Ok(1),
+            _ => Err(status::ERROR),
+        };
+        assert_eq!(test.feature(copy), expected);
+        assert_eq!(test.feature(copy), Ok(1));
+    }
+}
+
+#[test]
+fn what_ends_an_area_ends_its_feature() {
+    let test = Test::new();
+    let (area, gate) = test.gated_copy();
+    thread::scope(|scope| {
+        let working = scope.spawn(|| test.feature(area));
+        gate.began.recv().expect("it works");
+        assert_eq!(test.feature(area), Err(status::WRONG_PHASE));
+        let ending = scope.spawn(|| test.host.close_areas(WORLD.index));
+        while test.areas().lock().open.contains_key(&area) {
+            thread::yield_now();
+        }
+        assert!(!ending.is_finished(), "the world waits for it");
+        gate.open.send(Then::Work).expect("a feature waits");
+        let ended = working.join().expect("no panic");
+        assert_eq!(ended, Err(status::NOT_FOUND));
+        ending.join().expect("no panic");
+    });
+    assert_eq!(test.alive(), 0);
+    assert_eq!(Arc::strong_count(&test.mock), 1);
 }

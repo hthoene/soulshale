@@ -331,9 +331,17 @@ pub unsafe fn read_batch(
     for (section, len) in sections.iter_mut().zip(lens) {
         section.palette_len = len;
     }
-    let Some(list) = batch.block_entities else {
-        return Ok(());
-    };
+    match batch.block_entities {
+        Some(list) => deliver_block_entities(list, data.block_entities_out),
+        None => Ok(()),
+    }
+}
+
+/// Gives a plugin block entities in the form of [`ChunkData::block_entities_out`].
+pub(crate) fn deliver_block_entities(
+    list: Vec<soulshale_nbt::Compound>,
+    to: *const soulshale_abi::ByteSink,
+) -> crate::api::Result<()> {
     let mut root = soulshale_nbt::Compound::new();
     root.insert(
         BLOCK_ENTITIES,
@@ -343,12 +351,12 @@ pub unsafe fn read_batch(
     );
     let mut out = Vec::new();
     soulshale_nbt::write::write_named("", &root, &mut out).map_err(|_| {
-        Error::new(
+        crate::api::Error::new(
             soulshale_abi::status::ERROR,
             "cannot write block entity NBT",
         )
     })?;
-    crate::api::generate::Deliver::deliver(out, data.block_entities_out)
+    crate::api::generate::Deliver::deliver(out, to)
 }
 
 /// `chunks.write`: turns a plugin's record into a [`ChunkWrite`], lets `write` apply it

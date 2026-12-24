@@ -283,7 +283,7 @@ pub struct StructureSet {
 
 /// Every structure and structure set of the data packs, parsed once per dimension, plus the
 /// sets the dimension's biome source can place (`ChunkGeneratorStructureState`).
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct StructureRegistry {
     structures: Vec<Structure>,
     structure_ids: FxHashMap<String, StructureId>,

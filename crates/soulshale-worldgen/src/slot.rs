@@ -49,6 +49,11 @@ mod hook;
 use hook::HookChunk;
 mod in_flight;
 use in_flight::{InFlight, Job};
+mod plan;
+pub(crate) use plan::ParsedFeatures;
+pub use plan::{
+    FeaturePlan, FeaturePlanner, FeatureRequest, PlanError, PlannerWorld, prepare as prepare_plans,
+};
 mod retrogen;
 
 /// Chunks whose starts the generator keeps at most; beyond, it forgets them all and regenerates
@@ -527,14 +532,18 @@ impl FarBlocks for FarNeighbours<'_, '_> {
                 proto.block(pos.x, pos.y, pos.z)
             });
         }
-        let chunk = chunk_at(self.targets, self.neighbours, at)?;
-        let (x, z) = ((pos.x & 15).cast_unsigned(), (pos.z & 15).cast_unsigned());
-        Some(match chunk.chunk.block(x, pos.y, z) {
-            Some(state) => BlockState(state),
-            // Outside the build height: `LevelChunk` answers air, `ProtoChunk` void air.
-            None if chunk.status == ChunkStatus::Full => BlockState::AIR,
-            None => crate::proto::void_air(),
-        })
+        chunk_at(self.targets, self.neighbours, at).map(|chunk| stored_block(chunk, pos))
+    }
+}
+
+/// The block at `pos`, which lies in `chunk`.
+fn stored_block(chunk: &slots::ProtoChunk, pos: BlockPos) -> BlockState {
+    let (x, z) = ((pos.x & 15).cast_unsigned(), (pos.z & 15).cast_unsigned());
+    match chunk.chunk.block(x, pos.y, z) {
+        Some(state) => BlockState(state),
+        // Outside the build height: `LevelChunk` answers air, `ProtoChunk` void air.
+        None if chunk.status == ChunkStatus::Full => BlockState::AIR,
+        None => crate::proto::void_air(),
     }
 }
 
@@ -570,6 +579,14 @@ fn extra(chunk: &slots::ProtoChunk) -> Compound {
             _ => None,
         })
         .unwrap_or_default()
+}
+
+/// Replaces the stored tags of a chunk ([`extra`]).
+fn set_extra(chunk: &mut slots::ProtoChunk, tags: &Compound) {
+    let mut bytes = Vec::new();
+    if soulshale_nbt::write::write_network_compound(tags, &mut bytes).is_ok() {
+        chunk.extra = Some(bytes.into());
+    }
 }
 
 /// The runtime's chunk as a proto chunk: its sections plus the generation state it carries, or
@@ -889,10 +906,7 @@ impl VanillaChunkGenerator {
                 .collect();
             tags.insert("entities", Tag::List(List(entities)));
         }
-        let mut bytes = Vec::new();
-        if soulshale_nbt::write::write_network_compound(&tags, &mut bytes).is_ok() {
-            chunk.extra = Some(bytes.into());
-        }
+        set_extra(chunk, &tags);
         put(chunk, proto);
     }
 

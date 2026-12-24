@@ -1072,6 +1072,15 @@ impl ProtoChunk {
         &self.entities
     }
 
+    /// Forgets the block entities and entities, for a chunk whose next features report only their
+    /// own; the ticks and marks stay. A world generation heightmap is worked out from the blocks
+    /// again at its next use.
+    pub(crate) fn forget_additions(&mut self) {
+        self.block_entities = FxHashMap::default();
+        self.entities = Vec::new();
+        self.defer_wg_heightmaps();
+    }
+
     /// Scheduled block ticks.
     pub fn block_ticks(&self) -> &ProtoTicks<BlockId> {
         &self.block_ticks

@@ -17,6 +17,9 @@
 //! one thread, as a plugin generates them (`soulshale.worldgen`, `area_generate`); the most heap
 //! bytes its chunks held and those of the finished area go to stderr once.
 //!
+//! `plan/<feature>`: a feature planned on a finished area and discarded (`area_feature`): the 3 × 3
+//! chunks are copied by section, the feature runs, and what it changed is compared.
+//!
 //! Needs the Vanilla data pack (`$SOULSHALE_CACHE`, default `<workspace>/target/vanilla-cache`,
 //! extracted from the pinned server jar on first use).
 
@@ -26,7 +29,7 @@ use std::sync::Arc;
 
 use microbench::{BatchSize, Bench, bench_group, bench_main};
 use serde_json::json;
-use soulshale_base::ChunkPos;
+use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::facts;
 use soulshale_chunk::slots::{Apart, ChunkGenerator, DensitySource, PluginDensity, WorldInfo};
 use soulshale_data::block::{BlockState, STATE_COUNT};
@@ -34,6 +37,7 @@ use soulshale_datapack::LoadedPacks;
 use soulshale_world::area::ChunkArea;
 use soulshale_worldgen::density::{DensityCompiler, DensityParser, FnId, Program, SamplerContext};
 use soulshale_worldgen::settings::NoiseGeneratorSettings;
+use soulshale_worldgen::slot::{FeaturePlanner, FeatureRequest, prepare_plans};
 use soulshale_worldgen::template::StructureTemplateManager;
 use soulshale_worldgen::volume::DensityVolume;
 use soulshale_worldgen::{
@@ -334,9 +338,9 @@ fn generate_area(live: &VanillaChunkGenerator, x: i32) -> (ChunkArea, usize) {
     (area, most)
 }
 
-fn areas(c: &mut Bench) {
-    let mut group = c.benchmark_group("area");
-    let terrain = overworld(&packs());
+/// The generator of a world with everything its first chunks would build.
+fn live(packs: &LoadedPacks) -> VanillaChunkGenerator {
+    let terrain = overworld(packs);
     let biomes = terrain.biomes();
     let info = WorldInfo {
         dimension: "minecraft:overworld".to_owned(),
@@ -352,6 +356,12 @@ fn areas(c: &mut Bench) {
     let live = VanillaChunkGenerator::new(terrain, info);
     live.prepare();
     live.shared().finish_search();
+    live
+}
+
+fn areas(c: &mut Bench) {
+    let mut group = c.benchmark_group("area");
+    let live = live(&packs());
     let (area, most) = generate_area(&live, 0);
     let finished = area.heap_bytes();
     eprintln!("area/16x16: at most {most} bytes, finished {finished} bytes");
@@ -367,5 +377,42 @@ fn areas(c: &mut Bench) {
     group.finish();
 }
 
-bench_group!(benches, worldgen, areas, packet_levels);
+fn plans(c: &mut Bench) {
+    let mut group = c.benchmark_group("plan");
+    let packs = Arc::new(packs());
+    let live = live(&packs);
+    let (mut area, _) = generate_area(&live, 0);
+    let planner = FeaturePlanner::for_generator(packs, live.shared());
+    for i in 0..9 {
+        let chunk = ChunkPos::new(7 + i % 3, 7 + i / 3);
+        prepare_plans(area.chunk_mut(chunk).unwrap());
+    }
+    let ground = soulshale_data::block::ids::GRASS_BLOCK.default_state();
+    let middle = area.chunk_mut(ChunkPos::new(8, 8)).unwrap();
+    middle.chunk.set_block(0, 199, 0, ground.0);
+    for (feature, placed, y) in [
+        ("minecraft:oak", false, 200),
+        ("minecraft:amethyst_geode", false, 0),
+        ("minecraft:ore_iron_upper", true, -64),
+        ("minecraft:ore_tuff", true, -64),
+    ] {
+        let mut seed = 0;
+        group.bench_function(feature.trim_start_matches("minecraft:"), |b| {
+            b.iter(|| {
+                seed += 1;
+                let request = FeatureRequest {
+                    feature,
+                    placed,
+                    any_biome: true,
+                    origin: BlockPos::new(128, y, 128),
+                    seed,
+                };
+                planner.plan(&request, &|pos| area.chunk(pos)).unwrap()
+            });
+        });
+    }
+    group.finish();
+}
+
+bench_group!(benches, worldgen, areas, plans, packet_levels);
 bench_main!(benches);
