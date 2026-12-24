@@ -588,6 +588,9 @@ event_kinds! {
     RaidStop = 0x804,
     /// Since 1.74. A command or a plugin is about to switch the whitelist (`value`: on).
     WhitelistToggle = 0xA0F,
+    /// Since 1.78. A command or a plugin is about to put a player (`entity`, its name in `text`)
+    /// on the whitelist (`value` 1) or to take it off; cancellable.
+    WhitelistChange = 0xA10,
     /// Since 1.30. A player edits or signs a book; cancellable.
     PlayerEditBook = 0x139,
     /// Since 1.30. A player harvests a block without breaking it (sweet berries, glow

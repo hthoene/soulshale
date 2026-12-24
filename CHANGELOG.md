@@ -40,6 +40,10 @@ version shows its section.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
   and breaking a cushion, each item a copper golem moves, honeycomb from a dispenser, and TNT hit by
   a burning arrow without a shooter. Turtles, frogs and sniffers that mate fire the breed event.
+- **Plugins can give a mob back a Vanilla goal they took away.** `add_vanilla_goal` (`soulshale.ai`
+  1.3) adds a removed goal back with a new priority, and `take_vanilla_goal` removes exactly one.
+- **Plugins learn who is put on the whitelist or taken off**, and may refuse it:
+  `WHITELIST_CHANGE` (`soulshale.events` 1.78). A kick for floating in a vehicle has its own cause.
 - **Hoppers cost less while a plugin watches item movements**, as most protection plugins do. A
   hopper with nothing to move rests although a plugin listens, and the event no longer turns the
   item into text and back. A move that finds no room is asked about once per transfer cooldown (8

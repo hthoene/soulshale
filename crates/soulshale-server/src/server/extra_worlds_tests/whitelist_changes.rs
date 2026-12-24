@@ -1,5 +1,5 @@
 //! What changes the whitelist and its settings: commands and `server.access_set` tell the plugins
-//! (`WHITELIST_TOGGLE`) and kick who is not listed, `server.set_setting` and
+//! (`WHITELIST_TOGGLE`, `WHITELIST_CHANGE`) and kick who is not listed, `server.set_setting` and
 //! `server.access_write` do neither.
 
 use soulshale_abi::events::kick_cause;
@@ -12,6 +12,9 @@ use super::*;
 /// What the plugin heard since the last look, for a kick its cause and whether the handler could read
 /// the player's place. Every kick is refused.
 static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Whether the plugin refuses changes of who is on the whitelist.
+static REFUSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn heard(what: String) {
     HEARD.lock().unwrap().push(what);
@@ -26,6 +29,16 @@ impl Plugin for Hears {
             .handle(|_, _, e| {
                 let was = raw::server::access_get(access_list::WHITELIST_ON, Uuid::NIL, "")?;
                 heard(format!("toggle {} was {was}", e.on()));
+                Ok(())
+            })?;
+        load.on::<event::WhitelistChange>()
+            .nested()
+            .handle(|_, _, e| {
+                let listed = raw::server::access_get(access_list::WHITELIST, e.player(), "")?;
+                heard(format!("{} {} was {listed}", e.name(), e.add()));
+                if REFUSE.load(std::sync::atomic::Ordering::Relaxed) {
+                    e.cancel();
+                }
                 Ok(())
             })?;
         load.on::<event::PlayerKick>()
@@ -101,10 +114,39 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
     raw::server::reload_whitelist().unwrap();
     check(&mut server, "the lists alone", &[]);
 
+    let listed = |server: &Server| server.global.roster.access.is_whitelisted(2);
+    let write = |add| {
+        let bob = entry_of(access_list::WHITELIST, 2, "Bob");
+        ServerGlobal::access_set(&services, &caller, &bob, add).unwrap();
+    };
+    REFUSE.store(true, std::sync::atomic::Ordering::Relaxed);
+    server.run_console_command("whitelist add Bob");
+    check(&mut server, "/whitelist add", &["Bob true was false"]);
+    write(true);
+    check(&mut server, "access_set refused", &["Bob true was false"]);
+    assert!(!listed(&server), "refused");
+    REFUSE.store(false, std::sync::atomic::Ordering::Relaxed);
+    write(true);
+    check(&mut server, "access_set", &["Bob true was false"]);
+    assert!(listed(&server));
+    server.run_console_command("whitelist add Bob");
+    check(&mut server, "/whitelist add again", &[]);
+    server.run_console_command("whitelist remove Bob");
+    let removed = ["Bob false was true", &kicked];
+    check(&mut server, "/whitelist remove", &removed);
+    assert!(!listed(&server));
+
     server.run_console_command("whitelist reload");
     check(&mut server, "/whitelist reload", &[&kicked]);
     server.run_console_command("whitelist off");
     check(&mut server, "/whitelist off", &["toggle false was true"]);
+    // While it is off everybody may join, but only who is on the list counts for the command.
+    for (how, add) in [("add", true), ("remove", false)] {
+        server.run_console_command(&format!("whitelist {how} Bob"));
+        check(&mut server, how, &[&format!("Bob {add} was true")]);
+        let list = server.global.roster.access.whitelisted();
+        assert_eq!(list.contains(&2), add);
+    }
     server.run_console_command("whitelist on");
     check(
         &mut server,

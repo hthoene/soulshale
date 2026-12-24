@@ -932,3 +932,16 @@ impl EventKind for WhitelistToggle {
     const KIND: u32 = abi::events::event::WHITELIST_TOGGLE;
     type Event<'a> = WhitelistToggleEvent<'a>;
 }
+
+///  Since 1.78. `/whitelist add|remove` or a plugin's `server.access_set` is about to
+///  change who is on the whitelist
+///  (`WhitelistChangeEvent`); not for
+///  `server.access_write`. Cancellable: the list stays (the command still reports its
+///  success, as on Paper). Runs where the command or the call runs, read-only.
+#[derive(Debug)]
+pub enum WhitelistChange {}
+
+impl EventKind for WhitelistChange {
+    const KIND: u32 = abi::events::event::WHITELIST_CHANGE;
+    type Event<'a> = WhitelistChangeEvent<'a>;
+}

@@ -88,6 +88,7 @@ pub(super) fn write_goals(
             flags: u32::from(g.flags),
             running: u32::from(g.running),
             target: u32::from(g.target),
+            number: g.number,
         });
     }
     Ok(())
@@ -220,6 +221,14 @@ impl AiWrite for PluginWorld<'_> {
     fn remove_vanilla_goal(&mut self, mob: Uuid, key: Key) -> Result<()> {
         let key = keys::require(key)?;
         goals::remove_vanilla_goals(self, mob.to_u128(), key, true).map_err(err)
+    }
+
+    fn take_vanilla_goal(&mut self, mob: Uuid, number: u32) -> Result<()> {
+        goals::take_vanilla_goal(self, mob.to_u128(), number).map_err(err)
+    }
+
+    fn add_vanilla_goal(&mut self, mob: Uuid, number: u32, priority: i32) -> Result<()> {
+        goals::add_vanilla_goal(self, mob.to_u128(), number, priority).map_err(err)
     }
 
     fn find_path(

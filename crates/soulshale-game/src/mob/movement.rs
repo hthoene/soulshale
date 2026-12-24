@@ -188,8 +188,11 @@ pub fn set_can_break_doors(m: &mut MobData, on: bool) {
     m.can_break_doors = on;
     m.nav.can_open_doors = on;
     if on {
-        m.goals
-            .add(1, MoveGoal::break_door(|d| d == Difficulty::Hard));
+        m.goals.add_as(
+            super::goals::number::BREAK_DOOR,
+            1,
+            MoveGoal::break_door(|d| d == Difficulty::Hard),
+        );
     } else {
         m.goals.slots.retain(|s| !is_break(&s.goal));
     }
