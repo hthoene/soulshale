@@ -15576,7 +15576,7 @@ struct SoulEntities {
 /* Tier: common. */
 #define SOUL_AI_NAME "soulshale.ai"
 #define SOUL_AI_MAJOR 1
-#define SOUL_AI_MINOR 1
+#define SOUL_AI_MINOR 2
 struct SoulAi {
     uint32_t size;
     uint16_t major;
@@ -15611,11 +15611,13 @@ struct SoulAi {
      */
     SoulStatus (*add_goal)(SoulContext *ctx, SoulUuid mob, const SoulGoalSpec *goal, uint64_t *out);
     /**
-     * Removes a plugin goal; its `drop` runs.
+     * Removes a plugin goal; its `drop` runs. A running one is told with `stop` unless its
+     * own plugin removes it, which knows.
      */
     SoulStatus (*remove_goal)(SoulContext *ctx, SoulUuid mob, uint64_t goal);
     /**
-     * Removes the mob's Vanilla goals (`goal_clear` bits).
+     * Removes the mob's Vanilla goals (`goal_clear` bits), with its next AI tick; `goals`
+     * leaves them out from now on.
      */
     SoulStatus (*clear_goals)(SoulContext *ctx, SoulUuid mob, uint32_t which);
     /**
@@ -15638,14 +15640,15 @@ struct SoulAi {
     SoulStatus (*add_context_goal)(SoulContext *ctx, SoulUuid mob, const SoulContextGoalSpec *goal, uint64_t *out);
     /**
      * Since 1.1. The mob's goals (`MobGoals.getAllGoals`): the goal selector's, then the
-     * target selector's, each with its Vanilla goals before its plugin goals.
-     * `status::UNSUPPORTED` for brain mobs (villagers, piglins, ...), which act through
-     * their brain.
+     * target selector's, each with its Vanilla goals before its plugin goals, without
+     * those a plugin removed. Brain mobs (villagers, piglins, ...) act through their brain:
+     * they list their plugin goals (before 1.2 `status::UNSUPPORTED`).
      */
     SoulStatus (*goals)(SoulContext *ctx, SoulUuid mob, const SoulListSink_GoalInfo *out);
     /**
      * Since 1.1. Removes the mob's Vanilla goals with a key from both selectors
-     * (`MobGoals.removeGoal(mob, key)`), with its next AI tick (a running one stops then).
+     * (`MobGoals.removeGoal(mob, key)`), with its next AI tick (a running one stops then);
+     * `goals` leaves them out from now on.
      * The key is the one `goals` gives; the class name in snake case without `Goal`
      * (`minecraft:hurt_by_target`) works too.
      * `status::NOT_FOUND` when it has none with that key.
@@ -15677,6 +15680,15 @@ struct SoulAi {
      * negative speed or pitch takes the mob's own (`getHeadRotSpeed`, `getMaxHeadXRot`).
      */
     SoulStatus (*look_at)(SoulContext *ctx, SoulUuid mob, SoulVec3 at, float yaw_speed, float pitch_max);
+    /**
+     * Since 1.2. Removes the first Vanilla goal with a key that `goals` lists
+     * (`MobGoals.removeGoal(mob, goal)`), otherwise as `remove_vanilla_goals`.
+     */
+    SoulStatus (*remove_vanilla_goal)(SoulContext *ctx, SoulUuid mob, SoulKey key);
+    /**
+     * Since 1.2. `goals` of a prepared mob (`entities.prepare_mob`): its Vanilla goals.
+     */
+    SoulStatus (*prepared_goals)(SoulPluginId plugin, uint64_t draft, const SoulListSink_GoalInfo *out);
 };
 
 /**

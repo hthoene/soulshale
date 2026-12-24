@@ -303,6 +303,7 @@ impl api::RecipesGlobal for Server {}
 impl api::SchedulerGlobal for Server {}
 impl api::ScoreboardGlobal for Server {}
 impl api::ServerGlobal for Server {}
+impl api::AiGlobal for Server {}
 impl api::EntitiesGlobal for Server {}
 impl api::StructuresGlobal for Server {}
 impl api::TrimGlobal for Server {}
