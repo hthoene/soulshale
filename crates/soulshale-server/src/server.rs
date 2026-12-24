@@ -1000,7 +1000,6 @@ impl Server {
                     self.global.ticking.tick_left.set_to_come(to_come);
                     // The other worlds wait for their turn: the tick and this thread's plugin
                     // calls reach them, one use at a time.
-                    let others = crate::world::idle::IdleWorlds::new(before, after);
                     let mut ctx = TickContext::new(
                         world.id(),
                         tick,
@@ -1011,21 +1010,21 @@ impl Server {
                         &self.global,
                         &self.frame,
                         outbox,
-                    )
-                    .with_others(&others);
+                    );
+                    if world.tick_at_rest(&mut ctx) {
+                        continue;
+                    }
+                    let others = crate::world::idle::IdleWorlds::new(before, after);
+                    let mut ctx = ctx.with_others(&others);
                     crate::world::idle::with_registered(&others, || world.tick(&mut ctx));
                 }
             }
             Worlds::Parallel(threads) => {
-                for thread in threads.iter().flatten() {
-                    let _ = thread.sender.send(WorldMsg::Tick {
-                        tick,
-                        packet_time,
-                        runs_normally,
-                        deadline,
-                    });
-                }
-                let mut remaining = threads.iter().flatten().count();
+                let mut remaining = world_thread::start_ticks(
+                    threads,
+                    (tick, packet_time, runs_normally, deadline),
+                    (&self.compute, &self.global, &self.frame),
+                );
                 while remaining > 0 {
                     let Ok(msg) = self.receiver.recv() else {
                         break;

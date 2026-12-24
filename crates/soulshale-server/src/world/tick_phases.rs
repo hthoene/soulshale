@@ -84,6 +84,7 @@ impl ServerWorld {
     /// How long a tick of this world lately takes, in nanoseconds.
     pub(crate) fn tick_took(&self, global: &crate::global::Global) -> u64 {
         self.tick_left(global)
+            .filter(|_| !self.is_resting())
             .map_or(0, soulshale_server_state::tick_left::WorldClock::whole)
     }
 
@@ -94,7 +95,12 @@ impl ServerWorld {
     pub(super) fn plugin_phase_end(&mut self, ctx: &mut TickContext<'_>) {
         self.apply_plugin_writes(ctx);
         let (global, time) = (ctx.global, ctx.global.world.level.game_time());
-        ctx.each_other_world(|other| other.serve_plugin_calls(global, Some(time)));
+        ctx.each_other_world(|other| {
+            // One relaxed load for each world nobody waits for: every world does this.
+            if other.level.plugin_phase_due() {
+                other.serve_plugin_calls(global, Some(time));
+            }
+        });
     }
 
     /// This world's part of [`Self::plugin_phase_end`].
@@ -303,6 +309,9 @@ impl ServerWorld {
     /// messages and commands; what plugins listen to waits for the server
     /// ([`WorldPlayers::take_joint`](crate::players::WorldPlayers::take_joint)).
     pub(crate) fn shared_input_ahead(&mut self, ctx: &mut TickContext<'_>) {
+        if self.rests(ctx) {
+            return;
+        }
         self.phase.start();
         self.players.set_joint(true);
         self.input_started = Some(self.network_in_ahead(ctx));
@@ -312,15 +321,15 @@ impl ServerWorld {
     /// The world's second part of the joint input phase: the other packets and what they
     /// leave for the world.
     pub(crate) fn shared_input_rest(&mut self, ctx: &mut TickContext<'_>) {
+        // The first part found the world at rest.
+        let Some(started) = self.input_started.take() else {
+            return;
+        };
         self.players.set_joint(true);
         self.network_in_rest(ctx);
         self.tick_actions(ctx);
         self.players.set_joint(false);
         lap!(self, Players);
-        let started = self
-            .input_started
-            .take()
-            .unwrap_or_else(soulshale_platform::time::now);
         self.input_time = Some(started.elapsed());
     }
 
@@ -352,35 +361,12 @@ impl ServerWorld {
         let (level, survival, dim) = (&mut self.level, &mut self.survival, &self.dimension);
         self.mobs
             .flush_dragon_events(level, survival, ctx.global, ctx.frame, dim);
-        // The rules block behaviour reads (sculk shriekers).
-        let values = Arc::clone(&self.level.values);
-        self.level.settings.peaceful = values.difficulty() == Difficulty::Peaceful;
-        self.level.settings.spawn_wardens = values.rules.bool(Rule::SPAWN_WARDENS);
+        self.update_block_rules();
         self.level.set_handling_tick(true);
         if ctx.runs_normally {
-            // `advanceWeatherCycle`, then `tickTime`: the overworld advances the shared game
-            // time, every world runs on it. The world border moves first.
-            self.level.tick_border();
-            self.survival
-                .tick_level(&mut self.level, ctx.global, &self.dimension);
-            self.level.set_weather(self.survival.weather);
-            self.level.settings.apply_game_rules(&values.rules);
-            self.skip_night(ctx.global);
-            self.mobs.update_environment(
-                &mut self.level,
-                &self.survival,
-                ctx.global,
-                &self.dimension,
-            );
-            crate::mobs::update_level_facts(&mut self.level, ctx.global, &self.dimension);
-            let level = &mut self.level;
-            // Not the shared time: with the worlds ticking in parallel, the overworld may not
-            // have advanced it yet when another world gets here.
-            level.set_game_time(ctx.level_time());
-            if let Some(mobs) = &self.mobs.structure_mobs {
-                mobs.publish(level);
-            }
+            self.advance_clocks(ctx);
             if self.id.0 == 0 {
+                let level = &mut self.level;
                 ctx.with_other_levels(|others| {
                     crate::commands::tick_scheduled(
                         level,
@@ -404,6 +390,49 @@ impl ServerWorld {
                 &self.dimension,
             );
             lap!(self, Raids);
+        }
+    }
+
+    /// The rules block behaviour reads (sculk shriekers).
+    fn update_block_rules(&mut self) {
+        let (settings, values) = (&mut self.level.settings, &self.level.values);
+        settings.peaceful = values.difficulty() == Difficulty::Peaceful;
+        settings.spawn_wardens = values.rules.bool(Rule::SPAWN_WARDENS);
+    }
+
+    /// `advanceWeatherCycle`, then `tickTime`: the overworld advances the shared game time,
+    /// every world runs on it. The world border moves first. Then what the level keeps of them
+    /// for the rest of the tick.
+    pub(super) fn advance_clocks(&mut self, ctx: &TickContext<'_>) {
+        self.level.tick_border();
+        self.survival
+            .tick_level(&mut self.level, ctx.global, &self.dimension);
+        self.level.set_weather(self.survival.weather);
+        self.level
+            .settings
+            .apply_game_rules(&self.level.values.rules);
+        self.skip_night(ctx.global);
+        self.mobs
+            .update_environment(&mut self.level, &self.survival, ctx.global, &self.dimension);
+        let facts = ctx.global.world.dimensions.facts(self.id);
+        let facts =
+            facts.unwrap_or_else(|| crate::mobs::dimension_facts(ctx.global, &self.dimension));
+        crate::mobs::update_level_facts(&mut self.level, &facts);
+        // Not the shared time: with the worlds ticking in parallel, the overworld may not
+        // have advanced it yet when another world gets here.
+        self.level.set_game_time(ctx.level_time());
+        if let Some(mobs) = &self.mobs.structure_mobs {
+            mobs.publish(&self.level);
+        }
+    }
+
+    /// The world's players and where they are, for the plugins that asked
+    /// ([`Dimensions::players`](crate::dimensions::Dimensions::players)).
+    pub(super) fn publish_player_positions(&self, global: &crate::global::Global) {
+        let dimensions = &global.world.dimensions;
+        if dimensions.players_wanted(self.id) {
+            let players = soulshale_game::presence::positions(&self.level.entities).collect();
+            dimensions.publish_players(self.id, players);
         }
     }
 
@@ -585,11 +614,7 @@ impl ServerWorld {
         );
         // Where the players are, for the projectiles of the other worlds' next tick.
         soulshale_game::presence::publish(&self.level.entities, self.id.0, ctx.tick);
-        let dimensions = &ctx.global.world.dimensions;
-        if dimensions.players_wanted(self.id) {
-            let players = soulshale_game::presence::positions(&self.level.entities).collect();
-            dimensions.publish_players(self.id, players);
-        }
+        self.publish_player_positions(ctx.global);
         self.mobs.tick_player_items(
             &mut self.level,
             &mut self.survival,

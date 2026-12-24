@@ -1026,6 +1026,7 @@ fn new_global(
             broadcast_rcon_to_ops: config.properties.broadcast_rcon_to_ops,
         },
         host: parts.host.clone(),
+        held_memory: crate::budget::HeldSample::default(),
         departures: crate::world::travel::Departures::default(),
         returning: crate::world::travel::Returning::default(),
         respawns: crate::world::travel::Respawns::default(),

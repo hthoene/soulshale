@@ -138,6 +138,31 @@ pub struct LevelOutput {
     pub live: live::LiveReceivers,
 }
 
+impl LevelOutput {
+    /// Whether nothing waits to be sent or handed to the mob system.
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty()
+            && self.changed.is_empty()
+            && self.block_events.is_empty()
+            && self.level_events.is_empty()
+            && self.sounds.is_empty()
+            && self.particles.is_empty()
+            && self.explosions.is_empty()
+            && self.explosion_hurts.is_empty()
+            && self.falling_hurts.is_empty()
+            && self.magic_hurts.is_empty()
+            && self.rocket_hurts.is_empty()
+            && self.experience.is_empty()
+            && self.block_entity_updates.is_empty()
+            && self.global_level_events.is_empty()
+            && self.summon_checks.is_empty()
+            && self.piglin_anger.is_empty()
+            && !self.try_dragon_respawn
+            && self.dragon_events.is_empty()
+            && self.nearby_packets.is_empty()
+    }
+}
+
 /// The kind of an event of [`LevelOutput`], for [`LevelOutput::order`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {

@@ -727,6 +727,9 @@ mod world_uids;
 #[path = "extra_worlds_tests/many_worlds.rs"]
 mod many_worlds;
 
+#[path = "extra_worlds_tests/resting_worlds.rs"]
+mod resting_worlds;
+
 #[path = "extra_worlds_tests/kills.rs"]
 mod kills;
 

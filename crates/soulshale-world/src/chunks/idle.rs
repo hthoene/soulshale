@@ -37,6 +37,32 @@ pub(super) struct Idle {
 }
 
 impl Chunks {
+    /// Whether a tick changes nothing here but the tick count: no chunk is in memory, no ticket
+    /// asks for one, and no job, save round or change waits for a tick.
+    pub fn at_rest(&self) -> bool {
+        self.loaded() == 0
+            && self.tickets.is_empty()
+            && self.generation_tickets.is_empty()
+            && self.simulation_tickets.is_empty()
+            && self.unknown.is_empty()
+            && self.level_changes.is_empty()
+            && self.visibility.is_empty()
+            && self.visibility_check.is_empty()
+            && self.promoted.is_empty()
+            && self.generated.is_empty()
+            && self.light_changes.is_empty()
+            && self.pregen_hold.is_none()
+            && !self.requests_open
+            && !self.save_round_running()
+            && self.is_idle()
+    }
+
+    /// The tick of a world [`Self::at_rest`].
+    pub fn rest_tick(&mut self) {
+        self.tick += 1;
+        self.trim_when_idle();
+    }
+
     /// A plugin's `World.unloadChunk`: a chunk no ticket keeps (its level above [`MAX_LEVEL`]:
     /// no player near, not forced, no plugin ticket) unloads in two ticks instead of after the
     /// unload delay, so the game writes back what it holds in the tick before
