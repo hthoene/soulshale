@@ -348,6 +348,12 @@ decl! {
             pub pushed: Bool,
             /// Since 1.75. The copper golem that moves the items ([`Uuid::NIL`] for none).
             pub entity: Uuid,
+            /// Since 1.76. The entity the source container belongs to: a chest or hopper minecart
+            /// or a chest boat ([`Uuid::NIL`] for a block).
+            pub from_entity: Uuid,
+            /// Since 1.76. The entity the target container belongs to ([`Uuid::NIL`] for a block);
+            /// for a hopper minecart that takes an item the same as `minecart`.
+            pub to_entity: Uuid,
         }
         /// `ENCHANT_ITEM`.
         pub struct EnchantEvent {

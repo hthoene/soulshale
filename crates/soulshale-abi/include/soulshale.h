@@ -6517,6 +6517,16 @@ struct SoulItemMoveEvent {
      * Since 1.75. The copper golem that moves the items (`Uuid::NIL` for none).
      */
     SoulUuid entity;
+    /**
+     * Since 1.76. The entity the source container belongs to: a chest or hopper minecart
+     * or a chest boat (`Uuid::NIL` for a block).
+     */
+    SoulUuid from_entity;
+    /**
+     * Since 1.76. The entity the target container belongs to (`Uuid::NIL` for a block);
+     * for a hopper minecart that takes an item the same as `minecart`.
+     */
+    SoulUuid to_entity;
 };
 
 /**

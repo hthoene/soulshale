@@ -650,6 +650,18 @@ impl<'a> ItemMoveEvent<'a> {
     pub fn entity(&self) -> abi::Uuid {
         self.raw.entity
     }
+
+    ///  Since 1.76. The entity the source container belongs to: a chest or hopper minecart
+    ///  or a chest boat (`Uuid::NIL` for a block).
+    pub fn from_entity(&self) -> abi::Uuid {
+        self.raw.from_entity
+    }
+
+    ///  Since 1.76. The entity the target container belongs to (`Uuid::NIL` for a block);
+    ///  for a hopper minecart that takes an item the same as `minecart`.
+    pub fn to_entity(&self) -> abi::Uuid {
+        self.raw.to_entity
+    }
 }
 
 ///  `ENCHANT_ITEM`.

@@ -171,19 +171,27 @@ impl Stacks {
 
     /// Frees a handle.
     pub fn release(&self, handle: Handle) -> Result<()> {
+        self.take(handle).map(drop)
+    }
+
+    /// The stack of a handle, which is freed.
+    pub fn take(&self, handle: Handle) -> Result<ItemStack> {
         if handle == item_stack::EMPTY {
-            return Ok(());
+            return Ok(ItemStack::EMPTY);
         }
         let (index_shard, index, generation) = parts(handle);
         let mut shard = self.shard(index_shard);
-        match shard.slots.get_mut(index) {
-            Some(slot) if slot.generation == generation && slot.stack.is_some() => {
-                slot.stack = None;
+        let slot = shard.slots.get_mut(index);
+        match slot
+            .filter(|slot| slot.generation == generation)
+            .and_then(|slot| slot.stack.take())
+        {
+            Some(stack) => {
                 let index = u32::try_from(index).map_err(|_| Error::code(status::ERROR))?;
                 shard.free.push(index);
-                Ok(())
+                Ok(stack)
             }
-            _ => Err(Error::not_found("unknown or released item stack")),
+            None => Err(Error::not_found("unknown or released item stack")),
         }
     }
 }
