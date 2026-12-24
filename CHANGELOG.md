@@ -739,6 +739,10 @@ version shows its section.
 
 ### Fixes
 
+- **Dispensers follow the item component `minecraft:dispense_behavior`, as in Vanilla.** An item with
+  it can be placed as a block, shot with its own speed and sound, dropped or kept, also with the
+  entries of a data pack. Before, the dispenser looked only at the kind of the item. A spawn egg that
+  cannot spawn its mob now makes the click of a failed dispenser.
 - **Items and levels are no longer lost or doubled when a player quits on the death screen** after a
   plugin changed what the player kept at an earlier death. The old choice stayed in the player's file
   and counted again. A parrot that flew off a player's shoulder no longer comes back with the next join.

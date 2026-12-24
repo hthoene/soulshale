@@ -2,7 +2,7 @@
 //! `BLOCK_SHEAR_ENTITY`, `TNT_PRIME` by a dispenser), fired only when a plugin listens.
 
 use super::equipment::{Equip, dispense_equipment};
-use super::{Behaviour, Source, arms, taken};
+use super::{Behaviour, Source, Way, arms, steps, taken};
 use crate::actions::{Game, MinecartActions, MobShear};
 
 use crate::hooks::EventKind;
@@ -29,7 +29,7 @@ pub(super) fn failed(level: &Level, pos: BlockPos, state: BlockState) -> bool {
 
 /// How often a plugin's replacement may be replaced in turn, each time by an item dispensed in
 /// another way (Paper goes on until its stack overflows).
-const MAX_REPLACED: u32 = 16;
+pub(super) const MAX_REPLACED: u32 = 16;
 
 /// Dispenses `stack` in the way of its item, with the events before it (Paper's
 /// `BlockDispenseArmorEvent` where somebody in front can wear it, else its `BlockDispenseEvent`).
@@ -46,12 +46,15 @@ pub(super) fn dispense(
     let dropper = state.block() == soulshale_data::block::ids::DROPPER;
     let way = |level: &Level, stack: &ItemStack| {
         if dropper {
-            Behaviour::Default
+            Way::Own(Behaviour::Default)
         } else {
-            super::behaviour_of(level.game_data(), stack)
+            super::way_of(level.game_data(), stack)
         }
     };
-    let behaviour = way(level, &stack);
+    let behaviour = match way(level, &stack) {
+        Way::Own(behaviour) => behaviour,
+        Way::Steps(steps) => return steps::dispense(level, state, source, stack, depth, &steps),
+    };
     let target = source.target();
     let worn = match behaviour {
         Behaviour::Equipment => true,
@@ -88,44 +91,26 @@ pub(super) fn dispense(
             }
         }
     }
-    let Some(hooks) = level.hooks_for(EventKind::BlockDispense) else {
+    if level.hooks_for(EventKind::BlockDispense).is_none() {
         if depth == 0 {
             taken::take_out(level, source, &stack);
         }
         return Some(super::dispense(level, source, stack, behaviour));
-    };
-    let (velocity, drops) = velocity(level, source, &stack, behaviour);
-    let mut ev = crate::hooks::Event {
-        pos: source.pos,
-        state: Some(state),
-        item: crate::hooks::item_snbt(&stack.with_count(1)),
-        to: crate::hooks::Place {
-            pos: [velocity.x, velocity.y, velocity.z],
-            ..crate::hooks::Place::default()
-        },
-        ..crate::hooks::Event::new(EventKind::BlockDispense)
-    };
-    let writes = level.plugin_writes();
-    hooks.event_level(&mut crate::hooks::LentLevel::with_entities(level), &mut ev);
-    if ev.cancelled
-        || depth == 0 && !still_holds(level, writes, source.pos, state, &stack, source.slot)
-    {
-        return None;
     }
-    let [x, y, z] = ev.to.pos;
-    let asked = Vec3::new(x, y, z);
+    let (velocity, drops) = velocity(level, source, &stack, behaviour);
+    let Asked { to: asked, item } = ask(level, state, source, &stack, velocity, depth)?;
     let aims = matches!(
         behaviour,
         Behaviour::Projectile | Behaviour::Tnt | Behaviour::Boat | Behaviour::Minecart
     );
     source.velocity = (drops || aims && asked != velocity).then_some(asked);
-    let Some(item) = replacement(&ev) else {
+    let Some(item) = item else {
         if depth == 0 {
             taken::take_out(level, source, &stack);
         }
         return Some(super::dispense(level, source, stack, behaviour));
     };
-    if way(level, &item) != behaviour {
+    if way(level, &item) != Way::Own(behaviour) {
         if depth < MAX_REPLACED {
             source.velocity = None;
             dispense(level, state, source, item.with_count(1), depth + 1);
@@ -147,6 +132,54 @@ pub(super) fn dispense(
     None
 }
 
+/// What the handlers of `BLOCK_DISPENSE` left.
+pub(super) struct Asked {
+    /// The velocity of the event.
+    pub to: Vec3,
+    /// The item a plugin put in place of the dispenser's.
+    pub item: Option<ItemStack>,
+}
+
+/// `BLOCK_DISPENSE` of one of `stack`, which starts with `velocity`: `None` when a plugin cancelled
+/// it or changed the slot meanwhile.
+pub(super) fn ask(
+    level: &mut Level,
+    state: BlockState,
+    source: Source,
+    stack: &ItemStack,
+    velocity: Vec3,
+    depth: u32,
+) -> Option<Asked> {
+    let Some(hooks) = level.hooks_for(EventKind::BlockDispense) else {
+        return Some(Asked {
+            to: velocity,
+            item: None,
+        });
+    };
+    let mut ev = crate::hooks::Event {
+        pos: source.pos,
+        state: Some(state),
+        item: crate::hooks::item_snbt(&stack.with_count(1)),
+        to: crate::hooks::Place {
+            pos: [velocity.x, velocity.y, velocity.z],
+            ..crate::hooks::Place::default()
+        },
+        ..crate::hooks::Event::new(EventKind::BlockDispense)
+    };
+    let writes = level.plugin_writes();
+    hooks.event_level(&mut crate::hooks::LentLevel::with_entities(level), &mut ev);
+    if ev.cancelled
+        || depth == 0 && !still_holds(level, writes, source.pos, state, stack, source.slot)
+    {
+        return None;
+    }
+    let [x, y, z] = ev.to.pos;
+    Some(Asked {
+        to: Vec3::new(x, y, z),
+        item: replacement(&ev),
+    })
+}
+
 /// The item a plugin put in place of the event's.
 pub(super) fn replacement(ev: &crate::hooks::Event) -> Option<ItemStack> {
     let item = ev.item_out.as_deref().and_then(crate::hooks::parse_item)?;
@@ -156,7 +189,7 @@ pub(super) fn replacement(ev: &crate::hooks::Event) -> Option<ItemStack> {
 /// The velocity Paper's `BlockDispenseEvent` starts with: the movement of an item that drops
 /// (true: it is drawn here, before the event), the direction of a projectile, the place of TNT, a
 /// boat or a minecart, the block in front for what acts on it.
-fn velocity(
+pub(super) fn velocity(
     level: &mut Level,
     source: Source,
     stack: &ItemStack,
@@ -223,7 +256,12 @@ pub(super) fn still_holds(
 
 /// Whether `stack` finds something to act on at `target`, for the behaviours that drop it
 /// otherwise; the others say yes.
-fn acts_in_front(level: &Level, target: BlockPos, stack: &ItemStack, behaviour: Behaviour) -> bool {
+pub(super) fn acts_in_front(
+    level: &Level,
+    target: BlockPos,
+    stack: &ItemStack,
+    behaviour: Behaviour,
+) -> bool {
     let state = level.block(target);
     match behaviour {
         Behaviour::FilledBucket => super::bucket::empties_into(stack, state),

@@ -94,8 +94,7 @@ pub(super) fn dispense_equipment(
         }
         replaced = super::hooked::replacement(&ev);
         if let Some(item) = &replaced
-            && super::behaviour_of(level.game_data(), item)
-                != super::behaviour_of(level.game_data(), stack)
+            && super::way_of(level.game_data(), item) != super::way_of(level.game_data(), stack)
         {
             return Equip::Other(item.clone());
         }

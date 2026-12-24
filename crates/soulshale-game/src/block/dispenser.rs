@@ -22,8 +22,8 @@
 )]
 
 use crate::actions::{
-    ArmorStand, BlockNbt, DecorationActions, Game, LevelActions, MinecartActions, MobActions,
-    MobShear, MobUndead, PlayerUse, VehicleActions,
+    ArmorStand, DecorationActions, Game, LevelActions, MinecartActions, MobActions, MobShear,
+    MobUndead, PlayerUse, VehicleActions,
 };
 use soulshale_data::names;
 
@@ -100,6 +100,9 @@ struct Source {
     /// The velocity `BLOCK_DISPENSE` ended with, where it is not the usual one: an item's
     /// movement, a projectile's direction, the place of TNT, a boat or a minecart.
     velocity: Option<Vec3>,
+    /// Whether a behaviour that finds nothing to act on drops the item, as the lists of Vanilla's
+    /// own items end; a list of an item's own ([`steps`]) goes on with its next step.
+    drops: bool,
 }
 
 impl Source {
@@ -148,6 +151,7 @@ fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         facing: state.get(FACING).unwrap_or(Direction::North),
         slot,
         velocity: None,
+        drops: true,
     };
     let into = (state.block() == ids::DROPPER)
         .then(|| container_in_front(level, source))
@@ -265,6 +269,20 @@ pub enum Behaviour {
     Minecart,
     /// `BoatDispenseItemBehavior`.
     Boat,
+}
+
+/// `DispenserBlock.getDispenseMethods` of a stack.
+#[derive(Clone, Debug, PartialEq)]
+enum Way {
+    /// The behaviour of the item itself.
+    Own(Behaviour),
+    /// The `dispense_behavior` component of the stack.
+    Steps(std::sync::Arc<[soulshale_gamedata::dispense::Step]>),
+}
+
+/// How a dispenser dispenses `stack`.
+fn way_of(data: Option<&soulshale_gamedata::GameData>, stack: &ItemStack) -> Way {
+    steps::of(data, stack).map_or_else(|| Way::Own(behaviour_of(data, stack)), Way::Steps)
 }
 
 /// `DispenserBlock.getDispenseMethod`: the registered behaviour of the stack's item, else
@@ -422,34 +440,37 @@ fn dispense_with(
         play_animation(level, source);
         match projectile {
             Some(stack) => play_launch_sound(level, source, &stack),
-            None if behaviour == Behaviour::FlintAndSteel => {
-                let pitch = level.random().next_float() * 0.4 + 0.8;
-                let at = source.pos.relative(source.facing);
-                let sound = sound_id("item.flintandsteel.use");
-                level.play_block_sound(None, at, sound, SOUND_BLOCKS, 1.0, pitch);
-            }
-            None if bottle_fills => {
-                // `FillBottleDispenseBehavior.playSuccessSound`: half a block in front of the
-                // dispenser's centre.
-                let [dx, dy, dz] = source.facing.normal();
-                let at = |c: i32, o: i32| f64::from(c) + 0.5 + f64::from(o) * 0.5;
-                level.play_sound(
-                    None,
-                    at(source.pos.x, dx),
-                    at(source.pos.y, dy),
-                    at(source.pos.z, dz),
-                    sound_id("item.bottle.fill"),
-                    SOUND_BLOCKS,
-                    1.0,
-                    1.0,
-                );
-            }
+            None if behaviour == Behaviour::FlintAndSteel => play_ignite_sound(level, source),
+            None if bottle_fills => play_bottle_sound(level, source),
             None => level.level_event(None, DISPENSE_SUCCESS, source.pos, 0),
         }
     } else {
         play_failure(level, source);
     }
     result
+}
+
+/// `IgniteDispenseBehavior.playSuccessSound`: `FlintAndSteelItem.playSound` in front.
+fn play_ignite_sound(level: &mut Level, source: Source) {
+    let pitch = level.random().next_float() * 0.4 + 0.8;
+    let sound = sound_id("item.flintandsteel.use");
+    level.play_block_sound(None, source.target(), sound, SOUND_BLOCKS, 1.0, pitch);
+}
+
+/// `FillBottleDispenseBehavior.playSuccessSound`: half a block in front of the dispenser's centre.
+fn play_bottle_sound(level: &mut Level, source: Source) {
+    let [dx, dy, dz] = source.facing.normal();
+    let at = |c: i32, o: i32| f64::from(c) + 0.5 + f64::from(o) * 0.5;
+    level.play_sound(
+        None,
+        at(source.pos.x, dx),
+        at(source.pos.y, dy),
+        at(source.pos.z, dz),
+        sound_id("item.bottle.fill"),
+        SOUND_BLOCKS,
+        1.0,
+        1.0,
+    );
 }
 
 /// No behaviour took the item: the default fail click, then the animation.
@@ -482,12 +503,10 @@ fn execute(
     use Behaviour as B;
     let target = source.target();
     match behaviour {
-        B::Entity if item::item_id(&stack) == items::ARMOR_STAND => {
-            arms::armor_stand(level, source, target, stack)
-        }
-        B::Chest => arms::chest(level, source, target, stack),
+        B::Entity => arms::armor_stand(level, source, target, stack),
+        B::Chest => arms::chest(level, source, target, stack, success),
         // Nobody in front wears the equipment ([`hooked::dispense`]).
-        B::Default | B::Entity | B::Equipment => default_execute(level, source, stack),
+        B::Default | B::Equipment => default_execute(level, source, stack),
         B::Projectile => {
             shoot_projectile(level, source, &stack);
             stack.shrink(1);
@@ -497,23 +516,23 @@ fn execute(
             // Onto the rail in front, else dropped like the default behaviour.
             let Some(kind) = crate::state::minecart::MinecartKind::of_item(item::item_id(&stack))
             else {
-                return default_execute(level, source, stack);
+                return fall_back(level, source, stack, success);
             };
             let Some(at) = Game::dispense_place(level, source.pos, source.facing) else {
-                return default_execute(level, source, stack);
+                return fall_back(level, source, stack, success);
             };
             let at = source.place(level).unwrap_or(at);
             Game::dispense(level, kind, at, &mut stack);
             stack
         }
-        B::Boat => dispense_boat(level, source, stack),
-        B::SpawnEgg => arms::spawn_egg(level, source, target, stack),
-        B::FilledBucket => arms::filled_bucket(level, source, target, stack),
+        B::Boat => dispense_boat(level, source, stack, success),
+        B::SpawnEgg => arms::spawn_egg(level, source, target, stack, success),
+        B::FilledBucket => arms::filled_bucket(level, source, target, stack, success),
         B::PowderSnowBucket => {
             if place_powder_snow(level, target) {
                 consume_with_remainder(level, source, stack, ItemStack::new(items::BUCKET.0, 1))
             } else {
-                default_execute(level, source, stack)
+                fall_back(level, source, stack, success)
             }
         }
         B::EmptyBucket => match pickup_block(level, target, false) {
@@ -530,7 +549,7 @@ fn execute(
                 level.game_event_at(None, events().fluid_pickup, target);
                 consume_with_remainder(level, source, stack, ItemStack::new(filled.0, 1))
             }
-            None => default_execute(level, source, stack),
+            None => fall_back(level, source, stack, success),
         },
         B::FlintAndSteel => {
             *success = flint_and_steel(level, target, source);
@@ -569,11 +588,11 @@ fn execute(
             if Game::dispense_swallow(level, target, &mut stack) {
                 stack
             } else {
-                default_execute(level, source, stack)
+                fall_back(level, source, stack, success)
             }
         }
         B::ShulkerBox => {
-            *success = place_shulker_box(level, source, &mut stack);
+            *success = place_block(level, source, &mut stack);
             stack
         }
         B::GlassBottle => glass_bottle(level, source, stack, success),
@@ -587,16 +606,21 @@ fn execute(
             stack
         }
         B::Brush => arms::brush(level, target, stack, success),
-        B::Honeycomb => arms::honeycomb(level, source, target, stack),
-        B::Potion => arms::potion(level, source, target, stack),
+        B::Honeycomb => arms::honeycomb(level, source, target, stack, success),
+        B::Potion => arms::potion(level, source, target, stack, success),
     }
 }
 
 /// `BoatDispenseItemBehavior.execute`: a boat just outside the dispenser on or above the water
 /// in front (yawed like the dispenser), else the nested default dispense.
-fn dispense_boat(level: &mut Level, source: Source, mut stack: ItemStack) -> ItemStack {
+fn dispense_boat(
+    level: &mut Level,
+    source: Source,
+    mut stack: ItemStack,
+    success: &mut bool,
+) -> ItemStack {
     let Some((kind, at)) = boat_place(level, source, &stack) else {
-        return default_execute(level, source, stack);
+        return fall_back(level, source, stack, success);
     };
     let at = source.place(level).unwrap_or(at);
     let mut data =
@@ -640,6 +664,15 @@ fn boat_place(
         0.0
     };
     Some((kind, Vec3::new(x, y + y_offset, z)))
+}
+
+/// The behaviour found nothing to act on: the item drops, or the next step of its own list comes.
+fn fall_back(level: &mut Level, source: Source, stack: ItemStack, success: &mut bool) -> ItemStack {
+    if source.drops {
+        return default_execute(level, source, stack);
+    }
+    *success = false;
+    stack
 }
 
 /// `DefaultDispenseItemBehavior.execute`: one item drops from the dispenser's face.
@@ -736,6 +769,7 @@ pub(super) fn spawn_dispensed(
         facing,
         slot: 0,
         velocity: None,
+        drops: true,
     };
     drop_dispensed(level, source, stack);
 }
@@ -937,7 +971,7 @@ fn glass_bottle(
     } else if super::fluid::is_water(level.fluid(target)) {
         water_potion()
     } else {
-        return default_execute(level, source, stack);
+        return fall_back(level, source, stack, success);
     };
     level.game_event_at(None, events().fluid_pickup, source.pos);
     consume_with_remainder(level, source, stack, filled)
@@ -955,15 +989,15 @@ pub(crate) fn water_potion() -> ItemStack {
     stack
 }
 
-// --- Shulker boxes ---------------------------------------------------------------------------
+// --- Placed blocks ---------------------------------------------------------------------------
 
-/// `ShulkerBoxDispenseBehavior`: `BlockItem.place` with a `DirectionalPlaceContext` in front,
+/// `PlaceBlockDispenseBehavior`: `BlockItem.place` with a `DirectionalPlaceContext` in front,
 /// clicked on the dispenser's facing (up when the block below the target is not empty).
-fn place_shulker_box(level: &mut Level, source: Source, stack: &mut ItemStack) -> bool {
+fn place_block(level: &mut Level, source: Source, stack: &mut ItemStack) -> bool {
     use super::place;
     let id = item::item_id(stack);
     let target = source.target();
-    if !level.in_height(target.y) || !level.is_loaded(target) {
+    if id.block().is_none() || !level.in_height(target.y) || !level.is_loaded(target) {
         return false;
     }
     let face = if level.block(target.below()).is_air() {
@@ -971,18 +1005,14 @@ fn place_shulker_box(level: &mut Level, source: Source, stack: &mut ItemStack) -
     } else {
         Direction::Up
     };
-    let hit = Vec3::new(
-        f64::from(target.x) + 0.5,
-        f64::from(target.y),
-        f64::from(target.z) + 0.5,
-    );
-    let ctx = place::PlaceContext::new(target, face, hit, false, 0.0, 0.0, false, id, level);
+    let ctx = place::PlaceContext::dispensed(target, source.facing, face, id, level);
     if !ctx.replace_clicked {
         return false;
     }
     let Some(state) = place::state_for_placement(level.game_data(), &ctx, level) else {
         return false;
     };
+    let state = super::creaking_heart::placement_state(level, state, target);
     if !level.can_survive(state, target) || !is_unobstructed(level, state, target) {
         return false;
     }
@@ -995,10 +1025,8 @@ fn place_shulker_box(level: &mut Level, source: Source, stack: &mut ItemStack) -
             level.set_block(target, updated, update::CLIENTS);
             placed = updated;
         }
-        // `BlockItem.place` without a player: `updateCustomBlockEntityTag` (no operator-only
-        // kinds) and `applyComponentsFromItemStack` (name, lock, contents, loot).
-        Game::apply_block_entity_data(level, target, stack, false);
-        Game::apply_components(level, target, stack);
+        super::placed::place_extra(level, &ctx, placed);
+        super::placed::set_placed_by(level, target, stack, placed, None, false);
     }
     let sound = placed.block().sound();
     level.play_block_sound(
@@ -1147,9 +1175,10 @@ mod arms;
 mod equipment;
 mod hooked;
 mod projectile;
+mod steps;
 mod taken;
 
-use projectile::{play_launch_sound, shoot_projectile};
+use projectile::{play_launch_sound, play_shot_sound, shoot_projectile, shoot_shot};
 pub use projectile::{projectile_item_config, spawn_projectile_item};
 
 #[cfg(test)]
