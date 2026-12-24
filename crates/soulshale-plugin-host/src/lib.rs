@@ -1413,6 +1413,11 @@ impl PluginHost {
         self.inner.tasks.run_world(&self.inner, world, tick);
     }
 
+    /// Whether tasks wait for world `world`, due or not.
+    pub fn has_world_tasks(&self, world: u32) -> bool {
+        self.inner.tasks.waits_for_world(world)
+    }
+
     /// Runs the callbacks of the chunk requests that ended in `world`.
     pub fn chunk_requests_done(
         &self,

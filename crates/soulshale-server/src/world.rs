@@ -69,6 +69,7 @@ mod raids;
 mod recording;
 mod refresh;
 pub(crate) mod remote_kill;
+mod rest;
 mod save;
 mod tickets;
 mod track_events;
@@ -238,6 +239,8 @@ pub struct ServerWorld {
     input_time: Option<Duration>,
     /// When the joint input phase started the world's input, between its two parts.
     input_started: Option<soulshale_platform::time::Instant>,
+    /// The short ticks left before the next whole one while the world is at rest ([`rest`]).
+    rested_ticks: u8,
     /// The players' positions before this tick's packets, for `PLAYERS_MOVED`.
     moved_from: Option<Vec<(u128, [f64; 3])>>,
     /// The players after this tick's packets, for `PLAYERS_CARRIED`.
@@ -429,6 +432,7 @@ impl ServerWorld {
             pregen: None,
             phase: Arc::default(),
             input_time: None,
+            rested_ticks: 0,
             input_started: None,
             moved_from: None,
             riders: None,
@@ -822,6 +826,9 @@ impl ServerWorld {
     /// clients see: light and block changes, events, chunk sending, entity tracking and the
     /// connection tick.
     pub(crate) fn tick(&mut self, ctx: &mut TickContext<'_>) {
+        if self.tick_at_rest(ctx) {
+            return;
+        }
         let (global, clock) = (ctx.global, ctx.global.ticking.clock);
         if let Some(left) = self.tick_left(global) {
             left.began(ctx.tick, self.input_time.is_some(), clock.now());
@@ -943,7 +950,7 @@ impl ServerWorld {
         ) {
             self.apply_relief(&change, ctx.global);
         }
-        self.update_memory(ctx.tick);
+        self.update_memory(ctx.tick, ctx.global);
         self.report_rules();
         // Save rounds take only the time left in the tick (#47).
         let left = ctx.deadline.saturating_sub(ctx.global.ticking.clock.now());
@@ -951,13 +958,19 @@ impl ServerWorld {
         self.step_save_round(Duration::from_nanos(left), &fork);
         lap!(self, Saving);
         self.phase.end();
+        self.pump_until(ctx);
+        self.note_rest(global);
+        if let Some(left) = self.tick_left(global) {
+            left.ended(clock.now());
+        }
+    }
+
+    /// Chunks may go live between the ticks until shortly before the next one.
+    fn pump_until(&mut self, ctx: &TickContext<'_>) {
         let left = ctx.deadline.saturating_sub(ctx.global.ticking.clock.now());
         self.between_until = Duration::from_nanos(left)
             .checked_sub(BETWEEN_TICKS_MARGIN)
             .map(|rest| soulshale_platform::time::now() + rest);
-        if let Some(left) = self.tick_left(global) {
-            left.ended(clock.now());
-        }
     }
 
     /// `applyEffectsFromBlocks` after the players' moves: pressure plates, tripwire and other
@@ -1055,10 +1068,16 @@ impl ServerWorld {
         self.reported = now;
     }
 
+    /// Whether the next tick releases the memory of the empty world.
+    fn releases_next(&self) -> bool {
+        self.empty_ticks
+            .is_some_and(|empty| (empty + 1).is_multiple_of(EMPTY_WORLD_RELEASE_TICKS))
+    }
+
     /// The memory steps of a tick: the view distance under memory pressure
     /// (`performance.overload.memory-percent`) and the release of an empty world
     /// ([`crate::budget::MemoryPlan::release_empty_worlds`]).
-    fn update_memory(&mut self, tick: u64) {
+    fn update_memory(&mut self, tick: u64, global: &Global) {
         let occupied = self.level.entities.player_count() > 0;
         if let Some(empty) = self.empty_ticks.filter(|_| self.id != WorldId(0)) {
             let empty = if occupied { 0 } else { empty + 1 };
@@ -1075,7 +1094,7 @@ impl ServerWorld {
             self.memory_limit,
             self.rule_view_distance,
             occupied,
-            crate::budget::held_memory,
+            || global.held_memory.at(tick),
         ) {
             if starting {
                 log::info!(
