@@ -100,6 +100,10 @@ version shows its section.
   egg, the conduit behind its effect, the burning entity that empties a cauldron, and the
   block that is there after a fire or after leaves decay. A placed painting, item frame, boat or
   armor stand is no longer found by searches while its event still runs.
+- **Plugins can keep the exit portal of the End away.** `PORTAL_CREATE` now also asks before the
+  dragon fight places it: when the End is first entered, when the dragon dies, and when its respawn
+  starts or is broken off. The new field `kind` tells it from a nether portal
+  (`soulshale.events` 1.76).
 - **Chunk generators of plugins:**
   - The biomes of a generator's biome step are kept when the plugin also writes the terrain, with
     Vanilla's uneven borders. This also holds for Java plugins with a `BiomeProvider`.

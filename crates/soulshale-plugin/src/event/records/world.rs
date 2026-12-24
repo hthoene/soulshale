@@ -237,19 +237,22 @@ impl<'a> PortalCreateEvent<'a> {
         self.raw.world
     }
 
-    ///  The portal's lowest corner.
+    ///  The portal's lowest corner. For the exit portal of the End the lowest corner of the
+    ///  box around its frame: the centre of its portal blocks is 3, 1, 3 further.
     pub fn pos(&self) -> abi::BlockPos {
         self.raw.pos
     }
 
-    ///  The entity whose travel created it (`Uuid::NIL` when fire lit it).
+    ///  The entity whose travel created it (`Uuid::NIL` when fire lit it). For the exit
+    ///  portal of the End the dragon whose death opens it, else `Uuid::NIL`.
     pub fn entity(&self) -> abi::Uuid {
         self.raw.entity
     }
 
     ///  Since 1.39. Every block the portal sets (a traveller's exit: its platform, frame
-    ///  and portal blocks; fire: the portal blocks), each once, in the order of its last
-    ///  change; read it only when the header's size covers it.
+    ///  and portal blocks; fire: the portal blocks; the exit portal of the End: the old
+    ///  frame a respawn clears, the podium, and the air around its pillar), each once, in
+    ///  the order of its last change; read it only when the header's size covers it.
     pub fn blocks(&self) -> &'a [abi::BlockPos] {
         self.lent.items(self.raw.blocks)
     }
@@ -257,6 +260,13 @@ impl<'a> PortalCreateEvent<'a> {
     ///  Since 1.39. The state each of `Self::blocks` gets.
     pub fn states(&self) -> &'a [abi::BlockState] {
         self.lent.items(self.raw.states)
+    }
+
+    ///  Since 1.76. Which portal, one of `portal_kind`: `NETHER`, or
+    ///  `END` for the exit portal of the End. Without this field (the header's size does not
+    ///  cover it) it is a nether portal.
+    pub fn kind(&self) -> u32 {
+        self.raw.kind
     }
 }
 

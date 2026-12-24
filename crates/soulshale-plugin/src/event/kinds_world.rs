@@ -485,7 +485,17 @@ impl EventKind for TimeSkip {
     type Event<'a> = TimeSkipEvent<'a>;
 }
 
-///  A nether portal is about to be created (`PortalCreateEvent`); cancellable.
+///  A portal is about to be created (`PortalCreateEvent`); cancellable.
+///  A nether portal, lit by fire or made for a traveller. Since 1.76 also the exit portal
+///  of the End (`PortalCreateEvent::kind` is
+///  `END`), each time the dragon fight places it: closed when the End is first entered
+///  and when the dragon is respawned, open when the dragon dies and when a respawn is
+///  broken off. Not when a plugin places it (`GENERATE_PORTAL`).
+///
+///  Cancelled, no block of the exit portal changes, and the fight goes on: a killed
+///  dragon still leaves its gateway and egg. The server does not try again, not after a
+///  restart either. The portal's place stays known, so four crystals around it respawn
+///  the dragon, which asks again. Until then players leave the End only by other means.
 #[derive(Debug)]
 pub enum PortalCreate {}
 
