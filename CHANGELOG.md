@@ -216,6 +216,8 @@ version shows its section.
 - Breaking a block as the player, the actions of the dragon fight and `restore_saved` work in a
   plugin's command too. `restore_saved` answers `DENIED` there while the player's items are not saved
   as they are now: keep the stack and make the call again after the save the server then does.
+- The Rust SDK has the calls of `soulshale.menu_storage` as `raw::menu_storage`, among them
+  `restore_saved`.
 - `restore_saved` gives a dead player nothing and answers that there is no room. Before, the player
   lost the returned stack at the respawn.
 - An item on the cursor of a dead player drops when a plugin opens or closes a menu for that player.

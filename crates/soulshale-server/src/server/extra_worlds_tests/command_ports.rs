@@ -2,9 +2,8 @@
 //! block as the player, the dragon fight, and a stack returned from saved storage. Whatever the
 //! command does around them, each item is there once.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
-use soulshale_abi::menu_storage::MenuStorage;
 use soulshale_abi::worlds::dragon_fight_action;
 use soulshale_data::block::ids as blocks;
 use soulshale_data::item::ids as items;
@@ -23,8 +22,6 @@ use super::*;
 
 const COUNT: i32 = 3;
 
-/// The table the SDK has no wrapper for.
-static STORAGE: OnceLock<&'static MenuStorage> = OnceLock::new();
 /// What the last command's calls answered.
 static ANSWERS: Mutex<Vec<Result<bool>>> = Mutex::new(Vec::new());
 /// The events of breaking, in order.
@@ -76,27 +73,7 @@ fn explode(ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
 /// Returns [`COUNT`] oak logs from the plugin's storage.
 fn restore(ctx: &Ctx<'_>, player: Uuid, receipt: u128) -> Result<bool> {
     let logs = ItemStack::of("minecraft:oak_log", COUNT.unsigned_abs())?;
-    let mut out = 0;
-    let table = STORAGE.get().unwrap();
-    // SAFETY: the table is the host's, and every argument lives for the call.
-    let status = unsafe {
-        (table.restore_saved)(
-            ctx.raw(),
-            player,
-            logs.handle(),
-            Uuid::from_u128(receipt),
-            &raw mut out,
-        )
-    };
-    if status == abi::status::OK {
-        return Ok(out != 0);
-    }
-    let code = match status {
-        abi::status::DENIED => ErrorCode::Denied,
-        abi::status::WRONG_OWNER => ErrorCode::WrongOwner,
-        other => panic!("restore_saved answered {other}"),
-    };
-    Err(Error::new(code, "restore_saved"))
+    raw::menu_storage::restore_saved(ctx, player, logs.handle(), Uuid::from_u128(receipt))
 }
 
 struct Ports;
@@ -137,8 +114,8 @@ impl ConcurrentPlugin for Ports {
             let world = ctx.entity(inv.player()?.uuid()).location()?.world;
             let before = raw::worlds::dragon_fight(ctx, world)?;
             let act = |action, arg| raw::worlds::dragon_fight_act(ctx, world, action, arg);
-            answer(act(dragon_fight_action::SET_PREVIOUSLY_KILLED, 1).map(|a| a.into()));
-            answer(act(dragon_fight_action::GENERATE_PORTAL, 1).map(|a| a.into()));
+            answer(act(dragon_fight_action::SET_PREVIOUSLY_KILLED, 1));
+            answer(act(dragon_fight_action::GENERATE_PORTAL, 1));
             let after = raw::worlds::dragon_fight(ctx, world)?;
             answer(Ok(
                 before.previously_killed == 0 && after.previously_killed != 0
@@ -177,22 +154,8 @@ impl ConcurrentPlugin for Ports {
     }
 }
 
-type Kind = soulshale_plugin::__private::AsConcurrent<Ports>;
-
-unsafe extern "C" fn load(root: *const abi::HostRoot, id: abi::PluginId) -> abi::Status {
-    // SAFETY: the host's root table and plugin id, as `load` gets them.
-    unsafe {
-        let name = abi::Str::new(MenuStorage::NAME);
-        let table = ((*root).interface)(id, name, 1, 1, std::ptr::null_mut());
-        assert!(STORAGE.set(&*table.cast()).is_ok());
-        ((*soulshale_plugin::__private::info::<Kind>()).load)(root, id)
-    }
-}
-
 extern "C" fn ports() -> *const abi::PluginInfo {
-    // SAFETY: the SDK's own record, read once; the copy lives on.
-    let info = unsafe { std::ptr::read(soulshale_plugin::__private::info::<Kind>()) };
-    Box::leak(Box::new(abi::PluginInfo { load, ..info }))
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsConcurrent<Ports>>()
 }
 
 /// The items of `kind` in `world`: on the player's cursor, in its slots, and lying there.

@@ -34,11 +34,11 @@ load.command(
   block as a player and `restore_saved` in a command that runs while a player acts (a clicked
   sign). Run a task of the world for them. The console names the plugin, the command and the call
   when a call is refused.
-- `restore_saved` answers `DENIED` in a command while the player's items are not on disk as they
-  are now: a world cannot be saved in the middle of its step. The server then saves all worlds
-  soon. Keep the stack and its receipt, and make the call again with the same receipt, best in a
-  task of the world, which can save the world itself. For a dead player it answers `false` (no
-  room) everywhere: the player would lose the stack at the respawn.
+- `raw::menu_storage::restore_saved` answers `DENIED` in a command while the player's items are not
+  on disk as they are now: a world cannot be saved in the middle of its step. The server then saves
+  all worlds soon. Keep the stack and its receipt, and make the call again with the same receipt,
+  best in a task of the world, which can save the world itself. For a dead player it answers `false`
+  (no room) everywhere: the player would lose the stack at the respawn.
 - Arguments: `inv.string`, `int`, `float`, `bool`, `players`, `entities`, `block_pos`, `vec3`;
   `inv.sender()` tells who runs it (console, player, command block, entity), `inv.player()`
   fails for anything but a player.
