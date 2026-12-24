@@ -71,8 +71,7 @@ use vehicle_input::stop_riding_in_walk;
 /// The mob state of one world.
 #[derive(Debug)]
 pub(crate) struct WorldMobs {
-    /// The End's dragon fight.
-    fight: Option<DragonFight>,
+    /// The saved data of the End's dragon fight ([`Level::dragon_fight`]).
     fight_data: Option<Arc<FightData>>,
     cx: MobContext,
     spawner: Spawner,
@@ -144,15 +143,14 @@ impl WorldMobs {
     }
 
     /// [`crate::world::ServerWorld::fresh_dragon_fight`].
-    pub(crate) fn fresh_dragon_fight(&mut self) {
-        if let Some(fight) = &mut self.fight {
+    pub(crate) fn fresh_dragon_fight(level: &mut Level) {
+        if let Some(fight) = level.dragon_fight.get_mut() {
             fight.fresh_player_scan();
         }
     }
 
     pub(crate) fn new(table: Option<Arc<SpawnTable>>, seed: i64, rules: &WorldRules) -> WorldMobs {
         WorldMobs {
-            fight: None,
             fight_data: None,
             item_scratch: crate::blocks::ItemScratch::default(),
             ride_walk: riding::TickWalk::default(),
@@ -298,7 +296,7 @@ impl WorldMobs {
         let fight = DragonFight::new(saved.as_ref(), self.seed, &mut bar_random);
         let store = Arc::new(FightData::default());
         data.register(Arc::clone(&store) as _);
-        self.fight = Some(fight);
+        level.dragon_fight = mob::FightSlot::Here(Box::new(fight));
         self.fight_data = Some(store);
     }
 
@@ -314,7 +312,7 @@ impl WorldMobs {
     ) {
         let level_data = level.game_data_arc().cloned();
         self.flush_dragon_events(level, survival, global, frame, dimension);
-        let Some(fight) = &mut self.fight else {
+        let Some(mut fight) = level.dragon_fight.lend() else {
             self.cx.dragon_fight = None;
             return;
         };
@@ -349,7 +347,8 @@ impl WorldMobs {
         }
         fight.tick(level, &mut env, &mut self.cx);
         self.cx.dragon_fight = Some(fight.view());
-        self.store_fight();
+        self.store_fight(&mut fight);
+        level.dragon_fight = mob::FightSlot::Here(fight);
         self.apply_explosion_hurts(level, survival, global, frame, dimension);
         self.apply_actions(level, survival, global, frame, dimension);
         survival.deliver(level, global, frame);
@@ -365,7 +364,7 @@ impl WorldMobs {
     ) {
         let level_data = level.game_data_arc().cloned();
         let events = std::mem::take(&mut self.cx.dragon_events);
-        let Some(fight) = &mut self.fight else {
+        let Some(mut fight) = level.dragon_fight.lend() else {
             return;
         };
         let state = &global.world.level;
@@ -397,13 +396,25 @@ impl WorldMobs {
             fight.handle(level, &mut env, &mut self.cx, event);
         }
         self.cx.dragon_fight = Some(fight.view());
-        self.store_fight();
+        self.store_fight(&mut fight);
+        level.dragon_fight = mob::FightSlot::Here(fight);
     }
 
     /// World changes entity ticks queued and that were applied after their tick, since the
     /// world started (see `docs/architecture/world-access.md`).
     pub(crate) fn deferred_actions(&self) -> u64 {
         self.deferred_actions
+    }
+
+    /// The mob ticks so far.
+    #[cfg(test)]
+    pub(crate) fn ticks(&self) -> u64 {
+        self.ticks
+    }
+
+    /// The entity phase of a world at rest: only its tick count moves.
+    pub(crate) fn rest_tick(&mut self) {
+        self.ticks += 1;
     }
 
     /// What the entities' tick asked of the world (tickets, gateway exits, pearl owners).
@@ -1386,18 +1397,18 @@ pub(crate) fn dimension_facts(global: &Global, dimension: &str) -> crate::level:
 }
 
 /// Takes the difficulty, the overworld's clock and the moon over into the level's settings.
-pub(crate) fn update_level_facts(level: &mut Level, global: &Global, dimension: &str) {
+pub(crate) fn update_level_facts(level: &mut Level, facts: &crate::level::DimensionFacts) {
     level.settings.difficulty = level.values.difficulty();
     level.settings.overworld_clock_time = overworld_clock_time(level);
-    level.settings.moon_brightness = moon_brightness(level, global, dimension);
+    level.settings.moon_brightness = moon_brightness(level, facts);
 }
 
 /// `ServerLevel.getMoonBrightness`: dimensions with the `minecraft:moon` timeline follow it, the
 /// others keep the attribute's default (`MoonPhase.FULL_MOON`).
-pub(crate) fn moon_brightness(level: &Level, global: &Global, dimension: &str) -> f32 {
+fn moon_brightness(level: &Level, facts: &crate::level::DimensionFacts) -> f32 {
     /// `DimensionType.MOON_BRIGHTNESS_PER_PHASE`.
     const MOON_BRIGHTNESS: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
-    if !dimension_facts(global, dimension).timelines.moon {
+    if !facts.timelines.moon {
         return 1.0;
     }
     let moon = {

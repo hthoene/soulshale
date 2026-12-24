@@ -445,6 +445,16 @@ decl! {
             /// ([`VehicleCollisionEvent`](crate::events::VehicleCollisionEvent)); cancellable:
             /// neither happens.
             VEHICLE_ENTITY_COLLISION = 0x409,
+            /// Since 1.78. A player's client is about to move or turn the vehicle it steers: a
+            /// boat, a horse, a camel, a pig, a strider, a happy ghast and so on
+            /// ([`VehicleSteerEvent`](crate::events::VehicleSteerEvent)). After Vanilla's checks and
+            /// for the last step a client sent in a tick, so a protection plugin checks the way from
+            /// `from` to `to`, not only `to`. Rarely twice in a tick: a step whose packet waited
+            /// for another action of the player asks again, from where the vehicle is then.
+            /// Cancellable, as a step Vanilla refuses: the vehicle stays where it is (it may turn),
+            /// the client gets that place back, and the riders have not moved yet. Minecarts and
+            /// drifting boats move by themselves and are not asked (`VEHICLE_MOVE`).
+            VEHICLE_STEER = 0x40A,
             /// A player is about to break a block ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)); cancellable.
             BLOCK_BREAK = 0x501,
             /// A player is about to place a block ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)); cancellable.
@@ -750,7 +760,23 @@ decl! {
             /// A world's time is about to skip ahead by sleeping ([`TimeSkipEvent`](crate::events::TimeSkipEvent));
             /// cancellable.
             TIME_SKIP = 0x705,
-            /// A nether portal is about to be created ([`PortalCreateEvent`](crate::events::PortalCreateEvent)); cancellable.
+            /// A portal is about to be created ([`PortalCreateEvent`](crate::events::PortalCreateEvent)); cancellable.
+            /// A nether portal, lit by fire or made for a traveller. Since 1.77 also the exit portal
+            /// of the End ([`PortalCreateEvent::kind`](crate::events::PortalCreateEvent::kind) is
+            /// `END`), each time the dragon fight places it: closed when the End is first entered
+            /// and when the dragon is respawned, open when the dragon dies and when a respawn is
+            /// broken off. Not when a plugin places it (`GENERATE_PORTAL`).
+            ///
+            /// Cancelled, no block of the exit portal changes, and the fight goes on: a killed
+            /// dragon still leaves its gateway and egg. The server does not try again, not after a
+            /// restart either. The portal's place stays known, so four crystals around it respawn
+            /// the dragon, which asks again. Until then players leave the End only by other means. A
+            /// handler that panics does not cancel the exit portal, unlike a nether portal.
+            ///
+            /// The exit portal is told only to a plugin that asked for `soulshale.events` 1.77 or
+            /// newer (`min_minor` of [`HostRoot::interface`](crate::HostRoot)) before it added the
+            /// handler: an older one would take it for a nether portal and could refuse the way
+            /// out of the End.
             PORTAL_CREATE = 0x706,
             /// A world was loaded ([`WorldLoadEvent`](crate::events::WorldLoadEvent)).
             WORLD_LOAD = 0x707,
@@ -883,6 +909,13 @@ decl! {
             /// either way, and one that can be taken after the handlers comes as
             /// `ENTITY_PICKUP_ITEM` in the next tick.
             PLAYER_PICKUP_ATTEMPT = 0x148,
+            /// Since 1.78. The players of a world whose vehicles carried them this tick, in one
+            /// list after the entities ticked
+            /// ([`PlayersCarriedEvent`](crate::events::PlayersCarriedEvent)): everybody who rode
+            /// at the start or the end of the tick, minecarts included, and is not where the
+            /// tick's packets left it (`PLAYERS_MOVED`). To refuse the steps of a steered vehicle,
+            /// use `VEHICLE_STEER`.
+            PLAYERS_CARRIED = 0x149,
             /// Since 1.30. The entities of a chunk were loaded; not again for a chunk that is asked
             /// for again before it was unloaded
             /// ([`ChunkEntitiesEvent`](crate::events::ChunkEntitiesEvent)).
@@ -934,6 +967,12 @@ decl! {
             /// not for `server.set_setting`. Not cancellable. Runs where the command or the call
             /// runs, read-only.
             WHITELIST_TOGGLE = 0xA0F,
+            /// Since 1.78. `/whitelist add|remove` or a plugin's `server.access_set` is about to
+            /// change who is on the whitelist
+            /// ([`WhitelistChangeEvent`](crate::events::WhitelistChangeEvent)); not for
+            /// `server.access_write`. Cancellable: the list stays (the command still reports its
+            /// success, as on Paper). Runs where the command or the call runs, read-only.
+            WHITELIST_CHANGE = 0xA10,
             /// The first kind `kind_of` hands out to plugin events ([`CustomEvent`](crate::events::CustomEvent)).
             FIRST_CUSTOM = 0x10000,
         }

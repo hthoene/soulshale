@@ -53,6 +53,8 @@ typedef struct SoulChatRendererOut SoulChatRendererOut;
 typedef struct SoulChatRenderRequest SoulChatRenderRequest;
 typedef struct SoulPlayerMove SoulPlayerMove;
 typedef struct SoulPlayersMovedEvent SoulPlayersMovedEvent;
+typedef struct SoulCarriedMove SoulCarriedMove;
+typedef struct SoulPlayersCarriedEvent SoulPlayersCarriedEvent;
 typedef struct SoulPlayerMoveEvent SoulPlayerMoveEvent;
 typedef struct SoulPlayerTeleportEvent SoulPlayerTeleportEvent;
 typedef struct SoulInteractEvent SoulInteractEvent;
@@ -201,6 +203,7 @@ typedef struct SoulAnvilDamageEvent SoulAnvilDamageEvent;
 typedef struct SoulLecternEvent SoulLecternEvent;
 typedef struct SoulVehicleDamageEvent SoulVehicleDamageEvent;
 typedef struct SoulVehicleMoveEvent SoulVehicleMoveEvent;
+typedef struct SoulVehicleSteerEvent SoulVehicleSteerEvent;
 typedef struct SoulVehicleBlockEvent SoulVehicleBlockEvent;
 typedef struct SoulVehicleCollisionEvent SoulVehicleCollisionEvent;
 typedef struct SoulChunkEvent SoulChunkEvent;
@@ -244,6 +247,7 @@ typedef struct SoulPluginStateEvent SoulPluginStateEvent;
 typedef struct SoulPluginApiEvent SoulPluginApiEvent;
 typedef struct SoulHandlersEvent SoulHandlersEvent;
 typedef struct SoulWhitelistToggleEvent SoulWhitelistToggleEvent;
+typedef struct SoulWhitelistChangeEvent SoulWhitelistChangeEvent;
 typedef struct SoulReloadEvent SoulReloadEvent;
 typedef struct SoulCommandNode SoulCommandNode;
 typedef struct SoulCommandSpec SoulCommandSpec;
@@ -506,6 +510,9 @@ typedef struct SoulItems_BlockPos { const SoulBlockPos *ptr; size_t len; } SoulI
 
 /** An array the caller passes. */
 typedef struct SoulItems_BlockState { const SoulBlockState *ptr; size_t len; } SoulItems_BlockState;
+
+/** An array the caller passes. */
+typedef struct SoulItems_CarriedMove { const SoulCarriedMove *ptr; size_t len; } SoulItems_CarriedMove;
 
 /** An array the caller passes. */
 typedef struct SoulItems_CommandArg { const SoulCommandArg *ptr; size_t len; } SoulItems_CommandArg;
@@ -2330,6 +2337,51 @@ struct SoulPlayersMovedEvent {
      * The moves.
      */
     SoulItems_PlayerMove moves;
+};
+
+/**
+ * Since 1.78. One player of `PlayersCarriedEvent`.
+ */
+struct SoulCarriedMove {
+    /**
+     * The player.
+     */
+    SoulUuid player;
+    /**
+     * What it rides now (`Uuid::NIL` if it got off in this tick).
+     */
+    SoulUuid vehicle;
+    /**
+     * The lowest vehicle below it, the one that moves by itself: `vehicle`, unless that
+     * rides something too (`Uuid::NIL` as above).
+     */
+    SoulUuid root;
+    /**
+     * Position after the tick's packets (the `to` of `PlayerMove`).
+     */
+    SoulVec3 from;
+    /**
+     * Position after the entities ticked.
+     */
+    SoulVec3 to;
+};
+
+/**
+ * Since 1.78. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
+ */
+struct SoulPlayersCarriedEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * The world.
+     */
+    SoulWorldHandle world;
+    /**
+     * The riders.
+     */
+    SoulItems_CarriedMove moves;
 };
 
 /**
@@ -7178,6 +7230,37 @@ struct SoulVehicleMoveEvent {
 };
 
 /**
+ * Since 1.78. `VEHICLE_STEER`.
+ */
+struct SoulVehicleSteerEvent {
+    /**
+     * Header; cancellable: the vehicle stays at `from`.
+     */
+    SoulEventHeader header;
+    /**
+     * The player who steers.
+     */
+    SoulUuid player;
+    /**
+     * The vehicle.
+     */
+    SoulUuid vehicle;
+    /**
+     * Where it is.
+     */
+    SoulLocation from;
+    /**
+     * Where the client puts it. Changes are ignored: to send it elsewhere, cancel and
+     * teleport it.
+     */
+    SoulLocation to;
+    /**
+     * What the client's packet claims (`worlds::move_flag`: `ON_GROUND`).
+     */
+    uint32_t flags;
+};
+
+/**
  * Since 1.5. `VEHICLE_BLOCK_COLLISION`.
  */
 struct SoulVehicleBlockEvent {
@@ -7426,23 +7509,33 @@ struct SoulPortalCreateEvent {
      */
     SoulWorldHandle world;
     /**
-     * The portal's lowest corner.
+     * The portal's lowest corner. For the exit portal of the End the lowest corner of the
+     * box around its frame: the centre of its portal blocks is 3, 1, 3 further.
      */
     SoulBlockPos pos;
     /**
-     * The entity whose travel created it (`Uuid::NIL` when fire lit it).
+     * The entity whose travel created it (`Uuid::NIL` when fire lit it). For the exit
+     * portal of the End the dragon whose death opens it, else `Uuid::NIL`.
      */
     SoulUuid entity;
     /**
      * Since 1.39. Every block the portal sets (a traveller's exit: its platform, frame
-     * and portal blocks; fire: the portal blocks), each once, in the order of its last
-     * change; read it only when the header's size covers it.
+     * and portal blocks; fire: the portal blocks; the exit portal of the End: the old
+     * frame a respawn clears, the podium, and the air around its pillar), each once, in
+     * the order of its last change; read it only when the header's size covers it.
      */
     SoulItems_BlockPos blocks;
     /**
      * Since 1.39. The state each of `Self::blocks` gets.
      */
     SoulItems_BlockState states;
+    /**
+     * Since 1.77. Which portal, one of `portal_kind`: `NETHER`, or
+     * `END` for the exit portal of the End. Without this field (the header's size does not
+     * cover it) it is a nether portal. `END` reaches only a plugin that asked for
+     * `soulshale.events` 1.77 or newer (`PORTAL_CREATE`).
+     */
+    uint32_t kind;
 };
 
 /**
@@ -8357,6 +8450,28 @@ struct SoulWhitelistToggleEvent {
 };
 
 /**
+ * `WHITELIST_CHANGE`. Since 1.78.
+ */
+struct SoulWhitelistChangeEvent {
+    /**
+     * Header; cancellable.
+     */
+    SoulEventHeader header;
+    /**
+     * The player.
+     */
+    SoulUuid player;
+    /**
+     * Its name, empty when unknown.
+     */
+    SoulStr name;
+    /**
+     * Whether it is added (else removed).
+     */
+    SoulBool add;
+};
+
+/**
  * `RESOURCES_RELOADED`. Since 1.30.
  */
 struct SoulReloadEvent {
@@ -8687,6 +8802,13 @@ struct SoulSuggestRequest {
      * replace the typed text; 0 = the argument's start. Other values are ignored.
      */
     uint32_t *start;
+    /**
+     * Since 1.13. The provider may set it to non-zero when it has chosen its suggestions
+     * itself: the client gets all of them. Else the server leaves out those the typed
+     * text does not match: it must be at the beginning of the suggestion or of its path
+     * (`stone` of `minecraft:stone`), or follow a `.`, `_` or `/` there.
+     */
+    uint32_t *show_all;
 };
 
 /**
@@ -10064,6 +10186,12 @@ struct SoulGoalInfo {
      * It belongs to the target selector.
      */
     SoulBool target;
+    /**
+     * Since 1.3. A Vanilla goal's number on its mob, for `take_vanilla_goal` and
+     * `add_vanilla_goal`: it keeps it when it is removed and added back; 0 for a plugin
+     * goal.
+     */
+    uint32_t number;
 };
 
 /**
@@ -14104,12 +14232,13 @@ struct SoulData {
      */
     SoulStatus (*registry_entry)(SoulPluginId plugin, SoulStr registry, SoulStr entry, SoulStrBuf *out);
     /**
-     * The tag names of a registry loaded from the data packs.
+     * The tag names of a registry in the data packs, after a reload
+     * (`RESOURCES_RELOADED`) those of the new ones.
      */
     SoulStatus (*registry_tags)(SoulPluginId plugin, SoulStr registry, const SoulListSink_Str *out);
     /**
-     * The entries of a tag of a registry (resolved); `status::NOT_FOUND` for an unknown
-     * registry or tag.
+     * The entries of a tag of a registry (resolved), after a reload those of the new data
+     * packs; `status::NOT_FOUND` for an unknown registry or tag.
      */
     SoulStatus (*tag_entries)(SoulPluginId plugin, SoulStr registry, SoulStr tag, const SoulListSink_Str *out);
     /**
@@ -14212,7 +14341,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 76
+#define SOUL_EVENTS_MINOR 78
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -14309,7 +14438,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 12
+#define SOUL_COMMANDS_MINOR 13
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -15302,7 +15431,8 @@ struct SoulServer {
     SoulStatus (*set_setting)(SoulPluginId plugin, uint32_t setting, int32_t value);
     /**
      * Since 1.13. As `Server::access_set`, but only the list changes: nobody is kicked
-     * for a ban or for not being whitelisted any more, and `WHITELIST_TOGGLE` does not fire.
+     * for a ban or for not being whitelisted any more, and neither `WHITELIST_TOGGLE` nor
+     * `WHITELIST_CHANGE` fires.
      */
     SoulStatus (*access_write)(SoulPluginId plugin, const SoulAccessEntry *entry, SoulBool add);
     /**
@@ -15684,7 +15814,7 @@ struct SoulEntities {
 /* Tier: common. */
 #define SOUL_AI_NAME "soulshale.ai"
 #define SOUL_AI_MAJOR 1
-#define SOUL_AI_MINOR 2
+#define SOUL_AI_MINOR 3
 struct SoulAi {
     uint32_t size;
     uint16_t major;
@@ -15724,8 +15854,8 @@ struct SoulAi {
      */
     SoulStatus (*remove_goal)(SoulContext *ctx, SoulUuid mob, uint64_t goal);
     /**
-     * Removes the mob's Vanilla goals (`goal_clear` bits), with its next AI tick; `goals`
-     * leaves them out from now on.
+     * Removes the mob's Vanilla goals (`goal_clear` bits); a running one stops with its
+     * next AI tick, `goals` leaves them out from now on.
      */
     SoulStatus (*clear_goals)(SoulContext *ctx, SoulUuid mob, uint32_t which);
     /**
@@ -15755,8 +15885,8 @@ struct SoulAi {
     SoulStatus (*goals)(SoulContext *ctx, SoulUuid mob, const SoulListSink_GoalInfo *out);
     /**
      * Since 1.1. Removes the mob's Vanilla goals with a key from both selectors
-     * (`MobGoals.removeGoal(mob, key)`), with its next AI tick (a running one stops then);
-     * `goals` leaves them out from now on.
+     * (`MobGoals.removeGoal(mob, key)`); a running one stops with its next AI tick, `goals`
+     * leaves them out from now on.
      * The key is the one `goals` gives; the class name in snake case without `Goal`
      * (`minecraft:hurt_by_target`) works too.
      * `status::NOT_FOUND` when it has none with that key.
@@ -15797,6 +15927,20 @@ struct SoulAi {
      * Since 1.2. `goals` of a prepared mob (`entities.prepare_mob`): its Vanilla goals.
      */
     SoulStatus (*prepared_goals)(SoulPluginId plugin, uint64_t draft, const SoulListSink_GoalInfo *out);
+    /**
+     * Since 1.3. Removes one Vanilla goal by its `GoalInfo::number`
+     * (`MobGoals.removeGoal(mob, goal)`), otherwise as `remove_vanilla_goals`; nothing
+     * happens when it is removed already. `status::NOT_FOUND` when the mob does not know
+     * the number.
+     */
+    SoulStatus (*take_vanilla_goal)(SoulContext *ctx, SoulUuid mob, uint32_t number);
+    /**
+     * Since 1.3. Adds a removed Vanilla goal back with a priority
+     * (`MobGoals.addGoal(mob, priority, goal)`): the mob runs it again, after its other
+     * Vanilla goals of that priority, also once the plugin is gone. A goal the mob has keeps
+     * its priority. `status::NOT_FOUND` when the mob does not know the number.
+     */
+    SoulStatus (*add_vanilla_goal)(SoulContext *ctx, SoulUuid mob, uint32_t number, int32_t priority);
 };
 
 /**
@@ -15835,9 +15979,11 @@ struct SoulWorlds {
      */
     SoulStatus (*open)(SoulContext *ctx, const SoulWorldCreate *spec, SoulWorldHandle *out);
     /**
-     * Unloads an extra world in the next global phase, its chunks saved when `save` is
-     * non-zero. `status::DENIED` for the default world's dimensions,
-     * `status::INVALID_ARGUMENT` while players are in it.
+     * Unloads an extra world in the next global phase. With `save` non-zero its changes are
+     * written first while the server ticks on, and it unloads some ticks later: until its event
+     * `WORLD_UNLOAD` it stays loaded, and what changes in it is saved too. To open it again or
+     * to use its files, wait until `find` no longer knows it. `status::DENIED` for the
+     * default world's dimensions, `status::INVALID_ARGUMENT` while players are in it.
      */
     SoulStatus (*unload)(SoulPluginId plugin, SoulWorldHandle world, SoulBool save);
     /**
@@ -16105,10 +16251,12 @@ struct SoulWorlds {
      */
     SoulStatus (*play_sound)(SoulPluginId plugin, SoulWorldHandle world, const SoulSoundSpec *sound, const SoulBroadcast *to);
     /**
-     * Since 1.18. Plans a seeded feature on a generator's 3 by 3 chunk area, without
-     * touching the live world. `min` is the lowest block corner. `states` contains the
-     * numeric block states in generator order (X fastest, then Z, then Y). Returns
-     * each position once with its final state, or no blocks if placement failed.
+     * Since 1.18. Plans a feature with `feature_flag::SEEDED` on a generator's 3 by 3
+     * chunk area, without touching the live world (`feature_flag::CAPTURE` changes
+     * nothing here; servers up to 0.1.0-beta.39 require it). `min` is the lowest block
+     * corner. `states` contains the numeric block states in generator order (X fastest,
+     * then Z, then Y). Returns each position once with its final state, or no blocks if
+     * placement failed.
      * The feature's `origin` must lie in the middle chunk of the area; outside it, or for
      * an invalid area, the call answers `status::INVALID_ARGUMENT`. Beyond the area the
      * feature finds air and sets nothing. `status::NOT_FOUND` for another feature than
@@ -18929,6 +19077,7 @@ struct SoulInterop {
 #define SOUL_EVENT_VEHICLE_UPDATE 1031u
 #define SOUL_EVENT_VEHICLE_BLOCK_COLLISION 1032u
 #define SOUL_EVENT_VEHICLE_ENTITY_COLLISION 1033u
+#define SOUL_EVENT_VEHICLE_STEER 1034u
 #define SOUL_EVENT_BLOCK_BREAK 1281u
 #define SOUL_EVENT_BLOCK_PLACE 1282u
 #define SOUL_EVENT_BLOCK_DROP 1283u
@@ -19065,6 +19214,7 @@ struct SoulInterop {
 #define SOUL_EVENT_PLAYER_PICK_BLOCK 318u
 #define SOUL_EVENT_PLAYER_PICK_ENTITY 319u
 #define SOUL_EVENT_PLAYER_PICKUP_ATTEMPT 328u
+#define SOUL_EVENT_PLAYERS_CARRIED 329u
 #define SOUL_EVENT_ENTITIES_LOAD 1816u
 #define SOUL_EVENT_ENTITIES_UNLOAD 1817u
 #define SOUL_EVENT_SERVER_LIST_PING 2566u
@@ -19077,6 +19227,7 @@ struct SoulInterop {
 #define SOUL_EVENT_PLUGIN_API_REMOVED 2573u
 #define SOUL_EVENT_HANDLERS_CHANGED 2574u
 #define SOUL_EVENT_WHITELIST_TOGGLE 2575u
+#define SOUL_EVENT_WHITELIST_CHANGE 2576u
 #define SOUL_EVENT_FIRST_CUSTOM 65536u
 
 /**
@@ -19106,6 +19257,7 @@ struct SoulInterop {
 #define SOUL_KICK_CAUSE_IDLING 6u
 #define SOUL_KICK_CAUSE_FLYING 7u
 #define SOUL_KICK_CAUSE_SPAM 8u
+#define SOUL_KICK_CAUSE_FLYING_VEHICLE 9u
 
 /**
  * What a player does with an item frame (`ItemFrameChangeEvent::action`). Since 1.30.

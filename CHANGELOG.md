@@ -18,6 +18,11 @@ version shows its section.
 - **Chests, signs and other such blocks always work, also when a world generator or an editor wrote
   only the block.** Before, such a chest could not be opened and such a sign held no text. In chunks
   saved that way they work as soon as the chunk loads. Vanilla does the same on the first click.
+- **Many worlds no longer freeze the server.** When a plugin creates hundreds of worlds in a row,
+  only a few are prepared at a time. Worlds without players, loaded chunks and waiting work cost
+  almost no computing time.
+- **Unloading a world with a save no longer saves all other worlds too.** When a plugin asks for it
+  with `unload(true)`, the world is written while the server ticks on and is gone some ticks later.
 - When you change the generator of an extra world, `/soulshale config` and
   `/soulshale reload config` say that it applies when the world is loaded the next time. Before,
   they asked for a restart or answered "Nothing changed".
@@ -27,6 +32,10 @@ version shows its section.
 - **Plugins can read blocks, entities and players in every event of a world.** Before, reads failed
   in some events, for example when an animal was tamed, a boat or minecart was pushed, or a player
   was changing worlds or used a chest in another world.
+- **Plugins see players who ride, and can stop them.** Region plugins can refuse each step of a horse,
+  boat, camel, pig, strider or happy ghast a player steers (`VEHICLE_STEER`): it stays where it is and
+  its rider with it. All players their vehicles carried in a tick, minecarts included, come in one list
+  (`PLAYERS_CARRIED`; `soulshale.events` 1.78). More in [Riders](docs/plugins-events.md#riders).
 - **Plugins see and change the push of an explosion and of a mace's smash.** Each entity that is
   pushed asks `KNOCKBACK` first, with what exploded and who caused it: cancel it, or change the push.
 - **Plugins learn who lit an explosion.** Primed TNT, projectiles and sulfur cubes with TNT inside
@@ -38,6 +47,10 @@ version shows its section.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
   and breaking a cushion, each item a copper golem moves, honeycomb from a dispenser, and TNT hit by
   a burning arrow without a shooter. Turtles, frogs and sniffers that mate fire the breed event.
+- **Plugins can give a mob back a Vanilla goal they took away.** `add_vanilla_goal` (`soulshale.ai`
+  1.3) adds a removed goal back with a new priority, and `take_vanilla_goal` removes exactly one.
+- **Plugins learn who is put on the whitelist or taken off**, and may refuse it:
+  `WHITELIST_CHANGE` (`soulshale.events` 1.78). A kick for floating in a vehicle has its own cause.
 - **Hoppers cost less while a plugin watches item movements**, as most protection plugins do. A
   hopper with nothing to move rests although a plugin listens, and the event no longer turns the
   item into text and back. A move that finds no room is asked about once per transfer cooldown (8
@@ -50,6 +63,11 @@ version shows its section.
   Before, the player ate for free. `clearActiveItem` in `PlayerItemConsumeEvent` now stops the use,
   so nothing is eaten. Native plugins use `change_slot` (plugin ABI `soulshale.inventories` 1.15,
   for Java plugins with the next Open Bukkit Layer).
+- **Plugins can keep the exit portal of the End away.** `PORTAL_CREATE` now also asks before the
+  dragon fight places it: when the End is first entered, when the dragon dies, and when its respawn
+  starts or is broken off. The new field `kind` tells it from a nether portal. Only plugins built
+  for `soulshale.events` 1.77 or newer are asked, so one that refuses nether portals does not take
+  the way out of the End away by mistake.
 - TNT that another explosion would light stays where it is when a plugin cancels its event. Before,
   the block was gone without an explosion.
 - Plugin events name more: the stem of a melon or pumpkin that grows, the player who used a spawn
@@ -233,6 +251,17 @@ version shows its section.
   each time can remove its own with `removeModifier` before it adds it.
 - Java plugins can add attribute modifiers to a mob before it spawns (`World.spawn` with a function,
   `createEntity`), for example more health. Before, that failed (with the next Open Bukkit Layer).
+- **Plugins see the tags of the data packs as they are after `/reload`** (`registry_tags`,
+  `tag_entries`), already when `RESOURCES_RELOADED` fires. Before, they kept the tags of the server's
+  start until a restart.
+- **Suggestions of plugins with a namespace are shown.** `minecraft:stone` appears for the typed
+  `stone`; before, the server left it out. A plugin that chooses its suggestions itself can have all of
+  them shown (`show_all` in the Rust SDK, plugin ABI `soulshale.commands` 1.13). More in
+  [Suggestions](docs/plugins-commands.md#suggestions).
+- Plugins can turn and mirror block states (`BlockState::transformed`, `transform_states`). Before, the
+  call always answered `UNSUPPORTED`.
+- World generators can plan a tree on blocks that are in no world yet (`Feature::plan`) also with the
+  Rust SDK 2.0.0. Before, the server refused the call. The Rust SDK 2.0.1 also works with older servers.
 
 ### Fixes
 
@@ -251,7 +280,8 @@ version shows its section.
   TNT, falling sand, a destroyed minecart) are no longer lost.
 - Cushions next to another block on their south or east side fall when the block below them goes, also
   at negative coordinates, and they can be placed directly west or north of the zero line.
-
+- Explorer maps use the tags of the data packs after `/reload` to find their structure. Before, they
+  kept those of the server's start.
 - Animals no longer turn their head to the player that rides them, as in Vanilla.
 - One in twenty baby rabbits gets the colour of its biome, such as white in the snow or gold in the
   desert. Before, it always got a colour of the plains.
@@ -419,6 +449,44 @@ The complete list follows.
 
 ### Plugins
 
+- **Plugins see and change the push of an explosion and of a mace's smash.** Each entity that is
+  pushed asks `KNOCKBACK` first, with what exploded and who caused it: cancel it, or change the push.
+- **Plugins learn who lit an explosion.** Primed TNT, projectiles and sulfur cubes with TNT inside
+  have the entity property `OWNER` (`soulshale.entities` 1.33). The event of TNT that is lit names
+  what exploded or the projectile that hit it, also for TNT in a sulfur cube, and the event of a lit
+  creeper names the player. A transformation by lightning names the bolt and who threw the trident
+  (`soulshale.events` 1.75).
+- **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
+  and breaking a cushion, each item a copper golem moves, honeycomb from a dispenser, and TNT hit by
+  a burning arrow without a shooter. Turtles, frogs and sniffers that mate fire the breed event.
+- Plugin events name more: the stem of a melon or pumpkin that grows, the player who used a spawn
+  egg, the conduit behind its effect, the burning entity that empties a cauldron, and the
+  block that is there after a fire or after leaves decay. A placed painting, item frame, boat or
+  armor stand is no longer found by searches while its event still runs.
+- **Chunk generators of plugins:**
+  - The biomes of a generator's biome step are kept when the plugin also writes the terrain, with
+    Vanilla's uneven borders. This also holds for Java plugins with a `BiomeProvider`.
+  - A generator can say which chunks its populate step has something to do for (`.populates()`,
+    plugin ABI `soulshale.slots` 1.16). The other chunks then cost nothing: before, an empty
+    populate step took most of the time of a simple chunk.
+  - Changing biomes in the terrain steps, or with `write_chunk`, is much faster.
+  - `write_chunk` works in a `ChunkLoad` handler.
+- **Plugins that listen to joining, leaving or clicks slow the server down less.** Before, one such
+  plugin (and always the Open Bukkit Layer) made one thread handle the input of all players of all
+  worlds in every tick. Now that happens only in ticks where somebody joins, leaves, clicks or does
+  something else a plugin listens to. Players who only walk are handled by their world's own
+  thread, at the same time as the other worlds. The order of the events stays the same.
+- **Java plugins that change server settings no longer kick players.** With `enforce-whitelist = true`,
+  `Server.setWhitelist(true)`, `setWhitelistEnforced`, `reloadWhitelist`, taking a player off the
+  whitelist and the ban lists only change the setting or the list, as on Paper; the commands kick as
+  before. `setDefaultGameMode` no longer changes players online with `force-gamemode`, and
+  `setMaxPlayers` and `setWhitelistEnforced` are kept after a restart. For native plugins:
+  `set_setting`, `access_write` and `reload_whitelist` (plugin ABI `soulshale.server` 1.13).
+- **Plugins hear when the whitelist is switched** (`WhitelistToggleEvent`; native:
+  `event::WhitelistToggle`), and they can keep a player whom `/whitelist`, `/ban` or `/ban-ip` kicks
+  (`PlayerKickEvent`). In that event a plugin can now read the player and its world also when a
+  command kicks, and it names the cause of the server's own kicks
+  (`soulshale.events` 1.74).
 - **Console commands that plugins run in a player's event work, and at once.** `/give`, `/clear`,
   `/tp`, `/effect`, `/xp`, `/item`, `/gamemode` and all other server commands a plugin runs from a
   menu click, an interaction, a block break or another event of a player
@@ -568,6 +636,13 @@ The complete list follows.
   goals. Before, every call that gives an answer failed with `the context does not own the subject`,
   so `/shop` of the example `shop-menu` never opened its menu. When a call is still refused, the
   console names the plugin, the command and the reason.
+- Breaking a block as the player, the actions of the dragon fight and `restore_saved` work in a
+  plugin's command too. `restore_saved` answers `DENIED` there while the player's items are not saved
+  as they are now: keep the stack and make the call again after the save the server then does.
+- The Rust SDK has the calls of `soulshale.menu_storage` as `raw::menu_storage`, among them
+  `restore_saved`.
+- `restore_saved` gives a dead player nothing and answers that there is no room. Before, the player
+  lost the returned stack at the respawn.
 - An item on the cursor of a dead player drops when a plugin opens or closes a menu for that player.
   Before, it went into the inventory of the dead body and was lost.
 - Player NPCs take goals (`add_goal`), as the example `npc` does. Before, they were refused.

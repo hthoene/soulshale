@@ -15,6 +15,7 @@ use crate::{Inner, PluginHost};
 
 pub(crate) mod bus;
 mod chat;
+mod exit_portal;
 pub(crate) mod failure;
 mod game;
 #[cfg(test)]
@@ -417,6 +418,31 @@ impl PluginHost {
                     ev::PlayersMovedEvent {
                         world: conv.world(index),
                         moves: abi::Items::new(&records),
+                    }
+                );
+            },
+        );
+    }
+
+    /// The players of a world whose vehicles carried them this tick (`PLAYERS_CARRIED`).
+    pub fn players_carried(&self, world: &mut dyn crate::api::World, moves: &[ev::CarriedMove]) {
+        let kind = event::PLAYERS_CARRIED;
+        if moves.is_empty() || !self.wants(kind) {
+            return;
+        }
+        let index = world.handle().index;
+        self.inner.fire_kind(
+            kind,
+            Some(world),
+            false,
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    kind,
+                    ev::PlayersCarriedEvent {
+                        world: conv.world(index),
+                        moves: abi::Items::new(moves),
                     }
                 );
             },

@@ -24,6 +24,7 @@ pub(crate) use route::{on_owner, on_owner_or_queue};
 pub mod advancements;
 pub mod ai;
 mod at_load;
+pub use at_load::AT_LOAD;
 pub mod audio;
 pub mod bedrock;
 pub mod blocks;

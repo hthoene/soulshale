@@ -565,9 +565,11 @@ interface! {
         /// once. Its `WORLD_LOAD` follows in the next global phase. Elsewhere (a world's
         /// callback) it is `create`.
         fn open(ctx: Ctx, spec: In<WorldCreate>) -> WorldHandle [host];
-        /// Unloads an extra world in the next global phase, its chunks saved when `save` is
-        /// non-zero. [`status::DENIED`] for the default world's dimensions,
-        /// [`status::INVALID_ARGUMENT`] while players are in it.
+        /// Unloads an extra world in the next global phase. With `save` non-zero its changes are
+        /// written first while the server ticks on, and it unloads some ticks later: until its event
+        /// `WORLD_UNLOAD` it stays loaded, and what changes in it is saved too. To open it again or
+        /// to use its files, wait until `find` no longer knows it. [`status::DENIED`] for the
+        /// default world's dimensions, [`status::INVALID_ARGUMENT`] while players are in it.
         fn unload(plugin: PluginId, world: WorldHandle, save: Bool) [global];
         /// The time of day in ticks (`/time query daytime` without the modulo).
         fn time(plugin: PluginId, world: WorldHandle) -> i64 [global];
@@ -739,10 +741,12 @@ interface! {
         /// any thread (Bukkit's `World.playSound`), placed as `players.positions` publishes
         /// them.
         fn play_sound(plugin: PluginId, world: WorldHandle, sound: In<SoundSpec>, to: In<Broadcast>) [global];
-        /// Since 1.18. Plans a seeded feature on a generator's 3 by 3 chunk area, without
-        /// touching the live world. `min` is the lowest block corner. `states` contains the
-        /// numeric block states in generator order (X fastest, then Z, then Y). Returns
-        /// each position once with its final state, or no blocks if placement failed.
+        /// Since 1.18. Plans a feature with [`feature_flag::SEEDED`] on a generator's 3 by 3
+        /// chunk area, without touching the live world ([`feature_flag::CAPTURE`] changes
+        /// nothing here; servers up to 0.1.0-beta.39 require it). `min` is the lowest block
+        /// corner. `states` contains the numeric block states in generator order (X fastest,
+        /// then Z, then Y). Returns each position once with its final state, or no blocks if
+        /// placement failed.
         /// The feature's `origin` must lie in the middle chunk of the area; outside it, or for
         /// an invalid area, the call answers [`status::INVALID_ARGUMENT`]. Beyond the area the
         /// feature finds air and sets nothing. [`status::NOT_FOUND`] for another feature than

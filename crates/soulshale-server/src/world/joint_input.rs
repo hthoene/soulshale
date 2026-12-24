@@ -198,7 +198,9 @@ fn sources(kind: u32) -> InputClass {
         | event::WORLD_UNLOAD
         | event::PLUGIN_ENABLE
         | event::PLUGIN_DISABLE
-        | event::RESOURCES_RELOADED => 0,
+        | event::RESOURCES_RELOADED
+        | event::PLAYERS_CARRIED => 0,
+        event::VEHICLE_STEER => input_class::VEHICLE,
         event::PLAYER_TOGGLE_SNEAK | event::PLAYER_INPUT => input_class::KEYS,
         event::PLAYER_TOGGLE_SPRINT => input_class::SPRINT,
         event::PLAYER_TOGGLE_FLIGHT => input_class::FLY,

@@ -357,7 +357,7 @@ impl CommandFrame for Frame {
             let input = builder.input().to_owned();
             let args = soulshale_command_exec::dispatch::plugin_args(None, source, args, &input)
                 .unwrap_or_default();
-            let (start, list) = self.global.plugin.plugins.suggest_with_rotation(
+            let suggested = self.global.plugin.plugins.suggest_with_rotation(
                 provider,
                 &source.plugin_sender(),
                 &args,
@@ -365,8 +365,14 @@ impl CommandFrame for Frame {
                 Some(source.rot),
             );
             // `createOffset`: the provider's suggestions replace from where it said they begin.
-            let mut from = builder.offset(builder.start().saturating_add(start));
-            from.suggest_matching(list.iter().map(String::as_str));
+            let mut from = builder.offset(builder.start().saturating_add(suggested.start));
+            if suggested.show_all {
+                for text in suggested.list {
+                    from.suggest(text);
+                }
+            } else {
+                from.suggest_values_or_ids(suggested.list.iter().map(String::as_str));
+            }
             builder.add(from);
             return true;
         }

@@ -48,6 +48,8 @@ struct Dimension {
     /// Whether its built-in generator is the flat one, once it was built.
     flat: AtomicBool,
     loaded: AtomicBool,
+    /// Whether its changes are being written before it unloads.
+    closing: AtomicBool,
     /// How often the world was unloaded (plugins' world handles).
     generation: AtomicU32,
     /// Its view and simulation distance (`World.getViewDistance`): the configured ones or
@@ -229,6 +231,7 @@ impl Dimensions {
             uid: Mutex::new(0),
             flat: AtomicBool::new(false),
             loaded: AtomicBool::new(folder.is_none()),
+            closing: AtomicBool::new(false),
             generation: AtomicU32::new(0),
             view_distance: AtomicU8::new(0),
             simulation_distance: AtomicU8::new(0),
@@ -247,9 +250,24 @@ impl Dimensions {
             && d.loaded.swap(loaded, Ordering::AcqRel)
             && !loaded
         {
+            d.closing.store(false, Ordering::Release);
             d.generation.fetch_add(1, Ordering::AcqRel);
             *d.players.at.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
+    }
+
+    /// Marks a loaded world whose changes are written before it unloads; unloading it, or
+    /// `false` when it stays after all, ends that.
+    pub fn set_closing(&self, world: WorldId, closing: bool) {
+        if let Some(d) = self.get(world) {
+            d.closing.store(closing, Ordering::Release);
+        }
+    }
+
+    /// Whether the loaded world `world` unloads once its changes are written.
+    pub fn is_closing(&self, world: WorldId) -> bool {
+        self.get(world)
+            .is_some_and(|d| d.closing.load(Ordering::Acquire))
     }
 
     /// Whether world `world` publishes its players for [`Dimensions::players`].

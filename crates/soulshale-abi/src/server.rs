@@ -264,7 +264,8 @@ interface! {
         /// setting or a value it cannot have.
         fn set_setting(plugin: PluginId, setting: u32, value: i32) [global];
         /// Since 1.13. As [`Server::access_set`], but only the list changes: nobody is kicked
-        /// for a ban or for not being whitelisted any more, and `WHITELIST_TOGGLE` does not fire.
+        /// for a ban or for not being whitelisted any more, and neither `WHITELIST_TOGGLE` nor
+        /// `WHITELIST_CHANGE` fires.
         fn access_write(plugin: PluginId, entry: In<AccessEntry>, add: Bool) [global];
         /// Since 1.13. Reads `whitelist.json` again. Unlike `/whitelist reload` it kicks nobody,
         /// tells no operator and leaves `ops.json` alone.

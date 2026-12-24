@@ -72,6 +72,8 @@ impl BlockAccess for WorldBlocks<'_> {
 
 /// The survival state of one world.
 pub(crate) struct WorldSurvival {
+    /// The world it belongs to.
+    pub(crate) world: crate::world::WorldId,
     pub(crate) weather: LevelWeather,
     /// `canHaveWeather` ([`crate::dimensions::Dimensions::can_have_weather`]).
     can_have_weather: bool,
@@ -342,7 +344,7 @@ impl WorldSurvival {
     }
 
     pub(crate) fn new(
-        dimension: &str,
+        (world, dimension): (crate::world::WorldId, &str),
         (can_have_weather, moves_weather): (bool, bool),
         values: &WorldValues,
         (min_y, _height): (i32, u32),
@@ -352,6 +354,7 @@ impl WorldSurvival {
     ) -> WorldSurvival {
         let overworld = dimension == names::dimension::OVERWORLD;
         WorldSurvival {
+            world,
             weather: if can_have_weather {
                 LevelWeather::prepare(&values.weather())
             } else {
@@ -469,6 +472,11 @@ impl WorldSurvival {
                 .game_time
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
+    }
+
+    /// Whether this world's tick moves its weather (of its own, or shared).
+    pub(crate) fn moves_its_weather(&self) -> bool {
+        self.can_have_weather && self.moves_weather
     }
 
     /// The survival `Env` over this world's state; `random` is the level random

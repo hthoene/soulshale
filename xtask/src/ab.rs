@@ -35,6 +35,7 @@ use serde_json::Value;
 use crate::Result;
 use crate::devenv::ab_hosts;
 use crate::loadtest::{self, Lock, command_output, git};
+use crate::run_dirs;
 
 /// The default number of rounds: A B, then B A. Also the least a pair runs with `--until`.
 const ROUNDS: usize = 2;
@@ -125,9 +126,8 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
             micro::ROUNDS
         });
     }
-    let out_dir = root.join("target/ab").join(command_output(
-        Command::new("date").args(["-u", "+%Y%m%dT%H%M%SZ"]),
-    )?);
+    let stamp = command_output(Command::new("date").args(["-u", "+%Y%m%dT%H%M%SZ"]))?;
+    let out_dir = run_dirs::fresh(&root.join("target/ab"), &stamp)?;
     let [ra, rb] = o.rules.clone();
     // Pre-generation compares the published build (release, its allocator), like the
     // measurements it continues; a load test, whose RAM depends on the allocator, the quick
@@ -184,6 +184,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         xtask,
         pregen: pregen.zip(driver),
         micro,
+        results: out_dir.join("runs"),
     };
     let first = std::env::var(RELEASE_CHECK).is_ok_and(|v| v == "1");
     let owner = format!(
@@ -235,9 +236,9 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     println!("{md}\nwrote {}", out_dir.join("summary.md").display());
     if metric_names(kind, &runs).is_empty() {
         return Err(format!(
-            "ab: no run produced a result (loadtest, bench: none of them wrote a new result \
-             directory under {}): the summary has no values",
-            results_dir(root, kind).display()
+            "ab: no run produced a result (loadtest, bench: none of them wrote a result \
+             under {}): the summary has no values",
+            pair.results.display()
         ));
     }
     if after["cpu_model"] == hw["cpu_model"] {
@@ -261,6 +262,8 @@ struct Pair<'a> {
     pregen: Option<(pregen::Args, PathBuf)>,
     /// `micro`: the bench, filter and rounds.
     micro: Option<micro::Args>,
+    /// Where the result directory of every `loadtest` or `bench` run of this pair is made.
+    results: PathBuf,
 }
 
 /// A pair measured to its end on one machine.
@@ -692,6 +695,8 @@ fn side(
         Target::Micro(m) => (m.dir(&commit), "bench"),
     };
     let binary = root.join("target/ab/bin").join(dir).join(file);
+    // Another pair may be building in the worktree, or still writing this very binary.
+    let _worktree = run_dirs::lock_worktrees(&root.join("target/ab"))?;
     if !binary.is_file() && !kept(root, &commit, &binary, target) {
         build(root, &commit, &binary, target)?;
     }
@@ -836,12 +841,6 @@ fn set_executable(file: &Path) -> Result<bool> {
     Ok(true)
 }
 
-/// Where the inner command writes its result directories: `loadtest` and `bench` write under
-/// `<root>/target`, whatever `CARGO_TARGET_DIR` says.
-fn results_dir(root: &Path, kind: &str) -> PathBuf {
-    root.join("target").join(kind)
-}
-
 /// Runs the inner command once with the side's binary as the Soulshale server, under the lock
 /// `ab` holds, and returns its result (`soulshale.json` of a load test, `results.json` of a
 /// suite).
@@ -862,12 +861,13 @@ fn measure(root: &Path, host: &str, pair: &Pair, side: &Side) -> Result<Value> {
     if let Some(args) = &pair.micro {
         return micro::measure(host, args, side.label);
     }
-    let results = results_dir(root, kind);
-    let before = newest(&results);
+    // Named to the command, never searched for: other runs in this checkout write results too.
+    let results = run_dirs::fresh(&pair.results, side.label)?;
     let mut cmd = Command::new(&pair.xtask);
     cmd.current_dir(root)
         .env("SOULSHALE_BENCH_HOST", host)
         .env(loadtest::LOCK_HELD, host)
+        .env(run_dirs::RESULT_DIR, &results)
         .args(inner);
     if !inner.contains(&"--limits") {
         cmd.args(["--limits", LIMITS]);
@@ -909,14 +909,7 @@ fn measure(root: &Path, host: &str, pair: &Pair, side: &Side) -> Result<Value> {
     } else {
         "results.json"
     };
-    let Some(dir) = newest(&results).filter(|d| Some(d) != before.as_ref()) else {
-        println!(
-            "   no result: no new result directory in {}",
-            results.display()
-        );
-        return Ok(Value::Null);
-    };
-    match crate::read_json(&dir.join(name)) {
+    match crate::read_json(&results.join(name)) {
         Ok(v) => Ok(v),
         Err(e) => {
             println!("   no result: {e}");
@@ -976,15 +969,6 @@ impl Drop for RunDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
-}
-
-/// The newest result directory (they are named by UTC time).
-fn newest(dir: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(dir)
-        .ok()?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.is_dir())
-        .max()
 }
 
 fn machine_line(host: &str, hw: &Value) -> String {

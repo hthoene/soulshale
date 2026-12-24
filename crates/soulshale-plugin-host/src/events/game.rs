@@ -1,6 +1,8 @@
 //! The events of the generic hook kinds: one Rust record ([`GameEvent`]) the server fills per
 //! kind, fired as the typed record of the kind.
 
+use soulshale_abi::events::{event, portal_kind};
+
 use super::bus;
 use super::{NewText, TextSlot};
 use crate::api::events::convert::Conv;
@@ -130,9 +132,13 @@ impl PluginHost {
 
     fn fire_game(&self, scope: bus::Scope<'_>, event: &mut GameEvent<'_>) -> bool {
         let kind = event.kind;
-        let Some(list) = bus::Slot::of(kind).and_then(|slot| self.inner.events.list(slot)) else {
+        let Some(mut list) = bus::Slot::of(kind).and_then(|slot| self.inner.events.list(slot))
+        else {
             return false;
         };
+        if kind == event::PORTAL_CREATE && event.cause == portal_kind::END {
+            list = super::exit_portal::hearing(&list);
+        }
         let cancelled = event.cancelled;
         let mut text = TextSlot::new();
         let cancelled = self.inner.fire_list(

@@ -253,6 +253,9 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    server thread, or each on its own thread at the same time
    (`performance.tick.parallel-dimensions`). What a world asks of another world is collected
    and runs after the phase, in world order.
+   A world at rest (`world/rest.rs`: nobody in it, nothing loaded, nothing waiting) only moves
+   its clocks, on the server thread, and takes a whole tick every 20 ticks. New work that a world
+   without players and chunks must do each tick belongs in `at_rest`.
    **Joint input** (`server/input.rs`, `server/joint_input.rs`, run in step 3): when plugins
    listen to the events of player input, the server thread runs every world's network in
    (stage 1 below) with all worlds lent at once (`LentWorlds`), world by world, before the
@@ -335,6 +338,10 @@ On a machine with fewer than two cores, background work and disk writers run bet
    older versions and Bedrock clients get it through their translation layer.
 4. Changed chunks are saved in save rounds after the world tick and on unload, and written by
    the disk I/O threads.
+5. A plugin's `unload` with a save writes the world ahead (`Server::unload_world_later`): its
+   changes are captured and written while the server ticks on, one world after the other, then a
+   later global phase fires `WORLD_UNLOAD`, saves what changed since and detaches the world. A
+   stop or a crash in between finds a loaded world with an ordinary save under way.
 
 ## Extension points
 

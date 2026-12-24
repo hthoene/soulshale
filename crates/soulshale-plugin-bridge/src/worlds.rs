@@ -154,9 +154,9 @@ impl WorldsGlobal for Services {
         out: &mut dyn FnMut(&FeatureBlock),
     ) -> Result<()> {
         if (spec.size as usize) < size_of::<FeatureSpec>()
-            || spec.flags != feature_flag::SEEDED | feature_flag::CAPTURE
+            || spec.flags | feature_flag::CAPTURE != feature_flag::SEEDED | feature_flag::CAPTURE
         {
-            return Err(Error::invalid("expected a seeded feature capture"));
+            return Err(Error::invalid("expected a feature with a seed"));
         }
         let name = crate::field_str(spec, spec.feature)?;
         let global = global(self)?;
@@ -692,7 +692,7 @@ impl WorldsRead for PluginWorld<'_> {
     }
 
     fn dragon_fight(&self, _world: WorldHandle) -> Result<DragonFightInfo> {
-        world_extras::dragon_fight(self)
+        world_extras::dragon_fight(self.0.level())
     }
 
     fn locate_biome(&self, _world: WorldHandle, search: &BiomeSearch) -> Result<BiomeHit> {
@@ -798,7 +798,7 @@ impl WorldsRead for LevelView<'_> {
     }
 
     fn dragon_fight(&self, _world: WorldHandle) -> Result<DragonFightInfo> {
-        Err(Error::wrong_owner())
+        world_extras::dragon_fight(ReadWorld::level(self)?)
     }
 
     /// The registry tags are kept beside the level, which a view while the world ticks does

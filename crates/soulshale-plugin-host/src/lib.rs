@@ -69,7 +69,7 @@ pub use timing::PluginTime;
 use crate::lockcheck::{CheckedMutex, CheckedRwLock};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, Weak};
 
 use soulshale_abi::{self as abi, Status, status};
@@ -77,7 +77,9 @@ use soulshale_abi::{self as abi, Status, status};
 pub use api::fakeplayers::FakePlayer;
 pub use blocks::{BlockBox, SetMode};
 pub use click::CLICK_CALLBACK_PREFIX;
-pub use commands::{Arg, ArgValue, CommandNode, CommandTree, SUGGEST_PREFIX, Sender, TypedArg};
+pub use commands::{
+    Arg, ArgValue, CommandNode, CommandTree, SUGGEST_PREFIX, Sender, Suggested, TypedArg,
+};
 pub use density::PluginDensity;
 pub use entity_views::EntityView;
 pub use events::{
@@ -285,6 +287,9 @@ pub(crate) struct Plugin {
     pub(crate) keeps_awake: AtomicBool,
     /// The keys a child plugin made ([`quota::key`]).
     pub(crate) new_keys: AtomicU32,
+    /// The newest minor version of `soulshale.events` it asked for (0 for none): what its
+    /// handlers know ([`events::bus::Subscriber::knows`]).
+    pub(crate) events_minor: AtomicU16,
 }
 
 impl std::fmt::Debug for Plugin {
@@ -330,6 +335,7 @@ impl Plugin {
             refusals: commands::Refusals::default(),
             keeps_awake: AtomicBool::new(false),
             new_keys: AtomicU32::new(0),
+            events_minor: AtomicU16::new(0),
             manifest,
         }
     }
@@ -1405,6 +1411,11 @@ impl PluginHost {
     /// Runs the tasks due on a world (call once per world tick, with the world borrowed).
     pub fn run_world_tasks(&self, world: &mut dyn crate::api::World, tick: u64) {
         self.inner.tasks.run_world(&self.inner, world, tick);
+    }
+
+    /// Whether tasks wait for world `world`, due or not.
+    pub fn has_world_tasks(&self, world: u32) -> bool {
+        self.inner.tasks.waits_for_world(world)
     }
 
     /// Runs the callbacks of the chunk requests that ended in `world`.

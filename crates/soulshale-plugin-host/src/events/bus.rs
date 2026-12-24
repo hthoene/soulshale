@@ -42,6 +42,11 @@ pub(crate) struct Subscriber {
     pub(crate) flags: u32,
     pub(crate) callback: ev::EventFn,
     pub(crate) user: Arc<UserData>,
+    /// The minor version of `soulshale.events` its plugin had asked for: what it can know.
+    pub(crate) knows: u16,
+    /// Whether the event goes on when the handler fails, though its kind is cancelled then
+    /// (only in the lists of [`super::exit_portal::hearing`]).
+    pub(crate) spares: bool,
     /// The handler's id for `events.unsubscribe`.
     pub(crate) id: u64,
     /// Whether the handler makes its kind wanted (`events.set_armed`); shared by the snapshots.
@@ -325,6 +330,8 @@ impl Events {
                     spec.drop,
                     "dropping an event handler's data",
                 )),
+                knows: plugin.events_minor.load(Ordering::Acquire),
+                spares: false,
                 id,
                 armed: Arc::new(AtomicBool::new(
                     spec.flags & ev::subscribe_flag::RESTED == 0,
@@ -724,7 +731,7 @@ fn call_handler(
         // Monitors observe the outcome; they cannot change it.
         Some(cancelled)
     } else {
-        plugin.fails_closed(result, kind).then_some(1)
+        (!subscriber.spares && plugin.fails_closed(result, kind)).then_some(1)
     };
     if let Some(cancelled) = outcome {
         // SAFETY: as above.
@@ -1034,6 +1041,8 @@ mod tests {
                     flags: 0,
                     callback: run,
                     user: std::sync::Arc::new(crate::user::UserData::none()),
+                    knows: 0,
+                    spares: false,
                     id,
                     armed: std::sync::Arc::new(armed.into()),
                 },

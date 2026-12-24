@@ -12,7 +12,6 @@ use soulshale_game::hooks::LentPlay;
 use soulshale_game::hooks::{DamageWorld, HookWorld, Stand};
 use soulshale_game::level::Level;
 use soulshale_game::player::Connection;
-#[cfg(doc)]
 use soulshale_plugin_host::api::write_behind::WriteBehind;
 use soulshale_plugin_host::api::{Owned, Subject, World};
 use soulshale_server_state::WorldId;
@@ -25,6 +24,9 @@ struct CommandLevel<'a> {
     id: WorldId,
     dimension: String,
     frame: &'a dyn PluginFrame,
+    /// The waiting writes a command's calls keep their place behind ([`PluginLevel::in_order`]);
+    /// `None` in an event, where [`LevelView::on_standing`] looks at them itself.
+    behind: Option<&'a WriteBehind>,
 }
 
 impl LevelPorts for CommandLevel<'_> {
@@ -64,6 +66,15 @@ impl PluginLevel for CommandLevel<'_> {
 
     fn ports_mut(&mut self) -> Result<&mut dyn PluginPorts, Status> {
         Err(status::WRONG_OWNER)
+    }
+
+    fn in_order(&self, player: Option<u128>) -> Result<(), Status> {
+        let subject = player.map_or(Subject::Any, |p| Subject::Entity(Uuid::from_u128(p)));
+        let waits = self.behind.is_some_and(|b| b.precedes(&subject));
+        if waits || (player.is_some() && crate::owners::player_out(&self.level.entities)) {
+            return Err(status::WRONG_OWNER);
+        }
+        Ok(())
     }
 }
 
@@ -147,6 +158,7 @@ impl LevelView<'_> {
                 id,
                 dimension: parts.world.dimensions.name_or_overworld(id).to_owned(),
                 frame: &*frame,
+                behind: None,
             };
             let mut world = PluginWorld(&mut level, &*frame);
             world.apply_waiting();
@@ -194,6 +206,7 @@ impl LevelView<'_> {
             id,
             dimension: dimensions.name_or_overworld(id).to_owned(),
             frame,
+            behind: self.behind,
         };
         f(&mut PluginWorld(&mut level, frame));
         true

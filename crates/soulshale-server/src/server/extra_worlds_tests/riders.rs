@@ -1,0 +1,185 @@
+//! `PLAYERS_CARRIED` and `VEHICLE_STEER` as a native plugin gets them.
+
+use super::travel::on;
+use super::*;
+
+const RIDER: u128 = 0xb02;
+const CART: &str = "minecraft:minecart";
+const BOAT: &str = "minecraft:oak_boat";
+
+/// Notes who was carried, and each step of a steered vehicle; it refuses steps to X above 6.
+const PLUGIN: &str = r#"
+#include <stdio.h>
+#include <string.h>
+#include "soulshale.h"
+
+static SoulStr str(const char *s) {
+    SoulStr out = { (const uint8_t *)s, strlen(s) };
+    return out;
+}
+
+static int nil(SoulUuid id) {
+    SoulUuid none;
+    memset(&none, 0, sizeof none);
+    return memcmp(&id, &none, sizeof id) == 0;
+}
+
+static SoulStatus on_event(void *user, SoulContext *ctx, SoulEventHeader *header) {
+    FILE *seen = fopen(FOLDER "/seen.txt", "a");
+    if (header->kind == SOUL_EVENT_VEHICLE_STEER) {
+        SoulVehicleSteerEvent *e = (SoulVehicleSteerEvent *)header;
+        fprintf(seen, "steer %.2f %.2f %u%s\n", e->from.pos.x, e->to.pos.x, e->flags,
+            nil(e->player) || nil(e->vehicle) ? " nobody" : "");
+        if (e->to.pos.x > 6.0) {
+            header->cancelled = 1;
+        }
+    } else {
+        SoulPlayersCarriedEvent *e = (SoulPlayersCarriedEvent *)header;
+        for (size_t i = 0; i < e->moves.len; i++) {
+            const SoulCarriedMove *m = &e->moves.ptr[i];
+            const char *on = nil(m->vehicle) ? "off" :
+                memcmp(&m->vehicle, &m->root, sizeof m->root) == 0 ? "on" : "stacked";
+            fprintf(seen, "carried %.2f %.2f %s\n", m->from.x, m->to.x, on);
+        }
+    }
+    fclose(seen);
+    return SOUL_STATUS_OK;
+}
+
+static SoulStatus load(const SoulHostRoot *host, SoulPluginId plugin) {
+    uint16_t minor = 0;
+    const SoulEvents *events =
+        host->interface(plugin, str(SOUL_EVENTS_NAME), SOUL_EVENTS_MAJOR, SOUL_EVENTS_MINOR, &minor);
+    if (events == NULL) {
+        return SOUL_STATUS_UNSUPPORTED;
+    }
+    const uint32_t kinds[] = { SOUL_EVENT_VEHICLE_STEER, SOUL_EVENT_PLAYERS_CARRIED };
+    for (int i = 0; i < 2; i++) {
+        SoulSubscribeSpec spec = { sizeof(SoulSubscribeSpec), kinds[i], 0, 0, on_event, NULL, NULL };
+        uint64_t handler = 0;
+        SoulStatus status = events->subscribe(plugin, &spec, &handler);
+        if (status != SOUL_STATUS_OK) {
+            return status;
+        }
+    }
+    return SOUL_STATUS_OK;
+}
+
+static SoulStatus lifecycle(SoulContext *ctx) {
+    return SOUL_STATUS_OK;
+}
+
+const SoulPluginInfo *soulshale_plugin_abi(void) {
+    static SoulPluginInfo info;
+    info.size = sizeof(SoulPluginInfo);
+    info.abi_major = 1;
+    info.panic_strategy = SOUL_PANIC_STRATEGY_UNWIND;
+    info.sdk_version = str("c");
+    info.target = str(SOUL_TARGET);
+    info.load = load;
+    info.enable = lifecycle;
+    info.disable = lifecycle;
+    return &info;
+}
+"#;
+
+/// Puts the entity of the type `kind` to `x`, as a move in the tick would.
+fn put(server: &mut Server, kind: &str, x: f64) {
+    on(server, WorldId(0), |w| {
+        let entities = w.entities_mut();
+        let id = first(entities, kind);
+        let to = soulshale_base::Vec3::new(x, 100.0, 2.5);
+        entities.store.get_mut(id).unwrap().set_pos(to);
+    });
+}
+
+fn first(
+    entities: &soulshale_game::entities::Entities,
+    kind: &str,
+) -> soulshale_world::entity::EntityId {
+    let is = |&id: &_| {
+        entities
+            .store
+            .get(id)
+            .is_some_and(|e| e.kind().name() == kind)
+    };
+    entities.store.ids().find(is).unwrap()
+}
+
+/// The rider's client moves its vehicle to `x`.
+fn steer(server: &mut Server, x: f64) {
+    on(server, WorldId(0), |w| {
+        let entities = w.entities_mut();
+        let id = entities.player_by_uuid(RIDER).unwrap();
+        let to = soulshale_base::Vec3::new(x, 100.0, 2.5);
+        let connection = &mut entities.player_mut(id).unwrap().connection;
+        connection.vehicle.moved = Some((to, 0.0, 0.0, true));
+    });
+}
+
+/// A player on foot is not in the list; one who is carried or gets off is, once per tick. A step
+/// of a steered boat is asked first and carries the rider only when it is allowed.
+#[test]
+fn a_native_plugin_follows_a_rider_and_stops_its_boat() {
+    let dir = std::env::temp_dir().join(format!("soulshale-riders-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    if !respawn::install(&dir, PLUGIN) {
+        return;
+    }
+    let mut server = start_in(&dir, "");
+    let _inbound = server.join_unread("Rider", RIDER, None, 2);
+    server.step_until_held(WorldId(0), RIDER);
+    let seen = |server: &mut Server| {
+        server.step_once();
+        let seen = fs::read_to_string(dir.join("seen.txt")).unwrap_or_default();
+        let _ = fs::remove_file(dir.join("seen.txt"));
+        seen
+    };
+    server.run_console_command("tp Rider 2.5 100 2.5");
+    assert_eq!(seen(&mut server), "", "on foot");
+    for (kind, x) in [("minecart", 3.5), ("oak_boat", 4.5)] {
+        server.run_console_command(&format!(
+            "summon minecraft:{kind} {x} 100 2.5 {{NoGravity:1b,Rotation:[0f,0f]}}"
+        ));
+    }
+    server.run_console_command("ride Rider mount @e[type=minecraft:minecart,limit=1]");
+    seen(&mut server);
+    assert_eq!(seen(&mut server), "", "a cart at rest");
+    put(&mut server, CART, 3.75);
+    assert_eq!(seen(&mut server), "carried 3.50 3.75 on\n");
+
+    // The cart rides the boat: the boat is the root.
+    server.run_console_command(
+        "ride @e[type=minecraft:minecart,limit=1] mount @e[type=minecraft:oak_boat,limit=1]",
+    );
+    seen(&mut server);
+    put(&mut server, BOAT, 5.0);
+    assert!(seen(&mut server).ends_with(" stacked\n"));
+
+    server.run_console_command("ride Rider dismount");
+    server.run_console_command("kill @e[type=minecraft:minecart]");
+    server.run_console_command("ride Rider mount @e[type=minecraft:oak_boat,limit=1]");
+    put(&mut server, BOAT, 4.5);
+    seen(&mut server);
+    assert_eq!(seen(&mut server), "", "a boat at rest");
+    steer(&mut server, 5.5);
+    assert_eq!(
+        seen(&mut server),
+        "steer 4.50 5.50 1\ncarried 4.50 5.50 on\n"
+    );
+    steer(&mut server, 6.5);
+    assert_eq!(seen(&mut server), "steer 5.50 6.50 1\n");
+    steer(&mut server, 5.5);
+    assert_eq!(seen(&mut server), "", "a step to where it is");
+
+    // The sneak key takes it off in the boat's tick.
+    on(&mut server, WorldId(0), |w| {
+        let entities = w.entities_mut();
+        let id = entities.player_by_uuid(RIDER).unwrap();
+        let mut rider = entities.store.get_mut(id).unwrap();
+        rider.set_flags(soulshale_world::entity::EntityFlags::CROUCHING, true);
+    });
+    assert!(seen(&mut server).ends_with(" off\n"));
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -200,12 +200,17 @@ impl WorldPlayers {
             let Some(uuid) = level.entities.store.get(id).map(|e| e.uuid()) else {
                 continue;
             };
+            let cause = if level.entities.vehicle_of(id).is_some() {
+                soulshale_abi::events::kick_cause::FLYING_VEHICLE
+            } else {
+                soulshale_abi::events::kick_cause::FLYING
+            };
             if let Some(reason) = crate::plugins::player_kick(
                 &global.plugin.plugins,
                 (u32::from(world.0), None),
                 uuid,
                 *reason,
-                soulshale_abi::events::kick_cause::FLYING,
+                cause,
             ) {
                 if global
                     .plugin

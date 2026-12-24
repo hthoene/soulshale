@@ -359,8 +359,8 @@ pub(super) fn remove_goal(w: &mut PluginWorld<'_>, mob: u128, goal: u64) -> Resu
     })
 }
 
-/// `GoalSelector.removeAllGoals` of the mob's Vanilla goals (`goal_clear` bits), done with its
-/// next AI tick. `UNSUPPORTED` for a mob without a goal selector.
+/// `GoalSelector.removeAllGoals` of the mob's Vanilla goals (`goal_clear` bits). `UNSUPPORTED`
+/// for a mob without a goal selector.
 pub(super) fn clear_goals(w: &mut PluginWorld<'_>, mob: u128, which: u32) -> Result<()> {
     let entities = w.0.entities_mut();
     let id = mob_id(entities, mob)?;
@@ -368,7 +368,7 @@ pub(super) fn clear_goals(w: &mut PluginWorld<'_>, mob: u128, which: u32) -> Res
     if !runs_goals(m.kind) {
         return Err(status::UNSUPPORTED);
     }
-    if plugin::request_clear(entities, id, which) {
+    if plugin::clear_vanilla(entities, id, which) {
         Ok(())
     } else {
         Err(status::NOT_FOUND)
@@ -376,7 +376,7 @@ pub(super) fn clear_goals(w: &mut PluginWorld<'_>, mob: u128, which: u32) -> Res
 }
 
 /// `MobGoals.removeGoal(mob, key)` of the mob's Vanilla goals, or of the first with the key
-/// (`removeGoal(mob, goal)`), done with its next AI tick.
+/// (`removeGoal(mob, goal)`).
 pub(super) fn remove_vanilla_goals(
     w: &mut PluginWorld<'_>,
     mob: u128,
@@ -385,7 +385,34 @@ pub(super) fn remove_vanilla_goals(
 ) -> Result<()> {
     let entities = w.0.entities_mut();
     let id = mob_id(entities, mob)?;
-    if plugin::request_remove(entities, id, key, only_first) {
+    if plugin::remove_vanilla(entities, id, key, only_first) {
+        Ok(())
+    } else {
+        Err(status::NOT_FOUND)
+    }
+}
+
+/// `MobGoals.removeGoal(mob, goal)` of the Vanilla goal with a number.
+pub(super) fn take_vanilla_goal(w: &mut PluginWorld<'_>, mob: u128, number: u32) -> Result<()> {
+    let entities = w.0.entities_mut();
+    let id = mob_id(entities, mob)?;
+    if plugin::take_vanilla(entities, id, number) {
+        Ok(())
+    } else {
+        Err(status::NOT_FOUND)
+    }
+}
+
+/// `MobGoals.addGoal(mob, priority, goal)` of a Vanilla goal of the mob a plugin removed.
+pub(super) fn add_vanilla_goal(
+    w: &mut PluginWorld<'_>,
+    mob: u128,
+    number: u32,
+    priority: i32,
+) -> Result<()> {
+    let entities = w.0.entities_mut();
+    let id = mob_id(entities, mob)?;
+    if plugin::add_vanilla(entities, id, number, priority) {
         Ok(())
     } else {
         Err(status::NOT_FOUND)

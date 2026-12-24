@@ -10,7 +10,9 @@ dimension key or the name of a world's folder (`world`, an extra world's folder)
 End of the default world also have Bukkit's names, `<level-name>_nether` and `<level-name>_the_end`
 (`world_nether`), unless another world is really called so. `World::folder` answers the default
 world's folder (`world`) for all three. `World::create`
-creates or loads an extra world with its own folder; `unload` unloads it.
+creates or loads an extra world with its own folder; `unload` unloads it. `unload(true)` writes the
+world's changes first while the server ticks on, so the world is gone some ticks later: wait until
+`World::find` no longer knows it before you use its files or open it again.
 
 On the world's owner, `ctx.world(world)` reaches its blocks, entities and chunks.
 

@@ -338,7 +338,12 @@ fn respawn_stages_take_604_ticks() {
 
 impl World {
     /// One `EnderDragonFight.tick` with the level as it is.
-    fn tick_fight(&mut self, fight: &mut DragonFight) {
+    pub(crate) fn tick_fight(&mut self, fight: &mut DragonFight) {
+        self.with_level(|level, env, cx| fight.tick(level, env, cx));
+    }
+
+    /// Runs `f` with the level as it is and an environment.
+    pub(crate) fn with_level(&mut self, f: impl FnOnce(&mut Level, &mut Env<'_>, &mut MobContext)) {
         let World {
             level,
             types,
@@ -379,7 +384,7 @@ impl World {
             packet_at: None,
             lend: None,
         };
-        fight.tick(level, &mut env, cx);
+        f(level, &mut env, cx);
     }
 }
 

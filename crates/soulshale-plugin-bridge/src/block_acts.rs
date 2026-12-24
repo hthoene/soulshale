@@ -95,19 +95,22 @@ pub(super) fn act(w: &mut impl LevelWrite, pos: BlockPos, spec: &BlockActionSpec
     }
 }
 
-/// Breaks the block at `pos` with the player `spec` names, on the whole level.
+/// Breaks the block at `pos` with the player `spec` names, on the whole level, in its place
+/// behind the plugins' waiting writes.
 pub(super) fn break_as_player(
     PluginWorld(level, frame): &mut PluginWorld<'_>,
     pos: soulshale_base::BlockPos,
     spec: &BlockActionSpec,
 ) -> Result<bool> {
     let dimension = level.dimension().to_owned();
-    let level = level.level_mut();
-    if level.loaded_block(pos).is_none() {
+    if level.level().loaded_block(pos).is_none() {
         return Err(not_loaded());
     }
+    let player = spec.target.to_u128();
+    level.in_order(Some(player))?;
+    let level = level.level_mut();
     level.note_plugin_write();
-    Ok(frame.break_as_player(level, &dimension, spec.target.to_u128(), pos))
+    Ok(frame.break_as_player(level, &dimension, player, pos))
 }
 
 /// [`break_as_player`] inside an event: with the acting player's own hands where its site

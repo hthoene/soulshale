@@ -485,7 +485,23 @@ impl EventKind for TimeSkip {
     type Event<'a> = TimeSkipEvent<'a>;
 }
 
-///  A nether portal is about to be created (`PortalCreateEvent`); cancellable.
+///  A portal is about to be created (`PortalCreateEvent`); cancellable.
+///  A nether portal, lit by fire or made for a traveller. Since 1.77 also the exit portal
+///  of the End (`PortalCreateEvent::kind` is
+///  `END`), each time the dragon fight places it: closed when the End is first entered
+///  and when the dragon is respawned, open when the dragon dies and when a respawn is
+///  broken off. Not when a plugin places it (`GENERATE_PORTAL`).
+///
+///  Cancelled, no block of the exit portal changes, and the fight goes on: a killed
+///  dragon still leaves its gateway and egg. The server does not try again, not after a
+///  restart either. The portal's place stays known, so four crystals around it respawn
+///  the dragon, which asks again. Until then players leave the End only by other means. A
+///  handler that panics does not cancel the exit portal, unlike a nether portal.
+///
+///  The exit portal is told only to a plugin that asked for `soulshale.events` 1.77 or
+///  newer (`min_minor` of `HostRoot::interface`) before it added the
+///  handler: an older one would take it for a nether portal and could refuse the way
+///  out of the End.
 #[derive(Debug)]
 pub enum PortalCreate {}
 
@@ -915,4 +931,17 @@ pub enum WhitelistToggle {}
 impl EventKind for WhitelistToggle {
     const KIND: u32 = abi::events::event::WHITELIST_TOGGLE;
     type Event<'a> = WhitelistToggleEvent<'a>;
+}
+
+///  Since 1.78. `/whitelist add|remove` or a plugin's `server.access_set` is about to
+///  change who is on the whitelist
+///  (`WhitelistChangeEvent`); not for
+///  `server.access_write`. Cancellable: the list stays (the command still reports its
+///  success, as on Paper). Runs where the command or the call runs, read-only.
+#[derive(Debug)]
+pub enum WhitelistChange {}
+
+impl EventKind for WhitelistChange {
+    const KIND: u32 = abi::events::event::WHITELIST_CHANGE;
+    type Event<'a> = WhitelistChangeEvent<'a>;
 }
