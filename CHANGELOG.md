@@ -249,6 +249,9 @@ version shows its section.
 
 ### Fixes
 
+- **Many lingering potions at one spot no longer slow the server down so much.** Every potion cloud
+  looked at every other cloud it touched, so a few thousand of them cost most of a tick. Now a cloud
+  looks only for players and mobs. What the clouds do has not changed.
 - **Dispensers follow the item component `minecraft:dispense_behavior`, as in Vanilla.** An item with
   it can be placed as a block, shot with its own speed and sound, dropped or kept, also with the
   entries of a data pack. Before, the dispenser looked only at the kind of the item. A spawn egg that
