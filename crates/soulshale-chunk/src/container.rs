@@ -838,6 +838,41 @@ impl<S: Strategy> PalettedContainer<S> {
     }
 }
 
+impl PalettedContainer<BlockBiomes> {
+    /// Sets the 4³ blocks of every cell that has a biome in `cells` (index
+    /// `(y << 4) | (z << 2) | x`), in one pass over the section. Whether a block's biome changed.
+    pub fn set_cells(&mut self, cells: &[Option<u16>; 64]) -> bool {
+        let Some(first) = cells.iter().find_map(|&cell| cell) else {
+            return false;
+        };
+        let whole = cells.iter().all(|&cell| cell == Some(first));
+        match self.single() {
+            Some(old) if cells.iter().flatten().all(|&biome| biome == old) => return false,
+            Some(_) if whole => {
+                *self = Self::new(first);
+                return true;
+            }
+            _ => {}
+        }
+        let mut values = [0; BlockBiomes::ENTRIES];
+        self.copy_to(&mut values);
+        let mut changed = false;
+        for (row, values) in values.as_chunks_mut::<16>().0.iter_mut().enumerate() {
+            let cell = ((row >> 6) << 4) | (((row >> 2) & 3) << 2);
+            for (x, value) in values.iter_mut().enumerate() {
+                if let Some(biome) = cells[cell | (x >> 2)] {
+                    changed |= *value != biome;
+                    *value = biome;
+                }
+            }
+        }
+        if changed {
+            *self = Self::from_values(&values);
+        }
+        changed
+    }
+}
+
 impl PalettedContainer<BlockStates> {
     /// [`Self::from_values`] of a section stored column by column: `column(c)` gives the 16
     /// states of column `c` (`x + z * 16`) bottom up. Reads the columns in order, where the
@@ -1063,6 +1098,31 @@ mod tests {
     use crate::test_support;
 
     type Blocks = PalettedContainer<BlockStates>;
+
+    /// [`PalettedContainer::set_cells`] gives what setting every block of the cells gives.
+    #[test]
+    fn cells_set_their_blocks() {
+        test_support::install();
+        type Zoomed = PalettedContainer<BlockBiomes>;
+        let mut mixed = Zoomed::new(1);
+        mixed.set_at(5, 6, 7, 2);
+        let some = std::array::from_fn(|i| (i % 5 == 0).then_some((i % 3) as u16));
+        for start in [Zoomed::new(1), mixed] {
+            for cells in [[None; 64], [Some(1); 64], [Some(3); 64], some] {
+                let (mut at_once, mut one_by_one) = (start.clone(), start.clone());
+                let mut changed = false;
+                for (i, value) in (0..4096_u32).map(|i| (i, (i & 15, i >> 8, (i >> 4) & 15))) {
+                    let (x, y, z) = value;
+                    let cell = ((y >> 2) << 4) | ((z >> 2) << 2) | (x >> 2);
+                    if let Some(biome) = cells[cell as usize] {
+                        changed |= one_by_one.set(i as usize, biome) != biome;
+                    }
+                }
+                assert_eq!(at_once.set_cells(&cells), changed);
+                assert!((0..4096).all(|i| at_once.get(i) == one_by_one.get(i)));
+            }
+        }
+    }
 
     /// A save and a load (`pack`, `unpack`) leave the palette in first-occurrence order
     /// without unused entries; a packed container stays as it is.

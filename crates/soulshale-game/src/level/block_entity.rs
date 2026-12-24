@@ -29,6 +29,7 @@ mod capture;
 pub use capture::stored_block_entity;
 mod chunk_tags;
 mod item_components;
+mod missing;
 mod nbt;
 mod order;
 mod pass;
@@ -1075,6 +1076,7 @@ impl Level {
         } else {
             self.block_entities.touch(chunk);
         }
+        self.create_missing_block_entities(chunk);
     }
 
     /// Writes the live block entities of a chunk into its stored list: live ones replace
@@ -1245,6 +1247,9 @@ impl Level {
         for &chunk in &chunks[start..] {
             self.take_generation_entities(chunk);
             self.load_block_entities(chunk);
+        }
+        for chunk in self.chunks.take_patched() {
+            self.create_missing_block_entities(chunk);
         }
     }
 

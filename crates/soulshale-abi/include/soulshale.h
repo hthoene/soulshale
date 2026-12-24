@@ -1102,6 +1102,15 @@ typedef SoulStatus (*SoulGeneratorFeatureFactorsFn)(void *instance, int32_t chun
 typedef SoulStatus (*SoulGeneratorCarversFn)(void *instance, const SoulListSink_GenCarverRule *out);
 
 /**
+ * Since 1.16. Whether a generator instance has something to do in its populate step for
+ * chunk (`chunk_x`, `chunk_z`): writes 0 to `out` (prefilled with 1) when it has not.
+ * Asked before the 3×3 area of the chunk is copied for the call, which is most of the
+ * cost of an empty populate step. A pure function of the chunk, called from many world
+ * generation threads at once; a failure stops the world's generation.
+ */
+typedef SoulStatus (*SoulGeneratorPopulatesFn)(void *instance, int32_t chunk_x, int32_t chunk_z, uint32_t *out);
+
+/**
  * Since 1.2. Writes a plugin's report about a hang into `sink` (see
  * `set_hang_report`).
  */
@@ -11697,16 +11706,18 @@ struct SoulGenChunk {
     /**
      * Numeric block state ids, index `((y - min_y) * w + z) * w + x` with
      * `w = 16 * (2 * radius + 1)` and `x`, `z` in `0..w` from the area's lowest corner;
-     * changed entries are kept, ids that name no block state are ignored. Empty in the
-     * biome step.
+     * changed entries are kept, ids that name no block state are ignored. A changed
+     * block with a block entity (a chest, a sign) gets a new, empty one unless the
+     * generator gives its data. Empty in the biome step.
      */
     SoulItemsMut_u32 blocks;
     /**
      * Numeric biome ids (`GenWorld::biomes`) of the 4×4×4 cells, index
      * `((qy * q) + qz) * q + qx` with `q = 4 * (2 * radius + 1)`,
      * `qy = (y - min_y) / 4`. Changes are kept in the biome step, in terrain steps
-     * without a built-in terrain part and in the populate step. Empty when the call
-     * has none.
+     * without a built-in terrain part and in the populate step. Those of the biome step
+     * get Vanilla's uneven borders between the cells; a cell changed later sets its
+     * 4×4×4 blocks. Empty when the call has none.
      */
     SoulItemsMut_u32 biomes;
     /**
@@ -11831,6 +11842,11 @@ struct SoulGeneratorSpec {
      * before this field have none.
      */
     SoulGeneratorCarversFn carvers;
+    /**
+     * Since 1.16. Which chunks the populate step of an instance has something to do
+     * for; null: all. Records that end before this field have none.
+     */
+    SoulGeneratorPopulatesFn populates;
 };
 
 /**
@@ -16408,7 +16424,10 @@ struct SoulChunks {
      * (`refresh` after a write that replaces most of a chunk sends them less).
      * `status::NOT_LOADED` for a chunk that is not loaded (see `batch_flag::LOAD`).
      * `status::INVALID_ARGUMENT` for an unknown block state or biome id, a palette index
-     * out of range or a section outside the world's height; nothing is written then.
+     * out of range or a section outside the world's height; nothing is written then. An
+     * event that lends its world for writing (a chunk's load event) writes chunks that are
+     * loaded; one that only reads, and a chunk `LOAD` would have to load first, is
+     * `status::WRONG_OWNER`.
      */
     SoulStatus (*write)(SoulContext *ctx, SoulWorldHandle world, SoulChunkData *data);
     /**
@@ -16431,7 +16450,9 @@ struct SoulChunks {
      * like the chunks of its players, and `spec.run` runs on the chunk's owner once the
      * request ended. Writes the request's id. `status::INVALID_ARGUMENT` outside the
      * world's coordinate limits, `status::LIMIT` for a hold beyond
-     * `chunk_limits::MAX_HOLDS`; when refused, `spec.drop` does not run.
+     * `chunk_limits::MAX_HOLDS`; when refused, `spec.drop` does not run. A chunk that is
+     * requested again before the world let it go was never unloaded: its entities are still
+     * there, and neither `CHUNK_LOAD` nor `ENTITIES_LOAD` comes again.
      */
     SoulStatus (*request)(SoulPluginId plugin, SoulWorldHandle world, int32_t x, int32_t z, uint32_t flags, const SoulChunkRequestSpec *spec, uint64_t *out);
     /**
@@ -17347,7 +17368,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 15
+#define SOUL_SLOTS_MINOR 16
 struct SoulSlots {
     uint32_t size;
     uint16_t major;

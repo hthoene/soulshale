@@ -163,6 +163,26 @@ impl KeyPath {
     pub fn restart(&self) -> bool {
         self.info().is_some_and(|i| i.restart)
     }
+
+    /// Whether a change takes effect when its world is loaded the next time
+    /// ([`applies_on_load`]).
+    pub fn on_load(&self) -> bool {
+        self.world
+            .as_deref()
+            .is_some_and(|dimension| applies_on_load(dimension, self.key()))
+    }
+}
+
+/// Whether a change of `key` in the section of the world `dimension` takes effect when that
+/// world is loaded the next time: its generator is chosen then. The worlds of the default world
+/// are loaded with the server, so those need a restart.
+pub fn applies_on_load(dimension: &str, key: &str) -> bool {
+    let with_server = [
+        "minecraft:overworld",
+        "minecraft:the_nether",
+        "minecraft:the_end",
+    ];
+    key.starts_with("generation.") && !with_server.contains(&dimension)
 }
 
 /// Splits `<dimension>.<key>` (the dimension quoted when it has dots).
@@ -714,6 +734,15 @@ mod tests {
                 *w == world && r.value.ty == ty && r.value.choices.is_empty() && !r.secret
             })
             .map_or_else(|| panic!("no rule of {ty:?}"), |(r, _)| r)
+    }
+
+    #[test]
+    fn generation_keys_of_extra_worlds_apply_on_load() {
+        let on_load = |text: &str| (key(text).on_load(), key(text).restart());
+        assert_eq!(on_load("worlds.plots.generation.switch"), (true, true));
+        assert_eq!(on_load("worlds.the_end.generation.switch"), (false, true));
+        assert_eq!(on_load("generation.switch"), (false, true));
+        assert!(!key("worlds.plots.portals.proxy-command").on_load());
     }
 
     #[test]

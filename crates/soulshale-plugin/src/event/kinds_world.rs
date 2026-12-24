@@ -433,7 +433,9 @@ impl EventKind for BlockExp {
     type Event<'a> = BlockExpEvent<'a>;
 }
 
-///  A chunk was loaded (`ChunkEvent`).
+///  A chunk was loaded (`ChunkEvent`). Handlers write its
+///  blocks, block entities and entities at once, the place to furnish a chunk that was
+///  generated now: a task they schedule may run after the chunk has unloaded again.
 #[derive(Debug)]
 pub enum ChunkLoad {}
 
@@ -776,7 +778,8 @@ impl EventKind for ServerBackupFinish {
     type Event<'a> = BackupEvent<'a>;
 }
 
-///  Since 1.30. The entities of a chunk were loaded
+///  Since 1.30. The entities of a chunk were loaded; not again for a chunk that is asked
+///  for again before it was unloaded
 ///  (`ChunkEntitiesEvent`).
 #[derive(Debug)]
 pub enum EntitiesLoad {}

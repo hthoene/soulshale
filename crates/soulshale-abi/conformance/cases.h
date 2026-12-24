@@ -219,6 +219,14 @@ static SoulStatus conf_cb_GeneratorPopulateFn(void *instance, SoulItems_GenChunk
     conf_callback(NULL, "GeneratorPopulateFn");
     return SOUL_STATUS_OK;
 }
+static SoulStatus conf_cb_GeneratorPopulatesFn(void *instance, int32_t chunk_x, int32_t chunk_z, uint32_t *out) {
+    (void)instance;
+    (void)chunk_x;
+    (void)chunk_z;
+    (void)out;
+    conf_callback(NULL, "GeneratorPopulatesFn");
+    return SOUL_STATUS_OK;
+}
 static SoulStatus conf_cb_GeneratorSpawnFn(void *instance, SoulBlockPos *out) {
     (void)instance;
     (void)out;
@@ -993,6 +1001,7 @@ static void conf_fill_GeneratorSpec(ConfCall *c, SoulGeneratorSpec *r) {
     r->spawn = conf_cb_GeneratorSpawnFn;
     r->feature_factors = conf_cb_GeneratorFeatureFactorsFn;
     r->carvers = conf_cb_GeneratorCarversFn;
+    r->populates = conf_cb_GeneratorPopulatesFn;
 }
 static void conf_fill_GoalSpec(ConfCall *c, SoulGoalSpec *r) {
     memset(r, 0, sizeof *r);

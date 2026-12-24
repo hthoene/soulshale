@@ -310,7 +310,9 @@ fn details(config: &Config, path: &KeyPath) -> Vec<Component> {
         ),
         style::field(
             label("config.applies", "Applies"),
-            if path.restart() {
+            if path.on_load() {
+                style::rated("when the world is loaded next", style::Rating::Fair)
+            } else if path.restart() {
                 style::rated("after a restart", style::Rating::Fair)
             } else {
                 style::rated("at once", style::Rating::Good)
@@ -585,6 +587,11 @@ fn outcome(
                 super::soulshale_cmd::value(value),
             ],
         )));
+    } else if path.on_load() {
+        lines.push(style::rated(
+            "Takes effect when the world is loaded the next time",
+            style::Rating::Fair,
+        ));
     } else if path.restart() {
         lines.push(
             style::rated("Takes effect after a restart ", style::Rating::Fair).append(

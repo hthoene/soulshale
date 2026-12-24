@@ -166,7 +166,10 @@ interface! {
         /// (`refresh` after a write that replaces most of a chunk sends them less).
         /// [`status::NOT_LOADED`] for a chunk that is not loaded (see [`batch_flag::LOAD`]).
         /// [`status::INVALID_ARGUMENT`] for an unknown block state or biome id, a palette index
-        /// out of range or a section outside the world's height; nothing is written then.
+        /// out of range or a section outside the world's height; nothing is written then. An
+        /// event that lends its world for writing (a chunk's load event) writes chunks that are
+        /// loaded; one that only reads, and a chunk `LOAD` would have to load first, is
+        /// [`status::WRONG_OWNER`].
         fn write(ctx: Ctx, world: WorldHandle, data: InOut<ChunkData>) [write(world)];
         /// `read` from a thread that runs no plugin callback (the plugin's own threads): it is
         /// queued to the world's owner, runs between the world's ticks and the call waits. The
@@ -181,7 +184,9 @@ interface! {
         /// like the chunks of its players, and `spec.run` runs on the chunk's owner once the
         /// request ended. Writes the request's id. [`status::INVALID_ARGUMENT`] outside the
         /// world's coordinate limits, [`status::LIMIT`] for a hold beyond
-        /// [`chunk_limits::MAX_HOLDS`]; when refused, `spec.drop` does not run.
+        /// [`chunk_limits::MAX_HOLDS`]; when refused, `spec.drop` does not run. A chunk that is
+        /// requested again before the world let it go was never unloaded: its entities are still
+        /// there, and neither `CHUNK_LOAD` nor `ENTITIES_LOAD` comes again.
         fn request(plugin: PluginId, world: WorldHandle, x: i32, z: i32, flags: u32, spec: In<ChunkRequestSpec>) -> u64 [host];
         /// Since 1.2. Unloads a chunk soon (`World.unloadChunk`): one that no ticket keeps
         /// loaded (no player sees it, not force-loaded, no plugin ticket) unloads within the
