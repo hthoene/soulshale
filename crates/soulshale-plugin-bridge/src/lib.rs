@@ -418,6 +418,11 @@ pub trait ReadWorld {
     fn lent_inventory(&self, _player: u128) -> Option<&soulshale_game::inventory::PlayerInventory> {
         None
     }
+    /// The open container menu of `player`, wherever its running action has it.
+    fn open_menu(&self, player: u128) -> Option<&soulshale_game::menu::ContainerMenu> {
+        let entities = self.entities().ok()?;
+        soulshale_game::menu::open_container(entities, entities.player_by_uuid(player)?)
+    }
     /// The global state when this world reaches it (not during a hook of its level).
     fn global(&self) -> Option<&dyn PluginFrame> {
         None

@@ -17,7 +17,7 @@ use super::{
     ContainerMenu, ContainerView, MenuKind, MenuRequest, PluginSlots, Storage, close, open_with,
     slot_item, with_player, with_view,
 };
-use crate::inventory::Drop;
+use crate::inventory::{Drop, PlayerInventory};
 use crate::item::ItemStack;
 use crate::menu::{ClickContext, MenuSlots};
 use crate::sink::PacketSink;
@@ -491,15 +491,6 @@ pub fn set_own_offers(
     .flatten()
 }
 
-/// The offers of the player's open plugin merchant menu with their uses; `None` without one.
-pub fn own_offers(
-    ents: &Entities,
-    player: EntityId,
-) -> Option<soulshale_gamedata::trading::MerchantOffers> {
-    let menu = super::open_container(ents, player)?;
-    menu.merchant.own.as_deref().cloned()
-}
-
 /// Runs `f` on the slots of a player's open menu (its inventory menu when no container is
 /// open) with its packet sink. `None` when the player is not in the level.
 pub fn with_open_menu<R>(
@@ -588,7 +579,16 @@ pub fn open_menu_item(
     player: EntityId,
     slot: usize,
 ) -> Option<ItemStack> {
-    let inv = &ents.player(player)?.inventory;
+    menu_item(level, ents, &ents.player(player)?.inventory, slot)
+}
+
+/// [`open_menu_item`] of the player whose inventory, with its open menu, is `inv`.
+pub fn menu_item(
+    level: &Level,
+    ents: &Entities,
+    inv: &PlayerInventory,
+    slot: usize,
+) -> Option<ItemStack> {
     match inv.container.as_deref() {
         Some(menu) if slot < menu.kind.container_slots() && menu.shared.is_some() => {
             menu.shared.as_ref().and_then(|s| s.get(slot))

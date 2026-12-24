@@ -62,7 +62,25 @@ impl MenuTargetsRead for LevelView<'_> {
         unlocks(self, pos, &self.stacks.get(item)?)
     }
 }
-impl MenuTargetsWrite for LevelView<'_> {}
+impl MenuTargetsWrite for LevelView<'_> {
+    fn open_target(
+        &mut self,
+        player: Uuid,
+        target: &MenuTarget,
+        name: &str,
+        title: soulshale_plugin_host::Text<'_>,
+    ) -> Result<u32> {
+        self.standing(|w| w.open_target(player, target, name, title))
+    }
+
+    fn prepare_target(&mut self, player: Uuid, target: &MenuTarget, name: &str) -> Result<bool> {
+        self.standing(|w| w.prepare_target(player, target, name))
+    }
+
+    fn close_target(&mut self, player: Uuid, session: u64) -> Result<bool> {
+        self.standing(|w| w.close_target(player, session))
+    }
+}
 
 impl MenuTargetsWrite for PluginWorld<'_> {
     fn open_target(
@@ -200,7 +218,11 @@ impl MenuTargetsWrite for PluginWorld<'_> {
     }
 }
 
-impl soulshale_plugin_host::api::MenuStorageWrite for LevelView<'_> {}
+impl soulshale_plugin_host::api::MenuStorageWrite for LevelView<'_> {
+    fn attach(&mut self, player: Uuid, session: u64, first: u64, second: u64) -> Result<()> {
+        self.standing(|w| w.attach(player, session, first, second))
+    }
+}
 
 impl soulshale_plugin_host::api::MenuStorageWrite for PluginWorld<'_> {
     fn restore(&mut self, player: Uuid, handle: soulshale_abi::ItemStack) -> Result<bool> {

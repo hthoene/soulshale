@@ -1,4 +1,4 @@
-abi 1.75
+abi 1.76
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -638,6 +638,7 @@ const menu_flag::REPLACED: u32 = 4
 const menu_flag::WORLD_LEFT: u32 = 8
 const menu_flag::PLAYER_LEFT: u32 = 16
 const menu_flag::UNUSABLE: u32 = 32
+const menu_flag::CHANGES: u32 = 64
 const recipe_book::CRAFTING: u32 = 0
 const recipe_book::FURNACE: u32 = 1
 const recipe_book::BLAST_FURNACE: u32 = 2

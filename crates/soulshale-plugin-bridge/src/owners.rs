@@ -227,6 +227,13 @@ impl Owned for PluginWorld<'_> {
 }
 
 impl ReadWorld for LevelView<'_> {
+    fn open_menu(&self, player: u128) -> Option<&soulshale_game::menu::ContainerMenu> {
+        match self.lent_ref(player) {
+            Some(lent) => lent.open_menu(),
+            None => self.menu_inventory(player)?.container.as_deref(),
+        }
+    }
+
     fn held(&self, entity: u128) -> Option<&soulshale_game::hooks::HeldEntity> {
         self.world.held.filter(|h| h.uuid == entity)
     }

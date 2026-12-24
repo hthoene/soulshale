@@ -512,6 +512,22 @@ pub fn check_inventory_in<W: EventWorld + ?Sized>(
     world: &mut W,
     id: soulshale_world::entity::EntityId,
 ) {
+    check_changes_in(
+        world,
+        id,
+        crate::advancements::PlayerAdvancements::inventory_changes,
+    );
+}
+
+/// [`check_inventory_in`] of the slots `changes` compares while a plugin listens.
+fn check_changes_in<W: EventWorld + ?Sized>(
+    world: &mut W,
+    id: soulshale_world::entity::EntityId,
+    changes: fn(
+        &mut crate::advancements::PlayerAdvancements,
+        &crate::inventory::PlayerInventory,
+    ) -> Vec<crate::advancements::SlotChange>,
+) {
     let hooks = world
         .entities()
         .hooks_for(crate::hooks::EventKind::InventorySlotChange);
@@ -522,7 +538,7 @@ pub fn check_inventory_in<W: EventWorld + ?Sized>(
         p.advancements.check_inventory(&p.inventory, None);
         return;
     };
-    let mut changes = p.advancements.inventory_changes(&p.inventory);
+    let mut changes = changes(&mut p.advancements, &p.inventory);
     if changes.is_empty() {
         return;
     }
@@ -599,7 +615,11 @@ pub fn sync_inventory(
     {
         send_inventory(entities, id);
     }
-    check_inventory_in(entities, id);
+    check_changes_in(
+        entities,
+        id,
+        crate::advancements::PlayerAdvancements::shown_changes,
+    );
 }
 
 /// The slot packets of what a plugin put into a player's inventory, as Paper's

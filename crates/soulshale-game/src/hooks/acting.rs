@@ -50,7 +50,9 @@ pub(crate) fn return_inventory(inventory: &mut PlayerInventory, level: &mut Leve
 /// ([`crate::state::Entities`]) its handlers may change the player.
 pub trait ActingMenu {
     /// Whether [`Self::world`]'s inventory misses this menu while it is lent.
-    const MENU_OUT: bool;
+    fn menu_out(&self) -> bool {
+        false
+    }
     /// The player's level.
     fn world(&self) -> (&Level, &PlayerInventory);
     /// The player's level and inventory.

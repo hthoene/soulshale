@@ -134,6 +134,8 @@ pub struct Entities {
     /// The players that stand in the level for a command inside their own event: their action
     /// goes on with the menu it has.
     pub(crate) standing: Vec<EntityId>,
+    /// The one of them whose action has let go of its open menu ([`Self::menu_in_use`]).
+    pub(crate) menu_free: Option<EntityId>,
     /// Whether the world has the `minecart_improvements` experiment
     /// (`AbstractMinecart.useExperimentalMovement`): minecarts move with `NewMinecartBehavior`.
     pub minecart_improvements: bool,
@@ -359,9 +361,10 @@ impl Entities {
     }
 
     /// Whether the open menu of `player` belongs to its running action, which stands still for a
-    /// plugin's command: it cannot close, nor another one open, before the action goes on.
+    /// plugin's command: it cannot close, nor another one open, before the action goes on. An
+    /// action that looks again which menu is open lets go of it.
     pub fn menu_in_use(&self, player: EntityId) -> bool {
-        self.standing.contains(&player)
+        self.standing.contains(&player) && self.menu_free != Some(player)
     }
 
     /// Whether the acting player's inventory here misses its open menu, which its event's site

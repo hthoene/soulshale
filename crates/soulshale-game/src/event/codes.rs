@@ -784,6 +784,9 @@ codes! {
         /// Since 1.48. `INVENTORY_CLOSE`: the menu cannot stay open: its block, entity or world is
         /// gone or out of reach, or the player is dead.
         UNUSABLE = 32,
+        /// `INVENTORY_CLICK`, `INVENTORY_CLOSE`: the menu closes and others open at once when a
+        /// handler asks for it.
+        CHANGES = 64,
     }
 
     /// Portals (`PortalEvent::portal`).

@@ -630,6 +630,7 @@ impl LentWorlds<'_> {
             };
             let action = shared_click::take(world.level_mut(), player);
             let mut cursor = None;
+            let closing = matches!(&action, Some(a) if a.kind == soulshale_game::hooks::EventKind::InventoryClose);
             let allowed = action.is_some_and(|action| {
                 let mut e = soulshale_plugin_host::GameEvent {
                     kind: match action.kind {
@@ -661,7 +662,7 @@ impl LentWorlds<'_> {
             });
             self.idle(|worlds| {
                 worlds.with(index as usize, |world| {
-                    shared_click::finish(world.level_mut(), player, allowed, cursor);
+                    shared_click::finish(world.level_mut(), player, closing, allowed, cursor);
                 });
             });
         }

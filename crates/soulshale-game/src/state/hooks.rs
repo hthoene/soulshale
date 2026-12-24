@@ -149,6 +149,19 @@ pub trait LentMenu<C: WorldTypes = World> {
     fn slots(&self) -> &dyn crate::state::inventory::MenuSlots;
     /// The slots of the open menu, to change.
     fn slots_mut(&mut self) -> &mut dyn crate::state::inventory::MenuSlots;
+    /// Whether the handlers may close the lent menu or open another one at once.
+    fn may_change(&self) -> bool {
+        false
+    }
+    /// Whether the handlers closed the menu that was lent, or opened another one: it lends that
+    /// one now.
+    fn replaced(&self) -> bool {
+        false
+    }
+    /// The open container menu, while it is outside the inventory; `None` for the player's own.
+    fn open_menu(&self) -> Option<&crate::state::menu::container::ContainerMenu> {
+        None
+    }
     /// A plugin merchant's offers, including uses, while its menu is outside the inventory.
     fn own_offers(&self) -> Option<&soulshale_gamedata::trading::MerchantOffers> {
         None
