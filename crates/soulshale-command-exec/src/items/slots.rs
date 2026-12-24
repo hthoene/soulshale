@@ -296,7 +296,9 @@ pub fn player_slot_set(
     armour_only: bool,
 ) -> bool {
     let replaced = match slot {
-        EntitySlot::Inventory(i) if *inventory.get(i) != stack => Some(i),
+        EntitySlot::Inventory(i) if *inventory.get(i) != stack => {
+            Some((i, inventory.get(i).is_empty()))
+        }
         _ => None,
     };
     let target = match slot {
@@ -325,8 +327,8 @@ pub fn player_slot_set(
         return false;
     };
     *target = stack;
-    if let Some(i) = replaced {
-        inventory.note_replaced(i);
+    if let Some((i, was_empty)) = replaced {
+        inventory.note_replaced(i, was_empty);
     }
     true
 }

@@ -151,8 +151,21 @@ pub(super) fn drop_slot(
     let uuid = super::entity_ops::spawn_entity(w, names::entity_type::ITEM, pos, nbt, true)?;
     let level = w.0.level_mut();
     drop.commit(level, uuid, |level, source, rest| {
-        items::slot_get(&level.entities, id, slot) == *source
-            && items::slot_put(level, id, slot, rest, false)
+        let EntitySlot::Inventory(i) = slot else {
+            return false;
+        };
+        // The items come off the stack that lies there: a use of it goes on with the rest.
+        let p = level.entities.player(id);
+        let same = p.is_some_and(|p| !p.inventory.is_replaced(i));
+        let put = items::slot_get(&level.entities, id, slot) == *source
+            && items::slot_put(level, id, slot, rest, false);
+        if put
+            && same
+            && let Some(p) = level.entities.player_mut(id)
+        {
+            p.inventory.note_shrunk(i);
+        }
+        put
     })?;
     soulshale_game::player::send_inventory(&mut level.entities, id);
     Ok(uuid)

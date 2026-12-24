@@ -189,7 +189,43 @@ pub fn shoot_arrow(
     pickup: u8,
     crossbow: Option<u8>,
 ) -> Shot {
-    let (weapon, force) = weapon.map_or((None, 0.0), |(w, force)| (Some(w), force));
+    let id = make_arrow(
+        seeds,
+        ents,
+        network_ids,
+        start,
+        dir,
+        (power, uncertainty, movement),
+        owner,
+        weapon.map(|(w, _)| w),
+        ammo,
+        crit,
+        pickup,
+        crossbow,
+    );
+    let shot = shoot_made(ents, level, id, owner, weapon, ammo);
+    if shot == Shot::Flies(id) {
+        arrow_added(game_data, ents, id, ammo, weapon.map(|(w, _)| w));
+    }
+    shot
+}
+
+/// The arrow of [`shoot_arrow`], made but not added.
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
+pub(crate) fn make_arrow(
+    seeds: &crate::seeds::Seeds,
+    ents: &mut Entities,
+    network_ids: &soulshale_world::entity::NetworkIds,
+    start: Vec3,
+    dir: Vec3,
+    (power, uncertainty, movement): (f32, f32, Vec3),
+    owner: Option<EntityId>,
+    weapon: Option<&crate::item::ItemStack>,
+    ammo: &crate::item::ItemStack,
+    crit: bool,
+    pickup: u8,
+    crossbow: Option<u8>,
+) -> EntityId {
     // The arrow's own random (its constructor), then `shoot` draws the spread from it.
     let mut own = LegacyRandom::new(crate::seeds::new_entity_seed(seeds));
     let uuid = crate::seeds::new_uuid(seeds);
@@ -207,13 +243,19 @@ pub fn shoot_arrow(
     new.velocity = velocity;
     new.rot = rot;
     new.flags = EntityFlags::HAS_IMPULSE;
-    let id = ents.make_arrow(new, data);
-    let shot = shoot_made(ents, level, id, owner, weapon.map(|w| (w, force)), ammo);
-    if shot == Shot::Flies(id) {
-        flame(game_data, ents, id, weapon);
-        queue_projectile_spawned(game_data, ents, id, ammo, weapon);
-    }
-    shot
+    ents.make_arrow(new, data)
+}
+
+/// What `weapon` does to the arrow `id` just added (`onProjectileSpawned`).
+pub(crate) fn arrow_added(
+    game_data: Option<&soulshale_gamedata::GameData>,
+    ents: &mut Entities,
+    id: EntityId,
+    ammo: &crate::item::ItemStack,
+    weapon: Option<&crate::item::ItemStack>,
+) {
+    flame(game_data, ents, id, weapon);
+    queue_projectile_spawned(game_data, ents, id, ammo, weapon);
 }
 
 /// The shot of the projectile `id`, made but not added: Bukkit's `EntityShootBowEvent` of an

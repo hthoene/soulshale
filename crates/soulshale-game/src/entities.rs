@@ -19,6 +19,7 @@ mod access;
 #[macro_use]
 mod kinds;
 pub(crate) mod cut;
+mod launch;
 mod membership;
 mod removal;
 
@@ -284,71 +285,6 @@ impl Entities {
             to: crate::hooks::Place::looking(e.pos(), r.y_rot, r.x_rot),
             ..crate::hooks::Event::new(crate::hooks::EventKind::EntitySpawn)
         }
-    }
-
-    /// A projectile just added by `shooter` (`Projectile.spawnProjectile`): the spawn event
-    /// (`crate::hooks::codes::spawn_reason::DEFAULT`), then the launch event
-    /// (`crate::hooks::EventKind::ProjectileLaunch`); `level` as in [`Self::spawned`]. Either
-    /// cancelled removes the projectile again. Returns whether it stays. Without listeners two
-    /// branches.
-    pub fn launched(
-        &mut self,
-        level: Option<&crate::state::Level>,
-        id: EntityId,
-        shooter: Option<EntityId>,
-    ) -> bool {
-        let shooter = shooter
-            .and_then(|s| self.store.get(s))
-            .map_or(0, |e| e.uuid());
-        if !self.spawned(
-            level,
-            id,
-            crate::hooks::codes::spawn_reason::DEFAULT,
-            shooter,
-        ) {
-            return false;
-        }
-        self.launch_event(level, id, shooter)
-    }
-
-    /// Whether `id` is a projectile ([`crate::mob::projectile::is_projectile_kind`]).
-    pub fn is_projectile(&self, id: EntityId) -> bool {
-        self.store
-            .loc(id)
-            .is_some_and(|l| crate::mob::projectile::is_projectile_kind(l.kind))
-    }
-
-    /// The launch event (`crate::hooks::EventKind::ProjectileLaunch`) of the projectile `id`
-    /// just added, shot by the entity with UUID `shooter` (0: none); `level` as in
-    /// [`Self::spawned`]. Cancelled removes the projectile again. Returns whether it stays.
-    pub fn launch_event(
-        &mut self,
-        level: Option<&crate::state::Level>,
-        id: EntityId,
-        shooter: u128,
-    ) -> bool {
-        let Some(hooks) = self.hooks_for(crate::hooks::EventKind::ProjectileLaunch) else {
-            return true;
-        };
-        let Some(e) = self.store.get(id) else {
-            return false;
-        };
-        let mut ev = crate::hooks::Event {
-            entity: e.uuid(),
-            entity_type: e.kind().name().to_owned(),
-            other: shooter,
-            to: crate::hooks::Place::at(e.pos()),
-            ..crate::hooks::Event::new(crate::hooks::EventKind::ProjectileLaunch)
-        };
-        let mut data = self.take_spawn_data(id);
-        self.unadded.push(id);
-        let world = crate::hooks::HookWorld {
-            level,
-            ..crate::hooks::HookWorld::entities(self)
-        };
-        hooks.event_spawn(world, &mut ev, &mut data);
-        self.unadded.pop();
-        self.finish_spawn_event(id, data, !ev.cancelled)
     }
 
     /// The transform event (`crate::hooks::EventKind::EntityTransform`, `convertTo`) of `id`

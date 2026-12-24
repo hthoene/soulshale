@@ -161,8 +161,8 @@ flowchart TD
   mode, camera). Every site reads its slot, stack and menu again afterwards
   (`Level::plugin_writes`), as after any plugin write. Older writes that wait apply first. A menu of
   the standing player neither opens nor closes meanwhile (`Entities::menu_in_use`): that waits for
-  the event's end. A site that cannot let go of everything (an item that is being eaten, a bow shot,
-  an armor hit, moves, read-only views) answers `false` before anything changed, and the line waits
+  the event's end. A site that cannot let go of everything (an item that
+  wears, an armor hit, moves, read-only views) answers `false` before anything changed, and the line waits
   in the queue: its answer then tells only whether the command is known and parses
   (`Owned::command_ahead`). Entity actions and a block break with the player's tool go the same way
   (`LevelView::on_standing`). They answer, so where the site holds on to a part they are refused;
@@ -264,6 +264,18 @@ flowchart TD
   such use: a write that would keep a second one comes too late. Where a plugin writes the slot at
   once instead, `PlayerInventory` marks it as replaced, and the use takes nothing off the new
   stack: every use calls `start_use` where it reads its stack and takes from it by `used_mut`.
+- **Eating and shooting run in parts.** The end of a use (`using::finish`, `using::release`,
+  `using::start_at`) holds nothing of the level while its events fire: it runs through a `UseSite`,
+  which lends the entities to one part after the other. Where a plugin listens to one of its events
+  (`using::wants_level`), the player's tick and the queued actions stop there, give the whole level
+  back and go on after the use (`LevelSite`, `Run::after_use`, `Paused::Use`), so commands, attacks,
+  breaks and drops of the handlers act at once. Else the use stays in its step (`Lent`). Between two
+  parts the use keeps only the index of its slot, read before the first event, and looks at the slot
+  again after each (`used_stack`): a stack a plugin put there is not the used one, and once the used
+  one is gone (cleared, dropped, or lost in a death) there is nothing left to eat and no bottle or
+  bowl. The projectile is made but not in the level (`Entities::unadded`): selectors do not find it.
+  The empty bottle or bowl never overwrites what a plugin put into the slot; it goes elsewhere in
+  the inventory or drops.
 - **The item a dispenser dispenses.** While its behaviour runs, the slot holds only what stays
   (`dispenser/taken.rs`): a handler of the shot, drop or spawn that empties the slot does not get
   the item that is on its way. An item that did not go out returns to its slot, or drops in front

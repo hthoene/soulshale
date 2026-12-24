@@ -115,12 +115,12 @@ version shows its section.
   menu click, an interaction, a block break or another event of a player
   (`Bukkit.dispatchCommand`, `Player.performCommand`) did nothing before and left a warning in the
   log. This broke menus, crates and shops that hand out items with a command. Now the effect is there
-  when the call returns, as on Paper. In a few events in the middle of an action (the bite of an
-  item, a bow shot) it comes right after.
+  when the call returns, as on Paper, also while an item is eaten or a bow is shot. In a few events
+  in the middle of an action (an item that wears) it comes right after.
 - **`Player.attack` and `Player.breakBlock` work in every such event.** In a menu click or a click on
   an entity, `breakBlock` did nothing, and `attack` failed with an error in all of them. This broke
-  tools and abilities that hit or mine more than the player clicked. While an item is eaten or a bow
-  is shot, the attack comes right after, and `breakBlock` still answers `false`.
+  tools and abilities that hit or mine more than the player clicked. They also work while an item is
+  eaten or a bow or crossbow is shot, and so does `Player.dropItem`.
 - **Plugins can be written in C++.** `soulshale.h` used words that C++ reserves, so no C++ compiler
   took it. In C++ the field `namespace` of `SoulPlaceholderSpec` is now `namespace_`; C plugins build
   as before. More in [C and C++ plugins](docs/plugins-c.md#c).
