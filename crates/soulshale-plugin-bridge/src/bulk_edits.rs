@@ -1,6 +1,7 @@
 //! Bulk edits told to the plugins (`BLOCKS_EDITED`): the calls that fire it take each chunk they
 //! reach as it was before, and only while a plugin listens.
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use soulshale_base::{BlockPos, ChunkPos};
@@ -97,12 +98,20 @@ pub(crate) fn set_box(
             changed += 1;
         }
     }
-    edited.extend(chunks.0.into_iter().flatten().filter_map(Chunk::edited));
+    let chunks = chunks.chunks.into_iter();
+    edited.extend(chunks.flatten().filter_map(Chunk::edited));
     changed
 }
 
 /// The chunks of a box, row by row; `None` for one no block was set in so far.
-struct Reached(Vec<Option<Chunk>>, ChunkPos, usize);
+struct Reached {
+    chunks: Vec<Option<Chunk>>,
+    /// The chunk of the first entry, and how many there are in a row.
+    min: ChunkPos,
+    width: usize,
+    /// The Ys of the box's sections.
+    heights: RangeInclusive<i32>,
+}
 
 struct Chunk {
     pos: ChunkPos,
@@ -120,16 +129,22 @@ impl Reached {
         let width = count(min.x, max.x);
         let mut chunks = Vec::new();
         chunks.resize_with(width * count(min.z, max.z), || None);
-        Reached(chunks, min, width)
+        Reached {
+            chunks,
+            min,
+            width,
+            heights: area.min[1] >> 4..=area.max[1] >> 4,
+        }
     }
 
     /// The chunk of `pos`, in which a block is about to be set.
     fn at(&mut self, level: &Level, pos: BlockPos) -> &mut Chunk {
-        let (at, min) = (pos.chunk(), self.1);
-        let row = at.z.abs_diff(min.z) as usize * self.2;
-        let chunk = self.0[row + at.x.abs_diff(min.x) as usize].get_or_insert_with(|| Chunk {
+        let (at, min) = (pos.chunk(), self.min);
+        let index = at.z.abs_diff(min.z) as usize * self.width + at.x.abs_diff(min.x) as usize;
+        let heights = &self.heights;
+        let chunk = self.chunks[index].get_or_insert_with(|| Chunk {
             pos: at,
-            before: chunk_state::captured(level, at),
+            before: chunk_state::captured_sections(level, at, |y| heights.contains(&y)),
             sections: Vec::new(),
             changed: false,
         });

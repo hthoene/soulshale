@@ -125,6 +125,12 @@ fn a_box_reports_the_chunks_it_changed_as_they_were() {
     let (_, edited) = set(&mut level, [1, -56, 2], [1, -56, 2], &|_| Some(stone));
     let chest = state("minecraft:chest");
     assert_eq!(was(&*edited[0].before, CHEST), (chest, 0, 1));
+    // An edit of another section does not copy the chest, and its capture is no whole chunk.
+    place_chest(&mut level);
+    let (_, edited) = set(&mut level, [1, -40, 2], [1, -40, 2], &|_| Some(stone));
+    assert_eq!(seen(&edited), [(0, 0, &[-3][..])]);
+    assert_eq!(was(&*edited[0].before, CHEST), (chest, 0, 0));
+    assert_eq!(edited[0].before.nbt(), Err(status::UNSUPPORTED));
 }
 
 /// A write of chunk 0, 0 without blocks, with a section of `biomes` and block entity data.
@@ -160,7 +166,8 @@ fn a_write_of_biomes_or_block_entity_data_alone_is_an_edit() {
     let other = vec![1; 4096];
     let (result, edited) = edit(&write(Some(&other), &[], false));
     assert_eq!(result, Ok(0));
-    assert_eq!(edited, Some(((chest, 0, 1), vec![-3])));
+    // The chest is in another section: its data is not captured.
+    assert_eq!(edited, Some(((chest, 0, 0), vec![-3])));
     assert_eq!(edit(&write(Some(&other), &[], false)), (Ok(0), None));
 
     // The data's section, not among those of the write.

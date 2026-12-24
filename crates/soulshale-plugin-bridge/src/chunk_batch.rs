@@ -290,13 +290,15 @@ pub(super) fn write_reported(
         Ok(target) => target,
         Err(e) => return (Err(e), None),
     };
-    let before = chunk_state::captured(level, target.pos);
+    let sections = target.sections(write);
+    let before =
+        chunk_state::captured_sections(level, target.pos, |y| sections.binary_search(&y).is_ok());
     let mut changed = false;
     let result = apply_write(level, write, &target, &mut changed);
     let edited = changed.then(|| EditedChunk {
         x: target.pos.x,
         z: target.pos.z,
-        sections: target.sections(write),
+        sections,
         before,
     });
     (result, edited)

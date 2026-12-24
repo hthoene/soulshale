@@ -270,7 +270,13 @@ fn queued_once(
         }
         // SAFETY: the plugin's record is valid for its call, whose thread waits until this
         // returns.
-        f(w, world, unsafe { &mut *data.0.cast::<ChunkData>() })
+        let data = unsafe { &mut *data.0.cast::<ChunkData>() };
+        // As around a host call of a callback: older writes that wait come before the batch, and
+        // what the handlers of its events wrote before the next one.
+        w.apply_waiting();
+        let result = f(w, world, data);
+        w.apply_waiting();
+        result
     })
 }
 
