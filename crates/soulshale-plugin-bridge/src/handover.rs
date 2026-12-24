@@ -249,6 +249,11 @@ fn open_again(slots: &[std::sync::Arc<WorldSlot>], f: &mut dyn FnMut()) {
     let Some((first, rest)) = slots.split_first() else {
         return f();
     };
+    // Most are open around the host call; one this thread holds is opened through a call on it.
+    let again = first.handover.open_again(|| open_again(rest, &mut *f));
+    if again.is_ok() {
+        return;
+    }
     let mut ran = false;
     let opened = first.handover.call(false, |world, whole| {
         ran = true;

@@ -13,6 +13,13 @@ version shows its section.
 - Worlds from Vanilla no longer keep a gap where Vanilla had saved only the points of interest of a
   chunk (such as a bee nest) but no terrain, which happens at the edge of the explored area. The
   chunk is generated, like in Vanilla, and so are the chunks next to it.
+- **Deleting only the `region/` folder gives fresh terrain everywhere, as in Vanilla.** Before,
+  chunks with stored animals or items stayed gaps. Now they are generated and keep their animals
+  and items. Chunks whose terrain is damaged still stay locked, so nothing is saved over them.
+- **Potion effects end properly on worlds that come from Vanilla.** A player or mob saved with an
+  effect such as Slowness or Speed could keep its changed speed or strength after the effect was
+  over. And a world that goes back to Vanilla keeps these changes while the effect lasts.
+- Villagers that sleep while their chunk loads lie in the middle of their bed again.
 - Players who watch a very large building change (a plugin or `/fill` that replaces millions of
   blocks around them) stay connected. A connection that is behind gets the changed chunks again as
   a whole, at the pace its client takes them. The same holds for thousands of signs or other block
@@ -73,6 +80,16 @@ version shows its section.
 
 ### Plugins
 
+- **Java plugins that change server settings no longer kick players.** With `enforce-whitelist = true`,
+  `Server.setWhitelist(true)`, `setWhitelistEnforced`, `reloadWhitelist`, taking a player off the
+  whitelist and the ban lists only change the setting or the list, as on Paper; the commands kick as
+  before. `setDefaultGameMode` no longer changes players online with `force-gamemode`, and
+  `setMaxPlayers` and `setWhitelistEnforced` are kept after a restart. For native plugins:
+  `set_setting`, `access_write` and `reload_whitelist` (plugin ABI `soulshale.server` 1.13).
+- **Plugins hear when the whitelist is switched** (`WhitelistToggleEvent`; native:
+  `event::WhitelistToggle`), and they can keep a player whom `/whitelist`, `/ban` or `/ban-ip` kicks
+  (`PlayerKickEvent`). That event now also names the cause of the server's own kicks
+  (`soulshale.events` 1.74).
 - **Console commands that plugins run in a player's event work, and at once.** `/give`, `/clear`,
   `/tp`, `/effect`, `/xp`, `/item`, `/gamemode` and all other server commands a plugin runs from a
   menu click, an interaction, a block break or another event of a player
@@ -80,6 +97,10 @@ version shows its section.
   log. This broke menus, crates and shops that hand out items with a command. Now the effect is there
   when the call returns, as on Paper. In a few events in the middle of an action (the bite of an
   item, a bow shot) it comes right after.
+- **`Player.attack` and `Player.breakBlock` work in every such event.** In a menu click or a click on
+  an entity, `breakBlock` did nothing, and `attack` failed with an error in all of them. This broke
+  tools and abilities that hit or mine more than the player clicked. While an item is eaten or a bow
+  is shot, the attack comes right after, and `breakBlock` still answers `false`.
 - **Plugins can be written in C++.** `soulshale.h` used words that C++ reserves, so no C++ compiler
   took it. In C++ the field `namespace` of `SoulPlaceholderSpec` is now `namespace_`; C plugins build
   as before. More in [C and C++ plugins](docs/plugins-c.md#c).
@@ -679,6 +700,9 @@ version shows its section.
 
 ### Fixes
 
+- Fish that a plugin names as they spawn (LevelledMobs does) count for the spawn limits again, as in
+  Vanilla; before, new ones spawned without end. The same goes for axolotls, tadpoles and zombie
+  villagers that are being cured or have traded.
 - **Beds and respawn anchors explode properly again when a player clicks them.** Outside the End
   the block only vanished when a player or mob stood close enough to be hurt: no damage, no crater.
 - Baby zombies in worlds from Minecraft 1.12 run at their normal speed; they were too fast.

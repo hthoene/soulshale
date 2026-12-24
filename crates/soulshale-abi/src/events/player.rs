@@ -35,6 +35,28 @@ decl! {
         ) -> Status;
     }
     consts {
+        /// Since 1.74. Why a player is kicked ([`KickEvent::cause`]).
+        pub mod kick_cause: u32 {
+            /// None of the others.
+            OTHER = 0,
+            /// A plugin (`players.kick`).
+            PLUGIN = 1,
+            /// `/kick`.
+            COMMAND = 2,
+            /// Not whitelisted after a command or a plugin's `server.access_set` changed the
+            /// whitelist (`enforce-whitelist`).
+            WHITELIST = 3,
+            /// `/ban`.
+            BANNED = 4,
+            /// `/ban-ip`.
+            IP_BANNED = 5,
+            /// Idle for too long (`player-idle-timeout`).
+            IDLING = 6,
+            /// Floating for too long (`allow-flight`).
+            FLYING = 7,
+            /// Too many messages or commands.
+            SPAM = 8,
+        }
         /// What a player does with an item frame ([`ItemFrameChangeEvent::action`]). Since 1.30.
         pub mod item_frame_action: u32 {
             /// Puts an item into the empty frame.
@@ -477,6 +499,8 @@ decl! {
             pub reason: Str,
             /// Replaces the reason.
             pub reason_out: *const TextOut,
+            /// Since 1.74. Who kicks the player, or why ([`kick_cause`]).
+            pub cause: u32,
         }
         /// `PLAYER_STATISTIC`.
         pub struct StatisticEvent {

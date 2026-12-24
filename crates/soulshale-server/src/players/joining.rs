@@ -924,6 +924,7 @@ fn idle_timeout(
                 u32::from(world.0),
                 uuid,
                 reason,
+                soulshale_abi::events::kick_cause::IDLING,
             ) {
                 Some(reason) => Handled::Kick(Box::new(reason)),
                 None => Handled::Ok,
