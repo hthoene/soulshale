@@ -321,10 +321,11 @@ interface! {
         /// `minecraft:entity_type` (`{"attributes": {attribute key: default base}}`, empty for
         /// a type that is not living).
         fn registry_entry(plugin: PluginId, registry: Str, entry: Str) -> Str [global];
-        /// The tag names of a registry loaded from the data packs.
+        /// The tag names of a registry in the data packs, after a reload
+        /// (`RESOURCES_RELOADED`) those of the new ones.
         fn registry_tags(plugin: PluginId, registry: Str) -> Each<Str> [global];
-        /// The entries of a tag of a registry (resolved); [`status::NOT_FOUND`] for an unknown
-        /// registry or tag.
+        /// The entries of a tag of a registry (resolved), after a reload those of the new data
+        /// packs; [`status::NOT_FOUND`] for an unknown registry or tag.
         fn tag_entries(plugin: PluginId, registry: Str, tag: Str) -> Each<Str> [global];
         /// The world's `datapacks` folder.
         fn data_pack_dir(plugin: PluginId) -> Str [global];

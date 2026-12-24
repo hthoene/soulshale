@@ -272,6 +272,12 @@ impl<'c> EntityMut<'c> {
         raw::inventories::set_slot(self.ctx, self.uuid, slot, stack.handle())
     }
 
+    /// [`Self::set_slot`] with the stack that lies there, only changed: an item use that runs goes
+    /// on with it (hosts with inventories 1.15).
+    pub fn change_slot(&self, slot: &str, stack: &ItemStack) -> Result<()> {
+        raw::inventories::change_slot(self.ctx, self.uuid, slot, stack.handle())
+    }
+
     /// A mob's attack target; `None` without one, [`ErrorCode::NotFound`] when the mob is gone.
     pub fn target(&self) -> Result<Option<Uuid>> {
         named(raw::ai::target(self.ctx, self.uuid), || self.kind())

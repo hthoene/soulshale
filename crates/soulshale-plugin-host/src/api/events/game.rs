@@ -953,7 +953,8 @@ fn world(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) 
                     pos: pos(e.pos),
                     entity: u(e.entity),
                     blocks: Items::new(&blocks),
-                    states: Items::new(&states)
+                    states: Items::new(&states),
+                    kind: e.cause
                 }
             );
         }

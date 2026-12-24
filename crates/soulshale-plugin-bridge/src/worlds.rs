@@ -154,9 +154,9 @@ impl WorldsGlobal for Services {
         out: &mut dyn FnMut(&FeatureBlock),
     ) -> Result<()> {
         if (spec.size as usize) < size_of::<FeatureSpec>()
-            || spec.flags != feature_flag::SEEDED | feature_flag::CAPTURE
+            || spec.flags | feature_flag::CAPTURE != feature_flag::SEEDED | feature_flag::CAPTURE
         {
-            return Err(Error::invalid("expected a seeded feature capture"));
+            return Err(Error::invalid("expected a feature with a seed"));
         }
         let name = crate::field_str(spec, spec.feature)?;
         let global = global(self)?;

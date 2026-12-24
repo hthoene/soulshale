@@ -442,6 +442,25 @@ impl DragonFight {
         None
     }
 
+    /// The centres of all frames that [`find_exit_portal`](Self::find_exit_portal) finds one
+    /// after the other while a respawn clears them, without changing the level.
+    fn exit_portals(&self, level: &Level) -> Vec<BlockPos> {
+        let (x, z) = (self.origin.x, self.origin.z);
+        let mut y = height(level, HeightmapKind::MotionBlocking, x, z) - 3;
+        let mut found = Vec::new();
+        while y >= level.min_y() - 3 {
+            let c = BlockPos::new(x, y, z);
+            if portal::portal_frame_at(level, c) {
+                found.push(c);
+                // Clearing it takes the bedrock from its base to the top of its pillar.
+                y -= 5;
+            } else {
+                y -= 1;
+            }
+        }
+        found
+    }
+
     /// `hasActiveExitPortal`: an end portal block entity in the chunks -8..=8 around the
     /// centre (of the loaded ones; Vanilla loads them).
     #[allow(
@@ -477,7 +496,7 @@ impl DragonFight {
         } else {
             self.previously_killed = false;
             if self.find_exit_portal(level).is_none() {
-                self.spawn_exit_portal(level, false);
+                self.form_exit_portal(level, false, 0);
             }
         }
         let dragons = Self::dragons(level);
@@ -613,7 +632,7 @@ impl DragonFight {
         }
         self.bar.set_progress(0.0, env.out);
         self.bar.set_visible(false, env.out);
-        self.spawn_exit_portal(level, true);
+        self.form_exit_portal(level, true, uuid);
         self.spawn_new_gateway(level);
         if !self.previously_killed {
             let y = height(
@@ -644,9 +663,27 @@ impl DragonFight {
         }
     }
 
-    /// `spawnExitPortal(activated)`.
+    /// `spawnExitPortal(activated)`, as a plugin asks for it: without an event.
     fn spawn_exit_portal(&mut self, level: &mut Level, active: bool) {
-        let at = if let Some(p) = self.exit_portal {
+        let at = self.exit_portal_at(level);
+        portal::place_podium(level, at, active);
+    }
+
+    /// `spawnExitPortal(activated)` of the game, which plugins may cancel (`PORTAL_CREATE`):
+    /// then no block changes, and only the next podium of the fight asks again. The portal's
+    /// place is kept either way, so four crystals around it still respawn the dragon. `dragon`
+    /// is the one whose death opens the portal (0 for none).
+    fn form_exit_portal(&mut self, level: &mut Level, active: bool, dragon: u128) {
+        let at = self.exit_portal_at(level);
+        if portal::podium_may_form(level, at, active, dragon, Vec::new) {
+            portal::place_podium(level, at, active);
+        }
+    }
+
+    /// The centre of the exit portal, found and kept if there is none yet (the first half of
+    /// `spawnExitPortal`).
+    fn exit_portal_at(&mut self, level: &Level) -> BlockPos {
+        if let Some(p) = self.exit_portal {
             p
         } else {
             let y = height(
@@ -663,8 +700,7 @@ impl DragonFight {
             self.exit_portal = Some(p);
             self.dirty = true;
             p
-        };
-        portal::place_podium(level, at, active);
+        }
     }
 
     /// Ids of the respawn crystals that still exist.
@@ -688,7 +724,7 @@ impl DragonFight {
         self.respawn_stage = None;
         self.respawn_time = 0;
         self.reset_spike_crystals(level);
-        self.spawn_exit_portal(level, true);
+        self.form_exit_portal(level, true, 0);
         self.dirty = true;
     }
 
@@ -713,7 +749,7 @@ impl DragonFight {
             p
         } else {
             if self.find_exit_portal(level).is_none() {
-                self.spawn_exit_portal(level, true);
+                self.form_exit_portal(level, true, 0);
             }
             match self.exit_portal {
                 Some(p) => p,
@@ -737,17 +773,17 @@ impl DragonFight {
         if !self.dragon_killed || self.respawn_stage.is_some() {
             return;
         }
-        while let Some(c) = self.find_exit_portal(level) {
-            for p in portal::portal_box(c) {
-                let b = level.block(p).block();
-                if b == ids::BEDROCK || b == ids::END_PORTAL {
-                    level.set_block_and_update(p, ids::END_STONE.default_state());
-                }
+        // Cancelled, the old podium stays as it is.
+        let at = self.exit_portal_at(level);
+        let old_frames = || self.exit_portals(level);
+        if portal::podium_may_form(level, at, false, 0, old_frames) {
+            while let Some(c) = self.find_exit_portal(level) {
+                portal::clear_frame(level, c);
             }
+            portal::place_podium(level, at, false);
         }
         self.respawn_stage = Some(RespawnStage::Start);
         self.respawn_time = 0;
-        self.spawn_exit_portal(level, false);
         self.respawn_crystals = crystals
             .iter()
             .filter_map(|&id| level.entities.store.get(id).map(|e| e.uuid()))
@@ -977,6 +1013,9 @@ pub fn use_end_crystal(
     level.output().try_dragon_respawn = true;
     true
 }
+
+#[cfg(test)]
+mod portal_tests;
 
 #[cfg(test)]
 mod tests {

@@ -283,6 +283,9 @@ macro_rules! seen {
             )]
         })
     };
+    ($args:ident, InventoriesWrite change_slot $p:tt) => {
+        $crate::api::write_behind::overlay::seen!($args, InventoriesWrite set_slot $p)
+    };
     ($args:ident, InventoriesWrite set_slots ($holder:ident, $first:ident, $stacks:ident)) => {
         $crate::api::write_behind::overlay::seen_of_slots(&$args, $holder, $first, $stacks)
     };

@@ -630,12 +630,11 @@ impl PluginHost {
         remaining: &str,
     ) -> Vec<String> {
         self.suggest_with_rotation(provider, sender, args, remaining, None)
-            .1
+            .list
     }
 
-    /// Like [`Self::suggest`], with yaw and pitch from the same source as the sender, and
-    /// the byte offset into `remaining` where the suggestions begin (0 unless the provider set
-    /// a valid one).
+    /// Like [`Self::suggest`], with yaw and pitch from the same source as the sender, and with
+    /// what the provider said about its suggestions.
     pub fn suggest_with_rotation(
         &self,
         provider: &str,
@@ -643,21 +642,22 @@ impl PluginHost {
         args: &[Arg],
         remaining: &str,
         rotation: Option<(f32, f32)>,
-    ) -> (usize, Vec<String>) {
+    ) -> Suggested {
         let Some((tree, number)) = provider
             .strip_prefix(SUGGEST_PREFIX)
             .and_then(|rest| rest.split_once(':'))
             .and_then(|(t, n)| Some((t.parse::<u64>().ok()?, n.parse::<u32>().ok()?)))
         else {
-            return (0, Vec::new());
+            return Suggested::default();
         };
         // Copied out as in `execute_command`.
         let code = self.inner.commands.code(&self.inner, tree);
         let Some((plugin, callbacks, user)) = code else {
-            return (0, Vec::new());
+            return Suggested::default();
         };
         let mut out: Vec<String> = Vec::new();
         let mut start = 0u32;
+        let mut show_all = 0u32;
         let mut ctx = CallCtx::new(None, &plugin);
         if let Some(suggest) = callbacks.suggest {
             let (raw_args, _entities) = encode_args(&self.inner, args);
@@ -673,6 +673,7 @@ impl PluginHost {
                 yaw,
                 pitch,
                 start: &raw mut start,
+                show_all: &raw mut show_all,
             };
             let sink = abi::ListSink::<abi::Str> {
                 size: soulshale_abi::size_of::<abi::ListSink<abi::Str>>(),
@@ -688,8 +689,24 @@ impl PluginHost {
             .ok()
             .filter(|&s| remaining.is_char_boundary(s))
             .unwrap_or(0);
-        (start, out)
+        Suggested {
+            start,
+            show_all: show_all != 0,
+            list: out,
+        }
     }
+}
+
+/// What a plugin's suggestion provider answered.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Suggested {
+    /// The byte offset into the typed text of the argument where the suggestions begin (0 unless
+    /// the provider set a valid one).
+    pub start: usize,
+    /// Whether the provider chose its suggestions itself: the player sees all of them.
+    pub show_all: bool,
+    /// The suggestions.
+    pub list: Vec<String>,
 }
 
 /// Largest number of suggestions taken from one provider call.

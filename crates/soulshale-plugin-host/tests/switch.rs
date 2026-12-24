@@ -14,7 +14,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use soulshale_plugin_host::{
-    CommandTree, EventWorlds, NoWorlds, PluginHost, Sender, Settings, Switched, loader,
+    CommandTree, EventWorlds, NoWorlds, PluginHost, Sender, Settings, Suggested, Switched, loader,
 };
 
 const TEST_PLUGIN: &str = "crates/soulshale-plugin-host/tests/plugins/switch";
@@ -152,10 +152,15 @@ fn commands_come_and_go(test: &Test) {
     let suggest =
         |typed: &str| host.suggest_with_rotation(&provider, &Sender::default(), &[], typed, None);
     test.forget_calls();
-    assert_eq!(suggest("one t"), (4, vec!["two".to_owned()]));
+    let two = Suggested {
+        start: 4,
+        show_all: false,
+        list: vec!["two".to_owned()],
+    };
+    assert_eq!(suggest("one t"), two);
     assert_eq!(test.calls(), ["start InvalidArgument"; 3]);
-    assert_eq!(suggest("é t").0, 3);
-    assert_eq!(suggest("").0, 0);
+    assert_eq!(suggest("é t").start, 3);
+    assert_eq!(suggest("").start, 0);
 
     // Added again: it replaces the one before, which nothing reaches any more.
     test.chat("add extra");
@@ -163,7 +168,7 @@ fn commands_come_and_go(test: &Test) {
     assert_eq!(test.commands(), ["switchy", "extra"]);
     test.forget_calls();
     assert_eq!(test.run(extra), None);
-    assert_eq!(suggest("one t"), (0, vec![]));
+    assert_eq!(suggest("one t"), Suggested::default());
     assert_eq!(test.calls(), [] as [&str; 0]);
 
     assert_eq!(test.chat_calls("remove extra"), ["removed true"]);

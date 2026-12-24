@@ -1200,6 +1200,10 @@ mod tick_time_left;
 #[path = "extra_worlds_tests/own_process.rs"]
 mod own_process;
 
+#[cfg(unix)]
+#[path = "extra_worlds_tests/plugin_data_packs_tests.rs"]
+mod plugin_data_packs_tests;
+
 #[path = "extra_worlds_tests/plugin_reads.rs"]
 mod plugin_reads;
 

@@ -208,7 +208,7 @@ saves it with the world.
 ## Suggestions
 
 `suggests` on an argument gives the values the client offers. The server leaves out those that do
-not continue what is typed. They replace the whole argument, unless the provider says where they
+not match what is typed. They replace the whole argument, unless the provider says where they
 begin: `req.set_start(offset)` takes a byte offset into `req.remaining()`. An argument that holds a
 whole line can so complete its last word:
 
@@ -227,6 +227,12 @@ Command::<Self>::literal("place").then(
   `InvalidArgument`, and the start stays as it was. `typed.len()` is allowed: the suggestions are
   added at the end.
 - The start counts for all suggestions of one answer; the last call wins.
+- A suggestion matches when the typed text is at its beginning or follows a `.`, `_` or `/` in it. An
+  id also matches without its namespace: `stone` finds `minecraft:stone` and `sto` finds
+  `minecraft:end_stone`.
+- A provider that chooses its suggestions itself calls `req.show_all()?` (commands 1.13): the player
+  sees all of them, for example `50%stone,dirt` for the typed `50%stone,di`. An older server answers
+  `Unsupported`.
 - When several arguments are possible at the same place, each provider has its own start. The
   client knows only one, so the server takes the earliest and puts the typed text before the
   suggestions that begin later.
