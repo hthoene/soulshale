@@ -330,15 +330,8 @@ impl Entities {
         let Some(hooks) = self.hooks_for(crate::hooks::EventKind::ProjectileLaunch) else {
             return true;
         };
-        let Some(e) = self.store.get(id) else {
+        let Some(mut ev) = self.launch_notification(id, shooter) else {
             return false;
-        };
-        let mut ev = crate::hooks::Event {
-            entity: e.uuid(),
-            entity_type: e.kind().name().to_owned(),
-            other: shooter,
-            to: crate::hooks::Place::at(e.pos()),
-            ..crate::hooks::Event::new(crate::hooks::EventKind::ProjectileLaunch)
         };
         let mut data = self.take_spawn_data(id);
         self.unadded.push(id);
@@ -349,6 +342,48 @@ impl Entities {
         hooks.event_spawn(world, &mut ev, &mut data);
         self.unadded.pop();
         self.finish_spawn_event(id, data, !ev.cancelled)
+    }
+
+    /// The event of [`Self::launch_event`] for its handlers; `None` when `id` is gone.
+    fn launch_notification(&self, id: EntityId, shooter: u128) -> Option<crate::hooks::Event> {
+        let e = self.store.get(id)?;
+        Some(crate::hooks::Event {
+            entity: e.uuid(),
+            entity_type: e.kind().name().to_owned(),
+            other: shooter,
+            to: crate::hooks::Place::at(e.pos()),
+            ..crate::hooks::Event::new(crate::hooks::EventKind::ProjectileLaunch)
+        })
+    }
+
+    /// The first event of [`Self::launched`], for a caller that fires it itself: the spawn of
+    /// `id`, where a plugin listens.
+    pub(crate) fn launch_spawn_event(
+        &mut self,
+        id: EntityId,
+        shooter: EntityId,
+    ) -> Option<crate::hooks::Event> {
+        let reason = crate::hooks::codes::spawn_reason::DEFAULT;
+        self.record_spawn(id, reason);
+        self.hooks_for(crate::hooks::EventKind::EntitySpawn)?;
+        let shooter = self.store.get(shooter).map_or(0, |e| e.uuid());
+        Some(Self::spawn_notification(
+            &self.store.get(id)?,
+            reason,
+            shooter,
+        ))
+    }
+
+    /// The second one, once the handlers of the spawn let `id` into the world: its launch.
+    pub(crate) fn launched_event(
+        &mut self,
+        id: EntityId,
+        shooter: EntityId,
+    ) -> Option<crate::hooks::Event> {
+        self.added_fresh(id, crate::hooks::codes::spawn_reason::DEFAULT);
+        self.hooks_for(crate::hooks::EventKind::ProjectileLaunch)?;
+        let shooter = self.store.get(shooter).map_or(0, |e| e.uuid());
+        self.launch_notification(id, shooter)
     }
 
     /// The transform event (`crate::hooks::EventKind::EntityTransform`, `convertTo`) of `id`

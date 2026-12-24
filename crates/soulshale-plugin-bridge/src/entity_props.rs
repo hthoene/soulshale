@@ -822,8 +822,22 @@ fn set_item_use(w: &mut PluginWorld<'_>, id: EntityId, prop: u32, value: f64) ->
     }
     let dimension = w.0.dimension().to_owned();
     let (w_level, w_frame) = w.0.level_and_frame();
-    w_frame.with_entities(w_level, &dimension, |level, ents, env, _| {
-        let network_ids = level.network_ids();
+    if prop == p::ITEM_USE_END && code != item_use_end::STOP {
+        let network_ids = std::sync::Arc::clone(w_level.network_ids_arc());
+        let mut site = FrameSite {
+            hooks: w_level.hooks().cloned(),
+            level: w_level,
+            frame: w_frame,
+            dimension: &dimension,
+        };
+        if code == item_use_end::RELEASE {
+            using::release(&mut site, &network_ids, id);
+        } else {
+            using::complete(&mut site, &network_ids, id);
+        }
+        return Ok(());
+    }
+    w_frame.with_entities(w_level, &dimension, |_, ents, env, _| {
         if prop == p::ITEM_USE_START {
             let hand = if code == hand::OFF {
                 Hand::OffHand
@@ -833,13 +847,40 @@ fn set_item_use(w: &mut PluginWorld<'_>, id: EntityId, prop: u32, value: f64) ->
             using::start_hand(ents, env, id, hand);
             return;
         }
-        match code {
-            item_use_end::RELEASE => using::release(ents, env, network_ids, id),
-            item_use_end::COMPLETE => using::complete(ents, env, network_ids, id),
-            _ => using::stop_current(ents, env, id),
-        }
+        using::stop_current(ents, env, id);
     });
     Ok(())
+}
+
+/// The level around a use a plugin ends: its events get the whole level.
+struct FrameSite<'a> {
+    level: &'a mut soulshale_game::level::Level,
+    frame: &'a dyn soulshale_command_exec::CommandFrame,
+    dimension: &'a str,
+    hooks: Option<std::sync::Arc<dyn soulshale_game::hooks::GameHooks + Send>>,
+}
+
+impl using::UseSite for FrameSite<'_> {
+    fn part<R>(
+        &mut self,
+        f: impl FnOnce(&mut Entities, &mut soulshale_game::survival::Env<'_>) -> R,
+    ) -> R {
+        self.frame
+            .with_entities(self.level, self.dimension, |_, ents, env, _| f(ents, env))
+    }
+
+    fn fire(&mut self, event: &mut soulshale_game::hooks::Event) {
+        match &self.hooks {
+            Some(hooks) => {
+                let mut lent = soulshale_game::hooks::LentLevel::with_entities(self.level);
+                hooks.event_level(&mut lent, event);
+            }
+            // The hooks of the dimension, which only the environment has.
+            None => self.part(|ents, env| {
+                env.hooks.event_entities(env.hook_world.level, ents, event);
+            }),
+        }
+    }
 }
 
 /// A mob's `getMaxHealth` now: the attribute's value, also right after a plugin changed its

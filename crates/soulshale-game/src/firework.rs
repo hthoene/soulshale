@@ -126,16 +126,14 @@ pub fn spawn_rocket(
 pub fn crossbow_rocket(
     seeds: &crate::seeds::Seeds,
     ents: &mut Entities,
-    level: Option<&crate::state::Level>,
     network_ids: &NetworkIds,
     owner: EntityId,
     pos: Vec3,
-    weapon: &ItemStack,
     stack: &ItemStack,
     dir: Vec3,
     power: f32,
     uncertainty: f32,
-) -> crate::hook_events::Shot {
+) -> EntityId {
     let (mut d, _) = new_rocket(seeds, stack);
     let mut own = LegacyRandom::from_state(d.random_state);
     let (velocity, rot) = crate::mob::projectile::shoot(&mut own, dir, power, uncertainty);
@@ -156,8 +154,7 @@ pub fn crossbow_rocket(
     };
     // `shoot`: `needsSync`.
     new.flags.set(EntityFlags::HAS_IMPULSE, true);
-    let id = ents.make_missile(new, d);
-    crate::mob::projectile::shoot_made(ents, level, id, Some(owner), Some((weapon, power)), stack)
+    ents.make_missile(new, d)
 }
 
 /// `FireworkRocketItem.useOn`: a rocket from the clicked point, 0.15 off the face (gliding

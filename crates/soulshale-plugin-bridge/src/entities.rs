@@ -1069,8 +1069,13 @@ impl EntitiesWrite for LevelView<'_> {
         if self.behind.is_none()
             && let Some(soulshale_game::hooks::DamageWorld::Level(level)) = &mut self.damage
             && let Some(id) = level.entities.store.by_uuid(uuid)
-            && level.entities.item(id).is_some()
+            && (level.entities.item(id).is_some() || level.entities.unadded.contains(&id))
         {
+            // A projectile of a shot event is not in the world yet.
+            if level.entities.unadded.contains(&id) {
+                level.entities.despawn_unspawned(id);
+                return Ok(());
+            }
             return entity_ops::remove_entity(level, uuid).map_err(err);
         }
         let entities = self
@@ -1215,6 +1220,16 @@ impl EntitiesWrite for LevelView<'_> {
         count: u32,
         spec: &SpawnSpec,
     ) -> Result<Uuid> {
+        if self.play().is_none() {
+            // Between two steps of the player (an item it ate, a shot): it stands in the level.
+            let mut done = None;
+            self.on_standing(&mut |w| {
+                done = Some(EntitiesWrite::drop_slot(
+                    w, player, slot, expected, count, spec,
+                ));
+            });
+            return done.unwrap_or_else(|| Err(Error::wrong_owner()));
+        }
         let (pos, nbt) = drop_data(spec)?;
         let stacks = self.stacks;
         let expected = stacks.get(expected)?;

@@ -50,8 +50,8 @@ pub use dropping::{Dropped, after_drop_event, drop_event, drop_in_level, take_ba
 pub use encode::{EQUIPMENT_SLOTS, all_entity_data, encode_update, encode_update_with, pose_id};
 pub use floating::{float_tick, may_fly};
 pub use item_use::{
-    attack_entity, hurt_vehicle, is_on_cooldown, use_item, use_item_on, uses_entities_on_block,
-    with_use,
+    BegunUse, attack_entity, begin_item, begin_use, end_use, finish_item, hurt_vehicle,
+    is_on_cooldown, use_item, use_item_on, uses_entities_on_block, with_use,
 };
 pub use items::Instrument;
 pub(crate) use join::change_game_mode;

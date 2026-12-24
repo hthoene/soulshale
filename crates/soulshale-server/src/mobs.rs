@@ -50,6 +50,7 @@ mod entity_phase;
 mod entity_tick;
 mod environment;
 mod gravity;
+mod level_use;
 mod player_events;
 mod plugin_spawns;
 mod saved;
