@@ -43,9 +43,9 @@ answers through default methods; each is made only when chosen:
   [apart from them](plugins-worlds.md#generating-chunks-apart-from-a-world). The world's instance is
   then also called for chunks that never enter the world, on threads of other plugins, and again for
   chunks the world has. So what it makes may depend only on the seed and the position, and it must
-  not count, note or announce the chunks it is called for. An error in `step` or `populate` for such
-  a chunk ends that area and the world goes on. One in `biomes_at`, `feature_factors` or a density
-  function still stops the world, because its answers go into tables the area and the world share.
+  not count, note or announce the chunks it is called for. An error for such a chunk ends that area
+  and the world goes on. One in `biomes_at`, `feature_factors` or a density function also ends the
+  other areas of that world, because they share its answers.
   Without `.areas()` such requests are refused (`soulshale.slots` 1.16).
 
 In the populate step, `GenChunkView::structures()` lists the boxes (lowest and highest block) of

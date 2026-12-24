@@ -28,6 +28,7 @@ enum Then {
 #[derive(Default)]
 struct Mock {
     calls_plugins: bool,
+    own_tables: bool,
     /// Areas that exist now.
     alive: Arc<AtomicU32>,
     closed: AtomicU32,
@@ -54,6 +55,10 @@ impl AreaSource for Mock {
 
     fn calls_plugins(&self) -> bool {
         self.calls_plugins
+    }
+
+    fn own_tables(&self) -> bool {
+        self.own_tables
     }
 
     fn open(&self, request: &AreaRequest<'_>) -> Result<Box<dyn Area>> {
@@ -362,6 +367,16 @@ fn the_server_builds_at_most_two_other_seeds() {
     assert_eq!(test.open(&seeded(3)), Err(status::LIMIT));
     let _ = test.areas().release(test.plugin.abi_id, first);
     assert_eq!(test.open(&seeded(3)), Err(status::LIMIT), "1 is still used");
+
+    let own = Mock {
+        own_tables: true,
+        ..Mock::default()
+    };
+    let test = Test::with(own);
+    for seed in [SEED, 1, SEED] {
+        test.open(&seeded(seed)).expect("own tables and a seed");
+    }
+    assert_eq!(test.open(&seeded(2)), Err(status::LIMIT));
 }
 
 #[test]
@@ -512,6 +527,11 @@ fn a_callback_cannot_generate_what_calls_plugins() {
 #[test]
 fn a_disabled_plugin_opens_nothing() {
     let test = Test::new();
+    test.open(&chunks(1, 1)).expect("an area");
+    test.host.inner.begin_disable(&test.plugin);
+    assert_eq!(test.alive(), 0, "its areas end before its disable runs");
+    assert_eq!(test.open(&chunks(1, 1)), Err(status::DISABLED));
+    test.plugin.disabling.store(false, Ordering::SeqCst);
     test.plugin.enabled.store(false, Ordering::SeqCst);
     assert_eq!(test.open(&chunks(1, 1)), Err(status::DISABLED));
     assert_eq!(test.alive(), 0);

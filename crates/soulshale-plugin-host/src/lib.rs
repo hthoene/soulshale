@@ -251,6 +251,8 @@ pub(crate) struct Plugin {
     pub(crate) tag: &'static crash::Tag,
     serialized: Option<SerialLock>,
     pub(crate) enabled: AtomicBool,
+    /// Its `disable` runs or ran since it was enabled ([`Self::call_for_area`]).
+    pub(crate) disabling: AtomicBool,
     /// Why it does not run, when the host knows; for a crashed child whose handlers still run
     /// also while it is enabled.
     stopped: CheckedMutex<Option<String>>,
@@ -312,6 +314,7 @@ impl Plugin {
             info,
             serialized: info.serialized(&manifest).then(SerialLock::default),
             enabled: AtomicBool::new(true),
+            disabling: AtomicBool::new(false),
             stopped: CheckedMutex::new("host.stopped", None),
             panics: CheckedMutex::new("host.panics", Vec::new()),
             config: CheckedMutex::new("host.config", None),
@@ -988,6 +991,7 @@ impl PluginHost {
             let sha256 = package.sha256.clone();
             plugins.push(Arc::new(Plugin {
                 enabled: AtomicBool::new(!late),
+                disabling: AtomicBool::new(false),
                 loading: AtomicBool::new(late),
                 ..Plugin::new(manifest.clone(), (local, abi_id), data_dir, sha256, info)
             }));
@@ -1183,6 +1187,7 @@ impl PluginHost {
             }
             self.inner.plugin_state(plugin, false);
             log::info!("Disabling plugin {}", plugin.id());
+            self.inner.begin_disable(plugin);
             plugin.call_disable(worlds);
             plugin.enabled.store(false, Ordering::Release);
             hang_report::remove_plugin(plugin.abi_id);
@@ -1293,6 +1298,7 @@ impl PluginHost {
         if old.enabled.load(Ordering::Acquire) {
             let mut ctx = context::CallCtx::new(None, old);
             // SAFETY: validated entry; the context lives for the call.
+            self.inner.begin_disable(old);
             old.call("disable", || unsafe { (old.info.disable)(ctx.as_raw()) });
         }
         old.enabled.store(false, Ordering::Release);

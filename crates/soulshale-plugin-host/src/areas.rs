@@ -55,6 +55,11 @@ pub trait AreaSource: Send + Sync {
     fn seed(&self) -> i64;
     /// Whether the generator's steps call plugins.
     fn calls_plugins(&self) -> bool;
+    /// Whether its areas with the world's seed have tables of their own: they count as another
+    /// seed ([`area_limits::MAX_SERVER_SEEDS`]).
+    fn own_tables(&self) -> bool {
+        false
+    }
     /// A new area, nothing generated yet; must be cheap. `UNSUPPORTED` when the generator cannot
     /// run apart from the world this way.
     fn open(&self, request: &AreaRequest<'_>) -> Result<Box<dyn Area>>;
@@ -135,8 +140,8 @@ struct Entry {
     world: u32,
     source: Arc<dyn AreaSource>,
     chunks: u32,
-    /// Another seed than the world's.
-    seed: Option<i64>,
+    /// The seed of the tables it uses, when they are not the world's.
+    tables: Option<i64>,
     state: State,
 }
 
@@ -225,6 +230,7 @@ impl Areas {
         let seed = (spec.flags & area_flag::SEED != 0)
             .then_some(spec.seed)
             .filter(|&seed| seed != source.seed());
+        let tables = seed.or_else(|| source.own_tables().then(|| source.seed()));
         let area = source.open(&AreaRequest {
             min: [spec.x, spec.z],
             size: [spec.width, spec.depth],
@@ -237,7 +243,7 @@ impl Areas {
             world: world.index,
             source,
             chunks: spec.width * spec.depth,
-            seed,
+            tables,
             state: State::Idle(area),
         };
         self.insert(plugin, entry)
@@ -273,7 +279,9 @@ impl Areas {
         let mut table = self.lock();
         // Under the lock: what ends the areas of a plugin or a world runs after either is set, so
         // none gets in behind it, also not from a thread the plugin left running.
-        if crate::api::calling_build_stopped() || !plugin.enabled.load(Ordering::SeqCst) {
+        let runs =
+            plugin.enabled.load(Ordering::SeqCst) && !plugin.disabling.load(Ordering::SeqCst);
+        if crate::api::calling_build_stopped() || !runs {
             return Err(Error::code(status::DISABLED));
         }
         let loaded = table.sources.get(&entry.world);
@@ -588,12 +596,12 @@ impl Table {
         if all + new.chunks > area_limits::MAX_SERVER_CHUNKS {
             return Err(limit("the server's areas have at most 4096 chunks"));
         }
-        let Some(seed) = new.seed else {
+        let Some(seed) = new.tables else {
             return Ok(());
         };
         let mut seeds: Vec<(u32, i64)> = vec![(new.world, seed)];
         for entry in self.open.values() {
-            if let Some(seed) = entry.seed
+            if let Some(seed) = entry.tables
                 && !seeds.contains(&(entry.world, seed))
             {
                 seeds.push((entry.world, seed));

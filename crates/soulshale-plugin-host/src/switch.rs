@@ -150,10 +150,19 @@ impl Plugin {
 }
 
 impl Inner {
+    /// Before the plugin's `disable`, which may wait for the threads that generate its areas:
+    /// they end, no new one opens, and populators no longer wait for the plugin's lock
+    /// ([`Plugin::call_for_area`]).
+    pub(crate) fn begin_disable(&self, plugin: &Plugin) {
+        plugin.disabling.store(true, Ordering::SeqCst);
+        self.areas.drop_plugin(plugin.abi_id);
+    }
+
     /// The plugin's `enable` on the global owner; tells the console and the other plugins when
     /// it succeeded.
     pub(crate) fn call_enable(&self, plugin: &Plugin, worlds: &mut dyn GlobalWorlds) -> Status {
         let mut result = status::NOT_FOUND;
+        plugin.disabling.store(false, Ordering::SeqCst);
         context::CallCtx::lifecycle(worlds, plugin, &mut |ctx| {
             result = plugin.call("enable", || {
                 context::open_call(ctx, |raw| {
@@ -588,6 +597,7 @@ impl PluginHost {
             inner.plugin_state(&plugin, false);
             plugin.set_stopped(Some(TURNED_OFF.to_owned()));
             plugin.enabled.store(false, Ordering::SeqCst);
+            inner.begin_disable(&plugin);
             plugin.call_disable(worlds);
         }
         plugin.set_stopped(Some(TURNED_OFF.to_owned()));

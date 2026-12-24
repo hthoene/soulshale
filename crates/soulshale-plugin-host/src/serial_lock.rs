@@ -124,6 +124,30 @@ impl SerialLock {
         waited
     }
 
+    /// Locks it for a call that is dropped once `given_up` says so: `None` then, however long
+    /// another thread holds the lock.
+    pub(crate) fn lock_unless(&self, given_up: impl Fn() -> bool) -> Option<SerialGuard<'_>> {
+        loop {
+            if given_up() {
+                return None;
+            }
+            if let Some(guard) = self.lock_now() {
+                return Some(guard);
+            }
+            let holder = self.holder.load(Ordering::Acquire);
+            let ready = || {
+                if given_up() {
+                    return Some(None);
+                }
+                self.try_take(holder).map(Some)
+            };
+            let by = ThreadToken::from_raw(holder);
+            if let Try::Got(guard) = owner_wait_for(Wait::PluginLock, by, ready)? {
+                return Some(guard);
+            }
+        }
+    }
+
     /// Locks it if this thread holds it already or it is free.
     pub(crate) fn lock_now(&self) -> Option<SerialGuard<'_>> {
         let me = thread_token();

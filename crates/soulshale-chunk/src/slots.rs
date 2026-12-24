@@ -716,6 +716,18 @@ pub struct Apart<'a> {
     pub structures: bool,
     /// The plugin it works for, named in the log when another plugin's step fails.
     pub plugin: &'a str,
+    /// Tables of its own instead of the world's ([`ChunkGenerator::own_tables_apart`]).
+    pub own: Option<&'a OwnTables>,
+}
+
+/// What the tables of a generator [`Apart`] from its world ask a plugin for, when they are not
+/// the world's: the same plugin, whose failure then says nothing about the world.
+#[derive(Clone, Debug, Default)]
+pub struct OwnTables {
+    /// As the world's ([`ChunkGeneratorProvider::create_with`]).
+    pub changes: BuiltInChanges,
+    /// As the world's ([`ChunkGenerator::set_custom_biomes`]).
+    pub biomes: Option<Arc<dyn CustomBiomes>>,
 }
 
 /// The `chunk-generator` slot: produces the generation statuses up to `Features`. A wrapper around
@@ -806,6 +818,12 @@ pub trait ChunkGenerator: Send + Sync {
     /// because the calls are too short to change the threads' priority (chunk populators).
     fn calls_plugins(&self) -> bool {
         self.runs_plugin_code()
+    }
+
+    /// Whether one [apart](Self::detached) from the world with the world's seed has tables of its
+    /// own, because a plugin's answers go into them: they take memory like those of another seed.
+    fn own_tables_apart(&self) -> bool {
+        false
     }
 
     /// A generator that makes the chunks of this one apart from the world, for an area a plugin

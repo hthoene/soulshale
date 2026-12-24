@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::ChunkLight;
 use soulshale_chunk::slots::{
-    Apart, ChunkGenerator, LightEngine, Neighbours, NullCodec, NullStore, ProtoChunk, WorldInfo,
+    Apart, ChunkGenerator, LightEngine, Neighbours, NullCodec, NullStore, OwnTables, ProtoChunk,
+    WorldInfo,
 };
 use soulshale_world::area::ChunkArea;
 use soulshale_world::chunks::{ChunkSettings, ChunkSlots, Chunks, InlineExecutor};
@@ -101,13 +102,14 @@ fn live(name: &str, seed: i64) -> VanillaChunkGenerator {
     let info = world(name, &terrain, seed);
     let name = name.to_owned();
     VanillaChunkGenerator::new(terrain, info)
-        .with_other_seeds(move |seed| Ok(self::terrain(&name, seed)))
+        .with_other_tables(move |other, _| Ok(self::terrain(&name, other.unwrap_or(seed))))
 }
 
 const APART: Apart<'static> = Apart {
     seed: None,
     structures: true,
     plugin: "test",
+    own: None,
 };
 
 /// The finished area of `size` chunks from `min`, made on a 2 MiB thread.
@@ -271,6 +273,20 @@ fn another_seed_is_the_world_of_that_seed() {
             .detached(&apart)
             .is_err()
     );
+}
+
+/// Tables of its own, as for a plugin's generator, make the world's blocks.
+#[test]
+fn own_tables_make_the_same_blocks() {
+    let min = ChunkPos::new(-20, 31);
+    let live = live("overworld", SEED);
+    let own = OwnTables::default();
+    let apart = Apart {
+        own: Some(&own),
+        ..APART
+    };
+    let area = generated(&live, &apart, min, 3);
+    assert_same(&area, &generated(&live, &APART, min, 3), min, 3);
 }
 
 /// Every structure found in `side` × `side` chunks around the origin of a dimension is placed in

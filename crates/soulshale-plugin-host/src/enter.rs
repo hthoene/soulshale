@@ -44,6 +44,28 @@ impl Plugin {
         self.enter_if(Plugin::takes_calls, what, event, locked, held, f)
     }
 
+    /// [`Plugin::call`] for chunks a plugin generates apart from a world ([`crate::areas`]) on a
+    /// thread of its own. Its `disable` may wait for that thread (a join the host does not see)
+    /// while it holds the lock this call needs, so the call does not run once `disable` does.
+    pub(crate) fn call_for_area(&self, what: &str, f: impl FnOnce() -> Status) -> Status {
+        let given_up = || self.disabling.load(Ordering::SeqCst) || !self.takes_calls();
+        lockcheck::assert_free(self.id(), what);
+        let _entered = match crash::enter(self.tag, false) {
+            Ok(entered) => entered,
+            Err(refused) => return self.refuse(refused, what, None),
+        };
+        let _lock = match &self.serialized {
+            Some(serial) => match serial.lock_unless(given_up) {
+                Some(guard) => Some(guard),
+                None => return status::DISABLED,
+            },
+            None if given_up() => return status::DISABLED,
+            None => None,
+        };
+        let result = self.run((), |()| f());
+        self.panicked(result, what, None)
+    }
+
     /// `may_run` is asked right before the plugin runs, when the thread is known to be in it
     /// and has its lock: a plugin that was stopped while the call waited gets no call.
     fn enter_if<H: context::Held>(

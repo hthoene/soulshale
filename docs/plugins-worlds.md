@@ -342,7 +342,13 @@ area belongs on a thread of the plugin or in `scheduler::run_async`. It ends bet
 can take up to one step longer: mostly a few milliseconds, but the first call for another seed
 builds that seed's generator and the first search for strongholds is one step, each up to about a
 second. An area also generates the chunks around it that its structures and decorations need, so
-one area of 8×8 chunks costs much less than 64 of one chunk. Dropped, an area is freed.
+one area of 8×8 chunks costs much less than 64 of one chunk. Until it is finished it holds those
+chunks too: about 7 MB for one chunk, 10 MB for 5×5 and 23 MB for 16×16; finished, 9 MB for 16×16.
+So finish one area before you start the next. Dropped, an area is freed.
+
+If your plugin has a chunk populator itself, no callback may wait for the thread that generates
+(`join`, a channel): the populator needs your plugin, which waits. In `disable` it is allowed: your
+areas have ended before it runs, and `generate` answers `NotFound`.
 
 | Where | `Area::generate` |
 |---|---|
@@ -350,7 +356,8 @@ one area of 8×8 chunks costs much less than 64 of one chunk. Dropped, an area i
 | `scheduler::run_async`, a command, an event | works, but not when the world's generation calls plugins (a plugin's generator or a [populator](plugins-providers.md#chunk-generators)): `WrongOwner` |
 
 - **Limits:** 32 chunks on a side; per plugin 64 open areas with 2048 chunks together; on the whole
-  server 4096 chunks and 2 other seeds. Beyond them `open_area` answers `Limit`. At most half as many
+  server 4096 chunks and 2 other seeds (a world whose generator is a plugin's with `biomes_at`,
+  density functions or `feature_factors` counts as one). Beyond them `open_area` answers `Limit`. At most half as many
   `generate` calls work at once as the server has chunk workers; others wait within their time and
   then return the progress unchanged, so keep calling.
 - **Errors:** `Unsupported` for a debug world, a plugin's generator that does not allow it
@@ -359,14 +366,18 @@ one area of 8×8 chunks costs much less than 64 of one chunk. Dropped, an area i
   When the world unloads, its areas end first and every call answers `NotFound`.
 - **What an area is not:** the same area always comes out the same, but not always block for block
   as the world. Where decorations of neighbouring chunks meet, the order in which the world's chunks
-  were generated decides, and nothing records it. `STRUCTURE_GENERATE` does not fire: a structure
+  were generated decides, and nothing records it. In plains and deserts a few blocks differ; in a
+  dense forest or jungle one tree that did not fit moves the next ones, so whole trees stand
+  elsewhere. Two worlds with the same seed differ in the same way. `STRUCTURE_GENERATE` does not fire: a structure
   that a plugin cancelled or changed in the world is whole and unchanged in an area.
 - **Containers** hold their loot table, not items. Every write of them gives new loot, so restoring
-  terrain refills its chests. What a container held before the write is lost, and an undo that puts
-  it back doubles what players took meanwhile.
+  terrain refills its chests. Pots and suspicious sand are the same. What a container held before
+  the write is lost, and an undo that puts it back doubles what players took meanwhile.
 - **Entities:** `area.entities(x, z)` gives those that belong to structures (villagers, shulkers, item
   frames) as NBT with `id` and `Pos` and without a UUID. Spawn them once per write, after removing
-  the ones that are there. The animals a new chunk gets are not among them.
+  the ones that are there: item frames (the elytra of an End ship) and minecarts with chests carry
+  items or loot, so each one spawned a second time doubles them. The animals a new chunk gets are
+  not among them.
 - **Updates:** `area.updates(x, z)` lists what the world does when a new chunk becomes live. Tick
   the `fluid_ticks` and `block_ticks` with `raw::blocks::tick_block` (`tick_kind::FLUID`,
   `tick_kind::SCHEDULED`) once the blocks around are written, or springs stay still. `marks` are

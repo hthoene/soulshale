@@ -121,6 +121,7 @@ impl Dimension {
             seed: None,
             structures: true,
             plugin: "test",
+            own: None,
         };
         let corner = ChunkPos::new(-SIDE / 2, -SIDE / 2);
         let size = SIDE.cast_unsigned();

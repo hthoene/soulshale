@@ -165,6 +165,10 @@ impl ChunkGenerator for TimedGenerator {
         self.0.calls_plugins()
     }
 
+    fn own_tables_apart(&self) -> bool {
+        self.0.own_tables_apart()
+    }
+
     fn detached(&self, apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
         self.0.detached(apart)
     }
@@ -436,6 +440,7 @@ fn areas(generator: &dyn ChunkGenerator, n: i32, done: &AtomicBool) -> usize {
         seed: None,
         structures: true,
         plugin: "bench",
+        own: None,
     };
     let mut made = 0;
     for x in (10_000..).step_by(100) {

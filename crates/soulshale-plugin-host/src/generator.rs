@@ -203,11 +203,11 @@ impl GeneratorFailure {
     }
 }
 
-/// The calls of a generator for an area ([`crate::areas`]): a step that fails ends the area, not
-/// the world, and none counts as a change for session recordings.
+/// The calls of a generator for an area ([`crate::areas`]), or for the tables areas share: one
+/// that fails ends the areas, not the world, and none counts as a change for session recordings.
 #[derive(Debug)]
 pub struct ForArea {
-    /// The plugin that generates the area.
+    /// The plugin that generates the area (the first one of shared tables).
     plugin: String,
     failed: AtomicBool,
 }
@@ -221,7 +221,7 @@ impl ForArea {
         }
     }
 
-    /// Whether a step failed.
+    /// Whether a call failed.
     pub fn failed(&self) -> bool {
         self.failed.load(Ordering::Acquire)
     }
@@ -303,7 +303,7 @@ impl GeneratorInstance {
     }
 
     /// A call for the world, or for `area`, failed: ends the one it was for ([`Self::fail`]).
-    fn fail_for(&self, area: Option<&ForArea>, what: &str, s: abi::Status) {
+    pub(crate) fn fail_for(&self, area: Option<&ForArea>, what: &str, s: abi::Status) {
         let Some(area) = area else {
             self.fail(what, s);
             return;
@@ -547,13 +547,13 @@ impl GeneratorInstance {
     }
 
     /// Writes the per-chunk factors of the feature rules for decorating chunk (`x`, `z`) to
-    /// `out` ([`slots::GeneratorFeatureFactorsFn`]); false (and the generator failed) when the
-    /// plugin fails or has failed before.
-    pub fn feature_factors(&self, x: i32, z: i32, out: &mut [f32]) -> bool {
+    /// `out` ([`slots::GeneratorFeatureFactorsFn`]); false (and the generator, or `area` when the
+    /// call is for one, failed) when the plugin fails or has failed before.
+    pub fn feature_factors(&self, area: Option<&ForArea>, x: i32, z: i32, out: &mut [f32]) -> bool {
         let Some(factors) = self.spec.feature_factors else {
             return true;
         };
-        if self.broken.load(Ordering::Acquire) {
+        if self.failed() || area.is_some_and(ForArea::failed) {
             return false;
         }
         let s = generating(&self.plugin, || {
@@ -571,7 +571,7 @@ impl GeneratorInstance {
             }
         });
         if s != status::OK {
-            self.fail("feature factors", s);
+            self.fail_for(area, "feature factors", s);
             return false;
         }
         true
@@ -664,12 +664,17 @@ impl GeneratorInstance {
 
     /// The plugin's biomes at the block positions `positions` (lowest corners of 4×4×4
     /// cells) into `out`, which the caller pre-fills; `false` when it has none, fails or
-    /// failed before.
-    pub fn biomes_at(&self, positions: &[abi::BlockPos], out: &mut [u32]) -> bool {
+    /// failed before. `area` as for [`Self::run`].
+    pub fn biomes_at(
+        &self,
+        area: Option<&ForArea>,
+        positions: &[abi::BlockPos],
+        out: &mut [u32],
+    ) -> bool {
         let Some(biomes) = self.spec.biomes else {
             return false;
         };
-        if self.broken.load(Ordering::Acquire) {
+        if self.failed() || area.is_some_and(ForArea::failed) {
             return false;
         }
         let len = positions.len().min(out.len());
@@ -687,7 +692,7 @@ impl GeneratorInstance {
             }
         });
         if s != status::OK {
-            self.fail("biomes", s);
+            self.fail_for(area, "biomes", s);
             return false;
         }
         true
@@ -870,11 +875,17 @@ impl PluginPopulator {
             })
             .collect();
         let spec = &self.spec;
-        let s = self.plugin.call("a chunk populator", || {
+        let what = "a chunk populator";
+        let call = || {
             // SAFETY: the plugin's function and user data live as long as its library; the
             // records and arrays are valid for the call.
             unsafe { (spec.populate)(spec.user, &raw const info, Items::new(&records)) }
-        });
+        };
+        let s = if for_area {
+            self.plugin.call_for_area(what, call)
+        } else {
+            self.plugin.call(what, call)
+        };
         s == status::OK
     }
 }

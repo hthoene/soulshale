@@ -68,7 +68,9 @@ decl! {
             /// The most chunks all areas of the server have together.
             MAX_SERVER_CHUNKS = 4096,
             /// The most other seeds ([`area_flag::SEED`]) all areas of the server have together;
-            /// areas of one world with the same seed share it.
+            /// areas of one world with the same seed share it. The areas of a world whose built-in
+            /// parts ask a plugin's generator (for biomes at single cells, density functions or
+            /// factors of features) count as one too: they have tables of their own.
             MAX_SERVER_SEEDS = 2,
             /// The longest one `area_generate` call works, in milliseconds.
             MAX_MILLIS = 1000,
@@ -167,7 +169,7 @@ interface! {
     /// without the world: nothing is loaded, stored, lit or ticked, and no event fires. Open it,
     /// call `area_generate` until it is finished, read it, release it. The `area_` functions are
     /// thread-safe; every handle belongs to the plugin that opened it, for any other it is
-    /// unknown. It ends with `area_release`, with the plugin, and with its world: when the world
+    /// unknown. It ends with `area_release`, before the plugin's `disable`, and with its world: when the world
     /// is unloaded, its areas are gone before its generator is.
     ///
     /// Since 1.2 an area can also be a copy of loaded chunks (`area_copy`), and features can be

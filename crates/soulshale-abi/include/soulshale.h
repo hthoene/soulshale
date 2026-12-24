@@ -17573,7 +17573,7 @@ struct SoulMaps {
  * without the world: nothing is loaded, stored, lit or ticked, and no event fires. Open it,
  * call `area_generate` until it is finished, read it, release it. The `area_` functions are
  * thread-safe; every handle belongs to the plugin that opened it, for any other it is
- * unknown. It ends with `area_release`, with the plugin, and with its world: when the world
+ * unknown. It ends with `area_release`, before the plugin's `disable`, and with its world: when the world
  * is unloaded, its areas are gone before its generator is.
  *
  * Since 1.2 an area can also be a copy of loaded chunks (`area_copy`), and features can be
