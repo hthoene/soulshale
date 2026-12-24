@@ -433,7 +433,10 @@ impl EventKind for BlockExp {
     type Event<'a> = BlockExpEvent<'a>;
 }
 
-///  A chunk was loaded (`ChunkEvent`).
+///  A chunk was loaded (`ChunkEvent`). Its entities are
+///  in the world already, and its `ENTITIES_LOAD` comes right after this event. Only
+///  for a chunk the game loads in the middle of an entity's own action do both come
+///  later: the entities and `ENTITIES_LOAD` at the end of this or the next tick.
 #[derive(Debug)]
 pub enum ChunkLoad {}
 

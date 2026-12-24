@@ -528,7 +528,7 @@ event_kinds! {
     ItemCrafted = 0x62A,
     /// Since 1.65. A furnace or grindstone is about to drop experience.
     BlockExp = 0x62B,
-    /// A chunk was loaded.
+    /// A chunk was loaded; its entities are in the world unless a step holds them out of it.
     ChunkLoad = 0x701,
     /// A chunk is about to be unloaded.
     ChunkUnload = 0x702,

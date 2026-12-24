@@ -727,7 +727,10 @@ decl! {
             /// key takes, a grindstone whose result a player takes
             /// ([`BlockExpEvent`](crate::events::BlockExpEvent)).
             BLOCK_EXP = 0x62B,
-            /// A chunk was loaded ([`ChunkEvent`](crate::events::ChunkEvent)).
+            /// A chunk was loaded ([`ChunkEvent`](crate::events::ChunkEvent)). Its entities are
+            /// in the world already, and its `ENTITIES_LOAD` comes right after this event. Only
+            /// for a chunk the game loads in the middle of an entity's own action do both come
+            /// later: the entities and `ENTITIES_LOAD` at the end of this or the next tick.
             CHUNK_LOAD = 0x701,
             /// A chunk is about to be unloaded ([`ChunkEvent`](crate::events::ChunkEvent)).
             CHUNK_UNLOAD = 0x702,

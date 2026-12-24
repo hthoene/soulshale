@@ -457,6 +457,77 @@ fn chunk_generation_packs_stay_on_a_failed_start() {
     assert_eq!(run(Some(start)), 0, "the pack stays on its start");
 }
 
+/// A plugin finds the animals of a freshly generated chunk in its load event, as on Paper; they
+/// are the ones, each once, that spawn later without a listener.
+#[test]
+fn generation_animals_are_there_in_the_load_event() {
+    use crate::hooks::{Event, EventKind, GameHooks, HookWorld};
+    use std::sync::{Arc, Mutex};
+
+    type Animals = Vec<(EntityTypeId, [i64; 3])>;
+    struct Seen(Mutex<Animals>);
+    fn animals(level: &Level, chunk: Option<ChunkPos>) -> Animals {
+        let store = &level.entities.store;
+        let mut found: Animals = level
+            .entities
+            .all_mobs()
+            .filter_map(|(id, _)| store.get(id))
+            .map(|e| (e.kind(), e.pos()))
+            .filter(|(_, p)| chunk.is_none_or(|c| BlockPos::containing(p.x, p.y, p.z).chunk() == c))
+            .map(|(kind, p)| (kind, [p.x, p.y, p.z].map(|v| (v * 1000.0) as i64)))
+            .collect();
+        found.sort_unstable();
+        found
+    }
+    impl GameHooks for Seen {
+        fn wants(&self, kind: EventKind) -> bool {
+            kind == EventKind::ChunkLoad
+        }
+
+        fn event(&self, world: HookWorld<'_>, event: &mut Event) {
+            let chunk = ChunkPos::new(event.pos.x, event.pos.z);
+            let found = animals(world.level.expect("the level"), Some(chunk));
+            self.0.lock().expect("seen").extend(found);
+        }
+    }
+
+    let mut table = table();
+    if let Some(b) = table.biomes.first_mut() {
+        b.creature_probability = 0.5;
+    }
+    let table = Arc::new(table);
+    let run = |hooks: Option<Arc<Seen>>| {
+        let mut level =
+            crate::level::tests::level_with(crate::block::Behaviours::vanilla(), |info| {
+                let flat = soulshale_chunk::slots::FlatGenerator::classic(info);
+                Arc::new(GroundGenerator(flat, None))
+            });
+        level.chunks.take_generated(&mut Vec::new());
+        level.generation_spawns = Some(crate::level::GenerationSpawns::new(
+            Arc::clone(&table),
+            20_261_224,
+            false,
+        ));
+        if let Some(hooks) = hooks {
+            level.set_hooks(hooks);
+        }
+        level.chunks.add_ticket(ChunkPos::new(20, 0), 31);
+        for _ in 0..4 {
+            level.tick_chunk_runtime();
+            spawn_generation_animals(&mut level);
+            level.tick_entity_manager();
+        }
+        animals(&level, None)
+    };
+    let later = run(None);
+    assert!(!later.is_empty());
+    let seen = Arc::new(Seen(Mutex::default()));
+    assert_eq!(run(Some(Arc::clone(&seen))), later);
+    let mut seen = std::mem::take(&mut *seen.0.lock().expect("seen"));
+    seen.sort_unstable();
+    assert_eq!(seen, later);
+}
+
 /// Chunk generation spawns draw from Vanilla's `WorldGenRegion.getRandom()`, in the nether its
 /// legacy positional random as it is: a strider's jockey roll matches Vanilla's (values of
 /// Vanilla 26.4.1 for seed 462, chunk (3, 1)).
