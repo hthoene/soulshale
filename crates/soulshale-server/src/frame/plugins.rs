@@ -107,9 +107,7 @@ impl PluginFrame for Frame {
             if server.global().world.dimensions.generation(world) != generation {
                 return;
             }
-            if let Err(e) = server.unload_world(world, save) {
-                log::warn!("Cannot unload a world: {e}");
-            }
+            server.unload_world_later(world, save);
         })
     }
 
@@ -124,6 +122,13 @@ impl PluginFrame for Frame {
         let global = &self.global;
         let key = crate::worlds::dimension_key(&spec.name).map_err(|_| status::INVALID_ARGUMENT)?;
         if let Some(world) = global.world.dimensions.world(&key) {
+            if global.world.dimensions.is_closing(world) {
+                self.on_server(move |server| {
+                    if let Err(e) = server.open_world_in_background(&spec, create) {
+                        log::error!("Cannot load the world {}: {e}", spec.name);
+                    }
+                });
+            }
             return Ok(u32::from(world.0));
         }
         crate::worlds::adopt_old_plugin_world(dir, &dir.join(level_name), &key).map_err(|e| {

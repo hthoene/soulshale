@@ -110,8 +110,7 @@ fn a_plugin_sets_up_a_world_before_its_first_chunk() {
         services
             .unload(&Caller::server(), handle(&services, arena), true)
             .unwrap();
-        server.step_once();
-        assert!(!server.global.world.dimensions.is_loaded(arena));
+        server.step_until_unloaded(arena);
     }
     let folder = dir.join("world/dimensions/minecraft/arena");
     let folder = if folder.is_dir() {

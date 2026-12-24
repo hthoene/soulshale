@@ -249,6 +249,16 @@ impl<'a> LentWorlds<'a> {
                 return Err(status::NOT_FOUND);
             }
         }
+        if let Some(id) = self.global.world.dimensions.world(&key)
+            && self.global.world.dimensions.is_closing(id)
+            && let Some(handle) = self.handle(u32::from(id.0))
+        {
+            // Its changes are still written before it unloads: it opens again from its files.
+            self.global.world.dimensions.set_closing(id, false);
+            if let Err(status) = self.unload_checked(handle, true) {
+                log::warn!("Cannot unload world {} (status {status})", id.0);
+            }
+        }
         let was_loaded = self
             .global
             .world

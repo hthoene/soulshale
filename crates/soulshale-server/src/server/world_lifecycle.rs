@@ -66,10 +66,12 @@ impl Server {
         create: bool,
     ) -> Result<WorldId, StartError> {
         let key = crate::worlds::dimension_key(&spec.name).map_err(StartError::Io)?;
-        if let Some(id) = self.global.world.dimensions.world(&key)
-            && self.global.world.dimensions.is_loaded(id)
-        {
-            return Ok(id);
+        if let Some(id) = self.global.world.dimensions.world(&key) {
+            // It opens again from its files.
+            self.finish_unload(id);
+            if self.global.world.dimensions.is_loaded(id) {
+                return Ok(id);
+            }
         }
         let id = self.open_world_with(spec, create, true)?;
         if self.global.world.dimensions.is_loaded(id) {
@@ -545,6 +547,78 @@ impl Server {
                  world of its own",
                 dims.name_or_overworld(other)
             ))),
+        }
+    }
+
+    /// Unloads the extra world `id` for a plugin's `unload`. With `save` its changes are written
+    /// first while every world ticks on, and it goes in a later global phase: until then it
+    /// stays loaded, and what still changes in it is saved by [`Server::unload_world`]. One
+    /// world after the other, so that this last save waits for no other world's writes.
+    pub(crate) fn unload_world_later(&mut self, id: WorldId, save: bool) {
+        let dims = &self.global.world.dimensions;
+        if dims.is_closing(id) {
+            return;
+        }
+        let Some(generation) = dims.generation(id) else {
+            return;
+        };
+        if !save {
+            if let Err(e) = self.unload_world(id, false) {
+                log::warn!("Cannot unload a world: {e}");
+            }
+            return;
+        }
+        dims.set_closing(id, true);
+        self.closing.push_back((id, generation));
+        if self.closing.len() == 1 {
+            self.write_next_closing();
+        }
+    }
+
+    /// Writes the first world of [`Self::closing`] ahead; those that cannot be unload as they are.
+    fn write_next_closing(&mut self) {
+        while let Some(&(id, generation)) = self.closing.front() {
+            let handle = soulshale_abi::WorldHandle {
+                index: u32::from(id.0),
+                generation,
+            };
+            let dims = &self.global.world.dimensions;
+            // It was opened again, or a listener kept it.
+            let left = dims.generation(id) != Some(generation) || !dims.is_closing(id);
+            let ahead = !left && {
+                let mut worlds = lent::LentWorlds::new(self);
+                soulshale_plugin_host::GlobalWorlds::lend(&mut worlds);
+                worlds.write_ahead(handle)
+            };
+            if ahead {
+                let server = self.handle();
+                // Behind the world's records in the writer's queue.
+                self.global.world.level.writer().submit(move || {
+                    server.run_global(move |server| {
+                        if server.global.world.dimensions.generation(id) == Some(generation) {
+                            server.finish_unload(id);
+                        }
+                        server.closing.pop_front();
+                        server.write_next_closing();
+                    });
+                });
+                return;
+            }
+            if !left {
+                self.finish_unload(id);
+            }
+            self.closing.pop_front();
+        }
+    }
+
+    /// Unloads the world `id` now if [`Server::unload_world_later`] still writes it.
+    fn finish_unload(&mut self, id: WorldId) {
+        if !self.global.world.dimensions.is_closing(id) {
+            return;
+        }
+        self.global.world.dimensions.set_closing(id, false);
+        if let Err(e) = self.unload_world(id, true) {
+            log::warn!("Cannot unload a world: {e}");
         }
     }
 

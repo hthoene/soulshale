@@ -406,6 +406,22 @@ impl WorldMobs {
         self.deferred_actions
     }
 
+    /// Whether the world has the End's dragon fight, which counts its own ticks.
+    pub(crate) fn has_dragon_fight(&self) -> bool {
+        self.fight.is_some()
+    }
+
+    /// The mob ticks so far.
+    #[cfg(test)]
+    pub(crate) fn ticks(&self) -> u64 {
+        self.ticks
+    }
+
+    /// The entity phase of a world at rest: only its tick count moves.
+    pub(crate) fn rest_tick(&mut self) {
+        self.ticks += 1;
+    }
+
     /// What the entities' tick asked of the world (tickets, gateway exits, pearl owners).
     pub(crate) fn take_travel(&mut self) -> Vec<soulshale_game::portal::TravelRequest> {
         std::mem::take(&mut self.cx.travel)
@@ -1386,18 +1402,18 @@ pub(crate) fn dimension_facts(global: &Global, dimension: &str) -> crate::level:
 }
 
 /// Takes the difficulty, the overworld's clock and the moon over into the level's settings.
-pub(crate) fn update_level_facts(level: &mut Level, global: &Global, dimension: &str) {
+pub(crate) fn update_level_facts(level: &mut Level, facts: &crate::level::DimensionFacts) {
     level.settings.difficulty = level.values.difficulty();
     level.settings.overworld_clock_time = overworld_clock_time(level);
-    level.settings.moon_brightness = moon_brightness(level, global, dimension);
+    level.settings.moon_brightness = moon_brightness(level, facts);
 }
 
 /// `ServerLevel.getMoonBrightness`: dimensions with the `minecraft:moon` timeline follow it, the
 /// others keep the attribute's default (`MoonPhase.FULL_MOON`).
-pub(crate) fn moon_brightness(level: &Level, global: &Global, dimension: &str) -> f32 {
+fn moon_brightness(level: &Level, facts: &crate::level::DimensionFacts) -> f32 {
     /// `DimensionType.MOON_BRIGHTNESS_PER_PHASE`.
     const MOON_BRIGHTNESS: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
-    if !dimension_facts(global, dimension).timelines.moon {
+    if !facts.timelines.moon {
         return 1.0;
     }
     let moon = {

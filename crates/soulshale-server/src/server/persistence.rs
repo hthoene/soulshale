@@ -269,6 +269,28 @@ impl LentWorlds<'_> {
         }
     }
 
+    /// Starts to write the changes of the world `handle` that is about to unload with a save, so
+    /// that the save of the unload itself finds next to nothing left and waits for no disk.
+    /// `false`: it cannot be written alone now, the unload saves it as it is.
+    pub(crate) fn write_ahead(&mut self, handle: WorldHandle) -> bool {
+        let Ok(id) = self.removable(handle) else {
+            return false;
+        };
+        let global = Arc::clone(&self.global);
+        let writer = global.world.level.writer();
+        if writer.journal().is_none() || self.server.factory.save_fence.holding() {
+            return false;
+        }
+        self.unload_hidden([id]);
+        self.check_independent(id).is_ok()
+            && self.world(id.index()).is_some_and(|world| {
+                world.capture_group(&global)
+                    && writer
+                        .publish_world(id.0, world.dimension().to_owned(), false)
+                        .is_ok()
+            })
+    }
+
     pub(super) fn save_checked(
         &mut self,
         handle: WorldHandle,
@@ -314,27 +336,27 @@ impl LentWorlds<'_> {
         let name = world.dimension().to_owned();
         if ok && level.writer().journal().is_some() {
             if flush {
-                // Unloading can follow a player transfer while both worlds are still linked.
-                let captured = if unloading {
-                    self.capture_group()
+                // Unloading can follow a player transfer while both worlds are still linked:
+                // only then their records belong to one cut, and every world is saved with it.
+                let alone = self.check_independent(id).is_ok();
+                let captured = if alone {
+                    self.world(id.index())
+                        .is_some_and(|world| world.capture_group(&global))
                 } else {
-                    self.check_independent(id).is_ok()
-                        && self
-                            .world(id.index())
-                            .is_some_and(|world| world.capture_group(&global))
+                    unloading && self.capture_group()
                 };
                 ok = captured
                     && self.world(id.index()).is_some_and(|world| {
                         world.level_mut().chunks.wait_for_commit();
                         world.level().chunks.unconfirmed_commit().is_none()
                     })
-                    && if unloading {
-                        level.writer().publish_now()
-                    } else {
+                    && if alone {
                         level
                             .writer()
                             .publish_world(id.0, name.clone(), true)
                             .is_ok()
+                    } else {
+                        level.writer().publish_now()
                     };
                 if ok {
                     self.server.pending_world_saves.remove(&id);
