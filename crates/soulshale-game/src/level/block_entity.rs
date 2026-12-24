@@ -1269,24 +1269,38 @@ impl Level {
             std::mem::swap(chunks, &mut self.prepared_chunks);
         }
         self.activate_promoted(chunks);
+        if self.hooks_for(crate::hooks::EventKind::ChunkLoad).is_none() {
+            return;
+        }
+        let first = self.load_events.len();
+        self.load_events.extend(chunks.iter().copied().map(Some));
+        for i in first..self.load_events.len() {
+            // `None`: a handler before it loaded the chunk ([`Level::load_chunk_for_plugin`]).
+            if let Some(chunk) = self.load_events[i].take() {
+                self.chunk_load_event(chunk, writes);
+            }
+        }
+        self.load_events.truncate(first);
+    }
+
+    /// `CHUNK_LOAD` of a chunk that became live, with its entities, and their `ENTITIES_LOAD`.
+    pub(super) fn chunk_load_event(&mut self, chunk: ChunkPos, writes: crate::hooks::LentWrites) {
         let Some(hooks) = self.hooks_for(crate::hooks::EventKind::ChunkLoad) else {
             return;
         };
-        for &chunk in chunks.iter() {
-            let entities = self.load_promoted_entities(chunk);
-            let mut ev = crate::hooks::Event {
-                pos: BlockPos::new(chunk.x, 0, chunk.z),
-                flags: u32::from(self.chunks.generated_now(chunk)),
-                ..crate::hooks::Event::new(crate::hooks::EventKind::ChunkLoad)
-            };
-            let mut lent = crate::hooks::LentLevel {
-                writes,
-                ..crate::hooks::LentLevel::of(self)
-            };
-            hooks.event_level(&mut lent, &mut ev);
-            if entities {
-                self.entities_load_event(chunk);
-            }
+        let entities = self.load_promoted_entities(chunk);
+        let mut ev = crate::hooks::Event {
+            pos: BlockPos::new(chunk.x, 0, chunk.z),
+            flags: u32::from(self.chunks.generated_now(chunk)),
+            ..crate::hooks::Event::new(crate::hooks::EventKind::ChunkLoad)
+        };
+        let mut lent = crate::hooks::LentLevel {
+            writes,
+            ..crate::hooks::LentLevel::of(self)
+        };
+        hooks.event_level(&mut lent, &mut ev);
+        if entities {
+            self.entities_load_event(chunk);
         }
     }
 

@@ -203,3 +203,80 @@ fn without_a_listener_the_entities_wait_for_the_entity_manager() {
         assert_eq!(crystals(&level.entities), usize::from(plugin));
     }
 }
+
+/// A plugin that asks for a chunk the game loaded within this tick finds its entities, which
+/// would come with the entity manager otherwise.
+#[test]
+fn a_plugin_finds_the_entities_of_a_chunk_the_game_just_loaded() {
+    let mut level = level_with(Behaviours::vanilla(), |info| {
+        Arc::new(CrystalGenerator(FlatGenerator::classic(info)))
+    });
+    level.load_chunk(CRYSTAL);
+    level.load_chunk_for_plugin(CRYSTAL);
+    assert!(level.entities_loaded(CRYSTAL));
+    assert_eq!(crystals(&level.entities), 1);
+    level.chunks.add_ticket(CRYSTAL, 31);
+    for _ in 0..4 {
+        tick(&mut level);
+    }
+    assert_eq!(crystals(&level.entities), 1);
+}
+
+/// Asks for the crystal's chunk in the first `CHUNK_LOAD` of another one.
+#[derive(Default)]
+struct Asks {
+    asked: AtomicBool,
+    seen: Mutex<Vec<(EventKind, usize)>>,
+}
+
+impl GameHooks for Asks {
+    fn wants(&self, kind: EventKind) -> bool {
+        matches!(kind, EventKind::ChunkLoad | EventKind::EntitiesLoad)
+    }
+
+    fn event_level(&self, lent: &mut crate::hooks::LentLevel<'_>, event: &mut Event) {
+        if event.pos == BlockPos::new(CRYSTAL.x, 0, CRYSTAL.z) {
+            let there = crystals(&lent.level.entities);
+            self.seen.lock().expect("seen").push((event.kind, there));
+        } else if lent.level.chunks.is_full(CRYSTAL) && !self.asked.swap(true, Ordering::Relaxed) {
+            lent.level.load_chunk_for_plugin(CRYSTAL);
+            let there = crystals(&lent.level.entities);
+            self.seen.lock().expect("seen").push((event.kind, there));
+        }
+    }
+
+    fn event_entities(
+        &self,
+        _: Option<&Level>,
+        entities: &mut crate::state::Entities,
+        event: &mut Event,
+    ) {
+        if event.pos == BlockPos::new(CRYSTAL.x, 0, CRYSTAL.z) {
+            let seen = (event.kind, crystals(entities));
+            self.seen.lock().expect("seen").push(seen);
+        }
+    }
+}
+
+/// Of two chunks that went live together, the handler of the first finds the second with its
+/// entities; its load events come then, in their order and once.
+#[test]
+fn a_chunk_asked_for_before_its_load_event_has_it_at_once() {
+    let mut level = level_with(Behaviours::vanilla(), |info| {
+        Arc::new(CrystalGenerator(FlatGenerator::classic(info)))
+    });
+    let asks = Arc::new(Asks::default());
+    level.set_hooks(asks.clone());
+    // The chunk before it goes live with it.
+    level.chunks.add_ticket(CRYSTAL, 31);
+    for _ in 0..4 {
+        tick(&mut level);
+    }
+    let expected = [
+        (EventKind::ChunkLoad, 1),
+        (EventKind::EntitiesLoad, 1),
+        (EventKind::ChunkLoad, 1),
+    ];
+    assert_eq!(*asks.seen.lock().expect("seen"), expected);
+    assert!(level.load_events.is_empty());
+}

@@ -45,6 +45,13 @@ impl Level {
         }
     }
 
+    /// [`Level::load_now`] for a plugin, which gets the chunk live: a stored one whose level
+    /// just rose waits for a free job otherwise, visible but without its entities.
+    pub(super) fn load_live(&mut self, chunk: ChunkPos) -> bool {
+        !(self.chunks.read_loaded(chunk) && self.chunks.is_promoted(chunk))
+            && self.load_waiting(chunk)
+    }
+
     /// Makes the chunks that became live readable; their `CHUNK_LOAD` comes with the next
     /// [`Level::finish_promotions`].
     pub(super) fn prepare_promoted(&mut self) {
