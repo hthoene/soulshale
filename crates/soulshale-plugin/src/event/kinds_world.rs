@@ -897,3 +897,15 @@ impl EventKind for HandlersChanged {
     const KIND: u32 = abi::events::event::HANDLERS_CHANGED;
     type Event<'a> = HandlersEvent<'a>;
 }
+
+///  Since 1.74. `/whitelist on|off` or a plugin's `server.access_set` is about to
+///  switch the whitelist (`WhitelistToggleEvent`);
+///  not for `server.set_setting`. Not cancellable. Runs where the command or the call
+///  runs, read-only.
+#[derive(Debug)]
+pub enum WhitelistToggle {}
+
+impl EventKind for WhitelistToggle {
+    const KIND: u32 = abi::events::event::WHITELIST_TOGGLE;
+    type Event<'a> = WhitelistToggleEvent<'a>;
+}

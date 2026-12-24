@@ -3395,6 +3395,31 @@ static SoulStatus conf_call_Server_resources(ConfCall *c, const void *table) {
     return conf_done(c, t->resources(c->plugin, out));
 }
 
+static SoulStatus conf_call_Server_set_setting(ConfCall *c, const void *table) {
+    const SoulServer *t = (const SoulServer *)table;
+    uint32_t a1;
+    a1 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    int32_t a2;
+    a2 = (int32_t)conf_int(c, sizeof(int32_t));
+    return conf_done(c, t->set_setting(c->plugin, a1, a2));
+}
+
+static SoulStatus conf_call_Server_access_write(ConfCall *c, const void *table) {
+    const SoulServer *t = (const SoulServer *)table;
+    const SoulAccessEntry *a1;
+    { SoulAccessEntry *p1 = (SoulAccessEntry *)conf_alloc(c, sizeof *p1);
+    conf_fill_AccessEntry(c, &(*p1));
+    a1 = p1; }
+    SoulBool a2;
+    a2 = conf_bool(c);
+    return conf_done(c, t->access_write(c->plugin, a1, a2));
+}
+
+static SoulStatus conf_call_Server_reload_whitelist(ConfCall *c, const void *table) {
+    const SoulServer *t = (const SoulServer *)table;
+    return conf_done(c, t->reload_whitelist(c->plugin));
+}
+
 static SoulStatus conf_call_Entities_location(ConfCall *c, const void *table) {
     const SoulEntities *t = (const SoulEntities *)table;
     SoulUuid a1;
@@ -9094,6 +9119,9 @@ static const ConfFunction conf_functions[] = {
     {7, "version", offsetof(SoulServer, version), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Server_version},
     {7, "motd", offsetof(SoulServer, motd), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_OUT, conf_call_Server_motd},
     {7, "resources", offsetof(SoulServer, resources), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_resources},
+    {7, "set_setting", offsetof(SoulServer, set_setting), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_set_setting},
+    {7, "access_write", offsetof(SoulServer, access_write), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_access_write},
+    {7, "reload_whitelist", offsetof(SoulServer, reload_whitelist), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_reload_whitelist},
     {8, "location", offsetof(SoulEntities, location), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_location},
     {8, "kind", offsetof(SoulEntities, kind), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_kind},
     {8, "teleport", offsetof(SoulEntities, teleport), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Entities_teleport},

@@ -1223,6 +1223,8 @@ mod permission_provider;
 
 #[path = "extra_worlds_tests/operator_changes.rs"]
 mod operator_changes;
+#[path = "extra_worlds_tests/whitelist_changes.rs"]
+mod whitelist_changes;
 
 #[path = "extra_worlds_tests/late_plugins.rs"]
 mod late_plugins;

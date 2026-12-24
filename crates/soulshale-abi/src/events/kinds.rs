@@ -916,6 +916,11 @@ decl! {
             /// told in the first tick; a handler added later asks `has_handlers` once for the
             /// state so far. Runs on the global owner.
             HANDLERS_CHANGED = 0xA0E,
+            /// Since 1.74. `/whitelist on|off` or a plugin's `server.access_set` is about to
+            /// switch the whitelist ([`WhitelistToggleEvent`](crate::events::WhitelistToggleEvent));
+            /// not for `server.set_setting`. Not cancellable. Runs where the command or the call
+            /// runs, read-only.
+            WHITELIST_TOGGLE = 0xA0F,
             /// The first kind `kind_of` hands out to plugin events ([`CustomEvent`](crate::events::CustomEvent)).
             FIRST_CUSTOM = 0x10000,
         }

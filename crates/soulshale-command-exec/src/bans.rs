@@ -2,6 +2,7 @@
 //! `PardonCommand`, `PardonIpCommand`) and the ban check at login (`canPlayerLogin`).
 
 use crate::syntax::{BanListKind, CommandId};
+use soulshale_abi::events::kick_cause;
 use soulshale_command::error::CommandError;
 use soulshale_command::{Arg as ErrArg, Parsed};
 use soulshale_protocol::text::{Arg, Component};
@@ -97,11 +98,15 @@ fn ban(
             ),
             true,
         );
-        if let Some((sink, _)) = global.roster.players.connection(Uuid(p.uuid)) {
-            sink.kick(Component::translatable(
-                "multiplayer.disconnect.banned",
-                vec![],
-            ));
+        let reason = Component::translatable("multiplayer.disconnect.banned", vec![]);
+        // A plugin may keep the player.
+        if let Some(world) = global.roster.players.world_of(Uuid(p.uuid))
+            && let Some((sink, _)) = global.roster.players.connection(Uuid(p.uuid))
+            && let Some(reason) = env
+                .frame
+                .player_kick(world, p.uuid, reason, kick_cause::BANNED)
+        {
+            sink.kick(reason);
         }
     }
     if count == 0 {
@@ -167,10 +172,13 @@ fn ban_ip(
         );
     }
     for p in &players {
-        p.sink.kick(Component::translatable(
-            "multiplayer.disconnect.ip_banned",
-            vec![],
-        ));
+        let reason = Component::translatable("multiplayer.disconnect.ip_banned", vec![]);
+        if let Some(reason) =
+            env.frame
+                .player_kick(p.world, p.uuid.0, reason, kick_cause::IP_BANNED)
+        {
+            p.sink.kick(reason);
+        }
     }
     Ok(n)
 }
