@@ -97,6 +97,7 @@ tables! {
     services: services::Services [optional];
     audio: audio::Audio [optional];
     menu_targets: menu_targets::MenuTargets [optional];
+    menu_storage: menu_storage::MenuStorage [optional];
     fakeplayers: fakeplayers::FakePlayers [optional];
     translations: translations::Translations [optional];
     interop: interop::Interop [optional];

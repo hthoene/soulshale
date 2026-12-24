@@ -17,7 +17,6 @@ use soulshale_data::block::ids;
 use soulshale_nbt::{Compound, List, Tag};
 use soulshale_protocol::packets::play::clientbound::{BossBarColor, BossBarFlags, BossBarOverlay};
 use soulshale_protocol::text::Component;
-use soulshale_world::chunks::TicketId;
 use soulshale_world::entity::{EntityId, Rotation};
 use soulshale_worldgen::feature::kinds::end::{EndSpike, spikes_for_seed};
 
@@ -32,17 +31,9 @@ use crate::seeds::random_uuid;
 use crate::state::Level;
 use crate::state::context::Env;
 
-pub use crate::state::mob::boss::dragon::fight::{DragonEvent, FightView};
-
-/// `DragonRespawnStage`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RespawnStage {
-    Start,
-    PreparingToSummonPillars,
-    SummoningPillars,
-    SummoningDragon,
-    End,
-}
+pub use crate::state::mob::boss::dragon::fight::{
+    DragonEvent, DragonFight, FightView, RespawnStage,
+};
 
 impl RespawnStage {
     fn name(self) -> &'static str {
@@ -87,32 +78,6 @@ pub enum PluginAct {
 
 /// The dragon's spawn and the respawn beams' target.
 const SPAWN: BlockPos = BlockPos::new(0, 128, 0);
-
-/// The fight of an End world.
-#[derive(Debug)]
-pub struct DragonFight {
-    // Saved.
-    pub needs_state_scanning: bool,
-    pub dragon_killed: bool,
-    pub previously_killed: bool,
-    pub respawn_stage: Option<RespawnStage>,
-    pub respawn_time: i32,
-    pub dragon_uuid: Option<u128>,
-    pub exit_portal: Option<BlockPos>,
-    pub gateways: Vec<i32>,
-    pub respawn_crystals: Vec<u128>,
-    // Runtime.
-    origin: BlockPos,
-    seed: i64,
-    bar: BossBar,
-    ticks_since_dragon_seen: i32,
-    alive_crystals: i32,
-    ticks_since_crystals_scanned: i32,
-    ticks_since_last_player_scan: i32,
-    /// The `DRAGON` ticket: a loading and a simulation ticket.
-    ticket: Option<[TicketId; 2]>,
-    dirty: bool,
-}
 
 /// Vanilla's `Util.shuffle(list, random)`.
 fn shuffle(list: &mut [i32], random: &mut LegacyRandom) {

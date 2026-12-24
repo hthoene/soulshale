@@ -137,9 +137,11 @@ flowchart TD
   too, in order. Behind a waiting explosion the command's own writes wait as well. While a write
   that moves what a player carries waits (`WriteBehind::moves_items`), its other calls on that
   player do not run at once: a menu would give the cursor back before the write takes it, and the
-  items would exist twice. A call that gives an answer is refused then. In a command that runs
-  while a player acts (a clicked sign), nothing applies before that step's next apply point: the
-  player's data is out of the level.
+  items would exist twice. A call that gives an answer is refused then. Breaking a block as a
+  player, the dragon fight (`Level::dragon_fight`) and `restore_saved` need no ports: they run on
+  the level, and are refused behind a waiting explosion or item move (`PluginLevel::in_order`).
+  In a command that runs while a player acts (a clicked sign), nothing applies before that step's
+  next apply point: the player's data is out of the level.
   Events fired by the applied writes fire there, on the owner, as their own events. Writes the
   handlers of those events queue apply in the same apply point, at most 64 rounds; the rest is
   dropped with an error line.

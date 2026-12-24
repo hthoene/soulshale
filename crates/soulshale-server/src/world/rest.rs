@@ -4,6 +4,7 @@
 //! its tick finding that out.
 
 use soulshale_abi::events::event;
+use soulshale_game::mob::FightSlot;
 
 use super::{ServerWorld, TickContext, WorldId};
 use crate::global::Global;
@@ -50,7 +51,8 @@ impl ServerWorld {
             && self.input_time.is_none()
             && self.pregen.is_none()
             && self.profile.is_none()
-            && !self.mobs.has_dragon_fight()
+            // The End's dragon fight counts its own ticks.
+            && matches!(self.level.dragon_fight, FightSlot::None)
             && self.regulator.is_calm()
             && self.level.at_rest()
             && !global.diagnostics.stats.profiler.is_active()

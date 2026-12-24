@@ -7,7 +7,6 @@ use std::sync::Arc;
 use soulshale_abi::{Status, status};
 use soulshale_game::boss_bar::BossBar;
 use soulshale_game::level::{Level, VoidDamage};
-use soulshale_game::mob::{DragonFight, PluginAct};
 use soulshale_plugin_bridge::{
     GlobalTask, MobPorts, PluginFrame, PluginLevel, PluginParts, PluginPorts, PluginTask,
     PluginTickets,
@@ -323,6 +322,22 @@ impl PluginFrame for Frame {
     fn set_pause_when_empty(&self, seconds: i32) -> bool {
         self.on_server(move |server| server.set_pause_when_empty(seconds))
     }
+
+    fn restore_saved_in_step(
+        &self,
+        level: &mut Level,
+        (world, dimension): (WorldId, &str),
+        player: u128,
+        stack: soulshale_game::item::ItemStack,
+        receipt: u128,
+    ) -> std::io::Result<bool> {
+        if let Some(journal) = self.global.world.level.writer().journal() {
+            journal.independent(world.0)?;
+        }
+        let home = (&self.player_store, dimension);
+        crate::players::restore_saved(home, level, &self.global, player, stack, receipt)
+    }
+
     fn trim(&self) -> &dyn soulshale_plugin_bridge::TrimPorts {
         self
     }
@@ -339,6 +354,10 @@ impl PluginLevel for ServerWorld {
 
     fn ports_mut(&mut self) -> Result<&mut dyn PluginPorts, Status> {
         Ok(self)
+    }
+
+    fn in_order(&self, _player: Option<u128>) -> Result<(), Status> {
+        Ok(())
     }
 }
 
@@ -417,12 +436,13 @@ impl PluginPorts for ServerWorld {
         uuid: u128,
         seed: Option<(u128, i32)>,
     ) -> Option<(&mut BossBar, &mut Vec<soulshale_game::survival::Effect>)> {
-        let bar = self.mobs.boss_bar_mut(id, uuid, seed)?;
-        Some((bar, &mut self.survival.effects))
-    }
-
-    fn dragon_fight_act(&mut self, act: PluginAct) -> Option<bool> {
-        WorldMobs::with_fight(self, |fight, level| fight.plugin_act(level, act))
+        let (level, survival, mobs) = self.level_systems();
+        let fight = level.dragon_fight.get_mut();
+        let bar = match fight.filter(|f| f.dragon_uuid == Some(uuid)) {
+            Some(fight) => fight.bar_mut(),
+            None => mobs.boss_bar_mut(id, seed)?,
+        };
+        Some((bar, &mut survival.effects))
     }
 
     fn after_explosion(&mut self) {
@@ -468,7 +488,7 @@ impl PluginPorts for ServerWorld {
         receipt: u128,
     ) -> std::io::Result<bool> {
         let frame = Arc::clone(ServerWorld::frame(self));
-        ServerWorld::restore_saved(self, &frame.global, player, stack, receipt)
+        ServerWorld::restore_saved(self, &frame.global, player, &stack, receipt)
     }
 
     fn save_players(&mut self) {
@@ -506,12 +526,8 @@ impl MobPorts for WorldMobs {
         self.plugin.bonus_chest
     }
 
-    fn fight(&self) -> Option<&DragonFight> {
-        WorldMobs::fight(self)
-    }
-
-    fn boss_bar(&self, id: EntityId, uuid: u128) -> Option<&BossBar> {
-        WorldMobs::boss_bar(self, id, uuid)
+    fn boss_bar(&self, id: EntityId) -> Option<&BossBar> {
+        WorldMobs::boss_bar(self, id)
     }
 
     fn max_tnt_per_tick(&self) -> Option<u32> {

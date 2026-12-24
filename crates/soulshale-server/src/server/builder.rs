@@ -1034,7 +1034,7 @@ fn new_global(
         this: this.clone(),
     });
     phases.lap("global");
-    let frame = crate::frame::Frame::new(&global, operator);
+    let frame = crate::frame::Frame::new(&global, operator, env.player_store.clone());
     if let Some(packs) = packs {
         global
             .systems

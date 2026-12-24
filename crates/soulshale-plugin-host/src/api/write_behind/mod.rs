@@ -225,14 +225,22 @@ impl WriteBehind {
     /// command could make at once: one that moves what a player carries ([`Self::moves_items`]), and
     /// an explosion, which breaks and hurts what is there. Menus open and close at once all the same.
     pub(crate) fn comes_first(&self, subject: &Subject, call: &'static str) -> bool {
+        if call_name(call).contains("menu") {
+            self.moves_items(subject)
+        } else {
+            self.precedes(subject)
+        }
+    }
+
+    /// [`Self::comes_first`] for a call that is no menu's and gives an answer, so cannot wait.
+    pub fn precedes(&self, subject: &Subject) -> bool {
         self.is_pending()
             && (self.moves_items(subject)
-                || (!call_name(call).contains("menu")
-                    && self
-                        .lock()
-                        .writes
-                        .iter()
-                        .any(|w| call_name(w.call) == "worlds::explode")))
+                || self
+                    .lock()
+                    .writes
+                    .iter()
+                    .any(|w| call_name(w.call) == "worlds::explode"))
     }
 
     /// Whether a write to slots of `subject` waits.

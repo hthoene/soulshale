@@ -692,7 +692,7 @@ impl WorldsRead for PluginWorld<'_> {
     }
 
     fn dragon_fight(&self, _world: WorldHandle) -> Result<DragonFightInfo> {
-        world_extras::dragon_fight(self)
+        world_extras::dragon_fight(self.0.level())
     }
 
     fn locate_biome(&self, _world: WorldHandle, search: &BiomeSearch) -> Result<BiomeHit> {
@@ -798,7 +798,7 @@ impl WorldsRead for LevelView<'_> {
     }
 
     fn dragon_fight(&self, _world: WorldHandle) -> Result<DragonFightInfo> {
-        Err(Error::wrong_owner())
+        world_extras::dragon_fight(ReadWorld::level(self)?)
     }
 
     /// The registry tags are kept beside the level, which a view while the world ticks does

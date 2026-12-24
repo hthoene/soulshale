@@ -17,6 +17,7 @@ use soulshale_world::tracking::{
 };
 
 use super::*;
+use soulshale_world::entity::EntityFlags;
 
 #[derive(Default)]
 struct Recorder(Mutex<Vec<Vec<u8>>>);

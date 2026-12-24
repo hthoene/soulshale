@@ -471,7 +471,7 @@ impl ServerWorld {
     /// The dragon fight's player scan as after its first tick (parity scenarios after their
     /// warm-up ticks, like `ScenarioRecorder.freshDragonFights`).
     pub fn fresh_dragon_fight(&mut self) {
-        self.mobs.fresh_dragon_fight();
+        crate::mobs::WorldMobs::fresh_dragon_fight(&mut self.level);
     }
 
     /// The game state of this world, mutably (block changes go through [`Level::set_block`]).

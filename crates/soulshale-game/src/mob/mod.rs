@@ -72,6 +72,7 @@ pub use soulshale_world::entity::Dimensions;
 mod tick_access;
 mod world_action;
 
+pub use crate::state::mob::boss::dragon::fight::FightSlot;
 pub use activation::{
     Activation, ActivationSettings, Decision, Dynamic, WakeUp, age as activation_age,
 };

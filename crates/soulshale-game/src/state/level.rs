@@ -253,6 +253,8 @@ pub struct Level {
     pub tracking_effects: Vec<crate::output::Effect>,
     /// This world's own spawn, when it does not use the server spawn.
     pub own_spawn: OwnSpawn,
+    /// The End's dragon fight (`getDragonFight`).
+    pub dragon_fight: crate::state::mob::boss::dragon::fight::FightSlot,
     /// The world border (`getWorldBorder`).
     pub border: border::WorldBorder,
     /// Force-loaded chunks (`getForceLoadedChunks`).

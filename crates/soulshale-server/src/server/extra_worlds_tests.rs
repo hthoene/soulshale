@@ -1252,6 +1252,9 @@ mod player_commands;
 #[path = "extra_worlds_tests/command_writes.rs"]
 mod command_writes;
 
+#[path = "extra_worlds_tests/command_ports.rs"]
+mod command_ports;
+
 #[path = "extra_worlds_tests/joint_input.rs"]
 mod joint_input;
 
