@@ -303,6 +303,13 @@ impl api::ItemsGlobal for Server {
     fn copy(&self, _: &Caller<'_>, stack: abi::ItemStack) -> Result<abi::ItemStack> {
         Ok(stack)
     }
+
+    fn to_nbt(&self, _: &Caller<'_>, _: abi::ItemStack) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        let stack = soulshale_nbt::Compound::new().with("id", "minecraft:iron_helmet");
+        soulshale_nbt::write::write_named("", &stack, &mut out).expect("NBT");
+        Ok(out)
+    }
 }
 impl api::MapsGlobal for Server {}
 impl api::NetworkGlobal for Server {}

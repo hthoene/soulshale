@@ -109,13 +109,16 @@ pub(crate) fn damage(
 }
 
 /// `VehicleDestroyEvent` right before a hurt vehicle breaks (or a creative player's hit
-/// removes it). `false`: cancelled, it stays (the caller sets its damage to 40).
+/// removes it). `false`: cancelled, it stays (the caller sets its damage to 40). `removes`:
+/// the break removes it, which plugins see once more of a vehicle a handler removed, as Paper's
+/// `kill` of it reports it; nothing is left of it to break or drop.
 pub(crate) fn destroy(
     ents: &mut Entities,
     env: &Env<'_>,
     id: EntityId,
     source: &DamageSource,
     amount: f32,
+    removes: bool,
 ) -> bool {
     if !env.hooks.wants(EventKind::VehicleDestroy) {
         return true;
@@ -127,7 +130,7 @@ pub(crate) fn destroy(
         ents.damager(source.cause).unwrap_or(0),
         ents.damager(source.event_direct()).unwrap_or(0),
     );
-    events::vehicle_destroy(
+    let breaks = events::vehicle_destroy(
         env.hooks,
         (env.hook_world.level, ents),
         uuid,
@@ -135,7 +138,12 @@ pub(crate) fn destroy(
         by,
         &env.types.get(source.kind).id,
         amount,
-    )
+    );
+    if breaks && removes && ents.store.get(id).is_none() {
+        let cause = crate::gameplay_actions::remove_cause::DEATH;
+        crate::gameplay_actions::removed_again(ents, uuid, kind, cause);
+    }
+    breaks
 }
 
 /// The place of vehicle `id` at the start of its tick when a plugin listens to
