@@ -16773,7 +16773,7 @@ struct SoulItems {
 /* Tier: common. */
 #define SOUL_INVENTORIES_NAME "soulshale.inventories"
 #define SOUL_INVENTORIES_MAJOR 1
-#define SOUL_INVENTORIES_MINOR 14
+#define SOUL_INVENTORIES_MINOR 15
 struct SoulInventories {
     uint32_t size;
     uint16_t major;
@@ -17020,6 +17020,13 @@ struct SoulInventories {
      * `ADVANCES`.
      */
     SoulStatus (*give_outcome)(SoulContext *ctx, SoulUuid player, SoulItems_ItemStack stacks, uint32_t *out);
+    /**
+     * Since 1.15. `set_slot` with the stack that lies there, only changed
+     * (Bukkit's `ItemStack.setAmount` of a stack in an inventory): an item use that runs
+     * eats, shoots with or wears the changed stack. `set_slot` puts another stack there,
+     * which such a use leaves alone.
+     */
+    SoulStatus (*change_slot)(SoulContext *ctx, SoulUuid holder, SoulStr slot, SoulItemStack stack);
 };
 
 /**

@@ -42,6 +42,11 @@ version shows its section.
   Vanilla.
 - **Plugins learn which cart or boat with a chest a hopper fills or empties**
   (`INVENTORY_MOVE_ITEM`: `from_entity` and `to_entity`, plugin ABI `soulshale.events` 1.76).
+- **Eating and shooting go on with a stack a Java plugin changes in the event,** as on Paper. After
+  `setAmount` on the stack in the hand one item is still used up, and a renamed bow still wears.
+  Before, the player ate for free. `clearActiveItem` in `PlayerItemConsumeEvent` now stops the use,
+  so nothing is eaten. Native plugins use `change_slot` (plugin ABI `soulshale.inventories` 1.15,
+  for Java plugins with the next Open Bukkit Layer).
 - TNT that another explosion would light stays where it is when a plugin cancels its event. Before,
   the block was gone without an explosion.
 - Plugin events name more: the stem of a melon or pumpkin that grows, the player who used a spawn
@@ -88,6 +93,12 @@ version shows its section.
   loaded entities follows right after, as on Paper (`ChunkLoadEvent`, `Chunk.getEntities`,
   `EntitiesLoadEvent`). Before, the list was empty there, so plugins that give mobs a level left out
   some animals. A chunk a plugin loads itself has its entities at once, too.
+- **`World.save()` works in every event.** In a chunk load event it failed with an error, on Paper it
+  does not. The save starts as soon as the running tick is over, so it never writes half a chunk.
+  Only `World.save(true)`, which waits for the disk, is still refused there.
+- Java plugins find an unloading chunk as on Paper: `EntitiesUnloadEvent.getEntities` has its
+  entities, while the chunk and the world no longer list them. What a listener changes on them is
+  saved. A chunk that a plugin asks for while others load has its entities at once.
 - Plugins can refuse the block a player right-clicks without refusing the item in the hand, and the
   other way round: a door stays shut but the player may still eat, or the door opens but no block is
   placed (`InteractEvent.refused`, plugin ABI `soulshale.events` 1.67; `refuse_block` and `refuse_item`

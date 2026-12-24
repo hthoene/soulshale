@@ -149,7 +149,7 @@ fn hurt_held(
     // A stack a plugin put into the slot since does not wear: the used one lies in no slot.
     let replaced = ents
         .player(player)
-        .is_none_or(|p| p.inventory.is_replaced(i));
+        .is_none_or(|p| p.inventory.is_another(i));
     let mut stack = used_stack(ents, player, i, used);
     let owner = crate::gameplay_events::ItemOwner::of(ents, hooks, world, player);
     let points = crate::durability::change_by(data, &stack, amount, false, random, owner);

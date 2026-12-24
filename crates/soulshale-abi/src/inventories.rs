@@ -176,7 +176,7 @@ interface! {
     /// Items of entities and menus. Slots of entities are named as `/item` names them
     /// (`container.0`, `weapon.mainhand`, `armor.head`, `enderchest.3`, ...); slots of menus
     /// are numbered as click events report them.
-    pub interface Inventories = "soulshale.inventories" (1, 14), export soulshale_inventories {
+    pub interface Inventories = "soulshale.inventories" (1, 15), export soulshale_inventories {
         /// A copy of the stack in a slot of an entity (the empty stack for an empty slot).
         fn slot(ctx: Ctx, holder: Uuid, slot: Str) -> ItemStack [read(holder)];
         /// Puts a copy of a stack into a slot of an entity ([`item_stack::EMPTY`] clears it).
@@ -337,6 +337,11 @@ interface! {
         /// does not count yet. An event that lends the player's inventory alone does not tell
         /// `ADVANCES`.
         fn give_outcome(ctx: Ctx, player: Uuid, stacks: Items<ItemStack>) -> u32 [read(player)];
+        /// Since 1.15. [`set_slot`](Self::set_slot) with the stack that lies there, only changed
+        /// (Bukkit's `ItemStack.setAmount` of a stack in an inventory): an item use that runs
+        /// eats, shoots with or wears the changed stack. `set_slot` puts another stack there,
+        /// which such a use leaves alone.
+        fn change_slot(ctx: Ctx, holder: Uuid, slot: Str, stack: ItemStack) [write(holder)];
     }
 }
 
