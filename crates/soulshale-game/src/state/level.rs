@@ -255,6 +255,9 @@ pub struct Level {
     pub(crate) torch_toggles: Vec<(BlockPos, i64)>,
     /// Already active during world preparation, awaiting their normal chunk load events.
     pub(crate) prepared_chunks: Vec<ChunkPos>,
+    /// Chunks that went live together and whose `CHUNK_LOAD` is still to come, while the
+    /// handlers of those before them run; `None` for the ones done.
+    pub(crate) load_events: Vec<Option<ChunkPos>>,
     /// Scratch list of [`Level::tick_chunk_runtime`].
     pub(crate) chunk_scratch: Vec<ChunkPos>,
     /// Scratch list of the visibility changes.

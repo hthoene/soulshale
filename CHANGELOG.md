@@ -88,6 +88,12 @@ version shows its section.
   loaded entities follows right after, as on Paper (`ChunkLoadEvent`, `Chunk.getEntities`,
   `EntitiesLoadEvent`). Before, the list was empty there, so plugins that give mobs a level left out
   some animals. A chunk a plugin loads itself has its entities at once, too.
+- **`World.save()` works in every event.** In a chunk load event it failed with an error, on Paper it
+  does not. The save starts as soon as the running tick is over, so it never writes half a chunk.
+  Only `World.save(true)`, which waits for the disk, is still refused there.
+- Java plugins find an unloading chunk as on Paper: `EntitiesUnloadEvent.getEntities` has its
+  entities, while the chunk and the world no longer list them. What a listener changes on them is
+  saved. A chunk that a plugin asks for while others load has its entities at once.
 - Plugins can refuse the block a player right-clicks without refusing the item in the hand, and the
   other way round: a door stays shut but the player may still eat, or the door opens but no block is
   placed (`InteractEvent.refused`, plugin ABI `soulshale.events` 1.67; `refuse_block` and `refuse_item`
