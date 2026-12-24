@@ -277,3 +277,37 @@ fn an_inventory_reads_without_the_level() {
     view.menu_slot(player, 6).expect("menu slot");
     view.menu_cursor(player).expect("cursor");
 }
+
+/// `give_outcome` tells what does not fit and whether an advancement's criterion is met, and
+/// changes nothing.
+#[test]
+fn a_give_is_foretold_without_giving() {
+    use soulshale_abi::inventories::give_effect;
+
+    let mut level = level();
+    let stacks = Stacks::default();
+    let diamonds = stacks.insert(ItemStack::new(DIAMOND.0, 64)).expect("stack");
+    let outcome = |level: &Level| {
+        let view = LevelView::new(HookWorld::of(level), 0, 0, &stacks);
+        view.give_outcome(Uuid::from_u128(PLAIN), &[diamonds])
+    };
+    assert_eq!(outcome(&level).expect("outcome"), 0);
+    let id = level.entities.player_by_uuid(PLAIN).expect("player");
+    let file = r#"{"criteria":{"x":{"trigger":"minecraft:inventory_changed","conditions":{"items":[{"items":"minecraft:diamond"}]}}}}"#;
+    let files = [("minecraft:a".to_owned(), file.to_owned())].into();
+    let set = std::sync::Arc::new(soulshale_game::advancements::Advancements::load(&files));
+    let index = set.index("minecraft:a").expect("advancement");
+    let player = level.entities.player_mut(id).expect("player");
+    player.advancements = soulshale_game::advancements::PlayerAdvancements::load(set, None);
+    assert_eq!(outcome(&level).expect("outcome"), give_effect::ADVANCES);
+    let player = level.entities.player_mut(id).expect("player");
+    assert!(player.advancements.award(index, 0));
+    assert_eq!(outcome(&level).expect("outcome"), 0);
+    for slot in 1..36 {
+        let inventory = &mut level.entities.player_mut(id).expect("player").inventory;
+        *inventory.get_mut(slot).expect("slot") = ItemStack::new(DIAMOND.0, 64);
+    }
+    assert_eq!(outcome(&level).expect("outcome"), give_effect::LEFT_OVER);
+    let inventory = &level.entities.player(id).expect("player").inventory;
+    assert_eq!(inventory.get(0).count, 3);
+}

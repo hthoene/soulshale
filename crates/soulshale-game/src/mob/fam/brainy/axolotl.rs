@@ -328,7 +328,8 @@ pub fn breed_offspring(
     random: &mut soulshale_base::random::LegacyRandom,
 ) {
     let variant = if random.next_int_bounded(1200) == 0 {
-        4
+        // `getRareSpawnVariant`: the only rare one, but drawn.
+        4 + random.next_int_bounded(1)
     } else if random.next_boolean() {
         state(parent).variant
     } else {

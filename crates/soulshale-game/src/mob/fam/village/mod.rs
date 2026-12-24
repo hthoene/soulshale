@@ -304,7 +304,7 @@ impl FamilyHooks for Hooks {
         parent: &MobData,
         partner: &MobData,
         child: &mut MobData,
-        random: &mut LegacyRandom,
+        random: &mut crate::mob::fam::BreedRandom<'_>,
     ) {
         by_kind!(
             parent.kind,

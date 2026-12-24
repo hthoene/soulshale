@@ -62,6 +62,14 @@ impl Owned for Lent {
 /// The plugin API of a mock world: every function answers as the world does not implement it.
 macro_rules! no_functions {
     ($t:ty) => {
+        impl api::EntitiesRead for $t {}
+        no_functions_but_entity_reads!($t);
+    };
+}
+
+/// [`no_functions`] for a mock world that answers reads of entities.
+macro_rules! no_functions_but_entity_reads {
+    ($t:ty) => {
         impl api::AdvancementsRead for $t {}
         impl api::AiRead for $t {}
         impl api::AiWrite for $t {}
@@ -72,7 +80,6 @@ macro_rules! no_functions {
         impl api::ChunksRead for $t {}
         impl api::ChunksWrite for $t {}
         impl api::CommandsWrite for $t {}
-        impl api::EntitiesRead for $t {}
         impl api::EntitiesWrite for $t {}
         impl api::InventoriesRead for $t {}
         impl api::InventoriesWrite for $t {}
@@ -1472,6 +1479,8 @@ mod interop_worlds;
 #[path = "route_tests/applied.rs"]
 mod applied;
 
+#[path = "route_tests/entity_edit_tests.rs"]
+mod entity_edit_tests;
 #[path = "route_tests/event_worlds_tests.rs"]
 mod event_worlds_tests;
 

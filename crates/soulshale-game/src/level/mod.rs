@@ -122,7 +122,7 @@ pub use structure_refs::{SAVED_DATA as STRUCTURE_REFS_SAVED_DATA, StructureRefer
 pub use tiles::{Fork, MIN_CHUNKS, Phases, TileCosts, TileRun, inline_fork};
 pub use timings::{BlockCost, BlockTimings};
 
-pub use generation::Generation;
+pub use generation::{Generation, GenerationSpawns};
 pub use settings::{
     ExploitSettings, LevelSettings, SpawnProtection, StructureSearchSettings, VoidDamage,
     WritingSettings,
@@ -441,6 +441,7 @@ impl Level {
             border: border::WorldBorder::default(),
             forced: forced::ForcedChunks::default(),
             generation: None,
+            generation_spawns: None,
             pistons: crate::block::piston::Scratch::default(),
             handling_tick: false,
             timings: None,
@@ -1036,10 +1037,14 @@ impl Level {
 
     /// [`Level::load_chunk`] for a plugin that holds the level writable (its task, or a hook
     /// site that lent [`crate::hooks::LentWrites::World`] and re-validates on
-    /// [`Level::plugin_writes`]): the `CHUNK_LOAD` handlers write blocks at once, as on Paper.
+    /// [`Level::plugin_writes`]): the `CHUNK_LOAD` handlers write blocks at once, as on Paper,
+    /// and the plugin finds the chunk's entities when it returns.
     pub fn load_chunk_for_plugin(&mut self, chunk: ChunkPos) {
         if self.load_now(chunk) {
             self.finish_promotions(&mut Vec::new(), crate::hooks::LentWrites::World);
+            if self.load_promoted_entities(chunk) {
+                self.entities_load_event(chunk);
+            }
         }
     }
 

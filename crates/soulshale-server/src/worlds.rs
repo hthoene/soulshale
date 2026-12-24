@@ -365,7 +365,10 @@ impl WorldFactory {
         let world_gen = place.world_gen;
         let legacy_random = world_gen.legacy_random_source_of(self.packs.as_deref(), dimension);
         let table = self.spawn_table.clone();
-        let mut mobs = crate::mobs::WorldMobs::new(table, (place.seed, legacy_random), rules);
+        level.generation_spawns = table.clone().map(|table| {
+            soulshale_game::level::GenerationSpawns::new(table, place.seed, legacy_random)
+        });
+        let mut mobs = crate::mobs::WorldMobs::new(table, place.seed, rules);
         mobs.plugin.bonus_chest = world_gen.bonus_chest;
         mobs.structure_mobs = structure_mobs(level, global, dimension);
         mobs

@@ -893,10 +893,10 @@ impl FamilyHooks for Hooks {
         parent: &MobData,
         partner: &MobData,
         child: &mut MobData,
-        random: &mut LegacyRandom,
+        random: &mut crate::mob::fam::BreedRandom<'_>,
     ) {
         if parent.kind == Kind::Mooshroom {
-            mooshroom::offspring(parent, partner, child, random);
+            mooshroom::offspring(parent, partner, child, random.parent);
         }
     }
 
