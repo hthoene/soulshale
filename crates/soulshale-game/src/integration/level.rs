@@ -23,6 +23,10 @@ impl BlockNbt for Game {
         crate::level::block_entity::apply_components(level, pos, stack);
     }
     #[inline(always)]
+    fn block_entity_data_contains(stack: &ItemStack, key: &str) -> bool {
+        crate::level::block_entity::block_entity_data_contains(stack, key)
+    }
+    #[inline(always)]
     fn collect_component(entity: &BlockEntity, id: u16) -> Option<Box<[u8]>> {
         crate::level::block_entity::collect_component(entity, id)
     }

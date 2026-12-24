@@ -56,6 +56,7 @@ mod machine_event_tests;
 pub(crate) mod note;
 pub(crate) mod piston;
 pub(crate) mod place;
+pub(crate) mod placed;
 pub(crate) mod plate;
 #[cfg(test)]
 mod plugin_data_tests;
@@ -80,6 +81,7 @@ pub(crate) mod spawner_tests;
 mod spread;
 pub(crate) mod technical;
 pub(crate) mod tnt;
+pub(crate) mod transform;
 use crate::actions::{Game, MobActions};
 
 pub use soulshale_gamedata::transformer;
