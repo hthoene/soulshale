@@ -1365,6 +1365,11 @@ impl ChunkStore for RegionStore {
             .saturating_add(self.inner.backlog.load(Ordering::Relaxed))
     }
 
+    fn on_disk(&self, pos: ChunkPos) -> bool {
+        // In the order a record moves on, so it is seen at one of them.
+        self.staging.as_ref().is_none_or(|s| !s.holds(pos)) && self.inner.on_disk(pos)
+    }
+
     fn release_memory(&self) {
         self.inner
             .pool

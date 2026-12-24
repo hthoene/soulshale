@@ -67,6 +67,17 @@ impl Staging {
         self.stage.bytes.load(Ordering::Relaxed)
     }
 
+    /// Whether a record of the chunk is not in its region file yet.
+    pub fn holds(&self, pos: ChunkPos) -> bool {
+        let mut displaced = Vec::new();
+        let map = self.stage.index(&mut displaced);
+        let held = Stream::ALL
+            .into_iter()
+            .any(|stream| map.contains_key(&(stream, pos)));
+        drop(map);
+        held
+    }
+
     pub fn submit(
         &self,
         op: &StoreOp,

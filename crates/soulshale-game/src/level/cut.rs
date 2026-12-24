@@ -59,6 +59,22 @@ impl Level {
         self.chunks.save_all(false);
     }
 
+    /// Whether each of `chunks` is on the disk with everything a journal cut now would write of
+    /// it (its blocks, the block entities and entities whose items, chunk membership or riding
+    /// changed), so a kill of the server keeps it. Loaded or not; never waits.
+    pub fn chunks_on_disk(&self, chunks: &[ChunkPos]) -> Vec<bool> {
+        let mut on_disk: Vec<bool> = chunks.iter().map(|&c| self.chunks.on_disk(c)).collect();
+        // The marks are looked through once, and only if they still decide something.
+        if on_disk.contains(&true) {
+            let mut unwritten = self.entities.cut_chunks();
+            unwritten.extend(self.block_entities.cut_chunks());
+            for (on_disk, chunk) in on_disk.iter_mut().zip(chunks) {
+                *on_disk &= !unwritten.contains(chunk);
+            }
+        }
+        on_disk
+    }
+
     /// The block entity chunks with a change since their records were last written.
     fn write_cut_block_entities(&mut self, fork: &Fork<'_>) {
         let mut chunks: Vec<ChunkPos> = self.block_entities.cut_chunks();

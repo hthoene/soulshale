@@ -1,5 +1,7 @@
 use super::*;
 
+mod chunks_on_disk;
+
 #[test]
 fn explicit_world_saves_preserve_player_reloads_with_auto_save_off() {
     use soulshale_data::item::ids::OAK_LOG;

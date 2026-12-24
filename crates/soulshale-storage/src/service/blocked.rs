@@ -44,6 +44,11 @@ impl Blocked {
         unsaved.insert(pos).then_some(unsaved.len())
     }
 
+    /// Whether a change of the chunk was not stored ([`Self::refuse`]).
+    pub(super) fn refused(&self, pos: ChunkPos) -> bool {
+        super::lock(&self.unsaved).contains(&pos)
+    }
+
     pub(super) fn check(&self, pos: ChunkPos) -> io::Result<()> {
         if self.any.load(Ordering::Acquire) {
             if let Some(reason) = super::lock(&self.regions).get(&pos.region()) {
