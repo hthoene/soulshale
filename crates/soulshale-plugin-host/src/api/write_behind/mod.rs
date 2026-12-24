@@ -18,6 +18,7 @@
 //! removal of an entity the game took out itself, only what would copy what the game made of it is
 //! dropped, whether the callback wrote it before or after the removal ([`gone`]).
 
+pub mod edits;
 mod gone;
 pub mod keep;
 pub mod overlay;
@@ -313,6 +314,7 @@ impl WriteBehind {
         if self.removed_already(take.as_ref()) {
             return Ok(());
         }
+        edits::check(world, &seen)?;
         let mut unchanged = !seen.is_empty();
         let mut guard = Vec::with_capacity(seen.len());
         for (aspect, value) in &seen {
@@ -380,6 +382,11 @@ impl WriteBehind {
             return None;
         }
         self.lock().overlay.get(aspect).map(f)
+    }
+
+    /// Reads the overlay of the queued writes. `f` must not read a world: that locks it again.
+    fn overlay<R>(&self, f: impl FnOnce(&overlay::Overlay) -> R) -> R {
+        f(&self.lock().overlay)
     }
 
     /// Notes an entity a queued spawn adds (its draft): writes to it wait for the spawn.

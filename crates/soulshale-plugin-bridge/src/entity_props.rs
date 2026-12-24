@@ -615,12 +615,33 @@ pub(super) fn entity_set(
     if let Some(r) = super::hurt_props::set(w, id, prop, value) {
         return r;
     }
-    if let Some(r) = super::mob_props::set(w, id, prop, value) {
+    if matches!(
+        prop,
+        p::ITEM_USE_REMAINING | p::ITEM_USE_START | p::ITEM_USE_END
+    ) {
+        return set_item_use(w, id, prop, value);
+    }
+    let (seeds, data) = (crate::seeds_of(&*w), crate::game_data_of(&*w));
+    if let Some(r) = set_stored(w.0.entities_mut(), &seeds, data.as_deref(), id, prop, value) {
         return r;
     }
-    if let Some(r) = super::paper_props::set(w, id, prop, value) {
-        return r;
+    if w.0.entities().player(id).is_some() {
+        return set_player(w, entity, id, prop, value);
     }
+    kill_mob(w, id);
+    Ok(())
+}
+
+/// [`entity_set`] of what only the entity store holds, which an event that lends the entities
+/// sets as outside events; `None` where it needs more (a player's survival data, a mob's death).
+pub(super) fn set_stored(
+    entities: &mut Entities,
+    seeds: &soulshale_game::seeds::Seeds,
+    data: Option<&soulshale_gamedata::GameData>,
+    id: EntityId,
+    prop: u32,
+    value: f64,
+) -> Option<Result<()>> {
     if matches!(
         prop,
         p::MAX_HEALTH
@@ -631,117 +652,104 @@ pub(super) fn entity_set(
             | p::ITEM_USE_HAND
             | p::READY_TO_SHEAR
     ) {
-        return Err(status::INVALID_ARGUMENT);
+        return Some(Err(status::INVALID_ARGUMENT));
     }
-    if matches!(
-        prop,
-        p::ITEM_USE_REMAINING | p::ITEM_USE_START | p::ITEM_USE_END
-    ) {
-        return set_item_use(w, id, prop, value);
+    if let Some(r) = super::hurt_props::set_stored(entities, id, prop, value)
+        .or_else(|| super::mob_props::set(entities, id, prop, value))
+        .or_else(|| super::paper_props::set(entities, id, prop, value))
+    {
+        return Some(r);
     }
-    if let Some(bit) = shared_flag(prop) {
-        let on = whole(value, 0..=1)? == 1;
-        let mut e =
-            w.0.entities_mut()
-                .store
-                .get_mut(id)
-                .ok_or(status::NOT_FOUND)?;
-        if e.as_ref().flags().contains(bit) != on {
-            e.set_flags(bit, on);
-            e.mark_data_dirty();
-        }
-        return Ok(());
-    }
-    let is_flag = matches!(
-        prop,
+    let on = match prop {
         p::NO_GRAVITY
-            | p::SILENT
-            | p::GLOWING
-            | p::INVULNERABLE
-            | p::NO_AI
-            | p::PERSISTENT
-            | p::CUSTOM_NAME_VISIBLE
-            | p::INVISIBLE
-    );
-    let on = is_flag && whole(value, 0..=1)? == 1;
+        | p::SILENT
+        | p::GLOWING
+        | p::INVULNERABLE
+        | p::NO_AI
+        | p::PERSISTENT
+        | p::CUSTOM_NAME_VISIBLE
+        | p::INVISIBLE
+        | p::SNEAKING
+        | p::SPRINTING
+        | p::GLIDING
+        | p::SWIMMING => match whole(value, 0..=1) {
+            Ok(on) => on == 1,
+            Err(e) => return Some(Err(e)),
+        },
+        _ => false,
+    };
+    if let Some(bit) = shared_flag(prop) {
+        return Some(set_flag(entities, id, bit, on));
+    }
     if prop == p::GLOWING {
-        return set_glowing(w.0.entities_mut(), id, on);
+        return Some(set_glowing(entities, id, on));
     }
     // An armor stand keeps `Invulnerable` as its entity flag, as the other mobs do.
-    let stand_flag = prop == p::INVULNERABLE && w.0.entities().mob(id).is_some();
+    let is_mob = entities.mob(id).is_some();
     if let Some(key) = decor_key(prop)
-        && !stand_flag
-        && decor_like(w.0.entities(), id)
+        && !(prop == p::INVULNERABLE && is_mob)
+        && decor_like(entities, id)
     {
-        return set_decor_flag(
-            &crate::seeds_of(&*w),
-            crate::game_data_of(&*w).as_deref(),
-            w.0.entities_mut(),
-            id,
-            key,
-            on,
-        );
+        return Some(set_decor_flag(seeds, data, entities, id, key, on));
     }
-    if let Some(r) = set_object(w.0.entities_mut(), id, prop, value) {
-        return r;
+    if let Some(r) = set_object(entities, id, prop, value) {
+        return Some(r);
     }
-    let is_player = w.0.entities().player(id).is_some();
-    let is_mob = w.0.entities().mob(id).is_some();
-    match prop {
+    let is_player = entities.player(id).is_some();
+    Some(match prop {
         // `setNoGravity`, `setInvisible`: the shared flags (an invisibility effect sets the
         // latter again when the effects change, as in Vanilla).
         // `setCustomNameVisible` of any other entity: the flag its data and NBT show.
-        p::NO_GRAVITY | p::INVISIBLE | p::CUSTOM_NAME_VISIBLE => {
-            if prop == p::INVISIBLE
-                && let Some(m) = w.0.entities_mut().mob_mut(id)
-            {
+        p::NO_GRAVITY => set_flag(entities, id, EntityFlags::NO_GRAVITY, on),
+        p::CUSTOM_NAME_VISIBLE => set_flag(entities, id, EntityFlags::NAME_VISIBLE, on),
+        p::INVISIBLE => {
+            if let Some(m) = entities.mob_mut(id) {
                 m.persistent_invisible = on;
             }
-            let bit = match prop {
-                p::NO_GRAVITY => EntityFlags::NO_GRAVITY,
-                p::INVISIBLE => EntityFlags::INVISIBLE,
-                _ => EntityFlags::NAME_VISIBLE,
-            };
-            let mut e =
-                w.0.entities_mut()
-                    .store
-                    .get_mut(id)
-                    .ok_or(status::NOT_FOUND)?;
-            if e.as_ref().flags().contains(bit) != on {
-                e.set_flags(bit, on);
-                e.mark_data_dirty();
+            set_flag(entities, id, EntityFlags::INVISIBLE, on)
+        }
+        // Vanilla's field is any int: a negative cooldown counts as none
+        p::PORTAL_COOLDOWN => whole(value, i32::MIN..=i32::MAX).map(|cooldown| {
+            if let Some(player) = entities.player_mut(id) {
+                player.survival.portal.cooldown = cooldown;
+            } else if let Some(kinds) = entities.kinds_of_mut(id) {
+                kinds.portals.entry(id).or_default().cooldown = cooldown;
             }
-            return Ok(());
-        }
-        p::PORTAL_COOLDOWN => {
-            // Vanilla's field is any int: a negative cooldown counts as none
-            let cooldown = whole(value, i32::MIN..=i32::MAX)?;
-            let entities = w.0.entities_mut();
-            match entities.player_mut(id) {
-                Some(player) => player.survival.portal.cooldown = cooldown,
-                None => {
-                    if let Some(kinds) = entities.kinds_of_mut(id) {
-                        kinds.portals.entry(id).or_default().cooldown = cooldown;
-                    }
-                }
-            }
-            return Ok(());
-        }
-        _ => {}
-    }
-    if is_player {
-        return set_player(w, entity, id, prop, value);
-    }
-    if is_mob {
-        return set_mob(w, id, prop, value, on);
-    }
-    match (prop, w.0.entities_mut().decor_mut(id)) {
-        (p::TICKS_LIVED, Some(d)) => {
-            d.tick_count = whole(value, 0..=i32::MAX)?;
-            Ok(())
-        }
+        }),
+        _ if is_player || (is_mob && prop == p::HEALTH && value == 0.0) => return None,
+        _ if is_mob => set_live_mob(entities, id, prop, value, on),
+        p::TICKS_LIVED => match entities.decor_mut(id) {
+            Some(d) => whole(value, 0..=i32::MAX).map(|ticks| d.tick_count = ticks),
+            None => Err(status::INVALID_ARGUMENT),
+        },
         _ => Err(status::INVALID_ARGUMENT),
+    })
+}
+
+/// Whether [`set_stored`] sets the property of an entity in an event: not one that turns or uses
+/// an item, nor one of a living entity whose data the step holds.
+pub(super) fn stored(entities: &Entities, id: EntityId, prop: u32) -> bool {
+    use soulshale_game::effect::attribute_map::has_attribute;
+    let needs_world = super::npcs::ours(prop)
+        || matches!(
+            prop,
+            p::ITEM_USE_REMAINING | p::ITEM_USE_START | p::ITEM_USE_END | p::VISIBLE_BY_DEFAULT
+        );
+    let living = entities
+        .store
+        .get(id)
+        .is_some_and(|e| has_attribute(e.kind(), Attribute::MAX_HEALTH));
+    !needs_world && (entities.mob(id).is_some() || !living)
+}
+
+/// Sets a flag of an entity its client sees.
+fn set_flag(entities: &mut Entities, id: EntityId, bit: EntityFlags, on: bool) -> Result<()> {
+    let mut e = entities.store.get_mut(id).ok_or(status::NOT_FOUND)?;
+    if e.as_ref().flags().contains(bit) != on {
+        e.set_flags(bit, on);
+        e.mark_data_dirty();
     }
+    Ok(())
 }
 
 fn set_player(
@@ -848,33 +856,29 @@ fn live_max_health(entities: &Entities, id: EntityId) -> Option<f64> {
     soulshale_game::effect::attribute_map::value(entities, id, Attribute::MAX_HEALTH).ok()
 }
 
-fn set_mob(w: &mut PluginWorld<'_>, id: EntityId, prop: u32, value: f64, on: bool) -> Result<()> {
-    if prop == p::HEALTH && value == 0.0 {
-        let dimension = w.0.dimension().to_owned();
-        let dragon =
-            w.0.entities()
-                .mob(id)
-                .is_some_and(|m| m.kind == soulshale_game::mob::Kind::EnderDragon);
-        if dragon {
-            let (w_level, w_frame) = w.0.level_and_frame();
-            soulshale_command_exec::kill_any(w_level, &w.1.parts(), w_frame, &dimension, id);
-            return Ok(());
-        }
-        // CraftBukkit: `setHealth(0)`, then `die(generic)` at once (no damage, as Paper).
-        let source = soulshale_game::survival::DamageSource::of(
-            w.1.parts().world.level.damage_types.generic,
-        );
+/// CraftBukkit's `setHealth(0)` of a mob: it dies at once.
+fn kill_mob(w: &mut PluginWorld<'_>, id: EntityId) {
+    let dimension = w.0.dimension().to_owned();
+    let dragon =
+        w.0.entities()
+            .mob(id)
+            .is_some_and(|m| m.kind == soulshale_game::mob::Kind::EnderDragon);
+    if dragon {
         let (w_level, w_frame) = w.0.level_and_frame();
-        w_frame.with_entities(w_level, &dimension, |level, ents, e, cx| {
-            match ents.mob_mut(id) {
-                Some(m) if !m.is_dead_or_dying() => m.health = 0.0,
-                _ => return,
-            }
-            soulshale_game::mob::blame_and_die(level, ents, e, cx, id, source);
-        });
-        return Ok(());
+        soulshale_command_exec::kill_any(w_level, &w.1.parts(), w_frame, &dimension, id);
+        return;
     }
-    set_live_mob(w.0.entities_mut(), id, prop, value, on)
+    // CraftBukkit: `setHealth(0)`, then `die(generic)` at once (no damage, as Paper).
+    let source =
+        soulshale_game::survival::DamageSource::of(w.1.parts().world.level.damage_types.generic);
+    let (w_level, w_frame) = w.0.level_and_frame();
+    w_frame.with_entities(w_level, &dimension, |level, ents, e, cx| {
+        match ents.mob_mut(id) {
+            Some(m) if !m.is_dead_or_dying() => m.health = 0.0,
+            _ => return,
+        }
+        soulshale_game::mob::blame_and_die(level, ents, e, cx, id, source);
+    });
 }
 
 pub(super) fn set_live_mob(

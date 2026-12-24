@@ -20,9 +20,23 @@ pub(crate) fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
         // `FoxLookAtPlayerGoal.canUse`: `super.canUse()` first (it draws its chance).
         return can_use_goal(t, g) && fam::companion::fox::can_look(t.mob_ref());
     }
-    if matches!(g, Goal::LookAtPlayer { .. }) && t.mob_ref().kind == Kind::Panda {
-        // `PandaLookAtPlayerGoal.canUse`: the chance and the search, then `canPerformAction`.
-        return can_use_goal(t, g) && fam::companion::panda::can_perform(t);
+    if let Goal::LookAtPlayer {
+        distance,
+        probability,
+        look_at,
+        ..
+    } = g
+        && t.mob_ref().kind == Kind::Panda
+    {
+        // `PandaLookAtPlayerGoal.canUse`: a player it already knows (the breed goal sets one)
+        // stays, also while the panda cannot perform an action.
+        if random_float(t) >= *probability {
+            return false;
+        }
+        if look_at.is_none() {
+            *look_at = nearest_player(t, false, f64::from(*distance), true);
+        }
+        return fam::companion::panda::can_perform(t) && look_at.is_some();
     }
     if matches!(g, Goal::FollowParent { .. }) && fam::companion::fox::is_defending(t.mob_ref()) {
         // `FoxFollowParentGoal.canUse`.

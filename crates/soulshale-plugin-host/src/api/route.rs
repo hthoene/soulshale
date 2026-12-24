@@ -759,9 +759,8 @@ fn on_world<R>(
             let event = soulshale_handover::in_event_world();
             if world.owns(subject) {
                 let answer = f(world, step);
-                let missing = |e: &Error| {
-                    e.code == status::NOT_FOUND && online_in(handover, subject).is_some()
-                };
+                let missing =
+                    |e: &Error| e.may_lack_subject() && online_in(handover, subject).is_some();
                 lacks = event && answer.as_ref().is_err_and(missing);
                 out = !event && answer.is_err() && world.lacks_data(subject);
                 result = Some(answer);

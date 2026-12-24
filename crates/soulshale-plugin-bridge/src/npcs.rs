@@ -368,7 +368,12 @@ pub(super) fn set(
     prop: u32,
     value: f64,
 ) -> Option<Result<()>> {
-    if !matches!(
+    ours(prop).then(|| set_known(w, id, prop, value))
+}
+
+/// Whether [`set`] sets the property.
+pub(super) fn ours(prop: u32) -> bool {
+    matches!(
         prop,
         p::YAW
             | p::PITCH
@@ -379,10 +384,7 @@ pub(super) fn set(
             | p::NPC_LISTED
             | p::NAVIGATING
             | p::JUMP
-    ) {
-        return None;
-    }
-    Some(set_known(w, id, prop, value))
+    )
 }
 
 fn set_known(w: &mut PluginWorld<'_>, id: EntityId, prop: u32, value: f64) -> Result<()> {

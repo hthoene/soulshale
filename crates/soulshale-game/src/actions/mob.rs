@@ -26,7 +26,7 @@ use crate::state::survival::combat::AttackerName;
 use crate::state::vehicle::BoatData;
 use crate::state::{Entities, Level, MobData, PlayerData};
 use soulshale_base::random::{LegacyRandom, RandomSource};
-use soulshale_base::{Aabb, BlockPos, Vec3};
+use soulshale_base::{Aabb, BlockPos, ChunkPos, Vec3};
 use soulshale_data::block::BlockState;
 use soulshale_data::entity::EntityTypeId;
 use soulshale_data::fluid::FluidState;
@@ -490,4 +490,5 @@ pub(crate) trait Spawn {
     ) -> bool;
     fn in_block_tag(data: Option<&GameData>, state: BlockState, tag: BlockTag) -> bool;
     fn is_valid_spawn(level: &Level, state: BlockState, type_id: EntityTypeId) -> bool;
+    fn spawn_generation_animals_of(level: &mut Level, chunk: ChunkPos);
 }

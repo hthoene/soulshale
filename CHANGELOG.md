@@ -109,6 +109,11 @@ version shows its section.
   read blocks one after another were enough to stop the ticks of a world, and the server could not
   be stopped any more. Now the world always gets on with its tick and the stop, and the threads
   share the time in between.
+- **Plugins find the animals and other entities of a chunk when it loads.** In the chunk load event
+  they are in the world now, for newly generated chunks and for saved ones, and the event of the
+  loaded entities follows right after, as on Paper (`ChunkLoadEvent`, `Chunk.getEntities`,
+  `EntitiesLoadEvent`). Before, the list was empty there, so plugins that give mobs a level left out
+  some animals. A chunk a plugin loads itself has its entities at once, too.
 - **Plugins can use a chunk while it unloads.** In the chunk unload event the blocks, light and
   containers of the chunk are readable, and changes are saved with it, for Java, native and WASM
   plugins (`ChunkUnloadEvent`). Before, reading failed there. Reading also works in
@@ -701,6 +706,9 @@ version shows its section.
 
 ### Fixes
 
+- **Items and levels are no longer lost or doubled when a player quits on the death screen** after a
+  plugin changed what the player kept at an earlier death. The old choice stayed in the player's file
+  and counted again. A parrot that flew off a player's shoulder no longer comes back with the next join.
 - Fish that a plugin names as they spawn (LevelledMobs does) count for the spawn limits again, as in
   Vanilla; before, new ones spawned without end. The same goes for axolotls, tadpoles and zombie
   villagers that are being cured or have traded.

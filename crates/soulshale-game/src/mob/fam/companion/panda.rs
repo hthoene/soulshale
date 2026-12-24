@@ -21,7 +21,7 @@ use crate::item::{EquipmentSlot, ItemStack};
 use crate::mob::animal::Interaction;
 use crate::mob::common::{CommonGoal, TargetFilter};
 use crate::mob::fam::Hurt;
-use crate::mob::goals::{flag, reduced};
+use crate::mob::goals::{flag, nearest_player_to, reduced};
 use crate::mob::kinds::Kind;
 use crate::mob::{MobData, Tick, nav};
 use crate::rules::Rule;
@@ -282,7 +282,7 @@ pub fn ambient_sound(m: &MobData) -> Option<&'static str> {
 }
 
 /// `PandaBreedGoal.canUse` after `super.canUse()`: not unhappy and bamboo near; without bamboo
-/// it gets unhappy, at most every 600 ticks.
+/// it gets unhappy and looks at the nearest player (`BREED_TARGETING`), at most every 600 ticks.
 pub(crate) fn breed_allowed(t: &mut Tick<'_, '_>) -> bool {
     if st(t.mob_ref()).unhappy != 0 {
         return false;
@@ -296,6 +296,13 @@ pub(crate) fn breed_allowed(t: &mut Tick<'_, '_>) -> bool {
         s.unhappy = 32;
         s.unhappy_cooldown = now + 600;
         t.core_mut().mark_data_dirty();
+        let feet = t.pos();
+        let player = nearest_player_to(t, feet, false, 8.0, true, |_, _| true);
+        for slot in &mut t.mob().goals.slots {
+            if let G::LookAtPlayer { look_at, .. } = &mut slot.goal {
+                *look_at = player;
+            }
+        }
     }
     false
 }
@@ -343,6 +350,12 @@ pub fn after_tick(t: &mut Tick<'_, '_>) {
         handle_roll(t);
     } else {
         st_mut(t.mob()).roll_counter = 0;
+    }
+    if has(t.mob_ref(), SITTING) {
+        let mut e = t.core_mut();
+        let mut rot = e.as_ref().rot();
+        rot.x_rot = 0.0;
+        e.set_rot(rot);
     }
     handle_eating(t);
 }
@@ -441,6 +454,12 @@ fn handle_eating(t: &mut Tick<'_, '_>) {
             (v, (r.next_float() - r.next_float()) * 0.2 + 1.0)
         };
         crate::mob::kinds::play_sound(t, names::sound_event::ENTITY_PANDA_EAT, v, p);
+        if holding {
+            // `addEatingParticles`: six crumbs, whose velocity and position the server draws too.
+            for _ in 0..36 {
+                t.mob().random.next_float();
+            }
+        }
     }
     if counter > 80 && t.mob().random.next_int_bounded(20) == 1 {
         let held = t.mob_ref().equipment.get(EquipmentSlot::MainHand).clone();

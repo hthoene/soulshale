@@ -28,7 +28,7 @@ fn player(w: &impl ReadWorld, uuid: Uuid) -> Result<soulshale_world::entity::Ent
 pub(super) fn menu_recipe(w: &impl ReadWorld, uuid: Uuid) -> Result<Key> {
     let id = player(w, uuid)?;
     let recipe = menu::menu_recipe(w.level()?, w.entities()?, id)
-        .ok_or_else(|| Error::not_found("the open menu shows no recipe's result"))?;
+        .ok_or_else(|| Error::has_none("the open menu shows no recipe's result"))?;
     keys::intern(&recipe)
 }
 
@@ -37,7 +37,7 @@ pub(super) fn merchant(w: &impl ReadWorld, uuid: Uuid) -> Result<MerchantMenuInf
     let id = player(w, uuid)?;
     let entities = w.entities()?;
     let (entity, selected) = menu::merchant_menu(entities, id)
-        .ok_or_else(|| Error::not_found("the player has no open merchant menu"))?;
+        .ok_or_else(|| Error::has_none("the player has no open merchant menu"))?;
     let entity = entity
         .and_then(|e| entities.store.get(e))
         .map_or(0, |e| e.uuid());
@@ -52,13 +52,13 @@ pub(super) fn merchant(w: &impl ReadWorld, uuid: Uuid) -> Result<MerchantMenuInf
 pub(super) fn menu_offers(w: &impl ReadWorld, uuid: Uuid) -> Result<String> {
     let id = player(w, uuid)?;
     let offers = menu::own_offers(w.entities()?, id)
-        .ok_or_else(|| Error::not_found("the player has no open plugin merchant"))?;
+        .ok_or_else(|| Error::has_none("the player has no open plugin merchant"))?;
     Ok(offers_text(&offers))
 }
 
 pub(super) fn lent_offers(menu: &dyn LentMenu) -> Result<&MerchantOffers> {
     menu.own_offers()
-        .ok_or_else(|| Error::not_found("the player has no open plugin merchant"))
+        .ok_or_else(|| Error::has_none("the player has no open plugin merchant"))
 }
 
 pub(super) fn offers_text(offers: &MerchantOffers) -> String {

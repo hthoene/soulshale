@@ -422,14 +422,14 @@ pub(super) fn offers(w: &impl ReadWorld, h: &Holder) -> Result<MerchantOffers> {
             let entities = w.entities()?;
             let id = inventories::entity(entities, h.entity.to_u128())?;
             let offers = soulshale_game::mob::offers_of(entities, id)
-                .ok_or_else(|| Error::not_found("the entity is no merchant"))?;
+                .ok_or_else(|| Error::has_none("the entity is no merchant"))?;
             Ok(offers.cloned().unwrap_or_default())
         }
         holder::MENU => {
             let entities = w.entities()?;
             menu::open_offers(entities, player(entities, h.entity)?)
                 .cloned()
-                .ok_or_else(|| Error::not_found("the player has no open merchant menu"))
+                .ok_or_else(|| Error::has_none("the player has no open merchant menu"))
         }
         _ => Err(Error::invalid("only entities and menus trade")),
     }
@@ -528,7 +528,7 @@ pub(super) fn set_offers(
             if soulshale_game::mob::set_offers_in_level(level, id, offers) {
                 Ok(())
             } else {
-                Err(Error::not_found("the entity is no merchant"))
+                Err(Error::has_none("the entity is no merchant"))
             }
         }
         holder::MENU => {

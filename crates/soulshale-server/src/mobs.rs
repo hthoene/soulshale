@@ -11,7 +11,7 @@ use soulshale_data::names;
 use std::sync::Arc;
 
 use soulshale_base::random::LegacyRandom;
-use soulshale_base::{Aabb, BlockPos, ChunkPos, Vec3};
+use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_config::{GameMode, VanillaOr, WorldRules};
 use soulshale_data::entity::ids;
 use soulshale_game::advancements::{Event, TriggerKind};
@@ -79,8 +79,6 @@ pub(crate) struct WorldMobs {
     seed: i64,
     /// The start values of the mobs that generation places with structures.
     pub(crate) structure_mobs: Option<Arc<mob::GeneratedMobs>>,
-    /// The factory of `WorldGenRegion.getRandom()` for chunk generation spawns.
-    region_random: soulshale_worldgen::random::AnyPositional,
     settings: MobSettings,
     /// [`Self::settings`] and [`Self::spawn_intervals`] of the rules, before the overload
     /// regulator's relief.
@@ -95,9 +93,6 @@ pub(crate) struct WorldMobs {
     spawn_intervals: [u16; 7],
     /// The players' speeds for `performance.spawning.fast-player-speed`.
     speeds: PlayerSpeeds,
-    /// Generated chunks waiting to become live, with the ticks they waited.
-    generated: Vec<(ChunkPos, u32)>,
-    scratch: Vec<ChunkPos>,
     ticks: u64,
     /// The environment [`Self::update_environment`] computed for the next mob tick.
     env_memo: EnvMemo,
@@ -154,14 +149,8 @@ impl WorldMobs {
         }
     }
 
-    /// `legacy_random`: the noise settings' `legacy_random_source` of the world's generator.
-    pub(crate) fn new(
-        table: Option<Arc<SpawnTable>>,
-        (seed, legacy_random): (i64, bool),
-        rules: &WorldRules,
-    ) -> WorldMobs {
+    pub(crate) fn new(table: Option<Arc<SpawnTable>>, seed: i64, rules: &WorldRules) -> WorldMobs {
         WorldMobs {
-            region_random: mob::region_random_factory(seed, legacy_random),
             fight: None,
             fight_data: None,
             item_scratch: crate::blocks::ItemScratch::default(),
@@ -180,8 +169,6 @@ impl WorldMobs {
             plugin: plugin_spawns::PluginSpawns::default(),
             spawn_intervals: spawn_intervals(rules),
             speeds: PlayerSpeeds::new(rules),
-            generated: Vec::new(),
-            scratch: Vec::new(),
             ticks: 0,
             env_memo: None,
             activation: soulshale_game::mob::Activation::default(),
@@ -490,33 +477,7 @@ impl WorldMobs {
         };
         let values = std::sync::Arc::clone(&level.values);
         let difficulty = values.difficulty();
-        // New chunks: their animals once they are live.
-        level.chunks.take_generated(&mut self.scratch);
-        self.generated
-            .extend(self.scratch.drain(..).map(|c| (c, 0)));
-        if !self.generated.is_empty() {
-            let mut waiting = Vec::new();
-            for (chunk, waited) in std::mem::take(&mut self.generated) {
-                if !level.chunks.is_loaded_full(chunk) {
-                    // Generated chunks become live within a few ticks unless they unload.
-                    if waited < 200 {
-                        waiting.push((chunk, waited + 1));
-                    }
-                    continue;
-                }
-                if values.rules.bool(Rule::SPAWN_MOBS) {
-                    mob::spawn_for_chunk_generation(
-                        level,
-                        &table,
-                        &env,
-                        chunk,
-                        (self.seed, &self.region_random),
-                        difficulty,
-                    );
-                }
-            }
-            self.generated = waiting;
-        }
+        mob::spawn_generation_animals(level);
         let mut players: Vec<(EntityId, Vec3)> = live_players(&level.entities).collect();
         // `performance.spawning.fast-player-speed`: fast players make no chunks spawn.
         self.speeds.retain_slow(&mut players);
