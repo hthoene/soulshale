@@ -10,6 +10,7 @@
 use std::sync::{Mutex, PoisonError};
 
 use soulshale_plugin::abi::data::upgrade_kind;
+use soulshale_plugin::abi::structures::{mirror, rotation};
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{
     BlockState, Concurrent, DataVersion, ErrorCode, Key, block_type, item_type, raw, server,
@@ -40,6 +41,11 @@ impl ConcurrentPlugin for Reader {
         raw::data::attribute(Key::of("minecraft:max_health")?.raw())?;
         block_type(log.kind()?)?;
         upgrade_old_data()?;
+        let stairs = BlockState::parse("oak_stairs[facing=north]")?;
+        assert_eq!(
+            stairs.transformed(rotation::CLOCKWISE_90, mirror::NONE)?,
+            BlockState::parse("oak_stairs[facing=east]")?
+        );
         let read = (
             server::version()?,
             server::resources()?,
@@ -147,4 +153,41 @@ fn plugins_and_events_read_constants() {
     let pos = [1, 64, 2];
     assert!(host.block_change(None, Some(&facts), 0, 7, pos, "minecraft:stone"));
     assert_eq!(*PLACED.lock().expect("heard"), ["minecraft:stone"]);
+}
+
+/// Every function `Constants` implements is listed as answered in every phase, and no other: a call
+/// of one that is missing there reaches an empty default and answers `UNSUPPORTED`.
+#[test]
+fn every_constant_answer_is_reachable() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut implemented = Vec::new();
+    for file in std::fs::read_dir(src).expect("the sources") {
+        let path = file.expect("an entry").path();
+        if path.extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("a source file");
+        let mut table = None;
+        for line in text.lines() {
+            if let Some(start) = line.strip_prefix("impl ") {
+                table = start
+                    .strip_suffix("Global for Constants {")
+                    .map(str::to_owned);
+            } else if line == "}" {
+                table = None;
+            } else if let Some(table) = &table
+                && let Some(function) = line.strip_prefix("    fn ")
+            {
+                let name = function.split(['(', '<']).next().expect("a name");
+                implemented.push(format!("{table}::{name}"));
+            }
+        }
+    }
+    let mut listed: Vec<String> = soulshale_plugin_host::api::AT_LOAD
+        .iter()
+        .flat_map(|(table, functions)| functions.iter().map(move |f| format!("{table}::{f}")))
+        .collect();
+    implemented.sort();
+    listed.sort();
+    assert_eq!(implemented, listed);
 }

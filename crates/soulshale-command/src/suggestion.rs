@@ -257,6 +257,26 @@ impl<'a> SuggestionsBuilder<'a> {
         self
     }
 
+    /// Values that may be resource ids (what plugins suggest): those [`Self::suggest_matching`]
+    /// takes, and ids whose path matches when no namespace is typed, as in
+    /// [`Self::suggest_resource_ids`].
+    pub fn suggest_values_or_ids<'s>(
+        &mut self,
+        values: impl IntoIterator<Item = &'s str>,
+    ) -> &mut Self {
+        let typed = self.remaining_lower.clone();
+        for v in values {
+            let value = v.to_lowercase();
+            let path = value.split_once(':').filter(|_| !typed.contains(':'));
+            if matches_sub_str(&typed, &value)
+                || path.is_some_and(|(_, path)| matches_sub_str(&typed, path))
+            {
+                self.suggest(v);
+            }
+        }
+        self
+    }
+
     /// `SharedSuggestionProvider.suggestResource` with a prefix such as `!` or `#`.
     pub fn suggest_resources<'s>(
         &mut self,
@@ -380,6 +400,21 @@ mod tests {
         assert!(matches_sub_str("st", "minecraft:armor_stand"));
         assert!(!matches_sub_str("x", "query"));
         assert!(matches_sub_str("", "a"));
+    }
+
+    #[test]
+    fn values_match_as_text_or_as_ids() {
+        let shown = |typed: &str| {
+            let mut b = SuggestionsBuilder::new(typed, 0);
+            b.suggest_values_or_ids(["minecraft:end_stone", "minecraft:Stone", "north", "a:b:c"]);
+            let list = b.build().list;
+            list.into_iter().map(|s| s.text).collect::<Vec<_>>()
+        };
+        assert_eq!(shown("sto"), ["minecraft:end_stone", "minecraft:Stone"]);
+        assert_eq!(shown("minecraft:s"), ["minecraft:Stone"]);
+        assert_eq!(shown("n"), ["north"]);
+        assert_eq!(shown("b"), ["a:b:c"]);
+        assert_eq!(shown("c"), [""; 0]);
     }
 
     #[test]

@@ -77,7 +77,9 @@ use soulshale_abi::{self as abi, Status, status};
 pub use api::fakeplayers::FakePlayer;
 pub use blocks::{BlockBox, SetMode};
 pub use click::CLICK_CALLBACK_PREFIX;
-pub use commands::{Arg, ArgValue, CommandNode, CommandTree, SUGGEST_PREFIX, Sender, TypedArg};
+pub use commands::{
+    Arg, ArgValue, CommandNode, CommandTree, SUGGEST_PREFIX, Sender, Suggested, TypedArg,
+};
 pub use density::PluginDensity;
 pub use entity_views::EntityView;
 pub use events::{
