@@ -1,7 +1,8 @@
 //! Areas: chunks the generator of a world makes for a plugin, apart from the world
 //! (`soulshale.worldgen`, `area_*`). The server hands in each world's generator as an
 //! [`AreaSource`]; this module keeps the handles, the limits and the order in which things end.
-//! An area can also be a copy of loaded chunks ([`add_copy`]).
+//! An area can also be a copy of loaded chunks ([`add_copy`]), and structures are laid out for
+//! them ([`structures`]).
 //!
 //! An area is out of the table while a call works on it, so nothing waits for a lock while
 //! chunks generate: another call on it is refused, and releasing it, disabling its plugin and
@@ -26,6 +27,10 @@ use crate::api::chunks::ChunkRead;
 use crate::api::{Error, Result};
 use crate::lockcheck::{CheckedMutex, CheckedMutexGuard};
 use crate::{Inner, Plugin, PluginHost};
+
+mod structures;
+
+pub use structures::{LaidOut, Layout, StructurePlacing, StructureRequest};
 
 /// The chunks a world's coordinate limits allow: blocks -30,000,000 to 29,999,999.
 const WORLD_CHUNKS: std::ops::Range<i32> = -1_875_000..1_875_000;
@@ -63,8 +68,11 @@ pub trait AreaSource: Send + Sync {
     /// A new area, nothing generated yet; must be cheap. `UNSUPPORTED` when the generator cannot
     /// run apart from the world this way.
     fn open(&self, request: &AreaRequest<'_>) -> Result<Box<dyn Area>>;
-    /// The world has no open area any more, and one was just freed; a call that still ends one
-    /// says it again.
+    /// Lays a structure out as `structure_start` does. It calls plugins only where areas have
+    /// [tables of their own](Self::own_tables).
+    fn lay_out(&self, request: &StructureRequest<'_>) -> Result<(Layout, LaidOut)>;
+    /// The world has no open area and no structure start any more, and one was just freed; a call
+    /// that still ends one says it again.
     fn all_closed(&self) {}
 }
 
@@ -85,6 +93,9 @@ pub trait Area: Send + Sync {
     /// Runs a feature on the finished area as `area_feature` does; the area is unchanged after an
     /// error.
     fn feature(&mut self, request: &FeatureRequest<'_>) -> Result<FeatureResult>;
+    /// Places what a source laid out on the finished area as `area_structure` does; the area is
+    /// unchanged after an error.
+    fn structure(&mut self, laid: LaidOut, placing: &StructurePlacing) -> Result<FeatureResult>;
 }
 
 /// A feature to run on an area ([`Area::feature`]).
@@ -104,7 +115,8 @@ pub struct FeatureRequest<'a> {
     pub seed: i64,
 }
 
-/// What a feature did ([`Area::feature`]); empty when it was not placed.
+/// What a feature ([`Area::feature`]) or structure ([`Area::structure`]) did; empty when it was not
+/// placed.
 #[derive(Debug, Default)]
 pub struct FeatureResult {
     /// The blocks it changed, each once.
@@ -123,6 +135,8 @@ struct Table {
     last: u64,
     sources: FxHashMap<u32, Arc<dyn AreaSource>>,
     open: FxHashMap<u64, Entry>,
+    /// The structures laid out and not placed yet.
+    starts: FxHashMap<u64, structures::Start>,
     places: Places,
 }
 
@@ -180,6 +194,7 @@ impl Default for Areas {
                 last: 0,
                 sources: FxHashMap::default(),
                 open: FxHashMap::default(),
+                starts: FxHashMap::default(),
                 places: Places {
                     free: 1,
                     waiting: VecDeque::new(),
@@ -220,13 +235,7 @@ impl Areas {
         spec: &AreaSpec,
     ) -> Result<u64> {
         check_spec(spec, area_flag::SEED | area_flag::NO_STRUCTURES)?;
-        let server = inner.server().ok_or_else(Error::wrong_phase)?;
-        let now = server.api().current_handle(world.index);
-        if now.is_none_or(|now| now.generation != world.generation) {
-            return Err(Error::not_found("the world handle is stale"));
-        }
-        let source = self.lock().sources.get(&world.index).map(Arc::clone);
-        let source = source.ok_or_else(|| Error::not_found("the world is not loaded"))?;
+        let source = self.source(inner, world)?;
         let seed = (spec.flags & area_flag::SEED != 0)
             .then_some(spec.seed)
             .filter(|&seed| seed != source.seed());
@@ -249,6 +258,17 @@ impl Areas {
         self.insert(plugin, entry)
     }
 
+    /// The generator of a loaded world.
+    fn source(&self, inner: &Inner, world: WorldHandle) -> Result<Arc<dyn AreaSource>> {
+        let server = inner.server().ok_or_else(Error::wrong_phase)?;
+        let now = server.api().current_handle(world.index);
+        if now.is_none_or(|now| now.generation != world.generation) {
+            return Err(Error::not_found("the world handle is stale"));
+        }
+        let source = self.lock().sources.get(&world.index).map(Arc::clone);
+        source.ok_or_else(|| Error::not_found("the world is not loaded"))
+    }
+
     /// `area_copy`; `copy` makes the area, which is finished.
     fn open_copy(
         &self,
@@ -268,7 +288,7 @@ impl Areas {
             world: world.index,
             source: source.ok_or_else(|| Error::not_found("the world is not loaded"))?,
             chunks,
-            seed: None,
+            tables: None,
             state: State::Finished(Arc::from(copy()?)),
         };
         self.insert(plugin, entry)
@@ -277,17 +297,7 @@ impl Areas {
     /// Opens an area; its handle.
     fn insert(&self, plugin: &Plugin, entry: Entry) -> Result<u64> {
         let mut table = self.lock();
-        // Under the lock: what ends the areas of a plugin or a world runs after either is set, so
-        // none gets in behind it, also not from a thread the plugin left running.
-        let runs =
-            plugin.enabled.load(Ordering::SeqCst) && !plugin.disabling.load(Ordering::SeqCst);
-        if crate::api::calling_build_stopped() || !runs {
-            return Err(Error::code(status::DISABLED));
-        }
-        let loaded = table.sources.get(&entry.world);
-        if !loaded.is_some_and(|now| Arc::ptr_eq(now, &entry.source)) {
-            return Err(Error::not_found("the world was unloaded"));
-        }
+        table.check_open(plugin, entry.world, &entry.source)?;
         table.check_limits(&entry)?;
         table.last += 1;
         let handle = table.last;
@@ -381,6 +391,20 @@ impl Areas {
         handle: u64,
         request: &FeatureRequest<'_>,
     ) -> Result<FeatureResult> {
+        self.plan(plugin, handle, request.feature, |area, _| {
+            area.feature(request)
+        })
+    }
+
+    /// Runs `work` on a finished area, for its result; the area and its source are given to it.
+    /// `what` it plans is named in the log when it panics.
+    fn plan(
+        &self,
+        plugin: PluginId,
+        handle: u64,
+        what: &str,
+        work: impl FnOnce(&mut dyn Area, &Arc<dyn AreaSource>) -> Result<FeatureResult>,
+    ) -> Result<FeatureResult> {
         let Taken {
             mut area,
             world,
@@ -396,14 +420,13 @@ impl Areas {
             }
         })?;
         let planned = catch_unwind(AssertUnwindSafe(|| {
-            let area = Arc::get_mut(&mut area).ok_or_else(busy)?;
-            area.feature(request)
+            work(Arc::get_mut(&mut area).ok_or_else(busy)?, &source)
         }));
         let result = planned.unwrap_or_else(|panic| {
-            // The area takes a feature's work over only when all of it is done.
-            let (feature, why) = (request.feature, reason(&*panic));
-            log::error!("The feature {feature} panicked on an area: {why}");
-            Err(Error::new(status::ERROR, "the feature failed"))
+            // The area takes the work over only when all of it is done.
+            let why = reason(&*panic);
+            log::error!("Planning {what} on an area panicked: {why}");
+            Err(Error::new(status::ERROR, "planning it failed"))
         });
         let kept = self.put_back(handle, State::Finished(area), world, &*source);
         drop(source);
@@ -431,11 +454,15 @@ impl Areas {
         Ok(())
     }
 
-    /// Frees the areas of a plugin that is disabled.
+    /// Frees the areas and structure starts of a plugin that is disabled.
     pub(crate) fn drop_plugin(&self, plugin: PluginId) {
-        let gone = |entry: &Entry| entry.plugin == plugin;
-        let ended = self.lock().remove(gone);
+        let (ended, starts) = {
+            let mut table = self.lock();
+            let ended = table.remove(|entry| entry.plugin == plugin);
+            (ended, table.remove_starts(|start| start.plugin == plugin))
+        };
         self.end(ended);
+        self.end_starts(starts);
     }
 
     /// A place among the calls that work, by `until` at the latest.
@@ -539,11 +566,12 @@ impl Areas {
         working
     }
 
-    /// An area of `world` was freed: tells its generator when it was the last one.
+    /// An area or a start of `world` was freed: tells its generator when it was the last one.
     fn closed(&self, world: u32, source: &dyn AreaSource) {
         let last = {
             let table = self.lock();
             table.open.values().all(|entry| entry.world != world)
+                && table.starts.values().all(|start| start.world != world)
         };
         if last {
             source.all_closed();
@@ -583,6 +611,22 @@ impl Table {
         entries.map(|(_, entry)| entry).collect()
     }
 
+    /// Whether `plugin` may open an area or start now for the generator `source` of `world`. Under
+    /// the lock it is then opened with: what ends those of a plugin or a world runs after either is
+    /// set, so none gets in behind it, also not from a thread the plugin left running.
+    fn check_open(&self, plugin: &Plugin, world: u32, source: &Arc<dyn AreaSource>) -> Result<()> {
+        let runs =
+            plugin.enabled.load(Ordering::SeqCst) && !plugin.disabling.load(Ordering::SeqCst);
+        if crate::api::calling_build_stopped() || !runs {
+            return Err(Error::code(status::DISABLED));
+        }
+        let loaded = self.sources.get(&world);
+        if !loaded.is_some_and(|now| Arc::ptr_eq(now, source)) {
+            return Err(Error::not_found("the world was unloaded"));
+        }
+        Ok(())
+    }
+
     /// Whether `new` may open besides the areas there are ([`area_limits`]).
     fn check_limits(&self, new: &Entry) -> Result<()> {
         let own = || self.open.values().filter(|e| e.plugin == new.plugin);
@@ -596,15 +640,21 @@ impl Table {
         if all + new.chunks > area_limits::MAX_SERVER_CHUNKS {
             return Err(limit("the server's areas have at most 4096 chunks"));
         }
-        let Some(seed) = new.tables else {
+        self.check_tables(new.world, new.tables)
+    }
+
+    /// Whether the tables of the seed `new` of `world` may be there besides those in use.
+    fn check_tables(&self, world: u32, new: Option<i64>) -> Result<()> {
+        let Some(seed) = new else {
             return Ok(());
         };
-        let mut seeds: Vec<(u32, i64)> = vec![(new.world, seed)];
-        for entry in self.open.values() {
-            if let Some(seed) = entry.tables
-                && !seeds.contains(&(entry.world, seed))
+        let mut seeds: Vec<(u32, i64)> = vec![(world, seed)];
+        let areas = self.open.values().map(|e| (e.world, e.tables));
+        for (world, tables) in areas.chain(self.starts.values().map(|s| (s.world, s.tables))) {
+            if let Some(seed) = tables
+                && !seeds.contains(&(world, seed))
             {
-                seeds.push((entry.world, seed));
+                seeds.push((world, seed));
             }
         }
         if seeds.len() > area_limits::MAX_SERVER_SEEDS as usize {
@@ -711,25 +761,31 @@ impl PluginHost {
         drop(old);
     }
 
-    /// The world with index `world` unloads: frees its areas, before its generator stops. A call
-    /// that works on one ends after its step, for which this waits a moment.
+    /// The world with index `world` unloads: frees its areas and structure starts, before its
+    /// generator stops. A call that works on one ends after its step, for which this waits a moment.
     pub fn close_areas(&self, world: u32) {
         let areas = &self.inner.areas;
-        let (source, entries) = {
+        let (source, entries, starts) = {
             let mut table = areas.lock();
             let source = table.sources.remove(&world);
-            (source, table.remove(|entry| entry.world == world))
+            let entries = table.remove(|entry| entry.world == world);
+            (
+                source,
+                entries,
+                table.remove_starts(|start| start.world == world),
+            )
         };
         let until = now() + UNLOAD_WAIT;
-        for ended in areas.end(entries) {
+        let working = areas.end(entries);
+        for ended in working.into_iter().chain(areas.end_starts(starts)) {
             let in_time = owner_wait(Wait::Receive, || match ended.try_recv() {
                 Ok(()) | Err(TryRecvError::Disconnected) => Some(true),
                 Err(TryRecvError::Empty) => (now() >= until).then_some(false),
             });
             if !in_time {
                 log::warn!(
-                    "A plugin still generates an area of a world that unloads; the world does \
-                     not wait for it any longer"
+                    "A plugin still works on an area or a structure of a world that unloads; the \
+                     world does not wait for it any longer"
                 );
                 break;
             }

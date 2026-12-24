@@ -1,6 +1,7 @@
 //! Areas: chunks the generator of a world makes for the plugin, apart from the world, to restore
 //! or preview terrain, or [copies](WorldMut::copy_area) of loaded chunks, and
-//! [features](Area::feature) planned on either. Nothing is loaded, stored, lit or ticked for them.
+//! [features](Area::feature) and [structures](Area::structure) planned on either. Nothing is
+//! loaded, stored, lit or ticked for them.
 //!
 //! [`World::open_area`] opens one, [`Area::generate`] fills it on the calling thread in slices,
 //! and its readers give what a new chunk of the world would have. An area belongs on a thread of
@@ -55,6 +56,41 @@
 //! entities. **The world goes on meanwhile:** compare its blocks before writing, or a chest a
 //! player placed since the copy is lost unseen.
 //!
+//! # Planning structures
+//!
+//! [`World::structure_start`] lays out any structure of the data packs, which tells where it will
+//! be; [`Area::structure`] places it on an area of that world. Both belong on another thread than a
+//! world's: they cannot be interrupted, and a large structure takes some ten milliseconds or more.
+//!
+//! ```no_run
+//! use soulshale_plugin::area::AreaCopy;
+//! use soulshale_plugin::{Owner, Result, World, scheduler};
+//!
+//! /// Plans a village that starts in the chunk (`x`, `z`), on the world's blocks as they are.
+//! fn village(world: World, x: i32, z: i32) -> Result<()> {
+//!     scheduler::run_async(move || {
+//!         let Ok(start) = world.structure_start("minecraft:village_plains", (x, z)) else {
+//!             return;
+//!         };
+//!         // The chunks must be loaded: here the world has them.
+//!         let _ = scheduler::run_on(Owner::World(world.0), 0, move |ctx| {
+//!             let mut area = ctx.world(world).copy_area(start.chunks(), AreaCopy::new())?;
+//!             scheduler::run_async(move || {
+//!                 if let Ok(plan) = area.structure(start, 7, 0) {
+//!                     println!("{} blocks", plan.blocks.len());
+//!                 }
+//!             })?;
+//!             Ok(())
+//!         });
+//!     })?;
+//!     Ok(())
+//! }
+//! ```
+//!
+//! What holds for a feature's plan holds here too: place it once, and compare the world before
+//! writing. A planned structure is none to the world: `/locate` does not find it, and nothing
+//! spawns in it later (pillagers, wither skeletons). An undo removes the entities it spawned, too.
+//!
 //! # What an area is not
 //!
 //! The same area always comes out the same. Where the decorations of neighbouring chunks meet (a
@@ -71,6 +107,10 @@
 //! after removing those that are there: item frames and minecarts with chests carry items or loot.
 
 use std::time::Duration;
+
+mod structure;
+
+pub use structure::StructureStart;
 
 use soulshale_abi::worldgen::{
     self as abi, area_feature_flag, area_flag, area_limits, area_update,
@@ -216,7 +256,8 @@ impl<'a> Feature<'a> {
     }
 }
 
-/// What a feature placed ([`Area::feature`]); empty when it found no place.
+/// What a feature ([`Area::feature`]) or a structure ([`Area::structure`]) placed; empty when a
+/// feature found no place.
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct Placement {
@@ -293,10 +334,11 @@ impl World {
 
 impl WorldMut<'_> {
     /// Copies loaded chunks into an area that is [finished](AreaProgress::finished) at once, to
-    /// read them or plan [features](Area::feature) on them on any thread. The copy shares the
+    /// read them or plan [features](Area::feature) and [structures](Area::structure) on them on any
+    /// thread. The copy shares the
     /// chunks' memory, so it costs this owner little, and later changes of the world do not reach
     /// it. Entities and scheduled ticks are not copied: [`Area::entities`] and [`Area::updates`]
-    /// have only what features added since.
+    /// have only what was planned on it since.
     ///
     /// # Errors
     ///

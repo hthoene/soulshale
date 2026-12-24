@@ -43,8 +43,8 @@ use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::ChunkLight;
 use soulshale_chunk::slots::{
     Apart, ChunkCodec, ChunkGenerator, ChunkStatus, CustomBiomes, Decoded, FeatureSteps,
-    LightEngine, Neighbours, ProtoChunk, RecordMeta, StructureHook, TerrainHook, TerrainSteps,
-    WorldInfo,
+    LayoutError, LightEngine, Neighbours, ProtoChunk, RecordMeta, StructureHook, StructureLayout,
+    TerrainHook, TerrainSteps, WorldInfo,
 };
 use soulshale_server::{Compute, ComputePool};
 use soulshale_world::area::ChunkArea;
@@ -171,6 +171,15 @@ impl ChunkGenerator for TimedGenerator {
 
     fn detached(&self, apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
         self.0.detached(apart)
+    }
+
+    fn lay_out(
+        &self,
+        structure: &str,
+        chunk: ChunkPos,
+        plugin: &str,
+    ) -> Result<StructureLayout, LayoutError> {
+        self.0.lay_out(structure, chunk, plugin)
     }
 
     fn failed(&self) -> bool {

@@ -185,7 +185,7 @@ see [Build profiles](#build-profiles)):
 | `chunk` (soulshale-chunk) | Section block reads and writes per palette, writes of a section with few to all blocks changed (block by block and at once), chunk packet encoding |
 | `tickets` (soulshale-world) | Chunk ticket levels of a moving player |
 | `light` (soulshale-light) | Recomputing a 3 × 3 chunk area, updates after one and after 40 block changes |
-| `worldgen` (soulshale-worldgen) | Noise biomes of a 3 × 3 area, terrain without and with carvers (the difference is the carver step), an area of 16 × 16 chunks apart from the world with the memory it needs (`area/16x16`), features planned on an area (`plan`) |
+| `worldgen` (soulshale-worldgen) | Noise biomes of a 3 × 3 area, terrain without and with carvers (the difference is the carver step), an area of 16 × 16 chunks apart from the world with the memory it needs (`area/16x16`), features planned on an area (`plan`), structures laid out and placed on one (`structure`) |
 | `storage` (soulshale-storage) | Chunk decode and encode (Vanilla's golden chunk), zlib and LZ4, region file record writes and reads |
 | `nbt` (soulshale-nbt) | Binary NBT read and write (file and network), SNBT parsing and printing |
 | `packets` (soulshale-protocol) | Framing movement packets (plain, compressed, encrypted), decoding incoming movement, zlib |

@@ -152,6 +152,11 @@ version shows its section.
   thread of its own, and can check, mask and undo them (`WorldMut::copy_area`, `Area::feature`,
   plugin ABI `soulshale.worldgen` 1.2). It works in void and plot worlds too. More in [Planning
   features](docs/plugins-worlds.md#planning-features).
+- **Plugins can plan any structure of the game and of data packs before it is placed**, from an igloo
+  to a trial chamber: first where it would stand, then its blocks, containers and entities as data
+  (`World::structure_start`, `Area::structure`, plugin ABI `soulshale.worldgen` 1.3). The world changes
+  only by what the plugin writes. More in [Planning
+  structures](docs/plugins-worlds.md#planning-structures).
 - A menu a plugin opens over another player's inventory or ender chest stays open when that player
   dies and respawns, also in another world, as on Paper. Items put into the inventory on the death
   screen are kept.

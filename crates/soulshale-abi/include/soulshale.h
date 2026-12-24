@@ -373,6 +373,9 @@ typedef struct SoulRaidInfo SoulRaidInfo;
 typedef struct SoulMapInfo SoulMapInfo;
 typedef struct SoulAreaSpec SoulAreaSpec;
 typedef struct SoulAreaFeature SoulAreaFeature;
+typedef struct SoulStructureSpec SoulStructureSpec;
+typedef struct SoulStructurePlan SoulStructurePlan;
+typedef struct SoulAreaStructure SoulAreaStructure;
 typedef struct SoulAreaProgress SoulAreaProgress;
 typedef struct SoulAreaUpdate SoulAreaUpdate;
 typedef struct SoulStructureTransformer SoulStructureTransformer;
@@ -12424,6 +12427,92 @@ struct SoulAreaFeature {
 };
 
 /**
+ * Since 1.3. A structure to lay out (`structure_start`).
+ */
+struct SoulStructureSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * 0.
+     */
+    uint32_t flags;
+    /**
+     * The structure's key (`minecraft:worldgen/structure`).
+     */
+    SoulStr structure;
+    /**
+     * The X of the chunk it starts in.
+     */
+    int32_t x;
+    /**
+     * The Z of that chunk.
+     */
+    int32_t z;
+};
+
+/**
+ * Since 1.3. A structure laid out (`structure_start`).
+ */
+struct SoulStructurePlan {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Bits of `structure_plan_flag`.
+     */
+    uint32_t flags;
+    /**
+     * The start's handle, for `area_structure` or `structure_release`.
+     */
+    uint64_t start;
+    /**
+     * The number of its pieces.
+     */
+    uint32_t pieces;
+    /**
+     * The lowest block of the box around them.
+     */
+    SoulBlockPos min;
+    /**
+     * The highest block of that box.
+     */
+    SoulBlockPos max;
+};
+
+/**
+ * Since 1.3. How a structure is placed on an area (`area_structure`).
+ */
+struct SoulAreaStructure {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * `area_feature_flag::DISCARD` or 0.
+     */
+    uint32_t flags;
+    /**
+     * The seed of its random.
+     */
+    int64_t seed;
+    /**
+     * Blocks the pieces are moved up (negative: down).
+     */
+    int32_t offset_y;
+    /**
+     * As `AreaFeature::block_entities_out`.
+     */
+    const SoulByteSink *block_entities_out;
+    /**
+     * As `AreaFeature::entities_out`.
+     */
+    const SoulByteSink *entities_out;
+};
+
+/**
  * Since 1.1. How far an area is (`area_generate`).
  */
 struct SoulAreaProgress {
@@ -17577,12 +17666,13 @@ struct SoulMaps {
  * is unloaded, its areas are gone before its generator is.
  *
  * Since 1.2 an area can also be a copy of loaded chunks (`area_copy`), and features can be
- * planned on either kind (`area_feature`).
+ * planned on either kind (`area_feature`); since 1.3 structures too (`structure_start`,
+ * `area_structure`).
  */
 /* Tier: common. */
 #define SOUL_WORLDGEN_NAME "soulshale.worldgen"
 #define SOUL_WORLDGEN_MAJOR 1
-#define SOUL_WORLDGEN_MINOR 2
+#define SOUL_WORLDGEN_MINOR 3
 struct SoulWorldgen {
     uint32_t size;
     uint16_t major;
@@ -17695,6 +17785,63 @@ struct SoulWorldgen {
      */
     /* Tier: extension. */
     SoulStatus (*area_feature)(SoulPluginId plugin, uint64_t area, const SoulAreaFeature *spec, const SoulListSink_FeatureBlock *out);
+    /**
+     * Since 1.3. Lays out any structure of the data packs with the generator of `world`, as
+     * `/place structure` does in the chunk (`spec.x`, `spec.z`) and in every biome, and gives
+     * its box and a start for `area_structure`. Thread-safe; the world is not touched, no
+     * event fires, and `/locate` will not find it.
+     *
+     * It cannot be broken off: a village or a trial chamber takes a few milliseconds, the
+     * first use of a world's generator and very large ones of data packs longer. Call it on a
+     * thread of the plugin or in a background task, never in a tick.
+     *
+     * A start belongs to the plugin and the world and holds the structure's pieces in memory
+     * until it is placed or released, and at the latest until the plugin's `disable` or the
+     * world's unloading.
+     *
+     * `status::NOT_FOUND` for a structure the data packs do not have or an unknown world,
+     * `status::ERROR` when it cannot start in this chunk (an end city without land, a
+     * fossil without room) and when a plugin's generator failed in its layout.
+     * `status::INVALID_ARGUMENT` for a flag or a chunk outside the world's coordinate
+     * limits, `status::LIMIT` beyond `area_limits::MAX_STARTS` or, where the starts need
+     * tables of their own, `area_limits::MAX_SERVER_SEEDS`. `status::UNSUPPORTED` in a
+     * world without a built-in generator (flat, void and debug worlds, plugins' generators
+     * without built-in parts) and where the built-in parts ask a plugin's generator without
+     * `crate::slots::generator_flag::AREAS` for biomes or heights. Where it has the flag,
+     * `status::WRONG_OWNER` in a plugin callback, as `area_generate`.
+     */
+    /* Tier: extension. */
+    SoulStatus (*structure_start)(SoulPluginId plugin, SoulWorldHandle world, const SoulStructureSpec *spec, SoulStructurePlan *out);
+    /**
+     * Since 1.3. Places a structure on a finished area of its world, on the calling thread,
+     * moved up by `spec.offset_y`, and gives each block it changed once, with its state after.
+     * The start is used up, also by an error. The area keeps the changes; after an error it is
+     * unchanged. The world is not touched.
+     *
+     * The area must hold every chunk of the structure's box, moved as asked. Pieces read and
+     * decorate up to 2 chunks around it as far as the area has them: with one chunk more on
+     * each side a structure is the same as in the world. Blocks beyond the area or the
+     * world's height are dropped. The water of a moved ocean monument still ends at the world's
+     * sea level; above it the monument is dry. Mobs have their start values already.
+     *
+     * It cannot be broken off either; a woodland mansion takes some ten milliseconds. The
+     * list can be long: an empty sink is allowed, `area_read` then gives the result.
+     *
+     * `status::INVALID_ARGUMENT` for an unknown flag, a box that is not in the area, a
+     * start of another world, an `offset_y` that moves the whole box out of the world's
+     * height, and any but 0 for a structure with `structure_plan_flag::SETTLES`, which
+     * looks for the ground itself. `status::NOT_FOUND` for a start that was used or
+     * released. `status::WRONG_PHASE` before the area is finished and while another call
+     * uses it. `status::ERROR` when the structure reads beyond the area.
+     */
+    /* Tier: extension. */
+    SoulStatus (*area_structure)(SoulPluginId plugin, uint64_t area, uint64_t start, const SoulAreaStructure *spec, const SoulListSink_FeatureBlock *out);
+    /**
+     * Since 1.3. Frees a structure start that is not placed. `status::NOT_FOUND` for an
+     * unknown one.
+     */
+    /* Tier: extension. */
+    SoulStatus (*structure_release)(SoulPluginId plugin, uint64_t start);
 };
 
 /**
@@ -20900,6 +21047,11 @@ struct SoulInterop {
 #define SOUL_AREA_FEATURE_FLAG_DISCARD 4u
 
 /**
+ * Since 1.3. Bits of `StructurePlan::flags`.
+ */
+#define SOUL_STRUCTURE_PLAN_FLAG_SETTLES 1u
+
+/**
  * Since 1.1. The limits of areas; beyond one, `area_open` answers
  * `crate::status::LIMIT`. How many of the server's `area_generate` calls work at the
  * same time is limited too: at most half as many as it has chunk workers, at least one.
@@ -20911,6 +21063,7 @@ struct SoulInterop {
 #define SOUL_AREA_LIMITS_MAX_SERVER_SEEDS 2u
 #define SOUL_AREA_LIMITS_MAX_MILLIS 1000u
 #define SOUL_AREA_LIMITS_MAX_COPY 400u
+#define SOUL_AREA_LIMITS_MAX_STARTS 64u
 
 /**
  * Since 1.1. What a finished chunk of an area leaves to the live world

@@ -8,8 +8,10 @@
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+use soulshale_base::ChunkPos;
 use soulshale_chunk::slots::{
-    Apart, BuiltInChanges, ChunkGenerator, CustomBiomes, OwnTables, PluginDensity, WorldInfo,
+    Apart, BuiltInChanges, ChunkGenerator, CustomBiomes, LayoutError, OwnTables, PluginDensity,
+    StructureLayout, WorldInfo,
 };
 use soulshale_plugin_host::{ForArea, GeneratorInstance};
 
@@ -113,13 +115,16 @@ impl Answers {
     }
 }
 
+/// Why a plugin's generator without the flag takes no part.
+const CLOSED: &str = "the world's plugin generator makes no chunks apart from it";
+
 impl PluginGenerator {
     /// [`ChunkGenerator::detached`]: the same instance, as it opted in
     /// ([`GeneratorInstance::takes_areas`]). A second one for another seed of the same world is
     /// nothing generators expect.
     pub(super) fn apart(&self, apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
         if !self.inner.takes_areas() {
-            return Err("the world's plugin generator makes no chunks apart from it");
+            return Err(CLOSED);
         }
         if apart.seed.is_some_and(|seed| seed != self.world.seed) {
             return Err("a plugin's generator takes no other seed than its world's");
@@ -142,6 +147,35 @@ impl PluginGenerator {
                 tables,
             }),
         }))
+    }
+
+    /// [`ChunkGenerator::lay_out`] by the built-in parts. Only where they ask the plugin for
+    /// biomes or heights it takes part, with the tables of areas and so by their rules.
+    pub(super) fn lay_out_apart(
+        &self,
+        structure: &str,
+        chunk: ChunkPos,
+        plugin: &str,
+    ) -> Result<StructureLayout, LayoutError> {
+        let built_in = self.built_in.as_ref().ok_or(LayoutError::Unsupported(
+            "the world's plugin generator has no built-in parts to lay out structures",
+        ))?;
+        let Some(answers) = &self.answers else {
+            return built_in.lay_out(structure, chunk, plugin);
+        };
+        if !self.inner.takes_areas() {
+            return Err(LayoutError::Unsupported(CLOSED));
+        }
+        let tables = answers.tables(self, &**built_in, plugin);
+        let tables = tables.map_err(LayoutError::Unsupported)?;
+        let laid = tables.built_in.lay_out(structure, chunk, plugin);
+        if tables.calls.failed() {
+            return Err(LayoutError::Failed);
+        }
+        Ok(StructureLayout {
+            keeps: Some(tables),
+            ..laid?
+        })
     }
 }
 

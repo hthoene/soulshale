@@ -430,6 +430,56 @@ scheduler::run_async(move || {
 - **The world goes on meanwhile.** Compare its blocks with the copy before writing, or a chest that a
   player placed since is overwritten unseen.
 
+### Planning structures
+
+Any structure of the data packs can be placed on an area too, as `/place structure` would place it in
+the world (`soulshale.worldgen` 1.3). It takes two steps, so that the plugin knows which chunks it
+needs: `structure_start` lays the structure out and gives its box, `area.structure` places it and
+gives the blocks, block entities and entities, like a feature's plan.
+
+```rust
+use soulshale_plugin::area::AreaCopy;
+
+// On a thread of the plugin or in `run_async`: where would a village stand?
+let start = world.structure_start("minecraft:village_plains", (chunk_x, chunk_z))?;
+let (bounds, chunks) = (start.bounds(), start.chunks());
+// In a callback on the world, with those chunks loaded.
+let mut area = ctx.world(world).copy_area(chunks, AreaCopy::new())?;
+// On the other thread again.
+let plan = area.structure(start, seed, 0)?;
+```
+
+- **Never in a tick.** Neither step can be interrupted: a village is laid out in milliseconds, a
+  mansion takes some ten to place, and large structures of data packs or the first use of a world's
+  generator can take more than half a second. WebAssembly plugins use a background task.
+- **The layout** is the same for the same chunk, and is that of the world's generator, in every
+  biome. `Other` means that the structure cannot start in this chunk; try another. The `seed` decides
+  what the placement draws: damaged blocks, loot, equipment.
+- **The area** belongs to the same world, is finished, and has every chunk of the box
+  (`InvalidArgument` otherwise). `start.chunks()` has one more on each side: with them the edges are as
+  in the world. Of what the structure would write beyond the area the rest is dropped; if it reads
+  beyond it, the call answers `Other` and the area is unchanged.
+- **A start is placed once:** `area.structure` uses it up, also when it fails. A plugin holds at most
+  64 at once; they end when they are dropped, with the plugin and with their world.
+- **Some look for the ground** only while they are placed (`start.settles()`: desert and jungle
+  temples, swamp huts, igloos, shipwrecks, ocean ruins, buried treasure). The heights of their box
+  are not the final ones, and they take no offset.
+- **An offset** moves the others up or down: `area.structure(start, seed, offset_y)`. What leaves the
+  world's height is dropped. Parts made for the ground stay on it, such as the paths of a village.
+  Damage is drawn per position, so a moved ruin crumbles differently. The water of an ocean monument
+  still ends at the sea level: raised above it, a monument is dry and lacks the few blocks that only
+  replace water.
+- **Large ones:** a copy has at most 400 chunks, which every structure of the game fits into; one of a
+  data pack may not (`Limit`). `area.place_structure` gives no lists: `area.read_chunk` and
+  `area.entities` then have the result, which is quicker for a mansion.
+- **Worlds:** those with a built-in generator. Flat, void and debug worlds and plugins' generators
+  without built-in parts answer `Unsupported`. Where a plugin's generator gives the biomes or heights,
+  it takes part if it allows [areas](plugins-providers.md), and then only on a thread of your own.
+- **Place a plan once,** as a feature's: every write gives new loot, new villagers and another elytra.
+  To undo one, remove the entities it spawned too; what players took from its chests stays with them.
+- **It is no structure to the world:** `/locate` does not find it, no pillagers or wither skeletons
+  spawn in it later, and `STRUCTURE_GENERATE` does not fire.
+
 ## Entities
 
 `ctx.entity(uuid)` on the entity's owner: `location`, `kind`, `teleport`, `set_velocity`,

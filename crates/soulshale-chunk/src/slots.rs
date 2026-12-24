@@ -8,6 +8,7 @@
 //! The storage slot is the asynchronous record store of [`crate::store`].
 
 use soulshale_data::names;
+use std::any::Any;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
@@ -730,6 +731,43 @@ pub struct OwnTables {
     pub biomes: Option<Arc<dyn CustomBiomes>>,
 }
 
+/// A structure laid out for a plugin ([`ChunkGenerator::lay_out`]): it belongs to no chunk.
+pub struct StructureLayout {
+    /// The number of its pieces.
+    pub pieces: usize,
+    /// Whether at least one of them finds its height only while it is placed.
+    pub settles: bool,
+    /// The lowest and the highest block of the box around them.
+    pub bounds: (BlockPos, BlockPos),
+    /// What places it; its type is the generator's.
+    pub start: Box<dyn Any + Send + Sync>,
+    /// What `start` needs until it is dropped.
+    pub keeps: Option<Arc<dyn Any + Send + Sync>>,
+}
+
+impl std::fmt::Debug for StructureLayout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StructureLayout")
+            .field("pieces", &self.pieces)
+            .field("settles", &self.settles)
+            .field("bounds", &self.bounds)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why a structure was not laid out ([`ChunkGenerator::lay_out`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutError {
+    /// The world's generator lays out none, and why.
+    Unsupported(&'static str),
+    /// There is no structure of that id.
+    Unknown,
+    /// It cannot start in that chunk.
+    NoStart,
+    /// A plugin the generator asked failed.
+    Failed,
+}
+
 /// The `chunk-generator` slot: produces the generation statuses up to `Features`. A wrapper around
 /// another generator denies `clippy::missing_trait_methods` on its `impl`, so a method it does not
 /// pass on fails the lints instead of answering with its default.
@@ -833,6 +871,22 @@ pub trait ChunkGenerator: Send + Sync {
     /// step. It is dropped before the world [stops](Self::stop). The default has none.
     fn detached(&self, _apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
         Err("this world's generator cannot run apart from it")
+    }
+
+    /// Lays out the structure with the id `structure` for the chunk `chunk` as `/place structure`
+    /// does, on any thread; the world and what its generator keeps do not change. Where a plugin's
+    /// answers go into the tables, they are those of the [areas](Self::own_tables_apart), and
+    /// `plugin`, for which it works, is named in the log when one fails. Dropped before the
+    /// world [stops](Self::stop).
+    fn lay_out(
+        &self,
+        _structure: &str,
+        _chunk: ChunkPos,
+        _plugin: &str,
+    ) -> Result<StructureLayout, LayoutError> {
+        Err(LayoutError::Unsupported(
+            "this world has no built-in generator to lay out structures",
+        ))
     }
 
     /// Whether plugins write blocks in the steps (a plugin's generator, chunk populators).

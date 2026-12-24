@@ -38,7 +38,7 @@ use soulshale_abi::status;
 
 use crate::api::events::convert::Conv;
 use crate::api::{Error, HostCall, Result};
-use crate::areas::FeatureRequest;
+use crate::areas::{FeatureRequest, FeatureResult, StructurePlacing};
 use crate::events::bus::{self, record};
 use crate::user::UserData;
 use crate::{Inner, Plugin};
@@ -124,24 +124,95 @@ impl WorldgenHost for HostCall<'_> {
         out: &mut dyn FnMut(&FeatureBlock),
     ) -> Result<()> {
         let result = (self.inner.areas).feature(self.plugin.abi_id, area, &feature(spec)?)?;
-        if !spec.block_entities_out.is_null() {
-            crate::api::chunks::deliver_block_entities(
-                result.block_entities,
-                spec.block_entities_out,
-            )?;
-        }
-        if !spec.entities_out.is_null() {
-            crate::api::generate::Deliver::deliver(result.entities, spec.entities_out)?;
-        }
-        for (pos, state) in result.blocks {
-            out(&FeatureBlock {
-                size: soulshale_abi::size_of::<FeatureBlock>(),
-                pos,
-                state,
-            });
-        }
-        Ok(())
+        deliver(result, spec.block_entities_out, spec.entities_out, out)
     }
+
+    fn structure_start(&self, world: WorldHandle, spec: &StructureSpec) -> Result<StructurePlan> {
+        if (spec.size as usize) < size_of::<StructureSpec>() {
+            return Err(Error::invalid("the structure spec is too small"));
+        }
+        if spec.flags != 0 {
+            return Err(Error::invalid("unknown structure flags"));
+        }
+        // SAFETY: a field of the record of the plugin's call, valid for the call.
+        let structure = unsafe { crate::api::record_str(spec.structure) }?;
+        let (areas, chunk) = (&self.inner.areas, [spec.x, spec.z]);
+        let (start, layout) = areas.lay_out(self.inner, self.plugin, world, structure, chunk)?;
+        Ok(StructurePlan {
+            size: soulshale_abi::size_of::<StructurePlan>(),
+            flags: if layout.settles {
+                structure_plan_flag::SETTLES
+            } else {
+                0
+            },
+            start,
+            pieces: layout.pieces,
+            min: layout.min,
+            max: layout.max,
+        })
+    }
+
+    fn area_structure(
+        &self,
+        area: u64,
+        start: u64,
+        spec: &AreaStructure,
+        out: &mut dyn FnMut(&FeatureBlock),
+    ) -> Result<()> {
+        let (areas, plugin) = (&self.inner.areas, self.plugin.abi_id);
+        let placing = match placing(spec) {
+            Ok(placing) => placing,
+            Err(e) => {
+                // Every call uses the start up.
+                areas.release_start(plugin, start)?;
+                return Err(e);
+            }
+        };
+        let result = areas.structure(plugin, area, start, &placing)?;
+        deliver(result, spec.block_entities_out, spec.entities_out, out)
+    }
+
+    fn structure_release(&self, start: u64) -> Result<()> {
+        self.inner.areas.release_start(self.plugin.abi_id, start)
+    }
+}
+
+/// Gives a plugin what a feature or structure did.
+fn deliver(
+    result: FeatureResult,
+    block_entities_out: *const soulshale_abi::ByteSink,
+    entities_out: *const soulshale_abi::ByteSink,
+    out: &mut dyn FnMut(&FeatureBlock),
+) -> Result<()> {
+    if !block_entities_out.is_null() {
+        crate::api::chunks::deliver_block_entities(result.block_entities, block_entities_out)?;
+    }
+    if !entities_out.is_null() {
+        crate::api::generate::Deliver::deliver(result.entities, entities_out)?;
+    }
+    for (pos, state) in result.blocks {
+        out(&FeatureBlock {
+            size: soulshale_abi::size_of::<FeatureBlock>(),
+            pos,
+            state,
+        });
+    }
+    Ok(())
+}
+
+/// How a plugin's record wants a structure placed.
+fn placing(spec: &AreaStructure) -> Result<StructurePlacing> {
+    if (spec.size as usize) < size_of::<AreaStructure>() {
+        return Err(Error::invalid("the structure's record is too small"));
+    }
+    if spec.flags & !area_feature_flag::DISCARD != 0 {
+        return Err(Error::invalid("unknown structure flags"));
+    }
+    Ok(StructurePlacing {
+        seed: spec.seed,
+        offset_y: spec.offset_y,
+        discard: spec.flags != 0,
+    })
 }
 
 /// The feature a plugin's record asks for.

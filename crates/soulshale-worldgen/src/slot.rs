@@ -25,7 +25,8 @@ use soulshale_nbt::{Budget, Compound, List, Tag};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{
     self, Apart, BlockEntityData, ChunkGenerator, ChunkStatus, FeatureSteps, GenerationState,
-    Neighbours, Retrogen, SavedTick, TerrainHook, TerrainSteps, WorldInfo,
+    LayoutError, Neighbours, Retrogen, SavedTick, StructureLayout, TerrainHook, TerrainSteps,
+    WorldInfo,
 };
 use soulshale_chunk::{
     Biomes, Chunk, DensePool, Heightmap, HeightmapKind, PalettedContainer, Section,
@@ -55,6 +56,8 @@ pub use plan::{
     FeaturePlan, FeaturePlanner, FeatureRequest, PlanError, PlannerWorld, prepare as prepare_plans,
 };
 mod retrogen;
+mod structure;
+pub use structure::LaidStructure;
 
 /// Chunks whose starts the generator keeps at most; beyond, it forgets them all and regenerates
 /// them when they are needed again.
@@ -1165,6 +1168,15 @@ impl ChunkGenerator for VanillaChunkGenerator {
 
     fn set_custom_biomes(&self, biomes: Arc<dyn slots::CustomBiomes>) {
         self.terrain.set_custom_biomes(biomes);
+    }
+
+    fn lay_out(
+        &self,
+        structure: &str,
+        chunk: ChunkPos,
+        _plugin: &str,
+    ) -> Result<StructureLayout, LayoutError> {
+        structure::lay_out(&self.terrain, &self.world, structure, chunk)
     }
 
     fn structure_pieces(

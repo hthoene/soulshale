@@ -46,10 +46,12 @@ pub struct FeatureRequest<'a> {
     pub seed: i64,
 }
 
-/// What a feature did ([`FeaturePlanner::plan`]).
-#[derive(Debug)]
+/// What a feature ([`FeaturePlanner::plan`]) or a structure ([`LaidStructure::place`]) did.
+///
+/// [`LaidStructure::place`]: super::LaidStructure::place
+#[derive(Debug, Default)]
 pub struct FeaturePlan {
-    /// The 3×3 chunks around the origin as the feature left them.
+    /// The 3×3 chunks around the origin as the feature left them; those a structure changed.
     pub chunks: Vec<slots::ProtoChunk>,
     /// Every block that is another one now, once.
     pub blocks: Vec<(BlockPos, BlockState)>,
@@ -59,7 +61,7 @@ pub struct FeaturePlan {
     pub entities: Vec<Compound>,
 }
 
-/// Why a feature could not be planned.
+/// Why a feature or structure could not be planned.
 #[derive(Debug)]
 pub enum PlanError {
     /// The data packs have no feature of that id.
@@ -155,8 +157,8 @@ struct Environment<'a> {
     parsed: &'a ParsedFeatures,
 }
 
-/// The area's chunks around the 3×3 a feature works on.
-struct Around<'f, 'c>(&'f dyn Fn(ChunkPos) -> Option<&'c slots::ProtoChunk>);
+/// The area's chunks around those a feature or structure works on.
+pub(super) struct Around<'f, 'c>(pub(super) &'f dyn Fn(ChunkPos) -> Option<&'c slots::ProtoChunk>);
 
 impl FarBlocks for Around<'_, '_> {
     fn far_block(&self, pos: BlockPos) -> Option<BlockState> {
@@ -414,12 +416,7 @@ impl<'a> Environment<'a> {
         if !placed {
             return Ok(None);
         }
-        let mut plan = FeaturePlan {
-            chunks: Vec::with_capacity(9),
-            blocks: Vec::new(),
-            block_entities: Vec::new(),
-            entities: Vec::new(),
-        };
+        let mut plan = FeaturePlan::default();
         for (before, proto) in before.into_iter().zip(protos) {
             plan.finish(before, proto);
         }
@@ -448,8 +445,8 @@ fn lists(parser: &FeatureParser<'_>, steps: &[Value], name: &str) -> Result<bool
 }
 
 impl FeaturePlan {
-    /// Adds the chunk a feature left as `proto`, which was `before`.
-    fn finish(&mut self, before: &slots::ProtoChunk, mut proto: ProtoChunk) {
+    /// Adds the chunk a feature or structure left as `proto`, which was `before`.
+    pub(super) fn finish(&mut self, before: &slots::ProtoChunk, mut proto: ProtoChunk) {
         // Where the block is the same one the world keeps its block entity: nothing is new.
         let kept: Vec<BlockPos> = (proto.block_entities().iter())
             .filter(|(pos, data)| {

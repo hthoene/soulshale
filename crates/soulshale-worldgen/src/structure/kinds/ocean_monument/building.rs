@@ -844,6 +844,15 @@ impl StructurePiece for MonumentBuilding {
         &mut self.base
     }
 
+    /// With the rooms, which only the building knows. The water around it still ends at the sea
+    /// level, which does not move.
+    fn move_by(&mut self, dx: i32, dy: i32, dz: i32) {
+        self.base.bounding_box.translate(dx, dy, dz);
+        for child in &mut self.children {
+            child.base.bounding_box.translate(dx, dy, dz);
+        }
+    }
+
     /// `OceanMonumentPiece.addAdditionalSaveData`: writes nothing.
     fn additional_save_data(&self) -> Option<Compound> {
         Some(Compound::new())
