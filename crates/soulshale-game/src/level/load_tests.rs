@@ -278,5 +278,5 @@ fn a_chunk_asked_for_before_its_load_event_has_it_at_once() {
         (EventKind::ChunkLoad, 1),
     ];
     assert_eq!(*asks.seen.lock().expect("seen"), expected);
-    assert!(level.load_events.is_empty());
+    assert_eq!(level.load_events, [] as [Option<ChunkPos>; 0]);
 }
