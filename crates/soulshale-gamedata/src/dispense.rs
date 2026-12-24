@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::Value;
+use soulshale_data::ident::qualify;
 
 use crate::enchant::world::FloatProvider;
 use crate::transformer::TransformData;
@@ -66,15 +67,6 @@ pub enum Transformer {
     Inline(Vec<TransformData>),
 }
 
-/// `id` with the `minecraft` namespace when it has none.
-fn qualified(id: &str) -> String {
-    if id.contains(':') {
-        id.to_owned()
-    } else {
-        format!("minecraft:{id}")
-    }
-}
-
 fn float(v: &Value, range: std::ops::RangeInclusive<f32>) -> Option<f32> {
     match FloatProvider::parse(v)? {
         FloatProvider::Constant(f) if range.contains(&f) => Some(f),
@@ -112,7 +104,7 @@ impl Shot {
 impl Transformer {
     fn parse(v: &Value) -> Option<Transformer> {
         Some(match v {
-            Value::String(id) => Transformer::Id(qualified(id)),
+            Value::String(id) => Transformer::Id(qualify(id).into_owned()),
             Value::Array(list) => Transformer::Inline(
                 list.iter()
                     .map(TransformData::parse)
@@ -126,7 +118,7 @@ impl Transformer {
 impl Step {
     fn parse(v: &Value) -> Option<Step> {
         let o = v.as_object()?;
-        let kind = qualified(o.get("type")?.as_str()?);
+        let kind = qualify(o.get("type")?.as_str()?);
         Some(match kind.strip_prefix("minecraft:")? {
             "drop_item" => Step::DropItem,
             "insert_into_container" => Step::InsertIntoContainer,
@@ -185,7 +177,7 @@ impl DispenseBehaviors {
     /// The steps of the component value `v`: the id of an entry or a list of its own.
     pub fn resolve(&self, v: &Value) -> Option<Arc<[Step]>> {
         match v {
-            Value::String(id) => self.0.get(&qualified(id)).cloned(),
+            Value::String(id) => self.0.get(qualify(id).as_ref()).cloned(),
             list => Step::parse_list(list),
         }
     }

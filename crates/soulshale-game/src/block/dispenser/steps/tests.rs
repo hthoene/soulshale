@@ -32,7 +32,7 @@ impl GameHooks for On {
     }
 
     fn event(&self, _: HookWorld<'_>, event: &mut Event) {
-        self.1.lock().unwrap().push(event.item.to_string());
+        self.1.lock().unwrap().push(event.item.clone());
         (self.0)(event);
     }
 

@@ -41,4 +41,10 @@ pub(crate) trait LevelActions {
         level: &mut Level,
         f: impl FnOnce(&Level, &mut Entities, &mut Env<'_>, &mut MobContext) -> R,
     ) -> R;
+    /// `BlockStateProvider.getOptionalState` with the level random.
+    fn provided_state(
+        level: &mut Level,
+        provider: &soulshale_gamedata::enchant::world::StateProvider,
+        pos: BlockPos,
+    ) -> Option<BlockState>;
 }

@@ -81,4 +81,15 @@ impl LevelActions for Game {
     ) -> R {
         crate::level::mob_env::with_mob_env(level, f)
     }
+    fn provided_state(
+        level: &mut Level,
+        provider: &soulshale_gamedata::enchant::world::StateProvider,
+        pos: BlockPos,
+    ) -> Option<BlockState> {
+        use crate::enchant::world::StateProviderExt as _;
+        let mut random = level.random_ref().clone();
+        let state = provider.get_optional_state(level, &mut random, pos);
+        *level.random() = random;
+        state
+    }
 }

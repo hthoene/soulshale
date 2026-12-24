@@ -8,7 +8,7 @@ use soulshale_data::block::{BlockKind, BlockState};
 
 use super::sound_id;
 use super::transformer::TransformData;
-use crate::enchant::world::StateProviderExt as _;
+use crate::actions::{Game, LevelActions};
 use crate::game_events::events;
 use crate::item::{self, ItemStack};
 use crate::output::{GameEventContext, SOUND_BLOCKS};
@@ -27,10 +27,7 @@ pub(crate) fn find_transform(
         if t.disallowed_faces.contains(&face) {
             continue;
         }
-        let mut random = level.random_ref().clone();
-        let state = t.provider.get_optional_state(level, &mut random, pos);
-        *level.random() = random;
-        if let Some(state) = state {
+        if let Some(state) = Game::provided_state(level, &t.provider, pos) {
             return Some((t.clone(), state));
         }
     }
