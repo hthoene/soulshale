@@ -23,6 +23,14 @@ use super::PlayerChunks;
 /// chunk packet.
 const SMALL_UPDATES: usize = 1024;
 
+/// Ticks a client still gets the light updates of a chunk after its light became final
+/// ([`PlayerChunks::note_unlit`]). A client that lags applies the light it got after it lit the
+/// block changes that came behind it, and shows the light without them then.
+const UNLIT_TICKS: u8 = 40;
+
+/// Every how many ticks it is checked whether the light became final.
+const UNLIT_CHECK: u8 = 8;
+
 impl PlayerChunks {
     /// Whether a tick's `bytes` of block changes and block entity data of `pos` go out with the whole chunk instead,
     /// for a connection that has `queued` of at most `limit` bytes waiting. Small changes stay
@@ -67,9 +75,31 @@ impl PlayerChunks {
         self.whole.get(&pos).is_some_and(|w| w.skip)
     }
 
+    /// The client gets light of `pos` that is not final: light updates for changes in or around
+    /// the chunk are still to come. Until they are out ([`Self::changes_broadcast`]) and shortly
+    /// after, it needs them even inside its view, where it lights only the changes it gets, or
+    /// it would keep what it got now. `blocks`: it gets the chunk's blocks as well, whose light
+    /// the chunks around may lack.
+    pub fn note_unlit(&mut self, pos: ChunkPos, blocks: bool) {
+        let unlit = self.unlit.entry(pos).or_default();
+        unlit.blocks |= blocks;
+        unlit.ticks = UNLIT_TICKS;
+    }
+
     /// Whether the client lacks the light of changes in or around `pos` it did not get as
     /// changes: it needs the light update of `pos` even inside its view.
     pub fn needs_light(&self, pos: ChunkPos) -> bool {
+        if !self.unlit.is_empty()
+            && (self.unlit.contains_key(&pos)
+                || (-1..=1).any(|dz: i32| {
+                    (-1..=1).any(|dx: i32| {
+                        let at = ChunkPos::new(pos.x.saturating_add(dx), pos.z.saturating_add(dz));
+                        self.unlit.get(&at).is_some_and(|u| u.blocks)
+                    })
+                }))
+        {
+            return true;
+        }
         if self.whole.is_empty() {
             return false;
         }
@@ -93,6 +123,19 @@ impl PlayerChunks {
     /// After a tick's broadcast; `relights`: whether light changes of a chunk may still come.
     pub fn changes_broadcast(&mut self, relights: impl Fn(ChunkPos) -> bool) {
         self.sent_light.clear();
+        if !self.unlit.is_empty() {
+            self.unlit.retain(|&pos, unlit| {
+                unlit.ticks = unlit.ticks.saturating_sub(1);
+                // Not every tick: a player that flies fast has many of them.
+                if unlit.ticks.is_multiple_of(UNLIT_CHECK) && relights(pos) {
+                    unlit.ticks = UNLIT_TICKS;
+                }
+                unlit.ticks > 0
+            });
+            if self.unlit.is_empty() {
+                self.unlit = soulshale_base::hash::FxHashMap::default();
+            }
+        }
         if self.whole.is_empty() {
             return;
         }

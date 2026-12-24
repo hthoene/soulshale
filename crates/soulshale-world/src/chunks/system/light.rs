@@ -337,6 +337,7 @@ impl ChunkSystem {
     pub(super) fn relight_ended(&mut self, changes: &[(ChunkPos, RelightBlocks)]) {
         for (center, _) in changes {
             self.relighting.remove(center);
+            self.just_relit.insert(*center);
         }
         let ended = Changed::of(changes);
         self.relight_jobs.retain(|job| Some(job) != ended.as_ref());

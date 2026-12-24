@@ -76,6 +76,11 @@ pub trait ChunkSource {
     fn light_stamp(&self, _pos: ChunkPos) -> u64 {
         0
     }
+
+    /// Whether light updates may still come for the blocks the packet of `pos` holds.
+    fn light_to_come(&self, _pos: ChunkPos) -> bool {
+        false
+    }
 }
 
 /// `ChunkTrackingView.Positioned`.
@@ -176,6 +181,7 @@ impl PlayerChunks {
             max_unacknowledged_batches: 1,
             sent_batches: 0,
             whole: FxHashMap::default(),
+            unlit: FxHashMap::default(),
             editing: None,
             scratch: Vec::new(),
             sent_radius: None,
@@ -378,6 +384,7 @@ impl PlayerChunks {
         self.sent_radius = None;
         self.sent_light.clear();
         self.whole.clear();
+        self.unlit.clear();
         self.editing = None;
     }
 
@@ -456,6 +463,9 @@ impl PlayerChunks {
         let refreshing = !self.refreshing.is_empty() && self.refreshing.remove(&pos);
         if !self.whole.is_empty() {
             self.whole.remove(&pos);
+        }
+        if !self.unlit.is_empty() {
+            self.unlit.remove(&pos);
         }
         self.ordered.remove(pos.as_long());
         if !self.pending.remove(&pos) || refreshing {
@@ -640,6 +650,9 @@ impl PlayerChunks {
                 let stamp = source.light_stamp(pos);
                 if stamp != 0 {
                     self.sent_light.push((pos, stamp));
+                }
+                if source.light_to_come(pos) {
+                    self.note_unlit(pos, true);
                 }
             }
         }
