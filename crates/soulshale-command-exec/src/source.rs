@@ -579,6 +579,13 @@ impl soulshale_command::Source for CommandSource {
             let set = self.advancements();
             return set.iter().map(|(_, a)| a.id.clone()).collect();
         }
+        let game = self
+            .game
+            .clone()
+            .unwrap_or_else(|| self.global().world.game());
+        if let Some(ids) = game.loot.registry_ids(registry) {
+            return ids;
+        }
         match self.global().world.registries.get(registry) {
             Some(entries) => entries.clone(),
             None => soulshale_data::registry::Registry::by_name(registry)

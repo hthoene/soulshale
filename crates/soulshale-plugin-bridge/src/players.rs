@@ -1281,4 +1281,8 @@ impl PlayersWrite for LevelView<'_> {
         stats.set(stat(name)?, value);
         Ok(())
     }
+
+    fn open_merchant(&mut self, player: AbiUuid, merchant: AbiUuid, force: bool) -> Result<()> {
+        self.standing(|w| w.open_merchant(player, merchant, force))
+    }
 }

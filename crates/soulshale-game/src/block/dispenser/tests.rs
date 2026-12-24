@@ -15,14 +15,14 @@ use crate::level::{Level, update};
 
 const DISPENSER: BlockPos = BlockPos::new(0, -60, 0);
 /// The block in front (the dispenser faces east).
-const TARGET: BlockPos = BlockPos::new(1, -60, 0);
+pub(super) const TARGET: BlockPos = BlockPos::new(1, -60, 0);
 
-fn stack(item: soulshale_data::item::ItemId, count: i32) -> ItemStack {
+pub(super) fn stack(item: soulshale_data::item::ItemId, count: i32) -> ItemStack {
     ItemStack::new(item.0, count)
 }
 
 /// A flat level with an east-facing dispenser holding `contents` from slot 0 on.
-fn level_with(contents: &[ItemStack]) -> Level {
+pub(super) fn level_with(contents: &[ItemStack]) -> Level {
     let mut level = flat_level();
     let state = ids::DISPENSER.default_state().set(FACING, Direction::East);
     assert!(level.set_block(DISPENSER, state, update::ALL));
@@ -34,12 +34,12 @@ fn level_with(contents: &[ItemStack]) -> Level {
 }
 
 /// Runs one dispense.
-fn fire(level: &mut Level) {
+pub(super) fn fire(level: &mut Level) {
     let state = level.block(DISPENSER);
     tick(level, state, DISPENSER);
 }
 
-fn contents(level: &Level) -> Vec<ItemStack> {
+pub(super) fn contents(level: &Level) -> Vec<ItemStack> {
     container::items(level, DISPENSER)
         .expect("dispenser block entity")
         .iter()
@@ -48,7 +48,7 @@ fn contents(level: &Level) -> Vec<ItemStack> {
         .collect()
 }
 
-fn events(level: &mut Level) -> Vec<i32> {
+pub(super) fn events(level: &mut Level) -> Vec<i32> {
     level
         .output()
         .level_events
@@ -57,7 +57,7 @@ fn events(level: &mut Level) -> Vec<i32> {
         .collect()
 }
 
-fn items_on_ground(level: &Level) -> usize {
+pub(super) fn items_on_ground(level: &Level) -> usize {
     level.entities.all_items().count()
 }
 

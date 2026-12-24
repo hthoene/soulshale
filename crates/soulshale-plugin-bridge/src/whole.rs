@@ -163,6 +163,17 @@ impl LevelView<'_> {
         stood && done
     }
 
+    /// The write `f` on the whole level of an event ([`Self::on_standing`]); `WRONG_OWNER` where
+    /// the event's site does not let go of it.
+    pub(super) fn standing<R>(
+        &mut self,
+        mut f: impl FnMut(&mut dyn World) -> soulshale_plugin_host::api::Result<R>,
+    ) -> soulshale_plugin_host::api::Result<R> {
+        let mut done = None;
+        self.on_standing(&mut |w| done = Some(f(w)));
+        done.unwrap_or_else(|| Err(soulshale_plugin_host::api::Error::wrong_owner()))
+    }
+
     /// Runs `f` on the level of the view's command; false when the view is not one.
     pub(super) fn on_level(&mut self, f: &mut dyn FnMut(&mut dyn World)) -> bool {
         let Some(frame) = self.command else {

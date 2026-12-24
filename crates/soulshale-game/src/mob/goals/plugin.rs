@@ -23,6 +23,7 @@ use super::{NO_SLOT, Unit, Which};
 use crate::hooks::{GameHooks, GoalAction, GoalMob, PluginGoal};
 use crate::mob::brain::MemoryType;
 use crate::mob::{MobData, Tick, nav};
+use crate::rules::Difficulty;
 use crate::state::Entities;
 
 /// The most plugin goals one selector of a mob takes.
@@ -598,6 +599,16 @@ pub fn target_of(m: Option<&MobData>) -> Option<EntityId> {
     }
 }
 
+/// `Mob.getTarget` as a plugin reads it: `None` also while the mob remembers a target it may not
+/// attack (invulnerable, dead, a creative player, any player in a peaceful world).
+pub fn readable_target_of(
+    ents: &Entities,
+    difficulty: Difficulty,
+    mob: EntityId,
+) -> Option<EntityId> {
+    target_of(ents.mob(mob)).filter(|&t| super::is_valid_target(ents, difficulty, mob, t))
+}
+
 /// Whether `mob` may target `target` (`asValidTarget` with `canAttack`): a living mob that can
 /// be attacked or a living player in survival or adventure mode, not itself.
 pub fn valid_target(ents: &Entities, mob: EntityId, target: EntityId) -> bool {
@@ -670,3 +681,30 @@ pub fn change_target(
 const _: () = assert!(
     goal_flag::MOVE == 1 && goal_flag::LOOK == 2 && goal_flag::JUMP == 4 && goal_flag::TARGET == 8
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mob::Kind;
+    use crate::mob::fam::SpawnReason;
+    use crate::mob::spawn::add_mob;
+
+    #[test]
+    fn a_target_that_cannot_be_attacked_reads_as_none() {
+        let mut level = crate::level::tests::flat_level();
+        let mut add = |mob| {
+            let pos = Vec3::new(1.5, -60.0, 1.5);
+            add_mob(&mut level, mob, pos, 0.0, SpawnReason::Natural)
+        };
+        let cow = add(MobData::new(Kind::Cow, 1));
+        let mut zombie = MobData::new(Kind::Zombie, 2);
+        zombie.target = Some(cow);
+        let zombie = add(zombie);
+        let target = |ents: &Entities| readable_target_of(ents, Difficulty::Normal, zombie);
+        assert_eq!(target(&level.entities), Some(cow));
+        if let Some(mut e) = level.entities.store.get_mut(cow) {
+            e.set_flags(EntityFlags::INVULNERABLE, true);
+        }
+        assert_eq!(target(&level.entities), None);
+    }
+}

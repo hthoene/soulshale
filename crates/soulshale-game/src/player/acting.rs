@@ -268,7 +268,7 @@ pub(crate) fn apply_moves(
     }
 }
 
-impl<T: ActingMenu> crate::hooks::LentPlay for T {
+impl<T: ActingMenu + crate::hooks::LentMenu> crate::hooks::LentPlay for T {
     fn world(&self) -> HookWorld<'_> {
         let (level, inventory) = ActingMenu::world(self);
         let world = HookWorld::of(level);
@@ -301,13 +301,14 @@ impl<T: ActingMenu> crate::hooks::LentPlay for T {
     }
 
     fn add_effect(&mut self, new: crate::effect::EffectInstance) -> Option<bool> {
+        let menu_out = self.menu_out();
         let (level, inventory) = self.world_mut();
         let acting = level.entities.acting.as_deref()?;
         if acting.is_guest() {
             return None;
         }
         let id = acting.entity;
-        Some(with_inventory(inventory, level, T::MENU_OUT, |level| {
+        Some(with_inventory(inventory, level, menu_out, |level| {
             add_effect(level, id, new)
         }))
     }
@@ -392,10 +393,11 @@ impl<T: ActingMenu> crate::hooks::LentPlay for T {
         stands: &mut crate::hooks::Stands<'_>,
         f: &mut dyn FnMut(&mut Level),
     ) -> bool {
+        let changes = self.may_change();
         self.lay_menu_back();
         let (level, inventory) = self.world_mut();
         let done = with_inventory(inventory, level, false, |level| {
-            stand_in::stand_in(level, stands, f)
+            stand_in::stand_in(level, stands, changes, f)
         });
         self.take_menu_again();
         done
@@ -452,15 +454,14 @@ impl Level {
     }
 }
 
-/// The player's own inventory menu with its level, for the events of its clicks and its close.
+/// The player's own inventory menu with its level, for the events in the middle of its clicks. No
+/// menu opens in them ([`ActingMenu::may_change`]).
 pub(crate) struct OwnMenu<'a> {
     pub inventory: &'a mut PlayerInventory,
     pub level: &'a mut Level,
 }
 
 impl ActingMenu for OwnMenu<'_> {
-    const MENU_OUT: bool = false;
-
     fn world(&self) -> (&Level, &PlayerInventory) {
         (self.level, self.inventory)
     }

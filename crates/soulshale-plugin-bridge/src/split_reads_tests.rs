@@ -143,7 +143,7 @@ fn reads(view: &LevelView<'_>, stacks: &Stacks) -> Vec<(String, String)> {
         view.offers(of, &mut |_| n += 1).map(|()| n)
     };
     for uuid in [PLAIN, IN_CART, AT_OFFERS, CART, VILLAGER] {
-        for kind in [holder::ENTITY, holder::MENU] {
+        for kind in [holder::ENTITY, holder::MENU, holder::OWN_MENU] {
             let of = holder_of(kind, uuid);
             note(format!("slots {kind} {uuid}"), &slots(&of));
             note(format!("contents {kind} {uuid}"), &contents(&of));
@@ -241,6 +241,10 @@ fn split_events_read_as_the_whole_level() {
         (format!("contents {entity} {PLAIN}"), diamond(3)),
         (format!("slots {} {PLAIN}", holder::MENU), diamond(3)),
         (format!("slots {} {IN_CART}", holder::MENU), diamond(5)),
+        (
+            format!("slots {} {IN_CART}", holder::OWN_MENU),
+            format!("({}, 1)", IRON_CHESTPLATE.0),
+        ),
         (format!("slots {entity} {CART}"), diamond(5)),
         (format!("stamp {entity} {PLAIN}"), "Some(".to_owned()),
         (format!("offers {entity} {VILLAGER}"), "Ok(".to_owned()),
@@ -269,7 +273,7 @@ fn an_inventory_reads_without_the_level() {
     let stacks = Stacks::default();
     let view = LevelView::new(HookWorld::split(None, &level.entities), 0, 0, &stacks);
     let player = Uuid::from_u128(PLAIN);
-    for kind in [holder::ENTITY, holder::MENU] {
+    for kind in [holder::ENTITY, holder::MENU, holder::OWN_MENU] {
         let of = holder_of(kind, PLAIN);
         view.slots(&of, 0, &mut [item_stack::EMPTY; 41])
             .expect("slots");

@@ -14,8 +14,12 @@ fn state(name: &str) -> BlockState {
 }
 
 fn level() -> Level {
+    level_of(crate::anti_xray::tests::flat_chunks())
+}
+
+fn level_of(chunks: soulshale_world::chunks::Chunks) -> Level {
     Level::new(
-        crate::anti_xray::tests::flat_chunks(),
+        chunks,
         soulshale_game::level::LevelSettings::default(),
         Arc::new(soulshale_game::block::Behaviours::vanilla()),
         Arc::new(soulshale_world::entity::NetworkIds::new()),
@@ -178,4 +182,72 @@ fn a_section_nobody_sees_makes_no_packets() {
         assert_eq!(packets, if seen { 1 + 4096 + 2 } else { 2 });
         assert_eq!(output.block_entity_updates.len(), 0);
     }
+}
+
+/// Between an edit and its light, no packet carries the light layers no block keeps any more: a
+/// client would use them for what is built there next. Built over before the light is there,
+/// they go out once it is.
+#[test]
+fn light_of_blocks_that_are_gone_is_left_out() {
+    let chunks = crate::anti_xray::tests::flat_chunks_with(|info| {
+        Arc::new(soulshale_light::BfsLightEngine::new(info))
+    });
+    let mut level = level_of(chunks);
+    let stone = |_| Some(state("minecraft:stone"));
+    // The chunk next to the changed one: the blocks there keep its layers 4 to 6.
+    let beside = ChunkPos::new(1, 0);
+    let mut layers = SectionMask::default();
+    (4..7).for_each(|layer| layers.set(layer));
+    let mut packets = ChunkPackets::default();
+    let mut updates = WorldUpdates::default();
+    let mut settle = |level: &mut Level, packets: &mut ChunkPackets, changed: bool| {
+        updates.owe_light(packets.left_out());
+        updates.light.clear();
+        level.chunks.take_light_changes(&mut updates.light);
+        packets.invalidate(&mut level.chunks, &updates.light, &mut Changes::default());
+        if changed {
+            let (sky, block) = (layers, layers);
+            let change = LightChange {
+                sky,
+                block,
+                stamp: 0,
+            };
+            updates.light.push((beside, change));
+        }
+        updates.per_chunk.clear();
+        updates.encode_chunks(level, &mut LevelOutput::default(), |_| true);
+        updates
+            .per_chunk
+            .get(&beside)
+            .is_some_and(|u| u.light.is_some())
+    };
+    let light_sent = |level: &Level, packets: &ChunkPackets, left_out: &SectionMask| {
+        let source = packets.source(&level.chunks, &level.block_entities);
+        let packet = soulshale_game::player::ChunkSource::chunk_packet(&source, beside).unwrap();
+        let light = level.chunks.chunk(beside).unwrap().chunk.light();
+        let mut expected = Vec::new();
+        soulshale_chunk::packet::encode_light_data(&mut expected, &light.without_layers(left_out));
+        packet.body().ends_with(&expected)
+    };
+    let none = SectionMask::default();
+    write(&mut level, 0, 4096, stone);
+    level.chunks.flush_light();
+    assert!(settle(&mut level, &mut packets, true));
+    assert_eq!(level.chunks.stale_layers(beside), none);
+    assert!(light_sent(&level, &packets, &none));
+
+    write(&mut level, 0, 4096, |_| Some(BlockState::AIR));
+    assert_eq!(level.chunks.stale_layers(beside), layers);
+    assert!(!settle(&mut level, &mut packets, true));
+    assert!(light_sent(&level, &packets, &layers));
+
+    // Kept again: the cached packet of the chunk beside goes as well.
+    write(&mut level, 0, 4096, stone);
+    assert_eq!(level.chunks.stale_layers(beside), none);
+    assert!(settle(&mut level, &mut packets, true));
+    assert!(light_sent(&level, &packets, &none));
+    // The light is what it was, so only what was left out goes out.
+    level.chunks.flush_light();
+    assert!(settle(&mut level, &mut packets, false));
+    assert!(!settle(&mut level, &mut packets, false));
 }

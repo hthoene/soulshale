@@ -853,6 +853,7 @@ impl ServerWorld {
         self.tick_entity_phase(ctx);
         self.plugin_phase_end(ctx);
         self.level.chunks.end_tick();
+        self.updates.owe_light(self.packets.left_out());
         let (light, ready) = self.updates.light_and_ready();
         self.level.chunks.take_light_changes(light);
         // Masked blocks revealed by the tick's changes go out with this tick's broadcast.

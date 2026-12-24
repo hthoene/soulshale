@@ -6517,6 +6517,16 @@ struct SoulItemMoveEvent {
      * Since 1.75. The copper golem that moves the items (`Uuid::NIL` for none).
      */
     SoulUuid entity;
+    /**
+     * Since 1.76. The entity the source container belongs to: a chest or hopper minecart
+     * or a chest boat (`Uuid::NIL` for a block).
+     */
+    SoulUuid from_entity;
+    /**
+     * Since 1.76. The entity the target container belongs to (`Uuid::NIL` for a block);
+     * for a hopper minecart that takes an item the same as `minecart`.
+     */
+    SoulUuid to_entity;
 };
 
 /**
@@ -10862,7 +10872,7 @@ struct SoulHolder {
      */
     uint32_t kind;
     /**
-     * The entity (`ENTITY`) or the player (`MENU`).
+     * The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`).
      */
     SoulUuid entity;
     /**
@@ -14202,7 +14212,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 75
+#define SOUL_EVENTS_MINOR 76
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -16753,7 +16763,7 @@ struct SoulItems {
 /* Tier: common. */
 #define SOUL_INVENTORIES_NAME "soulshale.inventories"
 #define SOUL_INVENTORIES_MAJOR 1
-#define SOUL_INVENTORIES_MINOR 13
+#define SOUL_INVENTORIES_MINOR 14
 struct SoulInventories {
     uint32_t size;
     uint16_t major;
@@ -19604,6 +19614,7 @@ struct SoulInterop {
 #define SOUL_MENU_FLAG_WORLD_LEFT 8u
 #define SOUL_MENU_FLAG_PLAYER_LEFT 16u
 #define SOUL_MENU_FLAG_UNUSABLE 32u
+#define SOUL_MENU_FLAG_CHANGES 64u
 
 /**
  * Recipe books, Vanilla's `RecipeBookType` ids.
@@ -20693,6 +20704,7 @@ struct SoulInterop {
 #define SOUL_HOLDER_BLOCK_ENTITY 3u
 #define SOUL_HOLDER_CONTAINER 4u
 #define SOUL_HOLDER_MENU 5u
+#define SOUL_HOLDER_OWN_MENU 6u
 
 /**
  * Since 1.13. What giving stacks to a player would do (`give_outcome`), as bits.

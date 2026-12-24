@@ -206,6 +206,10 @@ impl Services {
             // The worlds that wait for their turn while this thread ticks another one wait
             // with it (sequential dimensions), also those its callback opened.
             Some(frame) => frame.hold_idle_worlds(generators, &mut || {
+                // Asked at every poll of a waiting thread: no walk over all worlds without need.
+                if !soulshale_handover::opens_worlds() {
+                    return f();
+                }
                 let mut opened = Vec::new();
                 self.worlds(&mut |i| {
                     if i != index

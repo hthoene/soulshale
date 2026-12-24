@@ -126,6 +126,11 @@ impl<'a> Conv<'a> {
         self.with(|server, caller| ItemsGlobal::to_snbt(server, caller, stack))
     }
 
+    /// A copy of a stack, for the server to release; `None` for a released handle.
+    pub(crate) fn copy(&self, stack: ItemStack) -> Option<ItemStack> {
+        self.with(|server, caller| ItemsGlobal::copy(server, caller, stack))
+    }
+
     /// The stacks of an SNBT list made for this dispatch.
     pub(crate) fn items(&mut self, snbt: &str) -> Vec<ItemStack> {
         let mut all = self.slots(snbt);

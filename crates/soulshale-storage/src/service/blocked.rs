@@ -8,7 +8,7 @@ use soulshale_base::{
 use std::{
     io,
     sync::{
-        Mutex,
+        Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -82,7 +82,7 @@ pub(super) fn permanent(error: &io::Error) -> bool {
 
 use super::{FileKey, OpenFile, StoreInner, WriteJob};
 use crate::WorldFormat;
-use crate::region::{RegionFile, gate};
+use crate::region::{RegionFile, gate, slot};
 use soulshale_chunk::store::Stream;
 use soulshale_platform::fs;
 
@@ -126,11 +126,36 @@ impl StoreInner {
         result
     }
 
-    /// Fails if anything on disk says that the chunk had terrain. The own format needs no look
-    /// into its file: its index is checksummed, so an entry without a record is none.
+    /// Fails if there is terrain of the chunk that can still be saved. An entry that was cleared
+    /// is a deleted chunk, as in Vanilla. What the store deleted may still be on disk, so its
+    /// queue and its open file are asked first. The own format needs no look into its file: its
+    /// index is checksummed, so an entry without a record is none.
     fn find_lost_terrain(&self, pos: ChunkPos) -> io::Result<()> {
         let (x, z) = pos.region();
         let fk = (Stream::Chunk, x, z);
+        // Of the open file: whether it has the chunk, and an external file it no longer needs.
+        let open = {
+            let shard = self.shard(fk);
+            let mut state = super::lock(&shard.state);
+            while state.files.get(&fk).is_some_and(|file| file.busy) {
+                state = shard
+                    .idle
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
+            let file = state.files.get(&fk);
+            if let Some(write) = file.and_then(|file| file.writes.get(&slot(pos)))
+                && write.record.is_none()
+            {
+                return Ok(());
+            }
+            match file.and_then(|file| file.region.as_ref()) {
+                Some(OpenFile::Anvil(region)) => {
+                    Some((region.contains(pos), region.external_is_stale(pos)))
+                }
+                _ => None,
+            }
+        };
         let path = self.path(fk);
         let folder = path.parent().unwrap_or(&path);
         for link in [folder, &path] {
@@ -147,11 +172,14 @@ impl StoreInner {
             WorldFormat::Anvil => WorldFormat::Soulshale,
             WorldFormat::Soulshale => WorldFormat::Anvil,
         };
-        for left in [
-            path.with_extension(other.extension()),
-            folder.join(format!("c.{}.{}.mcc", pos.x, pos.z)),
+        for (left, known) in [
+            (path.with_extension(other.extension()), false),
+            (
+                folder.join(format!("c.{}.{}.mcc", pos.x, pos.z)),
+                open.is_some_and(|(_, stale)| stale),
+            ),
         ] {
-            if left.try_exists()? {
+            if !known && left.try_exists()? {
                 return Err(invalid(format!(
                     "{} has terrain that the region file does not know",
                     left.display()
@@ -159,10 +187,18 @@ impl StoreInner {
             }
         }
         if format == WorldFormat::Anvil {
-            // The header may be written right now.
-            let _gate = path.file_name().and_then(|name| name.to_str()).map(gate);
-            if let Some(file) = RegionFile::open_read_only(&path)? {
-                file.confirm_missing(pos)?;
+            let stored = if let Some((stored, _)) = open {
+                stored
+            } else {
+                // The header may be written right now.
+                let _gate = path.file_name().and_then(|name| name.to_str()).map(gate);
+                RegionFile::open_read_only(&path)?.is_some_and(|file| file.contains(pos))
+            };
+            if stored {
+                return Err(invalid(format!(
+                    "the terrain is stored in {}",
+                    path.display()
+                )));
             }
         }
         Ok(())

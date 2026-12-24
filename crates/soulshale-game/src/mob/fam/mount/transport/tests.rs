@@ -13,7 +13,7 @@ use soulshale_world::entity::EntityId;
 /// Records the moves; cancels them with `cancel`.
 struct OnMove {
     cancel: bool,
-    seen: Mutex<Vec<(u128, String, i64)>>,
+    seen: Mutex<Vec<(u128, Option<ItemStack>, i64)>>,
 }
 
 impl GameHooks for OnMove {
@@ -22,7 +22,7 @@ impl GameHooks for OnMove {
     }
 
     fn event(&self, _: HookWorld<'_>, event: &mut Event) {
-        let seen = (event.other, event.item.clone(), event.value);
+        let seen = (event.other, event.stack.clone(), event.value);
         self.seen.lock().unwrap().push(seen);
         event.cancelled = self.cancel;
     }
@@ -102,8 +102,7 @@ fn a_golem_moves_each_item_once() {
         let total = C.get(&level, 0).count + C.get(&level, 1).count + C.get(&level, 3).count;
         assert_eq!(total + held(&level, id), 80, "none lost, none doubled");
         assert_eq!(held(&level, id), if cancel { 16 } else { 0 });
-        let item = |n| format!("{{id:\"minecraft:stone\",count:{n}}}");
         let seen = hooks.seen.lock().unwrap().clone();
-        assert_eq!(seen, [(1, item(16), 0), (1, item(16), 1)]);
+        assert_eq!(seen, [(1, Some(stone(16)), 0), (1, Some(stone(16)), 1)]);
     }
 }

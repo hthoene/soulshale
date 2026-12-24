@@ -673,13 +673,22 @@ pub(crate) fn has_target(
     difficulty: Difficulty,
     id: EntityId,
 ) -> bool {
-    let Some(m) = ents.mob(id) else {
-        return false;
-    };
-    m.target.is_some_and(|target| {
-        let lent = ents.player(target).is_none() && ents.player_row(target).is_some();
-        lent || mob_can_attack(ents, difficulty, (id, m), target, None)
-    })
+    ents.mob(id)
+        .and_then(|m| m.target)
+        .is_some_and(|target| is_valid_target(ents, difficulty, id, target))
+}
+
+/// `Mob.asValidTarget` of a target the mob `id` remembers, as [`has_target`] reads it.
+fn is_valid_target(
+    ents: &crate::state::Entities,
+    difficulty: Difficulty,
+    id: EntityId,
+    target: EntityId,
+) -> bool {
+    let lent = ents.player(target).is_none() && ents.player_row(target).is_some();
+    lent || ents
+        .mob(id)
+        .is_some_and(|m| mob_can_attack(ents, difficulty, (id, m), target, None))
 }
 
 /// `TargetingConditions.test` for a player target.

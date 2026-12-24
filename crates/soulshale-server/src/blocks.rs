@@ -61,6 +61,13 @@ fn game_data_of<'scope, 'env>(
     tools.set_block_tags(std::sync::Arc::clone(&tags.blocks));
     install_registry_info(packs);
     let block_transformers = block_transformers(packs);
+    let dispense_behaviors = soulshale_gamedata::dispense::DispenseBehaviors::parse(
+        packs
+            .registry(names::registry::DISPENSE_BEHAVIOR)
+            .into_iter()
+            .flat_map(soulshale_datapack::DynamicRegistry::entries)
+            .filter_map(|e| Some((e.id.as_str(), serde_json::from_str(e.json.get()).ok()?))),
+    );
     let trial_spawner_configs = trial_spawner_configs(packs);
     let instruments = instruments(packs);
     let painting_variants = painting_variants(packs);
@@ -124,6 +131,7 @@ fn game_data_of<'scope, 'env>(
         tags,
         trial_spawner_configs,
         block_transformers,
+        dispense_behaviors,
         enchants,
         recipes: std::sync::Arc::new(recipes),
         enchanting: std::sync::Arc::new(enchanting),

@@ -198,12 +198,18 @@ pub(crate) fn hanging_break(
         Some(_) => hanging_cause::DEFAULT,
     };
     let by = source.and_then(|s| s.cause.or(s.direct));
+    let direct = source.and_then(|s| s.direct);
     crate::gameplay_actions::allowed_lent(
         env.hook_world.level,
         ents,
         action::HANGING_BREAK,
         id,
-        |a, ents| a.cause(cause).other_of(ents, by),
+        |a, ents| {
+            let direct = direct.and_then(|d| ents.store.get(d));
+            a.cause(cause)
+                .other_of(ents, by)
+                .holder(direct.map_or(0, |e| e.uuid()))
+        },
     )
 }
 

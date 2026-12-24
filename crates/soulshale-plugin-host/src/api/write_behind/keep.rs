@@ -257,7 +257,7 @@ impl Keep for Value {
 }
 
 /// A [`DataValue`] with its bytes.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct KeptData(u32, Vec<u8>);
 
 impl Keep for DataValue {

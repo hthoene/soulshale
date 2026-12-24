@@ -617,7 +617,7 @@ impl crate::hooks::LentPlay for PlayLoan<'_, '_> {
         let done = ctx.lend_level_to_other(|level| {
             level
                 .level_mut()
-                .is_some_and(|level| crate::player::stand_in::stand_in(level, stands, f))
+                .is_some_and(|level| crate::player::stand_in::stand_in(level, stands, true, f))
         });
         if done
             && let Some(motion) = &mut self.motion

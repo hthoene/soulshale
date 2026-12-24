@@ -11,6 +11,7 @@
 use soulshale_data::names;
 use std::sync::{Arc, Weak};
 
+use soulshale_abi::item_stack;
 use soulshale_base::BlockPos;
 use soulshale_config::Config;
 use soulshale_data::block::BlockState;
@@ -417,6 +418,11 @@ pub trait ReadWorld {
     /// level with it).
     fn lent_inventory(&self, _player: u128) -> Option<&soulshale_game::inventory::PlayerInventory> {
         None
+    }
+    /// The open container menu of `player`, wherever its running action has it.
+    fn open_menu(&self, player: u128) -> Option<&soulshale_game::menu::ContainerMenu> {
+        let entities = self.entities().ok()?;
+        soulshale_game::menu::open_container(entities, entities.player_by_uuid(player)?)
     }
     /// The global state when this world reaches it (not during a hook of its level).
     fn global(&self) -> Option<&dyn PluginFrame> {
@@ -929,6 +935,10 @@ impl Hooks<'_> {
             return;
         }
         let mut blocks = game_codes::planned_blocks(&event.blocks);
+        // Without a free handle the handlers see the empty stack.
+        let stack = event.stack.clone().map_or(item_stack::EMPTY, |stack| {
+            self.stacks.insert(stack).unwrap_or(item_stack::EMPTY)
+        });
         let mut e = soulshale_plugin_host::GameEvent {
             kind: game_codes::abi_kind(event.kind),
             cancelled: event.cancelled,
@@ -948,6 +958,7 @@ impl Hooks<'_> {
             from: place(self.world, event.from),
             to: place(self.world, event.to),
             item: &event.item,
+            stack,
             other_item: &event.other_item,
             text: &event.text,
             amount: event.amount,
@@ -955,11 +966,17 @@ impl Hooks<'_> {
             extra: event.extra,
             flags: event.flags,
             item_out: None,
+            stack_out: None,
             text_out: None,
             entities: &event.entities,
             blocks: blocks.as_mut(),
         };
         self.host.game_event(world, &mut e);
+        let _ = self.stacks.take(stack);
+        if let Some(Ok(mut stack)) = e.stack_out.map(|new| self.stacks.take(new)) {
+            stack.count = stack.count.min(soulshale_game::menu::CONTAINER_MAX);
+            event.stack = Some(stack);
+        }
         event.cancelled = e.cancelled;
         event.other = e.other;
         let back = |l: soulshale_plugin_host::Location| soulshale_game::hooks::Place {
