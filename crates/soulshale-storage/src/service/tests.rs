@@ -850,3 +850,111 @@ fn a_failed_small_file_does_not_hold_back_a_group() {
     drop(writer);
     soulshale_platform::fs::remove_dir_all(&base).unwrap();
 }
+
+/// Terrain the store deleted itself is absent at every stage of the deletion: in the journal, in
+/// the queue, in the open file before and after its sync, and in the file opened again. An
+/// external file is only a trace of lost terrain once no deletion is on its way.
+#[test]
+fn deleted_terrain_is_absent_at_every_stage() {
+    use crate::{journal, writer::FileWriter};
+    let home = temp_dir("deleted-terrain");
+    let dir = home.join("world/dimensions/minecraft/overworld");
+    soulshale_platform::fs::create_dir_all(&dir).unwrap();
+    let pool = IoPool::new(1).unwrap();
+    let open = || {
+        RegionStore::new(
+            dir.clone(),
+            WorldFormat::Anvil,
+            StoreSettings::default(),
+            pool.clone(),
+        )
+    };
+    let (small, large, kept) = (
+        ChunkPos::new(0, 0),
+        ChunkPos::new(1, 0),
+        ChunkPos::new(2, 0),
+    );
+    let external = dir.join("region/c.1.0.mcc");
+    let mut big = vec![7; 2 << 20];
+    big[0] = Compression::None.id();
+    let put = |store: &RegionStore| {
+        let records = vec![
+            (key(small), record(small, 1)),
+            (key(large), Arc::from(big.clone())),
+            (key(kept), record(kept, 1)),
+        ];
+        blocking::put(store, records);
+    };
+    let absent = |store: &RegionStore, stage: &str| {
+        for pos in [small, large] {
+            let read = blocking::get(store, &[key(pos)]).pop().unwrap().unwrap();
+            assert!(read.is_none(), "{stage}");
+            store.confirm_missing(pos).expect(stage);
+        }
+    };
+    let delete = || [small, large].map(|pos| StoreOp::Delete(key(pos))).to_vec();
+
+    let store = open();
+    put(&store);
+    blocking::commit(&store).unwrap();
+    assert!(external.exists());
+    let (to, inbox) = CompletionTarget::channel();
+    {
+        // The queue is held back: the open file still has the chunks.
+        let fk = (Stream::Chunk, 0, 0);
+        let mut state = lock(&store.inner.shard(fk).state);
+        state.files.get_mut(&fk).unwrap().busy = true;
+        drop(state);
+        store.submit(Token(1), delete(), Priority::Urgent, to);
+        let waiting = store.clone();
+        let asked = std::thread::spawn(move || {
+            [small, large].map(|pos| waiting.confirm_missing(pos).is_ok())
+        });
+        let mut state = lock(&store.inner.shard(fk).state);
+        state.files.get_mut(&fk).unwrap().busy = false;
+        drop(state);
+        store.inner.shard(fk).idle.notify_all();
+        assert_eq!(asked.join().unwrap(), [true; 2], "queued");
+        store.inner.run_file(fk);
+    }
+    for _ in 0..2 {
+        assert!(matches!(
+            inbox.recv(),
+            Ok(Completion::Op {
+                result: StoreResult::Done,
+                ..
+            })
+        ));
+    }
+    assert!(external.exists(), "goes with the sync");
+    absent(&store, "written");
+    blocking::commit(&store).unwrap();
+    assert!(!external.exists());
+    absent(&store, "synced");
+    drop(store);
+    absent(&open(), "opened again");
+
+    let mut writer = FileWriter::start().unwrap();
+    writer.enable_journal(&home, &home.join("world"));
+    let mut store = open();
+    put(&store);
+    blocking::commit(&store).unwrap();
+    store.staging =
+        journal::Staging::new(store.clone(), &writer, &dir, "minecraft:overworld").unwrap();
+    blocking::run(&store, delete());
+    assert!(external.exists());
+    absent(&store, "in the journal");
+    assert!(writer.publish_now());
+    absent(&store, "published");
+    assert!(!external.exists());
+
+    // Not deleted by anybody: the external file has lost its entry.
+    std::fs::write(&external, &big).unwrap();
+    assert!(store.confirm_missing(large).is_err());
+    assert_eq!(std::fs::read(&external).unwrap(), big);
+    let read = blocking::get(&store, &[key(kept)]).pop().unwrap().unwrap();
+    assert_eq!(read, Some(record(kept, 1)));
+    drop(store);
+    pool.shutdown();
+    soulshale_platform::fs::remove_dir_all(&home).unwrap();
+}
