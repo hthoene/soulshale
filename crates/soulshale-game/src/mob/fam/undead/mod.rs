@@ -229,7 +229,7 @@ pub fn convert_to(
     kind: Kind,
     keep_equipment: bool,
     preserve_loot: bool,
-    reason: u32,
+    reason: impl Into<crate::output::TransformCause>,
     after: impl FnOnce(&mut MobData),
 ) -> Option<EntityId> {
     if t.mob_ref().removed {
@@ -419,12 +419,12 @@ impl FamilyHooks for Hooks {
         true
     }
 
+    fn remove_when_far_away_mob(m: &MobData, _dist_sqr: f64) -> bool {
+        m.kind != Kind::ZombieVillager || zombies::zombie_villager_removes_when_far(m)
+    }
+
     fn requires_custom_persistence(m: &MobData) -> bool {
-        match m.kind {
-            Kind::ZombieVillager => !zombies::zombie_villager_removes_when_far(m),
-            Kind::SulfurCube => cubes::sulfur_persistent(m),
-            _ => false,
-        }
+        m.kind == Kind::SulfurCube && cubes::sulfur_persistent(m)
     }
 
     fn malus(kind: Kind) -> &'static MalusTable {

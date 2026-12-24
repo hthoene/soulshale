@@ -22,7 +22,7 @@ use soulshale_plugin_host::api::{
 };
 use soulshale_plugin_host::{Location as HostLocation, Text};
 
-use super::entity_props::AttributeWrite;
+use super::attribute_writes::{self, AttributeWrite, ModifierChange};
 use super::{
     LevelView, PluginWorld, ReadWorld, entity_actions, entity_lists, entity_objects, entity_ops,
     entity_props, player_props,
@@ -439,7 +439,7 @@ fn data(
     let tag = w
         .persistent(entity.to_u128())?
         .and_then(|d| d.get(&k))
-        .ok_or_else(|| Error::not_found("no value under the key"))?;
+        .ok_or_else(|| Error::has_none("no value under the key"))?;
     persistent::deliver(tag, out);
     Ok(())
 }
@@ -564,7 +564,7 @@ macro_rules! entities_read {
             fn name(&self, entity: Uuid) -> Result<String> {
                 entity_props::entity_name(self, entity.to_u128())
                     .map_err(err)?
-                    .ok_or_else(|| Error::not_found("the entity has no custom name"))
+                    .ok_or_else(|| Error::has_none("the entity has no custom name"))
             }
 
             fn passengers(&self, entity: Uuid, out: &mut dyn FnMut(&Uuid)) -> Result<()> {
@@ -578,7 +578,7 @@ macro_rules! entities_read {
                 entity_props::vehicle(self, entity.to_u128())
                     .map_err(err)?
                     .map(Uuid::from_u128)
-                    .ok_or_else(|| Error::not_found("the entity rides nothing"))
+                    .ok_or_else(|| Error::has_none("the entity rides nothing"))
             }
 
             fn attribute(&self, entity: Uuid, attribute: Key) -> Result<AttributeValue> {
@@ -843,13 +843,14 @@ impl EntitiesWrite for PluginWorld<'_> {
 
     fn set_attribute_base(&mut self, entity: Uuid, attribute: Key, base: f64) -> Result<()> {
         let name = keys::require(attribute)?;
-        entity_props::set_attribute_base(self.0.entities_mut(), entity.to_u128(), name, base)
+        attribute_writes::set_attribute_base(self.0.entities_mut(), entity.to_u128(), name, base)
             .map_err(err)
     }
 
     fn touch_attribute(&mut self, entity: Uuid, attribute: Key) -> Result<()> {
         let name = keys::require(attribute)?;
-        entity_props::touch_attribute(self.0.entities_mut(), entity.to_u128(), name).map_err(err)
+        attribute_writes::touch_attribute(self.0.entities_mut(), entity.to_u128(), name)
+            .map_err(err)
     }
 
     fn add_modifier(
@@ -859,13 +860,31 @@ impl EntitiesWrite for PluginWorld<'_> {
         modifier: &AttributeModifier,
     ) -> Result<()> {
         let name = keys::require(attribute)?;
-        let (id, change) = modifier_change(modifier)?;
-        entity_props::attribute_modifier(
+        let (id, change) = modifier_change(modifier, persistent::key)?;
+        attribute_writes::attribute_modifier(
             self.0.entities_mut(),
             entity.to_u128(),
             name,
             &id,
-            Some(change),
+            ModifierChange::Add(change.0, change.1),
+        )
+        .map_err(err)
+    }
+
+    fn add_transient_modifier(
+        &mut self,
+        entity: Uuid,
+        attribute: Key,
+        modifier: &AttributeModifier,
+    ) -> Result<()> {
+        let name = keys::require(attribute)?;
+        let (id, change) = modifier_change(modifier, persistent::key)?;
+        attribute_writes::attribute_modifier(
+            self.0.entities_mut(),
+            entity.to_u128(),
+            name,
+            &id,
+            ModifierChange::AddTransient(change.0, change.1),
         )
         .map_err(err)
     }
@@ -931,8 +950,14 @@ impl EntitiesWrite for PluginWorld<'_> {
     fn remove_modifier(&mut self, entity: Uuid, attribute: Key, id: &str) -> Result<()> {
         let name = keys::require(attribute)?;
         let id = persistent::key(id)?;
-        entity_props::attribute_modifier(self.0.entities_mut(), entity.to_u128(), name, &id, None)
-            .map_err(err)
+        attribute_writes::attribute_modifier(
+            self.0.entities_mut(),
+            entity.to_u128(),
+            name,
+            &id,
+            ModifierChange::Remove,
+        )
+        .map_err(err)
     }
 
     fn add_effect(&mut self, entity: Uuid, effect: &EffectSpec) -> Result<()> {
@@ -1004,8 +1029,10 @@ fn spawn_in_play(
         .map_err(|e| entity_ops::spawn_error(&e, "the spawn was refused"))
 }
 
-fn modifier_change(
+/// The full id of a modifier (from `key`), its amount and operation.
+pub(super) fn modifier_change(
     modifier: &AttributeModifier,
+    key: impl FnOnce(&str) -> Result<String>,
 ) -> Result<(String, (f64, soulshale_game::effect::Operation))> {
     use soulshale_abi::entities::attribute_op;
     use soulshale_game::effect::Operation;
@@ -1019,11 +1046,17 @@ fn modifier_change(
         return Err(Error::invalid("the amount is invalid"));
     }
     // SAFETY: the plugin's string is valid for the call.
-    let id = persistent::key(unsafe { str_of(modifier.id) }?)?;
+    let id = key(unsafe { str_of(modifier.id) }?)?;
     Ok((id, (modifier.amount, operation)))
 }
 
 impl EntitiesWrite for LevelView<'_> {
+    fn act(&mut self, entity: Uuid, spec: &ActionSpec) -> Result<Value> {
+        let mut done = None;
+        self.on_standing(&mut |w| done = Some(EntitiesWrite::act(w, entity, spec)));
+        done.unwrap_or_else(|| Err(Error::wrong_owner()))
+    }
+
     fn remove(&mut self, entity: Uuid) -> Result<()> {
         if let Some((entities, id)) = self.waiting_item(entity) {
             entities.despawn_unspawned(id);
@@ -1031,6 +1064,15 @@ impl EntitiesWrite for LevelView<'_> {
         }
         let level = self.world.level;
         let uuid = entity.to_u128();
+        // The projectile of a shot between two steps of its player is not in the world yet: the
+        // shot goes on without it.
+        if let Some(soulshale_game::hooks::DamageWorld::Level(level)) = &mut self.damage
+            && let Some(id) = level.entities.store.by_uuid(uuid)
+            && level.entities.unadded.contains(&id)
+        {
+            level.entities.despawn_unspawned(id);
+            return Ok(());
+        }
         // At an apply point of the level a lying item goes at once, so what the plugin wrote after
         // the removal does not wait. Other entities may be in the middle of their step.
         if self.behind.is_none()
@@ -1062,8 +1104,16 @@ impl EntitiesWrite for LevelView<'_> {
 
     fn set_name(&mut self, entity: Uuid, name: Text<'_>) -> Result<()> {
         let name = (!name.as_str().is_empty()).then_some(name);
-        let (entities, id) = self.waiting_item(entity).ok_or_else(Error::wrong_owner)?;
-        entity_props::set_name_of(entities, id, name).map_err(err)
+        if let Some((entities, id)) = self.waiting_item(entity) {
+            return entity_props::set_name_of(entities, id, name).map_err(err);
+        }
+        let entities = self.event_entities()?;
+        let id = player_props::any_entity(entities, entity.to_u128()).map_err(err)?;
+        entity_props::set_name_of(entities, id, name).map_err(|code| match code {
+            // The step holds what keeps its name, or it has none, which the apply point tells.
+            soulshale_abi::status::UNSUPPORTED => Error::wrong_owner(),
+            code => err(code),
+        })
     }
 
     fn set_velocity(&mut self, entity: Uuid, velocity: Vec3) -> Result<()> {
@@ -1072,7 +1122,7 @@ impl EntitiesWrite for LevelView<'_> {
     }
 
     fn set_attribute_base(&mut self, entity: Uuid, attribute: Key, base: f64) -> Result<()> {
-        entity_props::write_lent_attribute(
+        attribute_writes::write_lent_attribute(
             self,
             entity.to_u128(),
             keys::require(attribute)?,
@@ -1099,7 +1149,7 @@ impl EntitiesWrite for LevelView<'_> {
     }
 
     fn touch_attribute(&mut self, entity: Uuid, attribute: Key) -> Result<()> {
-        entity_props::write_lent_attribute(
+        attribute_writes::write_lent_attribute(
             self,
             entity.to_u128(),
             keys::require(attribute)?,
@@ -1114,23 +1164,39 @@ impl EntitiesWrite for LevelView<'_> {
         modifier: &AttributeModifier,
     ) -> Result<()> {
         let name = keys::require(attribute)?;
-        let (id, change) = modifier_change(modifier)?;
-        entity_props::write_lent_attribute(
+        let (id, change) = modifier_change(modifier, persistent::key)?;
+        attribute_writes::write_lent_attribute(
             self,
             entity.to_u128(),
             name,
-            AttributeWrite::Modifier(&id, Some(change)),
+            AttributeWrite::Modifier(&id, ModifierChange::Add(change.0, change.1)),
+        )
+    }
+
+    fn add_transient_modifier(
+        &mut self,
+        entity: Uuid,
+        attribute: Key,
+        modifier: &AttributeModifier,
+    ) -> Result<()> {
+        let name = keys::require(attribute)?;
+        let (id, change) = modifier_change(modifier, persistent::key)?;
+        attribute_writes::write_lent_attribute(
+            self,
+            entity.to_u128(),
+            name,
+            AttributeWrite::Modifier(&id, ModifierChange::AddTransient(change.0, change.1)),
         )
     }
 
     fn remove_modifier(&mut self, entity: Uuid, attribute: Key, id: &str) -> Result<()> {
         let name = keys::require(attribute)?;
         let id = persistent::key(id)?;
-        entity_props::write_lent_attribute(
+        attribute_writes::write_lent_attribute(
             self,
             entity.to_u128(),
             name,
-            AttributeWrite::Modifier(&id, None),
+            AttributeWrite::Modifier(&id, ModifierChange::Remove),
         )
     }
 
@@ -1166,6 +1232,16 @@ impl EntitiesWrite for LevelView<'_> {
         count: u32,
         spec: &SpawnSpec,
     ) -> Result<Uuid> {
+        if self.play().is_none() {
+            // Between two steps of the player (an item it ate, a shot): it stands in the level.
+            let mut done = None;
+            self.on_standing(&mut |w| {
+                done = Some(EntitiesWrite::drop_slot(
+                    w, player, slot, expected, count, spec,
+                ));
+            });
+            return done.unwrap_or_else(|| Err(Error::wrong_owner()));
+        }
         let (pos, nbt) = drop_data(spec)?;
         let stacks = self.stacks;
         let expected = stacks.get(expected)?;
@@ -1210,6 +1286,7 @@ impl EntitiesWrite for LevelView<'_> {
             return entity_props::set_glowing(entities, id, on).map_err(err);
         }
         if self.lent_play(uuid).is_none() {
+            let (seeds, data) = (crate::seeds_of(&*self), crate::game_data_of(&*self));
             let entities = self.event_entities()?;
             let id = player_props::any_entity(entities, uuid).map_err(err)?;
             // The players are out of the level while one of them acts, and what needs the whole
@@ -1235,16 +1312,14 @@ impl EntitiesWrite for LevelView<'_> {
                 }
                 return player_props::set_live_player(entities, id, p, value).map_err(err);
             }
-            // An entity the event is about may leave right after it (`EntitiesUnloadEvent`).
-            if let Some(r) = entity_props::set_object(entities, id, p, value) {
-                return r.map_err(err);
-            }
-            if entities.mob(id).is_none() || (p == prop::HEALTH && value == 0.0) {
-                return Err(Error::wrong_owner());
-            }
-            let on = matches!(p, prop::NO_AI | prop::SILENT | prop::PERSISTENT)
-                && player_props::whole(value, 0..=1).map_err(err)? == 1;
-            return entity_props::set_live_mob(entities, id, p, value, on).map_err(err);
+            // Another part of the server holds it, or what is set needs more than the entities (a
+            // death, a turn of the entity): the write waits.
+            let stored = entity_props::stored(entities, id, p)
+                .then(|| entity_props::set_stored(entities, &seeds, data.as_deref(), id, p, value));
+            return stored
+                .flatten()
+                .ok_or_else(Error::wrong_owner)?
+                .map_err(err);
         }
         if p == prop::PLAYER_GAME_MODE {
             return player_props::set_acting_game_mode(self, uuid, number(value)?).map_err(err);

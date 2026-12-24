@@ -67,6 +67,19 @@ impl Staging {
         self.stage.bytes.load(Ordering::Relaxed)
     }
 
+    /// Whether the newest version of a record here is its deletion.
+    pub fn deleted(&self, stream: Stream, pos: ChunkPos) -> bool {
+        let mut displaced = Vec::new();
+        let map = self.stage.index(&mut displaced);
+        let deleted = match map.get(&(stream, pos)) {
+            Some(Version::Queued(value)) => value.is_none(),
+            Some(Version::Written(blob)) => blob.len == 0,
+            None => false,
+        };
+        drop(map);
+        deleted
+    }
+
     pub fn submit(
         &self,
         op: &StoreOp,

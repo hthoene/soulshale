@@ -89,6 +89,8 @@ impl Default for PlayerInventory {
             prepared: None,
             result_updates: Vec::new(),
             inventory_updates: Vec::new(),
+            replaced: 0,
+            emptied: 0,
             crafted: Vec::new(),
             remove_count: 0,
             bundle_selection: None,
@@ -123,6 +125,64 @@ impl PlayerInventory {
             BODY => Some(&mut self.body),
             SADDLE => Some(&mut self.saddle),
             _ => None,
+        }
+    }
+
+    /// An item use reads its stacks now: only what plugins write from here on counts for
+    /// [`Self::used_mut`].
+    pub fn start_use(&mut self) {
+        self.replaced = 0;
+        self.emptied = 0;
+    }
+
+    /// Notes that a plugin put another stack into the slot `index`, which `was_empty`.
+    pub fn note_replaced(&mut self, index: usize, was_empty: bool) {
+        let bit = 1 << index.min(63);
+        if was_empty && self.replaced & bit == 0 {
+            self.emptied |= bit;
+        }
+        self.replaced |= bit;
+    }
+
+    /// Takes back [`Self::note_replaced`] for a write that left the same stack in `index` with
+    /// fewer items (a drop).
+    pub fn note_shrunk(&mut self, index: usize) {
+        self.replaced &= !(1 << index.min(63));
+    }
+
+    /// Whether nothing is left of the stack that lay in `index` when the item use started
+    /// (`/clear`, a drop, a death), also when the slot holds another one since.
+    pub fn is_used_up(&self, index: usize) -> bool {
+        self.emptied & (1 << index.min(63)) != 0
+            || !self.is_replaced(index) && self.get(index).is_empty()
+    }
+
+    /// [`Self::add`] of a command: a slot it fills holds another stack than before
+    /// ([`Self::note_replaced`]).
+    pub fn give(&mut self, stack: &mut ItemStack, infinite: bool) -> bool {
+        let empty: Vec<usize> = (0..=OFFHAND).filter(|&i| self.get(i).is_empty()).collect();
+        let added = self.add(None, stack, infinite);
+        for i in empty {
+            if !self.get(i).is_empty() {
+                self.note_replaced(i, true);
+            }
+        }
+        added
+    }
+
+    /// Whether a plugin replaced the stack of `index` since the item use started. The used stack
+    /// lies in no slot then: using it up changes none, and the plugin's stack stays.
+    pub fn is_replaced(&self, index: usize) -> bool {
+        self.replaced & (1 << index.min(63)) != 0
+    }
+
+    /// The used stack at `index`, to use it up; `None` when it lies in no slot any more
+    /// ([`Self::is_replaced`]).
+    pub fn used_mut(&mut self, index: usize) -> Option<&mut ItemStack> {
+        if self.is_replaced(index) {
+            None
+        } else {
+            self.get_mut(index)
         }
     }
 
@@ -629,7 +689,7 @@ pub fn click_events<L: crate::hooks::LentMenu>(
     let info = menu::MenuEventInfo {
         player,
         key: names::creative_mode_tab::INVENTORY,
-        flags: 0,
+        flags: u32::from(menu.may_change()) * crate::hooks::codes::menu_flag::CHANGES,
         world: crate::hooks::HookWorld::NONE,
     };
     menu::click_event(game_data, menu, hooks, info, slot, button, input)
@@ -646,7 +706,7 @@ pub fn click_events<L: crate::hooks::LentMenu>(
                 slot,
                 button,
                 input,
-            ))
+            ) && !menu.replaced())
 }
 
 impl crate::hooks::LentMenu for PlayerInventory {

@@ -198,12 +198,18 @@ pub(crate) fn hanging_break(
         Some(_) => hanging_cause::DEFAULT,
     };
     let by = source.and_then(|s| s.cause.or(s.direct));
+    let direct = source.and_then(|s| s.direct);
     crate::gameplay_actions::allowed_lent(
         env.hook_world.level,
         ents,
         action::HANGING_BREAK,
         id,
-        |a, ents| a.cause(cause).other_of(ents, by),
+        |a, ents| {
+            let direct = direct.and_then(|d| ents.store.get(d));
+            a.cause(cause)
+                .other_of(ents, by)
+                .holder(direct.map_or(0, |e| e.uuid()))
+        },
     )
 }
 
@@ -1351,9 +1357,12 @@ fn named_table_loot(
         .and_then(|c| super::attack::facts(env.data, ents, c));
     let m = ents.mob(target)?;
     let last_hurt_by_player = death::last_hurt_by_player(ents, m);
-    let attacking_player = match last_hurt_by_player {
-        Some(death::LastPlayer::Here(p)) => Some(p),
-        _ => None,
+    let (attacking_player, attacking_player_luck) = match last_hurt_by_player {
+        Some(death::LastPlayer::Here(p)) => (Some(p), super::attack::player_luck(ents, p)),
+        Some(death::LastPlayer::Elsewhere(p)) => {
+            (None, ents.elsewhere.find(p.uuid).map_or(0.0, |r| r.luck))
+        }
+        None => (None, 0.0),
     };
     let last_player = match last_hurt_by_player {
         Some(death::LastPlayer::Here(p)) => super::attack::facts(env.data, ents, p),
@@ -1384,8 +1393,7 @@ fn named_table_loot(
             attacker: source.cause,
             direct_attacker: source.direct,
             attacking_player,
-            attacking_player_luck: attacking_player
-                .map_or(0.0, |p| super::attack::player_luck(ents, p)),
+            attacking_player_luck,
         },
     };
     let origin = ents.store.get(target).map(|e| e.pos());

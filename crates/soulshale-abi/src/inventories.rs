@@ -25,6 +25,17 @@ decl! {
             /// The open menu of the player `Holder::entity`, slots numbered as `menu_slot`
             /// numbers them; for `offers` and `set_offers` its merchant menu.
             MENU = 5,
+            /// Since 1.14. The own inventory menu of the player `Holder::entity`, also while another
+            /// menu is open over it: 0 the crafting result, 1 to 4 its grid, 5 to 8 the armour from
+            /// head to feet, 9 to 44 the inventory with the hotbar last, 45 the offhand.
+            OWN_MENU = 6,
+        }
+        /// Since 1.13. What giving stacks to a player would do (`give_outcome`), as bits.
+        pub mod give_effect: u32 {
+            /// Not all of them fit: the rest would be dropped.
+            LEFT_OVER = 1,
+            /// The player would obtain a criterion of an advancement (`inventory_changed`).
+            ADVANCES = 2,
         }
     }
     structs {
@@ -35,7 +46,7 @@ decl! {
             pub size: u32,
             /// One of [`holder`].
             pub kind: u32,
-            /// The entity (`ENTITY`) or the player (`MENU`).
+            /// The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`).
             pub entity: Uuid,
             /// The block (`BLOCK`, `BLOCK_ENTITY`).
             pub pos: BlockPos,
@@ -126,6 +137,13 @@ decl! {
             /// maxUses:12,uses:0}, ...]`). Trades work as Vanilla's and count the offers' uses;
             /// no levels or experience as a villager has (`menu_offers` reads them back).
             pub offers: Str,
+            /// Since 1.12. With `menu_type` `minecraft:grindstone` or `minecraft:loom` and
+            /// neither `container` nor `bound`: the menu works out results without a place
+            /// (Bukkit's `Server.createInventory`): a result taken gives no experience and
+            /// makes no sound, and the loom's patterns cannot be picked, so only a pattern item
+            /// with a single pattern makes a result. Its inputs go back to the player when it
+            /// closes. Records before 1.12 end before it.
+            pub placeless: Bool,
         }
         /// Since 1.3. The player's open merchant menu (`merchant`).
         pub struct MerchantMenuInfo {
@@ -158,7 +176,7 @@ interface! {
     /// Items of entities and menus. Slots of entities are named as `/item` names them
     /// (`container.0`, `weapon.mainhand`, `armor.head`, `enderchest.3`, ...); slots of menus
     /// are numbered as click events report them.
-    pub interface Inventories = "soulshale.inventories" (1, 11), export soulshale_inventories {
+    pub interface Inventories = "soulshale.inventories" (1, 14), export soulshale_inventories {
         /// A copy of the stack in a slot of an entity (the empty stack for an empty slot).
         fn slot(ctx: Ctx, holder: Uuid, slot: Str) -> ItemStack [read(holder)];
         /// Puts a copy of a stack into a slot of an entity ([`item_stack::EMPTY`] clears it).
@@ -314,6 +332,11 @@ interface! {
         /// no stack. Read it with [`holder_max_stack`](Self::holder_max_stack). Callable from any
         /// thread and inside events. [`status::NOT_FOUND`] for a released container.
         fn set_container_max_stack(plugin: PluginId, container: u64, max: u32) [global];
+        /// Since 1.13. What `/give` of `stacks` to a player would do besides filling its
+        /// inventory, without doing it: bits of [`give_effect`]. A queued write to the inventory
+        /// does not count yet. An event that lends the player's inventory alone does not tell
+        /// `ADVANCES`.
+        fn give_outcome(ctx: Ctx, player: Uuid, stacks: Items<ItemStack>) -> u32 [read(player)];
     }
 }
 

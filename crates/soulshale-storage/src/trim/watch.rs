@@ -222,6 +222,10 @@ impl ChunkStore for WatchedStore {
         self.inner.cancel(token);
     }
 
+    fn confirm_missing(&self, pos: ChunkPos) -> io::Result<()> {
+        self.inner.confirm_missing(pos)
+    }
+
     fn commit(&self, round: u64, to: CompletionTarget) {
         self.inner.commit(round, to);
     }

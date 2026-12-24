@@ -855,7 +855,10 @@ fn anti_xray(chunks: &Chunks, radius: i32) {
                     pos.x,
                     pos.z,
                     &chunk.chunk,
-                    masked.as_deref().unwrap_or(chunk.chunk.sections()),
+                    (
+                        masked.as_deref().unwrap_or(chunk.chunk.sections()),
+                        chunk.chunk.light(),
+                    ),
                     &[],
                 );
                 bytes += body.len();

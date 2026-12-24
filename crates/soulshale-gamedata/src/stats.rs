@@ -378,8 +378,11 @@ impl StatsCounter {
     #[inline]
     pub fn apply_new(&mut self, events: StatEvents) {
         let mut kept = self.apply(events);
+        // What the handlers' own actions awarded meanwhile fires with the next events.
+        let mut later = self.scores.split_off(self.fired.min(self.scores.len()));
         self.scores.append(&mut kept);
         self.fired = self.scores.len();
+        self.scores.append(&mut later);
     }
 
     /// Bukkit's `PlayerStatisticIncrementEvent` for the increases in `changes` (from

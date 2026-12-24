@@ -39,6 +39,7 @@ use crate::level::LevelState;
 mod deliver;
 mod kills;
 mod player_ticks;
+pub(crate) mod use_site;
 #[allow(
     unused_imports,
     reason = "re-exports the split-off items to the sibling modules"
@@ -512,6 +513,7 @@ impl WorldSurvival {
             display_name,
             entity_team,
             ahead: &[],
+            packet_at: None,
             lend: None,
         }
     }
@@ -766,6 +768,7 @@ impl WorldSurvival {
                 random: &mut random,
                 out,
                 ahead: &[],
+                packet_at: None,
                 lend: None,
             };
             f(level, &mut ents, &mut env, cx)
@@ -905,6 +908,7 @@ impl WorldSurvival {
                 random: &mut random,
                 out: &mut out,
                 ahead: &[],
+                packet_at: None,
                 lend: None,
             };
             if !std::mem::replace(&mut named, true) {

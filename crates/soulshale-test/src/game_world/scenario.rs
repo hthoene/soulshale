@@ -434,6 +434,10 @@ impl ScenarioWorld for GameWorld {
             self.with_env(|level, ents, env, cx| {
                 mob::interact_on(level, ents, env, cx, player, target, Hand::MainHand, false);
             });
+            soulshale_game::menu::open_requests(
+                &mut self.level,
+                std::mem::take(&mut self.mobs.menus),
+            );
             self.spawn_drops();
             return Ok(());
         }
@@ -479,7 +483,11 @@ impl ScenarioWorld for GameWorld {
                 Hand::MainHand,
             ),
             (UseMode::Release, _) => {
-                soulshale_game::player::using::release(ents, env, &network_ids, player);
+                soulshale_game::player::using::release(
+                    &mut soulshale_game::player::using::Lent { ents, env },
+                    &network_ids,
+                    player,
+                );
             }
             (UseMode::Attack(_), Some(target)) => {
                 soulshale_game::player::attack_entity(level, ents, env, cx, player, target);

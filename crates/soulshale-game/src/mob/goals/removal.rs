@@ -1,22 +1,40 @@
-//! Plugin requests to remove a mob's Vanilla goals (`clear_goals`, `remove_vanilla_goals`)
-//! and the keys Paper names Vanilla goals by.
+//! Plugin requests to remove a mob's Vanilla goals (`clear_goals`, `remove_vanilla_goals`,
+//! `remove_vanilla_goal`).
 
-use super::{Goal, NO_SLOT, Tick, Which, plugin, selector, selector_ref, stop_slot};
+use super::{MobData, NO_SLOT, Tick, Which, class_of, plugin, selector, selector_of, stop_slot};
+use crate::state::mob::goals::plugin::Removal;
+
+/// Which goals of a selector go: `all`, or for every key the first `count` that have it. Empty
+/// when none is asked for.
+pub(super) fn gone(mob: &MobData, which: Which, all: bool, removals: &[Removal]) -> Vec<bool> {
+    if !all && removals.is_empty() {
+        return Vec::new();
+    }
+    let mut left: Vec<usize> = removals.iter().map(|r| r.count).collect();
+    let slots = &selector_of(mob, which).slots;
+    slots
+        .iter()
+        .map(|s| {
+            let class = class_of(mob, &s.goal);
+            all || removals.iter().zip(&mut left).any(|(r, n)| {
+                let goes = *n > 0 && class.is_some_and(|c| c.is(&r.key));
+                *n -= usize::from(goes);
+                goes
+            })
+        })
+        .collect()
+}
 
 /// `GoalSelector.removeAllGoals` of the Vanilla goals a plugin cleared (`clear_goals`) or
-/// removed by key (`remove_vanilla_goals`): the running ones stop, the locks of the others
+/// removed by key (`remove_vanilla_goals`, `remove_vanilla_goal`): the running ones stop, the locks of the others
 /// move with them.
 pub(super) fn clear_vanilla(t: &mut Tick<'_, '_>, which: Which) {
     let all = plugin::take_clear(t, which);
-    let keys = plugin::take_removals(t, which);
-    if !all && keys.is_empty() {
+    let removals = plugin::take_removals(t, which);
+    if !all && removals.is_empty() {
         return;
     }
-    let gone: Vec<bool> = selector_ref(t, which)
-        .slots
-        .iter()
-        .map(|s| all || keys.contains(&vanilla_key(&s.goal)))
-        .collect();
+    let gone = gone(t.mob_ref(), which, all, &removals);
     let n = gone.len();
     for (i, _) in gone.iter().enumerate().filter(|(_, g)| **g) {
         if !t.exists() {
@@ -56,73 +74,29 @@ pub(super) fn clear_vanilla(t: &mut Tick<'_, '_>, which: Which) {
     }
 }
 
-/// Vanilla's goal classes whose names differ from the variants of [`Goal`].
-const CLASS_NAMES: &[(&str, &str)] = &[
-    ("Panic", "Panic"),
-    ("Stroll", "WaterAvoidingRandomStroll"),
-    ("LookAtPlayer", "LookAtPlayer"),
-    ("RandomLook", "RandomLookAround"),
-    ("Melee", "MeleeAttack"),
-    ("Leap", "LeapAtTarget"),
-    ("Bow", "RangedBowAttack"),
-    ("NearestTarget", "NearestAttackableTarget"),
-    ("HurtBy", "HurtByTarget"),
-    ("EndermanFreeze", "EndermanFreezeWhenLookedAt"),
-    ("EndermanStare", "EndermanLookForPlayer"),
-    ("SitWhenOrdered", "SitWhenOrderedTo"),
-    ("OwnerHurtBy", "OwnerHurtByTarget"),
-    ("OwnerHurt", "OwnerHurtTarget"),
-    ("NearestAttackable", "NearestAttackableTarget"),
-    ("Avoid", "AvoidEntity"),
-    ("Ranged", "RangedAttack"),
-];
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mob::Kind;
 
-/// The variants that only wrap the goal of a family or a shared module.
-const WRAPPERS: &[&str] = &[
-    "Fam",
-    "Common",
-    "Guardian",
-    "Wither",
-    "Undead",
-    "Illager",
-    "Brainy",
-    "Mount",
-    "Companion",
-    "Wildlife",
-    "Village",
-    "Move",
-];
-
-/// The key of a Vanilla goal as Paper names it (`GoalKey`): its class name in snake case
-/// without `Goal`, e.g. `minecraft:melee_attack`.
-pub fn vanilla_key(goal: &Goal) -> String {
-    let text = format!("{goal:?}");
-    let mut rest = text.as_str();
-    let name = loop {
-        let end = rest
-            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-            .unwrap_or(rest.len());
-        let (name, tail) = rest.split_at(end);
-        match tail.strip_prefix('(') {
-            Some(inner) if WRAPPERS.contains(&name) => rest = inner,
-            _ => break name,
-        }
-    };
-    let name = CLASS_NAMES
-        .iter()
-        .find(|(v, _)| *v == name)
-        .map_or(name, |(_, class)| class);
-    let name = name.strip_suffix("Goal").unwrap_or(name);
-    let mut key = String::from("minecraft:");
-    for (i, c) in name.chars().enumerate() {
-        if c.is_ascii_uppercase() {
-            if i > 0 {
-                key.push('_');
-            }
-            key.push(c.to_ascii_lowercase());
-        } else {
-            key.push(c);
-        }
+    #[test]
+    fn a_removal_takes_as_many_goals_as_it_counts() {
+        let zombie = MobData::new(Kind::Zombie, 0);
+        let count = |all, removals: &[(&str, usize)]| {
+            let removals: Vec<Removal> = removals
+                .iter()
+                .map(|(key, count)| Removal {
+                    key: format!("minecraft:{key}"),
+                    count: *count,
+                })
+                .collect();
+            let gone = gone(&zombie, Which::Targets, all, &removals);
+            gone.iter().filter(|g| **g).count()
+        };
+        assert_eq!(count(false, &[]), 0);
+        assert_eq!(count(false, &[("nearest_attackable", 1)]), 1);
+        assert_eq!(count(false, &[("nearest_attackable", usize::MAX)]), 4);
+        assert_eq!(count(false, &[("hurt_by", 1), ("hurt_by_target", 1)]), 1);
+        assert_eq!(count(true, &[]), 5);
     }
-    key
 }

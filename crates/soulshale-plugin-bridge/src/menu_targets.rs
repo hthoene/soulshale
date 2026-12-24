@@ -62,7 +62,25 @@ impl MenuTargetsRead for LevelView<'_> {
         unlocks(self, pos, &self.stacks.get(item)?)
     }
 }
-impl MenuTargetsWrite for LevelView<'_> {}
+impl MenuTargetsWrite for LevelView<'_> {
+    fn open_target(
+        &mut self,
+        player: Uuid,
+        target: &MenuTarget,
+        name: &str,
+        title: soulshale_plugin_host::Text<'_>,
+    ) -> Result<u32> {
+        self.standing(|w| w.open_target(player, target, name, title))
+    }
+
+    fn prepare_target(&mut self, player: Uuid, target: &MenuTarget, name: &str) -> Result<bool> {
+        self.standing(|w| w.prepare_target(player, target, name))
+    }
+
+    fn close_target(&mut self, player: Uuid, session: u64) -> Result<bool> {
+        self.standing(|w| w.close_target(player, session))
+    }
+}
 
 impl MenuTargetsWrite for PluginWorld<'_> {
     fn open_target(
@@ -83,10 +101,7 @@ impl MenuTargetsWrite for PluginWorld<'_> {
         }
         let title = super::component(title);
         let level = self.0.level_mut();
-        let viewer = level
-            .entities
-            .player_by_uuid(player.to_u128())
-            .ok_or_else(|| Error::not_found("missing viewer"))?;
+        let viewer = super::inventories::viewer(&level.entities, player.to_u128())?;
         let owner = target.entity.to_u128();
         let pos = at(target.pos);
         let expected = match target.kind {
@@ -177,10 +192,7 @@ impl MenuTargetsWrite for PluginWorld<'_> {
             return Ok(true);
         }
         let level = self.0.level_mut();
-        let viewer = level
-            .entities
-            .player_by_uuid(player.to_u128())
-            .ok_or_else(|| Error::not_found("missing viewer"))?;
+        let viewer = super::inventories::viewer(&level.entities, player.to_u128())?;
         if target.kind == menu_owner::ENTITY {
             let owner = level
                 .entities
@@ -199,26 +211,24 @@ impl MenuTargetsWrite for PluginWorld<'_> {
 
     fn close_target(&mut self, player: Uuid, session: u64) -> Result<bool> {
         let level = self.0.level_mut();
-        let id = level
-            .entities
-            .player_by_uuid(player.to_u128())
-            .ok_or_else(|| Error::not_found("missing viewer"))?;
+        let id = super::inventories::viewer(&level.entities, player.to_u128())?;
         Ok(session != 0
             && menu::open_container(&level.entities, id).is_some_and(|m| m.session == session)
             && menu::close_for(level, id))
     }
 }
 
-impl soulshale_plugin_host::api::MenuStorageWrite for LevelView<'_> {}
+impl soulshale_plugin_host::api::MenuStorageWrite for LevelView<'_> {
+    fn attach(&mut self, player: Uuid, session: u64, first: u64, second: u64) -> Result<()> {
+        self.standing(|w| w.attach(player, session, first, second))
+    }
+}
 
 impl soulshale_plugin_host::api::MenuStorageWrite for PluginWorld<'_> {
     fn restore(&mut self, player: Uuid, handle: soulshale_abi::ItemStack) -> Result<bool> {
         let stack = self.1.plugin().item_stacks.get(handle)?;
         let level = self.0.level_mut();
-        let id = level
-            .entities
-            .player_by_uuid(player.to_u128())
-            .ok_or_else(|| Error::not_found("missing viewer"))?;
+        let id = super::inventories::viewer(&level.entities, player.to_u128())?;
         let p = level
             .entities
             .player_mut(id)
@@ -265,10 +275,7 @@ impl soulshale_plugin_host::api::MenuStorageWrite for PluginWorld<'_> {
         let first = stores.get(first)?;
         let second = (second != 0).then(|| stores.get(second)).transpose()?;
         let level = self.0.level_mut();
-        let viewer = level
-            .entities
-            .player_by_uuid(player.to_u128())
-            .ok_or_else(|| Error::not_found("missing viewer"))?;
+        let viewer = super::inventories::viewer(&level.entities, player.to_u128())?;
         let menu = level
             .entities
             .player_mut(viewer)

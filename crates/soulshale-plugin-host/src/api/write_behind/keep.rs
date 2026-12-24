@@ -93,6 +93,15 @@ impl KeptStack {
         ItemsGlobal::copy(self.server.api(), &Caller::server(), self.handle)
     }
 
+    /// The stack as an entity saves it, `None` for no item.
+    pub(super) fn saved(&self) -> Result<Option<soulshale_nbt::Compound>> {
+        if self.handle == abi::item_stack::EMPTY {
+            return Ok(None);
+        }
+        let nbt = ItemsGlobal::to_nbt(self.server.api(), &Caller::server(), self.handle)?;
+        super::edits::read_nbt(&nbt).map(|stack| (!stack.is_empty()).then_some(stack))
+    }
+
     /// Puts a copy for a reader into `slot` in place of the handle the world gave the reader
     /// there, which is released.
     pub fn replace_reader(&self, slot: &mut abi::ItemStack) -> Result<()> {
@@ -248,7 +257,7 @@ impl Keep for Value {
 }
 
 /// A [`DataValue`] with its bytes.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct KeptData(u32, Vec<u8>);
 
 impl Keep for DataValue {

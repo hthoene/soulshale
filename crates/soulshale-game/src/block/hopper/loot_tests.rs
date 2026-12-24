@@ -60,7 +60,7 @@ fn only_a_crafter_loses_the_loot_of_the_slot_a_hopper_fills() {
         let mut level = over(block);
         assert!(!container::has_pending_loot(&level, BELOW) || block == "dispenser");
         let state = level.block(HOPPER);
-        let moved = super::transfer(&mut level, HOPPER, state);
+        let moved = super::try_move(&mut level, HOPPER, state);
         assert!(!has_loot(&level, BELOW));
         let mut expected = loot;
         if block == "crafter" {
@@ -81,6 +81,6 @@ fn a_hopper_below_leaves_a_crafters_loot_alone() {
     let below = BlockPos::new(4, -61, 4);
     level.set_block_and_update(below, ids::HOPPER.default_state());
     let state = level.block(below);
-    assert!(!super::transfer(&mut level, below, state));
+    assert!(!super::try_move(&mut level, below, state));
     assert!(has_loot(&level, BELOW));
 }

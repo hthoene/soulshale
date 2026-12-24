@@ -9,7 +9,9 @@ use soulshale_base::Vec3;
 use soulshale_protocol::InboundReceiver;
 use soulshale_protocol::packets::common::ChatVisibility;
 use soulshale_protocol::packets::common::{ClientInfo, MainHand as WireMainHand};
-use soulshale_protocol::packets::play::clientbound::debug_subscription;
+use soulshale_protocol::packets::play::clientbound::{
+    ContainerCloseClientbound, debug_subscription,
+};
 
 use crate::block::technical;
 
@@ -29,6 +31,7 @@ use super::movement::{Body, Kick, MoveContext, MoveRequest, Movement};
 use super::play::{Digging, PlayContext};
 use super::sink::PacketSink;
 use super::{ClientInformation, MainHand};
+use crate::hooks::codes::menu_flag;
 use crate::inventory::PlayerInventory;
 use crate::item::ItemStack;
 use soulshale_base::BlockPos;
@@ -38,6 +41,7 @@ use soulshale_protocol::packets::play::serverbound::Hand;
 mod chat_state;
 mod guard;
 mod handlers;
+pub mod input_class;
 mod order;
 mod throws;
 
@@ -181,6 +185,23 @@ pub fn effective_view_distance(client: &ClientInformation, server_view_distance:
     i32::from(client.view_distance).clamp(2, server_view_distance.max(2))
 }
 
+impl ClientInformation {
+    /// What stands for client settings that are elsewhere.
+    pub(crate) fn none() -> ClientInformation {
+        ClientInformation {
+            language: String::new(),
+            view_distance: 0,
+            model_customisation: 0,
+            main_hand: MainHand::Right,
+            allows_listing: false,
+            chat_visibility: ChatVisibility::Full,
+            chat_colors: false,
+            text_filtering: false,
+            particle_status: soulshale_protocol::packets::common::ParticleStatus::All,
+        }
+    }
+}
+
 impl From<&ClientInfo> for ClientInformation {
     /// Takes over what the server uses; a negative view distance counts as 0 (it is clamped
     /// to at least 2 where it is used).
@@ -202,8 +223,8 @@ impl From<&ClientInfo> for ClientInformation {
     }
 }
 
-impl crate::hooks::LentConnection {
-    /// Current values for a synchronous play callback.
+impl crate::hooks::SeenConnection {
+    /// What the handlers of an event read of `connection` now.
     pub fn new(connection: &Connection, flying: bool) -> Self {
         Self {
             input: connection.vehicle.input,
@@ -213,6 +234,33 @@ impl crate::hooks::LentConnection {
             loaded: connection.movement.has_client_loaded(),
             view_distance: connection.paper.view_distance,
             simulation_distance: connection.paper.simulation_distance,
+        }
+    }
+}
+
+impl crate::hooks::LentConnection {
+    /// Current values for a synchronous play callback.
+    pub fn new(connection: &Connection, flying: bool) -> Self {
+        Self {
+            seen: crate::hooks::SeenConnection::new(connection, flying),
+            teleport_to: connection.movement.pending_teleport().map(|(_, pos)| pos),
+            changing_dimension: connection.movement.is_changing_dimension(),
+            passenger: connection.movement.passenger,
+            known_movement: connection.movement.known_movement,
+            camera: connection.camera,
+            last_action: connection.last_action,
+            sprint_changes: connection.sprint_changes,
+            kind: (
+                connection.chunks.is_memory_connection(),
+                connection.is_virtual,
+            ),
+            paper: (
+                connection.paper.transferred,
+                connection.paper.jumping,
+                connection.paper.no_jump_delay,
+                connection.paper.flying_fall_damage,
+            ),
+            body: None,
         }
     }
 }
@@ -240,6 +288,7 @@ impl Connection {
             taken_ahead: None,
             kick_ahead: None,
             waiting: false,
+            packet_at: 0,
             movement: Movement::new(pos),
             chunks: PlayerChunks::new(memory_connection),
             chat: PlayerChatState::new(chat, inbox),
@@ -392,6 +441,7 @@ impl Connection {
     ) -> Result<(), Kick> {
         if let Some(connection) = &mut play.connection {
             *connection = crate::hooks::LentConnection::new(self, state.flying);
+            connection.body = Some(state.body);
         }
         // Bukkit's `PlayerMoveEvent`: where the player was before a movement packet, or before
         // an accepted teleport whose reported rotation turns the player (as on Paper).
@@ -404,6 +454,9 @@ impl Connection {
                 | ServerboundPlay::AcceptTeleportation(_)
         )
         .then(|| {
+            self.movement
+                .before_moves
+                .push((self.packet_at, state.body));
             (
                 state.body,
                 self.movement.moves.len(),
@@ -676,6 +729,7 @@ impl Connection {
                         moves: self.movement.moves.len(),
                         sprint_changes: self.sprint_changes,
                         fall_distance: None,
+                        at: self.packet_at,
                     };
                     self.entity_actions.push(EntityAction::Attack {
                         entity: p.entity_id,
@@ -884,7 +938,7 @@ impl Connection {
                 }
                 Self::recipe_book_settings_event(play, p.book_type, p.open, p.filtering);
             }
-            ServerboundPlay::ContainerClose(_) => close_container(play),
+            ServerboundPlay::ContainerClose(_) => close_container(play, self.sink.as_ref()),
             ServerboundPlay::PickItemFromBlock(p) => {
                 self.pick_item_from_block(p.pos, p.include_data, play);
             }
@@ -1288,9 +1342,22 @@ impl Connection {
     }
 }
 
+/// The player of `play` as one that closes a menu.
+fn who(play: &PlayContext<'_>, infinite: bool) -> crate::menu::container::Opener {
+    crate::menu::container::Opener {
+        spectator: play.actor.game_mode == soulshale_config::GameMode::Spectator,
+        infinite,
+        disconnected: false,
+        dead: false,
+        enchantment_seed: 0,
+        luck: 0.0,
+    }
+}
+
 /// `handleContainerClose`.
-fn close_container(play: &mut PlayContext<'_>) {
+fn close_container(play: &mut PlayContext<'_>, sink: &dyn PacketSink) {
     // `doCloseContainer`: whatever menu is open (Vanilla does not check the id).
+    let opened = play.inventory.container_counter;
     let infinite = play.actor.game_mode == soulshale_config::GameMode::Creative;
     if let Some(menu) = play.inventory.container.as_mut() {
         if menu.shared.is_some()
@@ -1298,19 +1365,18 @@ fn close_container(play: &mut PlayContext<'_>) {
         {
             return;
         }
-        let who = crate::menu::container::Opener {
-            spectator: play.actor.game_mode == soulshale_config::GameMode::Spectator,
-            infinite,
-            disconnected: false,
-            dead: false,
-            enchantment_seed: 0,
-            luck: 0.0,
-        };
+        let who = who(play, infinite);
         play.acting(|play| {
             if let Some(level) = play.level.level_mut() {
                 crate::menu::container::close(play.inventory, level, who, play.drops, None);
             }
         });
+        // One that a handler opened closed with it: its screen came after the client's packet.
+        if play.inventory.container_counter != opened {
+            sink.send(&ContainerCloseClientbound {
+                container_id: play.inventory.container_counter,
+            });
+        }
     } else {
         // Bukkit's `InventoryCloseEvent` of the player's own inventory.
         play.acting(|play| {
@@ -1324,18 +1390,27 @@ fn close_container(play: &mut PlayContext<'_>) {
             let mut ev = crate::hooks::Event {
                 entity: uuid,
                 key: names::creative_mode_tab::INVENTORY.to_owned(),
-                flags: crate::hooks::codes::menu_flag::CLIENT,
+                flags: menu_flag::CLIENT | menu_flag::CHANGES,
                 ..crate::hooks::Event::new(crate::hooks::EventKind::InventoryClose)
             };
-            let mut menu = crate::player::acting::OwnMenu {
-                inventory: &mut *play.inventory,
-                level,
-            };
-            hooks.event_lent(crate::hooks::HookWorld::NONE, &mut ev, uuid, &mut menu);
+            crate::menu::container::with_own_menu(play.inventory, level, |menu| {
+                hooks.event_lent(crate::hooks::HookWorld::NONE, &mut ev, uuid, menu);
+            });
         });
         // Read live: a handler may have changed the game mode.
         let infinite = play.actor.game_mode == soulshale_config::GameMode::Creative;
-        play.inventory.close(infinite, play.drops);
+        if play.inventory.container.is_some() {
+            // A handler opened a menu: that one closes, the inventory menu keeps what it holds.
+            let who = who(play, infinite);
+            play.acting(|play| {
+                if let Some(level) = play.level.level_mut() {
+                    let (inventory, drops) = (&mut *play.inventory, &mut *play.drops);
+                    crate::menu::container::close_opened(inventory, level, who, drops, sink);
+                }
+            });
+        } else {
+            play.inventory.close(infinite, play.drops);
+        }
     }
     play.slot_changes();
 }

@@ -53,6 +53,54 @@ impl EntitiesHost for crate::api::HostCall<'_> {
     }
 }
 
+/// `entities.act`. A player's attack says nothing back, so on a view that cannot run it now it
+/// waits for the world's next apply point ([`super::write_behind`]); other actions answer with
+/// what they did and are refused there.
+pub(crate) fn act_or_queue(raw: Ctx, entity: Uuid, spec: &ActionSpec) -> super::Result<Value> {
+    let mut answer = None;
+    super::write_or_queue(
+        raw,
+        super::Subject::Entity(entity),
+        |w| EntitiesWrite::act(w, entity, spec),
+        |_, _| {
+            if spec.action != entity_action::PLAYER_ATTACK {
+                return Err(super::Error::wrong_owner());
+            }
+            let target = spec.target;
+            let write: write_behind::QueuedWrite = Box::new(move |w: &mut dyn super::World| {
+                let spec = ActionSpec {
+                    size: soulshale_abi::size_of::<ActionSpec>(),
+                    action: entity_action::PLAYER_ATTACK,
+                    arg: 0,
+                    target,
+                    pos: BlockPos { x: 0, y: 0, z: 0 },
+                    data: Str::EMPTY,
+                };
+                EntitiesWrite::act(w, entity, &spec).map(drop)
+            });
+            let done = Value {
+                tag: soulshale_abi::value_tag::BOOL,
+                i: 1,
+                f: 0.0,
+                v: Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+                uuid: Uuid::NIL,
+                key: soulshale_abi::key::NONE,
+                text: Str::EMPTY,
+            };
+            Ok((done, (None, Vec::new(), write)))
+        },
+        |value| {
+            answer = Some(value);
+            Ok(())
+        },
+    )?;
+    answer.ok_or_else(super::Error::wrong_owner)
+}
+
 pub(crate) fn set_property(raw: Ctx, entity: Uuid, prop: u32, value: &Value) -> super::Result<()> {
     let subject = super::Subject::Entity(entity);
     let queue = |args: &write_behind::keep::CallArgs,

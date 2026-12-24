@@ -129,6 +129,13 @@ pub struct Entities {
     /// The living data of the player whose own action runs, while the handlers of its events
     /// read it here ([`crate::state::acting::Acting`]); the player itself is out of the level then.
     pub(crate) acting: Option<Box<crate::state::acting::Acting>>,
+    /// The rest of the players whose packets are handled ([`crate::state::acting::Rest`]).
+    pub(crate) rests: Vec<(EntityId, crate::state::acting::Rest)>,
+    /// The players that stand in the level for a command inside their own event: their action
+    /// goes on with the menu it has.
+    pub(crate) standing: Vec<EntityId>,
+    /// The one of them whose action has let go of its open menu ([`Self::menu_in_use`]).
+    pub(crate) menu_free: Option<EntityId>,
     /// Whether the world has the `minecart_improvements` experiment
     /// (`AbstractMinecart.useExperimentalMovement`): minecarts move with `NewMinecartBehavior`.
     pub minecart_improvements: bool,
@@ -347,10 +354,29 @@ pub fn java_hash_order_sized<T>(items: &mut [T], entries: usize, hash_code: impl
 }
 
 impl Entities {
+    /// The UUIDs of the players that stand here for a command inside their own event.
+    pub fn standing_players(&self) -> Vec<u128> {
+        let uuid = |&id: &EntityId| self.store.get(id).map(|e| e.uuid());
+        self.standing.iter().filter_map(uuid).collect()
+    }
+
+    /// Whether the open menu of `player` belongs to its running action, which stands still for a
+    /// plugin's command: it cannot close, nor another one open, before the action goes on. An
+    /// action that looks again which menu is open lets go of it.
+    pub fn menu_in_use(&self, player: EntityId) -> bool {
+        self.standing.contains(&player) && self.menu_free != Some(player)
+    }
+
     /// Whether the acting player's inventory here misses its open menu, which its event's site
     /// holds: its cursor and slots cannot be read.
     pub fn menu_out(&self) -> bool {
         self.acting.as_deref().is_some_and(|a| a.menu_out)
+    }
+
+    /// Whether this is the empty set a level has while a step holds its entities
+    /// ([`crate::level::Level::lend_entities`]): only a level's own set has its plugin hooks.
+    pub fn stand_in(&self) -> bool {
+        self.hooks.0.is_none()
     }
 
     /// The inventory of the acting player `player`, where it is here with its living data.

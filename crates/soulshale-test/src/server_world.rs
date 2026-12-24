@@ -717,7 +717,8 @@ impl ServerWorld {
             .find(|(n, _)| n == name)
             .map(|(_, tx)| tx)
             .ok_or("no packet queue")?;
-        match tx.offer(Inbound { seq: 0, packet }) {
+        let seq = soulshale_platform::time::monotonic_nanos();
+        match tx.offer(Inbound { seq, packet }) {
             Offer::Queued => {}
             Offer::Closed => return Err(format!("packet queue of `{name}` closed")),
             Offer::Full(inbound) => {

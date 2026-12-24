@@ -730,9 +730,14 @@ pub fn hurt(
         e.set_flags(EntityFlags::HURT_MARKED, true);
     }
     damage_game_event(ents, cx, id, source.cause);
+    // `MinecartTNT.destroy` of a fast or ignited one primes it.
+    let speed = ents.store.get(id).map(|e| horizontal_sqr(e.velocity()));
+    let primes = kind == MinecartKind::Tnt
+        && destroy
+        && (source_destroys || speed.is_some_and(|s| s >= f64::from(0.01_f32)));
     // Bukkit's `VehicleDestroyEvent`: cancelled, it stays with the most damage that does not
     // break it at once.
-    if (destroy || creative) && !hooks::destroy(ents, env, id, &source, amount) {
+    if (destroy || creative) && !hooks::destroy(ents, env, id, &source, amount, !primes) {
         if let Some(m) = ents.minecart_mut(id) {
             m.damage = 40.0;
         }

@@ -146,6 +146,7 @@ impl Server {
         log::debug!("Server empty: releasing memory");
         self.global.world.templates.trim();
         self.global.systems.game.release_advancements();
+        soulshale_datapack::files::release_index();
         self.compute.release_memory();
         let keep_generators = self.budget.keeps_rebuildable();
         for id in self.loaded_worlds() {

@@ -207,19 +207,25 @@ impl Populating {
         }
         // `Chunk::set_block` leaves unchanged blocks alone.
         for (target, (_, after)) in targets.iter_mut().zip(&chunks) {
-            let mut changed = false;
+            let mut changed = Vec::new();
             for (y, layer) in (min_y..).zip(after.chunks(256)) {
                 for (z, row) in (0u32..).zip(layer.chunks(16)) {
                     for (x, &state) in (0u32..).zip(row) {
                         if let Ok(id) = u16::try_from(state)
                             && BlockState(id).is_valid()
                         {
-                            changed |= target.chunk.set_block(x, y, z, id).is_some();
+                            let section = usize::try_from((y - min_y) >> 4).unwrap_or(0);
+                            if target.chunk.set_block(x, y, z, id).is_some()
+                                && changed.last() != Some(&section)
+                            {
+                                changed.push(section);
+                            }
                         }
                     }
                 }
             }
-            if changed {
+            if !changed.is_empty() {
+                super::chunk_generator::population::add_missing_tiles(target, changed);
                 target.note_plugin_blocks();
             }
         }

@@ -133,12 +133,8 @@ impl WorldAction {
             WorldAction::DestroyBlockBy(pos, drop, id) => {
                 level.destroy_block(pos, drop, Some(id));
             }
-            WorldAction::DragonWalls {
-                dragon,
-                ref blocks,
-                effect,
-            } => {
-                crate::mob::boss::dragon::walls::break_walls(level, dragon, blocks.clone(), effect);
+            WorldAction::DragonWalls(dragon, ref parts) => {
+                crate::mob::boss::dragon::walls::break_walls(level, dragon, parts);
             }
             WorldAction::PiglinAnger(player) => {
                 level.output().piglin_anger.push((player, true));
@@ -163,8 +159,8 @@ impl WorldAction {
                     crate::block::technical::command_block::Owner::Minecart(id),
                 );
             }
-            WorldAction::BurningInCauldron(pos) => {
-                crate::block::cauldron::burning_inside(level, pos);
+            WorldAction::BurningInCauldron(pos, id) => {
+                crate::block::cauldron::burning_inside(level, pos, id);
             }
             WorldAction::RingBell(pos, entity) => {
                 crate::block::bell::attempt_to_ring(level, entity, pos, None);

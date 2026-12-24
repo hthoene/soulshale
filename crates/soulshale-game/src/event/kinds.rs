@@ -528,7 +528,7 @@ event_kinds! {
     ItemCrafted = 0x62A,
     /// Since 1.65. A furnace or grindstone is about to drop experience.
     BlockExp = 0x62B,
-    /// A chunk was loaded.
+    /// A chunk was loaded; its entities are in the world unless a step holds them out of it.
     ChunkLoad = 0x701,
     /// A chunk is about to be unloaded.
     ChunkUnload = 0x702,
@@ -586,6 +586,8 @@ event_kinds! {
     RaidFinish = 0x803,
     /// Since 1.7. A raid stopped.
     RaidStop = 0x804,
+    /// Since 1.74. A command or a plugin is about to switch the whitelist (`value`: on).
+    WhitelistToggle = 0xA0F,
     /// Since 1.30. A player edits or signs a book; cancellable.
     PlayerEditBook = 0x139,
     /// Since 1.30. A player harvests a block without breaking it (sweet berries, glow

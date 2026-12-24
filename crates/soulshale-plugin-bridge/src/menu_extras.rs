@@ -11,6 +11,7 @@ use soulshale_gamedata::trading::MerchantOffers;
 use soulshale_nbt::Tag;
 use soulshale_plugin_host::api::{Error, Result, keys};
 
+use super::inventories::no_menu;
 use super::{PluginWorld, ReadWorld};
 
 /// The longest offers text of a plugin merchant in bytes.
@@ -18,26 +19,22 @@ const MAX_OFFERS_TEXT: usize = 1 << 20;
 /// The most offers of a plugin merchant.
 const MAX_OFFERS: usize = 1024;
 
-fn player(w: &impl ReadWorld, uuid: Uuid) -> Result<soulshale_world::entity::EntityId> {
-    w.entities()?
-        .player_by_uuid(uuid.to_u128())
-        .ok_or_else(|| Error::not_found("no such player in this world"))
-}
-
 /// The recipe of the result of the player's open crafting table, smithing table or stonecutter.
 pub(super) fn menu_recipe(w: &impl ReadWorld, uuid: Uuid) -> Result<Key> {
-    let id = player(w, uuid)?;
-    let recipe = menu::menu_recipe(w.level()?, w.entities()?, id)
-        .ok_or_else(|| Error::not_found("the open menu shows no recipe's result"))?;
+    let recipe = w
+        .open_menu(uuid.to_u128())
+        .and_then(|menu| menu::menu_recipe(w.level().ok()?, menu))
+        .ok_or_else(|| no_menu(w, uuid, "the open menu shows no recipe's result"))?;
     keys::intern(&recipe)
 }
 
 /// The player's open merchant menu.
 pub(super) fn merchant(w: &impl ReadWorld, uuid: Uuid) -> Result<MerchantMenuInfo> {
-    let id = player(w, uuid)?;
     let entities = w.entities()?;
-    let (entity, selected) = menu::merchant_menu(entities, id)
-        .ok_or_else(|| Error::not_found("the player has no open merchant menu"))?;
+    let (entity, selected) = w
+        .open_menu(uuid.to_u128())
+        .and_then(menu::merchant_menu)
+        .ok_or_else(|| no_menu(w, uuid, "the player has no open merchant menu"))?;
     let entity = entity
         .and_then(|e| entities.store.get(e))
         .map_or(0, |e| e.uuid());
@@ -50,15 +47,16 @@ pub(super) fn merchant(w: &impl ReadWorld, uuid: Uuid) -> Result<MerchantMenuInf
 
 /// The offers of the player's open plugin merchant as an SNBT list.
 pub(super) fn menu_offers(w: &impl ReadWorld, uuid: Uuid) -> Result<String> {
-    let id = player(w, uuid)?;
-    let offers = menu::own_offers(w.entities()?, id)
-        .ok_or_else(|| Error::not_found("the player has no open plugin merchant"))?;
-    Ok(offers_text(&offers))
+    let offers = w
+        .open_menu(uuid.to_u128())
+        .and_then(|menu| menu.merchant.own.as_deref())
+        .ok_or_else(|| no_menu(w, uuid, "the player has no open plugin merchant"))?;
+    Ok(offers_text(offers))
 }
 
 pub(super) fn lent_offers(menu: &dyn LentMenu) -> Result<&MerchantOffers> {
     menu.own_offers()
-        .ok_or_else(|| Error::not_found("the player has no open plugin merchant"))
+        .ok_or_else(|| Error::has_none("the player has no open plugin merchant"))
 }
 
 pub(super) fn offers_text(offers: &MerchantOffers) -> String {
@@ -83,10 +81,7 @@ pub(super) fn open_bound(
     if menu_type != names::block::ENDER_CHEST && level.loaded_block(at).is_none() {
         return Err(Error::invalid("the menu's block is not loaded"));
     }
-    let id = level
-        .entities
-        .player_by_uuid(uuid)
-        .ok_or_else(|| Error::not_found("no such player in this world"))?;
+    let id = super::inventories::viewer(&level.entities, uuid)?;
     let container = menu::open_bound(level, id, menu_type, title, at, 0)
         .ok_or_else(|| Error::not_found("the menu did not open"))?;
     u32::try_from(container).map_err(|_| Error::invalid("no container id"))
@@ -117,10 +112,7 @@ pub(super) fn open_merchant(
         parsed.0.push(offer);
     }
     let level = w.0.level_mut();
-    let id = level
-        .entities
-        .player_by_uuid(uuid)
-        .ok_or_else(|| Error::not_found("no such player in this world"))?;
+    let id = super::inventories::viewer(&level.entities, uuid)?;
     let container = menu::open_merchant(level, id, title, parsed)
         .ok_or_else(|| Error::not_found("the player cannot open a menu now"))?;
     u32::try_from(container).map_err(|_| Error::invalid("no container id"))

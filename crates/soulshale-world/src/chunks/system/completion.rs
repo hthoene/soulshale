@@ -123,6 +123,7 @@ impl ChunkSystem {
             return;
         }
         let codec = Arc::clone(&self.slots.codec);
+        let store = Arc::clone(&self.slots.store);
         // Their stored heightmaps may be wrong ([`ChunkGenerator::plugins_write_blocks`]).
         let prime = self.slots.generator.plugins_write_blocks();
         let tx = self.done_tx.clone();
@@ -167,6 +168,12 @@ impl ChunkSystem {
                             .transpose()
                     })
                 });
+                // Entities without terrain: the terrain was deleted, or lost and must not be
+                // replaced.
+                let chunk = match (chunk, &entities) {
+                    (Ok(None), Ok(Some(_))) => store.confirm_missing(pos).map(|()| None),
+                    (chunk, _) => chunk,
+                };
                 let poi = load_result(poi).and_then(|record| {
                     guard::decode(pos, || {
                         record
@@ -203,17 +210,10 @@ impl ChunkSystem {
             Ok(value) => value.unwrap_or_default(),
             Err(e) => return self.refuse(pos, "POI", &e, port),
         };
-        if result.is_none() && (entities.is_some() || poi.value.is_some()) {
-            return self.refuse(
-                pos,
-                "terrain",
-                &io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "missing terrain with stored entities or POI",
-                ),
-                port,
-            );
-        }
+        // Without terrain the chunk is generated and keeps its stored entities and POI, like
+        // Vanilla: the entities generation adds join them, and the POI are checked against the
+        // blocks when the chunk goes live. Vanilla writes POI alone for chunks at the edge of its
+        // generation whose terrain it never saves (a bee nest on a neighbour's tree).
         let upgraded = result.as_ref().is_some_and(|chunk| chunk.upgraded);
         let mut chunk =
             result.map_or_else(|| self.slots.generator.new_chunk(pos), |chunk| *chunk.value);

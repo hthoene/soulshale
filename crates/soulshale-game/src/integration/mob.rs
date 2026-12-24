@@ -31,7 +31,7 @@ use crate::state::survival::combat::AttackerName;
 use crate::state::vehicle::BoatData;
 use crate::state::{Entities, Level, MobData, PlayerData};
 use soulshale_base::random::{LegacyRandom, RandomSource};
-use soulshale_base::{Aabb, BlockPos, Vec3};
+use soulshale_base::{Aabb, BlockPos, ChunkPos, Vec3};
 use soulshale_data::block::BlockState;
 use soulshale_data::entity::EntityTypeId;
 use soulshale_data::fluid::FluidState;
@@ -191,7 +191,16 @@ impl MobAnimal for Game {
         try_move_down: bool,
         op: bool,
     ) -> Option<EntityId> {
-        crate::mob::animal::spawn_entity_from_item(level, ty, stack, pos, reason, try_move_down, op)
+        crate::mob::animal::spawn_entity_from_item(
+            level,
+            ty,
+            stack,
+            pos,
+            reason,
+            try_move_down,
+            op,
+            0,
+        )
     }
     #[inline(always)]
     fn spawn_from_item(
@@ -211,6 +220,7 @@ impl MobAnimal for Game {
             reason,
             try_move_down,
             moved_up,
+            0,
         )
     }
 }
@@ -721,8 +731,8 @@ impl MobShear for Game {
 
 impl MobUndead for Game {
     #[inline(always)]
-    fn dispense_ignite(level: &mut Level, pos: BlockPos) -> bool {
-        crate::mob::fam::undead::cubes::dispense_ignite(level, pos)
+    fn dispense_ignite(level: &mut Level, pos: BlockPos, dispenser: BlockPos) -> bool {
+        crate::mob::fam::undead::cubes::dispense_ignite(level, pos, dispenser)
     }
     #[inline(always)]
     fn dispense_swallow(level: &mut Level, pos: BlockPos, stack: &mut ItemStack) -> bool {
@@ -896,5 +906,9 @@ impl Spawn for Game {
     #[inline(always)]
     fn is_valid_spawn(level: &Level, state: BlockState, type_id: EntityTypeId) -> bool {
         crate::mob::spawn::is_valid_spawn(level, state, type_id)
+    }
+    #[inline(always)]
+    fn spawn_generation_animals_of(level: &mut Level, chunk: ChunkPos) {
+        crate::mob::spawn::spawn_generation_animals_of(level, chunk);
     }
 }

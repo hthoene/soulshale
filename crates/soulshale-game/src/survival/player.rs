@@ -98,7 +98,9 @@ pub use hurt::{
     kill_credit_name, wants_attackers,
 };
 mod death;
-use death::{DeathDrops, combat_packets, die_drops, die_end, die_start, revive};
+use death::{
+    DeathDrops, combat_packets, die_drops, die_end, die_start, place, revive, take_back_moves,
+};
 mod tick;
 pub use tick::{
     TickResult, base_tick_after_portal, do_tick_ai, do_tick_base, do_tick_end, main_hand_changed,
@@ -396,6 +398,7 @@ impl Env<'_> {
             display_name: self.display_name,
             entity_team: self.entity_team,
             ahead: self.ahead,
+            packet_at: self.packet_at,
         }
     }
 }
@@ -547,20 +550,24 @@ impl Survival {
             s.sleep_timer = 0;
         }
         s.shoulders = super::shoulder::Shoulders::load(data);
-        if let Some(Tag::Byte(keep)) = data.get(KEEP_INVENTORY_TAG) {
-            s.keep_inventory_override = Some(*keep != 0);
-        }
-        s.death_levels = match data.get(DEATH_LEVELS_TAG) {
-            Some(Tag::IntArray(v)) => match v[..] {
-                [level, total, points] => LevelFate::Reset {
-                    level,
-                    total,
-                    points,
+        // The choices of a death count until its respawn: files of earlier versions kept them for
+        // players who live again.
+        if s.health <= 0.0 {
+            if let Some(Tag::Byte(keep)) = data.get(KEEP_INVENTORY_TAG) {
+                s.keep_inventory_override = Some(*keep != 0);
+            }
+            s.death_levels = match data.get(DEATH_LEVELS_TAG) {
+                Some(Tag::IntArray(v)) => match v[..] {
+                    [level, total, points] => LevelFate::Reset {
+                        level,
+                        total,
+                        points,
+                    },
+                    _ => LevelFate::Keep,
                 },
-                _ => LevelFate::Keep,
-            },
-            _ => LevelFate::WithInventory,
-        };
+                _ => LevelFate::WithInventory,
+            };
+        }
         s.invulnerable = data.get_bool_or("Invulnerable", false);
         s.silent = data.get_bool_or("Silent", false);
         s
@@ -644,6 +651,10 @@ impl Survival {
             }
         }
         out.insert("attributes", self.attributes.to_list());
+        self.effects.save_modifiers(out, |a| {
+            let own = self.effects.modifiers.base(a);
+            Some(own.unwrap_or_else(|| a.base_of(soulshale_data::entity::ids::PLAYER)))
+        });
         self.portal.save(out);
         self.tracking.save(out);
         self.food.save(out);
@@ -702,9 +713,10 @@ impl Survival {
 
     /// `restoreFrom` for a respawn after death: health, food and air start over; experience,
     /// score and the death location survive only as Vanilla keeps them.
-    /// `keep_inventory` is the game rule or a spectator dying.
+    /// `keep_inventory` is the game rule or a spectator dying. With `keep_modifiers` the player
+    /// keeps its attribute modifiers, as on Paper, whose dead player goes on as the same one.
     #[must_use]
-    pub fn respawned(&self, keep_inventory: bool) -> Survival {
+    pub fn respawned(&self, keep_inventory: bool, keep_modifiers: bool) -> Survival {
         // `restoreFrom`: the portal state and the credits carry over.
         let mut s = Survival {
             last_death: self.last_death.clone(),
@@ -746,15 +758,26 @@ impl Survival {
             }
         }
         s.xp.seed = self.xp.seed;
-        // `assignBaseValues`: the base values carry over, the permanent modifiers do not.
         s.attributes = self.attributes.clone();
-        for a in &mut s.attributes.0 {
-            a.modifiers.clear();
+        if keep_modifiers {
+            let mut effects = self.effects.clone();
+            effects.take_all();
+            s.effects.modifiers = effects.modifiers;
+            // The new client player has none of them yet.
+            let kept: Vec<_> = s.effects.modifiers.iter().map(|m| m.attribute).collect();
+            for a in kept {
+                s.effects.modifiers.touch(a);
+            }
+        } else {
+            // `assignBaseValues`: the base values carry over, the permanent modifiers do not.
+            for a in &mut s.attributes.0 {
+                a.modifiers.clear();
+            }
+            for (a, v) in self.effects.modifiers.bases() {
+                s.effects.modifiers.set_base(a, v);
+            }
+            s.effects.modifiers.take_dirty();
         }
-        for (a, v) in self.effects.modifiers.bases() {
-            s.effects.modifiers.set_base(a, v);
-        }
-        s.effects.modifiers.take_dirty();
         s.health = s.max_health();
         s
     }

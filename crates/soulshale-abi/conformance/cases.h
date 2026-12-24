@@ -219,6 +219,14 @@ static SoulStatus conf_cb_GeneratorPopulateFn(void *instance, SoulItems_GenChunk
     conf_callback(NULL, "GeneratorPopulateFn");
     return SOUL_STATUS_OK;
 }
+static SoulStatus conf_cb_GeneratorPopulatesFn(void *instance, int32_t chunk_x, int32_t chunk_z, uint32_t *out) {
+    (void)instance;
+    (void)chunk_x;
+    (void)chunk_z;
+    (void)out;
+    conf_callback(NULL, "GeneratorPopulatesFn");
+    return SOUL_STATUS_OK;
+}
 static SoulStatus conf_cb_GeneratorSpawnFn(void *instance, SoulBlockPos *out) {
     (void)instance;
     (void)out;
@@ -993,6 +1001,7 @@ static void conf_fill_GeneratorSpec(ConfCall *c, SoulGeneratorSpec *r) {
     r->spawn = conf_cb_GeneratorSpawnFn;
     r->feature_factors = conf_cb_GeneratorFeatureFactorsFn;
     r->carvers = conf_cb_GeneratorCarversFn;
+    r->populates = conf_cb_GeneratorPopulatesFn;
 }
 static void conf_fill_GoalSpec(ConfCall *c, SoulGoalSpec *r) {
     memset(r, 0, sizeof *r);
@@ -1146,6 +1155,7 @@ static void conf_fill_MenuSpec(ConfCall *c, SoulMenuSpec *r) {
     r->bound = conf_bool(c);
     r->block = conf_pos(c);
     r->offers = conf_str(c);
+    r->placeless = conf_bool(c);
 }
 static void conf_fill_MenuTarget(ConfCall *c, SoulMenuTarget *r) {
     memset(r, 0, sizeof *r);
@@ -3394,6 +3404,31 @@ static SoulStatus conf_call_Server_resources(ConfCall *c, const void *table) {
     return conf_done(c, t->resources(c->plugin, out));
 }
 
+static SoulStatus conf_call_Server_set_setting(ConfCall *c, const void *table) {
+    const SoulServer *t = (const SoulServer *)table;
+    uint32_t a1;
+    a1 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    int32_t a2;
+    a2 = (int32_t)conf_int(c, sizeof(int32_t));
+    return conf_done(c, t->set_setting(c->plugin, a1, a2));
+}
+
+static SoulStatus conf_call_Server_access_write(ConfCall *c, const void *table) {
+    const SoulServer *t = (const SoulServer *)table;
+    const SoulAccessEntry *a1;
+    { SoulAccessEntry *p1 = (SoulAccessEntry *)conf_alloc(c, sizeof *p1);
+    conf_fill_AccessEntry(c, &(*p1));
+    a1 = p1; }
+    SoulBool a2;
+    a2 = conf_bool(c);
+    return conf_done(c, t->access_write(c->plugin, a1, a2));
+}
+
+static SoulStatus conf_call_Server_reload_whitelist(ConfCall *c, const void *table) {
+    const SoulServer *t = (const SoulServer *)table;
+    return conf_done(c, t->reload_whitelist(c->plugin));
+}
+
 static SoulStatus conf_call_Entities_location(ConfCall *c, const void *table) {
     const SoulEntities *t = (const SoulEntities *)table;
     SoulUuid a1;
@@ -4075,6 +4110,56 @@ static SoulStatus conf_call_Entities_by_network_id(ConfCall *c, const void *tabl
     return conf_done(c, t->by_network_id(conf_ctx(c), a1, a2, out));
 }
 
+static SoulStatus conf_call_Entities_add_transient_modifier(ConfCall *c, const void *table) {
+    const SoulEntities *t = (const SoulEntities *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    SoulKey a2;
+    a2 = conf_key(c);
+    const SoulAttributeModifier *a3;
+    { SoulAttributeModifier *p5 = (SoulAttributeModifier *)conf_alloc(c, sizeof *p5);
+    conf_fill_AttributeModifier(c, &(*p5));
+    a3 = p5; }
+    return conf_done(c, t->add_transient_modifier(conf_ctx(c), a1, a2, a3));
+}
+
+static SoulStatus conf_call_Entities_prepared_modifiers(ConfCall *c, const void *table) {
+    const SoulEntities *t = (const SoulEntities *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    SoulKey a2;
+    a2 = conf_key(c);
+    SoulListSink_AttributeModifier sink = {(uint32_t)sizeof sink, c, conf_push_AttributeModifier};
+    const SoulListSink_AttributeModifier *out = &sink;
+    return conf_done(c, t->prepared_modifiers(c->plugin, a1, a2, out));
+}
+
+static SoulStatus conf_call_Entities_add_prepared_modifier(ConfCall *c, const void *table) {
+    const SoulEntities *t = (const SoulEntities *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    SoulKey a2;
+    a2 = conf_key(c);
+    const SoulAttributeModifier *a3;
+    { SoulAttributeModifier *p5 = (SoulAttributeModifier *)conf_alloc(c, sizeof *p5);
+    conf_fill_AttributeModifier(c, &(*p5));
+    a3 = p5; }
+    SoulBool a4;
+    a4 = conf_bool(c);
+    return conf_done(c, t->add_prepared_modifier(c->plugin, a1, a2, a3, a4));
+}
+
+static SoulStatus conf_call_Entities_remove_prepared_modifier(ConfCall *c, const void *table) {
+    const SoulEntities *t = (const SoulEntities *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    SoulKey a2;
+    a2 = conf_key(c);
+    SoulStr a3;
+    a3 = conf_str(c);
+    return conf_done(c, t->remove_prepared_modifier(c->plugin, a1, a2, a3));
+}
+
 static SoulStatus conf_call_Ai_target(ConfCall *c, const void *table) {
     const SoulAi *t = (const SoulAi *)table;
     SoulUuid a1;
@@ -4269,6 +4354,24 @@ static SoulStatus conf_call_Ai_look_at(ConfCall *c, const void *table) {
     float a4;
     a4 = (float)conf_float(c);
     return conf_done(c, t->look_at(conf_ctx(c), a1, a2, a3, a4));
+}
+
+static SoulStatus conf_call_Ai_remove_vanilla_goal(ConfCall *c, const void *table) {
+    const SoulAi *t = (const SoulAi *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    SoulKey a2;
+    a2 = conf_key(c);
+    return conf_done(c, t->remove_vanilla_goal(conf_ctx(c), a1, a2));
+}
+
+static SoulStatus conf_call_Ai_prepared_goals(ConfCall *c, const void *table) {
+    const SoulAi *t = (const SoulAi *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    SoulListSink_GoalInfo sink = {(uint32_t)sizeof sink, c, conf_push_GoalInfo};
+    const SoulListSink_GoalInfo *out = &sink;
+    return conf_done(c, t->prepared_goals(c->plugin, a1, out));
 }
 
 static SoulStatus conf_call_Worlds_list(ConfCall *c, const void *table) {
@@ -6499,6 +6602,20 @@ static SoulStatus conf_call_Inventories_set_container_max_stack(ConfCall *c, con
     uint32_t a2;
     a2 = (uint32_t)conf_uint(c, sizeof(uint32_t));
     return conf_done(c, t->set_container_max_stack(c->plugin, a1, a2));
+}
+
+static SoulStatus conf_call_Inventories_give_outcome(ConfCall *c, const void *table) {
+    const SoulInventories *t = (const SoulInventories *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    SoulItems_ItemStack a2;
+    { SoulItemStack *e3 = (SoulItemStack *)conf_alloc(c, 1 * sizeof *e3);
+    e3[0] = conf_stack(c);
+    a2.ptr = e3; a2.len = conf_count(c, 1); }
+    struct { uint32_t v; uint8_t canary[CONF_CANARY]; } o;
+    uint32_t *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->give_outcome(conf_ctx(c), a1, a2, out));
 }
 
 static SoulStatus conf_call_MenuTargets_identity(ConfCall *c, const void *table) {
@@ -9043,6 +9160,9 @@ static const ConfFunction conf_functions[] = {
     {7, "version", offsetof(SoulServer, version), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Server_version},
     {7, "motd", offsetof(SoulServer, motd), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_OUT, conf_call_Server_motd},
     {7, "resources", offsetof(SoulServer, resources), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_resources},
+    {7, "set_setting", offsetof(SoulServer, set_setting), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_set_setting},
+    {7, "access_write", offsetof(SoulServer, access_write), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_access_write},
+    {7, "reload_whitelist", offsetof(SoulServer, reload_whitelist), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_reload_whitelist},
     {8, "location", offsetof(SoulEntities, location), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_location},
     {8, "kind", offsetof(SoulEntities, kind), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_kind},
     {8, "teleport", offsetof(SoulEntities, teleport), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Entities_teleport},
@@ -9103,6 +9223,10 @@ static const ConfFunction conf_functions[] = {
     {8, "spawn_list", offsetof(SoulEntities, spawn_list), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_LIST_OUT | CONF_F_SUBJECT_WORLD, conf_call_Entities_spawn_list},
     {8, "remove_list", offsetof(SoulEntities, remove_list), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Entities_remove_list},
     {8, "by_network_id", offsetof(SoulEntities, by_network_id), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Entities_by_network_id},
+    {8, "add_transient_modifier", offsetof(SoulEntities, add_transient_modifier), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Entities_add_transient_modifier},
+    {8, "prepared_modifiers", offsetof(SoulEntities, prepared_modifiers), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Entities_prepared_modifiers},
+    {8, "add_prepared_modifier", offsetof(SoulEntities, add_prepared_modifier), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Entities_add_prepared_modifier},
+    {8, "remove_prepared_modifier", offsetof(SoulEntities, remove_prepared_modifier), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Entities_remove_prepared_modifier},
     {9, "target", offsetof(SoulAi, target), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Ai_target},
     {9, "set_target", offsetof(SoulAi, set_target), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Ai_set_target},
     {9, "navigate", offsetof(SoulAi, navigate), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Ai_navigate},
@@ -9121,6 +9245,8 @@ static const ConfFunction conf_functions[] = {
     {9, "nav_flags", offsetof(SoulAi, nav_flags), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Ai_nav_flags},
     {9, "set_nav_flags", offsetof(SoulAi, set_nav_flags), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Ai_set_nav_flags},
     {9, "look_at", offsetof(SoulAi, look_at), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Ai_look_at},
+    {9, "remove_vanilla_goal", offsetof(SoulAi, remove_vanilla_goal), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Ai_remove_vanilla_goal},
+    {9, "prepared_goals", offsetof(SoulAi, prepared_goals), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Ai_prepared_goals},
     {10, "list", offsetof(SoulWorlds, list), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Worlds_list},
     {10, "info", offsetof(SoulWorlds, info), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_WORLD_IN | CONF_F_LIST_OUT, conf_call_Worlds_info},
     {10, "find", offsetof(SoulWorlds, find), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Worlds_find},
@@ -9311,6 +9437,7 @@ static const ConfFunction conf_functions[] = {
     {14, "rolled_slot_contents", offsetof(SoulInventories, rolled_slot_contents), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Inventories_rolled_slot_contents},
     {14, "roll_loot", offsetof(SoulInventories, roll_loot), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Inventories_roll_loot},
     {14, "set_container_max_stack", offsetof(SoulInventories, set_container_max_stack), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Inventories_set_container_max_stack},
+    {14, "give_outcome", offsetof(SoulInventories, give_outcome), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Inventories_give_outcome},
     {15, "identity", offsetof(SoulMenuTargets, identity), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_MenuTargets_identity},
     {15, "open_target", offsetof(SoulMenuTargets, open_target), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_STR_IN, conf_call_MenuTargets_open_target},
     {15, "close_target", offsetof(SoulMenuTargets, close_target), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_MenuTargets_close_target},

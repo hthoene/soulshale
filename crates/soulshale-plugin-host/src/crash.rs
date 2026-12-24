@@ -135,6 +135,11 @@ pub(crate) fn in_plugin_call() -> bool {
     ENTERED.with_borrow(|tags| !tags.is_empty())
 }
 
+/// Whether this thread runs a call into the plugin of `tag` right now.
+pub(crate) fn inside(tag: &'static Tag) -> bool {
+    ENTERED.with_borrow(|tags| tags.contains(&ptr::from_ref(tag).addr()))
+}
+
 /// Why a call into a plugin was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Refused {

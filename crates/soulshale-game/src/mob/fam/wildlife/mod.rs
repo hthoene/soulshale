@@ -331,8 +331,14 @@ impl FamilyHooks for Hooks {
         ) || is_fish(kind)
     }
 
+    /// `AbstractFish.removeWhenFarAway`: a named fish stays, but still counts for the mob caps.
+    fn remove_when_far_away_mob(m: &MobData, _dist_sqr: f64) -> bool {
+        Self::remove_when_far_away(m.kind)
+            && !(is_fish(m.kind) && (st(m).from_bucket || m.custom_name.is_some()))
+    }
+
     fn requires_custom_persistence(m: &MobData) -> bool {
-        is_fish(m.kind) && (st(m).from_bucket || m.custom_name.is_some())
+        is_fish(m.kind) && st(m).from_bucket
     }
 
     fn malus(kind: Kind) -> &'static MalusTable {
@@ -887,10 +893,10 @@ impl FamilyHooks for Hooks {
         parent: &MobData,
         partner: &MobData,
         child: &mut MobData,
-        random: &mut LegacyRandom,
+        random: &mut crate::mob::fam::BreedRandom<'_>,
     ) {
         if parent.kind == Kind::Mooshroom {
-            mooshroom::offspring(parent, partner, child, random);
+            mooshroom::offspring(parent, partner, child, random.parent);
         }
     }
 
@@ -1045,7 +1051,6 @@ impl FamilyHooks for Hooks {
         match g {
             Goal::Swim { .. }
             | Goal::DolphinMoveToItem { .. }
-            | Goal::DolphinPlayWithItems { .. }
             | Goal::MoveTowardsTarget { .. }
             | Goal::TurtlePanic { .. }
             | Goal::TurtleStroll { .. }

@@ -273,8 +273,8 @@ decl! {
             /// [`value_tag::VEC3`]; [`value_tag::NONE`] when it is not known. Recorded with
             /// [`prop::SPAWN_REASON`], saved as Paper's `Paper.Origin`; read only.
             ORIGIN = 151,
-            /// Since 1.8. The world of [`prop::ORIGIN`], a [`value_tag::UUID`] (Java's
-            /// `UUID.nameUUIDFromBytes` of its dimension key); nil without an origin. Read only.
+            /// Since 1.8. The world of [`prop::ORIGIN`], a [`value_tag::UUID`]: the world's `uid`
+            /// (`WorldInfo.uid`); nil without an origin. Read only.
             ORIGIN_WORLD = 152,
             /// Since 1.8. Whether the entity moves through blocks without collisions
             /// (`Entity.noPhysics`). Mobs keep a plugin's value (not saved, as on Paper); Vanilla
@@ -685,6 +685,10 @@ decl! {
             /// [`value_tag::UUID`] (nil: none). Setting it, nil too, makes the bullet choose its
             /// direction again as a new one does.
             BULLET_TARGET = 297,
+            /// Since 1.33. Who lit a primed TNT or a sulfur cube with TNT, or who shot or threw a
+            /// projectile (`owner`), a [`value_tag::UUID`]; nil: nobody, or not known. The one it
+            /// names can be gone. Read only.
+            OWNER = 298,
         }
         /// Since 1.13. Why an experience orb was added ([`prop::XP_ORB_REASON`]; Paper's
         /// `ExperienceOrb.SpawnReason`).
@@ -830,7 +834,8 @@ decl! {
             CAN_USE_SLOT = 53,
             /// Since 1.11. A player attacks the entity `target` with the item in its main hand
             /// as when the client attacks (`Player.attack`: strength, critical hits, sweeping,
-            /// knockback, the damage events). Writes true.
+            /// knockback, the damage events). Writes true. In an event in the middle of an action
+            /// of the player (an item that wears, a move) it comes right after the action.
             PLAYER_ATTACK = 54,
             /// Since 1.11. A player's attack strength starts charging anew
             /// (`resetAttackStrengthTicker`). Writes true.
@@ -1140,7 +1145,7 @@ output_by_pointer!(AttributeValue);
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (1, 31), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (1, 33), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.
@@ -1184,7 +1189,8 @@ interface! {
         fn set_attribute_base(ctx: Ctx, entity: Uuid, attribute: Key, base: f64) [write(entity)];
         /// The modifiers of an attribute, its own then those of a player's equipment.
         fn modifiers(ctx: Ctx, entity: Uuid, attribute: Key) -> Each<AttributeModifier> [read(entity)];
-        /// Adds an attribute modifier as `/attribute ... modifier add`.
+        /// Adds an attribute modifier as `/attribute ... modifier add`. It is saved with the
+        /// entity: give one that a plugin sets again each time with `add_transient_modifier`.
         fn add_modifier(ctx: Ctx, entity: Uuid, attribute: Key, modifier: In<AttributeModifier>) [write(entity)];
         /// Removes an attribute modifier by its id.
         fn remove_modifier(ctx: Ctx, entity: Uuid, attribute: Key, id: Str) [write(entity)];
@@ -1352,6 +1358,19 @@ interface! {
         /// Since 1.31. The entity of the world with this network id, the number packets name it
         /// with; [`status::NOT_FOUND`] without one.
         fn by_network_id(ctx: Ctx, world: WorldHandle, id: i32) -> Uuid [read(world)];
+        /// Since 1.32. `add_modifier` for one that is never saved (`addTransientModifier`): it is
+        /// in no saved data and gone once the entity is loaded again (a player who joins again, a
+        /// restart, an unloaded chunk) or a mob moved to another world. `modifiers` lists it and
+        /// `remove_modifier` removes it like any other. [`status::INVALID_ARGUMENT`] when the
+        /// attribute has a modifier with its id, saved or not.
+        fn add_transient_modifier(ctx: Ctx, entity: Uuid, attribute: Key, modifier: In<AttributeModifier>) [write(entity)];
+        /// Since 1.32. `modifiers` of a prepared mob.
+        fn prepared_modifiers(plugin: PluginId, draft: u64, attribute: Key) -> Each<AttributeModifier> [global];
+        /// Since 1.32. `add_modifier` of a prepared mob, or without `saved`
+        /// `add_transient_modifier`.
+        fn add_prepared_modifier(plugin: PluginId, draft: u64, attribute: Key, modifier: In<AttributeModifier>, saved: Bool) [global];
+        /// Since 1.32. `remove_modifier` of a prepared mob.
+        fn remove_prepared_modifier(plugin: PluginId, draft: u64, attribute: Key, id: Str) [global];
     }
 }
 

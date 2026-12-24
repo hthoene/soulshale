@@ -50,7 +50,8 @@ spawn, drops, targets, explosions, taming, breeding, portals, ...), projectiles,
 blocks (break, place, drops, growth, fluids, fire, pistons, signs, dispensers, ...),
 inventories (open, click, drag, close, crafting, anvils, furnaces, hoppers, enchanting,
 brewing), worlds (chunks, saves, weather, time, portals, loading and unloading,
-pregeneration) and the server's operator tools (restarts, backups;
+pregeneration) and the server's operator tools (restarts, backups, since events 1.74 the whitelist
+turned on or off with `event::WhitelistToggle`;
 they can also be used through `soulshale.server` 1.2) and the [voice chat plugin](voice.md)
 (`event::VoiceConnected`, `event::VoiceDisconnected`, `event::VoiceSpeak`, events 1.13; the plugin
 fires them with `events.fire_voice`, 1.33). Events 1.30
@@ -66,6 +67,17 @@ since 1.72 also when the player's operator level changed, see
 [Permissions](plugins-commands.md#permissions)). Without a handler none of them costs more
 than a bit test. The crate
 documentation of `soulshale_plugin::event` lists every kind with its record.
+
+## Pushes, and who lit an explosion
+
+`event::action::Knockback` comes for hits, explosions and the smash of a mace; `cause` tells them
+apart. It carries the push that will be added to the entity's speed: change it, or cancel the event
+and the entity stays where it is. The damage has its own event.
+
+For an explosion (since events 1.75), `other` is what exploded and `holder` is who caused it. To find
+out who lit something that has not exploded yet, read the entity property `OWNER`
+(`soulshale.entities` 1.33): of primed TNT, of a projectile, or of a sulfur cube with lit TNT inside.
+It is nil when nobody did, or when a world with lit TNT in a sulfur cube was loaded again.
 
 ## Clicks: the block or the item
 
@@ -195,7 +207,7 @@ load.on::<event::PlayerChat>().handle(|_, ctx, e| {
 ## Growing trees and bone meal
 
 `event::GrowthBlocks` (events 1.71) fires before a tree, a huge mushroom or fungus, or bone meal
-changes the world. It names every block that would change and the state it would get: logs, leaves,
+changes the world. It names every block that would be set and the state it would get: logs, leaves,
 vines and bee nests, the ground below, the saplings of a 2 × 2 tree, and the grass, flowers, moss or
 corals that bone meal spreads. `keep` takes single blocks out, so a protected region stays as it is
 while the rest of the tree grows; `states` changes what a block becomes:
@@ -221,7 +233,8 @@ fungus it is, for example `minecraft:fancy_oak`:
 | Bone meal grows a tree, a huge mushroom or a huge fungus | yes | `PLAYER`, `DISPENSER` or `PLUGIN` | the tree or huge plant |
 | Bone meal on a sapling that only gets older | yes, one block | as above | empty |
 | Bone meal on grass, moss, nylium, crops, bamboo, vines and all other plants, or in water | yes | as above | empty |
-| Bone meal has no effect, or the tree has no room | no | | |
+| A tree or huge mushroom has no room | yes, only its saplings with the state they have | as above | the tree |
+| Bone meal has no effect | no | | |
 | Bone meal only drops an item (tall flowers, full flower beds) | no | | |
 | Farmer villagers, `place_feature`, `/place`, world generation | no | | |
 | A single plant grows on its own (`BlockGrow`, `BlockSpread`) | no | | |
@@ -230,6 +243,8 @@ fungus it is, for example `minecraft:fancy_oak`:
   there what needs no list. Bone meal on crops, stems, cocoa and pitcher crops then asks `BlockGrow`
   too, and the spread of a plant `BlockSpread`. Nothing has changed yet when `GrowthBlocks` fires, so the world still shows
   the blocks as they are.
+- **Blocks that stay the same** can be in the list, for example the dirt below a tree or the sapling of
+  a tree without room. Compare the state with the block in the world to see what really changes.
 - **Cancelled**, nothing grows, also not in the water next to the block. A player keeps the bone meal,
   a dispenser uses it up, and the plugin function `bone_meal` answers false. A sapling may try again
   later.

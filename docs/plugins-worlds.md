@@ -70,6 +70,9 @@ world's parallel chunk pipeline loads it (with `generate` also generates and lat
 never was, as Vanilla does) after the chunks its players need, and `f` runs once on the chunk's
 owner while the chunk is held loaded (`chunk_state` tells whether it could be loaded).
 
+A chunk that is requested again before the world let it go was never unloaded: its entities are still
+there, and `ChunkLoad` and `EntitiesLoad` do not come again.
+
 ### Keeping a chunk loaded
 
 A chunk that no player is near unloads soon after `request_chunk` called `f`. An edit that reads a
@@ -250,6 +253,7 @@ let plains = names.iter().position(|n| n == "minecraft:plains");
 |---|---|---|
 | Task on the world | at once | `WrongOwner` |
 | Command, or event while its world ticks (read-only) | reads a loaded chunk, else `WrongOwner`: write in a task on the world | `WrongOwner` |
+| `ChunkLoad` event | reads and writes a loaded chunk, else `WrongOwner` | `WrongOwner` |
 | Task of another owner | waits until the world is handed over | `WrongOwner` |
 | The plugin's own thread | no `Ctx` there | runs between the world's ticks, the call waits |
 
@@ -321,6 +325,13 @@ up to date. Without a handler the world does not track them.
 `ctx.entity(uuid)` on the entity's owner: `location`, `kind`, `teleport`, `set_velocity`,
 `remove`, properties, names, passengers, attributes and modifiers, effects, persistent data,
 equipment slots, and SNBT for import and export.
+
+An attribute modifier of `add_modifier` is saved with the entity. For one that your plugin gives anew
+each time, for example at every join, use `add_transient_modifier` (plugin ABI `soulshale.entities`
+1.32): it counts the same and is never saved. It ends when a player leaves, when a mob's chunk unloads
+or a mob moves to another world, and with the server. A death takes both kinds from a player, as in
+Vanilla; with the Open Bukkit Layer installed the player keeps both, as on Paper. A second modifier
+with the same id on the same attribute is refused.
 
 Every property of `entities::prop` has a named, typed method (`health()`, `set_glowing(true)`,
 `set_fire_ticks(100)`): `bool` for flags, `i64` for counts and ticks, `f64` for other numbers,

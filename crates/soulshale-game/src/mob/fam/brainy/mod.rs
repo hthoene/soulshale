@@ -204,9 +204,11 @@ impl NextSeed for LegacyRandom {
 }
 
 /// `Animal.finalizeSpawnChildFromBreeding` without the child: both parents rest, the love
-/// ends and experience drops.
-pub fn finalize_child_from_breeding(t: &mut Tick<'_, '_>, partner: EntityId) {
-    use soulshale_base::random::RandomSource;
+/// ends and experience drops. False when a plugin cancelled it.
+pub fn finalize_child_from_breeding(t: &mut Tick<'_, '_>, partner: EntityId) -> bool {
+    let Some(bred) = crate::mob::animal::egg_breeding(t, partner) else {
+        return false;
+    };
     crate::mob::animal::award_breeding(t.level.game_data(), t.ents, t.id, partner, None);
     for id in [t.id, partner] {
         if let Some(m) = t.ents.mob_mut(id) {
@@ -216,11 +218,8 @@ pub fn finalize_child_from_breeding(t: &mut Tick<'_, '_>, partner: EntityId) {
         }
     }
     entity_event(t, 18);
-    if t.env.rules.bool(crate::rules::Rule::MOB_DROPS) {
-        let xp = t.mob().random.next_int_bounded(7) + 1;
-        let pos = t.pos();
-        crate::mob::combat::award_experience(t.env, pos, xp);
-    }
+    crate::mob::animal::egg_breeding_orb(t, bred);
+    true
 }
 
 /// The family's `spawnChildFromBreeding` overrides (frogs get pregnant, sniffers lay an
@@ -400,7 +399,7 @@ impl FamilyHooks for Hooks {
         match m.kind {
             // `Axolotl.removeWhenFarAway`: wild ones despawn far from players like fish and
             // leave room in the axolotls cap.
-            Kind::Axolotl => !state(m).from_bucket && m.custom_name.is_none(),
+            Kind::Axolotl | Kind::Tadpole => !state(m).from_bucket && m.custom_name.is_none(),
             kind => Self::remove_when_far_away(kind),
         }
     }
@@ -810,12 +809,12 @@ impl FamilyHooks for Hooks {
         parent: &MobData,
         partner: &MobData,
         child: &mut MobData,
-        random: &mut LegacyRandom,
+        random: &mut crate::mob::fam::BreedRandom<'_>,
     ) {
         match parent.kind {
             Kind::Hoglin => child.persistent = true,
-            Kind::Goat => goat::breed_offspring(parent, partner, child, random),
-            Kind::Axolotl => axolotl::breed_offspring(parent, partner, child, random),
+            Kind::Goat => goat::breed_offspring(parent, partner, child, random.level),
+            Kind::Axolotl => axolotl::breed_offspring(parent, partner, child, random.parent),
             _ => {}
         }
     }

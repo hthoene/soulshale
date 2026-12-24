@@ -13,7 +13,7 @@ use crate::actions::{ExperienceOrbActions, Game, MinecartActions, PlayerActions,
 use soulshale_data::names;
 
 use crate::hooks::codes::spawn_reason;
-use soulshale_base::{Vec3, random::RandomSource};
+use soulshale_base::{BlockPos, Vec3, random::RandomSource};
 use soulshale_config::GameMode;
 use soulshale_protocol::SharedPacket;
 use soulshale_protocol::packets::play::clientbound::{EntityEvent, SoundSource};
@@ -177,6 +177,63 @@ pub fn sound_at(
     play_sound(env.out, None, pos, sound, source, 1.0, pitch, seed);
 }
 
+/// `getBreedOffspring(level, partner)` of the animal `parent`: the child, not a baby yet and not
+/// in the world, and the seed it was made with. Every value comes from the random Vanilla takes
+/// it from: the parent's, the partner's, the child's or the level's.
+fn offspring(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut Env<'_>,
+    parent: EntityId,
+    partner: EntityId,
+) -> Option<(MobData, i64)> {
+    let (a, b) = (ents.mob(parent)?, ents.mob(partner)?);
+    let classic = a.kind.family() == super::Family::Classic;
+    let kind = if classic {
+        a.kind
+    } else {
+        super::fam::offspring_kind(a, b)
+    };
+    let seed = crate::seeds::new_entity_seed(env.seeds);
+    let mut child = MobData::new(kind, seed);
+    let mut parent_random = a.random.clone();
+    let mut partner_random = (partner != parent).then(|| b.random.clone());
+    let biome = if kind == Kind::Rabbit {
+        let pos = ents.store.get(parent)?.pos();
+        crate::spawn_data::biome_at(level, BlockPos::containing(pos.x, pos.y, pos.z))
+    } else {
+        None
+    };
+    let mut random = super::fam::BreedRandom {
+        parent: &mut parent_random,
+        partner: partner_random.as_mut(),
+        level: env.random,
+        biome: biome.as_deref(),
+    };
+    match kind {
+        Kind::Cow | Kind::Pig | Kind::Chicken => {
+            let of = if random.parent.next_boolean() { a } else { b };
+            child.variant = of.variant;
+        }
+        Kind::Sheep => {
+            let (ca, cb) = (classic::sheep(a).color, classic::sheep(b).color);
+            classic::sheep_mut(&mut child).color =
+                super::fam::companion::mixed_color(ca, cb, random.level);
+        }
+        _ if classic => {}
+        _ => super::fam::breed_offspring(env.data, a, b, &mut child, &mut random),
+    }
+    if let Some(m) = ents.mob_mut(parent) {
+        m.random = parent_random;
+    }
+    if let Some(r) = partner_random
+        && let Some(m) = ents.mob_mut(partner)
+    {
+        m.random = r;
+    }
+    Some((child, seed))
+}
+
 /// `Animal.spawnChildFromBreeding` and `finalizeSpawnChildFromBreeding`.
 pub fn breed(
     level: &Level,
@@ -189,45 +246,24 @@ pub fn breed(
         return;
     };
     let kind = a.kind;
-    let (va, vb) = (a.variant, b.variant);
-    let (ca, cb) = (classic::sheep(a).color, classic::sheep(b).color);
     let cause = a.love_cause.or(b.love_cause);
     let Some(pos) = ents.store.get(parent).map(|e| e.pos()) else {
         return;
     };
-    let seed = crate::seeds::new_entity_seed(env.seeds);
-    let child_kind = match (ents.mob(parent), ents.mob(partner)) {
-        (Some(a), Some(b)) if kind.family() != super::Family::Classic => {
-            super::fam::offspring_kind(a, b)
+    let Some((mut child, seed)) = offspring(level, ents, env, parent, partner) else {
+        return;
+    };
+    if kind == Kind::Fox {
+        // `FoxBreedGoal.breed`: the kit trusts the players that fed the parents.
+        let mut trusted = [parent, partner].map(|id| {
+            let cause = ents.mob(id).and_then(|m| m.love_cause);
+            cause.filter(|&u| player_by_uuid(ents, Some(u)).is_some())
+        });
+        if trusted[0] == trusted[1] {
+            trusted[1] = None;
         }
-        _ => kind,
-    };
-    let mut child = MobData::new(child_kind, seed);
-    // The horses' and llamas' `getBreedOffspring` draw only from the parent's own random, in
-    // their `breed_offspring`.
-    let horse_like =
-        super::fam::companion::is_horse(kind) || matches!(kind, Kind::Llama | Kind::TraderLlama);
-    let pick = if horse_like {
-        true
-    } else {
-        ents.mob_mut(parent).is_none_or(|m| m.random.next_boolean())
-    };
-    child.variant = if pick { va } else { vb };
-    if kind == Kind::Sheep {
-        classic::sheep_mut(&mut child).color = offspring_color(ca, cb, pick);
-    }
-    if kind.family() != super::Family::Classic
-        && let (Some(a), Some(b)) = (ents.mob(parent), ents.mob(partner))
-    {
-        if horse_like {
-            let mut random = a.random.clone();
-            super::fam::breed_offspring(env.data, a, b, &mut child, &mut random);
-            if let Some(m) = ents.mob_mut(parent) {
-                m.random = random;
-            }
-        } else {
-            let mut random = soulshale_base::random::LegacyRandom::new(env.random.next_long());
-            super::fam::breed_offspring(env.data, a, b, &mut child, &mut random);
+        for uuid in trusted.into_iter().flatten() {
+            super::fam::companion::fox::add_trusted(&mut child, uuid);
         }
     }
     child.age = crate::mob::age_lock::baby_start_age(child.kind);
@@ -246,7 +282,7 @@ pub fn breed(
         let Some(xp) = breed_event(
             &*hooks,
             ents,
-            (uuid, child.kind),
+            Some((uuid, child.kind)),
             parent,
             partner,
             cause.unwrap_or(0),
@@ -301,28 +337,41 @@ pub fn breed(
             child_uuid,
             breeder,
         );
-        ents.with_orb_cause(cause, |ents| {
-            Game::experience_orb_spawn(
-                env.seeds,
-                ents,
-                Some(level),
-                level.network_ids(),
-                pos,
-                Vec3::ZERO,
-                xp,
-            )
-        });
+        breeding_orb(level, ents, env, pos, xp, cause);
     }
 }
 
+/// `addFreshEntity(new ExperienceOrb(level, x, y, z, xp))` of a breeding: one orb of the whole
+/// value, without `award`'s split and merge.
+pub fn breeding_orb(
+    level: &Level,
+    ents: &mut Entities,
+    env: &Env<'_>,
+    pos: Vec3,
+    xp: i32,
+    cause: crate::output::OrbCause,
+) {
+    ents.with_orb_cause(cause, |ents| {
+        Game::experience_orb_spawn(
+            env.seeds,
+            ents,
+            Some(level),
+            level.network_ids(),
+            pos,
+            Vec3::ZERO,
+            xp,
+        )
+    });
+}
+
 /// The plugins' breed event (`crate::hooks::EventKind::EntityBreed`) of `parent` and `partner`
-/// about to make the child `child` (its UUID and kind, not added yet) for the player
+/// about to make the child `child` (its UUID and kind, not added yet; none for an egg) for the player
 /// `breeder` (its UUID or 0): `None` when a plugin cancelled it, else the experience
 /// (`experience` or a handler's).
 pub fn breed_event(
     hooks: &dyn crate::hooks::GameHooks,
     ents: &Entities,
-    child: (u128, Kind),
+    child: Option<(u128, Kind)>,
     parent: EntityId,
     partner: EntityId,
     breeder: u128,
@@ -330,8 +379,8 @@ pub fn breed_event(
 ) -> Option<i32> {
     let uuid_of = |id| ents.store.get(id).map_or(0, |e| e.uuid());
     let mut ev = crate::hooks::Event {
-        entity: child.0,
-        entity_type: child.1.type_id().name().to_owned(),
+        entity: child.map_or(0, |c| c.0),
+        entity_type: child.map_or_else(String::new, |c| c.1.type_id().name().to_owned()),
         other: uuid_of(parent),
         source: uuid_of(partner),
         player: breeder,
@@ -340,6 +389,65 @@ pub fn breed_event(
     };
     hooks.event(crate::hooks::HookWorld::entities(ents), &mut ev);
     (!ev.cancelled).then(|| crate::hooks::experience_value(ev.value))
+}
+
+/// What the breeding of turtles, frogs and sniffers gives, which make an egg instead of a child.
+#[derive(Clone, Copy, Debug)]
+pub struct EggBreeding {
+    /// The experience a plugin's event settled; `None`: draw it.
+    experience: Option<i32>,
+    /// The UUID of the player who bred them, 0 for none.
+    breeder: u128,
+}
+
+/// The plugins' breed event without a child of `t` and `partner` (Paper's
+/// `EntityFertilizeEggEvent`): `None` when cancelled, which ends the love of both.
+pub fn egg_breeding(t: &mut super::Tick<'_, '_>, partner: EntityId) -> Option<EggBreeding> {
+    let breeder = [t.id, partner]
+        .into_iter()
+        .find_map(|id| t.ents.mob(id).and_then(|m| m.love_cause))
+        .unwrap_or(0);
+    let Some(hooks) = t.ents.hooks_for(crate::hooks::EventKind::EntityBreed) else {
+        return Some(EggBreeding {
+            experience: None,
+            breeder,
+        });
+    };
+    let drops = t.env.rules.bool(Rule::MOB_DROPS);
+    let xp = if drops {
+        t.mob().random.next_int_bounded(7) + 1
+    } else {
+        0
+    };
+    let fired = breed_event(&*hooks, t.ents, None, t.id, partner, breeder, xp);
+    if fired.is_none() {
+        for id in [t.id, partner] {
+            if let Some(m) = t.ents.mob_mut(id) {
+                m.in_love = 0;
+                m.love_cause = None;
+            }
+        }
+    }
+    Some(EggBreeding {
+        experience: Some(fired?),
+        breeder,
+    })
+}
+
+/// The orb of [`egg_breeding`] at `t`.
+pub fn egg_breeding_orb(t: &mut super::Tick<'_, '_>, bred: EggBreeding) {
+    let xp = match bred.experience {
+        Some(xp) => xp,
+        None if t.env.rules.bool(Rule::MOB_DROPS) => t.mob().random.next_int_bounded(7) + 1,
+        None => 0,
+    };
+    if xp <= 0 {
+        return;
+    }
+    let (pos, parent) = (t.pos(), t.core().uuid());
+    let reason = crate::hooks::codes::xp_orb_reason::BREED;
+    let cause = crate::output::orb_cause(reason, parent, bred.breeder);
+    breeding_orb(t.level, t.ents, t.env, pos, xp, cause);
 }
 
 /// The player of a UUID in this world (`level.getPlayerByUUID`).
@@ -473,26 +581,6 @@ pub fn players_in(ents: &Entities, aabb: &soulshale_base::Aabb) -> Vec<EntityId>
         .collect()
 }
 
-/// `Sheep.getOffspringColor`: the dye two parent colours craft into, else one of them.
-fn offspring_color(a: u8, b: u8, pick_first: bool) -> u8 {
-    // `DyeColor` ids: 0 white, 1 orange, 2 magenta, 3 light blue, 4 yellow, 5 lime, 6 pink,
-    // 7 gray, 8 light gray, 9 cyan, 10 purple, 11 blue, 12 brown, 13 green, 14 red, 15 black.
-    let (lo, hi) = (a.min(b), a.max(b));
-    let mixed = match (lo, hi) {
-        (0, 15) => Some(7),
-        (0, 7) => Some(8),
-        (0, 14) => Some(6),
-        (0, 11) => Some(3),
-        (0, 13) => Some(5),
-        (4, 14) => Some(1),
-        (10, 6) | (6, 10) => Some(2),
-        (11, 14) => Some(10),
-        (11, 13) => Some(9),
-        _ => None,
-    };
-    mixed.unwrap_or(if pick_first { a } else { b })
-}
-
 /// The inventory index of a hand.
 pub fn hand_index(ents: &Entities, player: EntityId, hand: Hand) -> usize {
     match hand {
@@ -521,7 +609,7 @@ pub fn use_item(ents: &mut Entities, player: EntityId, hand: Hand) {
     }
     let i = hand_index(ents, player, hand);
     if let Some(p) = ents.player_mut(player)
-        && let Some(s) = p.inventory.get_mut(i)
+        && let Some(s) = p.inventory.used_mut(i)
     {
         s.shrink(1);
     }
@@ -571,10 +659,12 @@ fn fill_held_with(
         }
         return;
     }
+    if let Some(s) = p.inventory.used_mut(i) {
+        s.shrink(1);
+    }
     let Some(s) = p.inventory.get_mut(i) else {
         return;
     };
-    s.shrink(1);
     if s.is_empty() {
         *s = filled;
     } else if !p.inventory.add(None, &mut filled, false) {
@@ -731,7 +821,7 @@ fn mob_interact(
         // `SpawnEggItem.spawnOffspringFromSpawnEgg`; without an offspring the interaction
         // goes on to the leads and `mobInteract`.
         let own = ents.mob(target).map(|m| m.kind);
-        if own == Some(egg_kind) && spawn_offspring(level, ents, player, target, hand) {
+        if own == Some(egg_kind) && spawn_offspring(level, ents, env, player, target, hand) {
             interacted(ents, env);
             return Interaction::Success;
         }
@@ -814,7 +904,7 @@ fn own_interact(
                 ents,
                 crate::gameplay_actions::action::CREEPER_IGNITE,
                 target,
-                |a| a.flags(1),
+                |a| a.flags(1).other_of(ents, Some(player)),
             )
             .is_none_or(|f| !f.cancelled && f.flags & 1 != 0);
             let igniter = ents.store.get(player).map_or(0, |e| e.uuid());
@@ -830,7 +920,10 @@ fn own_interact(
                 hurt_held(ents, env, player, hand, 1);
             } else {
                 let i = hand_index(ents, player, hand);
-                if let Some(s) = ents.player_mut(player).and_then(|p| p.inventory.get_mut(i)) {
+                if let Some(s) = ents
+                    .player_mut(player)
+                    .and_then(|p| p.inventory.used_mut(i))
+                {
                     s.shrink(1);
                 }
             }
@@ -956,7 +1049,7 @@ fn use_item_with_remainder(ents: &mut Entities, env: &mut Env<'_>, player: Entit
     let i = hand_index(ents, player, hand);
     let mut extra = None;
     if let Some(p) = ents.player_mut(player)
-        && let Some(s) = p.inventory.get_mut(i)
+        && let Some(s) = p.inventory.used_mut(i)
     {
         let remainder = soulshale_item::consumable::use_remainder(s);
         let before = s.count;
@@ -1014,12 +1107,13 @@ pub fn animal_interact(
     if age == 0 && can_fall_in_love {
         use_player_item(ents, env, player, target, hand, stack);
         // Bukkit's `EntityEnterLoveModeEvent`: cancelled, the food is eaten without love.
-        let ticks = match crate::gameplay_actions::fire(
-            ents,
-            crate::gameplay_actions::action::ENTER_LOVE_MODE,
-            target,
-            |a| a.other_of(ents, Some(player)).value(600),
-        ) {
+        let action = crate::gameplay_actions::action::ENTER_LOVE_MODE;
+        let build = |a: crate::gameplay_actions::Action| a.other_of(ents, Some(player)).value(600);
+        let fired = match env.hook_world.level {
+            Some(level) => crate::gameplay_actions::fire_split(level, ents, action, target, build),
+            None => crate::gameplay_actions::fire(ents, action, target, build),
+        };
+        let ticks = match fired {
             Some(f) if f.cancelled => None,
             Some(f) => Some(i32::try_from(f.value).unwrap_or(600)),
             None => Some(600),
@@ -1299,7 +1393,7 @@ fn equip_on_target(
     // `itemStack.split(1)`: taken from the hand in creative too.
     let i = hand_index(ents, player, hand);
     if let Some(p) = ents.player_mut(player)
-        && let Some(s) = p.inventory.get_mut(i)
+        && let Some(s) = p.inventory.used_mut(i)
     {
         s.shrink(1);
     }
@@ -1314,18 +1408,4 @@ fn equip_on_target(
         env.out.push(update);
     }
     Interaction::Success
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sheep_colours_mix_like_dyes() {
-        // White and black make gray, red and yellow orange; others keep a parent's colour.
-        assert_eq!(offspring_color(0, 15, true), 7);
-        assert_eq!(offspring_color(14, 4, false), 1);
-        assert_eq!(offspring_color(1, 3, true), 1);
-        assert_eq!(offspring_color(1, 3, false), 3);
-    }
 }

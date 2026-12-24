@@ -685,7 +685,7 @@ fn output(
                                 return false;
                             };
                             let infinite = p.game_mode == soulshale_config::GameMode::Creative;
-                            let added = p.inventory.add(None, &mut stack, infinite);
+                            let added = p.inventory.give(&mut stack, infinite);
                             send_inventory(&mut level.entities, id);
                             added
                         };

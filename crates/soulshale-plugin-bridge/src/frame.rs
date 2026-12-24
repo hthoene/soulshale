@@ -42,10 +42,12 @@ pub struct PluginParts {
     /// How many plugins were disabled so far. The worlds drop a disabled plugin's chunk tickets
     /// a moment later: those its next build took meanwhile have a higher number and stay.
     pub plugins_disabled: std::sync::atomic::AtomicU64,
-    /// This tick handles the players' input in the joint input phase: every world is lent to
-    /// the input's plugin callbacks, before the worlds tick in parallel.
-    pub joint_input: std::sync::atomic::AtomicBool,
-    /// A player's chat message, command or plugin message waits for the joint input phase.
+    /// The packets (`soulshale_game::player::input_class`) that can fire an event plugins
+    /// listen to: this tick they are handled in the joint input phase only, with every world
+    /// lent to the plugin callbacks, before the worlds tick in parallel.
+    pub joint_input: std::sync::atomic::AtomicU16,
+    /// A player's input (a chat message, a command, a join, a kick) waits for the joint input
+    /// phase, which the next tick has then.
     pub input_waiting: std::sync::atomic::AtomicBool,
     /// The slots of the loaded worlds (their queued plugin writes), by world id.
     pub worlds: crate::world_slots::WorldSlots,
@@ -73,7 +75,7 @@ impl PluginParts {
             client_views: crate::client_views::ClientViews::default(),
             plugin_chunk_work: std::sync::atomic::AtomicBool::new(false),
             plugins_disabled: std::sync::atomic::AtomicU64::new(0),
-            joint_input: std::sync::atomic::AtomicBool::new(false),
+            joint_input: std::sync::atomic::AtomicU16::new(0),
             input_waiting: std::sync::atomic::AtomicBool::new(false),
             worlds: crate::world_slots::WorldSlots::default(),
             tags,
@@ -138,6 +140,16 @@ pub trait PluginFrame: CommandFrame {
     /// does not run.
     fn queue_global(&self, task: GlobalTask) -> bool;
 
+    /// Breaks a loaded block with a player of `level`, the whole level of `dimension`; whether
+    /// it broke.
+    fn break_as_player(
+        &self,
+        level: &mut Level,
+        dimension: &str,
+        player: u128,
+        pos: soulshale_base::BlockPos,
+    ) -> bool;
+
     // --- The network edge ---
 
     /// The open connections by number, once the network runs.
@@ -182,16 +194,6 @@ pub trait PluginFrame: CommandFrame {
         dir: &Path,
         level_name: &str,
     ) -> Result<u32, soulshale_abi::Status>;
-
-    /// Breaks the loaded block at `pos` of `level`, the world `dimension`, as its player
-    /// `player`; whether it was removed.
-    fn break_as_player(
-        &self,
-        level: &mut Level,
-        dimension: &str,
-        player: u128,
-        pos: soulshale_base::BlockPos,
-    ) -> bool;
 
     /// [`PluginPorts::restore_saved`] on the level of a step, where the world has no point in time
     /// to save: `WouldBlock`, with a joint save requested, unless the player's items are on disk

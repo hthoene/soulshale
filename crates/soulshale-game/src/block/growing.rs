@@ -40,6 +40,9 @@ pub(super) trait Grow: BlockLevel + Sized {
     /// Whether plugins let the block at `pos` become `new` (`BLOCK_GROW`).
     fn may_grow(&mut self, pos: BlockPos, new: BlockState) -> bool;
 
+    /// [`Self::may_grow`] of the fruit `new` beside its `stem`.
+    fn may_fruit(&mut self, stem: BlockPos, pos: BlockPos, new: BlockState) -> bool;
+
     /// [`Self::set_block`] of a block that grows unless a plugin cancels it.
     fn grow(&mut self, pos: BlockPos, new: BlockState, flags: u32) -> bool {
         self.may_grow(pos, new) && self.set_block(pos, new, flags)
@@ -100,6 +103,10 @@ impl Grow for Level {
 
     fn may_grow(&mut self, pos: BlockPos, new: BlockState) -> bool {
         he::allows(self, EventKind::BlockGrow, pos, new)
+    }
+
+    fn may_fruit(&mut self, stem: BlockPos, pos: BlockPos, new: BlockState) -> bool {
+        he::may_fruit(self, stem, pos, new)
     }
 
     fn may_spread(&mut self, source: BlockPos, pos: BlockPos, new: BlockState) -> bool {
@@ -260,14 +267,17 @@ impl Grow for Plan<'_> {
     }
 
     fn set_block(&mut self, pos: BlockPos, state: BlockState, flags: u32) -> bool {
-        if !self.level.in_height(pos.y) || self.block(pos) == state {
+        if !self.level.in_height(pos.y) {
             return false;
         }
+        // Setting the state a block has does nothing, but plugins see it: a tree without room
+        // is its sapling, put back.
+        let changes = self.block(pos) != state;
         if self.now.insert(pos, state).is_none() {
             self.order.push(pos);
         }
         self.steps.push(Step::Block(pos, state, flags));
-        true
+        changes
     }
 
     fn pop_resource(&mut self, pos: BlockPos, stack: ItemStack) {
@@ -280,6 +290,10 @@ impl Grow for Plan<'_> {
 
     fn may_grow(&mut self, pos: BlockPos, new: BlockState) -> bool {
         self.may_change(EventKind::BlockGrow, pos, pos, new)
+    }
+
+    fn may_fruit(&mut self, stem: BlockPos, pos: BlockPos, new: BlockState) -> bool {
+        self.may_change(EventKind::BlockGrow, stem, pos, new)
     }
 
     fn may_spread(&mut self, source: BlockPos, pos: BlockPos, new: BlockState) -> bool {
@@ -425,9 +439,7 @@ pub(super) fn ask<R>(
     let before: Vec<BlockState> = order.iter().map(|&p| level.block(p)).collect();
     let planned: Vec<PlannedBlock> = order
         .iter()
-        .zip(&before)
-        .map(|(&pos, &old)| (PlannedBlock::new(pos, now[&pos]), old))
-        .filter_map(|(block, old)| (block.state != old).then_some(block))
+        .map(|&pos| PlannedBlock::new(pos, now[&pos]))
         .collect();
     let mut fates = FxHashMap::default();
     if !planned.is_empty()
@@ -442,7 +454,7 @@ pub(super) fn ask<R>(
             blocks: planned.clone(),
             ..Event::new(EventKind::GrowthBlocks)
         };
-        hooks.event_level(&mut LentLevel::plugin_data(level), &mut event);
+        hooks.event_level(&mut LentLevel::of(level), &mut event);
         if event.cancelled {
             return None;
         }

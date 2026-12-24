@@ -4,7 +4,9 @@
 use super::*;
 use soulshale_data::names;
 use soulshale_game::advancements;
-use soulshale_world::entity::Rotation;
+
+use super::level_use::{AtPacket, HandsThen, LevelUse};
+use crate::survival::use_site::LevelSite;
 
 /// One attack, interaction, entity item use, spectate or pick of a player
 /// (`handleAttack`, `handleInteract`, `handleUseItem`, ...), as [`WorldMobs::player_actions`]
@@ -20,40 +22,28 @@ pub fn player_entity_action(
     action: EntityAction,
 ) {
     // A queued item use acts on the hands as they were when its packet came.
-    with_held(ents, player, action.held(), |ents| {
-        entity_action(level, ents, env, cx, network_ids, player, action);
+    let (hooks, held) = (env.hooks, action.held());
+    env.packet_at = action.attacked_at();
+    with_held(ents, player, held, (hooks, level), |ents| {
+        player::with_use(ents, env, player, |ents, env| {
+            entity_action(level, ents, env, cx, network_ids, player, action);
+        });
     });
+    env.packet_at = None;
     soulshale_game::mob::run_projectile_spawned(level, ents, env, cx);
 }
 
-/// Runs `f` with the hands of `held` (its hotbar slot selected, later swaps with the
-/// offhand undone): a use queued for the world acts on the stacks the client used, even after
-/// later hotbar changes and hand swaps of the tick. The undone swaps are redone after `f`, on
-/// whatever `f` left in the slots.
+/// Runs `f` with the hands of `held` ([`HandsThen`]).
 fn with_held<R>(
     ents: &mut Entities,
     player: EntityId,
     held: Option<soulshale_game::player::HeldAt>,
+    hooks: (&dyn soulshale_game::hooks::GameHooks, &Level),
     f: impl FnOnce(&mut Entities) -> R,
 ) -> R {
-    let Some(held) = held else {
-        return f(ents);
-    };
-    let selected = |ents: &mut Entities, to: usize| {
-        ents.player_mut(player)
-            .map(|p| std::mem::replace(&mut p.inventory.selected, to))
-    };
-    if let Some(p) = ents.player_mut(player) {
-        held.undo_swaps(&mut p.inventory);
-    }
-    let before = selected(ents, held.slot);
+    let then = HandsThen::enter(ents, player, held);
     let r = f(ents);
-    if let Some(b) = before {
-        selected(ents, b);
-    }
-    if let Some(p) = ents.player_mut(player) {
-        held.redo_swaps(&mut p.inventory);
-    }
+    then.leave(ents, player, hooks);
     r
 }
 
@@ -125,14 +115,9 @@ fn entity_action(
         } => {
             if usable {
                 // Thrown projectiles start where the packet came.
-                as_at_packet(
-                    ents,
-                    player,
-                    (known_movement, pos, rot, on_ground),
-                    |ents| {
-                        player::use_item(level, ents, env, cx, network_ids, player, hand);
-                    },
-                );
+                let at = AtPacket::enter(ents, player, (known_movement, pos, rot, on_ground));
+                player::use_item(level, ents, env, cx, network_ids, player, hand);
+                at.leave(ents, player);
             }
         }
         EntityAction::UseItemOn {
@@ -173,7 +158,7 @@ fn entity_action(
                 soulshale_game::elytra::start_fall_flying(ents, Some(level), player);
             }
         }
-        EntityAction::Stab => {
+        EntityAction::Stab { .. } => {
             if usable {
                 soulshale_game::spear::player_stab(level, ents, env, cx, player);
             }
@@ -196,14 +181,9 @@ fn entity_action(
             ..
         } => {
             // A bow shoots from where the packet came.
-            as_at_packet(
-                ents,
-                player,
-                (known_movement, pos, rot, on_ground),
-                |ents| {
-                    using::release(ents, env, network_ids, player);
-                },
-            );
+            let at = AtPacket::enter(ents, player, (known_movement, pos, rot, on_ground));
+            using::release(&mut using::Lent { ents, env }, network_ids, player);
+            at.leave(ents, player);
         }
         EntityAction::Spectate(network_id) => {
             if let Some(target) = in_reach_bordered(level, ents, player, network_id) {
@@ -272,6 +252,83 @@ fn begin_attack(
 
 type Hit = (mob::PacketAttack, mob::SavedPose);
 
+/// An action that stopped for an event whose handlers get the whole level.
+enum Paused {
+    Hit(Box<Hit>),
+    Interact(Box<Interacting>),
+    Use(Option<Box<LevelUse>>),
+}
+
+/// An interaction of a player with an entity in its reach, up to its event.
+struct Interacting {
+    player: EntityId,
+    target: EntityId,
+    hand: soulshale_protocol::packets::play::serverbound::Hand,
+    sneaking: bool,
+    location: Vec3,
+    event: soulshale_game::hooks::Event,
+}
+
+impl Interacting {
+    /// `action` when it is an interaction whose event a plugin listens to.
+    fn start(
+        level: &Level,
+        ents: &mut Entities,
+        hooks: &dyn soulshale_game::hooks::GameHooks,
+        player: EntityId,
+        action: &EntityAction,
+    ) -> Option<Box<Interacting>> {
+        let EntityAction::Interact {
+            entity,
+            hand,
+            sneaking,
+            location,
+        } = *action
+        else {
+            return None;
+        };
+        if !hooks.wants(soulshale_game::hooks::EventKind::PlayerInteractEntity) {
+            return None;
+        }
+        let target = in_reach_bordered(level, ents, player, entity)?;
+        let event = entity_event(hooks, ents, player, target, Some((hand, location)))?;
+        cut_mark_target(ents, entity);
+        Some(Box::new(Interacting {
+            player,
+            target,
+            hand,
+            sneaking,
+            location,
+            event,
+        }))
+    }
+
+    /// Fires the event with the whole `level`.
+    fn ask(&mut self, level: &mut Level, hooks: &dyn soulshale_game::hooks::GameHooks) {
+        let mut lent = soulshale_game::hooks::LentLevel::with_entities(level);
+        hooks.event_level(&mut lent, &mut self.event);
+    }
+
+    /// The interaction, unless a handler cancelled it or removed one of the two.
+    fn finish(
+        self,
+        level: &Level,
+        ents: &mut Entities,
+        env: &mut soulshale_game::survival::Env<'_>,
+        cx: &mut MobContext,
+    ) {
+        let (player, target) = (self.player, self.target);
+        let here = ents.player(player).is_some() && ents.store.get(target).is_some();
+        if self.event.cancelled || !here {
+            return;
+        }
+        let how = (self.hand, self.sneaking, self.location);
+        player::with_use(ents, env, player, |ents, env| {
+            interact_with(level, ents, env, cx, player, target, how);
+        });
+    }
+}
+
 fn start_attack(
     level: &Level,
     ents: &mut Entities,
@@ -323,6 +380,28 @@ fn interact(
         Some((hand, location)),
     ) {
         return;
+    }
+    let how = (hand, sneaking, location);
+    interact_with(level, ents, env, cx, player, target, how);
+}
+
+/// The interaction itself, after its event.
+fn interact_with(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut soulshale_game::survival::Env<'_>,
+    cx: &mut MobContext,
+    player: EntityId,
+    target: EntityId,
+    (hand, sneaking, location): (
+        soulshale_protocol::packets::play::serverbound::Hand,
+        bool,
+        Vec3,
+    ),
+) {
+    // The interaction uses what the handlers left in the hand.
+    if let Some(p) = ents.player_mut(player) {
+        p.inventory.start_use();
     }
     // `handleInteract`: the stack before the interaction for
     // `player_interacted_with_entity`.
@@ -631,76 +710,6 @@ fn pick_item_from_entity(
     p.inventory.broadcast_changes(sink.as_ref());
 }
 
-/// The player's position and rotation now, and moves it to those of a packet's time.
-/// Runs `f` with the player's known movement, position, rotation and ground contact of a
-/// packet's time, then puts back the later ones of the tick.
-fn as_at_packet(
-    ents: &mut Entities,
-    player: EntityId,
-    (known_movement, pos, rot, on_ground): (Vec3, Vec3, (f32, f32), bool),
-    f: impl FnOnce(&mut Entities),
-) {
-    use soulshale_world::entity::EntityFlags;
-    let known = ents
-        .player_mut(player)
-        .map(|p| std::mem::replace(&mut p.connection.movement.known_movement, known_movement));
-    let later_ground = ents.store.get_mut(player).map(|mut e| {
-        let later = e.as_ref().flags().contains(EntityFlags::ON_GROUND);
-        e.set_flags(EntityFlags::ON_GROUND, on_ground);
-        later
-    });
-    let later = at_packet_time(ents, player, pos, rot);
-    f(ents);
-    if let (Some(k), Some(p)) = (known, ents.player_mut(player)) {
-        p.connection.movement.known_movement = k;
-    }
-    if let (Some(g), Some(mut e)) = (later_ground, ents.store.get_mut(player)) {
-        e.set_flags(EntityFlags::ON_GROUND, g);
-    }
-    if let Some(later) = later {
-        back_to_later(ents, player, (pos, rot), later);
-    }
-}
-
-fn at_packet_time(
-    ents: &mut Entities,
-    player: EntityId,
-    pos: Vec3,
-    (y_rot, x_rot): (f32, f32),
-) -> Option<(Vec3, Rotation)> {
-    let mut e = ents.store.get_mut(player)?;
-    let later = (e.as_ref().pos(), e.as_ref().rot());
-    if later.0 != pos {
-        e.set_pos(pos);
-    }
-    e.set_rot(Rotation {
-        y_rot,
-        x_rot,
-        ..later.1
-    });
-    Some(later)
-}
-
-/// Puts the player back to the later position and rotation of the tick, unless using the
-/// item moved or turned it.
-fn back_to_later(
-    ents: &mut Entities,
-    player: EntityId,
-    (pos, (y_rot, x_rot)): (Vec3, (f32, f32)),
-    (later_pos, later_rot): (Vec3, Rotation),
-) {
-    let Some(mut e) = ents.store.get_mut(player) else {
-        return;
-    };
-    let (now_pos, now_rot) = (e.as_ref().pos(), e.as_ref().rot());
-    if now_pos == pos && now_pos != later_pos {
-        e.set_pos(later_pos);
-    }
-    if now_rot.y_rot == y_rot && now_rot.x_rot == x_rot {
-        e.set_rot(later_rot);
-    }
-}
-
 /// The players' entity actions and vehicle input of a tick that did not run yet
 /// ([`WorldMobs::player_actions`]).
 #[derive(Debug)]
@@ -756,9 +765,11 @@ impl WorldMobs {
         let hooks = crate::plugins::hooks(global, dimension);
         let values = std::sync::Arc::clone(&level.values);
         let network_ids = std::sync::Arc::clone(level.network_ids_arc());
-        let mut resume: Option<Hit> = None;
+        let mut resume: Option<Paused> = None;
         // Each call runs an action at least, also when writes still wait.
         let mut ran = false;
+        // Kept while a hit waits for the plugins' events.
+        let mut packet_at = None;
         loop {
             let mut ents = std::mem::take(&mut level.entities);
             let mut random = level.lend_random();
@@ -789,6 +800,7 @@ impl WorldMobs {
                 // The actions of the packets run on the packets' time (the level's, see
                 // `TickContext::packet_time`), not on the time the overworld advanced meanwhile.
                 env.game_time = level.game_time();
+                env.packet_at = packet_at;
                 let level: &Level = level;
                 // Plugins read the level's blocks in the events of these actions (getting on and
                 // off vehicles); the entities are lent to the actions.
@@ -799,9 +811,19 @@ impl WorldMobs {
                     attributes: None,
                     held: None,
                 };
-                if let Some((hit, saved)) = resume.take() {
-                    hit.finish(level, &mut ents, &mut env, &mut self.cx);
-                    saved.restore(&mut ents);
+                if let Some(paused) = resume.take() {
+                    match paused {
+                        Paused::Hit(asked) => {
+                            let (hit, saved) = *asked;
+                            hit.finish(level, &mut ents, &mut env, &mut self.cx);
+                            saved.restore(&mut ents);
+                        }
+                        Paused::Interact(asked) => {
+                            asked.finish(level, &mut ents, &mut env, &mut self.cx);
+                        }
+                        // It ran whole; its projectiles' enchantments follow.
+                        Paused::Use(_) => {}
+                    }
                     mob::run_projectile_spawned(level, &mut ents, &mut env, &mut self.cx);
                 }
                 while !todo.is_empty() {
@@ -809,7 +831,10 @@ impl WorldMobs {
                         break 'actions None;
                     }
                     ran = true;
-                    let Some((player, action)) = todo.actions.next() else {
+                    let next = todo.actions.next();
+                    packet_at = next.as_ref().and_then(|(_, a)| a.attacked_at());
+                    env.packet_at = packet_at;
+                    let Some((player, action)) = next else {
                         if let Some((player, input)) = todo.inputs.next() {
                             player_vehicle_input(
                                 level,
@@ -839,10 +864,20 @@ impl WorldMobs {
                             entity,
                             &pose,
                         ) {
-                            break 'actions Some(hit);
+                            break 'actions Some(Paused::Hit(Box::new(hit)));
                         }
                         mob::run_projectile_spawned(level, &mut ents, &mut env, &mut self.cx);
                         continue;
+                    }
+                    if let Some(asked) =
+                        Interacting::start(level, &mut ents, env.hooks, player, &action)
+                    {
+                        break 'actions Some(Paused::Interact(asked));
+                    }
+                    if let Some(use_) =
+                        LevelUse::start(level, &mut ents, &mut env, &mut self.cx, player, &action)
+                    {
+                        break 'actions Some(Paused::Use(Some(use_)));
                     }
                     player_entity_action(
                         level,
@@ -858,11 +893,26 @@ impl WorldMobs {
             };
             level.restore_random(random);
             level.entities = ents;
-            let Some((mut hit, saved)) = pause else {
+            let Some(mut paused) = pause else {
                 break;
             };
-            hit.ask(level, &hooks, &state.damage_types);
-            resume = Some((hit, saved));
+            match &mut paused {
+                Paused::Hit(asked) => asked.0.ask(level, &hooks, &state.damage_types),
+                Paused::Interact(asked) => asked.ask(level, &hooks),
+                Paused::Use(use_) => {
+                    let mut site = LevelSite {
+                        level,
+                        global,
+                        frame,
+                        dimension,
+                        hooks: &hooks,
+                    };
+                    if let Some(use_) = use_.take() {
+                        use_.run(&mut site, &network_ids);
+                    }
+                }
+            }
+            resume = Some(paused);
         }
         self.apply_actions(level, survival, global, frame, dimension);
         soulshale_game::menu::open_requests(level, std::mem::take(&mut self.cx.menus));

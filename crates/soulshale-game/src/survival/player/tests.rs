@@ -78,14 +78,22 @@ fn survival_nbt_round_trip() {
 fn keep_inventory_override_is_saved() {
     for keep in [true, false] {
         let s = Survival {
+            health: 0.0,
             keep_inventory_override: Some(keep),
+            death_levels: LevelFate::Keep,
             ..Survival::default()
         };
         let mut nbt = Compound::new();
         s.save(&mut nbt);
         assert_eq!(Survival::load(&nbt).keep_inventory_override, Some(keep));
+        assert_eq!(Survival::load(&nbt).death_levels, LevelFate::Keep);
+        // Files of earlier versions kept them for a player who lives again.
+        nbt.insert("Health", Tag::Float(20.0));
+        let lives = Survival::load(&nbt);
+        assert_eq!(lives.keep_inventory_override, None);
+        assert_eq!(lives.death_levels, LevelFate::WithInventory);
         // Respawned, the choice is gone and so is its key.
-        s.respawned(false).save(&mut nbt);
+        s.respawned(false, false).save(&mut nbt);
         assert_eq!(Survival::load(&nbt).keep_inventory_override, None);
     }
 }
@@ -104,7 +112,7 @@ fn invulnerable_and_silent_tags_are_saved() {
     s.save(&mut nbt);
     let back = Survival::load(&nbt);
     assert!(back.invulnerable && back.silent);
-    let back = s.respawned(false);
+    let back = s.respawned(false, false);
     assert!(back.invulnerable && back.silent);
     assert_eq!((back.max_air, back.max_damage_cooldown), (Some(200), 4));
 }

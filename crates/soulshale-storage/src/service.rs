@@ -1041,20 +1041,26 @@ impl StoreInner {
             if create && let Some(dir) = path.parent() {
                 soulshale_platform::fs::create_dir_all(dir)?;
             }
-            retry(|| OpenFile::open(format, path, create))
-                .inspect_err(|e| {
-                    if blocked::permanent(e) {
-                        self.blocked.region((fk.1, fk.2), e);
-                    }
-                })
-                .map(|mut file| {
-                    if self.settings.sync
-                        && let Some(OpenFile::Anvil(region)) = &mut file
-                    {
-                        region.order_writes();
-                    }
-                    file
-                })
+            retry(|| {
+                let file = OpenFile::open(format, path, create)?;
+                if !create && let Some(file) = &file {
+                    self.check_header(fk, file)?;
+                }
+                Ok(file)
+            })
+            .inspect_err(|e| {
+                if blocked::permanent(e) {
+                    self.blocked.region((fk.1, fk.2), e);
+                }
+            })
+            .map(|mut file| {
+                if self.settings.sync
+                    && let Some(OpenFile::Anvil(region)) = &mut file
+                {
+                    region.order_writes();
+                }
+                file
+            })
         }
     }
 
@@ -1330,6 +1336,15 @@ impl ChunkStore for RegionStore {
 
     fn cancel(&self, token: Token) {
         self.inner.cancel(token);
+    }
+
+    fn confirm_missing(&self, pos: ChunkPos) -> io::Result<()> {
+        // Asked before the files: what leaves the journal is in them.
+        let staged = self.staging.as_ref();
+        if staged.is_some_and(|stage| stage.deleted(Stream::Chunk, pos)) {
+            return self.inner.check(pos);
+        }
+        self.inner.confirm_missing(pos)
     }
 
     fn commit(&self, round: u64, to: CompletionTarget) {

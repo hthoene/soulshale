@@ -405,7 +405,9 @@ pub fn acceptable_landing(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
 
 /// `Frog.spawnChildFromBreeding`: no baby; the frog becomes pregnant.
 pub fn spawn_child_from_breeding(t: &mut Tick<'_, '_>, partner: EntityId) {
-    super::finalize_child_from_breeding(t, partner);
+    if !super::finalize_child_from_breeding(t, partner) {
+        return;
+    }
     brain::brain(t).set(M::IsPregnant, MemValue::Unit);
 }
 

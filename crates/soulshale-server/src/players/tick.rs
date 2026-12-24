@@ -1,7 +1,6 @@
 //! The player tick, leaving and saving of player data.
 
 use super::{SpawnProtection, WorldPlayers, actor_of, menus, orbs};
-use crate::blocks::WorldLevel;
 use crate::global::Global;
 use crate::player_list::Uuid;
 use crate::survival::GearUpdate;
@@ -17,7 +16,7 @@ use soulshale_game::hooks::codes::pickup_animation;
 use soulshale_game::hooks::{GameHooks, StatEventsExt as _};
 use soulshale_game::item::ItemStack;
 use soulshale_game::level::Level;
-use soulshale_game::player::{self, Actor, PlayContext, PlayerData};
+use soulshale_game::player::{self, PlayerData};
 use soulshale_game::stats::custom;
 use soulshale_protocol::SharedPacket;
 use soulshale_protocol::packets::play::clientbound::{
@@ -189,8 +188,10 @@ impl WorldPlayers {
         dimension_name: &'a str,
         level: &Level,
     ) -> PlayerWalk<'a> {
-        let protection = self.spawn_protection(global, level);
-        PlayerWalk::new(global, dimension_name, level, protection)
+        PlayerWalk {
+            protection: self.spawn_protection(global, level),
+            ..PlayerWalk::of_level(global, dimension_name, level)
+        }
     }
 
     /// The end of [`WorldPlayers::tick_players`] once the players are back in the level: the
@@ -709,21 +710,11 @@ pub(crate) struct PlayerWalk<'a> {
 }
 
 impl<'a> PlayerWalk<'a> {
-    /// The players of `level`, the world `dimension`, where only its level is at hand.
-    pub(crate) fn of_level(global: &'a Global, dimension: &'a str, level: &Level) -> Self {
-        let spawn = global.world.level.spawn().map(|s| s.pos);
-        let [x, y, z] = spawn.unwrap_or_default().map(f64::from);
-        let spawn = (soulshale_base::Vec3::new(x + 0.5, y, z + 0.5), 0.0);
-        let protection = SpawnProtection::of(global, level, dimension, spawn);
-        Self::new(global, dimension, level, protection)
-    }
-
-    fn new(
-        global: &'a Global,
-        dimension_name: &'a str,
-        level: &Level,
-        protection: SpawnProtection,
-    ) -> Self {
+    /// The walk of a `level` without its world at hand, with the spawn protection the level has
+    /// this tick.
+    pub(crate) fn of_level(global: &'a Global, dimension_name: &'a str, level: &Level) -> Self {
+        let area = level.settings.spawn_protection.area;
+        let (x, z, radius) = area.unwrap_or_default();
         PlayerWalk {
             global,
             dimension_name,
@@ -732,7 +723,12 @@ impl<'a> PlayerWalk<'a> {
                 .map(|(id, _)| id)
                 .collect(),
             gear_hooks: level.hooks().cloned(),
-            protection,
+            protection: SpawnProtection {
+                active: area.is_some(),
+                x,
+                z,
+                radius,
+            },
         }
     }
 }
@@ -787,7 +783,7 @@ impl PlayerWalk<'_> {
         // The break makes mobs recompute their paths, which depend on whether they have a target.
         let may_break = players
             .get(row)
-            .is_some_and(|p| p.connection.play.may_break());
+            .is_some_and(|p| target.is_some() || p.connection.play.may_break());
         if may_break {
             level.lend_path_targets(&players);
         }
@@ -837,71 +833,6 @@ struct TickShared<'a> {
     spectators: &'a FxHashSet<EntityId>,
     gear_hooks: Option<&'a (dyn GameHooks + Send)>,
     protection: SpawnProtection,
-}
-
-/// The ticking player of [`WorldPlayers::tick_players`].
-struct Ticking {
-    id: EntityId,
-    aabb: Aabb,
-    uuid: u128,
-    actor: Actor,
-}
-
-/// The play handlers' tick and the block breaks of Paper's API.
-#[inline]
-fn tick_play(
-    ctx: &TickShared<'_>,
-    level: &mut Level,
-    player: &mut PlayerData,
-    me: &Ticking,
-    target: Option<BlockPos>,
-) -> bool {
-    let Ticking {
-        id,
-        aabb,
-        uuid: _,
-        actor,
-    } = *me;
-    let sink = &player.connection.sink;
-    let op = actor.permission_level > 0;
-    let protection = ctx.protection;
-    let protected = |pos: BlockPos| protection.protects(pos, op);
-    let mut level = WorldLevel {
-        level: &mut *level,
-        spectators: ctx.spectators,
-        actor: Some((id, aabb)),
-        dimension: ctx.dimension_name,
-    };
-    let mut drops = Vec::new();
-    let mut hands = Vec::new();
-    let hooks = crate::plugins::hooks(ctx.global, ctx.dimension_name);
-    let mut play = PlayContext {
-        level: &mut level,
-        inventory: &mut player.inventory,
-        connection: Some(soulshale_game::hooks::LentConnection::new(
-            &player.connection,
-            player.survival.flying,
-        )),
-        moved: Vec::new(),
-        survival: Some(&mut player.survival),
-        recipe_book: Some(&mut player.recipe_book),
-        actor,
-        data: &ctx.global.world.game(),
-        spawn_protected: &protected,
-        drops: &mut drops,
-        swings: &mut hands,
-        hooks: &hooks,
-        stats: Some(std::cell::RefCell::new(&mut player.stats)),
-        advancements: Some(&mut player.advancements),
-    };
-    if let Some(pos) = target {
-        return play.destroy_block(pos, None);
-    }
-    player.connection.play.tick(&mut play, sink.as_ref());
-    for pos in std::mem::take(&mut player.connection.paper.breaks) {
-        play.destroy_block(pos, Some(sink.as_ref()));
-    }
-    false
 }
 
 /// The events of the player `id`'s tick so far, with the players back in `level` for their
@@ -1346,6 +1277,8 @@ fn broadcast_menus(
     level.entities.restore_players(players);
 }
 
+mod play;
+use play::{Ticking, tick_play};
 #[cfg(test)]
 mod peer_tests;
 #[cfg(test)]

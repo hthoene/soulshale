@@ -115,7 +115,8 @@ pub(crate) fn fire(
         | s::SERVER_RESTART_SCHEDULE
         | s::SERVER_RESTART_CANCEL
         | s::SERVER_BACKUP_START
-        | s::SERVER_BACKUP_FINISH => server(e, kind, c, conv, h),
+        | s::SERVER_BACKUP_FINISH
+        | s::WHITELIST_TOGGLE => server(e, kind, c, conv, h),
         _ => return block(e, kind, text, c, conv, h) || block_more(e, kind, c, conv, h),
     }
     true
@@ -215,6 +216,9 @@ fn server(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Ha
                     reason: text
                 }
             );
+        }
+        s::WHITELIST_TOGGLE => {
+            record!(h, c, kind, ev::WhitelistToggleEvent { on });
         }
         _ => {
             record!(h, c, kind, ev::BackupEvent { path: text, ok: on });
@@ -462,7 +466,7 @@ fn block(
             }
         }
         s::TNT_PRIME => {
-            record!(
+            let r = record!(
                 h,
                 c,
                 kind,
@@ -472,9 +476,13 @@ fn block(
                     cause: e.cause,
                     entity: u(e.entity),
                     has_source: flag(e.flags, 1),
-                    source: block_of(e.from.pos)
+                    source: block_of(e.from.pos),
+                    direct: u(e.other),
+                    cube: u(e.source),
+                    fuse: int(e.value)
                 }
             );
+            e.value = i64::from(r.fuse);
         }
         s::SPONGE_ABSORB => {
             let blocks = positions(e.text);

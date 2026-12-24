@@ -50,9 +50,16 @@ pub(crate) fn return_inventory(inventory: &mut PlayerInventory, level: &mut Leve
 /// ([`crate::state::Entities`]) its handlers may change the player.
 pub trait ActingMenu {
     /// Whether [`Self::world`]'s inventory misses this menu while it is lent.
-    const MENU_OUT: bool;
+    fn menu_out(&self) -> bool {
+        false
+    }
     /// The player's level.
     fn world(&self) -> (&Level, &PlayerInventory);
     /// The player's level and inventory.
     fn world_mut(&mut self) -> (&mut Level, &mut PlayerInventory);
+    /// Puts the open menu, with the carried stack, into the inventory it misses until
+    /// [`Self::take_menu_again`].
+    fn lay_menu_back(&mut self) {}
+    /// Takes the menu out again.
+    fn take_menu_again(&mut self) {}
 }

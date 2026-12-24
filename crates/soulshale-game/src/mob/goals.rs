@@ -20,10 +20,11 @@ use super::living::has_line_of_sight;
 use super::{MobData, Tick, kinds};
 use crate::rules::Difficulty;
 
+mod names;
 pub mod plugin;
-mod removal;
-pub use removal::vanilla_key;
+pub use names::{ALL as GOAL_CLASSES, GoalClass, class_of};
 mod alert;
+mod removal;
 pub(crate) use alert::alert_other;
 
 mod conditions;
@@ -672,13 +673,22 @@ pub(crate) fn has_target(
     difficulty: Difficulty,
     id: EntityId,
 ) -> bool {
-    let Some(m) = ents.mob(id) else {
-        return false;
-    };
-    m.target.is_some_and(|target| {
-        let lent = ents.player(target).is_none() && ents.player_row(target).is_some();
-        lent || mob_can_attack(ents, difficulty, (id, m), target, None)
-    })
+    ents.mob(id)
+        .and_then(|m| m.target)
+        .is_some_and(|target| is_valid_target(ents, difficulty, id, target))
+}
+
+/// `Mob.asValidTarget` of a target the mob `id` remembers, as [`has_target`] reads it.
+fn is_valid_target(
+    ents: &crate::state::Entities,
+    difficulty: Difficulty,
+    id: EntityId,
+    target: EntityId,
+) -> bool {
+    let lent = ents.player(target).is_none() && ents.player_row(target).is_some();
+    lent || ents
+        .mob(id)
+        .is_some_and(|m| mob_can_attack(ents, difficulty, (id, m), target, None))
 }
 
 /// `TargetingConditions.test` for a player target.
@@ -723,6 +733,14 @@ pub(crate) fn nearest_player(
     nearest_player_with(t, combat, range, line_of_sight, |_, _| true)
 }
 
+/// The player a `LookAtPlayerGoal` finds: the nearest one that does not ride the mob, also not
+/// through other vehicles (`EntitySelector.notRiding`).
+pub(crate) fn nearest_player_to_look_at(t: &mut Tick<'_, '_>, distance: f32) -> Option<EntityId> {
+    nearest_player_with(t, false, f64::from(distance), true, |t, id| {
+        std::iter::successors(t.ents.vehicle_of(id), |&v| t.ents.vehicle_of(v)).all(|v| v != t.id)
+    })
+}
+
 /// [`nearest_player`] among the players `selector` accepts (`TargetingConditions.selector`).
 pub(crate) fn nearest_player_with(
     t: &mut Tick<'_, '_>,
@@ -732,7 +750,27 @@ pub(crate) fn nearest_player_with(
     selector: impl Fn(&Tick<'_, '_>, EntityId) -> bool,
 ) -> Option<EntityId> {
     let p = t.pos();
-    let at = Vec3::new(p.x, t.eye_y(), p.z);
+    nearest_player_to(
+        t,
+        Vec3::new(p.x, t.eye_y(), p.z),
+        combat,
+        range,
+        line_of_sight,
+        selector,
+    )
+}
+
+/// [`nearest_player_with`] measured from `at` (`getNearestPlayer(conditions, mob)` takes the
+/// mob's feet).
+pub(crate) fn nearest_player_to(
+    t: &mut Tick<'_, '_>,
+    at: Vec3,
+    combat: bool,
+    range: f64,
+    line_of_sight: bool,
+    selector: impl Fn(&Tick<'_, '_>, EntityId) -> bool,
+) -> Option<EntityId> {
+    let p = t.pos();
     let r = range.max(2.0);
     let area = Aabb::new(p.x - r, p.y - r, p.z - r, p.x + r, p.y + r, p.z + r);
     let mut candidates = std::mem::take(&mut t.cx.ids);

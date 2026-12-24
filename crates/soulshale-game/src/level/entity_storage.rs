@@ -3,8 +3,9 @@
 //!
 //! - When a chunk becomes live its stored entities are created in stored order by the next
 //!   tick's entity manager (Vanilla deserializes them on the server's task queue between
-//!   ticks; a chunk loaded synchronously during a tick waits for the tick after it); kinds the
-//!   game does not model yet stay parked as stored data and are written back unchanged.
+//!   ticks; a chunk loaded synchronously during a tick waits for the tick after it), or right
+//!   before its `CHUNK_LOAD` when a plugin listens ([`Level::load_promoted_entities`]); kinds
+//!   the game does not model yet stay parked as stored data and are written back unchanged.
 //! - Before a chunk unloads and when the world saves, the live entities of the chunk are written
 //!   back section by section from the bottom (`getExistingSectionsInChunk`), each in section
 //!   order; after the unload they are removed.
@@ -101,10 +102,8 @@ impl Level {
     /// ([`crate::effect::living::update_dirty_flags`]).
     pub fn tick_entity_manager(&mut self) {
         self.process_entity_loads();
-        std::mem::swap(
-            &mut self.pending_entity_loads,
-            &mut self.entity_loads_next_tick,
-        );
+        self.pending_entity_loads
+            .append(&mut self.entity_loads_next_tick);
         self.chunks.set_sync_loads_in_tick(false);
         Game::update_dirty_flags(&mut self.entities);
     }
@@ -118,22 +117,60 @@ impl Level {
         self.process_entity_loads();
     }
 
+    /// Creates the stored entities of a chunk that just became live at once instead of in
+    /// [`Level::tick_entity_manager`], and the animals of a freshly generated one instead of
+    /// in the tick's spawning phase: as on Paper, plugins find them in its `CHUNK_LOAD` and
+    /// after a load they asked for. Returns whether it did; the caller then fires
+    /// [`Level::entities_load_event`]. A chunk no ticket reaches any more and one loaded by a
+    /// step that holds the entities out of the level (a mob's tick) keep the usual way.
+    pub(super) fn load_promoted_entities(&mut self, chunk: ChunkPos) -> bool {
+        let visibility = self.chunks.visibility(chunk);
+        // The stand-in for entities that are out belongs to no dimension: what joined it would
+        // be lost.
+        if visibility == Visibility::Hidden
+            || self.entities.dimension.is_empty()
+            || self.chunks.entities_loaded(chunk)
+        {
+            return false;
+        }
+        // What [`Level::apply_visibility`] does before the entities join.
+        self.entities
+            .store
+            .set_chunk_ticking(chunk.x, chunk.z, visibility == Visibility::Ticking);
+        self.load_poi(chunk);
+        self.load_entities(chunk);
+        self.chunks.set_entities_loaded(chunk, true);
+        Game::spawn_generation_animals_of(self, chunk);
+        true
+    }
+
+    /// `ENTITIES_LOAD` of a chunk whose entities just joined the world.
+    pub(super) fn entities_load_event(&mut self, chunk: ChunkPos) {
+        self.chunk_entities_event(chunk, false);
+    }
+
     /// Creates the stored entities of the chunks in [`Level::pending_entity_loads`] that are
-    /// still visible and not loaded. They load by x, then z: Vanilla creates them in the order
-    /// their IO completes, which the parity recorder fixes to this order.
+    /// still visible, live and not loaded. They load by x, then z: Vanilla creates them in the
+    /// order their IO completes, which the parity recorder fixes to this order.
     fn process_entity_loads(&mut self) {
         let mut pending = std::mem::take(&mut self.pending_entity_loads);
         pending.sort_by_key(|c| (c.x, c.z));
-        for &pos in &pending {
-            if self.chunks.visibility(pos) != Visibility::Hidden
-                && !self.chunks.entities_loaded(pos)
+        pending.retain(|&pos| {
+            if self.chunks.visibility(pos) == Visibility::Hidden || self.chunks.entities_loaded(pos)
             {
-                self.load_entities(pos);
-                self.chunks.set_entities_loaded(pos, true);
-                self.chunk_entities_event(pos, false);
+                return false;
             }
-        }
-        pending.clear();
+            // A stored chunk whose level just rose is visible before it goes live, which can
+            // wait for a free job: its load event comes first.
+            if !self.chunks.is_promoted(pos) {
+                return true;
+            }
+            self.load_entities(pos);
+            self.chunks.set_entities_loaded(pos, true);
+            self.entities_load_event(pos);
+            false
+        });
+        pending.append(&mut self.pending_entity_loads);
         self.pending_entity_loads = pending;
     }
 
@@ -295,13 +332,16 @@ impl Level {
         let Some(a) = crate::gameplay_actions::Action::of(&self.entities, action, id) else {
             return true;
         };
-        let fired = a
+        let a = a
             .other_of(&self.entities, placing.player)
             .pos(placing.against)
             .cause(placing.face as u32)
             .value(i64::from(placing.hand))
-            .item(placing.item)
-            .fire(&*hooks, crate::hooks::HookWorld::of(self));
+            .item(placing.item);
+        // Not in the world yet, as in its spawn event: searches leave it out.
+        self.entities.unadded.push(id);
+        let fired = a.fire(&*hooks, crate::hooks::HookWorld::of(self));
+        self.entities.unadded.pop();
         if fired.cancelled {
             self.entities.despawn_unspawned(id);
         }

@@ -671,3 +671,56 @@ fn slots_of_a_lent_minecart_change_at_once() {
     assert!(view.set_slot_contents(&slots(31), 27, &[nothing]).is_err());
     assert!(view.set_slot_contents(&slots(32), 0, &[nothing]).is_err());
 }
+
+/// Every property a handler sets on an entity its event lends reads back at once, and none is
+/// refused: the entity is there, its level is not.
+#[test]
+fn flags_of_a_lent_entity_read_back_at_once() {
+    use soulshale_abi::entities::prop;
+    use soulshale_abi::{Str, Value, value_tag};
+    use soulshale_plugin_host::api::EntitiesRead;
+
+    let mut level = crate::test_level::flat_level();
+    let pig = parse_snbt(&format!(
+        r#"{{id:"{}",Pos:[0.5d,-59.0d,0.5d]}}"#,
+        names::entity_type::PIG
+    ))
+    .expect("pig")
+    .with("UUID", Tag::uuid(7));
+    assert!(level.load_entity(pig));
+    let stacks = crate::items::Stacks::default();
+    let mut view = LevelView::new(HookWorld::NONE, 0, 0, &stacks);
+    view.lent_entities = Some(&mut level.entities);
+    let pig = Uuid::from_u128(7);
+    let flag = Value {
+        tag: value_tag::BOOL,
+        i: 1,
+        f: 0.0,
+        v: Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        uuid: Uuid::NIL,
+        key: soulshale_abi::key::NONE,
+        text: Str::new(""),
+    };
+    for p in [
+        prop::NO_GRAVITY,
+        prop::INVISIBLE,
+        prop::CUSTOM_NAME_VISIBLE,
+        prop::PERSISTENT,
+        prop::SILENT,
+        prop::GLOWING,
+        prop::INVULNERABLE,
+    ] {
+        view.set(pig, p, &flag)
+            .unwrap_or_else(|e| panic!("{p}: {e:?}"));
+        let read = view.get(pig, p).unwrap_or_else(|e| panic!("{p}: {e:?}"));
+        assert_eq!(read.i, 1, "property {p}");
+    }
+    view.set_name(pig, soulshale_plugin_host::Text::Plain("Named"))
+        .expect("name");
+    let name = view.name(pig).expect("a name");
+    assert!(name.contains("Named"), "{name}");
+}

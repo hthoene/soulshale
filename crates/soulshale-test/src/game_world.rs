@@ -420,7 +420,6 @@ pub struct GameWorld {
 struct Client {
     id: EntityId,
     tx: soulshale_protocol::InboundSender,
-    seq: u64,
     /// The client finished its join (accepted the first teleport, sent `player_loaded`).
     joined: bool,
 }
@@ -626,6 +625,7 @@ impl GameWorld {
                     }
                 },
                 ahead: &[],
+                packet_at: None,
                 lend: None,
             };
             f(level, &mut ents, &mut env, &mut self.mobs)
@@ -749,7 +749,6 @@ impl GameWorld {
             self.clients.push(Client {
                 id,
                 tx,
-                seq: 0,
                 joined: false,
             });
             self.join_client(id)?;

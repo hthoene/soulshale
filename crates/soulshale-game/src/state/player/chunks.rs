@@ -31,6 +31,8 @@ pub struct PlayerChunks {
     pub(crate) sent_batches: u32,
     /// Chunks sent whole instead of their changes, until the client has all of them.
     pub(crate) whole: FxHashMap<ChunkPos, WholeChunk>,
+    /// Chunks whose light went out while more was to come ([`PlayerChunks::note_unlit`]).
+    pub(crate) unlit: FxHashMap<ChunkPos, Unlit>,
     /// The chunk of the sign the player edits ([`PlayerChunks::hold_for_editor`]).
     pub(crate) editing: Option<ChunkPos>,
     /// The batch [`PlayerChunks::choose_next_chunks`] chose, until it is sent.
@@ -57,6 +59,19 @@ pub struct PlayerChunks {
     /// The chunks sent (true) and forgotten (false) since [`PlayerChunks::take_reported`],
     /// for the plugin events of the player's tick; at most [`MAX_REPORTED`].
     pub(crate) reported: Vec<(ChunkPos, bool)>,
+}
+
+/// A chunk whose light went out while more was to come.
+#[derive(Debug, Default)]
+pub(crate) struct Unlit {
+    /// Its blocks went out as well: the client did not light the chunks around for them.
+    pub(crate) blocks: bool,
+    /// The light of changes up to this round is still to come; `None` once it is out.
+    pub(crate) until: Option<u64>,
+    /// Ticks waited for it so far.
+    pub(crate) waited: u8,
+    /// Ticks left in which light still goes out once it is final.
+    pub(crate) ticks: u8,
 }
 
 /// A chunk whose changes went or go out with the whole chunk.

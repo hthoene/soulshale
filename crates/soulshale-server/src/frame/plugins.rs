@@ -53,6 +53,20 @@ impl PluginFrame for Frame {
         self.on_server(move |server| task(&**server.frame()))
     }
 
+    fn break_as_player(
+        &self,
+        level: &mut Level,
+        dimension: &str,
+        player: u128,
+        pos: soulshale_base::BlockPos,
+    ) -> bool {
+        let id = level.entities.player_by_uuid(player);
+        let Some(id) = id.filter(|&id| level.entities.player(id).is_some()) else {
+            return false;
+        };
+        PlayerWalk::of_level(&self.global, dimension, level).dig(level, id, Some(pos))
+    }
+
     fn connections(&self) -> Option<&soulshale_net::Connections> {
         self.global.edge.connections.get()
     }
@@ -302,23 +316,6 @@ impl PluginFrame for Frame {
 
     fn set_pause_when_empty(&self, seconds: i32) -> bool {
         self.on_server(move |server| server.set_pause_when_empty(seconds))
-    }
-
-    fn break_as_player(
-        &self,
-        level: &mut Level,
-        dimension: &str,
-        player: u128,
-        pos: soulshale_base::BlockPos,
-    ) -> bool {
-        let entities = &level.entities;
-        let Some(id) = entities.player_by_uuid(player) else {
-            return false;
-        };
-        if entities.player(id).is_none() {
-            return false;
-        }
-        PlayerWalk::of_level(&self.global, dimension, level).dig(level, id, Some(pos))
     }
 
     fn restore_saved_in_step(

@@ -75,6 +75,8 @@ impl EventKind for PlayerMove {
 }
 
 ///  A player is about to be teleported (`PlayerTeleportEvent`); cancellable.
+///  Since 1.75 also by a chorus fruit (`CONSUMABLE`), where the player has left its
+///  vehicle already; cancelled, the fruit is still eaten.
 #[derive(Debug)]
 pub enum PlayerTeleport {}
 
@@ -713,7 +715,8 @@ impl EventKind for EntityTame {
     type Event<'a> = TameEvent<'a>;
 }
 
-///  Two animals are about to make a child (`BreedEvent`); cancellable.
+///  Two animals are about to make a child, since 1.75 also an egg or spawn
+///  (`BreedEvent`); cancellable.
 #[derive(Debug)]
 pub enum EntityBreed {}
 
@@ -860,7 +863,9 @@ impl EventKind for EntityShootBow {
 
 ///  Since 1.3. An entity is about to change a block (players only where Bukkit fires it
 ///  for them: melting powder snow, trampling farmland)
-///  (`ChangeBlockEvent`); cancellable.
+///  (`ChangeBlockEvent`); cancellable. A falling block
+///  whose landing is cancelled is gone, without a block and without an item: a handler
+///  that wants to keep it drops the item itself.
 #[derive(Debug)]
 pub enum EntityChangeBlock {}
 

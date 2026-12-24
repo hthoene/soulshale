@@ -289,14 +289,19 @@ generator = "bukkit:VoidGen"           # a Bukkit plugin's getDefaultWorldGenera
   `worlds.<name>.generator` of a `bukkit.yml` in the server folder (a server moved from Bukkit
   or Paper; `<level-name>_nether` and `<level-name>_the_end` for the default world's Nether and
   End).
-- A plugin generator that is missing, or that has no generator for the world, stops the world
-  from starting: it is never generated with another generator.
+- A world is never generated with another generator than its own. When its plugin generator is
+  missing, or has no generator for the world:
+  - An extra world that already exists starts with the server. It loads its saved chunks but
+    generates no new ones, and the console says so. Restart once the plugin loads again.
+  - A new world, the default world's Overworld, Nether and End, and a world that is loaded while the
+    server runs do not start.
 - `generation.engine` is how the built-in generator computes: `exact` (Vanilla's terrain bit
   for bit) is the only engine so far.
 - The choice is **stored in the world** when it is first started (`level.dat`,
   `Data.soulshale.generators.<dimension>`; Vanilla ignores it) and wins on every later start: a
   changed configuration or profile never switches an existing world, the difference is logged.
-  `generation.switch = true` takes the configured generator anyway; new chunks then come from
+  `generation.switch = true` takes the configured generator anyway (an extra world when it is
+  loaded the next time, the default world after a restart); new chunks then come from
   the new one and do not fit at the border to the old chunks (steps, cut caves). A world from
   Vanilla, Paper or an older Soulshale has no stored choice: it keeps the exact engine and takes
   the configured generator (so an imported Bukkit world keeps its plugin generator).
@@ -378,11 +383,17 @@ at the start) stops the start.
   players go back to that same save, so that no item is lost or there twice. This also happens
   with the world format `anvil`. The console names the world that is not saved. Beta.37 and older
   could save the crashed world with parts missing.
-- **Damaged files** are never saved over without a copy: an unreadable chunk, entity or POI
-  record goes to `<dimension>/unreadable/` before the chunk is generated again (an old chunk that
-  cannot be upgraded is not generated again at all, see [above](#worlds-from-before-120)), a damaged
-  own-format region file is kept as `<file>.damaged-<time>`, and a damaged `level.dat`, player,
-  statistics, advancements or saved data file as `<file>.corrupted-<hash>`.
+- **Damaged chunks** are neither generated again nor saved over: the chunk stays unloaded, its
+  data stays as it is, and the console names the chunk and the reason. A copy of an unreadable
+  chunk, entity or POI record goes to `<dimension>/unreadable/`. A damaged `level.dat`, player,
+  statistics, advancements or saved data file is kept as `<file>.corrupted-<hash>`.
+- **Fresh terrain:** to generate terrain again, stop the server and delete the `region/` folder of
+  the dimension, or single files in it. As in Vanilla, the animals, items and other entities in
+  `entities/` stay, and newly generated animals join them. Delete the same files in `entities/` and
+  `poi/` too if you want to start over completely. Chunks deleted one by one, for example with a map
+  editor, and empty `.mca` files are generated again in the same way. A file that is cut off or has
+  lost its whole header counts as damaged. If a world mixes both formats, such chunks stay locked
+  too; [convert it](#converting-and-exporting) before you delete anything.
 - **Large records:** a chunk, its entities or a player may take up to 1 GiB uncompressed.
   - Above 100 MiB the server reads a record only if the machine has the memory for it. If not, the
     record stays on disk as it is and the console says how much memory is missing.

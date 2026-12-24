@@ -21,11 +21,23 @@ impl crate::hooks::LentMenu for ContainerView<'_> {
     }
 
     fn slots(&self) -> &dyn MenuSlots {
-        self
+        if self.menu.is_none() { self.inv } else { self }
     }
 
     fn slots_mut(&mut self) -> &mut dyn MenuSlots {
-        self
+        if self.menu.is_none() { self.inv } else { self }
+    }
+
+    fn may_change(&self) -> bool {
+        self.may_change
+    }
+
+    fn open_menu(&self) -> Option<&super::ContainerMenu> {
+        (!self.menu.is_none()).then_some(&*self.menu)
+    }
+
+    fn replaced(&self) -> bool {
+        self.replaced
     }
 
     fn own_offers(&self) -> Option<&soulshale_gamedata::trading::MerchantOffers> {
@@ -57,7 +69,9 @@ impl crate::hooks::LentMenu for ContainerView<'_> {
 }
 
 impl crate::hooks::acting::ActingMenu for ContainerView<'_> {
-    const MENU_OUT: bool = true;
+    fn menu_out(&self) -> bool {
+        !self.menu.is_none()
+    }
 
     fn world(&self) -> (&crate::state::Level, &PlayerInventory) {
         (self.level, self.inv)
@@ -65,6 +79,33 @@ impl crate::hooks::acting::ActingMenu for ContainerView<'_> {
 
     fn world_mut(&mut self) -> (&mut crate::state::Level, &mut PlayerInventory) {
         (self.level, self.inv)
+    }
+
+    fn lay_menu_back(&mut self) {
+        if self.menu.is_none() {
+            return;
+        }
+        let mut menu = std::mem::replace(self.menu, super::no_menu());
+        menu.laid_back += 1;
+        self.inv.container = Some(Box::new(menu));
+        self.laid = true;
+    }
+
+    // What is open now: the menu laid back, another one, or none where it closed.
+    fn take_menu_again(&mut self) {
+        let laid = std::mem::take(&mut self.laid);
+        let open = self.inv.container.take();
+        let same = open.as_ref().map_or(!laid, |menu| menu.laid_back > 0);
+        // The own inventory is the open menu again once the one over it closed.
+        self.replaced = if self.own {
+            open.is_some()
+        } else {
+            self.replaced || !same
+        };
+        if let Some(menu) = open {
+            *self.menu = *menu;
+            self.menu.laid_back = self.menu.laid_back.saturating_sub(1);
+        }
     }
 }
 

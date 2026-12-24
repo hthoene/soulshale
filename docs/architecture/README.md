@@ -165,7 +165,7 @@ change.
 | `soulshale-proxy` | `soulshale-base`, `soulshale-bedrock`, `soulshale-config`, `soulshale-multiversion`, `soulshale-net`, `soulshale-platform`, `soulshale-protocol`, `soulshale-toml` | The proxy program in front of several servers. |
 | `soulshale-embed` | `soulshale-abi`, `soulshale-net`, `soulshale-platform`, `soulshale-protocol`, `soulshale-server` | The [embedding boundary](embedding.md) owns server and connection handles and translates C calls into server operations. |
 | `soulshale-web` | `soulshale-config`, `soulshale-platform`, `soulshale-server` | The web shell: the server in a browser tab (`wasm32-wasip1-threads`) with its JavaScript host in `web/` (WASI over the tab's private file system, streams to the relay over WebSocket); installs the platform's WASI allocator. |
-| `soulshale-test` | `soulshale-base`, `soulshale-block`, `soulshale-chunk`, `soulshale-config`, `soulshale-data`, `soulshale-datapack`, `soulshale-game`, `soulshale-gamedata`, `soulshale-item`, `soulshale-light`, `soulshale-nbt`, `soulshale-protocol`, `soulshale-server`, `soulshale-storage`, `soulshale-world`, `soulshale-worldgen` | Test harness: headless worlds, parity scenarios against Vanilla, goldens. |
+| `soulshale-test` | `soulshale-base`, `soulshale-block`, `soulshale-chunk`, `soulshale-config`, `soulshale-data`, `soulshale-datapack`, `soulshale-game`, `soulshale-gamedata`, `soulshale-item`, `soulshale-light`, `soulshale-nbt`, `soulshale-platform`, `soulshale-protocol`, `soulshale-server`, `soulshale-storage`, `soulshale-world`, `soulshale-worldgen` | Test harness: headless worlds, parity scenarios against Vanilla, goldens. |
 
 ## Who owns what
 
@@ -262,9 +262,16 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    (`players/joint.rs`). Their events see every world (`EventWorlds::All`), so a handler reads
    and changes other worlds and moves the player to another world at once, as on Paper; the
    request then finishes in the world the player is in. The phase runs only while such
-   listeners exist and, for chat, commands and plugin messages, a request is waiting
-   (`ServerWorld::decide_shared_input`); otherwise the worlds handle their input in their own
-   tick and fire these events with their own world only.
+   input waits (`world/joint_input.rs`, `decide_shared_input`): before the worlds tick, the
+   server thread looks at the packets the players' queues hold, at ended connections and at what
+   an earlier tick left (a join whose event has a listener waits for the phase). A packet counts
+   when it can fire an event with a listener (`player/connection/input_class.rs`,
+   `joint_input::sources`): with a listener for block breaking, a click does and a move does not.
+   All worlds up to the last one with such input take part, so the input of the worlds keeps its
+   order; the others handle theirs as they tick, in parallel. A packet that needs the phase but
+   came after that decision waits for the next tick, with the packets behind it. Damage without
+   an attack (a fall, an explosion) is not looked for: it counts as the world's own, like the
+   damage of its entity phase, and other worlds are reached as from there.
 6. **Global post-phase**: console commands first (Vanilla's `handleConsoleInputs` after the
    levels ticked: a command's effects show from the next tick on), then player list and server
    list data, autosave countdown, backups, scheduled operator tasks. RCON and the control socket

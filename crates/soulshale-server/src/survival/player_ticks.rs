@@ -5,6 +5,7 @@ use soulshale_game::entities::Entities;
 use soulshale_game::hooks::EventKind;
 use soulshale_game::item::ItemStack;
 use soulshale_game::level::BlockEntity;
+use soulshale_game::player::using::{self, UsingItem};
 use soulshale_game::player::{EquipmentEvents, PlayerData};
 use soulshale_game::portal::PortalKind;
 use soulshale_game::survival::{self, Effect, Env, TickResult};
@@ -13,6 +14,7 @@ use soulshale_protocol::packets::play::clientbound::{RemoveEntities, UpdateAttri
 use soulshale_protocol::types::VarIntList;
 use soulshale_world::entity::{EntityId, EntityMut};
 
+use super::use_site::LevelSite;
 use super::{WorldBlocks, WorldSurvival, raining_at};
 use crate::compute::Compute;
 use crate::global::Global;
@@ -108,6 +110,27 @@ fn lent<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Entities, &mut Env<'_>) -> R) 
     let r = f(lend.entities(), env);
     env.lend = Some(lend);
     r
+}
+
+/// The players' ticks of a world, which stop where a player finished using an item.
+struct Run {
+    /// The players that tick, and the next of them.
+    ids: Vec<EntityId>,
+    next: usize,
+    /// Only the rest of a tick after a portal.
+    arrived: bool,
+    /// The next player used up its item and does the rest of its tick, with this base tick.
+    after_use: Option<TickResult>,
+    ahead: Vec<survival::PlayerAhead>,
+    removed: Vec<EntityId>,
+    gear: Vec<GearUpdate>,
+}
+
+/// What came of [`tick_player`].
+enum Ticked {
+    Whole(TickResult),
+    /// The use of an item is over: after its end follows [`rest_of_tick`].
+    EndsUse(UsingItem, TickResult),
 }
 
 impl WorldSurvival {
@@ -214,14 +237,59 @@ impl WorldSurvival {
                 .map(|(id, _)| id)
                 .filter(|&id| arrived.is_none_or(|a| a == id)),
         );
-        let mut removed = std::mem::take(&mut self.scratch);
-        let mut gear = std::mem::take(&mut self.gear);
+        let mut run = Run {
+            ids,
+            next: 0,
+            arrived: arrived.is_some(),
+            after_use: None,
+            ahead,
+            removed: std::mem::take(&mut self.scratch),
+            gear: std::mem::take(&mut self.gear),
+        };
+        while let Some((id, u)) =
+            self.tick_to_use(world_mut, cx, global, dimension, portals, &mut run)
+        {
+            let hooks = crate::plugins::hooks(global, dimension);
+            let mut site = LevelSite {
+                level: world_mut,
+                global,
+                frame,
+                dimension,
+                hooks: &hooks,
+            };
+            soulshale_game::player::using::finish(&mut site, id, u);
+            // The handlers may have changed the blocks.
+            run.ahead.clear();
+        }
+        self.ticking = run.ids;
+        self.gear = run.gear;
+        self.ahead = run.ahead;
+        self.finish_player_ticks(world_mut, global, frame, &mut run.removed);
+        self.scratch = run.removed;
+    }
+
+    /// The players' ticks from `run.next` on: to the end, or to a use of an item that is over now
+    /// and whose events get the whole level. The caller finishes the use and goes on.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "shared state and frame are separate parameters"
+    )]
+    fn tick_to_use(
+        &mut self,
+        world_mut: &mut soulshale_game::level::Level,
+        cx: &mut soulshale_game::mob::MobContext,
+        global: &Global,
+        dimension: &str,
+        portals: &mut PortalRequests,
+        run: &mut Run,
+    ) -> Option<(EntityId, UsingItem)> {
         let level = &global.world.level;
         let values = std::sync::Arc::clone(&world_mut.values);
         // The players' `pushEntities` and `touch` see the level without its entities, as the
         // mob ticks do.
         let mut ents = std::mem::take(&mut world_mut.entities);
         let mut random = world_mut.lend_random();
+        let mut ended = None;
         {
             let world: &soulshale_game::level::Level = world_mut;
             let (chunks, block_entities) = (&world.chunks, &world.block_entities);
@@ -272,30 +340,42 @@ impl WorldSurvival {
                 env.level = Some(world);
                 env.hook_world.level = Some(world);
                 env.border = Some(&world.border);
-                env.ahead = &ahead;
+                env.ahead = &run.ahead;
                 env.lend = Some(&mut lend);
                 let mut solids = Vec::new();
-                for &id in &ids {
-                    let after_portal = arrived.is_some();
-                    let gear = &mut gear;
-                    match tick_player(&mut env, world, cx, id, after_portal, &mut solids, gear) {
-                        Some(TickResult::Remove | TickResult::Credits) => removed.push(id),
-                        Some(TickResult::Portal(kind, entry)) => {
+                while let Some(&id) = run.ids.get(run.next) {
+                    let gear = &mut run.gear;
+                    let ticked = match run.after_use.take() {
+                        Some(base) => {
+                            rest_of_tick(&mut env, world, cx, id, base, &mut solids, gear)
+                                .map(Ticked::Whole)
+                        }
+                        None => {
+                            tick_player(&mut env, world, cx, id, run.arrived, &mut solids, gear)
+                        }
+                    };
+                    match ticked {
+                        Some(Ticked::EndsUse(u, base)) => {
+                            run.after_use = Some(base);
+                            ended = Some((id, u));
+                            break;
+                        }
+                        Some(Ticked::Whole(TickResult::Remove | TickResult::Credits)) => {
+                            run.removed.push(id);
+                        }
+                        Some(Ticked::Whole(TickResult::Portal(kind, entry))) => {
                             portals.travels.push((id, kind, entry));
                         }
-                        Some(TickResult::Alive) | None => {}
+                        Some(Ticked::Whole(TickResult::Alive)) | None => {}
                     }
+                    run.next += 1;
                 }
             }
             self.lend_spares = spares;
         }
         world_mut.entities = ents;
         world_mut.restore_random(random);
-        self.ticking = ids;
-        self.gear = gear;
-        self.ahead = ahead;
-        self.finish_player_ticks(world_mut, global, frame, &mut removed);
-        self.scratch = removed;
+        ended
     }
 
     /// The end of the players' ticks: the players in `removed` leave
@@ -358,8 +438,8 @@ impl WorldSurvival {
 }
 
 /// One player's `doTick` (with `after_portal`, the rest of it after a portal brought the
-/// player here): the base tick with the effects, `updatingUsingItem`, `aiStep` with
-/// `pushEntities` and `touch`, and the end of the tick. `None` when the player is gone.
+/// player here): the base tick with the effects and `updatingUsingItem`, then [`rest_of_tick`].
+/// `None` when the player is gone.
 fn tick_player(
     env: &mut Env<'_>,
     world: &soulshale_game::level::Level,
@@ -368,7 +448,7 @@ fn tick_player(
     after_portal: bool,
     solids: &mut Vec<soulshale_base::Aabb>,
     gear: &mut Vec<GearUpdate>,
-) -> Option<TickResult> {
+) -> Option<Ticked> {
     if let Some(lend) = env.lend.as_deref_mut() {
         survival::forget_last_hurt_by_mob(lend.entities(), id, !after_portal);
     }
@@ -381,33 +461,64 @@ fn tick_player(
         }
     })?;
     let result = match base {
-        std::ops::ControlFlow::Break(result) => result,
-        std::ops::ControlFlow::Continue(result) => {
-            // `updatingUsingItem`, the equipment, then `aiStep` and the rest of the tick.
-            lent(env, |entities, env| {
-                soulshale_game::player::using::tick(entities, env, id);
-                survival::server_step_solids(entities, id, solids);
-                survival::note_vehicle_movement(entities, id);
-            });
-            let result = survival::with_player(env, id, |entity, data, env| {
-                detect_equipment_updates(entity, data, env, gear);
-                survival::do_tick_ai(entity, data, env, result, solids)
-            })?;
-            // `pushEntities` and `touch` at the end of the player's `aiStep`; the world picks
-            // up items, arrows and orbs in the connection tick.
-            let riptide = lent(env, |entities, env| {
-                soulshale_game::mob::player_ai_step_end(world, entities, env, cx, id, |_, _| {});
-                entities.plugin_riptide(id)
-            });
-            survival::with_player(env, id, |entity, data, env| {
-                tick_end(entity, data, env, result, riptide)
-            })?
+        std::ops::ControlFlow::Break(result) => {
+            pending_teleports(env, id);
+            return Some(Ticked::Whole(result));
         }
+        std::ops::ControlFlow::Continue(result) => result,
     };
-    // A death protection used in the tick teleports (`teleport_randomly`).
+    let ended = lent(env, |ents, env| {
+        let ended = using::tick(ents, env, id);
+        if let Some(u) = ended
+            && !using::wants_level(env.hooks)
+        {
+            using::finish(&mut using::Lent { ents, env }, id, u);
+            return None;
+        }
+        ended
+    });
+    if let Some(u) = ended {
+        return Some(Ticked::EndsUse(u, result));
+    }
+    rest_of_tick(env, world, cx, id, result, solids, gear).map(Ticked::Whole)
+}
+
+/// A death protection used in the tick teleports (`teleport_randomly`).
+fn pending_teleports(env: &mut Env<'_>, id: EntityId) {
     lent(env, |entities, env| {
         soulshale_game::player::apply_pending_teleports(entities, env, id);
     });
+}
+
+/// The tick after `updatingUsingItem`: the equipment, `aiStep` with `pushEntities` and `touch`,
+/// and the end of the tick. `None` when the player is gone.
+fn rest_of_tick(
+    env: &mut Env<'_>,
+    world: &soulshale_game::level::Level,
+    cx: &mut soulshale_game::mob::MobContext,
+    id: EntityId,
+    result: TickResult,
+    solids: &mut Vec<soulshale_base::Aabb>,
+    gear: &mut Vec<GearUpdate>,
+) -> Option<TickResult> {
+    lent(env, |entities, _| {
+        survival::server_step_solids(entities, id, solids);
+        survival::note_vehicle_movement(entities, id);
+    });
+    let result = survival::with_player(env, id, |entity, data, env| {
+        detect_equipment_updates(entity, data, env, gear);
+        survival::do_tick_ai(entity, data, env, result, solids)
+    })?;
+    // `pushEntities` and `touch` at the end of the player's `aiStep`; the world picks
+    // up items, arrows and orbs in the connection tick.
+    let riptide = lent(env, |entities, env| {
+        soulshale_game::mob::player_ai_step_end(world, entities, env, cx, id, |_, _| {});
+        entities.plugin_riptide(id)
+    });
+    let result = survival::with_player(env, id, |entity, data, env| {
+        tick_end(entity, data, env, result, riptide)
+    })?;
+    pending_teleports(env, id);
     Some(result)
 }
 
