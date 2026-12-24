@@ -395,6 +395,7 @@ impl Chunks {
     /// Full chunks whose light changed since the last call (for light update packets).
     pub fn take_light_changes(&mut self, out: &mut Vec<(ChunkPos, LightChange)>) {
         out.extend(self.light_changes.drain());
+        self.relight.round += 1;
         if let Some(system) = &mut self.system
             && !system.just_relit.is_empty()
         {
@@ -418,6 +419,19 @@ impl Chunks {
             .is_some_and(|system| system.relight_reaches(pos, &self.relight))
     }
 
+    /// How often the light changes were taken ([`Self::take_light_changes`]): the time
+    /// [`Self::relight_since`] counts in.
+    pub fn light_round(&self) -> u64 {
+        self.relight.round
+    }
+
+    /// The [`Self::light_round`] in which the first of the changes was made whose light update
+    /// may still change the light of the chunk at `pos` ([`Self::relight_reaches`]).
+    pub fn relight_since(&self, pos: ChunkPos) -> Option<u64> {
+        let system = self.system.as_ref()?;
+        system.relight_since(pos, &self.relight)
+    }
+
     /// Whether the blocks of the chunk at `pos` changed and their light is still to be computed
     /// or applied.
     pub fn light_queued(&self, pos: ChunkPos) -> bool {
@@ -425,18 +439,19 @@ impl Chunks {
             || self
                 .system
                 .as_ref()
-                .is_some_and(|system| system.relighting.contains(&pos))
+                .is_some_and(|system| system.relighting.contains_key(&pos))
     }
 
     /// Whether light updates of the chunk at `pos` or of a chunk next to it may still come for
     /// the blocks they have now: the light is still to be computed, or was not taken yet
-    /// ([`Self::take_light_changes`]).
-    pub fn light_to_come(&self, pos: ChunkPos) -> bool {
-        self.relight_reaches(pos)
+    /// ([`Self::take_light_changes`]). The [`Self::light_round`] of the last of these changes.
+    pub fn light_to_come(&self, pos: ChunkPos) -> Option<u64> {
+        let comes = self.relight_reaches(pos)
             || self.system.as_ref().is_some_and(|system| {
                 !system.just_relit.is_empty()
-                    && around(pos).any(|at| system.just_relit.contains(&at))
-            })
+                    && around(pos).any(|at| system.just_relit.contains_key(&at))
+            });
+        comes.then_some(self.relight.round)
     }
 
     /// The light layers of a full chunk that belong to blocks that are gone, while the light of
