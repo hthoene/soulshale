@@ -68,6 +68,17 @@ since 1.72 also when the player's operator level changed, see
 than a bit test. The crate
 documentation of `soulshale_plugin::event` lists every kind with its record.
 
+## Pushes, and who lit an explosion
+
+`event::action::Knockback` comes for hits, explosions and the smash of a mace; `cause` tells them
+apart. It carries the push that will be added to the entity's speed: change it, or cancel the event
+and the entity stays where it is. The damage has its own event.
+
+For an explosion (since events 1.75), `other` is what exploded and `holder` is who caused it. To find
+out who lit something that has not exploded yet, read the entity property `OWNER`
+(`soulshale.entities` 1.33): of primed TNT, of a projectile, or of a sulfur cube with lit TNT inside.
+It is nil when nobody did, or when a world with lit TNT in a sulfur cube was loaded again.
+
 ## Clicks: the block or the item
 
 A right click on a block asks two things: does the block react (a door opens), and does the item in

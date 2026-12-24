@@ -171,12 +171,16 @@ impl Overlay {
         since.is_none_or(|since| *seq > since).then_some(seen)
     }
 
-    /// The properties, the place and the motion of `entity` that queued writes changed, with
-    /// their order numbers.
+    /// The properties, the place, the motion and the equipment of `entity` that queued writes
+    /// changed, with their order numbers.
     pub(super) fn of_entity(&self, entity: u128) -> impl Iterator<Item = (&Aspect, &Seen, u64)> {
         self.values.iter().filter_map(move |(aspect, (seen, seq))| {
-            matches!(aspect, Aspect::Prop(e, _) | Aspect::Location(e) | Aspect::Velocity(e) if *e == entity)
-                .then_some((aspect, seen, *seq))
+            let ours = match aspect {
+                Aspect::Prop(e, _) | Aspect::Location(e) | Aspect::Velocity(e) => *e == entity,
+                Aspect::Slot(e, slot) => *e == entity && edits::equipment(slot).is_some(),
+                _ => false,
+            };
+            ours.then_some((aspect, seen, *seq))
         })
     }
 

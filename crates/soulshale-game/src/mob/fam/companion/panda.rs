@@ -524,13 +524,14 @@ pub fn can_mate(me: &MobData, partner: &MobData) -> bool {
     partner.kind == Kind::Panda && me.in_love > 0 && partner.in_love > 0
 }
 
-/// `setGeneFromParents`.
+/// `setGeneFromParents`, whose choice and mutations come from the child's own random.
 pub fn breed_offspring(
     parent: &MobData,
     partner: &MobData,
     child: &mut MobData,
-    r: &mut LegacyRandom,
+    random: &mut crate::mob::fam::BreedRandom<'_>,
 ) {
+    // `getOneOfGenesRandomly` draws from the random of the panda whose gene it is.
     let one = |m: &MobData, r: &mut LegacyRandom| {
         if r.next_boolean() {
             st(m).main_gene
@@ -538,20 +539,18 @@ pub fn breed_offspring(
             st(m).hidden_gene
         }
     };
-    let (main, hidden) = if r.next_boolean() {
-        let a = one(parent, r);
-        (a, one(partner, r))
+    let (mut main, mut hidden) = if child.random.next_boolean() {
+        let first = one(parent, random.parent);
+        (first, one(partner, random.partner()))
     } else {
-        let a = one(partner, r);
-        (a, one(parent, r))
+        let first = one(partner, random.partner());
+        (first, one(parent, random.parent))
     };
-    let mut main = main;
-    let mut hidden = hidden;
-    if r.next_int_bounded(32) == 0 {
-        main = random_gene(r);
+    if child.random.next_int_bounded(32) == 0 {
+        main = random_gene(&mut child.random);
     }
-    if r.next_int_bounded(32) == 0 {
-        hidden = random_gene(r);
+    if child.random.next_int_bounded(32) == 0 {
+        hidden = random_gene(&mut child.random);
     }
     let s = st_mut(child);
     s.main_gene = main;

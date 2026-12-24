@@ -257,7 +257,9 @@ pub fn use_on(
     stack: &mut ItemStack,
     player: Option<EntityId>,
     infinite: bool,
+    hand: u32,
 ) -> Placed {
+    let (against, clicked) = (pos, face);
     let level_data = level.game_data_arc().cloned();
     let Some(color) = placed_color(stack) else {
         return Placed::Fail;
@@ -351,10 +353,19 @@ pub fn use_on(
         id,
         stack,
     );
-    if !level.spawned(id, crate::hooks::codes::spawn_reason::DEFAULT, 0) {
+    let placing = crate::gameplay_actions::Placing {
+        player,
+        against,
+        face: clicked,
+        hand,
+        item: stack,
+    };
+    if !level.place_event(crate::gameplay_actions::action::ENTITY_PLACE, id, &placing)
+        || !level.spawned(id, crate::hooks::codes::spawn_reason::DEFAULT, 0)
+    {
         return Placed::Fail;
     }
-    if in_fire(level, &aabb).is_some() {
+    if in_fire(level, &aabb).is_some() && may_burn_placed(level, id) {
         // `destroyIfInFire` right away: killed by `inFire`, dropped without a cause.
         let name = level.entities.decor(id).and_then(|d| d.name.clone());
         level.despawn_for(id, crate::gameplay_actions::remove_cause::DEATH);
@@ -395,6 +406,14 @@ pub fn use_on(
         stack.shrink(1);
     }
     Placed::Success
+}
+
+/// `HANGING_BREAK` of the cushion `id` just placed into a fire: whether it breaks.
+fn may_burn_placed(level: &Level, id: EntityId) -> bool {
+    use crate::gameplay_actions::{action, hanging_cause};
+    crate::gameplay_actions::allowed_in(level, action::HANGING_BREAK, id, |a| {
+        a.cause(hanging_cause::DEFAULT)
+    })
 }
 
 /// `isBreakingDeniedFor`: players that may not build cannot break cushions.

@@ -135,7 +135,9 @@ pub(super) fn changed_rules<R: RuleSet>(
             Some(w) => format!("{w}/{}", info.key),
             None => info.key.to_owned(),
         };
-        let list = if info.restart {
+        let list = if world.is_some_and(|w| soulshale_config::edit::applies_on_load(w, info.key)) {
+            &mut report.on_load
+        } else if info.restart {
             &mut report.restart
         } else {
             &mut report.applied

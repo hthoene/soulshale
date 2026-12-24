@@ -77,9 +77,42 @@ version shows its section.
   like Vanilla, which the profile `vanilla` does.
 - `/data get entity <player>` also shows `Dimension`, `Paper.SpawnReason` and `Paper.Origin`, like
   Paper.
+- **Chests, signs and other such blocks always work, also when a world generator or an editor wrote
+  only the block.** Before, such a chest could not be opened and such a sign held no text. In chunks
+  saved that way they work as soon as the chunk loads. Vanilla does the same on the first click.
+- When you change the generator of an extra world, `/soulshale config` and
+  `/soulshale reload config` say that it applies when the world is loaded the next time. Before,
+  they asked for a restart or answered "Nothing changed".
 
 ### Plugins
 
+- **Plugins see and change the push of an explosion and of a mace's smash.** Each entity that is
+  pushed asks `KNOCKBACK` first, with what exploded and who caused it: cancel it, or change the push.
+- **Plugins learn who lit an explosion.** Primed TNT, projectiles and sulfur cubes with TNT inside
+  have the entity property `OWNER` (`soulshale.entities` 1.33). The event of TNT that is lit names
+  what exploded or the projectile that hit it, also for TNT in a sulfur cube, and the event of a lit
+  creeper names the player. A transformation by lightning names the bolt and who threw the trident
+  (`soulshale.events` 1.75).
+- **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
+  and breaking a cushion, each item a copper golem moves, honeycomb from a dispenser, and TNT hit by
+  a burning arrow without a shooter. Turtles, frogs and sniffers that mate fire the breed event.
+- Plugin events name more: the stem of a melon or pumpkin that grows, the player who used a spawn
+  egg, the conduit behind its effect, the burning entity that empties a cauldron, and the
+  block that is there after a fire or after leaves decay. A placed painting, item frame, boat or
+  armor stand is no longer found by searches while its event still runs.
+- **Chunk generators of plugins:**
+  - The biomes of a generator's biome step are kept when the plugin also writes the terrain, with
+    Vanilla's uneven borders. This also holds for Java plugins with a `BiomeProvider`.
+  - A generator can say which chunks its populate step has something to do for (`.populates()`,
+    plugin ABI `soulshale.slots` 1.16). The other chunks then cost nothing: before, an empty
+    populate step took most of the time of a simple chunk.
+  - Changing biomes in the terrain steps, or with `write_chunk`, is much faster.
+  - `write_chunk` works in a `ChunkLoad` handler.
+- **Plugins that listen to joining, leaving or clicks slow the server down less.** Before, one such
+  plugin (and always the Open Bukkit Layer) made one thread handle the input of all players of all
+  worlds in every tick. Now that happens only in ticks where somebody joins, leaves, clicks or does
+  something else a plugin listens to. Players who only walk are handled by their world's own
+  thread, at the same time as the other worlds. The order of the events stays the same.
 - **Java plugins that change server settings no longer kick players.** With `enforce-whitelist = true`,
   `Server.setWhitelist(true)`, `setWhitelistEnforced`, `reloadWhitelist`, taking a player off the
   whitelist and the ban lists only change the setting or the list, as on Paper; the commands kick as
@@ -96,12 +129,12 @@ version shows its section.
   menu click, an interaction, a block break or another event of a player
   (`Bukkit.dispatchCommand`, `Player.performCommand`) did nothing before and left a warning in the
   log. This broke menus, crates and shops that hand out items with a command. Now the effect is there
-  when the call returns, as on Paper. In a few events in the middle of an action (the bite of an
-  item, a bow shot) it comes right after.
+  when the call returns, as on Paper, also while an item is eaten or a bow is shot. In a few events
+  in the middle of an action (an item that wears) it comes right after.
 - **`Player.attack` and `Player.breakBlock` work in every such event.** In a menu click or a click on
   an entity, `breakBlock` did nothing, and `attack` failed with an error in all of them. This broke
-  tools and abilities that hit or mine more than the player clicked. While an item is eaten or a bow
-  is shot, the attack comes right after, and `breakBlock` still answers `false`.
+  tools and abilities that hit or mine more than the player clicked. They also work while an item is
+  eaten or a bow or crossbow is shot, and so does `Player.dropItem`.
 - **Plugins can be written in C++.** `soulshale.h` used words that C++ reserves, so no C++ compiler
   took it. In C++ the field `namespace` of `SoulPlaceholderSpec` is now `namespace_`; C plugins build
   as before. More in [C and C++ plugins](docs/plugins-c.md#c).
@@ -785,6 +818,11 @@ version shows its section.
   plants grow in the water next to the clicked block, which got around the protection of regions. The
   player keeps the bone meal; a dispenser uses it up, as on Paper.
 - Bee nests on trees that grow from saplings have bees in them, as in Vanilla.
+- Animals no longer turn their head to the player that rides them, as in Vanilla.
+- One in twenty baby rabbits gets the colour of its biome, such as white in the snow or gold in the
+  desert. Before, it always got a colour of the plains.
+- The experience from breeding turtles, frogs and sniffers comes as one orb, as in Vanilla, and spawn
+  eggs used on parrots, frogs, camel husks and zombie nautiluses no longer make babies.
 
 ## 0.1.0-beta.38
 

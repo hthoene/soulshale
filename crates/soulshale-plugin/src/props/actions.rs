@@ -114,7 +114,7 @@ crate::props::action_constructors! {
     /// Since 1.11. A player attacks the entity `target` with the item in its main hand
     /// as when the client attacks (`Player.attack`: strength, critical hits, sweeping,
     /// knockback, the damage events). Writes true. In an event in the middle of an action
-    /// of the player (the bite of an item, a bow shot) it comes right after the action.
+    /// of the player (an item that wears, a move) it comes right after the action.
     player_attack = entity_action::PLAYER_ATTACK;
     /// Since 1.11. A player's attack strength starts charging anew
     /// (`resetAttackStrengthTicker`). Writes true.

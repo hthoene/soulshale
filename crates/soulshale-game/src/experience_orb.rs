@@ -956,7 +956,7 @@ fn burn_effects(
                 level.destroy_block(snow, false, None);
             }
             if let Some(cauldron) = extinguish.cauldron {
-                crate::block::cauldron::burning_inside(level, cauldron);
+                crate::block::cauldron::burning_inside(level, cauldron, id);
             }
         }
         d.fire_ticks = d.fire_ticks.min(0);

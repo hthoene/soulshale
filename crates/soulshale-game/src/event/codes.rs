@@ -1014,6 +1014,8 @@ codes! {
         BLOCK_BREAK = 5,
         /// A dispenser placed it primed.
         DISPENSER = 6,
+        /// Since 1.75. A plugin (the action `SULFUR_CUBE_IGNITE`).
+        PLUGIN = 7,
     }
 
     /// Since 1.4. What `EntityToggleEvent::toggle` toggles.

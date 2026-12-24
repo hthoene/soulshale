@@ -24,6 +24,7 @@ pub(crate) trait EffectActions {
         ents: &mut Entities,
         player: EntityId,
         new: EffectInstance,
+        cause: u32,
     ) -> bool;
     #[allow(
         clippy::too_many_arguments,

@@ -350,6 +350,7 @@ impl Movement {
     pub(crate) fn adopt(&mut self, other: &Movement) {
         if other.awaiting_teleport != self.awaiting_teleport {
             self.path.clear();
+            self.before_moves.clear();
             self.awaiting_teleport = other.awaiting_teleport;
             self.awaiting_position = other.awaiting_position;
             self.awaiting_teleport_time = self.tick_count;

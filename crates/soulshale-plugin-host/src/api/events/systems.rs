@@ -466,7 +466,7 @@ fn block(
             }
         }
         s::TNT_PRIME => {
-            record!(
+            let r = record!(
                 h,
                 c,
                 kind,
@@ -476,9 +476,13 @@ fn block(
                     cause: e.cause,
                     entity: u(e.entity),
                     has_source: flag(e.flags, 1),
-                    source: block_of(e.from.pos)
+                    source: block_of(e.from.pos),
+                    direct: u(e.other),
+                    cube: u(e.source),
+                    fuse: int(e.value)
                 }
             );
+            e.value = i64::from(r.fuse);
         }
         s::SPONGE_ABSORB => {
             let blocks = positions(e.text);

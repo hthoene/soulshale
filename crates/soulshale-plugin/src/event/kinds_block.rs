@@ -180,7 +180,8 @@ impl EventKind for LeavesDecay {
     type Event<'a> = BlockChangeEvent<'a>;
 }
 
-///  A fluid flows into a block (`FluidFlowEvent`); cancellable.
+///  A fluid flows into a block, since 1.75 also a dragon egg is about to teleport
+///  (`FluidFlowEvent`); cancellable.
 #[derive(Debug)]
 pub enum BlockFluidFlow {}
 
@@ -298,7 +299,7 @@ impl EventKind for BellResonate {
 }
 
 ///  Since 1.7. TNT is about to be primed (`TntPrimeEvent`); cancellable: it
-///  stays.
+///  stays. Since 1.75 also the TNT a sulfur cube swallowed.
 #[derive(Debug)]
 pub enum TntPrime {}
 

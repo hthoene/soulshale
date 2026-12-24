@@ -86,6 +86,7 @@ pub fn with_mob_env<R>(
             display_name: &names,
             entity_team: &|_| None,
             ahead: &[],
+            packet_at: None,
             lend: None,
         };
         f(level_ref, &mut ents, &mut env, &mut cx)

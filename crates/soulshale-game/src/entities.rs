@@ -19,6 +19,7 @@ mod access;
 #[macro_use]
 mod kinds;
 pub(crate) mod cut;
+mod launch;
 mod membership;
 mod removal;
 
@@ -285,68 +286,6 @@ impl Entities {
         }
     }
 
-    /// A projectile just added by `shooter` (`Projectile.spawnProjectile`): the spawn event
-    /// (`crate::hooks::codes::spawn_reason::DEFAULT`), then the launch event
-    /// (`crate::hooks::EventKind::ProjectileLaunch`); `level` as in [`Self::spawned`]. Either
-    /// cancelled removes the projectile again. Returns whether it stays. Without listeners two
-    /// branches.
-    pub fn launched(
-        &mut self,
-        level: Option<&crate::state::Level>,
-        id: EntityId,
-        shooter: Option<EntityId>,
-    ) -> bool {
-        let shooter = shooter
-            .and_then(|s| self.store.get(s))
-            .map_or(0, |e| e.uuid());
-        if !self.spawned(
-            level,
-            id,
-            crate::hooks::codes::spawn_reason::DEFAULT,
-            shooter,
-        ) {
-            return false;
-        }
-        self.launch_event(level, id, shooter)
-    }
-
-    /// Whether `id` is a projectile ([`crate::mob::projectile::is_projectile_kind`]).
-    pub fn is_projectile(&self, id: EntityId) -> bool {
-        self.store
-            .loc(id)
-            .is_some_and(|l| crate::mob::projectile::is_projectile_kind(l.kind))
-    }
-
-    /// The launch event (`crate::hooks::EventKind::ProjectileLaunch`) of the projectile `id`
-    /// just added, shot by the entity with UUID `shooter` (0: none); `level` as in
-    /// [`Self::spawned`]. Cancelled removes the projectile again. Returns whether it stays.
-    pub fn launch_event(
-        &mut self,
-        level: Option<&crate::state::Level>,
-        id: EntityId,
-        shooter: u128,
-    ) -> bool {
-        let Some(hooks) = self.hooks_for(crate::hooks::EventKind::ProjectileLaunch) else {
-            return true;
-        };
-        let Some(e) = self.store.get(id) else {
-            return false;
-        };
-        let mut ev = crate::hooks::Event {
-            entity: e.uuid(),
-            entity_type: e.kind().name().to_owned(),
-            other: shooter,
-            to: crate::hooks::Place::at(e.pos()),
-            ..crate::hooks::Event::new(crate::hooks::EventKind::ProjectileLaunch)
-        };
-        let mut data = self.take_spawn_data(id);
-        self.unadded.push(id);
-        let world = crate::hooks::HookWorld::split(level, self);
-        hooks.event_spawn(world, &mut ev, &mut data);
-        self.unadded.pop();
-        self.finish_spawn_event(id, data, !ev.cancelled)
-    }
-
     /// The transform event (`crate::hooks::EventKind::EntityTransform`, `convertTo`) of `id`
     /// about to become an entity of `into` with the UUID `new_uuid`, for a reason of
     /// `crate::hooks::codes::transform_reason`. Returns whether it may (`false`: it stays as it is).
@@ -357,7 +296,7 @@ impl Entities {
         id: EntityId,
         into: EntityTypeId,
         new_uuid: u128,
-        reason: u32,
+        cause: impl Into<crate::output::TransformCause>,
     ) -> bool {
         let Some(hooks) = self.hooks_for(crate::hooks::EventKind::EntityTransform) else {
             return true;
@@ -365,12 +304,18 @@ impl Entities {
         let Some(e) = self.store.get(id) else {
             return true;
         };
+        let crate::output::TransformCause { reason, bolt } = cause.into();
+        let thrower = bolt.and_then(|b| self.bolt(b)).and_then(|b| b.cause);
+        let uuid =
+            |id: Option<EntityId>| id.and_then(|i| self.store.get(i)).map_or(0, |e| e.uuid());
         let mut ev = crate::hooks::Event {
             entity: e.uuid(),
             entity_type: e.kind().name().to_owned(),
             key: into.name().to_owned(),
             other: new_uuid,
             cause: reason,
+            source: uuid(bolt),
+            player: uuid(thrower),
             ..crate::hooks::Event::new(crate::hooks::EventKind::EntityTransform)
         };
         hooks.event(crate::hooks::HookWorld::split(level, self), &mut ev);
@@ -386,13 +331,13 @@ impl Entities {
         level: &crate::state::Level,
         id: EntityId,
         new: EntityId,
-        reason: u32,
+        cause: impl Into<crate::output::TransformCause>,
     ) -> bool {
         let Some((kind, uuid)) = self.store.get(new).map(|e| (e.kind(), e.uuid())) else {
             return true;
         };
         self.unadded.push(new);
-        let go = self.transforming(Some(level), id, kind, uuid, reason);
+        let go = self.transforming(Some(level), id, kind, uuid, cause);
         self.unadded.pop();
         go
     }

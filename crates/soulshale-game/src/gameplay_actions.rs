@@ -366,12 +366,23 @@ pub(crate) fn allowed_lent(
     let Some(hooks) = entities.hooks_for(kind_of(action)) else {
         return true;
     };
-    let Some(a) = Action::of(entities, action, id) else {
+    let Some(mut ev) = event_of(entities, action, id, build) else {
         return true;
     };
-    let mut a = build(a, entities);
-    hooks.event_entities(level, entities, &mut a.ev);
-    !a.ev.cancelled
+    hooks.event_entities(level, entities, &mut ev);
+    !ev.cancelled
+}
+
+/// The event of `action` of the entity `id` for its handlers, `None` where no plugin listens or
+/// the entity is gone.
+pub(crate) fn event_of(
+    entities: &crate::state::Entities,
+    action: u32,
+    id: soulshale_world::entity::EntityId,
+    build: impl FnOnce(Action, &crate::state::Entities) -> Action,
+) -> Option<crate::hooks::Event> {
+    entities.hooks_for(kind_of(action))?;
+    Some(build(Action::of(entities, action, id)?, entities).ev)
 }
 
 /// Bukkit's `HangingPlaceEvent` (`HANGING_PLACE`, face 6: `SELF`) of the leash knot `knot` a

@@ -332,13 +332,16 @@ impl Level {
         let Some(a) = crate::gameplay_actions::Action::of(&self.entities, action, id) else {
             return true;
         };
-        let fired = a
+        let a = a
             .other_of(&self.entities, placing.player)
             .pos(placing.against)
             .cause(placing.face as u32)
             .value(i64::from(placing.hand))
-            .item(placing.item)
-            .fire(&*hooks, crate::hooks::HookWorld::of(self));
+            .item(placing.item);
+        // Not in the world yet, as in its spawn event: searches leave it out.
+        self.entities.unadded.push(id);
+        let fired = a.fire(&*hooks, crate::hooks::HookWorld::of(self));
+        self.entities.unadded.pop();
         if fired.cancelled {
             self.entities.despawn_unspawned(id);
         }

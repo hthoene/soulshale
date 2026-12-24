@@ -50,6 +50,7 @@ mod entity_phase;
 mod entity_tick;
 mod environment;
 mod gravity;
+mod level_use;
 mod player_events;
 mod plugin_spawns;
 mod saved;
@@ -745,7 +746,9 @@ impl WorldMobs {
             match step {
                 Walk::Tick { id, .. } => {
                     let queued = self.cx.travel.len();
+                    let actions = self.cx.actions.len();
                     self.tick_one(level, &mut run, &mut ents, id);
+                    mob::settle_containers(level, &mut ents, &mut self.cx, actions);
                     // The apply point after the entity's tick: plugin writes of its events.
                     if level.plugin_safe_point_due() {
                         std::mem::swap(&mut level.entities, &mut ents);

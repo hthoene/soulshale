@@ -329,6 +329,9 @@ pub(super) fn honeycomb(
     let Some(waxed) = waxed(state) else {
         return default_execute(level, source, stack);
     };
+    if !hooked::may_change(level, target, waxed) {
+        return stack;
+    }
     level.set_block_and_update(target, waxed);
     level.level_event(None, WAX_ON, target, 0);
     level.play_block_sound(

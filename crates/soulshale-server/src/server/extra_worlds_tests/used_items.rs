@@ -5,7 +5,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use soulshale_game::item::ItemStack as Item;
-use soulshale_plugin::{Ctx, EventKind, ItemStack, Load, Owner, Plugin, event};
+use soulshale_plugin::{
+    Action, BlockAction, Ctx, EventKind, ItemStack, Load, Owner, Plugin, Value, event,
+};
 use soulshale_protocol::packets::play::serverbound::{
     AcceptTeleportation, Hand, PlayerLoaded, UseItem, UseItemOn,
 };
@@ -27,10 +29,28 @@ enum How {
     Swap,
     /// It moves the stack into the chest.
     Store,
+    /// It runs a command.
+    Run(&'static str),
+    /// It drops the stack.
+    Drop,
+    /// The player attacks the pig.
+    Attack,
+    /// The player breaks a dirt block.
+    Break,
+    /// It removes the arrow of the shot.
+    NoArrow,
 }
 
 /// The event the plugin acts in, once, and how.
 static ACT: Mutex<Option<(&'static str, How)>> = Mutex::new(None);
+/// What a command, a drop, an attack or a break of the plugin left when its call returned: the
+/// stack in the hand and whether it worked.
+static AT_ONCE: Mutex<Option<(u32, bool)>> = Mutex::new(None);
+/// The arrow of the shot.
+static ARROW: Mutex<Option<Uuid>> = Mutex::new(None);
+/// The pig and the block of the attack and the break.
+const FOE: u128 = 0x5410;
+const DIRT_BLOCK: soulshale_abi::BlockPos = soulshale_abi::BlockPos { x: 9, y: 180, z: 8 };
 /// How many items the plugin remembers.
 static TOOK: AtomicU32 = AtomicU32::new(0);
 
@@ -61,7 +81,53 @@ fn act(name: &'static str, ctx: &Ctx<'_>) -> soulshale_plugin::Result<()> {
             TOOK.store(count, Ordering::Relaxed);
             player.set_slot("weapon.mainhand", &ItemStack::of("minecraft:dirt", 3)?)
         }
+        How::Run(_) | How::Drop | How::Attack | How::Break | How::NoArrow => {
+            at_once(how, ctx, &stack, count)
+        }
     }
+}
+
+/// Does what needs the whole level and notes what is there right after.
+fn at_once(how: How, ctx: &Ctx<'_>, stack: &ItemStack, count: u32) -> soulshale_plugin::Result<()> {
+    use soulshale_plugin::Sender;
+    let Owner::World(world) = ctx.owner()? else {
+        panic!("the event has a world");
+    };
+    let world = ctx.world(world);
+    let uuid = Uuid::from_u128(PLAYER);
+    let player = ctx.entity(uuid);
+    let worked = match how {
+        How::Run(line) => world.run_command(Sender::Console, line)?.successes > 0,
+        How::Drop => {
+            let nbt = "{Item:{id:\"minecraft:bread\",count:8}}";
+            let at = soulshale_abi::Vec3 {
+                x: 8.5,
+                y: 182.0,
+                z: 8.5,
+            };
+            let dropped = ctx.player(uuid).drop_slot(0, stack, count, at, nbt);
+            dropped.is_ok()
+        }
+        How::Attack => {
+            player.act(&Action::player_attack().target(Uuid::from_u128(FOE)))?;
+            let unhurt = "execute if entity @e[type=pig,nbt={Health:10f}]";
+            world.run_command(Sender::Console, unhurt)?.successes == 0
+        }
+        How::NoArrow => {
+            let arrow = ARROW.lock().unwrap().take().expect("a shot has an arrow");
+            ctx.entity(arrow).remove().is_ok()
+        }
+        _ => {
+            let block = world.block_entity_at(DIRT_BLOCK);
+            let done = block.act(&BlockAction::break_as_player().target(uuid))?;
+            matches!(done, Value::Bool(true))
+        }
+    };
+    // It answered already: what a command or a drop left is there.
+    let held = player.slot("weapon.mainhand")?;
+    let held = if held.is_empty() { 0 } else { held.count()? };
+    *AT_ONCE.lock().unwrap() = Some((held, worked));
+    Ok(())
 }
 
 struct Taker;
@@ -77,6 +143,10 @@ fn listen<E: EventKind>(
 impl Plugin for Taker {
     fn load(load: &mut Load<Self>) -> soulshale_plugin::Result<Self> {
         listen::<event::PlayerItemConsume>(load, "consume")?;
+        load.on::<event::EntityShootBow>().handle(|_, ctx, e| {
+            *ARROW.lock().unwrap() = Some(e.projectile());
+            act("shot", ctx)
+        })?;
         listen::<event::PlayerFoodLevelChange>(load, "food")?;
         listen::<event::PlayerLaunchProjectile>(load, "launch")?;
         listen::<event::ProjectileLaunch>(load, "launched")?;
@@ -184,19 +254,9 @@ fn use_item(server: &mut Server, inbound: &InboundSender, how: Use) {
     server.step_once();
 }
 
-#[test]
-fn an_item_a_plugin_takes_while_it_is_used_exists_once() {
-    use How::{Store, Swap, Take};
-    use soulshale_data::block::ids as blocks;
-    use soulshale_data::entity::ids as entities_of;
-    use soulshale_data::item::{ItemId, ids};
-    if !own_process::is_own(
-        module_path!(),
-        "an_item_a_plugin_takes_while_it_is_used_exists_once",
-    ) {
-        return;
-    }
-    let (dir, mut server, inbound) = with_plugin("used-items", "taker", entry);
+/// A server with the plugin and its player, which has arrived.
+fn joined(test: &str) -> (std::path::PathBuf, Server, InboundSender) {
+    let (dir, mut server, inbound) = with_plugin(test, "taker", entry);
     let (id, to) = on(&mut server, WorldId(0), |w| {
         let id = w.entities().player_by_uuid(PLAYER).unwrap();
         let player = w.entities().player(id).unwrap();
@@ -215,6 +275,147 @@ fn an_item_a_plugin_takes_while_it_is_used_exists_once() {
         assert!(inbound.try_send(Inbound { seq: 0, packet }));
     }
     server.step_once();
+    (dir, server, inbound)
+}
+
+/// Takes everything but the player out of the world.
+fn alone(level: &mut soulshale_game::level::Level) {
+    let gone: Vec<_> = level.entities.store.ids().collect();
+    for id in gone {
+        let e = level.entities.store.get(id);
+        if e.is_some_and(|e| e.kind() != soulshale_data::entity::ids::PLAYER) {
+            level.entities.despawn(id);
+        }
+    }
+}
+
+/// How many of `item` there are: in the player's slots, lying around, and the arrows.
+fn counts(server: &mut Server, item: soulshale_data::item::ItemId) -> Counts {
+    use soulshale_data::entity::ids as entities_of;
+    on(server, WorldId(0), |w| {
+        let entities = w.entities();
+        let p = entities.player_by_uuid(PLAYER).unwrap();
+        let p = entities.player(p).unwrap();
+        let of = |s: &Item| if s.item == item.0 { s.count } else { 0 };
+        let held = (0..=40).map(|i| of(p.inventory.get(i))).sum();
+        let lying = entities.store.ids().filter_map(|id| entities.item(id));
+        let lying = lying.map(|i| of(&i.stack)).sum();
+        let arrow = |&id: &_| {
+            let e = entities.store.get(id);
+            e.is_some_and(|e| e.kind() == entities_of::ARROW)
+        };
+        (held, lying, entities.store.ids().filter(arrow).count())
+    })
+}
+
+/// What [`counts`] finds.
+type Counts = (i32, i32, usize);
+type Case = (
+    soulshale_data::item::ItemId,
+    i32,
+    &'static str,
+    How,
+    u32,
+    Counts,
+    bool,
+);
+
+#[test]
+fn commands_attacks_breaks_and_drops_in_the_events_of_a_use_act_at_once() {
+    use How::{Attack, Break, Drop, NoArrow, Run};
+    use soulshale_data::block::ids as blocks;
+    use soulshale_data::item::ids;
+    if !own_process::is_own(
+        module_path!(),
+        "commands_attacks_breaks_and_drops_in_the_events_of_a_use_act_at_once",
+    ) {
+        return;
+    }
+    let (dir, mut server, inbound) = joined("used-items-at-once");
+    server.run_console_command("gamerule keep_inventory false");
+    let (eaten, shot) = ("consume", "shot");
+    let clear = Run("clear Customer");
+    let kill = Run("kill Customer");
+    let give = Run("give Customer bread 3");
+    let replace = Run("item replace entity Customer weapon.mainhand with dirt 2");
+    // The item and its count, the event, what the plugin does there; then the stack in the hand as
+    // its call returns, and at the end how many the player has, how many lie around, the arrows,
+    // and the food (10 before).
+    #[rustfmt::skip]
+    let cases: Vec<Case> = vec![
+        (ids::BREAD, 8, eaten, give, 11, (10, 0, 0), true),
+        (ids::BREAD, 8, eaten, clear, 0, (0, 0, 0), false),
+        (ids::BREAD, 1, eaten, clear, 0, (0, 0, 0), false),
+        (ids::BREAD, 8, eaten, replace, 2, (0, 0, 0), true),
+        (ids::BREAD, 8, eaten, Drop, 0, (0, 8, 0), false),
+        (ids::BREAD, 8, eaten, Attack, 8, (7, 0, 0), true),
+        (ids::BREAD, 8, eaten, Break, 8, (7, 0, 0), true),
+        (ids::BOW, 1, shot, clear, 0, (0, 0, 1), false),
+        (ids::BOW, 1, shot, replace, 2, (0, 0, 1), false),
+        (ids::BOW, 1, shot, Attack, 1, (1, 0, 1), false),
+        (ids::BOW, 1, shot, Break, 1, (1, 0, 1), false),
+        (ids::BOW, 1, shot, NoArrow, 1, (1, 0, 0), false),
+        (ids::BREAD, 8, eaten, kill, 0, (0, 8, 0), false),
+    ];
+    let (mut seen, mut want) = (Vec::new(), Vec::new());
+    for (item, count, event, how, held, left, eats) in cases {
+        on(&mut server, WorldId(0), |w| alone(w.level_mut()));
+        let foe = format!("summon pig 11 180 8 {{NoAI:1b,NoGravity:1b,UUID:[I;0,0,0,{FOE}]}}");
+        server.run_console_command(&foe);
+        on(&mut server, WorldId(0), |w| {
+            let level = w.level_mut();
+            let at = soulshale_base::BlockPos::new(DIRT_BLOCK.x, DIRT_BLOCK.y, DIRT_BLOCK.z);
+            level.set_block(at, blocks::DIRT.default_state(), 0);
+            let p = level.entities.player_by_uuid(PLAYER).unwrap();
+            let p = level.entities.player_mut(p).unwrap();
+            p.game_mode = soulshale_config::GameMode::Survival;
+            p.survival.food.food_level = 10;
+            p.inventory.items = [const { Item::EMPTY }; 36];
+            p.inventory.set(0, Item::new(item.0, count));
+            p.inventory.set(9, Item::new(ids::ARROW.0, 1));
+        });
+        *AT_ONCE.lock().unwrap() = None;
+        *ACT.lock().unwrap() = Some((event, how));
+        let shoots = event == shot;
+        let used = if shoots { Use::Release } else { Use::Finish };
+        use_item(&mut server, &inbound, used);
+        let case = (item.name(), count, event, how);
+        // The item that `/give` shows for a tick goes.
+        server.step_once();
+        let food = on(&mut server, WorldId(0), |w| {
+            let entities = w.entities();
+            let p = entities.player_by_uuid(PLAYER).unwrap();
+            entities.player(p).unwrap().survival.food.food_level
+        });
+        if how == NoArrow {
+            let bow = on(&mut server, WorldId(0), |w| {
+                let p = w.entities().player_by_uuid(PLAYER).unwrap();
+                w.entities().player(p).unwrap().inventory.get(0).clone()
+            });
+            assert_eq!(bow, Item::new(ids::BOW.0, 1), "no arrow, no wear");
+        }
+        let at_once = AT_ONCE.lock().unwrap().take();
+        seen.push((case, at_once, counts(&mut server, item), food > 10));
+        want.push((case, Some((held, true)), left, eats));
+    }
+    assert_eq!(seen, want);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_item_a_plugin_takes_while_it_is_used_exists_once() {
+    use How::{Store, Swap, Take};
+    use soulshale_data::block::ids as blocks;
+    use soulshale_data::entity::ids as entities_of;
+    use soulshale_data::item::{ItemId, ids};
+    if !own_process::is_own(
+        module_path!(),
+        "an_item_a_plugin_takes_while_it_is_used_exists_once",
+    ) {
+        return;
+    }
+    let (dir, mut server, inbound) = joined("used-items");
     let grass = Use::Block(blocks::GRASS_BLOCK.default_state());
     // The item and its count, its use, the event, what the plugin does there, and what is left.
     #[rustfmt::skip]
@@ -253,17 +454,7 @@ fn an_item_a_plugin_takes_while_it_is_used_exists_once() {
             p.inventory
                 .set(p.inventory.selected, Item::new(item.0, count));
             p.inventory.set(9, Item::new(ids::ARROW.0, 1));
-            let gone: Vec<_> = level.entities.store.ids().collect();
-            for id in gone {
-                if level
-                    .entities
-                    .store
-                    .get(id)
-                    .is_some_and(|e| e.kind() != entities_of::PLAYER)
-                {
-                    level.entities.despawn(id);
-                }
-            }
+            alone(level);
         });
         TOOK.store(0, Ordering::Relaxed);
         *ACT.lock().unwrap() = Some((event, how));

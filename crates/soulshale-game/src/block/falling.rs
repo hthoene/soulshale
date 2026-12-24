@@ -1068,7 +1068,7 @@ fn burn(level: &mut Level, id: EntityId, way: &[Movement]) {
             level.destroy_block(snow, false, None);
         }
         if let Some(cauldron) = cauldron {
-            super::cauldron::burning_inside(level, cauldron);
+            super::cauldron::burning_inside(level, cauldron, id);
         }
     }
     let rain = count > 0 && fire::in_rain(level, pos, top);

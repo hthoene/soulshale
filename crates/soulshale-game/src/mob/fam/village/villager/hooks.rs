@@ -204,8 +204,9 @@ impl FamilyHooks for Hooks {
     }
 
     fn thunder_hit(h: &mut Hurt<'_, '_>) -> bool {
+        let bolt = h.source.event_direct();
         let mut t = crate::mob::fam::brainy::hurt_tick(h);
-        super::super::conversions::struck_by_lightning(&mut t)
+        super::super::conversions::struck_by_lightning(&mut t, bolt)
     }
 
     fn after_hurt(h: &mut Hurt<'_, '_>, _amount: f32) {

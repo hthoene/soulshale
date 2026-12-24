@@ -224,7 +224,10 @@ impl EventKind for ItemCooldown {
 /// position as a vector (changeable) for `cause` (`knockback_cause`) by `other`
 /// (nil for none); `amount` the strength. Cancellable. Since 1.20: `amount` is the
 /// strength after the knockback resistance and `from`'s position the velocity the
-/// push starts from.
+/// push starts from. Since 1.75 also everything an explosion pushes (`EXPLOSION`:
+/// `other` the exploding entity, `holder` who caused it, both nil for none; living
+/// entities also when the push is zero) and what the smash of a mace pushes around its
+/// target (`PUSH`).
 ///
 /// Kind: `GAMEPLAY_ACTION`.
 #[derive(Debug)]
@@ -433,7 +436,8 @@ impl EventKind for EndermanEscape {
 }
 
 /// Paper's `CreeperIgniteEvent`: the creeper `entity` is about to be ignited
-/// (`flags` 1) or not. Cancellable.
+/// (`flags` 1) or not. Cancellable. Since 1.75 `other` is the player who lights it
+/// (nil for none).
 ///
 /// Kind: `GAMEPLAY_ACTION`.
 #[derive(Debug)]
@@ -484,7 +488,8 @@ impl EventKind for PlayerJump {
 /// about to place the hanging entity `entity` (an item frame, a painting, a leash
 /// knot; not in the world yet) on the block `pos` at face `cause` (`Direction`
 /// index; 6 for none, a knot) with `item` from hand `value` (`players::hand`).
-/// Cancellable: nothing is placed and the item stays.
+/// Cancellable: nothing is placed and the item stays. Since 1.75 searches
+/// (`entities_in` and others) leave the new entity out; its UUID finds it.
 ///
 /// Kind: `GAMEPLAY_ACTION`.
 #[derive(Debug)]
@@ -502,6 +507,8 @@ impl EventKind for HangingPlace {
 /// Since 1.10. Bukkit's `HangingBreakEvent` (`HangingBreakByEntityEvent` when
 /// `other` is set): the hanging entity `entity` is about to break for `cause`
 /// (`hanging_cause`), removed by `other` (nil for none). Cancellable: it stays.
+/// Since 1.75 also a cushion, for one that lightning strikes with the bolt as `other`
+/// and `DEFAULT`.
 ///
 /// Kind: `GAMEPLAY_ACTION`.
 #[derive(Debug)]
@@ -517,10 +524,11 @@ impl EventKind for HangingBreak {
 }
 
 /// Since 1.10. Bukkit's `EntityPlaceEvent`: the player `other` is about to place
-/// `entity` (an armour stand, an end crystal, a boat, a minecart; not in the world
-/// yet) against the block `pos` at face `cause` (`Direction` index) with `item`
-/// from hand `value` (`players::hand`). Cancellable: nothing is placed and the
-/// item stays.
+/// `entity` (an armour stand, an end crystal, a boat, a minecart, since 1.75 a cushion;
+/// not in the world yet) against the block `pos` at face `cause` (`Direction` index)
+/// with `item` from hand `value` (`players::hand`). Cancellable: nothing is placed and
+/// the item stays. Since 1.75 searches (`entities_in` and others) leave the new
+/// entity out; its UUID finds it.
 ///
 /// Kind: `GAMEPLAY_ACTION`.
 #[derive(Debug)]

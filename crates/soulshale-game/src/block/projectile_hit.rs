@@ -276,9 +276,9 @@ fn tnt(level: &mut Level, _: BlockState, pos: BlockPos, hit: &ProjectileHit) {
         && super::tnt::may_prime(
             level,
             pos,
-            crate::hooks::codes::tnt_cause::PROJECTILE,
-            source,
-            None,
+            super::tnt::Primer::of(crate::hooks::codes::tnt_cause::PROJECTILE)
+                .by(source)
+                .direct(Some(hit.projectile)),
         )
         && super::tnt::prime(level, pos, source)
     {

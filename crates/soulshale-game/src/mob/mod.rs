@@ -128,11 +128,13 @@ pub use fam::mount::copper_golem::{GolemState, Weather, golem, golem_mut};
 pub use fam::mount::creaking::{
     activate as creaking_activate, creaking, deactivate as creaking_deactivate,
 };
+pub use fam::mount::transport::settle_containers;
 pub use fam::mount::wind::explode_now;
 pub use fam::plugin_state;
 pub use fam::shear::{ready as shear_ready, shear};
 pub use fam::undead::cubes::{
-    can_explode, ignite as cubes_ignite, set_sulfur_fuse, sulfur_fuse, swallow as cubes_swallow,
+    can_explode, ignite as cubes_ignite, lighter as cubes_lighter, set_sulfur_fuse, sulfur_fuse,
+    swallow as cubes_swallow,
 };
 pub use fam::undead::phantom::{PhantomSpawner, phantom_spawner_tick};
 pub use fam::undead::set_baby;

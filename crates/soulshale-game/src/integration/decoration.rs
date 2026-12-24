@@ -73,8 +73,8 @@ impl ArmorStand for Game {
         crate::decoration::stand::moves(m, no_gravity)
     }
     #[inline(always)]
-    fn push_minecarts(ents: &mut Entities, id: EntityId) {
-        crate::decoration::stand::push_minecarts(ents, id);
+    fn push_minecarts(level: &Level, ents: &mut Entities, id: EntityId) {
+        crate::decoration::stand::push_minecarts(level, ents, id);
     }
     #[inline(always)]
     fn stand_save(m: &MobData, out: &mut Compound) {

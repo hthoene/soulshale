@@ -43,7 +43,7 @@ pub(crate) use wear::hurt_inventory_item;
 use wear::hurt_mob_equipment;
 
 mod enchant_effects;
-mod mace;
+pub(crate) mod mace;
 mod player_hit;
 pub use enchant_effects::*;
 pub use mace::*;

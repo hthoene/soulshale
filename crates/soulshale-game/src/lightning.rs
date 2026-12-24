@@ -633,7 +633,7 @@ pub fn thunder_hit(
     if ents.decor(target).is_some() {
         // `BlockAttachedEntity.thunderHit` does nothing, cushions break; markers, displays and
         // interactions take no damage (`Entity.thunderHit` ignites them only).
-        crate::decoration::thunder_hit(level, ents, env, cx, target, None);
+        crate::decoration::thunder_hit(level, ents, env, cx, target, Some(bolt));
         return;
     }
     let Some(kind) = ents.mob(target).filter(|m| m.is_alive()).map(|m| m.kind) else {
@@ -660,7 +660,7 @@ pub fn thunder_hit(
             return;
         }
     }
-    if kind == Kind::Pig && pig_struck(level, ents, env, cx, target) {
+    if kind == Kind::Pig && pig_struck(level, ents, env, cx, target, bolt) {
         discard_converted(ents, cx, target);
         return;
     }
@@ -725,6 +725,7 @@ fn pig_struck(
     env: &mut Env<'_>,
     cx: &mut MobContext,
     target: EntityId,
+    bolt: EntityId,
 ) -> bool {
     if env.difficulty == Difficulty::Peaceful {
         return false;
@@ -744,7 +745,10 @@ fn pig_struck(
         Kind::ZombifiedPiglin,
         false,
         true,
-        crate::hooks::codes::transform_reason::LIGHTNING,
+        crate::output::TransformCause {
+            reason: crate::hooks::codes::transform_reason::LIGHTNING,
+            bolt: Some(bolt),
+        },
         |z| {
             // `populateDefaultEquipmentSlots(pig.getRandom(), ...)`.
             let item = if random.next_int_bounded(20) == 0 {

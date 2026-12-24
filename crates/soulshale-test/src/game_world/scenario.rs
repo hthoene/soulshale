@@ -483,7 +483,11 @@ impl ScenarioWorld for GameWorld {
                 Hand::MainHand,
             ),
             (UseMode::Release, _) => {
-                soulshale_game::player::using::release(ents, env, &network_ids, player);
+                soulshale_game::player::using::release(
+                    &mut soulshale_game::player::using::Lent { ents, env },
+                    &network_ids,
+                    player,
+                );
             }
             (UseMode::Attack(_), Some(target)) => {
                 soulshale_game::player::attack_entity(level, ents, env, cx, player, target);

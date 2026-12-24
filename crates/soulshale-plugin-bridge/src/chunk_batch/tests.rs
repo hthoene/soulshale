@@ -5,7 +5,7 @@ use soulshale_data::block::BlockId;
 use soulshale_game::hooks::HookWorld;
 use soulshale_plugin_host::api::chunks::{ChunkRead, ChunkWrite, SectionRead, SectionWrite};
 
-use super::{read_loaded, read_sections, write_sections};
+use super::{read_loaded, read_sections, write_loaded, write_sections};
 use crate::LevelView;
 use crate::items::Stacks;
 use crate::test_level::flat_level;
@@ -134,6 +134,48 @@ fn a_write_names_why_it_has_no_chunk() {
             }
         }
     }
+}
+
+/// A view an event lends its level (a chunk's load event) writes loaded chunks and loads none;
+/// one that only reads writes nothing.
+#[test]
+fn a_view_writes_where_its_level_is_lent() {
+    let mut level = flat_level();
+    let stacks = Stacks::default();
+    let stone = BlockId::by_name("minecraft:stone").expect("stone");
+    let palette = [u32::from(stone.default_state().0)];
+    let indices = vec![0u16; 4096];
+    let section = || SectionWrite {
+        y: 0,
+        palette: &palette,
+        indices: Some(&indices),
+        biomes: None,
+    };
+    let mut read_only = LevelView::new(HookWorld::of(&level), 0, 0, &stacks);
+    let to = |x, load| ChunkWrite {
+        x,
+        load,
+        ..write(section(), &[], false)
+    };
+    assert_eq!(
+        write_loaded(&mut read_only, &to(0, false)),
+        Err(status::WRONG_OWNER)
+    );
+    let mut lent = LevelView::new(HookWorld::NONE, 0, 0, &stacks);
+    lent.level_mut = Some(&mut level);
+    assert_eq!(write_loaded(&mut lent, &to(0, true)), Ok(4096));
+    assert_eq!(
+        write_loaded(&mut lent, &to(1000, true)),
+        Err(status::WRONG_OWNER)
+    );
+    assert_eq!(
+        write_loaded(&mut lent, &to(1000, false)),
+        Err(status::NOT_LOADED)
+    );
+    assert_eq!(
+        level.block(soulshale_base::BlockPos::new(3, 5, 3)),
+        stone.default_state()
+    );
 }
 
 /// Light and properties of a block outside loaded chunks are `NOT_LOADED` too.

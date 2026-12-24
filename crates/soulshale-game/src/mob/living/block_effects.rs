@@ -405,7 +405,7 @@ fn apply_step(
         && t.mob_ref().fire_ticks > 0
     {
         t.cx.actions
-            .push(super::super::WorldAction::BurningInCauldron(cauldron));
+            .push(super::super::WorldAction::BurningInCauldron(cauldron, t.id));
     }
     let m = t.mob();
     if step.extinguish && m.fire_ticks > 0 {

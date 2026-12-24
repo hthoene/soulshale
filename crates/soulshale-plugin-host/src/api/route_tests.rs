@@ -303,6 +303,10 @@ impl api::ItemsGlobal for Server {
     fn copy(&self, _: &Caller<'_>, stack: abi::ItemStack) -> Result<abi::ItemStack> {
         Ok(stack)
     }
+
+    fn to_nbt(&self, _: &Caller<'_>, _: abi::ItemStack) -> Result<Vec<u8>> {
+        Ok(entity_edit_tests::helmet())
+    }
 }
 impl api::MapsGlobal for Server {}
 impl api::NetworkGlobal for Server {}

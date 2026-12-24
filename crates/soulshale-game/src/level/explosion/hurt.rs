@@ -281,9 +281,8 @@ impl Level {
             ),
             None => Game::player_attribute(&self.entities, id, name, 0.0, 0.0, 1.0),
         };
-        let knockback =
-            direction * ((1.0 - dist) * exposure * style.knockback * (1.0 - resistance));
-        self.push_from_explosion(blast, id, pos, knockback, hit_players);
+        let power = (1.0 - dist) * exposure * style.knockback * (1.0 - resistance);
+        self.push_from_explosion(blast, id, pos, (power, direction * power), hit_players);
     }
 
     /// `ignoreExplosion` of boats, minecarts, the Warden and items.
@@ -424,7 +423,7 @@ impl Level {
         blast: &Blast,
         id: EntityId,
         pos: Vec3,
-        knockback: Vec3,
+        (power, knockback): (f64, Vec3),
         hit_players: &mut Vec<(EntityId, EntityId, Vec3)>,
     ) {
         let Blast {
@@ -459,6 +458,7 @@ impl Level {
         {
             return;
         }
+        let knockback = self.explosion_knockback(blast, id, power, knockback);
         // `getControllingPassengerOrSelf() instanceof ServerPlayer`: that player's client
         // gets the knockback (`ClientboundAddEntityMotionPacket`); the server pushes it too
         // when it can simulate it (`canSimulateMovement`: a player always, its server-side
@@ -493,6 +493,39 @@ impl Level {
             let velocity = entity.as_ref().velocity() + knockback;
             entity.set_velocity(velocity);
             entity.set_flags(EntityFlags::HAS_IMPULSE, true);
+        }
+    }
+
+    /// The plugins' `KNOCKBACK` of the entity `id` the explosion is about to push: the push it
+    /// gets, none when cancelled. Living entities have the event even where nothing reaches them
+    /// (as on Paper), others only when they move.
+    fn explosion_knockback(&self, blast: &Blast, id: EntityId, power: f64, push: Vec3) -> Vec3 {
+        use crate::gameplay_actions::{Action, action, kind_of, knockback_cause};
+        let ents = &self.entities;
+        let Some(hooks) = ents.hooks_for(kind_of(action::KNOCKBACK)) else {
+            return push;
+        };
+        let living = ents.player(id).is_some() || ents.mob(id).is_some();
+        if !living && push == Vec3::ZERO {
+            return push;
+        }
+        let Some(a) = Action::of(ents, action::KNOCKBACK, id) else {
+            return push;
+        };
+        let velocity = ents.store.get(id).map_or(Vec3::ZERO, |e| e.velocity());
+        let by = blast.indirect.or(blast.source);
+        let fired = a
+            .other_of(ents, blast.source)
+            .holder(by.and_then(|b| ents.store.get(b)).map_or(0, |e| e.uuid()))
+            .cause(knockback_cause::EXPLOSION)
+            .amount(power)
+            .from(velocity, 0.0, 0.0)
+            .to(push, 0.0, 0.0)
+            .fire(&*hooks, crate::hooks::HookWorld::of(self));
+        if fired.cancelled {
+            Vec3::ZERO
+        } else {
+            fired.to
         }
     }
 }

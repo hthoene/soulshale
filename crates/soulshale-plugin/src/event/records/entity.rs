@@ -254,7 +254,8 @@ impl<'a> EntitySpawnEvent<'a> {
         self.raw.at
     }
 
-    ///  The parent or spawner entity, `Uuid::NIL` for none.
+    ///  The parent or spawner entity, `Uuid::NIL` for none. Since 1.75 also the player who
+    ///  uses a spawn egg (`SPAWN_ITEM_USE`; for a baby from an egg used on a mob that mob).
     pub fn parent(&self) -> abi::Uuid {
         self.raw.parent
     }
@@ -419,17 +420,20 @@ impl<'a> ExplodeEvent<'a> {
         self.raw.world
     }
 
-    ///  Its source entity, `Uuid::NIL` for a block.
+    ///  Its source entity, `Uuid::NIL` for none: a block exploded, or a plugin made an
+    ///  explosion without a source.
     pub fn source(&self) -> abi::Uuid {
         self.raw.source
     }
 
-    ///  The block that exploded (a bed or respawn anchor), when the source is no entity.
+    ///  Without a source entity the block that exploded (a bed or respawn anchor), else the
+    ///  block at the centre.
     pub fn source_pos(&self) -> abi::BlockPos {
         self.raw.source_pos
     }
 
-    ///  That block's state, `block_state::NONE` for an entity source.
+    ///  The state of the bed or respawn anchor that exploded, else `block_state::NONE`:
+    ///  also for an explosion of a plugin without a source, where no block exploded.
     pub fn source_state(&self) -> abi::BlockState {
         self.raw.source_state
     }
@@ -575,7 +579,8 @@ impl<'a> TameEvent<'a> {
     }
 }
 
-///  `ENTITY_BREED`.
+///  `ENTITY_BREED`. Since 1.75 also turtles, frogs and sniffers, whose mother gets an egg
+///  instead of a child.
 ///
 /// The record of [`EntityBreed`](super::super::EntityBreed).
 #[derive(Debug)]
@@ -605,7 +610,7 @@ impl<'a> BreedEvent<'a> {
         self.raw
     }
 
-    ///  The child (not yet added).
+    ///  The child (not yet added); `Uuid::NIL` for turtles, frogs and sniffers.
     pub fn child(&self) -> abi::Uuid {
         self.raw.child
     }
@@ -745,6 +750,17 @@ impl<'a> TransformEvent<'a> {
     ///  One of `transform_reason`.
     pub fn reason(&self) -> u32 {
         self.raw.reason
+    }
+
+    ///  Since 1.75. `LIGHTNING`: the bolt that struck it (`Uuid::NIL` for none).
+    pub fn lightning(&self) -> abi::Uuid {
+        self.raw.lightning
+    }
+
+    ///  Since 1.75. `LIGHTNING`: who threw the trident that called the bolt
+    ///  (`Uuid::NIL` for none).
+    pub fn thrower(&self) -> abi::Uuid {
+        self.raw.thrower
     }
 }
 
@@ -1198,12 +1214,13 @@ impl<'a> ChangeBlockEvent<'a> {
         self.raw.world
     }
 
-    ///  The entity.
+    ///  The entity. Since 1.75 `Uuid::NIL` for a dispenser that waxes the block with a
+    ///  honeycomb.
     pub fn entity(&self) -> abi::Uuid {
         self.raw.entity
     }
 
-    ///  Its type.
+    ///  Its type (`key::NONE` for none).
     pub fn kind(&self) -> abi::Key {
         self.raw.kind
     }

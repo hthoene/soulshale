@@ -399,7 +399,7 @@ pub(crate) trait MobShear {
 }
 
 pub(crate) trait MobUndead {
-    fn dispense_ignite(level: &mut Level, pos: BlockPos) -> bool;
+    fn dispense_ignite(level: &mut Level, pos: BlockPos, dispenser: BlockPos) -> bool;
     fn dispense_swallow(level: &mut Level, pos: BlockPos, stack: &mut ItemStack) -> bool;
     fn set_size(m: &mut MobData, size: i32, update_health: bool);
     fn size(m: &MobData) -> i32;

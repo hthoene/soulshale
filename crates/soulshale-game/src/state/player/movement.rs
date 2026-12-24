@@ -36,6 +36,9 @@ pub struct Movement {
     pub(crate) loaded_event: Option<bool>,
     /// Moves accepted since the caller took them last (for fall damage and exhaustion).
     pub moves: Vec<crate::state::survival::player::MoveRecord>,
+    /// The body before each movement packet of this tick, with the packet's arrival
+    /// ([`soulshale_protocol::Inbound::seq`]): a player dies where the killing packet found it.
+    pub(crate) before_moves: Vec<(u64, Body)>,
     /// The player rides a vehicle (`isPassenger`): moves only turn it, the vehicle places it.
     pub passenger: bool,
     /// `lastKnownClientMovement`: the last move of this client tick, zero after a client tick

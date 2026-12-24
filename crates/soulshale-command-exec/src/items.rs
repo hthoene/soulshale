@@ -460,7 +460,7 @@ pub fn give_to(level: &mut Level, id: EntityId, prototype: &ItemStack, count: i3
             return;
         };
         let infinite = player.game_mode == soulshale_config::GameMode::Creative;
-        let added = player.inventory.add(None, &mut stack, infinite);
+        let added = player.inventory.give(&mut stack, infinite);
         if !(added && stack.is_empty()) {
             drop_for(level, id, stack);
             continue;

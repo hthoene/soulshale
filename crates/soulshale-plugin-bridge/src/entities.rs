@@ -1064,6 +1064,15 @@ impl EntitiesWrite for LevelView<'_> {
         }
         let level = self.world.level;
         let uuid = entity.to_u128();
+        // The projectile of a shot between two steps of its player is not in the world yet: the
+        // shot goes on without it.
+        if let Some(soulshale_game::hooks::DamageWorld::Level(level)) = &mut self.damage
+            && let Some(id) = level.entities.store.by_uuid(uuid)
+            && level.entities.unadded.contains(&id)
+        {
+            level.entities.despawn_unspawned(id);
+            return Ok(());
+        }
         // At an apply point of the level a lying item goes at once, so what the plugin wrote after
         // the removal does not wait. Other entities may be in the middle of their step.
         if self.behind.is_none()
@@ -1223,6 +1232,16 @@ impl EntitiesWrite for LevelView<'_> {
         count: u32,
         spec: &SpawnSpec,
     ) -> Result<Uuid> {
+        if self.play().is_none() {
+            // Between two steps of the player (an item it ate, a shot): it stands in the level.
+            let mut done = None;
+            self.on_standing(&mut |w| {
+                done = Some(EntitiesWrite::drop_slot(
+                    w, player, slot, expected, count, spec,
+                ));
+            });
+            return done.unwrap_or_else(|| Err(Error::wrong_owner()));
+        }
         let (pos, nbt) = drop_data(spec)?;
         let stacks = self.stacks;
         let expected = stacks.get(expected)?;

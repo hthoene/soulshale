@@ -27,6 +27,7 @@ soulshale-datapack.workspace = true
 soulshale-game = { workspace = true, features = ["test-support"] }
 soulshale-light.workspace = true
 soulshale-nbt.workspace = true
+soulshale-platform.workspace = true
 soulshale-protocol.workspace = true
 soulshale-server = { workspace = true, features = ["test-support"] }
 soulshale-storage.workspace = true
@@ -40,7 +41,6 @@ mimalloc = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 soulshale-datagen.workspace = true
-soulshale-platform.workspace = true
 microbench.workspace = true
 # The allocator of the parity tests (see `tests/parity.rs`).
 mimalloc = { version = "0.1", default-features = false }

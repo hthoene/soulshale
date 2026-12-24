@@ -773,7 +773,8 @@ impl Level {
             self.set_block(pos, BlockState::AIR, update::ALL);
             // `wasExploded`.
             if state.is(ids::TNT) {
-                tnt::was_exploded(self, pos, indirect);
+                let at = BlockPos::containing(center.x, center.y, center.z);
+                tnt::was_exploded(self, pos, indirect, source, at);
             }
             if hive {
                 crate::block::beehive::anger_nearby_bees(self, pos);

@@ -724,6 +724,14 @@ pub(crate) fn nearest_player(
     nearest_player_with(t, combat, range, line_of_sight, |_, _| true)
 }
 
+/// The player a `LookAtPlayerGoal` finds: the nearest one that does not ride the mob, also not
+/// through other vehicles (`EntitySelector.notRiding`).
+pub(crate) fn nearest_player_to_look_at(t: &mut Tick<'_, '_>, distance: f32) -> Option<EntityId> {
+    nearest_player_with(t, false, f64::from(distance), true, |t, id| {
+        std::iter::successors(t.ents.vehicle_of(id), |&v| t.ents.vehicle_of(v)).all(|v| v != t.id)
+    })
+}
+
 /// [`nearest_player`] among the players `selector` accepts (`TargetingConditions.selector`).
 pub(crate) fn nearest_player_with(
     t: &mut Tick<'_, '_>,

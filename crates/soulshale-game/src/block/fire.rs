@@ -487,7 +487,6 @@ fn check_burn_out(level: &mut Level, fire: BlockPos, pos: BlockPos, chance: i32,
             pos,
             from: crate::hooks::Place::at(crate::game_events::center(fire)),
             key: he::state_text(old),
-            state: Some(old),
             ..crate::hooks::Event::new(EventKind::BlockBurn)
         };
         hooks.event_level(&mut crate::hooks::LentLevel::of(level), &mut ev);
@@ -499,9 +498,7 @@ fn check_burn_out(level: &mut Level, fire: BlockPos, pos: BlockPos, chance: i32,
         && !super::tnt::may_prime(
             level,
             pos,
-            crate::hooks::codes::tnt_cause::FIRE,
-            None,
-            Some(fire),
+            super::tnt::Primer::of(crate::hooks::codes::tnt_cause::FIRE).block(fire),
         )
     {
         return;

@@ -11,6 +11,7 @@ use soulshale_data::block::{BlockState, ids};
 use soulshale_nbt::{Compound, Tag};
 use soulshale_world::entity::EntityId;
 
+use crate::gameplay_actions::effect_cause;
 use crate::output::SOUND_BLOCKS;
 use crate::state::level::Level;
 use crate::state::level::block_entity::BlockEntity;
@@ -369,7 +370,14 @@ fn apply_effects(
         };
         let e = EffectInstance::with_flags(primary, duration, amplifier, true, true, true);
         level.with_lent_entities(|level, ents| {
-            Game::add_to_player(level_data.as_deref(), Some(level), ents, p, e)
+            Game::add_to_player(
+                level_data.as_deref(),
+                Some(level),
+                ents,
+                p,
+                e,
+                effect_cause::BEACON,
+            )
         });
     }
     if levels >= 4
@@ -384,7 +392,14 @@ fn apply_effects(
             };
             let e = EffectInstance::with_flags(secondary, duration, amplifier, true, true, true);
             level.with_lent_entities(|level, ents| {
-                Game::add_to_player(level_data.as_deref(), Some(level), ents, p, e)
+                Game::add_to_player(
+                    level_data.as_deref(),
+                    Some(level),
+                    ents,
+                    p,
+                    e,
+                    effect_cause::BEACON,
+                )
             });
         }
     }
@@ -588,7 +603,14 @@ fn conduit_effects(level: &mut Level, pos: BlockPos, frame: u32) {
         if wet {
             let e = EffectInstance::with_flags(MobEffect::CONDUIT_POWER, 260, 0, true, true, true);
             level.with_lent_entities(|level, ents| {
-                Game::add_to_player(level_data.as_deref(), Some(level), ents, p, e)
+                Game::add_to_player(
+                    level_data.as_deref(),
+                    Some(level),
+                    ents,
+                    p,
+                    e,
+                    effect_cause::CONDUIT,
+                )
             });
         }
     }

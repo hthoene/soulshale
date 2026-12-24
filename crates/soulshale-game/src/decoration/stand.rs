@@ -1277,7 +1277,7 @@ pub fn tick_head_turn(m: &mut MobData, y_rot: f32) -> f32 {
 }
 
 /// `ArmorStand.pushEntities`: only rideable minecarts close to its centre are pushed.
-pub fn push_minecarts(ents: &mut Entities, id: EntityId) {
+pub fn push_minecarts(level: &Level, ents: &mut Entities, id: EntityId) {
     let Some(e) = ents.store.get(id) else {
         return;
     };
@@ -1297,6 +1297,6 @@ pub fn push_minecarts(ents: &mut Entities, id: EntityId) {
         }
     });
     for c in carts {
-        Game::push_by(ents, c, id);
+        Game::push_by(level, ents, c, id);
     }
 }

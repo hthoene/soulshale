@@ -57,9 +57,8 @@ impl GameWorld {
             .iter_mut()
             .find(|c| c.id == id)
             .ok_or("packets need a client player (`\"client\": true`)")?;
-        client.seq += 1;
         let inbound = soulshale_protocol::Inbound {
-            seq: client.seq,
+            seq: soulshale_platform::time::monotonic_nanos(),
             packet,
         };
         if client.tx.try_send(inbound) {

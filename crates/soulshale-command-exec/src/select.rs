@@ -437,6 +437,10 @@ fn matching_local(
     world: WorldId,
     id: EntityId,
 ) -> Option<Target> {
+    // Made, but not in the world yet (the projectile of a shot event).
+    if ctx.entities.unadded.contains(&id) {
+        return None;
+    }
     let mut tags = None;
     for filter in &selector.filters {
         match filter {
@@ -1036,7 +1040,8 @@ fn select_entities(
 
 /// The entity of this world with a UUID.
 pub fn find_uuid(entities: &Entities, uuid: u128) -> Option<EntityId> {
-    entities.store.by_uuid(uuid)
+    let id = entities.store.by_uuid(uuid)?;
+    (!entities.unadded.contains(&id)).then_some(id)
 }
 
 /// `EntityArgument.getEntities`/`getPlayers`: at least one, with the selector permission.

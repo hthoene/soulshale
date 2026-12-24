@@ -1074,7 +1074,7 @@ pub fn breed(t: &mut Tick<'_, '_>, partner: EntityId) -> Option<EntityId> {
             &*hooks,
             crate::hooks::HookWorld::split(t.level, t.ents),
             t.ents,
-            (uuid, Kind::Villager),
+            Some((uuid, Kind::Villager)),
             t.id,
             partner,
             0,

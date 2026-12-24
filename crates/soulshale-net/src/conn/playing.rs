@@ -102,10 +102,9 @@ impl Conn {
         if let Some(g) = self.guard.as_mut() {
             g.joined();
         }
-        let mut seq: u64 = 0;
         // What the client said about the plugins' packs before: their event needs the player.
         for (id, action) in self.packs.take_answers() {
-            seq = seq.wrapping_add(1);
+            let seq = soulshale_platform::time::monotonic_nanos();
             let packet =
                 ServerboundPlay::ResourcePack(play::serverbound::ResourcePack { id, action });
             self.queue(&tx, &session, Inbound { seq, packet }).await?;
@@ -156,7 +155,7 @@ impl Conn {
                     if let ServerboundPlay::ResourcePack(p) = &packet {
                         self.resource_pack_answer(p.id, p.action)?;
                     }
-                    seq = seq.wrapping_add(1);
+                    let seq = soulshale_platform::time::monotonic_nanos();
                     self.queue(&tx, &session, Inbound { seq, packet }).await?;
                 }
             }

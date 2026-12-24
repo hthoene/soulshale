@@ -87,6 +87,7 @@ impl Connection {
             if uses {
                 play.hooks.item_use(play.actor.uuid, ItemUse::Starts);
             }
+            self.packet_at = inbound.seq;
             let handled = self.handle(inbound.packet, state, ctx, chat, play);
             if uses {
                 let ends = ItemUse::Ends(play.hook_world());
@@ -186,6 +187,11 @@ impl Connection {
         if self.taken_ahead.is_none() {
             self.put_back_waiting();
             self.taken.clear();
+            let before = &mut self.movement.before_moves;
+            before.clear();
+            if before.capacity() > 2 * TAKEN_KEEP {
+                before.shrink_to(TAKEN_KEEP);
+            }
             let result = self.inbound.take_with_drops(budget, &mut self.taken);
             // A burst (a lag spike's backlog) left a large buffer: a quiet tick releases it,
             // so idle players do not keep a full tick budget each and a busy one keeps it.
@@ -292,6 +298,15 @@ impl Connection {
 }
 
 impl EntityAction {
+    /// When the packet of an attack arrived ([`crate::state::context::Env::packet_at`]).
+    pub fn attacked_at(&self) -> Option<u64> {
+        match self {
+            EntityAction::Attack { pose, .. } => Some(pose.at),
+            EntityAction::Stab { at } => Some(*at),
+            _ => None,
+        }
+    }
+
     /// Whether the action reads or changes the player's stacks when the world runs it: a later
     /// packet of the tick that changes them at once waits for it
     /// ([`Connection::resume_packets`]).
@@ -518,5 +533,41 @@ mod tests {
             }]
         ));
         assert_eq!(conn.taken_ahead, Some(false));
+    }
+
+    /// Packets that came after the server decided the tick's joint input phase: the first that
+    /// needs the phase and all after it wait for the next tick in their order.
+    #[test]
+    fn held_packets_keep_their_order_for_the_next_tick() {
+        use crate::player::input_class::{ACT, MOVE};
+        use soulshale_protocol::packets::play::serverbound::{ClientTickEnd, ContainerClose};
+        let (tx, inbound) = inbound_queue(8);
+        let mut conn = Connection::new(
+            std::sync::Arc::new(crate::player::NoSink),
+            inbound,
+            soulshale_base::Vec3::ZERO,
+            true,
+            true,
+            &ChatSettings::default(),
+            std::sync::Arc::default(),
+        );
+        let close = ServerboundPlay::ContainerClose(ContainerClose { container_id: 1 });
+        let end = ServerboundPlay::ClientTickEnd(ClientTickEnd);
+        for (seq, packet) in (0u64..).zip([end.clone(), close, end]) {
+            assert!(tx.try_send(Inbound { seq, packet }));
+        }
+        let seqs = |conn: &Connection| conn.taken.iter().map(|i| i.seq).collect::<Vec<_>>();
+        conn.take_tick(8);
+        assert!(conn.hold_input(ACT));
+        assert_eq!(seqs(&conn), [0]);
+        assert!(tx.try_send(Inbound {
+            seq: 3,
+            packet: ServerboundPlay::ClientTickEnd(ClientTickEnd),
+        }));
+        conn.taken_ahead = None;
+        conn.take_tick(8);
+        assert_eq!(seqs(&conn), [1, 2, 3]);
+        assert!(conn.hold_input(MOVE));
+        assert_eq!(seqs(&conn), [1]);
     }
 }

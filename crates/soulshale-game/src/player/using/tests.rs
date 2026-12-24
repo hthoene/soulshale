@@ -1,4 +1,5 @@
 use super::*;
+use crate::hooks::EventKind;
 
 #[test]
 fn bow_power_curve() {
@@ -176,7 +177,14 @@ fn bow_event_has_the_draw_and_not_the_speed() {
             if skeleton {
                 crate::mob::projectile::skeleton_shoot(t, player, bow_power(ticks));
             } else {
-                release(t.ents, t.env, t.level.network_ids(), player);
+                release(
+                    &mut Lent {
+                        ents: t.ents,
+                        env: t.env,
+                    },
+                    t.level.network_ids(),
+                    player,
+                );
             }
         });
         let forces = hooks.0.lock().expect("forces").clone();
@@ -249,7 +257,14 @@ fn bow_event_lends_the_projectile_that_flies() {
         p.inventory.set(9, ItemStack::new(ids::ARROW.0, 8));
         level.set_hooks(std::sync::Arc::new(Listener(shot)));
         crate::mob::brain::tests::with_tick(&mut level, player, 0, |t| {
-            release(t.ents, t.env, t.level.network_ids(), player);
+            release(
+                &mut Lent {
+                    ents: t.ents,
+                    env: t.env,
+                },
+                t.level.network_ids(),
+                player,
+            );
         });
         let ents = &level.entities;
         assert_eq!(ents.unadded, []);

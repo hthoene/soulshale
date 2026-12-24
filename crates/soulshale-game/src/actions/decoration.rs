@@ -38,7 +38,7 @@ pub(crate) trait ArmorStand {
     fn is_stand(kind: Kind) -> bool;
     fn stand_load(m: &mut MobData, tag: &Compound);
     fn stand_moves(m: &MobData, no_gravity: bool) -> bool;
-    fn push_minecarts(ents: &mut Entities, id: EntityId);
+    fn push_minecarts(level: &Level, ents: &mut Entities, id: EntityId);
     fn stand_save(m: &MobData, out: &mut Compound);
     fn spawn_stand(
         level: &mut Level,

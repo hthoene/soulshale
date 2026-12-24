@@ -68,8 +68,8 @@ impl MinecartActions for Game {
         crate::minecart::interact(ents, env, cx, player, target, hand, sneaking)
     }
     #[inline(always)]
-    fn push_by(ents: &mut Entities, cart: EntityId, other: EntityId) {
-        crate::minecart::push_by(ents, cart, other);
+    fn push_by(level: &Level, ents: &mut Entities, cart: EntityId, other: EntityId) {
+        crate::minecart::push_by(level, ents, cart, other);
     }
     #[inline(always)]
     fn open_container(
