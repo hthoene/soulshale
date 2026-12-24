@@ -125,8 +125,12 @@ impl LevelView<'_> {
     /// player stands in the level meanwhile ([`LentPlay::stand_in`]). The writes that wait and
     /// that the level can make come first. False, with nothing done, where the site holds a
     /// part (or at an apply point in the middle of a step), or while a write still waits that
-    /// moves what an acting player carries.
+    /// moves what an acting player carries. A command's view has its own way ([`Self::on_whole`]):
+    /// nobody stands in its level, so what that one refused would slip past the check here.
     pub(super) fn on_standing(&mut self, f: &mut dyn FnMut(&mut dyn World)) -> bool {
+        if self.command.is_some() {
+            return false;
+        }
         let (Some(behind), Ok(id)) = (self.behind, u16::try_from(self.id).map(WorldId)) else {
             return false;
         };
