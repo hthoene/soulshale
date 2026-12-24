@@ -701,6 +701,9 @@ version shows its section.
 
 ### Fixes
 
+- **Items and levels are no longer lost or doubled when a player quits on the death screen** after a
+  plugin changed what the player kept at an earlier death. The old choice stayed in the player's file
+  and counted again. A parrot that flew off a player's shoulder no longer comes back with the next join.
 - Fish that a plugin names as they spawn (LevelledMobs does) count for the spawn limits again, as in
   Vanilla; before, new ones spawned without end. The same goes for axolotls, tadpoles and zombie
   villagers that are being cured or have traded.
