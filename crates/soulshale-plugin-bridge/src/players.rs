@@ -552,6 +552,7 @@ impl PlayersGlobal for Services {
             world,
             player.to_u128(),
             component(reason),
+            soulshale_abi::events::kick_cause::PLUGIN,
         ) {
             entry.sink.kick(reason);
         }

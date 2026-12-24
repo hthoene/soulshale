@@ -243,6 +243,7 @@ typedef struct SoulTickEvent SoulTickEvent;
 typedef struct SoulPluginStateEvent SoulPluginStateEvent;
 typedef struct SoulPluginApiEvent SoulPluginApiEvent;
 typedef struct SoulHandlersEvent SoulHandlersEvent;
+typedef struct SoulWhitelistToggleEvent SoulWhitelistToggleEvent;
 typedef struct SoulReloadEvent SoulReloadEvent;
 typedef struct SoulCommandNode SoulCommandNode;
 typedef struct SoulCommandSpec SoulCommandSpec;
@@ -2553,6 +2554,10 @@ struct SoulKickEvent {
      * Replaces the reason.
      */
     const SoulTextOut *reason_out;
+    /**
+     * Since 1.74. Who kicks the player, or why (`kick_cause`).
+     */
+    uint32_t cause;
 };
 
 /**
@@ -8273,6 +8278,20 @@ struct SoulHandlersEvent {
      * The name of the plugin event.
      */
     SoulStr name;
+};
+
+/**
+ * `WHITELIST_TOGGLE`. Since 1.74.
+ */
+struct SoulWhitelistToggleEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * Whether the whitelist turns on.
+     */
+    SoulBool on;
 };
 
 /**
@@ -14124,7 +14143,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 73
+#define SOUL_EVENTS_MINOR 74
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -15005,7 +15024,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 12
+#define SOUL_SERVER_MINOR 13
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -15023,7 +15042,9 @@ struct SoulServer {
      */
     SoulStatus (*broadcast)(SoulPluginId plugin, SoulText message);
     /**
-     * Adds an entry to an access list (non-zero `add`) or removes it.
+     * Adds an entry to an access list (non-zero `add`) or removes it, as the commands do:
+     * banned players are kicked, with `enforce-whitelist` also those who are not
+     * whitelisted any more.
      */
     SoulStatus (*access_set)(SoulPluginId plugin, const SoulAccessEntry *entry, SoulBool add);
     /**
@@ -15202,6 +15223,24 @@ struct SoulServer {
      * 0.1.0-beta.38: `status::WRONG_PHASE` there).
      */
     SoulStatus (*resources)(SoulPluginId plugin, SoulServerResources *out);
+    /**
+     * Since 1.13. Changes a setting (`server_setting`) for good (`server.properties`) and
+     * nothing else, as Bukkit's setters do: unlike the commands and
+     * `Server::set_whitelist_enforced` it kicks nobody, changes no player's game mode,
+     * tells no operator and fires no event. `status::INVALID_ARGUMENT` for an unknown
+     * setting or a value it cannot have.
+     */
+    SoulStatus (*set_setting)(SoulPluginId plugin, uint32_t setting, int32_t value);
+    /**
+     * Since 1.13. As `Server::access_set`, but only the list changes: nobody is kicked
+     * for a ban or for not being whitelisted any more, and `WHITELIST_TOGGLE` does not fire.
+     */
+    SoulStatus (*access_write)(SoulPluginId plugin, const SoulAccessEntry *entry, SoulBool add);
+    /**
+     * Since 1.13. Reads `whitelist.json` again. Unlike `/whitelist reload` it kicks nobody,
+     * tells no operator and leaves `ops.json` alone.
+     */
+    SoulStatus (*reload_whitelist)(SoulPluginId plugin);
 };
 
 /**
@@ -18937,6 +18976,7 @@ struct SoulInterop {
 #define SOUL_EVENT_PLUGIN_API_ADDED 2572u
 #define SOUL_EVENT_PLUGIN_API_REMOVED 2573u
 #define SOUL_EVENT_HANDLERS_CHANGED 2574u
+#define SOUL_EVENT_WHITELIST_TOGGLE 2575u
 #define SOUL_EVENT_FIRST_CUSTOM 65536u
 
 /**
@@ -18953,6 +18993,19 @@ struct SoulInterop {
 #define SOUL_SUBSCRIBE_FLAG_GENUINE 256u
 #define SOUL_SUBSCRIBE_FLAG_RESTED 512u
 #define SOUL_SUBSCRIBE_FLAG_BATCH_OWN 1024u
+
+/**
+ * Since 1.74. Why a player is kicked (`KickEvent::cause`).
+ */
+#define SOUL_KICK_CAUSE_OTHER 0u
+#define SOUL_KICK_CAUSE_PLUGIN 1u
+#define SOUL_KICK_CAUSE_COMMAND 2u
+#define SOUL_KICK_CAUSE_WHITELIST 3u
+#define SOUL_KICK_CAUSE_BANNED 4u
+#define SOUL_KICK_CAUSE_IP_BANNED 5u
+#define SOUL_KICK_CAUSE_IDLING 6u
+#define SOUL_KICK_CAUSE_FLYING 7u
+#define SOUL_KICK_CAUSE_SPAM 8u
 
 /**
  * What a player does with an item frame (`ItemFrameChangeEvent::action`). Since 1.30.
@@ -19826,6 +19879,15 @@ struct SoulInterop {
 #define SOUL_ACCESS_LIST_BAN 2u
 #define SOUL_ACCESS_LIST_IP_BAN 3u
 #define SOUL_ACCESS_LIST_WHITELIST_ON 4u
+
+/**
+ * Since 1.13. The settings `Server::set_setting` changes.
+ */
+#define SOUL_SERVER_SETTING_WHITELIST 0u
+#define SOUL_SERVER_SETTING_WHITELIST_ENFORCED 1u
+#define SOUL_SERVER_SETTING_IDLE_TIMEOUT 2u
+#define SOUL_SERVER_SETTING_MAX_PLAYERS 3u
+#define SOUL_SERVER_SETTING_DEFAULT_GAME_MODE 4u
 
 /**
  * Properties of entities for `get` and `set` (players too; the `PLAYER_*` ones only

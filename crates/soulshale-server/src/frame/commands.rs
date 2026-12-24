@@ -151,9 +151,15 @@ impl CommandFrame for Frame {
         crate::plugins::game_mode_change(self, Some(&mut view), player, from, to)
     }
 
-    fn player_kick(&self, world: WorldId, player: u128, reason: Component) -> Option<Component> {
+    fn player_kick(
+        &self,
+        world: WorldId,
+        player: u128,
+        reason: Component,
+        cause: u32,
+    ) -> Option<Component> {
         let world = u32::from(world.0);
-        crate::plugins::player_kick(&self.global.plugin.plugins, world, player, reason)
+        crate::plugins::player_kick(&self.global.plugin.plugins, world, player, reason, cause)
     }
 
     fn unknown_command(

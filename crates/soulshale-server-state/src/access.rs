@@ -218,6 +218,8 @@ pub struct Access {
     pub op_permission_level: u8,
     /// `enforce-whitelist`: kick players who are not whitelisted when the list changes.
     enforce_whitelist: AtomicBool,
+    /// Held while `server.properties` is read, changed and written.
+    properties: Mutex<()>,
     /// `player-idle-timeout` in minutes (0 = off).
     idle_timeout: AtomicI32,
 }
@@ -263,6 +265,7 @@ impl Access {
             operators_changed: AtomicBool::new(false),
             op_permission_level: u8::try_from(op_permission_level.clamp(1, 4)).unwrap_or(4),
             enforce_whitelist: AtomicBool::new(enforce_whitelist),
+            properties: Mutex::new(()),
             idle_timeout: AtomicI32::new(idle_timeout),
         }
     }
@@ -272,9 +275,12 @@ impl Access {
         self.enforce_whitelist.load(Ordering::Relaxed)
     }
 
-    /// Sets `enforce-whitelist` until the server stops.
-    pub fn set_enforce_whitelist(&self, on: bool) {
+    /// Sets `enforce-whitelist` until the server stops; `keep`: also in `server.properties`.
+    pub fn set_enforce_whitelist(&self, on: bool, keep: bool) {
         self.enforce_whitelist.store(on, Ordering::Relaxed);
+        if keep {
+            self.write_property("enforce-whitelist", &on.to_string());
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Lists> {
@@ -384,7 +390,12 @@ impl Access {
     }
 
     /// Writes one setting into `server.properties`.
-    fn write_property(&self, key: &str, value: &str) {
+    pub fn write_property(&self, key: &str, value: &str) {
+        // Commands and plugins of several worlds may write at once.
+        let _writing = self
+            .properties
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let path = self.dir.join(soulshale_config::PROPERTIES_FILE);
         let mut map = soulshale_platform::fs::read_to_string(&path)
             .map(|t| soulshale_config::properties::parse(&t))
@@ -560,6 +571,23 @@ impl Access {
         removed
     }
 
+    /// `PlayerList.reloadWhiteList`: reads `whitelist.json` again.
+    pub fn reload_whitelist(&self) {
+        self.read_whitelist(&mut self.lock());
+    }
+
+    fn read_whitelist(&self, lists: &mut Lists) {
+        let mut unreadable = std::mem::take(&mut lists.unreadable);
+        unreadable.retain(|f| *f != WHITELIST_FILE);
+        lists.whitelist = read_list(
+            &self.dir,
+            WHITELIST_FILE,
+            parse_whitelisted,
+            &mut unreadable,
+        );
+        lists.unreadable = unreadable;
+    }
+
     /// `whitelist reload`: reads `whitelist.json` (and `ops.json`) again. The players whose
     /// operator level changed with it.
     pub fn reload(&self) -> Vec<u128> {
@@ -569,15 +597,10 @@ impl Access {
             known.insert(uuid, lists.op_level(uuid));
         }
         let mut unreadable = std::mem::take(&mut lists.unreadable);
-        unreadable.retain(|f| *f != OPS_FILE && *f != WHITELIST_FILE);
+        unreadable.retain(|f| *f != OPS_FILE);
         lists.ops = read_list(&self.dir, OPS_FILE, parse_op, &mut unreadable);
-        lists.whitelist = read_list(
-            &self.dir,
-            WHITELIST_FILE,
-            parse_whitelisted,
-            &mut unreadable,
-        );
         lists.unreadable = unreadable;
+        self.read_whitelist(&mut lists);
         for uuid in lists.ops.iter().map(|o| o.uuid.0) {
             // Not listed before: an operator only if the proxy says so.
             let before = lists.proxy_admins.contains(&uuid).then_some(4);

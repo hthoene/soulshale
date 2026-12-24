@@ -1051,6 +1051,12 @@ pub(super) fn modifier_change(
 }
 
 impl EntitiesWrite for LevelView<'_> {
+    fn act(&mut self, entity: Uuid, spec: &ActionSpec) -> Result<Value> {
+        let mut done = None;
+        self.on_standing(&mut |w| done = Some(EntitiesWrite::act(w, entity, spec)));
+        done.unwrap_or_else(|| Err(Error::wrong_owner()))
+    }
+
     fn remove(&mut self, entity: Uuid) -> Result<()> {
         if let Some((entities, id)) = self.waiting_item(entity) {
             entities.despawn_unspawned(id);

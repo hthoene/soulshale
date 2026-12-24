@@ -113,9 +113,10 @@ impl LentWorlds<'_> {
             let world = self
                 .world_holding(uuid)
                 .map_or(world, |i| u32::try_from(i).unwrap_or_default());
-            if let Some(reason) =
-                kicked.and_then(|r| crate::plugins::player_kick(&plugins, world, uuid, r))
-            {
+            if let Some(reason) = kicked.and_then(|r| {
+                let cause = soulshale_abi::events::kick_cause::SPAM;
+                crate::plugins::player_kick(&plugins, world, uuid, r, cause)
+            }) {
                 self.joint_leave(uuid, Leave::Kick(Box::new(reason)));
                 return;
             }

@@ -378,11 +378,16 @@ at the start) stops the start.
   players go back to that same save, so that no item is lost or there twice. This also happens
   with the world format `anvil`. The console names the world that is not saved. Beta.37 and older
   could save the crashed world with parts missing.
-- **Damaged files** are never saved over without a copy: an unreadable chunk, entity or POI
-  record goes to `<dimension>/unreadable/` before the chunk is generated again (an old chunk that
-  cannot be upgraded is not generated again at all, see [above](#worlds-from-before-120)), a damaged
-  own-format region file is kept as `<file>.damaged-<time>`, and a damaged `level.dat`, player,
-  statistics, advancements or saved data file as `<file>.corrupted-<hash>`.
+- **Damaged chunks** are neither generated again nor saved over: the chunk stays unloaded, its
+  data stays as it is, and the console names the chunk and the reason. A copy of an unreadable
+  chunk, entity or POI record goes to `<dimension>/unreadable/`. A damaged `level.dat`, player,
+  statistics, advancements or saved data file is kept as `<file>.corrupted-<hash>`.
+- **Fresh terrain:** to generate terrain again, stop the server and delete the `region/` folder of
+  the dimension, or single files in it. As in Vanilla, the animals, items and other entities in
+  `entities/` stay, and newly generated animals join them. Delete the same files in `entities/` and
+  `poi/` too if you want to start over completely. An empty or cut off file is not the same as a
+  deleted one: it counts as damaged. If a world mixes both formats, such chunks stay locked too;
+  [convert it](#converting-and-exporting) before you delete anything.
 - **Large records:** a chunk, its entities or a player may take up to 1 GiB uncompressed.
   - Above 100 MiB the server reads a record only if the machine has the memory for it. If not, the
     record stays on disk as it is and the console says how much memory is missing.
