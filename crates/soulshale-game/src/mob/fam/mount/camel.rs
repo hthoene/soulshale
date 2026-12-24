@@ -263,7 +263,7 @@ pub fn stand_up(t: &mut Tick<'_, '_>) {
 /// `standUpInstantly` (from outside a tick: when hurt).
 pub fn stand_up_instantly(ents: &mut Entities, env: &mut Env<'_>, id: EntityId) {
     let now = env.game_time;
-    if ents.mob(id).is_some_and(is_sitting) && !crate::mob::tame::may_sit_in(ents, id, false) {
+    if ents.mob(id).is_some_and(is_sitting) && !crate::mob::tame::may_sit_in(env.level, ents, id, false) {
         return;
     }
     let Some(m) = ents.mob_mut(id) else {

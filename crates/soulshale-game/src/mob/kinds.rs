@@ -962,7 +962,7 @@ pub fn eat_block(t: &mut Tick<'_, '_>) {
     super::living::post_game_event(t, crate::game_events::events().eat, at, None);
     // Bukkit's `SheepRegrowWoolEvent`: cancelled, the wool stays off.
     let regrow = !*t.mob_ref().sheared
-        || crate::gameplay_actions::allowed_split(
+        || crate::gameplay_actions::allowed(
             t.level,
             t.ents,
             crate::gameplay_actions::action::SHEEP_REGROW_WOOL,

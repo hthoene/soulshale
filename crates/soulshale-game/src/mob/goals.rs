@@ -928,7 +928,7 @@ pub(crate) fn set_target_why(t: &mut Tick<'_, '_>, target: Option<EntityId>, rea
     // `asValidTarget`: a creative or spectator player, or what `canAttack` refuses, is none.
     let target = target.filter(|&id| can_attack(t, id));
     let old = t.mob_ref().target;
-    if !target_event(t.ents, t.id, old, target, reason) {
+    if !target_event(t.level, t.ents, t.id, old, target, reason) {
         return false;
     }
     let had_target = t.mob_ref().kind == Kind::ZombifiedPiglin && t.target().is_some();
@@ -991,7 +991,7 @@ pub(crate) fn target_event(
         cause: reason,
         ..crate::hooks::Event::new(crate::hooks::EventKind::EntityTarget)
     };
-    hooks.event(crate::hooks::HookWorld::entities(ents), &mut ev);
+    hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
     !ev.cancelled
 }
 

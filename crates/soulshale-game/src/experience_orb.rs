@@ -1078,6 +1078,7 @@ fn follow_nearby_player(
         // orb is not pulled this tick.
         cancelled = following.is_some()
             && !crate::mob::goals::target_event(
+                level,
                 entities,
                 id,
                 old,

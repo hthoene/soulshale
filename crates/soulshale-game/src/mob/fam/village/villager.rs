@@ -1065,6 +1065,7 @@ pub fn breed(t: &mut Tick<'_, '_>, partner: EntityId) -> Option<EntityId> {
     if let Some(hooks) = t.ents.hooks_for(crate::hooks::EventKind::EntityBreed)
         && crate::mob::animal::breed_event(
             &*hooks,
+            crate::hooks::HookWorld::split(t.level, t.ents),
             t.ents,
             (uuid, Kind::Villager),
             t.id,

@@ -173,7 +173,7 @@ pub fn convert_to(
     let uuid = crate::seeds::new_uuid(&t.level.seeds);
     // Paper makes the new mob before the event and adds it after: it is not added yet.
     let id = crate::mob::spawn(t.ents, t.level.network_ids(), uuid, pos, rot, new);
-    if !t.ents.transforming_into(t.id, id, reason) {
+    if !t.ents.transforming_into(t.level, t.id, id, reason) {
         t.ents.despawn_unspawned(id);
         return None;
     }

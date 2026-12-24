@@ -391,7 +391,7 @@ fn linger(
         let hit = uuid_of(ents, b.entity);
         ents.unadded.push(cloud);
         let fired =
-            crate::gameplay_actions::fire_split(level, ents, LINGERING_SPLASH, b.potion, |a| {
+            crate::gameplay_actions::fire(level, ents, LINGERING_SPLASH, b.potion, |a| {
                 let a = a.other_of(ents, Some(cloud)).holder(hit);
                 match b.block {
                     Some((pos, face)) => a.pos(pos).cause(face as u32).flags(1),

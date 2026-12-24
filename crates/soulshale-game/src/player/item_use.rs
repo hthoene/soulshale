@@ -67,7 +67,7 @@ pub fn with_use<R>(
     let r = f(ents, env);
     let world = HookWorld {
         level: env.hook_world.level,
-        ..HookWorld::entities(ents)
+        ..HookWorld::split(None, ents)
     };
     env.hooks.item_use(uuid, ItemUse::Ends(world));
     r

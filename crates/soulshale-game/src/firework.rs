@@ -287,6 +287,7 @@ pub fn use_while_gliding(
     // Paper's `PlayerElytraBoostEvent`: cancelled, the rocket goes again; it may keep the item.
     let mut consume = true;
     if let Some(f) = crate::gameplay_actions::fire(
+        env.level,
         ents,
         crate::gameplay_actions::action::ELYTRA_BOOST,
         player,

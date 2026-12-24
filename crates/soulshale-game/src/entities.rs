@@ -177,10 +177,7 @@ impl Entities {
             self.record_spawn(id, reason);
             let mut data = self.take_spawn_data(id);
             self.unadded.push(id);
-            let world = crate::hooks::HookWorld {
-                level,
-                ..crate::hooks::HookWorld::entities(self)
-            };
+            let world = crate::hooks::HookWorld::split(level, self);
             let keep = self.spawn_event(world, id, reason, parent, placer, &mut data);
             self.unadded.pop();
             if !self.finish_spawn_event(id, data, keep) {
@@ -342,10 +339,7 @@ impl Entities {
         };
         let mut data = self.take_spawn_data(id);
         self.unadded.push(id);
-        let world = crate::hooks::HookWorld {
-            level,
-            ..crate::hooks::HookWorld::entities(self)
-        };
+        let world = crate::hooks::HookWorld::split(level, self);
         hooks.event_spawn(world, &mut ev, &mut data);
         self.unadded.pop();
         self.finish_spawn_event(id, data, !ev.cancelled)
@@ -357,6 +351,7 @@ impl Entities {
     /// Without listeners one branch.
     pub fn transforming(
         &self,
+        level: Option<&crate::state::Level>,
         id: EntityId,
         into: EntityTypeId,
         new_uuid: u128,
@@ -376,7 +371,7 @@ impl Entities {
             cause: reason,
             ..crate::hooks::Event::new(crate::hooks::EventKind::EntityTransform)
         };
-        hooks.event(crate::hooks::HookWorld::entities(self), &mut ev);
+        hooks.event(crate::hooks::HookWorld::split(level, self), &mut ev);
         !ev.cancelled
     }
 
@@ -384,12 +379,18 @@ impl Entities {
     /// event as Paper makes it: handlers read and write it, while the plugins' entity queries
     /// leave it out until it is added ([`Entities::unadded`]). The caller removes it unannounced
     /// when this returns `false` ([`Entities::despawn_unspawned`]), or adds it.
-    pub fn transforming_into(&mut self, id: EntityId, new: EntityId, reason: u32) -> bool {
+    pub fn transforming_into(
+        &mut self,
+        level: &crate::state::Level,
+        id: EntityId,
+        new: EntityId,
+        reason: u32,
+    ) -> bool {
         let Some((kind, uuid)) = self.store.get(new).map(|e| (e.kind(), e.uuid())) else {
             return true;
         };
         self.unadded.push(new);
-        let go = self.transforming(id, kind, uuid, reason);
+        let go = self.transforming(Some(level), id, kind, uuid, reason);
         self.unadded.pop();
         go
     }

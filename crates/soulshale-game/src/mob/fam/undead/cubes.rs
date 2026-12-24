@@ -449,6 +449,7 @@ fn split(t: &mut Tick<'_, '_>) {
     // Bukkit's `SlimeSplitEvent`: cancelled, no cubes.
     let count = if count > 0 {
         match crate::gameplay_actions::fire(
+            t.level,
             t.ents,
             crate::gameplay_actions::action::SLIME_SPLIT,
             t.id,
@@ -463,6 +464,7 @@ fn split(t: &mut Tick<'_, '_>) {
     };
     if count > 0
         && !t.ents.transforming(
+            Some(t.level),
             t.id,
             kind.type_id(),
             0,
@@ -863,7 +865,7 @@ fn wanders(t: &Tick<'_, '_>) -> bool {
 /// `action` (towards `other`).
 fn cube_allowed(t: &Tick<'_, '_>, action: u32, other: Option<EntityId>) -> bool {
     let ents: &crate::state::Entities = t.ents;
-    crate::gameplay_actions::allowed_split(t.level, ents, action, t.id, |a| a.other_of(ents, other))
+    crate::gameplay_actions::allowed(t.level, ents, action, t.id, |a| a.other_of(ents, other))
 }
 
 pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
@@ -1014,7 +1016,7 @@ pub fn goal_tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
                 // direction for this tick (the new one applies from the next).
                 let ents: &crate::state::Entities = t.ents;
                 let degrees = f64::from(*chosen);
-                if let Some(f) = crate::gameplay_actions::fire_split(
+                if let Some(f) = crate::gameplay_actions::fire(
                     t.level,
                     ents,
                     crate::gameplay_actions::action::SLIME_CHANGE_DIRECTION,

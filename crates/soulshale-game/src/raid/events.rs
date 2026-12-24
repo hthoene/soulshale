@@ -11,6 +11,7 @@ use crate::state::Entities;
 
 /// Fires a raid event when a plugin listens: whether it goes on (not cancelled).
 fn raid_event(
+    level: &Level,
     ents: &Entities,
     kind: crate::hooks::EventKind,
     raid: i32,
@@ -26,14 +27,14 @@ fn raid_event(
         ..crate::hooks::Event::new(kind)
     };
     fill(&mut ev);
-    hooks.event(crate::hooks::HookWorld::entities(ents), &mut ev);
+    hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
     !ev.cancelled
 }
 
 /// `RAID_TRIGGER` (Bukkit's `RaidTriggerEvent`) of `player`'s omen starting or growing the raid
 /// `raid`: whether it goes on. Cancelled, the omen stays and a new raid is dropped again.
 pub(super) fn trigger(ents: &Entities, raid: i32, center: BlockPos, player: EntityId) -> bool {
-    raid_event(ents, EventKind::RaidTrigger, raid, center, |ev| {
+    raid_event(level, ents, EventKind::RaidTrigger, raid, center, |ev| {
         ev.player = ents.store.get(player).map_or(0, |e| e.uuid());
     })
 }
@@ -48,7 +49,7 @@ impl Raid {
         out: &mut Vec<Effect>,
     ) {
         if !self.is_stopped() {
-            raid_event(ents, EventKind::RaidStop, raid, self.center, |ev| {
+            raid_event(level, ents, EventKind::RaidStop, raid, self.center, |ev| {
                 ev.cause = reason;
             });
         }
@@ -61,7 +62,7 @@ impl Raid {
             return;
         }
         let heroes = crate::hooks::ids_text(self.heroes.iter().copied());
-        raid_event(ents, EventKind::RaidFinish, raid, self.center, |ev| {
+        raid_event(level, ents, EventKind::RaidFinish, raid, self.center, |ev| {
             ev.text = heroes;
         });
     }
@@ -83,7 +84,7 @@ impl Raid {
             .iter()
             .find(|l| l.0 == wave)
             .map_or(0, |l| uuid(l.1));
-        raid_event(ents, EventKind::RaidSpawnWave, raid, self.center, |ev| {
+        raid_event(level, ents, EventKind::RaidSpawnWave, raid, self.center, |ev| {
             ev.other = leader;
             ev.text = crate::hooks::ids_text(raiders.into_iter());
         });

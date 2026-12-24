@@ -245,6 +245,7 @@ pub fn breed(
         };
         let Some(xp) = breed_event(
             &*hooks,
+            crate::hooks::HookWorld::split(env.level, ents),
             ents,
             (uuid, child.kind),
             parent,
@@ -338,7 +339,7 @@ pub fn breed_event(
         value: i64::from(experience),
         ..crate::hooks::Event::new(crate::hooks::EventKind::EntityBreed)
     };
-    hooks.event(crate::hooks::HookWorld::entities(ents), &mut ev);
+    hooks.event(world, &mut ev);
     (!ev.cancelled).then(|| crate::hooks::experience_value(ev.value))
 }
 
@@ -813,6 +814,7 @@ fn own_interact(
             );
             // Paper's `CreeperIgniteEvent`: cancelled, the creeper stays calm.
             let ignite = crate::gameplay_actions::fire(
+                env.level,
                 ents,
                 crate::gameplay_actions::action::CREEPER_IGNITE,
                 target,
@@ -1021,10 +1023,7 @@ pub fn animal_interact(
         // Bukkit's `EntityEnterLoveModeEvent`: cancelled, the food is eaten without love.
         let action = crate::gameplay_actions::action::ENTER_LOVE_MODE;
         let build = |a: crate::gameplay_actions::Action| a.other_of(ents, Some(player)).value(600);
-        let fired = match env.hook_world.level {
-            Some(level) => crate::gameplay_actions::fire_split(level, ents, action, target, build),
-            None => crate::gameplay_actions::fire(ents, action, target, build),
-        };
+        let fired = crate::gameplay_actions::fire(env.level, ents, action, target, build);
         let ticks = match fired {
             Some(f) if f.cancelled => None,
             Some(f) => Some(i32::try_from(f.value).unwrap_or(600)),

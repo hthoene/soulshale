@@ -204,23 +204,18 @@ impl Action {
             flags: self.ev.flags & 0x00FF_FFFF,
         }
     }
-
-    /// Fires it in `entities` where a plugin listens; `None` otherwise.
-    pub fn fire_in(self, entities: &crate::state::Entities) -> Option<Fired> {
-        let hooks = entities.hooks_for(self.ev.kind)?;
-        Some(self.fire(&*hooks, HookWorld::entities(entities)))
-    }
 }
 
 /// Fires `action` of the entity `id` of `entities` with what `build` adds, where a plugin
-/// listens; whether it may happen (not cancelled).
-pub fn allowed(
-    entities: &crate::state::Entities,
+/// listens; whether it may happen (not cancelled). `level` as in [`fire`].
+pub fn allowed<'a>(
+    level: impl Into<Option<&'a crate::state::Level>>,
+    entities: &'a crate::state::Entities,
     action: u32,
     id: soulshale_world::entity::EntityId,
     build: impl FnOnce(Action) -> Action,
 ) -> bool {
-    fire(entities, action, id, build).is_none_or(|f| !f.cancelled)
+    fire(level, entities, action, id, build).is_none_or(|f| !f.cancelled)
 }
 
 /// [`allowed`] with the whole `level` readable by the handlers (the blocks too).
@@ -345,24 +340,11 @@ pub fn veto_portals(
 }
 
 /// Fires `action` of the entity `id` of `entities` with what `build` adds, where a plugin
-/// listens; the handlers' decision, `None` where none listens.
-pub fn fire(
-    entities: &crate::state::Entities,
-    action: u32,
-    id: soulshale_world::entity::EntityId,
-    build: impl FnOnce(Action) -> Action,
-) -> Option<Fired> {
-    let hooks = entities.hooks_for(kind_of(action))?;
-    let a = build(Action::of(entities, action, id)?);
-    Some(a.fire(&*hooks, HookWorld::entities(entities)))
-}
-
-/// [`fire`] with `level` readable by the handlers too (its blocks): a mob's tick, which has
-/// the entities lent out of the level. Plugins read the world around the mob in its events
-/// (a protection plugin traces the block a wandering slime looks at).
-pub fn fire_split(
-    level: &crate::state::Level,
-    entities: &crate::state::Entities,
+/// listens; the handlers' decision, `None` where none listens. They read the blocks of `level`,
+/// whose entities are lent out (a protection plugin traces the block a wandering slime looks at).
+pub fn fire<'a>(
+    level: impl Into<Option<&'a crate::state::Level>>,
+    entities: &'a crate::state::Entities,
     action: u32,
     id: soulshale_world::entity::EntityId,
     build: impl FnOnce(Action) -> Action,
@@ -390,17 +372,6 @@ pub(crate) fn allowed_lent(
     let mut a = build(a, entities);
     hooks.event_entities(level, entities, &mut a.ev);
     !a.ev.cancelled
-}
-
-/// [`allowed`] with `level` readable by the handlers too ([`fire_split`]).
-pub fn allowed_split(
-    level: &crate::state::Level,
-    entities: &crate::state::Entities,
-    action: u32,
-    id: soulshale_world::entity::EntityId,
-    build: impl FnOnce(Action) -> Action,
-) -> bool {
-    fire_split(level, entities, action, id, build).is_none_or(|f| !f.cancelled)
 }
 
 /// Bukkit's `HangingPlaceEvent` (`HANGING_PLACE`, face 6: `SELF`) of the leash knot `knot` a
@@ -583,7 +554,7 @@ pub fn teleport(
     let e = entities.store.get(id)?;
     let (from, rot) = (e.pos(), e.rot());
     let (yaw, pitch) = (rot.y_rot, rot.x_rot);
-    let Some(f) = fire_split(level, entities, action::ENTITY_TELEPORT, id, |a| {
+    let Some(f) = fire(level, entities, action::ENTITY_TELEPORT, id, |a| {
         a.from(from, yaw, pitch).to(to, yaw, pitch)
     }) else {
         return Some(to);

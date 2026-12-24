@@ -1280,7 +1280,7 @@ pub fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
                 let owner = t.ents.store.get(passenger).map(|e| e.uuid());
                 if max > 0
                     && t.mob().random.next_int_bounded(max) < temper
-                    && owner.is_none_or(|o| crate::mob::tame::tame_event(t.ents, t.id, o))
+                    && owner.is_none_or(|o| crate::mob::tame::tame_event(t.level, t.ents, t.id, o))
                 {
                     // `tameWithName`.
                     if let Some(o) = owner {

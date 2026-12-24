@@ -555,6 +555,7 @@ fn egg_or_bottle_hit(
         let (hatching, count, hatched) = egg_throw_event(t, owner, hatching, count);
         // Paper's `ThrownEggHatchEvent`: the hatching and the number may change.
         let (hatching, count) = match crate::gameplay_actions::fire(
+            t.level,
             t.ents,
             crate::gameplay_actions::action::EGG_HATCH,
             t.id,
@@ -592,7 +593,7 @@ fn egg_or_bottle_hit(
         let block = soulshale_base::BlockPos::containing(at.x, at.y, at.z);
         let amount = 3 + random.next_int_bounded(5) + random.next_int_bounded(5);
         // Bukkit's `ExpBottleEvent`: the experience and the effect may change.
-        let (amount, show) = match crate::gameplay_actions::fire_split(
+        let (amount, show) = match crate::gameplay_actions::fire(
             t.level,
             t.ents,
             crate::gameplay_actions::action::EXP_BOTTLE,

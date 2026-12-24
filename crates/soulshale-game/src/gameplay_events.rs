@@ -310,6 +310,7 @@ pub fn toggle_of(
 
 /// `ItemDespawnEvent` of the item entity `id`: whether it may despawn.
 pub fn item_despawn(
+    level: &crate::state::Level,
     entities: &crate::state::Entities,
     id: soulshale_world::entity::EntityId,
 ) -> bool {
@@ -325,13 +326,14 @@ pub fn item_despawn(
         to: Place::at(e.pos()),
         ..Event::new(EventKind::ItemDespawn)
     };
-    hooks.event(HookWorld::entities(entities), &mut ev);
+    hooks.event(HookWorld::split(level, entities), &mut ev);
     !ev.cancelled
 }
 
 /// `ItemMergeEvent` and Paper's `ExperienceOrbMergeEvent`: `id` is about to merge into
 /// `target`. Whether it may.
 pub fn merge(
+    level: &crate::state::Level,
     entities: &crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     target: soulshale_world::entity::EntityId,
@@ -349,7 +351,7 @@ pub fn merge(
         other_type: t.kind().name().to_owned(),
         ..Event::new(EventKind::EntityMerge)
     };
-    hooks.event(HookWorld::entities(entities), &mut ev);
+    hooks.event(HookWorld::split(level, entities), &mut ev);
     !ev.cancelled
 }
 
@@ -437,7 +439,7 @@ pub fn exhaust_player(
     ) {
         (Some(hooks), Some(e)) => {
             let uuid = e.uuid();
-            exhaustion(&*hooks, HookWorld::entities(ents), uuid, reason, amount)
+            exhaustion(&*hooks, HookWorld::split(level, ents), uuid, reason, amount)
         }
         _ => Some(amount),
     };
@@ -466,10 +468,7 @@ pub fn fire_player_stats(
     }) else {
         return;
     };
-    let world = match level {
-        Some(level) => HookWorld::split(level, ents),
-        None => HookWorld::entities(ents),
-    };
+    let world = HookWorld::split(level, ents);
     events.fire(&*hooks, world, uuid);
     if let Some(p) = ents.player_mut(id) {
         p.stats.apply_new(events);
