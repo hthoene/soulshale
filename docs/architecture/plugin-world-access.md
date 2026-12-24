@@ -226,6 +226,15 @@ flowchart TD
   recognised as that item. Of a block the drops are not known: after a dropped `blocks.destroy`
   no write of the callback hands out items or entities, the others apply. The plugin's call was
   answered before the game's change, so the refusal is only logged.
+- **The item that wears in its own event.** On Paper the item of a damage event is the stack
+  object of its slot. A handler that writes the slot (alone or with the whole inventory, also the
+  same content) puts a new stack there, which keeps its durability, and the old one wears in no
+  slot. Here the write waits, so the game wears the item in the slot first. `GameHooks::item_damage`
+  therefore names the item before the event and, after it, exactly the stack the slot will hold
+  (`WriteBehind::begin_wear`, `end_wear`): only that counts as unchanged for the writes that wait.
+  Everything else the game does to the slot in the same step (the item dropped, thrown or moved)
+  still drops the write, and a write of the same content to that slot is queued. So a handler that
+  moves the item to another slot leaves one item, not two.
 - **Removed by the plugin and by the game.** A plugin removes the entity of its event, and the
   game takes the same entity out later in the step, as it does without plugins (an arrow that hit,
   TNT that exploded, sand that landed). On Paper the removal and everything the plugin did after it
@@ -395,14 +404,21 @@ flowchart TD
   sends its tree. A part of a parallel tick phase never
   asks for its own world (debug assertion, refused in release).
 - **Open worlds.** Plugin code can block on what other threads do (a Java plugin waiting for
-  its own threads to end), and such a wait never serves. So a callback at a safe point of
-  the worlds its thread holds (a command, a scheduled task, a plugin's enable or disable, not
-  an event inside a step) runs with them open (`Slot::open`, `away`): while the plugin runs
+  its own threads to end, or for a Java monitor one of them holds), and such a wait never
+  serves. So a callback (a command, a scheduled task, a plugin's enable or disable, an event
+  handler) runs with the worlds its thread holds open (`Slot::open`, `away`): while the plugin runs
   its own code outside host calls, a thread that waits for one of them takes it itself for its
   call, reads and writes as through H. Every host call of the holder takes the worlds back
   first (`back`, in the host gate's context check), waiting for a call that uses one, and
   opens them again when it returns; one atomic per host call, only on a thread with open
-  worlds. A callback inside a host call, a hold or a step opens nothing. A host call that
+  worlds. An event handler's world is lent with two limits, since the step around the event is
+  not over (`in_event_world`): a write never applies there at once, whose own events could wait
+  for a lock the handler holds, but waits in the world's queue, or without one for the owner's
+  next point with the whole world; and an entity the step has out of the level is not reported
+  as not found (`Owned::may_lack`): a player answers as its last tick left it, anything else
+  waits like such a write. Events open worlds only for a plugin that hosts plugins, is hosted
+  or has used a context on a thread of its own, so handlers of other plugins cost nothing more. A callback
+  inside a host call or a hold opens nothing. A host call that
   loads or unloads a world takes the open worlds off for the rest of the callback
   (`withdraw`), since that may move them. The other worlds a world's callback has idle
   meanwhile (a console command's Nether and End, sequential dimensions) are open with it; the

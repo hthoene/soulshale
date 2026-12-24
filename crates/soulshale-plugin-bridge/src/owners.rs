@@ -4,8 +4,9 @@ use std::hash::BuildHasher;
 
 use soulshale_abi::WorldHandle;
 use soulshale_abi::inventories::SlotContent;
+use soulshale_game::hooks::HookWorld;
 use soulshale_plugin_host::api::write_behind::{
-    Carried, Copies, Remains, Take, WriteBehind, WriteCall,
+    Carried, Copies, Remains, Take, Wearing, WriteBehind, WriteCall,
 };
 use soulshale_plugin_host::api::{BlocksRead, InventoriesRead, Owned, Subject, WorldRead};
 
@@ -68,11 +69,43 @@ fn stack_stamp(stacks: &crate::Stacks, handles: &[soulshale_abi::ItemStack]) -> 
 
 /// The stamp of the stack of `handle`, which stays held: one slot's stamp ([`stack_stamp`]).
 fn held_stack_stamp(stacks: &crate::Stacks, handle: soulshale_abi::ItemStack) -> Option<u64> {
-    stacks
-        .with(handle, |s| {
-            soulshale_base::hash::FxBuildHasher.hash_one(&*s)
+    stacks.with(handle, |s| item_stamp(s)).ok()
+}
+
+/// The stamp of a slot that holds `stack`.
+pub(super) fn item_stamp(stack: &soulshale_game::item::ItemStack) -> u64 {
+    soulshale_base::hash::FxBuildHasher.hash_one(stack)
+}
+
+/// The damage event of `stack`: the writes its handlers queue for the slot wait for the item to
+/// wear in it ([`WriteBehind::begin_wear`]).
+pub(super) fn wear(
+    hooks: &crate::Hooks<'_>,
+    world: HookWorld<'_>,
+    event: &mut soulshale_game::hooks::Event,
+    stack: &soulshale_game::item::ItemStack,
+) {
+    if !hooks.host.wants_game_event(
+        crate::game_codes::abi_kind(event.kind),
+        event.entity,
+        event.flags,
+    ) {
+        return;
+    }
+    let mut view = hooks.view(world);
+    let queue = view.behind;
+    let outer = queue.and_then(|queue| {
+        queue.begin_wear(Wearing {
+            owner: soulshale_abi::Uuid::from_u128(event.entity),
+            stamp: item_stamp(stack),
         })
-        .ok()
+    });
+    hooks.event_in(Some(&mut view), event);
+    if let Some(queue) = queue {
+        let worn = soulshale_game::gameplay_events::worn(stack, event);
+        let worn = worn.map(|stacks| stacks.map(|stack| item_stamp(&stack)));
+        queue.end_wear(&view, worn, outer);
+    }
 }
 
 /// The current handle of the world with index `index`; `None` for no such world.
@@ -109,6 +142,10 @@ impl Owned for PluginWorld<'_> {
 
     fn owns(&self, subject: &Subject) -> bool {
         owns(self, self.handle(), subject)
+    }
+
+    fn may_lack(&self, subject: &Subject) -> bool {
+        matches!(subject, Subject::Entity(_)) && self.0.entities().stand_in()
     }
 
     fn last_tick(
@@ -246,6 +283,10 @@ impl Owned for LevelView<'_> {
         // The acting player lent with its inventory (an event without its level) is its own.
         matches!(*subject, Subject::Entity(uuid) if self.player_inventory(uuid.to_u128()).is_some())
             || owns(self, self.handle(), subject)
+    }
+
+    fn may_lack(&self, subject: &Subject) -> bool {
+        matches!(subject, Subject::Entity(_)) && self.entities().map_or(true, Entities::stand_in)
     }
 
     fn owns_inventory_only(&self, subject: &Subject) -> bool {
