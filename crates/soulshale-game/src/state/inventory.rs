@@ -82,6 +82,8 @@ pub struct PlayerInventory {
     /// The slots (a bit each) that got another stack from a plugin since the item use that runs
     /// read them ([`Self::start_use`]).
     pub(crate) replaced: u64,
+    /// The slots whose stack a plugin changed in place meanwhile ([`Self::note_kept`]).
+    pub(crate) changed: u64,
     /// Those of [`Self::replaced`] that were empty before: the item in use was used up.
     pub(crate) emptied: u64,
 }

@@ -42,6 +42,11 @@ version shows its section.
   Vanilla.
 - **Plugins learn which cart or boat with a chest a hopper fills or empties**
   (`INVENTORY_MOVE_ITEM`: `from_entity` and `to_entity`, plugin ABI `soulshale.events` 1.76).
+- **Eating and shooting go on with a stack a Java plugin changes in the event,** as on Paper. After
+  `setAmount` on the stack in the hand one item is still used up, and a renamed bow still wears.
+  Before, the player ate for free. `clearActiveItem` in `PlayerItemConsumeEvent` now stops the use,
+  so nothing is eaten. Native plugins use `change_slot` (plugin ABI `soulshale.inventories` 1.15,
+  for Java plugins with the next Open Bukkit Layer).
 - TNT that another explosion would light stays where it is when a plugin cancels its event. Before,
   the block was gone without an explosion.
 - Plugin events name more: the stem of a melon or pumpkin that grows, the player who used a spawn
