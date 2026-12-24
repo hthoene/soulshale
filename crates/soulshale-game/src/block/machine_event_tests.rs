@@ -303,16 +303,16 @@ fn a_crafter_asks_before_its_result_goes_into_a_container() {
     let whole = ejected(Move, true, |_, ev| {
         assert_eq!(ev.value, 1, "the crafter pushes");
         let planks = ItemStack::new(items::OAK_PLANKS.0, 4);
-        assert_eq!(ev.item, crate::hooks::item_snbt(&planks));
+        assert_eq!(ev.stack, Some(planks));
     });
     assert_eq!(whole, (4, 4, 0));
     // Cancelled it drops, as on Paper; another stack or none takes its place.
     assert_eq!(ejected(Move, true, |_, ev| ev.cancelled = true), (4, 0, 4));
     let changed = ejected(Move, true, |_, ev| {
-        ev.item_out = Some(crate::hooks::item_snbt(&ItemStack::new(items::STONE.0, 2)));
+        ev.stack = Some(ItemStack::new(items::STONE.0, 2));
     });
     assert_eq!(changed, (4, 2, 0));
-    let emptied = ejected(Move, true, |_, ev| ev.item_out = Some("{}".to_owned()));
+    let emptied = ejected(Move, true, |_, ev| ev.stack = Some(ItemStack::EMPTY));
     assert_eq!(emptied, (4, 0, 0));
     // Without the container the result drops.
     let gone = ejected(Move, true, |level, _| {

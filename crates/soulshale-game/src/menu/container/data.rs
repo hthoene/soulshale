@@ -140,15 +140,8 @@ pub fn open_container(ents: &Entities, player: EntityId) -> Option<&ContainerMen
     ents.player(player)?.inventory.container.as_deref()
 }
 
-/// A data slot of the player's open container menu; `None` without one or without that slot.
-/// `ents` are the entities of `level`, which an event may lend apart from it.
-pub fn open_menu_data(
-    level: &Level,
-    ents: &Entities,
-    player: EntityId,
-    index: usize,
-) -> Option<i32> {
-    let menu = open_container(ents, player)?;
+/// A data slot of an open container menu; `None` without that slot.
+pub fn open_menu_data(level: &Level, menu: &ContainerMenu, index: usize) -> Option<i32> {
     (index < menu.kind.data_count()).then(|| data(menu, level, index))
 }
 
@@ -184,19 +177,16 @@ impl Default for AnvilFields {
     }
 }
 
-/// The player's open anvil menu.
-fn open_anvil(ents: &Entities, player: EntityId) -> Option<&ContainerMenu> {
-    open_container(ents, player).filter(|m| m.kind == MenuKind::Anvil)
+/// The name typed into an anvil menu (`None`: another menu).
+pub fn anvil_text(menu: &ContainerMenu) -> Option<String> {
+    let anvil = Some(menu).filter(|m| m.kind == MenuKind::Anvil);
+    anvil.map(|m| m.item_name.clone().unwrap_or_default())
 }
 
-/// The name typed into the player's open anvil menu (`None` without an anvil menu).
-pub fn anvil_text(ents: &Entities, player: EntityId) -> Option<String> {
-    open_anvil(ents, player).map(|m| m.item_name.clone().unwrap_or_default())
-}
-
-/// The anvil fields of the player's open anvil menu.
-pub fn anvil_fields(ents: &Entities, player: EntityId) -> Option<AnvilFields> {
-    open_anvil(ents, player).map(|m| AnvilFields {
+/// The anvil fields of an anvil menu (`None`: another menu).
+pub fn anvil_fields(menu: &ContainerMenu) -> Option<AnvilFields> {
+    let anvil = Some(menu).filter(|m| m.kind == MenuKind::Anvil);
+    anvil.map(|m| AnvilFields {
         repair_item_count_cost: m.repair_item_count_cost,
         ..m.anvil
     })
@@ -216,11 +206,10 @@ pub fn set_anvil_fields(level: &mut Level, player: EntityId, fields: AnvilFields
     .flatten()
 }
 
-/// The merchant mob of the player's open merchant menu (`None` inside: a plugin's merchant)
-/// and the offer the player picked (`selectionHint`, -1 for none); `None` without an open
-/// merchant menu.
-pub fn merchant_menu(ents: &Entities, player: EntityId) -> Option<(Option<EntityId>, i32)> {
-    let menu = open_container(ents, player).filter(|m| m.kind == MenuKind::Merchant)?;
+/// The merchant mob of a merchant menu (`None` inside: a plugin's merchant) and the offer the
+/// player picked (`selectionHint`, -1 for none); `None` for another menu.
+pub fn merchant_menu(menu: &ContainerMenu) -> Option<(Option<EntityId>, i32)> {
+    let menu = Some(menu).filter(|m| m.kind == MenuKind::Merchant)?;
     let entity = match menu.storage {
         Storage::Merchant(id) => Some(id),
         _ => None,
@@ -229,11 +218,9 @@ pub fn merchant_menu(ents: &Entities, player: EntityId) -> Option<(Option<Entity
     Some((entity, if hint < 0 { -1 } else { hint }))
 }
 
-/// The id of the recipe the result of the player's open crafting table, smithing table or
-/// stonecutter comes from (`ResultContainer.getRecipeUsed`); `None` without one. `ents` as in
-/// [`open_menu_data`].
-pub fn menu_recipe(level: &Level, ents: &Entities, player: EntityId) -> Option<String> {
-    let menu = open_container(ents, player)?;
+/// The id of the recipe the result of an open crafting table, smithing table or stonecutter comes
+/// from (`ResultContainer.getRecipeUsed`); `None` without one.
+pub fn menu_recipe(level: &Level, menu: &ContainerMenu) -> Option<String> {
     let d = level.game_data()?;
     let local = |i: usize| menu.local.get(i).cloned().unwrap_or_default();
     match menu.kind {

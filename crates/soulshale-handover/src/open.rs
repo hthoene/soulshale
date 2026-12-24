@@ -81,6 +81,12 @@ impl OpenWorld {
     }
 }
 
+/// Whether this thread has worlds open now ([`Slot::open`]): without any it needs to ask no
+/// slot for [`Slot::opened_here`].
+pub fn opens_worlds() -> bool {
+    local(|l| !l.opened.borrow().is_empty()) == Some(true)
+}
+
 impl<L: Lend> Slot<L> {
     /// Runs `f` with `world` open (module docs, point 6): while this thread runs plugin code
     /// inside `f` ([`away`]) outside host calls ([`back`]), a thread that waits for the world

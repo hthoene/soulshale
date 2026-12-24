@@ -129,7 +129,7 @@ impl GameHooks for Replace {
     }
 
     fn event_level(&self, _: &mut LentLevel<'_>, event: &mut Event) {
-        event.item_out = Some(crate::hooks::item_snbt(&self.0));
+        event.stack = Some(self.0.clone());
     }
 }
 

@@ -31,10 +31,12 @@ pub(crate) fn park(
     if view.menu.pending_action.is_some() {
         return true;
     }
+    // The click waits on the menu itself: one that opens instead has none ([`finish`]).
+    let changes = u32::from(input != ContainerInput::QuickCraft) * codes::menu_flag::CHANGES;
     let info = MenuEventInfo {
         player,
         key: view.menu.kind.name(),
-        flags: codes::menu_flag::PLUGIN,
+        flags: codes::menu_flag::PLUGIN | changes,
         world: HookWorld::NONE,
     };
     let data = view.level.game_data_arc().cloned();
@@ -94,7 +96,7 @@ pub fn take(level: &mut Level, player: u128) -> Option<Event> {
     if matches!(menu.pending_action, Some(PendingAction::Close)) {
         menu.pending_action = Some(PendingAction::Closing);
         let mut event = super::menu_event(menu, crate::hooks::EventKind::InventoryClose);
-        event.flags |= codes::menu_flag::CLIENT;
+        event.flags |= codes::menu_flag::CLIENT | codes::menu_flag::CHANGES;
         return Some(event);
     }
     if !active(level, player) {
@@ -121,8 +123,15 @@ pub fn take(level: &mut Level, player: u128) -> Option<Event> {
 /// Consume the action even on rejection. As Paper, an allowed click runs on the live view
 /// as its handlers left it (their writes stay, the click reads the slots live); no cached
 /// stack is ever written back. `cursor` is what the handlers of a drag put on the cursor in place
-/// of its rest.
-pub fn finish(level: &mut Level, player: u128, allowed: bool, cursor: Option<ItemStack>) {
+/// of its rest. `closing`: the action was the client closing the menu; as on Paper, one that a
+/// handler opened meanwhile closes with it.
+pub fn finish(
+    level: &mut Level,
+    player: u128,
+    closing: bool,
+    allowed: bool,
+    cursor: Option<ItemStack>,
+) {
     let Some(id) = level.entities.player_by_uuid(player) else {
         return;
     };
@@ -135,6 +144,16 @@ pub fn finish(level: &mut Level, player: u128, allowed: bool, cursor: Option<Ite
         {
             super::close(inv, level, who, drops, None);
             inv.broadcast_changes(sink);
+            return;
+        }
+        if closing {
+            super::close_opened(inv, level, who, drops, sink);
+            inv.broadcast_changes(sink);
+            return;
+        }
+        if inv.container.is_none() {
+            // A handler closed the menu: the click is over, its client showed it already.
+            crate::menu::send_all(inv, sink);
             return;
         }
         with_view(inv, level, pos, None, None, |view| {

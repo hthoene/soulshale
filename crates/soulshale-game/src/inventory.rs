@@ -689,7 +689,7 @@ pub fn click_events<L: crate::hooks::LentMenu>(
     let info = menu::MenuEventInfo {
         player,
         key: names::creative_mode_tab::INVENTORY,
-        flags: 0,
+        flags: u32::from(menu.may_change()) * crate::hooks::codes::menu_flag::CHANGES,
         world: crate::hooks::HookWorld::NONE,
     };
     menu::click_event(game_data, menu, hooks, info, slot, button, input)
@@ -706,7 +706,7 @@ pub fn click_events<L: crate::hooks::LentMenu>(
                 slot,
                 button,
                 input,
-            ))
+            ) && !menu.replaced())
 }
 
 impl crate::hooks::LentMenu for PlayerInventory {

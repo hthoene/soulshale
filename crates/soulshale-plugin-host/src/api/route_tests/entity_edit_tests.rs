@@ -6,7 +6,7 @@ use soulshale_abi::{Key, Str, Uuid};
 use soulshale_nbt::{Compound, Tag};
 
 use super::*;
-use crate::api::write_behind::{Aspect, Seen, edits, overlay};
+use crate::api::write_behind::{Aspect, Seen, edits, keep::Keep, overlay};
 use crate::api::{EntitiesRead, keys};
 
 const MOB: Uuid = Uuid::from_u128(7);
@@ -218,5 +218,32 @@ fn removed_and_added_data_keys_are_listed_at_once() {
         assert_eq!(listed, ["t:kept"]);
         let gone = overlay::data(mob, Subject::Entity(MOB), &aspect("t:gone"), &mut |_| {});
         assert!(!gone.expect("changed").expect_err("gone").may_lack_subject());
+    });
+}
+
+/// The sink of a read is the plugin's code: it may call the server again, also write to the world
+/// whose queued write it is handed.
+#[test]
+fn a_sink_of_queued_data_may_call_the_server() {
+    in_a_call(|mob| {
+        let args = CallArgs::new(Arc::new(Server::default()));
+        let aspect = |key: &str| Aspect::Data(MOB.to_u128(), key.to_owned());
+        let value = abi::DataValue {
+            kind: abi::data_type::BYTE,
+            bytes: abi::Bytes::new(&[5]),
+        };
+        let kept = || Seen::Data(Some(Keep::keep(&value, &args).expect("kept")));
+        wait(mob, vec![(aspect("t:new"), kept())]).expect("queued");
+        let mut handed = 0;
+        overlay::data(mob, Subject::Entity(MOB), &aspect("t:new"), &mut |_| {
+            // Checked first: a write under the queue's lock would hang the test.
+            assert_eq!(crate::lockcheck::held(), Vec::<&str>::new());
+            wait(mob, vec![(aspect("t:more"), kept())]).expect("queued");
+            handed += 1;
+        })
+        .expect("changed")
+        .expect("data");
+        assert_eq!(handed, 1);
+        assert!(mob.0.seen(&aspect("t:more"), |_| ()).is_some());
     });
 }

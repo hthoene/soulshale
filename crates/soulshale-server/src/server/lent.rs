@@ -121,6 +121,12 @@ impl<'a> LentWorlds<'a> {
         GlobalWorlds::hold(self, f);
     }
 
+    /// Has the world `id`, opened after many others, unload the chunks of its spawn search now.
+    pub(super) fn release_search(&mut self, id: WorldId) {
+        self.borrow_threads(Some(id));
+        self.visit_world(id.index(), ServerWorld::release_search);
+    }
+
     /// The worlds this thread has.
     fn worlds_here(&mut self) -> Vec<&mut ServerWorld> {
         match &mut self.server.worlds {
@@ -268,6 +274,15 @@ impl<'a> LentWorlds<'a> {
                 })));
             if self.lent_all {
                 self.borrow_threads(Some(id));
+            }
+            if self.server.preparations.release.take() == Some(id)
+                && self
+                    .visit_world(id.index(), ServerWorld::release_search)
+                    .is_none()
+            {
+                // Its thread has it: its next ticks release them.
+                let early: crate::world::WorldTask = Box::new(|w| w.chunks_mut().unload_early());
+                self.server.run_in_world(id, early);
             }
         }
         Ok(u32::from(id.0))
@@ -630,6 +645,7 @@ impl LentWorlds<'_> {
             };
             let action = shared_click::take(world.level_mut(), player);
             let mut cursor = None;
+            let closing = matches!(&action, Some(a) if a.kind == soulshale_game::hooks::EventKind::InventoryClose);
             let allowed = action.is_some_and(|action| {
                 let mut e = soulshale_plugin_host::GameEvent {
                     kind: match action.kind {
@@ -661,7 +677,7 @@ impl LentWorlds<'_> {
             });
             self.idle(|worlds| {
                 worlds.with(index as usize, |world| {
-                    shared_click::finish(world.level_mut(), player, allowed, cursor);
+                    shared_click::finish(world.level_mut(), player, closing, allowed, cursor);
                 });
             });
         }

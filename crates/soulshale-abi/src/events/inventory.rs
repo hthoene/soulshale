@@ -98,6 +98,10 @@ decl! {
             /// Since 1.48. `INVENTORY_CLOSE`: the menu cannot stay open: its block, entity or world is
             /// gone or out of reach, or the player is dead.
             UNUSABLE = 32,
+            /// Since 1.76. `INVENTORY_CLICK`, `INVENTORY_CLOSE`: `inventories.close_menu` and the
+            /// calls that open a menu act at once, for this player. The click is over then. A menu
+            /// opened inside the close closes with it. Without it they answer `WRONG_OWNER`.
+            CHANGES = 64,
         }
         /// Recipe books, Vanilla's `RecipeBookType` ids.
         pub mod recipe_book: u32 {
@@ -344,6 +348,12 @@ decl! {
             pub pushed: Bool,
             /// Since 1.75. The copper golem that moves the items ([`Uuid::NIL`] for none).
             pub entity: Uuid,
+            /// Since 1.76. The entity the source container belongs to: a chest or hopper minecart
+            /// or a chest boat ([`Uuid::NIL`] for a block).
+            pub from_entity: Uuid,
+            /// Since 1.76. The entity the target container belongs to ([`Uuid::NIL`] for a block);
+            /// for a hopper minecart that takes an item the same as `minecart`.
+            pub to_entity: Uuid,
         }
         /// `ENCHANT_ITEM`.
         pub struct EnchantEvent {

@@ -559,6 +559,21 @@ impl PlayerAdvancements {
     /// shows as new (`ServerPlayer.initMenu` adds the listener to a menu whose `lastSlots` are
     /// empty), except the menus that broadcast before the listener is added.
     pub fn inventory_changes(&mut self, inventory: &PlayerInventory) -> Vec<SlotChange> {
+        self.changes_in(inventory, SLOTS)
+    }
+
+    /// [`Self::inventory_changes`] of the slots the open menu shows: what the player wears is
+    /// in the inventory menu only, which its tick broadcasts.
+    pub fn shown_changes(&mut self, inventory: &PlayerInventory) -> Vec<SlotChange> {
+        let shown = if inventory.container.is_some() {
+            MAIN_SLOTS
+        } else {
+            SLOTS
+        };
+        self.changes_in(inventory, shown)
+    }
+
+    fn changes_in(&mut self, inventory: &PlayerInventory, end: usize) -> Vec<SlotChange> {
         self.seen_inventory.resize(SLOTS, ItemStack::EMPTY);
         let opened = self.see_menu(inventory);
         let hidden = hides_inventory(inventory);
@@ -568,7 +583,7 @@ impl PlayerAdvancements {
                 .as_deref()
                 .is_some_and(broadcasts_when_built);
         let mut changes = Vec::new();
-        for index in menu_order() {
+        for index in menu_order().filter(|&index| index < end) {
             let shown = index < MAIN_SLOTS;
             if shown && hidden {
                 continue;
