@@ -284,6 +284,7 @@ impl Connection {
             taken_ahead: None,
             kick_ahead: None,
             waiting: false,
+            packet_at: 0,
             movement: Movement::new(pos),
             chunks: PlayerChunks::new(memory_connection),
             chat: PlayerChatState::new(chat, inbox),
@@ -449,6 +450,9 @@ impl Connection {
                 | ServerboundPlay::AcceptTeleportation(_)
         )
         .then(|| {
+            self.movement
+                .before_moves
+                .push((self.packet_at, state.body));
             (
                 state.body,
                 self.movement.moves.len(),
@@ -721,6 +725,7 @@ impl Connection {
                         moves: self.movement.moves.len(),
                         sprint_changes: self.sprint_changes,
                         fall_distance: None,
+                        at: self.packet_at,
                     };
                     self.entity_actions.push(EntityAction::Attack {
                         entity: p.entity_id,

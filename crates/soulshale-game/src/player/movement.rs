@@ -222,6 +222,7 @@ impl Movement {
             load_event_timeout: CLIENT_LOADED_TIMEOUT,
             loaded_event: None,
             moves: Vec::new(),
+            before_moves: Vec::new(),
             passenger: false,
             known_movement: Vec3::ZERO,
             vehicle_movement: None,
@@ -441,6 +442,7 @@ impl Movement {
         };
         // `teleportSetPosition`: `clearMovementThisTick`.
         self.path.clear();
+        self.before_moves.clear();
         self.awaiting_teleport_time = self.tick_count;
         self.awaiting_teleport = next_teleport(self.awaiting_teleport);
         let current = body.pos;

@@ -21,11 +21,13 @@ pub fn player_entity_action(
 ) {
     // A queued item use acts on the hands as they were when its packet came.
     let (hooks, held) = (env.hooks, action.held());
+    env.packet_at = action.attacked_at();
     with_held(ents, player, held, (hooks, level), |ents| {
         player::with_use(ents, env, player, |ents, env| {
             entity_action(level, ents, env, cx, network_ids, player, action);
         });
     });
+    env.packet_at = None;
     soulshale_game::mob::run_projectile_spawned(level, ents, env, cx);
 }
 
@@ -182,7 +184,7 @@ fn entity_action(
                 soulshale_game::elytra::start_fall_flying(ents, Some(level), player);
             }
         }
-        EntityAction::Stab => {
+        EntityAction::Stab { .. } => {
             if usable {
                 soulshale_game::spear::player_stab(level, ents, env, cx, player);
             }
@@ -866,6 +868,8 @@ impl WorldMobs {
         let mut resume: Option<Paused> = None;
         // Each call runs an action at least, also when writes still wait.
         let mut ran = false;
+        // Kept while a hit waits for the plugins' events.
+        let mut packet_at = None;
         loop {
             let mut ents = std::mem::take(&mut level.entities);
             let mut random = level.lend_random();
@@ -896,6 +900,7 @@ impl WorldMobs {
                 // The actions of the packets run on the packets' time (the level's, see
                 // `TickContext::packet_time`), not on the time the overworld advanced meanwhile.
                 env.game_time = level.game_time();
+                env.packet_at = packet_at;
                 let level: &Level = level;
                 // Plugins read the level's blocks in the events of these actions (getting on and
                 // off vehicles); the entities are lent to the actions.
@@ -924,7 +929,10 @@ impl WorldMobs {
                         break 'actions None;
                     }
                     ran = true;
-                    let Some((player, action)) = todo.actions.next() else {
+                    let next = todo.actions.next();
+                    packet_at = next.as_ref().and_then(|(_, a)| a.attacked_at());
+                    env.packet_at = packet_at;
+                    let Some((player, action)) = next else {
                         if let Some((player, input)) = todo.inputs.next() {
                             player_vehicle_input(
                                 level,

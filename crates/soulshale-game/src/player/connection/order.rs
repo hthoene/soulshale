@@ -87,6 +87,7 @@ impl Connection {
             if uses {
                 play.hooks.item_use(play.actor.uuid, ItemUse::Starts);
             }
+            self.packet_at = inbound.seq;
             let handled = self.handle(inbound.packet, state, ctx, chat, play);
             if uses {
                 let ends = ItemUse::Ends(play.hook_world());
@@ -186,6 +187,11 @@ impl Connection {
         if self.taken_ahead.is_none() {
             self.put_back_waiting();
             self.taken.clear();
+            let before = &mut self.movement.before_moves;
+            before.clear();
+            if before.capacity() > 2 * TAKEN_KEEP {
+                before.shrink_to(TAKEN_KEEP);
+            }
             let result = self.inbound.take_with_drops(budget, &mut self.taken);
             // A burst (a lag spike's backlog) left a large buffer: a quiet tick releases it,
             // so idle players do not keep a full tick budget each and a busy one keeps it.
@@ -292,6 +298,15 @@ impl Connection {
 }
 
 impl EntityAction {
+    /// When the packet of an attack arrived ([`crate::state::context::Env::packet_at`]).
+    pub fn attacked_at(&self) -> Option<u64> {
+        match self {
+            EntityAction::Attack { pose, .. } => Some(pose.at),
+            EntityAction::Stab { at } => Some(*at),
+            _ => None,
+        }
+    }
+
     /// Whether the action reads or changes the player's stacks when the world runs it: a later
     /// packet of the tick that changes them at once waits for it
     /// ([`Connection::resume_packets`]).

@@ -275,9 +275,11 @@ impl SharedPacket {
     }
 }
 
-/// A validated serverbound play packet with its sequence number on its connection.
+/// A validated serverbound play packet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Inbound {
+    /// When it arrived (`soulshale_platform::time::monotonic_nanos`): orders the packets of
+    /// all connections.
     pub seq: u64,
     pub packet: ServerboundPlay,
 }

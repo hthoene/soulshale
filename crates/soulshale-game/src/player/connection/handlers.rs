@@ -178,7 +178,8 @@ impl Connection {
             }
             DigAction::Stab => {
                 if self.entity_actions.len() < 16 {
-                    self.entity_actions.push(EntityAction::Stab);
+                    self.entity_actions
+                        .push(EntityAction::Stab { at: self.packet_at });
                 }
             }
             DigAction::StartDestroyBlock
