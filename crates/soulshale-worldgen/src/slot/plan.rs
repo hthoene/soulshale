@@ -258,11 +258,10 @@ impl FeaturePlanner {
         world: &PlannerWorld,
         built: &Mutex<Option<Arc<OwnTables>>>,
     ) -> Result<Arc<OwnTables>, Error> {
-        // Held while they are built: another plan needs them too.
-        let mut built = lock(built);
-        if let Some(tables) = &*built {
+        if let Some(tables) = &*lock(built) {
             return Ok(Arc::clone(tables));
         }
+        // Not under the lock: a world's owner may plan too and would wait for this thread.
         soulshale_block::init(&self.packs);
         let tables = Arc::new(OwnTables {
             random_state: RandomState::new(&self.packs, world.seed, world.legacy_random)?,
@@ -270,7 +269,7 @@ impl FeaturePlanner {
             structures: StructureRegistry::default(),
             parsed: ParsedFeatures::default(),
         });
-        *built = Some(Arc::clone(&tables));
+        let tables = Arc::clone(lock(built).get_or_insert(tables));
         self.built.store(true, Ordering::Release);
         Ok(tables)
     }
