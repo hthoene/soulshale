@@ -235,7 +235,9 @@ impl Areas {
         let mut table = self.lock();
         // Under the lock: what ends the areas of a plugin or a world runs after either is set, so
         // none gets in behind it, also not from a thread the plugin left running.
-        if crate::api::calling_build_stopped() || !plugin.enabled.load(Ordering::SeqCst) {
+        let runs =
+            plugin.enabled.load(Ordering::SeqCst) && !plugin.disabling.load(Ordering::SeqCst);
+        if crate::api::calling_build_stopped() || !runs {
             return Err(Error::code(status::DISABLED));
         }
         let loaded = table.sources.get(&world.index);

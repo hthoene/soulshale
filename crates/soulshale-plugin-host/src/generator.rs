@@ -875,11 +875,17 @@ impl PluginPopulator {
             })
             .collect();
         let spec = &self.spec;
-        let s = self.plugin.call("a chunk populator", || {
+        let what = "a chunk populator";
+        let call = || {
             // SAFETY: the plugin's function and user data live as long as its library; the
             // records and arrays are valid for the call.
             unsafe { (spec.populate)(spec.user, &raw const info, Items::new(&records)) }
-        });
+        };
+        let s = if for_area {
+            self.plugin.call_for_area(what, call)
+        } else {
+            self.plugin.call(what, call)
+        };
         s == status::OK
     }
 }

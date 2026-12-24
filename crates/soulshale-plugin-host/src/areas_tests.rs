@@ -477,6 +477,11 @@ fn a_callback_cannot_generate_what_calls_plugins() {
 #[test]
 fn a_disabled_plugin_opens_nothing() {
     let test = Test::new();
+    test.open(&chunks(1, 1)).expect("an area");
+    test.host.inner.begin_disable(&test.plugin);
+    assert_eq!(test.alive(), 0, "its areas end before its disable runs");
+    assert_eq!(test.open(&chunks(1, 1)), Err(status::DISABLED));
+    test.plugin.disabling.store(false, Ordering::SeqCst);
     test.plugin.enabled.store(false, Ordering::SeqCst);
     assert_eq!(test.open(&chunks(1, 1)), Err(status::DISABLED));
     assert_eq!(test.alive(), 0);

@@ -29,8 +29,9 @@
 //! # What an area is not
 //!
 //! The same area always comes out the same. Where the decorations of neighbouring chunks meet (a
-//! tree over the border of two), it can differ from the world by some blocks: there the order in
-//! which chunks were generated decides, and the world's is not recorded.
+//! tree over the border of two), it can differ from the world: there the order in which chunks
+//! were generated decides, and the world's is not recorded. In plains that is a few blocks, in a
+//! dense forest whole trees, as one that did not fit moves the next ones.
 //!
 //! `STRUCTURE_GENERATE` does not fire: a structure a plugin cancels or changes in the world is
 //! whole and unchanged in an area.
