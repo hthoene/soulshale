@@ -405,7 +405,10 @@ fn set_laying_egg(t: &mut Tick<'_, '_>, on: bool) {
 }
 
 /// `TurtleBreedGoal.breed`: the turtle carries an egg instead of a baby.
-fn breed(t: &mut Tick<'_, '_>, partner: soulshale_world::entity::EntityId) {
+pub(crate) fn breed(t: &mut Tick<'_, '_>, partner: soulshale_world::entity::EntityId) {
+    let Some(bred) = crate::mob::animal::egg_breeding(t, partner) else {
+        return;
+    };
     // The award comes first (`TurtleBreedGoal.breed`).
     crate::mob::animal::award_breeding(t.level.game_data(), t.ents, t.id, partner, None);
     st_mut(t.mob()).has_egg = true;
@@ -417,12 +420,7 @@ fn breed(t: &mut Tick<'_, '_>, partner: soulshale_world::entity::EntityId) {
         }
     }
     t.core_mut().mark_data_dirty();
-    if t.env.rules.bool(Rule::MOB_DROPS) {
-        let xp = t.mob().random.next_int_bounded(7) + 1;
-        let pos = t.pos();
-        let cause = crate::output::OrbCause::default();
-        crate::mob::animal::breeding_orb(t.level, t.ents, t.env, pos, xp, cause);
-    }
+    crate::mob::animal::egg_breeding_orb(t, bred);
 }
 
 pub(super) fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {

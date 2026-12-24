@@ -533,7 +533,7 @@ fn execute(
             None => default_execute(level, source, stack),
         },
         B::FlintAndSteel => {
-            *success = flint_and_steel(level, target, source.facing);
+            *success = flint_and_steel(level, target, source);
             if *success {
                 hurt_and_break(level, &mut stack, 1);
             }
@@ -782,8 +782,9 @@ fn hurt_and_break(level: &mut Level, stack: &mut ItemStack, amount: i32) {
 // --- Flint and steel, shears, honeycomb, bottles ---------------------------------------------
 
 /// `FlintAndSteelDispenseItemBehavior.execute` without the durability: whether it succeeded.
-fn flint_and_steel(level: &mut Level, target: BlockPos, facing: Direction) -> bool {
-    if Game::dispense_ignite(level, target) {
+fn flint_and_steel(level: &mut Level, target: BlockPos, source: Source) -> bool {
+    let facing = source.facing;
+    if Game::dispense_ignite(level, target, source.pos) {
         return true;
     }
     let state = level.block(target);

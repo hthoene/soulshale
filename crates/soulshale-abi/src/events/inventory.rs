@@ -320,25 +320,30 @@ decl! {
         /// `INVENTORY_MOVE_ITEM`: a hopper, hopper minecart or dropper moves one item. Since 1.72
         /// also a crafter that puts a stack it crafted (the result, then each remainder) into the
         /// container in front: cancelled, the stack drops there; its ingredients are used up either
-        /// way.
+        /// way. Since 1.75 also a copper golem (`entity`) that takes a stack out of a chest or puts
+        /// it into one: cancelled, the items stay where they are and the golem looks for another
+        /// container.
         pub struct ItemMoveEvent {
             /// Header; cancellable.
             pub header: EventHeader,
             /// The world.
             pub world: WorldHandle,
-            /// The source container's centre.
+            /// The source container's centre; the golem's place when a copper golem puts items down.
             pub from: Vec3,
-            /// The target container's centre.
+            /// The target container's centre; the golem's place when a copper golem takes items.
             pub to: Vec3,
             /// The hopper minecart ([`Uuid::NIL`] for a hopper).
             pub minecart: Uuid,
             /// The stack moved. Since 1.53 changeable: write another stack, which the host
             /// copies and puts into the target. A hopper gives one item for it; a dropper keeps
-            /// its item then.
+            /// its item then. Not changeable for a copper golem.
             pub item: ItemStack,
             /// Since 1.72. Whether the source moves it (a hopper, dropper or crafter that puts it
-            /// into the target), not a hopper that takes it out of the source.
+            /// into the target), not a hopper that takes it out of the source. For a copper golem:
+            /// it puts the items into the target.
             pub pushed: Bool,
+            /// Since 1.75. The copper golem that moves the items ([`Uuid::NIL`] for none).
+            pub entity: Uuid,
         }
         /// `ENCHANT_ITEM`.
         pub struct EnchantEvent {

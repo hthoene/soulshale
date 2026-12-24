@@ -251,17 +251,17 @@ pub fn tick(
     }
 }
 
-/// Whether `id` is a painting or an item frame (Bukkit's `Hanging`).
+/// Whether `id` is a painting, an item frame or a cushion: `HANGING_BREAK` asks before one breaks.
 fn hanging_kind(ents: &Entities, id: EntityId) -> bool {
     ents.store.get(id).is_some_and(|e| {
         matches!(
             e.kind(),
-            ids::PAINTING | ids::ITEM_FRAME | ids::GLOW_ITEM_FRAME
+            ids::PAINTING | ids::ITEM_FRAME | ids::GLOW_ITEM_FRAME | ids::CUSHION
         )
     })
 }
 
-/// `HANGING_BREAK` of a painting or item frame that no longer survives where it hangs: a
+/// `HANGING_BREAK` of a decoration that no longer survives where it is: a
 /// block in its place obstructs it, else it lost its support. Whether it may break.
 fn physics_break(level: &Level, ents: &mut Entities, env: &Env<'_>, id: EntityId) -> bool {
     if !hanging_kind(ents, id) {
@@ -429,7 +429,7 @@ pub(crate) fn hurt_attached(
     if mob_cause && !env.rules.bool(crate::rules::Rule::MOB_GRIEFING) {
         return false;
     }
-    // Bukkit's `EntityDamageEvent`, then `HangingBreakByEntityEvent` of paintings and frames.
+    // Bukkit's `EntityDamageEvent`, then `HangingBreakByEntityEvent` (`EntityBreakByEntityEvent`).
     if crate::mob::combat::plugin_damage(Some(level), ents, env, id, source, amount).is_none()
         || (hanging_kind(ents, id)
             && !crate::mob::combat::hanging_break(ents, env, id, Some(source), false))
@@ -450,7 +450,17 @@ pub fn thunder_hit(
     id: EntityId,
     bolt: Option<EntityId>,
 ) {
-    if ents.store.get(id).is_some_and(|e| e.kind() == ids::CUSHION) && !cx.discarded.contains(&id) {
+    use crate::gameplay_actions::{action, hanging_cause};
+    if ents.store.get(id).is_some_and(|e| e.kind() == ids::CUSHION)
+        && !cx.discarded.contains(&id)
+        && crate::gameplay_actions::allowed_lent(
+            env.hook_world.level,
+            ents,
+            action::HANGING_BREAK,
+            id,
+            |a, ents| a.cause(hanging_cause::DEFAULT).other_of(ents, bolt),
+        )
+    {
         kill(level, ents, env, cx, id);
         cushion::drop_item(ents, env, id, bolt);
     }

@@ -251,7 +251,19 @@ fn acts_in_front(level: &Level, target: BlockPos, stack: &ItemStack, behaviour: 
 /// `TNT_PRIME` of TNT at `target` lit by the dispenser at `dispenser`: whether it primes.
 pub(super) fn may_prime(level: &Level, target: BlockPos, dispenser: BlockPos) -> bool {
     let cause = crate::hooks::codes::tnt_cause::DISPENSER;
-    crate::block::tnt::may_prime(level, target, cause, None, Some(dispenser))
+    let primer = crate::block::tnt::Primer::of(cause).block(dispenser);
+    crate::block::tnt::may_prime(level, target, primer)
+}
+
+/// `ENTITY_CHANGE_BLOCK` without an entity of the block at `target` a dispenser changes to `new`:
+/// whether it may.
+pub(super) fn may_change(level: &Level, target: BlockPos, new: BlockState) -> bool {
+    level
+        .hooks_for(EventKind::EntityChangeBlock)
+        .is_none_or(|hooks| {
+            let world = crate::hooks::HookWorld::of(level);
+            crate::hook_events::change_block(&*hooks, world, (0, ""), target, new)
+        })
 }
 
 /// `BLOCK_SHEAR_ENTITY` (Bukkit's `BlockShearEntityEvent`) for the first of `candidates` that is

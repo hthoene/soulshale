@@ -27,8 +27,9 @@ impl EffectActions for Game {
         ents: &mut Entities,
         player: EntityId,
         new: EffectInstance,
+        cause: u32,
     ) -> bool {
-        crate::effect::living::add_to_player(data, ents, player, new)
+        crate::effect::living::add_to_player(data, ents, player, new, cause)
     }
     #[inline(always)]
     fn on_hurt(

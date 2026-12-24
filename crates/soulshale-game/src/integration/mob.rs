@@ -191,7 +191,16 @@ impl MobAnimal for Game {
         try_move_down: bool,
         op: bool,
     ) -> Option<EntityId> {
-        crate::mob::animal::spawn_entity_from_item(level, ty, stack, pos, reason, try_move_down, op)
+        crate::mob::animal::spawn_entity_from_item(
+            level,
+            ty,
+            stack,
+            pos,
+            reason,
+            try_move_down,
+            op,
+            0,
+        )
     }
     #[inline(always)]
     fn spawn_from_item(
@@ -211,6 +220,7 @@ impl MobAnimal for Game {
             reason,
             try_move_down,
             moved_up,
+            0,
         )
     }
 }
@@ -721,8 +731,8 @@ impl MobShear for Game {
 
 impl MobUndead for Game {
     #[inline(always)]
-    fn dispense_ignite(level: &mut Level, pos: BlockPos) -> bool {
-        crate::mob::fam::undead::cubes::dispense_ignite(level, pos)
+    fn dispense_ignite(level: &mut Level, pos: BlockPos, dispenser: BlockPos) -> bool {
+        crate::mob::fam::undead::cubes::dispense_ignite(level, pos, dispenser)
     }
     #[inline(always)]
     fn dispense_swallow(level: &mut Level, pos: BlockPos, stack: &mut ItemStack) -> bool {

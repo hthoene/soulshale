@@ -1072,7 +1072,7 @@ pub fn breed(t: &mut Tick<'_, '_>, partner: EntityId) -> Option<EntityId> {
         && crate::mob::animal::breed_event(
             &*hooks,
             t.ents,
-            (uuid, Kind::Villager),
+            Some((uuid, Kind::Villager)),
             t.id,
             partner,
             0,

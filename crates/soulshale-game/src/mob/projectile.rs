@@ -978,7 +978,7 @@ fn fire_effects(
                     && may_interact(cauldron)
                 {
                     cx.actions
-                        .push(super::WorldAction::BurningInCauldron(cauldron));
+                        .push(super::WorldAction::BurningInCauldron(cauldron, id));
                 }
             }
             a.fire = a.fire.min(0);

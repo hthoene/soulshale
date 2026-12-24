@@ -549,7 +549,7 @@ pub fn burn_effects(level: &mut crate::state::Level, id: EntityId, burn: &Burn) 
         level.destroy_block(snow, false, None);
     }
     if let Some(cauldron) = burn.cauldron_fire {
-        crate::block::cauldron::burning_inside(level, cauldron);
+        crate::block::cauldron::burning_inside(level, cauldron, id);
     }
     // `entityInside` of pressure plates, tripwire and kin, in the order the item met them.
     for block in burn.inside.into_iter().flatten() {

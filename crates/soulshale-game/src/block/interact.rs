@@ -464,7 +464,7 @@ fn sweet_berry_use_without_item(
 }
 
 /// `DragonEggBlock.teleport`: the egg jumps to a free spot nearby.
-fn dragon_egg_teleport(level: &mut Level, state: BlockState, pos: BlockPos) {
+pub(crate) fn dragon_egg_teleport(level: &mut Level, state: BlockState, pos: BlockPos) {
     for _ in 0..1000 {
         let random = level.random();
         let dx = random.next_int_bounded(16) - random.next_int_bounded(16);
@@ -480,8 +480,13 @@ fn dragon_egg_teleport(level: &mut Level, state: BlockState, pos: BlockPos) {
                 .is_within_bounds(f64::from(test.x), f64::from(test.z))
             && level.in_height(test.y)
         {
+            let Some(test) = egg_event(level, state, pos, test) else {
+                return;
+            };
             // `BlockUtil.packDifferenceInPosition(pos, testPos, 16, 8, 16)`.
-            let packed = ((dx + 16) & 0xFF) << 16 | ((dy + 8) & 0xFF) << 8 | ((dz + 16) & 0xFF);
+            let d = |a: i32, b: i32, max: i32| (b.saturating_sub(a).saturating_add(max)) & 0xFF;
+            let packed =
+                d(pos.x, test.x, 16) << 16 | d(pos.y, test.y, 8) << 8 | d(pos.z, test.z, 16);
             level.level_event(None, 2015, pos, packed);
             // One egg in both places: plugin writes wait until the old one is gone.
             level.while_moving_items(|level| {
@@ -491,6 +496,36 @@ fn dragon_egg_teleport(level: &mut Level, state: BlockState, pos: BlockPos) {
             return;
         }
     }
+}
+
+/// `BLOCK_FLUID_FLOW` (Bukkit's `BlockFromToEvent`) of the dragon egg at `pos` about to teleport
+/// to `to`: where it goes, a handler's place too; `None` when cancelled. It also stays when the
+/// egg is gone since, or the new place is its own, not loaded or outside the world.
+fn egg_event(
+    level: &mut Level,
+    state: BlockState,
+    pos: BlockPos,
+    to: BlockPos,
+) -> Option<BlockPos> {
+    let kind = crate::hooks::EventKind::BlockFluidFlow;
+    let Some(hooks) = level.hooks_for(kind) else {
+        return Some(to);
+    };
+    let mut ev = crate::hooks::Event {
+        from: crate::hooks::Place::at(crate::game_events::center(pos)),
+        pos: to,
+        key_state: Some(level.block(to)),
+        state: Some(state),
+        ..crate::hooks::Event::new(kind)
+    };
+    hooks.event_level(&mut crate::hooks::LentLevel::of(level), &mut ev);
+    let to = ev.pos;
+    let stays = ev.cancelled
+        || level.block(pos) != state
+        || to == pos
+        || !level.is_loaded(to)
+        || !level.in_height(to.y);
+    (!stays).then_some(to)
 }
 
 /// `LightBlock.useWithoutItem`: operators in creative cycle the light level.

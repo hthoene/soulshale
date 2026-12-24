@@ -268,7 +268,13 @@ fn tick_path(
             },
         );
         let speed = crate::effect::EffectInstance::new(crate::effect::MobEffect::SPEED, 100, 0);
-        crate::effect::living::add_to_player(game_data, ents, id, speed);
+        crate::effect::living::add_to_player(
+            game_data,
+            ents,
+            id,
+            speed,
+            crate::gameplay_actions::effect_cause::BEACON,
+        );
     });
     std::mem::take(&mut *hooks.seen.lock().unwrap())
 }

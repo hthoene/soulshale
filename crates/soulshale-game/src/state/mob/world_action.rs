@@ -109,8 +109,8 @@ pub enum WorldAction {
     OutputSignal(BlockPos),
     /// A command block minecart runs its command (`BaseCommandBlock.performCommand`).
     MinecartCommand(EntityId),
-    /// A burning mob in a water or powder snow cauldron takes a level of it.
-    BurningInCauldron(BlockPos),
+    /// A burning entity in a water or powder snow cauldron takes a level of it.
+    BurningInCauldron(BlockPos, EntityId),
     /// `BellBlock.attemptToRing(entity, level, pos, null)`.
     RingBell(BlockPos, Option<EntityId>),
     /// `Block.popResource(level, pos, stack)`.

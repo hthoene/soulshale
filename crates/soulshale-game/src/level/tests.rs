@@ -1250,6 +1250,8 @@ fn section_write_keeps_block_entity_nbt() {
 
 mod damagers;
 
+mod event_names;
+
 mod hook_reads;
 /// Containers with a loot table: what stays of it once it was rolled.
 mod loot;

@@ -349,8 +349,8 @@ crate::props::prop_methods! {
     /// `value_tag::VEC3`; `value_tag::NONE` when it is not known. Recorded with
     /// `prop::SPAWN_REASON`, saved as Paper's `Paper.Origin`; read only.
     get origin: Option<Vec3> = prop::ORIGIN;
-    /// Since 1.8. The world of `prop::ORIGIN`, a `value_tag::UUID` (Java's
-    /// `UUID.nameUUIDFromBytes` of its dimension key); nil without an origin. Read only.
+    /// Since 1.8. The world of `prop::ORIGIN`, a `value_tag::UUID`: the world's `uid`
+    /// (`WorldInfo.uid`); nil without an origin. Read only.
     get origin_world: Option<Uuid> = prop::ORIGIN_WORLD;
     /// Since 1.8. Whether the entity moves through blocks without collisions
     /// (`Entity.noPhysics`). Mobs keep a plugin's value (not saved, as on Paper); Vanilla
@@ -900,4 +900,8 @@ crate::props::prop_methods! {
     get bullet_target: Option<Uuid> = prop::BULLET_TARGET;
     /// Sets [`bullet_target`](Self::bullet_target).
     set set_bullet_target: Option<Uuid> = prop::BULLET_TARGET;
+    /// Since 1.33. Who lit a primed TNT or a sulfur cube with TNT, or who shot or threw a
+    /// projectile (`owner`), a `value_tag::UUID`; nil: nobody, or not known. The one it
+    /// names can be gone. Read only.
+    get owner: Option<Uuid> = prop::OWNER;
 }

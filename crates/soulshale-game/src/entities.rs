@@ -296,7 +296,7 @@ impl Entities {
         id: EntityId,
         into: EntityTypeId,
         new_uuid: u128,
-        reason: u32,
+        cause: impl Into<crate::output::TransformCause>,
     ) -> bool {
         let Some(hooks) = self.hooks_for(crate::hooks::EventKind::EntityTransform) else {
             return true;
@@ -304,12 +304,18 @@ impl Entities {
         let Some(e) = self.store.get(id) else {
             return true;
         };
+        let crate::output::TransformCause { reason, bolt } = cause.into();
+        let thrower = bolt.and_then(|b| self.bolt(b)).and_then(|b| b.cause);
+        let uuid =
+            |id: Option<EntityId>| id.and_then(|i| self.store.get(i)).map_or(0, |e| e.uuid());
         let mut ev = crate::hooks::Event {
             entity: e.uuid(),
             entity_type: e.kind().name().to_owned(),
             key: into.name().to_owned(),
             other: new_uuid,
             cause: reason,
+            source: uuid(bolt),
+            player: uuid(thrower),
             ..crate::hooks::Event::new(crate::hooks::EventKind::EntityTransform)
         };
         hooks.event(crate::hooks::HookWorld::entities(self), &mut ev);
@@ -320,12 +326,17 @@ impl Entities {
     /// event as Paper makes it: handlers read and write it, while the plugins' entity queries
     /// leave it out until it is added ([`Entities::unadded`]). The caller removes it unannounced
     /// when this returns `false` ([`Entities::despawn_unspawned`]), or adds it.
-    pub fn transforming_into(&mut self, id: EntityId, new: EntityId, reason: u32) -> bool {
+    pub fn transforming_into(
+        &mut self,
+        id: EntityId,
+        new: EntityId,
+        cause: impl Into<crate::output::TransformCause>,
+    ) -> bool {
         let Some((kind, uuid)) = self.store.get(new).map(|e| (e.kind(), e.uuid())) else {
             return true;
         };
         self.unadded.push(new);
-        let go = self.transforming(id, kind, uuid, reason);
+        let go = self.transforming(id, kind, uuid, cause);
         self.unadded.pop();
         go
     }

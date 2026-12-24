@@ -204,9 +204,11 @@ impl NextSeed for LegacyRandom {
 }
 
 /// `Animal.finalizeSpawnChildFromBreeding` without the child: both parents rest, the love
-/// ends and experience drops.
-pub fn finalize_child_from_breeding(t: &mut Tick<'_, '_>, partner: EntityId) {
-    use soulshale_base::random::RandomSource;
+/// ends and experience drops. False when a plugin cancelled it.
+pub fn finalize_child_from_breeding(t: &mut Tick<'_, '_>, partner: EntityId) -> bool {
+    let Some(bred) = crate::mob::animal::egg_breeding(t, partner) else {
+        return false;
+    };
     crate::mob::animal::award_breeding(t.level.game_data(), t.ents, t.id, partner, None);
     for id in [t.id, partner] {
         if let Some(m) = t.ents.mob_mut(id) {
@@ -216,12 +218,8 @@ pub fn finalize_child_from_breeding(t: &mut Tick<'_, '_>, partner: EntityId) {
         }
     }
     entity_event(t, 18);
-    if t.env.rules.bool(crate::rules::Rule::MOB_DROPS) {
-        let xp = t.mob().random.next_int_bounded(7) + 1;
-        let pos = t.pos();
-        let cause = crate::output::OrbCause::default();
-        crate::mob::animal::breeding_orb(t.level, t.ents, t.env, pos, xp, cause);
-    }
+    crate::mob::animal::egg_breeding_orb(t, bred);
+    true
 }
 
 /// The family's `spawnChildFromBreeding` overrides (frogs get pregnant, sniffers lay an
