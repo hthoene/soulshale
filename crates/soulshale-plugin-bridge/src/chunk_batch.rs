@@ -174,6 +174,24 @@ pub(super) fn read_loaded(w: &impl ReadWorld, read: &mut ChunkRead<'_>) -> Resul
     }
 }
 
+/// `chunks.write` where an event lends its level for writing (a chunk's load event): into a
+/// chunk that is loaded, as from its owner. `WRONG_OWNER` where nothing is lent, and for a chunk
+/// that would have to be loaded first.
+pub(super) fn write_loaded(w: &mut impl super::LevelWrite, write: &ChunkWrite<'_>) -> Result<u32> {
+    let level = w.level_mut()?;
+    valid_chunk(write.x, write.z).map_err(|e| e.code)?;
+    if write.load
+        && level
+            .chunks
+            .chunk(ChunkPos::new(write.x, write.z))
+            .is_none()
+    {
+        return Err(status::WRONG_OWNER);
+    }
+    let biome_count = level.climate().map_or(0, |c| c.biomes.all().len());
+    write_sections(level, write, biome_count)
+}
+
 /// Fills a batch read from the loaded chunk at `pos`.
 pub(super) fn read_sections(level: &Level, pos: ChunkPos, read: &mut ChunkRead<'_>) -> Result<()> {
     let proto = level.chunks.chunk(pos).ok_or(status::NOT_LOADED)?;
@@ -338,17 +356,11 @@ fn write_sections(level: &mut Level, write: &ChunkWrite<'_>, biome_count: usize)
                         }
                         continue;
                     }
-                    // A cell of the API sets its 4³ blocks.
-                    for (i, &b) in biomes.iter().enumerate() {
-                        if b == u32::MAX {
-                            continue;
-                        }
-                        let (x, y, z) = ((i & 3) as u32, (i >> 4) as u32, ((i >> 2) & 3) as u32);
-                        for (dx, dy, dz) in (0..64u32).map(|j| (j & 3, j >> 4, (j >> 2) & 3)) {
-                            let at = ((x << 2) | dx, (y << 2) | dy, (z << 2) | dz);
-                            any |= blocks.set_at(at.0, at.1, at.2, b as u16) != b as u16;
-                        }
+                    let mut cells = [None; 64];
+                    for (cell, &b) in cells.iter_mut().zip(biomes) {
+                        *cell = (b != u32::MAX).then_some(b as u16);
                     }
+                    any |= blocks.set_cells(&cells);
                 }
                 any
             })

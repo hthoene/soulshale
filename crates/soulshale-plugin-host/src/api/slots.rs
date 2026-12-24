@@ -302,8 +302,13 @@ impl SlotsHost for HostCall<'_> {
             } else {
                 None
             },
-            carvers: if size >= size_of::<GeneratorSpec>() {
+            carvers: if size >= std::mem::offset_of!(GeneratorSpec, populates) {
                 spec.carvers
+            } else {
+                None
+            },
+            populates: if size >= size_of::<GeneratorSpec>() {
+                spec.populates
             } else {
                 None
             },

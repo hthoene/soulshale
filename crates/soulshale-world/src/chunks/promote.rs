@@ -94,6 +94,12 @@ impl Chunks {
         out.append(&mut self.promoted);
     }
 
+    /// Live chunks that got blocks with a block entity, but not the block entities, from the
+    /// generation of the chunks next to them since the last call.
+    pub fn take_patched(&mut self) -> Vec<ChunkPos> {
+        std::mem::take(&mut self.patched)
+    }
+
     /// Whether the chunk became live since the last [`Chunks::take_promoted`]: the game has not
     /// loaded its block entities yet.
     pub fn awaits_block_entities(&self, pos: ChunkPos) -> bool {

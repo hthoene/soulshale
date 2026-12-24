@@ -737,6 +737,9 @@ decl! {
             /// in the world already, and its `ENTITIES_LOAD` comes right after this event. Only
             /// for a chunk the game loads in the middle of an entity's own action do both come
             /// later: the entities and `ENTITIES_LOAD` at the end of this or the next tick.
+            /// Handlers write its blocks, block entities and entities at once: the
+            /// place to furnish a chunk that was generated now, as a task they schedule may run after
+            /// the chunk has unloaded again.
             CHUNK_LOAD = 0x701,
             /// A chunk is about to be unloaded ([`ChunkEvent`](crate::events::ChunkEvent)).
             CHUNK_UNLOAD = 0x702,
@@ -880,7 +883,8 @@ decl! {
             /// either way, and one that can be taken after the handlers comes as
             /// `ENTITY_PICKUP_ITEM` in the next tick.
             PLAYER_PICKUP_ATTEMPT = 0x148,
-            /// Since 1.30. The entities of a chunk were loaded
+            /// Since 1.30. The entities of a chunk were loaded; not again for a chunk that is asked
+            /// for again before it was unloaded
             /// ([`ChunkEntitiesEvent`](crate::events::ChunkEntitiesEvent)).
             ENTITIES_LOAD = 0x718,
             /// Since 1.30. The entities of a chunk are about to be unloaded
