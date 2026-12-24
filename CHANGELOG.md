@@ -97,6 +97,8 @@ version shows its section.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
   and breaking a cushion, each item a copper golem moves, honeycomb from a dispenser, and TNT hit by
   a burning arrow without a shooter. Turtles, frogs and sniffers that mate fire the breed event.
+- TNT that another explosion would light stays where it is when a plugin cancels its event. Before,
+  the block was gone without an explosion.
 - Plugin events name more: the stem of a melon or pumpkin that grows, the player who used a spawn
   egg, the conduit behind its effect, the burning entity that empties a cauldron, and the
   block that is there after a fire or after leaves decay. A placed painting, item frame, boat or
@@ -818,6 +820,8 @@ version shows its section.
   strength of the cure, as in Vanilla.
 - Items, falling blocks and primed TNT that ride another entity (`/ride`, plugins) are saved with it, as
   in Vanilla. Before, they were gone after their chunk unloaded or the server restarted.
+- Cushions next to another block on their south or east side fall when the block below them goes, also
+  at negative coordinates, and they can be placed directly west or north of the zero line.
 
 - Plugins get `BlockFertilizeEvent` for bone meal used in water, too. A cancelled event no longer lets
   plants grow in the water next to the clicked block, which got around the protection of regions. The
