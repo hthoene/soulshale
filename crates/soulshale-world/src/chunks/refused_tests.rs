@@ -277,12 +277,14 @@ fn chunks_without_terrain_are_generated_and_keep_their_entities() {
     }
 }
 
+/// Damages the bytes of a region file.
+type Damage = fn(&mut Vec<u8>);
+
 /// A region file that is there but damaged keeps its chunks refused, also after a restart, and
 /// neither it nor the entities change.
 #[test]
 fn chunks_with_damaged_terrain_are_refused_and_keep_their_files() {
     soulshale_chunk::facts::install_vanilla(&[], &[], 1);
-    type Damage = fn(&mut Vec<u8>);
     let anvil: [(&str, Damage); 5] = [
         ("empty", Vec::clear),
         ("cut header", |file| file.truncate(5000)),
