@@ -29,7 +29,9 @@ use soulshale_server_state::player_list::Uuid;
 use soulshale_server_state::{WorldId, access, dimensions, player_list};
 
 pub use bounds::valid_position;
-pub use frame::{GlobalTask, MobPorts, PluginFrame, PluginParts, PluginPorts, PluginTask};
+pub use frame::{
+    GlobalTask, MobPorts, PluginFrame, PluginLevel, PluginParts, PluginPorts, PluginTask,
+};
 
 mod advancements;
 mod ai;
@@ -141,6 +143,7 @@ mod test_level;
 mod trim;
 mod vehicle_props;
 mod wasm_layer;
+mod whole;
 mod world_broadcast;
 mod world_effects;
 mod world_extras;
@@ -480,7 +483,7 @@ pub trait LevelWrite: ReadWorld + blocks::HeldStacks + bulk_edits::ReportsEdits 
 
 impl LevelWrite for PluginWorld<'_> {
     fn break_as_player(&mut self, player: u128, pos: BlockPos) -> Result<bool, i32> {
-        Ok(self.0.break_as_player(player, pos))
+        Ok(self.0.ports_mut()?.break_as_player(player, pos))
     }
 
     fn level_mut(&mut self) -> Result<&mut Level, i32> {
@@ -657,6 +660,8 @@ pub struct LevelView<'a> {
     hooks: Option<&'a Hooks<'a>>,
     /// The entity the game takes after the event ([`soulshale_plugin_host::api::Owned::taking`]).
     taking: Option<u128>,
+    /// The server's frame when a plugin's command has the view ([`Hooks::command_view`]).
+    command: Option<&'a dyn PluginFrame>,
 }
 
 impl<'a> LevelView<'a> {
@@ -686,6 +691,7 @@ impl<'a> LevelView<'a> {
             behind: None,
             hooks: None,
             taking: None,
+            command: None,
         }
     }
 
@@ -803,13 +809,13 @@ impl<'a> LevelView<'a> {
 
 /// A world lent to a plugin call by its owner, with the server's shared state.
 ///
-/// It reaches the world through `dyn PluginPorts`, like command execution through its
+/// It reaches the world through `dyn PluginLevel`, like command execution through its
 /// `WorldPorts`: the bridge does not know the server's world type, and a generic world would
 /// compile every world access once more inside the server. This lending serves plugin tasks,
 /// plugin commands and chunk batches, where each call already crosses the C ABI and the host;
 /// the one indirect call for the level adds about a nanosecond to that. Events inside the tick
 /// lend the level directly ([`LevelView`], [`Hooks`]) and make no dynamic call.
-pub struct PluginWorld<'a>(pub &'a mut dyn PluginPorts, pub &'a dyn PluginFrame);
+pub struct PluginWorld<'a>(pub &'a mut dyn PluginLevel, pub &'a dyn PluginFrame);
 
 /// An entity of a world by UUID: players by their index, other entities by a scan.
 fn any_entity(
