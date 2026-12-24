@@ -65,7 +65,15 @@ harvests of berry bushes and cave vines, item frame changes, cookie answers
 with an empty node when the permission plugin says that any node of the player may have changed,
 since 1.72 also when the player's operator level changed, see
 [Permissions](plugins-commands.md#permissions)). Without a handler none of them costs more
-than a bit test. The crate
+than a bit test.
+
+`event::ResourcesReloaded` comes after `/reload` and `/datapack`, once the new data packs are in use.
+`registry_tags`, `tag_entries` and `in_tag` answer from the new tags then, and recipes, loot tables,
+advancements and functions are the new ones too. The registries (blocks, biomes, enchantments, ...)
+stay as they were at the start, as in Vanilla: `registry_entries` and `registry_entry` change only
+with a restart.
+
+The crate
 documentation of `soulshale_plugin::event` lists every kind with its record.
 
 ## Pushes, and who lit an explosion

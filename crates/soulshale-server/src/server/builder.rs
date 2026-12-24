@@ -1034,14 +1034,14 @@ fn new_global(
     });
     phases.lap("global");
     let frame = crate::frame::Frame::new(&global, operator);
-    let services = crate::plugins::services(&frame, env.compute, config, dir, env.player_store);
-    global.plugin.plugins.set_server(Arc::new(services));
     if let Some(packs) = packs {
         global
             .systems
             .game
             .set_tags(crate::packs::registry_tags(packs));
     }
+    let services = crate::plugins::services(&frame, env.compute, config, dir, env.player_store);
+    global.plugin.plugins.set_server(Arc::new(services));
     phases.lap("registry tags");
     global.systems.game.set_spawn(parts.level_setup.spawn.0);
     if let Some(table) = parts.spawn_table {

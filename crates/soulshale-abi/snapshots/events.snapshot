@@ -1923,13 +1923,14 @@ struct TimeSkipEvent size=40 align=8
   world: WorldHandle @12
   ticks: i64 @24
   reason: u32 @32
-struct PortalCreateEvent size=80 align=8
+struct PortalCreateEvent size=88 align=8
   header: EventHeader @0
   world: WorldHandle @12
   pos: BlockPos @20
   entity: Uuid @32
   blocks: Items<BlockPos> @48
   states: Items<BlockState> @64
+  kind: u32 @80
 struct WorldLoadEvent size=64 align=8
   header: EventHeader @0
   world: WorldHandle @12

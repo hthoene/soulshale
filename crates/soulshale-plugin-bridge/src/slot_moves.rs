@@ -156,14 +156,14 @@ pub(super) fn drop_slot(
         };
         // The items come off the stack that lies there: a use of it goes on with the rest.
         let p = level.entities.player(id);
-        let same = p.is_some_and(|p| !p.inventory.is_replaced(i));
+        let marks = p.map(|p| p.inventory.slot_marks(i));
         let put = items::slot_get(&level.entities, id, slot) == *source
             && items::slot_put(level, id, slot, rest, false);
         if put
-            && same
+            && let Some(marks) = marks
             && let Some(p) = level.entities.player_mut(id)
         {
-            p.inventory.note_shrunk(i);
+            p.inventory.note_kept(i, marks, false);
         }
         put
     })?;

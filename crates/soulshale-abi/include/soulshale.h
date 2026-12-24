@@ -7508,23 +7508,33 @@ struct SoulPortalCreateEvent {
      */
     SoulWorldHandle world;
     /**
-     * The portal's lowest corner.
+     * The portal's lowest corner. For the exit portal of the End the lowest corner of the
+     * box around its frame: the centre of its portal blocks is 3, 1, 3 further.
      */
     SoulBlockPos pos;
     /**
-     * The entity whose travel created it (`Uuid::NIL` when fire lit it).
+     * The entity whose travel created it (`Uuid::NIL` when fire lit it). For the exit
+     * portal of the End the dragon whose death opens it, else `Uuid::NIL`.
      */
     SoulUuid entity;
     /**
      * Since 1.39. Every block the portal sets (a traveller's exit: its platform, frame
-     * and portal blocks; fire: the portal blocks), each once, in the order of its last
-     * change; read it only when the header's size covers it.
+     * and portal blocks; fire: the portal blocks; the exit portal of the End: the old
+     * frame a respawn clears, the podium, and the air around its pillar), each once, in
+     * the order of its last change; read it only when the header's size covers it.
      */
     SoulItems_BlockPos blocks;
     /**
      * Since 1.39. The state each of `Self::blocks` gets.
      */
     SoulItems_BlockState states;
+    /**
+     * Since 1.77. Which portal, one of `portal_kind`: `NETHER`, or
+     * `END` for the exit portal of the End. Without this field (the header's size does not
+     * cover it) it is a nether portal. `END` reaches only a plugin that asked for
+     * `soulshale.events` 1.77 or newer (`PORTAL_CREATE`).
+     */
+    uint32_t kind;
 };
 
 /**
@@ -8769,6 +8779,13 @@ struct SoulSuggestRequest {
      * replace the typed text; 0 = the argument's start. Other values are ignored.
      */
     uint32_t *start;
+    /**
+     * Since 1.13. The provider may set it to non-zero when it has chosen its suggestions
+     * itself: the client gets all of them. Else the server leaves out those the typed
+     * text does not match: it must be at the beginning of the suggestion or of its path
+     * (`stone` of `minecraft:stone`), or follow a `.`, `_` or `/` there.
+     */
+    uint32_t *show_all;
 };
 
 /**
@@ -14186,12 +14203,13 @@ struct SoulData {
      */
     SoulStatus (*registry_entry)(SoulPluginId plugin, SoulStr registry, SoulStr entry, SoulStrBuf *out);
     /**
-     * The tag names of a registry loaded from the data packs.
+     * The tag names of a registry in the data packs, after a reload
+     * (`RESOURCES_RELOADED`) those of the new ones.
      */
     SoulStatus (*registry_tags)(SoulPluginId plugin, SoulStr registry, const SoulListSink_Str *out);
     /**
-     * The entries of a tag of a registry (resolved); `status::NOT_FOUND` for an unknown
-     * registry or tag.
+     * The entries of a tag of a registry (resolved), after a reload those of the new data
+     * packs; `status::NOT_FOUND` for an unknown registry or tag.
      */
     SoulStatus (*tag_entries)(SoulPluginId plugin, SoulStr registry, SoulStr tag, const SoulListSink_Str *out);
     /**
@@ -14391,7 +14409,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 12
+#define SOUL_COMMANDS_MINOR 13
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -16187,10 +16205,12 @@ struct SoulWorlds {
      */
     SoulStatus (*play_sound)(SoulPluginId plugin, SoulWorldHandle world, const SoulSoundSpec *sound, const SoulBroadcast *to);
     /**
-     * Since 1.18. Plans a seeded feature on a generator's 3 by 3 chunk area, without
-     * touching the live world. `min` is the lowest block corner. `states` contains the
-     * numeric block states in generator order (X fastest, then Z, then Y). Returns
-     * each position once with its final state, or no blocks if placement failed.
+     * Since 1.18. Plans a feature with `feature_flag::SEEDED` on a generator's 3 by 3
+     * chunk area, without touching the live world (`feature_flag::CAPTURE` changes
+     * nothing here; servers up to 0.1.0-beta.39 require it). `min` is the lowest block
+     * corner. `states` contains the numeric block states in generator order (X fastest,
+     * then Z, then Y). Returns each position once with its final state, or no blocks if
+     * placement failed.
      * The feature's `origin` must lie in the middle chunk of the area; outside it, or for
      * an invalid area, the call answers `status::INVALID_ARGUMENT`. Beyond the area the
      * feature finds air and sets nothing. `status::NOT_FOUND` for another feature than
@@ -16845,7 +16865,7 @@ struct SoulItems {
 /* Tier: common. */
 #define SOUL_INVENTORIES_NAME "soulshale.inventories"
 #define SOUL_INVENTORIES_MAJOR 1
-#define SOUL_INVENTORIES_MINOR 14
+#define SOUL_INVENTORIES_MINOR 15
 struct SoulInventories {
     uint32_t size;
     uint16_t major;
@@ -17092,6 +17112,13 @@ struct SoulInventories {
      * `ADVANCES`.
      */
     SoulStatus (*give_outcome)(SoulContext *ctx, SoulUuid player, SoulItems_ItemStack stacks, uint32_t *out);
+    /**
+     * Since 1.15. `set_slot` with the stack that lies there, only changed
+     * (Bukkit's `ItemStack.setAmount` of a stack in an inventory): an item use that runs
+     * eats, shoots with or wears the changed stack. `set_slot` puts another stack there,
+     * which such a use leaves alone.
+     */
+    SoulStatus (*change_slot)(SoulContext *ctx, SoulUuid holder, SoulStr slot, SoulItemStack stack);
 };
 
 /**

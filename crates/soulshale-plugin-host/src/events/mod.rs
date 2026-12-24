@@ -15,6 +15,7 @@ use crate::{Inner, PluginHost};
 
 pub(crate) mod bus;
 mod chat;
+mod exit_portal;
 pub(crate) mod failure;
 mod game;
 #[cfg(test)]
