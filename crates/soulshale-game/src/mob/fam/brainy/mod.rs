@@ -219,7 +219,8 @@ pub fn finalize_child_from_breeding(t: &mut Tick<'_, '_>, partner: EntityId) {
     if t.env.rules.bool(crate::rules::Rule::MOB_DROPS) {
         let xp = t.mob().random.next_int_bounded(7) + 1;
         let pos = t.pos();
-        crate::mob::combat::award_experience(t.env, pos, xp);
+        let cause = crate::output::OrbCause::default();
+        crate::mob::animal::breeding_orb(t.level, t.ents, t.env, pos, xp, cause);
     }
 }
 
@@ -810,12 +811,12 @@ impl FamilyHooks for Hooks {
         parent: &MobData,
         partner: &MobData,
         child: &mut MobData,
-        random: &mut LegacyRandom,
+        random: &mut crate::mob::fam::BreedRandom<'_>,
     ) {
         match parent.kind {
             Kind::Hoglin => child.persistent = true,
-            Kind::Goat => goat::breed_offspring(parent, partner, child, random),
-            Kind::Axolotl => axolotl::breed_offspring(parent, partner, child, random),
+            Kind::Goat => goat::breed_offspring(parent, partner, child, random.level),
+            Kind::Axolotl => axolotl::breed_offspring(parent, partner, child, random.parent),
             _ => {}
         }
     }

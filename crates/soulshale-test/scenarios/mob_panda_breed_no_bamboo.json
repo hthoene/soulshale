@@ -1,5 +1,5 @@
 {
- "description": "Two pandas in love without bamboo near (PandaBreedGoal.canUse): the unhappy counter with its two sounds, again after 600 ticks, and the look at the nearest player (PandaLookAtPlayerGoal.setTarget), which stays until the look goal starts, also out of its 6 blocks. Bamboo planted at tick 700 starts the breed goal.",
+ "description": "Two pandas in love without bamboo near (PandaBreedGoal.canUse): the unhappy counter with its two sounds, again after 600 ticks, and the look at the nearest player (PandaLookAtPlayerGoal.setTarget), which stays until the look goal starts, also out of its 6 blocks. Bamboo planted at tick 700 starts the breed goal, which ends in a birth (setGeneFromParents draws from the child and both parents).",
  "tier": "fast",
  "time": 6000,
  "dimensions": true,
@@ -21,7 +21,7 @@
    16
   ]
  ],
- "ticks": 740,
+ "ticks": 1000,
  "setup": [
   {
    "op": "fill",
