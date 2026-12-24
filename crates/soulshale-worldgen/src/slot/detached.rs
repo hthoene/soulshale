@@ -11,6 +11,7 @@ use soulshale_chunk::slots::{Apart, BuiltInChanges, ChunkGenerator, OwnTables, W
 
 use super::{SharedTerrain, TerrainSlot, VanillaChunkGenerator, lock};
 use crate::TerrainGenerator;
+use crate::generator::TerrainMemo;
 
 /// Most chunks whose blocks are dense at once in all areas of a world: about what the most areas
 /// that work at the same time need. Beyond it a chunk is packed early, with the same blocks.
@@ -77,13 +78,13 @@ impl SharedTerrain {
     /// Takes over what `world`, the same generator, has searched for: a search asks a plugin for
     /// the biomes of whole regions.
     fn take_searched(&self, world: &SharedTerrain) {
-        let mut memo = lock(&world.0.memo).clone();
+        let mut memo = TerrainMemo::clone(&world.0.memo.load());
         if let Some(generator) = world.current()
             && generator.custom_biomes().is_some() == self.0.custom_biomes.get().is_some()
         {
             memo.merge(generator.memo());
         }
-        *lock(&self.0.memo) = memo;
+        self.0.memo.store(Arc::new(memo));
     }
 }
 
