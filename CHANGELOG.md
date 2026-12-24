@@ -24,6 +24,9 @@ version shows its section.
 
 ### Plugins
 
+- **Plugins can read blocks, entities and players in every event of a world.** Before, reads failed
+  in some events, for example when an animal was tamed, a boat or minecart was pushed, or a player
+  was changing worlds or used a chest in another world.
 - **Plugins see and change the push of an explosion and of a mace's smash.** Each entity that is
   pushed asks `KNOCKBACK` first, with what exploded and who caused it: cancel it, or change the push.
 - **Plugins learn who lit an explosion.** Primed TNT, projectiles and sulfur cubes with TNT inside
