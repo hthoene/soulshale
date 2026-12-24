@@ -563,9 +563,8 @@ pub fn take_mouth_item(m: &mut MobData) -> Option<(ItemStack, ItemStack)> {
     Some((held, stack))
 }
 
-/// `getBreedOffspring`: a parent's variant; the players that fed the parents are trusted. A
-/// bred kit gets no prey target goals (`setTargetGoals` runs only in `finalizeSpawn` and
-/// when it is loaded).
+/// `getBreedOffspring`: a parent's variant. A bred kit gets no prey target goals
+/// (`setTargetGoals` runs only in `finalizeSpawn` and when it is loaded).
 pub fn breed_offspring(
     parent: &MobData,
     partner: &MobData,
@@ -577,18 +576,6 @@ pub fn breed_offspring(
     } else {
         partner.variant
     };
-    let mut trusted = [None, None];
-    if let Some(a) = parent.love_cause {
-        trusted[0] = Some(a);
-        if let Some(b) = partner.love_cause
-            && b != a
-        {
-            trusted[1] = Some(b);
-        }
-    } else if let Some(b) = partner.love_cause {
-        trusted[0] = Some(b);
-    }
-    st_mut(child).trusted = trusted;
 }
 
 /// `addTrustedEntity`: the first free trusted slot, else the second.

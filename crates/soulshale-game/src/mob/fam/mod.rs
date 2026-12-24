@@ -78,6 +78,25 @@ pub enum GroupData {
 /// The random `finalizeSpawn` draws from: the level's or a generation region's.
 pub type SpawnRandom = soulshale_worldgen::random::AnyRandom;
 
+/// What `getBreedOffspring` draws from besides the child's own random ([`MobData::random`]).
+pub struct BreedRandom<'a> {
+    /// The random of the parent that breeds (`this.random`).
+    pub parent: &'a mut LegacyRandom,
+    /// The partner's; `None` when a spawn egg makes the parent its own partner.
+    pub partner: Option<&'a mut LegacyRandom>,
+    /// `level.getRandom()`.
+    pub level: &'a mut LegacyRandom,
+    /// The biome at the parent.
+    pub biome: Option<&'a BiomeSpawns>,
+}
+
+impl BreedRandom<'_> {
+    /// The partner's random.
+    pub fn partner(&mut self) -> &mut LegacyRandom {
+        self.partner.as_deref_mut().unwrap_or(self.parent)
+    }
+}
+
 /// What `finalizeSpawn` gets (`DifficultyInstance`, the spawn reason, the biome) and the mobs
 /// it adds.
 #[derive(Debug)]
@@ -518,7 +537,7 @@ pub trait FamilyHooks {
         _parent: &MobData,
         _partner: &MobData,
         _child: &mut MobData,
-        _random: &mut LegacyRandom,
+        _random: &mut BreedRandom<'_>,
     ) {
     }
 
@@ -952,7 +971,7 @@ pub fn breed_offspring(
     parent: &MobData,
     partner: &MobData,
     child: &mut MobData,
-    random: &mut LegacyRandom,
+    random: &mut BreedRandom<'_>,
 ) {
     by_family!(
         parent.kind,
