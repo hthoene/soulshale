@@ -1,6 +1,6 @@
 //! Chunks apart from a world for plugins ([`soulshale_plugin_host::areas`]): those the world's
 //! generator makes [apart](ChunkGenerator::detached) from it, driven by a [`ChunkArea`], and
-//! copies of loaded ones ([`copy`]); the features plugins plan on either.
+//! copies of loaded ones ([`copy`]); the features and structures plugins plan on either.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Weak};
@@ -16,12 +16,17 @@ use soulshale_game::level::Level;
 use soulshale_nbt::{Budget, Compound, List, Tag};
 use soulshale_plugin_host::api::chunks::ChunkRead;
 use soulshale_plugin_host::api::{Error, Result};
-use soulshale_plugin_host::areas::{Area, AreaRequest, AreaSource, FeatureRequest, FeatureResult};
+use soulshale_plugin_host::areas::{
+    Area, AreaRequest, AreaSource, FeatureRequest, FeatureResult, LaidOut, Layout,
+    StructurePlacing, StructureRequest,
+};
 use soulshale_world::area::ChunkArea;
 use soulshale_world::chunks::{CheckpointChunk, ChunkCapture};
-use soulshale_worldgen::slot::{self, FeaturePlanner, PlanError};
+use soulshale_worldgen::slot::{self, FeaturePlan, FeaturePlanner, PlanError};
 
 use crate::chunk_batch;
+
+mod structures;
 
 /// The generator of a loaded world, for the areas of plugins.
 pub struct WorldAreas {
@@ -29,7 +34,7 @@ pub struct WorldAreas {
     seed: i64,
     /// Whether nobody plays on the server now.
     empty: Box<dyn Fn() -> bool + Send + Sync>,
-    /// An area made the generator build tables it had released.
+    /// An area or a structure made the generator build tables it had released.
     rebuilt: Arc<AtomicBool>,
     planner: Option<Arc<FeaturePlanner>>,
 }
@@ -67,6 +72,15 @@ impl WorldAreas {
     }
 }
 
+impl WorldAreas {
+    fn shared(&self) -> Shared {
+        Shared {
+            world: Arc::downgrade(&self.generator),
+            rebuilt: Arc::clone(&self.rebuilt),
+        }
+    }
+}
+
 impl AreaSource for WorldAreas {
     fn seed(&self) -> i64 {
         self.seed
@@ -101,11 +115,12 @@ impl AreaSource for WorldAreas {
             )),
             planner: self.planner.as_ref().map(Arc::downgrade),
             // Other tables than the world's go with their last area.
-            shares: (request.seed.is_none() && !self.own_tables()).then(|| Shared {
-                world: Arc::downgrade(&self.generator),
-                rebuilt: Arc::clone(&self.rebuilt),
-            }),
+            shares: (request.seed.is_none() && !self.own_tables()).then(|| self.shared()),
         }))
+    }
+
+    fn lay_out(&self, request: &StructureRequest<'_>) -> Result<(Layout, LaidOut)> {
+        structures::lay_out(self, request)
     }
 
     /// An empty server released the tables, and nothing but an area needed them since.
@@ -121,11 +136,22 @@ impl AreaSource for WorldAreas {
     }
 }
 
-/// The world's generator whose tables an area uses.
+/// The world's generator whose tables an area or a structure uses.
 struct Shared {
     /// Weak: an area keeps nothing of a world that is gone.
     world: Weak<dyn ChunkGenerator>,
     rebuilt: Arc<AtomicBool>,
+}
+
+impl Shared {
+    /// The tables are about to be used: notes whether that builds them.
+    fn used(&self) {
+        if let Some(world) = self.world.upgrade()
+            && !world.tables_in_memory()
+        {
+            self.rebuilt.store(true, Ordering::Release);
+        }
+    }
 }
 
 /// An area of a plugin.
@@ -253,6 +279,25 @@ fn completed(live: &CheckpointChunk, contents: bool, info: &WorldInfo) -> ProtoC
 }
 
 impl Work {
+    /// What the plugin gets of a plan, whose chunks the area takes over unless it is a `discard`.
+    fn take_over(&mut self, plan: FeaturePlan, discard: bool) -> Result<FeatureResult> {
+        let result = FeatureResult {
+            blocks: (plan.blocks.into_iter())
+                .map(|(pos, state)| (block_pos(pos), state.0.into()))
+                .collect(),
+            block_entities: data_of(&plan.block_entities),
+            entities: entity_bytes(plan.entities.into_iter().map(Tag::Compound).collect())?,
+        };
+        if !discard {
+            for chunk in plan.chunks {
+                if let Some(held) = self.chunks.chunk_mut(chunk.pos) {
+                    *held = chunk;
+                }
+            }
+        }
+        Ok(result)
+    }
+
     fn chunk(&self, x: i32, z: i32) -> Result<&ProtoChunk> {
         self.chunks.chunk(ChunkPos::new(x, z)).ok_or_else(outside)
     }
@@ -264,11 +309,8 @@ fn outside() -> Error {
 
 impl Area for Work {
     fn advance(&mut self) -> Result<()> {
-        if let Some(shared) = &self.shares
-            && let Some(world) = shared.world.upgrade()
-            && !world.tables_in_memory()
-        {
-            shared.rebuilt.store(true, Ordering::Release);
+        if let Some(shared) = &self.shares {
+            shared.used();
         }
         let failed = |_| Error::new(status::ERROR, "the world's generator failed in the area");
         match &mut self.chunks {
@@ -372,21 +414,12 @@ impl Area for Work {
                 ..FeatureResult::default()
             });
         };
-        let result = FeatureResult {
-            blocks: (plan.blocks.into_iter())
-                .map(|(pos, state)| (block_pos(pos), state.0.into()))
-                .collect(),
-            block_entities: data_of(&plan.block_entities),
-            entities: entity_bytes(plan.entities.into_iter().map(Tag::Compound).collect())?,
-        };
-        if !request.discard {
-            for chunk in plan.chunks {
-                if let Some(held) = self.chunks.chunk_mut(chunk.pos) {
-                    *held = chunk;
-                }
-            }
-        }
-        Ok(result)
+        self.take_over(plan, request.discard)
+    }
+
+    fn structure(&mut self, laid: LaidOut, placing: &StructurePlacing) -> Result<FeatureResult> {
+        let plan = structures::place(&self.chunks, laid, placing)?;
+        self.take_over(plan, placing.discard)
     }
 }
 

@@ -23,8 +23,8 @@ use soulshale_abi::slots::{GenChunk, gen_step};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{
     Apart, BuiltInChanges, CarverRule, ChunkGenerator, ChunkGeneratorProvider, ChunkStatus,
-    FeatureFactors, FeatureRule, FeatureSteps, Neighbours, PluginDensity, ProtoChunk, TerrainChunk,
-    TerrainStep, TerrainSteps, WorldInfo,
+    FeatureFactors, FeatureRule, FeatureSteps, LayoutError, Neighbours, PluginDensity, ProtoChunk,
+    StructureLayout, TerrainChunk, TerrainStep, TerrainSteps, WorldInfo,
 };
 use soulshale_data::block::BlockState;
 use soulshale_nbt::Tag;
@@ -955,6 +955,15 @@ impl ChunkGenerator for PluginGenerator {
 
     fn detached(&self, apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
         self.apart(apart)
+    }
+
+    fn lay_out(
+        &self,
+        structure: &str,
+        chunk: ChunkPos,
+        plugin: &str,
+    ) -> Result<StructureLayout, LayoutError> {
+        self.lay_out_apart(structure, chunk, plugin)
     }
 
     fn set_structure_hook(&self, hook: Arc<dyn soulshale_chunk::slots::StructureHook>) {

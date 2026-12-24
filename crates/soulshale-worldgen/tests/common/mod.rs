@@ -11,6 +11,8 @@
     reason = "test data: golden counts, indices and hashes fit the target types"
 )]
 
+pub mod dimension;
+
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -42,7 +44,16 @@ pub fn packs() -> &'static LoadedPacks {
 
 /// The Vanilla pack with the data pack in `folder` on top.
 pub fn packs_with(folder: &std::path::Path) -> LoadedPacks {
-    let packs = soulshale_datapack::load(&[&vanilla_pack().0, folder]).expect("load data packs");
+    load(&[&vanilla_pack().0, folder])
+}
+
+/// The Vanilla pack for a test that owns it.
+pub fn own_packs() -> LoadedPacks {
+    load(&[&vanilla_pack().0])
+}
+
+fn load(folders: &[&std::path::Path]) -> LoadedPacks {
+    let packs = soulshale_datapack::load(folders).expect("load data packs");
     install_facts(&packs);
     packs
 }

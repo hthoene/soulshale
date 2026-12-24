@@ -141,7 +141,9 @@
 # the reads of their arguments and the box taken back when the host refuses it, like the other
 # contracts, the call whose record borrows the currency, and in the test the calls of both callbacks
 # from several threads.
-"crates/soulshale-plugin" = 436
+# 438: + the call of `worldgen.area_structure` like that of `area_feature`, and that of
+# `worldgen.structure_start`, whose record points to the structure's key (`area/structure.rs`).
+"crates/soulshale-plugin" = 438
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
@@ -226,7 +228,8 @@
 # 367: + a test handler that moves the place a joining player appears at.
 # 380: + the calls of an economy's two C functions for payments with a number and the check of the
 # payer's currency (`api/services/payments.rs`) and, in its tests, an economy in C functions of its own.
-"crates/soulshale-plugin-host" = 380
+# 381: + the read of the structure's key in the record of `structure_start` (`api/worldgen.rs`).
+"crates/soulshale-plugin-host" = 381
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an
