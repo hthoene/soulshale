@@ -741,6 +741,7 @@ pub mod worldgen {
         reason = "the definition names some of them"
     )]
     use soulshale_abi::worldgen::*;
+    use soulshale_abi::worlds::FeatureBlock;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,

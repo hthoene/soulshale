@@ -107,7 +107,9 @@
 # records, the calls that pass borrowed bytes, and the reads of the listed functions, whose records
 # may be longer than this SDK's.
 # 386: + the call of `worldgen.area_read` in `Area::read_chunk` (`area.rs`), as for a capture.
-"crates/soulshale-plugin" = 386
+# 387: + the call of `worldgen.area_feature` in `Area::feature` (`area.rs`), whose record points to
+# the sinks of its lists.
+"crates/soulshale-plugin" = 387
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
@@ -146,7 +148,8 @@
 # a provider in C functions of its own.
 # 296: + the read of an area's chunk into the records of the plugin's call (`api/worldgen.rs`), as
 # for a capture.
-"crates/soulshale-plugin-host" = 296
+# 297: + the read of the feature's key in the record of `area_feature` (`api/worldgen.rs`).
+"crates/soulshale-plugin-host" = 297
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an

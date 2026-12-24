@@ -150,6 +150,11 @@ version shows its section.
   (`World::open_area`, plugin ABI `soulshale.worldgen` 1.1). Worlds with a plugin's generator take
   part when that generator allows it. More in [Generating chunks apart from a
   world](docs/plugins-worlds.md#generating-chunks-apart-from-a-world).
+- **Plugins can plan any feature of the game and of data packs before it is placed.** An editor or
+  a brush gets the blocks, containers and entities of a geode, an ore or a dungeon as data, on a
+  thread of its own, and can check, mask and undo them (`WorldMut::copy_area`, `Area::feature`,
+  plugin ABI `soulshale.worldgen` 1.2). It works in void and plot worlds too. More in [Planning
+  features](docs/plugins-worlds.md#planning-features).
 - A menu a plugin opens over another player's inventory or ender chest stays open when that player
   dies and respawns, also in another world, as on Paper. Items put into the inventory on the death
   screen are kept.

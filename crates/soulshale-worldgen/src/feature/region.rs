@@ -1,5 +1,7 @@
 //! `WorldGenRegion`: the 3×3 chunks a feature stage step may read and write.
 
+use std::cell::Cell;
+
 use soulshale_base::jcast;
 use soulshale_base::random::PositionalRandomFactory;
 use soulshale_base::{BlockPos, ChunkPos};
@@ -136,6 +138,9 @@ pub struct WorldGenRegion<'a> {
     live_changes: Vec<(BlockPos, BlockState)>,
     /// The chunks up to [`FAR_RADIUS`] away, for reads.
     far: Option<&'a dyn FarBlocks>,
+    /// Whether a chunk that is not there was asked for, where that is no panic
+    /// ([`Self::allow_missing_chunks`]).
+    missed: Option<Cell<bool>>,
     /// The writes of the structure part being placed, recorded for the plugins' transformers
     /// ([`Self::record_structure_writes`]).
     structure_writes: Option<StructureWrites>,
@@ -187,6 +192,7 @@ impl<'a> WorldGenRegion<'a> {
             live: None,
             live_changes: Vec::new(),
             far: None,
+            missed: None,
             structure_writes: None,
             read_only: 0,
             read_only_writes: Vec::new(),
@@ -243,6 +249,18 @@ impl<'a> WorldGenRegion<'a> {
     /// Lets block and height reads beyond the region go to `far` (see [`FarBlocks`]).
     pub fn set_far_blocks(&mut self, far: Option<&'a dyn FarBlocks>) {
         self.far = far;
+    }
+
+    /// From now on asking for a chunk that is not there is noted instead of a panic: such a
+    /// block is void air, and anything else is answered by the centre chunk. What was made is of
+    /// no use once [`Self::missed_chunk`].
+    pub fn allow_missing_chunks(&mut self) {
+        self.missed = Some(Cell::new(false));
+    }
+
+    /// Whether a chunk that is not there was asked for since [`Self::allow_missing_chunks`].
+    pub fn missed_chunk(&self) -> bool {
+        self.missed.as_ref().is_some_and(Cell::get)
     }
 
     /// Whether every block write must be reported: to the live world, the record or the plugins'
@@ -464,8 +482,19 @@ impl<'a> WorldGenRegion<'a> {
     fn index(&self, chunk_x: i32, chunk_z: i32) -> usize {
         match self.slot(chunk_x, chunk_z) {
             Some(index) => index,
-            None => self.unavailable(chunk_x, chunk_z),
+            None => self.missing(chunk_x, chunk_z),
         }
+    }
+
+    /// The slot that answers for a chunk outside the region.
+    #[cold]
+    #[inline(never)]
+    fn missing(&self, chunk_x: i32, chunk_z: i32) -> usize {
+        let Some(missed) = &self.missed else {
+            self.unavailable(chunk_x, chunk_z);
+        };
+        missed.set(true);
+        self.chunks.len() / 2
     }
 
     /// The index of chunk `(chunk_x, chunk_z)` in [`Self::chunks`], `None` outside the region.
@@ -498,12 +527,11 @@ impl<'a> WorldGenRegion<'a> {
             .max((chunk_z - self.center.z).abs());
         // A recorded placement (`/place`) has the whole level around it.
         let reached = self.journal.is_some() || distance <= FAR_RADIUS;
-        match self.far.filter(|_| reached) {
-            Some(far) => far
-                .far_block(pos)
-                .unwrap_or_else(|| self.unavailable(chunk_x, chunk_z)),
-            None => self.unavailable(chunk_x, chunk_z),
-        }
+        let far = self.far.filter(|_| reached);
+        far.and_then(|far| far.far_block(pos)).unwrap_or_else(|| {
+            self.missing(chunk_x, chunk_z);
+            void_air()
+        })
     }
 
     /// `getHeight(type, x, z)` of a chunk outside the region: what `ProtoChunk.getHeight` primes

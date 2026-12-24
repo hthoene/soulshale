@@ -235,6 +235,8 @@ pub struct Level {
     /// The world's noise generator, for commands that ask it (`/locate`); `None` for other
     /// generators.
     pub generation: Option<Generation>,
+    /// Plans features on copies of the world's chunks; `None` without data packs.
+    pub feature_planner: Option<std::sync::Arc<soulshale_worldgen::slot::FeaturePlanner>>,
     /// Reused buffers of the piston code.
     pub(crate) pistons: crate::state::block::piston::Scratch,
     /// `ServerLevel.handlingTick`: the simulation phases of the tick run (scheduled ticks to

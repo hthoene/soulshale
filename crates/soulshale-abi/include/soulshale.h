@@ -373,6 +373,7 @@ typedef struct SoulLootParams SoulLootParams;
 typedef struct SoulRaidInfo SoulRaidInfo;
 typedef struct SoulMapInfo SoulMapInfo;
 typedef struct SoulAreaSpec SoulAreaSpec;
+typedef struct SoulAreaFeature SoulAreaFeature;
 typedef struct SoulAreaProgress SoulAreaProgress;
 typedef struct SoulAreaUpdate SoulAreaUpdate;
 typedef struct SoulStructureTransformer SoulStructureTransformer;
@@ -12451,6 +12452,41 @@ struct SoulAreaSpec {
 };
 
 /**
+ * Since 1.2. A feature to run on an area (`area_feature`).
+ */
+struct SoulAreaFeature {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Bits of `area_feature_flag`.
+     */
+    uint32_t flags;
+    /**
+     * The feature's key.
+     */
+    SoulStr feature;
+    /**
+     * Where it is placed.
+     */
+    SoulBlockPos origin;
+    /**
+     * The seed of its random.
+     */
+    int64_t seed;
+    /**
+     * Receives the block entities it created or gave new data, in the form of
+     * `ChunkData::block_entities_out`; null to skip.
+     */
+    const SoulByteSink *block_entities_out;
+    /**
+     * Receives the entities it added in the form of `area_entities`; null to skip.
+     */
+    const SoulByteSink *entities_out;
+};
+
+/**
  * Since 1.1. How far an area is (`area_generate`).
  */
 struct SoulAreaProgress {
@@ -16028,7 +16064,8 @@ struct SoulWorlds {
      * The feature's `origin` must lie in the middle chunk of the area; outside it, or for
      * an invalid area, the call answers `status::INVALID_ARGUMENT`. Beyond the area the
      * feature finds air and sets nothing. `status::NOT_FOUND` for another feature than
-     * those of `place_feature`.
+     * those of `place_feature`. Any feature, on chunks of a world and with its block
+     * entities and entities: `area_feature` of `soulshale.worldgen`.
      */
     SoulStatus (*plan_feature)(SoulPluginId plugin, const SoulFeatureSpec *spec, SoulBlockPos min, SoulItems_u32 states, const SoulListSink_FeatureBlock *out);
     /**
@@ -17617,11 +17654,14 @@ struct SoulMaps {
  * thread-safe; every handle belongs to the plugin that opened it, for any other it is
  * unknown. It ends with `area_release`, before the plugin's `disable`, and with its world: when the world
  * is unloaded, its areas are gone before its generator is.
+ *
+ * Since 1.2 an area can also be a copy of loaded chunks (`area_copy`), and features can be
+ * planned on either kind (`area_feature`).
  */
 /* Tier: common. */
 #define SOUL_WORLDGEN_NAME "soulshale.worldgen"
 #define SOUL_WORLDGEN_MAJOR 1
-#define SOUL_WORLDGEN_MINOR 1
+#define SOUL_WORLDGEN_MINOR 2
 struct SoulWorldgen {
     uint32_t size;
     uint16_t major;
@@ -17668,7 +17708,8 @@ struct SoulWorldgen {
     /**
      * Since 1.1. Reads sections of a chunk of a finished area as `chunks.read` reads a
      * loaded one; `data.flags` is 0. The chunk has no light, and its block entities are
-     * those a new chunk has (containers carry a loot table, not items).
+     * those a new chunk has (containers carry a loot table, not items); those of a copy are
+     * at `area_copy`.
      * `status::WRONG_PHASE` before the area is finished, `status::INVALID_ARGUMENT`
      * for a chunk or section outside it.
      */
@@ -17686,7 +17727,8 @@ struct SoulWorldgen {
      * Since 1.1. The entities generation put into the chunk (`x`, `z`) of a finished area
      * (villagers, shulkers, item frames), as binary NBT: a compound with the list
      * `entities`, each with its `id` and `Pos` and without a `UUID`. Not the animals a new
-     * chunk of the world gets, which are spawned after the features. Fails as `area_read`.
+     * chunk of the world gets, which are spawned after the features, and of a copy only what
+     * `area_feature` added. Fails as `area_read`.
      */
     /* Tier: extension. */
     SoulStatus (*area_entities)(SoulPluginId plugin, uint64_t area, int32_t x, int32_t z, const SoulByteSink *out);
@@ -17696,6 +17738,42 @@ struct SoulWorldgen {
      */
     /* Tier: extension. */
     SoulStatus (*area_release)(SoulPluginId plugin, uint64_t area);
+    /**
+     * Since 1.2. Copies loaded chunks of `world` into a new area, which counts as finished,
+     * and writes its handle. The copy shares the chunks' memory until either side is
+     * written, so it costs the world's owner little. Later changes of the world do not reach
+     * it. Scheduled ticks and entities are not copied, and block entities only with
+     * `area_flag::BLOCK_ENTITIES`, the one flag allowed here; without it `area_read` refuses
+     * `block_entities_out` with `status::UNSUPPORTED`, so that a container whose contents
+     * were not copied is never taken for an empty one. With it they are the containers' real
+     * contents, as `chunks.read` gives them.
+     *
+     * `status::NOT_LOADED` when one of the chunks is not loaded, `status::LIMIT` beyond
+     * `area_limits`, `status::INVALID_ARGUMENT` as `area_open`.
+     */
+    /* Tier: extension. */
+    SoulStatus (*area_copy)(SoulContext *ctx, SoulWorldHandle world, const SoulAreaSpec *spec, uint64_t *out);
+    /**
+     * Since 1.2. Runs a configured or placed feature of the data packs on a finished area, on
+     * the calling thread, and gives each block it changed once, with its state after. The
+     * area keeps the changes, so the next feature sees them. No blocks when it was not
+     * placed; the area is unchanged then, as after every error. The world is not touched.
+     *
+     * It writes into the 3 × 3 chunks around `spec.origin`, which the area must hold; writes
+     * beyond them are dropped, as in generation. It reads the area's other chunks up to 8
+     * chunks away. Mobs have their start values already: do not finalize them again.
+     *
+     * `status::NOT_FOUND` for a feature the data packs do not have,
+     * `status::INVALID_ARGUMENT` for an unknown flag,
+     * `area_feature_flag::ANY_BIOME` without `area_feature_flag::PLACED`, an origin
+     * outside the world's height or whose 3 × 3 chunks are not in the area, and with
+     * `area_feature_flag::PLACED` one whose X or Z is not a multiple of 16.
+     * `status::WRONG_PHASE` before the area is finished and while another call uses it.
+     * `status::ERROR` when the feature reads beyond the area.
+     * `status::UNSUPPORTED` in a server without data packs.
+     */
+    /* Tier: extension. */
+    SoulStatus (*area_feature)(SoulPluginId plugin, uint64_t area, const SoulAreaFeature *spec, const SoulListSink_FeatureBlock *out);
 };
 
 /**
@@ -20899,6 +20977,14 @@ struct SoulInterop {
  */
 #define SOUL_AREA_FLAG_SEED 1u
 #define SOUL_AREA_FLAG_NO_STRUCTURES 2u
+#define SOUL_AREA_FLAG_BLOCK_ENTITIES 4u
+
+/**
+ * Since 1.2. Bits of `AreaFeature::flags`.
+ */
+#define SOUL_AREA_FEATURE_FLAG_PLACED 1u
+#define SOUL_AREA_FEATURE_FLAG_ANY_BIOME 2u
+#define SOUL_AREA_FEATURE_FLAG_DISCARD 4u
 
 /**
  * Since 1.1. The limits of areas; beyond one, `area_open` answers
@@ -20911,6 +20997,7 @@ struct SoulInterop {
 #define SOUL_AREA_LIMITS_MAX_SERVER_CHUNKS 4096u
 #define SOUL_AREA_LIMITS_MAX_SERVER_SEEDS 2u
 #define SOUL_AREA_LIMITS_MAX_MILLIS 1000u
+#define SOUL_AREA_LIMITS_MAX_COPY 400u
 
 /**
  * Since 1.1. What a finished chunk of an area leaves to the live world

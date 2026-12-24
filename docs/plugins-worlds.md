@@ -388,6 +388,48 @@ areas have ended before it runs, and `generate` answers `NotFound`.
 WebAssembly plugins can use all of this once their layer offers the functions; they have no threads
 of their own, so worlds whose generation calls plugins will stay out of reach for them.
 
+### Planning features
+
+An area can also be a copy of loaded chunks, and any configured or placed feature of the data packs
+can run on an area of either kind: a geode, an ore, a dungeon, a tree. The plugin gets what the
+feature placed as data and decides what of it goes into the world (`soulshale.worldgen` 1.2). To
+let a tree grow in the world at once, `place_feature` stays the short way.
+
+```rust
+use soulshale_plugin::area::{AreaChunks, AreaCopy, Feature};
+
+// In a callback on the world: the 3×3 chunks around the block `at`.
+let chunks = AreaChunks { x: (at.x >> 4) - 1, z: (at.z >> 4) - 1, width: 3, depth: 3 };
+let mut area = ctx.world(world).copy_area(chunks, AreaCopy::new())?;
+scheduler::run_async(move || {
+    // Any thread. The same seed gives the same feature.
+    let plan = area.feature(&Feature::configured("minecraft:amethyst_geode"), at, seed)?;
+    // plan.blocks, plan.block_entities, plan.entities; all empty when it found no place.
+})?;
+```
+
+- **Copy once, plan often.** Features on the same area see each other; `.discard()` leaves the area
+  as it was. Plans on copies made one after the other cost the world's owner a copy each.
+- **What a copy has:** blocks and biomes as they were at that moment, at most 400 chunks, all of them
+  loaded (else `NotLoaded`). It shares the chunks' memory with the world, so making one is quick. It
+  counts against the limits of open areas. Live entities and scheduled ticks are not copied:
+  `area.entities` and `area.updates` have only what features added.
+- **Contents of containers** are not copied, since no feature needs them and each costs the world's
+  owner time. `read_chunk` with `ChunkRead::block_entities` then answers `Unsupported`, so an
+  unknown container is never taken for an empty one. `AreaCopy::block_entities()` copies them. They are
+  the real contents: written to another place, or back after players took them, they double the items.
+- **Reach:** a feature writes into the 3×3 chunks around its origin, which the area must have. What
+  it would write beyond them is dropped, as in generation. It reads up to 8 chunks away; if it needs
+  a chunk the area does not have, the call answers `Other` and the area is unchanged. A larger copy
+  helps then.
+- **Placed features** (`Feature::placed`) run their placement rules from the lowest X and Z of a chunk;
+  another origin is `InvalidArgument`. Their biome rule holds unless `.any_biome()` is set.
+- **Place a plan once.** Every write of it gives new chests with new loot and new entities. The
+  entities have no UUID, so that a second one does not clash with the first, and mobs have their start
+  values (equipment, variant) already: do not finalize them again.
+- **The world goes on meanwhile.** Compare its blocks with the copy before writing, or a chest that a
+  player placed since is overwritten unseen.
+
 ## Entities
 
 `ctx.entity(uuid)` on the entity's owner: `location`, `kind`, `teleport`, `set_velocity`,

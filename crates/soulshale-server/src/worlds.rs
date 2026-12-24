@@ -38,6 +38,7 @@ use soulshale_world::chunks::{
     ChunkSettings, ChunkSlots, Chunks, Executor, PlayerArea, SaveSettings,
 };
 use soulshale_world::tracking::{CrowdSettings, EntityTrackerProvider, TrackerSettings};
+use soulshale_worldgen::slot::{FeaturePlanner, PlannerWorld};
 
 use crate::dimensions::Environment;
 use crate::global::Global;
@@ -466,7 +467,9 @@ impl WorldFactory {
         )));
         let everything = Arc::downgrade(global);
         let empty = move || (everything.upgrade()).is_none_or(|g| g.roster.players.count() == 0);
-        let areas = crate::plugins::areas::WorldAreas::new(Arc::clone(&generator), seed, empty);
+        let planner = self.feature_planner(global, place.world_gen, dimension, &info);
+        let areas = crate::plugins::areas::WorldAreas::new(Arc::clone(&generator), seed, empty)
+            .with_planner(planner.clone());
         let plugins = &global.plugin.plugins;
         plugins.set_area_source(u32::from(id.0), Arc::new(areas));
         let slots = ChunkSlots {
@@ -495,6 +498,7 @@ impl WorldFactory {
             seed,
         );
         level.set_game_data(Some(global.world.game()));
+        level.feature_planner = planner;
         if let Some(parity) = &self.parity_seeds {
             level.seeds.share_parity(Arc::clone(parity));
         } else {
@@ -557,6 +561,39 @@ impl WorldFactory {
             .set_simulation_distance(id, simulation);
         world.restore_tickets(saved_tickets);
         Ok(world)
+    }
+
+    /// Plans features on copies of a new world's chunks: with the tables of its built-in generator,
+    /// if it has one. `None` without data packs.
+    fn feature_planner(
+        &self,
+        global: &Global,
+        world_gen: &WorldGen,
+        dimension: &str,
+        info: &soulshale_chunk::slots::WorldInfo,
+    ) -> Option<Arc<FeaturePlanner>> {
+        let packs = self.packs.as_ref()?;
+        let terrain = (self.terrains.lock())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(dimension)
+            .map(|generation| generation.shared.clone());
+        let planner = match terrain {
+            Some(terrain) => FeaturePlanner::for_generator(Arc::clone(packs), terrain),
+            None => FeaturePlanner::without_generator(
+                Arc::clone(packs),
+                PlannerWorld {
+                    biomes: Arc::clone(self.biomes.as_ref()?),
+                    templates: Arc::clone(&global.world.templates),
+                    seed: info.seed,
+                    legacy_random: world_gen.legacy_random_source_of(Some(packs), dimension),
+                    min_y: info.min_y,
+                    height: i32::try_from(info.height).ok()?,
+                    sea_level: world_gen.sea_level_of(Some(packs), dimension),
+                    has_sky_light: info.has_sky_light,
+                },
+            ),
+        };
+        Some(Arc::new(planner))
     }
 
     /// The chunk runtime's tuning of the world `index` with `rules`.
@@ -800,8 +837,8 @@ impl WorldFolder {
     }
 }
 
-/// Gives the generator of a new world the start values of its structures' mobs, before the first
-/// chunk.
+/// Gives the generator of a new world, and the planner of its features, the start values of the
+/// mobs they place, before the first chunk.
 fn structure_mobs(
     level: &mut Level,
     global: &Global,
@@ -809,8 +846,10 @@ fn structure_mobs(
 ) -> Option<Arc<soulshale_game::mob::GeneratedMobs>> {
     crate::mobs::update_level_facts(level, global, dimension);
     let mobs = soulshale_game::mob::GeneratedMobs::new(level, dimension);
-    let shared = &level.generation.as_ref()?.shared;
-    shared.set_structure_mobs(Arc::clone(&mobs) as _);
+    level
+        .feature_planner
+        .as_ref()?
+        .set_structure_mobs(Arc::clone(&mobs) as _);
     Some(mobs)
 }
 

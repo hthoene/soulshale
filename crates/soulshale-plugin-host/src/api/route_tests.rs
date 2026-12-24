@@ -89,6 +89,7 @@ macro_rules! no_functions {
         impl api::RecipesWrite for $t {}
         impl api::StructuresRead for $t {}
         impl api::StructuresWrite for $t {}
+        impl api::WorldgenRead for $t {}
         impl api::WorldsRead for $t {}
         impl api::WorldsWrite for $t {}
     };

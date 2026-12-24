@@ -630,6 +630,7 @@ mod worldgen {
     use super::*;
     use soulshale_abi::chunks::ChunkData;
     use soulshale_abi::worldgen::*;
+    use soulshale_abi::worlds::FeatureBlock;
 
     #[allow(unused_variables, reason = "interfaces without context functions")]
     pub(super) fn call(

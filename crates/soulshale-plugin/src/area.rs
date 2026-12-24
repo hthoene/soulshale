@@ -1,5 +1,6 @@
 //! Areas: chunks the generator of a world makes for the plugin, apart from the world, to restore
-//! or preview terrain. Nothing is loaded, stored, lit or ticked for them.
+//! or preview terrain, or [copies](WorldMut::copy_area) of loaded chunks, and
+//! [features](Area::feature) planned on either. Nothing is loaded, stored, lit or ticked for them.
 //!
 //! [`World::open_area`] opens one, [`Area::generate`] fills it on the calling thread in slices,
 //! and its readers give what a new chunk of the world would have. An area belongs on a thread of
@@ -26,6 +27,34 @@
 //! }
 //! ```
 //!
+//! # Planning features
+//!
+//! [`Area::feature`] runs any configured or placed feature of the data packs on an area and gives
+//! what it changed; the plugin decides what of it goes into the world. Features on the same area
+//! see each other.
+//!
+//! ```no_run
+//! use soulshale_plugin::area::{AreaChunks, AreaCopy, Feature};
+//! use soulshale_plugin::{BlockPos, Result, WorldMut, scheduler};
+//!
+//! /// Plans a geode at `at`: the copy in a callback on the world, the rest on another thread.
+//! fn geode(world: &WorldMut<'_>, at: BlockPos) -> Result<()> {
+//!     let (x, z) = ((at.x >> 4) - 1, (at.z >> 4) - 1);
+//!     let mut area = world.copy_area(AreaChunks { x, z, width: 3, depth: 3 }, AreaCopy::new())?;
+//!     scheduler::run_async(move || {
+//!         let geode = Feature::configured("minecraft:amethyst_geode");
+//!         if let Ok(plan) = area.feature(&geode, at, 7) {
+//!             println!("{} blocks", plan.blocks.len());
+//!         }
+//!     })?;
+//!     Ok(())
+//! }
+//! ```
+//!
+//! A plan is plain data. **Place it once:** each time gives new containers with new loot and new
+//! entities. **The world goes on meanwhile:** compare its blocks before writing, or a chest a
+//! player placed since the copy is lost unseen.
+//!
 //! # What an area is not
 //!
 //! The same area always comes out the same. Where the decorations of neighbouring chunks meet (a
@@ -43,14 +72,16 @@
 
 use std::time::Duration;
 
-use soulshale_abi::worldgen::{self as abi, area_flag, area_limits, area_update};
-use soulshale_abi::{self, BlockPos};
+use soulshale_abi::worldgen::{
+    self as abi, area_feature_flag, area_flag, area_limits, area_update,
+};
+use soulshale_abi::{self, BlockPos, Str};
 
 use crate::chunk::{ChunkRead, ChunkSections};
 use crate::error::Result;
 use crate::nbt::{Compound, Nbt};
 use crate::raw;
-use crate::world::World;
+use crate::world::{BlockState, World, WorldMut};
 
 /// The chunks of an area: `width` along X and `depth` along Z (1 to 32 each) from the chunk
 /// (`x`, `z`) on.
@@ -71,6 +102,18 @@ impl AreaChunks {
     pub fn iter(self) -> impl Iterator<Item = (i32, i32)> {
         let zs = move |x| (0..self.depth).map(move |dz| (x, self.z.wrapping_add_unsigned(dz)));
         (0..self.width).flat_map(move |dx| zs(self.x.wrapping_add_unsigned(dx)))
+    }
+
+    fn spec(self, flags: u32, seed: i64) -> abi::AreaSpec {
+        abi::AreaSpec {
+            size: soulshale_abi::size_of::<abi::AreaSpec>(),
+            x: self.x,
+            z: self.z,
+            width: self.width,
+            depth: self.depth,
+            flags,
+            seed,
+        }
     }
 }
 
@@ -104,6 +147,87 @@ impl AreaOptions {
         self.without_structures = true;
         self
     }
+}
+
+/// What [`WorldMut::copy_area`] copies besides blocks and biomes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AreaCopy {
+    block_entities: bool,
+}
+
+impl AreaCopy {
+    /// Blocks and biomes.
+    pub const fn new() -> AreaCopy {
+        AreaCopy {
+            block_entities: false,
+        }
+    }
+
+    /// Also what containers, signs and other block entities hold now, for
+    /// [`Area::read_chunk`]; [features](Area::feature) need none of it. It costs the world's owner
+    /// time for each, where the rest of a copy is shared. These are the real contents: written
+    /// somewhere else, or back after players took them, they double the items.
+    #[must_use]
+    pub const fn block_entities(mut self) -> AreaCopy {
+        self.block_entities = true;
+        self
+    }
+}
+
+/// A feature of the data packs for [`Area::feature`]: any of them, where
+/// [`soulshale_plugin::Feature`](crate::Feature) is a tree-like one to grow in the world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Feature<'a> {
+    key: &'a str,
+    flags: u32,
+}
+
+impl<'a> Feature<'a> {
+    /// A configured feature (`minecraft:worldgen/feature`), e.g. `minecraft:amethyst_geode`: it is
+    /// placed at the origin itself.
+    #[must_use]
+    pub const fn configured(key: &'a str) -> Feature<'a> {
+        Feature { key, flags: 0 }
+    }
+
+    /// A placed feature (`minecraft:worldgen/placed_feature`), e.g. `minecraft:ore_diamond`: its
+    /// placement rules (count, height, spread, biome) run from the origin, whose X and Z are the
+    /// lowest of a chunk.
+    #[must_use]
+    pub const fn placed(key: &'a str) -> Feature<'a> {
+        Feature {
+            key,
+            flags: area_feature_flag::PLACED,
+        }
+    }
+
+    /// The biome rule accepts every biome; only a [placed](Feature::placed) feature has one.
+    #[must_use]
+    pub const fn any_biome(mut self) -> Feature<'a> {
+        self.flags |= area_feature_flag::ANY_BIOME;
+        self
+    }
+
+    /// Leaves the area as it was: the next feature does not see this one.
+    #[must_use]
+    pub const fn discard(mut self) -> Feature<'a> {
+        self.flags |= area_feature_flag::DISCARD;
+        self
+    }
+}
+
+/// What a feature placed ([`Area::feature`]); empty when it found no place.
+#[derive(Clone, Debug, Default)]
+#[non_exhaustive]
+pub struct Placement {
+    /// The blocks it changed, each once, with their states after it.
+    pub blocks: Vec<(BlockPos, BlockState)>,
+    /// The block entities it created or gave new data (spawners, chests with their loot table),
+    /// with `id`, `x`, `y` and `z`. Those that were there before are not among them.
+    pub block_entities: Vec<Compound>,
+    /// The entities it added, each with its `id` and `Pos` and without a `UUID`. Mobs have their
+    /// start values already.
+    pub entities: Vec<Compound>,
 }
 
 /// How far an area is.
@@ -161,17 +285,31 @@ impl World {
         }
         raw::worldgen::area_open(
             self.0,
-            &abi::AreaSpec {
-                size: soulshale_abi::size_of::<abi::AreaSpec>(),
-                x: chunks.x,
-                z: chunks.z,
-                width: chunks.width,
-                depth: chunks.depth,
-                flags,
-                seed: options.seed.unwrap_or_default(),
-            },
+            &chunks.spec(flags, options.seed.unwrap_or_default()),
         )
         .map(Area)
+    }
+}
+
+impl WorldMut<'_> {
+    /// Copies loaded chunks into an area that is [finished](AreaProgress::finished) at once, to
+    /// read them or plan [features](Area::feature) on them on any thread. The copy shares the
+    /// chunks' memory, so it costs this owner little, and later changes of the world do not reach
+    /// it. Entities and scheduled ticks are not copied: [`Area::entities`] and [`Area::updates`]
+    /// have only what features added since.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) when one of the chunks is not
+    /// loaded. [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 400 chunks and as
+    /// [`World::open_area`].
+    pub fn copy_area(&self, chunks: AreaChunks, copy: AreaCopy) -> Result<Area> {
+        let flags = if copy.block_entities {
+            area_flag::BLOCK_ENTITIES
+        } else {
+            0
+        };
+        raw::worldgen::area_copy(self.ctx(), self.world().0, &chunks.spec(flags, 0)).map(Area)
     }
 }
 
@@ -212,7 +350,9 @@ impl Area {
     /// [`ErrorCode::WrongPhase`](crate::ErrorCode::WrongPhase) before the area is finished,
     /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for a chunk outside the
     /// area, a section outside the world's height or [`ChunkRead::load`], which has no meaning
-    /// here. `out` is empty after an error.
+    /// here. [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) for
+    /// [`ChunkRead::block_entities`] of a copy made without [`AreaCopy::block_entities`]: no
+    /// container there is known to be empty. `out` is empty after an error.
     pub fn read_chunk(
         &self,
         x: i32,
@@ -244,16 +384,69 @@ impl Area {
     /// item frames: each with its `id` and `Pos` and without a `UUID`. The animals a new chunk
     /// gets are not among them. Fails as [`Area::read_chunk`].
     pub fn entities(&self, x: i32, z: i32) -> Result<Vec<Compound>> {
-        let mut root = Compound::from_bytes(&raw::worldgen::area_entities(self.0, x, z)?)?;
-        let Some(Nbt::List(list)) = root.remove("entities") else {
-            return Ok(Vec::new());
-        };
-        let compound = |entity| match entity {
-            Nbt::Compound(entity) => Some(entity),
-            _ => None,
-        };
-        Ok(list.into_iter().filter_map(compound).collect())
+        compounds(&raw::worldgen::area_entities(self.0, x, z)?, "entities")
     }
+
+    /// Runs `feature` at `origin` with the random of `seed`, on the calling thread, and gives
+    /// what it placed. The area keeps it, so the next feature sees it. The world does not change.
+    ///
+    /// The 3 × 3 chunks around the origin must be in the area: the feature writes into them (what
+    /// it would write beyond is dropped, as in generation) and reads the area's other chunks up
+    /// to 8 chunks away.
+    ///
+    /// # Errors
+    ///
+    /// The area is unchanged after each. [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) for a
+    /// feature the data packs do not have, or when the world was unloaded.
+    /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for an origin without its
+    /// chunks or outside the world's height, for a [placed](Feature::placed) feature also when X
+    /// or Z is not a multiple of 16, and for [`Feature::any_biome`] of a configured one.
+    /// [`ErrorCode::WrongPhase`](crate::ErrorCode::WrongPhase) before the area is finished.
+    /// [`ErrorCode::Other`](crate::ErrorCode::Other) when the feature reads beyond the area.
+    pub fn feature(
+        &mut self,
+        feature: &Feature<'_>,
+        origin: BlockPos,
+        seed: i64,
+    ) -> Result<Placement> {
+        let mut blocks = Vec::new();
+        let (mut block_entities, mut entities) = (Vec::new(), Vec::new());
+        raw::with_sink(&mut block_entities, |block_entities_out| {
+            raw::with_sink(&mut entities, |entities_out| {
+                let spec = abi::AreaFeature {
+                    size: soulshale_abi::size_of::<abi::AreaFeature>(),
+                    flags: feature.flags,
+                    feature: Str::new(feature.key),
+                    origin,
+                    seed,
+                    block_entities_out,
+                    entities_out,
+                };
+                let block = &mut |b: &soulshale_abi::worlds::FeatureBlock| {
+                    blocks.push((b.pos, BlockState(b.state)));
+                };
+                // SAFETY: every pointer in the record is borrowed for the call.
+                unsafe { raw::worldgen::area_feature(self.0, &spec, block) }
+            })
+        })?;
+        Ok(Placement {
+            blocks,
+            block_entities: compounds(&block_entities, "block_entities")?,
+            entities: compounds(&entities, "entities")?,
+        })
+    }
+}
+
+/// The compounds of the list `name` in a binary compound.
+fn compounds(bytes: &[u8], name: &str) -> Result<Vec<Compound>> {
+    let Some(Nbt::List(list)) = Compound::from_bytes(bytes)?.remove(name) else {
+        return Ok(Vec::new());
+    };
+    let compound = |tag| match tag {
+        Nbt::Compound(compound) => Some(compound),
+        _ => None,
+    };
+    Ok(list.into_iter().filter_map(compound).collect())
 }
 
 impl Drop for Area {

@@ -1,6 +1,7 @@
 //! Areas: chunks the generator of a world makes for a plugin, apart from the world
 //! (`soulshale.worldgen`, `area_*`). The server hands in each world's generator as an
 //! [`AreaSource`]; this module keeps the handles, the limits and the order in which things end.
+//! An area can also be a copy of loaded chunks ([`add_copy`]).
 //!
 //! An area is out of the table while a call works on it, so nothing waits for a lock while
 //! chunks generate: another call on it is refused, and releasing it, disabling its plugin and
@@ -81,6 +82,37 @@ pub trait Area: Send + Sync {
     /// The entities generation put into a finished chunk, as `area_entities` writes them;
     /// `INVALID_ARGUMENT` outside the area.
     fn entities(&self, x: i32, z: i32) -> Result<Vec<u8>>;
+    /// Runs a feature on the finished area as `area_feature` does; the area is unchanged after an
+    /// error.
+    fn feature(&mut self, request: &FeatureRequest<'_>) -> Result<FeatureResult>;
+}
+
+/// A feature to run on an area ([`Area::feature`]).
+#[derive(Clone, Copy, Debug)]
+pub struct FeatureRequest<'a> {
+    /// Its key as the plugin gave it.
+    pub feature: &'a str,
+    /// A placed feature, else a configured one.
+    pub placed: bool,
+    /// The biome rule of a placed feature accepts every biome.
+    pub any_biome: bool,
+    /// The area stays as it was.
+    pub discard: bool,
+    /// Where it is placed.
+    pub origin: BlockPos,
+    /// The seed of its random.
+    pub seed: i64,
+}
+
+/// What a feature did ([`Area::feature`]); empty when it was not placed.
+#[derive(Debug, Default)]
+pub struct FeatureResult {
+    /// The blocks it changed, each once.
+    pub blocks: Vec<(BlockPos, abi::BlockState)>,
+    /// The block entities it created or gave new data, with their metadata.
+    pub block_entities: Vec<soulshale_nbt::Compound>,
+    /// The entities it added, as `area_entities` writes them.
+    pub entities: Vec<u8>,
 }
 
 /// The areas of a host.
@@ -123,8 +155,8 @@ enum State {
 }
 
 /// An area a call works on.
-struct Taken {
-    area: Box<dyn Area>,
+struct Taken<T> {
+    area: T,
     stop: Arc<AtomicBool>,
     world: u32,
     source: Arc<dyn AreaSource>,
@@ -187,25 +219,7 @@ impl Areas {
         world: WorldHandle,
         spec: &AreaSpec,
     ) -> Result<u64> {
-        if (spec.size as usize) < size_of::<AreaSpec>() {
-            return Err(Error::invalid("the area spec is too small"));
-        }
-        if spec.flags & !(area_flag::SEED | area_flag::NO_STRUCTURES) != 0 {
-            return Err(Error::invalid("unknown area flags"));
-        }
-        if spec.width == 0 || spec.depth == 0 {
-            return Err(Error::invalid("an area has at least one chunk"));
-        }
-        if spec.width.max(spec.depth) > area_limits::MAX_SIDE {
-            return Err(limit("an area has at most 32 chunks on a side"));
-        }
-        let inside = |low: i32, side: u32| {
-            let high = low.checked_add_unsigned(side - 1);
-            WORLD_CHUNKS.contains(&low) && high.is_some_and(|high| WORLD_CHUNKS.contains(&high))
-        };
-        if !inside(spec.x, spec.width) || !inside(spec.z, spec.depth) {
-            return Err(Error::invalid("the area is outside the world"));
-        }
+        check_spec(spec, area_flag::SEED | area_flag::NO_STRUCTURES)?;
         let server = inner.server().ok_or_else(Error::wrong_phase)?;
         let now = server.api().current_handle(world.index);
         if now.is_none_or(|now| now.generation != world.generation) {
@@ -232,6 +246,36 @@ impl Areas {
             tables,
             state: State::Idle(area),
         };
+        self.insert(plugin, entry)
+    }
+
+    /// `area_copy`; `copy` makes the area, which is finished.
+    fn open_copy(
+        &self,
+        plugin: &Plugin,
+        world: WorldHandle,
+        spec: &AreaSpec,
+        copy: impl FnOnce() -> Result<Box<dyn Area>>,
+    ) -> Result<u64> {
+        check_spec(spec, area_flag::BLOCK_ENTITIES)?;
+        let chunks = spec.width * spec.depth;
+        if chunks > area_limits::MAX_COPY {
+            return Err(limit("a copy has at most 400 chunks"));
+        }
+        let source = self.lock().sources.get(&world.index).map(Arc::clone);
+        let entry = Entry {
+            plugin: plugin.abi_id,
+            world: world.index,
+            source: source.ok_or_else(|| Error::not_found("the world is not loaded"))?,
+            chunks,
+            tables: None,
+            state: State::Finished(Arc::from(copy()?)),
+        };
+        self.insert(plugin, entry)
+    }
+
+    /// Opens an area; its handle.
+    fn insert(&self, plugin: &Plugin, entry: Entry) -> Result<u64> {
         let mut table = self.lock();
         // Under the lock: what ends the areas of a plugin or a world runs after either is set, so
         // none gets in behind it, also not from a thread the plugin left running.
@@ -240,7 +284,7 @@ impl Areas {
         if crate::api::calling_build_stopped() || !runs {
             return Err(Error::code(status::DISABLED));
         }
-        let loaded = table.sources.get(&world.index);
+        let loaded = table.sources.get(&entry.world);
         if !loaded.is_some_and(|now| Arc::ptr_eq(now, &entry.source)) {
             return Err(Error::not_found("the world was unloaded"));
         }
@@ -291,7 +335,12 @@ impl Areas {
             world,
             source,
             ending,
-        } = self.take(plugin, handle)?;
+        } = self.take(plugin, handle, |state| match state {
+            State::Idle(area) => Ok(area),
+            // Another call was faster while this one waited for its place.
+            State::Failed => Err((state, failed())),
+            other => Err((other, busy())),
+        })?;
         let worked = catch_unwind(AssertUnwindSafe(|| {
             loop {
                 area.advance()?;
@@ -310,40 +359,65 @@ impl Areas {
                 (State::Failed, Err(e))
             }
             Err(panic) => {
-                let why = panic
-                    .downcast_ref::<String>()
-                    .map(String::as_str)
-                    .or_else(|| panic.downcast_ref::<&str>().copied())
-                    .unwrap_or("no message");
+                let why = reason(&*panic);
                 log::error!("Generating an area panicked: {why}; the area failed");
                 // It may be half a step: what its own drop does is not to be trusted either.
                 let _ = catch_unwind(AssertUnwindSafe(|| drop(area)));
                 (State::Failed, Err(failed()))
             }
         };
-        let result = if let Some(area) = self.put(handle, state) {
-            drop(area);
-            self.closed(world, &*source);
-            Err(released())
-        } else {
-            result
-        };
+        let kept = self.put_back(handle, state, world, &*source);
         // The unloading world waits until nothing of its generator is held here.
         drop(source);
         drop(ending);
-        result
+        kept.and(result)
+    }
+
+    /// `area_feature`. It works at once: features are quick, and a call into the area cannot be
+    /// broken off, so it needs no place among those that generate.
+    pub(crate) fn feature(
+        &self,
+        plugin: PluginId,
+        handle: u64,
+        request: &FeatureRequest<'_>,
+    ) -> Result<FeatureResult> {
+        let Taken {
+            mut area,
+            world,
+            source,
+            ending,
+            ..
+        } = self.take(plugin, handle, |state| match state {
+            // A call that reads it holds it too.
+            State::Finished(area) if Arc::strong_count(&area) == 1 => Ok(area),
+            other => {
+                let why = other.unfinished().unwrap_or_else(busy);
+                Err((other, why))
+            }
+        })?;
+        let planned = catch_unwind(AssertUnwindSafe(|| {
+            let area = Arc::get_mut(&mut area).ok_or_else(busy)?;
+            area.feature(request)
+        }));
+        let result = planned.unwrap_or_else(|panic| {
+            // The area takes a feature's work over only when all of it is done.
+            let (feature, why) = (request.feature, reason(&*panic));
+            log::error!("The feature {feature} panicked on an area: {why}");
+            Err(Error::new(status::ERROR, "the feature failed"))
+        });
+        let kept = self.put_back(handle, State::Finished(area), world, &*source);
+        drop(source);
+        drop(ending);
+        kept.and(result)
     }
 
     /// A finished area to read.
     pub(crate) fn finished(&self, plugin: PluginId, handle: u64) -> Result<Arc<dyn Area>> {
-        match &self.lock().entry(plugin, handle)?.state {
+        let table = self.lock();
+        let state = &table.entry(plugin, handle)?.state;
+        match state {
             State::Finished(area) => Ok(Arc::clone(area)),
-            State::Idle(_) => Err(Error::new(
-                status::WRONG_PHASE,
-                "the area is not finished: call area_generate until it is",
-            )),
-            State::Working(_) => Err(busy()),
-            State::Failed => Err(failed()),
+            _ => Err(state.unfinished().unwrap_or_else(busy)),
         }
     }
 
@@ -392,8 +466,13 @@ impl Areas {
         granted.try_recv().is_ok().then(|| Place(self))
     }
 
-    /// Takes an area out of the table to work on it.
-    fn take(&self, plugin: PluginId, handle: u64) -> Result<Taken> {
+    /// Takes an area out of the table to work on it, if `pick` takes its state.
+    fn take<T>(
+        &self,
+        plugin: PluginId,
+        handle: u64,
+        pick: impl FnOnce(State) -> std::result::Result<T, (State, Error)>,
+    ) -> Result<Taken<T>> {
         let mut table = self.lock();
         let entry = table.entry_mut(plugin, handle)?;
         let (ending, ended) = sync_channel(0);
@@ -402,22 +481,17 @@ impl Areas {
             stop: Arc::clone(&stop),
             ended,
         });
-        match std::mem::replace(&mut entry.state, working) {
-            State::Idle(area) => Ok(Taken {
+        match pick(std::mem::replace(&mut entry.state, working)) {
+            Ok(area) => Ok(Taken {
                 area,
                 stop,
                 world: entry.world,
                 source: Arc::clone(&entry.source),
                 ending,
             }),
-            other => {
-                // Another call was faster while this one waited for its place.
-                let e = match &other {
-                    State::Failed => failed(),
-                    _ => busy(),
-                };
-                entry.state = other;
-                Err(e)
+            Err((state, why)) => {
+                entry.state = state;
+                Err(why)
             }
         }
     }
@@ -431,6 +505,22 @@ impl Areas {
             }
             None => Some(state),
         }
+    }
+
+    /// [`Self::put`]; an area that was released meanwhile is freed, which is an error.
+    fn put_back(
+        &self,
+        handle: u64,
+        state: State,
+        world: u32,
+        source: &dyn AreaSource,
+    ) -> Result<()> {
+        let Some(area) = self.put(handle, state) else {
+            return Ok(());
+        };
+        drop(area);
+        self.closed(world, source);
+        Err(released())
     }
 
     /// Ends areas already out of the table: frees them and stops the calls working on the others,
@@ -457,6 +547,21 @@ impl Areas {
         };
         if last {
             source.all_closed();
+        }
+    }
+}
+
+impl State {
+    /// Why it cannot be read, `None` when it is finished.
+    fn unfinished(&self) -> Option<Error> {
+        match self {
+            State::Finished(_) => None,
+            State::Idle(_) => Some(Error::new(
+                status::WRONG_PHASE,
+                "the area is not finished: call area_generate until it is",
+            )),
+            State::Working(_) => Some(busy()),
+            State::Failed => Some(failed()),
         }
     }
 }
@@ -526,6 +631,52 @@ pub(crate) fn records(updates: [Vec<BlockPos>; 3]) -> Vec<AreaUpdate> {
     let of = kinds.into_iter().zip(updates);
     of.flat_map(|(kind, at)| at.into_iter().map(record(kind)))
         .collect()
+}
+
+/// Refuses an area no world has, one with other flags than `flags` and one beyond the limits.
+fn check_spec(spec: &AreaSpec, flags: u32) -> Result<()> {
+    if (spec.size as usize) < size_of::<AreaSpec>() {
+        return Err(Error::invalid("the area spec is too small"));
+    }
+    if spec.flags & !flags != 0 {
+        return Err(Error::invalid("unknown area flags"));
+    }
+    if spec.width == 0 || spec.depth == 0 {
+        return Err(Error::invalid("an area has at least one chunk"));
+    }
+    if spec.width.max(spec.depth) > area_limits::MAX_SIDE {
+        return Err(limit("an area has at most 32 chunks on a side"));
+    }
+    let inside = |low: i32, side: u32| {
+        let high = low.checked_add_unsigned(side - 1);
+        WORLD_CHUNKS.contains(&low) && high.is_some_and(|high| WORLD_CHUNKS.contains(&high))
+    };
+    if !inside(spec.x, spec.width) || !inside(spec.z, spec.depth) {
+        return Err(Error::invalid("the area is outside the world"));
+    }
+    Ok(())
+}
+
+/// Opens a finished area for the plugin whose call runs on this thread: `copy` copies the loaded
+/// chunks of `spec` in `world`, whose owner this is (`area_copy`). Its handle.
+pub fn add_copy(
+    world: WorldHandle,
+    spec: &AreaSpec,
+    copy: impl FnOnce() -> Result<Box<dyn Area>>,
+) -> Result<u64> {
+    let (inner, plugin) = crate::context::calling_plugin()
+        .and_then(Inner::resolve)
+        .ok_or_else(Error::wrong_phase)?;
+    inner.areas.open_copy(&plugin, world, spec, copy)
+}
+
+/// What a panic says.
+fn reason(panic: &(dyn std::any::Any + Send)) -> &str {
+    panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or("no message")
 }
 
 fn progress((done, total): (u32, u32)) -> AreaProgress {
