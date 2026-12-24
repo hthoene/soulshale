@@ -830,7 +830,8 @@ decl! {
             CAN_USE_SLOT = 53,
             /// Since 1.11. A player attacks the entity `target` with the item in its main hand
             /// as when the client attacks (`Player.attack`: strength, critical hits, sweeping,
-            /// knockback, the damage events). Writes true.
+            /// knockback, the damage events). Writes true. In an event in the middle of an action
+            /// of the player (the bite of an item, a bow shot) it comes right after the action.
             PLAYER_ATTACK = 54,
             /// Since 1.11. A player's attack strength starts charging anew
             /// (`resetAttackStrengthTicker`). Writes true.

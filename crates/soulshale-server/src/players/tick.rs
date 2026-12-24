@@ -192,14 +192,8 @@ impl WorldPlayers {
         level: &Level,
     ) -> PlayerWalk<'a> {
         PlayerWalk {
-            global,
-            dimension_name,
-            spectators: (level.entities.all_players())
-                .filter(|(_, p)| p.unseen())
-                .map(|(id, _)| id)
-                .collect(),
-            gear_hooks: level.hooks().cloned(),
             protection: self.spawn_protection(global, level),
+            ..PlayerWalk::of_level(global, dimension_name, level)
         }
     }
 
@@ -881,6 +875,30 @@ pub(crate) struct PlayerWalk<'a> {
     protection: SpawnProtection,
 }
 
+impl<'a> PlayerWalk<'a> {
+    /// The walk of a `level` without its world at hand, with the spawn protection the level has
+    /// this tick.
+    pub(crate) fn of_level(global: &'a Global, dimension_name: &'a str, level: &Level) -> Self {
+        let area = level.settings.spawn_protection.area;
+        let (x, z, radius) = area.unwrap_or_default();
+        PlayerWalk {
+            global,
+            dimension_name,
+            spectators: (level.entities.all_players())
+                .filter(|(_, p)| p.unseen())
+                .map(|(id, _)| id)
+                .collect(),
+            gear_hooks: level.hooks().cloned(),
+            protection: SpawnProtection {
+                active: area.is_some(),
+                x,
+                z,
+                radius,
+            },
+        }
+    }
+}
+
 impl PlayerWalk<'_> {
     /// `ServerPlayer.tick` of player `id` at its place in the entity walk: the client load
     /// timeout, `ServerPlayerGameMode.tick` (dig progress, delayed and plugin breaks), the
@@ -931,7 +949,7 @@ impl PlayerWalk<'_> {
         // The break makes mobs recompute their paths, which depend on whether they have a target.
         let may_break = players
             .get(row)
-            .is_some_and(|p| p.connection.play.may_break());
+            .is_some_and(|p| target.is_some() || p.connection.play.may_break());
         if may_break {
             level.lend_path_targets(&players);
         }
