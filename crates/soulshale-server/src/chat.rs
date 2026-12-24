@@ -34,7 +34,14 @@ pub(crate) fn handle_requests(
         let kicked = handle_request(level, global, frame, (id, world), uuid, request);
         // The spam kicks; a plugin may keep the player.
         if let Some(reason) = kicked.and_then(|r| {
-            crate::plugins::player_kick(&global.plugin.plugins, u32::from(world.0), uuid, r)
+            let cause = soulshale_abi::events::kick_cause::SPAM;
+            crate::plugins::player_kick(
+                &global.plugin.plugins,
+                (u32::from(world.0), None),
+                uuid,
+                r,
+                cause,
+            )
         }) {
             leaving.push((id, Some(Box::new(reason))));
             return;

@@ -57,6 +57,8 @@ pub(crate) const CHANGES: &[(&str, &[&str])] = &[
         "Server",
         &[
             "access_set",
+            "access_write",
+            "reload_whitelist",
             "set_pause_allowed",
             "set_spawn_protection",
             "start_pregen",
@@ -512,6 +514,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "tick_window",
             "resources",
             "set_max_players",
+            "set_setting",
             "update_resources",
             "next_entity_id",
             "frozen_ticks_to_run",

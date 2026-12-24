@@ -118,6 +118,7 @@ impl Owned for Step<'_> {
     fn owns(&self, subject: &Subject) -> bool {
         let index = self.handle.index;
         matches!(*subject, Subject::World(w) | Subject::Block(w, _) if w.index == index)
+            || is_player_in(subject, index)
     }
 
     fn missing_write(&self) -> Error {

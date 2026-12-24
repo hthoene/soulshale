@@ -115,7 +115,8 @@ pub(crate) fn fire(
         | s::SERVER_RESTART_SCHEDULE
         | s::SERVER_RESTART_CANCEL
         | s::SERVER_BACKUP_START
-        | s::SERVER_BACKUP_FINISH => server(e, kind, c, conv, h),
+        | s::SERVER_BACKUP_FINISH
+        | s::WHITELIST_TOGGLE => server(e, kind, c, conv, h),
         _ => return block(e, kind, text, c, conv, h) || block_more(e, kind, c, conv, h),
     }
     true
@@ -215,6 +216,9 @@ fn server(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Ha
                     reason: text
                 }
             );
+        }
+        s::WHITELIST_TOGGLE => {
+            record!(h, c, kind, ev::WhitelistToggleEvent { on });
         }
         _ => {
             record!(h, c, kind, ev::BackupEvent { path: text, ok: on });

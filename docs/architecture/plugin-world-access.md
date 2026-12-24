@@ -164,7 +164,9 @@ flowchart TD
   the event's end. A site that cannot let go of everything (an item that is being eaten, a bow shot,
   an armor hit, moves, read-only views) answers `false` before anything changed, and the line waits
   in the queue: its answer then tells only whether the command is known and parses
-  (`Owned::command_ahead`).
+  (`Owned::command_ahead`). Entity actions and a block break with the player's tool go the same way
+  (`LevelView::on_standing`). They answer, so where the site holds on to a part they are refused;
+  only a player's attack, which says nothing back, waits in the queue.
 - **Subjects that leave.** Writes that wait apply before their subject leaves the world with a copy
   of its data: before a player is saved at its quit (`WorldPlayers::leave_end`), and before a
   player or entity goes to another world (`ServerWorld::apply_waiting_writes`,
