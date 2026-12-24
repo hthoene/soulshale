@@ -95,10 +95,7 @@ impl WorldPlayers {
             return;
         }
         if !self.joint.active {
-            global
-                .plugin
-                .input_waiting
-                .store(true, std::sync::atomic::Ordering::Release);
+            crate::world::wait_for_joint_input(global);
             return;
         }
         let Some(uuid) = level.entities.store.get(id).map(|e| e.uuid()) else {
@@ -114,8 +111,9 @@ impl WorldPlayers {
         }
     }
 
-    /// The player `id` leaves; during the joint input phase its quit event (where a plugin
-    /// listens) runs with every world lent, then it is saved and removed.
+    /// The player `id` leaves. Where a plugin listens to its quit event, that event runs in the
+    /// joint input phase with every world lent, then the player is saved and removed; outside
+    /// that phase it stays for the next tick's.
     pub(super) fn leave_now_or_joint(
         &mut self,
         level: &mut Level,
@@ -124,10 +122,20 @@ impl WorldPlayers {
         id: EntityId,
         how: Leave,
     ) {
-        if self.joint.active && global.plugin.plugins.wants(event::PLAYER_LEAVE) {
-            if let Some(uuid) = level.entities.store.get(id).map(|e| e.uuid()) {
-                self.queue_joint(JointInput::Leave(uuid, how));
+        if global.plugin.plugins.wants(event::PLAYER_LEAVE) {
+            if self.joint.active {
+                if let Some(uuid) = level.entities.store.get(id).map(|e| e.uuid()) {
+                    self.queue_joint(JointInput::Leave(uuid, how));
+                }
+                return;
             }
+            // A closed connection and one that goes back to configuration are seen again.
+            if let Leave::Kick(reason) = how
+                && let Some(player) = level.entities.player_mut(id)
+            {
+                player.connection.kick_next_tick(reason);
+            }
+            crate::world::wait_for_joint_input(global);
             return;
         }
         self.leave_as(level, global, frame, id, how);

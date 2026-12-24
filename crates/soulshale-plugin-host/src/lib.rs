@@ -1366,6 +1366,11 @@ impl PluginHost {
         self.inner.events.wants(kind) || kind == packets::translations::LOCALE_EVENT
     }
 
+    /// The built-in event kinds with a handler ([`Self::wants`]).
+    pub fn wanted_kinds(&self) -> impl Iterator<Item = u32> + '_ {
+        self.inner.events.wanted()
+    }
+
     /// Whether any plugin listens to any event: its handlers may read the players of the other
     /// worlds as those ended their last tick.
     pub fn listens(&self) -> bool {
