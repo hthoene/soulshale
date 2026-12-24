@@ -11,6 +11,14 @@ use crate::api::{EntitiesRead, keys};
 
 const MOB: Uuid = Uuid::from_u128(7);
 
+/// The data of every stack of the test server.
+pub(super) fn helmet() -> Vec<u8> {
+    let mut out = Vec::new();
+    let stack = Compound::new().with("id", "minecraft:iron_helmet");
+    soulshale_nbt::write::write_named("", &stack, &mut out).expect("NBT");
+    out
+}
+
 /// A view that has a mob named "Old", of 20 health, with a modifier `t:old` of 1 and the data
 /// `t:kept` and `t:gone`, and makes no write.
 struct Mob<'a>(&'a WriteBehind);

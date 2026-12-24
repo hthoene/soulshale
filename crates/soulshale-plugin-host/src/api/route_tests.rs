@@ -305,10 +305,7 @@ impl api::ItemsGlobal for Server {
     }
 
     fn to_nbt(&self, _: &Caller<'_>, _: abi::ItemStack) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
-        let stack = soulshale_nbt::Compound::new().with("id", "minecraft:iron_helmet");
-        soulshale_nbt::write::write_named("", &stack, &mut out).expect("NBT");
-        Ok(out)
+        Ok(entity_edit_tests::helmet())
     }
 }
 impl api::MapsGlobal for Server {}

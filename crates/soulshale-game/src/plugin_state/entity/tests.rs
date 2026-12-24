@@ -1315,7 +1315,7 @@ fn a_vehicle_removed_in_its_destroy_event_is_removed_again() {
         ("tnt_minecart", true, &[PLUGIN]),
     ] {
         let mut level = flat_level();
-        let motion = if primed { 1 } else { 0 };
+        let motion = i32::from(primed);
         let nbt = format!(
             r#"{{id:"minecraft:{kind}",Pos:[4.5d,-60d,4.5d],Motion:[{motion}.0d,0d,0d],UUID:[I;0,0,0,1]}}"#
         );
