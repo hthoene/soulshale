@@ -585,18 +585,7 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
             }
             _ => {}
         }
-        // `FlatLevelSource`: layers, the flat biome's adjusted features and the structure
-        // overrides, through the same pipeline as the noise generator.
-        let flat = match kind {
-            Some(names::worldgen::chunk_generator::FLAT) => {
-                Some(match generator.and_then(|g| g.get("settings")) {
-                    Some(settings) => soulshale_worldgen::FlatSettings::from_json(settings)
-                        .map_err(|e| format!("{}: {e}", world.dimension))?,
-                    None => soulshale_worldgen::FlatSettings::classic(),
-                })
-            }
-            _ => None,
-        };
+        let flat = flat_settings(world, kind, generator)?;
         let (Some(packs), Some(generator), true) = (
             self.packs.as_ref(),
             generator,
@@ -724,6 +713,23 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
             );
         Ok(Arc::new(generator))
     }
+}
+
+/// `FlatLevelSource`: layers, the flat biome's adjusted features and the structure overrides,
+/// through the same pipeline as the noise generator. `None` for another `kind` of generator.
+fn flat_settings(
+    world: &WorldInfo,
+    kind: Option<&str>,
+    generator: Option<&serde_json::Value>,
+) -> Result<Option<soulshale_worldgen::FlatSettings>, String> {
+    if kind != Some(names::worldgen::chunk_generator::FLAT) {
+        return Ok(None);
+    }
+    let Some(settings) = generator.and_then(|g| g.get("settings")) else {
+        return Ok(Some(soulshale_worldgen::FlatSettings::classic()));
+    };
+    let flat = soulshale_worldgen::FlatSettings::from_json(settings);
+    flat.map(Some).map_err(|e| format!("{}: {e}", world.dimension))
 }
 
 /// Sets the seed the features of a new generator use, and Java's math for their placement.
