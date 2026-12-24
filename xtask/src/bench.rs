@@ -686,7 +686,7 @@ fn suite(root: &Path, args: &[&str]) -> Result<()> {
     software::read_soulshale(&mut ctx, &servers);
 
     let record = !dirty && std::env::var_os("SOULSHALE_DIAGNOSE").is_none();
-    let out_dir = root.join("target/bench").join(&stamp);
+    let out_dir = crate::run_dirs::result_dir(&root.join("target/bench"), &stamp)?;
     let mut results = Map::new();
     for scenario in &scenarios {
         let mut per_server = Map::new();

@@ -243,7 +243,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
 
     let commit = git(root, &["rev-parse", "--short=12", "HEAD"]).unwrap_or_default();
     let stamp = command_output(Command::new("date").args(["-u", "+%Y%m%dT%H%M%SZ"]))?;
-    let out = base.join(&stamp);
+    let out = crate::run_dirs::fresh(&base, &stamp)?;
     let dir = out.join("server");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     // The Vanilla data pack is downloaded once and shared by all runs.
