@@ -2263,7 +2263,7 @@ dependencies = [
 
 [[package]]
 name = "soulshale-plugin"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "soulshale-abi",
  "soulshale-keys",

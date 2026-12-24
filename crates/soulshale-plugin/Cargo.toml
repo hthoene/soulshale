@@ -3,7 +3,7 @@ name = "soulshale-plugin"
 description = "Plugin SDK: a safe Rust API over the Soulshale plugin C ABI."
 # The version of the Rust API: a change that needs changes in plugins when they are rebuilt gets a
 # new major version. The plugin ABI has its own version and stays 1.x.
-version = "2.0.0"
+version = "2.0.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

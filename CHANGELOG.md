@@ -219,6 +219,17 @@ version shows its section.
   each time can remove its own with `removeModifier` before it adds it.
 - Java plugins can add attribute modifiers to a mob before it spawns (`World.spawn` with a function,
   `createEntity`), for example more health. Before, that failed (with the next Open Bukkit Layer).
+- **Plugins see the tags of the data packs as they are after `/reload`** (`registry_tags`,
+  `tag_entries`), already when `RESOURCES_RELOADED` fires. Before, they kept the tags of the server's
+  start until a restart.
+- **Suggestions of plugins with a namespace are shown.** `minecraft:stone` appears for the typed
+  `stone`; before, the server left it out. A plugin that chooses its suggestions itself can have all of
+  them shown (`show_all` in the Rust SDK, plugin ABI `soulshale.commands` 1.13). More in
+  [Suggestions](docs/plugins-commands.md#suggestions).
+- Plugins can turn and mirror block states (`BlockState::transformed`, `transform_states`). Before, the
+  call always answered `UNSUPPORTED`.
+- World generators can plan a tree on blocks that are in no world yet (`Feature::plan`) also with the
+  Rust SDK 2.0.0. Before, the server refused the call. The Rust SDK 2.0.1 also works with older servers.
 
 ### Fixes
 
@@ -237,7 +248,8 @@ version shows its section.
   TNT, falling sand, a destroyed minecart) are no longer lost.
 - Cushions next to another block on their south or east side fall when the block below them goes, also
   at negative coordinates, and they can be placed directly west or north of the zero line.
-
+- Explorer maps use the tags of the data packs after `/reload` to find their structure. Before, they
+  kept those of the server's start.
 - Animals no longer turn their head to the player that rides them, as in Vanilla.
 - One in twenty baby rabbits gets the colour of its biome, such as white in the snow or gold in the
   desert. Before, it always got a colour of the plains.

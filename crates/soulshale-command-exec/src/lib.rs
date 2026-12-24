@@ -476,10 +476,10 @@ fn run_line(env: &mut Env<'_>, line: engine::Line, source: CommandSource) {
     crate::scoreboard::flush(env.global);
 }
 
-/// Installs the structure search of exploration maps with the current registry tags.
+/// Installs the structure search of exploration maps.
 pub fn install_map_explorer(global: &Parts<'_>) {
     soulshale_game::map::install_explorer(Box::new(locate::MapExplorer {
-        tags: global.systems.game.tags(),
+        tags: global.systems.game.shared_tags(),
     }));
 }
 

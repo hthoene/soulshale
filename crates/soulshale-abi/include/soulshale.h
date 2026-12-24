@@ -8687,6 +8687,13 @@ struct SoulSuggestRequest {
      * replace the typed text; 0 = the argument's start. Other values are ignored.
      */
     uint32_t *start;
+    /**
+     * Since 1.13. The provider may set it to non-zero when it has chosen its suggestions
+     * itself: the client gets all of them. Else the server leaves out those the typed
+     * text does not match: it must be at the beginning of the suggestion or of its path
+     * (`stone` of `minecraft:stone`), or follow a `.`, `_` or `/` there.
+     */
+    uint32_t *show_all;
 };
 
 /**
@@ -14104,12 +14111,13 @@ struct SoulData {
      */
     SoulStatus (*registry_entry)(SoulPluginId plugin, SoulStr registry, SoulStr entry, SoulStrBuf *out);
     /**
-     * The tag names of a registry loaded from the data packs.
+     * The tag names of a registry in the data packs, after a reload
+     * (`RESOURCES_RELOADED`) those of the new ones.
      */
     SoulStatus (*registry_tags)(SoulPluginId plugin, SoulStr registry, const SoulListSink_Str *out);
     /**
-     * The entries of a tag of a registry (resolved); `status::NOT_FOUND` for an unknown
-     * registry or tag.
+     * The entries of a tag of a registry (resolved), after a reload those of the new data
+     * packs; `status::NOT_FOUND` for an unknown registry or tag.
      */
     SoulStatus (*tag_entries)(SoulPluginId plugin, SoulStr registry, SoulStr tag, const SoulListSink_Str *out);
     /**
@@ -14309,7 +14317,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 12
+#define SOUL_COMMANDS_MINOR 13
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -16105,10 +16113,12 @@ struct SoulWorlds {
      */
     SoulStatus (*play_sound)(SoulPluginId plugin, SoulWorldHandle world, const SoulSoundSpec *sound, const SoulBroadcast *to);
     /**
-     * Since 1.18. Plans a seeded feature on a generator's 3 by 3 chunk area, without
-     * touching the live world. `min` is the lowest block corner. `states` contains the
-     * numeric block states in generator order (X fastest, then Z, then Y). Returns
-     * each position once with its final state, or no blocks if placement failed.
+     * Since 1.18. Plans a feature with `feature_flag::SEEDED` on a generator's 3 by 3
+     * chunk area, without touching the live world (`feature_flag::CAPTURE` changes
+     * nothing here; servers up to 0.1.0-beta.39 require it). `min` is the lowest block
+     * corner. `states` contains the numeric block states in generator order (X fastest,
+     * then Z, then Y). Returns each position once with its final state, or no blocks if
+     * placement failed.
      * The feature's `origin` must lie in the middle chunk of the area; outside it, or for
      * an invalid area, the call answers `status::INVALID_ARGUMENT`. Beyond the area the
      * feature finds air and sets nothing. `status::NOT_FOUND` for another feature than

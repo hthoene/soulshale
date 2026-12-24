@@ -739,10 +739,12 @@ interface! {
         /// any thread (Bukkit's `World.playSound`), placed as `players.positions` publishes
         /// them.
         fn play_sound(plugin: PluginId, world: WorldHandle, sound: In<SoundSpec>, to: In<Broadcast>) [global];
-        /// Since 1.18. Plans a seeded feature on a generator's 3 by 3 chunk area, without
-        /// touching the live world. `min` is the lowest block corner. `states` contains the
-        /// numeric block states in generator order (X fastest, then Z, then Y). Returns
-        /// each position once with its final state, or no blocks if placement failed.
+        /// Since 1.18. Plans a feature with [`feature_flag::SEEDED`] on a generator's 3 by 3
+        /// chunk area, without touching the live world ([`feature_flag::CAPTURE`] changes
+        /// nothing here; servers up to 0.1.0-beta.39 require it). `min` is the lowest block
+        /// corner. `states` contains the numeric block states in generator order (X fastest,
+        /// then Z, then Y). Returns each position once with its final state, or no blocks if
+        /// placement failed.
         /// The feature's `origin` must lie in the middle chunk of the area; outside it, or for
         /// an invalid area, the call answers [`status::INVALID_ARGUMENT`]. Beyond the area the
         /// feature finds air and sets nothing. [`status::NOT_FOUND`] for another feature than
