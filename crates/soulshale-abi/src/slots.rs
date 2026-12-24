@@ -222,6 +222,14 @@ decl! {
             /// compound containing id and absolute integer x, y, z inside that area.
             /// The final block must have the given block entity type.
             BLOCK_ENTITIES = 2,
+            /// Since 1.16. The generator can also make chunks that never enter its world, for
+            /// areas plugins open (`soulshale.worldgen`, `area_open`): its instance of the world
+            /// is called for them as for the world's own chunks, on more threads and for chunks
+            /// the world has. Without it, areas of its worlds are refused. A `run_step` or
+            /// populate call that fails for an area ends only the area. A failure of `biomes`,
+            /// `feature_factors` or a density function still ends the world's generation: what
+            /// they answer goes into tables the area and the world share.
+            AREAS = 4,
         }
         /// Since 1.8. The axes a density function's value depends on
         /// ([`DensityInstance::axes`]).
@@ -547,7 +555,7 @@ decl! {
 
 interface! {
     /// Providers of replaceable systems.
-    pub interface Slots = "soulshale.slots" (1, 15), export soulshale_slots {
+    pub interface Slots = "soulshale.slots" (1, 16), export soulshale_slots {
         /// Adds a chunk generator (`load` only); [`status::ERROR`] when the name or the slot is
         /// taken.
         fn generator(plugin: PluginId, spec: In<GeneratorSpec>) [host];

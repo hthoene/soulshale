@@ -7,6 +7,7 @@
 //! waiting for generation. The transformers are kept per thread for the dispatch running on
 //! it ([`ADDED`]).
 
+use soulshale_abi::chunks::ChunkData;
 #[allow(
     unused_imports,
     clippy::wildcard_imports,
@@ -73,6 +74,45 @@ impl WorldgenHost for HostCall<'_> {
                 "transformers are added by a STRUCTURE_GENERATE handler",
             )),
         })
+    }
+
+    fn area_open(&self, world: WorldHandle, spec: &AreaSpec) -> Result<u64> {
+        self.inner.areas.open(self.inner, self.plugin, world, spec)
+    }
+
+    fn area_generate(&self, area: u64, max_ms: u32) -> Result<AreaProgress> {
+        self.inner.areas.generate(self.plugin.abi_id, area, max_ms)
+    }
+
+    fn area_read(&self, area: u64, data: &mut ChunkData) -> Result<()> {
+        if data.flags != 0 {
+            return Err(Error::invalid("an area is read without flags"));
+        }
+        let area = self.inner.areas.finished(self.plugin.abi_id, area)?;
+        // SAFETY: `data` comes from the plugin's call.
+        unsafe { crate::api::chunks::read_batch(data, |read| area.read(read)) }
+    }
+
+    fn area_updates(
+        &self,
+        area: u64,
+        x: i32,
+        z: i32,
+        out: &mut dyn FnMut(&AreaUpdate),
+    ) -> Result<()> {
+        let area = self.inner.areas.finished(self.plugin.abi_id, area)?;
+        let updates = crate::areas::records(area.updates(x, z)?);
+        updates.iter().for_each(out);
+        Ok(())
+    }
+
+    fn area_entities(&self, area: u64, x: i32, z: i32) -> Result<Vec<u8>> {
+        let area = self.inner.areas.finished(self.plugin.abi_id, area)?;
+        area.entities(x, z)
+    }
+
+    fn area_release(&self, area: u64) -> Result<()> {
+        self.inner.areas.release(self.plugin.abi_id, area)
     }
 }
 

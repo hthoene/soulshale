@@ -313,6 +313,67 @@ world lie in its folder (`World::info`), which tells which regions exist.
 with changed blocks (autosave, `/save-all`, unloading): what a map or an index needs to bring
 up to date. Without a handler the world does not track them.
 
+### Generating chunks apart from a world
+
+`World::open_area` lets a plugin have chunks made by the generator of a world without the world:
+to restore terrain (`//regen`), to preview another seed, to compare a build with what was there.
+Nothing is loaded, stored, lit or ticked for it, and no event fires (`soulshale.worldgen` 1.1).
+
+```rust
+use soulshale_plugin::area::{AreaChunks, AreaOptions};
+
+// On a thread of the plugin. `buf` is a ChunkSections.
+let chunks = AreaChunks { x: 10, z: -4, width: 4, depth: 4 };
+let mut area = world.open_area(chunks, AreaOptions::new())?; // or .seed(42), .without_structures()
+while !area.generate(Duration::from_millis(50))?.finished() {
+    // Report progress, stop when nobody wants it any more.
+}
+for (x, z) in chunks.iter() {
+    area.read_chunk(x, z, -4..=19, ChunkRead::new().block_entities(), &mut buf)?;
+    world.write_chunk_queued(x, z, &mut buf, ChunkWrite::new().load())?;
+}
+```
+
+`generate` works on the calling thread for about the time it is given (at most a second), so an
+area belongs on a thread of the plugin or in `scheduler::run_async`. It ends between two steps and
+can take up to one step longer: mostly a few milliseconds, but the first call for another seed
+builds that seed's generator and the first search for strongholds is one step, each up to about a
+second. An area also generates the chunks around it that its structures and decorations need, so
+one area of 8×8 chunks costs much less than 64 of one chunk. Dropped, an area is freed.
+
+| Where | `Area::generate` |
+|---|---|
+| The plugin's own thread | works |
+| `scheduler::run_async`, a command, an event | works, but not when the world's generation calls plugins (a plugin's generator or a [populator](plugins-providers.md#chunk-generators)): `WrongOwner` |
+
+- **Limits:** 32 chunks on a side; per plugin 64 open areas with 2048 chunks together; on the whole
+  server 4096 chunks and 2 other seeds. Beyond them `open_area` answers `Limit`. At most half as many
+  `generate` calls work at once as the server has chunk workers; others wait within their time and
+  then return the progress unchanged, so keep calling.
+- **Errors:** `Unsupported` for a debug world, a plugin's generator that does not allow it
+  ([`.areas()`](plugins-providers.md#chunk-generators)) and any plugin's generator with another seed.
+  A step that fails ends its area, not the world: `generate` and the readers then answer `Other`.
+  When the world unloads, its areas end first and every call answers `NotFound`.
+- **What an area is not:** the same area always comes out the same, but not always block for block
+  as the world. Where decorations of neighbouring chunks meet, the order in which the world's chunks
+  were generated decides, and nothing records it. `STRUCTURE_GENERATE` does not fire: a structure
+  that a plugin cancelled or changed in the world is whole and unchanged in an area.
+- **Containers** hold their loot table, not items. Every write of them gives new loot, so restoring
+  terrain refills its chests. What a container held before the write is lost, and an undo that puts
+  it back doubles what players took meanwhile.
+- **Entities:** `area.entities(x, z)` gives those that belong to structures (villagers, shulkers, item
+  frames) as NBT with `id` and `Pos` and without a UUID. Spawn them once per write, after removing
+  the ones that are there. The animals a new chunk gets are not among them.
+- **Updates:** `area.updates(x, z)` lists what the world does when a new chunk becomes live. Tick
+  the `fluid_ticks` and `block_ticks` with `raw::blocks::tick_block` (`tick_kind::FLUID`,
+  `tick_kind::SCHEDULED`) once the blocks around are written, or springs stay still. `marks` are
+  fluids and blocks to be worked out from their neighbours: tick the fluids among them the same way.
+  For the blocks (some fences, walls and vines) there is no call yet that recomputes the shape of a
+  block itself.
+
+WebAssembly plugins can use all of this once their layer offers the functions; they have no threads
+of their own, so worlds whose generation calls plugins will stay out of reach for them.
+
 ## Entities
 
 `ctx.entity(uuid)` on the entity's owner: `location`, `kind`, `teleport`, `set_velocity`,

@@ -1035,7 +1035,7 @@ fn new_global(
     phases.lap("global");
     let frame = crate::frame::Frame::new(&global, operator);
     let services = crate::plugins::services(&frame, env.compute, config, dir, env.player_store);
-    global.plugin.plugins.set_server(Arc::new(services));
+    crate::plugins::connect(&global, services, env.compute);
     if let Some(packs) = packs {
         global
             .systems

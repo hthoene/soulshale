@@ -13,6 +13,10 @@
 //! default) and the background recompression (`performance.chunks.packet-recompression`) use
 //! it; the compressed bytes of every level go to stderr once.
 //!
+//! `area/16x16`: 16 × 16 chunks apart from the world, from the structure starts to the features on
+//! one thread, as a plugin generates them (`soulshale.worldgen`, `area_generate`); the most heap
+//! bytes its chunks held and those of the finished area go to stderr once.
+//!
 //! Needs the Vanilla data pack (`$SOULSHALE_CACHE`, default `<workspace>/target/vanilla-cache`,
 //! extracted from the pinned server jar on first use).
 
@@ -24,16 +28,17 @@ use microbench::{BatchSize, Bench, bench_group, bench_main};
 use serde_json::json;
 use soulshale_base::ChunkPos;
 use soulshale_chunk::facts;
-use soulshale_chunk::slots::{DensitySource, PluginDensity};
+use soulshale_chunk::slots::{Apart, ChunkGenerator, DensitySource, PluginDensity, WorldInfo};
 use soulshale_data::block::{BlockState, STATE_COUNT};
 use soulshale_datapack::LoadedPacks;
+use soulshale_world::area::ChunkArea;
 use soulshale_worldgen::density::{DensityCompiler, DensityParser, FnId, Program, SamplerContext};
 use soulshale_worldgen::settings::NoiseGeneratorSettings;
 use soulshale_worldgen::template::StructureTemplateManager;
 use soulshale_worldgen::volume::DensityVolume;
 use soulshale_worldgen::{
     DimensionSpec, NeighbourBiomes, ProtoChunk, ReferencedStarts, TerrainGenerator, TerrainJob,
-    TerrainSteps,
+    TerrainSteps, VanillaChunkGenerator,
 };
 
 fn packs() -> LoadedPacks {
@@ -310,5 +315,57 @@ fn packet_levels(c: &mut Bench) {
     group.finish();
 }
 
-bench_group!(benches, worldgen, packet_levels);
+/// An area of 16 × 16 chunks from chunk (`x`, 0) on, with the most heap bytes its chunks held.
+fn generate_area(live: &VanillaChunkGenerator, x: i32) -> (ChunkArea, usize) {
+    let apart = Apart {
+        seed: None,
+        structures: true,
+        plugin: "bench",
+    };
+    let detached = live.detached(&apart).unwrap();
+    let mut area = ChunkArea::new(detached, ChunkPos::new(x, 0), (16, 16));
+    let mut most = 0;
+    while !area.finished() {
+        area.advance().unwrap();
+        if area.progress().0.is_multiple_of(64) {
+            most = most.max(area.heap_bytes());
+        }
+    }
+    (area, most)
+}
+
+fn areas(c: &mut Bench) {
+    let mut group = c.benchmark_group("area");
+    let terrain = overworld(&packs());
+    let biomes = terrain.biomes();
+    let info = WorldInfo {
+        dimension: "minecraft:overworld".to_owned(),
+        dir: std::env::temp_dir(),
+        min_y: -64,
+        height: 384,
+        seed: 1,
+        has_sky_light: true,
+        default_biome: biomes.id_of("minecraft:plains").unwrap(),
+        biomes: biomes.all().iter().map(|b| b.name.clone()).collect(),
+        air: 0,
+    };
+    let live = VanillaChunkGenerator::new(terrain, info);
+    live.prepare();
+    live.shared().finish_search();
+    let (area, most) = generate_area(&live, 0);
+    let finished = area.heap_bytes();
+    eprintln!("area/16x16: at most {most} bytes, finished {finished} bytes");
+    drop(area);
+    // Areas 100 chunks apart share nothing; every iteration takes the next one.
+    let mut x = 0;
+    group.bench_function("16x16", |b| {
+        b.iter(|| {
+            x += 100;
+            generate_area(&live, x).1
+        });
+    });
+    group.finish();
+}
+
+bench_group!(benches, worldgen, areas, packet_levels);
 bench_main!(benches);

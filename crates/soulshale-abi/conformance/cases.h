@@ -413,6 +413,7 @@ static SoulStatus conf_cb_TransformEntityFn(void *user, SoulStr data, const Soul
 static void conf_push_Aabb(void *state, const SoulAabb *item) { conf_pushed(state, item); }
 static void conf_push_AdvancementInfo(void *state, const SoulAdvancementInfo *item) { conf_pushed(state, item); }
 static void conf_push_ApiInfo(void *state, const SoulApiInfo *item) { conf_pushed(state, item); }
+static void conf_push_AreaUpdate(void *state, const SoulAreaUpdate *item) { conf_pushed(state, item); }
 static void conf_push_AttributeModifier(void *state, const SoulAttributeModifier *item) { conf_pushed(state, item); }
 static void conf_push_BedrockPlayer(void *state, const SoulBedrockPlayer *item) { conf_pushed(state, item); }
 static void conf_push_BossBarInfo(void *state, const SoulBossBarInfo *item) { conf_pushed(state, item); }
@@ -459,6 +460,7 @@ static void conf_fill_ActionSpec(ConfCall *c, SoulActionSpec *r);
 static void conf_fill_AnimationSpec(ConfCall *c, SoulAnimationSpec *r);
 static void conf_fill_AnvilState(ConfCall *c, SoulAnvilState *r);
 static void conf_fill_ApiSpec(ConfCall *c, SoulApiSpec *r);
+static void conf_fill_AreaSpec(ConfCall *c, SoulAreaSpec *r);
 static void conf_fill_AttributeModifier(ConfCall *c, SoulAttributeModifier *r);
 static void conf_fill_AudioCategorySpec(ConfCall *c, SoulAudioCategorySpec *r);
 static void conf_fill_AudioChannelSpec(ConfCall *c, SoulAudioChannelSpec *r);
@@ -609,6 +611,16 @@ static void conf_fill_ApiSpec(ConfCall *c, SoulApiSpec *r) {
     r->run = conf_cb_FunctionFn;
     r->drop = conf_drop;
     r->user = conf_user(c);
+}
+static void conf_fill_AreaSpec(ConfCall *c, SoulAreaSpec *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->x = (int32_t)conf_int(c, sizeof(int32_t));
+    r->z = (int32_t)conf_int(c, sizeof(int32_t));
+    r->width = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    r->depth = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    r->flags = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    r->seed = (int64_t)conf_int(c, sizeof(int64_t));
 }
 static void conf_fill_AttributeModifier(ConfCall *c, SoulAttributeModifier *r) {
     memset(r, 0, sizeof *r);
@@ -7363,6 +7375,75 @@ static SoulStatus conf_call_Worldgen_transform(ConfCall *c, const void *table) {
     return conf_done(c, t->transform(c->plugin, a1));
 }
 
+static SoulStatus conf_call_Worldgen_area_open(ConfCall *c, const void *table) {
+    const SoulWorldgen *t = (const SoulWorldgen *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    const SoulAreaSpec *a2;
+    { SoulAreaSpec *p3 = (SoulAreaSpec *)conf_alloc(c, sizeof *p3);
+    conf_fill_AreaSpec(c, &(*p3));
+    a2 = p3; }
+    struct { uint64_t v; uint8_t canary[CONF_CANARY]; } o;
+    uint64_t *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->area_open(c->plugin, a1, a2, out));
+}
+
+static SoulStatus conf_call_Worldgen_area_generate(ConfCall *c, const void *table) {
+    const SoulWorldgen *t = (const SoulWorldgen *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    uint32_t a2;
+    a2 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    struct { SoulAreaProgress v; uint8_t canary[CONF_CANARY]; } o;
+    SoulAreaProgress *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_SIZED);
+    return conf_done(c, t->area_generate(c->plugin, a1, a2, out));
+}
+
+static SoulStatus conf_call_Worldgen_area_read(ConfCall *c, const void *table) {
+    const SoulWorldgen *t = (const SoulWorldgen *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    SoulChunkData *a2;
+    { SoulChunkData *p3 = (SoulChunkData *)conf_alloc(c, sizeof *p3);
+    conf_fill_ChunkData(c, &(*p3));
+    a2 = p3; }
+    return conf_done(c, t->area_read(c->plugin, a1, a2));
+}
+
+static SoulStatus conf_call_Worldgen_area_updates(ConfCall *c, const void *table) {
+    const SoulWorldgen *t = (const SoulWorldgen *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    int32_t a2;
+    a2 = (int32_t)conf_int(c, sizeof(int32_t));
+    int32_t a3;
+    a3 = (int32_t)conf_int(c, sizeof(int32_t));
+    SoulListSink_AreaUpdate sink = {(uint32_t)sizeof sink, c, conf_push_AreaUpdate};
+    const SoulListSink_AreaUpdate *out = &sink;
+    return conf_done(c, t->area_updates(c->plugin, a1, a2, a3, out));
+}
+
+static SoulStatus conf_call_Worldgen_area_entities(ConfCall *c, const void *table) {
+    const SoulWorldgen *t = (const SoulWorldgen *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    int32_t a2;
+    a2 = (int32_t)conf_int(c, sizeof(int32_t));
+    int32_t a3;
+    a3 = (int32_t)conf_int(c, sizeof(int32_t));
+    const SoulByteSink *out = conf_bytesink(c);
+    return conf_done(c, t->area_entities(c->plugin, a1, a2, a3, out));
+}
+
+static SoulStatus conf_call_Worldgen_area_release(ConfCall *c, const void *table) {
+    const SoulWorldgen *t = (const SoulWorldgen *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    return conf_done(c, t->area_release(c->plugin, a1));
+}
+
 static SoulStatus conf_call_Client_bar_create(ConfCall *c, const void *table) {
     const SoulClient *t = (const SoulClient *)table;
     const SoulBarSpec *a1;
@@ -8740,7 +8821,7 @@ static const ConfInterface conf_interfaces[CONF_INTERFACES] = {
     {"soulshale.interop", SOUL_INTEROP_MAJOR, SOUL_INTEROP_MINOR, sizeof(SoulInterop), CONF_TIER_COMMON},
 };
 
-#define CONF_FUNCTIONS 676
+#define CONF_FUNCTIONS 682
 static const ConfFunction conf_functions[CONF_FUNCTIONS] = {
     {0, "data_dir", offsetof(SoulLifecycle, data_dir), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_OUT, conf_call_Lifecycle_data_dir},
     {0, "plugins", offsetof(SoulLifecycle, plugins), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_LIST_OUT, conf_call_Lifecycle_plugins},
@@ -9293,6 +9374,12 @@ static const ConfFunction conf_functions[CONF_FUNCTIONS] = {
     {26, "holders", offsetof(SoulMaps, holders), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Maps_holders},
     {26, "set_plugin_drawn", offsetof(SoulMaps, set_plugin_drawn), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Maps_set_plugin_drawn},
     {27, "transform", offsetof(SoulWorldgen, transform), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Worldgen_transform},
+    {27, "area_open", offsetof(SoulWorldgen, area_open), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_WORLD_IN, conf_call_Worldgen_area_open},
+    {27, "area_generate", offsetof(SoulWorldgen, area_generate), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Worldgen_area_generate},
+    {27, "area_read", offsetof(SoulWorldgen, area_read), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Worldgen_area_read},
+    {27, "area_updates", offsetof(SoulWorldgen, area_updates), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_LIST_OUT, conf_call_Worldgen_area_updates},
+    {27, "area_entities", offsetof(SoulWorldgen, area_entities), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_BYTES_OUT, conf_call_Worldgen_area_entities},
+    {27, "area_release", offsetof(SoulWorldgen, area_release), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Worldgen_area_release},
     {28, "bar_create", offsetof(SoulClient, bar_create), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Client_bar_create},
     {28, "bar_set", offsetof(SoulClient, bar_set), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Client_bar_set},
     {28, "bar_show", offsetof(SoulClient, bar_show), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Client_bar_show},

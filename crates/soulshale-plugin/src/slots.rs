@@ -437,6 +437,21 @@ impl<'a> Generator<'a> {
         self
     }
 
+    /// Lets plugins generate chunks of its worlds apart from them ([`crate::area`]).
+    ///
+    /// Its instances are then also called for chunks that never enter the world, on threads of
+    /// other plugins, and again for chunks the world has. So what it makes must depend on
+    /// nothing but the seed and the position, and it must not count, note or announce the
+    /// chunks it is called for. A failure in [`ChunkGenerator::step`] or
+    /// [`ChunkGenerator::populate`] ends that area, not the world; one in the functions the
+    /// built-in parts ask ([`ChunkGenerator::biomes_at`], [`ChunkGenerator::densities`],
+    /// [`ChunkGenerator::feature_factors`]) stops the world as always, since both use
+    /// their answers.
+    pub fn areas(mut self) -> Self {
+        self.flags |= generator_flag::AREAS;
+        self
+    }
+
     /// Registers it (`load` only); `create` makes one instance per world.
     pub fn register(
         self,

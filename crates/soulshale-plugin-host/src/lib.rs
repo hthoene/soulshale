@@ -19,6 +19,7 @@
 //! and a contained panic disables the plugin, except in an event handler: that cancels the event.
 
 pub mod api;
+pub mod areas;
 mod audio;
 mod blocks;
 mod children;
@@ -86,7 +87,7 @@ pub use events::{
     check_resource_pack,
 };
 pub use generator::{
-    GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, Marks,
+    ForArea, GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, Marks,
     MissingGeneratorGuard, PluginPopulator,
 };
 pub use global_worlds::GlobalWorlds;
@@ -555,6 +556,8 @@ pub(crate) struct Inner {
         CheckedMutex<Vec<(String, u32, Shared<abi::slots::GeneratorSpec>)>>,
     /// Density function types (`density_function`): `<plugin>:<name>`, plugin, spec.
     pub(crate) density_functions: CheckedMutex<Vec<density::DensityType>>,
+    /// Chunks generated apart from their worlds (`soulshale.worldgen`, `area_*`).
+    pub(crate) areas: areas::Areas,
     /// Generators that failed while their worlds are loaded (#714).
     pub(crate) generator_failures: CheckedMutex<Vec<generator::GeneratorFailure>>,
     /// Chunk populators in registration order.
@@ -741,6 +744,7 @@ impl PluginHost {
             generator: CheckedMutex::new("host.generator", None),
             named_generators: CheckedMutex::new("host.named_generators", Vec::new()),
             density_functions: CheckedMutex::new("host.density_functions", Vec::new()),
+            areas: areas::Areas::default(),
             generator_failures: CheckedMutex::new("host.generator_failures", Vec::new()),
             populators: CheckedMutex::new("host.populators", Vec::new()),
             player_data: CheckedMutex::new("host.player_data", None),
@@ -1167,6 +1171,7 @@ impl PluginHost {
             plugin.enabled.store(false, Ordering::Release);
             hang_report::remove_plugin(plugin.abi_id);
             api::chunks::drop_captures(plugin.abi_id);
+            self.inner.areas.drop_plugin(plugin.abi_id);
         }
         self.inner.tasks.report_slow(true);
         self.inner.clear_later_calls();

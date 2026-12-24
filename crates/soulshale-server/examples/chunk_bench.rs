@@ -5,7 +5,7 @@
 //! ```text
 //! cargo run --profile release-fast -p soulshale-server --example chunk_bench -- \
 //!     --radius 16 --threads 4 [--tick-ms 50] [--pump] [--inline] [--vanilla-order] [--seed N] [--dir /tmp/bench] \\
-//!     [--group N] [--hash] [--load] [--anti-xray] [--cold] [--fly N]
+//!     [--group N] [--hash] [--load] [--anti-xray] [--cold] [--fly N] [--areas N]
 //! ```
 //!
 //! `--tick-ms` is the world tick interval: the runtime applies results and starts jobs once per
@@ -23,6 +23,9 @@
 //! deterministic job order, for instruction counts (callgrind) that compare between builds.
 //! `--group N` uses pregeneration tickets with groups of side N (1 for individual jobs).
 //! `--hash` hashes the encoded chunks inside the outer ring.
+//! `--areas N` generates areas of 16×16 chunks far away, apart from the world, on N threads of
+//! their own meanwhile, as plugins do (`soulshale.worldgen`, `area_generate`), and reports how
+//! many chunks they made.
 //! Output is one JSON object per phase on stdout.
 #![allow(
     clippy::cast_possible_truncation,
@@ -32,17 +35,19 @@
 )]
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::ChunkLight;
 use soulshale_chunk::slots::{
-    ChunkCodec, ChunkGenerator, ChunkStatus, CustomBiomes, Decoded, FeatureSteps, LightEngine,
-    Neighbours, ProtoChunk, RecordMeta, StructureHook, TerrainHook, TerrainSteps, WorldInfo,
+    Apart, ChunkCodec, ChunkGenerator, ChunkStatus, CustomBiomes, Decoded, FeatureSteps,
+    LightEngine, Neighbours, ProtoChunk, RecordMeta, StructureHook, TerrainHook, TerrainSteps,
+    WorldInfo,
 };
 use soulshale_server::{Compute, ComputePool};
+use soulshale_world::area::ChunkArea;
 use soulshale_world::chunks::{ChunkSettings, ChunkSlots, Chunks, Executor, FULL_LEVEL};
 use soulshale_worldgen::{DimensionSpec, TerrainGenerator, VanillaChunkGenerator};
 
@@ -154,6 +159,14 @@ impl ChunkGenerator for TimedGenerator {
 
     fn plugins_write_blocks(&self) -> bool {
         self.0.plugins_write_blocks()
+    }
+
+    fn calls_plugins(&self) -> bool {
+        self.0.calls_plugins()
+    }
+
+    fn detached(&self, apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
+        self.0.detached(apart)
     }
 
     fn failed(&self) -> bool {
@@ -329,6 +342,8 @@ struct Args {
     load: bool,
     max_jobs: usize,
     pump: bool,
+    /// Threads generating areas meanwhile.
+    areas: i32,
     inline: bool,
     vanilla_order: bool,
     anti_xray: bool,
@@ -347,6 +362,7 @@ fn args() -> Args {
         dir: std::env::temp_dir().join("soulshale-chunk-bench"),
         load: false,
         pump: false,
+        areas: 0,
         inline: false,
         vanilla_order: false,
         anti_xray: false,
@@ -368,6 +384,7 @@ fn args() -> Args {
             "--max-jobs" => a.max_jobs = value().parse().expect("max jobs"),
             "--load" => a.load = true,
             "--pump" => a.pump = true,
+            "--areas" => a.areas = value().parse().expect("--areas"),
             "--inline" => a.inline = true,
             "--vanilla-order" => a.vanilla_order = true,
             "--anti-xray" => a.anti_xray = true,
@@ -409,6 +426,32 @@ fn cpu_ms() -> f64 {
         }
     }
     total as f64 / 1e6
+}
+
+/// Generates areas of `generator` far from the world's chunks, others per thread `n`, until
+/// `done`; the chunks of those that were finished, and of the last one its share.
+fn areas(generator: &dyn ChunkGenerator, n: i32, done: &AtomicBool) -> usize {
+    const SIDE: u32 = 16;
+    let apart = Apart {
+        seed: None,
+        structures: true,
+        plugin: "bench",
+    };
+    let mut made = 0;
+    for x in (10_000..).step_by(100) {
+        let detached = generator.detached(&apart).expect("runs apart");
+        let min = ChunkPos::new(x, 100 * n);
+        let mut area = ChunkArea::new(detached, min, (SIDE, SIDE));
+        while !area.finished() {
+            if done.load(Ordering::Relaxed) {
+                let (steps, all) = area.progress();
+                return made + (SIDE * SIDE * steps / all) as usize;
+            }
+            area.advance().expect("generates");
+        }
+        made += (SIDE * SIDE) as usize;
+    }
+    made
 }
 
 /// Ticks the runtime until every chunk within `radius` is full; returns the time to the first
@@ -647,7 +690,23 @@ fn main() {
     }
     let wake = a.pump.then_some(&wake_rx);
     let cpu = cpu_ms();
-    let times = run(&mut chunks, a.radius, a.group != 0, a.tick, wake);
+    let done = AtomicBool::new(false);
+    let times = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..a.areas)
+            .map(|n| (n, &generator, &done))
+            .map(|(n, generator, done)| scope.spawn(move || areas(&**generator, n, done)))
+            .collect();
+        let times = run(&mut chunks, a.radius, a.group != 0, a.tick, wake);
+        done.store(true, Ordering::Relaxed);
+        let made: usize = workers.into_iter().map(|w| w.join().expect("areas")).sum();
+        if a.areas > 0 {
+            println!(
+                "{{\"phase\":\"areas\",\"threads\":{},\"chunks\":{made}}}",
+                a.areas
+            );
+        }
+        times
+    });
     report("generate", &a, &chunks, &timings, times, cpu_ms() - cpu);
     if a.hash {
         chunks.finish_updates();

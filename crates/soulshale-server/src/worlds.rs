@@ -464,6 +464,11 @@ impl WorldFactory {
         generator.set_structure_hook(Arc::new(crate::plugins::structure_hook::Hook(
             global.plugin.plugins.structure_hook(u32::from(id.0)),
         )));
+        let everything = Arc::downgrade(global);
+        let empty = move || (everything.upgrade()).is_none_or(|g| g.roster.players.count() == 0);
+        let areas = crate::plugins::areas::WorldAreas::new(Arc::clone(&generator), seed, empty);
+        let plugins = &global.plugin.plugins;
+        plugins.set_area_source(u32::from(id.0), Arc::new(areas));
         let slots = ChunkSlots {
             store,
             codec,

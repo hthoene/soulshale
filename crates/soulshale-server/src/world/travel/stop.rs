@@ -14,7 +14,7 @@ impl ServerWorld {
     /// saved) before the world saves.
     pub(crate) fn stop(&mut self, global: &Global, frame: &std::sync::Arc<crate::frame::Frame>) {
         self.leave_all(global, frame);
-        self.level.chunks.stop_generator();
+        self.stop_generator(global);
         self.save(true, false, true);
         if let Some(j) = global.world.level.writer().journal()
             && self.in_transit()
@@ -27,10 +27,16 @@ impl ServerWorld {
     /// be half a tick, with its entities or players missing. With the journal every world and
     /// player keeps the last common save then.
     pub(crate) fn abandon(&mut self, global: &Global) {
-        self.level.chunks.stop_generator();
+        self.stop_generator(global);
         if let Some(j) = global.world.level.writer().journal() {
             j.abort();
         }
+    }
+
+    /// Stops the generator once the plugins' areas, which work with it, have ended.
+    fn stop_generator(&self, global: &Global) {
+        global.plugin.plugins.close_areas(u32::from(self.id().0));
+        self.level.chunks.stop_generator();
     }
 
     /// The first half of a saving stop (`PlayerList.removeAll`): the waiting entities are

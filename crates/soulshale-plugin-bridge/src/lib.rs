@@ -33,6 +33,7 @@ pub use frame::{GlobalTask, MobPorts, PluginFrame, PluginParts, PluginPorts, Plu
 
 mod advancements;
 mod ai;
+pub mod areas;
 mod bedrock;
 mod bedrock_forms;
 mod biomes_light;

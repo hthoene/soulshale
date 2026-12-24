@@ -627,6 +627,7 @@ mod structures {
 
 mod worldgen {
     use super::*;
+    use soulshale_abi::chunks::ChunkData;
     use soulshale_abi::worldgen::*;
 
     #[allow(unused_variables, reason = "interfaces without context functions")]

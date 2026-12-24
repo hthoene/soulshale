@@ -21,7 +21,7 @@ use crate::lockcheck::CheckedMutex;
 use crate::serial_lock::SerialLock;
 use crate::{Handover, Plugin, PluginHost, ServerHost, WorldTask, entry};
 
-const WORLD: WorldHandle = WorldHandle {
+pub(crate) const WORLD: WorldHandle = WorldHandle {
     index: 1,
     generation: 1,
 };
@@ -134,7 +134,7 @@ impl soulshale_handover::Lend for Views {
 /// A server whose owners lend the view of a step first, then the whole world when asked for
 /// it; it records each handover as (world index, whole asked).
 #[derive(Default)]
-struct Server {
+pub(crate) struct Server {
     asked: CheckedMutex<Vec<(u32, bool)>>,
     /// How long each handover takes, in microseconds.
     micros: AtomicU64,
@@ -304,7 +304,7 @@ impl api::StructuresGlobal for Server {}
 impl api::TrimGlobal for Server {}
 
 /// A host with one plugin (a child entry: nothing to load) and the test server.
-fn host() -> (PluginHost, Arc<Plugin>, Arc<Server>) {
+pub(crate) fn host() -> (PluginHost, Arc<Plugin>, Arc<Server>) {
     host_with(Server::default())
 }
 

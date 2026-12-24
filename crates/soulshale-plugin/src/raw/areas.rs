@@ -732,6 +732,7 @@ pub mod maps {
 pub mod worldgen {
     //! `soulshale.worldgen` ([`soulshale_abi::worldgen`]).
 
+    use soulshale_abi::chunks::ChunkData;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,

@@ -369,6 +369,9 @@ typedef struct SoulBedrockPlayer SoulBedrockPlayer;
 typedef struct SoulLootParams SoulLootParams;
 typedef struct SoulRaidInfo SoulRaidInfo;
 typedef struct SoulMapInfo SoulMapInfo;
+typedef struct SoulAreaSpec SoulAreaSpec;
+typedef struct SoulAreaProgress SoulAreaProgress;
+typedef struct SoulAreaUpdate SoulAreaUpdate;
 typedef struct SoulStructureTransformer SoulStructureTransformer;
 typedef struct SoulBarSpec SoulBarSpec;
 typedef struct SoulObjectiveSpec SoulObjectiveSpec;
@@ -643,6 +646,9 @@ typedef struct SoulListSink_AdvancementInfo { uint32_t size; void *state; void (
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_ApiInfo { uint32_t size; void *state; void (*push)(void *state, const SoulApiInfo *item); } SoulListSink_ApiInfo;
+
+/** Receives a list one element after another. */
+typedef struct SoulListSink_AreaUpdate { uint32_t size; void *state; void (*push)(void *state, const SoulAreaUpdate *item); } SoulListSink_AreaUpdate;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_AttributeModifier { uint32_t size; void *state; void (*push)(void *state, const SoulAttributeModifier *item); } SoulListSink_AttributeModifier;
@@ -12299,6 +12305,77 @@ struct SoulMapInfo {
 };
 
 /**
+ * Since 1.1. An area to open (`area_open`).
+ */
+struct SoulAreaSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The X of the lowest chunk.
+     */
+    int32_t x;
+    /**
+     * The Z of the lowest chunk.
+     */
+    int32_t z;
+    /**
+     * Chunks along X, 1 to `area_limits::MAX_SIDE`.
+     */
+    uint32_t width;
+    /**
+     * Chunks along Z, 1 to `area_limits::MAX_SIDE`.
+     */
+    uint32_t depth;
+    /**
+     * Bits of `area_flag`.
+     */
+    uint32_t flags;
+    /**
+     * The seed with `area_flag::SEED`, else ignored.
+     */
+    int64_t seed;
+};
+
+/**
+ * Since 1.1. How far an area is (`area_generate`).
+ */
+struct SoulAreaProgress {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The steps done, each of one chunk.
+     */
+    uint32_t done;
+    /**
+     * All steps, those of the chunks around the area included; the area is finished
+     * when as many are done.
+     */
+    uint32_t total;
+};
+
+/**
+ * Since 1.1. Something a chunk of an area leaves to the live world (`area_updates`).
+ */
+struct SoulAreaUpdate {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * One of `area_update`.
+     */
+    uint32_t kind;
+    /**
+     * The block.
+     */
+    SoulBlockPos pos;
+};
+
+/**
  * Transformers of one structure part (`Worldgen`'s `transform`).
  */
 struct SoulStructureTransformer {
@@ -17043,7 +17120,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 15
+#define SOUL_SLOTS_MINOR 16
 struct SoulSlots {
     uint32_t size;
     uint16_t major;
@@ -17320,12 +17397,19 @@ struct SoulMaps {
 };
 
 /**
- * Callbacks into a plugin while chunks generate.
+ * Callbacks into a plugin while chunks generate, and chunks generated apart from a world.
+ *
+ * An area (since 1.1) is a rectangle of chunks the generator of a world makes for a plugin
+ * without the world: nothing is loaded, stored, lit or ticked, and no event fires. Open it,
+ * call `area_generate` until it is finished, read it, release it. The `area_` functions are
+ * thread-safe; every handle belongs to the plugin that opened it, for any other it is
+ * unknown. It ends with `area_release`, with the plugin, and with its world: when the world
+ * is unloaded, its areas are gone before its generator is.
  */
 /* Tier: common. */
 #define SOUL_WORLDGEN_NAME "soulshale.worldgen"
 #define SOUL_WORLDGEN_MAJOR 1
-#define SOUL_WORLDGEN_MINOR 0
+#define SOUL_WORLDGEN_MINOR 1
 struct SoulWorldgen {
     uint32_t size;
     uint16_t major;
@@ -17337,6 +17421,69 @@ struct SoulWorldgen {
      * unless the event ends cancelled; `drop` is called either way.
      */
     SoulStatus (*transform)(SoulPluginId plugin, const SoulStructureTransformer *spec);
+    /**
+     * Since 1.1. Opens an area for the generator of `world` and writes its handle; cheap,
+     * generates nothing yet. `status::INVALID_ARGUMENT` for a side of 0, an unknown flag
+     * or chunks outside the world's coordinate limits, `status::LIMIT` beyond one of
+     * `area_limits`, `status::NOT_FOUND` for an unknown world. `status::UNSUPPORTED`
+     * when the generator cannot run apart from its world: a debug world's, a plugin's
+     * without `crate::slots::generator_flag::AREAS`, and a plugin's with another seed.
+     */
+    /* Tier: extension. */
+    SoulStatus (*area_open)(SoulPluginId plugin, SoulWorldHandle world, const SoulAreaSpec *spec, uint64_t *out);
+    /**
+     * Since 1.1. Generates the area on the calling thread, up to and including the
+     * features, for about `max_ms` milliseconds (1 to `area_limits::MAX_MILLIS`, else
+     * `status::INVALID_ARGUMENT`), and writes how far it is. Call it again until it is
+     * finished, on a thread of the plugin or in a background task: in a tick it costs the
+     * tick its time.
+     *
+     * It ends between two steps, so it takes up to one step longer: mostly a few
+     * milliseconds, but the first call for another seed builds that seed's generator and
+     * the first search for strongholds is one step (each up to about a second). When as
+     * many calls work as may (`area_limits`), it waits for a place within `max_ms`; its
+     * progress is then unchanged if none got free.
+     *
+     * `status::WRONG_PHASE` while another thread works on the area.
+     * `status::WRONG_OWNER` in a plugin callback, background tasks included, when the
+     * world's generation calls plugins (a plugin's generator, chunk populators): use a
+     * thread of the plugin's own there. `status::ERROR` once a step failed: the area has
+     * lost its chunks and can only be released. `status::NOT_FOUND` also when the area
+     * was released or its world unloaded meanwhile.
+     */
+    /* Tier: extension. */
+    SoulStatus (*area_generate)(SoulPluginId plugin, uint64_t area, uint32_t max_ms, SoulAreaProgress *out);
+    /**
+     * Since 1.1. Reads sections of a chunk of a finished area as `chunks.read` reads a
+     * loaded one; `data.flags` is 0. The chunk has no light, and its block entities are
+     * those a new chunk has (containers carry a loot table, not items).
+     * `status::WRONG_PHASE` before the area is finished, `status::INVALID_ARGUMENT`
+     * for a chunk or section outside it.
+     */
+    /* Tier: extension. */
+    SoulStatus (*area_read)(SoulPluginId plugin, uint64_t area, SoulChunkData *data);
+    /**
+     * Since 1.1. Lists what the chunk (`x`, `z`) of a finished area leaves to the live
+     * world: the blocks Vanilla updates and the ticks it runs when the chunk becomes live.
+     * Without them a spring does not flow and some fences do not connect. Fails as
+     * `area_read`.
+     */
+    /* Tier: extension. */
+    SoulStatus (*area_updates)(SoulPluginId plugin, uint64_t area, int32_t x, int32_t z, const SoulListSink_AreaUpdate *out);
+    /**
+     * Since 1.1. The entities generation put into the chunk (`x`, `z`) of a finished area
+     * (villagers, shulkers, item frames), as binary NBT: a compound with the list
+     * `entities`, each with its `id` and `Pos` and without a `UUID`. Not the animals a new
+     * chunk of the world gets, which are spawned after the features. Fails as `area_read`.
+     */
+    /* Tier: extension. */
+    SoulStatus (*area_entities)(SoulPluginId plugin, uint64_t area, int32_t x, int32_t z, const SoulByteSink *out);
+    /**
+     * Since 1.1. Frees an area; an `area_generate` that runs for it ends after its step
+     * with `status::NOT_FOUND`. `status::NOT_FOUND` for an unknown handle.
+     */
+    /* Tier: extension. */
+    SoulStatus (*area_release)(SoulPluginId plugin, uint64_t area);
 };
 
 /**
@@ -20420,6 +20567,7 @@ struct SoulInterop {
  */
 #define SOUL_GENERATOR_FLAG_REPLACE 1u
 #define SOUL_GENERATOR_FLAG_BLOCK_ENTITIES 2u
+#define SOUL_GENERATOR_FLAG_AREAS 4u
 
 /**
  * Since 1.8. The axes a density function's value depends on
@@ -20487,6 +20635,32 @@ struct SoulInterop {
  */
 #define SOUL_MAP_LIMITS_COLORS 16384u
 #define SOUL_MAP_LIMITS_MAX_SCALE 4u
+
+/**
+ * Since 1.1. Bits of `AreaSpec::flags`.
+ */
+#define SOUL_AREA_FLAG_SEED 1u
+#define SOUL_AREA_FLAG_NO_STRUCTURES 2u
+
+/**
+ * Since 1.1. The limits of areas; beyond one, `area_open` answers
+ * `crate::status::LIMIT`. How many of the server's `area_generate` calls work at the
+ * same time is limited too: at most half as many as it has chunk workers, at least one.
+ */
+#define SOUL_AREA_LIMITS_MAX_SIDE 32u
+#define SOUL_AREA_LIMITS_MAX_OPEN 64u
+#define SOUL_AREA_LIMITS_MAX_CHUNKS 2048u
+#define SOUL_AREA_LIMITS_MAX_SERVER_CHUNKS 4096u
+#define SOUL_AREA_LIMITS_MAX_SERVER_SEEDS 2u
+#define SOUL_AREA_LIMITS_MAX_MILLIS 1000u
+
+/**
+ * Since 1.1. What a finished chunk of an area leaves to the live world
+ * (`AreaUpdate::kind`).
+ */
+#define SOUL_AREA_UPDATE_MARK 0u
+#define SOUL_AREA_UPDATE_BLOCK_TICK 1u
+#define SOUL_AREA_UPDATE_FLUID_TICK 2u
 
 /**
  * Animations of an entity (`AnimationSpec::kind`).

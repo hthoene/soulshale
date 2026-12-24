@@ -53,11 +53,13 @@ mod memo;
 mod neighbours;
 pub mod regions;
 mod retrogen;
+mod scratch;
 pub use column::NoiseColumn;
 pub use flat::FlatSettings;
 use flat::FlatTerrain;
 pub use memo::{TerrainMemo, memo_key};
 pub use neighbours::NeighbourBiomes;
+use scratch::TerrainScratch;
 
 /// A generation step of Vanilla's chunk pyramid that this crate implements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -547,6 +549,11 @@ impl TerrainGenerator {
         &self.templates
     }
 
+    /// The dense blocks of its chunks between the terrain stage and full.
+    pub fn dense_pool(&self) -> &Arc<DensePool> {
+        &self.dense_pool
+    }
+
     /// Lets at most `limit` chunks be dense at once ([`DENSE_CHUNKS`]; a lower
     /// `SOULSHALE_DENSE_CHUNKS` stays). Before the first chunk generates.
     pub fn limit_dense_chunks(&mut self, limit: usize) {
@@ -977,6 +984,11 @@ impl TerrainGenerator {
     /// context is reused across the batch; it is reset per chunk, as Vanilla creates a fresh
     /// `NoiseChunk` per chunk.
     pub fn generate_terrain(&self, batch: &mut [TerrainJob]) {
+        self.generate_terrain_in(&self.dense_pool, batch);
+    }
+
+    /// [`Self::generate_terrain`] with the dense blocks in `pool` instead of the generator's own.
+    pub fn generate_terrain_in(&self, pool: &Arc<DensePool>, batch: &mut [TerrainJob]) {
         if let Some(flat) = &self.flat {
             for job in batch {
                 self.upscale_biomes(&mut job.chunk, &job.neighbours);
@@ -996,7 +1008,8 @@ impl TerrainGenerator {
             scratch.ctx.reset();
             self.bind_beardifier(&mut scratch.ctx, job.chunk.pos(), &job.structures);
             scratch.bind_blender(job.blender.clone());
-            self.build_terrain(&mut job.chunk, &job.neighbours, &mut scratch, None, None);
+            let parts = (None, None);
+            self.build_terrain(&mut job.chunk, &job.neighbours, &mut scratch, parts, pool);
             if let Some(alone) = check {
                 self.verify_terrain(job, alone);
             }
@@ -1012,6 +1025,18 @@ impl TerrainGenerator {
     /// their own steps between the built-in ones.
     pub fn generate_terrain_steps(
         &self,
+        batch: &mut [TerrainJob],
+        steps: TerrainSteps,
+        hook: TerrainHook<'_>,
+    ) {
+        self.generate_terrain_steps_in(&self.dense_pool, batch, steps, hook);
+    }
+
+    /// [`Self::generate_terrain_steps`] with the dense blocks in `pool`, as
+    /// [`Self::generate_terrain_in`].
+    pub fn generate_terrain_steps_in(
+        &self,
+        pool: &Arc<DensePool>,
         batch: &mut [TerrainJob],
         steps: TerrainSteps,
         hook: TerrainHook<'_>,
@@ -1043,8 +1068,8 @@ impl TerrainGenerator {
                 &mut job.chunk,
                 &job.neighbours,
                 &mut scratch,
-                None,
-                Some((steps, &mut *hook)),
+                (None, Some((steps, &mut *hook))),
+                pool,
             );
         }
         scratch.ctx.share_corners(None);
@@ -1060,7 +1085,8 @@ impl TerrainGenerator {
         let mut scratch = TerrainScratch::default();
         self.bind_beardifier(&mut scratch.ctx, alone.pos(), &job.structures);
         scratch.bind_blender(job.blender.clone());
-        self.build_terrain(&mut alone, &job.neighbours, &mut scratch, None, None);
+        let (parts, pool) = ((None, None), &self.dense_pool);
+        self.build_terrain(&mut alone, &job.neighbours, &mut scratch, parts, pool);
         let pos = alone.pos();
         let (x0, z0) = (pos.x << 4, pos.z << 4);
         let mut differ = 0_u32;
@@ -1115,21 +1141,25 @@ impl TerrainGenerator {
             &mut job.chunk,
             &job.neighbours,
             &mut scratch,
-            Some(&mut observe),
-            None,
+            (Some(&mut observe), None),
+            &self.dense_pool,
         );
     }
 
     /// `buildTerrain` for one chunk with a fresh caching context (`scratch.ctx`, reset);
     /// `observe` sees the chunk after each step. The blocks are built in the chunk's dense
-    /// buffer. With `hook`, only its steps run and it may change the chunk after each step.
+    /// buffer, then in `pool`. With `hook`, only its steps run and it may change the chunk after
+    /// each step.
     fn build_terrain(
         &self,
         chunk: &mut ProtoChunk,
         neighbours: &NeighbourBiomes,
         scratch: &mut TerrainScratch,
-        mut observe: Option<Observer<'_>>,
-        mut hook: Option<(TerrainSteps, TerrainHook<'_>)>,
+        (mut observe, mut hook): (
+            Option<Observer<'_>>,
+            Option<(TerrainSteps, TerrainHook<'_>)>,
+        ),
+        pool: &Arc<DensePool>,
     ) {
         let steps = hook.as_ref().map_or(TerrainSteps::ALL, |(steps, _)| *steps);
         // `upscale_biomes`, keeping the chunk's zoom for its biomes per block.
@@ -1251,7 +1281,7 @@ impl TerrainGenerator {
         chunk.finish_terrain();
         observe(TerrainStep::Carvers, chunk, dense);
         // The blocks stay dense until the chunk is full, if the pool has room.
-        chunk.end_terrain(dense, &self.dense_pool);
+        chunk.end_terrain(dense, pool);
     }
 
     /// `doFill`: the final density over the chunk volume, turned into blocks by the aquifer.
@@ -1443,50 +1473,5 @@ impl TerrainGenerator {
             mask.retain(|x, y, z| filter.test(x, y, z));
         }
         (!mask.is_empty()).then_some(mask)
-    }
-}
-
-/// The reused buffers of one terrain job.
-#[derive(Debug)]
-struct TerrainScratch {
-    /// The caching sampler context, reset per chunk (Vanilla's fresh `NoiseChunk`).
-    ctx: SamplerContext,
-    /// The context the density bounds are computed in.
-    bounds: SamplerContext,
-    /// The dense block buffer of the chunk being built ([`ProtoChunk::begin_dense`]).
-    dense: Vec<u16>,
-    /// The final density of the chunk volume.
-    density: Vec<f32>,
-    /// The states of one column.
-    states: Vec<BlockState>,
-    /// The blender bound to `ctx`.
-    blender: Option<Arc<crate::blending::Blender>>,
-    /// The biome zoom of the chunk being built.
-    zoom: soulshale_chunk::biome_zoom::ChunkBiomeZoom,
-}
-
-impl TerrainScratch {
-    /// Binds the chunk's blender (`None`: Vanilla's empty one).
-    fn bind_blender(&mut self, blender: Option<Arc<crate::blending::Blender>>) {
-        self.ctx.set_blender(
-            blender
-                .clone()
-                .map(|b| b as Arc<dyn crate::density::BlendSampler>),
-        );
-        self.blender = blender;
-    }
-}
-
-impl Default for TerrainScratch {
-    fn default() -> Self {
-        Self {
-            ctx: SamplerContext::new(true),
-            bounds: SamplerContext::new(true),
-            dense: Vec::new(),
-            density: Vec::new(),
-            states: Vec::new(),
-            blender: None,
-            zoom: soulshale_chunk::biome_zoom::ChunkBiomeZoom::default(),
-        }
     }
 }

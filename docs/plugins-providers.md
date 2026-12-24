@@ -39,6 +39,14 @@ answers through default methods; each is made only when chosen:
   generator knows of. The server searches that chunk first, then the chunks around it, for a
   column a player can spawn on. Without it, or when `spawn` returns `None`, the search starts
   at chunk 0, 0.
+- `.areas()`: plugins may generate chunks of its worlds
+  [apart from them](plugins-worlds.md#generating-chunks-apart-from-a-world). The world's instance is
+  then also called for chunks that never enter the world, on threads of other plugins, and again for
+  chunks the world has. So what it makes may depend only on the seed and the position, and it must
+  not count, note or announce the chunks it is called for. An error in `step` or `populate` for such
+  a chunk ends that area and the world goes on. One in `biomes_at`, `feature_factors` or a density
+  function still stops the world, because its answers go into tables the area and the world share.
+  Without `.areas()` such requests are refused (`soulshale.slots` 1.16).
 
 In the populate step, `GenChunkView::structures()` lists the boxes (lowest and highest block) of
 the structure pieces that reach the area, also in its chunks whose structures the server
@@ -197,7 +205,9 @@ fn carver_rules(&self) -> Vec<(String, f32, Option<u32>)> {
 after the decorations. In the world of a plugin generator it runs after the generator's own steps of
 that stage (its populate step too), also when the generator uses none of the server's steps, as a
 Bukkit `BlockPopulator` does. Which of the server's steps run stays the generator's choice.
-Populators run in the order they were registered.
+Populators run in the order they were registered. They also run for chunks a plugin generates
+[apart from a world](plugins-worlds.md#generating-chunks-apart-from-a-world), so a populator can be
+called for a chunk that never enters the world, and again for one that is there already.
 Declare `provides = ["chunk-generator"]` in `plugin.toml`.
 
 Blocks a generator writes are stored as they are. Water or lava it places next to air would

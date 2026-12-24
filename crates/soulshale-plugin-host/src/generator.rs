@@ -203,6 +203,30 @@ impl GeneratorFailure {
     }
 }
 
+/// The calls of a generator for an area ([`crate::areas`]): a step that fails ends the area, not
+/// the world, and none counts as a change for session recordings.
+#[derive(Debug)]
+pub struct ForArea {
+    /// The plugin that generates the area.
+    plugin: String,
+    failed: AtomicBool,
+}
+
+impl ForArea {
+    /// The calls for an area of the plugin `plugin`.
+    pub fn new(plugin: &str) -> Self {
+        ForArea {
+            plugin: plugin.to_owned(),
+            failed: AtomicBool::new(false),
+        }
+    }
+
+    /// Whether a step failed.
+    pub fn failed(&self) -> bool {
+        self.failed.load(Ordering::Acquire)
+    }
+}
+
 /// The generator of one world, created by a plugin: its steps ([`slots::GenStepMask`]) and
 /// [`GeneratorInstance::run`]. Dropping it destroys the plugin's instance.
 pub struct GeneratorInstance {
@@ -257,11 +281,7 @@ impl GeneratorInstance {
         if self.broken.swap(true, Ordering::AcqRel) {
             return;
         }
-        let how = if s == status::PANICKED {
-            "it panicked"
-        } else {
-            "it returned an error"
-        };
+        let how = how(s);
         log::error!(
             "The chunk generator of plugin {} failed in world {} ({what}: {how}): the world \
              generates no new chunks until the next start (the plugin's log above says why); \
@@ -280,6 +300,24 @@ impl GeneratorInstance {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(failure);
+    }
+
+    /// A call for the world, or for `area`, failed: ends the one it was for ([`Self::fail`]).
+    fn fail_for(&self, area: Option<&ForArea>, what: &str, s: abi::Status) {
+        let Some(area) = area else {
+            self.fail(what, s);
+            return;
+        };
+        if !area.failed.swap(true, Ordering::AcqRel) {
+            log::error!(
+                "The chunk generator of plugin {} failed in an area plugin {} generates apart \
+                 from world {} ({what}: {}): the area is lost, the world goes on",
+                self.plugin.id(),
+                area.plugin,
+                self.dimension,
+                how(s),
+            );
+        }
     }
 
     /// The plugin `/plugins` shows for this generator: the hosted plugin of the native one
@@ -305,24 +343,33 @@ impl GeneratorInstance {
     }
 
     /// Calls the plugin's `run_step` on `records`, with post-processing sinks that go to
-    /// `marks` when given; `false` when it fails or failed before (the world then generates
-    /// nothing more).
-    pub fn run(&self, step: u32, records: &[GenChunk], marks: Option<Marks<'_>>) -> bool {
-        self.step(step, records, marks, None)
+    /// `marks` when given; `false` when it fails or failed before (the world, or `area` when the
+    /// call is for one, then generates nothing more).
+    pub fn run(
+        &self,
+        area: Option<&ForArea>,
+        step: u32,
+        records: &[GenChunk],
+        marks: Option<Marks<'_>>,
+    ) -> bool {
+        self.step(area, step, records, marks, None)
     }
 
     fn step(
         &self,
+        area: Option<&ForArea>,
         step: u32,
         records: &[GenChunk],
         marks: Option<Marks<'_>>,
         population: Option<Population<'_>>,
     ) -> bool {
-        if self.failed() {
+        if self.failed() || area.is_some_and(ForArea::failed) {
             return false;
         }
-        // What it generates is not Vanilla's: a change for session recordings.
-        self.plugin.writes.fetch_add(1, Ordering::Relaxed);
+        if area.is_none() {
+            // What it generates is not Vanilla's: a change for session recordings.
+            self.plugin.writes.fetch_add(1, Ordering::Relaxed);
+        }
         let call = |records: &[GenChunk]| {
             let records = Items::new(records);
             // SAFETY: the instance comes from `create`, the arrays and the optional
@@ -361,10 +408,15 @@ impl GeneratorInstance {
                 gen_step::POPULATE => "populators",
                 _ => "a terrain step",
             };
-            self.fail(what, s);
+            self.fail_for(area, what, s);
             return false;
         }
         true
+    }
+
+    /// Whether it can make chunks apart from its world ([`slots::generator_flag::AREAS`]).
+    pub fn takes_areas(&self) -> bool {
+        self.spec.flags & slots::generator_flag::AREAS != 0
     }
 
     /// Whether this generator opted into tagged block entity records in its population sink.
@@ -379,33 +431,36 @@ impl GeneratorInstance {
 
     /// Runs population once, forwarding generated entities to the batch's owner and marked
     /// positions to `marks`. An invalid entity fails generation just like a failed block
-    /// callback.
+    /// callback. `area` as for [`Self::run`].
     pub fn populate(
         &self,
+        area: Option<&ForArea>,
         records: &[GenChunk],
         tiles: &[slots::GenBlockEntity],
         marks: Marks<'_>,
         mut add: impl FnMut(&[u8]) -> bool,
     ) -> bool {
         if self.spec.populate.is_none() && !self.reads_population_blocks() {
-            return self.run(gen_step::POPULATE, records, Some(marks));
+            return self.run(area, gen_step::POPULATE, records, Some(marks));
         }
         let mut valid = true;
         let ok = self.step(
+            area,
             gen_step::POPULATE,
             records,
             Some(marks),
             Some((tiles, &mut |bytes| valid &= add(bytes))),
         );
         if ok && !valid {
-            self.fail_population();
+            self.fail_population(area);
         }
         ok && valid
     }
 
     /// Refuse a batch whose entities could not be stored with their chunks.
-    pub fn fail_population(&self) {
-        self.fail(
+    pub fn fail_population(&self, area: Option<&ForArea>) {
+        self.fail_for(
+            area,
             "invalid population entity or destination",
             status::INVALID_ARGUMENT,
         );
@@ -639,6 +694,15 @@ impl GeneratorInstance {
     }
 }
 
+/// How a call failed, for the log.
+fn how(s: abi::Status) -> &'static str {
+    if s == status::PANICKED {
+        "it panicked"
+    } else {
+        "it returned an error"
+    }
+}
+
 impl Drop for GeneratorInstance {
     fn drop(&mut self) {
         if *self.broken.get_mut() {
@@ -769,17 +833,21 @@ impl PluginPopulator {
 
     /// Populates chunks: `chunks` holds per chunk its position (x, z) and its block state ids
     /// (`((y - min_y) * 16 + z) * 16 + x`), changed in place. Returns `false` when the plugin
-    /// failed or is disabled (the chunks keep what it wrote before).
+    /// failed or is disabled (the chunks keep what it wrote before). `for_area`: the chunks are
+    /// an area's ([`crate::areas`]), not the world's.
     pub fn populate(
         &self,
         world: &GeneratorWorld<'_>,
         chunks: &mut [([i32; 2], Vec<u32>)],
+        for_area: bool,
     ) -> bool {
         if chunks.is_empty() {
             return true;
         }
-        // What it writes is not Vanilla's: a change for session recordings.
-        self.plugin.writes.fetch_add(1, Ordering::Relaxed);
+        if !for_area {
+            // What it writes is not Vanilla's: a change for session recordings.
+            self.plugin.writes.fetch_add(1, Ordering::Relaxed);
+        }
         let info = gen_world(world, &[]);
         let records: Vec<GenChunk> = chunks
             .iter_mut()

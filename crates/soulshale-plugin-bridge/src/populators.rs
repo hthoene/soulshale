@@ -11,8 +11,8 @@ use std::sync::Arc;
 use soulshale_abi::slots::gen_stage;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{
-    ChunkGenerator, ChunkStatus, CustomBiomes, FeatureSteps, Neighbours, ProtoChunk, StructureHook,
-    TerrainHook, TerrainSteps, WorldInfo,
+    Apart, ChunkGenerator, ChunkStatus, CustomBiomes, FeatureSteps, Neighbours, ProtoChunk,
+    StructureHook, TerrainHook, TerrainSteps, WorldInfo,
 };
 use soulshale_data::block::BlockState;
 use soulshale_plugin_host::PluginPopulator;
@@ -36,16 +36,19 @@ pub fn with_populators(
     }
     Arc::new(Populating {
         inner: generator,
-        populators,
+        populators: populators.into(),
         world: world.clone(),
+        for_area: false,
     })
 }
 
 /// A world's generator with the populators after its steps.
 struct Populating {
     inner: Arc<dyn ChunkGenerator>,
-    populators: Vec<PluginPopulator>,
+    populators: Arc<[PluginPopulator]>,
     world: WorldInfo,
+    /// It is [apart](ChunkGenerator::detached) from the world.
+    for_area: bool,
 }
 
 #[deny(
@@ -120,6 +123,22 @@ impl ChunkGenerator for Populating {
     /// work keeps the workers' priority.
     fn runs_plugin_code(&self) -> bool {
         self.inner.runs_plugin_code()
+    }
+
+    fn calls_plugins(&self) -> bool {
+        true
+    }
+
+    fn detached(&self, apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
+        Ok(Arc::new(Populating {
+            inner: self.inner.detached(apart)?,
+            populators: Arc::clone(&self.populators),
+            world: WorldInfo {
+                seed: apart.seed.unwrap_or(self.world.seed),
+                ..self.world.clone()
+            },
+            for_area: true,
+        }))
     }
 
     fn plugins_write_blocks(&self) -> bool {
@@ -203,7 +222,7 @@ impl Populating {
             .collect();
         let world = super::chunk_generator::generator_world(&self.world, ("", 0), "");
         for populator in self.populators.iter().filter(|p| p.stage() == stage) {
-            populator.populate(&world, &mut chunks);
+            populator.populate(&world, &mut chunks, self.for_area);
         }
         // `Chunk::set_block` leaves unchanged blocks alone.
         for (target, (_, after)) in targets.iter_mut().zip(&chunks) {

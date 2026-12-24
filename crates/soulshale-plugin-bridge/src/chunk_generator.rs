@@ -23,19 +23,22 @@ use soulshale_abi::{self as abi, ItemsMut};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::chunk::Chunk;
 use soulshale_chunk::slots::{
-    BuiltInChanges, CarverRule, ChunkGenerator, ChunkGeneratorProvider, ChunkStatus, DensitySource,
-    FeatureFactors, FeatureRule, FeatureSteps, Neighbours, PluginDensity, ProtoChunk, TerrainChunk,
-    TerrainStep, TerrainSteps, WorldInfo,
+    Apart, BuiltInChanges, CarverRule, ChunkGenerator, ChunkGeneratorProvider, ChunkStatus,
+    DensitySource, FeatureFactors, FeatureRule, FeatureSteps, Neighbours, PluginDensity,
+    ProtoChunk, TerrainChunk, TerrainStep, TerrainSteps, WorldInfo,
 };
 use soulshale_chunk::{Biomes, PalettedContainer, SectionBlocks};
 use soulshale_data::block::BlockState;
 use soulshale_nbt::Tag;
 use soulshale_plugin_host::{
-    GeneratorInstance, GeneratorProvider, GeneratorWorld, MissingGeneratorGuard, PluginHost,
+    ForArea, GeneratorInstance, GeneratorProvider, GeneratorWorld, PluginHost,
 };
 
+mod missing;
 mod population;
 mod spare;
+
+pub use missing::missing_generator;
 
 use population::{
     TileChanges, append_entities, block_kind, block_pos, existing_tiles, population_block,
@@ -157,22 +160,6 @@ impl ChunkGeneratorProvider for PluginGeneratorProvider {
     }
 }
 
-/// A stand-in for the plugin generator `generator` (`<name>:<id>`) of an existing world that is
-/// not there (its plugin did not load, or created none): failed from the start, so the world
-/// loads its saved chunks but generates none, and operators and `/plugins` are told like for a
-/// generator that failed. `what` says why it is missing.
-pub fn missing_generator(
-    host: &PluginHost,
-    world: &WorldInfo,
-    generator: &str,
-    what: String,
-) -> Arc<dyn ChunkGenerator> {
-    Arc::new(MissingGenerator {
-        _failure: host.missing_generator(&world.dimension, generator, what),
-        world: world.clone(),
-    })
-}
-
 /// The built-in parts of the terrain step.
 const TERRAIN_BUILT_IN: u32 = gen_step::NOISE | gen_step::SURFACE | gen_step::CAVES;
 /// The plugin's parts of the terrain step, in order.
@@ -245,6 +232,9 @@ struct PluginGenerator {
     world: WorldInfo,
     /// The world's built-in generator, for the built-in parts.
     built_in: Option<Arc<dyn ChunkGenerator>>,
+    /// Set for one [apart](ChunkGenerator::detached) from the world: where its steps' failures
+    /// go.
+    area: Option<ForArea>,
 }
 
 impl std::fmt::Debug for PluginGenerator {
@@ -269,6 +259,7 @@ impl PluginGenerator {
             inner: Arc::new(inner),
             world: world.clone(),
             built_in: None,
+            area: None,
         };
         let steps = generator.built_in_steps();
         if steps != 0 {
@@ -422,6 +413,7 @@ impl PluginGenerator {
     /// failed before.
     fn run(&self, step: u32, records: &[GenChunk], marks: &mut Vec<(usize, BlockPos)>) -> bool {
         self.inner.run(
+            self.area.as_ref(),
             step,
             records,
             Some(&mut |index, pos| marks.push((index, block_pos(pos)))),
@@ -531,7 +523,8 @@ impl PluginGenerator {
             .zip(biomes.iter_mut())
             .map(|(t, q)| area.record(t.pos, None, q))
             .collect();
-        if !self.inner.run(gen_step::BIOMES, &records, None) {
+        let area_calls = self.area.as_ref();
+        if !(self.inner).run(area_calls, gen_step::BIOMES, &records, None) {
             return;
         }
         drop(records);
@@ -636,9 +629,12 @@ impl PluginGenerator {
             let mut tiles = std::collections::BTreeMap::<ChunkPos, TileChanges>::new();
             let mut marks = Vec::new();
             let mut mark = |_, pos| marks.push(block_pos(pos));
-            if !self
-                .inner
-                .populate(&records, &existing, &mut mark, |bytes| {
+            if !self.inner.populate(
+                self.area.as_ref(),
+                &records,
+                &existing,
+                &mut mark,
+                |bytes| {
                     let Some(mut data) = std::str::from_utf8(bytes)
                         .ok()
                         .and_then(|s| soulshale_nbt::snbt::parse_compound(s).ok())
@@ -660,14 +656,14 @@ impl PluginGenerator {
                     };
                     entities.entry(pos).or_default().push(Tag::Compound(entity));
                     true
-                })
-            {
+                },
+            ) {
                 return;
             }
             drop(records);
             drop(existing);
             let Some(changes) = prepare_tiles(group, neighbours, tiles, &area, &blocks) else {
-                self.inner.fail_population();
+                self.inner.fail_population(self.area.as_ref());
                 return;
             };
             for (pos, added) in entities {
@@ -676,7 +672,7 @@ impl PluginGenerator {
                     .find(|t| t.pos == pos)
                     .or_else(|| neighbours.get_mut(pos));
                 if !chunk.is_some_and(|chunk| append_entities(chunk, added).is_some()) {
-                    self.inner.fail_population();
+                    self.inner.fail_population(self.area.as_ref());
                     return;
                 }
             }
@@ -709,14 +705,14 @@ impl PluginGenerator {
                     .find(|t| t.pos == pos)
                     .or_else(|| neighbours.get_mut(pos))
                 else {
-                    self.inner.fail_population();
+                    self.inner.fail_population(self.area.as_ref());
                     return;
                 };
                 if added
                     .values()
                     .any(|tile| block_kind(&chunk.chunk, tile.pos) != tile.kind)
                 {
-                    self.inner.fail_population();
+                    self.inner.fail_population(self.area.as_ref());
                     return;
                 }
                 chunk
@@ -892,7 +888,27 @@ impl ChunkGenerator for PluginGenerator {
     }
 
     fn failed(&self) -> bool {
-        self.inner.failed() || self.built_in.as_ref().is_some_and(|g| g.failed())
+        self.inner.failed()
+            || self.area.as_ref().is_some_and(ForArea::failed)
+            || self.built_in.as_ref().is_some_and(|g| g.failed())
+    }
+
+    /// The same instance: it opted in ([`GeneratorInstance::takes_areas`]). A second one for
+    /// another seed of the same world is nothing generators expect.
+    fn detached(&self, apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
+        if !self.inner.takes_areas() {
+            return Err("the world's plugin generator makes no chunks apart from it");
+        }
+        if apart.seed.is_some_and(|seed| seed != self.world.seed) {
+            return Err("a plugin's generator takes no other seed than its world's");
+        }
+        let built_in = self.built_in.as_ref();
+        Ok(Arc::new(PluginGenerator {
+            inner: Arc::clone(&self.inner),
+            world: self.world.clone(),
+            built_in: built_in.map(|g| g.detached(apart)).transpose()?,
+            area: Some(ForArea::new(apart.plugin)),
+        }))
     }
 
     fn set_structure_hook(&self, hook: Arc<dyn soulshale_chunk::slots::StructureHook>) {
@@ -973,37 +989,6 @@ impl FeatureFactors for FeatureFactorsFromPlugin {
     fn factors(&self, chunk: ChunkPos, out: &mut [f32]) {
         // A failed generator drops its step: the factors left in `out` are never used.
         let _ = self.0.feature_factors(chunk.x, chunk.z, out);
-    }
-}
-
-/// [`missing_generator`].
-struct MissingGenerator {
-    /// Clears the failure when the world is gone.
-    _failure: MissingGeneratorGuard,
-    world: WorldInfo,
-}
-
-impl std::fmt::Debug for MissingGenerator {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MissingGenerator")
-            .field("world", &self.world.dimension)
-            .finish_non_exhaustive()
-    }
-}
-
-impl ChunkGenerator for MissingGenerator {
-    fn new_chunk(&self, pos: ChunkPos) -> ProtoChunk {
-        ProtoChunk::empty(pos, &self.world)
-    }
-
-    fn generate(&self, _: ChunkStatus, _: &mut [ProtoChunk], _: &mut Neighbours<'_>) {}
-
-    fn plugins_write_blocks(&self) -> bool {
-        true
-    }
-
-    fn failed(&self) -> bool {
-        true
     }
 }
 

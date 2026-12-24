@@ -626,16 +626,15 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
         let height = i32::try_from(world.height).map_err(|e| e.to_string())?;
         // Validate the packs while opening the world can still fail. After a memory release
         // the generator rebuilds from the same registries.
-        let terrain = {
+        let build = {
             let (packs, biome_source) = (Arc::clone(packs), biome_source.clone());
-            let (seed, dimension) = (world_gen.seed_of(&world.dimension), world.dimension.clone());
+            let dimension = world.dimension.clone();
             let templates = Arc::clone(&self.templates);
-            let feature_seed = self.config.world_rules(&dimension).generation.feature_seed;
             let dense_chunks = self.dense_chunks;
             let cache_shift = self.worldgen_cache_shift;
             let java_math = self.java_math.clone();
             let changes = changes.clone();
-            soulshale_worldgen::SharedTerrain::rebuildable(move || {
+            Arc::new(move |seed: i64, feature_seed: i64| {
                 let started = soulshale_platform::time::now();
                 let spec = DimensionSpec {
                     noise_settings: noise_settings.as_str().unwrap_or_default(),
@@ -679,15 +678,17 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
                 if let Ok(terrain) = &mut terrain {
                     terrain.limit_dense_chunks(dense_chunks);
                     terrain.shrink_caches(cache_shift);
-                    let seed = &terrain.features().feature_seed;
-                    seed.store(feature_seed, std::sync::atomic::Ordering::Relaxed);
-                    if let Some(oracle) = &java_math {
-                        let _ = terrain.features().env.java_math.set(Arc::clone(oracle));
-                    }
+                    set_feature_values(terrain, feature_seed, java_math.as_ref());
                 }
                 terrain
             })
-            .map_err(|e| format!("cannot load world generation data: {e}"))?
+        };
+        let terrain = {
+            let (build, seed) = (Arc::clone(&build), world_gen.seed_of(&world.dimension));
+            let rules = self.config.world_rules(&world.dimension);
+            let feature_seed = rules.generation.feature_seed;
+            soulshale_worldgen::SharedTerrain::rebuildable(move || build(seed, feature_seed))
+                .map_err(|e| format!("cannot load world generation data: {e}"))?
         };
         let key = soulshale_worldgen::memo_key(
             packs,
@@ -701,8 +702,10 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
         if let Some(key) = key {
             terrain.persist_memo(world.dir.join("data").join("soulshale-memo.bin"), key);
         }
+        // The world's feature seed belongs to its own seed only.
         let generator = VanillaChunkGenerator::new(terrain, world.clone())
-            .with_structures(world_gen.generate_structures);
+            .with_structures(world_gen.generate_structures)
+            .with_other_seeds(move |seed| build(seed, 0));
         self.created
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -715,6 +718,20 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
                 },
             );
         Ok(Arc::new(generator))
+    }
+}
+
+/// Sets the seed the features of a new generator use, and Java's math for their placement.
+fn set_feature_values(
+    terrain: &TerrainGenerator,
+    feature_seed: i64,
+    java_math: Option<&Arc<dyn soulshale_base::jmath::MathOracle>>,
+) {
+    let features = terrain.features();
+    let seed = &features.feature_seed;
+    seed.store(feature_seed, std::sync::atomic::Ordering::Relaxed);
+    if let Some(oracle) = java_math {
+        let _ = features.env.java_math.set(Arc::clone(oracle));
     }
 }
 

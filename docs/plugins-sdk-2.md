@@ -43,6 +43,7 @@ As before, a plugin needs a server that is at least as new as the SDK it was bui
 | `raw::worlds::create`, `open` | `NewWorld` |
 | `raw::worlds::place_feature`, `plan_feature`, `locate_biome` | `Feature`, `WorldMut::place_feature`, `WorldMut::locate_biome` |
 | `raw::worldgen::transform` | `transform_blocks` and `transform_entities` of the `StructureGenerate` event |
+| `raw::worldgen::area_*` | `World::open_area` and `Area` ([Generating chunks apart from a world](plugins-worlds.md#generating-chunks-apart-from-a-world)) |
 | `raw::recipes::add` | `Recipe` |
 | `raw::events::subscribe`, `raw::commands::add`, `raw::data::modify_registry` | `Load::on`, `Load::command`, `Load::modify_registry` |
 | `raw::scheduler::schedule`, `raw::chunks::request` | The functions of `scheduler` |
