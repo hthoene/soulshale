@@ -174,6 +174,19 @@ flowchart TD
   move out of a copy (no dupes). A write to an entity that is in no world any more (removed,
   unloaded, quit) is dropped with a debug line, as on Paper it changes only the object the plugin
   holds. Every other failed write is reported as a warning that names the call.
+- **What every handler reads.** An event of a world carries that world's level and entities, and the
+  player whose own action runs with its real health, statistics, recipes and inventory: while that
+  action runs its data is out of the level, so the site lends it (`PlayerData::acting`,
+  `Entities::acting`). Reading loads no chunk. In debug builds the bus stops at an event whose view
+  lacks one of these (`assert_readable` in `events/bus.rs`), so a new event that forgets it fails
+  the first test that fires it to a handler. Only events that belong to no world are exempt
+  (`WORLDLESS` there).
+- **The viewer of another world's menu.** While a click in it runs, that world's events see the
+  viewer as a guest (`PlayerData::as_guest`): its data is lent to them like an acting player's, its
+  entity stays in its own world, which this thread holds (`with_left_level`). A handler's write to
+  the lent inventory lands in the one real inventory at once; every other write goes to the queue
+  of the viewer's own world (`Owned::writes_to`) and applies there right after the click. Nothing
+  is copied, so no item exists twice.
 - **Subjects in another world.** A write whose player is in another world when it applies moves to
   that world's queue (`WriteBehind::hand_over`), with what reads see of it, and applies there: the
   player left meanwhile, or a click in a menu over slots of another world ran in the world of the
