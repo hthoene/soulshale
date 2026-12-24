@@ -528,6 +528,10 @@ macro_rules! shim {
         $crate::api::blocks::set_or_queue($first, $world, $pos, $state, $mode)
             .and_then(|changed| $crate::api::generate::Deliver::deliver(changed, $out))
     };
+    (@owner [$g:ident $r:ident EntitiesWrite $h:ident] [write ($s:ident)] $first:ident $out:ident act ($entity:ident,$spec:ident) $ret:tt $types:tt) => {
+        $crate::api::entities::act_or_queue($first, $entity, $spec)
+            .and_then(|value| $crate::api::generate::Deliver::deliver(value, $out))
+    };
     (@owner [$g:ident $r:ident CommandsWrite $h:ident] [write ($s:ident)] $first:ident $out:ident run ($world:ident,$sender:ident,$line:ident) $ret:tt $types:tt) => {
         $crate::api::commands::run_or_queue($first, $world, $sender, $line)
             .and_then(|result| $crate::api::generate::Deliver::deliver(result, $out))

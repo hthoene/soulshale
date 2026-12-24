@@ -82,7 +82,8 @@ version shows its section.
   item, a bow shot) it comes right after.
 - **`Player.attack` and `Player.breakBlock` work in every such event.** In a menu click or a click on
   an entity, `breakBlock` did nothing, and `attack` failed with an error in all of them. This broke
-  tools and abilities that hit or mine more than the player clicked.
+  tools and abilities that hit or mine more than the player clicked. While an item is eaten or a bow
+  is shot, the attack comes right after, and `breakBlock` still answers `false`.
 - **Plugins can be written in C++.** `soulshale.h` used words that C++ reserves, so no C++ compiler
   took it. In C++ the field `namespace` of `SoulPlaceholderSpec` is now `namespace_`; C plugins build
   as before. More in [C and C++ plugins](docs/plugins-c.md#c).
