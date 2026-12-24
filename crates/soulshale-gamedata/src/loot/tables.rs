@@ -862,6 +862,22 @@ impl LootTables {
     pub fn slot_source_tag(&self, tag: &str) -> Option<&[String]> {
         self.slot_source_tags.get(tag).map(Vec::as_slice)
     }
+
+    /// The ids of a registry the loot data holds, in no order; `None` for another registry.
+    pub fn registry_ids(&self, registry: &str) -> Option<Vec<String>> {
+        fn ids<K: ToString, V, S>(map: &HashMap<K, V, S>) -> Vec<String> {
+            map.keys().map(ToString::to_string).collect()
+        }
+        Some(match registry {
+            names::registry::LOOT_TABLE => ids(&self.by_name),
+            names::registry::PREDICATE => ids(&self.predicate_ids),
+            names::registry::ITEM_MODIFIER => ids(&self.modifier_ids),
+            names::registry::CONTEXT_INT_PROVIDER => ids(&self.int_ids),
+            names::registry::CONTEXT_FLOAT_PROVIDER => ids(&self.float_ids),
+            names::registry::SLOT_SOURCE => ids(&self.slot_sources),
+            _ => return None,
+        })
+    }
 }
 
 /// The loot table directories [`LootTables::load`] reads.

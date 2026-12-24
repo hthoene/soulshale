@@ -79,6 +79,7 @@ const NAMED: &[(&str, &str)] = &[
     ("minecraft:command_argument_type", "brigadier:double"),
     ("minecraft:command_argument_type", "brigadier:integer"),
     ("minecraft:command_argument_type", "brigadier:long"),
+    ("minecraft:command_argument_type", "brigadier:string"),
     ("minecraft:particle_type", "minecraft:explosion"),
 ];
 
@@ -423,7 +424,7 @@ fn step(
          \x20   old_enchantments: OLD_ENCHANTMENTS,\n\
          \x20   old_environment_attributes: OLD_ENVIRONMENT_ATTRIBUTES,\n\
          \x20   old_static_synchronized: OLD_STATIC_SYNCHRONIZED,\n\
-         \x20   old_string_parser: OLD_STRING_PARSER,\n\
+         \x20   old_command_argument_types: OLD_COMMAND_ARGUMENT_TYPES,\n\
          \x20   old_intentionally_empty: OLD_SOUND_EVENT_INTENTIONALLY_EMPTY,\n\
          \x20   old_tags: OLD_TAGS,\n    merge_excluded: MERGE_EXCLUDED,\n\
          \x20   old_bed_block_entity: OLD_BED_BLOCK_ENTITY,\n    old_bed_states: OLD_BED_STATES,\n\
@@ -718,15 +719,11 @@ fn named_entries(o: &mut String, old: &Facts, new: &Facts) {
             id(new)
         );
     }
-    let old_string = old
-        .entries("minecraft:command_argument_type")
-        .iter()
-        .position(|e| e == "brigadier:string")
-        .unwrap_or(0);
     let _ = writeln!(
         o,
-        "\n/// Id of `brigadier:string` in the older version (stands in for unknown parsers).\n\
-         pub const OLD_STRING_PARSER: i32 = {old_string};"
+        "\n/// The older version's argument parsers by id (some stand in for newer ones).\n\
+         pub static OLD_COMMAND_ARGUMENT_TYPES: &[&str] = &{:?};",
+        old.entries("minecraft:command_argument_type")
     );
 
     // Enchantments were a static registry before 1.21.
