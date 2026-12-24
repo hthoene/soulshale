@@ -620,7 +620,8 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
         Goal::Beg { player, .. } => {
             // `getNearestPlayer(TargetingConditions.forNonCombat().range(8), wolf)`: the
             // visibility and the line of sight count.
-            *player = crate::mob::goals::nearest_player(t, false, 8.0, true);
+            *player =
+                crate::mob::goals::nearest_player_to(t, t.pos(), false, 8.0, true, |_, _| true);
             player.is_some_and(|p| {
                 t.ents
                     .player(p)

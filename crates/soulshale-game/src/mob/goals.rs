@@ -733,7 +733,27 @@ pub(crate) fn nearest_player_with(
     selector: impl Fn(&Tick<'_, '_>, EntityId) -> bool,
 ) -> Option<EntityId> {
     let p = t.pos();
-    let at = Vec3::new(p.x, t.eye_y(), p.z);
+    nearest_player_to(
+        t,
+        Vec3::new(p.x, t.eye_y(), p.z),
+        combat,
+        range,
+        line_of_sight,
+        selector,
+    )
+}
+
+/// [`nearest_player_with`] measured from `at` (`getNearestPlayer(conditions, mob)` takes the
+/// mob's feet).
+pub(crate) fn nearest_player_to(
+    t: &mut Tick<'_, '_>,
+    at: Vec3,
+    combat: bool,
+    range: f64,
+    line_of_sight: bool,
+    selector: impl Fn(&Tick<'_, '_>, EntityId) -> bool,
+) -> Option<EntityId> {
+    let p = t.pos();
     let r = range.max(2.0);
     let area = Aabb::new(p.x - r, p.y - r, p.z - r, p.x + r, p.y + r, p.z + r);
     let mut candidates = std::mem::take(&mut t.cx.ids);
