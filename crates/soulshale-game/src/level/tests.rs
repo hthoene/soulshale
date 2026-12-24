@@ -149,7 +149,7 @@ pub(crate) fn tick(level: &mut Level) {
 
 /// A flat generator whose chunk (8, 0) gets an end crystal from generation, kept in its stored
 /// tags without a UUID like the `end_spike` feature leaves it.
-struct CrystalGenerator(FlatGenerator);
+pub(super) struct CrystalGenerator(pub(super) FlatGenerator);
 
 impl ChunkGenerator for CrystalGenerator {
     fn new_chunk(&self, pos: ChunkPos) -> ProtoChunk {

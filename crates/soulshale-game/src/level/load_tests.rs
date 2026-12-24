@@ -8,7 +8,7 @@ use soulshale_chunk::slots::FlatGenerator;
 use soulshale_world::chunks::{Executor, Jobs};
 
 use super::Level;
-use super::tests::level_on;
+use super::tests::{CrystalGenerator, level_on, level_with, tick};
 use crate::block::Behaviours;
 use crate::hooks::{Event, EventKind, GameHooks, HookWorld};
 
@@ -112,4 +112,94 @@ fn a_panic_while_loading_keeps_the_chunk_system() {
     listener.panics.store(false, Ordering::Relaxed);
     level.load_chunk(TARGET);
     assert!(level.chunks.is_full(TARGET));
+}
+
+/// Which load events of the crystal's chunk came, each with whether its entities count as
+/// loaded and how many crystals its handler finds.
+#[derive(Default)]
+struct Seen(Mutex<Vec<(EventKind, bool, usize)>>);
+
+const CRYSTAL: ChunkPos = ChunkPos::new(8, 0);
+
+fn crystals(entities: &crate::state::Entities) -> usize {
+    entities
+        .store
+        .sections()
+        .in_chunk(CRYSTAL.x, CRYSTAL.z)
+        .count()
+}
+
+impl GameHooks for Seen {
+    fn wants(&self, kind: EventKind) -> bool {
+        matches!(kind, EventKind::ChunkLoad | EventKind::EntitiesLoad)
+    }
+
+    fn event(&self, world: HookWorld<'_>, event: &mut Event) {
+        if event.pos == BlockPos::new(CRYSTAL.x, 0, CRYSTAL.z) {
+            let level = world.level.expect("the level");
+            let entities = world.entities.unwrap_or(&level.entities);
+            let seen = (
+                event.kind,
+                level.entities_loaded(CRYSTAL),
+                crystals(entities),
+            );
+            self.0.lock().expect("seen").push(seen);
+        }
+    }
+}
+
+/// The entities of a chunk are in the world in its `CHUNK_LOAD`, and `ENTITIES_LOAD` follows,
+/// however the chunk loads. While a step holds the entities out of the level, they wait for the
+/// entity manager. Either way each is there once.
+#[test]
+fn the_entities_of_a_chunk_are_there_in_its_load_event() {
+    let load: [fn(&mut Level); 4] = [
+        |level| {
+            level.chunks.add_ticket(CRYSTAL, 31);
+        },
+        |level| level.load_chunk_for_plugin(CRYSTAL),
+        |level| level.load_chunk(CRYSTAL),
+        |level| {
+            let entities = level.lend_entities();
+            level.load_chunk(CRYSTAL);
+            level.return_entities(entities);
+        },
+    ];
+    for (i, load) in load.into_iter().enumerate() {
+        let mut level = level_with(Behaviours::vanilla(), |info| {
+            Arc::new(CrystalGenerator(FlatGenerator::classic(info)))
+        });
+        let seen = Arc::new(Seen::default());
+        level.set_hooks(seen.clone());
+        load(&mut level);
+        level.chunks.add_ticket(CRYSTAL, 31);
+        for _ in 0..4 {
+            tick(&mut level);
+        }
+        let found = if i == 3 { (false, 0) } else { (true, 1) };
+        let expected = [
+            (EventKind::ChunkLoad, found.0, found.1),
+            (EventKind::EntitiesLoad, true, 1),
+        ];
+        assert_eq!(*seen.0.lock().expect("seen"), expected, "way {i}");
+        assert_eq!(crystals(&level.entities), 1, "way {i}");
+    }
+}
+
+/// Without a listener the entities wait for the entity manager, as in Vanilla, except after a
+/// load a plugin asked for.
+#[test]
+fn without_a_listener_the_entities_wait_for_the_entity_manager() {
+    for plugin in [false, true] {
+        let mut level = level_with(Behaviours::vanilla(), |info| {
+            Arc::new(CrystalGenerator(FlatGenerator::classic(info)))
+        });
+        if plugin {
+            level.load_chunk_for_plugin(CRYSTAL);
+        } else {
+            level.load_chunk(CRYSTAL);
+        }
+        assert_eq!(level.entities_loaded(CRYSTAL), plugin);
+        assert_eq!(crystals(&level.entities), usize::from(plugin));
+    }
 }
