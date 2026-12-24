@@ -1336,3 +1336,17 @@ impl EventKind for PlayerPickupAttempt {
     const KIND: u32 = abi::events::event::PLAYER_PICKUP_ATTEMPT;
     type Event<'a> = PickupAttemptEvent<'a>;
 }
+
+///  Since 1.77. The players of a world whose vehicles carried them this tick, in one
+///  list after the entities ticked
+///  (`PlayersCarriedEvent`): everybody who rode
+///  at the start or the end of the tick, minecarts included, and is not where the
+///  tick's packets left it (`PLAYERS_MOVED`). To refuse the steps of a steered vehicle,
+///  use `VEHICLE_STEER`.
+#[derive(Debug)]
+pub enum PlayersCarried {}
+
+impl EventKind for PlayersCarried {
+    const KIND: u32 = abi::events::event::PLAYERS_CARRIED;
+    type Event<'a> = PlayersCarriedEvent<'a>;
+}

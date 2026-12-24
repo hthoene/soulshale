@@ -89,7 +89,8 @@ flowchart TD
   strings, bytes, records, own copies of item stacks) and boxes the world's own write function
   with them (`QueuedWrite`). The order is the call order across all callbacks of the step.
   `InOut` calls are never queued. An event that lends the world's entities
-  (`GameHooks::event_entities`: interaction, attack, death, getting on or off a vehicle)
+  (`GameHooks::event_entities`: interaction, attack, death, getting on or off a vehicle,
+  a step of a steered vehicle)
   applies its entity writes at once.
 - **Removal of riding entities.** Every removal that destroys an entity (death, despawn, discard,
   a plugin's removal, inside or outside an event) runs Paper's order (`Entities::despawn_in`):
@@ -624,7 +625,7 @@ microseconds.
 | Chunk unloads | ChunkUnload, EntitiesUnload, PlayerChunkUnload | The chunk is hidden already and is opened for the event (`Level::with_hidden_chunk`), so its blocks, light and containers are readable. ChunkUnload: L (`LentWrites::World`); what its handlers change is written back and saved with the chunk, which waits for its light first and fires no second event |
 | Loot of a container | LootGenerate | L for its plugin data, the slots of that container and the inventory of the player who opens it (`LentWrites::Slots`), which are read again after the event; everything else W |
 | Hopper and container moves, item pickup of hoppers, clicks, drags, crafts (4, 14) | InventoryMoveItem, InventoryPickupItem, InventoryClick | L as before; the item pickup lends the entities too |
-| Entity tick events (7, 8, 9, 11, 12) | EntityDamage, EntityTarget, ProjectileHit, EntityChangeBlock, EntityDeath, VehicleEnter, EntitySpawn | W after the entity's tick; L where entities are lent (`Split`, `event_entities`: deaths and their drops, vehicle enter and exit, destroyed vehicles, broken hanging entities, item pickup of mobs and players) |
+| Entity tick events (7, 8, 9, 11, 12) | EntityDamage, EntityTarget, ProjectileHit, EntityChangeBlock, EntityDeath, VehicleEnter, EntitySpawn | W after the entity's tick; L where entities are lent (`Split`, `event_entities`: deaths and their drops, vehicle enter and exit, steps of steered vehicles, destroyed vehicles, broken hanging entities, item pickup of mobs and players) |
 | Player actions in packets (13, 15, 16) | PlayerInteract(Entity), BlockPlace, BlockBreak, PrepareAnvil, InventoryOpen | L where lent (interaction with an entity lends the whole level between two actions, an attack on one its entities; a lectern's book, the results of furnaces, merchants and anvils lend the open menu with its level); W after the packet everywhere else |
 | Furnaces, brewing (6) | FurnaceSmelt, BrewingStand | L (`LentLevel`): the block entity is looked up again after the event |
 | Beds (18) | PlayerBedEnter | W after the player step |

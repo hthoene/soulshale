@@ -8,6 +8,7 @@
 //!   damage type, `amount` the damage (out for `VEHICLE_DAMAGE`).
 //! - `VEHICLE_MOVE`: `entity` the vehicle, `from` and `to`.
 //! - `VEHICLE_UPDATE`: `entity` the vehicle.
+//! - `VEHICLE_STEER`: `entity` the vehicle, `player` who steers it, `from`, `to` and `flags`.
 //! - `VEHICLE_BLOCK_COLLISION`: `entity` the vehicle, `pos` the block, `to.pos` the velocity.
 //! - `VEHICLE_ENTITY_COLLISION`: `entity` the vehicle, `other` the entity, `flags` the
 //!   `vehicle_collision` bits (out).
@@ -249,6 +250,21 @@ fn vehicle(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>
                 c,
                 event::VEHICLE_MOVE,
                 ev::VehicleMoveEvent { vehicle, from, to }
+            );
+        }
+        event::VEHICLE_STEER => {
+            let (from, to): (Location, Location) = (conv.location(e.from), conv.location(e.to));
+            record!(
+                h,
+                c,
+                event::VEHICLE_STEER,
+                ev::VehicleSteerEvent {
+                    player: u(e.player),
+                    vehicle,
+                    from,
+                    to,
+                    flags: e.flags
+                }
             );
         }
         event::VEHICLE_BLOCK_COLLISION => {

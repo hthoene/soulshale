@@ -3,10 +3,13 @@
 use crate::actions::{Game, MinecartActions, PlayerActions};
 
 use soulshale_base::Vec3;
+use soulshale_base::math::wrap_degrees_f;
 use soulshale_protocol::packets::play::clientbound::MoveVehicleBack;
 use soulshale_world::entity::{EntityFlags, EntityId};
 
 use super::controls;
+use crate::hooks::codes::move_flag;
+use crate::hooks::{Event, EventKind, GameHooks, Place};
 use crate::mob::{MobContext, physics};
 
 use crate::state::Entities;
@@ -29,6 +32,79 @@ fn send_back(ents: &Entities, player: EntityId, vehicle: EntityId, old: Vec3) {
         y_rot: rot.y_rot,
         x_rot: rot.x_rot,
     });
+}
+
+/// `absSnapTo(old, targetYRot, targetXRot)`: the move is refused, the turn is not.
+fn refuse(
+    ents: &mut Entities,
+    player: EntityId,
+    vehicle: EntityId,
+    old: Vec3,
+    (y_rot, x_rot): (f32, f32),
+) {
+    if let Some(mut e) = ents.store.get_mut(vehicle) {
+        let y_head_rot = e.as_ref().rot().y_head_rot;
+        e.set_rot(soulshale_world::entity::Rotation {
+            y_rot,
+            x_rot,
+            y_head_rot,
+        });
+    }
+    send_back(ents, player, vehicle, old);
+}
+
+/// What becomes of a step after `VEHICLE_STEER`.
+enum Answer {
+    /// The vehicle takes it.
+    Go,
+    /// A handler cancelled it.
+    Stay,
+    /// A handler moved or removed the vehicle or its rider: the step is void, and the client heard
+    /// of the change already.
+    Gone,
+}
+
+/// Asks the plugins whether `player` may steer `vehicle` to `to` (`VEHICLE_STEER`); a step that
+/// changes nothing asks nobody.
+#[allow(
+    clippy::float_cmp,
+    reason = "any change of the client's exact angles is a turn"
+)]
+fn ask(
+    hooks: &dyn GameHooks,
+    level: &Level,
+    ents: &mut Entities,
+    (player, vehicle): (EntityId, EntityId),
+    to: Place,
+    on_ground: bool,
+) -> Answer {
+    let (Some(p), Some(v)) = (ents.store.get(player), ents.store.get(vehicle)) else {
+        return Answer::Gone;
+    };
+    let (old, rot) = (v.pos(), v.rot());
+    // A mob takes its rider's yaw as it is, which counts on past 180 degrees.
+    if to.vec() == old && to.yaw == wrap_degrees_f(rot.y_rot) && to.pitch == rot.x_rot {
+        return Answer::Go;
+    }
+    let mut event = Event {
+        entity: v.uuid(),
+        entity_type: v.kind().name().to_owned(),
+        player: p.uuid(),
+        from: Place::looking(old, rot.y_rot, rot.x_rot),
+        to,
+        flags: if on_ground { move_flag::ON_GROUND } else { 0 },
+        ..Event::new(EventKind::VehicleSteer)
+    };
+    hooks.event_entities(Some(level), ents, &mut event);
+    // The handlers had the entities.
+    let there = ents.store.get(vehicle).is_some_and(|v| v.pos() == old);
+    if !there || ents.vehicle_of(player) != Some(vehicle) {
+        Answer::Gone
+    } else if event.cancelled {
+        Answer::Stay
+    } else {
+        Answer::Go
+    }
 }
 
 /// The vehicle the player steers stays where it is; its client gets that position back
@@ -69,7 +145,6 @@ pub fn move_vehicle(
     };
     let old = v.pos();
     let old_box = v.aabb();
-    let rot = v.rot();
     let velocity = v.velocity();
     let x_rot = x_rot.clamp(-90.0, 90.0);
     let delta = target - old;
@@ -102,7 +177,7 @@ pub fn move_vehicle(
     let eps = f64::from(1.0e-5_f32);
     if ((moved.x - delta.x).abs() >= eps || (moved.z - delta.z).abs() >= eps)
         && (ents.boat(vehicle).is_some() || ents.minecart(vehicle).is_some())
-        && let Some(hooks) = ents.hooks_for(crate::hooks::EventKind::VehicleBlockCollision)
+        && let Some(hooks) = ents.hooks_for(EventKind::VehicleBlockCollision)
     {
         Game::block_collision(&*hooks, level, ents, vehicle, old + moved, delta, moved);
     }
@@ -144,16 +219,19 @@ pub fn move_vehicle(
     if (wrong && physics::no_collision(&blocks, &old_box, &mut cx.boxes))
         || physics::collides_with_anything_new(&blocks, &old_box, &target_box)
     {
-        // `absSnapTo(old, targetYRot, targetXRot)`: the move is refused, the turn is not.
-        if let Some(mut e) = ents.store.get_mut(vehicle) {
-            e.set_rot(soulshale_world::entity::Rotation {
-                y_rot,
-                x_rot,
-                ..rot
-            });
-        }
-        send_back(ents, player, vehicle, old);
+        refuse(ents, player, vehicle, old, (y_rot, x_rot));
         return;
+    }
+    if let Some(hooks) = ents.hooks_for(EventKind::VehicleSteer) {
+        let to = Place::looking(target, y_rot, x_rot);
+        match ask(&*hooks, level, ents, (player, vehicle), to, on_ground) {
+            Answer::Go => {}
+            Answer::Stay => {
+                refuse(ents, player, vehicle, old, (y_rot, x_rot));
+                return;
+            }
+            Answer::Gone => return,
+        }
     }
     let (rests_on_something, flight_allowed) = ents.player(player).map_or((true, true), |p| {
         let f = &p.connection.movement.floating;
@@ -209,3 +287,6 @@ pub fn paddle_boat(ents: &mut Entities, player: EntityId, left: bool, right: boo
         e.mark_data_dirty();
     }
 }
+
+#[cfg(test)]
+mod tests;

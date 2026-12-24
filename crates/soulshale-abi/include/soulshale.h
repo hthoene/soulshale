@@ -53,6 +53,8 @@ typedef struct SoulChatRendererOut SoulChatRendererOut;
 typedef struct SoulChatRenderRequest SoulChatRenderRequest;
 typedef struct SoulPlayerMove SoulPlayerMove;
 typedef struct SoulPlayersMovedEvent SoulPlayersMovedEvent;
+typedef struct SoulCarriedMove SoulCarriedMove;
+typedef struct SoulPlayersCarriedEvent SoulPlayersCarriedEvent;
 typedef struct SoulPlayerMoveEvent SoulPlayerMoveEvent;
 typedef struct SoulPlayerTeleportEvent SoulPlayerTeleportEvent;
 typedef struct SoulInteractEvent SoulInteractEvent;
@@ -201,6 +203,7 @@ typedef struct SoulAnvilDamageEvent SoulAnvilDamageEvent;
 typedef struct SoulLecternEvent SoulLecternEvent;
 typedef struct SoulVehicleDamageEvent SoulVehicleDamageEvent;
 typedef struct SoulVehicleMoveEvent SoulVehicleMoveEvent;
+typedef struct SoulVehicleSteerEvent SoulVehicleSteerEvent;
 typedef struct SoulVehicleBlockEvent SoulVehicleBlockEvent;
 typedef struct SoulVehicleCollisionEvent SoulVehicleCollisionEvent;
 typedef struct SoulChunkEvent SoulChunkEvent;
@@ -506,6 +509,9 @@ typedef struct SoulItems_BlockPos { const SoulBlockPos *ptr; size_t len; } SoulI
 
 /** An array the caller passes. */
 typedef struct SoulItems_BlockState { const SoulBlockState *ptr; size_t len; } SoulItems_BlockState;
+
+/** An array the caller passes. */
+typedef struct SoulItems_CarriedMove { const SoulCarriedMove *ptr; size_t len; } SoulItems_CarriedMove;
 
 /** An array the caller passes. */
 typedef struct SoulItems_CommandArg { const SoulCommandArg *ptr; size_t len; } SoulItems_CommandArg;
@@ -2330,6 +2336,51 @@ struct SoulPlayersMovedEvent {
      * The moves.
      */
     SoulItems_PlayerMove moves;
+};
+
+/**
+ * Since 1.77. One player of `PlayersCarriedEvent`.
+ */
+struct SoulCarriedMove {
+    /**
+     * The player.
+     */
+    SoulUuid player;
+    /**
+     * What it rides now (`Uuid::NIL` if it got off in this tick).
+     */
+    SoulUuid vehicle;
+    /**
+     * The lowest vehicle below it, the one that moves by itself: `vehicle`, unless that
+     * rides something too (`Uuid::NIL` as above).
+     */
+    SoulUuid root;
+    /**
+     * Position after the tick's packets (the `to` of `PlayerMove`).
+     */
+    SoulVec3 from;
+    /**
+     * Position after the entities ticked.
+     */
+    SoulVec3 to;
+};
+
+/**
+ * Since 1.77. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
+ */
+struct SoulPlayersCarriedEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * The world.
+     */
+    SoulWorldHandle world;
+    /**
+     * The riders.
+     */
+    SoulItems_CarriedMove moves;
 };
 
 /**
@@ -7175,6 +7226,37 @@ struct SoulVehicleMoveEvent {
      * Where it is now.
      */
     SoulLocation to;
+};
+
+/**
+ * Since 1.77. `VEHICLE_STEER`.
+ */
+struct SoulVehicleSteerEvent {
+    /**
+     * Header; cancellable: the vehicle stays at `from`.
+     */
+    SoulEventHeader header;
+    /**
+     * The player who steers.
+     */
+    SoulUuid player;
+    /**
+     * The vehicle.
+     */
+    SoulUuid vehicle;
+    /**
+     * Where it is.
+     */
+    SoulLocation from;
+    /**
+     * Where the client puts it. Changes are ignored: to send it elsewhere, cancel and
+     * teleport it.
+     */
+    SoulLocation to;
+    /**
+     * What the client's packet claims (`worlds::move_flag`: `ON_GROUND`).
+     */
+    uint32_t flags;
 };
 
 /**
@@ -14212,7 +14294,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 76
+#define SOUL_EVENTS_MINOR 77
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -18922,6 +19004,7 @@ struct SoulInterop {
 #define SOUL_EVENT_VEHICLE_UPDATE 1031u
 #define SOUL_EVENT_VEHICLE_BLOCK_COLLISION 1032u
 #define SOUL_EVENT_VEHICLE_ENTITY_COLLISION 1033u
+#define SOUL_EVENT_VEHICLE_STEER 1034u
 #define SOUL_EVENT_BLOCK_BREAK 1281u
 #define SOUL_EVENT_BLOCK_PLACE 1282u
 #define SOUL_EVENT_BLOCK_DROP 1283u
@@ -19058,6 +19141,7 @@ struct SoulInterop {
 #define SOUL_EVENT_PLAYER_PICK_BLOCK 318u
 #define SOUL_EVENT_PLAYER_PICK_ENTITY 319u
 #define SOUL_EVENT_PLAYER_PICKUP_ATTEMPT 328u
+#define SOUL_EVENT_PLAYERS_CARRIED 329u
 #define SOUL_EVENT_ENTITIES_LOAD 1816u
 #define SOUL_EVENT_ENTITIES_UNLOAD 1817u
 #define SOUL_EVENT_SERVER_LIST_PING 2566u

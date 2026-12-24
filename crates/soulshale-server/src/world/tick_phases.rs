@@ -61,6 +61,7 @@ impl ServerWorld {
         self.handle_player_packets(ctx, false);
         // The callbacks below get the whole world, which does not show them the writes that wait.
         self.apply_plugin_writes(ctx);
+        self.note_riders(ctx.global);
         self.players_moved(ctx, positions);
         lap!(self, NetworkIn);
         let frame = Arc::clone(&self.frame);
@@ -202,14 +203,12 @@ impl ServerWorld {
             if !self.players.waiting() {
                 break;
             }
-            let positions = ctx
-                .global
-                .plugin
-                .plugins
-                .wants(soulshale_abi::events::event::PLAYERS_MOVED)
+            let moved = soulshale_abi::events::event::PLAYERS_MOVED;
+            let positions = (self.riders.is_some() || ctx.global.plugin.plugins.wants(moved))
                 .then(|| self.player_positions());
             self.handle_player_packets(ctx, true);
             self.apply_plugin_writes(ctx);
+            self.riders_walked(positions.as_deref());
             self.players_moved(ctx, positions);
             self.apply_player_actions_once(ctx);
         }
@@ -544,6 +543,7 @@ impl ServerWorld {
         // now, those of synchronous loads since the last tick with the next one.
         self.level.tick_entity_manager();
         lap!(self, Entities);
+        self.players_carried(ctx.global);
     }
 
     /// The players' ticks with the portals they reach.

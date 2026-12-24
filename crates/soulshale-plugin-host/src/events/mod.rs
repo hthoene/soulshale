@@ -423,6 +423,31 @@ impl PluginHost {
         );
     }
 
+    /// The players of a world whose vehicles carried them this tick (`PLAYERS_CARRIED`).
+    pub fn players_carried(&self, world: &mut dyn crate::api::World, moves: &[ev::CarriedMove]) {
+        let kind = event::PLAYERS_CARRIED;
+        if moves.is_empty() || !self.wants(kind) {
+            return;
+        }
+        let index = world.handle().index;
+        self.inner.fire_kind(
+            kind,
+            Some(world),
+            false,
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    kind,
+                    ev::PlayersCarriedEvent {
+                        world: conv.world(index),
+                        moves: abi::Items::new(moves),
+                    }
+                );
+            },
+        );
+    }
+
     /// Chunks of a world were handed to storage with changed blocks this tick
     /// (`CHUNKS_SAVED`), each packed as `ChunkPos.toLong`.
     pub fn chunks_saved(&self, world: &mut dyn crate::api::World, chunks: &[i64]) {
