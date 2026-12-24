@@ -337,7 +337,7 @@ pub fn execute(
                 Some(message) => resolve_message(env, source, message)?,
                 None => Component::translatable("multiplayer.disconnect.kicked", vec![]),
             };
-            Ok(exec::kick(source, global, &targets, &reason))
+            Ok(exec::kick(source, env, &targets, &reason))
         }
         CommandId::List => Ok(exec::list(source, global, false)),
         CommandId::ListUuids => Ok(exec::list(source, global, true)),
@@ -421,19 +421,18 @@ pub fn execute(
         CommandId::Stop => Ok(exec::stop(source, global, env.frame)),
         CommandId::WhitelistOn | CommandId::WhitelistOff => {
             let on = parsed.command == CommandId::WhitelistOn;
-            let level = env.level_ref(source.world);
-            exec::whitelist_switch(source, (global, level.as_deref()), env.frame, on)
+            exec::whitelist_switch(source, env, on)
         }
         CommandId::WhitelistList => Ok(exec::whitelist_list(source, global)),
         CommandId::WhitelistAdd => {
             let profiles = profiles(env, source, parsed)?;
-            exec::whitelist_change(source, global, env.frame, &profiles, true)
+            exec::whitelist_change(source, env, &profiles, true)
         }
         CommandId::WhitelistRemove => {
             let profiles = profiles(env, source, parsed)?;
-            exec::whitelist_change(source, global, env.frame, &profiles, false)
+            exec::whitelist_change(source, env, &profiles, false)
         }
-        CommandId::WhitelistReload => Ok(exec::whitelist_reload(source, global, env.frame)),
+        CommandId::WhitelistReload => Ok(exec::whitelist_reload(source, env)),
         CommandId::Execute(ExecuteOp::Test { condition, unless }) => {
             super::execute::run_condition(condition, unless, &parsed.args, source, env)
         }
