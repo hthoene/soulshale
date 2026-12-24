@@ -77,9 +77,10 @@ pub trait ChunkSource {
         0
     }
 
-    /// Whether light updates may still come for the blocks the packet of `pos` holds.
-    fn light_to_come(&self, _pos: ChunkPos) -> bool {
-        false
+    /// The last light round ([`PlayerChunks::changes_broadcast`]) with changes the packet of
+    /// `pos` holds, if light updates may still come for them.
+    fn light_to_come(&self, _pos: ChunkPos) -> Option<u64> {
+        None
     }
 }
 
@@ -651,8 +652,8 @@ impl PlayerChunks {
                 if stamp != 0 {
                     self.sent_light.push((pos, stamp));
                 }
-                if source.light_to_come(pos) {
-                    self.note_unlit(pos, true);
+                if let Some(round) = source.light_to_come(pos) {
+                    self.note_unlit(pos, true, round);
                 }
             }
         }

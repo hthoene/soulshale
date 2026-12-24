@@ -736,6 +736,12 @@ impl Level {
                 }
                 continue;
             }
+            if state.is(ids::TNT) {
+                let at = BlockPos::containing(center.x, center.y, center.z);
+                if !tnt::may_explode(self, pos, indirect, source, at) {
+                    continue;
+                }
+            }
             if state.is(ids::CREAKING_HEART) {
                 crate::block::creaking_heart::on_explosion_hit(
                     self, pos, state, source, indirect, center,
@@ -773,8 +779,7 @@ impl Level {
             self.set_block(pos, BlockState::AIR, update::ALL);
             // `wasExploded`.
             if state.is(ids::TNT) {
-                let at = BlockPos::containing(center.x, center.y, center.z);
-                tnt::was_exploded(self, pos, indirect, source, at);
+                tnt::was_exploded(self, pos, indirect);
             }
             if hive {
                 crate::block::beehive::anger_nearby_bees(self, pos);

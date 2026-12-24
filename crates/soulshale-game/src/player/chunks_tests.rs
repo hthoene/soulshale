@@ -230,29 +230,37 @@ fn a_chunk_goes_out_whole_until_light_and_predictions_are_settled() {
     assert!(player.skips_changes(at) && !player.lacks_terrain(at));
     assert!(player.needs_light(beside) && !player.needs_light(far));
     // Settled light before the chunk went out does not count: the packet is encoded later.
-    player.changes_broadcast(|_| false);
+    player.changes_broadcast(|_| None);
     assert!(!player.skips_changes(at) && player.needs_light(at));
     player.send_next_chunks(&source, &sink);
     assert!(!player.is_pending(at));
-    player.changes_broadcast(|_| true);
+    player.changes_broadcast(|_| Some(0));
     assert!(player.needs_light(beside), "its light is still computed");
-    player.changes_broadcast(|_| false);
+    player.changes_broadcast(|_| None);
     assert!(!player.needs_light(beside));
 
     // Light that is not final: the rest follows, around the chunk only with its blocks.
-    player.note_unlit(at, false);
+    player.note_unlit(at, false, 7);
     assert!(player.needs_light(at) && !player.needs_light(beside));
-    player.note_unlit(at, true);
+    player.note_unlit(at, true, 7);
     for _ in 0..100 {
-        player.changes_broadcast(|_| true);
+        player.changes_broadcast(|_| Some(7));
     }
     assert!(player.needs_light(beside) && !player.needs_light(far));
-    player.changes_broadcast(|_| false);
+    player.changes_broadcast(|_| None);
     assert!(player.needs_light(beside), "the client may lag");
     for _ in 0..40 {
-        player.changes_broadcast(|_| false);
+        player.changes_broadcast(|_| Some(8));
     }
     assert!(!player.needs_light(at));
+
+    // Light that comes at once: the client computes that of later changes itself, however many
+    // follow (a lamp on a clock).
+    player.note_unlit(at, true, 9);
+    player.changes_broadcast(|_| Some(9));
+    assert!(player.needs_light(at));
+    player.changes_broadcast(|_| Some(10));
+    assert!(!player.needs_light(at) && !player.needs_light(beside));
 
     // The client predicted before it had the batch: the chunk goes out again. Not for a player
     // far away, and not once the batch is confirmed.
@@ -261,7 +269,7 @@ fn a_chunk_goes_out_whole_until_light_and_predictions_are_settled() {
     player.changes_acknowledged(Some(at));
     assert!(player.is_pending(at));
     player.send_next_chunks(&source, &sink);
-    player.changes_broadcast(|_| false);
+    player.changes_broadcast(|_| None);
     player.batch_received(64.0);
     player.batch_received(64.0);
     player.changes_acknowledged(None);
@@ -296,7 +304,7 @@ fn the_chunk_of_an_edited_sign_waits_for_the_editor() {
     assert!(!player.is_pending(at));
     player.batch_received(64.0);
 
-    player.changes_broadcast(|_| false);
+    player.changes_broadcast(|_| None);
     player.changes_acknowledged(None);
     assert!(!player.has_waiting_changes());
     player.hold_for_editor(Some(at));

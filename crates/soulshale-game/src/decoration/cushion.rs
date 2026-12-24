@@ -143,14 +143,13 @@ fn shape_boxes(
 
 /// `hasAnchorBelow`: a block shape right under the box.
 fn has_anchor_below(level: &Level, b: &Aabb) -> bool {
-    let next_down = |v: f64| f64::from_bits(v.to_bits() - 1);
     let anchor = Aabb::new(
         b.min_x,
         b.min_y - 0.015_625,
         b.min_z,
-        next_down(b.max_x),
+        b.max_x.next_down(),
         b.min_y,
-        next_down(b.max_z),
+        b.max_z.next_down(),
     );
     let search = anchor.expand_towards(0.0, -0.125, 0.0);
     for x in floor(search.min_x)..=floor(search.max_x) {

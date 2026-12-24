@@ -23,13 +23,14 @@ use super::PlayerChunks;
 /// chunk packet.
 const SMALL_UPDATES: usize = 1024;
 
-/// Ticks a client still gets the light updates of a chunk after its light became final
-/// ([`PlayerChunks::note_unlit`]). A client that lags applies the light it got after it lit the
+/// Ticks a client still gets the light updates of a chunk after its light became final, where
+/// that took long ([`UNLIT_LATE`]). A client that lags applies the light it got after it lit the
 /// block changes that came behind it, and shows the light without them then.
 const UNLIT_TICKS: u8 = 40;
 
-/// Every how many ticks it is checked whether the light became final.
-const UNLIT_CHECK: u8 = 8;
+/// Ticks from which on the light counts as late: after a large edit, not after the few changes
+/// a tick makes, whose further light the client computes itself.
+const UNLIT_LATE: u8 = 4;
 
 impl PlayerChunks {
     /// Whether a tick's `bytes` of block changes and block entity data of `pos` go out with the whole chunk instead,
@@ -76,14 +77,14 @@ impl PlayerChunks {
     }
 
     /// The client gets light of `pos` that is not final: light updates for changes in or around
-    /// the chunk are still to come. Until they are out ([`Self::changes_broadcast`]) and shortly
-    /// after, it needs them even inside its view, where it lights only the changes it gets, or
-    /// it would keep what it got now. `blocks`: it gets the chunk's blocks as well, whose light
-    /// the chunks around may lack.
-    pub fn note_unlit(&mut self, pos: ChunkPos, blocks: bool) {
+    /// the chunk, made up to the light round `until`, are still to come. Until they are out
+    /// ([`Self::changes_broadcast`]), and shortly after if that takes long, it needs them even
+    /// inside its view, where it lights only the changes it gets, or it would keep what it got
+    /// now. `blocks`: it gets the chunk's blocks as well, whose light the chunks around may lack.
+    pub fn note_unlit(&mut self, pos: ChunkPos, blocks: bool, until: u64) {
         let unlit = self.unlit.entry(pos).or_default();
         unlit.blocks |= blocks;
-        unlit.ticks = UNLIT_TICKS;
+        unlit.until = unlit.until.max(Some(until));
     }
 
     /// Whether the client lacks the light of changes in or around `pos` it did not get as
@@ -120,17 +121,27 @@ impl PlayerChunks {
         }
     }
 
-    /// After a tick's broadcast; `relights`: whether light changes of a chunk may still come.
-    pub fn changes_broadcast(&mut self, relights: impl Fn(ChunkPos) -> bool) {
+    /// After a tick's broadcast; `relights`: the light round of the first change whose light may
+    /// still change a chunk, if any. Rounds count up from tick to tick.
+    pub fn changes_broadcast(&mut self, relights: impl Fn(ChunkPos) -> Option<u64>) {
         self.sent_light.clear();
         if !self.unlit.is_empty() {
             self.unlit.retain(|&pos, unlit| {
                 unlit.ticks = unlit.ticks.saturating_sub(1);
-                // Not every tick: a player that flies fast has many of them.
-                if unlit.ticks.is_multiple_of(UNLIT_CHECK) && relights(pos) {
-                    unlit.ticks = UNLIT_TICKS;
+                // Later changes do not count: the client gets and lights them itself, and a
+                // redstone clock would keep the light updates coming for good.
+                if let Some(until) = unlit.until
+                    && relights(pos).is_some_and(|since| since <= until)
+                {
+                    unlit.waited = unlit.waited.saturating_add(1);
+                    if unlit.waited >= UNLIT_LATE {
+                        unlit.ticks = UNLIT_TICKS;
+                    }
+                } else {
+                    unlit.until = None;
+                    unlit.waited = 0;
                 }
-                unlit.ticks > 0
+                unlit.until.is_some() || unlit.ticks > 0
             });
             if self.unlit.is_empty() {
                 self.unlit = soulshale_base::hash::FxHashMap::default();
@@ -141,7 +152,7 @@ impl PlayerChunks {
         }
         self.whole.retain(|&pos, whole| {
             whole.skip = false;
-            whole.lit |= whole.batch.is_some() && !relights(pos);
+            whole.lit |= whole.batch.is_some() && relights(pos).is_none();
             !(whole.lit && whole.settled)
         });
         self.release_whole();

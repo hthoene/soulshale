@@ -248,22 +248,32 @@ pub fn prime(level: &mut Level, pos: BlockPos, source: Option<EntityId>) -> bool
     true
 }
 
-/// `TntBlock.wasExploded`: TNT hit by an explosion primes with a short random fuse. `source` is
-/// behind the explosion of the entity `exploding`, or of the block at `center` without one.
-pub fn was_exploded(
-    level: &mut Level,
+/// Whether plugins let an explosion light the TNT still at `pos`; cancelled, the block stays.
+/// `source` is behind the explosion of the entity `exploding`, or of the block at `center`
+/// without one.
+pub fn may_explode(
+    level: &Level,
     pos: BlockPos,
     source: Option<EntityId>,
     exploding: Option<EntityId>,
     center: BlockPos,
-) {
+) -> bool {
+    if !level.settings.tnt_explodes {
+        return true;
+    }
     let mut primer = Primer::of(tnt_cause::EXPLOSION)
         .by(source)
         .direct(exploding);
     if exploding.is_none() {
         primer = primer.block(center);
     }
-    if !level.settings.tnt_explodes || !may_prime(level, pos, primer) {
+    may_prime(level, pos, primer)
+}
+
+/// `TntBlock.wasExploded`: TNT an explosion removed primes with a short random fuse; `source` is
+/// behind the explosion. The caller asked [`may_explode`] before.
+pub fn was_exploded(level: &mut Level, pos: BlockPos, source: Option<EntityId>) {
+    if !level.settings.tnt_explodes {
         return;
     }
     let at = Vec3::new(
