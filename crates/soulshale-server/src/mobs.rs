@@ -406,11 +406,6 @@ impl WorldMobs {
         self.deferred_actions
     }
 
-    /// Whether the world has the End's dragon fight, which counts its own ticks.
-    pub(crate) fn has_dragon_fight(&self) -> bool {
-        self.fight.is_some()
-    }
-
     /// The mob ticks so far.
     #[cfg(test)]
     pub(crate) fn ticks(&self) -> u64 {
