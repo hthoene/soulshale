@@ -222,9 +222,7 @@ fn world_loop(
     // The thread owns its world outside of holds: its own calls on it are refused instead of
     // waiting for itself, and its synchronous chunk loads decline the generators they wait for.
     let mut owned = crate::plugins::own_worlds(global, slot.as_deref().into_iter());
-    let mut handled = 0;
-    for msg in receiver {
-        handled += 1;
+    for (handled, msg) in (1..).zip(receiver) {
         if slot.is_none() {
             *slot = Parked::take(parked);
         }

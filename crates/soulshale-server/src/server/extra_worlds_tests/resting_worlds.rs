@@ -18,7 +18,7 @@ fn step_until(server: &mut Server, what: &str, mut done: impl FnMut(&mut Server)
     while !done(server) {
         assert!(Instant::now() < deadline, "{what}");
         server.step_once();
-        std::thread::sleep(Duration::from_millis(2));
+        soulshale_platform::thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -52,7 +52,9 @@ fn short_ticks_move_the_clocks_as_whole_ticks_do() {
                 weather.thunder_time = 11;
             });
         }
-        let clocks = |server: &mut Server| [rest, awake].map(|id| on(server, id, |w| w.clocks()));
+        let clocks = |server: &mut Server| {
+            [rest, awake].map(|id| on(server, id, crate::world::ServerWorld::clocks))
+        };
         let before = clocks(&mut server);
         // More than one round of short ticks, past the changes of the weather.
         step(&mut server, awake, 45);

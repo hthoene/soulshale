@@ -297,6 +297,8 @@ pub struct Server {
     preparing: soulshale_base::hash::FxHashMap<String, WorldId>,
     /// How many of them run and which wait for their turn.
     preparations: world_prep::Preparations,
+    /// [`Server::unload_world_later`]: the first one is being written.
+    closing: VecDeque<(WorldId, u32)>,
     /// The default world's generator settings (extra worlds may take a dimension's generator).
     world_gen: crate::world_setup::WorldGen,
     /// When the next automatic backup is due.

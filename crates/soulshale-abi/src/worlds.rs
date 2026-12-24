@@ -565,9 +565,11 @@ interface! {
         /// once. Its `WORLD_LOAD` follows in the next global phase. Elsewhere (a world's
         /// callback) it is `create`.
         fn open(ctx: Ctx, spec: In<WorldCreate>) -> WorldHandle [host];
-        /// Unloads an extra world in the next global phase, its chunks saved when `save` is
-        /// non-zero. [`status::DENIED`] for the default world's dimensions,
-        /// [`status::INVALID_ARGUMENT`] while players are in it.
+        /// Unloads an extra world in the next global phase. With `save` non-zero its changes are
+        /// written first while the server ticks on, and it unloads some ticks later: until its event
+        /// `WORLD_UNLOAD` it stays loaded, and what changes in it is saved too. To open it again or
+        /// to use its files, wait until `find` no longer knows it. [`status::DENIED`] for the
+        /// default world's dimensions, [`status::INVALID_ARGUMENT`] while players are in it.
         fn unload(plugin: PluginId, world: WorldHandle, save: Bool) [global];
         /// The time of day in ticks (`/time query daytime` without the modulo).
         fn time(plugin: PluginId, world: WorldHandle) -> i64 [global];

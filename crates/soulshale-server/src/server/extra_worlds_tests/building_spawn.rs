@@ -109,8 +109,7 @@ fn a_saved_world_answers_its_saved_spawn_while_it_is_built() {
     services
         .unload(&Caller::server(), handle(&services, arena), true)
         .unwrap();
-    server.step_once();
-    assert!(!server.global.world.dimensions.is_loaded(arena));
+    server.step_until_unloaded(arena);
 
     let seen = read_while_built(&mut server, "minecraft:arena");
     open(&services, "Arena", world_create_flag::EXISTING).unwrap();
