@@ -3335,7 +3335,7 @@
     },
     {
       "name": "Generation: Switch",
-      "description": "Lets an existing world take a changed `generator` or `engine`: new chunks come from the new one, and the terrain does not fit at the border to the chunks generated before (steps, cut caves). Off keeps what the world was created with and logs the difference. Applies to every world. default: soulshale.toml decides, else the profile (balanced profile: false). soulshale.toml: generation.switch.",
+      "description": "Lets an existing world take a changed `generator` or `engine`: new chunks come from the new one, and the terrain does not fit at the border to the chunks generated before (steps, cut caves). Off keeps what the world was created with and logs the difference. The worlds of the default world take it after a restart, an extra world when it is loaded the next time. Applies to every world. default: soulshale.toml decides, else the profile (balanced profile: false). soulshale.toml: generation.switch.",
       "env_variable": "SOULSHALE_GENERATION__SWITCH",
       "default_value": "default",
       "user_viewable": true,

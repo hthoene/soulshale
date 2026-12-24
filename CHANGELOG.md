@@ -77,9 +77,23 @@ version shows its section.
   like Vanilla, which the profile `vanilla` does.
 - `/data get entity <player>` also shows `Dimension`, `Paper.SpawnReason` and `Paper.Origin`, like
   Paper.
+- **Chests, signs and other such blocks always work, also when a world generator or an editor wrote
+  only the block.** Before, such a chest could not be opened and such a sign held no text. In chunks
+  saved that way they work as soon as the chunk loads. Vanilla does the same on the first click.
+- When you change the generator of an extra world, `/soulshale config` and
+  `/soulshale reload config` say that it applies when the world is loaded the next time. Before,
+  they asked for a restart or answered "Nothing changed".
 
 ### Plugins
 
+- **Chunk generators of plugins:**
+  - The biomes of a generator's biome step are kept when the plugin also writes the terrain, with
+    Vanilla's uneven borders. This also holds for Java plugins with a `BiomeProvider`.
+  - A generator can say which chunks its populate step has something to do for (`.populates()`,
+    plugin ABI `soulshale.slots` 1.16). The other chunks then cost nothing: before, an empty
+    populate step took most of the time of a simple chunk.
+  - Changing biomes in the terrain steps, or with `write_chunk`, is much faster.
+  - `write_chunk` works in a `ChunkLoad` handler.
 - **Java plugins that change server settings no longer kick players.** With `enforce-whitelist = true`,
   `Server.setWhitelist(true)`, `setWhitelistEnforced`, `reloadWhitelist`, taking a player off the
   whitelist and the ban lists only change the setting or the list, as on Paper; the commands kick as

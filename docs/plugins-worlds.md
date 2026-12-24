@@ -70,6 +70,9 @@ world's parallel chunk pipeline loads it (with `generate` also generates and lat
 never was, as Vanilla does) after the chunks its players need, and `f` runs once on the chunk's
 owner while the chunk is held loaded (`chunk_state` tells whether it could be loaded).
 
+A chunk that is requested again before the world let it go was never unloaded: its entities are still
+there, and `ChunkLoad` and `EntitiesLoad` do not come again.
+
 ### Keeping a chunk loaded
 
 A chunk that no player is near unloads soon after `request_chunk` called `f`. An edit that reads a
@@ -250,6 +253,7 @@ let plains = names.iter().position(|n| n == "minecraft:plains");
 |---|---|---|
 | Task on the world | at once | `WrongOwner` |
 | Command, or event while its world ticks (read-only) | reads a loaded chunk, else `WrongOwner`: write in a task on the world | `WrongOwner` |
+| `ChunkLoad` event | reads and writes a loaded chunk, else `WrongOwner` | `WrongOwner` |
 | Task of another owner | waits until the world is handed over | `WrongOwner` |
 | The plugin's own thread | no `Ctx` there | runs between the world's ticks, the call waits |
 
