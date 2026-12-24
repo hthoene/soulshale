@@ -241,7 +241,7 @@ decl! {
 
 interface! {
     /// Mobs' AI and NPCs.
-    pub interface Ai = "soulshale.ai" (1, 1), export soulshale_ai {
+    pub interface Ai = "soulshale.ai" (1, 2), export soulshale_ai {
         /// The mob's target; [`status::NOT_FOUND`] for none.
         fn target(ctx: Ctx, mob: Uuid) -> Uuid [read(mob)];
         /// Sets the mob's target ([`Uuid::NIL`] forgets it), with the target event.
@@ -259,9 +259,11 @@ interface! {
         /// Adds a plugin goal to the mob; writes its id. Mobs without plugin goals keep
         /// Vanilla's goals and random sequence unchanged.
         fn add_goal(ctx: Ctx, mob: Uuid, goal: In<GoalSpec>) -> u64 [write(mob)];
-        /// Removes a plugin goal; its `drop` runs.
+        /// Removes a plugin goal; its `drop` runs. A running one is told with `stop` unless its
+        /// own plugin removes it, which knows.
         fn remove_goal(ctx: Ctx, mob: Uuid, goal: u64) [write(mob)];
-        /// Removes the mob's Vanilla goals ([`goal_clear`] bits).
+        /// Removes the mob's Vanilla goals ([`goal_clear`] bits), with its next AI tick; `goals`
+        /// leaves them out from now on.
         fn clear_goals(ctx: Ctx, mob: Uuid, which: u32) [write(mob)];
         /// Spawns an NPC and writes its UUID: a mob, or a player NPC that clients see as a
         /// player with the spec's profile and tab list entry. It moves with the server's
@@ -276,12 +278,13 @@ interface! {
         /// writes its id. `remove_goal` removes it.
         fn add_context_goal(ctx: Ctx, mob: Uuid, goal: In<ContextGoalSpec>) -> u64 [write(mob)];
         /// Since 1.1. The mob's goals (`MobGoals.getAllGoals`): the goal selector's, then the
-        /// target selector's, each with its Vanilla goals before its plugin goals.
-        /// [`status::UNSUPPORTED`] for brain mobs (villagers, piglins, ...), which act through
-        /// their brain.
+        /// target selector's, each with its Vanilla goals before its plugin goals, without
+        /// those a plugin removed. Brain mobs (villagers, piglins, ...) act through their brain:
+        /// they list their plugin goals (before 1.2 [`status::UNSUPPORTED`]).
         fn goals(ctx: Ctx, mob: Uuid) -> Each<GoalInfo> [read(mob)];
         /// Since 1.1. Removes the mob's Vanilla goals with a key from both selectors
-        /// (`MobGoals.removeGoal(mob, key)`), with its next AI tick (a running one stops then).
+        /// (`MobGoals.removeGoal(mob, key)`), with its next AI tick (a running one stops then);
+        /// `goals` leaves them out from now on.
         /// The key is the one `goals` gives; the class name in snake case without `Goal`
         /// (`minecraft:hurt_by_target`) works too.
         /// [`status::NOT_FOUND`] when it has none with that key.
@@ -302,6 +305,11 @@ interface! {
         /// (`Mob.lookAt(x, y, z, headRotationSpeed, maxHeadPitch)`), for its next tick. A
         /// negative speed or pitch takes the mob's own (`getHeadRotSpeed`, `getMaxHeadXRot`).
         fn look_at(ctx: Ctx, mob: Uuid, at: Vec3, yaw_speed: f32, pitch_max: f32) [write(mob)];
+        /// Since 1.2. Removes the first Vanilla goal with a key that `goals` lists
+        /// (`MobGoals.removeGoal(mob, goal)`), otherwise as `remove_vanilla_goals`.
+        fn remove_vanilla_goal(ctx: Ctx, mob: Uuid, key: Key) [write(mob)];
+        /// Since 1.2. `goals` of a prepared mob (`entities.prepare_mob`): its Vanilla goals.
+        fn prepared_goals(plugin: PluginId, draft: u64) -> Each<GoalInfo> [global];
     }
 }
 

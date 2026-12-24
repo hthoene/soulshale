@@ -72,7 +72,14 @@ macro_rules! ai_read {
 ai_read!(PluginWorld<'_>, LevelView<'_>);
 
 fn goals(w: &impl super::ReadWorld, mob: Uuid, out: &mut dyn FnMut(&GoalInfo)) -> Result<()> {
-    for g in goals::goals(w, mob.to_u128()).map_err(err)? {
+    write_goals(&goals::goals(w, mob.to_u128()).map_err(err)?, out)
+}
+
+pub(super) fn write_goals(
+    goals: &[soulshale_game::mob::plugin_goals::GoalEntry],
+    out: &mut dyn FnMut(&GoalInfo),
+) -> Result<()> {
+    for g in goals {
         out(&GoalInfo {
             size: soulshale_abi::size_of::<GoalInfo>(),
             key: keys::intern(&g.key)?,
@@ -207,7 +214,12 @@ impl AiWrite for PluginWorld<'_> {
 
     fn remove_vanilla_goals(&mut self, mob: Uuid, key: Key) -> Result<()> {
         let key = keys::require(key)?;
-        goals::remove_vanilla_goals(self, mob.to_u128(), key).map_err(err)
+        goals::remove_vanilla_goals(self, mob.to_u128(), key, false).map_err(err)
+    }
+
+    fn remove_vanilla_goal(&mut self, mob: Uuid, key: Key) -> Result<()> {
+        let key = keys::require(key)?;
+        goals::remove_vanilla_goals(self, mob.to_u128(), key, true).map_err(err)
     }
 
     fn find_path(

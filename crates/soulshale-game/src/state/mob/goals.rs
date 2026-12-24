@@ -199,10 +199,17 @@ pub(crate) mod plugin {
         /// `goal_clear` bits of the Vanilla goals to remove with the mob's next selector tick
         /// (stopping a running goal needs the tick).
         pub(crate) clear: u32,
-        /// Keys of Vanilla goals of the goal selector to remove with its next tick.
-        pub(crate) remove_goals: Vec<String>,
-        /// Keys of Vanilla goals of the target selector to remove with its next tick.
-        pub(crate) remove_targets: Vec<String>,
+        /// The Vanilla goals of the goal selector to remove with its next tick.
+        pub(crate) remove_goals: Vec<Removal>,
+        /// The Vanilla goals of the target selector to remove with its next tick.
+        pub(crate) remove_targets: Vec<Removal>,
+    }
+
+    /// The first `count` Vanilla goals with a key a plugin removed.
+    #[derive(Debug, Clone)]
+    pub(crate) struct Removal {
+        pub(crate) key: String,
+        pub(crate) count: usize,
     }
 
     /// The plugin goals of the mobs of one world.
