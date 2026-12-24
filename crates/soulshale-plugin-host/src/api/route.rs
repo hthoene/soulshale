@@ -399,29 +399,6 @@ fn read_on(
     read_elsewhere(ctx, subject, &mut f)
 }
 
-thread_local! {
-    pub(crate) static TRACE_FAILED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-fn trace_read(how: &str, subject: &Subject, result: &Result<()>) {
-    if let (Err(e), Subject::Entity(_) | Subject::Block(..)) = (result, subject)
-        && !matches!(e.code, status::UNSUPPORTED)
-        && !crate::scheduler::in_background()
-    {
-        let kind = if matches!(subject, Subject::Entity(_)) {
-            "entity"
-        } else {
-            "block"
-        };
-        let line = format!("{:#x} {how} {} {kind}", e.code as u32 & 0xffff, e.message);
-        TRACE_FAILED.with_borrow_mut(|v| {
-            if !v.contains(&line) {
-                v.push(line)
-            }
-        });
-    }
-}
-
 /// [`read_on_owner`] once the context's own world did not answer.
 fn read_elsewhere(ctx: &mut CallCtx<'_, '_>, subject: &Subject, f: &mut Call<'_>) -> Result<()> {
     if ctx.world.is_none() && ctx.worlds.is_some() {
@@ -439,9 +416,6 @@ fn read_elsewhere(ctx: &mut CallCtx<'_, '_>, subject: &Subject, f: &mut Call<'_>
                 result = Some(holding_own(ctx.plugin, own, || f(other)));
             }
         });
-        if let Some(result) = &result {
-            trace_read("peer", subject, result);
-        }
         if result.is_none() {
             world.last_tick(subject, &mut |other| {
                 if other.between_worlds() || !handed.contains(other.handle().index) {
@@ -489,9 +463,7 @@ fn read_elsewhere(ctx: &mut CallCtx<'_, '_>, subject: &Subject, f: &mut Call<'_>
     let since = now();
     let result = handover(ctx, subject, false, |w, _| f(w));
     waited(ctx, subject, since);
-    let result = or_published(ctx, subject, f, result);
-    trace_read("handover", subject, &result);
-    result
+    or_published(ctx, subject, f, result)
 }
 
 /// The `result` of a read its owner could not make (`WRONG_OWNER`), answered from the player's

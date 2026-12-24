@@ -612,7 +612,8 @@ impl Inner {
             Scope::Local(world) => world.as_deref_mut().map(|w| w.handle()),
             Scope::Global(_) => None,
         };
-        explore(kind, &scope);
+        #[cfg(debug_assertions)]
+        assert_readable(kind, &scope);
         let mut conv = Conv::new(self, first.plugin, here);
         let mut handlers = |header: *mut abi::EventHeader| {
             // A handler of a nested dispatch must not see or end the outer one's take.
@@ -642,12 +643,6 @@ impl Inner {
         let before = cancelled;
         let out_writes = OUT_WRITES.with(Cell::get);
         event.fire(&mut cancelled, &mut conv, &mut handlers);
-        for line in crate::api::route::TRACE_FAILED.take() {
-            eprintln!(
-                "FAILEDREAD {kind:#x} {here:?} {line}\n{}ENDREAD",
-                std::backtrace::Backtrace::force_capture()
-            );
-        }
         if OUT_WRITES.with(Cell::get) != out_writes || cancelled != before {
             self.event_changes.fetch_add(1, Ordering::Relaxed);
         }
@@ -916,6 +911,44 @@ impl crate::PluginHost {
     }
 }
 
+/// The events of no world, or of one that is not there yet or no more: the handlers reach every
+/// world through its owner.
+#[cfg(debug_assertions)]
+const WORLDLESS: &[u32] = &[
+    ev::event::PLAYER_PRE_LOGIN,
+    ev::event::PLAYER_LOGIN,
+    ev::event::PLAYER_CONFIGURE,
+    ev::event::PLAYER_SPAWN_LOCATION,
+    ev::event::PLAYER_CLIENT_OPTIONS,
+    ev::event::PLAYER_KICK,
+    ev::event::PLAYER_CONNECTION_CLOSE,
+    ev::event::PERMISSIONS_CHANGED,
+    ev::event::SERVER_COMMAND,
+    ev::event::SERVER_LIST_PING,
+    ev::event::WORLD_INIT,
+    ev::event::WORLD_LOAD,
+    ev::event::WORLD_UNLOAD,
+    ev::event::STRUCTURE_GENERATE,
+    ev::event::TICK_START,
+    ev::event::TICK_END,
+];
+
+/// As on Paper the handlers of every event read its world, blocks and players, also the one
+/// whose own action runs: the place that fires an event has to lend them.
+#[cfg(debug_assertions)]
+fn assert_readable(kind: u32, scope: &Scope<'_>) {
+    let what = match scope {
+        Scope::Local(Some(world)) => world.unreadable(),
+        Scope::Local(None) if !WORLDLESS.contains(&kind) => Some("its world"),
+        Scope::Local(None) | Scope::Global(_) => None,
+    };
+    assert!(
+        what.is_none(),
+        "the handlers of event {kind:#x} cannot read {}: the place that fires it does not lend it",
+        what.unwrap_or_default()
+    );
+}
+
 #[cfg(test)]
 mod tests {
     /// A batch goes to every handler of its one plugin, or to the first only with `BATCH_ONCE`;
@@ -1019,28 +1052,6 @@ mod tests {
     fn every_kind_is_below_the_mask() {
         for r in soulshale_abi::meta::EVENT_RECORDS {
             assert!(r.kind < super::MASK_BITS, "kind {:#x}", r.kind);
-        }
-    }
-}
-
-fn explore(kind: u32, scope: &Scope<'_>) {
-    static SEEN: std::sync::Mutex<Vec<(u32, &str)>> = std::sync::Mutex::new(Vec::new());
-    let what = match scope {
-        Scope::Local(Some(world)) => world.unreadable(),
-        Scope::Local(None) => Some("no world"),
-        Scope::Global(_) => None,
-    };
-    if let Some(what) = what {
-        let mut seen = SEEN
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !seen.contains(&(kind, what)) {
-            seen.push((kind, what));
-            eprintln!(
-                "UNREADABLE {kind:#x} {what} {:?}\n{}",
-                abi::meta::event_record(kind),
-                std::backtrace::Backtrace::force_capture()
-            );
         }
     }
 }

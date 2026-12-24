@@ -407,17 +407,18 @@ impl WorldSurvival {
         dimension: &str,
     ) {
         let values = Arc::clone(&world.values);
-        let (entities, _, random) = world.entity_parts();
         let advance = self.moves_weather && values.rules.bool(Rule::ADVANCE_WEATHER);
+        let asked = self.can_have_weather && advance && {
+            let plugins = &global.plugin.plugins;
+            plugins.wants(soulshale_abi::events::event::WEATHER_CHANGE)
+        };
+        if asked {
+            weather_change_event(world);
+        }
+        let (entities, _, random) = world.entity_parts();
         self.weather_out.clear();
         if self.can_have_weather {
-            if advance
-                && global
-                    .plugin
-                    .plugins
-                    .wants(soulshale_abi::events::event::WEATHER_CHANGE)
-            {
-                weather_change_event(global, &values, dimension, random);
+            if asked {
                 let mut data = values.weather();
                 self.weather
                     .advance(Some(&mut data), false, random, &mut self.weather_out);
@@ -1062,12 +1063,9 @@ pub(crate) fn own_weather_packets(downfall: bool) -> Vec<GameEvent> {
 /// The weather timers of `advanceWeatherCycle` with `WEATHER_CHANGE` (Bukkit's
 /// `WeatherChangeEvent` and `ThunderChangeEvent`): when the rain or thunder flips, plugins
 /// may cancel it and the old weather stays. The timers are not locked while handlers run.
-fn weather_change_event(
-    global: &Global,
-    values: &WorldValues,
-    dimension: &str,
-    random: &mut LegacyRandom,
-) {
+fn weather_change_event(world: &mut soulshale_game::level::Level) {
+    let values = Arc::clone(&world.values);
+    let (_, _, random) = world.entity_parts();
     let (old, new) = {
         let mut data = values.weather();
         let old = (data.raining, data.thundering);
@@ -1084,7 +1082,9 @@ fn weather_change_event(
         flags: thunder_bits(old.1, new.1),
         ..soulshale_game::hooks::Event::new(soulshale_game::hooks::EventKind::WeatherChange)
     };
-    crate::plugins::hooks(global, dimension).event(&mut ev);
+    if let Some(hooks) = world.hooks() {
+        hooks.event(soulshale_game::hooks::HookWorld::of(world), &mut ev);
+    }
     if ev.cancelled {
         let mut data = values.weather();
         data.raining = old.0;

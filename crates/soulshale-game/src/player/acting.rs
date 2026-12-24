@@ -27,68 +27,10 @@ use crate::state::advancements::progress::PlayerAdvancements;
 use crate::stats::StatsCounter;
 use crate::survival::Survival;
 
-/// The events whose handlers read the acting player from the level, or change it through the
-/// menu their event lends.
-const EVENTS: [EventKind; 53] = [
-    EventKind::InventoryOpen,
-    EventKind::InventoryClose,
-    EventKind::InventoryClick,
-    EventKind::InventoryDrag,
-    EventKind::MenuLock,
-    EventKind::CraftItem,
-    EventKind::CraftPrepare,
-    EventKind::ItemCrafted,
-    EventKind::AnvilPrepare,
-    EventKind::AnvilDamage,
-    EventKind::PrepareResult,
-    EventKind::EnchantPrepare,
-    EventKind::EnchantItem,
-    EventKind::TradeResultUpdate,
-    EventKind::TradeSelect,
-    EventKind::PlayerTrade,
-    EventKind::FurnaceExtract,
-    EventKind::MenuSelect,
-    EventKind::BeaconEffect,
-    EventKind::LecternTake,
-    EventKind::LecternInsert,
-    EventKind::LecternPage,
-    EventKind::GenericGameEvent,
-    EventKind::BlockReceiveGameEvent,
-    EventKind::GameplayAction,
-    EventKind::SignChange,
-    EventKind::EntityPotionEffect,
-    EventKind::EntitySpawn,
-    EventKind::EntityWorldChange,
-    EventKind::EntityChangeBlock,
-    EventKind::LootGenerate,
-    EventKind::BlockPhysics,
-    EventKind::BlockRedstone,
-    EventKind::BlockGrow,
-    EventKind::BlockSpread,
-    EventKind::BlockForm,
-    EventKind::BlockFade,
-    EventKind::BlockIgnite,
-    EventKind::BlockFertilize,
-    EventKind::StructureGrow,
-    EventKind::GrowthBlocks,
-    EventKind::CauldronLevelChange,
-    EventKind::CampfireStart,
-    EventKind::CompostItem,
-    EventKind::NotePlay,
-    EventKind::BellRing,
-    EventKind::TntPrime,
-    EventKind::PortalCreate,
-    EventKind::PlayerHarvestBlock,
-    EventKind::PlayerExpChange,
-    EventKind::PlayerItemMend,
-    EventKind::PlayerDropItem,
-    EventKind::RecipeDiscover,
-];
-
-/// Whether a plugin listens to an event the data of the acting player `id` is lent for. Not
-/// while it is there already.
+/// Whether the data of the acting player `id` is lent to its level: a plugin listens, whatever
+/// the event, and it is not there already.
 pub(crate) fn wanted(level: &Level, hooks: &dyn GameHooks, id: EntityId) -> bool {
-    vacant(level, id) && EVENTS.iter().any(|&kind| hooks.wants(kind))
+    vacant(level, id) && hooks.listens()
 }
 
 /// Whether the data of the acting player `id` is not in `level`.

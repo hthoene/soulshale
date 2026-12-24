@@ -192,12 +192,12 @@ fn a_viewer_of_another_world_is_whole_for_the_events_there() {
     let viewer = home.player_by_uuid(VIEWER).unwrap();
     let player = home.player_mut(viewer).unwrap();
     player.survival.food.food_level = 13;
-    let diamonds = soulshale_game::item::ItemStack::new(soulshale_data::item::ids::DIAMOND, 3);
+    let diamonds = soulshale_game::item::ItemStack::new(soulshale_data::item::ids::DIAMOND.0, 3);
     player.inventory.items[0] = diamonds.clone();
     let at = soulshale_base::BlockPos::new(0, 90, 0);
     let level = worlds.world(1).unwrap().level_mut();
     level.load_chunk(at.chunk());
-    let chest = soulshale_data::block::blocks::CHEST.default_state();
+    let chest = soulshale_data::block::ids::CHEST.default_state();
     level.set_block(at, chest, soulshale_game::level::update::ALL);
     let identity = level.block_entity_identity(at).unwrap();
     let pos = soulshale_abi::BlockPos { x: 0, y: 90, z: 0 };

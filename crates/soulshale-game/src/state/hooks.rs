@@ -408,6 +408,11 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
         false
     }
 
+    /// Whether a plugin listens to any event: the handlers may read the acting player then.
+    fn listens(&self) -> bool {
+        EventKind::ALL.iter().any(|&kind| self.wants(kind))
+    }
+
     /// Whether a plugin watches the removal of the entity `uuid`: its `REMOVE_FROM_WORLD`
     /// action is fired also when no plugin listens to [`EventKind::EntityWorldChange`].
     fn watches_removal(&self, _uuid: u128) -> bool {
