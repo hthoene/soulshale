@@ -225,10 +225,9 @@ decl! {
             /// Since 1.16. The generator can also make chunks that never enter its world, for
             /// areas plugins open (`soulshale.worldgen`, `area_open`): its instance of the world
             /// is called for them as for the world's own chunks, on more threads and for chunks
-            /// the world has. Without it, areas of its worlds are refused. A `run_step` or
-            /// populate call that fails for an area ends only the area. A failure of `biomes`,
-            /// `feature_factors` or a density function still ends the world's generation: what
-            /// they answer goes into tables the area and the world share.
+            /// the world has. Without it, areas of its worlds are refused. A call that fails for
+            /// an area ends that area and, when it is `biomes`, `feature_factors` or a density
+            /// function, the others of the world that use the same answers. The world goes on.
             AREAS = 4,
         }
         /// Since 1.8. The axes a density function's value depends on

@@ -321,6 +321,7 @@ fn generate_area(live: &VanillaChunkGenerator, x: i32) -> (ChunkArea, usize) {
         seed: None,
         structures: true,
         plugin: "bench",
+        own: None,
     };
     let detached = live.detached(&apart).unwrap();
     let mut area = ChunkArea::new(detached, ChunkPos::new(x, 0), (16, 16));

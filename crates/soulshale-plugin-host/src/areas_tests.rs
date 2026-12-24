@@ -28,6 +28,7 @@ enum Then {
 #[derive(Default)]
 struct Mock {
     calls_plugins: bool,
+    own_tables: bool,
     /// Areas that exist now.
     alive: Arc<AtomicU32>,
     closed: AtomicU32,
@@ -54,6 +55,10 @@ impl AreaSource for Mock {
 
     fn calls_plugins(&self) -> bool {
         self.calls_plugins
+    }
+
+    fn own_tables(&self) -> bool {
+        self.own_tables
     }
 
     fn open(&self, request: &AreaRequest<'_>) -> Result<Box<dyn Area>> {
@@ -312,6 +317,16 @@ fn the_server_builds_at_most_two_other_seeds() {
     assert_eq!(test.open(&seeded(3)), Err(status::LIMIT));
     let _ = test.areas().release(test.plugin.abi_id, first);
     assert_eq!(test.open(&seeded(3)), Err(status::LIMIT), "1 is still used");
+
+    let own = Mock {
+        own_tables: true,
+        ..Mock::default()
+    };
+    let test = Test::with(own);
+    for seed in [SEED, 1, SEED] {
+        test.open(&seeded(seed)).expect("own tables and a seed");
+    }
+    assert_eq!(test.open(&seeded(2)), Err(status::LIMIT));
 }
 
 #[test]

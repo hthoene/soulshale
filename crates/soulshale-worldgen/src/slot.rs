@@ -464,8 +464,10 @@ pub struct VanillaChunkGenerator {
     /// The dense blocks of a generator [apart](ChunkGenerator::detached) from the world; `None`:
     /// the terrain generator's own.
     dense: Option<Arc<DensePool>>,
-    /// The tables of other seeds ([`Self::with_other_seeds`]).
-    seeds: Option<detached::OtherSeeds>,
+    /// The pool those apart from this one share while there are any.
+    apart_dense: Mutex<std::sync::Weak<DensePool>>,
+    /// Other tables than the world's ([`Self::with_other_tables`]).
+    others: Option<detached::OtherTables>,
 }
 
 impl VanillaChunkGenerator {
@@ -481,7 +483,8 @@ impl VanillaChunkGenerator {
             structure_hook: std::sync::OnceLock::new(),
             in_flight: InFlight::default(),
             dense: None,
-            seeds: None,
+            apart_dense: Mutex::default(),
+            others: None,
         }
     }
 

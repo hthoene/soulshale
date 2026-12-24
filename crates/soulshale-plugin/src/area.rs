@@ -38,7 +38,7 @@
 //! Containers carry their loot table, not items. Each write of them gives new loot, so restoring
 //! an area refills its chests; what a container held before is lost, and an undo that puts it
 //! back doubles what players took meanwhile. Spawn the [entities](Area::entities) once per write,
-//! after removing those that are there.
+//! after removing those that are there: item frames and minecarts with chests carry items or loot.
 
 use std::time::Duration;
 

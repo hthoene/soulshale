@@ -347,7 +347,8 @@ one area of 8×8 chunks costs much less than 64 of one chunk. Dropped, an area i
 | `scheduler::run_async`, a command, an event | works, but not when the world's generation calls plugins (a plugin's generator or a [populator](plugins-providers.md#chunk-generators)): `WrongOwner` |
 
 - **Limits:** 32 chunks on a side; per plugin 64 open areas with 2048 chunks together; on the whole
-  server 4096 chunks and 2 other seeds. Beyond them `open_area` answers `Limit`. At most half as many
+  server 4096 chunks and 2 other seeds (a world whose generator is a plugin's with `biomes_at`,
+  density functions or `feature_factors` counts as one). Beyond them `open_area` answers `Limit`. At most half as many
   `generate` calls work at once as the server has chunk workers; others wait within their time and
   then return the progress unchanged, so keep calling.
 - **Errors:** `Unsupported` for a debug world, a plugin's generator that does not allow it
@@ -359,11 +360,13 @@ one area of 8×8 chunks costs much less than 64 of one chunk. Dropped, an area i
   were generated decides, and nothing records it. `STRUCTURE_GENERATE` does not fire: a structure
   that a plugin cancelled or changed in the world is whole and unchanged in an area.
 - **Containers** hold their loot table, not items. Every write of them gives new loot, so restoring
-  terrain refills its chests. What a container held before the write is lost, and an undo that puts
-  it back doubles what players took meanwhile.
+  terrain refills its chests. Pots and suspicious sand are the same. What a container held before
+  the write is lost, and an undo that puts it back doubles what players took meanwhile.
 - **Entities:** `area.entities(x, z)` gives those that belong to structures (villagers, shulkers, item
   frames) as NBT with `id` and `Pos` and without a UUID. Spawn them once per write, after removing
-  the ones that are there. The animals a new chunk gets are not among them.
+  the ones that are there: item frames (the elytra of an End ship) and minecarts with chests carry
+  items or loot, so each one spawned a second time doubles them. The animals a new chunk gets are
+  not among them.
 - **Updates:** `area.updates(x, z)` lists what the world does when a new chunk becomes live. Tick
   the `fluid_ticks` and `block_ticks` with `raw::blocks::tick_block` (`tick_kind::FLUID`,
   `tick_kind::SCHEDULED`) once the blocks around are written, or springs stay still. `marks` are

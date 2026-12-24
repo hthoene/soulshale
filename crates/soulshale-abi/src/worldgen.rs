@@ -52,7 +52,9 @@ decl! {
             /// The most chunks all areas of the server have together.
             MAX_SERVER_CHUNKS = 4096,
             /// The most other seeds ([`area_flag::SEED`]) all areas of the server have together;
-            /// areas of one world with the same seed share it.
+            /// areas of one world with the same seed share it. The areas of a world whose built-in
+            /// parts ask a plugin's generator (for biomes at single cells, density functions or
+            /// factors of features) count as one too: they have tables of their own.
             MAX_SERVER_SEEDS = 2,
             /// The longest one `area_generate` call works, in milliseconds.
             MAX_MILLIS = 1000,

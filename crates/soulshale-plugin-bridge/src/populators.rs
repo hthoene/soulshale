@@ -129,6 +129,10 @@ impl ChunkGenerator for Populating {
         true
     }
 
+    fn own_tables_apart(&self) -> bool {
+        self.inner.own_tables_apart()
+    }
+
     fn detached(&self, apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
         Ok(Arc::new(Populating {
             inner: self.inner.detached(apart)?,

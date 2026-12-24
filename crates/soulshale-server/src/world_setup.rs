@@ -634,7 +634,8 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
             let cache_shift = self.worldgen_cache_shift;
             let java_math = self.java_math.clone();
             let changes = changes.clone();
-            Arc::new(move |seed: i64, feature_seed: i64| {
+            Arc::new(move |seed, feature_seed, other: Option<&BuiltInChanges>| {
+                let changes = other.unwrap_or(&changes);
                 let started = soulshale_platform::time::now();
                 let spec = DimensionSpec {
                     noise_settings: noise_settings.as_str().unwrap_or_default(),
@@ -671,7 +672,7 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
                     started.elapsed()
                 );
                 if let Ok(t) = &mut terrain
-                    && let Err(e) = apply_feature_rules(t, &packs, &changes)
+                    && let Err(e) = apply_feature_rules(t, &packs, changes)
                 {
                     terrain = Err(e);
                 }
@@ -683,11 +684,12 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
                 terrain
             })
         };
+        let seed = world_gen.seed_of(&world.dimension);
+        let rules = self.config.world_rules(&world.dimension);
+        let feature_seed = rules.generation.feature_seed;
         let terrain = {
-            let (build, seed) = (Arc::clone(&build), world_gen.seed_of(&world.dimension));
-            let rules = self.config.world_rules(&world.dimension);
-            let feature_seed = rules.generation.feature_seed;
-            soulshale_worldgen::SharedTerrain::rebuildable(move || build(seed, feature_seed))
+            let build = Arc::clone(&build);
+            soulshale_worldgen::SharedTerrain::rebuildable(move || build(seed, feature_seed, None))
                 .map_err(|e| format!("cannot load world generation data: {e}"))?
         };
         let key = soulshale_worldgen::memo_key(
@@ -705,7 +707,10 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
         // The world's feature seed belongs to its own seed only.
         let generator = VanillaChunkGenerator::new(terrain, world.clone())
             .with_structures(world_gen.generate_structures)
-            .with_other_seeds(move |seed| build(seed, 0));
+            .with_other_tables(move |other, changes| match other {
+                Some(other) => build(other, 0, changes),
+                None => build(seed, feature_seed, changes),
+            });
         self.created
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

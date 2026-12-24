@@ -60,11 +60,16 @@ impl AreaSource for WorldAreas {
         self.generator.calls_plugins()
     }
 
+    fn own_tables(&self) -> bool {
+        self.generator.own_tables_apart()
+    }
+
     fn open(&self, request: &AreaRequest<'_>) -> Result<Box<dyn Area>> {
         let apart = Apart {
             seed: request.seed,
             structures: request.structures,
             plugin: request.plugin,
+            own: None,
         };
         let generator = self
             .generator
@@ -74,8 +79,8 @@ impl AreaSource for WorldAreas {
         let [width, depth] = request.size;
         Ok(Box::new(Work {
             area: ChunkArea::new(generator, ChunkPos::new(x, z), (width, depth)),
-            // Another seed has tables of its own, which go with its last area.
-            shares: request.seed.is_none().then(|| Shared {
+            // Other tables than the world's go with their last area.
+            shares: (request.seed.is_none() && !self.own_tables()).then(|| Shared {
                 world: Arc::downgrade(&self.generator),
                 rebuilt: Arc::clone(&self.rebuilt),
             }),

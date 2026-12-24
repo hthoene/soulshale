@@ -55,7 +55,10 @@ impl slots::ChunkGenerator for Lands {
         self.0
     }
 
-    fn step(&self, _: u32, chunks: &mut [GenChunkView<'_>]) -> Result<()> {
+    fn step(&self, step: u32, chunks: &mut [GenChunkView<'_>]) -> Result<()> {
+        if step == gen_step::BIOMES {
+            return Ok(());
+        }
         for chunk in chunks {
             if chunk.x() >= FAILS {
                 return Err(Error::msg("nothing here"));
@@ -208,7 +211,13 @@ impl ChunkGenerator for BuiltIn {
                 seed: apart.seed.unwrap_or(self.world.seed),
                 ..self.world.clone()
             },
-            biomes: self.biomes.clone(),
+            biomes: match apart.own {
+                Some(own) => own
+                    .biomes
+                    .clone()
+                    .map_or_else(OnceLock::new, OnceLock::from),
+                None => self.biomes.clone(),
+            },
             structures: apart.structures,
             tables: Arc::clone(&self.tables),
         }))
@@ -473,13 +482,30 @@ fn a_failing_step_ends_the_area_and_not_the_world() {
 }
 
 #[test]
-fn a_failing_biomes_at_stops_the_world_as_always() {
+fn a_failing_biomes_at_ends_the_areas_and_not_the_world() {
     let generator = named("biomes");
     let world = load(&generator, false);
     let mut area = world.open_area(chunks(FAILS), AreaOptions::new()).unwrap();
+    let mut other = world.open_area(chunks(3), AreaOptions::new()).unwrap();
     let failed = generate(&mut area, Duration::from_millis(100));
     assert_eq!(failed.unwrap_err().code(), ErrorCode::Other);
-    assert!(generator.failed());
+    // It may have used what failed.
+    let shares = generate(&mut other, Duration::from_millis(100));
+    assert_eq!(shares.unwrap_err().code(), ErrorCode::Other);
+    finished(world, 3, AreaOptions::new()).expect("the next area has new tables");
+
+    assert!(!generator.failed());
+    let starts = |x| {
+        let mut target = [generator.new_chunk(ChunkPos::new(x, 0))];
+        generator.generate(
+            ChunkStatus::StructureStarts,
+            &mut target,
+            &mut Neighbours::new(&mut []),
+        );
+        generator.failed()
+    };
+    assert!(!starts(0));
+    assert!(starts(FAILS), "the world's own failure stops it as always");
 }
 
 #[test]
