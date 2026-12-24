@@ -1297,8 +1297,8 @@ impl PluginHost {
         }
         if old.enabled.load(Ordering::Acquire) {
             let mut ctx = context::CallCtx::new(None, old);
-            // SAFETY: validated entry; the context lives for the call.
             self.inner.begin_disable(old);
+            // SAFETY: validated entry; the context lives for the call.
             old.call("disable", || unsafe { (old.info.disable)(ctx.as_raw()) });
         }
         old.enabled.store(false, Ordering::Release);
