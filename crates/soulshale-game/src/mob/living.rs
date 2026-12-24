@@ -1104,7 +1104,8 @@ fn cause_fall_damage(
     }
     let attrs = t.mob_ref().attrs;
     let power = distance + 1.0e-6 - attrs.safe_fall_distance;
-    let damage = floor(power * f64::from(multiplier) * attrs.fall_damage_multiplier);
+    let damage = floor(power * f64::from(multiplier) * attrs.fall_damage_multiplier)
+        - kinds::fall_damage_reduction(kind);
     if damage > 0 {
         let sound = if damage > 4 {
             t.mob_ref().kind.fall_sound_big()

@@ -1,5 +1,5 @@
 {
- "description": "Births (Animal.spawnChildFromBreeding, getBreedOffspring): every kind's child takes its variant, colour, genes, strength and attributes from the randoms of the parent, the partner, the child and the level in the order of the code; turtles and frogs carry an egg, sniffers lay one; one experience orb each. The goats are finalized (no long jump in time) and the sniffer egg is removed before it rests: its rest ticks follow the entity id, which comes after the orb's here.",
+ "description": "Births (Animal.spawnChildFromBreeding, getBreedOffspring): every kind's child takes its variant, colour, genes, strength and attributes from the randoms of the parent, the partner, the child and the level in the order of the code; turtles and frogs carry an egg, sniffers lay one; one experience orb each. The goats are finalized (no long jump in time).",
  "tier": "fast",
  "time": 6000,
  "rules": {
@@ -1463,11 +1463,6 @@
    "tick": 1,
    "op": "command",
    "command": "data merge entity @e[type=minecraft:strider,x=44.5,y=-60,z=27.5,distance=..0.9,limit=1,sort=nearest] {InLove:600,PersistenceRequired:1b}"
-  },
-  {
-   "tick": 85,
-   "op": "command",
-   "command": "kill @e[type=minecraft:item]"
   }
  ]
 }

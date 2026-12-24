@@ -179,24 +179,25 @@ pub fn transition_to(t: &mut Tick<'_, '_>, s: u8) {
     }
     if sniffer_state(t.mob_ref()) != s {
         state_mut(t.mob()).sniffer_state = s;
-        let dims = dimensions_for(t.mob_ref());
-        t.core_mut().set_dims(dims);
+        crate::mob::resize::refresh_dimensions(t.level, t.ents, t.id);
         t.core_mut().mark_data_dirty();
     }
 }
 
-/// The digging pose is 0.4 lower.
-fn dimensions_for(m: &MobData) -> crate::mob::Dimensions {
-    let d = crate::mob::kinds::dimensions(m.kind.type_id(), m.baby);
-    if sniffer_state(m) == DIGGING {
-        let scale = if m.baby { 0.5 } else { 1.0 };
-        crate::mob::Dimensions {
-            width: d.width,
-            height: (3.5 - 0.4) * scale,
-        }
-    } else {
-        d
-    }
+/// `Sniffer.getDefaultDimensions` while digging (`DIGGING_DIMENSIONS`): 0.4 lower.
+pub(super) fn digging_dimensions(m: &MobData) -> Option<crate::mob::Dimensions> {
+    let scale = if m.baby { 0.5 } else { 1.0 };
+    let d = crate::mob::Dimensions::of(m.kind.type_id());
+    (sniffer_state(m) == DIGGING).then_some(crate::mob::Dimensions {
+        width: d.width * scale,
+        height: (d.height - 0.4) * scale,
+    })
+}
+
+/// The eye height of [`digging_dimensions`]; `None` for the type's.
+pub fn eye_height(m: &MobData) -> Option<f32> {
+    let digging = m.kind == crate::mob::Kind::Sniffer && sniffer_state(m) == DIGGING;
+    digging.then_some(if m.baby { 0.81 * 0.5 } else { 0.81 })
 }
 
 fn is_tempted(t: &Tick<'_, '_>) -> bool {
@@ -401,6 +402,7 @@ pub fn ambient_sound(m: &MobData) -> Option<&'static str> {
 /// `Sniffer.spawnChildFromBreeding`: a sniffer egg instead of a baby.
 pub fn spawn_child_from_breeding(t: &mut Tick<'_, '_>, partner: EntityId) {
     // The item entity is made before the experience orb and added after it.
+    let network_id = t.level.network_ids().next();
     let (uuid, y_rot, velocity, item_random) = crate::seeds::new_item_entity(&t.level.seeds);
     let pos = t.pos();
     if !super::finalize_child_from_breeding(t, partner) {
@@ -409,16 +411,18 @@ pub fn spawn_child_from_breeding(t: &mut Tick<'_, '_>, partner: EntityId) {
     let r = &mut t.mob().random;
     let pitch = (r.next_float() - r.next_float()) * 0.2 + 0.5;
     crate::mob::kinds::play_sound(t, names::sound_event::BLOCK_SNIFFER_EGG_PLOP, 1.0, pitch);
-    t.env.out.push(crate::output::Effect::DropItem {
-        dropper: None,
-        random: item_random,
-        uuid,
-        pos,
-        velocity,
-        y_rot,
-        pickup_delay: 10,
-        stack: crate::mob::equipment::stack(names::item::SNIFFER_EGG),
-    });
+    let egg = crate::state::item_entity::ItemData::new(
+        crate::mob::equipment::stack(names::item::SNIFFER_EGG),
+        10,
+        None,
+        item_random,
+    );
+    let level = t.level;
+    let id = t
+        .ents
+        .spawn_item(network_id, uuid, pos, velocity, y_rot, egg);
+    let reason = crate::hooks::codes::spawn_reason::DEFAULT;
+    t.ents.spawned(Some(level), id, reason, 0);
 }
 
 /// `canMate`: only while idling, scenting or happy.

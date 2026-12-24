@@ -514,12 +514,20 @@ pub fn mob_dimensions(m: &MobData) -> Dimensions {
 
 /// [`mob_dimensions`] without the `minecraft:scale` attribute.
 fn unscaled_dimensions(m: &MobData) -> Dimensions {
-    if m.baby
+    let d = if m.baby
         && let Some((width, height, _)) = baby_dimensions(m.kind)
     {
-        return Dimensions { width, height };
+        Dimensions { width, height }
+    } else {
+        fam::dimensions(m).unwrap_or_else(|| dimensions(m.kind.type_id(), m.baby))
+    };
+    let Some(scale) = fam::brainy::goat::pose_scale(m) else {
+        return d;
+    };
+    Dimensions {
+        width: d.width * scale,
+        height: d.height * scale,
     }
-    fam::dimensions(m).unwrap_or_else(|| dimensions(m.kind.type_id(), m.baby))
 }
 
 /// The `BABY_DIMENSIONS` (width, height, eye height) of the kinds whose class has its own
@@ -530,6 +538,15 @@ pub fn baby_dimensions(kind: Kind) -> Option<(f32, f32, f32)> {
         .baby
         .as_ref()
         .map(|b| (b.width, b.height, b.eye_height))
+}
+
+/// What `Goat` and `Frog` take off every fall in `calculateFallDamage`.
+pub fn fall_damage_reduction(kind: Kind) -> i32 {
+    match kind {
+        Kind::Goat => 10,
+        Kind::Frog => 5,
+        _ => 0,
+    }
 }
 
 /// The dimensions of a mob type (babies at half size).
@@ -831,8 +848,8 @@ pub fn ai_step(t: &mut Tick<'_, '_>) {
         let baby = m.age < 0;
         if baby != m.baby {
             m.baby = baby;
-            let dims = mob_dimensions(t.mob_ref());
-            t.core_mut().set_dims(dims);
+            super::resize::refresh_dimensions(t.level, t.ents, t.id);
+            let dims = t.core().dims();
             t.core_mut().mark_data_dirty();
             // `AgeableMob.ageBoundaryReached`: grown up in a boat without room for it
             // (`hasEnoughSpaceFor`: narrower than the boat), it gets off.

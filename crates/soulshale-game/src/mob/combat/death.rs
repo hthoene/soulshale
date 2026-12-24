@@ -318,7 +318,11 @@ pub(super) fn die(
     carried::clear(ents, env, target, carried);
     spawn_death_drops(env, victim_uuid, killer_uuid, pos, drops, experience);
     create_wither_rose(level, ents, env, cx, (target, pos), credit);
-    let victim = if ents.store.detached(target) {
+    let detached = ents.store.detached(target);
+    if !detached {
+        crate::mob::fam::brainy::goat::end_jump_pose(level, ents, target);
+    }
+    let victim = if detached {
         None
     } else {
         ents.store.get_mut(target)

@@ -243,6 +243,10 @@ version shows its section.
   desert. Before, it always got a colour of the plains.
 - The experience from breeding turtles, frogs and sniffers comes as one orb, as in Vanilla, and spawn
   eggs used on parrots, frogs, camel husks and zombie nautiluses no longer make babies.
+- **Goats no longer hurt themselves with their long jumps,** and goats and frogs take less damage from
+  every fall, as in Vanilla. A goat is smaller while it jumps, and a sniffer is lower while it digs;
+  before, the sniffer became taller.
+- Animals that grow up next to a wall are moved to where they have room, as in Vanilla.
 
 ## 0.1.0-beta.39
 

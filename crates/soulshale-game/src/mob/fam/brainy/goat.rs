@@ -27,6 +27,7 @@ use crate::mob::brain::{
 use crate::mob::fam::Interact;
 use crate::mob::path::{MalusTable, PathType};
 use crate::mob::{Kind, MobData, Tick, nav};
+use crate::state::{Entities, Level};
 
 /// `setPathfindingMalus`: powder snow is off limits.
 pub const MALUS: &MalusTable = &[
@@ -38,6 +39,35 @@ pub use crate::state::mob::fam::brainy::goat::{Behavior, Jumper};
 
 fn goat(b: Behavior) -> Spec {
     spec(super::Behavior::Goat(b))
+}
+
+/// `Goat.getDefaultDimensions`: a goat in its long jump is 0.7 of its size, eye height included.
+pub fn pose_scale(m: &MobData) -> Option<f32> {
+    (m.kind == Kind::Goat && state(m).long_jumping).then_some(LONG_JUMP_SCALE)
+}
+
+/// `LONG_JUMPING_DIMENSION_SCALE_FACTOR`.
+const LONG_JUMP_SCALE: f32 = 0.7;
+
+/// `setPose`, which refreshes the dimensions. Frogs keep theirs in every pose.
+fn set_pose(t: &mut Tick<'_, '_>, pose: Pose) {
+    t.core_mut().set_pose(pose);
+    if t.mob_ref().kind == Kind::Goat {
+        // A plugin's fixed pose stays.
+        let jumping = t.core().pose() == Pose::LongJumping;
+        state_mut(t.mob()).long_jumping = jumping;
+        crate::mob::resize::refresh_dimensions(t.level, t.ents, t.id);
+    }
+}
+
+/// The dying pose of a goat killed in its long jump has the full size again.
+pub fn end_jump_pose(level: &Level, ents: &mut Entities, id: EntityId) {
+    if let Some(m) = ents.mob_mut(id)
+        && pose_scale(m).is_some()
+    {
+        state_mut(m).long_jumping = false;
+        crate::mob::resize::refresh_dimensions(level, ents, id);
+    }
 }
 
 /// A long jump behaviour pair for a jumper: `(MidJump, LongJump)` specs.
@@ -492,7 +522,7 @@ pub fn start(b: &mut Behavior, t: &mut Tick<'_, '_>, _now: i64) {
         }
         Behavior::MidJump { .. } => {
             t.mob().discard_friction = true;
-            t.core_mut().set_pose(Pose::LongJumping);
+            set_pose(t, Pose::LongJumping);
         }
         Behavior::LongJump {
             jumper,
@@ -605,7 +635,7 @@ pub fn stop(b: &mut Behavior, t: &mut Tick<'_, '_>, _now: i64) {
                 super::entity_sound_at(t, sound, SoundSource::Neutral, 2.0, 1.0);
             }
             t.mob().discard_friction = false;
-            t.core_mut().set_pose(Pose::Standing);
+            set_pose(t, Pose::Standing);
             let (lo, hi) = time_between_jumps(*jumper);
             let cd = t.env.random.next_int_between_inclusive(lo, hi);
             let b = brain::brain(t);
@@ -1055,8 +1085,8 @@ pub fn jump_vector_for_angle(
         let dims = crate::mob::kinds::mob_dimensions(t.mob_ref());
         let dims = if t.mob_ref().kind == Kind::Goat {
             crate::mob::Dimensions {
-                width: dims.width * 0.7,
-                height: dims.height * 0.7,
+                width: dims.width * LONG_JUMP_SCALE,
+                height: dims.height * LONG_JUMP_SCALE,
             }
         } else {
             dims

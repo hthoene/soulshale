@@ -705,19 +705,11 @@ fn spawn_chick(t: &mut MissileTick<'_, '_>, at: Vec3, y_rot: f32, variant: i32) 
     chick.baby = true;
     chick.variant = variant;
     let dims = crate::mob::mob_dimensions(&chick);
-    let (width, height) = (f64::from(dims.width), f64::from(dims.height));
-    // fudgePositionAfterSizeChange from zero dimensions, including the horizontal fallback.
-    let allowed = |h: f64| {
-        let w = (width + 1.0e-6) / 2.0;
-        let y = (h + 1.0e-6) / 2.0;
-        Aabb::new(at.x - w, at.y - y, at.z - w, at.x + w, at.y + y, at.z + w)
+    let nothing = soulshale_world::entity::Dimensions {
+        width: 0.0,
+        height: 0.0,
     };
-    let free = |h: f64| Game::find_free_position(t.level, &allowed(h), at, [width, h, width]);
-    let pos = if let Some(p) = free(height) {
-        Vec3::new(p.x, p.y - height / 2.0, p.z)
-    } else if let Some(p) = free(0.0) {
-        Vec3::new(p.x, p.y + 1.0e-6, p.z)
-    } else {
+    let Some(pos) = crate::mob::resize::fudge_position(t.level, at, nothing, dims) else {
         return false;
     };
     let network_ids = std::sync::Arc::clone(t.level.network_ids_arc());

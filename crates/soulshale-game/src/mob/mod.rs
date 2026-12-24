@@ -39,6 +39,7 @@ pub(crate) mod path;
 pub(crate) use crate::physics;
 pub(crate) mod projectile;
 pub(crate) mod randompos;
+pub(crate) mod resize;
 pub(crate) mod spawn;
 pub(crate) mod steps;
 pub(crate) mod structures;
@@ -801,17 +802,19 @@ pub fn eye_height(mob: &MobData) -> f64 {
 }
 
 fn unscaled_eye_height(mob: &MobData) -> f64 {
-    if let Some(eye) = fam::mount::camel::eye_height(mob) {
+    let own = fam::mount::camel::eye_height(mob).or_else(|| fam::brainy::sniffer::eye_height(mob));
+    if let Some(eye) = own {
         return f64::from(eye);
     }
+    let pose_scale = fam::brainy::goat::pose_scale(mob).unwrap_or(1.0);
     if mob.baby
         && let Some((_, _, eye)) = kinds::baby_dimensions(mob.kind)
     {
-        return f64::from(eye);
+        return f64::from(eye * pose_scale);
     }
     let info = mob.kind.type_id().info();
     let scale = fam::size_scale(mob).unwrap_or(if mob.baby { 0.5 } else { 1.0 });
-    f64::from(info.eye_height * scale)
+    f64::from(info.eye_height * scale * pose_scale)
 }
 
 /// Adds a mob to the entities (`addFreshEntity` without `finalizeSpawn`).
