@@ -73,7 +73,7 @@ pub(crate) fn action_changes_items(action: &crate::state::mob::world_action::Wor
         | WorldAction::BubbleColumnParticles(_)
         | WorldAction::PlayerDeathEffects(..)
         | WorldAction::OutputSignal(_)
-        | WorldAction::BurningInCauldron(_)
+        | WorldAction::BurningInCauldron(..)
         | WorldAction::RingBell(..)
         | WorldAction::Particles(_)
         | WorldAction::CreakingHurt(_)

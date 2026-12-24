@@ -400,7 +400,9 @@ pub fn ambient_sound(m: &MobData) -> Option<&'static str> {
 
 /// `Sniffer.spawnChildFromBreeding`: a sniffer egg instead of a baby.
 pub fn spawn_child_from_breeding(t: &mut Tick<'_, '_>, partner: EntityId) {
-    super::finalize_child_from_breeding(t, partner);
+    if !super::finalize_child_from_breeding(t, partner) {
+        return;
+    }
     let r = &mut t.mob().random;
     let pitch = (r.next_float() - r.next_float()) * 0.2 + 0.5;
     crate::mob::kinds::play_sound(t, names::sound_event::BLOCK_SNIFFER_EGG_PLOP, 1.0, pitch);

@@ -153,7 +153,7 @@ pub(super) fn stem_random_tick<L: Grow>(level: &mut L, state: BlockState, pos: B
     };
     if level.block(target).is_air()
         && support.contains(below)
-        && level.may_grow(target, fruit.default_state())
+        && level.may_fruit(pos, target, fruit.default_state())
     {
         level.set_block_and_update(target, fruit.default_state());
         level.set_block_and_update(pos, attached.default_state().set(FACING, direction));

@@ -1,4 +1,4 @@
-abi 1.74
+abi 1.75
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -586,6 +586,7 @@ const tnt_cause::EXPLOSION: u32 = 3
 const tnt_cause::PROJECTILE: u32 = 4
 const tnt_cause::BLOCK_BREAK: u32 = 5
 const tnt_cause::DISPENSER: u32 = 6
+const tnt_cause::PLUGIN: u32 = 7
 const cauldron_reason::UNKNOWN: u32 = 0
 const cauldron_reason::BUCKET_FILL: u32 = 1
 const cauldron_reason::BUCKET_EMPTY: u32 = 2
@@ -1129,13 +1130,15 @@ struct PortalEvent size=120 align=8
   portal: u32 @32
   from: Location @40
   to: Location @80
-struct TransformEvent size=64 align=8
+struct TransformEvent size=96 align=8
   header: EventHeader @0
   entity: Uuid @16
   kind: Key @32
   new_entity: Uuid @40
   new_kind: Key @56
   reason: u32 @60
+  lightning: Uuid @64
+  thrower: Uuid @80
 struct EntityEvent size=40 align=8
   header: EventHeader @0
   entity: Uuid @16
@@ -1410,7 +1413,7 @@ struct BellResonateEvent size=64 align=8
   pos: BlockPos @20
   raiders: Items<Uuid> @32
   reveal: ItemsMut<Bool> @48
-struct TntPrimeEvent size=72 align=8
+struct TntPrimeEvent size=112 align=8
   header: EventHeader @0
   world: WorldHandle @12
   pos: BlockPos @20
@@ -1418,6 +1421,9 @@ struct TntPrimeEvent size=72 align=8
   entity: Uuid @40
   has_source: Bool @56
   source: BlockPos @60
+  direct: Uuid @72
+  cube: Uuid @88
+  fuse: i32 @104
 struct SpongeAbsorbEvent size=64 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -1685,7 +1691,7 @@ struct BlockExpEvent size=56 align=8
   pos: BlockPos @20
   player: Uuid @32
   experience: i32 @48
-struct ItemMoveEvent size=104 align=8
+struct ItemMoveEvent size=120 align=8
   header: EventHeader @0
   world: WorldHandle @12
   from: Vec3 @24
@@ -1693,6 +1699,7 @@ struct ItemMoveEvent size=104 align=8
   minecart: Uuid @72
   item: ItemStack @88
   pushed: Bool @96
+  entity: Uuid @104
 struct EnchantEvent size=96 align=8
   header: EventHeader @0
   player: Uuid @16

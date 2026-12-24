@@ -862,6 +862,15 @@ pub fn create_wither_rose(
 
 /// `ExperienceOrb.award`: the world splits `amount` into orbs from the [`Effect::Experience`].
 pub fn award_experience(env: &mut Env<'_>, pos: Vec3, amount: i32) {
-    let cause = crate::output::OrbCause::default();
+    award_experience_for(env, pos, amount, crate::output::OrbCause::default());
+}
+
+/// [`award_experience`] of orbs plugins know the `cause` of.
+pub fn award_experience_for(
+    env: &mut Env<'_>,
+    pos: Vec3,
+    amount: i32,
+    cause: crate::output::OrbCause,
+) {
     env.out.push(Effect::Experience { pos, amount, cause });
 }

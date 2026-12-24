@@ -147,7 +147,8 @@ pub fn use_spawn_egg_on_entity(
     ) else {
         return false;
     };
-    if !ents.spawned(Some(level), id, spawn_reason::SPAWN_ITEM_USE, 0) {
+    let by = ents.store.get(player).map_or(0, |e| e.uuid());
+    if !ents.spawned(Some(level), id, spawn_reason::SPAWN_ITEM_USE, by) {
         return true;
     }
     if !infinite {
@@ -168,7 +169,9 @@ pub fn use_spawn_egg_on_entity(
 
 /// [`spawn_from_item`] of a spawn egg whose type is no mob (from a dispenser, `op` unset, or
 /// into a liquid): the entity above the block's shape (with `try_move_down`), facing a random
-/// yaw, with the stack's components and `entity_data`; then `addFreshEntity`.
+/// yaw, with the stack's components and `entity_data`; then `addFreshEntity`. `by`: the UUID of
+/// the player who uses it, 0 for none.
+#[allow(clippy::too_many_arguments, reason = "Vanilla's method parameters")]
 pub fn spawn_entity_from_item(
     level: &mut Level,
     ty: EntityTypeId,
@@ -177,6 +180,7 @@ pub fn spawn_entity_from_item(
     reason: super::super::fam::SpawnReason,
     try_move_down: bool,
     op: bool,
+    by: u128,
 ) -> Option<EntityId> {
     let level_data = level.game_data_arc().cloned();
     let y_off = if try_move_down {
@@ -203,7 +207,7 @@ pub fn spawn_entity_from_item(
         yaw,
         op,
     )?;
-    level.spawned(id, reason.code(), 0).then_some(id)
+    level.spawned(id, reason.code(), by).then_some(id)
 }
 
 /// `SpawnEggItem.spawnOffspringFromSpawnEgg` on a mob of the egg's type: an `AgeableMob`'s
@@ -379,7 +383,8 @@ pub fn use_spawn_egg_on(
     m.y_body_rot = yaw;
     let id = super::super::spawn(ents, network_ids, uuid, p, rot, m);
     super::super::item_components::apply_spawn_item(env.data, ents, id, stack);
-    if !ents.spawned(Some(level), id, spawn_reason::SPAWN_ITEM_USE, 0) {
+    let by = ents.store.get(player).map_or(0, |e| e.uuid());
+    if !ents.spawned(Some(level), id, spawn_reason::SPAWN_ITEM_USE, by) {
         return true;
     }
     play_ambient_sound(ents, env, id);
@@ -404,7 +409,9 @@ pub fn use_spawn_egg_on(
 /// from an item without a block click (spawn eggs from dispensers and on liquids, mob
 /// buckets): the mob above the block's shape (with `try_move_down`), facing a random yaw,
 /// `finalizeSpawn`, the item's components and `entity_data`, for buckets
-/// `loadFromBucketTag` and `setFromBucket`; then `addFreshEntity` and its ambient sound.
+/// `loadFromBucketTag` and `setFromBucket`; then `addFreshEntity` and its ambient sound. `by`: the
+/// UUID of the player who uses a spawn egg, 0 for none.
+#[allow(clippy::too_many_arguments, reason = "Vanilla's method parameters")]
 pub fn spawn_from_item(
     level: &mut Level,
     kind: Kind,
@@ -413,6 +420,7 @@ pub fn spawn_from_item(
     reason: super::super::fam::SpawnReason,
     try_move_down: bool,
     moved_up: bool,
+    by: u128,
 ) -> Option<EntityId> {
     let level_data = level.game_data_arc().cloned();
     let seed = crate::seeds::new_entity_seed(&level.seeds);
@@ -456,7 +464,7 @@ pub fn spawn_from_item(
     if reason == super::super::fam::SpawnReason::Bucket {
         super::super::fam::load_bucket_flags(ents, id, stack);
     }
-    if !level.spawned(id, reason.code(), 0) {
+    if !level.spawned(id, reason.code(), by) {
         return None;
     }
     // `mob.playAmbientSound()`: `makeSound` draws the volume and pitch before `playSound`

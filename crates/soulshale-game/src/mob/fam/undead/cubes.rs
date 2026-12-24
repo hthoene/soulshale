@@ -61,6 +61,7 @@ impl Default for CubeState {
             pickup_timer: 0,
             fuse: -1,
             max_fuse: -1,
+            lighter: [0; 16],
             push_sound_cooldown: 0,
             invulnerable: false,
             last_body: ItemStack::EMPTY,

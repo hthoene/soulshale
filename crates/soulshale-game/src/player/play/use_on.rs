@@ -834,7 +834,15 @@ impl Digging {
                 }
             } else if kind == soulshale_data::entity::ids::CUSHION {
                 crate::decoration::cushion::use_on(
-                    level, pos, face, hit.y, y_rot, &mut held, player, creative,
+                    level,
+                    pos,
+                    face,
+                    hit.y,
+                    y_rot,
+                    &mut held,
+                    player,
+                    creative,
+                    hand_index(hand),
                 )
             } else {
                 crate::decoration::hanging::use_on(

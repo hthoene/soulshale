@@ -3,15 +3,16 @@
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
 
-/// `player.addEffect` from a block entity (beacon powers, conduit power): see
-/// [`add_detached`].
+/// `player.addEffect` from a block entity, `cause` from `effect_cause` (`BEACON` or `CONDUIT`):
+/// see [`add_detached`].
 pub fn add_to_player(
     data: Option<&soulshale_gamedata::GameData>,
     ents: &mut Entities,
     player: EntityId,
     new: EffectInstance,
+    cause: u32,
 ) -> bool {
-    add_detached_by(data, ents, player, new, None, active::effect_cause::BEACON)
+    add_detached_by(data, ents, player, new, None, cause)
 }
 
 /// `addEffect` on a player or mob outside its tick and without the world's environment

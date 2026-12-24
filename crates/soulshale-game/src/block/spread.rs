@@ -136,7 +136,6 @@ pub(super) fn leaves_random_tick(level: &mut Level, state: BlockState, pos: Bloc
             let mut ev = crate::hooks::Event {
                 pos,
                 key: he::state_text(state),
-                state: Some(state),
                 ..crate::hooks::Event::new(EventKind::LeavesDecay)
             };
             hooks.event_level(&mut crate::hooks::LentLevel::of(level), &mut ev);

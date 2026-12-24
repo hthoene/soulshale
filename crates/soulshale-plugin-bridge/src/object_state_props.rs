@@ -1,12 +1,13 @@
 //! The entity properties of entities 1.12 that belong to no mob: a thrown trident's loyalty and
 //! glint, a lightning bolt's flashes, life and whether it only shows, the entity a firework
-//! rocket is attached to (attaching and detaching it), and what a shulker bullet flies to.
+//! rocket is attached to (attaching and detaching it), what a shulker bullet flies to, and who
+//! lit a TNT or shot a projectile.
 
 use soulshale_abi::Value;
 use soulshale_abi::entities::prop;
 use soulshale_abi::status;
 use soulshale_game::entities::Entities;
-use soulshale_game::mob::{MissileData, MissileKind};
+use soulshale_game::mob::{Kind, MissileData, MissileKind, SpecialData, cubes_lighter};
 use soulshale_world::entity::EntityId;
 
 use super::entity_gaps::{boolean, flag, int, uuid, uuid_of, whole};
@@ -16,7 +17,31 @@ use super::{PluginWorld, ReadWorld};
 type Result<T> = std::result::Result<T, i32>;
 
 fn ours(p: u32) -> bool {
-    (prop::TRIDENT_LOYALTY..=prop::FIREWORK_ATTACHED).contains(&p) || p == prop::BULLET_TARGET
+    (prop::TRIDENT_LOYALTY..=prop::FIREWORK_ATTACHED).contains(&p)
+        || matches!(p, prop::BULLET_TARGET | prop::OWNER)
+}
+
+/// The UUID of who lit a primed TNT or a sulfur cube's, or shot or threw a projectile (0: nobody
+/// or not known); `None` for other entities.
+fn owner(ents: &Entities, id: EntityId) -> Option<u128> {
+    let (owner, known) = if let Some(t) = ents.primed_tnt(id) {
+        (t.owner, None)
+    } else if let Some(a) = ents.arrow(id) {
+        (a.owner, a.owner_uuid)
+    } else if let Some(m) = ents.missile(id) {
+        (m.owner, m.owner_uuid)
+    } else if let Some(m) = ents.mob(id).filter(|m| m.kind == Kind::SulfurCube) {
+        (None, Some(cubes_lighter(m)))
+    } else {
+        match ents.special(id)? {
+            SpecialData::WitherSkull(s) => (s.owner, s.owner_uuid),
+            SpecialData::DragonFireball(f) => (f.owner, f.owner_uuid),
+            SpecialData::ThrownPotion(p) => (p.owner, None),
+            SpecialData::EndCrystal(_) | SpecialData::OminousItemSpawner(_) => return None,
+        }
+    };
+    let there = owner.and_then(|o| ents.store.get(o)).map(|e| e.uuid());
+    Some(there.or(known).unwrap_or(0))
 }
 
 fn missile(ents: &Entities, id: EntityId, kind: MissileKind) -> Result<&MissileData> {
@@ -39,6 +64,7 @@ fn read(ents: &Entities, entity: u128, p: u32) -> Result<Value> {
             let d = missile(ents, id, MissileKind::ShulkerBullet)?;
             uuid(d.target_uuid.unwrap_or(0))
         }
+        prop::OWNER => uuid(owner(ents, id).ok_or(status::INVALID_ARGUMENT)?),
         prop::FIREWORK_ATTACHED => {
             uuid_of(ents, missile(ents, id, MissileKind::FireworkRocket)?.target)
         }

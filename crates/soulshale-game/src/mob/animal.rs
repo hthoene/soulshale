@@ -246,7 +246,7 @@ pub fn breed(
         let Some(xp) = breed_event(
             &*hooks,
             ents,
-            (uuid, child.kind),
+            Some((uuid, child.kind)),
             parent,
             partner,
             cause.unwrap_or(0),
@@ -316,13 +316,13 @@ pub fn breed(
 }
 
 /// The plugins' breed event (`crate::hooks::EventKind::EntityBreed`) of `parent` and `partner`
-/// about to make the child `child` (its UUID and kind, not added yet) for the player
+/// about to make the child `child` (its UUID and kind, not added yet; none for an egg) for the player
 /// `breeder` (its UUID or 0): `None` when a plugin cancelled it, else the experience
 /// (`experience` or a handler's).
 pub fn breed_event(
     hooks: &dyn crate::hooks::GameHooks,
     ents: &Entities,
-    child: (u128, Kind),
+    child: Option<(u128, Kind)>,
     parent: EntityId,
     partner: EntityId,
     breeder: u128,
@@ -330,8 +330,8 @@ pub fn breed_event(
 ) -> Option<i32> {
     let uuid_of = |id| ents.store.get(id).map_or(0, |e| e.uuid());
     let mut ev = crate::hooks::Event {
-        entity: child.0,
-        entity_type: child.1.type_id().name().to_owned(),
+        entity: child.map_or(0, |c| c.0),
+        entity_type: child.map_or_else(String::new, |c| c.1.type_id().name().to_owned()),
         other: uuid_of(parent),
         source: uuid_of(partner),
         player: breeder,
@@ -340,6 +340,65 @@ pub fn breed_event(
     };
     hooks.event(crate::hooks::HookWorld::entities(ents), &mut ev);
     (!ev.cancelled).then(|| crate::hooks::experience_value(ev.value))
+}
+
+/// What the breeding of turtles, frogs and sniffers gives, which make an egg instead of a child.
+#[derive(Clone, Copy, Debug)]
+pub struct EggBreeding {
+    /// The experience a plugin's event settled; `None`: draw it.
+    experience: Option<i32>,
+    /// The UUID of the player who bred them, 0 for none.
+    breeder: u128,
+}
+
+/// The plugins' breed event without a child of `t` and `partner` (Paper's
+/// `EntityFertilizeEggEvent`): `None` when cancelled, which ends the love of both.
+pub fn egg_breeding(t: &mut super::Tick<'_, '_>, partner: EntityId) -> Option<EggBreeding> {
+    let breeder = [t.id, partner]
+        .into_iter()
+        .find_map(|id| t.ents.mob(id).and_then(|m| m.love_cause))
+        .unwrap_or(0);
+    let Some(hooks) = t.ents.hooks_for(crate::hooks::EventKind::EntityBreed) else {
+        return Some(EggBreeding {
+            experience: None,
+            breeder,
+        });
+    };
+    let drops = t.env.rules.bool(Rule::MOB_DROPS);
+    let xp = if drops {
+        t.mob().random.next_int_bounded(7) + 1
+    } else {
+        0
+    };
+    let fired = breed_event(&*hooks, t.ents, None, t.id, partner, breeder, xp);
+    if fired.is_none() {
+        for id in [t.id, partner] {
+            if let Some(m) = t.ents.mob_mut(id) {
+                m.in_love = 0;
+                m.love_cause = None;
+            }
+        }
+    }
+    Some(EggBreeding {
+        experience: Some(fired?),
+        breeder,
+    })
+}
+
+/// The orb of [`egg_breeding`] at `t`.
+pub fn egg_breeding_orb(t: &mut super::Tick<'_, '_>, bred: EggBreeding) {
+    let xp = match bred.experience {
+        Some(xp) => xp,
+        None if t.env.rules.bool(Rule::MOB_DROPS) => t.mob().random.next_int_bounded(7) + 1,
+        None => 0,
+    };
+    if xp <= 0 {
+        return;
+    }
+    let (pos, parent) = (t.pos(), t.core().uuid());
+    let reason = crate::hooks::codes::xp_orb_reason::BREED;
+    let cause = crate::output::orb_cause(reason, parent, bred.breeder);
+    crate::mob::combat::award_experience_for(t.env, pos, xp, cause);
 }
 
 /// The player of a UUID in this world (`level.getPlayerByUUID`).
@@ -816,7 +875,7 @@ fn own_interact(
                 ents,
                 crate::gameplay_actions::action::CREEPER_IGNITE,
                 target,
-                |a| a.flags(1),
+                |a| a.flags(1).other_of(ents, Some(player)),
             )
             .is_none_or(|f| !f.cancelled && f.flags & 1 != 0);
             let igniter = ents.store.get(player).map_or(0, |e| e.uuid());

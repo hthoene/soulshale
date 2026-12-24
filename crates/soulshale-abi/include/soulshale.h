@@ -3694,7 +3694,8 @@ struct SoulEntitySpawnEvent {
      */
     SoulLocation at;
     /**
-     * The parent or spawner entity, `Uuid::NIL` for none.
+     * The parent or spawner entity, `Uuid::NIL` for none. Since 1.75 also the player who
+     * uses a spawn egg (`SPAWN_ITEM_USE`; for a baby from an egg used on a mob that mob).
      */
     SoulUuid parent;
 };
@@ -3776,15 +3777,18 @@ struct SoulExplodeEvent {
      */
     SoulWorldHandle world;
     /**
-     * Its source entity, `Uuid::NIL` for a block.
+     * Its source entity, `Uuid::NIL` for none: a block exploded, or a plugin made an
+     * explosion without a source.
      */
     SoulUuid source;
     /**
-     * The block that exploded (a bed or respawn anchor), when the source is no entity.
+     * Without a source entity the block that exploded (a bed or respawn anchor), else the
+     * block at the centre.
      */
     SoulBlockPos source_pos;
     /**
-     * That block's state, `block_state::NONE` for an entity source.
+     * The state of the bed or respawn anchor that exploded, else `block_state::NONE`:
+     * also for an explosion of a plugin without a source, where no block exploded.
      */
     SoulBlockState source_state;
     /**
@@ -3946,7 +3950,8 @@ struct SoulTameEvent {
 };
 
 /**
- * `ENTITY_BREED`.
+ * `ENTITY_BREED`. Since 1.75 also turtles, frogs and sniffers, whose mother gets an egg
+ * instead of a child.
  */
 struct SoulBreedEvent {
     /**
@@ -3954,7 +3959,7 @@ struct SoulBreedEvent {
      */
     SoulEventHeader header;
     /**
-     * The child (not yet added).
+     * The child (not yet added); `Uuid::NIL` for turtles, frogs and sniffers.
      */
     SoulUuid child;
     /**
@@ -4029,6 +4034,15 @@ struct SoulTransformEvent {
      * One of `transform_reason`.
      */
     uint32_t reason;
+    /**
+     * Since 1.75. `LIGHTNING`: the bolt that struck it (`Uuid::NIL` for none).
+     */
+    SoulUuid lightning;
+    /**
+     * Since 1.75. `LIGHTNING`: who threw the trident that called the bolt
+     * (`Uuid::NIL` for none).
+     */
+    SoulUuid thrower;
 };
 
 /**
@@ -4366,11 +4380,12 @@ struct SoulChangeBlockEvent {
      */
     SoulWorldHandle world;
     /**
-     * The entity.
+     * The entity. Since 1.75 `Uuid::NIL` for a dispenser that waxes the block with a
+     * honeycomb.
      */
     SoulUuid entity;
     /**
-     * Its type.
+     * Its type (`key::NONE` for none).
      */
     SoulKey kind;
     /**
@@ -4907,18 +4922,20 @@ struct SoulBlockChangeEvent {
     SoulBlockState old_state;
     /**
      * The state it gets (`block_state::NONE` for leaves that decay and burnt blocks:
-     * they become air).
+     * they become air; before 1.75 their old state).
      */
     SoulBlockState new_state;
     /**
      * Since 1.66. `BLOCK_BURN`: the block of the fire that burns it. Since 1.70 also
-     * `BLOCK_SPREAD`: the block it spreads from (the catalyst for sculk). Else `pos`.
+     * `BLOCK_SPREAD`: the block it spreads from (the catalyst for sculk). Since 1.75 also
+     * `BLOCK_GROW` of a melon or pumpkin: its stem. Else `pos`.
      */
     SoulBlockPos source;
 };
 
 /**
- * `BLOCK_FLUID_FLOW`.
+ * `BLOCK_FLUID_FLOW`. Since 1.75 also a dragon egg that is about to teleport because it was
+ * hit or used (as Bukkit's `BlockFromToEvent`): `new_state` is then the egg.
  */
 struct SoulFluidFlowEvent {
     /**
@@ -4930,11 +4947,11 @@ struct SoulFluidFlowEvent {
      */
     SoulWorldHandle world;
     /**
-     * The block the fluid flows from.
+     * The block the fluid flows from; the dragon egg's old place.
      */
     SoulBlockPos from;
     /**
-     * The block it flows into.
+     * The block it flows into; the dragon egg's new place, for the egg changeable.
      */
     SoulBlockPos pos;
     /**
@@ -5246,7 +5263,9 @@ struct SoulTntPrimeEvent {
      */
     uint32_t cause;
     /**
-     * The entity that primed it (`Uuid::NIL` for none).
+     * The entity that primed it (`Uuid::NIL` for none): the player, the shooter of the
+     * projectile or the one behind the explosion. Since 1.75 the same as `direct` when
+     * nobody is behind that.
      */
     SoulUuid entity;
     /**
@@ -5254,9 +5273,25 @@ struct SoulTntPrimeEvent {
      */
     SoulBool has_source;
     /**
-     * The block that primed it: the fire, the redstone source or the dispenser.
+     * The block that primed it: the fire, the redstone source or the dispenser. Since
+     * 1.75 also the block at the centre of an explosion without an entity.
      */
     SoulBlockPos source;
+    /**
+     * Since 1.75. The entity that set it off itself: the exploding entity or the
+     * projectile (`Uuid::NIL` for none).
+     */
+    SoulUuid direct;
+    /**
+     * Since 1.75. The sulfur cube whose swallowed TNT is about to be lit, at `pos`
+     * (`Uuid::NIL` for a TNT block). Cancelled, its fuse is not lit.
+     */
+    SoulUuid cube;
+    /**
+     * Since 1.75. For a sulfur cube the ticks until it explodes, changeable (0 or more);
+     * 0 for a TNT block.
+     */
+    int32_t fuse;
 };
 
 /**
@@ -5310,7 +5345,8 @@ struct SoulCauldronEvent {
      */
     SoulBlockState new_state;
     /**
-     * The entity behind it (`Uuid::NIL` for none).
+     * The entity behind it (`Uuid::NIL` for none). Since 1.75 also the one whose fire
+     * goes out (`EXTINGUISH`).
      */
     SoulUuid entity;
     /**
@@ -6431,7 +6467,9 @@ struct SoulBlockExpEvent {
  * `INVENTORY_MOVE_ITEM`: a hopper, hopper minecart or dropper moves one item. Since 1.72
  * also a crafter that puts a stack it crafted (the result, then each remainder) into the
  * container in front: cancelled, the stack drops there; its ingredients are used up either
- * way.
+ * way. Since 1.75 also a copper golem (`entity`) that takes a stack out of a chest or puts
+ * it into one: cancelled, the items stay where they are and the golem looks for another
+ * container.
  */
 struct SoulItemMoveEvent {
     /**
@@ -6443,11 +6481,11 @@ struct SoulItemMoveEvent {
      */
     SoulWorldHandle world;
     /**
-     * The source container's centre.
+     * The source container's centre; the golem's place when a copper golem puts items down.
      */
     SoulVec3 from;
     /**
-     * The target container's centre.
+     * The target container's centre; the golem's place when a copper golem takes items.
      */
     SoulVec3 to;
     /**
@@ -6457,14 +6495,19 @@ struct SoulItemMoveEvent {
     /**
      * The stack moved. Since 1.53 changeable: write another stack, which the host
      * copies and puts into the target. A hopper gives one item for it; a dropper keeps
-     * its item then.
+     * its item then. Not changeable for a copper golem.
      */
     SoulItemStack item;
     /**
      * Since 1.72. Whether the source moves it (a hopper, dropper or crafter that puts it
-     * into the target), not a hopper that takes it out of the source.
+     * into the target), not a hopper that takes it out of the source. For a copper golem:
+     * it puts the items into the target.
      */
     SoulBool pushed;
+    /**
+     * Since 1.75. The copper golem that moves the items (`Uuid::NIL` for none).
+     */
+    SoulUuid entity;
 };
 
 /**
@@ -14143,7 +14186,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 74
+#define SOUL_EVENTS_MINOR 75
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -15249,7 +15292,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 32
+#define SOUL_ENTITIES_MINOR 33
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -19468,6 +19511,7 @@ struct SoulInterop {
 #define SOUL_TNT_CAUSE_PROJECTILE 4u
 #define SOUL_TNT_CAUSE_BLOCK_BREAK 5u
 #define SOUL_TNT_CAUSE_DISPENSER 6u
+#define SOUL_TNT_CAUSE_PLUGIN 7u
 
 /**
  * Why a cauldron changes (`CauldronEvent::reason`).
@@ -20157,6 +20201,7 @@ struct SoulInterop {
 #define SOUL_PROP_VEX_LIFE_TICKS 295u
 #define SOUL_PROP_VILLAGER_CURE_TICKS 296u
 #define SOUL_PROP_BULLET_TARGET 297u
+#define SOUL_PROP_OWNER 298u
 
 /**
  * Since 1.13. Why an experience orb was added (`prop::XP_ORB_REASON`; Paper's

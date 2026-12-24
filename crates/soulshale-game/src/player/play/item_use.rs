@@ -907,13 +907,14 @@ fn spawn_egg_in_liquid(
         return Used::Pass;
     };
     let reason = crate::mob::fam::SpawnReason::SpawnItemUse;
+    let by = crate::block::hook_events::uuid(level, player);
     let spawned = match kind {
         Some(kind) => {
-            crate::mob::animal::spawn_from_item(level, kind, &stack, pos, reason, false, false)
+            crate::mob::animal::spawn_from_item(level, kind, &stack, pos, reason, false, false, by)
         }
-        None => {
-            crate::mob::animal::spawn_entity_from_item(level, ty, &stack, pos, reason, false, op)
-        }
+        None => crate::mob::animal::spawn_entity_from_item(
+            level, ty, &stack, pos, reason, false, op, by,
+        ),
     };
     if spawned.is_none() {
         return Used::Fail;

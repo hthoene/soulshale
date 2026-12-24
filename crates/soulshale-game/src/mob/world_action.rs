@@ -159,8 +159,8 @@ impl WorldAction {
                     crate::block::technical::command_block::Owner::Minecart(id),
                 );
             }
-            WorldAction::BurningInCauldron(pos) => {
-                crate::block::cauldron::burning_inside(level, pos);
+            WorldAction::BurningInCauldron(pos, id) => {
+                crate::block::cauldron::burning_inside(level, pos, id);
             }
             WorldAction::RingBell(pos, entity) => {
                 crate::block::bell::attempt_to_ring(level, entity, pos, None);
