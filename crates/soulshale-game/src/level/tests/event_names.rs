@@ -236,20 +236,24 @@ fn a_cushion_asks_before_it_breaks() {
         let mut level = flat_level();
         let cushion = load(&mut level, 1, AT, "id:\"minecraft:cushion\"");
         let cow = load(&mut level, 2, AT, "id:\"minecraft:cow\"");
+        let arrow = load(&mut level, 3, AT, "id:\"minecraft:pig\"");
         let hooks = On::new(kind_of(action::HANGING_BREAK), change);
         level.set_hooks(hooks.clone());
         with_mob_env(&mut level, |level, ents, env, cx| {
             cx.discarded.clear();
             crate::decoration::thunder_hit(level, ents, env, cx, cushion, Some(cow));
-            let source = crate::mob::entity_source(ents, env.types.mob_attack, cow, cow);
+            let source = crate::mob::entity_source(ents, env.types.mob_attack, cow, arrow);
             crate::decoration::hurt(level, ents, env, cx, cushion, &source, 1.0);
         });
         let seen = hooks.seen();
-        let named: Vec<_> = seen.iter().map(|e| (e.entity, e.other, e.cause)).collect();
-        let bolt = (1, 2, hanging_cause::DEFAULT);
+        let named: Vec<_> = seen
+            .iter()
+            .map(|e| (e.entity, e.other, e.source, e.cause))
+            .collect();
+        let bolt = (1, 2, 0, hanging_cause::DEFAULT);
         let there = level.entities.store.contains(cushion);
         if there {
-            assert_eq!(named, [bolt, (1, 2, hanging_cause::ENTITY)]);
+            assert_eq!(named, [bolt, (1, 2, 3, hanging_cause::ENTITY)]);
         } else {
             assert_eq!(named, [bolt]);
         }
