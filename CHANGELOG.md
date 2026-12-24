@@ -16,6 +16,10 @@ version shows its section.
 - **Deleting only the `region/` folder gives fresh terrain everywhere, as in Vanilla.** Before,
   chunks with stored animals or items stayed gaps. Now they are generated and keep their animals
   and items. Chunks whose terrain is damaged still stay locked, so nothing is saved over them.
+- **Potion effects end properly on worlds that come from Vanilla.** A player or mob saved with an
+  effect such as Slowness or Speed could keep its changed speed or strength after the effect was
+  over. And a world that goes back to Vanilla keeps these changes while the effect lasts.
+- Villagers that sleep while their chunk loads lie in the middle of their bed again.
 - Players who watch a very large building change (a plugin or `/fill` that replaces millions of
   blocks around them) stay connected. A connection that is behind gets the changed chunks again as
   a whole, at the pace its client takes them. The same holds for thousands of signs or other block
@@ -76,6 +80,13 @@ version shows its section.
 
 ### Plugins
 
+- **Console commands that plugins run in a player's event work, and at once.** `/give`, `/clear`,
+  `/tp`, `/effect`, `/xp`, `/item`, `/gamemode` and all other server commands a plugin runs from a
+  menu click, an interaction, a block break or another event of a player
+  (`Bukkit.dispatchCommand`, `Player.performCommand`) did nothing before and left a warning in the
+  log. This broke menus, crates and shops that hand out items with a command. Now the effect is there
+  when the call returns, as on Paper. In a few events in the middle of an action (the bite of an
+  item, a bow shot) it comes right after.
 - **Plugins can be written in C++.** `soulshale.h` used words that C++ reserves, so no C++ compiler
   took it. In C++ the field `namespace` of `SoulPlaceholderSpec` is now `namespace_`; C plugins build
   as before. More in [C and C++ plugins](docs/plugins-c.md#c).
