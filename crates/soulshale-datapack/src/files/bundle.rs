@@ -10,9 +10,13 @@
 //! | index | the source (u16 length, UTF-8: the pack folder's name), then the records of the folder tree in walk order (a folder before its contents, the folder's entries in the order its listing gave them): kind (u8: 0 folder, 1 file), name (u16 length, UTF-8), then a folder's number of entries or a file's length (u32). The first record is the pack folder itself, with an empty name. |
 //!
 //! A file whose magic, format, length, CRC or source does not match is not used.
+//!
+//! An empty server drops the index ([`Pack::release_index`]); the next access reads it again
+//! from the file, which stays open.
 
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use soulshale_platform::fs::File;
 
@@ -43,10 +47,49 @@ struct Node {
     dir: bool,
 }
 
+/// A checked bundle file, and its index while it is in memory.
+#[derive(Debug)]
+pub(crate) struct Pack {
+    file: Arc<File>,
+    source: String,
+    data_len: u64,
+    index_len: u32,
+    bundle: RwLock<Option<Arc<Bundle>>>,
+}
+
+impl Pack {
+    /// The bundle; its index is read again if it was dropped. No lock is held meanwhile, so
+    /// threads that ask at the same time may each read it.
+    pub(crate) fn bundle(&self) -> io::Result<Arc<Bundle>> {
+        let open = self.bundle.read().unwrap_or_else(PoisonError::into_inner);
+        if let Some(bundle) = &*open {
+            return Ok(Arc::clone(bundle));
+        }
+        drop(open);
+        let mut index = vec![0u8; self.index_len as usize];
+        soulshale_platform::fs::read_exact_at(
+            &self.file,
+            &mut index,
+            HEADER.saturating_add(self.data_len),
+        )?;
+        let bundle = Arc::new(Bundle {
+            file: Arc::clone(&self.file),
+            index: parse(&index, &self.source, self.data_len)?,
+        });
+        *self.bundle.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&bundle));
+        Ok(bundle)
+    }
+
+    /// Drops the index until the next [`Pack::bundle`].
+    pub(crate) fn release_index(&self) {
+        *self.bundle.write().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
 /// An opened bundle: its index in memory, the files' bytes in the file.
 #[derive(Debug)]
 pub(crate) struct Bundle {
-    file: File,
+    file: Arc<File>,
     index: Index,
 }
 
@@ -102,7 +145,7 @@ impl Bundle {
     /// Opens the bundle `path` made from the folder named `source`: reads it once from start to
     /// end, checks it and keeps its index. Fails with [`io::ErrorKind::NotFound`] when there is
     /// none and [`io::ErrorKind::InvalidData`] when it is broken or stale.
-    pub(crate) fn open(path: &Path, source: &str) -> io::Result<Bundle> {
+    pub(crate) fn open(path: &Path, source: &str) -> io::Result<Pack> {
         let file = File::open(path)?;
         let size = file.metadata()?.len();
         if size < HEADER {
@@ -152,7 +195,14 @@ impl Bundle {
         if index.nodes.len() != records as usize {
             return Err(invalid("bundle record count does not match"));
         }
-        Ok(Bundle { file, index })
+        let file = Arc::new(file);
+        Ok(Pack {
+            file: Arc::clone(&file),
+            source: source.to_owned(),
+            data_len,
+            index_len,
+            bundle: RwLock::new(Some(Arc::new(Bundle { file, index }))),
+        })
     }
 
     /// The pack folder.
