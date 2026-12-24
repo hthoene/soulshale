@@ -122,10 +122,14 @@ fn at_once(how: How, ctx: &Ctx<'_>, stack: &ItemStack, count: u32) -> soulshale_
             ctx.entity(arrow).remove().is_ok()
         }
         How::Amount(n) => {
-            let item = format!("minecraft:{}", if count == 1 { "bow" } else { "bread" });
+            let item = if count == 1 {
+                "minecraft:bow"
+            } else {
+                "minecraft:bread"
+            };
             let changed = match n {
                 0 => ItemStack::from_handle(soulshale_abi::item_stack::EMPTY),
-                n => ItemStack::of(&item, n)?,
+                n => ItemStack::of(item, n)?,
             };
             player.change_slot("weapon.mainhand", &changed).is_ok()
         }
