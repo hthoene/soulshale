@@ -1253,43 +1253,6 @@ impl Level {
         }
     }
 
-    /// Fires `CHUNK_LOAD` for chunks that became live (`flags` 1: generated now), each with its
-    /// entities in the world ([`Level::load_promoted_entities`]) and followed by its
-    /// `ENTITIES_LOAD`, as on Paper; without a listener the entities wait for the entity
-    /// manager. The handlers' writes within `writes` apply at once, as on Paper. The chunk
-    /// runtime's tick, the promotions between ticks and the loads plugins ask for run no action
-    /// that depends on the world and lend [`crate::hooks::LentWrites::World`]; a synchronous load inside a
-    /// running game action ([`Level::load_chunk`]) lends the chunks' plugin data only.
-    pub(super) fn finish_promotions(
-        &mut self,
-        chunks: &mut Vec<ChunkPos>,
-        writes: crate::hooks::LentWrites,
-    ) {
-        if !self.prepared_chunks.is_empty() {
-            std::mem::swap(chunks, &mut self.prepared_chunks);
-        }
-        self.activate_promoted(chunks);
-        let Some(hooks) = self.hooks_for(crate::hooks::EventKind::ChunkLoad) else {
-            return;
-        };
-        for &chunk in chunks.iter() {
-            let entities = self.load_promoted_entities(chunk);
-            let mut ev = crate::hooks::Event {
-                pos: BlockPos::new(chunk.x, 0, chunk.z),
-                flags: u32::from(self.chunks.generated_now(chunk)),
-                ..crate::hooks::Event::new(crate::hooks::EventKind::ChunkLoad)
-            };
-            let mut lent = crate::hooks::LentLevel {
-                writes,
-                ..crate::hooks::LentLevel::of(self)
-            };
-            hooks.event_level(&mut lent, &mut ev);
-            if entities {
-                self.entities_load_event(chunk);
-            }
-        }
-    }
-
     /// The chunks that became live in the last [`Level::tick_chunk_runtime`].
     pub fn promoted_chunks(&self) -> &[ChunkPos] {
         &self.chunk_scratch

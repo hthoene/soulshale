@@ -776,6 +776,9 @@ macro_rules! take {
             $slot.to_owned(),
         ))
     };
+    (InventoriesWrite change_slot $p:tt) => {
+        $crate::api::write_behind::take!(InventoriesWrite set_slot $p)
+    };
     (InventoriesWrite set_slots ($holder:ident, $first:ident, $stacks:ident)) => {
         Some($crate::api::write_behind::Take::Slots(
             *$holder,

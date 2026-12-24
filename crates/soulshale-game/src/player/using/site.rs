@@ -61,7 +61,7 @@ pub fn wants_level(hooks: &dyn GameHooks) -> bool {
 }
 
 /// The used stack as it is now: `before` where a plugin put another stack into its slot `i` (it
-/// lies in no slot then), else what the slot holds. Empty once it was used up otherwise (`/clear`,
+/// lies in no slot then), else what the slot holds, also with what a plugin changed of it. Empty once it was used up otherwise (`/clear`,
 /// a death): nothing is left to use.
 pub(super) fn used_stack(
     ents: &Entities,
@@ -74,7 +74,7 @@ pub(super) fn used_stack(
     };
     if p.inventory.is_used_up(i) {
         ItemStack::EMPTY
-    } else if p.inventory.is_replaced(i) {
+    } else if p.inventory.is_another(i) {
         before.clone()
     } else {
         p.inventory.get(i).clone()

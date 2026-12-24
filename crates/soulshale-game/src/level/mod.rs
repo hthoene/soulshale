@@ -449,6 +449,7 @@ impl Level {
             redstone_memo: redstone_memo::RedstoneMemo::default(),
             torch_toggles: Vec::new(),
             prepared_chunks: Vec::new(),
+            load_events: Vec::new(),
             chunk_scratch: Vec::new(),
             visibility_scratch: Vec::new(),
             pending_entity_loads: Vec::new(),
@@ -1040,11 +1041,16 @@ impl Level {
     /// [`Level::plugin_writes`]): the `CHUNK_LOAD` handlers write blocks at once, as on Paper,
     /// and the plugin finds the chunk's entities when it returns.
     pub fn load_chunk_for_plugin(&mut self, chunk: ChunkPos) {
-        if self.load_now(chunk) {
+        if self.load_live(chunk) || !self.prepared_chunks.is_empty() {
             self.finish_promotions(&mut Vec::new(), crate::hooks::LentWrites::World);
-            if self.load_promoted_entities(chunk) {
-                self.entities_load_event(chunk);
-            }
+        }
+        // One that went live with others whose handlers run now has its events first.
+        if let Some(i) = self.load_events.iter().position(|&c| c == Some(chunk)) {
+            self.load_events[i] = None;
+            self.chunk_load_event(chunk, crate::hooks::LentWrites::World);
+        }
+        if self.chunks.is_promoted(chunk) && self.load_promoted_entities(chunk) {
+            self.entities_load_event(chunk);
         }
     }
 

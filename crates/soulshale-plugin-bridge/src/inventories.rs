@@ -141,19 +141,33 @@ impl PluginWorld<'_> {
 }
 
 /// `setItemSlot`: any stack in any slot (armour slots too, unlike `/item`);
-/// [`status::INVALID_ARGUMENT`] when the entity has no such slot.
+/// [`status::INVALID_ARGUMENT`] when the entity has no such slot. `kept`: it is the stack that lay
+/// there, changed.
 pub(super) fn set_slot_stack(
     w: &mut PluginWorld<'_>,
     holder: u128,
     slot: &str,
     stack: ItemStack,
+    kept: bool,
 ) -> Result<()> {
     let id = entity(w.0.entities(), holder)?;
     let slot = entity_slot(w.0.entities(), id, slot)?;
     w.link_inventory();
     let level = w.0.level_mut();
+    let kept = match slot {
+        EntitySlot::Inventory(i) if kept => level
+            .entities
+            .player(id)
+            .map(|p| (i, p.inventory.slot_marks(i))),
+        _ => None,
+    };
     if !items::slot_put(level, id, slot, stack, false) {
         return Err(Error::invalid("the slot does not take the stack"));
+    }
+    if let Some((i, marks)) = kept
+        && let Some(p) = level.entities.player_mut(id)
+    {
+        p.inventory.note_kept(i, marks, true);
     }
     soulshale_game::player::send_inventory(&mut level.entities, id);
     Ok(())
@@ -542,7 +556,12 @@ pub(crate) fn stamp_player<'a>(
 impl InventoriesWrite for PluginWorld<'_> {
     fn set_slot(&mut self, holder: Uuid, slot: &str, stack: Handle) -> Result<()> {
         let stack = self.1.plugin().item_stacks.get(stack)?;
-        set_slot_stack(self, holder.to_u128(), slot, stack)
+        set_slot_stack(self, holder.to_u128(), slot, stack, false)
+    }
+
+    fn change_slot(&mut self, holder: Uuid, slot: &str, stack: Handle) -> Result<()> {
+        let stack = self.1.plugin().item_stacks.get(stack)?;
+        set_slot_stack(self, holder.to_u128(), slot, stack, true)
     }
 
     fn give(&mut self, player: Uuid, stack: Handle) -> Result<()> {
@@ -1215,11 +1234,9 @@ impl LevelView<'_> {
             .map(|p| &mut p.inventory)
             .ok_or_else(Error::wrong_owner)
     }
-}
 
-/// Only a click lends a container. Picks can change the player's own cursor and crafting inputs.
-impl InventoriesWrite for LevelView<'_> {
-    fn set_slot(&mut self, holder: Uuid, slot: &str, stack: Handle) -> Result<()> {
+    /// `set_slot`, and `change_slot` where the stack is `kept`.
+    fn write_slot(&mut self, holder: Uuid, slot: &str, stack: Handle, kept: bool) -> Result<()> {
         let stack = self.stacks.get(stack)?;
         if let Some((_, lent)) = &mut self.lent
             && let Some(i) = storage_slot(&**lent, holder.to_u128(), slot)
@@ -1239,12 +1256,30 @@ impl InventoriesWrite for LevelView<'_> {
         if !allow_menu_slots && matches!(slot, EntitySlot::Cursor | EntitySlot::Craft(_)) {
             return Err(Error::wrong_owner());
         }
+        let marks = match slot {
+            EntitySlot::Inventory(i) if kept => Some((i, inventory.slot_marks(i))),
+            _ => None,
+        };
         if items::player_slot_set(inventory, slot, stack, false) {
+            if let Some((i, marks)) = marks {
+                inventory.note_kept(i, marks, true);
+            }
             self.stacks.link_inventory(self.id);
             Ok(())
         } else {
             Err(Error::invalid("the slot does not take the stack"))
         }
+    }
+}
+
+/// Only a click lends a container. Picks can change the player's own cursor and crafting inputs.
+impl InventoriesWrite for LevelView<'_> {
+    fn set_slot(&mut self, holder: Uuid, slot: &str, stack: Handle) -> Result<()> {
+        self.write_slot(holder, slot, stack, false)
+    }
+
+    fn change_slot(&mut self, holder: Uuid, slot: &str, stack: Handle) -> Result<()> {
+        self.write_slot(holder, slot, stack, true)
     }
 
     fn open_menu(&mut self, player: Uuid, spec: &MenuSpec) -> Result<u32> {

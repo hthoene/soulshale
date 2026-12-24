@@ -34,7 +34,7 @@ fn use_up_consumed(
     let remainder = soulshale_item::consumable::use_remainder(stack);
     let mut extra = None;
     if let Some(p) = ents.player_mut(player) {
-        if let Some(s) = p.inventory.used_mut(i) {
+        if let Some(s) = p.inventory.kept_mut(i) {
             s.shrink(1);
         }
         if let Some(rest) = remainder

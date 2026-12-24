@@ -1285,6 +1285,18 @@ impl EntitiesWrite for LevelView<'_> {
             }
             return entity_props::set_glowing(entities, id, on).map_err(err);
         }
+        if p == prop::ITEM_USE_END
+            && number(value)? == f64::from(soulshale_abi::entities::item_use_end::STOP)
+        {
+            // `stopUsingItem`: the use this event belongs to ends with it. It waits only where the
+            // event's site holds a part of the level.
+            if self
+                .standing(|w| EntitiesWrite::set(w, entity, p, value))
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
         if self.lent_play(uuid).is_none() {
             let (seeds, data) = (crate::seeds_of(&*self), crate::game_data_of(&*self));
             let entities = self.event_entities()?;
