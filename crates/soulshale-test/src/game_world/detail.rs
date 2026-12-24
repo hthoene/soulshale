@@ -114,6 +114,7 @@ pub(crate) fn spawn_mob(
     };
     let pos = Vec3::new(spec.pos[0], spec.pos[1], spec.pos[2]);
     let id = mob::spawn(
+        None,
         &mut level.entities,
         network_ids,
         spec.uuid(index),

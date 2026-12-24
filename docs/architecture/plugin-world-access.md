@@ -246,6 +246,10 @@ flowchart TD
   such use: a write that would keep a second one comes too late. Where a plugin writes the slot at
   once instead, `PlayerInventory` marks it as replaced, and the use takes nothing off the new
   stack: every use calls `start_use` where it reads its stack and takes from it by `used_mut`.
+- **The item a dispenser dispenses.** While its behaviour runs, the slot holds only what stays
+  (`dispenser/taken.rs`): a handler of the shot, drop or spawn that empties the slot does not get
+  the item that is on its way. An item that did not go out returns to its slot, or drops in front
+  when a write to the dispenser waits (`GameHooks::slots_wait`).
 - **One callback, two places.** Items a callback moves from a player's slot to a place the view
   cannot write (another world, a chest while only the player is at hand) take two writes. Where
   waiting writes are applied early for one player, a write whose items another write of the callback
@@ -419,14 +423,33 @@ flowchart TD
   sends its tree. A part of a parallel tick phase never
   asks for its own world (debug assertion, refused in release).
 - **Open worlds.** Plugin code can block on what other threads do (a Java plugin waiting for
-  its own threads to end), and such a wait never serves. So a callback at a safe point of
-  the worlds its thread holds (a command, a scheduled task, a plugin's enable or disable, not
-  an event inside a step) runs with them open (`Slot::open`, `away`): while the plugin runs
+  its own threads to end, or for a Java monitor one of them holds), and such a wait never
+  serves. So a callback (a command, a scheduled task, a plugin's enable or disable, an event
+  handler) runs with the worlds its thread holds open (`Slot::open`, `away`): while the plugin runs
   its own code outside host calls, a thread that waits for one of them takes it itself for its
   call, reads and writes as through H. Every host call of the holder takes the worlds back
   first (`back`, in the host gate's context check), waiting for a call that uses one, and
   opens them again when it returns; one atomic per host call, only on a thread with open
-  worlds. A callback inside a host call, a hold or a step opens nothing. A host call that
+  worlds. An event handler's world is lent with two limits, since the step around the event is
+  not over (`in_event_world`): a write never applies there at once, whose own events could wait
+  for a lock the handler holds, but waits in the world's queue, or without one for the owner's
+  next point with the whole world; and an entity the step has out of the level is not reported
+  as not found (`Owned::may_lack`): a player answers as its last tick left it, anything else
+  waits like such a write. Events open worlds only for a plugin that hosts plugins, is hosted
+  or has used a context on a thread of its own, so handlers of other plugins cost nothing more. A callback
+  inside a host call or a hold (the handler of an event the host call fires) opens the world it got
+  and those its thread has around it and does not use, all with the limits of an event handler's:
+  that call is a step of its world. It has a gate of its own, the one around the host call stays
+  shut. After a thread used the world, the handler's next host call applies the writes that wait
+  there first where its world can, so the handler finds them made. A join handler's world is
+  whole but keeps the writes of other threads in its queue all the same. A host call that waits
+  for the thread that uses its world names that thread in the wait chains (`Target::Taken`): when
+  that thread waits for a plugin lock the caller holds, it hands its call over (*Lock holders help*
+  below). What no open world can answer (it needs the whole world, or an entity the step has out)
+  and what the plugin code waits for would wait forever: a plugin's thread gives such a call up
+  (`Refused::Kept`, reason `kept`) after the same plugin code kept the world for 10 seconds,
+  in no host call meanwhile. The call did nothing, a read then has the answers of a refused one. A
+  host call that
   loads or unloads a world takes the open worlds off for the rest of the callback
   (`withdraw`), since that may move them. The other worlds a world's callback has idle
   meanwhile (a console command's Nether and End, sequential dimensions) are open with it; the

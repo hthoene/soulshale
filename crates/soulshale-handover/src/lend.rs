@@ -75,8 +75,8 @@
 //!
 //! # Open worlds
 //!
-//! A thread that holds worlds at a safe point (a command, a scheduled task, a plugin's enable
-//! or disable) and runs plugin code with them may block in that code on what the world's
+//! A thread that holds worlds for a plugin's callback (a command, a scheduled task, a plugin's
+//! enable or disable, an event handler) and runs plugin code with them may block in that code on what the world's
 //! callers do (a Java plugin waiting for its own threads to end), where it serves nothing. It
 //! opens them for that code ([`Slot::open`], [`away`]); a thread that waits for one of them
 //! takes it itself for one call while the holder runs plugin code outside host calls, and the
@@ -93,9 +93,27 @@
 //!    the holder neither shuts the gate nor takes the entry off while it is TAKEN. So holder
 //!    and taker never use the world at the same time, and every write of one happens before
 //!    the other's next access. While its gate is shut, the holder may reach a world it opened
-//!    through the slot ([`Slot::call`]: a world it holds only by the borrow it opened). A
-//!    world held mid-step is never opened: only the server's safe points call [`Slot::open`],
-//!    and it does nothing inside a hold or a host call.
+//!    through the slot ([`Slot::call`]: a world it holds only by the borrow it opened). An
+//!    event handler ([`as_event`]) never opens its world as the whole world, and the taker
+//!    learns of it ([`in_event_world`]): the step around the event may have taken entities out
+//!    of the level, and a write that fires events could wait for a lock the handler holds.
+//!    So does plugin code inside a host call or a hold ([`nested`]: a handler of an event the
+//!    host call fires). It has a gate of its own: the one around the host call stays shut, and
+//!    the world it opens is the one the host call lent it, borrowed until the handler returns.
+//!    A host call that waits for a taker names the call that uses the world ([`Gate::taker`]).
+//!    When that call waits for a plugin's lock the holder has, it hands its own call over
+//!    (help, above); while it runs, the holder uses the taken world only through the frames
+//!    handed with it ([`Slot::own_open`] refuses it).
+//!
+//! # Kept worlds
+//!
+//! Plugin code may block on a thread whose call no world it has open can answer (one that needs
+//! the whole world, or an entity the step has out of it). Neither goes on then, and nothing
+//! shows the wait. So a thread that has no worlds itself gives up ([`Refused::Kept`]) once the
+//! same plugin code, in no host call meanwhile, kept the world for [`HANG_AFTER`]: its call did
+//! nothing and fails, and the plugin code goes on.
+//!
+//! [`HANG_AFTER`]: crate::HANG_AFTER
 //!
 //! The protocol is model-checked with loom (`RUSTFLAGS="--cfg loom" cargo test -p
 //! soulshale-handover --release`) and the thread tests run under Miri.
@@ -114,6 +132,8 @@ use crate::{IDLE_LEASE, Lend, Refused, Wait};
 
 pub(crate) use help::{Handed, Help, needs_help, offer, reclaim, run_helps};
 
+#[path = "handler.rs"]
+mod handler;
 #[path = "help.rs"]
 mod help;
 #[path = "open.rs"]
@@ -121,8 +141,10 @@ mod open;
 #[path = "turn.rs"]
 mod turn;
 
-pub use open::{Back, away, back, withdraw};
-use open::{Gate, OpenWorld};
+use handler::Kept;
+pub(crate) use open::Gate;
+use open::OpenWorld;
+pub use open::{Back, away, back, nested, withdraw};
 use turn::{Point, Rests, TURN};
 
 /// The state of a world's slot shared by its owner and its callers.
@@ -266,6 +288,8 @@ const DECLINED_LOAD: u8 = 4;
 /// The owner waits for the caller through a chain of waits and cannot lend what it needs
 /// ([`Refused::Cycle`]).
 const DECLINED_CYCLE: u8 = 5;
+/// Not a phase the owner sets: plugin code kept the world too long ([`Refused::Kept`]).
+const KEPT: u8 = 8;
 /// Not a phase the owner sets: the caller took a world its holder opened ([`Slot::open`]).
 const TOOK: u8 = 6;
 /// Not a phase the owner sets either: the world is the caller's own again ([`reclaim`]).
@@ -299,6 +323,8 @@ pub(crate) struct Request {
     world: AtomicPtr<()>,
     /// Whether the lender lent the whole world ([`Frame::whole`]), set before LENT.
     lent_whole: AtomicBool,
+    /// Whether it is a world its holder opened in an event handler ([`in_event_world`]).
+    event: AtomicBool,
     /// The lender's doorbell, set before LENT.
     lender: Mutex<Option<Arc<Doorbell>>>,
     /// The lender takes the world back when the call on it ends ([`TURN`]).
@@ -504,6 +530,11 @@ struct Local {
     /// rings (crate docs of `lend`, liveness).
     waiting: RefCell<Option<Arc<Request>>>,
     generator: Cell<bool>,
+    /// Whether this thread runs an event handler ([`as_event`]).
+    event: Cell<bool>,
+    /// Whether this thread's call uses a world another thread opened in an event handler
+    /// ([`in_event_world`]).
+    event_world: Cell<bool>,
     /// Whether this is the server's thread ([`as_server`]).
     server: Cell<bool>,
     /// The chunk jobs this thread runs one of ([`as_job`]), 0 for none.
@@ -518,6 +549,8 @@ struct Local {
     away: Cell<bool>,
     /// How many host calls this thread is in ([`back`]).
     back: Cell<u32>,
+    /// Whether this thread runs plugin code outside host calls ([`handler::Handler`]).
+    plugin_code: Cell<bool>,
     /// The slots of the open worlds of other threads this thread uses now ([`Slot::call`]).
     took: RefCell<Vec<Arc<Core>>>,
 }
@@ -1129,6 +1162,7 @@ impl<L: Lend> Slot<L> {
                 return Err(Refused::Reentrant);
             }
             let _busy = Busy::set(frame);
+            let _world = UsedWorld::set(false);
             // SAFETY: a frame of this slot this thread marked busy (module docs, point 2).
             return Ok(f(unsafe { world_of::<L>(frame.world) }, frame.whole));
         }
@@ -1174,6 +1208,7 @@ impl<L: Lend> Slot<L> {
             self.core.post(&request)?;
             let previous = local(|l| l.waiting.replace(Some(Arc::clone(&request)))).flatten();
             let mut took = None;
+            let mut kept = Kept::default();
             let phase = bell::wait_watched(watch, || match request.phase.load(Ordering::Acquire) {
                 // Its own world, back from the thread it handed a call to ([`reclaim`]).
                 WAITING if self.is_here() && self.core.take_back(&request) => Check::Done(HERE),
@@ -1182,6 +1217,13 @@ impl<L: Lend> Slot<L> {
                     Some(t) => {
                         took = Some(t);
                         Check::Done(TOOK)
+                    }
+                    // Others wait for the worlds of an owner: only a plugin's thread gives up.
+                    None if !request.owner
+                        && kept.too_long(&self.core)
+                        && self.core.take_back(&request) =>
+                    {
+                        Check::Done(KEPT)
                     }
                     None => Check::Sleep(crate::REPORT_AFTER),
                 },
@@ -1202,6 +1244,7 @@ impl<L: Lend> Slot<L> {
                 DECLINED_LOAD => return Err(Refused::Generator),
                 DECLINED_CYCLE => return Err(Refused::Cycle),
                 CLOSED => return Err(Refused::Closed),
+                KEPT => return Err(Refused::Kept),
                 HERE => return self.call(whole, f),
                 _ => {}
             }
@@ -1222,6 +1265,7 @@ impl<L: Lend> Slot<L> {
             lease: AtomicU64::new(lease_word(0, IDLE)),
             world: AtomicPtr::new(std::ptr::null_mut()),
             lent_whole: AtomicBool::new(false),
+            event: AtomicBool::new(false),
             lender: Mutex::new(None),
             recalled: AtomicBool::new(false),
             caller: bell::bell(),
@@ -1271,6 +1315,7 @@ fn run<L: Lend, R>(lease: &Request, f: impl for<'x> FnOnce(&'x mut L::World<'x>,
     let _end = EndCall(lease);
     let world = lease.world.load(Ordering::Relaxed);
     let whole = lease.lent_whole.load(Ordering::Relaxed);
+    let _world = UsedWorld::set(lease.event.load(Ordering::Relaxed));
     // SAFETY: the lease is IN_CALL for this thread, entered with Acquire after the lender
     // published the address (module docs, point 2), or the call took an open world, whose
     // gate this thread holds TAKEN since its Acquire CAS, or one this thread opened itself
@@ -1334,6 +1379,36 @@ pub fn as_generator<R>(f: impl FnOnce() -> R) -> R {
 /// them, so inside their ticks it gets one before threads that only read.
 pub fn as_server<R>(f: impl FnOnce() -> R) -> R {
     with_flag(|l| &l.server, f)
+}
+
+/// Runs `f`, an event handler: the worlds it opens ([`Slot::open`]) are a step's, whose event
+/// may have come while parts of the world are out of it, and lend no write that applies at once
+/// ([`in_event_world`]).
+pub fn as_event<R>(f: impl FnOnce() -> R) -> R {
+    with_flag(|l| &l.event, f)
+}
+
+/// Whether the call this thread runs on a world ([`Slot::call`]) has one that another thread
+/// opened in an event handler ([`as_event`]). What it does not find there may only be out of the
+/// world until the step ends, and it must not write there at once: a write's own events could
+/// wait for a lock the handler holds.
+pub fn in_event_world() -> bool {
+    local(|l| l.event_world.get()) == Some(true)
+}
+
+/// Sets [`in_event_world`] for a call on a world, and restores it when that ends.
+struct UsedWorld(bool);
+
+impl UsedWorld {
+    fn set(event: bool) -> UsedWorld {
+        UsedWorld(local(|l| l.event_world.replace(event)).unwrap_or(false))
+    }
+}
+
+impl Drop for UsedWorld {
+    fn drop(&mut self) {
+        local(|l| l.event_world.set(self.0));
+    }
 }
 
 /// Whether this thread runs generator code ([`as_generator`]).

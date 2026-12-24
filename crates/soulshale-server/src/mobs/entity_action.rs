@@ -174,7 +174,7 @@ fn entity_action(
         }
         EntityAction::BindToFence(pos) => {
             if usable {
-                mob::bind_player_mobs(ents, Some(level), env, network_ids, player, pos);
+                mob::bind_player_mobs(ents, level, env, network_ids, player, pos);
             }
         }
         EntityAction::StartFallFlying => {

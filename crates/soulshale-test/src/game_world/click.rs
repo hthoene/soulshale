@@ -253,7 +253,7 @@ impl GameWorld {
             self.with_env(|level, ents, env, _| {
                 soulshale_game::mob::bind_player_mobs(
                     ents,
-                    Some(level),
+                    level,
                     env,
                     &network_ids,
                     id,

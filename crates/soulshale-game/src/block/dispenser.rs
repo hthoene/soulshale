@@ -157,7 +157,7 @@ fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         None => hooked::dispense(level, state, source, stack, 0),
     };
     if let Some(remaining) = remaining {
-        set_item(level, source, remaining);
+        taken::put_back(level, source, remaining);
     }
 }
 
@@ -548,7 +548,7 @@ fn execute(
                 &mut stack,
                 super::GrowthCause::Dispenser,
             );
-            if used == Fertilized::Cancelled {
+            if matches!(used, Fertilized::Cancelled(_)) {
                 // As on Paper, a dispenser uses the bone meal up although nothing grows.
                 stack.shrink(1);
             }
@@ -665,7 +665,11 @@ fn consume_with_remainder(
     // Vanilla changes the slot's own stack: the slot holds what is left while the remainder
     // goes in (and may join it).
     set_item(level, source, dispensed);
-    let rest = insert_item(level, source.pos, remainder);
+    let rest = if level.slots_wait(source.pos) {
+        remainder
+    } else {
+        insert_item(level, source.pos, remainder)
+    };
     if !rest.is_empty() {
         spawn_dispensed(level, source.pos, source.facing, rest);
         level.level_event(None, DISPENSE_SUCCESS, source.pos, 0);
@@ -1143,6 +1147,7 @@ mod arms;
 mod equipment;
 mod hooked;
 mod projectile;
+mod taken;
 
 use projectile::{play_launch_sound, shoot_projectile};
 pub use projectile::{projectile_item_config, spawn_projectile_item};

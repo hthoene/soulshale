@@ -607,6 +607,7 @@ impl ScenarioWorld for GameWorld {
         );
         new.velocity = Vec3::new(dx, dy, dz);
         self.level.entities.spawn_special(
+            None,
             new,
             soulshale_game::mob::SpecialData::ThrownPotion(Box::new(ThrownPotion {
                 owner: by,

@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use soulshale_abi as abi;
 
@@ -250,6 +251,7 @@ struct ThreadCtx {
 pub(crate) fn thread_ctx(plugin: &Arc<Plugin>) -> *mut abi::Context {
     THREAD_CTXS.with_borrow_mut(|ctxs| {
         if !ctxs.iter().any(|c| c.plugin.abi_id == plugin.abi_id) {
+            plugin.threads.store(true, Ordering::Relaxed);
             ctxs.push(Box::new(ThreadCtx {
                 plugin: Arc::clone(plugin),
             }));
@@ -447,10 +449,14 @@ pub(crate) unsafe fn ctx<'a>(raw: *mut abi::Context) -> Option<CtxRef<'a>> {
     // SAFETY: guaranteed by the caller; no host function of this thread holds it.
     let ctx = unsafe { raw.cast::<CallCtx<'a, 'a>>().as_mut() }?;
     IN_USE.with_borrow_mut(|held| held.push((addr, Some(Caller::of(ctx.plugin, ctx.serial)))));
-    Some(CtxRef {
-        ctx,
-        _back: soulshale_handover::back(),
-    })
+    let back = soulshale_handover::back();
+    if back.was_taken()
+        && let Some(world) = ctx.world.as_deref_mut()
+    {
+        // What the plugin's threads wrote there while its handler ran: made already on Paper.
+        world.apply_waiting();
+    }
+    Some(CtxRef { ctx, _back: back })
 }
 
 /// Visits the contexts of the callbacks that run on this thread, the innermost first, for a
@@ -470,20 +476,45 @@ pub(crate) fn visit_enclosing(visitor: &mut dyn FnMut(&mut CallCtx<'_, '_>)) {
     }
 }
 
-/// Runs a plugin's callback `call` with the context's pointer. A callback at a safe point of
-/// its worlds (a command, a scheduled task, a plugin's enable or disable) that runs at the top
-/// of this thread, not inside a host call, gets them open: while the plugin runs its own code
-/// outside host calls (a Java plugin waiting for its own threads to end), a thread that waits
-/// for one of these worlds takes it for its call instead of waiting for this one
-/// ([`soulshale_handover::away`]).
+/// Runs a plugin's callback `call` with the context's pointer. A callback that owns its worlds
+/// (a command, a scheduled task, a plugin's enable or disable, an event handler) gets them
+/// open: while the plugin runs its own code outside host calls (a Java plugin waiting for its own
+/// threads to end), a thread that waits for one of these worlds takes it for its call instead of
+/// waiting for this one ([`soulshale_handover::away`]). Inside a host call
+/// ([`soulshale_handover::nested`]: the event of an entity a command spawns) that call is a step
+/// of its world: they open as an event handler's ([`open_event`]).
 pub(crate) fn open_call(
     ctx: &mut CallCtx<'_, '_>,
     call: impl FnOnce(*mut abi::Context) -> abi::Status,
 ) -> abi::Status {
-    let raw = ctx.as_raw();
-    if IN_USE.with_borrow(|held| !held.is_empty()) {
-        return call(raw);
+    let inner = crate::Inner::resolve(ctx.plugin.abi_id).map(|(inner, _)| inner);
+    if soulshale_handover::nested() {
+        return soulshale_handover::as_event(|| open_call_on(inner.as_deref(), ctx, call));
     }
+    open_call_on(inner.as_deref(), ctx, call)
+}
+
+/// [`open_call`] of an event handler of the host `inner`, whose world a step may hold: a taker
+/// reads there only what the step has not taken out of it, and its writes wait
+/// ([`soulshale_handover::in_event_world`]). Only a plugin with threads of its own gets its worlds
+/// opened, no other thread waits for one while the handler waits for that thread.
+pub(crate) fn open_event(
+    inner: &crate::Inner,
+    ctx: &mut CallCtx<'_, '_>,
+    call: impl FnOnce(*mut abi::Context) -> abi::Status,
+) -> abi::Status {
+    if !ctx.plugin.threads.load(Ordering::Relaxed) {
+        return call(ctx.as_raw());
+    }
+    soulshale_handover::as_event(|| open_call_on(Some(inner), ctx, call))
+}
+
+fn open_call_on(
+    inner: Option<&crate::Inner>,
+    ctx: &mut CallCtx<'_, '_>,
+    call: impl FnOnce(*mut abi::Context) -> abi::Status,
+) -> abi::Status {
+    let raw = ctx.as_raw();
     let mut call = Some(call);
     let mut out = None;
     let mut run = || {
@@ -491,8 +522,7 @@ pub(crate) fn open_call(
             out = Some(soulshale_handover::away(|| call(raw)));
         }
     };
-    let inner = crate::Inner::resolve(ctx.plugin.abi_id).map(|(inner, _)| inner);
-    let handover = inner.as_ref().and_then(|i| i.server()?.handover());
+    let handover = inner.and_then(|i| i.server()?.handover());
     match (
         ctx.worlds.as_deref_mut(),
         ctx.world.as_deref_mut(),

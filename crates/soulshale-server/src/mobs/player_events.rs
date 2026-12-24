@@ -3,6 +3,7 @@
 use soulshale_base::Vec3;
 use soulshale_data::names;
 use soulshale_game::entities::Entities;
+use soulshale_game::level::Level;
 use soulshale_game::player::EntityAction;
 use soulshale_protocol::packets::play::serverbound::Hand;
 use soulshale_world::entity::EntityId;
@@ -14,7 +15,7 @@ use soulshale_world::entity::EntityId;
 /// target, changing the player's inventory).
 pub(super) fn player_entity_event(
     hooks: &dyn soulshale_game::hooks::GameHooks,
-    level: &soulshale_game::level::Level,
+    level: &Level,
     ents: &mut Entities,
     player: EntityId,
     target: EntityId,

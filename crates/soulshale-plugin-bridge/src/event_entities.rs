@@ -31,7 +31,8 @@ impl LevelView<'_> {
     pub(super) fn merge_event_nbt(&mut self, entity: Uuid, nbt: &Compound) -> Result<()> {
         let (seeds, data) = (crate::seeds_of(self), crate::game_data_of(self));
         if let Some((entities, id)) = self.waiting_item(entity) {
-            return entity_ops::merge_nbt_into(entities, id, &seeds, data.as_deref(), nbt)
+            // An item fires no events when it takes data.
+            return entity_ops::merge_nbt_into(None, entities, id, &seeds, data.as_deref(), nbt)
                 .map_err(Error::code);
         }
         if nbt.len() != 1 {

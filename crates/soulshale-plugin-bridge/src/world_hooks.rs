@@ -110,6 +110,10 @@ impl GameHooks for WorldHooks {
         self.host.removal_watched(uuid)
     }
 
+    fn plugin_writes(&self) -> Option<&dyn std::any::Any> {
+        Some(&self.slot.writes)
+    }
+
     fn safe_point_flag(&self) -> Option<Arc<std::sync::atomic::AtomicBool>> {
         Some(Arc::clone(self.slot.due()))
     }
@@ -241,6 +245,10 @@ impl GameHooks for WorldHooks {
 
     fn removal_waits(&self, entity: u128) -> bool {
         self.slot.writes.removal_waits(entity)
+    }
+
+    fn slots_wait(&self, pos: soulshale_base::BlockPos) -> bool {
+        self.slot.writes.block_slots_wait(pos.x, pos.y, pos.z)
     }
 
     fn entity_damage(

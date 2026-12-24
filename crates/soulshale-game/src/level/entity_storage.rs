@@ -397,24 +397,14 @@ impl Level {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session);
     }
 
-    /// Runs `f` with this level's entities and their network ids. While a plugin listens to
-    /// spawn or launch events the entities are taken out and `f` gets the level for the
-    /// plugins' reads ([`crate::state::Entities::spawned`]); else `None`, at no cost.
+    /// Runs `f` with this level's entities and their network ids. With plugins the
+    /// entities are taken out and `f` gets the level for the plugins' reads in every event it
+    /// fires ([`crate::state::Entities::spawned`]); else `None`, at no cost.
     pub fn with_spawn_world<R>(
         &mut self,
         f: impl FnOnce(&mut crate::state::Entities, Option<&Level>, &NetworkIds) -> R,
     ) -> R {
-        let ents = &self.entities;
-        if ents
-            .hooks_for(crate::hooks::EventKind::EntitySpawn)
-            .is_none()
-            && ents
-                .hooks_for(crate::hooks::EventKind::ProjectileLaunch)
-                .is_none()
-            && ents
-                .hooks_for(crate::hooks::EventKind::VehicleCreate)
-                .is_none()
-        {
+        if !self.entities.has_hooks() {
             return f(&mut self.entities, None, &self.network_ids);
         }
         let mut ents = self.lend_entities();

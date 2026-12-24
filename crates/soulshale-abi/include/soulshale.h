@@ -6013,8 +6013,9 @@ struct SoulGrowthBlocksEvent {
      */
     SoulStr feature;
     /**
-     * The blocks that change, each once, in the order they are first set: the plants,
-     * the saplings and the ground they change.
+     * The blocks the growth sets, each once, in the order they are first set: the plants,
+     * the saplings and the ground they change. One may get the state it has: a tree
+     * without room is only its saplings, which stay.
      */
     SoulItems_BlockPos blocks;
     /**
@@ -10948,6 +10949,15 @@ struct SoulMenuSpec {
      * no levels or experience as a villager has (`menu_offers` reads them back).
      */
     SoulStr offers;
+    /**
+     * Since 1.12. With `menu_type` `minecraft:grindstone` or `minecraft:loom` and
+     * neither `container` nor `bound`: the menu works out results without a place
+     * (Bukkit's `Server.createInventory`): a result taken gives no experience and
+     * makes no sound, and the loom's patterns cannot be picked, so only a pattern item
+     * with a single pattern makes a result. Its inputs go back to the player when it
+     * closes. Records before 1.12 end before it.
+     */
+    SoulBool placeless;
 };
 
 /**
@@ -15193,7 +15203,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 31
+#define SOUL_ENTITIES_MINOR 32
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -15280,7 +15290,8 @@ struct SoulEntities {
      */
     SoulStatus (*modifiers)(SoulContext *ctx, SoulUuid entity, SoulKey attribute, const SoulListSink_AttributeModifier *out);
     /**
-     * Adds an attribute modifier as `/attribute ... modifier add`.
+     * Adds an attribute modifier as `/attribute ... modifier add`. It is saved with the
+     * entity: give one that a plugin sets again each time with `add_transient_modifier`.
      */
     SoulStatus (*add_modifier)(SoulContext *ctx, SoulUuid entity, SoulKey attribute, const SoulAttributeModifier *modifier);
     /**
@@ -15529,6 +15540,27 @@ struct SoulEntities {
      * with; `status::NOT_FOUND` without one.
      */
     SoulStatus (*by_network_id)(SoulContext *ctx, SoulWorldHandle world, int32_t id, SoulUuid *out);
+    /**
+     * Since 1.32. `add_modifier` for one that is never saved (`addTransientModifier`): it is
+     * in no saved data and gone once the entity is loaded again (a player who joins again, a
+     * restart, an unloaded chunk) or a mob moved to another world. `modifiers` lists it and
+     * `remove_modifier` removes it like any other. `status::INVALID_ARGUMENT` when the
+     * attribute has a modifier with its id, saved or not.
+     */
+    SoulStatus (*add_transient_modifier)(SoulContext *ctx, SoulUuid entity, SoulKey attribute, const SoulAttributeModifier *modifier);
+    /**
+     * Since 1.32. `modifiers` of a prepared mob.
+     */
+    SoulStatus (*prepared_modifiers)(SoulPluginId plugin, uint64_t draft, SoulKey attribute, const SoulListSink_AttributeModifier *out);
+    /**
+     * Since 1.32. `add_modifier` of a prepared mob, or without `saved`
+     * `add_transient_modifier`.
+     */
+    SoulStatus (*add_prepared_modifier)(SoulPluginId plugin, uint64_t draft, SoulKey attribute, const SoulAttributeModifier *modifier, SoulBool saved);
+    /**
+     * Since 1.32. `remove_modifier` of a prepared mob.
+     */
+    SoulStatus (*remove_prepared_modifier)(SoulPluginId plugin, uint64_t draft, SoulKey attribute, SoulStr id);
 };
 
 /**
@@ -16597,7 +16629,7 @@ struct SoulItems {
 /* Tier: common. */
 #define SOUL_INVENTORIES_NAME "soulshale.inventories"
 #define SOUL_INVENTORIES_MAJOR 1
-#define SOUL_INVENTORIES_MINOR 11
+#define SOUL_INVENTORIES_MINOR 12
 struct SoulInventories {
     uint32_t size;
     uint16_t major;
