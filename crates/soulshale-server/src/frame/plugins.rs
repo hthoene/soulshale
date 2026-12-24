@@ -20,6 +20,7 @@ use soulshale_world::entity::EntityId;
 
 use super::Frame;
 use crate::mobs::WorldMobs;
+use crate::players::PlayerWalk;
 use crate::server::Server;
 use crate::survival::WorldSurvival;
 use crate::world::{ServerWorld, WorldId};
@@ -51,6 +52,20 @@ impl PluginFrame for Frame {
 
     fn queue_global(&self, task: GlobalTask) -> bool {
         self.on_server(move |server| task(&**server.frame()))
+    }
+
+    fn break_as_player(
+        &self,
+        level: &mut Level,
+        dimension: &str,
+        player: u128,
+        pos: soulshale_base::BlockPos,
+    ) -> bool {
+        let id = level.entities.player_by_uuid(player);
+        let Some(id) = id.filter(|&id| level.entities.player(id).is_some()) else {
+            return false;
+        };
+        PlayerWalk::of_level(&self.global, dimension, level).dig(level, id, Some(pos))
     }
 
     fn connections(&self) -> Option<&soulshale_net::Connections> {
@@ -323,19 +338,6 @@ impl PluginLevel for ServerWorld {
 }
 
 impl PluginPorts for ServerWorld {
-    fn break_as_player(&mut self, player: u128, pos: soulshale_base::BlockPos) -> bool {
-        let Some(id) = self.level().entities.player_by_uuid(player) else {
-            return false;
-        };
-        if self.level().entities.player(id).is_none() {
-            return false;
-        }
-        let frame = Arc::clone(ServerWorld::frame(self));
-        let dimension = self.dimension().to_owned();
-        let walk = self.players.walk(&frame.global, &dimension, self.level());
-        walk.dig(self.level_mut(), id, Some(pos))
-    }
-
     fn plugin_tickets(&mut self) -> &mut PluginTickets {
         &mut self.plugin_tickets
     }
