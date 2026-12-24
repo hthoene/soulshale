@@ -5,6 +5,7 @@ use soulshale_data::names;
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use crate::state::player::movement::Body;
 
 /// `Player.isInvulnerableTo` with `ServerPlayer`'s additions (a client that has not loaded the
 /// world takes no damage; a player changing dimension only takes ender pearl damage, even from
@@ -162,6 +163,8 @@ pub(super) enum HurtStage {
     Death {
         tail: HurtTail,
         death: Box<crate::hooks::Death>,
+        /// Where the moves after the killing packet had led, taken back for the death.
+        later: Option<Body>,
     },
     /// Dead, with the drops the plugins may change (`ENTITY_DROPS`).
     Drops {
@@ -290,14 +293,21 @@ impl PlayerHurt {
                     if saved {
                         return Some(hurt_tail(entity, player, env, source, tail));
                     }
+                    let later = env
+                        .packet_at
+                        .and_then(|at| take_back_moves(entity, player, at));
                     let death = Box::new(die_start(entity, player, env, took_full));
-                    self.stage = HurtStage::Death { tail, death };
+                    self.stage = HurtStage::Death { tail, death, later };
                     if env.hooks.wants(crate::hooks::EventKind::PlayerDeath) {
                         return None;
                     }
                 }
-                HurtStage::Death { tail, death } => {
+                HurtStage::Death { tail, death, later } => {
                     if death.cancelled {
+                        // It lives, so its later moves count.
+                        if let Some(later) = later {
+                            place(entity, player, &later);
+                        }
                         revive(player, death.revive_health);
                     } else if let Some(drops) = die_drops(entity, player, env, source, *death) {
                         self.stage = HurtStage::Drops { tail, drops };

@@ -98,7 +98,9 @@ pub use hurt::{
     kill_credit_name, wants_attackers,
 };
 mod death;
-use death::{DeathDrops, combat_packets, die_drops, die_end, die_start, revive};
+use death::{
+    DeathDrops, combat_packets, die_drops, die_end, die_start, place, revive, take_back_moves,
+};
 mod tick;
 pub use tick::{
     TickResult, base_tick_after_portal, do_tick_ai, do_tick_base, do_tick_end, main_hand_changed,
@@ -396,6 +398,7 @@ impl Env<'_> {
             display_name: self.display_name,
             entity_team: self.entity_team,
             ahead: self.ahead,
+            packet_at: self.packet_at,
         }
     }
 }
