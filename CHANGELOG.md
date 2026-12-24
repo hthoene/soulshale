@@ -13,6 +13,9 @@ version shows its section.
 - Worlds from Vanilla no longer keep a gap where Vanilla had saved only the points of interest of a
   chunk (such as a bee nest) but no terrain, which happens at the edge of the explored area. The
   chunk is generated, like in Vanilla, and so are the chunks next to it.
+- **Deleting only the `region/` folder gives fresh terrain everywhere, as in Vanilla.** Before,
+  chunks with stored animals or items stayed gaps. Now they are generated and keep their animals
+  and items. Chunks whose terrain is damaged still stay locked, so nothing is saved over them.
 - **Potion effects end properly on worlds that come from Vanilla.** A player or mob saved with an
   effect such as Slowness or Speed could keep its changed speed or strength after the effect was
   over. And a world that goes back to Vanilla keeps these changes while the effect lasts.

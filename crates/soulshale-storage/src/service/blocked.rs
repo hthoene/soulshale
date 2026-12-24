@@ -80,8 +80,94 @@ pub(super) fn permanent(error: &io::Error) -> bool {
     )
 }
 
-use super::{OpenFile, StoreInner, WriteJob};
+use super::{FileKey, OpenFile, StoreInner, WriteJob};
+use crate::WorldFormat;
+use crate::region::{RegionFile, gate};
+use soulshale_chunk::store::Stream;
+use soulshale_platform::fs;
+
+fn invalid(message: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
 impl StoreInner {
+    /// Fails if a terrain file has lost its header while the region still has entities: chunks
+    /// generated into it would overwrite what is left of the others.
+    pub(super) fn check_header(&self, fk: FileKey, file: &OpenFile) -> io::Result<()> {
+        let OpenFile::Anvil(terrain) = file else {
+            return Ok(());
+        };
+        if fk.0 != Stream::Chunk || !terrain.headless()? {
+            return Ok(());
+        }
+        let _gate = gate(terrain.name());
+        let entities = RegionFile::open_read_only(&self.path((Stream::Entities, fk.1, fk.2)))?;
+        if entities.is_some_and(|file| file.holds_any()) {
+            return Err(invalid(format!(
+                "{}: no chunk in its header, but the region has stored entities. If the terrain \
+                 is meant to be generated again, delete this file",
+                terrain.name()
+            )));
+        }
+        Ok(())
+    }
+
+    /// Whether terrain that read as missing is really absent ([`ChunkStore::confirm_missing`]).
+    ///
+    /// [`ChunkStore::confirm_missing`]: soulshale_chunk::store::ChunkStore::confirm_missing
+    pub(super) fn confirm_missing(&self, pos: ChunkPos) -> io::Result<()> {
+        self.check(pos)?;
+        let result = retry(|| self.find_lost_terrain(pos));
+        if let Err(e) = &result
+            && permanent(e)
+        {
+            self.blocked.chunk(pos, e);
+        }
+        result
+    }
+
+    /// Fails if anything on disk says that the chunk had terrain. The own format needs no look
+    /// into its file: its index is checksummed, so an entry without a record is none.
+    fn find_lost_terrain(&self, pos: ChunkPos) -> io::Result<()> {
+        let (x, z) = pos.region();
+        let fk = (Stream::Chunk, x, z);
+        let path = self.path(fk);
+        let folder = path.parent().unwrap_or(&path);
+        for link in [folder, &path] {
+            match fs::symlink_metadata(link) {
+                Ok(meta) if meta.is_symlink() && !link.try_exists()? => {
+                    return Err(invalid(format!("{} points to nothing", link.display())));
+                }
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+        let format = self.format_for(fk);
+        let other = match format {
+            WorldFormat::Anvil => WorldFormat::Soulshale,
+            WorldFormat::Soulshale => WorldFormat::Anvil,
+        };
+        for left in [
+            path.with_extension(other.extension()),
+            folder.join(format!("c.{}.{}.mcc", pos.x, pos.z)),
+        ] {
+            if left.try_exists()? {
+                return Err(invalid(format!(
+                    "{} has terrain that the region file does not know",
+                    left.display()
+                )));
+            }
+        }
+        if format == WorldFormat::Anvil {
+            // The header may be written right now.
+            let _gate = path.file_name().and_then(|name| name.to_str()).map(gate);
+            if let Some(file) = RegionFile::open_read_only(&path)? {
+                file.confirm_missing(pos)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn write_batch(
         &self,
         region: &mut Option<OpenFile>,
