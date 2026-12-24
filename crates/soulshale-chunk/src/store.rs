@@ -267,6 +267,14 @@ pub trait ChunkStore: Send + Sync {
     /// [`StoreResult::Cancelled`]. Ops that started finish normally.
     fn cancel(&self, token: Token);
 
+    /// Whether the terrain of `pos` is really absent. Asked on a worker when a chunk has stored
+    /// entities but its terrain read as [`StoreResult::Missing`]: `Ok` generates it again, an
+    /// error keeps it unloaded and unsaved. A store that can lose a record without noticing
+    /// reports its doubts here. Default: `Missing` is certain.
+    fn confirm_missing(&self, _pos: ChunkPos) -> io::Result<()> {
+        Ok(())
+    }
+
     /// Makes every `Put` submitted before the call durable as round `round`. Default: reports
     /// success at once; durability is then the provider's own (a database's transactions, an
     /// in-memory store).

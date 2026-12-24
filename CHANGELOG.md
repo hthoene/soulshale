@@ -13,6 +13,9 @@ version shows its section.
 - Worlds from Vanilla no longer keep a gap where Vanilla had saved only the points of interest of a
   chunk (such as a bee nest) but no terrain, which happens at the edge of the explored area. The
   chunk is generated, like in Vanilla, and so are the chunks next to it.
+- **Deleting only the `region/` folder gives fresh terrain everywhere, as in Vanilla.** Before,
+  chunks with stored animals or items stayed gaps. Now they are generated and keep their animals
+  and items. Chunks whose terrain is damaged still stay locked, so nothing is saved over them.
 - Players who watch a very large building change (a plugin or `/fill` that replaces millions of
   blocks around them) stay connected. A connection that is behind gets the changed chunks again as
   a whole, at the pace its client takes them. The same holds for thousands of signs or other block
