@@ -25,6 +25,10 @@ decl! {
             /// The open menu of the player `Holder::entity`, slots numbered as `menu_slot`
             /// numbers them; for `offers` and `set_offers` its merchant menu.
             MENU = 5,
+            /// Since 1.14. The own inventory menu of the player `Holder::entity`, also while another
+            /// menu is open over it: 0 the crafting result, 1 to 4 its grid, 5 to 8 the armour from
+            /// head to feet, 9 to 44 the inventory with the hotbar last, 45 the offhand.
+            OWN_MENU = 6,
         }
         /// Since 1.13. What giving stacks to a player would do (`give_outcome`), as bits.
         pub mod give_effect: u32 {
@@ -42,7 +46,7 @@ decl! {
             pub size: u32,
             /// One of [`holder`].
             pub kind: u32,
-            /// The entity (`ENTITY`) or the player (`MENU`).
+            /// The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`).
             pub entity: Uuid,
             /// The block (`BLOCK`, `BLOCK_ENTITY`).
             pub pos: BlockPos,
@@ -172,7 +176,7 @@ interface! {
     /// Items of entities and menus. Slots of entities are named as `/item` names them
     /// (`container.0`, `weapon.mainhand`, `armor.head`, `enderchest.3`, ...); slots of menus
     /// are numbered as click events report them.
-    pub interface Inventories = "soulshale.inventories" (1, 13), export soulshale_inventories {
+    pub interface Inventories = "soulshale.inventories" (1, 14), export soulshale_inventories {
         /// A copy of the stack in a slot of an entity (the empty stack for an empty slot).
         fn slot(ctx: Ctx, holder: Uuid, slot: Str) -> ItemStack [read(holder)];
         /// Puts a copy of a stack into a slot of an entity ([`item_stack::EMPTY`] clears it).

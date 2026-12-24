@@ -98,6 +98,10 @@ decl! {
             /// Since 1.48. `INVENTORY_CLOSE`: the menu cannot stay open: its block, entity or world is
             /// gone or out of reach, or the player is dead.
             UNUSABLE = 32,
+            /// Since 1.76. `INVENTORY_CLICK`, `INVENTORY_CLOSE`: `inventories.close_menu` and the
+            /// calls that open a menu act at once, for this player. The click is over then. A menu
+            /// opened inside the close closes with it. Without it they answer `WRONG_OWNER`.
+            CHANGES = 64,
         }
         /// Recipe books, Vanilla's `RecipeBookType` ids.
         pub mod recipe_book: u32 {

@@ -22,10 +22,12 @@ use crate::level::Level;
 use crate::state::acting::{Acting, Rest, Stood};
 
 /// Runs `f` on the whole `level`, every acting player standing in it. `false`, with nothing
-/// done, when one of them is out of the level and not all of it is there.
+/// done, when one of them is out of the level and not all of it is there. `changes`: the action
+/// that runs has let go of its player's open menu, which may close or give way to another one.
 pub(crate) fn stand_in(
     level: &mut Level,
     stands: &mut Stands<'_>,
+    changes: bool,
     f: &mut dyn FnMut(&mut Level),
 ) -> bool {
     let mut chain = unlinked(level.entities.acting.take());
@@ -35,6 +37,8 @@ pub(crate) fn stand_in(
         return false;
     };
     let before = level.entities.standing.len();
+    let free = chain.first().filter(|_| changes).map(|a| a.entity);
+    let free = std::mem::replace(&mut level.entities.menu_free, free);
     let mut starts = Vec::with_capacity(ready.len());
     for (acting, (stand, rest)) in chain.iter_mut().zip(ready) {
         starts.push(enter(level, acting, stand, rest));
@@ -47,6 +51,7 @@ pub(crate) fn stand_in(
         log::error!("A command inside a player's event failed");
     }
     level.entities.standing.truncate(before);
+    level.entities.menu_free = free;
     for (acting, start) in chain.iter_mut().zip(starts).rev() {
         leave(level, acting, &start);
     }
@@ -233,7 +238,7 @@ impl Level {
     /// go of all of it; `false`, with nothing done, when a player is out of it
     /// ([`crate::hooks::LentPlay::stand_in`]).
     pub fn stand_in(&mut self, stands: &mut Stands<'_>, f: &mut dyn FnMut(&mut Level)) -> bool {
-        stand_in(self, stands, f)
+        stand_in(self, stands, false, f)
     }
 }
 
