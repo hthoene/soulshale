@@ -205,6 +205,7 @@ impl WorldPlayers {
                 u32::from(world.0),
                 uuid,
                 *reason,
+                soulshale_abi::events::kick_cause::FLYING,
             ) {
                 if global
                     .plugin

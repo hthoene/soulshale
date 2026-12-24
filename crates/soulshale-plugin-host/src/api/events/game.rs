@@ -221,7 +221,8 @@ fn player_more(
                 ev::KickEvent {
                     player,
                     reason: e2_str(e.text),
-                    reason_out: text.out()
+                    reason_out: text.out(),
+                    cause: e.cause
                 }
             );
         }

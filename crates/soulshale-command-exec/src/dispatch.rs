@@ -419,16 +419,19 @@ pub fn execute(
         CommandId::SaveOff => exec::save_switch(source, global, false),
         CommandId::SaveOn => exec::save_switch(source, global, true),
         CommandId::Stop => Ok(exec::stop(source, global, env.frame)),
-        CommandId::WhitelistOn => exec::whitelist_switch(source, global, true),
-        CommandId::WhitelistOff => exec::whitelist_switch(source, global, false),
+        CommandId::WhitelistOn | CommandId::WhitelistOff => {
+            let on = parsed.command == CommandId::WhitelistOn;
+            let level = env.level_ref(source.world);
+            exec::whitelist_switch(source, (global, level.as_deref()), env.frame, on)
+        }
         CommandId::WhitelistList => Ok(exec::whitelist_list(source, global)),
         CommandId::WhitelistAdd => {
             let profiles = profiles(env, source, parsed)?;
-            exec::whitelist_change(source, global, &profiles, true)
+            exec::whitelist_change(source, global, env.frame, &profiles, true)
         }
         CommandId::WhitelistRemove => {
             let profiles = profiles(env, source, parsed)?;
-            exec::whitelist_change(source, global, &profiles, false)
+            exec::whitelist_change(source, global, env.frame, &profiles, false)
         }
         CommandId::WhitelistReload => Ok(exec::whitelist_reload(source, global, env.frame)),
         CommandId::Execute(ExecuteOp::Test { condition, unless }) => {

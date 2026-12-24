@@ -716,6 +716,11 @@ impl<'a> KickEvent<'a> {
     pub fn set_reason(&mut self, text: &crate::Text) {
         self.lent.set_text(self.raw.reason_out, text);
     }
+
+    ///  Since 1.74. Who kicks the player, or why (`kick_cause`).
+    pub fn cause(&self) -> u32 {
+        self.raw.cause
+    }
 }
 
 ///  `PLAYER_STATISTIC`.
