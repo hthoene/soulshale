@@ -224,7 +224,7 @@ pub fn hurt_crystal(
     {
         return false;
     }
-    if crate::mob::combat::plugin_damage(None, ents, env, id, source, amount).is_none() {
+    if crate::mob::combat::plugin_damage(env.hook_world.level, ents, env, id, source, amount).is_none() {
         return false;
     }
     let cause_is_dragon = source.cause.is_some_and(|c| {

@@ -330,7 +330,8 @@ impl ContainerView<'_> {
                 xp = o.xp;
             }
             if reward_exp {
-                merchant::pop_own_orb(self.level, self.player_pos, xp, self.menu.player);
+                let (at, player) = (self.player_pos, self.menu.player);
+                self.lend_level(|level| merchant::pop_own_orb(level, at, xp, player));
             }
             self.menu.merchant.send_offers = true;
             self.inv
@@ -344,7 +345,9 @@ impl ContainerView<'_> {
         } else if paid && let Some(id) = id {
             let pos = self.player_pos;
             let flags = (reward_exp, increase_uses);
-            if merchant::notify_trade_in_level(self.level, id, active, pos, flags) {
+            if self.lend_level(|level| {
+                merchant::notify_trade_in_level(level, id, active, pos, flags)
+            }) {
                 self.menu.merchant.send_offers = true;
             }
             let merchant = crate::advancements::view::snapshot(game_data, &self.level.entities, id);

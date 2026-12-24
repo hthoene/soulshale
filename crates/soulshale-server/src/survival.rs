@@ -947,16 +947,19 @@ impl WorldSurvival {
             kills::award_now(world, global, frame, dimension, &mut out);
             let deliver = |world: &mut Level, part: &[Effect]| {
                 let mut random = world.lend_random();
-                deliver_simple(
-                    &world.seeds,
-                    part,
-                    &mut world.entities,
-                    None,
-                    &global.roster.network_ids,
-                    &mut random,
-                    global,
-                    frame,
-                );
+                let seeds = world.seeds.clone();
+                world.with_spawn_world(|entities, level, network_ids| {
+                    deliver_simple(
+                        &seeds,
+                        part,
+                        entities,
+                        level,
+                        network_ids,
+                        &mut random,
+                        global,
+                        frame,
+                    );
+                });
                 world.restore_random(random);
             };
             kills::spawn_with_deaths(world, global, frame, dimension, &mut out, deliver);

@@ -923,7 +923,7 @@ pub fn after_attack(t: &mut Tick<'_, '_>, target: EntityId) {
     let diff = crate::level::difficulty::at(t.level, t.block_pos()).effective;
     if t.mob().random.next_float() < diff * 0.3 {
         super::living::ignite_by(
-            t.level.game_data(),
+            t.level,
             t.ents,
             target,
             2 * diff as i32 * 20,

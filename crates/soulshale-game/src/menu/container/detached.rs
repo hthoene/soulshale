@@ -300,7 +300,7 @@ pub(super) fn with_halves<R>(
         {
             for pos in [a, b] {
                 if can_stop(view.menu, view.level, pos) {
-                    super::blocks::set_changed(view.level, pos);
+                    view.lend_level(|level| super::blocks::set_changed(level, pos));
                 }
             }
         }

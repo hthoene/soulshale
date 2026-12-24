@@ -184,7 +184,9 @@ impl Entities {
                 return false;
             }
         }
-        self.added_fresh(id, reason);
+        if self.added_fresh(id, reason) {
+            self.pair_now(level, id);
+        }
         true
     }
 

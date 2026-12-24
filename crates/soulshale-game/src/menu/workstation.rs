@@ -653,11 +653,12 @@ impl ContainerView<'_> {
             };
             if let Some(block) = damaged {
                 let new = soulshale_block::with_properties_of(block, state);
-                self.level
-                    .set_block(pos, new, crate::level::update::CLIENTS);
+                self.lend_level(|level| {
+                    level.set_block(pos, new, crate::level::update::CLIENTS);
+                });
                 self.level.level_event(None, 1030, pos, 0);
             } else {
-                self.level.remove_block(pos, false);
+                self.lend_level(|level| level.remove_block(pos, false));
                 self.level.level_event(None, 1029, pos, 0);
             }
         } else {

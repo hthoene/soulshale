@@ -53,7 +53,9 @@ impl ContainerView<'_> {
         let Some((primary, secondary, consume)) = self.beacon_event(pos, chosen) else {
             return true;
         };
-        if crate::block::beacon::set_effects(self.level, pos, primary, secondary) && consume {
+        if self
+            .lend_level(|level| crate::block::beacon::set_effects(level, pos, primary, secondary))
+            && consume {
             self.pay_beacon();
         }
         true

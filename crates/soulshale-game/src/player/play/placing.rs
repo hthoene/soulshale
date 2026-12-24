@@ -129,9 +129,11 @@ impl Digging {
         // the target (the placed block again, turned or replaced) stays, and the item is used.
         let written = ctx.level.block(target);
         if written != existing {
-            if let Some(level) = ctx.level.level_mut() {
-                level.finish_placement(target, existing);
-            }
+            ctx.lend_level(|level| {
+                if let Some(level) = level.level_mut() {
+                    level.finish_placement(target, existing);
+                }
+            });
             if written.block() != state.block() {
                 consume(ctx, hand, stack, false);
                 return true;

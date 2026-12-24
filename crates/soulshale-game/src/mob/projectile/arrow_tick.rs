@@ -721,7 +721,7 @@ fn hit_entity(
     // A burning arrow sets the target on fire for 5 seconds before the hurt.
     let fire_before = fire_ticks(ents, target);
     if h.a.fire > 0 {
-        super::super::living::ignite_by(env.data, ents, target, 100, Some(id));
+        super::super::living::ignite_by(level, ents, target, 100, Some(id));
     }
     let hurt = combat::hurt(level, ents, env, cx, target, source, damage as f32);
     // A perched dragon sets the arrow burning (`AbstractDragonSittingPhase.onHurt`).

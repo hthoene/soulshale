@@ -174,6 +174,12 @@ fn slot_item<'a>(
 }
 
 impl ContainerView<'_> {
+    /// Runs `f` with the player's inventory in the level next to its living data, where the
+    /// handlers of the events `f` fires read it; this menu itself stays out of it.
+    pub(super) fn lend_level<R>(&mut self, f: impl FnOnce(&mut Level) -> R) -> R {
+        crate::hooks::acting::with_inventory(self.inv, self.level, true, f)
+    }
+
     /// The player's experience ([`Self::xp`], or in the level: [`Self::acting`]).
     pub(super) fn experience(&self) -> Option<&crate::state::survival::player::Experience> {
         match self.level.entities.acting.as_deref() {
@@ -561,8 +567,10 @@ impl ContainerView<'_> {
             EventKind::BlockExp
         };
         let Some(hooks) = self.level.hooks_for(kind) else {
-            self.level.with_orb_cause(cause, |level| {
-                crate::block::furnace::award_experience(level, pos, at);
+            self.lend_level(|level| {
+                level.with_orb_cause(cause, |level| {
+                    crate::block::furnace::award_experience(level, pos, at);
+                });
             });
             return;
         };
@@ -581,7 +589,7 @@ impl ContainerView<'_> {
             } else {
                 super::crafting::block_exp(&*hooks, self, reward)
             };
-            self.level.award_experience_by(at, xp, cause);
+            self.lend_level(|level| level.award_experience_by(at, xp, cause));
         }
     }
 }

@@ -358,7 +358,9 @@ impl Level {
                 return false;
             }
         }
-        self.entities.added_fresh(id, reason);
+        if self.entities.added_fresh(id, reason) {
+            self.entities.pair_now(Some(self), id);
+        }
         true
     }
 
@@ -512,7 +514,9 @@ impl Level {
             }
         } else {
             for id in loaded {
-                self.entities.added_fresh(id, reason);
+                if self.entities.added_fresh(id, reason) {
+                    self.entities.pair_now(Some(self), id);
+                }
             }
         }
     }
