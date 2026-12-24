@@ -19,7 +19,7 @@ use soulshale_chunk::slots::{
 use soulshale_datapack::LoadedPacks;
 use soulshale_storage::OldChunks;
 use soulshale_worldgen::settings::NoiseGeneratorSettings;
-use soulshale_worldgen::{DimensionSpec, TerrainGenerator, VanillaChunkGenerator};
+use soulshale_worldgen::{DimensionSpec, FlatSettings, TerrainGenerator, VanillaChunkGenerator};
 
 mod debug_generator;
 mod executor;
@@ -587,16 +587,9 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
         }
         // `FlatLevelSource`: layers, the flat biome's adjusted features and the structure
         // overrides, through the same pipeline as the noise generator.
-        let flat = match kind {
-            Some(names::worldgen::chunk_generator::FLAT) => {
-                Some(match generator.and_then(|g| g.get("settings")) {
-                    Some(settings) => soulshale_worldgen::FlatSettings::from_json(settings)
-                        .map_err(|e| format!("{}: {e}", world.dimension))?,
-                    None => soulshale_worldgen::FlatSettings::classic(),
-                })
-            }
-            _ => None,
-        };
+        let flat = generator.filter(|_| kind == Some(names::worldgen::chunk_generator::FLAT));
+        let flat = flat.map(flat_settings).transpose();
+        let flat = flat.map_err(|e| format!("{}: {e}", world.dimension))?;
         let (Some(packs), Some(generator), true) = (
             self.packs.as_ref(),
             generator,
@@ -724,6 +717,14 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
             );
         Ok(Arc::new(generator))
     }
+}
+
+/// The layers and biome of a flat `generator`, Vanilla's default ones if it has no settings.
+fn flat_settings(generator: &serde_json::Value) -> Result<FlatSettings, String> {
+    let settings = generator.get("settings").map(FlatSettings::from_json);
+    settings
+        .unwrap_or_else(|| Ok(FlatSettings::classic()))
+        .map_err(|e| e.to_string())
 }
 
 /// Sets the seed the features of a new generator use, and Java's math for their placement.
