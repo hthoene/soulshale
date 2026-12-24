@@ -539,7 +539,7 @@ event_kinds! {
     /// A world's time is about to skip ahead by sleeping;
     /// cancellable.
     TimeSkip = 0x705,
-    /// A nether portal is about to be created; cancellable.
+    /// A nether portal or the exit portal of the End is about to be created; cancellable.
     PortalCreate = 0x706,
     /// A world was loaded.
     WorldLoad = 0x707,

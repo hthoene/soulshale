@@ -2,6 +2,7 @@
 //! version, the log and the message of the last failed call.
 
 use std::ffi::c_void;
+use std::sync::atomic::Ordering;
 
 use soulshale_abi::{self as abi, PluginId, Status, status};
 
@@ -69,6 +70,27 @@ fn tables() -> [(&'static str, u16, u16, *const c_void); 36] {
     ]
 }
 
+/// The interface `plugin` asks for: its minor version and table.
+pub(crate) fn find(
+    plugin: &crate::Plugin,
+    name: &str,
+    major: u16,
+    min_minor: u16,
+) -> super::Result<(u16, *const c_void)> {
+    let (_, _, minor, table) = tables()
+        .into_iter()
+        .find(|&(n, m, minor, _)| n == name && m == major && minor >= min_minor)
+        .ok_or_else(|| {
+            super::Error::not_found(format!(
+                "this server has no interface {name} {major}.{min_minor} or newer"
+            ))
+        })?;
+    if name == abi::events::Events::NAME {
+        plugin.events_minor.fetch_max(min_minor, Ordering::AcqRel);
+    }
+    Ok((minor, table))
+}
+
 unsafe extern "C" fn interface(
     plugin: PluginId,
     name: abi::Str,
@@ -78,17 +100,10 @@ unsafe extern "C" fn interface(
 ) -> *const c_void {
     let mut found = std::ptr::null();
     generate::run("root.interface", || {
-        super::host(plugin, false, |_| {
+        super::host(plugin, false, |call| {
             // SAFETY: the plugin's string is valid for the call.
             let name = unsafe { generate::str_arg(name) }?;
-            let (_, _, minor, table) = tables()
-                .into_iter()
-                .find(|&(n, m, minor, _)| n == name && m == major && minor >= min_minor)
-                .ok_or_else(|| {
-                    super::Error::not_found(format!(
-                        "this server has no interface {name} {major}.{min_minor} or newer"
-                    ))
-                })?;
+            let (minor, table) = find(call.plugin, name, major, min_minor)?;
             if !minor_out.is_null() {
                 minor.deliver(minor_out)?;
             }

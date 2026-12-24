@@ -69,7 +69,7 @@ pub use timing::PluginTime;
 use crate::lockcheck::{CheckedMutex, CheckedRwLock};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, Weak};
 
 use soulshale_abi::{self as abi, Status, status};
@@ -285,6 +285,9 @@ pub(crate) struct Plugin {
     pub(crate) keeps_awake: AtomicBool,
     /// The keys a child plugin made ([`quota::key`]).
     pub(crate) new_keys: AtomicU32,
+    /// The newest minor version of `soulshale.events` it asked for (0 for none): what its
+    /// handlers know ([`events::bus::Subscriber::knows`]).
+    pub(crate) events_minor: AtomicU16,
 }
 
 impl std::fmt::Debug for Plugin {
@@ -330,6 +333,7 @@ impl Plugin {
             refusals: commands::Refusals::default(),
             keeps_awake: AtomicBool::new(false),
             new_keys: AtomicU32::new(0),
+            events_minor: AtomicU16::new(0),
             manifest,
         }
     }
