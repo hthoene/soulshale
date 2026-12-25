@@ -309,14 +309,34 @@ impl<'a> PlayContext<'a> {
     /// `f` runs as it is.
     pub(crate) fn acting<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let hooks = self.hooks;
-        self.acting_where(|level, id| super::acting::wanted(level, hooks, id), f)
+        self.acting_where(&|level, id| super::acting::wanted(level, hooks, id), f)
     }
 
     fn acting_where<R>(
         &mut self,
-        wanted: impl FnOnce(&crate::level::Level, soulshale_world::entity::EntityId) -> bool,
+        wanted: &dyn Fn(&crate::level::Level, soulshale_world::entity::EntityId) -> bool,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
+        let (mut f, mut result) = (Some(f), None);
+        self.acting_dyn(wanted, &mut |ctx| {
+            if let Some(f) = f.take() {
+                result = Some(f(ctx));
+            }
+        });
+        #[allow(
+            clippy::expect_used,
+            reason = "acting_dyn has no way around its callback"
+        )]
+        let result = result.expect("acting_dyn runs its callback once");
+        result
+    }
+
+    /// [`Self::acting_where`], compiled once for all its callers; runs `f` exactly once.
+    fn acting_dyn(
+        &mut self,
+        wanted: &dyn Fn(&crate::level::Level, soulshale_world::entity::EntityId) -> bool,
+        f: &mut dyn FnMut(&mut Self),
+    ) {
         let (Some(entity), Some(connection)) = (self.actor.entity, self.connection) else {
             return f(self);
         };
@@ -347,7 +367,7 @@ impl<'a> PlayContext<'a> {
         if let Some(level) = self.level.level_mut() {
             living.lend(level);
         }
-        let result = f(self);
+        f(self);
         let changed = self.level.level_mut().and_then(|level| living.back(level));
         self.survival = Some(living.survival);
         self.stats = living.stats.map(std::cell::RefCell::new);
@@ -356,7 +376,6 @@ impl<'a> PlayContext<'a> {
         if let Some(changed) = changed {
             self.handlers_changed(changed);
         }
-        result
     }
 
     /// [`Self::acting`] for what works on the level alone: its events' handlers read the
@@ -368,7 +387,7 @@ impl<'a> PlayContext<'a> {
     /// [`Self::lend_level`] while another player acts in a handler of this one's event: what
     /// that fires is not known, so this player is there for any listener.
     pub(crate) fn lend_level_to_other<R>(&mut self, f: impl FnOnce(&mut dyn PlayLevel) -> R) -> R {
-        self.acting_where(super::acting::vacant, |ctx| ctx.with_inventory(f))
+        self.acting_where(&super::acting::vacant, |ctx| ctx.with_inventory(f))
     }
 
     fn with_inventory<R>(&mut self, f: impl FnOnce(&mut dyn PlayLevel) -> R) -> R {

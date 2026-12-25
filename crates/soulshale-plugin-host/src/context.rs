@@ -428,10 +428,15 @@ impl std::ops::DerefMut for CtxRef<'_> {
 }
 
 impl Drop for CtxRef<'_> {
+    // Once in the program instead of in every host function.
+    #[inline(never)]
     fn drop(&mut self) {
         let addr = std::ptr::from_mut(&mut *self.ctx).addr();
         IN_USE.with_borrow_mut(|held| {
-            if let Some(i) = held.iter().rposition(|&(a, _)| a == addr) {
+            // Nearly always the last one.
+            if held.last().is_some_and(|&(a, _)| a == addr) {
+                held.pop();
+            } else if let Some(i) = held.iter().rposition(|&(a, _)| a == addr) {
                 held.remove(i);
             }
         });
@@ -448,15 +453,18 @@ impl Drop for CtxRef<'_> {
 /// a running callback of this thread.
 pub(crate) unsafe fn ctx<'a>(raw: *mut abi::Context) -> Option<CtxRef<'a>> {
     let addr = raw.addr();
-    if raw.is_null()
-        || !LIVE.with_borrow(|live| live.iter().any(|&(a, _)| a.addr() == addr))
-        || IN_USE.with_borrow(|held| held.iter().any(|&(a, _)| a == addr))
-    {
+    if raw.is_null() || !LIVE.with_borrow(|live| live.iter().any(|&(a, _)| a.addr() == addr)) {
         return None;
     }
-    // SAFETY: guaranteed by the caller; no host function of this thread holds it.
-    let ctx = unsafe { raw.cast::<CallCtx<'a, 'a>>().as_mut() }?;
-    IN_USE.with_borrow_mut(|held| held.push((addr, Some(Caller::of(ctx.plugin, ctx.serial)))));
+    let ctx = IN_USE.with_borrow_mut(|held| {
+        if held.iter().any(|&(a, _)| a == addr) {
+            return None;
+        }
+        // SAFETY: guaranteed by the caller; no host function of this thread holds it.
+        let ctx = unsafe { raw.cast::<CallCtx<'a, 'a>>().as_mut() }?;
+        held.push((addr, Some(Caller::of(ctx.plugin, ctx.serial))));
+        Some(ctx)
+    })?;
     let back = soulshale_handover::back();
     if back.was_taken()
         && let Some(world) = ctx.world.as_deref_mut()

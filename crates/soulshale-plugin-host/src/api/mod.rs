@@ -771,13 +771,27 @@ pub(crate) fn with_context(
     // SAFETY: checked against the contexts of this thread's running callbacks.
     if let Some(mut ctx) = unsafe { ctx(raw) } {
         let result = f(&mut ctx);
-        if let Err(e) = &result
-            && e.code == status::WRONG_OWNER
-        {
-            crate::commands::report_refused(&ctx, e.message());
+        if let Err(e) = &result {
+            report_wrong_owner(&ctx, e);
         }
         return result;
     }
+    let mut f = Some(f);
+    on_thread(raw, &mut |ctx| match f.take() {
+        Some(f) => f(ctx),
+        None => Err(Error::wrong_phase()),
+    })
+}
+
+fn report_wrong_owner(ctx: &CallCtx<'_, '_>, e: &Error) {
+    if e.code == status::WRONG_OWNER {
+        crate::commands::report_refused(ctx, e.message());
+    }
+}
+
+/// [`with_context`] outside every callback, compiled once for all its callers; runs `f` at most
+/// once.
+fn on_thread(raw: abi::Ctx, f: &mut dyn FnMut(&mut CallCtx<'_, '_>) -> Result<()>) -> Result<()> {
     let plugin = crate::context::thread_plugin(raw)
         .or_else(|| crate::context::held_by_a_load(raw))
         .ok_or_else(Error::wrong_phase)?;
