@@ -135,6 +135,12 @@ version shows its section.
   contents of chest minecarts and chest boats go along, once. More in
   [Many entities at once](docs/plugins-worlds.md#many-entities-at-once). WebAssembly plugins get this
   with a later version of their layer.
+- Small additions to the Rust SDK for plugins:
+  - `.batched()` takes the `BlockPhysics` events of one changed block in one call of the server; the
+    handler stays the same.
+  - `World::dimension_dir` names the folder of a world's region files.
+  - `PluginApi::named` calls functions of a plugin whose name is known only while the server runs.
+  - `Uuid`, `BlockPos` and `WorldHandle` can be compared and used as keys of a map.
 - Plugins can ask what is hidden from a player, for example so that a live map leaves out a vanished
   player (`Player::can_see`, `Player::hidden`, plugin ABI `soulshale.players` 1.27). WebAssembly
   plugins get this with the next version of their layer.

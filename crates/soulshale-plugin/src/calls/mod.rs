@@ -69,6 +69,7 @@ mod cbor;
 mod data;
 mod offer;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, PoisonError};
@@ -117,7 +118,7 @@ impl PluginKind {
 /// from `enable` on.
 #[derive(Debug)]
 pub struct PluginApi {
-    name: &'static str,
+    name: Cow<'static, str>,
     version: (u32, u32),
     /// The numbers of the functions found so far.
     found: Mutex<Option<HashMap<String, u64>>>,
@@ -128,7 +129,17 @@ impl PluginApi {
     /// this minor one.
     pub const fn new(name: &'static str, version: (u32, u32)) -> PluginApi {
         PluginApi {
-            name,
+            name: Cow::Borrowed(name),
+            version,
+            found: Mutex::new(None),
+        }
+    }
+
+    /// [`PluginApi::new`] with a name the plugin learns while it runs, for example from [`apis`]
+    /// or [`PluginApiAdded`](crate::event::PluginApiAdded).
+    pub fn named(name: impl Into<Cow<'static, str>>, version: (u32, u32)) -> PluginApi {
+        PluginApi {
+            name: name.into(),
             version,
             found: Mutex::new(None),
         }
@@ -238,7 +249,7 @@ impl PluginApi {
 
     fn find(&self, function: &str) -> Result<u64> {
         let (major, minor) = self.version;
-        let number = raw::interop::find(self.name, major, minor, function)?;
+        let number = raw::interop::find(&self.name, major, minor, function)?;
         let mut found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
         let found = found.get_or_insert_default();
         found.insert(function.to_owned(), number);

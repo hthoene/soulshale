@@ -359,7 +359,7 @@ removed without dropping them.
 `World::capture_chunks` captures up to 4096 chunks per call in one task on the world's owner;
 `ctx.world(world).capture_chunk(x, z)` captures one inside a callback. A capture that
 is dropped is freed. Chunks that were never generated end with `NOT_FOUND`. The region files of a
-world lie in its folder (`World::info`), which tells which regions exist.
+world lie in the folder `World::dimension_dir` names, which tells which regions exist.
 
 `event::ChunksSaved` reports, once per tick and world, the chunks that were handed to storage
 with changed blocks (autosave, `/save-all`, unloading): what a map or an index needs to bring
@@ -417,6 +417,8 @@ for entity in world.spawn_entity_list(&list, by, spawn_list_flag::KEEP_UUIDS)? {
 }
 ```
 
+- **Not in every event.** While the world ticks, as in a `ChunkLoad` handler, all three answer
+  `WRONG_OWNER`, although `spawn` works there. Run a task of the world (`scheduler::run_on`).
 - **Boxes.** An entity belongs to the box that holds the position of its lowest vehicle (`min`
   included, `max` excluded), with everything that rides it. Slices side by side give every entity
   once if they are read in the same tick. Over several ticks an entity can walk from one slice into

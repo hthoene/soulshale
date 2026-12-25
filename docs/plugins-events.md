@@ -306,6 +306,27 @@ fungus it is, for example `minecraft:fancy_oak`:
 - The list is made only while a plugin listens. Neighbour updates that follow, as after any change of
   a block, are not in it.
 
+## Block updates in batches
+
+`event::BlockPhysics` is very frequent: one changed block asks for each of its neighbours. With
+`.batched()` (events 1.69) the server hands those events over in one call, which saves most of what a
+handler costs that does little. The handler stays the same and runs once per event:
+
+```rust
+load.on::<event::BlockPhysics>().batched().handle(|this, _ctx, e| {
+    if this.frozen(e.pos()) {
+        e.cancel();
+    }
+    Ok(())
+})?;
+```
+
+- The server batches only while all handlers of this event are of one plugin and take batches. Else
+  the events come one by one, and nothing changes for the handler.
+- Handlers may change the world. The batch ends after that event, and the server asks again for the
+  rest. An earlier handler of the same plugin can get those events twice.
+- Set the priority and `ignore_cancelled` before `.batched()`.
+
 ## Where players appear
 
 Two events decide where a player appears before anybody sees it there and before its client gets

@@ -110,7 +110,9 @@
 # 387: + the generator's answer whether a chunk is populated (`Generator::populates`): its C
 # callback and the write of the answer.
 # 388: + `WorldMut::update_blocks` passes its masks as records that borrow them.
-"crates/soulshale-plugin" = 388
+# 394: + `BLOCK_PHYSICS` in batches (`event/batched.rs`): the C callback with the reads of its
+# records, its subscription, and the single event it passes on or makes of an entry.
+"crates/soulshale-plugin" = 394
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
