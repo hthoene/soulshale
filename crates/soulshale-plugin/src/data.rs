@@ -195,6 +195,14 @@ impl DataVersion {
     }
 }
 
+/// This plugin's id, as its `plugin.toml` has it: for a library that names things after the plugin
+/// it is built into (`<plugin id>:<name>`). Works in `load` too and never changes while the plugin
+/// runs. A server older than `soulshale.lifecycle` 1.2 answers
+/// [`ErrorCode::Unsupported`](crate::ErrorCode).
+pub fn plugin_id() -> Result<String> {
+    raw::lifecycle::plugin_id()
+}
+
 /// The loaded plugins: (id, version).
 pub fn plugins() -> Result<Vec<(String, String)>> {
     let mut out = Vec::new();

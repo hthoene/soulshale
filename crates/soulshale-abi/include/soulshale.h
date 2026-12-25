@@ -14150,7 +14150,7 @@ struct SoulApiInfo {
 /* Tier: core. */
 #define SOUL_LIFECYCLE_NAME "soulshale.lifecycle"
 #define SOUL_LIFECYCLE_MAJOR 1
-#define SOUL_LIFECYCLE_MINOR 1
+#define SOUL_LIFECYCLE_MINOR 2
 struct SoulLifecycle {
     uint32_t size;
     uint16_t major;
@@ -14183,6 +14183,12 @@ struct SoulLifecycle {
      * that is otherwise `sleep-safe`. A disabled plugin holds nothing.
      */
     SoulStatus (*keep_awake)(SoulPluginId plugin, SoulBool awake);
+    /**
+     * Since 1.2. The id of the plugin that calls, as its `plugin.toml` has it. For a library
+     * that names things after the plugin it is built into (`<plugin id>:<name>`). Stays the
+     * same while the server runs, and works in `load` too.
+     */
+    SoulStatus (*plugin_id)(SoulPluginId plugin, SoulStrBuf *out);
 };
 
 /**

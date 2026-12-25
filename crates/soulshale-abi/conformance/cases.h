@@ -1616,6 +1616,12 @@ static SoulStatus conf_call_Lifecycle_keep_awake(ConfCall *c, const void *table)
     return conf_done(c, t->keep_awake(c->plugin, a1));
 }
 
+static SoulStatus conf_call_Lifecycle_plugin_id(ConfCall *c, const void *table) {
+    const SoulLifecycle *t = (const SoulLifecycle *)table;
+    SoulStrBuf *out = conf_strbuf(c);
+    return conf_done(c, t->plugin_id(c->plugin, out));
+}
+
 static SoulStatus conf_call_Data_config_load(ConfCall *c, const void *table) {
     const SoulData *t = (const SoulData *)table;
     SoulStr a1;
@@ -9033,6 +9039,7 @@ static const ConfFunction conf_functions[] = {
     {0, "withdraw_service", offsetof(SoulLifecycle, withdraw_service), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Lifecycle_withdraw_service},
     {0, "find_service", offsetof(SoulLifecycle, find_service), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Lifecycle_find_service},
     {0, "keep_awake", offsetof(SoulLifecycle, keep_awake), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Lifecycle_keep_awake},
+    {0, "plugin_id", offsetof(SoulLifecycle, plugin_id), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_OUT, conf_call_Lifecycle_plugin_id},
     {1, "config_load", offsetof(SoulData, config_load), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Data_config_load},
     {1, "config_string", offsetof(SoulData, config_string), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Data_config_string},
     {1, "config_int", offsetof(SoulData, config_int), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Data_config_int},
