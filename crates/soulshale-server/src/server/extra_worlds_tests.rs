@@ -1275,6 +1275,9 @@ mod later_handlers;
 #[path = "extra_worlds_tests/joint_input.rs"]
 mod joint_input;
 
+#[path = "extra_worlds_tests/join_input.rs"]
+mod join_input;
+
 #[path = "extra_worlds_tests/join_placement.rs"]
 mod join_placement;
 
