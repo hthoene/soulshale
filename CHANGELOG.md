@@ -124,6 +124,8 @@ version shows its section.
   without entities from one whose entities were still on their way.
 - **Plugins can ask for their own id** (`plugin_id`, plugin ABI `soulshale.lifecycle` 1.2), so a
   library that names things after the plugin using it needs no second copy of the id.
+- **Plugins can show a title without changing its times** (`title_keeping_times`, plugin ABI
+  `soulshale.players` 1.30), so the times an operator set with `/title times` stay.
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing

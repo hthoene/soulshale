@@ -188,7 +188,9 @@ decl! {
             pub title: Text,
             /// The subtitle; empty for none.
             pub subtitle: Text,
-            /// Ticks to fade in.
+            /// Ticks to fade in. Since 1.30: when this, `stay_ticks` and `fade_out_ticks` are all
+            /// negative, no times are sent and the client keeps those it has, from an earlier
+            /// title of any plugin or `/title times`, else 10, 70 and 20.
             pub fade_in_ticks: i32,
             /// Ticks to stay.
             pub stay_ticks: i32,
@@ -441,7 +443,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 29), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 30), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for

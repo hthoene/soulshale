@@ -126,6 +126,13 @@ impl Player {
         unsafe { raw::players::send_title(self.0, &spec) }
     }
 
+    /// Shows a title with the times the client has: those of the last title that set some, also
+    /// of another plugin or `/title times`, else 10, 70 and 20 ticks. A server before
+    /// `soulshale.players` 1.30 sends the client negative times instead of none.
+    pub fn title_keeping_times(&self, title: &Text, subtitle: &Text) -> Result<()> {
+        self.title(title, subtitle, -1, -1, -1)
+    }
+
     /// Sets the header and footer of its tab list.
     pub fn tab_list(&self, header: &Text, footer: &Text) -> Result<()> {
         raw::players::set_tab_list(self.0, header, footer)
