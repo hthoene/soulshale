@@ -105,6 +105,24 @@ impl Presence {
         true
     }
 
+    /// The default visibility of the entity or player `uuid` changed, by `plugin`: what that
+    /// plugin told goes, as Bukkit's `resetAndHideEntity` and `resetAndShowEntity` forget it, and
+    /// so does every vote to see it. The other plugins' votes to hide it stay.
+    pub fn default_changed(&self, uuid: u128, plugin: Option<u32>) {
+        if !self.has_told() {
+            return;
+        }
+        let mut told = self.told.write().unwrap_or_else(PoisonError::into_inner);
+        if let Some(t) = told.get_mut(&uuid) {
+            t.votes.retain(|v| v.0 != plugin && !v.1);
+            t.visible = false;
+            if t.votes.is_empty() {
+                told.remove(&uuid);
+            }
+        }
+        self.has_told.store(!told.is_empty(), Ordering::Release);
+    }
+
     /// Forgets what every plugin told this player about the entity or player `uuid`.
     pub fn forget_told(&self, uuid: u128) {
         if !self.has_told() {
