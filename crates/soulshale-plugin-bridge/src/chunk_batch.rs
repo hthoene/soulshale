@@ -12,7 +12,7 @@ use std::sync::{Arc, PoisonError, Weak};
 use soulshale_abi::chunks::SectionMask;
 use soulshale_abi::{block_state, status};
 use soulshale_base::{BlockMask, BlockPos, ChunkPos};
-use soulshale_chunk::{Chunk, SectionBlocks};
+use soulshale_chunk::Chunk;
 use soulshale_data::block::BlockState;
 use soulshale_game::level::{Level, update};
 use soulshale_nbt::Tag;
@@ -239,6 +239,30 @@ pub(super) fn read_sections(level: &Level, pos: ChunkPos, read: &mut ChunkRead<'
     Ok(())
 }
 
+/// Writes `states` as palette (in the order they first appear) and indices of `section`; the
+/// palette's length.
+fn index_states(states: &[u16; 4096], section: &mut SectionRead<'_>) -> u32 {
+    let mut len = 0u32;
+    INDEX.with_borrow_mut(|lookup| {
+        if lookup.is_empty() {
+            lookup.resize(usize::from(u16::MAX) + 1, 0);
+        }
+        for (i, &state) in states.iter().enumerate() {
+            let slot = &mut lookup[usize::from(state)];
+            if *slot == 0 {
+                section.palette[len as usize] = u32::from(state);
+                len += 1;
+                *slot = len as u16;
+            }
+            section.indices[i] = *slot - 1;
+        }
+        for &state in &section.palette[..len as usize] {
+            lookup[state as usize] = 0;
+        }
+    });
+    len
+}
+
 /// Fills the sections of a batch read with the blocks and biomes of `chunk`;
 /// [`status::INVALID_ARGUMENT`] for one outside its height.
 pub(super) fn read_blocks(chunk: &Chunk, sections: &mut [SectionRead<'_>]) -> Result<()> {
@@ -250,33 +274,15 @@ pub(super) fn read_blocks(chunk: &Chunk, sections: &mut [SectionRead<'_>]) -> Re
             .ok()
             .filter(|&i| i < count)
             .ok_or(status::INVALID_ARGUMENT)?;
-        match chunk.section_blocks(index) {
-            SectionBlocks::Paletted(s) => s.blocks().copy_to(&mut states),
-            blocks @ SectionBlocks::Dense(_) => {
-                for (i, state) in states.iter_mut().enumerate() {
-                    *state = blocks.block((i & 15) as u32, (i >> 8) as u32, ((i >> 4) & 15) as u32);
-                }
-            }
-        }
-        let mut len = 0u32;
-        INDEX.with_borrow_mut(|lookup| {
-            if lookup.is_empty() {
-                lookup.resize(usize::from(u16::MAX) + 1, 0);
-            }
-            for (i, &state) in states.iter().enumerate() {
-                let slot = &mut lookup[usize::from(state)];
-                if *slot == 0 {
-                    section.palette[len as usize] = u32::from(state);
-                    len += 1;
-                    *slot = len as u16;
-                }
-                section.indices[i] = *slot - 1;
-            }
-            for &state in &section.palette[..len as usize] {
-                lookup[state as usize] = 0;
-            }
-        });
-        section.palette_len = len;
+        let blocks = chunk.section_blocks(index);
+        section.palette_len = if let Some(state) = blocks.single() {
+            section.palette[0] = u32::from(state);
+            section.indices.fill(0);
+            1
+        } else {
+            blocks.copy_to(&mut states);
+            index_states(&states, section)
+        };
         if let Some(biomes) = section.biomes.as_deref_mut() {
             let cells = &chunk.biome_sections()[index];
             let blocks = biomes.len() == 4096;

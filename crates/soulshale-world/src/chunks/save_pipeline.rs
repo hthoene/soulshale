@@ -289,7 +289,12 @@ impl SavePipeline {
     }
 
     pub(super) fn outstanding(&self) -> bool {
-        self.under_way() || !self.left_out.is_empty() || !self.unsaved_unloaded.is_empty()
+        self.under_way() || !self.has_all()
+    }
+
+    /// Whether every chunk handed over was stored.
+    pub(super) fn has_all(&self) -> bool {
+        self.left_out.is_empty() && self.unsaved_unloaded.is_empty()
     }
 
     /// Whether a save is under way or was not confirmed: unlike a chunk that is left out, it

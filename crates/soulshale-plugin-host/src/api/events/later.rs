@@ -382,14 +382,19 @@ mod tests {
 
     #[test]
     fn a_sign_line_given_back_as_read_keeps_its_formatting() {
+        // As values: the order of the fields depends on the features of `serde_json`.
+        let line = |lines: &SignLines| -> serde_json::Value {
+            serde_json::from_str(&lines.styled()[1]).expect("JSON")
+        };
         let mut lines = SignLines::new(r#"["a",{"text":"b","color":"blue"},"",""]"#);
-        assert_eq!(lines.styled()[1], r#"{"text":"b","color":"blue"}"#);
+        let blue = |text| serde_json::json!({"text": text, "color": "blue"});
+        assert_eq!(line(&lines), blue("b"));
         assert!(lines.update(r#"[{"text":"a","color":"red"},{"text":"b","bold":true}]"#));
         // The next handler read "a" and "b" and changes the second line.
         assert!(lines.update(r#"["a","c","",""]"#));
         assert!(!lines.update("no lines"));
         // The string takes the style of the sign.
-        assert_eq!(lines.styled()[1], r#"{"text":"c","color":"blue"}"#);
+        assert_eq!(line(&lines), blue("c"));
         let json = lines.json().unwrap_or_default();
         let lines: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
         let expected = serde_json::json!([{"text": "a", "color": "red"}, "c", "", ""]);

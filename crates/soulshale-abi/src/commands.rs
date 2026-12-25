@@ -182,6 +182,12 @@ decl! {
             /// Since 1.10, only from a provider: as `ALLOW_BY_DEFAULT`, but denied.
             DENY_BY_DEFAULT = 4,
         }
+        /// Flags of [`Commands::permission_states`]. Since 1.15.
+        pub mod permission_flag: u32 {
+            /// The grants of the calling plugin do not count: what the player would have without
+            /// them. Those of other plugins still do.
+            WITHOUT_OWN_GRANTS = 1,
+        }
         /// Flags of [`CommandSpec::flags`]. Since 1.4.
         pub mod command_flag: u32 {
             /// The tree's suggestion providers may wait (a database, a web request): while a
@@ -383,7 +389,7 @@ output_by_pointer!(CommandResult);
 
 interface! {
     /// Command trees, running commands and permissions.
-    pub interface Commands = "soulshale.commands" (1, 14), export soulshale_commands {
+    pub interface Commands = "soulshale.commands" (1, 15), export soulshale_commands {
         /// Adds a command tree, also after `load`: the server adds the trees registered during
         /// a tick at its next tick and sends every player its command tree again. A top-level
         /// name of a server command replaces it, also `stop` and `op` (the server's stays as
@@ -512,6 +518,17 @@ interface! {
         /// For a plugin in a sandbox [`status::DENIED`] when a node belongs to somebody else and
         /// [`status::LIMIT`] when it would have more than 4096 granted nodes.
         fn grant_many(plugin: PluginId, player: Uuid, nodes: Items<Str>, value: Bool, ticks: u32) -> u64 [global];
+        /// Since 1.15. [`Commands::permission_state`] for 1 to 4096 nodes at once, on the same
+        /// threads: writes the answer of `nodes[i]` to `out[i]`. With
+        /// [`permission_flag::WITHOUT_OWN_GRANTS`] in `flags` the calling plugin's own grants are
+        /// left out: the newest grant of another plugin answers, else the permission provider.
+        /// Own are the grants of the plugin that calls, also when another plugin hosts it in a
+        /// sandbox; those of its host are not. All or nothing, `out` is written only when the call
+        /// succeeds: [`status::ERROR`] when the provider fails for one node (do not take that as
+        /// `UNDEFINED`), [`status::INVALID_ARGUMENT`] for an empty list, one that is too long, a
+        /// node that is empty, longer than 256 bytes or not UTF-8, an `out` of another length and
+        /// unknown flags. The provider is asked once for each node no grant answers.
+        fn permission_states(plugin: PluginId, player: Uuid, nodes: Items<Str>, flags: u32, out: ItemsMut<u32>) [host];
     }
 }
 

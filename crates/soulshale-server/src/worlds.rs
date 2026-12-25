@@ -19,9 +19,7 @@ use soulshale_data::names::dimension::OVERWORLD;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use soulshale_chunk::slots::{
-    ChunkGeneratorProvider, ChunkStoreProvider, DimensionId, LightEngineProvider,
-};
+use soulshale_chunk::slots::{ChunkStoreProvider, DimensionId, LightEngineProvider};
 use soulshale_chunk::store::{ChunkCodec, ChunkStore};
 use soulshale_config::{Config, WorldRules};
 use soulshale_datapack::LoadedPacks;
@@ -306,6 +304,8 @@ pub(crate) struct WorldPlace<'a> {
     /// Whether it loads without its plugin generator when that is missing (an existing plugin
     /// world at the start, #763) instead of failing.
     pub(crate) keep_without_generator: bool,
+    /// What a thread already made for it.
+    pub(crate) ahead: Option<crate::world_setup::MadeAhead>,
 }
 
 impl WorldPlace<'_> {
@@ -327,7 +327,7 @@ pub(crate) struct WorldFactory {
     /// The built-in storage's IO threads and settings when no plugin or embedder filled the
     /// slot: extra worlds in another format get a store of their own format.
     pub(crate) built_in_storage: Option<(IoPool, StoreSettings)>,
-    pub(crate) generator: Box<dyn ChunkGeneratorProvider>,
+    pub(crate) generator: crate::world_setup::GeneratorSlot,
     pub(crate) light: Box<dyn LightEngineProvider>,
     pub(crate) executor: Arc<dyn Executor>,
     /// The executor of worlds whose generator runs plugin code
@@ -463,7 +463,10 @@ impl WorldFactory {
         let (store, codec) = self.chunk_storage(global, config, id, place, &info)?;
         let generator = crate::generator_choice::create(
             &global.plugin.plugins,
-            self.generator.as_ref(),
+            match &place.ahead {
+                Some(ahead) => ahead,
+                None => &self.generator,
+            },
             &info,
             (place.name, global.world.dimensions.uid(id)),
             &place.generator,
@@ -514,7 +517,10 @@ impl WorldFactory {
         }
         let own_values = open_values(global, id, &data);
         level.values = Arc::clone(global.world.values(id));
-        self.restore_level(&mut level, global, config, &data, dimension, seed);
+        self.restore_level(&mut level, global, config, &data, dimension);
+        if let Some(trees) = self.trees_of(place) {
+            level.set_tree_features(trees);
+        }
         let lent_levels = self.attach_level(&mut level, global, frame, id);
         let survival = crate::survival::WorldSurvival::new(
             (id, dimension),
@@ -616,8 +622,7 @@ impl WorldFactory {
         }
     }
 
-    /// Sets the level's time, generation, border, random sequences, fluid shapes and tree
-    /// features.
+    /// Sets the level's time, generation, border, random sequences and fluid shapes.
     fn restore_level(
         &self,
         level: &mut Level,
@@ -625,7 +630,6 @@ impl WorldFactory {
         config: &Config,
         data: &SavedDataStore,
         dimension: &str,
-        seed: i64,
     ) {
         level.set_journal_cut(
             config.server.storage.journal_cut,
@@ -648,14 +652,19 @@ impl WorldFactory {
         if !config.server.tick.parallel_dimensions {
             level.set_fluid_shapes(Arc::clone(&self.fluid_shapes));
         }
-        let trees = if seed == self.seed {
-            self.trees.clone()
-        } else {
-            crate::world_setup::tree_features(self.packs.as_deref(), self.biomes.as_deref(), seed)
-        };
-        if let Some(trees) = &trees {
-            level.set_tree_features(Arc::clone(trees));
+    }
+
+    /// The tree features of the world at `place`.
+    fn trees_of(&self, place: &WorldPlace<'_>) -> Option<Arc<soulshale_game::block::TreeFeatures>> {
+        let trees = self.trees.as_ref()?;
+        if place.seed == self.seed {
+            return Some(Arc::clone(trees));
         }
+        (place.ahead.as_ref())
+            .and_then(|a| a.trees.clone())
+            .or_else(|| {
+                crate::world_setup::trees_with_seed(trees, self.packs.as_deref(), place.seed)
+            })
     }
 
     /// Attaches the shared parts (maps, commands, loot, hooks, templates, packs, save fence) to the

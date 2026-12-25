@@ -102,7 +102,9 @@ or as a variable: `SOULSHALE_COMMANDS__BLOCKED='["stop", "soulshale pregen"]'`. 
 at the start. Only the source `admin` of the [control socket](control-socket.md) runs blocked
 commands or changes the list with `/soulshale config`; else change it in the file. With
 `soulshale restart` or `soulshale backup` blocked, `/soulshale schedule` adds and runs no such
-tasks; those in `soulshale.toml` still run at their times.
+tasks; those in `soulshale.toml` still run at their times. Plugins cannot restart the server, start
+a backup or pre-generate chunks either while `soulshale restart`, `soulshale backup` or
+`soulshale pregen` is blocked; the console names the plugin and the entry.
 
 ## Names plugins take
 

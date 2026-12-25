@@ -439,12 +439,26 @@ impl Player {
     /// nodes never count as set). An error when the permission plugin fails: do not take it as
     /// undefined.
     pub fn permission_state(&self, node: &str) -> Result<Permission> {
-        use soulshale_abi::commands::permission;
-        Ok(match raw::commands::permission_state(self.0, node)? {
-            permission::ALLOW => Permission::Allow,
-            permission::DENY => Permission::Deny,
-            _ => Permission::Undefined,
-        })
+        raw::commands::permission_state(self.0, node).map(Permission::from_state)
+    }
+
+    /// [`Player::permission_state`] of 1 to 4096 nodes at once, in their order. With
+    /// [`WITHOUT_OWN_GRANTS`](soulshale_abi::commands::permission_flag::WITHOUT_OWN_GRANTS) in
+    /// `flags` the grants of this plugin do not count, those of others do: a plugin that grants
+    /// what nobody has set sees whether somebody has set it since.
+    ///
+    /// # Errors
+    /// There is no answer at all then: when the permission plugin fails for one node (do not take
+    /// it as undefined), [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for an
+    /// empty or too long list, for a node that is empty or longer than 256 bytes and for unknown
+    /// flags, [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before
+    /// commands 1.15.
+    pub fn permission_states(&self, nodes: &[&str], flags: u32) -> Result<Vec<Permission>> {
+        let nodes: Vec<abi::Str> = nodes.iter().map(|n| abi::Str::new(n)).collect();
+        let mut states = vec![0; nodes.len()];
+        // SAFETY: every string of the list is borrowed for the call.
+        unsafe { raw::commands::permission_states(self.0, &nodes, flags, &mut states) }?;
+        Ok(states.into_iter().map(Permission::from_state).collect())
     }
 
     /// Sends it a message on a plugin channel.

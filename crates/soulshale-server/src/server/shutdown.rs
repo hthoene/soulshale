@@ -38,6 +38,8 @@ impl Server {
         may_keep: bool,
     ) -> (Option<soulshale_net::handover::Package>, bool) {
         self.begin_stop();
+        // One that could not be written is loaded again and saved with the others.
+        self.settle_all_leaving();
         self.frame.operator.pregen.save(self.frame.operator.dir());
         crate::operator::trim::stop(&self.frame);
         // As at `enable`: the worlds are lent to the plugins' `disable` (between ticks), and
@@ -161,6 +163,9 @@ impl Server {
         {
             log::info!("Waiting for the running backup to finish");
             self.frame.operator.backups.stop_upload();
+            // The save it waits for may be a message nobody handles any more: dropped, the
+            // backup ends without it.
+            while self.receiver.try_recv().is_ok() {}
             let _ = backup.join();
         }
         if let Some(net) = self.net.take() {

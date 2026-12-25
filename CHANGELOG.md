@@ -67,9 +67,11 @@ version shows its section.
   environment.
 - **Players whose last world is not loaded join at the main world's spawn**, as on Paper. Before, they
   appeared in the main world at the coordinates of the other world, sometimes inside the ground.
-- **Unloading a world with a save no longer holds up the other worlds.** When a plugin asks for it
-  with `unload(true)`, the changes are written while the server ticks on and the world is gone some
-  ticks later.
+- **Worlds open and close without lag.** When a plugin created, loaded or closed an extra world, the
+  whole server paused: up to 170 ms for opening, and seconds for closing on a slow disk with many
+  players. Now this work happens in the background while the server ticks on. Java plugins, whose
+  `unloadWorld` has to wait, wait for the files of that world only. Several worlds also need less
+  memory.
 - **Converting a world no longer freezes the server.** With `storage.convert-world = true`, a Paper or
   Vanilla world that a plugin loads while the server runs is converted in the background. Before, all
   worlds stood still until it was done.
@@ -92,6 +94,14 @@ version shows its section.
   Java plugins can also read events of other plugins that have no named fields (`PluginEvent.bytes()`),
   and a plugin that depends on a name another plugin provides (`provides` in `plugin.yml`) finds that
   plugin's libraries, as on Paper.
+- **WebAssembly plugins can no longer manage plugins with commands.** `/wasm` and the settings under
+  `[plugins]` are refused for them now, like `/soulshale plugins enable` and `disable` before. They
+  can no longer add, change or run scheduled tasks that run a command. Other tasks work as before,
+  and so do the tasks and commands of operators and native plugins. The same limits apply to a
+  function they schedule with `/schedule` and to a command line they change.
+- **`commands.blocked` now also stops plugins.** With `soulshale restart`, `soulshale backup` or
+  `soulshale pregen` in the list, a plugin that asks the server for a restart, a backup or the
+  pre-generation of chunks gets the answer `DENIED`, and the console names the plugin and the entry.
 - **No more GrimAC errors when players leave** (with the next Open Bukkit Layer). With GrimAC
   installed, the console showed `GrimQuitEvent may only be triggered asynchronously` for every player
   who left. Java plugins now see the end of a connection on a network thread, as on Paper, also when
@@ -102,6 +112,8 @@ version shows its section.
   chunk was missing afterwards. Now the plugin gets the event while it waits. A handler written with
   the Rust SDK cannot take it at that moment: its load then fails at once with `NotLoaded`, and the
   chunk is generated later with the plugin's say. No structure is placed without asking the plugin.
+  Java plugins also get `AsyncStructureSpawnEvent` and `AsyncStructureGenerateEvent` for chunks they
+  load themselves now, and can read the world there.
   More in [Structures in your own chunk loads](docs/plugins-events.md#structures-in-your-own-chunk-loads).
 - **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
   (with the next Open Bukkit Layer release). When a plugin removed a hologram, an armour stand or
@@ -237,7 +249,8 @@ version shows its section.
   - Without your approval: neighbour updates without a block change (`update_neighbors`,
     `neighbor_changed`), leaving a chunk out of the saves (`set_persistent`), whether the entities of a
     chunk are there (`entities_loaded`), a mob's effects (`effects`), the compass target, facts of all
-    block states (`block_state_facts`), and several own permissions at once (`grant_many`). In events:
+    block states (`block_state_facts`), several own permissions at once (`grant_many`), and
+    permissions without the plugin's own grants (`permission_states`). In events:
     the new stack of an item move or a crafter, the respawn point a player is about to get, the search
     distances of a portal, the menu type of a craft and the list of changed permissions.
   - With your approval: `data.upgrade` for `upgrade_chunk`, which can take up to 10 seconds and
@@ -251,6 +264,9 @@ version shows its section.
   and chests connect also across chunk borders, water and sand start to move, redstone reacts. More
   in [Updates for blocks that are already there](docs/plugins-worlds.md#updates-for-blocks-that-are-already-there).
   WebAssembly plugins get this with a later version of their layer.
+- **Plugins read chunks with much air in them faster**, for example map renderers and world editors.
+  A section of one block everywhere is no longer looked through block by block (`chunks.read` and
+  `chunks.capture_read`).
 - **Plugins can ask whether chunks are safely on disk**, with their blocks and entities, so that they
   survive a crash (`WorldMut::chunks_on_disk`, plugin ABI `soulshale.chunks` 1.10). A plugin that
   moves buildings knows then when it can delete its own copy. More in
@@ -300,6 +316,10 @@ version shows its section.
 - **Plugins can grant many permissions at once.** `grant_many` (`soulshale.commands` 1.14) gives a
   player up to 4096 nodes with one command tree and one event, and one `revoke` takes them back
   together. `PERMISSIONS_CHANGED` names them in `nodes` (`soulshale.events` 1.83).
+- **Plugins can ask for a player's permissions without their own grants.** `permission_states`
+  (`soulshale.commands` 1.15) answers up to 4096 nodes at once. With `WITHOUT_OWN_GRANTS` a plugin
+  that grants a bundle of permissions sees when a permission plugin denies one of them later,
+  without taking the bundle away first.
 - **Plugins can ask how much light a block takes and which colour it has on maps**, for all block
   states at once and already while they load (`light_opacities`, `map_colors`, plugin ABI
   `soulshale.data` 1.11). More in
@@ -632,6 +652,9 @@ version shows its section.
 
 ### Fixes
 
+- **The server stops when a backup has only just started.** Before, it could wait for that backup
+  forever and had to be killed. Everything was saved by then; only the backup is missing, and the
+  console says so.
 - **Hits on running players push them the right way.** The knockback and the direction the screen tilts
   followed the place the player reached after the hit, up to one tick of movement further on. Now
   the place where the hit found them counts, as in Vanilla.

@@ -309,7 +309,7 @@ pub struct CommandSource {
     pub anchor: Anchor,
     /// No feedback at all (`withSuppressedOutput`).
     pub silent: bool,
-    /// A plugin of a hosting layer's sandbox runs the line: it turns no plugins on or off.
+    /// A plugin of a hosting layer's sandbox runs the line, now or later: it manages no plugins.
     pub sandboxed: bool,
     /// Gets the result of the command (`execute store`, function results).
     pub callback: Callback,

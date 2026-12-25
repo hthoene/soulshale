@@ -1263,9 +1263,13 @@ impl ServerWorld {
             self.players.checkpoint(&self.level, global, id);
         }
         self.level.save_cut(fork);
-        // Pending chunks keep their disk entities. Wait for the normal load before
-        // committing, or a stack moved into such a chunk would be missing. Not for one that
-        // cannot be read, nor for ever: that would cost every other change.
+        !self.awaits_entities(global)
+    }
+
+    /// Whether a joint cut has to wait for this world: pending chunks keep their disk entities.
+    /// It waits for the normal load before committing, or a stack moved into such a chunk would be
+    /// missing. Not for one that cannot be read, nor for ever: that would cost every other change.
+    pub(crate) fn awaits_entities(&self, global: &Global) -> bool {
         if global
             .world
             .level
@@ -1273,11 +1277,11 @@ impl ServerWorld {
             .journal()
             .is_some_and(|j| j.overdue())
         {
-            return true;
+            return false;
         }
         let store = &self.level.entities.store;
         let sections = store.sections();
-        if sections.chunks().any(|(x, z)| {
+        sections.chunks().any(|(x, z)| {
             let pos = soulshale_base::ChunkPos::new(x, z);
             !self.level.entities_loaded(pos)
                 && !self.level.chunks.blocked_by_refusal(pos)
@@ -1286,10 +1290,7 @@ impl ServerWorld {
                         .get(id)
                         .is_some_and(|e| e.kind() != soulshale_data::entity::ids::PLAYER)
                 })
-        }) {
-            return false;
-        }
-        true
+        })
     }
 
     pub(crate) fn occupied(&self) -> bool {

@@ -35,7 +35,7 @@ pub(super) fn open(server: &mut Server) -> u32 {
 }
 
 /// The diamonds in the chests at [`POS`] of the overworld and of the world `gone`.
-fn diamonds(server: &mut Server, gone: u32) -> [usize; 2] {
+pub(super) fn diamonds(server: &mut Server, gone: u32) -> [usize; 2] {
     let mut worlds = lent::LentWorlds::new(server);
     worlds.lend();
     [0, gone].map(|index| {
@@ -58,13 +58,9 @@ pub(super) fn after_a_kill(dir: &Path, toml: &str) -> [usize; 2] {
     found
 }
 
-/// [`after_a_kill`], and what `read` finds in that server.
-pub(super) fn after_a_kill_with<R>(
-    dir: &Path,
-    toml: &str,
-    read: impl FnOnce(&Server) -> R,
-) -> (R, [usize; 2]) {
-    let image = dir.with_extension("image");
+/// The files a kill of the server in `dir` leaves now, in a folder of their own.
+pub(super) fn killed(dir: &Path, name: &str) -> PathBuf {
+    let image = dir.with_extension(name);
     let _ = fs::remove_dir_all(&image);
     // A kill leaves all files as they are at one moment, a copy takes one after the other. The
     // journal goes only once every file has its records: copied first, it still has what a file
@@ -74,6 +70,16 @@ pub(super) fn after_a_kill_with<R>(
     let log = journal.join("transfer.redo");
     copy_file(&dir.join(&log), &image.join(&log));
     copy_all(dir, &image);
+    image
+}
+
+/// [`after_a_kill`], and what `read` finds in that server.
+pub(super) fn after_a_kill_with<R>(
+    dir: &Path,
+    toml: &str,
+    read: impl FnOnce(&Server) -> R,
+) -> (R, [usize; 2]) {
+    let image = killed(dir, "image");
     let mut server = start_in(&image, toml);
     let gone = open(&mut server);
     let found = (read(&server), diamonds(&mut server, gone));

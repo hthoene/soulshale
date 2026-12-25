@@ -14851,7 +14851,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 14
+#define SOUL_COMMANDS_MINOR 15
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -15024,6 +15024,19 @@ struct SoulCommands {
      * `status::LIMIT` when it would have more than 4096 granted nodes.
      */
     SoulStatus (*grant_many)(SoulPluginId plugin, SoulUuid player, SoulItems_Str nodes, SoulBool value, uint32_t ticks, uint64_t *out);
+    /**
+     * Since 1.15. `Commands::permission_state` for 1 to 4096 nodes at once, on the same
+     * threads: writes the answer of `nodes[i]` to `out[i]`. With
+     * `permission_flag::WITHOUT_OWN_GRANTS` in `flags` the calling plugin's own grants are
+     * left out: the newest grant of another plugin answers, else the permission provider.
+     * Own are the grants of the plugin that calls, also when another plugin hosts it in a
+     * sandbox; those of its host are not. All or nothing, `out` is written only when the call
+     * succeeds: `status::ERROR` when the provider fails for one node (do not take that as
+     * `UNDEFINED`), `status::INVALID_ARGUMENT` for an empty list, one that is too long, a
+     * node that is empty, longer than 256 bytes or not UTF-8, an `out` of another length and
+     * unknown flags. The provider is asked once for each node no grant answers.
+     */
+    SoulStatus (*permission_states)(SoulPluginId plugin, SoulUuid player, SoulItems_Str nodes, uint32_t flags, SoulItemsMut_u32 out);
 };
 
 /**
@@ -15811,6 +15824,7 @@ struct SoulServer {
      * Since 1.2. Schedules a restart in `seconds` with a countdown for the players, as
      * `/soulshale restart`: the server saves and exits with `restart.exit-code`. Replaces
      * a scheduled one. Applies with the next tick (after `SERVER_RESTART_SCHEDULE`).
+     * `status::DENIED` while `commands.blocked` has that command.
      */
     /* Tier: extension. */
     SoulStatus (*schedule_restart)(SoulPluginId plugin, uint32_t seconds, SoulStr reason);
@@ -15822,6 +15836,7 @@ struct SoulServer {
     /**
      * Since 1.2. Starts a backup of the worlds (`backup.*`), as `/soulshale backup now`;
      * `SERVER_BACKUP_FINISH` tells when it is written. Does nothing while one runs.
+     * `status::DENIED` while `commands.blocked` has that command.
      */
     /* Tier: extension. */
     SoulStatus (*start_backup)(SoulPluginId plugin);
@@ -15829,7 +15844,8 @@ struct SoulServer {
      * Since 1.2. Starts generating every chunk of the square of `2 * radius + 1` chunks
      * around chunk `center_x`, `center_z` of a world, as `/soulshale pregen`, in the
      * background without lag. `status::INVALID_ARGUMENT` for a radius below 1 or above
-     * 1875000, `status::LIMIT` when the world has one running.
+     * 1875000, `status::LIMIT` when the world has one running, `status::DENIED` while
+     * `commands.blocked` has that command.
      */
     /* Tier: extension. */
     SoulStatus (*start_pregen)(SoulPluginId plugin, SoulWorldHandle world, int32_t center_x, int32_t center_z, int32_t radius);
@@ -16523,11 +16539,11 @@ struct SoulWorlds {
      */
     SoulStatus (*open)(SoulContext *ctx, const SoulWorldCreate *spec, SoulWorldHandle *out);
     /**
-     * Unloads an extra world in the next global phase. With `save` non-zero its changes are
-     * written first while the server ticks on, and it unloads some ticks later: until its event
-     * `WORLD_UNLOAD` it stays loaded, and what changes in it is saved too. To open it again or
-     * to use its files, wait until `find` no longer knows it. When it has to stay, the
-     * event `WORLD_UNLOAD_FAILED` tells why (events 1.80). `status::DENIED` for the default
+     * Unloads an extra world in one of the next global phases: until its event `WORLD_UNLOAD`
+     * it stays loaded. With `save` non-zero all changes up to then are saved, and written
+     * while the server ticks on. To use its files, wait until `find` no longer knows it. When
+     * it has to stay, also because its files cannot be written, the event
+     * `WORLD_UNLOAD_FAILED` tells why (events 1.80). `status::DENIED` for the default
      * world's dimensions, `status::INVALID_ARGUMENT` while players are in it.
      */
     SoulStatus (*unload)(SoulPluginId plugin, SoulWorldHandle world, SoulBool save);
@@ -16817,7 +16833,8 @@ struct SoulWorlds {
     SoulStatus (*save_now)(SoulContext *ctx, SoulWorldHandle world, SoulBool flush);
     /**
      * Since 1.19. Removes this extra world during an exclusive global callback.
-     * With save, all writes must succeed first. Failure leaves the world loaded.
+     * With save, all writes of this world must succeed first. Failure leaves the world loaded.
+     * Its folder is free then: nothing writes into it any more, also not after a crash.
      */
     SoulStatus (*unload_now)(SoulContext *ctx, SoulWorldHandle world, SoulBool save);
     /**
@@ -19431,7 +19448,8 @@ struct SoulInterop {
      * `call_flag::NO_WAIT`. For a thread a callback of the calling plugin waits for. It
      * ends with `interop_status::BUSY` instead, and the other plugin did nothing:
      * - every `call`, `events.publish` and `events.fire`;
-     * - `commands.has_permission` and `commands.permission_state`;
+     * - `commands.has_permission`, `commands.permission_state` and
+     *   `commands.permission_states`;
      * - the calls of `soulshale.services` and `soulshale.audio` that ask a provider, when the
      *   provider answers so: one in a sandbox does by itself, any other one asks
      *   `must_not_wait` before it waits for something. A transfer that ends so moved
@@ -20698,6 +20716,11 @@ struct SoulInterop {
 #define SOUL_PERMISSION_UNDEFINED 2u
 #define SOUL_PERMISSION_ALLOW_BY_DEFAULT 3u
 #define SOUL_PERMISSION_DENY_BY_DEFAULT 4u
+
+/**
+ * Flags of `Commands::permission_states`. Since 1.15.
+ */
+#define SOUL_PERMISSION_FLAG_WITHOUT_OWN_GRANTS 1u
 
 /**
  * Flags of `CommandSpec::flags`. Since 1.4.

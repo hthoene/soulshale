@@ -101,9 +101,9 @@ impl World {
         })
     }
 
-    /// Unloads an extra world in the next global phase. With `save` its changes are written first
-    /// while the server ticks on, and it unloads some ticks later
-    /// ([`WorldUnload`](crate::event::WorldUnload)). It is gone once [`World::find`] no longer
+    /// Unloads an extra world in one of the next global phases
+    /// ([`WorldUnload`](crate::event::WorldUnload)). With `save` its changes are written while the
+    /// server ticks on: its files are complete once [`World::find`] no longer
     /// knows it; [`WorldUnloadFailed`](crate::event::WorldUnloadFailed) tells why it stays loaded.
     pub fn unload(&self, save: bool) -> Result<()> {
         raw::worlds::unload(self.0, save)

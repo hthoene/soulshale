@@ -325,7 +325,8 @@ A provider may be busy on another thread: a WebAssembly plugin does one thing at
 locks of their own. A call then waits. That is fine, except on a thread that one of your handlers waits
 for: both could wait forever. Put the calls in `calls::no_wait` there
 ([Threads of your own](plugins-calls.md#threads-of-your-own)). They answer `Busy` instead, and the
-provider did nothing. The same holds for `has_permission` and `permission_state`.
+provider did nothing. The same holds for `has_permission`, `permission_state` and
+`permission_states`.
 
 - **Transfers:** after `Busy` both accounts are as they were.
 - **Protection and placeholders:** `Busy` when one of the providers could not be asked, never half an

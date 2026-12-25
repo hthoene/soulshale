@@ -18,6 +18,7 @@ mod fake_players;
 pub(in crate::server) mod input;
 mod joint_input;
 mod persistence;
+pub(in crate::server) use persistence::Unloads;
 
 use super::{Route, Server, ServerMsg, WorldMsg, Worlds};
 use crate::global::Global;
@@ -235,6 +236,10 @@ impl<'a> LentWorlds<'a> {
     fn open_now(&mut self, creator: &WorldCreator<'_>, create: bool) -> ApiResult<u32> {
         let spec = crate::worlds::WorldSpec::from_creator(creator)?;
         let key = crate::worlds::dimension_key(&spec.name).map_err(Error::invalid)?;
+        if let Some(id) = self.global.world.dimensions.world_or_leaving(&key) {
+            // Before its folder is read: its thread still writes there.
+            self.server.settle_leaving(id);
+        }
         if !create {
             let dir = &self.server.dir;
             let saved = crate::worlds::world_folder(
@@ -425,6 +430,17 @@ impl GlobalWorlds for LentWorlds<'_> {
     }
 
     fn unload_now(&mut self, world: soulshale_abi::WorldHandle, save: bool) -> ApiResult<()> {
+        let id = u16::try_from(world.index).map(WorldId);
+        if let Ok(id) = id
+            && self.global.world.dimensions.generation(id) == Some(world.generation)
+            && !self.global.world.dimensions.is_loaded(id)
+        {
+            // It was asked to go before: the caller finds its files written.
+            self.server.settle_leaving(id);
+            if !self.global.world.dimensions.is_loaded(id) {
+                return Ok(());
+            }
+        }
         self.unload_checked(world, save)
     }
 
