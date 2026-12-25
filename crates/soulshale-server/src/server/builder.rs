@@ -288,7 +288,6 @@ impl ServerBuilder {
     /// Loads the configuration, starts the threads and creates the worlds.
     pub fn start(self) -> Result<Server, StartError> {
         setup::install_hook();
-        let started = soulshale_platform::time::now();
         let memory = self.memory_hooks();
         let events = self.events;
         let mut phases = crate::startup::StartupPhases::new(events.clone());
@@ -303,8 +302,9 @@ impl ServerBuilder {
         // Plugins load first: they register commands, events and slot providers. The Vanilla
         // data pack (downloaded and unpacked on the first start) is prepared meanwhile, once
         // the Open Bukkit Layer and its Java runtime are installed.
+        let jar = self.vanilla_pack.server_jar();
         let (plugins, net_hooks, vanilla) =
-            crate::plugins::load(&dir, &config, self.vanilla_pack.server_jar(), || {
+            crate::plugins::load(&dir, &config, phases.started, jar, || {
                 crate::net::VanillaRoot::start(&self.vanilla_pack, &dir)
             });
         #[cfg(test)]
@@ -444,7 +444,7 @@ impl ServerBuilder {
             events,
             configure: self.configure,
         };
-        let server = Server::assemble(parts, &mut phases, started)?;
+        let server = Server::assemble(parts, &mut phases)?;
         starting.0 = None;
         Ok(server)
     }
@@ -965,7 +965,7 @@ fn new_global(
         },
         ticking: crate::global::Ticking::new(clock),
         diagnostics: crate::global::ServerDiagnostics {
-            stats: crate::diagnostics::Diagnostics::new(),
+            stats: crate::diagnostics::Diagnostics::new(phases.started),
             session: crate::session_recording::Recorder::new(
                 config
                     .server
@@ -1328,7 +1328,6 @@ impl Server {
     fn assemble(
         parts: ServerParts,
         phases: &mut crate::startup::StartupPhases,
-        started: Instant,
     ) -> Result<Server, StartError> {
         let parallel = parts.config.server.tick.parallel_dimensions;
         let (compute, budget, global, frame) =
@@ -1417,7 +1416,7 @@ impl Server {
         };
         server.finish_start(phases);
         phases.log();
-        crate::startup::log_done(started);
+        crate::startup::log_done(phases.started);
         server.events.emit(|| crate::ServerEvent::Ready);
         // Loading the data packs and worlds peaks well above what stays.
         server.release_memory_soon();

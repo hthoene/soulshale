@@ -190,12 +190,14 @@ pub use world_hooks::WorldHooks;
 
 /// Loads the plugins of `dir/plugins` with the `plugins.*` settings, with the packet tap the
 /// network layer asks about every packet and the plugins' HTTP handlers of the game port.
+/// `started` is when the server's start began (their uptime).
 /// `vanilla_jar` is where plugins get Mojang's server jar from. `prepared` runs when the Open
 /// Bukkit Layer and its Java runtime and the WebAssembly plugin layer are installed, before the
 /// plugins load; its result is returned with them.
 pub fn load<T>(
     dir: &std::path::Path,
     config: &Config,
+    started: soulshale_platform::time::Instant,
     vanilla_jar: hosting::VanillaJar<'_>,
     prepared: impl FnOnce() -> T,
 ) -> (PluginHost, NetHooks, T) {
@@ -251,7 +253,7 @@ pub fn load<T>(
             )
             .command_names(),
             constants: Some(soulshale_plugin_host::Constants(Arc::new(Constants::new(
-                config,
+                config, started,
             )))),
         },
     );

@@ -2,7 +2,9 @@
 //! global phases, autosave, config reload and shutdown.
 use soulshale_platform::fs::{self, File};
 use soulshale_platform::thread::mailbox::{Receiver, Sender};
-use soulshale_platform::time::{Duration, Instant};
+use soulshale_platform::time::Duration;
+#[cfg(test)]
+use soulshale_platform::time::Instant;
 use std::collections::VecDeque;
 use std::io::Write as _;
 use std::panic::{self, AssertUnwindSafe};
@@ -1461,14 +1463,7 @@ use settings::{changed_rules, chat_settings, command_limits};
 
 #[path = "server/startup.rs"]
 mod startup;
-pub(crate) use startup::{WorldLock, lock_world};
-
-pub(crate) fn recover_world(
-    dir: &std::path::Path,
-    level: &std::path::Path,
-) -> Result<(), StartError> {
-    soulshale_storage::journal::recover(dir, level).map_err(|e| StartError::io(level, &e))
-}
+pub(crate) use startup::{WorldLock, lock_world, recover_world};
 use startup::{open_tick_log, prepare_levels};
 
 #[path = "server/plugin_reload.rs"]

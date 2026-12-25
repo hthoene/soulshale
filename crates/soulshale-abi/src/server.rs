@@ -143,7 +143,7 @@ output_by_pointer!(ServerResources);
 
 interface! {
     /// The server as a whole.
-    pub interface Server = "soulshale.server" (1, 14), export soulshale_server {
+    pub interface Server = "soulshale.server" (1, 15), export soulshale_server {
         /// Tick statistics and player counts.
         fn stats(plugin: PluginId) -> ServerStats [global];
         /// Replaces the server list's message of the day.
@@ -276,6 +276,10 @@ interface! {
         /// for another moment. [`status::INVALID_ARGUMENT`] for a time beyond the years -9999
         /// to 9999.
         fn utc_offset(plugin: PluginId, unix_ms: i64) -> i32 [global];
+        /// Since 1.15. How long the server has been running, in milliseconds since its start
+        /// began, on a clock that a change of the system time does not touch. It does not depend
+        /// on when the plugin was loaded. Also in `load`.
+        fn uptime(plugin: PluginId) -> u64 [global];
     }
 }
 

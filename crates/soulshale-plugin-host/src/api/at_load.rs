@@ -36,7 +36,7 @@ pub const AT_LOAD: &[(&str, &[&str])] = &[
             "upgrade_chunk",
         ],
     ),
-    ("Server", &["version", "resources"]),
+    ("Server", &["version", "resources", "uptime"]),
 ];
 
 /// Whether `function` of the interface table `table` answers before the server runs.

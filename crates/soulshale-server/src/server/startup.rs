@@ -204,3 +204,8 @@ pub(crate) fn lock_world(level_dir: &Path) -> Result<WorldLock, StartError> {
         .map_err(|e| StartError::io(&path, &e))?;
     Ok(WorldLock(file))
 }
+
+/// Finishes a published save of the world folder `level` that was interrupted.
+pub(crate) fn recover_world(dir: &Path, level: &Path) -> Result<(), StartError> {
+    soulshale_storage::journal::recover(dir, level).map_err(|e| StartError::io(level, &e))
+}
