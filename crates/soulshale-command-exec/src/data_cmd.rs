@@ -509,7 +509,7 @@ pub fn run_tag(
                 };
                 let changed = env.in_target(target, |level, id| change(level, id, &name));
                 let changed = changed.unwrap_or_else(|| {
-                    let sent = target.seen.as_ref().map(|s| s.send_tag(add, &name));
+                    let sent = target.seen().map(|s| s.send_tag(add, &name));
                     let name = name.clone();
                     super::items::on_player(env, target, move |level, id| {
                         change(level, id, &name);

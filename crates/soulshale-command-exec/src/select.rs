@@ -24,8 +24,8 @@ use soulshale_world::entity::{EntityId, KindSet};
 
 use super::Env;
 use super::source::{CommandSource, SourceEntity};
-use crate::Parts;
 use crate::WorldId;
+use crate::{Arc, Parts};
 
 /// A selected entity.
 #[derive(Clone, Debug)]
@@ -46,14 +46,47 @@ pub struct Target {
     pub kind: EntityTypeId,
     /// `getCustomName` (entities that are no players, in the command's world).
     pub custom: Option<Box<Component>>,
+    /// What only some targets have; boxed, so that the many without it stay small.
+    pub more: Option<Box<More>>,
+}
+
+/// What only some [`Target`]s have; no target has two of them.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "it is boxed whole: a second box costs selectors 1 % more"
+)]
+#[derive(Clone, Debug)]
+pub enum More {
     /// `getTypeName` when it is not the type's (a villager's profession, a falling block with
     /// its block), or an item's name.
-    pub type_name: Option<Box<Component>>,
+    TypeName(Component),
     /// What a player of another world published.
-    pub seen: Option<std::sync::Arc<Presence>>,
+    Seen(Arc<Presence>),
 }
 
 impl Target {
+    /// [`More::TypeName`].
+    pub fn type_name(&self) -> Option<&Component> {
+        match self.more.as_deref()? {
+            More::TypeName(name) => Some(name),
+            More::Seen(_) => None,
+        }
+    }
+
+    /// [`More::Seen`].
+    pub fn seen(&self) -> Option<&Arc<Presence>> {
+        match self.more.as_deref()? {
+            More::Seen(seen) => Some(seen),
+            More::TypeName(_) => None,
+        }
+    }
+
+    /// Whether its world, which is not at hand, does not say what `nbt`, `advancements` and
+    /// `predicate` ask. They never match then, also not with `=!`: the player could have it.
+    fn is_unreadable(&self) -> bool {
+        self.entity.is_none() && self.seen().is_some()
+    }
+
     /// Whether it is a player.
     pub fn is_player(&self) -> bool {
         self.kind == ids::PLAYER
@@ -80,7 +113,7 @@ impl Target {
             &self.name,
             self.uuid,
             self.custom.as_deref(),
-            self.type_name.as_deref(),
+            self.type_name(),
         )
     }
 
@@ -93,7 +126,7 @@ impl Target {
             kind: self.kind,
             name: self.name.clone(),
             custom: self.custom.clone(),
-            type_name: self.type_name.clone(),
+            type_name: self.type_name().cloned().map(Box::new),
             eye_height: f64::from(self.kind.info().eye_height),
         }
     }
@@ -205,8 +238,7 @@ fn local_target(entities: &Entities, world: WorldId, id: EntityId, names: bool) 
         game_mode,
         kind,
         custom: None,
-        type_name: None,
-        seen: None,
+        more: None,
     };
     if names {
         set_name(&mut target, entities, id);
@@ -244,10 +276,10 @@ fn set_name(target: &mut Target, entities: &Entities, id: EntityId) {
     };
     // `getName`: the custom name before the type's name.
     target.name = target.custom.as_ref().map_or(name, |c| c.plain());
-    target.type_name = item_key
+    target.more = item_key
         .map(|key| Component::translatable(key, vec![]))
         .or(own)
-        .map(Box::new);
+        .map(|name| Box::new(More::TypeName(name)));
 }
 
 /// All online players in player list order; those in this world with their entity.
@@ -331,8 +363,7 @@ fn listed_target(
         game_mode: p.info.game_mode,
         kind: ids::PLAYER,
         custom: None,
-        type_name: None,
-        seen: here.is_none().then_some(p.presence),
+        more: here.is_none().then(|| Box::new(More::Seen(p.presence))),
     }
 }
 
@@ -361,7 +392,7 @@ fn rotation_matches(range: &soulshale_command::bounds::FloatRange, rot: f32) -> 
 
 /// `y_rot` and `x_rot`, of a player of another world as published.
 fn rotation(target: &Target) -> Option<(f32, f32)> {
-    let seen = || target.seen.as_ref()?.latest().map(|p| p.rot);
+    let seen = || target.seen()?.latest().map(|p| p.rot);
     target.place.map(|(_, y, x)| (y, x)).or_else(seen)
 }
 
@@ -476,6 +507,9 @@ fn matches(
     target: &Target,
     ctx: &Ctx<'_>,
 ) -> bool {
+    if target.is_unreadable() && selector.filters.iter().any(is_unpublished) {
+        return false;
+    }
     matches_after_tags(data, selector, target, ctx, false)
 }
 
@@ -514,11 +548,10 @@ fn matches_after_tags(
         }
     }
     if let Some(range) = &selector.level {
-        let level = target
-            .entity
-            .and_then(|id| ctx.entities.player(id))
-            .map(|p| p.survival.xp.level)
-            .or_else(|| target.seen.as_ref().map(|s| s.level()));
+        let level = match target.entity {
+            Some(id) => ctx.entities.player(id).map(|p| p.survival.xp.level),
+            None => target.seen().map(|s| s.level()),
+        };
         if !target.is_player() || !range.matches(level.unwrap_or(0)) {
             return false;
         }
@@ -567,10 +600,6 @@ fn filter_matches(
     target: &Target,
     ctx: &Ctx<'_>,
 ) -> bool {
-    // Neither with `=!`: the player could have it.
-    if target.seen.is_some() && is_unpublished(filter) {
-        return false;
-    }
     let systems = &ctx.global.systems;
     match filter {
         Filter::Alive => match target.entity {
@@ -608,9 +637,9 @@ fn filter_matches(
                 != *inverted
         }
         Filter::Tag { tag, inverted } => {
-            let has = match (target.entity, &target.seen) {
-                (None, Some(seen)) => seen.has_tag(tag),
-                (id, _) => has_tag(id.map_or(&[][..], |id| ctx.entities.tags_of(id)), tag),
+            let has = match target.entity {
+                Some(id) => has_tag(ctx.entities.tags_of(id), tag),
+                None => target.seen().is_some_and(|s| s.has_tag(tag)),
             };
             has != *inverted
         }
@@ -948,13 +977,14 @@ fn asks_world(selector: &EntitySelector) -> bool {
 
 /// [`matches`] for a player of the player list: one of another world is read there when that world
 /// is at hand, else as it published it ([`Target::seen`]).
+#[inline(never)]
 fn player_matches(
     selector: &EntitySelector,
     env: &Env<'_>,
     player: &Target,
     ctx: &Ctx<'_>,
 ) -> bool {
-    if player.seen.is_some()
+    if player.seen().is_some()
         && player.world != env.world
         && asks_world(selector)
         && let Some(level) = env.level_ref(player.world)
