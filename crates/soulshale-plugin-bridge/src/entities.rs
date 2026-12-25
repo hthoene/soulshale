@@ -7,8 +7,8 @@ use soulshale_data::names;
 use std::sync::OnceLock;
 
 use soulshale_abi::entities::{
-    ActionSpec, AttributeModifier, AttributeValue, DamageSpec, EffectSpec, EntityInfo, SpawnSpec,
-    SpawnedEntity, entity_limits, prop,
+    ActionSpec, ActiveEffect, AttributeModifier, AttributeValue, DamageSpec, EffectSpec,
+    EntityInfo, SpawnSpec, SpawnedEntity, entity_limits, prop,
 };
 use soulshale_abi::{
     Aabb, BlockPos, DataValue, Key, Location, Str, Uuid, Value, Vec3, WorldHandle, data_limits,
@@ -602,6 +602,10 @@ macro_rules! entities_read {
                 out: &mut dyn FnMut(&AttributeModifier),
             ) -> Result<()> {
                 modifiers(self, entity, attribute, out)
+            }
+
+            fn effects(&self, entity: Uuid, out: &mut dyn FnMut(&ActiveEffect)) -> Result<()> {
+                entity_props::effects(self, entity.to_u128(), out)
             }
 
             fn nbt(&self, entity: Uuid) -> Result<String> {

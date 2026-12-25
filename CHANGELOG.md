@@ -116,6 +116,9 @@ version shows its section.
 - **Plugins can ask who leads an animal.** Mobs and boats have the entity property `LEASH_HOLDER`
   (`leash_holder`, plugin ABI `soulshale.entities` 1.34): the player, the entity or the knot on the
   fence that holds the leash.
+- **Plugins can read the effects of players and mobs** with level, time left and flags, also the
+  weaker ones hidden behind a stronger one (`effects`, plugin ABI `soulshale.entities` 1.34). So a
+  plugin can take an effect away for a while and give it back as it was.
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing

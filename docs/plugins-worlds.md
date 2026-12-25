@@ -450,6 +450,22 @@ Since `soulshale.entities` 1.17 `get_many` reads several properties in one call,
 `load_nbt_bytes` replaces the data as Vanilla's `Entity.load` does: what the NBT leaves out gets
 its default, only the UUID and the passengers stay.
 
+Since 1.34 `effects()` lists the effects of a living entity: level, ticks left (-1 without an end) and
+flags. A stronger effect hides a weaker one of the same kind that lasts longer; the weaker one follows
+it in the list with `hidden` above 0. To take effects away for a while and give them back:
+
+```rust
+let kept = ctx.entity(uuid).effects()?;
+for e in &kept {
+    ctx.entity(uuid).remove_effect(Key::from_raw(e.effect))?;
+}
+// Later, the last one first, so that the hidden ones are hidden again:
+for e in kept.iter().rev() {
+    let effect = Key::from_raw(e.effect);
+    ctx.entity(uuid).add_effect(effect, e.duration_ticks, e.amplifier, e.flags)?;
+}
+```
+
 ### Many entities at once
 
 Since 1.30 three calls read, spawn and remove a whole list of entities, for editors, schematics and
