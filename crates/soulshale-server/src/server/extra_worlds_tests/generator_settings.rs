@@ -200,7 +200,8 @@ fn worlds_made_at_the_same_time_keep_their_own_settings() {
                 ..FLAT
             };
             let (blocks, biome) = column(&mut server, &creator, x);
-            let expected = [block, block, top, "air", "air"].map(|b| soulshale_data::ident::qualify(b).into_owned());
+            let expected = [block, block, top, "air", "air"]
+                .map(|b| soulshale_data::ident::qualify(b).into_owned());
             assert_eq!(
                 (&blocks[..], biome),
                 (&expected[..], "minecraft:desert"),
