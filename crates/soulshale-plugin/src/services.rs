@@ -34,9 +34,10 @@ use soulshale_abi::{self as abi, BlockPos, ByteSink, ListSink, Status, Str, Uuid
 
 use crate::entry::guard;
 use crate::error::{ErrorCode, Result};
+use crate::key::Key;
 use crate::raw;
 use crate::text::str;
-use crate::world::World;
+use crate::world::{BlockState, World};
 
 /// The order of providers of a contract, as Bukkit's `ServicePriority`: the highest answers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -750,6 +751,74 @@ pub enum Action {
     Enter,
 }
 
+/// Which block and which kind of entity a protection query is about, as far as the asking
+/// plugin names them: with them a provider can tell a chest from a door and a cow from a
+/// monster. What is `None` was not named: its kind is unknown.
+///
+/// ```no_run
+/// use soulshale_plugin::prelude::*;
+/// use soulshale_plugin::services::{self, Action, Subject};
+/// use soulshale_plugin::{BlockState, World};
+///
+/// fn may_open(player: Uuid, world: World, pos: BlockPos, chest: BlockState) -> Result<bool> {
+///     let subject = Subject::new().state(chest);
+///     services::may_subject(Some(player), Action::Interact, subject, world, pos)
+/// }
+/// ```
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct Subject {
+    /// The block that is used or broken, or the one to be placed.
+    pub state: Option<BlockState>,
+    /// The type of the entity that is hit or used.
+    pub entity_type: Option<Key>,
+    /// The entity itself; for [`Action::Damage`] always the one of the action.
+    pub entity: Option<Uuid>,
+}
+
+impl Subject {
+    /// Names nothing yet.
+    pub fn new() -> Subject {
+        Subject::default()
+    }
+
+    /// Names the block that is used or broken, or the one to be placed. Air and
+    /// [`BlockState::NONE`] name none.
+    #[must_use]
+    pub fn state(mut self, state: BlockState) -> Subject {
+        self.state = (state.0 != 0 && state != BlockState::NONE).then_some(state);
+        self
+    }
+
+    /// Names the type of the entity that is hit or used (`Key::of("cow")?`); [`Key::NONE`]
+    /// names none.
+    #[must_use]
+    pub fn entity_type(mut self, kind: Key) -> Subject {
+        self.entity_type = (kind != Key::NONE).then_some(kind);
+        self
+    }
+
+    /// Names the entity an [`Action::Interact`] uses (one to ride, a chest minecart, an item
+    /// frame). [`Action::Damage`] names its own.
+    #[must_use]
+    pub fn entity(mut self, entity: Uuid) -> Subject {
+        self.entity = (!entity.is_nil()).then_some(entity);
+        self
+    }
+
+    /// What a query names. Servers before `soulshale.services` 1.3 hand on the records of
+    /// plugins built before it, which end before `state`.
+    fn of(query: &ProtectionQuery) -> Subject {
+        let subject = Subject::new().entity(query.target);
+        if query.size < abi::size_of::<ProtectionQuery>() {
+            return subject;
+        }
+        subject
+            .state(BlockState(query.state))
+            .entity_type(Key::from_raw(query.entity_type))
+    }
+}
+
 /// A protection provider's answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Protection {
@@ -772,6 +841,21 @@ pub trait ProtectionProvider: Send + Sync + 'static {
         world: World,
         pos: BlockPos,
     ) -> Protection;
+
+    /// As [`check`](Self::check), with the block and the kind of entity the asking plugin
+    /// names. The server asks only this; without an own implementation it is `check`. Where
+    /// `subject` names nothing the kind is unknown: answer as `check` does.
+    fn check_subject(
+        &self,
+        player: Option<Uuid>,
+        action: Action,
+        subject: Subject,
+        world: World,
+        pos: BlockPos,
+    ) -> Protection {
+        let _ = subject;
+        self.check(player, action, world, pos)
+    }
 }
 
 type ProtectionBox = Box<dyn ProtectionProvider>;
@@ -807,7 +891,8 @@ pub fn register_protection(
                 _ => return status::UNSUPPORTED,
             };
             let player = (q.player.to_u128() != 0).then_some(q.player);
-            *out = match provider.check(player, action, World(q.world), q.pos) {
+            let subject = Subject::of(q);
+            *out = match provider.check_subject(player, action, subject, World(q.world), q.pos) {
                 Protection::Abstain => protection_answer::ABSTAIN,
                 Protection::Allow => protection_answer::ALLOW,
                 Protection::Deny => protection_answer::DENY,
@@ -838,24 +923,54 @@ pub fn unregister_protection() -> Result<()> {
 }
 
 /// Whether `player` (`None`: no player) may do `action` at `pos`: allowed unless a provider
-/// denies before one allows; also allowed without providers.
+/// denies before one allows; also allowed without providers. [`may_subject`] also says which
+/// block or kind of entity it is about.
 pub fn may(player: Option<Uuid>, action: Action, world: World, pos: BlockPos) -> Result<bool> {
-    let zero = Uuid::from_u128(0);
+    may_subject(player, action, Subject::new(), world, pos)
+}
+
+/// As [`may`], naming the block or the kind of entity it is about, so that a provider can
+/// decide by it. The server does not look them up: name what you know. A server before
+/// `soulshale.services` 1.3 hands them on as well.
+///
+/// It is a question and reserves nothing: several may be allowed before the first of them is
+/// acted on, so a provider that limits a number (hoppers per chunk) may still refuse the block
+/// when it is placed.
+pub fn may_subject(
+    player: Option<Uuid>,
+    action: Action,
+    subject: Subject,
+    world: World,
+    pos: BlockPos,
+) -> Result<bool> {
+    raw::services::may(&protection_query(player, action, subject, world, pos))
+}
+
+fn protection_query(
+    player: Option<Uuid>,
+    action: Action,
+    subject: Subject,
+    world: World,
+    pos: BlockPos,
+) -> ProtectionQuery {
+    let used = subject.entity.unwrap_or(Uuid::NIL);
     let (action, target) = match action {
-        Action::Place => (protection_action::PLACE, zero),
-        Action::Break => (protection_action::BREAK, zero),
-        Action::Interact => (protection_action::INTERACT, zero),
+        Action::Place => (protection_action::PLACE, Uuid::NIL),
+        Action::Break => (protection_action::BREAK, Uuid::NIL),
+        Action::Interact => (protection_action::INTERACT, used),
         Action::Damage(target) => (protection_action::DAMAGE, target),
-        Action::Enter => (protection_action::ENTER, zero),
+        Action::Enter => (protection_action::ENTER, Uuid::NIL),
     };
-    raw::services::may(&ProtectionQuery {
+    ProtectionQuery {
         size: abi::size_of::<ProtectionQuery>(),
         action,
-        player: player.unwrap_or(zero),
+        player: player.unwrap_or(Uuid::NIL),
         world: world.0,
         pos,
         target,
-    })
+        state: subject.state.unwrap_or(BlockState::NONE).0,
+        entity_type: subject.entity_type.unwrap_or(Key::NONE).raw(),
+    }
 }
 
 pub use area::{
@@ -912,4 +1027,51 @@ pub fn providers(of: Contract) -> Result<Vec<ProviderInfo>> {
         });
     })?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asked(action: Action, subject: Subject) -> ProtectionQuery {
+        let world = World(abi::WorldHandle {
+            index: 1,
+            generation: 1,
+        });
+        protection_query(None, action, subject, world, BlockPos { x: 1, y: 2, z: 3 })
+    }
+
+    fn parts(subject: Subject) -> (Option<BlockState>, Option<Key>, Option<u128>) {
+        let entity = subject.entity.map(Uuid::to_u128);
+        (subject.state, subject.entity_type, entity)
+    }
+
+    /// What a caller names arrives, and what it does not name is `None`, whether the record
+    /// says `NONE`, 0 or ends before it.
+    #[test]
+    fn a_query_carries_its_subject() {
+        let (cow, chest) = (Key::from_raw(9), BlockState(7));
+        let subject = Subject::new()
+            .state(chest)
+            .entity_type(cow)
+            .entity(Uuid::from_u128(5));
+        let mut query = asked(Action::Interact, subject);
+        assert_eq!(
+            parts(Subject::of(&query)),
+            (Some(chest), Some(cow), Some(5))
+        );
+
+        let hit = asked(Action::Damage(Uuid::from_u128(6)), subject);
+        assert_eq!(hit.target.to_u128(), 6, "the action names its entity");
+
+        // The record of a plugin built before 1.3.
+        query.size = u32::try_from(std::mem::offset_of!(ProtectionQuery, state)).unwrap_or(0);
+        assert_eq!(parts(Subject::of(&query)), (None, None, Some(5)));
+
+        let mut nothing = asked(Action::Place, Subject::new());
+        assert_eq!(nothing.state, abi::block_state::NONE);
+        assert_eq!(parts(Subject::of(&nothing)), (None, None, None));
+        nothing.state = 0;
+        assert_eq!(parts(Subject::of(&nothing)), (None, None, None));
+    }
 }

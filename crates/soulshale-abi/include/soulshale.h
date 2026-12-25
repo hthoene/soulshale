@@ -13563,9 +13563,22 @@ struct SoulProtectionQuery {
      */
     SoulBlockPos pos;
     /**
-     * The entity a `protection_action::DAMAGE` hits; all zero otherwise.
+     * The entity a `protection_action::DAMAGE` hits. Since 1.3 also the one a
+     * `protection_action::INTERACT` uses, when the caller names it. All zero otherwise.
      */
     SoulUuid target;
+    /**
+     * Since 1.3. The block that is used or broken, or the one to be placed, as the
+     * caller names it. `block_state::NONE` when it does not: the kind is unknown.
+     * Callers may also leave 0 (air) for that; providers always get `NONE`.
+     */
+    SoulBlockState state;
+    /**
+     * Since 1.3. The type of the entity that is hit or used (in `target`, when the
+     * caller knows which one it is); 0 when the caller does not name it: the kind is
+     * unknown.
+     */
+    SoulKey entity_type;
 };
 
 /**
@@ -18419,7 +18432,7 @@ struct SoulTrim {
 /* Tier: common. */
 #define SOUL_SERVICES_NAME "soulshale.services"
 #define SOUL_SERVICES_MAJOR 1
-#define SOUL_SERVICES_MINOR 2
+#define SOUL_SERVICES_MINOR 3
 struct SoulServices {
     uint32_t size;
     uint16_t major;
@@ -18517,6 +18530,14 @@ struct SoulServices {
      * Whether the query's action is allowed: the providers are asked by priority until one
      * allows or denies; allowed when none decides (also without providers). A provider
      * that fails denies.
+     *
+     * Since 1.3 the query can name the block and the type of the entity it is about. The
+     * host fills in neither, it only hands on what the caller names. Each provider gets a
+     * full record, also when the caller's is the shorter one of 1.0.
+     *
+     * A question reserves nothing: several may be allowed before the first of them is
+     * acted on. A provider that limits a number (hoppers per chunk) still counts when the
+     * block is placed.
      */
     SoulStatus (*may)(SoulPluginId plugin, const SoulProtectionQuery *query, SoulBool *out);
     /**
@@ -18529,7 +18550,10 @@ struct SoulServices {
      * per-block check, at the provider's priority, for `protection_action::PLACE` and
      * `protection_action::BREAK`, from any thread and several at once. They may be
      * stricter than the per-block check (see `may_area`), never more lenient: they deny
-     * every block it denies and allow only blocks it allows. They go away with the
+     * every block it denies and allow only blocks it allows. One exception: for a player
+     * who holds a permission the administrator gives for editing tools they may abstain
+     * where the per-block check denies, never allow, so that the providers after it still
+     * count. They go away with the
      * provider, also when `protection_register` replaces it. `status::DENIED` without a
      * provider of the plugin.
      */
@@ -18544,7 +18568,9 @@ struct SoulServices {
      *
      * The question comes from tools that change many blocks at once for a player (a world
      * editor), and a provider may be stricter here than in `may`: it can let a player
-     * build by hand and still refuse editing tools.
+     * build by hand and still refuse editing tools. With a permission for such tools it
+     * may also be more lenient (see `protection_area_register`), so a tool that asks here
+     * does not ask `may` for the same blocks as well.
      *
      * `denied` is empty, or a mask of one bit per block (rounded up to whole words) that
      * gets the denied blocks, ordered like `ProtectionAreaAnswer::allow`:
