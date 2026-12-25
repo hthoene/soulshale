@@ -750,6 +750,9 @@ version shows its section.
   desert. Before, it always got a colour of the plains.
 - The experience from breeding turtles, frogs and sniffers comes as one orb, as in Vanilla, and spawn
   eggs used on parrots, frogs, camel husks and zombie nautiluses no longer make babies.
+- **Web pages of plugins on the game port work for many visitors behind a proxy.** All visitors that
+  came through an address in `proxy.trusted-proxies` shared 8 connections. Now that limit no longer
+  applies to these addresses, as the setting promises.
 
 ## 0.1.0-beta.39
 

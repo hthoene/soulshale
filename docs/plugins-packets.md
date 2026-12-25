@@ -149,8 +149,10 @@ a `REQUEST` event; without a handler the port does not look at the first bytes a
 - Bytes after the head, a request body and further keep-alive requests come as `DATA`; `CLOSED`
   is the last event. A connection is closed after 30 seconds without reading or writing.
 - Handlers run on network threads and may block; like a `CONCURRENT` packet listener they run
-  without a `serialized` plugin's lock, so they and what they touch must be thread-safe. Taken connections count against the server's
-  connection limit and at most 8 per address; they stay open when the handler is removed (without
+  without a `serialized` plugin's lock, so they and what they touch must be thread-safe. At most 512
+  connections are taken at once, apart from the server's own connection limit, and at most 8 per
+  address; this machine and the addresses in `proxy.trusted-proxies` are exempt from the limit per
+  address. They stay open when the handler is removed (without
   further events) and close when the plugin is unloaded.
 
 ## Anti-cheat checks

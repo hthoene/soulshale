@@ -495,6 +495,9 @@ impl Network {
             authenticator.unwrap_or_else(|| Arc::new(SessionServer::new(config.auth_timeout)));
         let (joins, joined) = std::sync::mpsc::sync_channel(config.max_pending_joins);
         let (logins, login_checks) = std::sync::mpsc::sync_channel(config.max_pending_joins);
+        if let Some(plugins) = &config.http_plugins {
+            plugins.trust(&config.trusted_proxies);
+        }
         let shared = Arc::new(Shared {
             status: StatusCache::new(status),
             keys,
