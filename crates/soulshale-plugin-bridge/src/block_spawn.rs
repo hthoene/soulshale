@@ -163,6 +163,7 @@ pub fn set_spawn(w: &mut PluginWorld<'_>, pos: [f64; 3], yaw: f32, pitch: f32) -
             block,
             yaw,
             pitch,
+            true,
         );
     } else {
         let spawn = Spawn {

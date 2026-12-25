@@ -1190,6 +1190,8 @@ mod own_values;
 #[path = "extra_worlds_tests/tracking.rs"]
 mod tracking;
 
+#[path = "extra_worlds_tests/compass_targets.rs"]
+mod compass_targets;
 #[path = "extra_worlds_tests/respawn.rs"]
 mod respawn;
 #[path = "extra_worlds_tests/respawn_points.rs"]

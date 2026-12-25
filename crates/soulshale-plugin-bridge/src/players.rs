@@ -682,6 +682,23 @@ impl PlayersGlobal for Services {
         super::profiles::lookup_profile(self, caller.may_wait(), name, id, flags)
     }
 
+    fn compass_target(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<Location> {
+        super::player_views::compass_target(self, player.to_u128())
+    }
+
+    fn set_compass_target(
+        &self,
+        _caller: &Caller<'_>,
+        player: AbiUuid,
+        to: &Location,
+    ) -> Result<()> {
+        super::player_views::set_compass_target(self, player.to_u128(), to)
+    }
+
+    fn reset_compass_target(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<()> {
+        super::player_views::reset_compass_target(self, player.to_u128())
+    }
+
     fn play_times(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<PlayTimes> {
         let player = player.to_u128();
         let times = self

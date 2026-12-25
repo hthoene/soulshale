@@ -358,6 +358,12 @@ version shows its section.
 - **Plugins see the tags of the data packs as they are after `/reload`** (`registry_tags`,
   `tag_entries`), already when `RESOURCES_RELOADED` fires. Before, they kept the tags of the server's
   start until a restart.
+- **A plugin's compass target reaches the player.** With the Open Bukkit Layer, compasses now point
+  to the target of `Player.setCompassTarget` at once; before, the player saw no change. Native plugins
+  get the same with `set_compass_target`, `compass_target` and `reset_compass_target` (plugin ABI
+  `soulshale.players` 1.30). As on Paper, a target lasts until the player respawns or changes its
+  world, or until `/setworldspawn`. More in
+  [What one player sees](docs/plugins-items.md#what-one-player-sees).
 - **Suggestions of plugins with a namespace are shown.** `minecraft:stone` appears for the typed
   `stone`; before, the server left it out. A plugin that chooses its suggestions itself can have all of
   them shown (`show_all` in the Rust SDK, plugin ABI `soulshale.commands` 1.13). More in
