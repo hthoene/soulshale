@@ -51,7 +51,7 @@ impl ServerWorld {
                 );
                 continue;
             };
-            frame.run_in_world(world, move |world: &mut ServerWorld| {
+            frame.run_held(world, move |world: &mut ServerWorld| {
                 world.load_pearl(&tag);
             });
         }

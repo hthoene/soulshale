@@ -414,21 +414,6 @@ impl FileWriter {
         }
     }
 
-    /// Publish an independent world before a synchronous plugin operation returns.
-    pub fn publish_local(&self, world: u16, dimension: String) -> io::Result<()> {
-        let Some(j) = self.journal().cloned() else {
-            return Ok(());
-        };
-        let writer = self.clone();
-        self.answer(move || {
-            if writer.kept.lock().incomplete() {
-                Err(io::Error::other("unsaved records"))
-            } else {
-                attempt(|| j.publish_local(world, &dimension, false))
-            }
-        })?
-    }
-
     /// Behind every queued write: whether the open group holds records of a world.
     pub fn holds_world(&self, dimension: &str) -> bool {
         let Some(j) = self.journal().cloned() else {
@@ -446,30 +431,6 @@ impl FileWriter {
             let _ = send.send(job());
         });
         wait.recv().map_err(|_| stopped())
-    }
-
-    /// Behind every queued write: installs what the open group still holds of a world that
-    /// closes, so no later write touches its folder. Without records nothing is written.
-    /// [`io::ErrorKind::WouldBlock`]: they need a joint save with the worlds they are linked to.
-    pub fn settle_world(&self, world: u16, dimension: String) -> io::Result<()> {
-        let Some(j) = self.journal().cloned() else {
-            return self.barrier().then_some(()).ok_or_else(stopped);
-        };
-        let writer = self.clone();
-        self.answer(move || {
-            if !j.holds_dimension(&dimension) {
-                Ok(())
-            } else if !writer.kept.lock().incomplete() {
-                attempt(|| j.publish_local(world, &dimension, true)).and_then(|()| {
-                    if j.holds_dimension(&dimension) {
-                        return Err(io::Error::other("records left behind"));
-                    }
-                    Ok(())
-                })
-            } else {
-                Err(io::Error::other("unsaved records"))
-            }
-        })?
     }
 
     /// Wait for a complete group, including region commits and player renames.
