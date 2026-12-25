@@ -1029,12 +1029,10 @@ unsafe extern "C" fn packet_set(state: *mut c_void, body: abi::Bytes) -> Status 
     let Some(body) = packet_body(&body) else {
         return status::INVALID_ARGUMENT;
     };
-    // SAFETY: the host's own state of the running call.
-    if let Some(state) = unsafe { state.cast::<OutState<'_>>().as_ref() }
+    if let Some(state) = out_state(&state)
         && let Some((child, current)) = &*state.child.borrow()
     {
-        // SAFETY: the packet of the running call.
-        let current = unsafe { current.as_slice() };
+        let current = plugin_bytes(current, usize::MAX).unwrap_or_default();
         let allowed = state.inner.may_replace(child, state.kind, current, body);
         if let Err(code) = allowed {
             return code;
@@ -1073,10 +1071,15 @@ struct OutState<'a> {
     child: RefCell<Option<(Arc<crate::Plugin>, abi::Bytes)>>,
 }
 
+/// The state a [`net::PacketOut`] function got, for the running call.
+fn out_state(state: &*mut c_void) -> Option<&OutState<'_>> {
+    // SAFETY: the host's own state, which lives as long as the call it is passed to.
+    unsafe { state.cast::<OutState<'_>>().as_ref() }
+}
+
 /// [`net::PacketOut::insert`].
 unsafe extern "C" fn packet_insert(state: *mut c_void, place: u32, body: abi::Bytes) -> Status {
-    // SAFETY: the host's own state of the running call.
-    let Some(state) = (unsafe { state.cast::<OutState<'_>>().as_ref() }) else {
+    let Some(state) = out_state(&state) else {
         return status::WRONG_PHASE;
     };
     let Some(body) = packet_body(&body) else {
@@ -1086,8 +1089,7 @@ unsafe extern "C" fn packet_insert(state: *mut c_void, place: u32, body: abi::By
         return status::INVALID_ARGUMENT;
     }
     if let Some((child, current)) = &*state.child.borrow() {
-        // SAFETY: the packet of the running call.
-        let current = unsafe { current.as_slice() };
+        let current = plugin_bytes(current, usize::MAX).unwrap_or_default();
         if let Err(code) = state.inner.may_insert(child, current, body) {
             return code;
         }
@@ -1110,8 +1112,7 @@ fn insert(state: &OutState<'_>, place: u32, body: Vec<u8>) -> Status {
 
 /// [`net::PacketOut::transaction`].
 unsafe extern "C" fn packet_transaction(state: *mut c_void, place: u32, out: *mut i32) -> Status {
-    // SAFETY: as in `packet_insert`.
-    let Some(state) = (unsafe { state.cast::<OutState<'_>>().as_ref() }) else {
+    let Some(state) = out_state(&state) else {
         return status::WRONG_PHASE;
     };
     if out.is_null() || place > net::packet_place::AFTER {

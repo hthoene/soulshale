@@ -3,7 +3,6 @@
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::Mutex;
 
 use soulshale_abi::network::{self as net, packet_direction, packet_state};
 use soulshale_abi::{self as abi, Status, status};
@@ -11,6 +10,7 @@ use soulshale_abi::{self as abi, Status, status};
 use super::super::{Around, PacketInterest, PacketProtocol, Peer, Protocol, Verdict};
 use crate::api::Caller;
 use crate::interop::tests::{access::Sandbox, run_host};
+use crate::lockcheck::CheckedMutex;
 use crate::{Plugin, PluginHost, Settings};
 
 struct Names;
@@ -92,19 +92,19 @@ struct Script {
 }
 
 extern "C" fn listener(user: *mut c_void, _: abi::Ctx, event: *mut net::PacketEvent) -> Status {
-    // SAFETY: the script of the running test and the host's event.
-    let (script, event) = unsafe { (&*user.cast::<Mutex<Script>>(), &*event) };
-    let mut script = script.lock().expect("the script");
-    script.seen += 1;
-    if let Some((place, body)) = script.write.take() {
-        // SAFETY: the host's record, valid for the call.
-        script.code = unsafe {
-            let out = &*event.out;
-            match place {
-                None => (out.set)(out.state, abi::Bytes::new(&body)),
-                Some(place) => (out.insert)(out.state, place, abi::Bytes::new(&body)),
-            }
-        };
+    // SAFETY: the script of the running test; the host's event and record, valid for the call.
+    unsafe {
+        let mut script = (*user.cast::<CheckedMutex<Script>>())
+            .lock()
+            .expect("the script");
+        script.seen += 1;
+        if let Some((place, body)) = script.write.take() {
+            let (out, body) = (&*(*event).out, abi::Bytes::new(&body));
+            script.code = match place {
+                None => (out.set)(out.state, body),
+                Some(place) => (out.insert)(out.state, place, body),
+            };
+        }
     }
     status::OK
 }
@@ -112,7 +112,7 @@ extern "C" fn listener(user: *mut c_void, _: abi::Ctx, event: *mut net::PacketEv
 struct Scene {
     sandbox: Sandbox,
     child: Arc<Plugin>,
-    script: Box<Mutex<Script>>,
+    script: Box<CheckedMutex<Script>>,
 }
 
 impl Scene {
@@ -124,11 +124,14 @@ impl Scene {
         let host = run_host(PluginHost::new(PathBuf::new(), settings));
         let sandbox = Sandbox::of(name, host);
         let child = sandbox.child("guest");
-        let script = Box::new(Mutex::new(Script {
-            write: None,
-            seen: 0,
-            code: status::OK,
-        }));
+        let script = Box::new(CheckedMutex::new(
+            "script",
+            Script {
+                write: None,
+                seen: 0,
+                code: status::OK,
+            },
+        ));
         let scene = Self {
             sandbox,
             child,
