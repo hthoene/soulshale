@@ -11,6 +11,12 @@ use soulshale_datapack::LoadedPacks;
 /// `DimensionType.Y_SIZE`: the most block rows a layer list may have.
 const Y_SIZE: u64 = 4064;
 
+/// The longest settings a plugin gives a new world, in bytes: far more than [`Y_SIZE`] layers.
+const MAX_OWN: usize = 1 << 20;
+
+/// The longest reason a plugin is told, in characters: it quotes the settings.
+const MAX_REASON: usize = 300;
+
 /// Whether the dynamic registry `registry` of `packs` has `id` (`#` ids: the tag).
 pub(super) fn registry_has(packs: Option<&LoadedPacks>, registry: &str, id: &str) -> bool {
     let Some(packs) = packs else {
@@ -54,7 +60,13 @@ pub(crate) fn own(
     raw: &str,
     packs: Option<&LoadedPacks>,
 ) -> Result<Option<OwnSettings>, String> {
-    own_with(base, raw, &|registry, id| registry_has(packs, registry, id))
+    own_with(base, raw, &|registry, id| registry_has(packs, registry, id)).map_err(|mut reason| {
+        if let Some((end, _)) = reason.char_indices().nth(MAX_REASON) {
+            reason.truncate(end);
+            reason.push('…');
+        }
+        reason
+    })
 }
 
 fn own_with(
@@ -62,6 +74,9 @@ fn own_with(
     raw: &str,
     exists: &dyn Fn(&str, &str) -> bool,
 ) -> Result<Option<OwnSettings>, String> {
+    if raw.len() > MAX_OWN {
+        return Err(format!("generator-settings: longer than {MAX_OWN} bytes"));
+    }
     let settings = parse(raw)?;
     if settings.is_empty() {
         return Ok(None);
@@ -96,6 +111,9 @@ fn own_with(
             "biome": biome,
         }))));
     }
+    if let Some(Value::Array(layers)) = settings.get("layers") {
+        check_layers(layers).map_err(|e| format!("generator-settings: {e}"))?;
+    }
     let mut first = None;
     let generator = flat_generator(&settings, exists, &mut |problem| {
         first.get_or_insert(problem);
@@ -104,6 +122,28 @@ fn own_with(
         Some(problem) => Err(format!("generator-settings: {problem}")),
         None => Ok(generator.map(OwnSettings::Generator)),
     }
+}
+
+/// Refuses what reading the layers of a plugin's settings like Vanilla would leave out without a
+/// word, and lists longer than a world is high (layers may have the height 0).
+fn check_layers(layers: &[Value]) -> Result<(), String> {
+    if layers.len() as u64 > Y_SIZE {
+        return Err(format!("more than {Y_SIZE} layers"));
+    }
+    for (i, layer) in (1..).zip(layers) {
+        let Some(layer) = layer.as_object() else {
+            return Err(format!("layer {i}: not a JSON object"));
+        };
+        if let Some(key) = layer.keys().find(|k| !matches!(&***k, "block" | "height")) {
+            return Err(format!("layer {i}: unknown field {key:?}"));
+        }
+        if let Some(height) = layer.get("height")
+            && !height.as_f64().is_some_and(|h| h.fract() == 0.0)
+        {
+            return Err(format!("layer {i}: the height {height} is no whole number"));
+        }
+    }
+    Ok(())
 }
 
 /// The biome a settings value names.
@@ -359,6 +399,21 @@ mod tests {
             ),
             (
                 "flat",
+                r#"{"layers":[{"block":"stone","height":1,"hight":2}]}"#,
+                "layer 1: unknown field \"hight\"",
+            ),
+            (
+                "flat",
+                r#"{"layers":[{"block":"stone","height":1.5}]}"#,
+                "layer 1: the height 1.5",
+            ),
+            (
+                "flat",
+                r#"{"layers":[{"block":"stone","height":true}]}"#,
+                "layer 1: the height true",
+            ),
+            (
+                "flat",
                 r#"{"layers":[{"block":"stone","height":4064},{"block":"stone","height":1}]}"#,
                 "Sum of layer heights",
             ),
@@ -372,6 +427,29 @@ mod tests {
         ] {
             let error = own(base, raw).unwrap_err();
             assert!(error.contains(reason), "{base} {raw}: {error}");
+        }
+    }
+
+    /// Settings from outside are bounded in length, depth and number of layers.
+    #[test]
+    fn oversized_settings_of_a_plugin_are_refused_with_a_short_reason() {
+        let layers = |n: usize| {
+            let layer = r#"{"block":"minecraft:stone","height":0}"#;
+            format!(r#"{{"layers":[{}]}}"#, vec![layer; n].join(","))
+        };
+        assert!(own("flat", &layers(4064), None).is_ok());
+        for (raw, reason) in [
+            (layers(4065), "more than 4064 layers"),
+            (layers(40_000), "longer than"),
+            ("[".repeat(1 << 19), "not valid JSON"),
+            (
+                format!(r#"{{"layers":[],"biome":"{}"}}"#, "ä".repeat(1 << 18)),
+                "unknown biome",
+            ),
+        ] {
+            let error = own("flat", &raw, None).unwrap_err();
+            assert!(error.contains(reason), "{error}");
+            assert!(error.chars().count() <= MAX_REASON + 1);
         }
     }
 

@@ -240,8 +240,11 @@ impl<'a> LentWorlds<'a> {
             // Before its folder is read: its thread still writes there.
             self.server.settle_leaving(id);
         }
-        // Settings are refused before the new world gets a folder.
-        if !create || !spec.generator_settings.is_empty() {
+        // The settings of a new world are refused before it gets a folder.
+        let known = self.server.preparing.contains_key(&key)
+            || (self.global.world.dimensions.world(&key))
+                .is_some_and(|w| self.global.world.dimensions.is_loaded(w));
+        if !create || !(known || spec.generator_settings.is_empty()) {
             let dir = &self.server.dir;
             let saved = crate::worlds::world_folder(
                 dir,

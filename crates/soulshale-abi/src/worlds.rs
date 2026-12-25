@@ -312,10 +312,10 @@ decl! {
             /// `structure_overrides` out.
             ///
             /// Any mistake in them is [`status::INVALID_ARGUMENT`] with the reason before a file
-            /// is written: no JSON object, an unknown field, block, biome or structure set, a
-            /// wrong type or height, or a generator without settings. The world keeps them in
-            /// its `world_gen_settings.dat` as Vanilla does. A world created before keeps its
-            /// own; they are not read then.
+            /// is written: no JSON object or more than 1 MiB, an unknown field, block, biome or
+            /// structure set, a wrong type or height, or a generator without settings. The world
+            /// keeps them in its `world_gen_settings.dat` as Vanilla does. A world created before
+            /// keeps its own; they are not read then.
             pub generator_settings: Str,
         }
         /// What `info` tells about a world.

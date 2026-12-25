@@ -162,6 +162,56 @@ fn the_shorter_record_of_an_older_plugin_works_as_before() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The generators of worlds with the same data packs are made on threads and share their parsed
+/// features: neither world gets the layers of the other. The top layer is one that a feature
+/// places.
+#[cfg(unix)]
+#[test]
+fn worlds_made_at_the_same_time_keep_their_own_settings() {
+    let dir = new_dir("settings-at-once");
+    let mut server = plugin_data_packs_tests::start_vanilla(&dir);
+    let layers = |block: &str, top: &str| {
+        format!(
+            r#"{{"layers":[{{"block":"{block}","height":2}},{{"block":"{top}","height":1}}],"biome":"desert"}}"#
+        )
+    };
+    let worlds = [
+        ("one", "sand", "torch"),
+        ("two", "stone", "redstone_torch"),
+        ("three", "dirt", "torch"),
+    ];
+    let mut opened = Vec::new();
+    for (name, block, top) in worlds {
+        let settings = layers(block, top);
+        let mut spec = record("flat", &settings);
+        spec.name = Str::new(name);
+        let world = server.services().create(&Caller::server(), &spec).unwrap();
+        opened.push(WorldId(u16::try_from(world.index).unwrap()));
+    }
+    for world in opened {
+        server.step_until_loaded(world);
+    }
+    for x in [0, 20] {
+        for (name, block, top) in worlds {
+            // From its files the second time.
+            let creator = WorldCreator {
+                name,
+                generator_settings: "",
+                ..FLAT
+            };
+            let (blocks, biome) = column(&mut server, &creator, x);
+            let expected = [block, block, top, "air", "air"].map(|b| format!("minecraft:{b}"));
+            assert_eq!(
+                (&blocks[..], biome),
+                (&expected[..], "minecraft:desert"),
+                "{name} {x}"
+            );
+        }
+    }
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// With the Vanilla data pack: the biomes are known and the noise generator builds the terrain.
 #[cfg(unix)]
 #[test]
