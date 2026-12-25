@@ -993,6 +993,6 @@ pub(super) fn load(m: &mut MobData, tag: &Compound) {
 /// `Bee.jumpInLiquid`: a small push up, whether or not it can float.
 pub(super) fn jump_in_liquid(t: &mut Tick<'_, '_>) -> bool {
     let v = t.velocity();
-    t.set_velocity(Vec3::new(v.x, v.y + 0.01, v.z));
+    t.set_velocity(v + Vec3::new(0.0, 0.01, 0.0));
     true
 }

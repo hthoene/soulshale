@@ -177,8 +177,14 @@ static HOST: OnceLock<Host> = OnceLock::new();
 
 /// Sets the host once, at the start of `load`.
 pub(crate) fn connect(root: &'static abi::HostRoot, id: PluginId) -> Result<(), String> {
+    // Inside a WebAssembly plugin the tables come from the layer's part of the component.
+    let host = if cfg!(target_arch = "wasm32") {
+        "the WebAssembly layer this plugin is built for (soulshale-wasm-guest)"
+    } else {
+        "this server"
+    };
     let tables = Tables::fetch(root, id)
-        .map_err(|needed| format!("this server lacks the plugin interface {needed} or newer"))?;
+        .map_err(|needed| format!("{host} lacks the plugin interface {needed} or newer"))?;
     let _ = HOST.set(Host { root, id, tables });
     Ok(())
 }

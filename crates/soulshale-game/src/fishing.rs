@@ -309,7 +309,8 @@ fn water_height(level: &Level, pos: BlockPos) -> f32 {
 /// `FishingHook.tick`.
 pub fn tick(t: &mut MissileTick<'_, '_>) {
     let id = t.id;
-    let Some(mut d) = t.ents.missile(id).filter(|d| !d.removed).cloned() else {
+    let live = t.ents.missile(id).filter(|d| !d.removed);
+    let Some(mut d) = live.map(crate::state::cut::lent_copy) else {
         return;
     };
     let Some(mut b) = d.bobber.take().map(|b| *b) else {

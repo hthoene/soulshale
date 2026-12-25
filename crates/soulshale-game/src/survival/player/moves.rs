@@ -144,7 +144,7 @@ pub(super) fn plugin_jump(entity: &mut EntityMut<'_>, player: &mut PlayerData, e
     let fluids = player.survival.fluids;
     if fluids.water_height > threshold || fluids.lava_height > threshold {
         let v = entity.as_ref().velocity();
-        entity.set_velocity(Vec3::new(v.x, v.y + f64::from(0.04_f32), v.z));
+        entity.set_velocity(v + Vec3::new(0.0, f64::from(0.04_f32), 0.0));
     } else if on_ground && paper.no_jump_delay == 0 {
         let uuid = entity.as_ref().uuid();
         let kind = crate::hooks::EventKind::EntityJump;

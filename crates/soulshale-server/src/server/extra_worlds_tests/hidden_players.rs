@@ -4,8 +4,8 @@ use soulshale_abi::Uuid as AbiUuid;
 use soulshale_plugin::{Command, Load, Plugin, raw};
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::PlayersWrite as _;
-use soulshale_protocol::{Decode as _, Packet};
 use soulshale_protocol::packets::play::clientbound::{AddEntity, PlayerInfoRemove, RemoveEntities};
+use soulshale_protocol::{Decode as _, Packet};
 
 /// What a client gets.
 #[derive(Default)]
@@ -60,6 +60,24 @@ fn hide(server: &mut Server, entity: u128, hidden: bool) {
     let mut world = crate::plugins::PluginWorld(worlds.world(0).unwrap(), &*frame);
     let (viewer, entity) = (AbiUuid::from_u128(VIEWER), AbiUuid::from_u128(entity));
     world.set_entity_hidden(viewer, entity, hidden).unwrap();
+}
+
+/// `setVisibleByDefault` of the hidden player, by a plugin that has the world.
+fn by_default(server: &mut Server, visible: bool) {
+    use soulshale_abi::{Value, entities::prop::VISIBLE_BY_DEFAULT};
+    use soulshale_plugin_host::api::{EntitiesRead as _, EntitiesWrite as _};
+    let frame = Arc::clone(&server.frame);
+    let mut worlds = lent::LentWorlds::new(server);
+    worlds.lend();
+    let mut world = crate::plugins::PluginWorld(worlds.world(0).unwrap(), &*frame);
+    let id = AbiUuid::from_u128(HIDDEN);
+    let value = world.get(id, VISIBLE_BY_DEFAULT).unwrap();
+    let value = Value {
+        f: f64::from(u8::from(visible)),
+        i: i64::from(visible),
+        ..value
+    };
+    world.set(id, VISIBLE_BY_DEFAULT, &value).unwrap();
 }
 
 fn steps(server: &mut Server, n: u32) {
@@ -246,8 +264,6 @@ fn a_hide_ends_with_the_session_and_an_entry_waits_for_the_join() {
 /// default, for one viewer, in another world, and no longer after the player quit.
 #[test]
 fn plugins_read_what_is_hidden_from_a_viewer() {
-    use soulshale_abi::{Value, entities::prop::VISIBLE_BY_DEFAULT};
-    use soulshale_plugin_host::api::{EntitiesRead as _, EntitiesWrite as _};
     const NETHER: WorldId = WorldId(1);
 
     let (dir, mut server) = start("hidden-read", "");
@@ -268,19 +284,6 @@ fn plugins_read_what_is_hidden_from_a_viewer() {
         })
         .map(|()| out)
         .map_err(|e| e.code)
-    };
-    let by_default = |server: &mut Server, visible: bool| {
-        let frame = Arc::clone(&server.frame);
-        let mut worlds = lent::LentWorlds::new(server);
-        worlds.lend();
-        let mut world = crate::plugins::PluginWorld(worlds.world(0).unwrap(), &*frame);
-        let value = world.get(id(HIDDEN), VISIBLE_BY_DEFAULT).unwrap();
-        let value = Value {
-            f: f64::from(u8::from(visible)),
-            i: i64::from(visible),
-            ..value
-        };
-        world.set(id(HIDDEN), VISIBLE_BY_DEFAULT, &value).unwrap();
     };
     assert_eq!(sees(VIEWER, HIDDEN), Ok(true));
     assert_eq!(hidden_from(VIEWER), Ok(vec![]));
@@ -326,7 +329,8 @@ fn plugins_read_what_is_hidden_from_a_viewer() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// A native plugin whose commands hide the player from the viewer and show it again.
+/// A native plugin whose commands hide the player from the viewer, show it again and take back
+/// what it said.
 struct Vanish;
 
 impl Plugin for Vanish {
@@ -338,12 +342,36 @@ impl Plugin for Vanish {
                 Ok(1)
             }))?;
         }
+        load.command(Command::literal("unsay").executes(move |_, ctx, _| {
+            let id = AbiUuid::from_u128;
+            raw::players::clear_entity_hidden(ctx, id(VIEWER), id(HIDDEN))?;
+            Ok(1)
+        }))?;
         Ok(Self)
     }
 }
 
 extern "C" fn vanish() -> *const soulshale_plugin::abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Vanish>>()
+}
+
+/// Loads and enables [`Vanish`].
+fn enable_vanish(server: &mut Server) -> soulshale_plugin_host::PluginHost {
+    let host = server.global.plugin.plugins.clone();
+    let manifest = "id = \"vanish\"\nname = \"vanish\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"vanish\"\n";
+    host.load_linked(manifest, vanish)
+        .expect("the plugin loads");
+    let on = host.enable_linked("vanish", &mut lent::LentWorlds::new(server));
+    assert_eq!(on, soulshale_plugin_host::Switched::On { pack: false });
+    // The SDK's hook logs panics in the plugin's name: this test's own would not be seen.
+    drop(std::panic::take_hook());
+    host
+}
+
+/// Runs a command of [`Vanish`].
+fn native(server: &mut Server, command: &str) {
+    server.run_console_command(command);
+    steps(server, 2);
 }
 
 /// A player stays hidden while any plugin hides it: neither a native plugin nor another one (the
@@ -364,19 +392,8 @@ fn a_player_stays_hidden_while_any_plugin_hides_it() {
     let _hidden = server.join_unread("Vanished", HIDDEN, None, 2);
     server.step_until_held(WorldId(0), HIDDEN);
     step_until_seen(&mut server, &client, HIDDEN);
-    let host = server.global.plugin.plugins.clone();
-    let manifest = "id = \"vanish\"\nname = \"vanish\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"vanish\"\n";
-    host.load_linked(manifest, vanish)
-        .expect("the plugin loads");
-    let on = host.enable_linked("vanish", &mut lent::LentWorlds::new(&mut server));
-    assert_eq!(on, soulshale_plugin_host::Switched::On { pack: false });
-    // The SDK's hook logs panics in the plugin's name: this test's own would not be seen.
-    drop(std::panic::take_hook());
+    let host = enable_vanish(&mut server);
     steps(&mut server, 1);
-    let native = |server: &mut Server, command: &str| {
-        server.run_console_command(command);
-        steps(server, 2);
-    };
     let services = server.services();
     // Whether the viewer sees the player, and what the server's own caller learns of the others.
     let sees = || {
@@ -474,7 +491,10 @@ fn a_dead_player_is_removed_once() {
     server.run_console_command("kill Player3");
     steps(&mut server, 25);
     let got = clients.each_ref().map(|(_, client)| removed(client));
-    assert_eq!(got, [vec![first, second], vec![near, second], vec![near, first]]);
+    assert_eq!(
+        got,
+        [vec![first, second], vec![near, second], vec![near, first]]
+    );
 
     server.run_console_command("tp Player1 40.5 -60 0.5");
     steps(&mut server, 2);
@@ -485,6 +505,81 @@ fn a_dead_player_is_removed_once() {
     steps(&mut server, 5);
     assert_eq!(server.global.roster.players.count(), 1);
     assert_eq!(removed(&clients[0].1), [0; 0]);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A plugin's hide outlasts another plugin's change of the default, whichever came first, and
+/// taking it back shows nobody who is hidden by default. What the plugin that changes the default
+/// said itself goes, as in Bukkit.
+#[test]
+fn a_hide_outlasts_another_plugins_change_of_the_default() {
+    if !own_process::is_own(
+        module_path!(),
+        "a_hide_outlasts_another_plugins_change_of_the_default",
+    ) {
+        return;
+    }
+    let (dir, mut server) = start("hidden-default", "");
+    let client = Arc::new(Client::default());
+    let _viewer = server.join_unread("Viewer", VIEWER, Some(Arc::clone(&client) as _), 2);
+    server.step_until_held(WorldId(0), VIEWER);
+    let _hidden = server.join_unread("Vanished", HIDDEN, None, 2);
+    server.step_until_held(WorldId(0), HIDDEN);
+    step_until_seen(&mut server, &client, HIDDEN);
+    let _host = enable_vanish(&mut server);
+    steps(&mut server, 1);
+    let services = server.services();
+    let sees = || {
+        let (viewer, entity) = (AbiUuid::from_u128(VIEWER), AbiUuid::from_u128(HIDDEN));
+        PlayersGlobal::can_see(&services, &Caller::server(), viewer, entity).unwrap()
+    };
+
+    // Hidden before the default goes off, then while it is off: when the default is on again, the
+    // client gets nothing of the player.
+    for hide_first in [true, false] {
+        if hide_first {
+            native(&mut server, "vanish");
+        }
+        by_default(&mut server, false);
+        if !hide_first {
+            native(&mut server, "vanish");
+        }
+        steps(&mut server, 1);
+        client.about(HIDDEN);
+        by_default(&mut server, true);
+        steps(&mut server, 2);
+        assert!(!sees(), "{hide_first}");
+        assert_eq!(client.about(HIDDEN), [0; 0], "{hide_first}");
+        native(&mut server, "unsay");
+        assert!(sees(), "{hide_first}");
+        assert!(client.about(HIDDEN).contains(&AddEntity::ID));
+    }
+
+    // The other way round: the plugin ends its hide, the player stays hidden by default. A show
+    // still shows it, until it is taken back or the default changes.
+    native(&mut server, "vanish");
+    by_default(&mut server, false);
+    client.about(HIDDEN);
+    native(&mut server, "unsay");
+    assert!(!sees());
+    assert_eq!(client.about(HIDDEN), [0; 0]);
+    native(&mut server, "appear");
+    assert!(sees());
+    client.about(HIDDEN);
+    native(&mut server, "unsay");
+    assert!(!sees());
+    let gone = client.about(HIDDEN);
+    assert_eq!(gone[..2], [RemoveEntities::ID, PlayerInfoRemove::ID]);
+    native(&mut server, "appear");
+    by_default(&mut server, true);
+    by_default(&mut server, false);
+    assert!(!sees());
+
+    // Who changes the default forgets its own hide with it.
+    hide(&mut server, HIDDEN, true);
+    by_default(&mut server, true);
+    assert!(sees());
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

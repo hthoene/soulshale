@@ -476,7 +476,8 @@ release you support (`soulshale-plugin` pinned to its release tag) and say which
 An optional newer function can be called anyway; an older server answers it `UNSUPPORTED`, so
 handle that answer. A project that also builds for WASM takes both dependency lines from
 `soulshale-wasm versions --server <tag>` instead: the SDK of the release tag itself can be newer
-than the release's WASM layer, and the `.wasm` would not load.
+than the release's WASM layer, and the `.wasm` would not load (`the WebAssembly layer this plugin is
+built for (soulshale-wasm-guest) lacks the plugin interface <name>`).
 
 **Documentation in the plugin's repository.** README with what it does, install steps, commands
 with their permissions, every config key, the Soulshale versions it needs, its events and

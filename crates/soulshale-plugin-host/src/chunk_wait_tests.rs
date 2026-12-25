@@ -1,0 +1,221 @@
+//! Structure events of a chunk job for a serialized plugin whose lock's holder waits for that
+//! chunk: the holder runs them nested; what cannot run there gives the step up.
+
+#![allow(clippy::expect_used, reason = "a test: a failed step fails it")]
+
+use std::ffi::c_void;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc;
+
+use soulshale_abi::events::{SubscribeSpec, event};
+use soulshale_abi::worldgen::StructureTransformer;
+use soulshale_abi::{self as abi, BlockPos, EventHeader, Status, size_of, status};
+use soulshale_handover::{Lend, Refused, Slot, Wait, as_job, end_leases, owner_wait, refused};
+
+use crate::api::events::EventsHost as _;
+use crate::api::worldgen::WorldgenHost as _;
+use crate::api::{StructureDecision, StructureHook, StructurePart};
+use crate::interop::tests::{on, running, serialized};
+use crate::{Plugin, PluginHost};
+
+/// What the handler does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Handler {
+    /// Leaves the structure out.
+    Cancels,
+    /// Adds a transformer.
+    Transforms,
+    /// Cannot run nested in the plugin's own call (the state of an SDK plugin).
+    InUse,
+}
+
+struct Listener {
+    host: PluginHost,
+    plugin: Arc<Plugin>,
+    handler: Handler,
+    /// Whether the plugin is in a call.
+    busy: AtomicBool,
+    /// The events the handler decided about.
+    asked: AtomicU32,
+}
+
+extern "C" fn structure(user: *mut c_void, _: abi::Ctx, header: *mut EventHeader) -> Status {
+    // SAFETY: the listener of the test, and the record of the running event.
+    let (this, header) = unsafe { (&*user.cast::<Listener>(), &mut *header) };
+    if this.handler == Handler::InUse && this.busy.load(Ordering::SeqCst) {
+        return status::WRONG_PHASE;
+    }
+    assert!(soulshale_handover::generating());
+    this.asked.fetch_add(1, Ordering::SeqCst);
+    if this.handler == Handler::Transforms {
+        let spec = StructureTransformer {
+            size: size_of::<StructureTransformer>(),
+            user: std::ptr::null_mut(),
+            drop: None,
+            block: None,
+            entity: None,
+        };
+        assert!(on(&this.host, &this.plugin).transform(&spec).is_ok());
+    } else {
+        header.cancelled = 1;
+    }
+    status::OK
+}
+
+fn listener(handler: Handler) -> Arc<Listener> {
+    let host = running();
+    let plugin = serialized(&host, "towns");
+    let this = Arc::new(Listener {
+        host,
+        plugin,
+        handler,
+        busy: AtomicBool::new(false),
+        asked: AtomicU32::new(0),
+    });
+    let spec = SubscribeSpec {
+        size: size_of::<SubscribeSpec>(),
+        kind: event::STRUCTURE_GENERATE,
+        priority: 0,
+        flags: 0,
+        run: structure,
+        drop: None,
+        user: Arc::as_ptr(&this).cast_mut().cast(),
+    };
+    assert!(on(&this.host, &this.plugin).subscribe(&spec).is_ok());
+    this
+}
+
+/// A [`StructureDecision`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Made {
+    Place,
+    Skip,
+    Transform,
+    GiveUp,
+}
+
+fn place(hook: &StructureHook) -> Made {
+    let pos = BlockPos { x: 0, y: 0, z: 0 };
+    let decision = hook.placing(&StructurePart {
+        structure: "minecraft:village_plains",
+        chunk: [0, 0],
+        bounds: (pos, pos),
+    });
+    match decision {
+        StructureDecision::Place => Made::Place,
+        StructureDecision::Skip => Made::Skip,
+        StructureDecision::Transform(_) => Made::Transform,
+        StructureDecision::GiveUp => Made::GiveUp,
+    }
+}
+
+impl Listener {
+    /// Runs `waits` in a call of the plugin.
+    fn call(&self, waits: impl FnOnce()) {
+        let ran = self.plugin.call("a handler", || {
+            self.busy.store(true, Ordering::SeqCst);
+            waits();
+            self.busy.store(false, Ordering::SeqCst);
+            status::OK
+        });
+        assert_eq!(ran, status::OK);
+    }
+
+    /// The decision of the chunk job, whose event a call of the plugin held up.
+    fn check(&self, decision: Made) {
+        let nests = self.handler != Handler::InUse;
+        assert_eq!(self.asked.load(Ordering::SeqCst), u32::from(nests));
+        match self.handler {
+            Handler::Cancels => assert_eq!(decision, Made::Skip),
+            Handler::Transforms => assert_eq!(decision, Made::Transform),
+            Handler::InUse => {
+                assert_eq!(decision, Made::GiveUp);
+                // The step runs again after the call: then the plugin decides.
+                let again = as_job(1, || place(&self.host.structure_hook(0)));
+                assert_eq!(again, Made::Skip);
+            }
+        }
+    }
+}
+
+const HANDLERS: [Handler; 3] = [Handler::Cancels, Handler::Transforms, Handler::InUse];
+
+/// The plugin's call loads the chunk itself; a worker or its own thread runs the job.
+#[test]
+fn a_structure_event_reaches_the_plugin_that_waits_for_its_chunk() {
+    for handler in HANDLERS {
+        for own_thread in [false, true] {
+            let this = listener(handler);
+            let hook = this.host.structure_hook(0);
+            let job = || as_job(1, || place(&hook));
+            let mut decision = None;
+            this.call(|| {
+                if own_thread {
+                    refused();
+                    decision = Some(job());
+                } else {
+                    let (send, done) = mpsc::channel();
+                    std::thread::scope(|scope| {
+                        scope.spawn(move || send.send(job()));
+                        let made = owner_wait(Wait::ChunkLoad, || done.try_recv().ok());
+                        decision = Some(made);
+                    });
+                }
+                assert_eq!(refused(), handler == Handler::InUse);
+            });
+            this.check(decision.expect("the job ended"));
+        }
+    }
+}
+
+/// What the world of the next test is lent as.
+struct Loading;
+
+impl Lend for Loading {
+    type World<'a> = u32;
+}
+
+/// The plugin's call waits for a world whose thread waits for the chunk: a plugin that cannot be
+/// asked meanwhile gets no world instead of waiting for ever.
+#[test]
+fn a_structure_event_reaches_the_plugin_that_waits_for_the_loading_world() {
+    for handler in HANDLERS {
+        let this = listener(handler);
+        let hook = this.host.structure_hook(0);
+        let world = Slot::<Loading>::new("loading");
+        let (send, done) = mpsc::channel();
+        let (loads, loading) = mpsc::channel();
+        let (end, ended) = mpsc::channel();
+        let decision = std::thread::scope(|scope| {
+            let world = &world;
+            let owner = scope.spawn(move || {
+                let owned = world.own();
+                loads.send(()).expect("the call waits for it");
+                let decision = owner_wait(Wait::ChunkLoad, || done.try_recv().ok());
+                if decision == Made::GiveUp {
+                    // The load tries the step again as long as the call goes on.
+                    owner_wait(Wait::ChunkLoad, || ended.try_recv().ok());
+                    return decision;
+                }
+                drop(owned);
+                while !world.pending() {
+                    std::thread::yield_now();
+                }
+                world.serve(&mut 0, true);
+                decision
+            });
+            loading.recv().expect("the world loads");
+            this.call(|| {
+                scope.spawn(move || send.send(as_job(1, || place(&hook))));
+                let got = world.call(true, |_, _| ());
+                end_leases();
+                let refused = (handler == Handler::InUse).then_some(Refused::Cycle);
+                assert_eq!(got.err(), refused);
+            });
+            let _ = end.send(());
+            owner.join().expect("the world goes on")
+        });
+        this.check(decision);
+    }
+}

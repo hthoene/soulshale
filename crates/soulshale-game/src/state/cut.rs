@@ -188,6 +188,18 @@ impl<T: CutTracked, const N: usize> CutTracked for [T; N] {
     }
 }
 
+/// A copy of the data of an entity which its tick changes in place of the original and then
+/// writes back to the same entity. Unlike a clone it counts as unchanged if the original does, so
+/// only a change of the copy marks the entity. Anywhere else (a new entity, another one) the copy
+/// is not written yet: use `clone` there.
+pub fn lent_copy<T: Clone + CutTracked>(original: &T) -> T {
+    let mut copy = original.clone();
+    if !original.cut_dirty() {
+        copy.cut_clean();
+    }
+    copy
+}
+
 /// A stack outside a [`Tracked`] field: always counts as changed.
 impl CutTracked for crate::item::ItemStack {
     #[inline]

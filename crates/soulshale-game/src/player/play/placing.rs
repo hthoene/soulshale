@@ -271,7 +271,12 @@ impl Digging {
             crate::block::trial_spawner::set_entity_id(level, pos, entity, &extra);
         }
         level.block_entity_changed(pos);
-        level.game_event_at(player, crate::game_events::events().block_change, pos);
+        ctx.lend_level(|level| {
+            if let Some(level) = level.level_mut() {
+                let change = crate::game_events::events().block_change;
+                level.game_event_at(player, change, pos);
+            }
+        });
         if !ctx.actor.creative() {
             item_use::use_up(ctx, hand, 1);
         }

@@ -270,11 +270,8 @@ impl ServerWorld {
                 .paired_at_entry(&self.level.entities, adopted.iter().map(|(id, _)| id));
             let (entities, seen) = self.level.entities.tracking_parts();
             // The players that left since the viewers were collected.
-            self.viewers.retain(|v| {
-                entities
-                    .player(v.entity)
-                    .is_none_or(|p| !left_level(p))
-            });
+            self.viewers
+                .retain(|v| entities.player(v.entity).is_none_or(|p| !left_level(p)));
             let input = TrackerInput {
                 entities: entities.store,
                 viewers: &self.viewers,

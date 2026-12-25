@@ -36,6 +36,22 @@ pub(super) fn command_limits(config: &Config) -> soulshale_command::limits::Limi
     }
 }
 
+/// The name and colours of the server's own messages (`chat.design`).
+fn look(design: &soulshale_config::ChatDesignRules) -> soulshale_protocol::text::style::Look {
+    use soulshale_protocol::text::Color;
+    use soulshale_protocol::text::style::{self, Look};
+    // The configuration takes only what `Color::parse` knows.
+    let color = |c: &soulshale_config::ChatColor, or| Color::parse(c.as_str()).unwrap_or(or);
+    Look {
+        name: design.name.trim().to_owned(),
+        accent: color(&design.accent, style::ACCENT),
+        marks: color(&design.marks, style::MARKS),
+        text: color(&design.text, style::TEXT),
+        values: color(&design.values, style::VALUE),
+        errors: color(&design.errors, style::ERROR),
+    }
+}
+
 /// The chat settings: secure chat is enforced when `enforce-secure-profile` is on, the server
 /// runs in online mode and Mojang's keys could be fetched (`enforceSecureProfile`).
 pub(super) fn chat_settings(
@@ -63,6 +79,7 @@ pub(super) fn chat_settings(
         book_resolution_for_everyone: config.server.commands.book_resolution_for_everyone,
         joined_parse_error: config.server.commands.joined_parse_error,
         max_data_bytes: usize::try_from(config.server.commands.max_data_bytes).unwrap_or(0),
+        look: look(&config.server.chat_design),
     }
 }
 

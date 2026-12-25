@@ -266,7 +266,7 @@ fn discard_hit(t: &mut MissileTick<'_, '_>) {
 /// `AbstractHurtingProjectile.tick`.
 fn fireball_tick(t: &mut MissileTick<'_, '_>) {
     let me = t.id;
-    let Some(mut d) = t.ents.missile(me).cloned() else {
+    let Some(mut d) = t.ents.missile(me).map(crate::state::cut::lent_copy) else {
         return;
     };
     let Some(e) = t.ents.store.get(me) else {
@@ -296,7 +296,7 @@ fn fireball_tick(t: &mut MissileTick<'_, '_>) {
     place(t.ents, me, new_pos, v, rotate_towards_movement);
     check_left_owner(t.ents, me, &mut d);
     if let Some(slot) = t.ents.missile_mut(me) {
-        *slot = d.clone();
+        *slot = crate::state::cut::lent_copy(&d);
     }
     crate::mob::missile::shoot_after_move(t);
     crate::mob::missile::update_fluids(t);
@@ -578,7 +578,7 @@ fn bullet_tick(t: &mut MissileTick<'_, '_>) {
         discard(t);
         return;
     }
-    let Some(mut d) = t.ents.missile(me).cloned() else {
+    let Some(mut d) = t.ents.missile(me).map(crate::state::cut::lent_copy) else {
         return;
     };
     let Some(e) = t.ents.store.get(me) else {
@@ -616,7 +616,7 @@ fn bullet_tick(t: &mut MissileTick<'_, '_>) {
     let hit = hit_on_move(t.level, t.ents, me, &d, pos, v);
     let new_pos = pos + v;
     if let Some(slot) = t.ents.missile_mut(me) {
-        *slot = d.clone();
+        *slot = crate::state::cut::lent_copy(&d);
     }
     if let Some(mut e) = t.ents.store.get_mut(me) {
         e.set_pos(new_pos);
@@ -786,7 +786,7 @@ fn land(t: &mut MissileTick<'_, '_>, hit: Hit) {
 /// `EvokerFangs.tick`.
 fn fangs_tick(t: &mut MissileTick<'_, '_>) {
     let me = t.id;
-    let Some(mut d) = t.ents.missile(me).cloned() else {
+    let Some(mut d) = t.ents.missile(me).map(crate::state::cut::lent_copy) else {
         return;
     };
     d.ints[0] -= 1;
@@ -875,7 +875,7 @@ fn fangs_bite(t: &mut MissileTick<'_, '_>, d: &MissileData) {
 /// `ThrowableProjectile.tick` of a thrown potion.
 fn potion_tick(t: &mut MissileTick<'_, '_>) {
     let me = t.id;
-    let Some(mut d) = t.ents.missile(me).cloned() else {
+    let Some(mut d) = t.ents.missile(me).map(crate::state::cut::lent_copy) else {
         return;
     };
     let Some(e) = t.ents.store.get(me) else {
@@ -891,7 +891,7 @@ fn potion_tick(t: &mut MissileTick<'_, '_>) {
     place(t.ents, me, new_pos, v, update_rotation);
     check_left_owner(t.ents, me, &mut d);
     if let Some(slot) = t.ents.missile_mut(me) {
-        *slot = d.clone();
+        *slot = crate::state::cut::lent_copy(&d);
     }
     crate::mob::missile::shoot_after_move(t);
     crate::mob::missile::update_fluids(t);

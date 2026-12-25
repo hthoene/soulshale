@@ -16,6 +16,7 @@ use soulshale_data::entity::EntityTypeId;
 use soulshale_data::names;
 use soulshale_world::entity::{EntityFlags, EntityId, NetworkIds, NewEntity, Rotation};
 
+use crate::contact_inside::Movement;
 use crate::item::ItemStack;
 use crate::mob::{MobContext, is_water, physics};
 use crate::output::Effect;
@@ -424,6 +425,7 @@ pub fn tick_boat(
         return;
     }
     crate::mob::tame::tick_boat_leash(level, ents, env, id);
+    let mut moved = None;
     if controlled {
         // The rider's client moves the boat.
         if let Some(mut e) = ents.store.get_mut(id) {
@@ -441,7 +443,7 @@ pub fn tick_boat(
         }
         float_boat(level, ents, cx, id);
         let v = ents.store.get(id).map_or(Vec3::ZERO, |e| e.velocity());
-        move_boat(level, ents, env, cx, id, v);
+        moved = move_boat(level, ents, env, cx, id, v);
     }
     if dirty && let Some(mut e) = ents.store.get_mut(id) {
         e.mark_data_dirty();
@@ -476,10 +478,7 @@ pub fn tick_boat(
         let Some(e) = ents.store.get(id) else {
             break;
         };
-        let way = [crate::survival::inside::Movement::plain(
-            e.old_pos(),
-            e.pos(),
-        )];
+        let way = [way_of(moved, e.old_pos(), e.pos())];
         let dims = e.dims();
         crate::block::plate::for_each_inside(level, dims, &way, |pos| {
             cx.actions
@@ -522,7 +521,7 @@ pub fn tick_boat(
     // `applyEffectsFromBlocks()` twice (the second time along the whole way of the tick
     // again): the bubble columns, then `tickBubbleColumn`.
     for _ in 0..2 {
-        bubble_columns(level, ents, env, id);
+        bubble_columns(level, ents, env, id, moved);
     }
     tick_bubble_column(ents, env, id);
     paddle_sounds(level, ents, env, id);
@@ -624,14 +623,17 @@ fn paddle_sounds(level: &Level, ents: &mut Entities, env: &mut Env<'_>, id: Enti
 
 /// `BubbleColumnBlock.entityInside` (precise only) of the columns on the boat's way this tick:
 /// `AbstractBoat.onAboveBubbleColumn` at the top of a column, `onInsideBubbleColumn` below.
-fn bubble_columns(level: &Level, ents: &mut Entities, env: &mut Env<'_>, id: EntityId) {
+fn bubble_columns(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut Env<'_>,
+    id: EntityId,
+    moved: Option<Movement>,
+) {
     let Some(e) = ents.store.get(id) else {
         return;
     };
-    let way = [crate::survival::inside::Movement::plain(
-        e.old_pos(),
-        e.pos(),
-    )];
+    let way = [way_of(moved, e.old_pos(), e.pos())];
     let view = level.view();
     let walker = crate::survival::inside::Walker {
         blocks: &view,
@@ -975,7 +977,14 @@ fn float_boat(level: &Level, ents: &mut Entities, cx: &mut MobContext, id: Entit
     }
 }
 
-/// `move(MoverType.SELF, delta)` of a boat with `checkFallDamage`.
+/// The boat's way this tick: its own move, walked axis by axis, if nothing else moved it.
+fn way_of(moved: Option<Movement>, old_pos: Vec3, pos: Vec3) -> Movement {
+    moved
+        .filter(|m| m.from == old_pos && m.to == pos)
+        .unwrap_or_else(|| Movement::plain(old_pos, pos))
+}
+
+/// `move(MoverType.SELF, delta)` of a boat with `checkFallDamage`; the movement it records.
 fn move_boat(
     level: &Level,
     ents: &mut Entities,
@@ -983,10 +992,8 @@ fn move_boat(
     cx: &mut MobContext,
     id: EntityId,
     delta: Vec3,
-) {
-    let Some(e) = ents.store.get(id) else {
-        return;
-    };
+) -> Option<Movement> {
+    let e = ents.store.get(id)?;
     let aabb = e.aabb();
     let on_ground = e.flags().contains(EntityFlags::ON_GROUND);
     let pos = e.pos();
@@ -1090,6 +1097,11 @@ fn move_boat(
         );
     }
     crate::mob::steps::boat_steps(level, ents, env, id, (new_pos, movement, landed));
+    Some(Movement {
+        from: pos,
+        to: new_pos,
+        original: Some(delta),
+    })
 }
 
 /// The fall part of the boat's first `applyEffectsFromBlocks()`: the height moved this tick

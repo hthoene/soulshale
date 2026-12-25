@@ -10,11 +10,10 @@ use soulshale_command::Parsed;
 use soulshale_command::error::CommandError;
 use soulshale_command_exec::syntax::{CommandId, ScheduleOp};
 use soulshale_config::schedule::{self, Action, NewTask, Schedule, Task, When};
-use soulshale_protocol::text::style;
-use soulshale_protocol::text::{ClickEvent, Component, NamedColor};
+use soulshale_protocol::text::{Component, style};
 
-use super::admin_cmd::{on_server, page, reply};
-use super::soulshale_cmd::{arg, err, name, t, value};
+use super::admin_cmd::{on_server, page, reply, reply_all};
+use super::soulshale_cmd::{arg, err, hinted, t, value};
 use super::source::CommandSource;
 use crate::operator::schedule::{self as scheduler, clock};
 use crate::server::Server;
@@ -44,9 +43,7 @@ pub(super) fn run(
         ScheduleOp::List => {
             let page = page(parsed);
             on_server(frame, source, move |server, source| {
-                for line in list(server, page) {
-                    reply(source, line);
-                }
+                reply_all(source, list(server, page));
             })
         }
         ScheduleOp::AddRestart
@@ -54,9 +51,7 @@ pub(super) fn run(
         | ScheduleOp::AddAnnounce
         | ScheduleOp::AddCommand => add(op, parsed, source, frame),
         ScheduleOp::Remove => on_server(frame, source, move |server, source| {
-            for line in remove(server, &task) {
-                reply(source, line);
-            }
+            reply_all(source, remove(server, &task));
         }),
         ScheduleOp::Run => on_server(frame, source, move |server, source| {
             let schedule = Arc::clone(&server.config().schedule);
@@ -76,9 +71,7 @@ pub(super) fn run(
         ScheduleOp::Pause | ScheduleOp::Resume => {
             let pausing = op == ScheduleOp::Pause;
             on_server(frame, source, move |server, source| {
-                for line in pause(server, &task, pausing) {
-                    reply(source, line);
-                }
+                reply_all(source, pause(server, &task, pausing));
             })
         }
     }
@@ -104,17 +97,22 @@ pub(crate) fn when_examples(quoted: bool) -> Vec<String> {
 }
 
 fn unknown(task: &str) -> Component {
-    style::error(t(
-        "schedule.unknown",
-        "There is no scheduled task %s",
-        vec![name(task)],
-    ))
-    .append(Component::text(" "))
-    .append(style::run(
-        style::colored("[list]", style::COMMAND),
-        CMD,
-        Component::text("Show the scheduled tasks"),
-    ))
+    hinted(
+        t(
+            "schedule.unknown",
+            "There is no scheduled task %s.",
+            vec![arg(style::faulty(task))],
+        ),
+        t(
+            "schedule.unknown.hint",
+            "%s shows them.",
+            vec![arg(style::run(
+                Component::text(CMD),
+                CMD,
+                Component::text("Click to show the scheduled tasks"),
+            ))],
+        ),
+    )
 }
 
 /// The commands the restart and backup tasks stand for.
@@ -134,7 +132,7 @@ fn not_blocked(source: &CommandSource, command: &str) -> Result<(), CommandError
         "%s",
         vec![soulshale_command::Arg::Component(Box::new(t(
             "schedule.blocked",
-            "%s is blocked on this server (commands.blocked)",
+            "%s is blocked on this server by commands.blocked.",
             vec![value(command)],
         )))],
     ))
@@ -147,7 +145,7 @@ fn parse_when(text: &str) -> Result<When, CommandError> {
             "%s",
             vec![soulshale_command::Arg::Component(Box::new(t(
                 "schedule.when.invalid",
-                "Invalid time: %s",
+                "This is no time for a task: %s",
                 vec![value(e)],
             )))],
         )
@@ -167,7 +165,7 @@ fn add(
     if !schedule::valid_name(&task) {
         return Err(err(
             "schedule.name.invalid",
-            "A task name has 1 to 32 letters, digits, - or _",
+            "A task name has 1 to 32 letters, digits, - or _.",
         ));
     }
     parse_when(&when)?;
@@ -188,8 +186,8 @@ fn add(
                 source,
                 style::error(t(
                     "schedule.exists",
-                    "A task %s exists already",
-                    vec![name(&task)],
+                    "A task %s exists already.",
+                    vec![arg(style::faulty(&task))],
                 )),
             );
             return;
@@ -206,16 +204,14 @@ fn add(
         let mut lines = written(edited);
         if lines.is_empty() {
             log::info!("{} scheduled the task {task}", source.text_name());
-            lines.push(style::success(t(
+            lines.push(style::text(t(
                 "schedule.added",
-                "Scheduled %s",
-                vec![name(&task)],
+                "Scheduled %s.",
+                vec![value(&task)],
             )));
             lines.extend(next_line(server, &task));
         }
-        for line in lines {
-            reply(source, line);
-        }
+        reply_all(source, lines);
     })
 }
 
@@ -227,14 +223,14 @@ fn written(
         Err(lines) => lines,
         Ok(Some(Err(e))) => vec![style::error(t(
             "schedule.reload_failed",
-            "Written, but reloading the configuration failed: %s",
+            "The task is written, but the configuration was not reloaded: %s",
             vec![value(e)],
         ))],
         Ok(_) => Vec::new(),
     }
 }
 
-/// `Next run: Sun 04:00 (in 4h 20m)` of the task `name`.
+/// `Next run: Sun 04:00, in 4h 20m` of the task `name`.
 fn next_line(server: &Server, task: &str) -> Option<Component> {
     let schedule = Arc::clone(&server.config().schedule);
     let (views, tz) = server
@@ -254,13 +250,13 @@ fn next_text(next: Option<Timestamp>, tz: &jiff::tz::TimeZone, now: Timestamp) -
     match next {
         Some(at) => style::hover(
             style::value(format!(
-                "{} ({})",
+                "{}, {}",
                 clock::short_text(at, tz, now),
                 t_in(at, now)
             )),
             Component::text(clock::full_text(at, tz)),
         ),
-        None => style::colored("never", NamedColor::Red),
+        None => style::measured("never", true),
     }
 }
 
@@ -273,15 +269,14 @@ fn list(server: &Server, page_no: usize) -> Vec<Component> {
     let schedule = Arc::clone(&server.config().schedule);
     if schedule.tasks.is_empty() {
         return vec![
-            style::text(t("schedule.empty", "No tasks are scheduled", vec![])),
-            style::text(t(
-                "schedule.empty.hint",
-                "Add one: %s",
-                vec![arg(style::usage(
+            style::text(t("schedule.empty", "No tasks are scheduled.", vec![])),
+            style::field(
+                t("schedule.empty.hint", "Add one", vec![]),
+                style::usage(
                     &format!("{CMD} add"),
                     "<name> restart|backup|announce|command <when>",
-                ))],
-            )),
+                ),
+            ),
         ];
     }
     let (views, tz) = server
@@ -292,7 +287,7 @@ fn list(server: &Server, page_no: usize) -> Vec<Component> {
     let now = Timestamp::now();
     let (entries, page_no, pages) = style::page(&views, page_no, PER_PAGE);
     let mut lines = vec![
-        style::header_page(
+        style::title_page(
             t("schedule.title", "Scheduled tasks", vec![]),
             page_no,
             pages,
@@ -300,7 +295,7 @@ fn list(server: &Server, page_no: usize) -> Vec<Component> {
         style::field(
             t("schedule.zone", "Time zone", vec![]),
             style::value(format!(
-                "{} (now {})",
+                "{}, now {}",
                 clock::zone_name(&tz),
                 clock::short_text(now, &tz, now)
             )),
@@ -316,24 +311,23 @@ fn list(server: &Server, page_no: usize) -> Vec<Component> {
         let Some(task) = schedule.task(&view.name) else {
             continue;
         };
-        lines.push(style::item(task_line(task)));
-        let state = if task.paused {
-            style::colored("paused", NamedColor::Gold)
+        lines.push(task_line(task));
+        let mut state = if task.paused {
+            vec![style::value("paused")]
         } else if countdown.as_deref() == Some(task.name.as_str()) {
-            style::colored("restart countdown running", NamedColor::Gold)
+            vec![style::value("restart countdown running")]
         } else if view.skip {
-            style::colored("next run skipped", NamedColor::Gold)
-                .append(Component::text(", then "))
-                .append(next_text(view.next, &tz, now))
+            vec![
+                style::value("next run skipped"),
+                Component::empty()
+                    .append(style::colored("then ", style::TEXT))
+                    .append(next_text(view.next, &tz, now)),
+            ]
         } else {
-            next_text(view.next, &tz, now)
+            vec![next_text(view.next, &tz, now)]
         };
-        lines.push(
-            Component::text("   ")
-                .append(state)
-                .append(Component::text(" "))
-                .append(buttons(task)),
-        );
+        state.extend(clicks(task));
+        lines.push(style::joined(state));
     }
     lines.extend(style::pager(&format!("{CMD} list"), page_no, pages));
     lines
@@ -363,41 +357,35 @@ fn task_line(task: &Task) -> Component {
     if task.wake {
         details.push_str("\nWakes a sleeping server");
     }
-    style::hover(style::name(task.name.clone()), Component::text(details))
-        .append(style::colored(" · ", style::DECOR))
-        .append(style::colored(task.action.kind(), style::TEXT))
-        .append(style::colored(" · ", style::DECOR))
-        .append(style::value(task.when_text.clone()))
+    style::hover(
+        style::joined([
+            style::value(task.name.clone()),
+            style::text(Component::text(task.action.kind())),
+            style::value(task.when_text.clone()),
+        ]),
+        Component::text(details),
+    )
 }
 
-fn buttons(task: &Task) -> Component {
-    let command = |action: &str| format!("{CMD} {action} {}", task.name);
-    let suggest = |label: &str, action: &str, what: &str| {
-        style::button(
-            Component::text(label),
-            Component::text(what),
-            ClickEvent::SuggestCommand(command(action)),
+/// What can be done with a task; each click fills in its command.
+fn clicks(task: &Task) -> [Component; 4] {
+    let click = |action: &str, what: &str| {
+        style::fill(
+            Component::text(action),
+            &format!("{CMD} {action} {}", task.name),
+            Component::text(format!("{what}\nClick to put it into the chat field")),
         )
     };
-    let run_button = |label: &str, action: &str, what: &str| {
-        style::button(
-            Component::text(label),
-            Component::text(what),
-            ClickEvent::RunCommand(command(action)),
-        )
-    };
-    let pause = if task.paused {
-        run_button("resume", "resume", "Run it again at its times")
-    } else {
-        run_button("pause", "pause", "Stop running it until resumed")
-    };
-    suggest("run", "run", "Run it now (click to fill in)")
-        .append(Component::text(" "))
-        .append(run_button("skip", "skip", "Skip its next run (again: not)"))
-        .append(Component::text(" "))
-        .append(pause)
-        .append(Component::text(" "))
-        .append(suggest("remove", "remove", "Remove it (click to fill in)"))
+    [
+        click("run", "Runs it now"),
+        click("skip", "Skips its next run, or no longer skips it"),
+        if task.paused {
+            click("resume", "Runs it again at its times")
+        } else {
+            click("pause", "Does not run it until resumed")
+        },
+        click("remove", "Removes it"),
+    ]
 }
 
 /// `schedule remove <task>`.
@@ -411,15 +399,15 @@ fn remove(server: &mut Server, task: &str) -> Vec<Component> {
     let mut lines = written(edited);
     if lines.is_empty() {
         log::info!("Removed the scheduled task {task}");
-        lines.push(style::success(t(
+        lines.push(style::text(t(
             "schedule.removed",
-            "Removed the task %s",
-            vec![name(task)],
+            "Removed the task %s.",
+            vec![value(task)],
         )));
         if cancelled {
             lines.push(style::text(t(
                 "schedule.countdown_cancelled",
-                "Its restart countdown was cancelled",
+                "Its restart countdown was cancelled.",
                 vec![],
             )));
         }
@@ -436,14 +424,14 @@ fn pause(server: &mut Server, task: &str, paused: bool) -> Vec<Component> {
         return vec![style::text(if paused {
             t(
                 "schedule.paused.already",
-                "%s is paused already",
-                vec![name(task)],
+                "%s is paused already.",
+                vec![value(task)],
             )
         } else {
             t(
                 "schedule.resumed.already",
-                "%s is not paused",
-                vec![name(task)],
+                "%s is not paused.",
+                vec![value(task)],
             )
         })];
     }
@@ -458,23 +446,23 @@ fn pause(server: &mut Server, task: &str, paused: bool) -> Vec<Component> {
             if paused { "Paused" } else { "Resumed" }
         );
         if paused {
-            lines.push(style::success(t(
+            lines.push(style::text(t(
                 "schedule.paused",
-                "Paused %s; it does not run until resumed",
-                vec![name(task)],
+                "Paused %s, it does not run until resumed.",
+                vec![value(task)],
             )));
         } else {
-            lines.push(style::success(t(
+            lines.push(style::text(t(
                 "schedule.resumed",
-                "Resumed %s",
-                vec![name(task)],
+                "Resumed %s.",
+                vec![value(task)],
             )));
             lines.extend(next_line(server, task));
         }
         if cancelled {
             lines.push(style::text(t(
                 "schedule.countdown_cancelled",
-                "Its restart countdown was cancelled",
+                "Its restart countdown was cancelled.",
                 vec![],
             )));
         }
@@ -489,12 +477,12 @@ fn run_now(server: &mut Server, task: &str) -> Component {
         return unknown(task);
     };
     match scheduler::run(server, &schedule, found, None) {
-        Ok(()) => style::success(match found.action {
+        Ok(()) => style::text(match found.action {
             Action::Restart { .. } => t(
                 "schedule.ran.restart",
-                "Started the restart countdown of %s (%s)",
+                "Started the restart countdown of %s: %s",
                 vec![
-                    name(task),
+                    value(task),
                     value(crate::operator::restart::duration_text(u64::from(
                         schedule.countdown_of(found).first().copied().unwrap_or(0),
                     ))),
@@ -502,15 +490,22 @@ fn run_now(server: &mut Server, task: &str) -> Component {
             ),
             Action::Backup => t(
                 "schedule.ran.backup",
-                "Started the backup of %s; /soulshale backup status shows it",
-                vec![name(task)],
+                "Started the backup of %s, %s shows it.",
+                vec![
+                    value(task),
+                    arg(style::run(
+                        Component::text("/soulshale backup status"),
+                        "/soulshale backup status",
+                        Component::text("Click to show it"),
+                    )),
+                ],
             ),
-            _ => t("schedule.ran", "Ran %s", vec![name(task)]),
+            _ => t("schedule.ran", "Ran %s.", vec![value(task)]),
         }),
         Err(e) => style::error(t(
             "schedule.run_failed",
             "%s did not run: %s",
-            vec![name(task), value(e)],
+            vec![value(task), value(e)],
         )),
     }
 }
@@ -523,10 +518,10 @@ fn skip(server: &mut Server, task: &str) -> Component {
     }
     if scheduler::cancel_countdown(server, task) {
         log::info!("Skipped the running restart of the scheduled task {task}");
-        return style::success(t(
+        return style::text(t(
             "schedule.skipped.countdown",
-            "Cancelled the running restart countdown of %s",
-            vec![name(task)],
+            "Cancelled the running restart countdown of %s.",
+            vec![value(task)],
         ));
     }
     let schedule = Arc::clone(&server.config().schedule);
@@ -537,16 +532,16 @@ fn skip(server: &mut Server, task: &str) -> Component {
     {
         Some(true) => {
             log::info!("The next run of the scheduled task {task} is skipped");
-            style::success(t(
+            style::text(t(
                 "schedule.skipped",
-                "The next run of %s is skipped",
-                vec![name(task)],
+                "The next run of %s is skipped.",
+                vec![value(task)],
             ))
         }
-        Some(false) => style::success(t(
+        Some(false) => style::text(t(
             "schedule.unskipped",
-            "The next run of %s is no longer skipped",
-            vec![name(task)],
+            "The next run of %s is no longer skipped.",
+            vec![value(task)],
         )),
         None => unknown(task),
     }

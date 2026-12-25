@@ -313,6 +313,62 @@ impl RuleValue for String {
     }
 }
 
+/// A colour of the chat (`chat.design`): a name of the game or `#rrggbb`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatColor(String);
+
+impl ChatColor {
+    /// The game's names of its colours.
+    const NAMES: [&'static str; 16] = [
+        "black",
+        "dark_blue",
+        "dark_green",
+        "dark_aqua",
+        "dark_red",
+        "dark_purple",
+        "gold",
+        "gray",
+        "dark_gray",
+        "blue",
+        "green",
+        "aqua",
+        "red",
+        "light_purple",
+        "yellow",
+        "white",
+    ];
+
+    /// A colour as it is written; a default of the catalogue.
+    pub(crate) fn of(text: &str) -> ChatColor {
+        ChatColor(text.to_owned())
+    }
+
+    /// The name, or `#rrggbb`.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl RuleValue for ChatColor {
+    const SHAPE: ValueShape = ValueShape::of(ValueType::Text);
+    fn from_toml(value: &toml::Value) -> Result<Self, String> {
+        let hex = |s: &str| {
+            s.strip_prefix('#')
+                .is_some_and(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        };
+        match value.as_str().map(|s| s.trim().to_ascii_lowercase()) {
+            Some(s) if Self::NAMES.contains(&s.as_str()) || hex(&s) => Ok(ChatColor(s)),
+            _ => Err(format!(
+                "expected a colour name of the game or \"#rrggbb\", found {}",
+                other(value)
+            )),
+        }
+    }
+    fn to_toml(&self) -> toml::Value {
+        toml::Value::String(self.0.clone())
+    }
+}
+
 /// A value that is either Vanilla's (written `"vanilla"`) or a custom one. Keeps Vanilla's
 /// numbers out of config files and out of the catalogue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]

@@ -51,6 +51,11 @@ pub(crate) fn needs_help(helper: &Arc<Doorbell>) -> bool {
     }
 }
 
+/// Whether chunk jobs may wait for this thread: it runs one, or requests wait for its worlds.
+pub(crate) fn holds_up_jobs() -> bool {
+    local(|l| l.job.get()).unwrap_or(0) != 0 || requested()
+}
+
 /// Whether requests wait for worlds this thread holds or owns.
 fn requested() -> bool {
     local(|l| {

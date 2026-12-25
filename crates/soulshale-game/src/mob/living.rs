@@ -749,7 +749,7 @@ fn jump_in_liquid(t: &mut Tick<'_, '_>) {
         0.3
     };
     let v = t.velocity();
-    t.set_velocity(Vec3::new(v.x, v.y + dy, v.z));
+    t.set_velocity(v + Vec3::new(0.0, dy, 0.0));
 }
 
 /// `jumpFromGround`.

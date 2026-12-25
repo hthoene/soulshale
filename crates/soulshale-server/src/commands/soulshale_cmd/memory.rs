@@ -39,12 +39,12 @@ pub(super) fn memory_impl(
     let mut hover = vec![format!("Peak: {}", bytes_or_unknown(process.peak))];
     if let Some(huge) = huge_pages.filter(|&h| h > 0) {
         hover.push(format!(
-            "In transparent huge pages: {}\n(performance.memory.huge-pages)",
+            "In transparent huge pages: {}\nSetting: performance.memory.huge-pages",
             diagnostics::bytes(huge)
         ));
     }
     let mut lines = vec![
-        style::header(t("memory", "Soulshale memory", vec![])),
+        style::title(t("memory", "Memory", vec![])),
         lines_hover(
             style::text(t(
                 "memory.process",
@@ -143,11 +143,11 @@ pub(super) fn memory_impl(
         _ => process.rss.map(|rss| rss.saturating_sub(known)),
     };
     lines.push(lines_hover(
-        style::item(field(
+        field(
             "memory.other",
             "Other",
             style::value(bytes_or_unknown(other)),
-        )),
+        ),
         &other_hover(facts, worlds, outside.is_none()),
     ));
     lines
@@ -200,7 +200,7 @@ fn net_hover(net: soulshale_net::NetMemory) -> Vec<String> {
 
 /// A part of the memory as a line with its hover lines.
 fn part(key: &str, label: &str, bytes: u64, hover: &[String]) -> Component {
-    let line = style::item(field(key, label, style::value(diagnostics::bytes(bytes))));
+    let line = field(key, label, style::value(diagnostics::bytes(bytes)));
     if hover.is_empty() {
         line
     } else {

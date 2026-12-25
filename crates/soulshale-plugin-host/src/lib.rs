@@ -1327,6 +1327,8 @@ fn canonical(path: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
+mod chunk_wait_tests;
+#[cfg(test)]
 mod permissions_tests;
 #[cfg(test)]
 mod refusal_tests;
