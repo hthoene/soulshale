@@ -558,19 +558,7 @@ impl Server {
         if pause_seconds > 0 && self.global.ticking.tick_rate().pause_allowed() {
             let threshold = pause_seconds * 20;
             if self.empty_ticks >= threshold {
-                // Not `empty_ticks == threshold`: a plugin may lower the threshold below the ticks
-                // the server is empty already, or allow the pause again later.
-                if !self.global.plugin.paused.load(Ordering::Relaxed) {
-                    log::info!("Server empty for {pause_seconds} seconds, pausing");
-                    // Vanilla's `autoSave`: the held ticks take the save round, so the server
-                    // thread does not wait for the disk.
-                    self.ticks_until_autosave = self.autosave_interval();
-                    self.save_everything(false, false, None);
-                }
-                self.global
-                    .plugin
-                    .paused
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                self.begin_pause(pause_seconds);
                 self.sleep_when_paused(threshold);
                 // The console stays responsive while paused, like Vanilla.
                 return self.held_tick(started, true);
