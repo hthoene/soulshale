@@ -166,7 +166,11 @@ impl CommandFrame for Frame {
     ) -> Option<Component> {
         let host = &self.global.plugin.plugins;
         let kick = |view: Option<&mut dyn soulshale_plugin_host::api::World>| {
-            crate::plugins::player_kick(host, (u32::from(world.0), view), player, reason, cause)
+            let at = (
+                u32::from(world.0),
+                soulshale_plugin_host::EventWorlds::Own(view),
+            );
+            crate::plugins::player_kick(host, at, player, reason, cause)
         };
         let Some(level) = level else {
             return kick(None);

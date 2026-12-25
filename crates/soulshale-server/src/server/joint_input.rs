@@ -5,7 +5,9 @@
 
 use std::sync::Arc;
 
+use soulshale_abi::events::kick_cause;
 use soulshale_plugin_host::EventWorlds;
+use soulshale_protocol::text::Component;
 
 use super::LentWorlds;
 use crate::chat::JointRequest;
@@ -21,6 +23,9 @@ impl LentWorlds<'_> {
             match input {
                 JointInput::Join { uuid, name, back } => self.joint_join(index, uuid, &name, back),
                 JointInput::Requests(uuid) => self.joint_requests(uuid),
+                JointInput::Idle(uuid) => {
+                    self.joint_kick(uuid, crate::players::idling(), kick_cause::IDLING);
+                }
                 JointInput::Leave(uuid, how) => self.joint_leave(uuid, how),
             }
         }
@@ -122,17 +127,32 @@ impl LentWorlds<'_> {
                 }
             };
             // The spam kicks; a plugin may keep the player.
-            let world = self
-                .world_holding(uuid)
-                .map_or(world, |i| u32::try_from(i).unwrap_or_default());
-            if let Some(reason) = kicked.and_then(|r| {
-                let cause = soulshale_abi::events::kick_cause::SPAM;
-                crate::plugins::player_kick(&plugins, (world, None), uuid, r, cause)
-            }) {
-                self.joint_leave(uuid, Leave::Kick(Box::new(reason)));
+            if let Some(reason) = kicked
+                && self.joint_kick(uuid, reason, kick_cause::SPAM)
+            {
                 return;
             }
         }
+    }
+
+    /// Kicks the player `uuid` unless a plugin keeps it: its kick event with every world lent,
+    /// then [`Self::joint_leave`]. Whether it left.
+    fn joint_kick(&mut self, uuid: u128, reason: Component, cause: u32) -> bool {
+        let plugins = self.global.plugin.plugins.clone();
+        let Some(index) = self.world_holding(uuid) else {
+            return true;
+        };
+        let world = u32::try_from(index).unwrap_or_default();
+        let worlds = EventWorlds::All {
+            worlds: self,
+            world,
+        };
+        let kicked = crate::plugins::player_kick(&plugins, (world, worlds), uuid, reason, cause);
+        let Some(reason) = kicked else {
+            return false;
+        };
+        self.joint_leave(uuid, Leave::Kick(Box::new(reason)));
+        true
     }
 
     /// Runs `f` on the world the player `uuid` is in now.

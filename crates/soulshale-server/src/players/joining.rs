@@ -434,7 +434,6 @@ impl WorldPlayers {
             frame,
             rules,
             global,
-            world,
             ctx,
             protection,
             dimension_name,
@@ -644,14 +643,7 @@ impl WorldPlayers {
             .session
             .packets(id, player, &level.entities, global);
         t.swings.extend(hands.into_iter().map(|h| (id, h)));
-        let handled = idle_timeout(
-            global,
-            t.world,
-            player,
-            actor.uuid,
-            handled,
-            self.in_joint(),
-        );
+        let handled = self.idle_timeout(global, player, actor.uuid, handled);
         match handled {
             Handled::Ok => {}
             Handled::Disconnected => self.leaving.push((id, None)),
@@ -915,46 +907,41 @@ pub(super) fn with_packet_player(
     *players = level.entities.lend_players();
 }
 
-/// `player-idle-timeout` (`ServerGamePacketListenerImpl.tick`; not while the end credits
-/// show): a player idle for too long is kicked. `joint`: in the joint input phase.
-#[inline]
-fn idle_timeout(
-    global: &Global,
-    world: crate::world::WorldId,
-    player: &PlayerData,
-    uuid: u128,
-    handled: Handled,
-    joint: bool,
-) -> Handled {
-    let idle_minutes = u64::try_from(global.roster.access.idle_timeout()).unwrap_or(0);
-    match handled {
-        Handled::Ok
-            if idle_minutes > 0
-                && !player.survival.portal.won_game
-                && player.connection.last_action.elapsed()
-                    > std::time::Duration::from_secs(idle_minutes.saturating_mul(60)) =>
+/// The reason of a kick for being idle.
+pub(crate) fn idling() -> soulshale_protocol::text::Component {
+    soulshale_protocol::text::Component::translatable("multiplayer.disconnect.idling", vec![])
+}
+
+impl WorldPlayers {
+    /// `player-idle-timeout` (`ServerGamePacketListenerImpl.tick`; not while the end credits
+    /// show): a player idle for too long is kicked. Where a plugin listens, its event runs in
+    /// the server's part of the joint input phase, with every world lent.
+    #[inline]
+    fn idle_timeout(
+        &mut self,
+        global: &Global,
+        player: &PlayerData,
+        uuid: u128,
+        handled: Handled,
+    ) -> Handled {
+        let idle_minutes = u64::try_from(global.roster.access.idle_timeout()).unwrap_or(0);
+        if !matches!(handled, Handled::Ok)
+            || idle_minutes == 0
+            || player.survival.portal.won_game
+            || player.connection.last_action.elapsed()
+                <= std::time::Duration::from_secs(idle_minutes.saturating_mul(60))
         {
-            // Its event runs in the joint input phase of the next tick.
-            if !joint && (global.plugin.plugins).wants(soulshale_abi::events::event::PLAYER_KICK) {
-                crate::world::wait_for_joint_input(global);
-                return Handled::Ok;
-            }
-            let reason = soulshale_protocol::text::Component::translatable(
-                "multiplayer.disconnect.idling",
-                vec![],
-            );
-            match crate::plugins::player_kick(
-                &global.plugin.plugins,
-                (u32::from(world.0), None),
-                uuid,
-                reason,
-                soulshale_abi::events::kick_cause::IDLING,
-            ) {
-                Some(reason) => Handled::Kick(Box::new(reason)),
-                None => Handled::Ok,
-            }
+            return handled;
         }
-        other => other,
+        if !(global.plugin.plugins).wants(soulshale_abi::events::event::PLAYER_KICK) {
+            return Handled::Kick(Box::new(idling()));
+        }
+        if self.in_joint() {
+            self.queue_joint(super::joint::JointInput::Idle(uuid));
+        } else {
+            crate::world::wait_for_joint_input(global);
+        }
+        Handled::Ok
     }
 }
 
@@ -993,7 +980,6 @@ struct PacketTick<'a> {
     frame: &'a crate::frame::Frame,
     rules: &'a WorldRules,
     global: &'a Global,
-    world: crate::world::WorldId,
     ctx: MoveContext<'a>,
     protection: SpawnProtection,
     dimension_name: &'a str,

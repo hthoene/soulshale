@@ -506,6 +506,9 @@ The complete list follows.
   entities or read the inventory in `PlayerKickEvent` got an error. Handlers of game events
   (`GenericGameEvent`) can now also read the player who puts on armour, uses a spawn egg on water or
   a spawner, or scrapes or waxes a double copper chest.
+- **Plugins can use the world when the server kicks a player for being idle, flying or spamming.** A
+  Java plugin that looked for entities near the player in `PlayerKickEvent` got an
+  `IllegalStateException`. Now it works as on Paper, also for native plugins (`PLAYER_KICK`).
 - **Java plugins that change server settings no longer kick players.** With `enforce-whitelist = true`,
   `Server.setWhitelist(true)`, `setWhitelistEnforced`, `reloadWhitelist`, taking a player off the
   whitelist and the ban lists only change the setting or the list, as on Paper; the commands kick as
