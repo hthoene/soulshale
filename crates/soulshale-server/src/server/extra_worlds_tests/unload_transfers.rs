@@ -46,7 +46,7 @@ fn diamonds(server: &mut Server, gone: u32) -> [usize; 2] {
 
 /// The diamonds a server started from the files as they are now finds: what a kill leaves.
 pub(super) fn after_a_kill(dir: &Path, toml: &str) -> [usize; 2] {
-    let (_, found) = after_a_kill_with(dir, toml, |_| ());
+    let ((), found) = after_a_kill_with(dir, toml, |_| ());
     found
 }
 
