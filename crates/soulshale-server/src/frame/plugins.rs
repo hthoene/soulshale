@@ -18,6 +18,7 @@ use soulshale_storage::saved_data::SavedDataStore;
 use soulshale_world::entity::EntityId;
 
 use super::Frame;
+use crate::dimensions::Closing;
 use crate::mobs::WorldMobs;
 use crate::players::PlayerWalk;
 use crate::server::Server;
@@ -106,13 +107,26 @@ impl PluginFrame for Frame {
     }
 
     fn unload_world(&self, world: WorldId, save: bool) -> bool {
-        let generation = self.global.world.dimensions.generation(world);
-        self.on_server(move |server| {
-            if server.global().world.dimensions.generation(world) != generation {
-                return;
+        let dims = &self.global.world.dimensions;
+        let generation = dims.generation(world);
+        let how = if save {
+            Closing::Save
+        } else {
+            Closing::Discard
+        };
+        // From here on whoever opens it, also in this callback, gets it opened again.
+        if !dims.begin_closing(world, how) {
+            return true;
+        }
+        let queued = self.on_server(move |server| {
+            if server.global().world.dimensions.generation(world) == generation {
+                server.unload_closing(world);
             }
-            server.unload_world_later(world, save);
-        })
+        });
+        if !queued {
+            dims.end_closing(world);
+        }
+        queued
     }
 
     fn open_world(
@@ -130,7 +144,7 @@ impl PluginFrame for Frame {
             Error::invalid(e.to_string())
         };
         if let Some(world) = global.world.dimensions.world(&key) {
-            if global.world.dimensions.is_closing(world) {
+            if global.world.dimensions.closing(world).is_some() {
                 self.on_server(move |server| server.open_requested(&spec, create, &key));
             }
             return Ok(u32::from(world.0));

@@ -333,6 +333,14 @@ impl WorldGen {
             .map(|s| s.kind.as_str())
     }
 
+    /// The key of the dimension, if there is exactly one.
+    pub(crate) fn only_dimension(&self) -> Option<&str> {
+        match &*self.stems {
+            [only] => Some(&only.id),
+            _ => None,
+        }
+    }
+
     /// The saved dimension `from` under the key `to` (an extra world whose files another
     /// server wrote under Vanilla's key).
     pub(crate) fn renamed(mut self, from: &str, to: &str) -> Self {

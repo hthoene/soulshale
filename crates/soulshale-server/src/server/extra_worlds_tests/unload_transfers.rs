@@ -157,7 +157,7 @@ fn a_kill_around_an_unload_with_a_save_leaves_a_moved_item_once() {
             assert!(worlds.capture_group() && writer.publish_now(), "{case}");
             drop(worlds);
             if while_closing {
-                server.unload_world_later(id, true);
+                server.unload_later(id, true);
                 assert!(writer.barrier(), "{case}");
             }
             move_diamond(&mut server, gone, by_command, into_gone);
@@ -166,7 +166,7 @@ fn a_kill_around_an_unload_with_a_save_leaves_a_moved_item_once() {
                 let before = if into_gone { [1, 0] } else { [0, 1] };
                 assert_eq!(after_a_kill(&dir, &toml), before, "{case}");
             }
-            server.unload_world_later(id, true);
+            server.unload_later(id, true);
             server.step_until_unloaded(id);
             assert_eq!(after_a_kill(&dir, &toml), want, "{case}");
         }

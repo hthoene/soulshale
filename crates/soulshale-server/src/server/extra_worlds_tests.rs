@@ -110,6 +110,19 @@ impl Server {
         );
     }
 
+    /// A plugin's `unload` of the world `id`.
+    fn unload_later(&mut self, id: WorldId, save: bool) {
+        use crate::dimensions::Closing;
+        let how = if save {
+            Closing::Save
+        } else {
+            Closing::Discard
+        };
+        if self.global.world.dimensions.begin_closing(id, how) {
+            self.unload_closing(id);
+        }
+    }
+
     fn step_until_unloaded(&mut self, id: WorldId) {
         let deadline = Instant::now() + WAIT;
         while self.global.world.dimensions.is_loaded(id) {
@@ -1209,6 +1222,8 @@ mod world_init;
 
 #[path = "extra_worlds_tests/remote_menus.rs"]
 mod remote_menus;
+#[path = "extra_worlds_tests/reopened_worlds.rs"]
+mod reopened_worlds;
 
 #[path = "extra_worlds_tests/shoot_bow.rs"]
 mod shoot_bow;

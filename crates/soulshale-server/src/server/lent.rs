@@ -253,12 +253,11 @@ impl<'a> LentWorlds<'a> {
             }
         }
         if let Some(id) = self.global.world.dimensions.world(&key)
-            && self.global.world.dimensions.is_closing(id)
             && let Some(handle) = self.handle(u32::from(id.0))
+            && let Some(how) = self.global.world.dimensions.end_closing(id)
         {
-            // Its changes are still written before it unloads: it opens again from its files.
-            self.global.world.dimensions.set_closing(id, false);
-            if let Err(e) = self.unload_checked(handle, true) {
+            // It still unloads as it was asked to, then it opens again from its files.
+            if let Err(e) = self.unload_checked(handle, how.saves()) {
                 self.server.unload_failed(id, &e);
             }
         }

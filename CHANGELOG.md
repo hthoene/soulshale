@@ -68,6 +68,11 @@ version shows its section.
 - **Converting a world no longer freezes the server.** With `storage.convert-world = true`, a Paper or
   Vanilla world that a plugin loads while the server runs is converted in the background. Before, all
   worlds stood still until it was done.
+- **A world that a plugin unloads and creates again at once stays loaded.** Before, `create` right
+  after `unload` said that all is well, and then the world was gone. Now it closes and opens again.
+- **A copied world opens under its new name with its own dimension.** When a plugin copies the folder
+  of an extra world and loads the copy, it gets the environment and the generator of the original.
+  Before, it could open as a normal overworld.
 - When you change the generator of an extra world, `/soulshale config` and
   `/soulshale reload config` say that it applies when the world is loaded the next time. Before,
   they asked for a restart or answered "Nothing changed".
