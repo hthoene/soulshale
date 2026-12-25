@@ -252,6 +252,7 @@ The complete list follows.
   `EntityRemoveFromWorldEvent` for it, once per change as on Paper, and native plugins the same event
   (`REMOVE_FROM_WORLD`). It never came for such players before. What a plugin changes of the player in
   it, such as food or items, goes along to the new world.
+- **Plugins get no event for a game rule that already has the value** `/gamerule` sets, as on Paper.
 - **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
   (with the Open Bukkit Layer of this version). When a plugin removed a hologram, an armour stand or
   another entity shortly after the last player had left, nothing happened, and it stood there again
