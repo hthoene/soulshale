@@ -14547,6 +14547,42 @@ struct SoulData {
      * Also in `load`.
      */
     SoulStatus (*block_state_facts)(SoulPluginId plugin, SoulBlockStateFacts *facts);
+    /**
+     * Since 1.11. A chunk record of an older data version (as in `region/` files) in this
+     * server's format, for chunk data a plugin already has, such as its own backups or
+     * schematics; not a way to convert worlds, which the server does itself. The version is
+     * the record's `DataVersion`. `dimension` is the name of the dimension the chunk is of
+     * (`minecraft:overworld`), `generator` the kind of its generator from
+     * `chunk_generator`: some fixes depend on them. `nbt` and the result are binary NBT
+     * (an uncompressed compound with an empty name); the result can be several times as
+     * large as `nbt` (35 MiB from 4 MiB). A chunk of the server's own version is checked
+     * like any other and comes back as it was. Data in, data out: nothing enters a world.
+     *
+     * OK means that every fix the server knows was applied, not that it knows everything
+     * in the chunk: unknown blocks, entities and fields, e.g. of mods, come back unchanged,
+     * although the server refuses to load a world with such a chunk. Not in the result:
+     * structures that worlds from before 1.13 keep in `data/`, and entities from 1.17 and
+     * points of interest from 1.14 on, which are records of their own. The shapes of panes,
+     * fences, wires, stairs and double chests from before 1.13 depend on their neighbours;
+     * the result lists their places in `UpgradeData`.
+     *
+     * `status::UNSUPPORTED`: an unknown generator, or a `DataVersion` that is missing,
+     * below 1139 (Minecraft 1.12) or above the server's. `status::INVALID_ARGUMENT`: no
+     * NBT, no chunk position (`xPos`, `zPos`), no valid dimension name, or a chunk that
+     * does not have the form of its version; the message says where and why.
+     * `status::LIMIT`: more than `upgrade_chunk_limits::MAX_NBT` bytes, more than 64 MiB
+     * in memory (estimated as Vanilla does), or nested deeper than 512 levels; also for the
+     * result's depth, and when the copies some fixes leave behind take more than 8 MiB or
+     * what old ticks, sections and carving masks become more than 32 MiB.
+     * `status::ERROR`: the system starts no thread for a deeply nested chunk now; try
+     * again later. Keep the original on every error.
+     *
+     * The caller waits until it is done: up to about 10 seconds and 350 MiB of memory for the
+     * worst chunks within the limits, longer on a slow or busy machine, and several calls at
+     * once add up. Call it in a background task only, one at a time unless the chunks are
+     * known to be small. Any thread; also in `load`.
+     */
+    SoulStatus (*upgrade_chunk)(SoulPluginId plugin, SoulStr dimension, uint32_t generator, SoulBytes nbt, const SoulByteSink *out);
 };
 
 /**
@@ -19335,6 +19371,18 @@ struct SoulInterop {
  * Limits of `upgrade_nbt`. Since 1.9.
  */
 #define SOUL_UPGRADE_LIMITS_MAX_NBT 2097152u
+
+/**
+ * The generator of the dimension a chunk of `upgrade_chunk` is of. Since 1.11.
+ */
+#define SOUL_CHUNK_GENERATOR_NOISE 0u
+#define SOUL_CHUNK_GENERATOR_FLAT 1u
+#define SOUL_CHUNK_GENERATOR_DEBUG 2u
+
+/**
+ * Limits of `upgrade_chunk`. Since 1.11.
+ */
+#define SOUL_UPGRADE_CHUNK_LIMITS_MAX_NBT 4194304u
 
 /**
  * Flags of `EntityTypeInfo`. Since 1.3.

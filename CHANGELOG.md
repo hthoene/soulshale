@@ -29,6 +29,9 @@ version shows its section.
 - **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
   plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
   afterwards. It was only written once it unloaded.
+- **A damaged chunk of 1.13 to 1.17 can no longer use up all memory when it is upgraded.** A few
+  kilobytes of broken block data asked for gigabytes. Such a chunk is refused now, with its reason
+  in the log.
 - **Deleting only the `region/` folder gives fresh terrain everywhere, as in Vanilla.** Before,
   chunks with stored animals or items stayed gaps. Now they are generated and keep their animals
   and items. The same holds for single chunks that were deleted, for example with a map editor, and
@@ -100,6 +103,9 @@ version shows its section.
   fall back afterwards. Health now also reads as just set while the click is handled.
 - **Plugins that look at the world at the start or end of a tick or after `/reload` no longer freeze
   a server with the `vanilla` profile.**
+- **Plugins can upgrade whole chunks they saved with an older Minecraft version**, back to 1.12, such
+  as their own backups or old schematics with numeric blocks: `upgrade_chunk` (`soulshale.data`
+  1.11). More in [Chunks of older versions](docs/plugins-worlds.md#chunks-of-older-versions).
 - **Plugins that change the same event no longer undo each other's changes.** A plugin now reads what
   the plugins before it set: the drops of blocks, mobs and players, loot, chat, commands, sign lines,
   kick, join, leave, login and death messages, and more. Before, it read the first value. When one
