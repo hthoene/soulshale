@@ -942,6 +942,12 @@ impl ChunkGenerator for PluginGenerator {
         true
     }
 
+    /// Trees, structures and geodes of the built-in parts reach over chunk borders.
+    fn chunks_stand_alone(&self) -> bool {
+        let reaching = gen_step::DECORATIONS | gen_step::STRUCTURES;
+        self.inner.chunks_stand_alone() && self.built_in_steps() & reaching == 0
+    }
+
     fn spawn_origin(&self) -> Option<BlockPos> {
         self.inner
             .spawn()

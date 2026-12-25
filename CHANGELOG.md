@@ -257,6 +257,10 @@ version shows its section.
   and chests connect also across chunk borders, water and sand start to move, redstone reacts. More
   in [Updates for blocks that are already there](docs/plugins-worlds.md#updates-for-blocks-that-are-already-there).
   WebAssembly plugins get this with a later version of their layer.
+- **Worlds of plugin generators can take less space:** a generator can say that none of its chunks
+  reaches into another (`slots::Generator::standalone_chunks`, plugin ABI `soulshale.slots` 1.17).
+  The unfinished chunks around the visited area are then no longer saved. More in
+  [Chunk generators](docs/plugins-providers.md#chunk-generators).
 - **Plugins can ask whether chunks are safely on disk**, with their blocks and entities, so that they
   survive a crash (`WorldMut::chunks_on_disk`, plugin ABI `soulshale.chunks` 1.10). A plugin that
   moves buildings knows then when it can delete its own copy. More in

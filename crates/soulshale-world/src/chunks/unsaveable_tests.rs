@@ -32,7 +32,7 @@ fn stored_world() -> (Chunks, Arc<MemoryStore>) {
 }
 
 /// Whether the store has the chunk, entity and POI record of `pos`.
-fn records(store: &MemoryStore, pos: ChunkPos) -> [bool; 3] {
+pub(super) fn records(store: &MemoryStore, pos: ChunkPos) -> [bool; 3] {
     let (target, results) = CompletionTarget::channel();
     let world = DimensionId::default();
     let keys = [
