@@ -211,6 +211,9 @@ load.on_plugin_event("shop:sold", |me, _ctx, e| me.count(&e.get::<String>("item"
 Only events that `shop` really published arrive. Your own call does not come back to you as an event:
 its answer already says what happened. `publish` answers `true` when a plugin cancelled the event.
 
+Publish named fields, as `data!` does, if Java plugins should read your event easily. Plain text or bytes
+(`ctx.publish_raw`) reach them only as raw bytes.
+
 ## What you can send
 
 `data!` builds a request or an answer: `null`, `true` and `false`, whole numbers (64 bits), numbers
