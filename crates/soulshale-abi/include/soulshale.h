@@ -8497,7 +8497,10 @@ struct SoulPregenEvent {
 };
 
 /**
- * `SERVER_LIST_PING`. Since 1.30.
+ * `SERVER_LIST_PING`. Since 1.30. Clients read at most 32,767 characters (UTF-16
+ * units) of the whole answer as JSON: when it gets longer, the longest replaced texts
+ * are dropped until it fits (the message of the day, icon and version go back to the
+ * server's own, the players shown to none), with one warning in the log.
  */
 struct SoulServerListPingEvent {
     /**
@@ -15693,7 +15696,10 @@ struct SoulServer {
      */
     SoulStatus (*stats)(SoulPluginId plugin, SoulServerStats *out);
     /**
-     * Replaces the server list's message of the day.
+     * Replaces the server list's message of the day. `status::INVALID_ARGUMENT`, and the
+     * old one stays, when it is too long: clients read at most 32,767 characters (UTF-16
+     * units) of the whole answer as JSON, of which the server icon as Base64 and 2,048 for
+     * the version and the players are taken off.
      */
     SoulStatus (*set_motd)(SoulPluginId plugin, SoulText motd);
     /**

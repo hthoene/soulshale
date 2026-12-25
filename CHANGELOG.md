@@ -125,6 +125,9 @@ version shows its section.
   Java plugins also get `AsyncStructureSpawnEvent` and `AsyncStructureGenerateEvent` for chunks they
   load themselves now, and can read the world there.
   More in [Structures in your own chunk loads](docs/plugins-events.md#structures-in-your-own-chunk-loads).
+- **The server no longer hangs while it makes new worlds if a plugin looks at the world in
+  `StructureGenerate`.** At the first start, the Nether and the End are prepared at the same time. If
+  a `serialized` plugin read one of them just when it was done, the start could stop there forever.
 - **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
   (with the next Open Bukkit Layer release). When a plugin removed a hologram, an armour stand or
   another entity shortly after the last player had left, nothing happened, and it stood there again
@@ -620,6 +623,10 @@ version shows its section.
   `neighborChanged` of a level, which WorldEdit calls for example, failed with an error. Now redstone,
   pistons and rails react as on Paper (needs the next Open Bukkit Layer). Native plugins have the same
   as `blocks.update_neighbors` and `blocks.neighbor_changed` (`soulshale.blocks` 1.19).
+- **A plugin can no longer make the server list answer longer than players' clients can read**
+  (32,767 characters, the icon included). `server::set_motd` refuses such a text and the old one
+  stays. When a `ServerListPing` handler sets one, the text is left out, with one warning in the log.
+  Before, a huge text went out with every ping, to anyone and without a login.
 
 ### Bedrock
 
@@ -668,6 +675,11 @@ version shows its section.
 
 ### Fixes
 
+- **Backups hold every extra world with a folder of its own, also when it was not loaded since the
+  start.** Before, a world such as `hub/` beside the default world was missing without a message until
+  a plugin or `[extra-worlds]` loaded it. The first backup after the update can therefore be larger. The
+  console names folders with a world that stay out, such as the original of an upgraded world.
+  [Which worlds are in a backup](docs/worlds.md#backups).
 - **The server stops when a backup has only just started.** Before, it could wait for that backup
   forever and had to be killed. Everything was saved by then; only the backup is missing, and the
   console says so.

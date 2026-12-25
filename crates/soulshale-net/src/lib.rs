@@ -60,7 +60,7 @@ pub use outbound::{Outbound, TickGate};
 pub use player::{ClientDetails, Injector, Joined, Latency, LoginCheck};
 pub use resource_packs::{CLIENT_VERSION_CHANNEL, FILE as RESOURCE_PACKS_FILE, ResourcePacks};
 pub use soulshale_protocol::{Inbound, SharedPacket};
-pub use status::{StatusCache, StatusInfo};
+pub use status::{MAX_STATUS, StatusCache, StatusInfo, status_fits};
 
 use soulshale_protocol::text::{Component, NamedColor, style};
 use soulshale_protocol::types::{GameProfile, Uuid};

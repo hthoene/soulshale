@@ -88,8 +88,8 @@ impl PluginFrame for Frame {
         self.global.edge.motd.json()
     }
 
-    fn set_motd(&self, motd: Component) {
-        self.global.edge.motd.set(motd);
+    fn set_motd(&self, motd: Component) -> bool {
+        self.global.edge.motd.set(motd)
     }
 
     fn utc_offset(&self, unix_ms: i64) -> Option<i32> {
@@ -155,9 +155,8 @@ impl PluginFrame for Frame {
             .dimensions
             .reserve(&key)
             .map_err(|e| refused(&e))?;
-        crate::worlds::adopt_old_plugin_world(dir, &dir.join(level_name), &key)
-            .map_err(|e| refused(&e))?;
-        let mut folder = crate::worlds::world_folder(dir, level_name, &spec.name, &key)
+        let dims = &global.world.dimensions;
+        let mut folder = crate::worlds::settled_folder(dims, dir, level_name, &spec.name, &key)
             .map_err(|e| refused(&e))?;
         let saved = crate::worlds::saved_world(&folder.path, &key, spec.environment)
             .map_err(|e| refused(&e))?;

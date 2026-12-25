@@ -242,7 +242,8 @@ impl<'a> LentWorlds<'a> {
         }
         if !create {
             let dir = &self.server.dir;
-            let saved = crate::worlds::world_folder(
+            let saved = crate::worlds::settled_folder(
+                &self.global.world.dimensions,
                 dir,
                 &self.server.config.properties.level_name,
                 &spec.name,
