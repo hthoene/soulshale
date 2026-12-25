@@ -211,6 +211,16 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "the stop's watch thread owns no world",
     ),
     (
+        "crates/soulshale-server/src/server/extra_worlds_tests/asked_kicks.rs",
+        "second.join().unwrap()",
+        "a test's client that has ended (`is_finished`)",
+    ),
+    (
+        "crates/soulshale-server/src/server/extra_worlds_tests/asked_kicks.rs",
+        "first.join().unwrap()",
+        "a test's client that has ended (`is_finished`)",
+    ),
+    (
         "crates/soulshale-server/src/server/extra_worlds_tests/held_stops.rs",
         "ended.recv_timeout(WAIT)",
         "test code (`#[cfg(test)]`)",
