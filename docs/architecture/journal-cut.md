@@ -38,8 +38,10 @@ Completeness is enforced by these types, not by the access path. This is why
 (positions only change through `EntityMut::set_pos`, spawn and despawn, and the columns cannot
 be written from outside the crate) or reaches an item field through `Tracked`. Every new
 `Tracked` (`new`, `Default`, `Clone`) starts marked, so replacing kind data whole or taking a
-field out marks it. The one way past the bits is to exchange two written wrappers with
-`mem::swap`. No code does that, and the shadow check finds it
+field out marks it. An entity's tick that works on a copy of its data and writes it back takes
+the copy with `cut::lent_copy`, which keeps the original's marks; otherwise every resting item or
+trident would be marked in each tick. The one way past the bits is to move a written wrapper to
+another entity (`mem::swap`, a lent copy). No code does that, and the shadow check finds it
 (`swapped_wrappers_are_found_by_the_shadow_check`).
 
 The marks belong to the record that holds the entity now: the root vehicle's chunk. A root
