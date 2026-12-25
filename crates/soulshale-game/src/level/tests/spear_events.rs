@@ -50,9 +50,10 @@ fn scene(guard: &Arc<Guard>) -> (Level, EntityId) {
     let lunge = serde_json::json!({"slots": ["hand"], "effects": {"minecraft:post_piercing_attack": [
         {"effect": {"type": "minecraft:apply_impulse", "coordinate_scale": [1.0, 0.0, 1.0],
             "direction": [0.0, 0.0, 1.0], "magnitude": 0.5}}]}});
-    let lunge = crate::enchant::Enchantment::parse("minecraft:lunge", &lunge, &|_| None);
+    let lunge =
+        soulshale_gamedata::enchant::Enchantment::parse("minecraft:lunge", &lunge, &|_| None);
     level.set_game_data(Some(Arc::new(soulshale_gamedata::GameData {
-        enchants: crate::enchant::Enchantments::new(vec![lunge]),
+        enchants: soulshale_gamedata::enchant::Enchantments::new(vec![lunge]),
         ..Default::default()
     })));
     let at = Vec3::new(4.5, -60.0, 0.5);
