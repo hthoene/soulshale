@@ -267,6 +267,18 @@ version shows its section.
 - World generators can plan a tree on blocks that are in no world yet (`Feature::plan`) also with the
   Rust SDK 2.0.0. Before, the server refused the call. The Rust SDK 2.0.1 also works with older servers.
 
+### Performance
+
+- **Huge mob crowds in one place cost far less.** Goats, frogs, axolotls, villagers and other such
+  mobs no longer look through the whole crowd for a player every tick; this changes nothing in the
+  game and helps every profile.
+- **The middle of a huge crowd ticks in turns** (profiles `balanced` and `performance`,
+  `crowd-interval` under `[performance.mobs]`): when somebody summons 1,000 goats in one place,
+  those inside the crowd get a full tick only every 4 ticks. Mobs at the edge (about four per
+  block), near a player, or that are hurt, fed, leashed, ridden or have a target tick normally, and
+  so do villagers. Once the crowd breaks up, all are normal again. `1` turns it off; the `vanilla`
+  profile stays exact.
+
 ### Fixes
 
 - **Dispensers follow the item component `minecraft:dispense_behavior`, as in Vanilla.** An item with

@@ -1204,6 +1204,16 @@
       "field_type": "text"
     },
     {
+      "name": "Performance: Mobs › Crowd Interval",
+      "description": "Ticks between the full ticks of a mob in the middle of a large, dense crowd (more than about 100 mobs, one or more per block, e.g. 1,000 goats from a command block); the mobs take turns. Saves most of the mob tick of such crowds. Deviation: between its turns a cow, mooshroom, pig, sheep, chicken or goat that stands there idle, or is jammed with more than four mobs on its block, stands still, and other animals and monsters there go on with what they do without choosing anew, so the middle of a crowd spreads, turns and wanders more slowly. Mobs at the edge of a crowd (about four per block), within 4 blocks of a player, or that are hurt, fed, in love, leashed, ridden, have a target or a plugin's goal, swim, fall or are affected by a potion always tick fully, and so do villagers and raiders. Ageing, egg laying and cramming damage keep their speed. 1 = every tick (Vanilla); an odd value counts as the next even one. Applies to every world. Range: 1 to 20. Empty: soulshale.toml decides, else the profile (balanced profile: 4). soulshale.toml: performance.mobs.crowd-interval.",
+      "env_variable": "SOULSHALE_PERFORMANCE__MOBS__CROWD_INTERVAL",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|integer|between:1,20",
+      "field_type": "text"
+    },
+    {
       "name": "Performance: Mobs › Villager Lobotomy",
       "description": "Villagers that cannot walk away (no free space next to them, e.g. a 1 × 1 cell of a trading hall, or riding) skip their AI. They still trade, restock at an adjacent job site during work time, let gossip decay, age and fall. The value is the interval in ticks of the check whether a villager is trapped; a villager that is hurt or stands in a raid thinks again at once. Deviation: trapped villagers do not look at players, sleep, socialise, panic or call iron golems (iron golem farms with trapped villagers stop working), so it is \"disabled\" (Vanilla) in every profile; only for admins who accept that. Applies to every world. Range: 1 to 6000. Also accepts disabled. Empty: soulshale.toml decides, else the profile (balanced profile: disabled). soulshale.toml: performance.mobs.villager-lobotomy.",
       "env_variable": "SOULSHALE_PERFORMANCE__MOBS__VILLAGER_LOBOTOMY",

@@ -170,11 +170,6 @@ fn candidates(
 ) -> bool {
     let id = t.id;
     ids.clear();
-    t.ents.store.for_each_in(aabb, false, |other| {
-        if other != id {
-            ids.push(other);
-        }
-    });
     let level = t.level;
     let mut memo = PushMemo::default();
     let mut plain = true;
@@ -208,25 +203,25 @@ fn candidates(
         kept
     };
     if limit == usize::MAX || t.cx.team_push.is_some() || !t.ents.kinds.paper.is_empty() {
+        t.ents.store.for_each_in(aabb, false, |other| {
+            if other != id {
+                ids.push(other);
+            }
+        });
         ids.retain(|&o| keep(o));
         pushable::retain(t.ents, t.cx.team_push.as_ref(), id, ids);
         return plain;
     }
-    let (mut kept, mut free) = (0, 0);
-    for i in 0..ids.len() {
-        if kept >= limit.max(1) && free >= crowd {
-            break;
-        }
-        let o = ids[i];
-        if keep(o) {
-            ids[kept] = o;
-            kept += 1;
+    let mut free = 0;
+    t.ents.store.for_each_in_until(aabb, |o| {
+        if o != id && keep(o) {
+            ids.push(o);
             if crowd > 0 && t.ents.vehicle_of(o).is_none() {
                 free += 1;
             }
         }
-    }
-    ids.truncate(kept);
+        ids.len() >= limit.max(1) && free >= crowd
+    });
     plain
 }
 
@@ -279,6 +274,7 @@ pub(super) fn push_entities(t: &mut Tick<'_, '_>) {
     };
     let mut ids = std::mem::take(&mut t.cx.ids);
     let mut plain = candidates(t, &aabb, &mut ids, limit, crowd);
+    t.mob().crammed = max_cramming > 0 && ids.len() > cramming_limit;
     if ids.is_empty() {
         t.cx.ids = ids;
         return;

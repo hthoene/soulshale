@@ -218,6 +218,8 @@ pub struct MobData {
     pub boarding_cooldown: i32,
     /// `FollowOwnerGoal` runs: its `start` set the water path cost to 0 (`stop` restores it).
     pub follow_water_free: bool,
+    /// More than `max_entity_cramming` entities were in its box at its last push. Not saved.
+    pub crammed: bool,
 }
 
 /// Performance knobs of the entity tick (rules of `performance.*`). The default is Vanilla.

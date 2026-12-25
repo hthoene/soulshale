@@ -730,6 +730,8 @@ impl WorldMobs {
             self.ticks,
             &self.activation_players,
         );
+        self.activation
+            .find_crowds(&level.entities, &self.activation_players);
         let mut cursor = level.entities.store.tick_cursor();
         survival.settle(level, global, frame);
         let mut run = entity_phase::PhaseRun {

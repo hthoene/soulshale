@@ -24,6 +24,7 @@ use soulshale_base::Vec3;
 use soulshale_world::entity::{EntityFlags, EntityId};
 
 use super::brain::Activity;
+use super::crowds::{self, Crowds};
 use super::nearby::NearbyPlayers;
 use super::spawn::Category;
 use super::{Kind, MobData};
@@ -94,7 +95,7 @@ pub const MAX_RANGE: u16 = 128;
 impl ActivationSettings {
     /// Whether any group has a range.
     pub fn enabled(&self) -> bool {
-        self.ranges.iter().any(|&r| r > 0) || self.dynamic.is_some()
+        self.ranges.iter().any(|&r| r > 0) || self.dynamic.is_some() || self.crowd_interval > 1
     }
 }
 
@@ -110,6 +111,10 @@ pub enum Decision {
     /// The full tick without the goal and target selectors and the brain (dynamic
     /// activation): the mob moves on with what it chose before.
     Throttled,
+    /// [`super::crowds::rest`]: a calm animal inside a crowd stands still until its next full
+    /// tick, if it stands on plain ground ([`super::crowds::stands_free`], else
+    /// [`Decision::Throttled`]).
+    Rest,
 }
 
 /// Ticks a mob stays immune after it was created or loaded (`tickCount`).
@@ -123,6 +128,7 @@ const INACTIVE_INTERVAL: u64 = 20;
 pub struct Activation {
     settings: ActivationSettings,
     nearby: NearbyPlayers,
+    crowds: Crowds,
     budget: [u16; Group::COUNT],
     now: u64,
 }
@@ -132,6 +138,7 @@ impl Default for Activation {
         Activation {
             settings: ActivationSettings::default(),
             nearby: NearbyPlayers::new(0, false),
+            crowds: Crowds::default(),
             budget: [0; Group::COUNT],
             now: 0,
         }
@@ -167,6 +174,13 @@ impl Activation {
         }
     }
 
+    /// Finds the crowds of the tick [`Self::begin_tick`] started, among the entities as they
+    /// stand before it.
+    pub fn find_crowds(&mut self, ents: &Entities, players: &[(EntityId, Vec3)]) {
+        let on = self.settings.crowd_interval > 1;
+        self.crowds.update(on, self.now, &ents.store, players);
+    }
+
     /// Whether the activation range is on this tick.
     #[inline]
     pub fn enabled(&self) -> bool {
@@ -194,8 +208,8 @@ impl Activation {
             return Decision::Active;
         };
         let range = self.settings.ranges[group as usize].min(MAX_RANGE);
-        let busy = m.tick_count < FRESH_TICKS
-            || !m.is_alive()
+        let fresh = m.tick_count < FRESH_TICKS;
+        let busy = !m.is_alive()
             || m.hurt_time > 0
             || m.fire_ticks > 0
             || leashed
@@ -205,11 +219,16 @@ impl Activation {
                 && (m.nav.is_in_progress()
                     || m.nav.move_queued
                     || super::fam::wildlife::bee::is_pollinating(m));
+        if fresh && !busy {
+            m.active_until = now;
+            return self.in_crowd(ents, id, group, Decision::Active);
+        }
         if range == 0 {
             if busy {
                 return Decision::Active;
             }
-            return self.dynamic(m, group, pos, flags, velocity, riding, phase);
+            let decision = self.dynamic(m, group, pos, flags, velocity, riding, phase);
+            return self.in_crowd(ents, id, group, decision);
         }
         if now <= m.active_until {
             return Decision::Active;
@@ -220,7 +239,8 @@ impl Activation {
         }
         if self.nearby.any_within_xz(pos, f64::from(range)) {
             m.active_until = now;
-            return self.dynamic(m, group, pos, flags, velocity, riding, phase);
+            let decision = self.dynamic(m, group, pos, flags, velocity, riding, phase);
+            return self.in_crowd(ents, id, group, decision);
         }
         if is_turn(m, now, phase, INACTIVE_INTERVAL) {
             let inactive_for = now - m.active_until;
@@ -242,6 +262,39 @@ impl Activation {
         match self.settings.goal_throttle {
             Some(n) if n > 0 && (now + phase).is_multiple_of(u64::from(n)) => Decision::Think,
             _ => Decision::Inactive,
+        }
+    }
+
+    /// The `decision` for a mob in range of a player that is not busy, cut down inside a crowd.
+    #[inline]
+    fn in_crowd(
+        &self,
+        ents: &Entities,
+        id: EntityId,
+        group: Group,
+        decision: Decision,
+    ) -> Decision {
+        if decision != Decision::Active || self.crowds.is_empty() {
+            return decision;
+        }
+        let (Some(e), Some(m)) = (ents.store.get(id), ents.mob(id)) else {
+            return decision;
+        };
+        let phase = u64::from(e.network_id().0.unsigned_abs());
+        let interval = u64::from(self.settings.crowd_interval).next_multiple_of(2);
+        let riding = ents.vehicle_of(id).is_some() || !ents.passengers_of(id).is_empty();
+        let Some(place) = self.crowds.place(e.pos(), phase) else {
+            return Decision::Active;
+        };
+        if is_turn(m, self.now, phase, interval)
+            || Self::doing_something(m, group, e.flags(), e.velocity(), riding)
+            || crowds::must_think(ents, id, m, group)
+        {
+            Decision::Active
+        } else if crowds::is_calm(ents, m, e.velocity(), place) {
+            Decision::Rest
+        } else {
+            Decision::Throttled
         }
     }
 
@@ -548,7 +601,7 @@ mod tests {
                     Decision::Active => mob::tick(level, ents, env, cx, id),
                     Decision::Think => mob::think(level, ents, env, cx, id),
                     Decision::Inactive => age(ents.mob_mut(id).unwrap()),
-                    Decision::Throttled => unreachable!(),
+                    Decision::Throttled | Decision::Rest => unreachable!(),
                 }
                 if ents.mob(id).unwrap().removed {
                     break;
