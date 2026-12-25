@@ -31,6 +31,13 @@ version shows its section.
   command running in another world at that moment could find it empty: `/function ... with storage`
   did nothing there for that tick. When both changed it, one of the changes or other data in it could
   be lost. Now each change is one step.
+- **Commands find the entity they copy from in every world, as in Vanilla.** `execute in
+  minecraft:the_nether run item replace block 0 64 0 container.0 from entity Steve hotbar.0` found
+  no slot when Steve was in another world, and a function that emptied the slot afterwards lost the
+  item. The same goes for `/data modify ... from entity`, the tool in the hand for `/loot`, `/loot
+  ... kill`, `/ride`, `/execute if items`, and `/item` and `/loot replace` on a player in another
+  world. `/execute store` writes to the block or entity of the world it was given in, and `/clone`
+  between two worlds refuses areas that are not loaded.
 - **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
   plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
   afterwards. It was only written once it unloaded.
