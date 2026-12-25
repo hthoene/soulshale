@@ -1429,19 +1429,9 @@ impl EntitiesWrite for LevelView<'_> {
         if self.lent_play(uuid).is_none() {
             let released = self.released_level().is_some();
             let level = self.event_level()?;
-            let to = (
-                soulshale_base::Vec3::new(pos[0], pos[1], pos[2]),
-                to.yaw,
-                to.pitch,
-            );
-            return entity_ops::teleport_in_event(
-                level,
-                uuid,
-                to,
-                (relatives, keep_vehicle),
-                released,
-            )
-            .map_err(err);
+            let to = (pos, to.yaw, to.pitch);
+            let how = (relatives, keep_vehicle);
+            return entity_ops::teleport_in_event(level, uuid, to, how, released).map_err(err);
         }
         // The acting player's own movement takes no flags: with some, the teleport waits. So
         // does one out of a vehicle in a menu's event, which has to leave it first.

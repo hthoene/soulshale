@@ -111,10 +111,11 @@ pub(super) fn teleport(
 pub(super) fn teleport_in_event(
     level: &mut Level,
     entity: u128,
-    (pos, yaw, pitch): (soulshale_base::Vec3, f32, f32),
+    ([x, y, z], yaw, pitch): ([f64; 3], f32, f32),
     (relatives, keep_vehicle): (i32, bool),
     released: bool,
 ) -> Result<()> {
+    let pos = soulshale_base::Vec3::new(x, y, z);
     let moved = if let Some(id) = level.entities.player_by_uuid(entity) {
         exec::teleport_local_player(level, id, pos, yaw, pitch, relatives, keep_vehicle)
     } else if released {
