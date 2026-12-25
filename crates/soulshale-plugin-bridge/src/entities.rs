@@ -604,6 +604,10 @@ macro_rules! entities_read {
                 modifiers(self, entity, attribute, out)
             }
 
+            fn is_unloaded(&self, _world: WorldHandle, entity: Uuid) -> Result<bool> {
+                Ok(self.level()?.still_unloaded(entity.to_u128()))
+            }
+
             fn effects(&self, entity: Uuid, out: &mut dyn FnMut(&ActiveEffect)) -> Result<()> {
                 entity_effects::effects(self, entity.to_u128(), out)
             }
@@ -795,6 +799,10 @@ impl EntitiesWrite for PluginWorld<'_> {
 
     fn remove(&mut self, entity: Uuid) -> Result<()> {
         entity_props::remove(self, entity.to_u128()).map_err(err)
+    }
+
+    fn remove_unloaded(&mut self, _world: WorldHandle, entity: Uuid) -> Result<bool> {
+        Ok(self.0.level_mut().remove_unloaded(entity.to_u128()))
     }
 
     fn set(&mut self, entity: Uuid, p: u32, value: &Value) -> Result<()> {
@@ -1010,23 +1018,6 @@ impl EntitiesWrite for PluginWorld<'_> {
     }
 }
 
-fn spawn_in_play(
-    level: &mut soulshale_game::level::Level,
-    kind: soulshale_data::entity::EntityTypeId,
-    [x, y, z]: [f64; 3],
-    nbt: &Compound,
-) -> Result<u128> {
-    let pos = soulshale_base::Vec3::new(x, y, z);
-    if !level.is_loaded(soulshale_base::BlockPos::containing(x, y, z)) {
-        return Err(Error::new(
-            soulshale_abi::status::NOT_LOADED,
-            "the spawn chunk is not loaded",
-        ));
-    }
-    soulshale_command_exec::execute::summon_in_level(level, kind, pos, nbt)
-        .map_err(|e| entity_ops::spawn_error(&e, "the spawn was refused"))
-}
-
 /// The full id of a modifier (from `key`), its amount and operation.
 pub(super) fn modifier_change(
     modifier: &AttributeModifier,
@@ -1049,6 +1040,11 @@ pub(super) fn modifier_change(
 }
 
 impl EntitiesWrite for LevelView<'_> {
+    /// Where the event's site lets go of the whole level: the entity passes through it.
+    fn remove_unloaded(&mut self, world: WorldHandle, entity: Uuid) -> Result<bool> {
+        self.standing(|w| EntitiesWrite::remove_unloaded(w, world, entity))
+    }
+
     fn act(&mut self, entity: Uuid, spec: &ActionSpec) -> Result<Value> {
         let mut done = None;
         self.on_standing(&mut |w| done = Some(EntitiesWrite::act(w, entity, spec)));
@@ -1221,7 +1217,7 @@ impl EntitiesWrite for LevelView<'_> {
         } else {
             self.event_level()?
         };
-        spawn_in_play(level, kind, pos, &nbt).map(Uuid::from_u128)
+        entity_ops::spawn_in_play(level, kind, pos, &nbt).map(Uuid::from_u128)
     }
 
     fn drop_slot(
@@ -1258,7 +1254,7 @@ impl EntitiesWrite for LevelView<'_> {
             .get_mut(slot as usize)
             .ok_or_else(|| Error::invalid("invalid player slot"))?;
         let drop = super::slot_moves::SlotDrop::prepare(slot.clone(), &expected, count, &nbt)?;
-        let uuid = spawn_in_play(level, soulshale_data::entity::ids::ITEM, pos, &nbt)?;
+        let uuid = entity_ops::spawn_in_play(level, soulshale_data::entity::ids::ITEM, pos, &nbt)?;
         drop.commit(level, uuid, |_, source, rest| {
             if slot != source {
                 return false;

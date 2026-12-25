@@ -95,6 +95,14 @@ version shows its section.
   the Rust SDK cannot take it at that moment: its load then fails at once with `NotLoaded`, and the
   chunk is generated later with the plugin's say. No structure is placed without asking the plugin.
   More in [Structures in your own chunk loads](docs/plugins-events.md#structures-in-your-own-chunk-loads).
+- **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
+  (with the next Open Bukkit Layer release). When a plugin removed a hologram, an armour stand or
+  another entity shortly after the last player had left, nothing happened, and it stood there again
+  the next time someone came by. The removal now counts for as long as Paper has the
+  chunk in memory: at least 10 seconds after a player left, and longer near loaded chunks. A chunk a Java plugin loads with `World.loadChunk` now also
+  stays loaded for 30 seconds, as on Paper, instead of unloading at once. Native plugins have
+  `entities.is_unloaded` and `entities.remove_unloaded` for it (`soulshale.entities` 1.35), and
+  `chunks.keep_loaded` (`soulshale.chunks` 1.13).
 - **A plugin's own thread can also ask the economy or for a permission without ever waiting**
   (`calls::no_wait` in the Rust SDK, plugin ABI `soulshale.interop` 1.2). When a handler of the plugin
   waits for that thread, the call answers `Busy` instead of hanging the server, and nothing was paid.

@@ -1,4 +1,4 @@
-abi 1.12
+abi 1.13
 const chunk_state::UNLOADED: u32 = 0
 const chunk_state::FULL: u32 = 1
 const chunk_state::BLOCK_TICKING: u32 = 2
@@ -44,7 +44,7 @@ struct SectionMask size=24 align=8
   size: u32 @0
   y: i32 @4
   blocks: Items<u64> @8
-struct Chunks size=232 align=8
+struct Chunks size=240 align=8
   state(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->u32 [read(world)] @8
   load(ctx:Ctx,world:WorldHandle,x:i32,z:i32) [write(world)] @16
   set_force_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32,loaded:Bool) [write(world)] @24
@@ -73,3 +73,4 @@ struct Chunks size=232 align=8
   on_disk(ctx:Ctx,world:WorldHandle,chunks:Items<i64>,out:ItemsMut<Bool>) [read(world)] @208
   set_persistent(ctx:Ctx,world:WorldHandle,x:i32,z:i32,persistent:Bool)->Bool [write(world)] @216
   entities_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->Bool [read(world)] @224
+  keep_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32,ticks:u32) [write(world)] @232

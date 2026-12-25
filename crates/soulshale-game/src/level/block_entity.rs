@@ -1131,6 +1131,7 @@ impl Level {
     /// The chunk runtime's tick (`Chunks::tick`) with the block entities of chunks that unload
     /// written back first and those of chunks that became live loaded.
     pub fn tick_chunk_runtime(&mut self) {
+        self.hold_unloaded();
         let mut chunks = std::mem::take(&mut self.chunk_scratch);
         chunks.clear();
         self.chunks.unloading_next_tick(&mut chunks);

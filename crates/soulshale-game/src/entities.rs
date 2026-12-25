@@ -722,6 +722,14 @@ impl Entities {
         removed
     }
 
+    /// Why and where an entity was added, when known.
+    pub fn spawn_info(&self, id: EntityId) -> Option<crate::state::plugin_state::extra::SpawnInfo> {
+        if self.kinds.spawn_info.is_empty() {
+            return None;
+        }
+        self.kinds_of(id)?.spawn_info.get(&id).copied()
+    }
+
     /// The experience orb data of an entity.
     #[inline]
     pub fn experience_orb(&self, id: EntityId) -> Option<&ExperienceOrbData> {

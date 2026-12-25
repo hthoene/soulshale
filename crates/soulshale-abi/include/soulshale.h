@@ -15900,7 +15900,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 34
+#define SOUL_ENTITIES_MINOR 35
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -16268,6 +16268,22 @@ struct SoulEntities {
      * `status::INVALID_ARGUMENT` for an entity that is not living.
      */
     SoulStatus (*effects)(SoulContext *ctx, SoulUuid entity, const SoulListSink_ActiveEffect *out);
+    /**
+     * Since 1.35. Whether `entity` left the world with its chunk while its removal was
+     * watched (`watch_removal`) and is still the same entity: the chunk stayed in memory
+     * since. Either it is stored there, where `remove_unloaded` removes it, or the chunk
+     * loaded again and it is back in the world. The chunk of an entity a plugin made stays
+     * in memory for at least 10 seconds and as long as it is within 11 chunks of a loaded
+     * one; `chunks.unload` ends that.
+     */
+    SoulStatus (*is_unloaded)(SoulContext *ctx, SoulWorldHandle world, SoulUuid entity, SoulBool *out);
+    /**
+     * Since 1.35. Removes an entity of `is_unloaded` from its chunk's saved entities without
+     * loading the chunk: it does not come back with it. Its passengers stay, what it holds
+     * drops. No event is fired. Writes 0 when there is no such entity (any more), also when
+     * it is loaded again: it is another one then.
+     */
+    SoulStatus (*remove_unloaded)(SoulContext *ctx, SoulWorldHandle world, SoulUuid entity, SoulBool *out);
 };
 
 /**
@@ -17068,7 +17084,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 12
+#define SOUL_CHUNKS_MINOR 13
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -17354,6 +17370,14 @@ struct SoulChunks {
      * the world's coordinate limits.
      */
     SoulStatus (*entities_loaded)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulBool *out);
+    /**
+     * Since 1.13. Keeps a chunk loaded for `ticks` ticks of the world from now on (Paper's
+     * `World.loadChunk` does so for 600), its blocks ticking but not its entities. It counts
+     * for all plugins together: another call sets the time anew, 0 ends it, and so does
+     * `unload`, after which the chunk unloads when nothing else keeps it. It is not saved. To
+     * have the chunk at once, `load` it first.
+     */
+    SoulStatus (*keep_loaded)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, uint32_t ticks);
 };
 
 /**
