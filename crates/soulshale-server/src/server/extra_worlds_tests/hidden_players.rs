@@ -4,7 +4,9 @@ use soulshale_abi::Uuid as AbiUuid;
 use soulshale_plugin::{Command, Load, Plugin, raw};
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::PlayersWrite as _;
-use soulshale_protocol::packets::play::clientbound::{AddEntity, PlayerInfoRemove, RemoveEntities};
+use soulshale_protocol::packets::play::clientbound::{
+    AddEntity, PlayerInfoRemove, PlayerInfoUpdate, RemoveEntities, SystemChat,
+};
 use soulshale_protocol::{Decode as _, Packet};
 
 /// What a client gets.
@@ -256,6 +258,47 @@ fn a_hide_ends_with_the_session_and_an_entry_waits_for_the_join() {
     assert_eq!(list.visible_to(PlayerUuid(HIDDEN)).len(), 2);
     assert!(presence.tell(HIDDEN, None, Some(true)));
     assert_eq!(list.visible_to(PlayerUuid(VIEWER)).len(), 2);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Of two players that join in one tick, the second does not get the join message of the first
+/// (`PlayerList.placeNewPlayer`); the one already there gets both, and all see each other.
+#[test]
+fn a_join_message_goes_to_nobody_who_is_still_joining() {
+    let (dir, mut server) = start("joins-in-one-tick", "");
+    let clients: [Arc<Client>; 3] = std::array::from_fn(|_| Arc::default());
+    let join = |server: &mut Server, i: usize| {
+        let name = ["Viewer", "First", "Second"][i];
+        server.join_unread(
+            name,
+            VIEWER + i as u128,
+            Some(Arc::clone(&clients[i]) as _),
+            2,
+        )
+    };
+    let _viewer = join(&mut server, 0);
+    server.step_until_held(WorldId(0), VIEWER);
+    let _first = join(&mut server, 1);
+    let _second = join(&mut server, 2);
+    server.step_until_held(WorldId(0), VIEWER + 1);
+    server.step_until_held(WorldId(0), VIEWER + 2);
+    // How many packets of this kind with these bytes the client got.
+    let gets = |i: usize, kind: i32, bytes: &[u8]| {
+        let packets = clients[i].0.lock().unwrap();
+        (packets.iter())
+            .filter(|body| {
+                let id = soulshale_protocol::codec::Reader::new(body).varint();
+                id.is_ok_and(|id| id == kind) && body.windows(bytes.len()).any(|w| w == bytes)
+            })
+            .count()
+    };
+    let messages = |i| [b"First".as_slice(), b"Second"].map(|name| gets(i, SystemChat::ID, name));
+    assert_eq!([0, 1, 2].map(messages), [[1, 1], [1, 1], [0, 1]]);
+    for (i, other) in [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)] {
+        let uuid = (VIEWER + other).to_be_bytes();
+        assert_eq!(gets(i, PlayerInfoUpdate::ID, &uuid), 1, "{other} at {i}");
+    }
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

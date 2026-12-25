@@ -287,14 +287,9 @@ impl WorldPlayers {
                 .plugins
                 .wants(soulshale_abi::events::event::PLAYER_JOIN)
         {
-            global.roster.players.broadcast_system(
-                player::joined_message(crate::scoreboard::display_name(
-                    &global.parts(),
-                    info.name,
-                    info.uuid,
-                )),
-                false,
-                None,
+            global.roster.players.broadcast_join(
+                Uuid(info.uuid),
+                super::joined_message(global, info.name, info.uuid),
             );
         }
         let connection = &mut player.connection;
