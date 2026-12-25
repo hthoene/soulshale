@@ -281,9 +281,10 @@ decl! {
             pub name: Str,
             /// One of [`environment`] (not `CUSTOM`).
             pub environment: u32,
-            /// `normal`, `flat`, `void`, `amplified`, `large_biomes`, the key of a dimension
-            /// whose generator it takes, or a named plugin generator (`plugin:<name>[:<id>]`);
-            /// empty for `normal`.
+            /// `normal`, `flat`, `void`, `amplified`, `large_biomes`, since 1.28
+            /// `single_biome_surface` (Vanilla's preset: plains in the overworld), the key of a
+            /// dimension whose generator it takes, or a named plugin generator
+            /// (`plugin:<name>[:<id>]`); empty for `normal`.
             pub generator: Str,
             /// The seed with [`world_create_flag::SEED`].
             pub seed: i64,
@@ -298,6 +299,24 @@ decl! {
             pub spawn: Vec3,
             /// Since 1.9. The spawn's yaw in degrees with [`world_create_flag::SPAWN`].
             pub spawn_yaw: f32,
+            /// Since 1.28. The settings of a new world's `generator`, a JSON object; empty or
+            /// `{}` for those of its preset.
+            ///
+            /// With `flat` (also [`world_create_flag::FLAT_BASE`]) they are Vanilla's
+            /// `generator-settings` (Bukkit's `WorldCreator.generatorSettings`): `layers` from
+            /// the bottom up (`[{"block": "minecraft:stone", "height": 3}]`, 4064 blocks at
+            /// most), and optionally `biome` (else plains), `features`, `lakes` and
+            /// `structure_overrides` (structure sets; without it every set of the biome). With
+            /// `single_biome_surface` they are `{"biome": "minecraft:desert"}`: the terrain of
+            /// `environment` with this biome everywhere. As on Paper, a plugin generator leaves
+            /// `structure_overrides` out.
+            ///
+            /// Any mistake in them is [`status::INVALID_ARGUMENT`] with the reason before a file
+            /// is written: no JSON object, an unknown field, block, biome or structure set, a
+            /// wrong type or height, or a generator without settings. The world keeps them in
+            /// its `world_gen_settings.dat` as Vanilla does. A world created before keeps its
+            /// own; they are not read then.
+            pub generator_settings: Str,
         }
         /// What `info` tells about a world.
         pub struct WorldInfo {
@@ -565,7 +584,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 25), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 28), export soulshale_worlds {
         /// The worlds, loaded or not, in index order.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
         /// What a world is (one element).

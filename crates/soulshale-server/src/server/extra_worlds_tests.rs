@@ -215,6 +215,7 @@ fn open_in(
             z: 0.0,
         },
         spawn_yaw: 0.0,
+        generator_settings: Str::new(""),
     };
     services
         .create(&Caller::server(), &spec)
@@ -789,6 +790,7 @@ fn unloading_a_world_ends_its_thread_at_once() {
         name: "Arena",
         environment: environment::NORMAL,
         generator: "void",
+        generator_settings: "",
         seed: Some(7),
         structures: false,
         bonus_chest: false,
@@ -851,6 +853,7 @@ fn new_worlds_prepare_off_the_server_thread() {
         name: "Void".to_owned(),
         environment: Environment::Normal,
         generator: "void".to_owned(),
+        generator_settings: String::new(),
         seed: Some(1),
         generate_structures: true,
         bonus_chest: false,
@@ -912,6 +915,7 @@ fn forced_chunk_has_live_block_entities_when_a_world_reopens() {
         name: "Arena",
         environment: environment::NORMAL,
         generator: "void",
+        generator_settings: "",
         seed: Some(7),
         structures: false,
         bonus_chest: false,
@@ -997,6 +1001,7 @@ fn global_callbacks_use_every_world_and_open_worlds_at_once() {
             name: "Arena",
             environment: environment::NORMAL,
             generator: "void",
+            generator_settings: "",
             seed: Some(7),
             structures: true,
             bonus_chest: false,

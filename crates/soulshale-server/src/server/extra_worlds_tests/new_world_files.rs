@@ -5,10 +5,13 @@ use soulshale_plugin_host::GlobalWorlds;
 
 use super::*;
 
+mod generator_settings;
+
 const CREATOR: WorldCreator<'static> = WorldCreator {
     name: "Arena",
     environment: environment::NORMAL,
     generator: "void",
+    generator_settings: "",
     seed: Some(7),
     structures: false,
     bonus_chest: false,

@@ -58,26 +58,41 @@ impl WorldsHost for HostCall<'_> {
                 crate::api::record_str(spec.generator)?,
             )
         };
-        let mut creator = crate::WorldCreator {
+        // The record of an older plugin ends before the later fields.
+        let covers = |field: usize, size: usize| spec.size as usize >= field + size;
+        let later = |field: usize, text: soulshale_abi::Str| {
+            if covers(field, size_of::<soulshale_abi::Str>()) {
+                // SAFETY: the plugin's string is valid for the call.
+                unsafe { crate::api::record_str(text) }
+            } else {
+                Ok("")
+            }
+        };
+        let creator = crate::WorldCreator {
             name,
             environment: spec.environment,
             generator,
             seed: (spec.flags & world_create_flag::SEED != 0).then_some(spec.seed),
             structures: spec.flags & world_create_flag::NO_STRUCTURES == 0,
             bonus_chest: spec.flags & world_create_flag::BONUS_CHEST != 0,
-            dimension_type: "",
-            spawn: None,
+            // since 1.28
+            generator_settings: later(
+                std::mem::offset_of!(WorldCreate, generator_settings),
+                spec.generator_settings,
+            )?,
+            // since 1.7
+            dimension_type: later(
+                std::mem::offset_of!(WorldCreate, dimension_type),
+                spec.dimension_type,
+            )?,
+            // since 1.9
+            spawn: (covers(
+                std::mem::offset_of!(WorldCreate, spawn_yaw),
+                size_of::<f32>(),
+            ) && spec.flags & world_create_flag::SPAWN != 0)
+                .then_some(([spec.spawn.x, spec.spawn.y, spec.spawn.z], spec.spawn_yaw)),
             base: crate::WorldCreator::base_of(spec.flags),
         };
-        if spec.size as usize >= std::mem::offset_of!(WorldCreate, spawn) {
-            // SAFETY: the plugin's string is valid for the call.
-            creator.dimension_type = unsafe { crate::api::record_str(spec.dimension_type) }?;
-        }
-        if spec.size as usize >= size_of::<WorldCreate>()
-            && spec.flags & world_create_flag::SPAWN != 0
-        {
-            creator.spawn = Some(([spec.spawn.x, spec.spawn.y, spec.spawn.z], spec.spawn_yaw));
-        }
         let create = spec.flags & world_create_flag::EXISTING == 0;
         let server = self.inner.server().ok_or_else(Error::wrong_phase)?;
         if let Some(worlds) = ctx.worlds.as_deref_mut() {

@@ -1589,6 +1589,7 @@ static void conf_fill_WorldCreate(ConfCall *c, SoulWorldCreate *r) {
     r->dimension_type = conf_str(c);
     r->spawn = conf_vec3(c);
     r->spawn_yaw = (float)conf_float(c);
+    r->generator_settings = conf_str(c);
 }
 
 /* One case per function. */

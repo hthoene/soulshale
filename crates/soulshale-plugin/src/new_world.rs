@@ -27,6 +27,7 @@ pub struct NewWorld<'a> {
     dimension_type: &'a str,
     spawn: Vec3,
     spawn_yaw: f32,
+    generator_settings: &'a str,
 }
 
 impl<'a> NewWorld<'a> {
@@ -47,6 +48,7 @@ impl<'a> NewWorld<'a> {
                 z: 0.0,
             },
             spawn_yaw: 0.0,
+            generator_settings: "",
         }
     }
 
@@ -57,11 +59,33 @@ impl<'a> NewWorld<'a> {
         self
     }
 
-    /// Its generator: `normal`, `flat`, `void`, `amplified`, `large_biomes`, the key of a
-    /// dimension whose generator it takes, or a plugin's (`plugin:<name>[:<id>]`).
+    /// Its generator: `normal`, `flat`, `void`, `amplified`, `large_biomes`,
+    /// `single_biome_surface` (since `soulshale.worlds` 1.28), the key of a dimension whose
+    /// generator it takes, or a plugin's (`plugin:<name>[:<id>]`).
     #[must_use]
     pub const fn generator(mut self, generator: &'a str) -> NewWorld<'a> {
         self.generator = generator;
+        self
+    }
+
+    /// The settings of its generator as JSON ([`WorldCreate::generator_settings`]): the layers
+    /// and the biome of a `flat` world in the form of Vanilla's `generator-settings`, the biome
+    /// of a `single_biome_surface` one. A mistake in them is an error with its reason, and no
+    /// world is created. Since `soulshale.worlds` 1.28; older servers ignore it.
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::{NewWorld, prelude::*};
+    /// # fn f() -> Result<()> {
+    /// let layers = r#"{"layers": [{"block": "bedrock", "height": 1}, {"block": "sand", "height": 9}],
+    ///     "biome": "desert"}"#;
+    /// NewWorld::new("dunes").generator("flat").generator_settings(layers).create()?;
+    /// let desert = r#"{"biome": "minecraft:desert"}"#;
+    /// NewWorld::new("desert").generator("single_biome_surface").generator_settings(desert).create()?;
+    /// # Ok(()) }
+    /// ```
+    #[must_use]
+    pub const fn generator_settings(mut self, json: &'a str) -> NewWorld<'a> {
+        self.generator_settings = json;
         self
     }
 
@@ -130,6 +154,7 @@ impl<'a> NewWorld<'a> {
             dimension_type: abi::Str::new(self.dimension_type),
             spawn: self.spawn,
             spawn_yaw: self.spawn_yaw,
+            generator_settings: abi::Str::new(self.generator_settings),
         }
     }
 }

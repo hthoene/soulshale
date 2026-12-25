@@ -59,9 +59,9 @@ fn creator(spec: &WorldCreate) -> Result<(WorldCreator<'_>, bool)> {
     {
         return Err(Error::invalid("invalid world record"));
     }
-    // SAFETY: the plugin's strings are valid for the call; the dimension type only when the
-    // record (since 1.7) has it.
-    let (name, generator, dimension_type) = unsafe {
+    // SAFETY: the plugin's strings are valid for the call; the dimension type (since 1.7) and
+    // the generator settings (since 1.28) only when the record has them.
+    let (name, generator, dimension_type, generator_settings) = unsafe {
         (
             str_of(spec.name),
             str_of(spec.generator),
@@ -70,11 +70,17 @@ fn creator(spec: &WorldCreate) -> Result<(WorldCreator<'_>, bool)> {
             } else {
                 str_of(spec.dimension_type)
             },
+            if (spec.size as usize) < size_of::<WorldCreate>() {
+                Some("")
+            } else {
+                str_of(spec.generator_settings)
+            },
         )
     };
-    let (Some(name), Some(generator), Some(dimension_type)) = (name, generator, dimension_type)
+    let (Some(name), Some(generator), Some(dimension_type), Some(generator_settings)) =
+        (name, generator, dimension_type, generator_settings)
     else {
-        return Err(Error::invalid("a world name is not UTF-8"));
+        return Err(Error::invalid("a text of the world record is not UTF-8"));
     };
     let creator = WorldCreator {
         name,
@@ -83,9 +89,10 @@ fn creator(spec: &WorldCreate) -> Result<(WorldCreator<'_>, bool)> {
         seed: (spec.flags & world_create_flag::SEED != 0).then_some(spec.seed),
         structures: spec.flags & world_create_flag::NO_STRUCTURES == 0,
         bonus_chest: spec.flags & world_create_flag::BONUS_CHEST != 0,
+        generator_settings,
         dimension_type,
         // since 1.9
-        spawn: (spec.size as usize >= size_of::<WorldCreate>()
+        spawn: (spec.size as usize >= std::mem::offset_of!(WorldCreate, generator_settings)
             && spec.flags & world_create_flag::SPAWN != 0)
             .then_some(([spec.spawn.x, spec.spawn.y, spec.spawn.z], spec.spawn_yaw)),
         base: WorldCreator::base_of(spec.flags),
