@@ -1207,6 +1207,9 @@ mod travel;
 #[path = "extra_worlds_tests/refused_portals.rs"]
 mod refused_portals;
 
+#[path = "extra_worlds_tests/portal_values.rs"]
+mod portal_values;
+
 #[path = "extra_worlds_tests/player_ping.rs"]
 mod player_ping;
 

@@ -428,10 +428,16 @@ fn entity(
                     entity,
                     portal: e.cause,
                     from,
-                    to
+                    to,
+                    search_radius: int(e.value),
+                    creation_radius: int(e.extra),
+                    may_create: soulshale_abi::Bool::from(e.flags & 1 != 0),
                 }
             );
             e.to = from_location(r.to);
+            e.value = i64::from(r.search_radius);
+            e.extra = i64::from(r.creation_radius);
+            e.flags = u32::from(r.may_create != 0);
         }
         _ => return entity_more(e, c, conv, h),
     }

@@ -176,7 +176,10 @@ fn player_entity(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv
                     entity: u(e.entity),
                     portal: e.cause,
                     from,
-                    to
+                    to,
+                    search_radius: 0,
+                    creation_radius: 0,
+                    may_create: 0
                 }
             );
             e.to = from_location(r.to);

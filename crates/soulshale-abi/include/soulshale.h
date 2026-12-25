@@ -4102,6 +4102,23 @@ struct SoulPortalEvent {
      * The destination; changeable, also its world.
      */
     SoulLocation to;
+    /**
+     * Since 1.81. `ENTITY_PORTAL` of a nether portal: how many blocks around `to` an
+     * exit portal is searched (128, into the Nether 16); changeable. The server takes at
+     * most 512; below 0 none is found. 0 for the other portals and kinds.
+     */
+    int32_t search_radius;
+    /**
+     * Since 1.81. `ENTITY_PORTAL` of a nether portal: how many blocks around `to` a new
+     * exit portal looks for a free place (16); changeable. The server takes at most 128;
+     * without a free place it is built at `to`. 0 for the other portals and kinds.
+     */
+    int32_t creation_radius;
+    /**
+     * Since 1.81. `ENTITY_PORTAL` of a nether portal: whether a new exit portal is built
+     * when none is found; changeable. Without either the entity stays where it is.
+     */
+    SoulBool may_create;
 };
 
 /**
@@ -14409,7 +14426,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 80
+#define SOUL_EVENTS_MINOR 81
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
