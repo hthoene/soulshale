@@ -156,7 +156,8 @@ rules! {
             /// Whether each world has its own game rules, weather, time and difficulty, like on
             /// Paper, or all worlds share those of the main world, like in Vanilla. `"auto"`:
             /// shared, but separate once the server runs Java plugins (Paper or Spigot plugins
-            /// in `plugins/`); it stays separate when they are removed later. When the worlds
+            /// in `plugins/`) or a native plugin that asks for it (`separate-values = true` in
+            /// its `plugin.toml`); it stays separate when they are removed later. When the worlds
             /// become separate, each starts with the values used until then. With separate
             /// values, commands such as `/gamerule`, `/weather`, `/time`, `/difficulty` and
             /// `/setworldspawn` change the world they run in: the console changes the main

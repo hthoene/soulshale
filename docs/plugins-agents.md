@@ -154,9 +154,9 @@ my-plugin/
 - **Pure logic apart from SDK calls**, so it can be tested without a server (section 8).
 
 `plugin.toml`: `id`, `name`, `version` and `api` are required; `library`, `threading`,
-`sleep-safe`, `depends`, `soft-depends`, `uses`, `provides` and the descriptive keys are optional
-([table](plugins.md#packages-and-plugintoml)). `soulshale-wasm build` gives the WASM plugin the id,
-name, version, authors, description and website of `plugin.toml`; `wasm-plugin.toml` adds
+`sleep-safe`, `separate-values`, `depends`, `soft-depends`, `uses`, `provides` and the descriptive
+keys are optional ([table](plugins.md#packages-and-plugintoml)).
+`soulshale-wasm build` gives the WASM plugin the id, name, version, authors, description and website of `plugin.toml`; `wasm-plugin.toml` adds
 `permissions`, `memory`, `deadline` and `threading` when needed. Plugins packed with
 `soulshale-wasm pack` (C, Go, C#, Java) have everything in `wasm-plugin.toml` ([The
 manifest](https://github.com/hthoene/soulshale-wasm/blob/main/docs/wasm-plugins.md#the-manifest)).

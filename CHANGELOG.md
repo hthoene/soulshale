@@ -78,6 +78,11 @@ version shows its section.
   restart. Now `World.save()` always saves all worlds together. When a plugin saves many worlds in a
   row, they share one save. `World.save(true)` also no longer fails after a player or an item changed
   worlds.
+- **Native plugins can ask for separate game rules, weather, time and difficulty per world.** With
+  `separate-values = true` in its `plugin.toml` a plugin counts like a Java plugin for
+  `worlds.separate-values = "auto"`; `true` or `false` in `soulshale.toml` still decides alone. When
+  the worlds become separate, each keeps the values used until then. `world_flag::SEPARATE_VALUES`
+  (`soulshale.worlds` 1.24) tells plugins which mode is in force.
 - **Plugins learn why a world was not loaded or unloaded.** A refused call says the reason, and
   `WORLD_LOAD_FAILED` and `WORLD_UNLOAD_FAILED` (`soulshale.events` 1.80) tell what failed after the
   call. The console names the reason too, instead of `status 8`.

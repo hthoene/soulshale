@@ -169,6 +169,13 @@ decl! {
             /// Since 1.23. The server's configuration names it (`[extra-worlds]` in
             /// `soulshale.toml`): it loads at every start and `delete_world` refuses it.
             CONFIGURED = 8,
+            /// Since 1.24. Each world has its own game rules, weather, time and difficulty
+            /// (`worlds.separate-values`): all worlds have the flag or none. Without it they
+            /// share those of the main world, and a change in one world changes all. The mode
+            /// stays the same while the server runs. A plugin asks for separate values with
+            /// `separate-values = true` in its `plugin.toml`; the server's owner has the last
+            /// word.
+            SEPARATE_VALUES = 16,
         }
         /// Flags of an explosion (`explode`, the event `ENTITY_EXPLODE`).
         pub mod explode_flag: u32 {
@@ -555,7 +562,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 23), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 24), export soulshale_worlds {
         /// The worlds, loaded or not, in index order.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
         /// What a world is (one element).
