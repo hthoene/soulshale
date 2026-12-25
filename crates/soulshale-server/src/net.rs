@@ -581,6 +581,7 @@ impl NetState {
             on_idle,
             status_hook: hooks.status,
             configure_hook: hooks.configure,
+            kick_hook: hooks.kick,
             tick_gate,
             ..NetConfig::default()
         };

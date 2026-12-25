@@ -221,10 +221,19 @@ fn cookie_response(
             .players
             .connection(crate::player_list::Uuid(uuid))
         {
-            sink.kick(Component::translatable(
-                "multiplayer.disconnect.unexpected_query_response",
-                vec![],
-            ));
+            crate::players::kick_asking(
+                server.global(),
+                crate::plugins::asked_kicks::AskedKick {
+                    player: uuid,
+                    sink,
+                    reason: Component::translatable(
+                        "multiplayer.disconnect.unexpected_query_response",
+                        vec![],
+                    ),
+                    cause: soulshale_abi::events::kick_cause::INVALID_COOKIE,
+                    certain: false,
+                },
+            );
         }
     });
 }

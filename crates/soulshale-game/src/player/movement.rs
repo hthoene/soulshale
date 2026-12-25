@@ -17,6 +17,7 @@ use soulshale_protocol::text::Component;
 use soulshale_protocol::types;
 
 use super::sink::PacketSink;
+use crate::hooks::codes::kick_cause;
 use crate::survival::player::MoveCollision;
 
 /// The player's `step_height` attribute default.
@@ -35,28 +36,58 @@ pub use crate::state::player::movement::Body;
 pub use crate::state::player::movement::{Kick, Movement};
 
 impl Kick {
-    /// Vanilla's `multiplayer.disconnect.invalid_player_movement`.
-    pub fn invalid_movement() -> Kick {
-        Kick(Box::new(Component::translatable(
-            "multiplayer.disconnect.invalid_player_movement",
-            vec![],
-        )))
+    /// A kick with a reason of Vanilla's language file. `cause`: a [`kick_cause`].
+    pub(crate) fn translatable(key: &'static str, cause: u32) -> Kick {
+        Kick {
+            reason: Box::new(Component::translatable(key, vec![])),
+            cause: Some(cause),
+        }
     }
 
-    /// Vanilla's `multiplayer.disconnect.flying`.
+    /// A kick for something a Vanilla client never does.
+    pub(crate) fn illegal_action(reason: &str) -> Kick {
+        Kick {
+            reason: Box::new(Component::text(reason)),
+            cause: Some(kick_cause::ILLEGAL_ACTION),
+        }
+    }
+
+    /// A packet that makes no sense in play: plugins hear nothing, as of one that cannot be read.
+    pub(crate) fn invalid_packet() -> Kick {
+        Kick {
+            reason: Box::new(Component::translatable(
+                "multiplayer.disconnect.invalid_packet",
+                vec![],
+            )),
+            cause: None,
+        }
+    }
+
+    /// Vanilla's `multiplayer.disconnect.invalid_player_movement`.
+    pub fn invalid_movement() -> Kick {
+        Self::translatable(
+            "multiplayer.disconnect.invalid_player_movement",
+            kick_cause::INVALID_PLAYER_MOVEMENT,
+        )
+    }
+
+    /// Vanilla's `multiplayer.disconnect.flying`. Who asks for it tells the plugins.
     pub fn flying() -> Kick {
-        Kick(Box::new(Component::translatable(
-            "multiplayer.disconnect.flying",
-            vec![],
-        )))
+        Kick {
+            reason: Box::new(Component::translatable(
+                "multiplayer.disconnect.flying",
+                vec![],
+            )),
+            cause: None,
+        }
     }
 
     /// Vanilla's `multiplayer.disconnect.invalid_vehicle_movement`.
     pub fn invalid_vehicle_movement() -> Kick {
-        Kick(Box::new(Component::translatable(
+        Self::translatable(
             "multiplayer.disconnect.invalid_vehicle_movement",
-            vec![],
-        )))
+            kick_cause::INVALID_VEHICLE_MOVEMENT,
+        )
     }
 }
 

@@ -174,6 +174,8 @@ pub struct NetConfig {
     /// Asked which resource packs a client in its configuration gets besides the server's own
     /// (plugins). Default none.
     pub configure_hook: Option<std::sync::Arc<dyn ConfigureHook>>,
+    /// Told before the connection kicks a player in play (plugins). Default none.
+    pub kick_hook: Option<std::sync::Arc<dyn KickHook>>,
     /// Held by the server while its tick runs: the connections' writers start at its end
     /// instead of taking the core from it (machines with less than two cores). Default none:
     /// a flush wakes its writer at once.
@@ -264,6 +266,31 @@ pub trait ConfigureHook: Send + Sync + std::fmt::Debug {
     fn ask(&self, request: ConfigureRequest);
 }
 
+/// Why the connection kicks a player in play ([`KickHook::ask`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KickCause {
+    /// It does not answer the keep-alive, but still sends, or answers one nobody sent.
+    Timeout,
+    /// It declined a required resource pack.
+    ResourcePack,
+    /// It sent a list of its mods that cannot be read or is too long.
+    InvalidPayload,
+}
+
+/// See [`NetConfig::kick_hook`].
+pub trait KickHook: Send + Sync + std::fmt::Debug {
+    /// Whether the game decides about the kick of `player`, whose connection has these
+    /// `details`: it closes the connection or lets the player stay. `false`: the connection
+    /// kicks it now. Must return at once.
+    fn ask(
+        &self,
+        player: soulshale_protocol::types::Uuid,
+        details: &std::sync::Arc<crate::ClientDetails>,
+        reason: &soulshale_protocol::text::Component,
+        cause: KickCause,
+    ) -> bool;
+}
+
 /// The hooks through which the server's plugins take part in the network.
 #[derive(Debug, Clone, Default)]
 pub struct Hooks {
@@ -271,6 +298,8 @@ pub struct Hooks {
     pub status: Option<std::sync::Arc<dyn StatusHook>>,
     /// See [`NetConfig::configure_hook`].
     pub configure: Option<std::sync::Arc<dyn ConfigureHook>>,
+    /// See [`NetConfig::kick_hook`].
+    pub kick: Option<std::sync::Arc<dyn KickHook>>,
 }
 
 /// See [`NetConfig::on_idle`].
@@ -332,6 +361,7 @@ impl Default for NetConfig {
             on_idle: None,
             status_hook: None,
             configure_hook: None,
+            kick_hook: None,
             tick_gate: None,
             http: None,
             http_plugins: None,

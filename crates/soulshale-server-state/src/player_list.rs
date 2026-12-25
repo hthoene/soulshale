@@ -106,8 +106,9 @@ pub struct CompassTarget {
 pub type Receiver = (Arc<dyn PacketSink>, Arc<Mutex<ChatInbox>>);
 
 /// A chat message to one player: `disguised_chat` when `sender_listed` is false (the sender
-/// is hidden from its tab list, see [`ChatInbox::send`]); a player with too many
-/// unacknowledged messages is kicked.
+/// is hidden from its tab list, see [`ChatInbox::send`]). `false`: the player has too many
+/// unacknowledged messages and must be kicked ([`PlayerList::take_unacknowledging`]).
+#[must_use]
 fn deliver_chat(
     sink: &Arc<dyn PacketSink>,
     inbox: &Mutex<ChatInbox>,
@@ -115,19 +116,29 @@ fn deliver_chat(
     message: &ChatMessage,
     chat_type: &ChatTypeBound,
     max_pending: usize,
-) {
-    let sent = lock_inbox(inbox).send(
+) -> bool {
+    lock_inbox(inbox).send(
         message,
         chat_type,
         sink.as_ref(),
         max_pending,
         sender_listed,
-    );
-    if !sent {
-        sink.kick(Component::translatable(
-            "multiplayer.disconnect.too_many_pending_chats",
-            vec![],
-        ));
+    )
+}
+
+/// The connections with too many unacknowledged chat messages, until the server kicks them.
+#[derive(Default)]
+struct Unacknowledging(Mutex<Vec<(Uuid, Arc<dyn PacketSink>)>>);
+
+impl Unacknowledging {
+    fn lock(&self) -> MutexGuard<'_, Vec<(Uuid, Arc<dyn PacketSink>)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl fmt::Debug for Unacknowledging {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Unacknowledging").finish_non_exhaustive()
     }
 }
 
@@ -183,7 +194,7 @@ impl PlayerEntry {
         message: &ChatMessage,
         chat_type: &ChatTypeBound,
         max_pending: usize,
-    ) {
+    ) -> bool {
         deliver_chat(
             &self.sink,
             &self.inbox,
@@ -191,7 +202,7 @@ impl PlayerEntry {
             message,
             chat_type,
             max_pending,
-        );
+        )
     }
 }
 
@@ -239,6 +250,7 @@ pub struct PlayerList {
     /// Some player may have its own time or weather: the time and weather packets look at
     /// the players one by one.
     own_views: std::sync::atomic::AtomicBool,
+    unacknowledging: Unacknowledging,
 }
 
 impl PlayerList {
@@ -249,6 +261,20 @@ impl PlayerList {
             players: Mutex::new(Vec::new()),
             debug_requested: std::sync::atomic::AtomicBool::new(false),
             own_views: std::sync::atomic::AtomicBool::new(false),
+            unacknowledging: Unacknowledging::default(),
+        }
+    }
+
+    /// The players to kick for too many unacknowledged chat messages since the last call, each
+    /// once (`multiplayer.disconnect.too_many_pending_chats`).
+    pub fn take_unacknowledging(&self) -> Vec<(Uuid, Arc<dyn PacketSink>)> {
+        std::mem::take(&mut *self.unacknowledging.lock())
+    }
+
+    fn does_not_acknowledge(&self, uuid: Uuid, sink: &Arc<dyn PacketSink>) {
+        let mut waiting = self.unacknowledging.lock();
+        if !waiting.iter().any(|(_, s)| Arc::ptr_eq(s, sink)) {
+            waiting.push((uuid, Arc::clone(sink)));
         }
     }
 
@@ -783,16 +809,19 @@ impl PlayerList {
     ) {
         let players = self.lock();
         let sender = players.iter().find(|p| p.uuid.0 == message.sender);
-        let receivers: Vec<(Receiver, bool)> = players
+        let receivers: Vec<(Uuid, Receiver, bool)> = players
             .iter()
             .map(|p| {
                 let listed = sender.is_none_or(|sender| p.lists(sender));
-                ((Arc::clone(&p.sink), Arc::clone(&p.inbox)), listed)
+                let receiver = (Arc::clone(&p.sink), Arc::clone(&p.inbox));
+                (p.uuid, receiver, listed)
             })
             .collect();
         drop(players);
-        for ((sink, inbox), listed) in receivers {
-            deliver_chat(&sink, &inbox, listed, message, chat_type, max_pending);
+        for (uuid, (sink, inbox), listed) in receivers {
+            if !deliver_chat(&sink, &inbox, listed, message, chat_type, max_pending) {
+                self.does_not_acknowledge(uuid, &sink);
+            }
         }
     }
 
@@ -825,7 +854,9 @@ impl PlayerList {
         };
         let listed = Self::lists(&players, &receiver, message.sender);
         drop(players);
-        receiver.send_chat(listed, message, chat_type, max_pending);
+        if !receiver.send_chat(listed, message, chat_type, max_pending) {
+            self.does_not_acknowledge(receiver.uuid, &receiver.sink);
+        }
         true
     }
 

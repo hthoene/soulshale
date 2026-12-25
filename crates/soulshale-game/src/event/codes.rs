@@ -898,6 +898,24 @@ codes! {
         DISCARD = 13,
     }
 
+    /// Why a player is kicked (`KickEvent::cause`): the causes the handling of its packets has.
+    pub mod kick_cause {
+        /// A move with impossible numbers.
+        INVALID_PLAYER_MOVEMENT = 13,
+        /// A vehicle's move with impossible numbers.
+        INVALID_VEHICLE_MOVEMENT = 14,
+        /// Something a Vanilla client never does (a book too large, items dropped too fast).
+        ILLEGAL_ACTION = 15,
+        /// Illegal characters in a chat message or command.
+        ILLEGAL_CHARACTERS = 16,
+        /// A signed chat message or its acknowledgements do not fit.
+        CHAT_VALIDATION = 17,
+        /// The key of the client's chat session expired.
+        EXPIRED_PUBLIC_KEY = 18,
+        /// The key of the client's chat session is not signed by Mojang.
+        INVALID_PUBLIC_KEY = 19,
+    }
+
     /// Resource pack statuses (`ResourcePackEvent::status`), Vanilla's action ids.
     pub mod resource_pack_status {
         /// Loaded.

@@ -697,6 +697,7 @@ impl Server {
             }
         }
         self.travel_step();
+        self.run_asked_kicks();
         lent::LentWorlds::new(self).menu_clicks();
     }
 
@@ -780,18 +781,7 @@ impl Server {
                 .players
                 .contains(Uuid(joined.profile.id.0))
             {
-                // `disconnectAllPlayersWithProfile`: the older session goes, the new one waits.
-                if let Some((sink, _)) = self
-                    .global
-                    .roster
-                    .players
-                    .connection(Uuid(joined.profile.id.0))
-                {
-                    sink.kick(soulshale_protocol::text::Component::translatable(
-                        "multiplayer.disconnect.duplicate_login",
-                        vec![],
-                    ));
-                }
+                self.kick_older_session(joined.profile.id.0);
                 self.accept_waiting(joined, self.tick_count);
             } else {
                 self.accept(joined);

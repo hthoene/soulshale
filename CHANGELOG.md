@@ -139,6 +139,12 @@ version shows its section.
 - **Block data can be written back as they were read.** `WorldMut::set_block_with_data` ignores `id`,
   `x`, `y` and `z` and fills in what is missing, for example the colour of a sign. Data the block
   would not keep now give an error that names the entry; before, the answer was only `false`.
+- **Plugins hear of more kicks.** `PlayerKickEvent` (`PLAYER_KICK` for native plugins) now also comes
+  when a client stops answering the server's keep-alive, declines a required resource pack, when the
+  same account logs in again, or when a client breaks the rules, for example with an impossible move, an
+  invalid chat signature or an unexpected cookie. A plugin can cancel these and keep the player, as on
+  Paper; the bad packet is ignored. Only a client that never acknowledges chat messages leaves in any
+  case.
 
 ### Programs, players and other plugins
 
