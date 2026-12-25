@@ -1,4 +1,4 @@
-//! Batches of `BLOCK_PHYSICS` through the SDK: each handler gets the entries as single events. The
+//! Batches of `BLOCK_PHYSICS` through the SDK: the handler gets the entries as single events. The
 //! SDK connects one plugin per process, so each plugin linked into a test has a test binary of its
 //! own.
 
@@ -9,7 +9,7 @@
 )]
 
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use soulshale_plugin::Concurrent;
 use soulshale_plugin::abi::events::PhysicsEntry;
@@ -32,6 +32,8 @@ static HEARD: Mutex<Vec<Heard>> = Mutex::new(Vec::new());
 /// What the host counts writes to the world in, and what tells it of the last entry.
 static CHANGED: AtomicU32 = AtomicU32::new(0);
 static OWN: AtomicU32 = AtomicU32::new(0);
+/// The second handler, which the test removes.
+static SECOND: OnceLock<Subscription> = OnceLock::new();
 
 fn hear(handler: &'static str, e: &event::PhysicsEvent<'_>) {
     assert_eq!(e.state(), STATE);
@@ -55,17 +57,12 @@ impl ConcurrentPlugin for Rules {
             }
             Ok(())
         })?;
-        let skips = load.on::<event::BlockPhysics>().priority(Priority::HIGH);
-        skips.ignore_cancelled().batched().handle(|_, _, e| {
-            hear("skips", e);
+        let second = load.on::<event::BlockPhysics>().priority(Priority::HIGH);
+        let second = second.batched().handle(|_, _, e| {
+            hear("second", e);
             Ok(())
         })?;
-        let watches = load.on::<event::BlockPhysics>().priority(Priority::MONITOR);
-        watches.batched().handle(|_, _, e| {
-            hear("watches", e);
-            e.set_cancelled(!e.is_cancelled());
-            Ok(())
-        })?;
+        SECOND.set(second).expect("loaded once");
         Ok(Rules)
     }
 }
@@ -88,7 +85,7 @@ fn fire(host: &PluginHost, blocks: &[i32], own: bool) -> (usize, Vec<bool>, Vec<
         .collect();
     CHANGED.store(0, Ordering::Relaxed);
     OWN.store(0, Ordering::Relaxed);
-    let taker = host.physics_batch_taker().expect("every handler does");
+    let taker = host.physics_batch_taker().expect("the only handler does");
     assert!(taker.stops() && taker.takes_own());
     let marks = (&CHANGED, own.then_some(&OWN));
     let fired = host.physics_batch(&taker, None, (0, SOURCE), marks, &mut entries);
@@ -98,37 +95,36 @@ fn fire(host: &PluginHost, blocks: &[i32], own: bool) -> (usize, Vec<bool>, Vec<
 }
 
 #[test]
-fn a_batch_reaches_the_handlers_as_single_events() {
+fn a_batch_reaches_the_handler_as_single_events() {
     let host = PluginHost::empty();
     let manifest = "id = \"rules\"\nname = \"rules\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"rules\"\nthreading = \"concurrent\"\n";
     host.load_linked(manifest, entry).expect("it loads");
     host.enable_all(&mut NoWorlds);
 
-    // A cancelled entry is skipped by who asked for that, and a monitor changes none.
+    // Two handlers would decide about a whole batch one after the other: they get single events.
+    assert!(host.physics_batch_taker().is_none());
+    let second = SECOND.get().expect("subscribed");
+    second.cancel().expect("it goes");
+
     let (fired, cancelled, heard) = fire(&host, &[0, CANCELS], false);
     assert_eq!((fired, cancelled), (2, vec![false, true]));
     let expected = [
         ("first", 0, SOURCE, false),
         ("first", CANCELS, SOURCE, false),
-        ("skips", 0, SOURCE, false),
-        ("watches", 0, SOURCE, false),
-        ("watches", CANCELS, SOURCE, true),
     ];
     assert_eq!(heard, expected);
 
     // A panic cancels the event it was about, the ones after it still come.
     let (fired, cancelled, heard) = fire(&host, &[PANICS, 0], false);
-    assert_eq!((fired, cancelled), (2, vec![true, false]));
-    assert_eq!(heard.iter().filter(|h| h.0 == "first").count(), 2);
+    assert_eq!((fired, cancelled, heard.len()), (2, vec![true, false], 2));
 
-    // After a write the rest waits, for the handlers after it as well.
+    // After a write the rest waits.
     let (fired, cancelled, heard) = fire(&host, &[0, WRITES, CANCELS], false);
-    assert_eq!((fired, cancelled), (2, vec![false; 3]));
-    assert!(heard.iter().all(|h| h.1 != CANCELS) && heard.len() == 6);
+    assert_eq!((fired, cancelled, heard.len()), (2, vec![false; 3], 2));
 
-    // The event of the changed block itself: the host hears of it before its handlers run.
+    // The event of the changed block itself: the host hears of it before its handler runs.
     let (fired, _, heard) = fire(&host, &[0, 4], true);
     assert_eq!((fired, OWN.load(Ordering::Relaxed)), (2, 1));
-    assert!(heard.contains(&("first", 0, SOURCE, false)));
-    assert!(heard.contains(&("first", 4, STATE, false)));
+    let expected = [("first", 0, SOURCE, false), ("first", 4, STATE, false)];
+    assert_eq!(heard, expected);
 }

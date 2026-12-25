@@ -342,10 +342,12 @@ load.on::<event::BlockPhysics>().batched().handle(|this, _ctx, e| {
 })?;
 ```
 
-- The server batches only while all handlers of this event are of one plugin and take batches. Else
-  the events come one by one, and nothing changes for the handler.
-- Handlers may change the world. The batch ends after that event, and the server asks again for the
-  rest. An earlier handler of the same plugin can get those events twice.
+- The server batches only while this is the only handler of the event. With another one, of your
+  plugin or of a different one, the events come one by one, and nothing changes for the handler. A
+  plugin with several rules checks them in one handler. A WebAssembly plugin always gets single
+  events.
+- The handler may change the world. The batch ends after that event, and the server asks again for
+  the rest.
 - Set the priority and `ignore_cancelled` before `.batched()`.
 
 ## Where players appear
