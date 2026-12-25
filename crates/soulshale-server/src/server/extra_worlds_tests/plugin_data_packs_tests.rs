@@ -181,8 +181,19 @@ fn plugins_use_the_data_packs_of_the_running_server() {
         let tag = |entry: &str| format!(r#"{{"values": ["{entry}"]}}"#);
         fs::write(tags.join("block/some.json"), tag(block)).unwrap();
         fs::write(tags.join("worldgen/biome/some.json"), tag(biome)).unwrap();
+        let old = server.global.world.game();
         server.run_console_command("reload");
         server.step_once();
+        // Worlds that tick one after another have the new data too.
+        let new = server.global.world.game();
+        assert!(!Arc::ptr_eq(&old, &new));
+        let Worlds::Sequential(worlds) = &server.worlds else {
+            panic!("sequential worlds");
+        };
+        for world in worlds.iter().flatten() {
+            let data = world.level().game_data_arc();
+            assert!(Arc::ptr_eq(data.unwrap(), &new), "{}", world.dimension());
+        }
         let seen = std::mem::take(&mut *SEEN.lock().unwrap());
         let expected = [block, biome].map(|e| vec![format!("minecraft:{e}")]);
         assert_eq!(seen, [expected]);

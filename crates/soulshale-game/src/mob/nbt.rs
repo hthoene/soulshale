@@ -448,9 +448,9 @@ fn read_mob(m: &mut MobData, tag: &Compound) {
     } else {
         entity_nbt::load_attributes(m, tag.get("attributes"));
     }
-    entity_nbt::load_effects(m, tag);
+    let effects = entity_nbt::load_effects(m, tag);
     load_steering(m, tag);
-    if !m.effects.is_empty() {
+    if effects {
         let dirty = m.effects.modifiers.take_dirty();
         crate::effect::living::apply_mob_modifiers(m, &dirty);
         m.absorption = float(tag, "AbsorptionAmount").unwrap_or(0.0).max(0.0);

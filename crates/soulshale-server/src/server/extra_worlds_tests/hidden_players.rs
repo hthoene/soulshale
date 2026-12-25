@@ -4,8 +4,8 @@ use soulshale_abi::Uuid as AbiUuid;
 use soulshale_plugin::{Command, Load, Plugin, raw};
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::PlayersWrite as _;
-use soulshale_protocol::Packet;
 use soulshale_protocol::packets::play::clientbound::{AddEntity, PlayerInfoRemove, RemoveEntities};
+use soulshale_protocol::{Decode as _, Packet};
 
 /// What a client gets.
 #[derive(Default)]
@@ -433,6 +433,78 @@ fn a_player_stays_hidden_while_any_plugin_hides_it() {
     assert_eq!(sees(), (true, -1));
     steps(&mut server, 2);
     assert!(client.about(HIDDEN).contains(&AddEntity::ID));
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Two players that die in the same tick leave each other's client and a third one's once: their
+/// bodies wait for the respawn and are not announced again, neither to a client that comes near nor
+/// when they quit.
+#[test]
+fn a_dead_player_is_removed_once() {
+    let (dir, mut server) = start("dead-players", "");
+    let other = HIDDEN + 1;
+    let clients = [VIEWER, HIDDEN, other].map(|uuid| (uuid, Arc::new(Client::default())));
+    let mut joined = Vec::new();
+    for (uuid, client) in &clients {
+        let name = format!("Player{}", uuid & 7);
+        joined.push(server.join_unread(&name, *uuid, Some(Arc::clone(client) as _), 2));
+        server.step_until_held(WorldId(0), *uuid);
+    }
+    // Until the clients count as loaded nothing hurts the players.
+    steps(&mut server, 65);
+    // Their chunks came one after the other: the tracker looks at all of them again.
+    let mut worlds = lent::LentWorlds::new(&mut server);
+    worlds.lend();
+    for (_, player) in worlds.world(0).unwrap().entities_mut().all_players_mut() {
+        player.connection.movement.chunk_move = true;
+    }
+    drop(worlds);
+    steps(&mut server, 2);
+    let network_ids = clients.each_ref().map(|(uuid, _)| {
+        let Worlds::Sequential(worlds) = &server.worlds else {
+            panic!("sequential worlds");
+        };
+        let entities = worlds[0].as_ref().unwrap().entities();
+        let id = entities.player_by_uuid(*uuid).unwrap();
+        entities.store.get(id).unwrap().network_id().0
+    });
+    let removed = |client: &Client| {
+        let packets = std::mem::take(&mut *client.0.lock().unwrap());
+        let mut ids: Vec<i32> = (packets.iter())
+            .filter_map(|body| {
+                let mut r = soulshale_protocol::codec::Reader::new(body);
+                let remove = r.varint().ok()? == RemoveEntities::ID;
+                remove.then(|| RemoveEntities::decode(&mut r).unwrap().ids.0)
+            })
+            .flatten()
+            .filter(|id| network_ids.contains(id))
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    for (_, client) in &clients {
+        assert_eq!(removed(client), [0; 0]);
+    }
+    let [near, first, second] = network_ids;
+    server.run_console_command("kill Player2");
+    server.run_console_command("kill Player3");
+    steps(&mut server, 25);
+    let got = clients.each_ref().map(|(_, client)| removed(client));
+    assert_eq!(
+        got,
+        [vec![first, second], vec![near, second], vec![near, first]]
+    );
+
+    server.run_console_command("tp Player1 40.5 -60 0.5");
+    steps(&mut server, 2);
+    server.run_console_command("tp Player1 0.5 -60 0.5");
+    let seen = clients[0].1.about(HIDDEN);
+    assert!(!seen.contains(&AddEntity::ID), "{seen:?}");
+    joined.truncate(1);
+    steps(&mut server, 5);
+    assert_eq!(server.global.roster.players.count(), 1);
+    assert_eq!(removed(&clients[0].1), [0; 0]);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
