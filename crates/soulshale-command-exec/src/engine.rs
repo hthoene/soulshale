@@ -8,6 +8,8 @@
 //! counters and its callbacks, is set aside ([`crate::CommandFrame::set_aside`]). The server goes
 //! on with it once the worlds have ticked ([`Engine::go_on`]).
 
+mod waiting;
+
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -322,6 +324,17 @@ struct Entry {
     action: Action,
 }
 
+/// Executions that never overtake each other: what one copies, the next may take away. A world's
+/// functions, command blocks and players' commands keep one order, as in its tick. The commands a
+/// plugin runs keep their own: it expects them to run at once, whatever data packs wait for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Order {
+    /// The world they run in.
+    pub world: crate::WorldId,
+    /// The plugin that runs them.
+    pub plugin: Option<u32>,
+}
+
 /// One execution (`ExecutionContext`).
 pub struct Engine {
     command_limit: i32,
@@ -335,8 +348,14 @@ pub struct Engine {
     waits: bool,
     /// It waited already: every world there is is at hand, and no line waits again.
     waited: bool,
-    /// The executions of the game loop (`#tick`, scheduled functions) keep their order.
-    in_order: bool,
+    /// The world it ran in before it waited.
+    home: crate::WorldId,
+    /// Its outermost function, or the first of several.
+    outer: Option<Arc<functions::Crossed>>,
+    /// Since it waited, it has needed another world than `home`.
+    crossed: bool,
+    /// The executions it stays behind while they wait.
+    order: Option<Order>,
 }
 
 impl Engine {
@@ -352,20 +371,23 @@ impl Engine {
             depth: 0,
             waits: false,
             waited: false,
-            in_order: false,
+            home: crate::WorldId(0),
+            outer: None,
+            crossed: false,
+            order: None,
         }
     }
 
-    /// An execution of the game loop: it runs behind those of the game loop that wait.
+    /// It runs behind the waiting executions of `order`.
     #[must_use]
-    pub fn in_order(mut self) -> Engine {
-        self.in_order = true;
+    pub fn in_order(mut self, order: Order) -> Engine {
+        self.order = Some(order);
         self
     }
 
-    /// Whether it keeps its order ([`Self::in_order`]).
-    pub fn is_in_order(&self) -> bool {
-        self.in_order
+    /// Whose order it keeps ([`Self::in_order`]).
+    pub fn order(&self) -> Option<Order> {
+        self.order
     }
 
     fn top_frame(&self, ret: Callback) -> Frame {
@@ -463,7 +485,11 @@ impl Engine {
     /// `runCommandQueue`.
     pub fn run(&mut self, env: &mut Env<'_>) {
         self.push_new();
-        if self.in_order && !self.waited && env.frame.waits_in_order() {
+        if !self.waited
+            && self
+                .order
+                .is_some_and(|order| env.frame.waits_in_order(order))
+        {
             return self.set_aside(env);
         }
         loop {
@@ -493,36 +519,6 @@ impl Engine {
         self.depth = 0;
     }
 
-    /// Leaves the rest of the execution to the server; this one is empty then.
-    fn set_aside(&mut self, env: &Env<'_>) {
-        self.waits = false;
-        let empty = Engine::new(self.command_limit, 0);
-        env.frame.set_aside(std::mem::replace(self, empty));
-    }
-
-    /// Goes on after the wait, with every world at hand.
-    pub(crate) fn go_on(mut self, env: &mut Env<'_>) {
-        self.waited = true;
-        self.run(env);
-    }
-
-    /// After a wait: the sources with their entities as they are now, without those whose world
-    /// is not there any more, for which the line fails.
-    fn settle(&self, sources: &mut Vec<CommandSource>, mods: Mods, env: &mut Env<'_>) {
-        if !self.waited {
-            return;
-        }
-        sources.retain_mut(|source| {
-            waits::find_again(source, env);
-            if env.has(source.world) {
-                return true;
-            }
-            handle_error(source, env, &super::blocks_cmd::not_loaded(), mods.forked);
-            source.callback.fire(env, false, 0);
-            false
-        });
-    }
-
     fn execute(&mut self, entry: Entry, env: &mut Env<'_>) {
         let Entry { frame, action } = entry;
         match action {
@@ -538,6 +534,16 @@ impl Engine {
                 return_parent,
                 source,
             } => {
+                if self.waits_at_call(&function, env) {
+                    self.waits = true;
+                    let action = Action::Call {
+                        function,
+                        callback,
+                        return_parent,
+                        source,
+                    };
+                    return self.queue(&frame, action);
+                }
                 self.cost();
                 let depth = frame.depth.saturating_add(1);
                 let control = if return_parent {
@@ -582,7 +588,12 @@ impl Engine {
                     }
                     if line.parsed.stages.is_empty()
                         && !is_custom_command(line.parsed.command)
-                        && (self.waited || !waits::before(&line.parsed, 0, &source, env))
+                        && !self.needs_world(
+                            &line.parsed,
+                            Some(0),
+                            std::slice::from_ref(&*source),
+                            env,
+                        )
                     {
                         self.cost();
                         run_command(line, &source, Mods::default(), env);
@@ -736,7 +747,7 @@ impl Engine {
         let parsed = &line.parsed;
         loop {
             self.settle(&mut sources, mods, env);
-            if !self.waited && sources.iter().any(|s| waits::before(parsed, stage, s, env)) {
+            if self.needs_world(parsed, Some(stage), &sources, env) {
                 self.waits = true;
                 self.queue(
                     frame,
@@ -899,7 +910,7 @@ impl Engine {
                 st.modifier
                     .is_none_or(|m| matches!(m, CommandId::Execute(ExecuteOp::Test { .. })))
             })
-            || !self.waited && waits::anywhere(parsed, source, env)
+            || self.needs_world(parsed, None, std::slice::from_ref(source), env)
         {
             return false;
         }

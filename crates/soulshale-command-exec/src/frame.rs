@@ -101,8 +101,9 @@ pub trait CommandFrame: Send + Sync + 'static {
     /// ([`crate::go_on`]) after the worlds ticked, in the order they came, or before a save.
     fn set_aside(&self, execution: crate::engine::Engine);
 
-    /// Whether an execution of the game loop waits ([`crate::engine::Engine::in_order`]).
-    fn waits_in_order(&self) -> bool;
+    /// Whether an execution of `order` waits ([`crate::engine::Engine::in_order`]); not while the
+    /// server goes on with them.
+    fn waits_in_order(&self, order: crate::engine::Order) -> bool;
 
     /// Saves every world (`/save-all`) over the next ticks, with `flush` also the light of the
     /// blocks changed so far, then passes the result to `then`. Returns false when the request

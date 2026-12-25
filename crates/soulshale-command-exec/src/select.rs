@@ -882,7 +882,7 @@ pub fn select_unnamed(
                 break;
             }
             if (!selector.world_limited || p.world == here)
-                && matches(env.level.game_data(), selector, &p, &ctx)
+                && player_matches(selector, &p, env, &ctx)
             {
                 found.push(p);
             }
@@ -913,22 +913,66 @@ pub fn select_unnamed(
     found
 }
 
-/// Whether a player of a world not at hand may be among what `selector` finds; a predicate counts
-/// as passed, since testing it may draw.
+/// Whether `filter` reads the entity in its level: what every world knows of a player elsewhere
+/// does not answer it.
+fn reads_entity(filter: &Filter) -> bool {
+    matches!(
+        filter,
+        Filter::Tag { .. }
+            | Filter::Nbt { .. }
+            | Filter::Advancements(_)
+            | Filter::Predicate { .. }
+    )
+}
+
+/// Whether `selector` tests its targets on what only their own level has ([`reads_entity`]).
+pub(crate) fn reads_entities(selector: &EntitySelector) -> bool {
+    selector.level.is_some()
+        || selector.x_rotation.is_some()
+        || selector.y_rotation.is_some()
+        || selector.filters.iter().any(reads_entity)
+}
+
+/// Whether a player of a world that is `away` may be among what `selector` finds: it passes all
+/// that every world knows of it.
 pub(crate) fn may_match_away(
     selector: &EntitySelector,
     source: &CommandSource,
     env: &Env<'_>,
+    away: impl Fn(WorldId) -> bool,
 ) -> bool {
     let ctx = context(selector, source, env);
-    let draws = selector
-        .filters
-        .iter()
-        .any(|f| matches!(f, Filter::Predicate { .. }));
     online_players(ctx.entities, ctx.global, source.world)
         .iter()
-        .filter(|p| !env.has(p.world))
-        .any(|p| draws || matches(env.level.game_data(), selector, p, &ctx))
+        .filter(|p| away(p.world))
+        .any(|p| {
+            let known = selector.filters.iter().filter(|f| !reads_entity(f));
+            known
+                .into_iter()
+                .all(|f| filter_matches(env.level.game_data(), f, p, &ctx))
+        })
+}
+
+/// [`matches`] for a player in the player list: one of another world at hand is tested there.
+fn player_matches(selector: &EntitySelector, p: &Target, env: &Env<'_>, ctx: &Ctx<'_>) -> bool {
+    if p.entity.is_none()
+        && reads_entities(selector)
+        && let Some(level) = env.level_ref(p.world)
+        && let Some(id) = find_uuid(&level.entities, p.uuid)
+    {
+        let there = Ctx {
+            entities: &level.entities,
+            level: &level,
+            global: ctx.global,
+            loot: ctx.loot,
+            origin: ctx.origin,
+            aabb: ctx.aabb,
+            filter_name: ctx.filter_name,
+            checks: Checks::default(),
+        };
+        return matching_local(selector, &there, p.world, id).is_some();
+    }
+    matches(env.level.game_data(), selector, p, ctx)
 }
 
 /// [`single`] that also looks in the other worlds at hand when the source's has none.

@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use soulshale_command::selector::{EntitySelector, Filter, Order};
-use soulshale_command::{ArgValue, Args, GameValue, Parsed};
+use soulshale_command::{ArgValue, Args, GameValue, Parsed, ScoreHolderArg};
 
 use crate::engine::Engine;
 use crate::player_list::Uuid;
@@ -98,117 +98,139 @@ impl Reads {
     }
 }
 
-/// Whether `source` must wait before the modifier of `line` at `stage`, or before the command when
-/// `stage` is behind the last one.
-pub(crate) fn before(
-    parsed: &Parsed<CommandId>,
-    stage: usize,
-    source: &CommandSource,
-    env: &Env<'_>,
-) -> bool {
-    if !env.has(source.world) {
-        return true;
-    }
-    if let Some(st) = parsed.stages.get(stage) {
-        return st
-            .modifier
-            .is_some_and(|m| entities_away(Reads::of_modifier(m), &st.args, source, env));
-    }
-    let args = &parsed.args;
-    entities_away(Reads::of_command(parsed), args, source, env)
-        || match parsed.command {
-            CommandId::Clone { .. } => ["sourceDimension", "targetDimension"].iter().any(|name| {
-                args.has(name)
-                    && execute::dimension(env.global, args, name).is_ok_and(|w| !env.has(w))
-            }),
-            CommandId::Damage => ["entity", "cause"]
-                .iter()
-                .any(|name| not_here(args.selector(name), source, env)),
-            CommandId::Loot {
-                source: LootSource::Kill,
-                ..
-            } => not_here(args.selector("target"), source, env),
-            _ => false,
+/// The worlds an execution reaches: those at hand, or only `home` to know whether it needs others.
+#[derive(Clone, Copy)]
+pub(crate) struct Reach<'e, 'l> {
+    pub(crate) env: &'e Env<'l>,
+    pub(crate) home: Option<WorldId>,
+}
+
+impl Reach<'_, '_> {
+    fn has(&self, world: WorldId) -> bool {
+        match self.home {
+            Some(home) => world == home,
+            None => self.env.has(world),
         }
-}
-
-/// [`before`] for any stage of the line or its command.
-pub(crate) fn anywhere(parsed: &Parsed<CommandId>, source: &CommandSource, env: &Env<'_>) -> bool {
-    (0..=parsed.stages.len()).any(|stage| before(parsed, stage, source, env))
-}
-
-fn own_away(source: &CommandSource, env: &Env<'_>) -> bool {
-    source.entity.as_ref().is_some_and(|e| !env.has(e.world))
-}
-
-fn entities_away(reads: Reads, args: &Args, source: &CommandSource, env: &Env<'_>) -> bool {
-    if reads == Reads::Own && own_away(source, env) {
-        return true;
     }
-    args.iter().any(|arg| match &arg.value {
-        ArgValue::Entity(selector) => away(reads, selector, source, env),
-        _ => false,
-    })
-}
 
-/// Whether `selector` names an entity of a world not at hand whose level `reads` it.
-fn away(reads: Reads, s: &EntitySelector, source: &CommandSource, env: &Env<'_>) -> bool {
-    if s.current_entity {
-        let filtered = !s.filters.is_empty()
-            || s.world_limited
-            || s.level.is_some()
-            || s.x_rotation.is_some()
-            || s.y_rotation.is_some();
-        return (reads != Reads::Names || filtered) && own_away(source, env);
+    /// Whether `source` must wait before the modifier of `line` at `stage`, or before the command
+    /// when `stage` is behind the last one.
+    pub(crate) fn ends_before(
+        &self,
+        parsed: &Parsed<CommandId>,
+        stage: usize,
+        source: &CommandSource,
+    ) -> bool {
+        if !self.has(source.world) {
+            return true;
+        }
+        if let Some(st) = parsed.stages.get(stage) {
+            return st
+                .modifier
+                .is_some_and(|m| self.entities_away(Reads::of_modifier(m), &st.args, source));
+        }
+        let args = &parsed.args;
+        self.entities_away(Reads::of_command(parsed), args, source)
+            || match parsed.command {
+                CommandId::Clone { .. } => {
+                    ["sourceDimension", "targetDimension"].iter().any(|name| {
+                        args.has(name)
+                            && execute::dimension(self.env.global, args, name)
+                                .is_ok_and(|w| !self.has(w))
+                    })
+                }
+                CommandId::Damage => ["entity", "cause"]
+                    .iter()
+                    .any(|name| self.not_here(args.selector(name), source)),
+                CommandId::Loot {
+                    source: LootSource::Kill,
+                    ..
+                } => self.not_here(args.selector("target"), source),
+                _ => false,
+            }
     }
-    if let Some(uuid) = s.uuid {
-        if select::find_uuid(&env.level.entities, uuid).is_some() {
+
+    /// [`Self::ends_before`] for any stage of the line or its command.
+    pub(crate) fn ends_in(&self, parsed: &Parsed<CommandId>, source: &CommandSource) -> bool {
+        (0..=parsed.stages.len()).any(|stage| self.ends_before(parsed, stage, source))
+    }
+
+    fn own_away(&self, source: &CommandSource) -> bool {
+        source.entity.as_ref().is_some_and(|e| !self.has(e.world))
+    }
+
+    fn entities_away(&self, reads: Reads, args: &Args, source: &CommandSource) -> bool {
+        if reads == Reads::Own && self.own_away(source) {
+            return true;
+        }
+        args.iter().any(|arg| match &arg.value {
+            ArgValue::Entity(selector) => self.away(reads, selector, source),
+            ArgValue::Game(GameValue::ScoreHolder(ScoreHolderArg::Selector(selector))) => {
+                self.away(reads, selector, source)
+            }
+            _ => false,
+        })
+    }
+
+    /// Whether `selector` names an entity of a world out of reach whose level `reads` it.
+    fn away(&self, reads: Reads, s: &EntitySelector, source: &CommandSource) -> bool {
+        if s.current_entity {
+            let read = reads != Reads::Names || s.world_limited || select::reads_entities(s);
+            return read && self.own_away(source);
+        }
+        let env = self.env;
+        let players = &env.global.roster.players;
+        if let Some(uuid) = s.uuid {
+            let world = players.world_of(Uuid(uuid));
+            if let Some(world) = world {
+                return reads != Reads::Names && !self.has(world);
+            }
+            let level = env.level_ref(self.home.unwrap_or(env.world));
+            let here = level.is_some_and(|l| select::find_uuid(&l.entities, uuid).is_some());
+            return !here && self.any_away();
+        }
+        if s.world_limited || s.player_name.is_none() && s.includes_entities {
             return false;
         }
-        return match env.global.roster.players.world_of(Uuid(uuid)) {
-            Some(world) => reads != Reads::Names && !env.has(world),
-            None => any_away(env),
+        if reads == Reads::Names && !select::reads_entities(s) {
+            return false;
+        }
+        // Every player is here, or all worlds are: the usual case.
+        if self.home.is_none()
+            && (env.others.world_count() > 0
+                || players.count() <= env.level.entities.player_count())
+        {
+            return false;
+        }
+        if let Some(name) = &s.player_name {
+            return players.named(name).is_some_and(|p| !self.has(p.world));
+        }
+        select::may_match_away(s, source, env, |world| !self.has(world))
+    }
+
+    /// Whether any loaded world is out of reach.
+    fn any_away(&self) -> bool {
+        let worlds = self.env.global.world.dimensions.worlds();
+        worlds.into_iter().any(|w| !self.has(w))
+    }
+
+    /// Whether the one entity of `selector` is not in the source's world but may be in one out of
+    /// reach.
+    fn not_here(&self, selector: Option<&EntitySelector>, source: &CommandSource) -> bool {
+        let Some(s) = selector.filter(|s| !s.world_limited && !s.current_entity) else {
+            return false;
         };
+        if s.player_name.is_some() || s.uuid.is_some() || !s.includes_entities || !self.any_away() {
+            return false;
+        }
+        // Selecting twice would draw twice.
+        let draws = s.order == Order::Random
+            || s.filters
+                .iter()
+                .any(|f| matches!(f, Filter::Predicate { .. }));
+        let env = self.env;
+        draws || source.world != env.world || select::select_unnamed(s, source, env).is_empty()
     }
-    if reads == Reads::Names || s.world_limited {
-        return false;
-    }
-    if s.player_name.is_none() && s.includes_entities {
-        return false;
-    }
-    // Every player is here, or all worlds are: the usual case.
-    if env.others.world_count() > 0
-        || env.global.roster.players.count() <= env.level.entities.player_count()
-    {
-        return false;
-    }
-    if let Some(name) = &s.player_name {
-        let players = &env.global.roster.players;
-        return players.named(name).is_some_and(|p| !env.has(p.world));
-    }
-    select::may_match_away(s, source, env)
-}
-
-/// Whether any loaded world is not at hand.
-fn any_away(env: &Env<'_>) -> bool {
-    let worlds = env.global.world.dimensions.worlds();
-    worlds.into_iter().any(|w| !env.has(w))
-}
-
-/// Whether the one entity of `selector` is not in the source's world but may be in one not at hand.
-fn not_here(selector: Option<&EntitySelector>, source: &CommandSource, env: &Env<'_>) -> bool {
-    let Some(s) = selector.filter(|s| !s.world_limited && !s.current_entity) else {
-        return false;
-    };
-    if s.player_name.is_some() || s.uuid.is_some() || !s.includes_entities || !any_away(env) {
-        return false;
-    }
-    // Selecting twice would draw twice.
-    let draws = s.order == Order::Random
-        || s.filters
-            .iter()
-            .any(|f| matches!(f, Filter::Predicate { .. }));
-    draws || source.world != env.world || select::select_unnamed(s, source, env).is_empty()
 }
 
 /// Finds the entity `source` runs as again: it may have changed worlds while the execution waited,

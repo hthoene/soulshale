@@ -306,7 +306,12 @@ fn run_as(
         world: id,
         others: soulshale_command_exec::OtherLevels::none(),
     };
-    let mut engine = soulshale_command_exec::functions::new_engine(&global.parts(), source.world);
+    let order = engine::Order {
+        world: id,
+        plugin: soulshale_plugin_host::api::calling_plugin_number().or(Some(u32::MAX)),
+    };
+    let mut engine = soulshale_command_exec::functions::new_engine(&global.parts(), source.world)
+        .in_order(order);
     let line = engine::Line {
         parsed: Arc::new(parsed),
         signed: None,

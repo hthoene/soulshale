@@ -7,6 +7,7 @@ use soulshale_data::names;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::syntax::CommandId;
@@ -18,7 +19,7 @@ use soulshale_datapack::resource::java_trim;
 use soulshale_nbt::{Compound, Tag};
 use soulshale_protocol::text::{Arg, Component};
 
-use super::engine::{Callback, Engine, Line};
+use super::engine::{Callback, Engine, Line, Order};
 use super::source::{CommandSource, SourceKind};
 use super::{Env, error_message};
 use crate::Parts;
@@ -34,6 +35,36 @@ const MACRO_CACHE: usize = 8;
 pub struct Instantiated {
     /// The lines.
     pub lines: Vec<Line>,
+    /// When the function last needed another world.
+    pub crossed: Arc<Crossed>,
+}
+
+/// When a function last needed a world beside its own. For a while it then waits for all worlds
+/// before its first line instead of in the middle: what one line copies and a later one takes away
+/// has no tick of the worlds between them.
+#[derive(Debug)]
+pub struct Crossed(AtomicI64);
+
+/// How long that is, in ticks.
+const CROSSED_TICKS: i64 = 1200;
+
+impl Default for Crossed {
+    fn default() -> Self {
+        Crossed(AtomicI64::new(i64::MIN))
+    }
+}
+
+impl Crossed {
+    /// The function needs another world at the game time `now`.
+    pub fn note(&self, now: i64) {
+        self.0.store(now, Ordering::Relaxed);
+    }
+
+    /// Whether it did lately.
+    pub fn lately(&self, now: i64) -> bool {
+        let at = self.0.load(Ordering::Relaxed);
+        (0..CROSSED_TICKS).contains(&now.saturating_sub(at))
+    }
 }
 
 enum MacroEntry {
@@ -49,6 +80,7 @@ struct Macro {
     parameters: Vec<String>,
     entries: Vec<MacroEntry>,
     cache: Mutex<VecDeque<(Vec<String>, Arc<Instantiated>)>>,
+    crossed: Arc<Crossed>,
 }
 
 enum Body {
@@ -151,7 +183,10 @@ impl Function {
                 }
             }
         }
-        let instantiated = Arc::new(Instantiated { lines });
+        let instantiated = Arc::new(Instantiated {
+            lines,
+            crossed: Arc::clone(&m.crossed),
+        });
         let mut cache = m.cache.lock().unwrap_or_else(PoisonError::into_inner);
         if cache.len() >= MACRO_CACHE {
             cache.pop_front();
@@ -430,8 +465,12 @@ fn compile(
             parameters,
             entries,
             cache: Mutex::new(VecDeque::new()),
+            crossed: Arc::default(),
         }),
-        None => Body::Plain(Arc::new(Instantiated { lines: plain })),
+        None => Body::Plain(Arc::new(Instantiated {
+            lines: plain,
+            crossed: Arc::default(),
+        })),
     };
     Ok(Function { id, body })
 }
@@ -741,12 +780,12 @@ pub fn tick(env: &mut Env<'_>) {
     };
     if load && let Some(functions) = library.tag("minecraft:load") {
         for f in functions {
-            run_in_order(f, &sender, env);
+            run_function(f, &sender, env);
         }
     }
     if let Some(functions) = library.tag(names::enchantment_effect_component_type::TICK) {
         for f in functions {
-            run_in_order(f, &sender, env);
+            run_function(f, &sender, env);
         }
     }
 }
@@ -756,18 +795,11 @@ pub fn run_function(function: &Function, sender: &CommandSource, env: &mut Env<'
     let Ok(instantiated) = function.instantiate(None, env.global, env.frame) else {
         return;
     };
-    let mut engine = new_engine(env.global, sender.world);
-    engine.queue_function(instantiated, sender.clone(), Callback::Empty);
-    engine.run(env);
-}
-
-/// [`run_function`] for the functions of the game loop: behind one that waits for a world, the
-/// later ones wait too.
-pub(crate) fn run_in_order(function: &Function, sender: &CommandSource, env: &mut Env<'_>) {
-    let Ok(instantiated) = function.instantiate(None, env.global, env.frame) else {
-        return;
+    let order = Order {
+        world: env.world,
+        plugin: None,
     };
-    let mut engine = new_engine(env.global, sender.world).in_order();
+    let mut engine = new_engine(env.global, sender.world).in_order(order);
     engine.queue_function(instantiated, sender.clone(), Callback::Empty);
     engine.run(env);
 }

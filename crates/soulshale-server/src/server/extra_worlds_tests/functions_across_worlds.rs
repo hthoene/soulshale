@@ -9,7 +9,7 @@ const HUNTED: &str = r#"{"type":"minecraft:entity","pools":[{"rolls":1,"entries"
     {"type":"minecraft:item","name":"minecraft:apple"}],"condition":
     {"type":"minecraft:entity_properties","entity":"attacker","predicate":{"minecraft:entity_type":"minecraft:player"}}}]}"#;
 
-const FILES: [(&str, &str); 13] = [
+const FILES: [(&str, &str); 14] = [
     ("data/minecraft/tags/function/tick.json", TICKS),
     ("data/minecraft/loot_table/entities/zombie.json", HUNTED),
     (
@@ -61,6 +61,12 @@ return fail",
         "data/t/function/if.mcfunction",
         "execute if function t:there run scoreboard players set yes t 1
 execute unless function t:there run scoreboard players set no t 1",
+    ),
+    (
+        "data/t/function/tagged.mcfunction",
+        "execute as @a[tag=x] run scoreboard players add as t 1
+execute as @a[tag=!x] run scoreboard players add not t 1
+scoreboard players set @a[tag=x] t 5",
     ),
     ("data/t/item_modifier/two.json", TWO),
     (
@@ -125,6 +131,15 @@ fn go_through(name: &str, parallel: bool) {
             fill_hotbar(&mut server, FAR);
         }
     }
+
+    // Its tags are only known there.
+    console(&mut server, "tag Visitor add x");
+    run(&mut server, "tagged");
+    assert_eq!(
+        scores(&server, &["as", "not", "Visitor"]),
+        [Some(1), None, Some(5)],
+        "{name}: tagged"
+    );
 
     run(&mut server, "return");
     assert_eq!(
@@ -216,4 +231,63 @@ fn a_waiting_function_in_turn_is_saved_whole() {
 #[test]
 fn a_waiting_function_side_by_side_is_saved_whole() {
     saved_and_lost("saved-parallel", true);
+}
+
+fn die(worlds: &mut lent::LentWorlds<'_>, global: &Arc<Global>) {
+    let w = worlds.world(0).unwrap();
+    let id = w.entities().player_by_uuid(VISITOR).unwrap();
+    let frame = Arc::clone(w.frame());
+    let player = w.entities_mut().player_mut(id).unwrap();
+    player.connection.movement.mark_client_loaded();
+    let level = w.level_mut();
+    crate::survival::WorldSurvival::die(level, global, &frame, "minecraft:overworld", id);
+}
+
+/// A copy and the line that empties the slot never have a line that waits, or a tick of the
+/// worlds, between them.
+fn kept_together(name: &str, parallel: bool) {
+    let (dir, mut server, _inbound) = start_cases(name, parallel);
+    let moved = (["home player: 1 diamond"], ["far chest: 1 diamond"]);
+
+    // Two command blocks: the second one is behind the first, which waits.
+    let copy = "execute in minecraft:the_nether run item replace block 0 101 0 container.0 from entity Visitor hotbar.0";
+    let clear = "item replace entity Visitor hotbar.0 with minecraft:air";
+    reset(&mut server);
+    late(&mut server, copy, |worlds, global| {
+        run_alone(worlds, global, clear);
+        assert_eq!(global.held_commands.executions(), 2, "{name}");
+    });
+    assert_eq!(state(&mut server), expected(&moved.0, &moved.1), "{name}");
+
+    // Stopped between the two once, the function waits before its first line from then on.
+    reset(&mut server);
+    let kept = (["home player: 1 diamond"], ["home chest: 1 diamond"]);
+    late(&mut server, "function t:split", |_, _| {});
+    assert_eq!(state(&mut server), expected(&kept.0, &kept.1), "{name}");
+    reset(&mut server);
+    console(&mut server, "gamemode survival Visitor");
+    late(&mut server, "function t:split", die);
+    let own = [
+        "home player: 1 diamond",
+        "home player: 5 oak_log",
+        "home player: 7 dirt",
+    ];
+    let dropped = [
+        "home item: 1 diamond",
+        "home item: 5 oak_log",
+        "home item: 7 dirt",
+    ];
+    assert_eq!(state(&mut server), expected(&own, &dropped), "{name}: died");
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_copy_and_what_empties_the_slot_in_turn_stay_together() {
+    kept_together("together-sequential", false);
+}
+
+#[test]
+fn a_copy_and_what_empties_the_slot_side_by_side_stay_together() {
+    kept_together("together-parallel", true);
 }

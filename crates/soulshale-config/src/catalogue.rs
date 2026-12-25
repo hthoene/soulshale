@@ -26,7 +26,9 @@ rules! {
             /// entering a portal from the overworld arrives one tick later, `execute in` other
             /// dimensions runs at the end of the tick, where a function that needs another dimension
             /// waits with all its remaining lines (a comparator or conditional chain block then learns
-            /// the result of a command block too late). `false` (the `vanilla` profile)
+            /// the result of a command block too late). The
+            /// first time in a minute it runs up to that line, so the worlds tick once between the
+            /// two parts. `false` (the `vanilla` profile)
             /// ticks the dimensions one after another in Vanilla's exact order.
             parallel_dimensions: bool = "parallel-dimensions", Performance, restart = true,
                 vanilla = false, balanced = true, spigot = true, performance = true;

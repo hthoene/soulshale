@@ -89,10 +89,20 @@ impl LentWorlds<'_> {
         if !self.lent_all || !self.server.crashed.is_empty() {
             return;
         }
-        for _ in 0..MAX_COMMANDS.max(self.global.held_commands.executions()) {
-            if let Some((world, command)) = self.global.held_commands.take_first() {
+        let mut commands = MAX_COMMANDS;
+        // None that waits now stays half done, however many commands there are.
+        let mut executions = self.global.held_commands.executions() + MAX_COMMANDS;
+        loop {
+            let held = &self.global.held_commands;
+            if commands > 0
+                && let Some((world, command)) = held.take_first()
+            {
+                commands -= 1;
                 self.visit_world(world.index(), command);
-            } else if let Some(execution) = self.global.held_commands.take_execution() {
+            } else if executions > 0
+                && let Some(execution) = held.take_execution()
+            {
+                executions -= 1;
                 self.go_on(execution);
             } else {
                 return;
@@ -111,7 +121,9 @@ impl LentWorlds<'_> {
         with_registered(&others, || {
             let levels = LentOthers(&others, &global);
             let others = OtherLevels::new(&levels);
-            soulshale_command_exec::go_on(overworld, others, &global.parts(), execution);
+            global.held_commands.going_on(|| {
+                soulshale_command_exec::go_on(overworld, others, &global.parts(), execution);
+            });
         });
     }
 

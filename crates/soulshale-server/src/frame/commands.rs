@@ -52,8 +52,8 @@ impl CommandFrame for Frame {
         self.global.held_commands.set_aside(execution);
     }
 
-    fn waits_in_order(&self) -> bool {
-        self.global.held_commands.waits_in_order()
+    fn waits_in_order(&self, order: soulshale_command_exec::engine::Order) -> bool {
+        self.global.held_commands.waits_in_order(order)
     }
 
     fn save_all(&self, flush: bool, then: AfterSave) -> bool {

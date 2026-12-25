@@ -162,7 +162,13 @@ execute store success block 0 101 0 Items[0].count int 7 in minecraft:the_nether
 ];
 
 /// Lines whose worlds are held while something else happens first.
-const LATE: [(&str, &str); 3] = [
+const LATE: [(&str, &str); 4] = [
+    (
+        "split",
+        "item replace block 0 101 0 container.1 from entity Visitor hotbar.0
+execute in minecraft:the_nether run data get block 0 101 0
+item replace entity Visitor hotbar.0 with minecraft:air",
+    ),
     (
         "take",
         "item replace block 0 101 0 container.1 from entity Visitor hotbar.0

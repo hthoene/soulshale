@@ -5,16 +5,26 @@
 //! is ever half done at a save point.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use soulshale_command_exec::engine::Engine;
+use soulshale_command_exec::engine::{Engine, Order};
 
 use crate::world::{ServerWorld, WorldId, WorldTask};
 
 /// The waiting commands in the order they came. A save point waits for them or runs them itself
 /// ([`crate::server`]), else each runs with its [`Turn`].
 #[derive(Clone, Default)]
-pub(crate) struct HeldCommands(Arc<Mutex<Waiting>>);
+pub(crate) struct HeldCommands(Arc<Held>);
+
+#[derive(Default)]
+struct Held {
+    waiting: Mutex<Waiting>,
+    /// The executions set aside, to ask without the lock.
+    executions: AtomicUsize,
+    /// The server goes on with one now.
+    going_on: AtomicBool,
+}
 
 #[derive(Default)]
 struct Waiting {
@@ -31,7 +41,10 @@ pub(crate) struct Turn {
 
 impl HeldCommands {
     fn lock(&self) -> MutexGuard<'_, Waiting> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0
+            .waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn hold(&self, world: WorldId, command: WorldTask) -> Turn {
@@ -50,22 +63,40 @@ impl HeldCommands {
 
     /// Keeps `execution` until every world is at hand.
     pub(crate) fn set_aside(&self, execution: Engine) {
-        self.lock().executions.push_back(execution);
+        let mut waiting = self.lock();
+        waiting.executions.push_back(execution);
+        self.0.executions.fetch_add(1, Ordering::Release);
     }
 
     /// The number of executions set aside.
     pub(crate) fn executions(&self) -> usize {
-        self.lock().executions.len()
+        self.0.executions.load(Ordering::Acquire)
     }
 
-    /// Whether one of the game loop is among them.
-    pub(crate) fn waits_in_order(&self) -> bool {
-        self.lock().executions.iter().any(Engine::is_in_order)
+    /// Whether one of `order` is among them, which others stay behind.
+    pub(crate) fn waits_in_order(&self, order: Order) -> bool {
+        self.executions() > 0
+            && !self.0.going_on.load(Ordering::Acquire)
+            && self
+                .lock()
+                .executions
+                .iter()
+                .any(|e| e.order() == Some(order))
+    }
+
+    /// Runs `f`, which goes on with an execution: what that one runs itself stays behind nothing.
+    pub(crate) fn going_on(&self, f: impl FnOnce()) {
+        self.0.going_on.store(true, Ordering::Release);
+        f();
+        self.0.going_on.store(false, Ordering::Release);
     }
 
     /// The execution set aside first.
     pub(crate) fn take_execution(&self) -> Option<Engine> {
-        self.lock().executions.pop_front()
+        let mut waiting = self.lock();
+        let execution = waiting.executions.pop_front()?;
+        self.0.executions.fetch_sub(1, Ordering::Release);
+        Some(execution)
     }
 
     /// The oldest waiting command, to run it ahead of its turn.

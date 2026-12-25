@@ -467,7 +467,11 @@ pub fn tick_scheduled<'a>(
 /// Runs a parsed line for a source in a new execution (`Commands.executeCommandInContext`).
 fn run_line(env: &mut Env<'_>, line: engine::Line, source: CommandSource) {
     let changing = Changing::of(&line, &source, env);
-    let mut engine = functions::new_engine(env.global, source.world);
+    let order = engine::Order {
+        world: env.world,
+        plugin: None,
+    };
+    let mut engine = functions::new_engine(env.global, source.world).in_order(order);
     engine.queue_command(line, source, engine::Callback::Empty);
     engine.run(env);
     if let Some(changing) = changing {

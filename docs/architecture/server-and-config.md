@@ -147,9 +147,10 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   before the target's next tick. A panicking world thread stops the server.
   A command execution that needs a world it does not have at hand is set aside whole before that
   line (`Engine`, `waits.rs`, `HeldCommands`): the server goes on with it after the world phase,
-  in order and with every world lent, as with a console command. Later `#tick` and scheduled
-  functions wait behind one of theirs, a save point finishes all of them first, and a line whose
-  world is still missing then fails.
+  in order and with every world lent, as with a console command. Later executions of the same
+  world wait behind it (`Order`), a save point finishes all of them first, and a line whose world is
+  still missing then fails. A function that needed another world waits before its first line for the
+  next 1200 ticks (`Crossed`), so its lines run without a tick of the worlds between them.
 - `ServerHandle` (any thread): `stop`, `console`, `run_global`, `run_in_world`.
 
 ## Autosave, shutdown, watchdog
