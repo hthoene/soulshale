@@ -45,7 +45,7 @@ fn game_data() -> Arc<GameData> {
 }
 
 /// A level with loot, and `blocks` written as an editor does, without updates.
-fn level_with(blocks: &[(BlockPos, BlockState)]) -> Level {
+pub(super) fn level_with(blocks: &[(BlockPos, BlockState)]) -> Level {
     let mut level = flat_level();
     level.set_game_data(Some(game_data()));
     for &(pos, state) in blocks {
@@ -72,7 +72,7 @@ fn run(level: &mut Level, pass: Pass, blocks: &[BlockPos]) -> usize {
 }
 
 /// The items lying around.
-fn items(level: &Level) -> i32 {
+pub(super) fn items(level: &Level) -> i32 {
     let ids = level.entities.store.ids();
     let items = ids.filter_map(|id| level.entities.item(id));
     items.map(|item| item.stack.count).sum()

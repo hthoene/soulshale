@@ -623,6 +623,16 @@ decl! {
             /// world's owner, read-only: block writes of a handler wait until the call is
             /// over or for the world's next apply point, and bulk writes are [`crate::status::WRONG_OWNER`].
             BLOCKS_EDITED = 0x534,
+            /// Since 1.94. A single block is about to change its state, or to break, because a
+            /// block beside it changed: a fence connects, a torch loses its wall, a portal its
+            /// frame ([`BlockShapeEvent`](crate::events::BlockShapeEvent)). Only when its state
+            /// would really change, once per change, after the [`BLOCK_PHYSICS`] of the changed
+            /// block and only when that was not cancelled. Cancellable: this block stays as it
+            /// is and drops nothing, the others follow as always. Not for blocks that react to
+            /// a neighbour update (rails, redstone power, doors that open), fall or break in a
+            /// scheduled tick (sand, sugar cane), or are moved by a piston. Runs on the world's
+            /// owner, read-only but for the plugin data of chunks: other writes of a handler wait.
+            BLOCK_SHAPE = 0x535,
             /// A player's menu opens ([`MenuEvent`](crate::events::MenuEvent)); cancellable: it stays closed.
             INVENTORY_OPEN = 0x601,
             /// A player clicks in its open menu ([`ClickEvent`](crate::events::ClickEvent)); cancellable: nothing changes

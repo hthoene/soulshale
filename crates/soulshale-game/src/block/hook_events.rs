@@ -384,6 +384,35 @@ pub(crate) fn changed(
     fired.is_none_or(|(ev, _)| !ev.cancelled)
 }
 
+/// Whether plugins let the block `state` at `pos` become `new`, as the block `source` at `from`
+/// beside it wants it (`BLOCK_SHAPE`: `key` the state now, `state` the new one, `value` that of
+/// `source`). Asked before anything of the change happens, so a kept block has dropped nothing.
+/// The handlers' writes wait: the change around may hold blocks it read before.
+#[inline]
+pub(crate) fn shape_follows(
+    level: &mut Level,
+    pos: BlockPos,
+    (state, new): (BlockState, BlockState),
+    (from, source): (BlockPos, BlockState),
+) -> bool {
+    if state == new {
+        return true;
+    }
+    let Some(hooks) = level.hooks_for(EventKind::BlockShape) else {
+        return true;
+    };
+    let mut ev = Event {
+        pos,
+        from: crate::hooks::Place::at(crate::game_events::center(from)),
+        key_state: Some(state),
+        state: Some(new),
+        value: i64::from(source.0),
+        ..Event::new(EventKind::BlockShape)
+    };
+    hooks.event_level(&mut crate::hooks::LentLevel::plugin_data(level), &mut ev);
+    !ev.cancelled
+}
+
 /// Whether plugins let the plant at `pos` go, which cannot stay there or whose other half a
 /// player breaks (`BLOCK_PHYSICS` of the block there about itself, as on Paper). `true` when
 /// no plugin listens.

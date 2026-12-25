@@ -382,6 +382,37 @@ load.on::<event::BlockPhysics>().batched().handle(|this, _ctx, e| {
   the rest.
 - Set the priority and `ignore_cancelled` before `.batched()`.
 
+## Keep a single block as it is
+
+When a block changes, the blocks beside it follow: a fence connects, a torch without its wall breaks,
+a Nether portal without its frame goes out. `event::BlockShape` (events 1.94) asks for each block that
+would really change, so a plugin can keep one of them while the others follow as always:
+
+```rust
+load.on::<event::BlockShape>().nested().handle(|this, _ctx, e| {
+    // A portal of ours has no frame and stays when a stone beside it is set or removed.
+    if this.is_own_portal(e.pos()) {
+        e.cancel();
+    }
+    Ok(())
+})?;
+```
+
+- `e.state()` is the block now, `e.new_state()` what it becomes (air when it breaks), `e.source()` and
+  `e.source_state()` the block it follows.
+- `nested()` is needed for changes your own plugin makes while it handles something else.
+- **Cancelled**, the block stays and drops nothing. The next change beside it asks again.
+- **Double blocks** are asked half by half. A half that is kept stands alone when the other one is
+  gone. The item belongs to one half, so nothing drops twice.
+- It comes after `event::BlockPhysics` of the changed block, and only when no plugin cancelled that
+  one, because then no neighbour follows.
+- The world is read-only in the handler, except for the plugin data of chunks: other writes wait.
+- **Not covered** is what does not follow the shape of a neighbour: redstone power, rails and doors that
+  open (`event::BlockPhysics`), sand that falls, sugar cane or cactus that breaks a tick later
+  (`event::BlockDestroy`), water that flows, and blocks a piston moves.
+- Without a plugin that listens it costs nothing. Listen only if you need it, as big builds change
+  many shapes.
+
 ## Where players appear
 
 Two events decide where a player appears before anybody sees it there and before its client gets

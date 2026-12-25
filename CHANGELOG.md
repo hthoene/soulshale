@@ -55,6 +55,11 @@ version shows its section.
   which player an edit is for (`ChunkWrite::source`, `set_blocks_as`, plugin ABI `soulshale.chunks`
   1.14 and `soulshale.blocks` 1.20). The server does not check that player. More in
   [Bulk edits](docs/plugins-events.md#bulk-edits).
+- **Plugins can keep a single block as it is when a block beside it changes.** `event::BlockShape`
+  (plugin ABI `soulshale.events` 1.94) asks for each block that would connect, change or break. A
+  portal without a frame can stay while the fence next to it connects as always. Before, a plugin could
+  only stop all neighbours at once. Without such a plugin nothing changes. More in
+  [Keep a single block as it is](docs/plugins-events.md#keep-a-single-block-as-it-is).
 - **Plugins learn why a backup failed** (`event::ServerBackupFinish`, `reason`; `soulshale.events` 1.89).
   Before, they only heard that it did. The text names files of the server folder; other paths and the
   access data of `backup.remote` are left out, the console shows the whole error as before.

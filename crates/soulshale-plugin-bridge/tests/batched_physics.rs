@@ -63,6 +63,14 @@ impl ConcurrentPlugin for Rules {
             Ok(())
         })?;
         SECOND.set(second).expect("loaded once");
+        load.on::<event::BlockShape>().handle(|_, _, e| {
+            assert_eq!((e.state(), e.new_state()), (STATE, 0));
+            assert_eq!((e.source().x, e.source_state()), (-3, SOURCE));
+            if e.pos().x == CANCELS {
+                e.cancel();
+            }
+            Ok(())
+        })?;
         Ok(Rules)
     }
 }
@@ -127,4 +135,19 @@ fn a_batch_reaches_the_handler_as_single_events() {
     assert_eq!((fired, OWN.load(Ordering::Relaxed)), (2, 1));
     let expected = [("first", 0, SOURCE, false), ("first", 4, STATE, false)];
     assert_eq!(heard, expected);
+
+    // A single block that follows its neighbour, here to air.
+    for x in [0, CANCELS] {
+        let mut e = soulshale_plugin_host::GameEvent {
+            kind: soulshale_plugin::abi::events::event::BLOCK_SHAPE,
+            pos: [x, 0, 0],
+            key_state: Some(STATE),
+            block_state: Some(0),
+            value: i64::from(SOURCE),
+            ..Default::default()
+        };
+        e.from.pos = [-2.5, 0.5, 0.5];
+        host.game_event(None, &mut e);
+        assert_eq!(e.cancelled, x == CANCELS);
+    }
 }
