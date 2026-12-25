@@ -118,7 +118,7 @@ fn a_plugin_sets_the_search_the_creation_and_whether_a_portal_is_built() {
                     let relative = u32::try_from(at.y - chunk.chunk.min_y()).unwrap();
                     let kind = soulshale_chunk::HeightmapKind::MotionBlocking;
                     let map = chunk.chunk.heightmaps_mut().get_mut(kind).unwrap();
-                    map.set((x & 15) as u32, (z & 15) as u32, relative);
+                    map.set((x & 15).cast_unsigned(), (z & 15).cast_unsigned(), relative);
                 });
                 assert!(set.is_some(), "the floor's chunk is loaded");
             }

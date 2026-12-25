@@ -723,6 +723,22 @@ fn block_changes(
     true
 }
 
+/// `value` is the charge, `to` the block it starts from.
+fn sculk_bloom(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) {
+    let r = record!(
+        h,
+        c,
+        kind,
+        ev::SculkBloomEvent {
+            world: conv.world(e.world),
+            pos: pos(e.pos),
+            charge: int(e.value),
+            start: block_at(e.to.pos),
+        }
+    );
+    e.value = i64::from(r.charge.max(0));
+}
+
 /// The block events with items, players and entities.
 fn block_more(
     e: &mut GameEvent<'_>,
@@ -806,20 +822,7 @@ fn block_more(
             }
         }
         s::BLOCK_DISPENSE_LOOT => loot(e, kind, c, conv, h),
-        s::SCULK_BLOOM => {
-            let r = record!(
-                h,
-                c,
-                kind,
-                ev::SculkBloomEvent {
-                    world,
-                    pos: at,
-                    charge: int(e.value),
-                    start: block_at(e.to.pos),
-                }
-            );
-            e.value = i64::from(r.charge.max(0));
-        }
+        s::SCULK_BLOOM => sculk_bloom(e, kind, c, conv, h),
         s::VAULT_DISPLAY_ITEM => {
             let (state, item) = (conv.state_or(e.block_state, e.state), conv.item(e.item));
             let before = conv.snbt(item);
