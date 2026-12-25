@@ -11,8 +11,8 @@ use soulshale_abi::services::{
 use soulshale_abi::{self as abi, BlockBox, BlockPos, Status, Uuid, status};
 
 use super::{
-    Action, Protection, ProtectionProvider, ServicePriority, drop_box, register_protection,
-    unregister_protection,
+    Action, Protection, ProtectionProvider, ServicePriority, Subject, drop_box,
+    register_protection, unregister_protection,
 };
 use crate::entry::guard;
 use crate::error::Result;
@@ -113,7 +113,8 @@ fn index(area: BlockBox, pos: BlockPos) -> Option<usize> {
 ///
 /// Ask it for tools that change many blocks at once for a player, also when an edit is small: a
 /// provider may be stricter here than in [`may`](super::may), so a player can be allowed to
-/// build by hand but not to use editing tools.
+/// build by hand but not to use editing tools. With a permission for such tools it may also be
+/// more lenient, so do not ask [`may`](super::may) for the same blocks as well.
 ///
 /// With `denied` it also tells which blocks are denied, for a box of up to 131,072 blocks (a
 /// chunk column 512 blocks high). Ask that from a background thread, never on a tick: a
@@ -250,6 +251,11 @@ pub trait AreaProtectionProvider: ProtectionProvider {
     /// lenient: deny every block `check` denies (to abstain leaves it to the next provider, which
     /// may allow it) and allow only blocks `check` allows. `blocks` takes the parts of a mixed
     /// answer, `None` when nobody wants them.
+    ///
+    /// One exception: for a player who holds a permission the administrator gives for editing
+    /// tools it may abstain where `check` denies. It never allows there, so that the providers
+    /// after it still count.
+    ///
     /// Called from any thread, also several at once.
     fn check_area(
         &self,
@@ -275,6 +281,17 @@ impl ProtectionProvider for PerBlock {
         pos: BlockPos,
     ) -> Protection {
         self.0.check(player, action, world, pos)
+    }
+
+    fn check_subject(
+        &self,
+        player: Option<Uuid>,
+        action: Action,
+        subject: Subject,
+        world: World,
+        pos: BlockPos,
+    ) -> Protection {
+        self.0.check_subject(player, action, subject, world, pos)
     }
 }
 
