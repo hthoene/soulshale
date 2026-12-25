@@ -104,6 +104,37 @@ pub(super) fn teleport(
     Ok(())
 }
 
+/// `entities.move_to`: queues the way of an entity and its riders into another world.
+pub(super) fn move_to(
+    w: &mut PluginWorld<'_>,
+    entity: u128,
+    to: &soulshale_abi::Location,
+    relatives: i32,
+) -> std::result::Result<(), Error> {
+    let pos = soulshale_base::Vec3::new(to.pos.x, to.pos.y, to.pos.z);
+    let finite = to.yaw.is_finite() && to.pitch.is_finite();
+    if !finite || !exec::in_spawnable_bounds(pos) {
+        return Err(Error::invalid("the location is out of range"));
+    }
+    let id = any_entity(&w.0.level().entities, entity).map_err(Error::code)?;
+    if w.0.level().entities.player(id).is_some() {
+        return Err(Error::invalid("players move with players.move_to"));
+    }
+    let parts = w.1.parts();
+    let target = exec::plugin_world(&parts, to.world.index)
+        .filter(|&t| parts.world.dimensions.generation(t) == Some(to.world.generation))
+        .ok_or_else(|| Error::not_found("the world is not loaded"))?;
+    let world = w.0.ports_mut()?;
+    if target == world.id() {
+        return Err(Error::invalid("the entity is in that world"));
+    }
+    if world.send_stack(entity, target, pos, (to.yaw, to.pitch), relatives) {
+        Ok(())
+    } else {
+        Err(Error::code(status::DENIED))
+    }
+}
+
 /// [`teleport`] within the world of an event: a player, or with `released`
 /// ([`soulshale_game::hooks::LentWrites::Released`]) any entity.
 pub(super) fn teleport_in_event(

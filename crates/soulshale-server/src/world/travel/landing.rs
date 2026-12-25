@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use soulshale_base::{BlockPos, Vec3};
+use soulshale_game::hooks::Place;
 use soulshale_game::survival::Rule;
 use soulshale_nbt::Compound;
 use soulshale_plugin_host::{Location, RespawnPlace};
@@ -28,6 +29,21 @@ pub(super) struct Landing {
     pub(super) ticket: Option<BlockPos>,
     /// `missingRespawnBlock`: the bed or anchor is gone (the respawn point is cleared).
     pub(super) missing: bool,
+}
+
+impl Landing {
+    /// Where a plugin's teleport puts an entity; `relatives`: the motion it keeps.
+    pub(super) fn of_plugin(pos: Vec3, (y_rot, x_rot): (f32, f32), relatives: i32) -> Self {
+        Landing {
+            pos,
+            y_rot: soulshale_base::math::wrap_degrees_f(y_rot),
+            x_rot: soulshale_base::math::wrap_degrees_f(x_rot),
+            relatives: relatives & super::KEEP_MOTION,
+            sound: false,
+            ticket: None,
+            missing: false,
+        }
+    }
 }
 
 impl ServerWorld {
@@ -67,16 +83,38 @@ impl ServerWorld {
         landing: &mut Landing,
     ) -> Option<bool> {
         use soulshale_abi::events::teleport_cause;
-        use soulshale_game::hooks::{Event, EventKind, HookWorld, Place};
-        use soulshale_protocol::packets::play::clientbound::relative;
         let cause = match route {
             super::Route::NetherPortal { .. } => teleport_cause::NETHER_PORTAL,
             super::Route::EndPlatform | super::Route::Spawn => teleport_cause::END_PORTAL,
             _ => return Some(false),
         };
-        let Some(hooks) = self.level.hooks_for(EventKind::PlayerTeleport) else {
+        let Some((to, answer)) = self.ask_teleport(cause, leaver, target, landing) else {
             return Some(false);
         };
+        let answer = answer?;
+        if answer != to && self.answered_world(&answer) == target && usable(&answer) {
+            landing.pos = answer.vec();
+            landing.y_rot = answer.yaw;
+            landing.x_rot = answer.pitch;
+            landing.relatives = 0;
+            return Some(true);
+        }
+        Some(false)
+    }
+
+    /// Fires the `PlayerTeleportEvent` with `cause` of a player of this world about to go to
+    /// `landing` in `target`: where it goes and what the handlers answer (`None`: cancelled).
+    /// Without listeners `None`, one branch.
+    pub(super) fn ask_teleport(
+        &self,
+        cause: u32,
+        leaver: &super::step::Leaver,
+        target: WorldId,
+        landing: &Landing,
+    ) -> Option<(Place, Option<Place>)> {
+        use soulshale_game::hooks::{Event, EventKind, HookWorld};
+        use soulshale_protocol::packets::play::clientbound::relative;
+        let hooks = self.level.hooks_for(EventKind::PlayerTeleport)?;
         // `PositionMoveRotation.calculateAbsolute`.
         let absolute = |bit: i32, old: f32, new: f32| {
             if landing.relatives & bit != 0 {
@@ -105,27 +143,19 @@ impl ServerWorld {
             ..Event::new(EventKind::PlayerTeleport)
         };
         hooks.event(HookWorld::of(&self.level), &mut ev);
-        if ev.cancelled {
-            return None;
-        }
-        let to_world = ev
-            .to
-            .world
-            .map_or(self.id, |w| WorldId(u16::try_from(w).unwrap_or(u16::MAX)));
-        if ev.to != to
-            && to_world == target
-            && super::placement::valid_destination(ev.to.vec())
-            && ev.to.yaw.is_finite()
-            && ev.to.pitch.is_finite()
-        {
-            landing.pos = ev.to.vec();
-            landing.y_rot = ev.to.yaw;
-            landing.x_rot = ev.to.pitch;
-            landing.relatives = 0;
-            return Some(true);
-        }
-        Some(false)
+        Some((to, (!ev.cancelled).then_some(ev.to)))
     }
+
+    /// The world a teleport event's destination names; none is this one.
+    pub(super) fn answered_world(&self, to: &Place) -> WorldId {
+        to.world
+            .map_or(self.id, |w| WorldId(u16::try_from(w).unwrap_or(u16::MAX)))
+    }
+}
+
+/// Whether a player can be where a handler sent it.
+pub(super) fn usable(to: &Place) -> bool {
+    super::placement::valid_destination(to.vec()) && to.yaw.is_finite() && to.pitch.is_finite()
 }
 
 impl super::Route {

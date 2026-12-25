@@ -15933,7 +15933,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 36
+#define SOUL_ENTITIES_MINOR 37
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -15948,7 +15948,8 @@ struct SoulEntities {
     SoulStatus (*kind)(SoulContext *ctx, SoulUuid entity, SoulKey *out);
     /**
      * Teleports the entity (`teleport_with` without flags); players may go to another
-     * world, other entities only within theirs (`move_now` takes them to another).
+     * world, other entities only within theirs (`move_to` and `move_now` take them to
+     * another).
      */
     SoulStatus (*teleport)(SoulContext *ctx, SoulUuid entity, const SoulLocation *to);
     /**
@@ -16203,8 +16204,10 @@ struct SoulEntities {
     /**
      * Since 1.23. Moves the entity (a player too) and what rides it to another loaded
      * world before returning, with `flags` as for `teleport_with`. Where `players.move_now`
-     * may be called; `status::DENIED` when it cannot leave, which changes nothing. Its
-     * UUID stays, its network id changes.
+     * may be called; `status::DENIED` when it cannot leave. That changes nothing, unless a
+     * handler of the events on the way makes it impossible: then who rode it has got off.
+     * Its UUID stays, its network id changes. Every riding player gets `PLAYER_TELEPORT`,
+     * and one whose event is cancelled stays behind.
      */
     SoulStatus (*move_now)(SoulContext *ctx, SoulUuid entity, const SoulLocation *to, uint32_t flags);
     /**
@@ -16330,6 +16333,27 @@ struct SoulEntities {
      * was not ended. Nothing happens for another entity.
      */
     SoulStatus (*close_unloaded)(SoulContext *ctx, SoulWorldHandle world, SoulUuid entity);
+    /**
+     * Since 1.37. Sends an entity and what rides it to another loaded world, with `flags` as
+     * for `move_now`, but without an exclusive task: it is queued, and `status::OK` says
+     * no more than that. All stay where they are until the chunks around `to` are loaded;
+     * then the entity gets off its own vehicle and moves in one step with who rides it at
+     * that moment, players too. Who got off or logged out stays behind, and so does what
+     * rides a player.
+     *
+     * Nothing moves when the entity is dead, removed or unloaded by then, one that rides it
+     * is dead, the target world is unloaded, or an entity there has one of the UUIDs. Every
+     * riding player gets `PLAYER_TELEPORT` (cause `PLUGIN`) before anything changes; when a
+     * handler cancels one or changes its destination, nothing moves either. No call or event
+     * reports a dropped move, `ENTITY_WORLD_CHANGE` shows the arrival. A newer move of the
+     * entity, also through a portal, replaces one that waits; a stop of the server drops it.
+     * UUIDs stay, network ids change.
+     *
+     * `status::INVALID_ARGUMENT` for a player (`players.move_to`) and for the world the
+     * entity is in; `status::NOT_FOUND` for a world that is not loaded; `status::DENIED`
+     * for a dead entity.
+     */
+    SoulStatus (*move_to)(SoulContext *ctx, SoulUuid entity, const SoulLocation *to, uint32_t flags);
 };
 
 /**

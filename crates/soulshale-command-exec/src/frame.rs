@@ -519,4 +519,16 @@ pub trait WorldPorts: LevelPorts {
         rotation: Option<(f32, f32)>,
         cause: Option<u32>,
     );
+
+    /// `entities.move_to`: the entity `uuid` of this world (not a player) goes to `world` with
+    /// what rides it once the chunks there are loaded; `relatives`: the motion it keeps. Whether
+    /// it is here and can leave.
+    fn send_stack(
+        &mut self,
+        uuid: u128,
+        world: WorldId,
+        pos: Vec3,
+        rotation: (f32, f32),
+        relatives: i32,
+    ) -> bool;
 }

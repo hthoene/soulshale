@@ -205,6 +205,22 @@ The complete list follows.
   Java plugins can also read events of other plugins that have no named fields
   (`PluginEvent.bytes()`), and a plugin that depends on a name another plugin provides (`provides`
   in `plugin.yml`) finds that plugin's libraries, as on Paper.
+- **Plugins can send a vehicle with everyone on it to another world without stopping all worlds.** The
+  riders stay where they are until the other side is loaded, then all of them move together, or nobody
+  does. New in the plugin interface: `entities.move_to` (`soulshale.entities` 1.37), in the Rust SDK
+  `move_to_world`.
+- **Plugins are asked about players who ride along into another world, as on Paper.** A player on a
+  boat or horse that went through a portal, or that a plugin moved to another world, caused no
+  teleport event, so a protection plugin could not stop them. Now each riding player does. If the
+  event is cancelled, that player stays and the vehicle goes on.
+- **Java plugins can ask protection plugins before they change blocks** (with the next Open Bukkit
+  Layer). A tree cutter or an area mining tool learns with one question whether a player may build at
+  a place, or which blocks of a box are refused, whether the protection plugin is a Java, a native or
+  a WebAssembly one: `PluginApis.of(this).protection()` in the
+  [library for Java plugins](https://github.com/hthoene/open-bukkit-layer/blob/main/docs/plugin-apis.md#ask-protection-plugins).
+  Java plugins can also read events of other plugins that have no named fields (`PluginEvent.bytes()`),
+  and a plugin that depends on a name another plugin provides (`provides` in `plugin.yml`) finds that
+  plugin's libraries, as on Paper.
 - **WebAssembly plugins can no longer manage plugins with commands.** `/wasm` and the settings under
   `[plugins]` are refused for them now, like `/soulshale plugins enable` and `disable` before. They
   can no longer add, change or run scheduled tasks that run a command. Other tasks work as before,
@@ -730,6 +746,9 @@ The complete list follows.
   weather, and `add:true` in an item modifier did nothing. Numbers in `custom_data` written this way
   also keep their type. As in Vanilla, a data pack file with a number in place of `true` or `false`
   is now reported as broken.
+- **An animal or item no longer gets lost in a portal when its UUID is already in use on the other
+  side.** This can happen after a world was copied or restored in part. In Vanilla it disappears. Now
+  it stays on this side, together with its vehicle and riders, and the console says why.
 - **Backups hold every extra world with a folder of its own, also when it was not loaded since the
   start.** Before, a world such as `hub/` beside the default world was missing without a message until
   a plugin or `[extra-worlds]` loaded it. The first backup after the update can therefore be larger. The

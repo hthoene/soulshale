@@ -1168,13 +1168,14 @@ output_by_pointer!(AttributeValue);
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (1, 36), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (1, 37), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.
         fn kind(ctx: Ctx, entity: Uuid) -> Key [read(entity)];
         /// Teleports the entity (`teleport_with` without flags); players may go to another
-        /// world, other entities only within theirs (`move_now` takes them to another).
+        /// world, other entities only within theirs (`move_to` and `move_now` take them to
+        /// another).
         fn teleport(ctx: Ctx, entity: Uuid, to: In<Location>) [write(entity)];
         /// Sets the entity's motion in blocks per tick; above 1024 per axis it counts as 1024.
         fn set_velocity(ctx: Ctx, entity: Uuid, velocity: Vec3) [write(entity)];
@@ -1325,8 +1326,10 @@ interface! {
         fn teleport_with(ctx: Ctx, entity: Uuid, to: In<Location>, flags: u32) [write(entity)];
         /// Since 1.23. Moves the entity (a player too) and what rides it to another loaded
         /// world before returning, with `flags` as for `teleport_with`. Where `players.move_now`
-        /// may be called; [`status::DENIED`] when it cannot leave, which changes nothing. Its
-        /// UUID stays, its network id changes.
+        /// may be called; [`status::DENIED`] when it cannot leave. That changes nothing, unless a
+        /// handler of the events on the way makes it impossible: then who rode it has got off.
+        /// Its UUID stays, its network id changes. Every riding player gets `PLAYER_TELEPORT`,
+        /// and one whose event is cancelled stays behind.
         fn move_now(ctx: Ctx, entity: Uuid, to: In<Location>, flags: u32) [host];
         /// Since 1.25. Loads binary NBT (an uncompressed compound with an empty name) as the
         /// entity's whole data (`Entity.load`: what it leaves out gets its default), where
@@ -1423,6 +1426,25 @@ interface! {
         /// chunk it is in now. In a loaded chunk it stays in the world. The next tick ends what
         /// was not ended. Nothing happens for another entity.
         fn close_unloaded(ctx: Ctx, world: WorldHandle, entity: Uuid) [write(world)];
+        /// Since 1.37. Sends an entity and what rides it to another loaded world, with `flags` as
+        /// for `move_now`, but without an exclusive task: it is queued, and [`status::OK`] says
+        /// no more than that. All stay where they are until the chunks around `to` are loaded;
+        /// then the entity gets off its own vehicle and moves in one step with who rides it at
+        /// that moment, players too. Who got off or logged out stays behind, and so does what
+        /// rides a player.
+        ///
+        /// Nothing moves when the entity is dead, removed or unloaded by then, one that rides it
+        /// is dead, the target world is unloaded, or an entity there has one of the UUIDs. Every
+        /// riding player gets `PLAYER_TELEPORT` (cause `PLUGIN`) before anything changes; when a
+        /// handler cancels one or changes its destination, nothing moves either. No call or event
+        /// reports a dropped move, `ENTITY_WORLD_CHANGE` shows the arrival. A newer move of the
+        /// entity, also through a portal, replaces one that waits; a stop of the server drops it.
+        /// UUIDs stay, network ids change.
+        ///
+        /// [`status::INVALID_ARGUMENT`] for a player (`players.move_to`) and for the world the
+        /// entity is in; [`status::NOT_FOUND`] for a world that is not loaded; [`status::DENIED`]
+        /// for a dead entity.
+        fn move_to(ctx: Ctx, entity: Uuid, to: In<Location>, flags: u32) [write(entity)];
     }
 }
 
