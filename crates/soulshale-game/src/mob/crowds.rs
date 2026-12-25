@@ -263,6 +263,9 @@ mod tests {
         crowd_interval: 4,
     };
 
+    /// What happens to a mob, and how.
+    type Change = (&'static str, fn(&mut MobData));
+
     fn spawn(ents: &mut Entities, kind: Kind, x: f64, z: f64) -> EntityId {
         let nid = i32::try_from(ents.store.len()).unwrap() + 1;
         let at = Vec3::new(x, -60.0, z);
@@ -320,7 +323,7 @@ mod tests {
         assert_eq!(full(&decisions(ents, middle, near)), 20, "near a player");
 
         // What happens to a mob in the crowd, and whether it still rests then.
-        let changes: [(&str, fn(&mut MobData)); 8] = [
+        let changes: [Change; 8] = [
             ("just summoned", |m| m.tick_count = -20),
             ("fed", |m| m.in_love = 600),
             ("hurt", |m| m.invulnerable_time = 20),
