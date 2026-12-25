@@ -1,5 +1,6 @@
 //! Chunks that are not to be saved ([`Chunks::set_persistent`]): no save takes them or waits for
-//! them, and only a chunk the store never had can become one.
+//! them, and only a chunk the store never had can become one. And those saved only from their first
+//! change on ([`Chunks::save_from_first_change`]).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -288,4 +289,86 @@ fn a_failed_save_from_before_the_mark_is_forgotten() {
     assert_eq!(errors.iter().map(|e| e.0).collect::<Vec<_>>(), [ROAD]);
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].chunk.pos, ROAD);
+    assert_eq!(chunks.save_from_first_change(PLOT), Some(true));
+    assert_eq!(both(&chunks).1.len(), 1, "not changed yet");
+    chunks.mark_dirty(PLOT);
+    assert_eq!(both(&chunks).1.len(), 2, "saved from now on");
+}
+
+/// Every way a server saves, without an unload.
+fn save_in_every_way(chunks: &mut Chunks) {
+    autosave(chunks);
+    chunks.save_all(true);
+    chunks.capture_group();
+    chunks.begin_group(&|n, job| (0..n).for_each(job));
+    chunks.finish_group();
+    chunks.wait_for_commit();
+}
+
+#[test]
+fn a_chunk_without_a_change_is_not_saved() {
+    let (mut chunks, store) = stored_world();
+    let plot = load(&mut chunks, PLOT);
+    // What was there before the call does not count, nor what comes back with the next load.
+    furnish(&mut chunks, PLOT);
+    assert_eq!(chunks.save_from_first_change(PLOT), Some(true));
+    assert_eq!(chunks.save_from_first_change(PLOT), Some(true), "again");
+    assert_eq!(chunks.save_from_first_change(ROAD), None);
+    super::system::LivePort::touch_light(&mut chunks, PLOT);
+    chunks.take_post_processing_of(PLOT);
+    save_in_every_way(&mut chunks);
+    assert!(!chunks.outstanding_writes());
+    assert_eq!(records(&store, PLOT), [false; 3]);
+    unload(&mut chunks, PLOT, plot);
+    chunks.save_all(true);
+    assert_eq!(records(&store, PLOT), [false; 3]);
+
+    // The other calls end it.
+    let plot = load(&mut chunks, PLOT);
+    furnish(&mut chunks, PLOT);
+    for persistent in [false, true] {
+        assert_eq!(chunks.save_from_first_change(PLOT), Some(true));
+        assert_eq!(chunks.set_persistent(PLOT, persistent), Some(true));
+        autosave(&mut chunks);
+        assert_eq!(records(&store, PLOT), [persistent; 3]);
+    }
+    assert_eq!(chunks.save_from_first_change(PLOT), Some(false), "saved");
+    unload(&mut chunks, PLOT, plot);
+}
+
+/// Whatever changes first: the next save has all of the chunk, and it stays saved.
+#[test]
+fn the_first_change_saves_the_whole_chunk() {
+    type Change = fn(&mut Chunks);
+    let changes: [(&str, Change); 4] = [
+        ("a block", |chunks| {
+            chunks.set_block(BlockPos::new(1, 3, 1), DIRT);
+        }),
+        ("entities", |chunks| {
+            let one = chunks.stored_entities(PLOT)[0].clone();
+            chunks.set_stored_entities(PLOT, vec![one.clone(), one]);
+        }),
+        ("POI", |chunks| chunks.set_stored_poi(PLOT, None)),
+        ("a scheduled tick", |chunks| chunks.mark_dirty(PLOT)),
+    ];
+    for (name, change) in changes {
+        for at_unload in [false, true] {
+            let (mut chunks, store) = stored_world();
+            let plot = load(&mut chunks, PLOT);
+            furnish(&mut chunks, PLOT);
+            assert_eq!(chunks.save_from_first_change(PLOT), Some(true));
+            save_in_every_way(&mut chunks);
+            assert_eq!(records(&store, PLOT), [false; 3], "{name}");
+            change(&mut chunks);
+            assert!(chunks.changed.contains(&PLOT), "{name}");
+            assert_eq!(chunks.save_from_first_change(PLOT), Some(false), "{name}");
+            if at_unload {
+                unload(&mut chunks, PLOT, plot);
+            } else {
+                autosave(&mut chunks);
+            }
+            let poi = name != "POI";
+            assert_eq!(records(&store, PLOT), [true, true, poi], "{name}");
+        }
+    }
 }

@@ -264,6 +264,11 @@ version shows its section.
   moves buildings knows then when it can delete its own copy. More in
   [Knowing that chunks are on disk](docs/plugins-worlds.md#knowing-that-chunks-are-on-disk).
   WebAssembly plugins get this with a later version of their layer.
+- **Worlds whose terrain a plugin can make again take less space:** a chunk can stay out of the saves
+  until something in it changes, such as an empty plot. From the first block, item or mob on it is
+  saved whole (`WorldMut::save_chunk_from_first_change`, plugin ABI `soulshale.chunks` 1.14). More in
+  [Chunks that are saved from their first change on](docs/plugins-worlds.md#chunks-that-are-saved-from-their-first-change-on).
+  WebAssembly plugins get this with a later version of their layer.
 - **No more warning when a plugin causes an event it listens to.** With `skip_own()` (plugin ABI
   `soulshale.events` 1.84) a handler says that it does not want the events of its plugin's own
   actions. Before, the log said "was called again while in a call", which only the plugin's author

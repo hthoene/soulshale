@@ -224,6 +224,36 @@ ctx.world(world).set_chunk_persistent(x, z, true)?;
 - `ChunksSaved` does not name such chunks, `chunks_on_disk` answers `false` for them while they are
   loaded, and a map or an index finds no record of them.
 
+#### Chunks that are saved from their first change on
+
+`WorldMut::save_chunk_from_first_change(x, z)` (since `soulshale.chunks` 1.14) leaves a chunk out of the
+saves only until something in it changes. The plugin need not know who builds or drops something where,
+and nothing gets lost:
+
+```rust
+load.on::<event::ChunkLoad>().handle(|_, ctx, e| {
+    if e.generated() {
+        ctx.world(e.world()).save_chunk_from_first_change(e.x(), e.z())?;
+    }
+    Ok(())
+})?;
+```
+
+- **Everything in the chunk counts as a change:** a block or biome, something in a chest, an item on the
+  ground, a mob that is in the chunk when it is saved or unloads, a scheduled tick, what a plugin
+  writes. The chunk is then saved whole, in the same save as the change and as the items of the players
+  who caused it.
+- **Light does not count**, because it is computed again; neither does the time players spent in the
+  chunk (`InhabitedTime`). A chest or a mob that the generator itself puts there does.
+- **Only what changes after the call counts.** Call it in the `ChunkLoad` that generated the chunk,
+  before you write there. It has to be set again in each `ChunkLoad`.
+- It answers `false` in the same cases as `set_chunk_persistent`, and when the chunk changed since an
+  earlier call. `set_chunk_persistent` ends it: `true` saves the chunk at once, `false` never.
+- `chunks_on_disk` answers `true` while nothing changed: the next start has the same chunk.
+- **Only for terrain that does not reach into neighbouring chunks.** A saved chunk keeps its half of a
+  tree. The other half comes from the generator as it is at that time, so after an update of the
+  generator the tree can be cut at the border.
+
 ### Large edits
 
 Which call fits depends on how many blocks you change. The costs are a rough order, from one

@@ -684,6 +684,24 @@ impl<'c> WorldMut<'c> {
         raw::chunks::keep_loaded(self.ctx, self.world, x, z, ticks)
     }
 
+    /// Leaves a loaded chunk out of the saves until something in it changes
+    /// (`soulshale.chunks` 1.14), for terrain that its generator makes again at any time. From the
+    /// first change on it is saved as always, whole and in the same save as the change: a block, a
+    /// container, an entity in the chunk, what a plugin writes. Only light does not count, and what
+    /// changed before the call. So call it in the [`ChunkLoad`](crate::event::ChunkLoad) that
+    /// generated the chunk, before writing there. Not for generators whose terrain reaches into
+    /// neighbouring chunks: a tree can be cut at the border of a saved chunk after an update.
+    ///
+    /// `Ok(false)`, and no change: as with [`set_chunk_persistent`](Self::set_chunk_persistent), or
+    /// the chunk changed since an earlier call.
+    ///
+    /// # Errors
+    ///
+    /// As [`set_chunk_persistent`](Self::set_chunk_persistent).
+    pub fn save_chunk_from_first_change(&self, x: i32, z: i32) -> Result<bool> {
+        raw::chunks::save_from_first_change(self.ctx, self.world, x, z)
+    }
+
     /// Captures a chunk for reading on another thread ([`ChunkCapture::read`]): a loaded one
     /// as it is now with its current block entities (the blocks are a shared copy, only the
     /// block entities are copied here), any other as it was last saved.

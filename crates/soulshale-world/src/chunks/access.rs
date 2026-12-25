@@ -364,7 +364,7 @@ impl Chunks {
             return Vec::new();
         };
         let marks = std::mem::take(&mut Arc::make_mut(chunk).post_processing);
-        holder.touch(pos, &mut self.changed);
+        holder.touch_made_again(pos, &mut self.changed);
         self.ready.changed(pos);
         marks
     }

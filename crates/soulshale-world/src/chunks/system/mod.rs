@@ -79,8 +79,8 @@ pub(super) trait LivePort {
     fn set_light(&mut self, pos: ChunkPos, light: ChunkLight, change: Option<&LightChange>);
     /// Sections of a full chunk whose light changed because a neighbour's light did.
     fn note_light(&mut self, pos: ChunkPos, change: &LightChange);
-    /// A full chunk changed since it was last saved; nothing if the world has none there.
-    fn touch(&mut self, pos: ChunkPos);
+    /// The light of a full chunk is to be saved again; nothing if the world has none there.
+    fn touch_light(&mut self, pos: ChunkPos);
     /// The chunk changed since it was last saved ([`super::Chunks::changed`]).
     fn note_changed(&mut self, pos: ChunkPos);
     /// A chunk passed the spawn step as a generated chunk.
@@ -875,12 +875,12 @@ impl ChunkSystem {
         })
     }
 
-    /// Marks a loaded chunk changed since it was last saved, here or in the world.
+    /// Marks a loaded chunk, here or in the world, for another save with its light.
     pub(super) fn note_unsaved(&mut self, pos: ChunkPos, port: &mut impl LivePort) {
         match self.protos.get_mut(&pos) {
             Some(holder) if holder.chunk.is_some() => holder.touch(pos, port),
             Some(_) => {}
-            None => port.touch(pos),
+            None => port.touch_light(pos),
         }
     }
 

@@ -17088,7 +17088,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 13
+#define SOUL_CHUNKS_MINOR 14
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -17382,6 +17382,32 @@ struct SoulChunks {
      * have the chunk at once, `load` it first.
      */
     SoulStatus (*keep_loaded)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, uint32_t ticks);
+    /**
+     * Since 1.14. Leaves a loaded chunk out of the saves like `Chunks::set_persistent` with
+     * 0, but only until something in it changes. For terrain that its generator makes again
+     * at any time: only chunks that differ from it take space on the disk, and nothing that
+     * happens in one is lost. With the first change the chunk is saved as always, whole, in
+     * the same save as the change.
+     *
+     * A change is everything but light, which comes also from the chunks around it, and the
+     * marks of the generator for blocks that settle after it (the blocks that change then do
+     * count): a block or biome, a container, an entity that is in the chunk when it is saved
+     * or unloads, POI, a scheduled tick, what a plugin writes. Not the time players spent in
+     * it. What changed before the call does not count, so call it in the `CHUNK_LOAD` that
+     * generated the chunk, before anything is written there.
+     *
+     * Answers 1 when the chunk is as asked. Answers 0, and changes nothing, where
+     * `Chunks::set_persistent` does, and for a chunk that changed since an earlier call. It
+     * ends with the first change, with `Chunks::set_persistent` and when the chunk unloads.
+     * `Chunks::on_disk` is non-zero while nothing changed: a server that starts again has
+     * the same chunk.
+     *
+     * Only for a generator whose terrain does not reach into neighbouring chunks. Of a tree
+     * that stands in two chunks, a saved one keeps its half as it is, and the other half
+     * comes from the generator as it is then: after a new version of it the tree is cut at
+     * the border. `status::NOT_LOADED` for a chunk that is not loaded.
+     */
+    SoulStatus (*save_from_first_change)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulBool *out);
 };
 
 /**

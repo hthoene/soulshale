@@ -296,9 +296,8 @@ struct Holder {
     /// The store has the chunk as a full one, or a save of it as one was captured: from then on
     /// it cannot stop being saved ([`Chunks::set_persistent`]).
     full_stored: bool,
-    /// No save takes the chunk ([`Chunks::set_persistent`]). The three marks of what changed are
-    /// set meanwhile, so no change queues it for a save round.
-    unsaveable: bool,
+    /// Whether saves take the chunk.
+    saving: Saving,
     /// The stored entities were upgraded by the data fixers when the chunk loaded. Like
     /// Vanilla, which reads an entities record only once its chunk is visible, the upgraded
     /// record is written once the game writes the chunk's entities back
@@ -341,6 +340,21 @@ struct Holder {
     unpromoted: bool,
 }
 
+/// Whether saves take a full chunk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Saving {
+    #[default]
+    Always,
+    /// None does ([`Chunks::set_persistent`]). The three marks of what changed are set
+    /// meanwhile, so no change queues the chunk for a save round.
+    Never,
+    /// Not before the first change ([`Chunks::save_from_first_change`]). The three marks are
+    /// clear until then, so nothing has to ask for this.
+    FromFirstChange,
+    /// Always again, since that change.
+    Changed,
+}
+
 impl Holder {
     /// Marks the chunk changed; the first change since the last save queues it for the next
     /// save round.
@@ -350,7 +364,32 @@ impl Holder {
                 changed.push(pos);
             }
             self.dirty = true;
+            self.note_first_change();
         }
+    }
+
+    /// [`Holder::touch`] for what the next generation of the chunk makes again: its light, also
+    /// from the chunks around it, and the marks its post-processing used up. No first change.
+    fn touch_made_again(&mut self, pos: ChunkPos, changed: &mut Vec<ChunkPos>) {
+        if self.saving != Saving::FromFirstChange {
+            self.touch(pos, changed);
+        }
+    }
+
+    /// The first change of a chunk that waited for it: the store has nothing of the chunk, so
+    /// the next save takes all of it.
+    fn note_first_change(&mut self) {
+        if self.saving == Saving::FromFirstChange {
+            self.saving = Saving::Changed;
+            self.dirty = true;
+            self.entities_dirty = true;
+            self.poi_dirty = true;
+        }
+    }
+
+    /// Whether no save takes the chunk as it is now, whatever its marks say.
+    fn skipped(&self) -> bool {
+        matches!(self.saving, Saving::Never | Saving::FromFirstChange)
     }
 
     /// Marks the chunk's entities changed, like [`Holder::touch`].
@@ -360,6 +399,7 @@ impl Holder {
                 changed.push(pos);
             }
             self.entities_dirty = true;
+            self.note_first_change();
         }
     }
 
@@ -370,13 +410,14 @@ impl Holder {
                 changed.push(pos);
             }
             self.poi_dirty = true;
+            self.note_first_change();
         }
     }
 
     /// Whether anything is unsaved. A chunk that is not to be saved never is: save rounds and
     /// unloads ask this first.
     fn unsaved(&self) -> bool {
-        !self.unsaveable && (self.dirty || self.entities_dirty || self.poi_dirty)
+        self.saving != Saving::Never && (self.dirty || self.entities_dirty || self.poi_dirty)
     }
 }
 

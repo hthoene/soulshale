@@ -331,7 +331,7 @@ impl Chunks {
             if let Some(chunk) = holder.chunk.as_mut() {
                 let blocks = self.block_ticks.remove_container(pos, self.game_time);
                 let fluids = self.fluid_ticks.remove_container(pos, self.game_time);
-                if holder.dirty && !holder.unsaveable {
+                if holder.dirty && holder.saving != Saving::Never {
                     let chunk = Arc::make_mut(chunk);
                     chunk.inhabited_time = chunk.inhabited_time.saturating_add(holder.inhabited);
                     if !holder.unpromoted {
