@@ -302,6 +302,8 @@ pub struct Level {
     /// Stored entities of kinds the game does not model, per live chunk; written back
     /// unchanged.
     pub(crate) parked_entities: FxHashMap<ChunkPos, Vec<Arc<[u8]>>>,
+    /// The entities plugins watched that left with their chunk ([`crate::level::unloaded`]).
+    pub(crate) unloaded_watched: unloaded::UnloadedWatched,
     /// The journal cut's settings and running record round ([`crate::level::cut`]).
     pub(crate) record_cut: crate::state::cut::RecordCut,
     /// Live chunks whose stored entities are not empty.
@@ -429,6 +431,7 @@ pub(crate) mod settings;
 pub(crate) mod spawning;
 pub(crate) mod structure_refs;
 pub(crate) mod timings;
+pub(crate) mod unloaded;
 pub(crate) mod values;
 
 /// A world's own spawn ([`Level::own_spawn`]), shared with the world's plugin hooks: their

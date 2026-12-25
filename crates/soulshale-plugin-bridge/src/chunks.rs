@@ -352,8 +352,15 @@ impl ChunksWrite for PluginWorld<'_> {
         Ok(())
     }
 
+    fn keep_loaded(&mut self, _world: WorldHandle, x: i32, z: i32, ticks: u32) -> Result<()> {
+        valid_chunk(x, z)?;
+        self.keep(soulshale_base::ChunkPos::new(x, z), ticks)
+    }
+
     fn unload(&mut self, _world: WorldHandle, x: i32, z: i32, save: bool) -> Result<bool> {
         valid_chunk(x, z)?;
+        // Where the world lends no tickets there is none to end.
+        self.keep(soulshale_base::ChunkPos::new(x, z), 0).ok();
         Ok(self
             .0
             .level_mut()

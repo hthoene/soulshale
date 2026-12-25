@@ -13,7 +13,9 @@ impl Chunks {
         let next = self.tick + 1;
         out.extend(self.unload_candidates.iter().copied().filter(|pos| {
             self.holders.get(pos).is_some_and(|holder| {
-                holder.level > MAX_LEVEL && holder.unload_at.is_some_and(|at| at <= next)
+                holder.level > MAX_LEVEL
+                    && (holder.unload_held <= next || !holder.unload_told)
+                    && holder.unload_at.is_some_and(|at| at <= next)
             })
         }));
     }
@@ -218,7 +220,8 @@ impl Chunks {
         let save_allowed = self.slots.store.backlog() <= self.settings.save.max_backlog;
         let mut ready = Vec::new();
         for &pos in &self.unload_candidates {
-            if self.may_unload(system, save_allowed, pos) {
+            let told = self.holders.get(&pos).is_some_and(|h| h.unload_told);
+            if self.unload_due(system, save_allowed, pos, !told) {
                 ready.push(pos);
             }
         }
@@ -233,8 +236,21 @@ impl Chunks {
         save_allowed: bool,
         pos: ChunkPos,
     ) -> bool {
+        self.unload_due(system, save_allowed, pos, false)
+    }
+
+    /// [`Self::may_unload`]; with `held` also of a chunk that stays in memory longer
+    /// ([`Chunks::hold_unload`]).
+    fn unload_due(
+        &self,
+        system: &system::ChunkSystem,
+        save_allowed: bool,
+        pos: ChunkPos,
+        held: bool,
+    ) -> bool {
         self.holders.get(&pos).is_some_and(|holder| {
             holder.level > MAX_LEVEL
+                && (held || holder.unload_held <= self.tick)
                 && holder.unload_at.is_some_and(|at| at <= self.tick)
                 && (save_allowed || !holder.unsaved())
         }) && !system.relight_reaches(pos, &self.relight)

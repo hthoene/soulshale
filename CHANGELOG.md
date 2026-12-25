@@ -67,9 +67,11 @@ version shows its section.
   environment.
 - **Players whose last world is not loaded join at the main world's spawn**, as on Paper. Before, they
   appeared in the main world at the coordinates of the other world, sometimes inside the ground.
-- **Unloading a world with a save no longer holds up the other worlds.** When a plugin asks for it
-  with `unload(true)`, the changes are written while the server ticks on and the world is gone some
-  ticks later.
+- **Worlds open and close without lag.** When a plugin created, loaded or closed an extra world, the
+  whole server paused: up to 170 ms for opening, and seconds for closing on a slow disk with many
+  players. Now this work happens in the background while the server ticks on. Java plugins, whose
+  `unloadWorld` has to wait, wait for the files of that world only. Several worlds also need less
+  memory.
 - **Converting a world no longer freezes the server.** With `storage.convert-world = true`, a Paper or
   Vanilla world that a plugin loads while the server runs is converted in the background. Before, all
   worlds stood still until it was done.
@@ -92,6 +94,14 @@ version shows its section.
   Java plugins can also read events of other plugins that have no named fields (`PluginEvent.bytes()`),
   and a plugin that depends on a name another plugin provides (`provides` in `plugin.yml`) finds that
   plugin's libraries, as on Paper.
+- **WebAssembly plugins can no longer manage plugins with commands.** `/wasm` and the settings under
+  `[plugins]` are refused for them now, like `/soulshale plugins enable` and `disable` before. They
+  can no longer add, change or run scheduled tasks that run a command. Other tasks work as before,
+  and so do the tasks and commands of operators and native plugins. The same limits apply to a
+  function they schedule with `/schedule` and to a command line they change.
+- **`commands.blocked` now also stops plugins.** With `soulshale restart`, `soulshale backup` or
+  `soulshale pregen` in the list, a plugin that asks the server for a restart, a backup or the
+  pre-generation of chunks gets the answer `DENIED`, and the console names the plugin and the entry.
 - **No more GrimAC errors when players leave** (with the next Open Bukkit Layer). With GrimAC
   installed, the console showed `GrimQuitEvent may only be triggered asynchronously` for every player
   who left. Java plugins now see the end of a connection on a network thread, as on Paper, also when
@@ -102,7 +112,17 @@ version shows its section.
   chunk was missing afterwards. Now the plugin gets the event while it waits. A handler written with
   the Rust SDK cannot take it at that moment: its load then fails at once with `NotLoaded`, and the
   chunk is generated later with the plugin's say. No structure is placed without asking the plugin.
+  Java plugins also get `AsyncStructureSpawnEvent` and `AsyncStructureGenerateEvent` for chunks they
+  load themselves now, and can read the world there.
   More in [Structures in your own chunk loads](docs/plugins-events.md#structures-in-your-own-chunk-loads).
+- **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
+  (with the next Open Bukkit Layer release). When a plugin removed a hologram, an armour stand or
+  another entity shortly after the last player had left, nothing happened, and it stood there again
+  the next time someone came by. The removal now counts for as long as Paper has the
+  chunk in memory: at least 10 seconds after a player left, and longer near loaded chunks. A chunk a Java plugin loads with `World.loadChunk` now also
+  stays loaded for 30 seconds, as on Paper, instead of unloading at once. Native plugins have
+  `entities.is_unloaded` and `entities.remove_unloaded` for it (`soulshale.entities` 1.35), and
+  `chunks.keep_loaded` (`soulshale.chunks` 1.13).
 - **A plugin's own thread can also ask the economy or for a permission without ever waiting**
   (`calls::no_wait` in the Rust SDK, plugin ABI `soulshale.interop` 1.2). When a handler of the plugin
   waits for that thread, the call answers `Busy` instead of hanging the server, and nothing was paid.
@@ -602,6 +622,12 @@ version shows its section.
 - **Events with items cost less while a plugin listens to them.** Drops, picked up items, furnaces,
   dispensers, inventory clicks and wear hand the item to the plugin as it is. Before, the server wrote
   it as text and read it again for each event. Plugins work as before.
+- **More plugins leave the handling of walking players on several threads.** A plugin that listened to
+  joins and also to world borders, permissions, saves, backups, furnaces, brewing or another
+  plugin's API made one thread handle every step of every player. These events never come of a
+  step, so they no longer do that.
+- **Potion clouds that change cost a little less:** the server no longer sets up new memory for each
+  one to find out what its viewers have to hear.
 - **Events that a plugin's own call sets off cost less again.** Since 0.1.0-beta.39 the server
   opened every world anew for each such event, for example when a plugin damages a mob and another
   plugin listens. With many worlds this cost the most.
@@ -617,6 +643,9 @@ version shows its section.
 
 ### Fixes
 
+- **The server stops when a backup has only just started.** Before, it could wait for that backup
+  forever and had to be killed. Everything was saved by then; only the backup is missing, and the
+  console says so.
 - **Hits on running players push them the right way.** The knockback and the direction the screen tilts
   followed the place the player reached after the hit, up to one tick of movement further on. Now
   the place where the hit found them counts, as in Vanilla.

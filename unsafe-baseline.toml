@@ -173,7 +173,9 @@
 # tests of refused calls (`refusal_tests.rs`), which read what they are lent.
 # 316: + the C event handler of the structure event tests (`chunk_wait_tests.rs`), which reads the
 # record it is lent.
-"crates/soulshale-plugin-host" = 316
+# 314: - the reads of the plugin a thread is in go through `Slot::plugin` (`crash.rs`); + a test
+# handler that replaces a command line.
+"crates/soulshale-plugin-host" = 314
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an
@@ -184,7 +186,11 @@
 # (`world/idle.rs`, registered for the scope of the tick).
 # 4: + a test plans a tree with the raw record SDK 2.0.0 sends, which the safe call no longer makes
 # (`server/extra_worlds_tests/plugin_data_packs_tests.rs`).
-"crates/soulshale-server" = 4
+# 5: + a test plugin adds a child plugin with the raw `hosting.add_child`, which has no safe call
+# (`server/extra_worlds_tests/plugin_limits.rs`).
+# 6: + a test calls with the context of an outer callback, as the Java layer does, which the safe
+# SDK does not hand out (`server/extra_worlds_tests/structure_event_tests.rs`).
+"crates/soulshale-server" = 6
 # 2: reading a section a holder keeps alive through its raw pointer (`chunks/holders.rs`).
 "crates/soulshale-world" = 2
 # 2: the AVX2 noise kernel and its gather instruction (`noise/perlin.rs`).

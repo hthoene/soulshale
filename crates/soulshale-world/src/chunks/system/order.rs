@@ -90,6 +90,9 @@ impl ChunkSystem {
     /// The most jobs in flight at which a chunk's step still starts: the wanted steps do not
     /// wait for the jobs queued before them.
     pub(super) fn job_budget(&self, wanted: bool) -> usize {
+        if self.winding_down && !wanted {
+            return 0;
+        }
         self.settings.max_jobs * (1 + usize::from(wanted))
     }
 

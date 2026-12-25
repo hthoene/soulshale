@@ -28,8 +28,8 @@ use std::path::{Path, PathBuf};
 use soulshale_platform::fs::{self, File};
 
 pub use loader::{
-    DynamicRegistry, Entry, LoadedPacks, OpenedPack, RegistryModifier, Tags, load, load_opened,
-    load_opened_with, load_tags_of,
+    DynamicRegistry, Entry, LoadedPacks, OpenedPack, PacksIdentity, RegistryModifier, Tags, load,
+    load_opened, load_opened_with, load_tags_of,
 };
 
 /// Errors of fetching and loading data packs.

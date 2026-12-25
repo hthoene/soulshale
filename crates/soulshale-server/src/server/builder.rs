@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use crate::world_setup::GeneratorSlot;
 use soulshale_datapack::LoadedPacks;
 
 mod level_setup;
@@ -678,7 +679,7 @@ fn built_in_generators(
     created: crate::world_setup::GeneratorsByDimension,
     extra: crate::world_setup::ExtraWorldGens,
     templates: Arc<soulshale_worldgen::template::StructureTemplateManager>,
-) -> impl FnOnce() -> Box<dyn ChunkGeneratorProvider> + Clone {
+) -> impl FnOnce() -> Arc<crate::world_setup::BuiltInGenerators> + Clone {
     let config = Arc::new(env.config.clone());
     let dense_chunks = env.budget.memory_plan().dense_chunks;
     let worldgen_cache_shift = env.budget.memory_plan().worldgen_cache_shift;
@@ -689,13 +690,14 @@ fn built_in_generators(
         .flatten()
         .and_then(|java| soulshale_base::jmath::JavaMath::new(&java))
         .map(|t| Arc::new(t) as Arc<dyn soulshale_base::jmath::MathOracle>);
-    move || -> Box<dyn ChunkGeneratorProvider> {
-        Box::new(crate::world_setup::BuiltInGenerators {
+    let parts = Arc::new(soulshale_worldgen::parts::SharedParts::new(templates));
+    move || {
+        Arc::new(crate::world_setup::BuiltInGenerators {
             packs,
             world_gen,
             created,
             extra: Arc::clone(&extra),
-            templates: Arc::clone(&templates),
+            parts,
             config: Arc::clone(&config),
             dense_chunks,
             worldgen_cache_shift,
@@ -709,13 +711,16 @@ fn chunk_generator(
     slot: Slot<dyn ChunkGeneratorProvider>,
     wrap_generator: Option<GeneratorWrap>,
     plugins: &soulshale_plugin_host::PluginHost,
-    built_in_generators: impl FnOnce() -> Box<dyn ChunkGeneratorProvider> + Clone,
-) -> Result<Box<dyn ChunkGeneratorProvider>, StartError> {
-    let (generator_provider, origin): (Box<dyn ChunkGeneratorProvider>, Origin) = match slot.take()
-    {
+    built_in_generators: impl FnOnce() -> Arc<crate::world_setup::BuiltInGenerators> + Clone,
+) -> Result<GeneratorSlot, StartError> {
+    let for_plugin = {
+        let built_in = built_in_generators.clone();
+        move || -> Box<dyn ChunkGeneratorProvider> { Box::new(GeneratorSlot::BuiltIn(built_in())) }
+    };
+    let (generator_provider, origin) = match slot.take() {
         Some((embedded, origin)) => {
             if let Some((id, _)) =
-                crate::plugins::chunk_generator::slot_generator(plugins, built_in_generators)
+                crate::plugins::chunk_generator::slot_generator(plugins, for_plugin)
             {
                 return Err(StartError::Slot(SlotError {
                     slot: "chunk-generator",
@@ -723,18 +728,18 @@ fn chunk_generator(
                     rejected: Origin::Plugin(id),
                 }));
             }
-            (embedded, origin)
+            (GeneratorSlot::Other(embedded), origin)
         }
-        None => match crate::plugins::chunk_generator::slot_generator(
-            plugins,
-            built_in_generators.clone(),
-        ) {
-            Some((id, provider)) => (Box::new(provider), Origin::Plugin(id)),
-            None => (built_in_generators(), Origin::BuiltIn),
+        None => match crate::plugins::chunk_generator::slot_generator(plugins, for_plugin) {
+            Some((id, provider)) => (GeneratorSlot::Other(Box::new(provider)), Origin::Plugin(id)),
+            None => (
+                GeneratorSlot::BuiltIn(built_in_generators()),
+                Origin::BuiltIn,
+            ),
         },
     };
     let generator_provider = match wrap_generator {
-        Some(GeneratorWrap(wrap)) => wrap(generator_provider),
+        Some(GeneratorWrap(wrap)) => GeneratorSlot::Other(wrap(Box::new(generator_provider))),
         None => generator_provider,
     };
     // They run after the steps of every world's generator (`generator_choice::create`).
@@ -783,7 +788,7 @@ struct Slots {
     storage: StorageSlot,
     terrains: crate::world_setup::GeneratorsByDimension,
     extra_gens: crate::world_setup::ExtraWorldGens,
-    generator: Box<dyn ChunkGeneratorProvider>,
+    generator: GeneratorSlot,
     light: Box<dyn LightEngineProvider>,
     executors: Executors,
 }
@@ -1236,6 +1241,7 @@ fn create_worlds(
             name: level_name,
             generator,
             keep_without_generator: spawn_known && !dimension.starts_with("minecraft:"),
+            ahead: None,
         };
         worlds.push(factory.build(
             global,
@@ -1405,7 +1411,7 @@ impl Server {
             preparing: soulshale_base::hash::FxHashMap::default(),
             converting: soulshale_base::hash::FxHashMap::default(),
             preparations: world_prep::Preparations::default(),
-            closing: VecDeque::new(),
+            unloads: super::lent::Unloads::default(),
             world_gen: parts.world_gen,
             backup: None,
             io: parts.io,

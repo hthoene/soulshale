@@ -93,6 +93,16 @@ impl ServerWorld {
     }
 
     pub(super) fn save_world_with(&mut self, flush: bool, full: bool) {
+        self.save_data();
+        if full {
+            self.level.save(flush);
+        } else {
+            self.level.save_cut(&soulshale_game::level::inline_fork);
+        }
+    }
+
+    /// Queues the writes of the dimension's saved data that changed.
+    pub(crate) fn save_data(&mut self) {
         self.save_values();
         if let Some(border) = self.level.border.take_dirty() {
             self.data.write(crate::border::SAVED_DATA, border.to_nbt());
@@ -118,10 +128,5 @@ impl ServerWorld {
             );
         }
         self.data.save();
-        if full {
-            self.level.save(flush);
-        } else {
-            self.level.save_cut(&soulshale_game::level::inline_fork);
-        }
     }
 }

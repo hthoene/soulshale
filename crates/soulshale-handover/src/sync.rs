@@ -43,6 +43,11 @@ impl<T: Clone> Once<T> {
         self.0.get().cloned()
     }
 
+    /// Runs `f` with the value, in place.
+    pub(crate) fn with<R>(&self, f: impl FnOnce(Option<&T>) -> R) -> R {
+        f(self.0.get())
+    }
+
     pub(crate) fn get_or_init(&self, make: impl FnOnce() -> T) -> T {
         self.0.get_or_init(make).clone()
     }
@@ -61,6 +66,10 @@ impl<T: Clone> Once<T> {
 
     pub(crate) fn get(&self) -> Option<T> {
         lock(&self.0).clone()
+    }
+
+    pub(crate) fn with<R>(&self, f: impl FnOnce(Option<&T>) -> R) -> R {
+        f(lock(&self.0).as_ref())
     }
 
     pub(crate) fn get_or_init(&self, make: impl FnOnce() -> T) -> T {

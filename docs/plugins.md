@@ -241,6 +241,8 @@ until you enable it.
 - At the start the console names the native and WebAssembly plugins that are off and the command that
   turns them on.
 - `/wasm disable` only pauses a WebAssembly plugin until the next start.
+- WebAssembly plugins cannot manage plugins, whatever they are allowed to run: no
+  `/soulshale plugins enable|disable`, no `/wasm`, no settings under `[plugins]`.
 - `enable` also starts a plugin that crashed or failed to start.
 - If a [required plugin](#required-plugins) is off, only operators can join; the answer says so.
 - The data pack of a native plugin stays on when the plugin is turned off (`/datapack disable`), and

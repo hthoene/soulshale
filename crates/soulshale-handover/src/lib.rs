@@ -79,7 +79,7 @@ pub use bell::{
 };
 pub use lend::{
     Back, Owned, Slot, as_event, as_generator, as_job, as_part, as_server, away, back, end_leases,
-    generating, in_event_world, nested, opens_worlds, withdraw,
+    generating, in_event_world, nested, open_inside, opens_worlds, withdraw,
 };
 
 use sync::Duration;
@@ -136,6 +136,8 @@ pub enum Wait {
     ChunkRequest,
     /// For the files of a world that another thread converts before it opens.
     Conversion,
+    /// For the files of a world that another thread writes after it left.
+    Unload,
     /// For the other world threads at a phase barrier.
     Barrier,
     /// For a message.
@@ -151,6 +153,7 @@ impl Wait {
             Wait::Join => Duration::from_micros(200),
             Wait::ChunkLoad | Wait::Receive => Duration::from_millis(1),
             Wait::Barrier => Duration::from_millis(10),
+            Wait::Unload => Duration::from_millis(1),
             Wait::ChunkRequest | Wait::Conversion => Duration::from_millis(100),
         }
     }
@@ -175,6 +178,7 @@ impl Wait {
             Wait::ChunkLoad => "the chunk jobs of a synchronous load or save",
             Wait::ChunkRequest => "a chunk it requested",
             Wait::Conversion => "the conversion of a world's files",
+            Wait::Unload => "the last save of a world",
             Wait::Barrier => "the other worlds at a phase barrier",
             Wait::Receive => "a message",
         }

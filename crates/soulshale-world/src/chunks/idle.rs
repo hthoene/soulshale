@@ -7,7 +7,7 @@ use std::sync::Arc;
 use soulshale_base::ChunkPos;
 
 use super::cold::Slot;
-use super::{Chunks, MAX_LEVEL};
+use super::{Chunks, FULL_LEVEL, MAX_LEVEL, TicketShape};
 
 /// Ticks without a chunk job after which the slots' job buffers are freed (30 s), and again
 /// every such interval while no job runs.
@@ -84,8 +84,59 @@ impl Chunks {
             holder.dirty = false;
         }
         holder.unload_at = Some(holder.unload_at.map_or(at, |due| due.min(at)));
+        holder.unload_held = 0;
         self.unload_candidates.insert(pos);
         true
+    }
+
+    /// Keeps a full chunk in memory for at least `ticks` from now, also when nothing needs it any
+    /// more ([`Chunks::request_unload`] ends that). The game is told of its unload as if it were
+    /// not held; one that is accessible again before it left memory is in
+    /// [`Chunks::take_reloaded`].
+    pub fn hold_unload(&mut self, pos: ChunkPos, ticks: u64) {
+        let until = self.tick + ticks;
+        if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+            holder.unload_held = holder.unload_held.max(until);
+        }
+    }
+
+    /// The ticks the chunk runtime ran ([`Chunks::tick`]).
+    pub fn ticks(&self) -> u64 {
+        self.tick
+    }
+
+    /// Whether any of `ready` stays in memory although its unload is due; the unload of those
+    /// counts as told from now on.
+    pub(super) fn any_held(&mut self, ready: &[ChunkPos]) -> bool {
+        let mut any = false;
+        for pos in ready {
+            if let Some(holder) = self.holders.map_mut().get_mut(pos)
+                && holder.unload_held > self.tick
+            {
+                holder.unload_told = true;
+                any = true;
+            }
+        }
+        any
+    }
+
+    /// Whether a ticket keeps a chunk within `radius` of `pos` full (a view shaped like a circle
+    /// counts as its square).
+    pub fn is_near_loaded(&self, pos: ChunkPos, radius: i32) -> bool {
+        self.tickets.values().any(|(at, level, shape, _)| {
+            let full = match shape {
+                TicketShape::Square if *level > FULL_LEVEL => return false,
+                TicketShape::Square => i32::from(FULL_LEVEL - level),
+                TicketShape::Area(area) => area.full_radius(),
+            };
+            at.x.abs_diff(pos.x).max(at.z.abs_diff(pos.z)) <= (full + radius).unsigned_abs()
+        })
+    }
+
+    /// Moves the chunks to `out` that are accessible again although their unload was told: they
+    /// never left memory, and the game tells their load.
+    pub fn take_reloaded(&mut self, out: &mut Vec<ChunkPos>) {
+        out.append(&mut self.reloaded);
     }
 
     /// Whether the store has the last state of a chunk: it is not in memory in any form and no

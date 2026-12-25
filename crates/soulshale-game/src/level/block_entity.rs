@@ -1131,6 +1131,7 @@ impl Level {
     /// The chunk runtime's tick (`Chunks::tick`) with the block entities of chunks that unload
     /// written back first and those of chunks that became live loaded.
     pub fn tick_chunk_runtime(&mut self) {
+        self.hold_unloaded();
         let mut chunks = std::mem::take(&mut self.chunk_scratch);
         chunks.clear();
         self.chunks.unloading_next_tick(&mut chunks);
@@ -1279,6 +1280,21 @@ impl Level {
         if flush {
             self.load_pending_entities();
         }
+        self.write_records(fork);
+        self.chunks.save_all(flush);
+    }
+
+    /// Saves what a joint cut ([`Level::save_cut`]) left out, of a world that goes: the light, the
+    /// chunks still being generated, the positions and timers since. What players could have
+    /// moved is as the cut has it, and no plugin is asked: the caller ran
+    /// [`Level::unload_hidden`] before the cut, and nothing changed the world since.
+    pub fn save_rest(&mut self) {
+        self.write_records(&super::tiles::inline_fork);
+        self.chunks.save_all(true);
+    }
+
+    /// Writes every record back into its chunk.
+    fn write_records(&mut self, fork: &Fork<'_>) {
         let mut chunks: Vec<ChunkPos> = self.block_entities.chunks.keys().copied().collect();
         chunks.extend(self.block_entities.touched.iter().copied());
         chunks.sort_unstable_by_key(|c| (c.x, c.z));
@@ -1300,7 +1316,6 @@ impl Level {
         }
         self.write_all_entities(fork);
         self.write_all_poi();
-        self.chunks.save_all(flush);
     }
 
     /// The full ones of `chunks` as they are now, with their live block entities, entities and

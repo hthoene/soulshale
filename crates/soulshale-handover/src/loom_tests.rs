@@ -225,6 +225,42 @@ fn loom_a_caller_takes_the_other_world_of_a_handler_in_a_host_call() {
     });
 }
 
+/// A handler inside a host call has the world of that call open: a caller takes the handler's
+/// borrow of it there, the one around the host call, or waits for the holder's next safe point.
+#[test]
+fn loom_a_caller_takes_the_world_of_a_handler_in_a_host_call() {
+    use crate::{away, back};
+    model(|| {
+        let slot = Arc::new(Slot::<Num>::with_key("a", 1));
+        let done = Arc::new(AtomicBool::new(false));
+        let holder = waker();
+        let caller = {
+            let (slot, done) = (Arc::clone(&slot), Arc::clone(&done));
+            loom::thread::spawn(move || {
+                slot.call(false, |w, _| *w += 1).expect("taken or lent");
+                end_leases();
+                done.store(true, Ordering::Release);
+                holder.wake();
+            })
+        };
+        // The step the host call lends its handler beside the world itself.
+        let (mut world, mut step) = (0, 0);
+        slot.open(&mut world, true, || {
+            away(|| {
+                let _host_call = back();
+                let opened = crate::open_inside::<Num, _, _>(1, &mut step, || away(|| ()));
+                assert!(opened.is_ok());
+                step += 10;
+            });
+        });
+        slot.hold(&mut world, true, || {
+            owner_wait(Wait::Receive, || done.load(Ordering::Acquire).then_some(()));
+        });
+        caller.join().expect("caller");
+        assert_eq!(world + step, 11);
+    });
+}
+
 /// A holder opens its world and runs plugin code that makes one host call; a caller takes the
 /// open world, or waits for the holder's next safe point when it finds the gate shut.
 #[test]

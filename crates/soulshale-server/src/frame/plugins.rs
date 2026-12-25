@@ -143,7 +143,7 @@ impl PluginFrame for Frame {
             log::warn!("Cannot load the world {}: {e}", spec.name);
             Error::invalid(e.to_string())
         };
-        if let Some(world) = global.world.dimensions.world(&key) {
+        if let Some(world) = global.world.dimensions.world_or_leaving(&key) {
             if global.world.dimensions.closing(world).is_some() {
                 self.on_server(move |server| server.open_requested(&spec, create, &key));
             }

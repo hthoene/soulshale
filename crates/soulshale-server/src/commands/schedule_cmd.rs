@@ -50,31 +50,59 @@ pub(super) fn run(
         | ScheduleOp::AddBackup
         | ScheduleOp::AddAnnounce
         | ScheduleOp::AddCommand => add(op, parsed, source, frame),
-        ScheduleOp::Remove => on_server(frame, source, move |server, source| {
-            reply_all(source, remove(server, &task));
+        ScheduleOp::Remove => on_task(frame, source, task, |server, source, task| {
+            reply_all(source, remove(server, task));
         }),
-        ScheduleOp::Run => on_server(frame, source, move |server, source| {
+        ScheduleOp::Run => on_task(frame, source, task, |server, source, task| {
             let schedule = Arc::clone(&server.config().schedule);
-            let refused = match schedule.task(&task).map(|t| &t.action) {
+            let refused = match schedule.task(task).map(|t| &t.action) {
                 Some(Action::Restart { .. }) => not_blocked(source, RESTART).err(),
                 Some(Action::Backup) => not_blocked(source, BACKUP).err(),
                 _ => None,
             };
             reply(
                 source,
-                refused.map_or_else(|| run_now(server, &task), |e| style::error(e.message())),
+                refused.map_or_else(|| run_now(server, task), |e| style::error(e.message())),
             );
         }),
-        ScheduleOp::Skip => on_server(frame, source, move |server, source| {
-            reply(source, skip(server, &task));
+        ScheduleOp::Skip => on_task(frame, source, task, |server, source, task| {
+            reply(source, skip(server, task));
         }),
         ScheduleOp::Pause | ScheduleOp::Resume => {
             let pausing = op == ScheduleOp::Pause;
-            on_server(frame, source, move |server, source| {
-                reply_all(source, pause(server, &task, pausing));
+            on_task(frame, source, task, move |server, source, task| {
+                reply_all(source, pause(server, task, pausing));
             })
         }
     }
+}
+
+/// Runs `change` with the task named `task` on the server; refused for a sandboxed plugin when
+/// the task runs a command.
+fn on_task(
+    frame: &std::sync::Arc<crate::frame::Frame>,
+    source: &CommandSource,
+    task: String,
+    change: impl FnOnce(&mut Server, &CommandSource, &str) + Send + 'static,
+) -> Result<i32, CommandError> {
+    on_server(frame, source, move |server, source| {
+        let found = server.config().schedule.task(&task).map(|t| &t.action);
+        if source.sandboxed && matches!(found, Some(Action::Command { .. })) {
+            reply(source, style::error(sandboxed()));
+        } else {
+            change(server, source, &task);
+        }
+    })
+}
+
+/// Why a sandboxed plugin has nothing to do with tasks that run a command: they run as the
+/// console, with more rights than the plugin has.
+fn sandboxed() -> Component {
+    t(
+        "schedule.sandboxed",
+        "A WebAssembly plugin cannot add, change or run tasks that run a command.",
+        vec![],
+    )
 }
 
 /// The task names for the suggestions.
@@ -172,6 +200,12 @@ fn add(
     match op {
         ScheduleOp::AddRestart => not_blocked(source, RESTART)?,
         ScheduleOp::AddBackup => not_blocked(source, BACKUP)?,
+        ScheduleOp::AddCommand if source.sandboxed => {
+            return Err(CommandError::new(
+                "%s",
+                vec![soulshale_command::Arg::Component(Box::new(sandboxed()))],
+            ));
+        }
         _ => {}
     }
     let (kind, text_key) = match op {
