@@ -1,5 +1,7 @@
 //! Id tables generated from the data of two adjacent versions.
 
+use std::sync::LazyLock;
+
 use crate::generated::{Cb, Sb};
 
 /// Marks an id without counterpart in the other version.
@@ -55,6 +57,22 @@ impl Remap {
             (self.older(new) != Some(old)).then_some((new, old))
         })
     }
+}
+
+/// A run of ids in a table: the first id, how many, and what each adds to the one before (0 or 1).
+pub(crate) type Run = (u16, u16, u16);
+
+/// The ids of `runs`, kept for the rest of the process. The program holds the large block state
+/// tables as runs (nearly all ids only move by the same number); the first use writes them out, so
+/// a lookup is one read of a slice as in the other tables.
+pub(crate) fn unpack(runs: &[Run]) -> &'static [u16] {
+    let ids: Vec<u16> = runs
+        .iter()
+        .flat_map(|&(first, count, step)| {
+            (0..count).map(move |i| first.wrapping_add(i.wrapping_mul(step)))
+        })
+        .collect();
+    Vec::leak(ids)
 }
 
 pub(crate) fn lookup(table: &[u16], id: i32) -> Option<i32> {
@@ -114,7 +132,7 @@ pub struct Tables {
     pub old_only: &'static [(&'static str, &'static [(u16, &'static str)])],
     /// The table of a static registry whose ids differ.
     pub remap: fn(&str) -> Option<&'static Remap>,
-    pub block_state: &'static Remap,
+    pub block_state: &'static LazyLock<Remap>,
     pub synchronized: &'static [(&'static str, &'static [&'static str])],
     pub static_registries: &'static [&'static str],
     pub new_particle_types: &'static [&'static str],
