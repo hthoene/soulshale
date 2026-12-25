@@ -227,10 +227,8 @@ impl ServerWorld {
         if self.spawn_waiting.is_empty() {
             return;
         }
-        // Join events run in the joint input phase, which the ticks have while a join waits.
-        let plugins = &global.plugin.plugins;
-        let heard = plugins.wants(soulshale_abi::events::event::PLAYER_JOIN);
-        if heard {
+        // The events of a join run in the joint input phase, which the ticks have while one waits.
+        if super::joint_input::joins_in_joint_phase(global) {
             wait_for_joint_input(global);
             if !self.players.in_joint() {
                 return;
@@ -239,6 +237,9 @@ impl ServerWorld {
         if !global.systems.game.advancements_ready() {
             return;
         }
+        // Join gates are for the join event alone.
+        let plugins = &global.plugin.plugins;
+        let heard = plugins.wants(soulshale_abi::events::event::PLAYER_JOIN);
         let radius = i32::from(PREPARE_CHUNK_RADIUS);
         let chunks = &self.level.chunks;
         let mut finished = Vec::new();
@@ -418,6 +419,10 @@ impl ServerWorld {
         );
         if let Some(soulshale_nbt::Tag::List(items)) = menu {
             self.recover_menu(uuid, &items);
+        }
+        // `addNewPlayer`: before the join event.
+        if let Some(id) = self.level.entities.player_by_uuid(uuid) {
+            soulshale_game::gameplay_actions::player_enters_world(&mut self.level, id);
         }
         // `PrepareSpawnTask`: the player rides back in.
         if let Some(vehicle) = vehicle

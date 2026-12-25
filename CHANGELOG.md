@@ -99,6 +99,10 @@ version shows its section.
   event of their own, and neither did players and mobs riding through a gateway. Now each one does,
   the vehicle first. A plugin can keep it where it is or send it to another place or world. Without
   such a plugin nothing changes.
+- **Plugins are told when a player arrives in a world.** Java plugins now get `EntityAddToWorldEvent`
+  for players too, as on Paper: once when a player joins, changes worlds or respawns, before
+  `PlayerJoinEvent`, `PlayerChangedWorldEvent` and `PlayerPostRespawnEvent`. Native plugins get the
+  same event (`ADD_TO_WORLD`). It only came for other entities before.
 - **Plugins hear about the potion effects of a mob that is removed, as on Paper.** Each effect ends
   with an event before the mob is gone. A weaker, longer effect also comes back again after a stronger,
   shorter one when a plugin listens to potion effects, as in Vanilla. Before, it was lost then.

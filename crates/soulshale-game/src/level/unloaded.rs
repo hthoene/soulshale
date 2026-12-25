@@ -290,7 +290,7 @@ impl Level {
     }
 
     /// Ends [`Level::open_unloaded`]: what is left of the entity and those with it is stored in the
-    /// chunk it is in now. One that is in a loaded chunk or that a player rides stays in the level.
+    /// chunk it is in now. One that is among loaded entities or that a player rides stays in the level.
     pub fn close_unloaded(&mut self, uuid: u128) {
         let open = &mut self.unloaded_watched.open;
         let Some(i) = open.iter().rposition(|o| o.uuid == uuid) else {
@@ -340,9 +340,11 @@ impl Level {
             return;
         };
         let chunk = BlockPos::containing(pos.x, pos.y, pos.z).chunk();
+        // A visible chunk whose stored entities are still to come brings it with them, announced.
+        let waits = self.chunks.is_loaded_full(chunk) && !self.chunks.entities_loaded(chunk);
         if self.entities.vehicle_of(id).is_some()
             || self.player_passengers(id) > 0
-            || self.chunks.visibility(chunk) != Visibility::Hidden
+            || self.chunks.visibility(chunk) != Visibility::Hidden && !waits
         {
             return;
         }

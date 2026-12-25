@@ -128,6 +128,13 @@ pub(crate) fn decide_shared_input(global: &Global) -> usize {
     last.map_or(0, |world| world.index() + 1)
 }
 
+/// Whether plugins listen to an event of a join: players are placed in the joint input phase only,
+/// where the handlers reach every world without waiting for its tick.
+pub(super) fn joins_in_joint_phase(global: &Global) -> bool {
+    let plugins = &global.plugin.plugins;
+    plugins.wants(event::PLAYER_JOIN) || plugins.wants(event::ENTITY_WORLD_CHANGE)
+}
+
 /// The next tick has the joint input phase in every world: input waits for it.
 pub(crate) fn wait_for_joint_input(global: &Global) {
     global.plugin.input_waiting.store(true, Ordering::Release);
