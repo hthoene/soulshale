@@ -730,11 +730,17 @@ pub fn spawn_change(
         forced: config.forced,
         notify,
         message: None,
+        cleared: false,
     }
 }
 
-/// Sets the respawn point plugins left ([`GameHooks::spawn_change`]) and tells the player.
+/// Sets the respawn point plugins left ([`GameHooks::spawn_change`]) and tells the player, or
+/// clears it.
 pub fn apply_spawn_change(player: &mut PlayerData, change: SpawnChange) {
+    if change.cleared {
+        player.survival.respawn = None;
+        return;
+    }
     if change.notify {
         let content = change
             .message

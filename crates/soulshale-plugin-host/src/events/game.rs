@@ -46,6 +46,8 @@ pub struct GameEvent<'a> {
     pub from: Location,
     /// Where to.
     pub to: Location,
+    /// A third place of the kind.
+    pub place: Location,
     /// An item or a list of items as SNBT.
     pub item: &'a str,
     /// The stack of the kinds that hand one over as it is, in place of its text in `item`. The

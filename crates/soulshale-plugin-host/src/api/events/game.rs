@@ -9,7 +9,7 @@ use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Uuid, Vec3, item_stack};
 
 use super::convert::{Conv, ItemsSlot, NO_PLACE, from_location};
 use super::later::{BlockDrops, SignLines};
-use super::text::{json_numbers, json_strings, positions, positions_text};
+use super::text::{json_numbers, positions, positions_text};
 use crate::events::bus::{Handlers, record};
 use crate::events::{GameEvent, NewText, PlannedBlocks, TextSlot};
 
@@ -731,6 +731,7 @@ fn block(
                     spawn_notify: 0,
                     spawn: NO_PLACE,
                     spawn_message_out: std::ptr::null(),
+                    spawn_cleared: 0,
                 }
             );
             e.value = i64::from(r.experience);
@@ -854,6 +855,7 @@ fn block_more(
                     spawn_notify: 0,
                     spawn: NO_PLACE,
                     spawn_message_out: std::ptr::null(),
+                    spawn_cleared: 0,
                 }
             );
         }
@@ -878,10 +880,8 @@ fn block_more(
             );
         }
         k::SIGN_CHANGE => {
-            let lines = json_strings(e.text);
-            let mut now = SignLines::new(&lines);
-            let strs: Vec<soulshale_abi::Str> =
-                lines.iter().map(|l| soulshale_abi::Str::new(l)).collect();
+            let mut now = SignLines::new(e.text);
+            let (lines, lines_json) = conv.sign_lines(&now);
             record!(
                 h,
                 c,
@@ -891,12 +891,13 @@ fn block_more(
                     player: u(e.player),
                     pos: at,
                     front: e.flags & 1,
-                    lines: Items::new(&strs),
+                    lines,
                     lines_out: text.out(),
+                    lines_json,
                 },
                 later | r,
                 _ | {
-                    conv.set_lines(&mut r.lines, &mut now, text);
+                    conv.set_lines((&mut r.lines, &mut r.lines_json), &mut now, text);
                 }
             );
             if let Some(lines) = now.json() {

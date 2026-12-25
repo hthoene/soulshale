@@ -281,6 +281,8 @@ pub struct Event {
     pub from: Place,
     /// Where to.
     pub to: Place,
+    /// A third place of the kind.
+    pub place: Place,
     /// An item or a list of items as SNBT ([`item_snbt`], [`items_snbt`]).
     pub item: String,
     /// The stack of the kinds that hand it over as it is, in place of its text in `item` (no
@@ -328,6 +330,7 @@ impl Event {
             state: None,
             from: Place::default(),
             to: Place::default(),
+            place: Place::default(),
             item: String::new(),
             stack: None,
             other_item: String::new(),

@@ -223,6 +223,9 @@ decl! {
             /// component brings its own formatting; a string keeps the line's, also what an
             /// earlier handler set when it is the text read here.
             pub lines_out: *const TextOut,
+            /// Since 1.86. The four lines as JSON text components with the formatting they get.
+            /// Later handlers read what earlier ones set.
+            pub lines_json: Items<Str>,
         }
         /// `BLOCK_DISPENSE`.
         pub struct DispenseEvent {

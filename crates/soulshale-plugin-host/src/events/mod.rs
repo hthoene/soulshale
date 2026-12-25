@@ -65,6 +65,8 @@ pub struct SpawnPoint {
     pub notify: bool,
     /// Out: the text a handler put in place of the server's.
     pub message: Option<NewText>,
+    /// The point is cleared, `location` is the old one; changeable.
+    pub cleared: bool,
 }
 
 fn uuid(v: Option<u128>) -> abi::Uuid {
@@ -641,6 +643,7 @@ impl PluginHost {
                         spawn_notify: 0,
                         spawn: NO_PLACE,
                         spawn_message_out: std::ptr::null(),
+                        spawn_cleared: 0,
                     }
                 );
             },

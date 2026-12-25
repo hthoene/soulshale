@@ -2911,6 +2911,11 @@ struct SoulPlayerBlockEvent {
      * the other kinds.
      */
     const SoulTextOut *spawn_message_out;
+    /**
+     * Since 1.86. `PLAYER_SPAWN_CHANGE`: the point is cleared and `spawn` is the old one;
+     * changeable. A handler that sets a point instead sets it to 0.
+     */
+    SoulBool spawn_cleared;
 };
 
 /**
@@ -5294,6 +5299,11 @@ struct SoulSignChangeEvent {
      * earlier handler set when it is the text read here.
      */
     const SoulTextOut *lines_out;
+    /**
+     * Since 1.86. The four lines as JSON text components with the formatting they get.
+     * Later handlers read what earlier ones set.
+     */
+    SoulItems_Str lines_json;
 };
 
 /**
@@ -7423,6 +7433,17 @@ struct SoulVehicleSteerEvent {
      * What the client's packet claims (`worlds::move_flag`: `ON_GROUND`).
      */
     uint32_t flags;
+    /**
+     * Since 1.86. The number of the last teleport the server sent the player, as in its
+     * packet: another one than at the last step tells that the player got on or was
+     * teleported since.
+     */
+    int32_t teleport;
+    /**
+     * Since 1.86. Where that teleport put the player and how it looked then: its seat
+     * after getting on.
+     */
+    SoulLocation placed;
 };
 
 /**
@@ -14686,7 +14707,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 85
+#define SOUL_EVENTS_MINOR 86
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -19865,6 +19886,7 @@ struct SoulInterop {
 #define SOUL_SPAWN_CHANGE_CAUSE_BED 1u
 #define SOUL_SPAWN_CHANGE_CAUSE_RESPAWN_ANCHOR 2u
 #define SOUL_SPAWN_CHANGE_CAUSE_COMMAND 3u
+#define SOUL_SPAWN_CHANGE_CAUSE_RESPAWN 4u
 
 /**
  * What a player does with an item frame (`ItemFrameChangeEvent::action`). Since 1.30.

@@ -148,11 +148,12 @@ impl ServerWorld {
 
         let entities = &self.level.entities;
         let id = entities.player_by_uuid(uuid).ok_or(status::NOT_FOUND)?;
-        if entities.player(id).is_none_or(|p| {
-            p.survival.is_dead_or_dying()
-                || p.survival.portal.won_game
-                || p.connection.sink.is_closed()
-        }) || target.level.entities.player_by_uuid(uuid).is_some()
+        // A closed connection is no reason to stay: a handler of the teleport event may have
+        // kicked the player, which arrives before it leaves, as on Paper.
+        if entities
+            .player(id)
+            .is_none_or(|p| p.survival.is_dead_or_dying() || p.survival.portal.won_game)
+            || target.level.entities.player_by_uuid(uuid).is_some()
         {
             return Err(status::DENIED);
         }
@@ -295,12 +296,6 @@ impl ServerWorld {
         let defer_tree = defers_tree(global);
         self.arrival_data(global, &mut traveller, keep_all);
         let data = &mut traveller.data;
-        // A respawn position that is gone (`NO_RESPAWN_BLOCK_AVAILABLE`): cleared, the world
-        // spawn stands in.
-        let respawn_missing = keep_all.is_some() && landing.missing;
-        if respawn_missing {
-            data.survival.respawn = None;
-        }
         data.survival.reset_sent();
         data.survival.teleported();
         data.connection.chunks.reset();
@@ -406,6 +401,9 @@ impl ServerWorld {
                 .server_tick
                 .load(std::sync::atomic::Ordering::Relaxed);
             self.deferred_trees.push((now + 1, uuid));
+        }
+        if keep_all.is_some() && landing.missing {
+            self.clear_respawn(global, id, uuid);
         }
         // Plugins see the player in its place: a respawn, or the arrival in another world
         // (`PlayerChangedWorldEvent` inside `teleport`, before the rest of the player's tick
@@ -608,6 +606,26 @@ impl ServerWorld {
             let _ = self.level.seeds.parity_uuid();
             data.survival.random = soulshale_base::random::LegacyRandom::new(seed);
             soulshale_base::random::RandomSource::next_float(&mut data.survival.random);
+        }
+    }
+
+    /// The respawn point of the player that respawned here is gone
+    /// (`NO_RESPAWN_BLOCK_AVAILABLE`): cleared, unless plugins keep it or set another.
+    fn clear_respawn(&mut self, global: &Global, id: EntityId, uuid: u128) {
+        use soulshale_game::hooks::codes::spawn_change_cause;
+        let player = self.level.entities.player(id);
+        let Some(old) = player.and_then(|p| p.survival.respawn.clone()) else {
+            return;
+        };
+        let mut change =
+            soulshale_game::survival::spawn_change(spawn_change_cause::RESPAWN, None, old, false);
+        change.cleared = true;
+        let hooks = crate::plugins::hooks_of_world(global, self.id);
+        let world = soulshale_game::hooks::HookWorld::of(&self.level);
+        if soulshale_game::hooks::GameHooks::spawn_change(&hooks, world, uuid, &mut change)
+            && let Some(player) = self.level.entities.player_mut(id)
+        {
+            soulshale_game::survival::apply_spawn_change(player, change);
         }
     }
 

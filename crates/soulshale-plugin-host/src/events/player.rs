@@ -293,6 +293,7 @@ impl PluginHost {
                             spawn_notify: abi::Bool::from(point.notify),
                             spawn,
                             spawn_message_out: slot.out(),
+                            spawn_cleared: abi::Bool::from(point.cleared),
                         }
                     );
                     point.location = from_location(r.spawn);
@@ -301,6 +302,7 @@ impl PluginHost {
                     }
                     point.forced = r.spawn_forced != 0;
                     point.notify = r.spawn_notify != 0;
+                    point.cleared = r.spawn_cleared != 0;
                 },
             );
         point.message = slot.take();

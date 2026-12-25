@@ -1176,6 +1176,17 @@ impl<'a> PlayerBlockEvent<'a> {
     pub fn set_spawn_message(&mut self, text: &crate::Text) {
         self.lent.set_text(self.raw.spawn_message_out, text);
     }
+
+    ///  Since 1.86. `PLAYER_SPAWN_CHANGE`: the point is cleared and `spawn` is the old one;
+    ///  changeable. A handler that sets a point instead sets it to 0.
+    pub fn spawn_cleared(&self) -> bool {
+        self.raw.spawn_cleared != 0
+    }
+
+    /// Changes `spawn_cleared`.
+    pub fn set_spawn_cleared(&mut self, value: bool) {
+        self.raw.spawn_cleared = abi::Bool::from(value);
+    }
 }
 
 ///  `PLAYER_DEATH`.

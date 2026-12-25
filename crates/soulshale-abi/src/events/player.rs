@@ -69,6 +69,9 @@ decl! {
             RESPAWN_ANCHOR = 2,
             /// `/spawnpoint`.
             COMMAND = 3,
+            /// Since 1.86. The player respawns and the bed or anchor of its point is missing: the
+            /// point is cleared ([`PlayerBlockEvent::spawn_cleared`]).
+            RESPAWN = 4,
         }
         /// What a player does with an item frame ([`ItemFrameChangeEvent::action`]). Since 1.30.
         pub mod item_frame_action: u32 {
@@ -663,6 +666,9 @@ decl! {
             /// Since 1.81. `PLAYER_SPAWN_CHANGE`: replaces the text the player is told; null for
             /// the other kinds.
             pub spawn_message_out: *const TextOut,
+            /// Since 1.86. `PLAYER_SPAWN_CHANGE`: the point is cleared and `spawn` is the old one;
+            /// changeable. A handler that sets a point instead sets it to 0.
+            pub spawn_cleared: Bool,
         }
         /// `PLAYER_DEATH`.
         pub struct PlayerDeathEvent {

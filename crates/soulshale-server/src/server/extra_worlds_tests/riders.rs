@@ -7,7 +7,7 @@ const RIDER: u128 = 0xb02;
 const CART: &str = "minecraft:minecart";
 const BOAT: &str = "minecraft:oak_boat";
 
-/// Notes who was carried, and each step of a steered vehicle; it refuses steps to X above 6, and
+/// Notes who was carried, and each step of a steered vehicle, with the seat after getting on; it refuses steps to X above 6, and
 /// for one to X below 3 it takes the rider off and puts the vehicle to X 9.5.
 const PLUGIN: &str = r#"
 #include <stdio.h>
@@ -31,8 +31,14 @@ static SoulStatus on_event(void *user, SoulContext *ctx, SoulEventHeader *header
     FILE *seen = fopen(FOLDER "/seen.txt", "a");
     if (header->kind == SOUL_EVENT_VEHICLE_STEER) {
         SoulVehicleSteerEvent *e = (SoulVehicleSteerEvent *)header;
-        fprintf(seen, "steer %.2f %.2f %u%s\n", e->from.pos.x, e->to.pos.x, e->flags,
+        static int32_t teleport;
+        fprintf(seen, "steer %.2f %.2f %u%s", e->from.pos.x, e->to.pos.x, e->flags,
             nil(e->player) || nil(e->vehicle) ? " nobody" : "");
+        if (e->teleport != teleport) {
+            fprintf(seen, " from %.0f %.0f", e->placed.pos.x, e->placed.yaw);
+        }
+        fprintf(seen, "\n");
+        teleport = e->teleport;
         if (e->to.pos.x > 6.0) {
             header->cancelled = 1;
         }
@@ -177,7 +183,7 @@ fn a_native_plugin_follows_a_rider_and_stops_its_boat() {
     steer(&mut server, 5.5);
     assert_eq!(
         seen(&mut server),
-        "steer 4.50 5.50 1\ncarried 4.50 5.50 on\n"
+        "steer 4.50 5.50 1 from 5 0\ncarried 4.50 5.50 on\n"
     );
     steer(&mut server, 6.5);
     assert_eq!(seen(&mut server), "steer 5.50 6.50 1\n");

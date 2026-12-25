@@ -40,12 +40,17 @@ impl Hooks<'_> {
             forced: change.forced,
             notify: change.notify,
             message: None,
+            cleared: change.cleared,
         };
         if !self
             .host
             .spawn_change(&mut self.view(world), player, &mut point)
         {
             return false;
+        }
+        change.cleared = point.cleared;
+        if change.cleared {
+            return true;
         }
         change.forced = point.forced;
         change.notify = point.notify;

@@ -27,6 +27,8 @@ pub struct SpawnChange {
     pub notify: bool,
     /// What the player is told in place of `block.minecraft.set_spawn`.
     pub message: Option<Component>,
+    /// The point is cleared; the place is the old one.
+    pub cleared: bool,
 }
 
 /// The state a damage site can release while listeners run.

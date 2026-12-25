@@ -20,6 +20,8 @@ pub struct Movement {
     /// `lastSupportedBlocksSend`: the tick the blocks below the player were last sent again.
     pub(crate) last_supported_blocks_send: i32,
     pub(crate) awaiting_teleport: i32,
+    /// Where the last teleport put the player, and how it looked then (yaw, pitch).
+    pub(crate) placed: (Vec3, f32, f32),
     pub(crate) awaiting_position: Option<Vec3>,
     pub(crate) awaiting_teleport_time: i32,
     /// `ServerPlayer.isChangingDimension`: set by a teleport into another dimension, cleared
