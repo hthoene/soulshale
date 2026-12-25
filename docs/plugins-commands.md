@@ -92,10 +92,13 @@ entity selectors need 2. Besides that:
 - It reaches a plugin's command only when that command allows it with `.programs()` on its first
   literal, and only with `Allow` for `soulshale.program.<name of the command>`. For that node
   `Undefined` is not enough. All other plugin commands do not exist for programs.
-- The commands of Java plugins allow programs with an Open Bukkit Layer that knows `soulshale.commands` 1.16. They need `Allow` for
-  `soulshale.program.<label>` (each alias is a label of its own) and the permissions the Java
-  plugin asks for, for example `essentials.heal`. A plugin sees the program as an operator
-  (`isOp`) when it has the permission `openbukkit.operator`, by default from level 1 on.
+- The commands of Java plugins allow programs with an Open Bukkit Layer that knows
+  `soulshale.commands` 1.16. They need `Allow` for `soulshale.program.<label>` (each alias is a
+  label of its own) and the permissions the Java plugin asks for, for example `essentials.heal`.
+- For Java plugins the program is a sender of its own, neither the console nor a player. It is an
+  operator (`isOp`) only with `Allow` for `openbukkit.operator`; its level does not count. Many
+  Java plugins let an operator do everything, whatever you deny. Some also let every
+  sender that is not a player do everything: allow a label only when its plugin asks for permissions.
 - The lines of a function are not checked again, as for players: they run at level 2 or higher.
   Give `minecraft.command.function` only to programs that may do what your functions do. A plugin's
   command without `.programs()` does not run there either.
@@ -113,6 +116,7 @@ holds up no tick, only the plugin's other programs.
   come before `run_command` returns. Until then the next `run_command` answers `Limit`.
 - `Done` waits for answers that commands hold (`raw::commands::hold_answer`) and for what goes on in
   other worlds, at most 5 seconds. Then it is `unfinished`, and messages after it are `late`.
+  After a Java command that says nothing it waits up to 2 seconds for an answer from another thread.
 - `not_run`: the line waited for its turn and did not get it. It changed nothing.
 - `truncated`: the line had more than 1 MiB of messages.
 - A message is a text component as players get it, mostly with translation keys.
