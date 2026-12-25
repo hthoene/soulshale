@@ -65,6 +65,9 @@ version shows its section.
   `WORLD_LOAD_FAILED` and `WORLD_UNLOAD_FAILED` (`soulshale.events` 1.80) tell what failed after the
   call. The console names the reason too, instead of `status 8`.
 - **`World::find` no longer finds unloaded worlds**, as its documentation says.
+- **Chunk requests without `generate` find chunks that were generated a moment ago.** Before, such a
+  chunk counted as never generated for up to about half a second after it unloaded, until its first
+  save was on its way to the disk. World editors then left it out of copies and counts.
 - **Plugins learn that the last world of a joining player is not loaded**, and which one it was
   (`SpawnLocationEvent`, `soulshale.events` 1.79).
 - **Plugins can read blocks, entities and players in every event of a world.** Before, reads failed
