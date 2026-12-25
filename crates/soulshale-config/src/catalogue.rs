@@ -24,8 +24,11 @@ rules! {
             /// Dimensions tick in parallel, each on its own thread (decision D2). Cross-dimension
             /// effects then apply at the end of the tick instead of immediately: an entity
             /// entering a portal from the overworld arrives one tick later, `execute in` other
-            /// dimensions runs at the end of the tick. `false` (the `vanilla` profile)
-            /// ticks the dimensions one after another in Vanilla's exact order.
+            /// dimensions runs at the end of the tick. Tick functions, load functions and
+            /// scheduled functions of data packs are not affected: they run before the dimensions
+            /// tick and reach every dimension at once, line by line, as in Vanilla. What functions
+            /// that a command block, a player, an advancement or a plugin starts leave out is under
+            /// "Commands and other dimensions". `false` (the `vanilla` profile) ticks the dimensions one after another in Vanilla's exact order.
             parallel_dimensions: bool = "parallel-dimensions", Performance, restart = true,
                 vanilla = false, balanced = true, spigot = true, performance = true;
         }

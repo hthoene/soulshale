@@ -3,6 +3,18 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## Unreleased after 0.1.0-beta.40
+
+- **Data packs reach players and mobs in every dimension.** With `parallel-dimensions = true` (the
+  default), functions that run every tick, on load or with `/schedule` left out the players in the
+  Nether, the End and other worlds in lines such as `execute as @a at @s run ...`. Selectors such as
+  `@a[tag=...]`, `nbt`, `level`, `predicate` and `advancements` treated them wrongly, so `give
+  @a[tag=!paid] ...` could reach the wrong players, and mobs there were not found. Now each line acts
+  on all of them, at their place and in their world, and the next line sees the result, as in
+  Vanilla. Command blocks, commands of players, advancements and plugins see the tags and levels of
+  players in other worlds now, but still leave some things out:
+  [Commands and other dimensions](docs/configuration.md#commands-and-other-dimensions).
+
 ## Unreleased
 
 - Bundles the Open Bukkit Layer 0.1.55 and the WebAssembly plugin layer 0.1.5.

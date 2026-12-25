@@ -15,14 +15,9 @@ use crate::world::{ServerWorld, TickContext, WorldId, WorldTask};
 
 /// What the server sends a world thread.
 pub(super) enum WorldMsg {
-    Tick {
-        tick: u64,
-        /// The game time when the tick began ([`TickContext::packet_time`]).
-        packet_time: i64,
-        runs_normally: bool,
-        /// When the tick should end (clock nanoseconds).
-        deadline: u64,
-    },
+    /// The input of the tick that follows, ahead of the data pack functions.
+    Input(TickTimes),
+    Tick(TickTimes),
     Task(WorldTask),
     /// Lends the world to the server thread for global plugin callbacks and waits until it is
     /// given back ([`lent`]).
@@ -31,6 +26,39 @@ pub(super) enum WorldMsg {
     Stop {
         save: bool,
     },
+}
+
+/// What all worlds share of a tick.
+#[derive(Clone, Copy)]
+pub(super) struct TickTimes {
+    pub(super) tick: u64,
+    /// The game time when the tick began ([`TickContext::packet_time`]).
+    pub(super) packet_time: i64,
+    pub(super) runs_normally: bool,
+    /// When the tick should end (clock nanoseconds).
+    pub(super) deadline: u64,
+}
+
+impl TickTimes {
+    /// The context of `world` for this tick.
+    pub(super) fn context<'a>(
+        self,
+        world: WorldId,
+        (compute, global, frame): (&'a Compute, &'a Global, &'a Arc<crate::frame::Frame>),
+        outbox: &'a mut Vec<(WorldId, WorldTask)>,
+    ) -> TickContext<'a> {
+        TickContext::new(
+            world,
+            self.tick,
+            self.packet_time,
+            self.runs_normally,
+            self.deadline,
+            compute,
+            global,
+            frame,
+            outbox,
+        )
+    }
 }
 
 /// Where the thread of a world at rest leaves it while it waits for the next message, so that the
@@ -89,17 +117,12 @@ impl WorldThread {
 /// at rest. Returns how many threads answer with [`ServerMsg::WorldTicked`].
 pub(super) fn start_ticks(
     threads: &[Option<WorldThread>],
-    (tick, packet_time, runs_normally, deadline): (u64, i64, bool, u64),
-    (compute, global, frame): (&Compute, &Global, &Arc<crate::frame::Frame>),
+    times: TickTimes,
+    shared: (&Compute, &Global, &Arc<crate::frame::Frame>),
 ) -> usize {
     let mut started = 0;
     let mut start = |thread: &WorldThread| {
-        let _ = thread.sender.send(WorldMsg::Tick {
-            tick,
-            packet_time,
-            runs_normally,
-            deadline,
-        });
+        let _ = thread.sender.send(WorldMsg::Tick(times));
         started += 1;
     };
     let mut parked = Vec::new();
@@ -113,17 +136,7 @@ pub(super) fn start_ticks(
     // While the others tick. One context serves every world: a short tick queues no work for
     // other worlds and does not ask the context for its world.
     let mut outbox = Vec::new();
-    let mut ctx = TickContext::new(
-        WorldId(0),
-        tick,
-        packet_time,
-        runs_normally,
-        deadline,
-        compute,
-        global,
-        frame,
-        &mut outbox,
-    );
+    let mut ctx = times.context(WorldId(0), shared, &mut outbox);
     for thread in parked {
         if !thread.tick_at_rest(&mut ctx) {
             start(thread);
@@ -222,6 +235,8 @@ fn world_loop(
     // The thread owns its world outside of holds: its own calls on it are refused instead of
     // waiting for itself, and its synchronous chunk loads decline the generators they wait for.
     let mut owned = crate::plugins::own_worlds(global, slot.as_deref().into_iter());
+    // The work for other worlds of the input ahead of the tick.
+    let mut queued = Vec::new();
     for (handled, msg) in (1..).zip(receiver) {
         if slot.is_none() {
             *slot = Parked::take(parked);
@@ -233,25 +248,14 @@ fn world_loop(
         // The level works with the server's current game data (a reload replaces it).
         world.level_mut().set_game_data(Some(global.world.game()));
         match msg {
-            WorldMsg::Tick {
-                tick,
-                packet_time,
-                runs_normally,
-                deadline,
-            } => {
-                let mut outbox = Vec::new();
-                let mut ctx = TickContext::new(
-                    world.id(),
-                    tick,
-                    packet_time,
-                    runs_normally,
-                    deadline,
-                    compute,
-                    global,
-                    frame,
-                    &mut outbox,
-                );
-                world.tick(&mut ctx);
+            WorldMsg::Input(times) => {
+                let shared = (compute, global, frame);
+                world.input_ahead(&mut times.context(world.id(), shared, &mut queued));
+            }
+            WorldMsg::Tick(times) => {
+                let mut outbox = std::mem::take(&mut queued);
+                let shared = (compute, global, frame);
+                world.tick(&mut times.context(world.id(), shared, &mut outbox));
                 let _ = server.send(ServerMsg::WorldTicked(world.id(), outbox));
             }
             WorldMsg::Task(task) => task(world),
@@ -301,11 +305,11 @@ fn crashed_loop(
     for msg in receiver {
         match msg {
             // The server may have sent the tick before it saw the crash: it waits for an answer.
-            WorldMsg::Tick { .. } => {
+            WorldMsg::Tick(_) => {
                 let _ = server.send(ServerMsg::WorldTicked(world.id(), Vec::new()));
             }
             // A dropped reply tells the server the world is not lent.
-            WorldMsg::Task(_) | WorldMsg::Lend(_) => {}
+            WorldMsg::Input(_) | WorldMsg::Task(_) | WorldMsg::Lend(_) => {}
             WorldMsg::Stop { .. } => {
                 world.abandon(global);
                 panic::resume_unwind(Box::new("a crashed world is not saved"));
