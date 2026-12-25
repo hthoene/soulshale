@@ -182,7 +182,7 @@ static MANAGER: ManagerTable = ManagerTable {
     run: take_request,
 };
 
-unsafe extern "C" fn take_request(_: *const ManagerRequest) -> soulshale_abi::Status {
+extern "C" fn take_request(_: *const ManagerRequest) -> soulshale_abi::Status {
     status::OK
 }
 
