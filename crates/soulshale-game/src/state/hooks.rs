@@ -53,21 +53,6 @@ pub struct HookWorld<'a, C: WorldTypes = World> {
     /// The acting player's attribute modifiers, out of the level with it while its own packets
     /// are handled: plugins read its attributes from here.
     pub attributes: Option<LentAttributes<'a, C>>,
-    /// The entity of the event while the site holds its current values outside the store (its
-    /// tick writes them back afterwards): plugins read its place and motion from here.
-    pub held: Option<&'a HeldEntity>,
-}
-
-/// The current place and motion of an entity a hook site holds outside the store during its
-/// event ([`HookWorld::held`]); the store has the values from before the site's step.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct HeldEntity {
-    /// Its UUID.
-    pub uuid: u128,
-    /// Its position.
-    pub pos: soulshale_base::Vec3,
-    /// Its motion.
-    pub velocity: soulshale_base::Vec3,
 }
 
 impl<C: WorldTypes> Copy for HookWorld<'_, C> {}
@@ -85,7 +70,6 @@ impl<C: WorldTypes> Default for HookWorld<'_, C> {
             entities: None,
             player: None,
             attributes: None,
-            held: None,
         }
     }
 }
@@ -609,6 +593,13 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
         false
     }
 
+    /// Whether a plugin's removal of the item entity `entity` or its new stack for it still
+    /// waits: until then nothing merges with it or picks it up, or what the plugin took out of it
+    /// would exist twice.
+    fn item_waits(&self, _entity: u128) -> bool {
+        false
+    }
+
     /// Whether what a plugin wrote to the slots of the block at `pos` in an event still waits.
     fn slots_wait(&self, _pos: BlockPos) -> bool {
         false
@@ -945,7 +936,6 @@ impl<C: WorldTypes> LentLevel<'_, C> {
             entities: Some(C::entities(self.level)),
             player: self.player,
             attributes: self.attributes,
-            held: None,
         }
     }
 }

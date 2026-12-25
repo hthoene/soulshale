@@ -27,7 +27,7 @@ use crate::state::Level;
 use crate::state::block::container::access::ContainerRef;
 
 pub use crate::state::hooks::{
-    BlockPlaced, Click, DamageReductions, DamageWorld, DamagedBy, GameHooks, HeldEntity, HookWorld,
+    BlockPlaced, Click, DamageReductions, DamageWorld, DamagedBy, GameHooks, HookWorld,
     InteractBlock, ItemUse, LentAttributes, LentLevel, LentMenu, LentPlay, LentStats, LentWrites,
     PluginGoal, SeenConnection, SpawnChange, Stands,
 };
@@ -67,7 +67,6 @@ impl<'a> HookWorld<'a> {
         entities: None,
         player: None,
         attributes: None,
-        held: None,
     };
 
     /// A whole level.
@@ -85,7 +84,6 @@ impl<'a> HookWorld<'a> {
             entities: Some(entities),
             player: acting.and_then(crate::state::acting::Acting::player),
             attributes: acting.map(crate::state::acting::Acting::attributes),
-            held: None,
         }
     }
 }
@@ -99,13 +97,6 @@ impl<'a> HookWorld<'a> {
         inventory: &'a crate::state::inventory::PlayerInventory,
     ) -> Self {
         self.player = Some((uuid, inventory));
-        self
-    }
-
-    /// With the current values of the entity the site holds outside the store.
-    #[must_use]
-    pub fn with_held(mut self, held: &'a HeldEntity) -> Self {
-        self.held = Some(held);
         self
     }
 

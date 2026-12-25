@@ -1065,9 +1065,8 @@ impl EntitiesWrite for LevelView<'_> {
     }
 
     fn remove(&mut self, entity: Uuid) -> Result<()> {
-        if let Some((entities, id)) = self.waiting_item(entity) {
-            entities.despawn_unspawned(id);
-            return Ok(());
+        if let Some(done) = self.remove_event_item(entity) {
+            return done;
         }
         let level = self.world.level;
         let uuid = entity.to_u128();

@@ -381,6 +381,7 @@ pub fn pick_up_items(t: &mut Tick<'_, '_>) {
         if d.pickup_delay > 0
             || !swallowable(t.level.game_data(), &d.stack)
             || t.cx.discarded.contains(&id)
+            || t.ents.item_waits(id)
         {
             continue;
         }

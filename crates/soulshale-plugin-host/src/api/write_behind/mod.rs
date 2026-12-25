@@ -343,6 +343,16 @@ impl WriteBehind {
             if !matches!(value, Seen::Removed) {
                 guard.push((aspect.clone(), base));
             }
+            if let (Aspect::Edits(entity), Seen::Edit(edit)) = (aspect, value)
+                && edit.sets_item()
+            {
+                // A write before it that waits has the check.
+                let stack = Aspect::LyingStack(*entity);
+                let base = (!self.guards(&stack))
+                    .then(|| overlay::aspect_stamp(world, &stack))
+                    .flatten();
+                guard.push((stack, base));
+            }
         }
         if unchanged {
             return Ok(());
@@ -410,6 +420,12 @@ impl WriteBehind {
             }
             _ => false,
         }
+    }
+
+    /// Whether a write waits that is guarded by `aspect`.
+    fn guards(&self, aspect: &Aspect) -> bool {
+        let guarded = |w: &Write| w.guard.iter().any(|(a, _)| a == aspect);
+        self.is_pending() && self.lock().writes.iter().any(guarded)
     }
 
     /// Whether a queued write already changed `aspect` (a later take of it is covered by that
@@ -547,9 +563,10 @@ impl WriteBehind {
                      the write was dropped, the game's change stays",
                     plugin_name(write.plugin())
                 );
-                too_late
-                    .lost
-                    .extend(write.guard.iter().map(|(a, _)| a.clone()));
+                // The edits of an entity without its stack do not build on this one.
+                let lost = write.guard.iter().map(|(a, _)| a);
+                let lost = lost.filter(|a| !matches!(a, Aspect::Edits(_)));
+                too_late.lost.extend(lost.cloned());
                 continue;
             }
             if write
