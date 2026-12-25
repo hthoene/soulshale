@@ -757,6 +757,12 @@ version shows its section.
   first. Until then the player cannot join, so nobody plays with the older state. If the file still
   cannot be read at the end of a stop, the last state is saved in its place and the old file is kept
   as `<uuid>.dat.unreadable-<time>`.
+- **A crash or kill while a player's file cannot be read no longer loses the player's last changes.**
+  Until now they were only in memory during that time, so items could be missing or there twice
+  afterwards. Now they are saved together with the worlds in `<uuid>.dat.waiting`, and the next start
+  uses them; the unreadable file is kept. If a plugin stores the players and its store fails,
+  the last state is in `<world>/soulshale/unconfirmed-players-<time>/` at once, not only after
+  `stop`. More in [Worlds](docs/worlds.md).
 - **Many lingering potions at one spot no longer slow the server down so much.** Every potion cloud
   looked at every other cloud it touched, so a few thousand of them cost most of a tick. Now a cloud
   looks only for players and mobs. What the clouds do has not changed.

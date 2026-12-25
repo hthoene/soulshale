@@ -11,7 +11,9 @@ use std::sync::{
 
 use crate::health::{Backoff, StorageHealth};
 use crate::{
-    RegionStore, WorldFormat, blocking, files, player_data::uuid_string, service::OpenFile,
+    RegionStore, WorldFormat, blocking, files,
+    player_data::{uuid_string, waiting_path},
+    service::OpenFile,
 };
 use soulshale_base::{ChunkPos, hash::FxHashMap};
 use soulshale_chunk::store::{DimensionId, RecordKey, RecordMeta, StoreOp, StoreResult, Stream};
@@ -64,6 +66,19 @@ fn write_player(level: &Path, uuid: u128, b: &Blob) -> io::Result<()> {
         Err(e) => return Err(e),
     }
     files::sync_parent(&path)
+}
+
+/// Writes the state of a player that waits for its file; an empty one deletes it.
+fn write_waiting(level: &Path, uuid: u128, b: &Blob) -> io::Result<()> {
+    let path = waiting_path(&player(level, uuid));
+    if b.len != 0 {
+        files::write_atomic(&path, &b.read()?, false)?;
+        return files::sync_parent(&path);
+    }
+    match retire(&path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
 }
 
 fn retire(p: &Path) -> io::Result<()> {
@@ -124,7 +139,8 @@ pub fn recover(base: &Path, level: &Path) -> io::Result<()> {
             fs::remove_file(tmp)?;
         }
     }
-    Ok(())
+    // Last: a waiting state is of the save point that is complete now.
+    crate::player_data::PlayerFiles::new(level).adopt_waiting()
 }
 
 // Extra worlds may live in their own save folders. Acquire their existing
@@ -192,6 +208,12 @@ fn replay(
                 checked(level, Path::new("players/data"))?;
                 files::decode_gzip_nbt(&player(level, *uuid), &b.read()?)?;
             }
+            Key::Waiting(uuid) => {
+                checked(level, Path::new("players/data"))?;
+                if b.len != 0 {
+                    files::decode_gzip_nbt(&player(level, *uuid), &b.read()?)?;
+                }
+            }
             Key::Region(dir, format, stream, pos) => {
                 let rel = replay_path(base, dir, (*stream, *format, *pos), old_names);
                 checked(base, &rel)?;
@@ -233,8 +255,10 @@ fn replay(
         files::sync_parent(&file)?;
     }
     for (k, b) in entries {
-        if let Key::Player(uuid) = k {
-            write_player(level, *uuid, b)?;
+        match k {
+            Key::Player(uuid) => write_player(level, *uuid, b)?,
+            Key::Waiting(uuid) => write_waiting(level, *uuid, b)?,
+            Key::Region(..) => {}
         }
     }
     Ok(())
@@ -284,7 +308,7 @@ impl Group {
             }
             log.put(key.clone(), b.meta, &b.read()?)?;
             match key {
-                Key::Player(id) => {
+                Key::Player(id) | Key::Waiting(id) => {
                     if let Some(owner) = left.owners.get(id) {
                         self.owners.insert(*id, owner.clone());
                     }
@@ -304,7 +328,9 @@ impl Group {
     /// Whether `key` is a record of `dimension`, or of a player in it.
     fn of_dimension(&self, key: &Key, dimension: &str) -> bool {
         match key {
-            Key::Player(id) => self.owners.get(id).is_some_and(|o| o == dimension),
+            Key::Player(id) | Key::Waiting(id) => {
+                self.owners.get(id).is_some_and(|o| o == dimension)
+            }
             Key::Region(dir, ..) => self
                 .stores
                 .get(dir)
@@ -331,7 +357,7 @@ impl Group {
         };
         for key in keys {
             log.entries.remove(key);
-            if let Key::Player(id) = key {
+            if let Key::Player(id) | Key::Waiting(id) = key {
                 self.owners.remove(id);
             }
         }
@@ -340,7 +366,7 @@ impl Group {
             .keys()
             .filter_map(|key| match key {
                 Key::Region(dir, ..) => Some(dir),
-                Key::Player(_) => None,
+                Key::Player(_) | Key::Waiting(_) => None,
             })
             .collect();
         self.stores.retain(|dir, _| used.contains(dir));
@@ -622,6 +648,20 @@ impl Journal {
         Ok(())
     }
 
+    /// The state of a player whose file cannot be read goes with this group; `None`: its file
+    /// is written with this group, so the state kept before is deleted.
+    pub(crate) fn stage_waiting(
+        &self,
+        uuid: u128,
+        dimension: &str,
+        bytes: Option<&[u8]>,
+    ) -> io::Result<()> {
+        let bytes = bytes.unwrap_or_default();
+        self.put(Key::Waiting(uuid), RecordMeta::default(), bytes, None)?;
+        lock(&self.open).owners.insert(uuid, dimension.to_owned());
+        Ok(())
+    }
+
     pub(crate) fn read_player(&self, uuid: u128) -> io::Result<Option<Vec<u8>>> {
         let b = lock(&self.players).get(&uuid).cloned();
         b.map(|b| b.read()).transpose()
@@ -733,6 +773,7 @@ impl Journal {
                         players.remove(id);
                     }
                 }
+                Key::Waiting(_) => {}
                 Key::Region(dir, _, stream, pos) => {
                     if let Some(stage) = stores.get(dir) {
                         stage.forget((*stream, *pos), b);
@@ -838,10 +879,17 @@ impl Journal {
             }
         }
         for (key, b) in &log.entries {
-            if let Key::Player(uuid) = key
-                && include(group.owners.get(uuid).map(|o| &**o))
-                && let Err(e) = write_player(&self.level, *uuid, b)
-            {
+            let (uuid, written) = match key {
+                Key::Player(uuid) | Key::Waiting(uuid)
+                    if !include(group.owners.get(uuid).map(|o| &**o)) =>
+                {
+                    continue;
+                }
+                Key::Player(uuid) => (uuid, write_player(&self.level, *uuid, b)),
+                Key::Waiting(uuid) => (uuid, write_waiting(&self.level, *uuid, b)),
+                Key::Region(..) => continue,
+            };
+            if let Err(e) = written {
                 let name = player(&self.level, *uuid);
                 failed.add(io::Error::new(e.kind(), format!("{}: {e}", name.display())));
                 failed.keys.insert(key.clone());
@@ -862,6 +910,7 @@ impl Journal {
                         *kept = b.clone();
                     }
                 }
+                Key::Waiting(_) => {}
                 Key::Region(dir, _, stream, pos) => {
                     if let Some(stage) = stores.get(dir) {
                         stage.rehome((*stream, *pos), b);

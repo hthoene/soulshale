@@ -257,8 +257,10 @@ statistics and advancements (UTF-8 JSON).
 - While the server stops it waits up to 20 seconds for one call, then it goes on and tries the write
   again for 30 seconds. A record the store never confirmed does not count as saved: the console says
   so, the exit code is 1, and the player's last state is kept in
-  `<world>/soulshale/unconfirmed-players-<time>/players/`, in Vanilla's file layout. The server never
-  reads these files itself, as the store may have taken the record after all. `close` is left out
+  `<world>/soulshale/unconfirmed-players-<time>/players/`, in Vanilla's file layout. The files are written as
+  soon as a read or write of the store fails, so they are also there after a kill, and are deleted
+  when the store confirms the record; the console names the folder. A call that never returns is
+  only given up while the server stops. The server never reads these files itself, as the store may have taken the record after all. `close` is left out
   while a call still runs.
 
 ## Standard contracts
