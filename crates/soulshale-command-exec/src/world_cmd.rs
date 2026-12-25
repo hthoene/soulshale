@@ -522,6 +522,7 @@ pub fn difficulty_set(
             extra: i64::from(previous.id()),
             flags: 1,
             player,
+            source: source.program_id().into(),
             ..soulshale_game::hooks::Event::new(soulshale_game::hooks::EventKind::DifficultyChange)
         };
         source.frame.fire_event(source.world, level, &mut ev);

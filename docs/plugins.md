@@ -191,13 +191,14 @@ hovers; arguments and children may be translatable texts too.
 Rendered are the texts of chat and system messages, the action bar, titles, boss bars,
 scoreboards and teams, the tab list, menu titles, death messages, kicks and entity names.
 Item names and lore stay as they are, as on Paper: for those, take the pattern with
-`translations::pattern(key, locale)`. Keys of Minecraft and keys no plugin has reach the client
+`translations::pattern(key, locale)`, or with `translations::find`, which also tells the locale the text
+is from. `Player::locale` gives the language of a player's client. Keys of Minecraft and keys no plugin has reach the client
 unchanged, and while no plugin has a pattern the server does no work for it at all.
 
 The files are read when the plugin loads (and again on a reload or restart). At runtime,
 `soulshale_plugin::translations::register(locale, json)` adds patterns (a WebAssembly plugin,
 which has no package, registers its files this way with `include_str!`), and `clear` removes
-them all. The C ABI is `soulshale.translations` 1.1. See the `hello` example.
+them all. The C ABI is `soulshale.translations` 1.2. See the `hello` example.
 
 ### Minecraft's texts in English
 

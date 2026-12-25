@@ -1,4 +1,4 @@
-abi 1.90
+abi 1.92
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -2020,20 +2020,22 @@ struct SpawnChangeEvent size=104 align=8
   world: WorldHandle @12
   from: Location @24
   to: Location @64
-struct DifficultyEvent size=48 align=8
+struct DifficultyEvent size=56 align=8
   header: EventHeader @0
   world: WorldHandle @12
   difficulty: u32 @20
   previous: u32 @24
   by_command: Bool @28
   player: Uuid @32
-struct GameRuleEvent size=80 align=8
+  program: u64 @48
+struct GameRuleEvent size=88 align=8
   header: EventHeader @0
   world: WorldHandle @12
   player: Uuid @24
   rule: Str @40
   value: Str @56
   value_out: *constTextOut @72
+  program: u64 @80
 struct BorderEvent size=80 align=8
   header: EventHeader @0
   world: WorldHandle @12

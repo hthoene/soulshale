@@ -741,6 +741,14 @@ impl CommandSource {
         Some(names)
     }
 
+    /// The id of the program's sender that runs the command, 0 for anybody else.
+    pub(crate) fn program_id(&self) -> u64 {
+        match &self.kind {
+            SourceKind::Program(program) => program.sender(),
+            _ => 0,
+        }
+    }
+
     /// The source as a plugin command sender.
     pub fn plugin_sender(&self) -> soulshale_plugin_host::Sender {
         let (kind, player) = plugin_sender_kind(&self.kind, self.entity.as_deref());

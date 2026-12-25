@@ -180,8 +180,11 @@ interface! {
         /// A copy of the stack in a slot of an entity (the empty stack for an empty slot).
         fn slot(ctx: Ctx, holder: Uuid, slot: Str) -> ItemStack [read(holder)];
         /// Puts a copy of a stack into a slot of an entity ([`item_stack::EMPTY`] clears it).
+        /// What a dead player gets into its inventory is gone after the respawn, as with `give`.
         fn set_slot(ctx: Ctx, holder: Uuid, slot: Str, stack: ItemStack) [write(holder)];
-        /// Gives a player a copy of a stack as `/give` does (what does not fit drops).
+        /// Gives a player a copy of a stack as `/give` does (what does not fit drops). What a
+        /// dead player gets is gone after the respawn, unless it keeps its inventory: check the
+        /// health first, or wait for `PLAYER_RESPAWN`.
         fn give(ctx: Ctx, player: Uuid, stack: ItemStack) [write(player)];
         /// Opens a plugin menu for a player (its old menu closes) and writes the container id.
         /// Clicks fire `INVENTORY_CLICK` marked as a plugin menu; uncancelled clicks move items
@@ -340,7 +343,7 @@ interface! {
         /// Since 1.15. [`set_slot`](Self::set_slot) with the stack that lies there, only changed
         /// (Bukkit's `ItemStack.setAmount` of a stack in an inventory): an item use that runs
         /// eats, shoots with or wears the changed stack. `set_slot` puts another stack there,
-        /// which such a use leaves alone.
+        /// which such a use leaves alone. For a dead player as `set_slot`.
         fn change_slot(ctx: Ctx, holder: Uuid, slot: Str, stack: ItemStack) [write(holder)];
     }
 }

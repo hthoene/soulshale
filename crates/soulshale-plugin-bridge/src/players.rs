@@ -235,6 +235,13 @@ impl PlayersGlobal for Services {
         Ok(())
     }
 
+    fn locale(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<String> {
+        self.entry(player)?;
+        let plugins = &self.live()?.plugin().plugins;
+        let locale = plugins.player_locale(player.to_u128());
+        Ok(locale.map(String::from).unwrap_or_default())
+    }
+
     fn item_use_hand(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<i32> {
         use soulshale_abi::hand;
         use soulshale_protocol::packets::play::serverbound::Hand;

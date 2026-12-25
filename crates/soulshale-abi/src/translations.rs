@@ -31,12 +31,26 @@ decl! {
             MAX_TEXT = 262_144,
         }
     }
-    structs {}
+    structs {
+        /// Since 1.2. A pattern and where it is from ([`Translations::find`]). Its texts are
+        /// valid for the call.
+        pub struct FoundPattern {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The pattern, with its placeholders.
+            pub pattern: Str,
+            /// The locale it is registered for: the asked one, or the one the search fell back
+            /// to (`de` or `en_us` for `de_at`).
+            pub locale: Str,
+        }
+    }
 }
+
+output_by_pointer!(FoundPattern);
 
 interface! {
     /// The plugins' own text keys, translated per player, and Minecraft's texts in English.
-    pub interface Translations = "soulshale.translations" (1, 1), export soulshale_translations {
+    pub interface Translations = "soulshale.translations" (1, 2), export soulshale_translations {
         /// Adds the plugin's patterns for `locale` (Minecraft's names: `en_us`, `ru_ru`, or a
         /// language alone: `ru`): `json` is a JSON object of keys and patterns, like a
         /// Minecraft language file. A key registered before for that locale gets the new
@@ -62,6 +76,9 @@ interface! {
         /// translated keys in English (Minecraft's, else the plugins' patterns). Cut at 32 KiB;
         /// [`status::LIMIT`] for a text of more than [`translation_limits::MAX_TEXT`].
         fn plain(plugin: PluginId, text: Text) -> Str [global];
+        /// Since 1.2. [`Translations::pattern`] with the locale the pattern is from: one element,
+        /// none when no plugin has the key.
+        fn find(plugin: PluginId, key: Str, locale: Str) -> Each<FoundPattern> [host];
     }
 }
 unit!(Translations);

@@ -106,6 +106,83 @@ version shows its section.
   side.** This can happen after a world was copied or restored in part. In Vanilla it disappears. Now
   it stays on this side, together with its vehicle and riders, and the console says why.
 
+### Programs, players and other plugins
+
+- **Plugins can run commands for a program, such as an AI agent, a web panel or a chat bridge,** with
+  a name, rights and an output of its own instead of those of the console (`NewProgram`, plugin ABI
+  `soulshale.commands` 1.16). The program has only the rights its plugin gives it, also in functions
+  and with `/execute as`. It reaches commands of plugins that allow programs, and those of Java
+  plugins (with the Open Bukkit Layer of this version) when it has `soulshale.program.<command>`.
+  More in [Commands for programs](docs/plugins-commands.md#commands-for-programs).
+- **Commands of plugins can answer RCON after a while.** A command that works on in a task takes
+  `inv.later()` with it (Rust SDK 2.2.0). The RCON client waits for its texts for at most 5 seconds;
+  before, they only stood in the server log. A program that runs the command gets them too. More in
+  [Answer later](docs/plugins-commands.md#answer-later).
+- **Plugins hear which program changed a game rule or the difficulty** (`by_program`, plugin ABI
+  `soulshale.events` 1.92), and Java plugins get the program as the sender (with the Open Bukkit Layer
+  of this version).
+- **Plugins can offer functions to AI agents** with one call per function (`load.offer_tools()`, Rust
+  SDK 2.2.0): what it is for, what it takes and whether it changes something. The SDK writes the
+  description agents read and refuses one they could not use. Java plugins have
+  `PluginApis.offerTools`. More in
+  [Functions for AI agents](docs/plugins-calls.md#functions-for-ai-agents).
+- **Plugins can list, turn on, turn off and load other plugins,** for example for a control panel
+  (`plugins::all`, `plugins::set_enabled` and `plugins::load`, plugin ABI `soulshale.lifecycle` 1.3).
+  The list names every native, WebAssembly and Java plugin with its state, the reason it does not
+  run and its file. The same rules as for `/soulshale plugins` hold, `commands.blocked` too, and the
+  plugin hears how it ended. WebAssembly plugins cannot do it. Java plugins need the Open Bukkit
+  Layer of this version for it, WebAssembly plugins a later version of their layer.
+- **`/soulshale plugins` shows more of plugins that do not run:** whether they were turned off, failed
+  or start with the next start of the server, and on hover the reason and the file. A WebAssembly
+  plugin that failed to load can be started again with `/soulshale plugins enable`.
+- **Plugins can listen to the events of a plugin they find while the server runs.**
+  `ctx.on_plugin_event` (Rust SDK 2.2.0) does later what `load.on_plugin_event` does at the start.
+  More in
+  [Tell other plugins that something happened](docs/plugins-calls.md#tell-other-plugins-that-something-happened).
+- **A joining player no longer stops the world while a WebAssembly plugin is busy.** When a plugin
+  that listens to joins ran a background task at that moment, everybody waited for it, for up to 30
+  seconds. Now only the joining player waits, on the loading screen and for 10 seconds at most. This
+  needs a later version of the WebAssembly layer (plugin ABI `soulshale.hosting` 1.8).
+- **Plugins can read, set and clear a player's respawn point** (`respawn_point`,
+  `set_respawn_point`, `clear_respawn_point`, plugin ABI `soulshale.players` 1.34): world, block,
+  direction and whether it works without a bed or respawn anchor. No chunk is loaded for it. Other
+  plugins are asked first and can refuse or move the point, as with a bed or `/spawnpoint`. Java
+  plugins get `PlayerSpawnChangeEvent` and `PlayerSetSpawnEvent` with the cause `PLUGIN`.
+- **Plugins can ask for the language of a player at any time** (`Player::locale`, plugin ABI
+  `soulshale.players` 1.35), not only when it changes.
+
+### Bans, restarts, recipes and texts for plugins
+
+- **Plugins can ban for a time and say who banned** (`expires` and `source`, plugin ABI
+  `soulshale.server` 1.17; `created` keeps the date of a ban that is changed, 1.18), players and IP
+  addresses. When the time is over, the player can join again without anybody lifting the ban. The
+  Rust SDK has `server::ban`, `ban_ip`, `pardon_ip`, `set_whitelist_on` and functions that take the
+  name of a player who was never here. A plugin that asks whether somebody is banned gets "no" once
+  the ban is over. More in
+  [Bans, whitelist and operators](docs/plugins-items.md#bans-whitelist-and-operators).
+- An IP address a plugin bans in another spelling, such as `2001:DB8::1`, now also kicks the players who
+  are online with it.
+- `/ban` and `/ban-ip` ban again who has a ban that is over, instead of answering that nothing changed.
+  An end before 1970 or after the year 9999 in the ban lists of another server no longer turns into a
+  ban for good.
+- **Plugins can read the planned restart and when the empty server pauses.** `server::planned_restart`
+  tells the time left and the reason, whoever planned it, and whether the server already stops for it.
+  `pause_when_empty` gives the seconds without players until the pause, so that a plugin that changes
+  them can put them back (both `soulshale.server` 1.16). `/soulshale restart cancel` no longer says
+  that the restart was cancelled when the server already stops for it.
+- **Native plugins can read recipes.** `Recipe::get` in the Rust SDK tells what a recipe is made of,
+  also one of a data pack or of another plugin, for example for a recipe book or a shop. Brewing
+  recipes can be read too now; before, the server answered that they do not exist. In
+  `soulshale.recipes` 1.5 the field `incomplete` marks a recipe that has more than the record tells.
+  More in [Recipes](docs/plugins-items.md#recipes).
+- **Plugins can read Minecraft's English names and texts.** A shop or a search finds a block
+  by the name players see, and a plugin can write a whole text into a log as the console shows it.
+  English only: the server has no other language (`translations::vanilla` and `translations::plain`,
+  `soulshale.translations` 1.1). More in
+  [Minecraft's texts in English](docs/plugins.md#minecrafts-texts-in-english).
+- **Plugins can tell whether one of their texts is in a player's language.** `translations::find`
+  (`soulshale.translations` 1.2) gives the text and the language it was found in.
+
 ## Unreleased
 
 - Bundles the Open Bukkit Layer 0.1.55 and the WebAssembly plugin layer 0.1.5.

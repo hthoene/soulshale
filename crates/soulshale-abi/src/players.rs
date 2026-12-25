@@ -462,7 +462,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 34), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 35), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -824,6 +824,11 @@ interface! {
         /// respawns at the server's spawn. Plugins get `PLAYER_SPAWN_CHANGE` first, as for
         /// `set_respawn_point` and with `spawn_cleared`; nothing happens without a point.
         fn clear_respawn_point(ctx: Ctx, player: Uuid) [write(player)];
+        /// Since 1.35. The language of an online player's client as it last reported it, in the
+        /// form [`Translations::pattern`](crate::translations::Translations::pattern) takes
+        /// (`en_us`, `de_at`; Paper's `Player.locale`). Empty for a player whose client reported
+        /// none, such as a fake player.
+        fn locale(plugin: PluginId, player: Uuid) -> Str [global];
     }
 }
 

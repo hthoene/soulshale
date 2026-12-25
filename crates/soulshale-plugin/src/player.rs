@@ -191,6 +191,14 @@ impl Player {
         Ok(mods)
     }
 
+    /// The language of its client as it last reported it (`en_us`, `de_at`), in the form
+    /// [`translations::pattern`](crate::translations::pattern) takes; `None` when it reported
+    /// none, such as a fake player. From any thread.
+    /// [`PlayerLocaleChange`](crate::event::PlayerLocaleChange) tells of a change.
+    pub fn locale(&self) -> Result<Option<String>> {
+        raw::players::locale(self.0).map(|locale| (!locale.is_empty()).then_some(locale))
+    }
+
     /// Its client: edition, protocol, version, brand, address, as the record of the plugin ABI,
     /// valid for the call of `f`. Its texts need `unsafe` to read: [`Player::client_details`] has
     /// them as `String`s.

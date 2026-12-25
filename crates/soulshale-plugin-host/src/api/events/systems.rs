@@ -18,6 +18,11 @@ fn u(id: u128) -> Uuid {
     Uuid::from_u128(id)
 }
 
+/// The sender's id of the program behind an event of a command, 0 for none.
+fn program(e: &GameEvent<'_>) -> u64 {
+    u64::try_from(e.source).unwrap_or(0)
+}
+
 fn pos([x, y, z]: [i32; 3]) -> BlockPos {
     BlockPos { x, y, z }
 }
@@ -309,7 +314,8 @@ fn world(
                     difficulty: u32::try_from(e.value).unwrap_or(0),
                     previous: u32::try_from(e.extra).unwrap_or(0),
                     by_command: flag(e.flags, 1),
-                    player: u(e.player)
+                    player: u(e.player),
+                    program: program(e)
                 }
             );
         }
@@ -323,7 +329,8 @@ fn world(
                     player: u(e.player),
                     rule: soulshale_abi::Str::new(e.key),
                     value: soulshale_abi::Str::new(e.text),
-                    value_out: text.out()
+                    value_out: text.out(),
+                    program: program(e)
                 },
                 later | r,
                 _ | {

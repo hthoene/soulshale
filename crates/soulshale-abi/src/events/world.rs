@@ -346,6 +346,10 @@ decl! {
             /// Since 1.17. The player who ran the command ([`Uuid::NIL`] for the console and
             /// others).
             pub player: Uuid,
+            /// Since 1.92. The program ([`sender::PROGRAM`](crate::commands::sender)) who ran the
+            /// command, by its sender's id, 0 for anybody else. Its line runs during the event, so
+            /// `commands.sender_name` tells its name.
+            pub program: u64,
         }
         /// `GAME_RULE_CHANGE`.
         pub struct GameRuleEvent {
@@ -362,6 +366,9 @@ decl! {
             pub value: Str,
             /// Replaces the value (plain text).
             pub value_out: *const TextOut,
+            /// Since 1.92. The program that changed it, as
+            /// [`DifficultyEvent::program`](crate::events::DifficultyEvent::program).
+            pub program: u64,
         }
         /// `BORDER_SIZE_CHANGE`, `BORDER_SIZE_FINISH` and `BORDER_CENTER_CHANGE`.
         pub struct BorderEvent {

@@ -28,6 +28,8 @@ static CLOSED: AtomicU32 = AtomicU32::new(0);
 static UNKNOWN: AtomicU32 = AtomicU32::new(0);
 /// The hold of the command `hold`.
 static HOLD: AtomicU64 = AtomicU64::new(0);
+/// The names of the programs that changed a game rule or the difficulty, `None` for others.
+static CHANGED: Mutex<Vec<Option<String>>> = Mutex::new(Vec::new());
 /// What the command `later` took.
 static LATER: Mutex<Option<LaterReply>> = Mutex::new(None);
 /// The next spawn runs [`LINE`] and then closes the program.
@@ -96,6 +98,16 @@ impl ConcurrentPlugin for Panel {
         load.command(layer.programs().executes(|_, _, _| Ok(1)))?;
         load.on::<event::UnknownCommand>().handle(|_, _, _| {
             UNKNOWN.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })?;
+        load.on::<event::GameRuleChange>().handle(|_, _, e| {
+            let name = e.by_program().map(Program::name).transpose()?;
+            CHANGED.lock().unwrap().push(name);
+            Ok(())
+        })?;
+        load.on::<event::DifficultyChange>().handle(|_, _, e| {
+            let name = e.by_program().map(Program::name).transpose()?;
+            CHANGED.lock().unwrap().push(name);
             Ok(())
         })?;
         load.on::<event::EntitySpawn>().handle(|_, ctx, _| {
@@ -352,6 +364,15 @@ fn a_program_has_never_more_rights_than_its_plugin_gives() {
     assert!(!parses(server, "layer"), "not granted");
     allow(&["soulshale.program.layer", "-openbukkit.command:layer"]);
     assert_eq!(run(server, "layer").successes, 1, "granted");
+    // Its changes of the world's rules carry its name, those of the console none.
+    allow(&["*"]);
+    run(server, "gamerule minecraft:keep_inventory true");
+    run(server, "difficulty hard");
+    server.run_console_command("difficulty easy");
+    server.step_once();
+    let agent_name = Some("Agent".to_owned());
+    let changed = std::mem::take(&mut *CHANGED.lock().unwrap());
+    assert_eq!(changed, [agent_name.clone(), agent_name, None]);
     // An unknown command of a program is not reported as one of the console.
     UNKNOWN.store(0, Ordering::SeqCst);
     assert!(!parses(server, "nosuchcommand"));

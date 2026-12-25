@@ -455,6 +455,7 @@ static void conf_push_DataValue(void *state, const SoulDataValue *item) { conf_p
 static void conf_push_EntityBarInfo(void *state, const SoulEntityBarInfo *item) { conf_pushed(state, item); }
 static void conf_push_EntityInfo(void *state, const SoulEntityInfo *item) { conf_pushed(state, item); }
 static void conf_push_FeatureBlock(void *state, const SoulFeatureBlock *item) { conf_pushed(state, item); }
+static void conf_push_FoundPattern(void *state, const SoulFoundPattern *item) { conf_pushed(state, item); }
 static void conf_push_GameInfo(void *state, const SoulGameInfo *item) { conf_pushed(state, item); }
 static void conf_push_GoalInfo(void *state, const SoulGoalInfo *item) { conf_pushed(state, item); }
 static void conf_push_ItemStack(void *state, const SoulItemStack *item) { conf_pushed(state, item); }
@@ -3132,6 +3133,14 @@ static SoulStatus conf_call_Players_clear_respawn_point(ConfCall *c, const void 
     SoulUuid a1;
     a1 = conf_uuid(c);
     return conf_done(c, t->clear_respawn_point(conf_ctx(c), a1));
+}
+
+static SoulStatus conf_call_Players_locale(ConfCall *c, const void *table) {
+    const SoulPlayers *t = (const SoulPlayers *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    SoulStrBuf *out = conf_strbuf(c);
+    return conf_done(c, t->locale(c->plugin, a1, out));
 }
 
 static SoulStatus conf_call_Scoreboard_objective_add(ConfCall *c, const void *table) {
@@ -9669,6 +9678,17 @@ static SoulStatus conf_call_Translations_plain(ConfCall *c, const void *table) {
     return conf_done(c, t->plain(c->plugin, a1, out));
 }
 
+static SoulStatus conf_call_Translations_find(ConfCall *c, const void *table) {
+    const SoulTranslations *t = (const SoulTranslations *)table;
+    SoulStr a1;
+    a1 = conf_str(c);
+    SoulStr a2;
+    a2 = conf_str(c);
+    SoulListSink_FoundPattern sink = {(uint32_t)sizeof sink, c, conf_push_FoundPattern};
+    const SoulListSink_FoundPattern *out = &sink;
+    return conf_done(c, t->find(c->plugin, a1, a2, out));
+}
+
 static SoulStatus conf_call_Interop_offer(ConfCall *c, const void *table) {
     const SoulInterop *t = (const SoulInterop *)table;
     const SoulApiSpec *a1;
@@ -9958,6 +9978,7 @@ static const ConfFunction conf_functions[] = {
     {4, "respawn_point", offsetof(SoulPlayers, respawn_point), CONF_TIER_CORE, CONF_OWNER_READ, CONF_F_CTX | CONF_F_LIST_OUT, conf_call_Players_respawn_point},
     {4, "set_respawn_point", offsetof(SoulPlayers, set_respawn_point), CONF_TIER_CORE, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Players_set_respawn_point},
     {4, "clear_respawn_point", offsetof(SoulPlayers, clear_respawn_point), CONF_TIER_CORE, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Players_clear_respawn_point},
+    {4, "locale", offsetof(SoulPlayers, locale), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_OUT, conf_call_Players_locale},
     {5, "objective_add", offsetof(SoulScoreboard, objective_add), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_add},
     {5, "objective_remove", offsetof(SoulScoreboard, objective_remove), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_remove},
     {5, "objective_display", offsetof(SoulScoreboard, objective_display), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_display},
@@ -10558,6 +10579,7 @@ static const ConfFunction conf_functions[] = {
     {34, "pattern", offsetof(SoulTranslations, pattern), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Translations_pattern},
     {34, "vanilla", offsetof(SoulTranslations, vanilla), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Translations_vanilla},
     {34, "plain", offsetof(SoulTranslations, plain), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Translations_plain},
+    {34, "find", offsetof(SoulTranslations, find), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_LIST_OUT, conf_call_Translations_find},
     {35, "offer", offsetof(SoulInterop, offer), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_offer},
     {35, "withdraw", offsetof(SoulInterop, withdraw), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_withdraw},
     {35, "find", offsetof(SoulInterop, find), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Interop_find},

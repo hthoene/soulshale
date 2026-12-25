@@ -558,10 +558,11 @@ event_kinds! {
     LootGenerate = 0x70B,
     /// Since 1.7. A world's spawn point changed.
     SpawnChange = 0x70C,
-    /// Since 1.7. The difficulty changed.
+    /// Since 1.7. The difficulty changed. `source` is the program that ran the command (its
+    /// sender's id).
     DifficultyChange = 0x70D,
     /// Since 1.7. A game rule is about to change;
-    /// cancellable.
+    /// cancellable. `source` as for `DifficultyChange`.
     GameRuleChange = 0x70E,
     /// Since 1.7. A world border's size is about to change;
     /// cancellable.

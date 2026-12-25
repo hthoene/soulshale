@@ -11,6 +11,7 @@ use soulshale_abi::{self as abi, text_format};
 use crate::command::Sender;
 use crate::entry::Handover;
 use crate::error::Result;
+use crate::event::{DifficultyEvent, GameRuleEvent};
 use crate::raw;
 use crate::slots::Permission;
 use crate::text::{Text, str};
@@ -273,6 +274,21 @@ impl Program {
     /// As [`Program::name`].
     pub fn has_permission(self, node: &str) -> Result<bool> {
         raw::commands::sender_has_permission(self.0, node)
+    }
+}
+
+impl DifficultyEvent<'_> {
+    /// The program whose command changed the difficulty, `None` for anybody else. Its name and
+    /// rights can be asked during the event. Since events 1.92.
+    pub fn by_program(&self) -> Option<Program> {
+        Some(self.raw().program).filter(|&id| id != 0).map(Program)
+    }
+}
+
+impl GameRuleEvent<'_> {
+    /// The program whose command changes the rule, as [`DifficultyEvent::by_program`].
+    pub fn by_program(&self) -> Option<Program> {
+        Some(self.raw().program).filter(|&id| id != 0).map(Program)
     }
 }
 

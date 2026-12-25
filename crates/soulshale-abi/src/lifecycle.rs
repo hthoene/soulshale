@@ -114,7 +114,7 @@ interface! {
     pub interface Lifecycle = "soulshale.lifecycle" (1, 3), export soulshale_lifecycle {
         /// The plugin's data folder (`plugins/<id>/`), created by the host.
         fn data_dir(plugin: PluginId) -> Str [host];
-        /// The enabled plugins in load order.
+        /// The enabled plugins in load order, native ones included, but no Java plugins.
         fn plugins(plugin: PluginId) -> Each<PluginEntry> [host];
         /// Offers a service to other plugins: a table of functions (any `repr(C)` record,
         /// static or alive until withdrawn) under a name and version; replaces the plugin's

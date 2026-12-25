@@ -437,6 +437,7 @@ typedef struct SoulAudioChannelSpec SoulAudioChannelSpec;
 typedef struct SoulAudioCategorySpec SoulAudioCategorySpec;
 typedef struct SoulAudioVoiceState SoulAudioVoiceState;
 typedef struct SoulFakePlayerSpec SoulFakePlayerSpec;
+typedef struct SoulFoundPattern SoulFoundPattern;
 typedef struct SoulFunctionSpec SoulFunctionSpec;
 typedef struct SoulApiSpec SoulApiSpec;
 typedef struct SoulFunctionCall SoulFunctionCall;
@@ -720,6 +721,9 @@ typedef struct SoulListSink_EntityInfo { uint32_t size; void *state; void (*push
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_FeatureBlock { uint32_t size; void *state; void (*push)(void *state, const SoulFeatureBlock *item); } SoulListSink_FeatureBlock;
+
+/** Receives a list one element after another. */
+typedef struct SoulListSink_FoundPattern { uint32_t size; void *state; void (*push)(void *state, const SoulFoundPattern *item); } SoulListSink_FoundPattern;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_GameInfo { uint32_t size; void *state; void (*push)(void *state, const SoulGameInfo *item); } SoulListSink_GameInfo;
@@ -8141,6 +8145,12 @@ struct SoulDifficultyEvent {
      * others).
      */
     SoulUuid player;
+    /**
+     * Since 1.92. The program (`sender::PROGRAM`) who ran the
+     * command, by its sender's id, 0 for anybody else. Its line runs during the event, so
+     * `commands.sender_name` tells its name.
+     */
+    uint64_t program;
 };
 
 /**
@@ -8172,6 +8182,11 @@ struct SoulGameRuleEvent {
      * Replaces the value (plain text).
      */
     const SoulTextOut *value_out;
+    /**
+     * Since 1.92. The program that changed it, as
+     * `DifficultyEvent::program`.
+     */
+    uint64_t program;
 };
 
 /**
@@ -14768,6 +14783,26 @@ struct SoulFakePlayerSpec {
 };
 
 /**
+ * Since 1.2. A pattern and where it is from (`Translations::find`). Its texts are
+ * valid for the call.
+ */
+struct SoulFoundPattern {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The pattern, with its placeholders.
+     */
+    SoulStr pattern;
+    /**
+     * The locale it is registered for: the asked one, or the one the search fell back
+     * to (`de` or `en_us` for `de_at`).
+     */
+    SoulStr locale;
+};
+
+/**
  * A function of an API (`ApiSpec::functions`).
  */
 struct SoulFunctionSpec {
@@ -15041,7 +15076,7 @@ struct SoulLifecycle {
      */
     SoulStatus (*data_dir)(SoulPluginId plugin, SoulStrBuf *out);
     /**
-     * The enabled plugins in load order.
+     * The enabled plugins in load order, native ones included, but no Java plugins.
      */
     SoulStatus (*plugins)(SoulPluginId plugin, const SoulListSink_PluginEntry *out);
     /**
@@ -15359,7 +15394,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 90
+#define SOUL_EVENTS_MINOR 92
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -15698,7 +15733,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 34
+#define SOUL_PLAYERS_MINOR 35
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -16211,6 +16246,13 @@ struct SoulPlayers {
      * `set_respawn_point` and with `spawn_cleared`; nothing happens without a point.
      */
     SoulStatus (*clear_respawn_point)(SoulContext *ctx, SoulUuid player);
+    /**
+     * Since 1.35. The language of an online player's client as it last reported it, in the
+     * form `Translations::pattern` takes
+     * (`en_us`, `de_at`; Paper's `Player.locale`). Empty for a player whose client reported
+     * none, such as a fake player.
+     */
+    SoulStatus (*locale)(SoulPluginId plugin, SoulUuid player, SoulStrBuf *out);
 };
 
 /**
@@ -18459,10 +18501,13 @@ struct SoulInventories {
     SoulStatus (*slot)(SoulContext *ctx, SoulUuid holder, SoulStr slot, SoulItemStack *out);
     /**
      * Puts a copy of a stack into a slot of an entity (`item_stack::EMPTY` clears it).
+     * What a dead player gets into its inventory is gone after the respawn, as with `give`.
      */
     SoulStatus (*set_slot)(SoulContext *ctx, SoulUuid holder, SoulStr slot, SoulItemStack stack);
     /**
-     * Gives a player a copy of a stack as `/give` does (what does not fit drops).
+     * Gives a player a copy of a stack as `/give` does (what does not fit drops). What a
+     * dead player gets is gone after the respawn, unless it keeps its inventory: check the
+     * health first, or wait for `PLAYER_RESPAWN`.
      */
     SoulStatus (*give)(SoulContext *ctx, SoulUuid player, SoulItemStack stack);
     /**
@@ -18699,7 +18744,7 @@ struct SoulInventories {
      * Since 1.15. `set_slot` with the stack that lies there, only changed
      * (Bukkit's `ItemStack.setAmount` of a stack in an inventory): an item use that runs
      * eats, shoots with or wears the changed stack. `set_slot` puts another stack there,
-     * which such a use leaves alone.
+     * which such a use leaves alone. For a dead player as `set_slot`.
      */
     SoulStatus (*change_slot)(SoulContext *ctx, SoulUuid holder, SoulStr slot, SoulItemStack stack);
 };
@@ -20336,7 +20381,7 @@ struct SoulFakePlayers {
 /* Tier: common. */
 #define SOUL_TRANSLATIONS_NAME "soulshale.translations"
 #define SOUL_TRANSLATIONS_MAJOR 1
-#define SOUL_TRANSLATIONS_MINOR 1
+#define SOUL_TRANSLATIONS_MINOR 2
 struct SoulTranslations {
     uint32_t size;
     uint16_t major;
@@ -20378,6 +20423,11 @@ struct SoulTranslations {
      * `status::LIMIT` for a text of more than `translation_limits::MAX_TEXT`.
      */
     SoulStatus (*plain)(SoulPluginId plugin, SoulText text, SoulStrBuf *out);
+    /**
+     * Since 1.2. `Translations::pattern` with the locale the pattern is from: one element,
+     * none when no plugin has the key.
+     */
+    SoulStatus (*find)(SoulPluginId plugin, SoulStr key, SoulStr locale, const SoulListSink_FoundPattern *out);
 };
 
 /**

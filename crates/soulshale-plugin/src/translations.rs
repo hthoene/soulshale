@@ -35,7 +35,7 @@
 
 use crate::error::Result;
 use crate::raw;
-use crate::text::Text;
+use crate::text::{Text, string};
 
 /// Adds patterns for a locale (`en_us`, `ru_ru`, or a language alone: `ru`): `json` is a JSON
 /// object of keys and patterns. A key registered before for that locale gets the new pattern;
@@ -58,6 +58,39 @@ pub fn clear() -> Result<()> {
 /// patterns; [`crate::ErrorCode::NotFound`] when no plugin has one.
 pub fn pattern(key: &str, locale: &str) -> Result<String> {
     raw::translations::pattern(key, locale)
+}
+
+/// A pattern and the locale it is registered for ([`find`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Found {
+    /// The pattern, with its placeholders.
+    pub pattern: String,
+    /// The locale it is from: the asked one, or the one the search fell back to.
+    pub locale: String,
+}
+
+/// [`pattern`] with the locale the text is from; `None` when no plugin has one. So a plugin
+/// knows whether a text is in the player's language or in the one it falls back to.
+///
+/// ```no_run
+/// # use soulshale_plugin::{prelude::*, translations};
+/// # fn f(player: Player) -> Result<()> {
+/// let locale = player.locale()?.unwrap_or_else(|| "en_us".into());
+/// if let Some(found) = translations::find("myplugin.greeting", &locale)? {
+///     println!("{} ({})", found.pattern, found.locale);
+/// }
+/// # Ok(()) }
+/// ```
+pub fn find(key: &str, locale: &str) -> Result<Option<Found>> {
+    let mut found = None;
+    raw::translations::find(key, locale, &mut |f| {
+        found = Some(Found {
+            pattern: string(f.pattern),
+            locale: string(f.locale),
+        });
+    })?;
+    Ok(found)
 }
 
 /// Minecraft's own English text of a key, e.g. of `block.minecraft.oak_stairs`, with its
