@@ -93,6 +93,10 @@ version shows its section.
 
 ### Plugins
 
+- **Plugins can launch players, mobs and projectiles faster than 10 blocks per tick, as on Paper.**
+  `Entity.setVelocity` with a higher value failed with an error, and a projectile launched that fast
+  did not move in that direction. Values above 1024 blocks per tick count as 1024, so that a mistake
+  in a plugin cannot stop the server. Native and WebAssembly plugins get the same.
 - **Java plugins can ask protection plugins before they change blocks** (with the next Open Bukkit
   Layer). A tree cutter or an area mining tool learns with one question whether a player may build at
   a place, or which blocks of a box are refused, whether the protection plugin is a Java, a native or

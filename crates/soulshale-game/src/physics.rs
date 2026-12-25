@@ -22,6 +22,8 @@ use crate::state::level::fluid_shapes::FluidShapes;
 use crate::state::level::border::WorldBorder;
 
 mod far;
+pub(crate) use far::is_far;
+pub use far::plugin_motion;
 
 /// `Shapes.EPSILON`.
 const EPSILON: f64 = 1.0e-7;
@@ -947,7 +949,7 @@ pub fn collide_with_entities(
     let lava_bottom = on_lava.then_some(aabb.min_y);
     let entity_bottom = entity.then_some(aabb.min_y);
     let length = movement.length_sqr();
-    if length > far::WHOLE_BOX_SQR {
+    if is_far(movement) {
         let context = far::Context {
             lava_bottom,
             snow,
