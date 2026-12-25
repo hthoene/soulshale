@@ -37,9 +37,14 @@ fn worlds_created_in_a_row_prepare_a_few_at_a_time() {
             .collect();
         let (running, waiting) = server.preparations.counts();
         assert!(running <= 4 && running + waiting == 8);
-        for &id in &ids {
-            server.step_until_loaded(id);
+        // At the speed of a running server: which worlds are created in a row counts in ticks.
+        let end = Instant::now() + WAIT;
+        while server.preparations.counts() != (0, 0) && Instant::now() < end {
+            server.step_once();
+            std::thread::sleep(Duration::from_millis(50));
         }
+        let dims = &server.global.world.dimensions;
+        assert!(ids.iter().all(|&id| dims.is_loaded(id)));
         assert_eq!(server.preparations.counts(), (0, 0));
         // The first ones keep their chunks for the unload delay; the unload waits for the disk.
         let end = Instant::now() + Duration::from_secs(20);
