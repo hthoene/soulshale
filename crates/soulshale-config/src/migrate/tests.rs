@@ -347,6 +347,42 @@ fn the_layers_bukkit_yml_is_no_spigot_folder_and_dimensions_stay() {
 }
 
 #[test]
+fn raised_attribute_maxima_of_spigot_yml_are_taken_over() {
+    let dir = folder("maxima");
+    write(
+        &dir,
+        SPIGOT_YML,
+        "settings:\n  attribute:\n    maxAbsorption:\n      max: 2048.0\n    maxHealth:\n      max: 1.7976931348623157E308\n    \
+         movementSpeed:\n      max: .inf\n    attackDamage:\n      max: 100000\n",
+    );
+    let properties = ServerProperties::from_map(&std::collections::BTreeMap::default());
+    let migration = migrate(&dir, &properties).unwrap();
+    let table: toml::Table = migration.toml.parse().unwrap();
+    let config = Config::from_parts(properties, table, &EnvOverrides::default()).unwrap();
+    let maxima: Vec<_> = config
+        .attribute_maxima
+        .iter()
+        .map(|(id, max)| (soulshale_data::entity::ATTRIBUTES[usize::from(id)].name, max))
+        .collect();
+    assert_eq!(
+        maxima,
+        [
+            (names::attribute::ATTACK_DAMAGE, 100_000.0),
+            (names::attribute::MAX_HEALTH, f64::MAX)
+        ]
+    );
+    assert!(
+        migration
+            .log
+            .iter()
+            .any(|l| l.contains("movementSpeed.max is not migrated")),
+        "{:?}",
+        migration.log
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_vanilla_folder_is_not_migrated() {
     let dir = folder("vanilla");
     write(&dir, "server.properties", "");
