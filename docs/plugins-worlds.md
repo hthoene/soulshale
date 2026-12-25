@@ -505,7 +505,7 @@ What it does not cover:
   operating system they survive only with `sync-chunk-writes`.
 - **What the game changes on its own without items:** an entity is in the right chunk with its items,
   riders, plugin data and everything a plugin set. Where it stands in the chunk, its motion, health,
-  age and timers can be a moment older.
+  age and timers can be a moment older. So can which beds and workplaces villagers have claimed.
 - **Players** and a vehicle with exactly one player aboard are saved with the player's data:
   `OfflinePlayer::data_on_disk`.
 
@@ -534,8 +534,9 @@ if ctx.world(world).chunks_on_disk_since(mark, &chunks)?.iter().all(|on_disk| *o
   one it moved an entity out of.
 - A mark belongs to its world and ends when the world unloads or the server stops. An older one fails
   with `ErrorCode::InvalidArgument`: do not store it, take a new one after the start.
-- While a chunk unloads, the answer can be `false` again for a moment. What was `true` once for a
-  mark stays true, so a plugin can tick off its chunks one by one.
+- While a chunk unloads, or one that shares its region file is written, the answer can be `false`
+  again for a moment. What was `true` once for a mark stays true, so a plugin can tick off its chunks
+  one by one.
 - Everything else is as with `chunks_on_disk`: the limit, what is not covered, and `false` for chunks
   that are [left out of the saves](#chunks-that-are-not-saved). Until a plugin takes the first mark
   of a world, its saves do nothing for them.

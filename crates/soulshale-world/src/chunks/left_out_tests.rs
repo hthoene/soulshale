@@ -8,20 +8,25 @@ use std::time::{Duration, Instant};
 use soulshale_base::ChunkPos;
 use soulshale_base::hash::FxHashSet;
 use soulshale_chunk::ProtoChunk;
-use soulshale_chunk::slots::{ChunkCodec, ChunkStatus, Decoded, RecordMeta, WorldInfo};
+use soulshale_chunk::slots::{
+    ChunkCodec, ChunkStatus, Decoded, MemoryStore, RecordMeta, WorldInfo,
+};
 use soulshale_storage::region::RegionFile;
 use soulshale_storage::{AnvilCodec, Compression, IoPool, RegionStore, StoreSettings, WorldFormat};
 
+use super::refused_tests::{blank_world, world_on};
 use super::step_tests::{Blank, NoLight};
+use super::unsaveable_tests::{furnish, load, records, unload};
 use crate::chunks::{ChunkSettings, ChunkSlots, Chunks, FULL_LEVEL, InlineExecutor, SaveFence};
 
 const BAD: ChunkPos = ChunkPos::new(0, 0);
 const GOOD: ChunkPos = ChunkPos::new(1, 0);
 
-/// Panics at the chunk `BAD` while `broken`.
+/// Panics at the chunk `BAD` while `broken`, and at its POI while `broken_poi`.
 struct Breaking {
     inner: AnvilCodec,
     broken: AtomicBool,
+    broken_poi: AtomicBool,
 }
 
 impl ChunkCodec for Breaking {
@@ -74,6 +79,10 @@ impl ChunkCodec for Breaking {
     }
 
     fn encode_poi(&self, chunk: &ProtoChunk) -> io::Result<(RecordMeta, Arc<[u8]>)> {
+        assert!(
+            chunk.pos != BAD || !self.broken_poi.load(Ordering::Relaxed),
+            "broken on purpose"
+        );
         self.inner.encode_poi(chunk)
     }
 }
@@ -98,6 +107,7 @@ fn a_chunk_that_cannot_be_encoded_leaves_the_others_saved() {
     let codec = Arc::new(Breaking {
         inner: AnvilCodec::new(&info, Compression::Deflate),
         broken: true.into(),
+        broken_poi: false.into(),
     });
     let io = IoPool::new(1).expect("io pool");
     let store = RegionStore::new(
@@ -170,4 +180,29 @@ fn a_chunk_that_cannot_be_encoded_leaves_the_others_saved() {
     drop(chunks);
     io.shutdown();
     std::fs::remove_dir_all(&dir).expect("remove");
+}
+
+/// The POI of a chunk could not be encoded when it unloaded, and it is loaded again: the next save
+/// has them, although nothing changes them any more.
+#[test]
+fn poi_that_failed_at_the_unload_are_saved_after_the_next_load() {
+    soulshale_chunk::facts::install_vanilla(&[], &[], 1);
+    let info = blank_world(&std::env::temp_dir());
+    let codec = Arc::new(Breaking {
+        inner: AnvilCodec::new(&info, Compression::Deflate),
+        broken: false.into(),
+        broken_poi: true.into(),
+    });
+    let store = Arc::new(MemoryStore::default());
+    let mut chunks = world_on(info, codec.clone(), store.clone());
+    let ticket = load(&mut chunks, BAD);
+    furnish(&mut chunks, BAD);
+    unload(&mut chunks, BAD, ticket);
+    chunks.tick();
+    assert_eq!(records(&store, BAD), [true, true, false]);
+
+    load(&mut chunks, BAD);
+    codec.broken_poi.store(false, Ordering::Relaxed);
+    chunks.save_all(true);
+    assert_eq!(records(&store, BAD), [true, true, true]);
 }

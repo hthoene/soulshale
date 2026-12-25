@@ -302,8 +302,9 @@ pub trait ChunkStore: Send + Sync {
     /// The oldest batch with a `Put` or `Delete` of the chunk's records that is not on the disk:
     /// it waits, failed or is not committed. A kill of the process keeps what every batch with a
     /// lower token wrote of the chunk, or something newer; `None`: all submitted so far. A
-    /// submitter's tokens grow with the versions of a record. Asked on a tick: answers at once,
-    /// never waits for IO. Default: token 0, the provider does not tell.
+    /// submitter's tokens grow for as long as the store lives, also across a reopened world; the
+    /// built-in stores are made anew for each opening. Asked on a tick: answers at once, never
+    /// waits for IO. Default: token 0, the provider does not tell.
     fn unsaved_since(&self, _pos: ChunkPos) -> Option<Token> {
         Some(Token(0))
     }

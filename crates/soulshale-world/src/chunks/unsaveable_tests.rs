@@ -32,7 +32,7 @@ fn stored_world() -> (Chunks, Arc<MemoryStore>) {
 }
 
 /// Whether the store has the chunk, entity and POI record of `pos`.
-fn records(store: &MemoryStore, pos: ChunkPos) -> [bool; 3] {
+pub(super) fn records(store: &MemoryStore, pos: ChunkPos) -> [bool; 3] {
     let (target, results) = CompletionTarget::channel();
     let world = DimensionId::default();
     let keys = [
@@ -51,7 +51,7 @@ fn records(store: &MemoryStore, pos: ChunkPos) -> [bool; 3] {
     std::array::from_fn(|_| found.next().expect("an answer per record"))
 }
 
-fn load(chunks: &mut Chunks, pos: ChunkPos) -> TicketId {
+pub(super) fn load(chunks: &mut Chunks, pos: ChunkPos) -> TicketId {
     let ticket = chunks.add_ticket(pos, FULL_LEVEL);
     for _ in 0..100 {
         chunks.tick();
@@ -62,7 +62,7 @@ fn load(chunks: &mut Chunks, pos: ChunkPos) -> TicketId {
     panic!("{pos:?} does not load");
 }
 
-fn unload(chunks: &mut Chunks, pos: ChunkPos, ticket: TicketId) {
+pub(super) fn unload(chunks: &mut Chunks, pos: ChunkPos, ticket: TicketId) {
     chunks.remove_ticket(ticket);
     for _ in 0..1000 {
         // A read of its blocks keeps it for two ticks of the game.
@@ -77,7 +77,7 @@ fn unload(chunks: &mut Chunks, pos: ChunkPos, ticket: TicketId) {
 }
 
 /// A block, an entity and POI, as the game writes them into the chunk.
-fn furnish(chunks: &mut Chunks, pos: ChunkPos) {
+pub(super) fn furnish(chunks: &mut Chunks, pos: ChunkPos) {
     let nbt = |value: &Compound| {
         let mut out = Vec::new();
         soulshale_nbt::write::write_stored_compound(value, &mut out).expect("nbt");

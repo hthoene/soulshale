@@ -1,6 +1,7 @@
 //! `chunks.on_disk_since`: whether what was in a chunk at a mark survives a kill of the server,
 //! while the chunk goes on changing.
 
+use super::super::unload_writes::creator;
 use super::*;
 use std::sync::mpsc::Receiver;
 
@@ -146,6 +147,58 @@ fn a_chunk_that_always_changes_survives_a_kill_from_the_mark_on() {
     }
 }
 
+/// POI alone change besides the clock: a villager claims a workplace.
+#[test]
+fn claimed_poi_survive_a_kill_from_the_mark_on() {
+    for format in ["anvil", "soulshale"] {
+        let toml = format!("[storage]\nworld-format = \"{format}\"\n\n{LOBBY}");
+        let (dir, mut server) = start(&format!("on-disk-since-poi-{format}"), &toml);
+        server.set_pause_when_empty(0);
+        hold(&mut server, PLOT, true);
+        let at = block_of(PLOT);
+        let lectern = soulshale_base::BlockPos::new(at.x, at.y + 5, at.z);
+        server.run_console_command(&format!(
+            "execute in minecraft:lobby run setblock {} {} {} minecraft:lectern",
+            lectern.x, lectern.y, lectern.z
+        ));
+        until_on_disk(&mut server, PLOT);
+        let claimed = |server: &mut Server| {
+            let lobby = lobby(server);
+            on(server, lobby, |w| {
+                let record = w.level_mut().entities.poi.record(lectern);
+                record.unwrap().is_occupied()
+            })
+        };
+        assert!(!claimed(&mut server), "{format}");
+
+        let mut count = 1;
+        let mut tick = |server: &mut Server| {
+            count += 1;
+            set_clock(server, PLOT, count);
+        };
+        // The save under way at the mark may have the POI from before.
+        let saved = start_save(&mut server);
+        let world = lobby(&server);
+        assert!(on(&mut server, world, |w| {
+            w.level_mut().entities.poi.acquire(lectern)
+        }));
+        tick(&mut server);
+        let mark = mark(&mut server);
+        assert!(!since(&mut server, mark, PLOT), "{format}: too early");
+        until_since(&mut server, mark, PLOT, &mut tick);
+        drop(saved);
+
+        let name = format!("on-disk-since-poi-{format}-killed");
+        let (killed, mut after) = killed_now(&name, &dir, &toml);
+        assert!(claimed(&mut after), "{format}");
+        after.shutdown();
+        server.shutdown();
+        for dir in [&dir, &killed] {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+}
+
 /// A chunk whose file cannot be written keeps no other waiting, and counts once a later save has
 /// it.
 #[test]
@@ -208,6 +261,20 @@ fn a_mark_is_for_its_world_and_an_unchanged_chunk_needs_no_save() {
     let many = vec![UNTOUCHED; chunk_limits::MAX_ON_DISK_BATCH as usize + 1];
     let error = ask_since(&mut server, given, &many).unwrap_err();
     assert_eq!(error.code, status::LIMIT);
+
+    // The world leaves with a save and opens again: its marks are gone.
+    let world = lobby(&server);
+    server.unload_later(world, true);
+    server.step_until_unloaded(world);
+    let mut worlds = lent::LentWorlds::new(&mut server);
+    worlds.lend();
+    worlds.open_world(&creator("lobby"), false).unwrap();
+    drop(worlds);
+    let error = ask_since(&mut server, given, &both).unwrap_err();
+    assert_eq!(error.code, status::INVALID_ARGUMENT, "of an earlier load");
+    let again = mark(&mut server);
+    until_on_disk(&mut server, PLOT);
+    assert_eq!(ask_since(&mut server, again, &both).unwrap(), [true, true]);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

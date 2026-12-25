@@ -400,7 +400,8 @@ interface! {
         /// save under way at the mark may have taken the chunk before it. 0 for a chunk that is
         /// left out of the saves ([`Chunks::set_persistent`]), and for one that cannot be saved
         /// until a later save has it; the others do not wait for it. What was non-zero for a mark
-        /// stays true, but the answer can be 0 again for a moment while the chunk unloads.
+        /// stays true, but the answer can be 0 again for a moment while the chunk unloads or a
+        /// chunk that shares its region file is written.
         ///
         /// [`status::INVALID_ARGUMENT`] also for a mark that is not of this world, or of before it
         /// loaded: the marks of an earlier run tell nothing.
