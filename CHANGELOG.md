@@ -24,6 +24,11 @@ version shows its section.
 - **Many worlds no longer freeze the server.** When a plugin creates hundreds of worlds in a row,
   only a few are prepared at a time. Worlds without players, loaded chunks and waiting work cost
   almost no computing time.
+- **Unloading a world with a save no longer saves all other worlds too.** When a plugin asks for it
+  with `unload(true)`, the world is written while the server ticks on and is gone some ticks later.
+- **Trims leave extra worlds made by a plugin's generator alone.** Only the main world was
+  protected. In an extra world such chunks could be removed, and the plugin may not make them the
+  same way again.
 - **Unloading a world with a save no longer holds up the other worlds.** When a plugin asks for it
   with `unload(true)`, the changes are written while the server ticks on and the world is gone some
   ticks later.

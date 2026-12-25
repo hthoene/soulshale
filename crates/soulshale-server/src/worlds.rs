@@ -304,6 +304,7 @@ impl WorldPlace<'_> {
     /// Records what plugins learn of the place of the world `id` when it is built.
     fn record(&self, dims: &crate::dimensions::Dimensions, id: WorldId, dimension: &str) {
         dims.set_dir(id, &self.dir);
+        dims.set_generator(id, &self.generator);
         dims.set_flat(id, self.world_gen.has_flat_generator(dimension));
     }
 }
