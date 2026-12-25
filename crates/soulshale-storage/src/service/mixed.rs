@@ -13,7 +13,12 @@ use soulshale_chunk::{
     store::{ChunkCodec, ChunkStore, Decoded, RecordMeta},
 };
 use soulshale_platform::fs;
-use std::{io, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 #[derive(Default)]
 pub(super) struct Routes {
@@ -37,114 +42,231 @@ impl Routes {
     }
 
     fn scan(dir: &Path, persist: bool) -> io::Result<Self> {
+        let Scan {
+            groups,
+            ledger,
+            previous,
+        } = scan(dir, &|_| false)?;
         let mut routes = Self::default();
-        let ledger = dir.join(INVENTORY);
-        let previous = match crate::files::read_limited(&ledger, crate::files::MAX_FILE) {
-            Ok(bytes) => Some(bytes),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
-        };
-        let mut files = std::collections::BTreeSet::new();
-        for folder in ["region", "entities", "poi"] {
-            let folder = dir.join(folder);
-            let entries = match fs::read_dir(&folder) {
-                Ok(entries) => entries,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                Err(e) => return Err(e),
-            };
-            for entry in entries {
-                let path = entry?.path();
-                let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-                    continue;
-                };
-                let mut parts = name.split('.');
-                let (Some(kind), Some(x), Some(z), Some(ext), None) = (
-                    parts.next(),
-                    parts.next(),
-                    parts.next(),
-                    parts.next(),
-                    parts.next(),
-                ) else {
-                    continue;
-                };
-                let (Ok(x), Ok(z)) = (x.parse::<i32>(), z.parse::<i32>()) else {
-                    continue;
-                };
-                let region = match (kind, ext) {
-                    ("r", "mca" | "vwr") => (x, z),
-                    ("c", "mcc") => ChunkPos::new(x, z).region(),
-                    _ => continue,
-                };
-                if name != format!("{kind}.{x}.{z}.{ext}") {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        format!("noncanonical region path {}", path.display()),
-                    ));
-                }
-                if kind == "r" {
-                    files.insert((
-                        region,
-                        path.strip_prefix(dir)
-                            .map_err(io::Error::other)?
-                            .to_path_buf(),
-                    ));
-                }
-                if ext == "vwr" {
-                    continue;
-                }
-                let (rx, rz) = region;
-                let conflict = routes.anvil.entry(region).or_default();
-                if conflict.is_some() {
-                    continue;
-                }
-                if ext == "mcc" && !folder.join(format!("r.{rx}.{rz}.mca")).try_exists()? {
-                    *conflict = Some(format!("{} has no region file", path.display()));
-                }
-                for stream in ["region", "entities", "poi"] {
-                    let vwr = dir.join(stream).join(format!("r.{rx}.{rz}.vwr"));
-                    if vwr.try_exists()? {
-                        *conflict = Some(format!(
-                            "conflicting region sources {} and {}; restore a consistent backup",
-                            path.display(),
-                            vwr.display()
-                        ));
-                        break;
-                    }
-                }
+        for (region, group) in groups {
+            if group.anvil.is_empty() && group.lost.is_none() {
+                continue;
             }
-        }
-        if let Some(bytes) = &previous {
-            let old: Inventory = serde_json::from_slice(bytes)?;
-            for (region, path) in old.difference(&files) {
-                routes
-                    .anvil
-                    .entry(*region)
-                    .or_default()
-                    .get_or_insert_with(|| {
-                        format!(
-                            "{} is missing from mixed storage; restore a consistent backup",
-                            dir.join(path).display()
-                        )
-                    });
+            let locked = group.locked(dir);
+            // Doubled regions are listed together, with what to do, when the world opens.
+            if let Some(reason) = &locked
+                && !group.doubled()
+            {
+                log::error!("{reason}");
             }
-            files.extend(old);
+            routes.anvil.insert(region, locked);
         }
-        for reason in routes.anvil.values().flatten() {
-            log::error!("{reason}");
-        }
-        if persist && !routes.anvil.is_empty() {
-            let bytes = serde_json::to_vec(&files)?;
-            if previous.as_ref() != Some(&bytes) {
-                crate::files::write_atomic(&ledger, &bytes, false)?;
-                crate::files::sync_parent(&ledger)?;
+        if persist {
+            let path = dir.join(INVENTORY);
+            if !routes.anvil.is_empty() {
+                let bytes = serde_json::to_vec(&ledger)?;
+                if previous.as_ref() != Some(&bytes) {
+                    crate::files::write_atomic(&path, &bytes, false)?;
+                    crate::files::sync_parent(&path)?;
+                }
+            } else if previous.is_some() {
+                fs::remove_file(&path)?;
+                crate::files::sync_parent(&path)?;
             }
         }
         Ok(routes)
     }
 }
 
-type Inventory = std::collections::BTreeSet<((i32, i32), std::path::PathBuf)>;
+/// The files of one region in a dimension folder, as paths below it.
+#[derive(Default)]
+pub(crate) struct Group {
+    /// Anvil's, with its external chunks (`c.<x>.<z>.mcc`).
+    pub(crate) anvil: BTreeSet<PathBuf>,
+    /// The own format's.
+    pub(crate) own: BTreeSet<PathBuf>,
+    /// Why the region is locked although it has one format.
+    lost: Option<String>,
+}
+
+impl Group {
+    /// Whether the region exists in both formats: which one is right only the operator knows.
+    pub(crate) fn doubled(&self) -> bool {
+        !self.anvil.is_empty() && !self.own.is_empty()
+    }
+
+    /// Why nothing may read or write the region; `None` when it has one complete owner.
+    pub(crate) fn locked(&self, dir: &Path) -> Option<String> {
+        if self.doubled() {
+            let files: Vec<String> = self
+                .anvil
+                .iter()
+                .chain(&self.own)
+                .map(|p| p.display().to_string())
+                .collect();
+            return Some(format!(
+                "{}: this part of the world exists twice, as .mca and as .vwr files ({}); \
+                 it stays locked until the files of one kind are moved out of the world folder",
+                dir.display(),
+                files.join(", ")
+            ));
+        }
+        self.lost.clone()
+    }
+
+    fn has(&self, path: &Path) -> bool {
+        self.anvil.contains(path) || self.own.contains(path)
+    }
+
+    /// Whether the operator chose between the two formats this region had when `known` was
+    /// written: one is gone, the other is complete, and no terrain went with the first.
+    fn settled(&self, known: &BTreeSet<PathBuf>) -> bool {
+        let (anvil, own): (Vec<&PathBuf>, Vec<&PathBuf>) = known
+            .iter()
+            .partition(|p| p.extension().is_some_and(|e| e == "mca"));
+        let (kept, gone) = match (self.anvil.is_empty(), self.own.is_empty()) {
+            (false, true) => (anvil, own),
+            (true, false) => (own, anvil),
+            _ => return false,
+        };
+        let terrain = |paths: &[&PathBuf]| paths.iter().any(|p| p.starts_with("region"));
+        !kept.is_empty()
+            && !gone.is_empty()
+            && kept.iter().all(|p| self.has(p))
+            && (terrain(&kept) || !terrain(&gone))
+    }
+}
+
+struct Scan {
+    groups: BTreeMap<(i32, i32), Group>,
+    /// What [`INVENTORY`] should say now.
+    ledger: Inventory,
+    previous: Option<Vec<u8>>,
+}
+
+/// The regions of the dimension folder `dir`. Files `ours` tells are left out: the verified
+/// targets of an unfinished conversion lie next to their originals.
+fn scan(dir: &Path, ours: &dyn Fn(&Path) -> bool) -> io::Result<Scan> {
+    let previous = match crate::files::read_limited(&dir.join(INVENTORY), crate::files::MAX_FILE) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let mut groups = BTreeMap::<(i32, i32), Group>::new();
+    let mut ledger = Inventory::new();
+    for folder in ["region", "entities", "poi"] {
+        let entries = match fs::read_dir(dir.join(folder)) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        for entry in entries {
+            let path = entry?.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let mut parts = name.split('.');
+            let (Some(kind), Some(x), Some(z), Some(ext), None) = (
+                parts.next(),
+                parts.next(),
+                parts.next(),
+                parts.next(),
+                parts.next(),
+            ) else {
+                continue;
+            };
+            let (Ok(x), Ok(z)) = (x.parse::<i32>(), z.parse::<i32>()) else {
+                continue;
+            };
+            let region = match (kind, ext) {
+                ("r", "mca" | "vwr") => (x, z),
+                ("c", "mcc") => ChunkPos::new(x, z).region(),
+                _ => continue,
+            };
+            if name != format!("{kind}.{x}.{z}.{ext}") {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("noncanonical region path {}", path.display()),
+                ));
+            }
+            if ours(&path) {
+                continue;
+            }
+            let relative = Path::new(folder).join(name);
+            if kind == "r" {
+                ledger.insert((region, relative.clone()));
+            }
+            let group = groups.entry(region).or_default();
+            if ext == "vwr" {
+                group.own.insert(relative);
+            } else {
+                group.anvil.insert(relative);
+            }
+        }
+    }
+    for (&(rx, rz), group) in &mut groups {
+        let alone = group.anvil.iter().find(|path| {
+            path.extension().is_some_and(|e| e == "mcc")
+                && !group
+                    .anvil
+                    .contains(&path.with_file_name(format!("r.{rx}.{rz}.mca")))
+        });
+        group.lost = alone.map(|path| format!("{} has no region file", dir.join(path).display()));
+    }
+    if let Some(bytes) = &previous {
+        let mut known = BTreeMap::<(i32, i32), BTreeSet<PathBuf>>::new();
+        for (region, path) in serde_json::from_slice::<Inventory>(bytes)? {
+            if !ours(&dir.join(&path)) {
+                known.entry(region).or_default().insert(path);
+            }
+        }
+        for (region, paths) in known {
+            let group = groups.entry(region).or_default();
+            if group.settled(&paths) {
+                continue;
+            }
+            if let Some(path) = paths.iter().find(|p| !group.has(p)) {
+                group.lost.get_or_insert_with(|| {
+                    format!(
+                        "{} is missing from mixed storage; restore a consistent backup",
+                        dir.join(path).display()
+                    )
+                });
+            }
+            ledger.extend(paths.into_iter().map(|path| (region, path)));
+        }
+    }
+    Ok(Scan {
+        groups,
+        ledger,
+        previous,
+    })
+}
+
+type Inventory = BTreeSet<((i32, i32), PathBuf)>;
 pub(crate) const INVENTORY: &str = "soulshale-regions.json";
+
+/// The regions of the dimension folder `dir` without the files `ours` tells.
+pub(crate) fn groups(
+    dir: &Path,
+    ours: &dyn Fn(&Path) -> bool,
+) -> io::Result<BTreeMap<(i32, i32), Group>> {
+    Ok(scan(dir, ours)?.groups)
+}
+
+/// Takes `regions`, converted to the own format, out of the inventory of `dir`.
+pub(crate) fn forget_regions(dir: &Path, regions: &BTreeSet<(i32, i32)>) -> io::Result<()> {
+    let path = dir.join(INVENTORY);
+    let bytes = match crate::files::read_limited(&path, crate::files::MAX_FILE) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let mut ledger: Inventory = serde_json::from_slice(&bytes)?;
+    ledger.retain(|(region, _)| !regions.contains(region));
+    crate::files::write_atomic(&path, &serde_json::to_vec(&ledger)?, false)?;
+    crate::files::sync_parent(&path)
+}
 
 pub(crate) fn check_groups(dir: &Path) -> io::Result<()> {
     let routes = Routes::scan(dir, false)?;
