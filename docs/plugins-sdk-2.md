@@ -17,6 +17,9 @@ Most plugins never use them and build without a change. In `Cargo.toml`:
 soulshale-plugin = "2"
 ```
 
+Version 2.1 adds functions; a plugin that builds with 2.0 also builds with 2.1. The one exception are
+plugins that fill in records of `soulshale_plugin::raw` themselves: some records have new fields.
+
 As before, a plugin needs a server that is at least as new as the SDK it was built with.
 
 ## What the compiler may tell you
