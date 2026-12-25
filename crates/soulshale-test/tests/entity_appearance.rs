@@ -438,13 +438,6 @@ const KNOWN: &[Known] = &[
         reason: "sitting and sleeping from NBT show after the first tick",
     },
     Known {
-        types: &["area_effect_cloud"],
-        path: "AreaEffectCloud.DATA_PARTICLE",
-        when: "",
-        what: "ours \"10",
-        reason: "custom particles other than the dragon's breath, and its power, are not kept",
-    },
-    Known {
         types: &["zombie_villager"],
         path: "ZombieVillager.DATA_VILLAGER_DATA",
         when: "",

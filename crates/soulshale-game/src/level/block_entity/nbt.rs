@@ -4,7 +4,7 @@ use super::{BlockEntity, new_block_entity};
 use crate::block::piston::MovingPiston;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_block::StateExt;
-pub use soulshale_block::read_block_state;
+pub use soulshale_block::{read_block_state, write_state_codec};
 use soulshale_data::block::BlockState;
 use soulshale_data::names;
 use soulshale_nbt::{Compound, Tag};
@@ -275,21 +275,4 @@ pub fn read_state_codec(tag: &Tag) -> Option<BlockState> {
         },
         _ => None,
     }
-}
-
-/// `BlockState.CODEC` of `state`: the block id for its default state, else
-/// `{id, properties}` with every property.
-pub fn write_state_codec(state: BlockState) -> Tag {
-    let name = state.block().name().to_owned();
-    if state == state.block().default_state() {
-        return Tag::String(name);
-    }
-    let mut c = Compound::new();
-    c.insert("id", Tag::String(name));
-    let mut props = Compound::new();
-    for (key, value) in state.properties() {
-        props.insert(key, Tag::String(value.to_owned()));
-    }
-    c.insert("properties", Tag::Compound(props));
-    Tag::Compound(c)
 }
