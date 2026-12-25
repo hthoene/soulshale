@@ -721,6 +721,9 @@ fn save_all_reports_level_dat_failure_and_recovery() {
 #[path = "extra_worlds_tests/world_save.rs"]
 mod world_save;
 
+#[path = "extra_worlds_tests/save_moment.rs"]
+mod save_moment;
+
 #[path = "extra_worlds_tests/large_records.rs"]
 mod large_records;
 
