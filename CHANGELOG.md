@@ -162,6 +162,25 @@ version shows its section.
 - **Plugins can ask for the language of a player at any time** (`Player::locale`, plugin ABI
   `soulshale.players` 1.35), not only when it changes.
 
+### WebAssembly plugins
+
+These need the WebAssembly layer of this version. Plugins built for an older one run unchanged.
+
+- **A plugin can name capabilities it can do without.** They go under `[optional-permissions]` in its
+  manifest, each with a reason. The plugin loads without them, `/wasm info <id>` shows what each is
+  for, and the plugin asks with `granted("commands.watch")` whether it has one. More in
+  [Capabilities the plugin can do without](https://github.com/hthoene/soulshale-wasm/blob/main/docs/wasm-plugins.md#capabilities-the-plugin-can-do-without).
+- **A plugin can read the folder of one other plugin when you allow it**, for example to import its
+  regions: `/wasm grant my-guard files.read.WorldGuard`. It can change nothing there. Look into the
+  folder first: plugins often keep passwords in theirs. More in
+  [Folders of other plugins](https://github.com/hthoene/soulshale-wasm/blob/main/docs/wasm-plugins.md#folders-of-other-plugins).
+- **`cancel-on-crash` takes single actions**, such as `GAMEPLAY_ACTION.HANGING_BREAK`, so a crashed
+  plugin that protects paintings no longer stops all the other actions too.
+- **WebAssembly plugins get the new functions and events of this version**, except running commands for
+  programs and turning plugins on and off. Three need your approval: `worldgen.areas` (chunks apart from
+  a world), `plugins.list` (all plugins, with those that do not run) and, for copying and renaming worlds,
+  `worlds.manage`.
+
 ### Bans, restarts, recipes and texts for plugins
 
 - **Plugins can ban for a time and say who banned** (`expires` and `source`, plugin ABI
