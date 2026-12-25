@@ -105,3 +105,32 @@ fn the_console_shows_the_texts_of_plugins() {
     .expect("the plugin stops");
     assert_eq!(edge.english(&nested), "[Arena] texts.saved");
 }
+
+/// Loads for the SDK's calls alone.
+struct Folders;
+
+impl soulshale_plugin::Plugin for Folders {
+    fn load(_: &mut soulshale_plugin::Load<Self>) -> soulshale_plugin::Result<Self> {
+        Ok(Self)
+    }
+}
+
+extern "C" fn folders() -> *const soulshale_plugin::abi::PluginInfo {
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Folders>>()
+}
+
+/// The folder a plugin finds a world's region files in, relative to the server's.
+#[test]
+fn plugins_read_the_folder_of_a_worlds_chunks() {
+    if !own_process::is_own(module_path!(), "plugins_read_the_folder_of_a_worlds_chunks") {
+        return;
+    }
+    let (_dir, server) = start("plugin-folders", "");
+    let host = &server.global.plugin.plugins;
+    let manifest = "id = \"folders\"\nname = \"folders\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"folders\"\n";
+    host.load_linked(manifest, folders)
+        .expect("the plugin loads");
+    let nether = soulshale_plugin::World::find("minecraft:the_nether").unwrap();
+    let dir = nether.dimension_dir().unwrap();
+    assert_eq!(dir, "world/dimensions/minecraft/the_nether");
+}

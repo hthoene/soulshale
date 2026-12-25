@@ -714,6 +714,12 @@ impl<'a> PermissionsEvent<'a> {
     pub fn change(&self) -> u32 {
         self.raw.change
     }
+
+    ///  Since 1.83. The nodes that changed, each once: the one of `node`, or all of a grant
+    ///  of several (`commands.grant_many`). Empty when any node may have changed.
+    pub fn nodes(&self) -> Vec<&'a str> {
+        self.lent.strs(self.raw.nodes)
+    }
 }
 
 ///  `PLAYER_PICK_BLOCK` and `PLAYER_PICK_ENTITY`. Since 1.32.

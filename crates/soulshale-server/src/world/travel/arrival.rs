@@ -51,7 +51,7 @@ impl ServerWorld {
                 );
                 continue;
             };
-            frame.run_in_world(world, move |world: &mut ServerWorld| {
+            frame.run_held(world, move |world: &mut ServerWorld| {
                 world.load_pearl(&tag);
             });
         }
@@ -493,6 +493,11 @@ impl ServerWorld {
                 &crate::survival::time_for(global, traveller_uuid, self.id),
                 &crate::survival::weather_for(global, traveller_uuid, self.survival.join_weather()),
             );
+            let players = &global.roster.players;
+            players.told_spawn(
+                crate::player_list::Uuid(traveller_uuid),
+                &self.players.level,
+            );
             crate::client_views::arrived(&**frame, sink.as_ref(), traveller_uuid);
         }
         if keep_all.is_some() {
@@ -674,6 +679,11 @@ impl ServerWorld {
                 &crate::border::level_packets(&self.level.border, global),
                 &crate::survival::time_for(global, traveller_uuid, self.id),
                 &crate::survival::weather_for(global, traveller_uuid, self.survival.join_weather()),
+            );
+            let players = &global.roster.players;
+            players.told_spawn(
+                crate::player_list::Uuid(traveller_uuid),
+                &self.players.level,
             );
             crate::client_views::arrived(&**frame, sink.as_ref(), traveller_uuid);
             data.connection.movement.restart_client_load_timer();

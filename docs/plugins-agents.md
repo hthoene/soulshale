@@ -154,9 +154,9 @@ my-plugin/
 - **Pure logic apart from SDK calls**, so it can be tested without a server (section 8).
 
 `plugin.toml`: `id`, `name`, `version` and `api` are required; `library`, `threading`,
-`sleep-safe`, `depends`, `soft-depends`, `uses`, `provides` and the descriptive keys are optional
-([table](plugins.md#packages-and-plugintoml)). `soulshale-wasm build` gives the WASM plugin the id,
-name, version, authors, description and website of `plugin.toml`; `wasm-plugin.toml` adds
+`sleep-safe`, `separate-values`, `depends`, `soft-depends`, `uses`, `provides` and the descriptive
+keys are optional ([table](plugins.md#packages-and-plugintoml)).
+`soulshale-wasm build` gives the WASM plugin the id, name, version, authors, description and website of `plugin.toml`; `wasm-plugin.toml` adds
 `permissions`, `memory`, `deadline` and `threading` when needed. Plugins packed with
 `soulshale-wasm pack` (C, Go, C#, Java) have everything in `wasm-plugin.toml` ([The
 manifest](https://github.com/hthoene/soulshale-wasm/blob/main/docs/wasm-plugins.md#the-manifest)).
@@ -367,7 +367,7 @@ ctx.player(player).give(&this.reward)?;
 | Material and block ids are stable numbers | `Key`s are numbers of one run; store names. |
 | Register listeners and commands in `onEnable` | Most registrations work only in `load`; `enable` starts tasks. |
 | An exception in a listener is harmless | Return `Err`: it is logged and the event goes on. A panic cancels the event. |
-| My own actions fire into my listeners | By default a handler does not run for an event its own plugin's call caused on the same thread; opt in with `.nested()`. |
+| My own actions fire into my listeners | By default a handler does not run for an event its own plugin's call caused on the same thread; opt in with `.nested()`, or leave them out without a log line with `.skip_own()`. |
 | Adventure's `GlobalTranslator` renders my own translation keys (`Component.translatable("myplugin.help.header")`) in each player's language | The same works natively: ship `lang/<locale>.json` in the package (WASM: `translations::register` with `include_str!`) and send `Component::translatable("myplugin.help.header")`; the server renders the key in each player's language, with Adventure's fallback ([Plugin translations](plugins.md#plugin-translations)). Item names and lore stay untranslated, as on Paper. |
 | `/reload` reloads the plugin | Native plugins load at startup; `plugins.development` reloads a build in development. |
 | Async tasks may read the world racily | A background task never touches the game; it schedules a task on an owner. |
@@ -430,7 +430,8 @@ if ctx.fire(kind, &purchase.encode())? { return Ok(()); } // an addon cancelled 
 ```
 
 With `ctx.publish("myshop:sold", data!({ .. }))` and `load.on_plugin_event("myshop:sold", ..)` the
-event has named fields instead of bytes of your own, and nobody else can fire it.
+event has named fields instead of bytes of your own, and nobody else can fire it. To keep bytes of
+your own, use `ctx.publish_raw` and `load.on_custom(..)?.genuine()`.
 
 Document the payload format of each event in the README and keep it backward compatible.
 

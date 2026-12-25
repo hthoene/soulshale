@@ -82,11 +82,11 @@ impl std::fmt::Debug for PluginGeneratorProvider {
 
 /// The plugin that fills the `chunk-generator` slot, if any: its id and the provider, which
 /// falls back to `built_in` for worlds the plugin leaves alone.
-pub fn take_chunk_generator(
+pub fn slot_generator(
     host: &PluginHost,
     built_in: impl FnOnce() -> Box<dyn ChunkGeneratorProvider>,
 ) -> Option<(String, PluginGeneratorProvider)> {
-    let generator = host.take_chunk_generator()?;
+    let generator = host.chunk_generator()?;
     Some((
         generator.plugin().to_owned(),
         PluginGeneratorProvider {

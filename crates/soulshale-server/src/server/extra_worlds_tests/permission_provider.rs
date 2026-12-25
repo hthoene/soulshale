@@ -36,7 +36,7 @@ extern "C" fn entry() -> *const soulshale_plugin::abi::PluginInfo {
 
 /// Counts the command trees a player gets.
 #[derive(Default)]
-struct Trees(Mutex<usize>);
+pub(super) struct Trees(pub(super) Mutex<usize>);
 
 impl PacketSink for Trees {
     fn send_body(&self, body: Vec<u8>) -> bool {

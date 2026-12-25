@@ -125,3 +125,10 @@ path = "fuzz_targets/record_upgrade.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "chunk_upgrade"
+path = "fuzz_targets/chunk_upgrade.rs"
+test = false
+doc = false
+bench = false

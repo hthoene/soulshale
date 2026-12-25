@@ -263,27 +263,25 @@ pub fn inside_veto_of<'a>(
     })
 }
 
-/// [`inside_veto`] of the item entity `id` of `entities` for its tick, which keeps the item's
-/// data apart and its place and motion in locals until it ends: the veto gets them
-/// ([`HookWorld::held`]), the handlers read `level`'s blocks and `entities`.
-pub fn item_inside_veto<'a>(
-    level: &'a crate::state::Level,
-    entities: &'a crate::state::Entities,
+/// Whether the block at `pos` may act on the item entity `id` ([`inside_veto`]). The handlers
+/// write the entities at once: the caller reads the item again.
+pub(crate) fn item_inside_allowed(
+    level: &crate::state::Level,
+    entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
-) -> Option<impl Fn(Vec3, Vec3, &crate::state::motion::Cell) -> bool + 'a> {
-    let hooks = entities.hooks_for(kind_of(action::INSIDE_BLOCK))?;
-    let uuid = entities.store.get(id)?.uuid();
-    Some(
-        move |pos: Vec3, velocity: Vec3, cell: &crate::state::motion::Cell| {
-            let held = crate::hooks::HeldEntity {
-                uuid,
-                pos,
-                velocity,
-            };
-            let world = HookWorld::split(level, entities).with_held(&held);
-            inside_allowed(&*hooks, world, uuid, names::registry::ITEM, cell.pos)
-        },
-    )
+    pos: BlockPos,
+) -> bool {
+    let Some(hooks) = entities.hooks_for(kind_of(action::INSIDE_BLOCK)) else {
+        return true;
+    };
+    let Some(uuid) = entities.store.get(id).map(|e| e.uuid()) else {
+        return true;
+    };
+    let mut ev = Action::new(action::INSIDE_BLOCK, uuid, names::registry::ITEM)
+        .pos(pos)
+        .ev;
+    hooks.event_entities(Some(level), entities, &mut ev);
+    !ev.cancelled
 }
 
 /// [`veto_portals`] of the entity `id` of `entities`, lent out of `level`.

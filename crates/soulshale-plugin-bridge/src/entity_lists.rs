@@ -52,7 +52,7 @@ fn check_flags(flags: u32, known: u32) -> Result<()> {
 }
 
 /// Whether the entities of the chunk at `pos` can be read and added to.
-fn is_loaded(level: &Level, pos: ChunkPos) -> bool {
+pub(super) fn is_loaded(level: &Level, pos: ChunkPos) -> bool {
     level.chunks.is_accessible(pos) && level.entities_loaded(pos)
 }
 

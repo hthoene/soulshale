@@ -3,7 +3,7 @@
 
 use soulshale_abi::Uuid;
 use soulshale_game::entities::Entities;
-use soulshale_game::hooks::DamageWorld;
+use soulshale_game::hooks::{DamageWorld, LentWrites};
 use soulshale_game::level::Level;
 use soulshale_nbt::{Compound, Tag};
 use soulshale_plugin_host::api::{Error, Result};
@@ -26,6 +26,23 @@ impl LevelView<'_> {
         };
         let id = entities.store.by_uuid(entity.to_u128())?;
         (entities.unadded.contains(&id) && entities.item(id).is_some()).then_some((entities, id))
+    }
+
+    /// Removes the item entity `entity` at once, where the event lets it: one a drop event
+    /// announces, and a lying one in a damage event of a tick. Another entity may be in the
+    /// middle of its step there.
+    pub(super) fn remove_event_item(&mut self, entity: Uuid) -> Option<Result<()>> {
+        if let Some((entities, id)) = self.waiting_item(entity) {
+            entities.despawn_unspawned(id);
+            return Some(Ok(()));
+        }
+        let Some(DamageWorld::Split(level, entities)) = &mut self.damage else {
+            return None;
+        };
+        let id = entities.store.by_uuid(entity.to_u128())?;
+        entities.item(id)?;
+        let done = entity_ops::remove_in_event(entities, *level, entity.to_u128());
+        Some(done.map_err(Error::code))
     }
 
     pub(super) fn merge_event_nbt(&mut self, entity: Uuid, nbt: &Compound) -> Result<()> {
@@ -92,6 +109,14 @@ impl LevelView<'_> {
             },
         };
         level.ok_or_else(Error::wrong_owner)
+    }
+
+    /// The level of an event between two steps of its entities ([`LentWrites::Released`]).
+    pub(super) fn released_level(&mut self) -> Option<&mut Level> {
+        match &mut self.damage {
+            Some(DamageWorld::Level(level)) if self.writes == LentWrites::Released => Some(level),
+            _ => None,
+        }
     }
 
     pub(super) fn event_entities(&mut self) -> Result<&mut Entities> {

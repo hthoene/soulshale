@@ -310,7 +310,6 @@ impl WorldPlace<'_> {
     fn record(&self, dims: &crate::dimensions::Dimensions, id: WorldId, dimension: &str) {
         dims.set_dir(id, &self.dir);
         dims.set_root(id, &self.root);
-        dims.set_generator(id, &self.generator);
         dims.set_flat(id, self.world_gen.has_flat_generator(dimension));
     }
 }
@@ -459,9 +458,6 @@ impl WorldFactory {
         let info = crate::world_setup::world_info(packs, place.dir.clone(), dimension, kind, seed)?;
         place.record(&global.world.dimensions, id, dimension);
         let (store, codec) = self.chunk_storage(global, config, id, place, &info)?;
-        // Trims (#715) watch what the world writes while they work.
-        let (store, watch) = soulshale_storage::trim::WatchedStore::wrap(store);
-        crate::operator::trim::open(frame, (id, dimension), &*store, watch, place.format);
         let generator = crate::generator_choice::create(
             &global.plugin.plugins,
             self.generator.as_ref(),
@@ -471,6 +467,13 @@ impl WorldFactory {
             place.keep_without_generator,
         )
         .map_err(|e| StartError::Io(format!("chunk generator of {dimension}: {e}")))?;
+        let running =
+            crate::generator_choice::running(&global.plugin.plugins, &place.generator, &*generator);
+        global.world.dimensions.set_generator(id, &running);
+        // Trims (#715) watch what the world writes while they work. After the generator is known:
+        // they leave a plugin's worlds alone.
+        let (store, watch) = soulshale_storage::trim::WatchedStore::wrap(store);
+        crate::operator::trim::open(frame, (id, dimension), &*store, watch, place.format);
         // Plugins' structure events (`STRUCTURE_GENERATE`) of this world.
         generator.set_structure_hook(Arc::new(crate::plugins::structure_hook::Hook(
             global.plugin.plugins.structure_hook(u32::from(id.0)),

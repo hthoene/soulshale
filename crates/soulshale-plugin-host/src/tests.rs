@@ -111,6 +111,26 @@ fn nested_calls_need_the_flag_and_stop_at_the_depth_limit() {
     assert!(crash::enter(a, false).is_ok());
 }
 
+/// While the server stops, a call does not wait for ever for the lock another call keeps, and
+/// the lock is taken as before when it comes free in time.
+#[test]
+fn the_serial_lock_is_given_up_while_the_server_stops() {
+    let lock = Arc::new(SerialLock::default());
+    let outer = lock.lock(&mut ());
+    lock.give_up_at(soulshale_platform::time::now());
+    let other = Arc::clone(&lock);
+    #[allow(clippy::disallowed_methods, reason = "a test thread")]
+    let thread = std::thread::spawn(move || {
+        assert!(matches!(other.lock(&mut ()), serial_lock::Lock::GivenUp));
+        assert!(other.lock_or_refuse(&mut ()).is_none());
+        other
+    });
+    let other = thread.join().expect("the wait ended");
+    assert!(other.given_up());
+    drop(outer);
+    assert!(other.lock(&mut ()).is_some());
+}
+
 #[test]
 fn a_call_that_is_given_up_leaves_the_held_lock() {
     let lock = SerialLock::default();

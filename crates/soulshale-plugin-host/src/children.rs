@@ -70,6 +70,7 @@ fn manifest(spec: &ChildPlugin) -> Result<Manifest> {
         website: text(spec.website, MAX_SHORT, "website")?,
         id,
         sleep_safe: false,
+        separate_values: false,
     })
 }
 

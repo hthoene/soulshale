@@ -1132,7 +1132,8 @@ fn inventory(
                     player,
                     recipe: e2_str(e.key),
                     result,
-                    flags: e.flags
+                    flags: e.flags,
+                    menu_type: e2_str(e.text),
                 }
             );
             take_item(e, conv, before.as_deref(), r.result);
@@ -1150,6 +1151,7 @@ fn inventory(
                     click: e.cause,
                     button: int(e.extra),
                     action: whole(e.amount),
+                    menu_type: e2_str(e.text),
                 }
             );
         }

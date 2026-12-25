@@ -310,24 +310,26 @@ impl FileWriter {
     pub fn publish(&self, done: impl FnOnce(bool) + Send + 'static) {
         let sequence = self.journal().map_or(0, |j| j.sequence());
         let writer = self.clone();
-        self.submit(move || done(writer.close_group(sequence)));
+        self.submit(move || done(writer.close_group(sequence, None)));
     }
 
     /// [`FileWriter::publish`] of a cut whose records are still being encoded: until `drained`
     /// holds, the records queued with [`FileWriter::submit_record`] run in this group ahead of
     /// every job queued after this call. Then `complete` runs, after which
-    /// records go to the next group again, and the group closes.
+    /// records go to the next group again, and the group closes. `first`: a dimension whose
+    /// files are written before the others', and who is told then.
     pub fn publish_when(
         &self,
         drained: impl Fn() -> bool + Send + 'static,
         complete: impl FnOnce() + Send + 'static,
+        first: Option<crate::journal::First>,
         done: impl FnOnce(bool) + Send + 'static,
     ) {
         let sequence = self.journal().map_or(0, |j| j.sequence());
         let writer = self.clone();
         let finish = Box::new(move || {
             complete();
-            done(writer.close_group(sequence));
+            done(writer.close_group(sequence, first));
         });
         // No lock: the writer thread alone decides which records join the cut, in queue order.
         if let Err(mpsc::SendError(job)) = self.jobs.send(Job::Cut(Box::new(drained), finish)) {
@@ -373,19 +375,23 @@ impl FileWriter {
     /// Seals and installs the open group on the writer thread. A failed small
     /// file (statistics, saved data) does not keep the group back, nor does a record that can
     /// never be stored; only a record its log could not take yet does.
-    fn close_group(&self, sequence: u64) -> bool {
+    fn close_group(&self, sequence: u64, first: Option<crate::journal::First>) -> bool {
         if self.kept.lock().due.is_some() {
             self.kept.retry();
         }
         let Some(j) = self.journal() else {
-            return self.kept.lock().by_key.is_empty();
+            let written = self.kept.lock().by_key.is_empty();
+            if let Some((_, done)) = first {
+                done(written);
+            }
+            return written;
         };
         if self.kept.lock().incomplete() {
             j.tried(false);
             log::debug!("Incomplete world save, keeping the previous recovery point");
             return false;
         }
-        match attempted(|| j.publish()) {
+        match attempted(|| j.publish(first)) {
             Ok(published) => {
                 j.tried(true);
                 j.committed(sequence);
@@ -408,77 +414,23 @@ impl FileWriter {
         }
     }
 
-    /// Publish an independent world before a synchronous plugin operation returns.
-    pub fn publish_local(&self, world: u16, dimension: String) -> io::Result<()> {
-        self.publish_dimension(world, dimension, false, true)
-    }
-
-    /// Save a single world. Unlike a player commit, a clean world needs no records.
-    pub fn publish_world(&self, world: u16, dimension: String, flush: bool) -> io::Result<()> {
-        self.publish_dimension(world, dimension, true, flush)
-    }
-
-    /// Behind every queued write: installs what the open group still holds of a world that
-    /// closes, so no later write touches its folder. Without records nothing is written.
-    /// [`io::ErrorKind::WouldBlock`]: they need a joint save with the worlds they are linked to.
-    pub fn settle_world(&self, world: u16, dimension: String) -> io::Result<()> {
+    /// Behind every queued write: whether the open group holds records of a world.
+    pub fn holds_world(&self, dimension: &str) -> bool {
         let Some(j) = self.journal().cloned() else {
-            return self.barrier().then_some(()).ok_or_else(stopped);
+            return false;
         };
-        let writer = self.clone();
+        let dimension = dimension.to_owned();
+        self.answer(move || j.holds_dimension(&dimension))
+            .unwrap_or(false)
+    }
+
+    /// Runs `job` on the writer behind every queued write and waits for its result.
+    fn answer<T: Send + 'static>(&self, job: impl FnOnce() -> T + Send + 'static) -> io::Result<T> {
         let (send, wait) = mpsc::channel();
         self.submit(move || {
-            let result = if !j.holds_dimension(&dimension) {
-                Ok(())
-            } else if !writer.kept.lock().incomplete() {
-                attempt(|| j.publish_local(world, &dimension, true)).and_then(|()| {
-                    if j.holds_dimension(&dimension) {
-                        return Err(io::Error::other("records left behind"));
-                    }
-                    Ok(())
-                })
-            } else {
-                Err(io::Error::other("unsaved records"))
-            };
-            let _ = send.send(result);
+            let _ = send.send(job());
         });
-        wait.recv().map_err(|_| stopped())?
-    }
-
-    fn publish_dimension(
-        &self,
-        world: u16,
-        dimension: String,
-        allow_empty: bool,
-        flush: bool,
-    ) -> io::Result<()> {
-        let Some(j) = self.journal().cloned() else {
-            return Ok(());
-        };
-        let writer = self.clone();
-        let (send, wait) = mpsc::channel();
-        let queued = self.enqueue(move || {
-            let result = if writer.kept.lock().incomplete() {
-                Err(io::Error::other("unsaved records"))
-            } else {
-                attempt(|| j.publish_local(world, &dimension, allow_empty))
-            };
-            if flush {
-                let _ = send.send(result);
-            } else if let Err(e) = result {
-                if e.kind() != io::ErrorKind::WouldBlock {
-                    log::error!("Failed to save {dimension}, requesting a joint save: {e}");
-                }
-                j.request_explicit();
-            }
-        });
-        if flush {
-            wait.recv().map_err(io::Error::other)?
-        } else if queued {
-            Ok(())
-        } else {
-            Err(stopped())
-        }
+        wait.recv().map_err(|_| stopped())
     }
 
     /// Wait for a complete group, including region commits and player renames.
@@ -658,6 +610,7 @@ mod tests {
         writer.publish_when(
             move || ready.load(Ordering::SeqCst),
             || {},
+            None,
             move |ok| {
                 assert!(ok);
                 publish();

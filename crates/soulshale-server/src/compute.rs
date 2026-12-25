@@ -55,7 +55,15 @@ pub trait Scheduler: Send + Sync + 'static {
     /// from it inherit that priority instead of the workers' lower one, and the plugin's
     /// threads never wait for a step that the plugin's other threads keep from the core.
     /// Without such threads it is a background job.
+    /// The shutdown waits only for a while for it.
     fn spawn_plugin(&self, priority: u32, job: Job) {
+        self.spawn_background(priority, job);
+    }
+
+    /// Queues a job of the server itself on the threads of [`Scheduler::spawn_plugin`], for work
+    /// that must not wait for a thread at the workers' lower priority. The shutdown waits until
+    /// it has run.
+    fn spawn_beside_plugins(&self, priority: u32, job: Job) {
         self.spawn_background(priority, job);
     }
 
@@ -94,7 +102,8 @@ pub trait Scheduler: Send + Sync + 'static {
     fn release_memory(&self) {}
 
     /// Stops the workers after all queued jobs have run. Owners cancel jobs they no longer need
-    /// before shutdown (the pool cannot know which ones matter).
+    /// before shutdown (the pool cannot know which ones matter). Plugin code that does not return
+    /// is not waited for: its threads are left behind and end with the process.
     fn shutdown(&self);
 }
 
@@ -256,6 +265,13 @@ impl Compute {
     /// Queues a background job that runs plugin code; see [`Scheduler::spawn_plugin`].
     pub fn spawn_plugin(&self, priority: u32, job: impl FnOnce() + Send + 'static) {
         self.scheduler.spawn_plugin(priority, Self::boxed(job));
+    }
+
+    /// Queues a job of the server itself beside the plugins'; see
+    /// [`Scheduler::spawn_beside_plugins`].
+    pub(crate) fn spawn_beside_plugins(&self, priority: u32, job: impl FnOnce() + Send + 'static) {
+        self.scheduler
+            .spawn_beside_plugins(priority, Self::boxed(job));
     }
 
     /// `job` as a scheduler job.

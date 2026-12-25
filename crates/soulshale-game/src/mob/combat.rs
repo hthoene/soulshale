@@ -93,18 +93,28 @@ pub(crate) fn plugin_damage(
     )
 }
 
-/// [`plugin_damage`] where the handlers may only read the world.
-pub(crate) fn read_damage(
-    world: crate::hooks::HookWorld<'_>,
-    hooks: &dyn crate::hooks::GameHooks,
+/// [`plugin_damage`] in the tick of an item entity.
+pub(crate) fn lent_damage(
+    level: &Level,
+    ents: &mut Entities,
     types: &crate::state::damage::DamageTypes,
     target: EntityId,
     source: &DamageSource,
     amount: f32,
 ) -> Option<f32> {
-    let data = world.level.and_then(Level::game_data);
-    let world = crate::hooks::DamageWorld::Read(world);
-    damage_event(world, hooks, data, types, target, source, amount)
+    let Some(hooks) = ents.hooks_for(crate::hooks::EventKind::EntityDamage) else {
+        return Some(amount);
+    };
+    let world = crate::hooks::DamageWorld::Split(Some(level), ents);
+    damage_event(
+        world,
+        &*hooks,
+        level.game_data(),
+        types,
+        target,
+        source,
+        amount,
+    )
 }
 
 fn damage_event(

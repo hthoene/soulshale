@@ -35,6 +35,9 @@ pub struct Global {
     /// The entities on their way back from a portal without a landing. Owner: the entities'
     /// ways themselves, by their drop guard.
     pub(crate) returning: crate::world::travel::Returning,
+    /// The commands that wait for their turn in another world. Owner: command execution; a save
+    /// point empties it.
+    pub(crate) held_commands: crate::held_commands::HeldCommands,
     /// The respawns whose menus in other worlds still show the player that died. Owner: the
     /// server's common phase ([`crate::server`]), which empties it.
     pub(crate) respawns: crate::world::travel::Respawns,

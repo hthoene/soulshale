@@ -21,6 +21,9 @@ use crate::state::menu::{ComponentHashes, Remote, Throwing};
 /// `AbstractContainerMenu.SLOT_CLICKED_OUTSIDE`.
 pub const CLICKED_OUTSIDE: i16 = -999;
 
+/// The menu type plugin events name for a player's own inventory.
+pub(crate) const INVENTORY: &str = soulshale_data::names::creative_mode_tab::INVENTORY;
+
 impl Remote {
     /// Whether the client view is `stack`; a client prediction needs
     /// [`MenuState::predicted_matches`].
@@ -606,6 +609,7 @@ pub fn craft_item_event<L: crate::hooks::LentMenu>(
         item: crate::hooks::item_snbt(result),
         other_item: crate::hooks::item_snbt(carried),
         flags: info.flags,
+        text: info.key.to_owned(),
         amount: f64::from(action),
         ..crate::hooks::Event::new(crate::hooks::EventKind::CraftItem)
     };
@@ -614,7 +618,8 @@ pub fn craft_item_event<L: crate::hooks::LentMenu>(
 }
 
 /// `CRAFT_PREPARE` (Bukkit's `PrepareItemCraftEvent`) for the crafting result just computed
-/// from `grid` (`width` × `height`): the result as plugins change it (`None`: unchanged).
+/// from the player's own `grid` (`width` × `height`): the result as plugins change it (`None`:
+/// unchanged).
 pub fn craft_prepare_event(
     data: Option<&soulshale_gamedata::GameData>,
     hooks: &dyn crate::hooks::GameHooks,
@@ -623,25 +628,25 @@ pub fn craft_prepare_event(
     result: &ItemStack,
     grid: (&[ItemStack], usize, usize),
 ) -> Option<ItemStack> {
-    let mut ev = craft_prepare(data, hooks, player, result, grid, 0)?;
+    let mut ev = craft_prepare(data, hooks, player, result, grid, (INVENTORY, 0))?;
     hooks.event(world, &mut ev);
     ev.item_out.as_deref().and_then(crate::hooks::parse_item)
 }
 
 /// [`craft_prepare_event`] of an open container's crafting grid: `parts` reads the result and
 /// grid of `lent`, which the handlers get lent ([`crate::hooks::LentMenu`]) so that they read
-/// the grid as it is now (Bukkit's `CraftingInventory.getMatrix`). `flags`:
-/// `crate::hooks::codes::craft_prepare`.
+/// the grid as it is now (Bukkit's `CraftingInventory.getMatrix`). `menu`: its type and the
+/// flags of `crate::hooks::codes::craft_prepare`.
 pub fn craft_prepare_event_lent<L: crate::hooks::LentMenu>(
     data: Option<&soulshale_gamedata::GameData>,
     hooks: &dyn crate::hooks::GameHooks,
     player: u128,
     lent: &mut L,
-    flags: u32,
+    menu: (&str, u32),
     parts: impl for<'a> FnOnce(&'a L) -> (&'a ItemStack, (&'a [ItemStack], usize, usize)),
 ) -> Option<ItemStack> {
     let (result, grid) = parts(lent);
-    let mut ev = craft_prepare(data, hooks, player, result, grid, flags)?;
+    let mut ev = craft_prepare(data, hooks, player, result, grid, menu)?;
     hooks.event_lent(crate::hooks::HookWorld::NONE, &mut ev, player, lent);
     ev.item_out.as_deref().and_then(crate::hooks::parse_item)
 }
@@ -653,7 +658,7 @@ fn craft_prepare(
     player: u128,
     result: &ItemStack,
     grid: (&[ItemStack], usize, usize),
-    flags: u32,
+    (menu_type, flags): (&str, u32),
 ) -> Option<crate::hooks::Event> {
     if !hooks.wants(crate::hooks::EventKind::CraftPrepare) {
         return None;
@@ -662,6 +667,7 @@ fn craft_prepare(
         entity: player,
         key: crafting_recipe_id(data, grid.0, grid.1, grid.2),
         item: crate::hooks::item_snbt(result),
+        text: menu_type.to_owned(),
         flags,
         ..crate::hooks::Event::new(crate::hooks::EventKind::CraftPrepare)
     })

@@ -144,7 +144,7 @@ same platform, one in each place, is refused. Libraries for another platform are
 
 | Key | Required | Meaning |
 |---|---|---|
-| `id` | yes | Unique id; the plugin's data folder is `plugins/<id>/`. |
+| `id` | yes | Unique id; the plugin's data folder is `plugins/<id>/`. The code asks for it with `soulshale_plugin::plugin_id()` (since `soulshale.lifecycle` 1.2), so a library need not be told. |
 | `name`, `version` | yes | Display name and the plugin's own version. |
 | `api` | yes | Plugin API version needed, `major.minor` (`1.0`). A plugin runs on servers with the same major version and at least that minor version. |
 | `library` | no | Base name of the library, without prefix and extension. Default: the id with `_` for `-`. |
@@ -154,6 +154,7 @@ same platform, one in each place, is refused. Libraries for another platform are
 | `uses` | no | What the plugin uses (`files`, `network`, `admin`): shown to the admin, not enforced. |
 | `provides` | no | Slots the plugin may fill, e.g. `chunk-generator`. |
 | `sleep-safe` | no | `true`: the plugin keeps nothing running while nobody is online, so the server may sleep with it loaded (`performance.sleep`; the sleep stops it, the wake starts it again, its timers do not run meanwhile). Work in progress that a sleep would interrupt (a running job) holds the server awake with `soulshale_plugin::keep_awake(true)` until `keep_awake(false)` (`soulshale.lifecycle` 1.1). Default `false`: loaded, it keeps the server awake unless `performance.sleep.with-plugins` is set; plugins the Paper/Spigot layer hosts always do (their schedulers expect ticks). |
+| `separate-values` | no | `true`: the plugin needs each world to have its own game rules, weather, time and difficulty. It counts only while the server's setting [`worlds.separate-values`](worlds.md#game-rules-weather-time-and-difficulty) is `"auto"`; `true` or `false` there always wins. `world_flag::SEPARATE_VALUES` tells the plugin which mode is in force. Default `false`. |
 | `description`, `authors`, `website` | no | Shown by `/version <plugin>` (`authors` is a list of names). |
 
 ### Plugin data packs

@@ -245,7 +245,11 @@ flowchart TD
   written as an integer or a float) is not queued at all, as on Paper
   it changes nothing. The removal of an entity applies also when the game moved the entity
   after it (a seat whose carrier gets off its own vehicle in the same step): on Paper it was
-  gone by then. Only its transfer guard (below) stops it.
+  gone by then. Only its transfer guard (below) stops it. The data of an entity has no stamp, but
+  a write that replaces the stack of an item entity has that stack's (`Aspect::LyingStack`), and
+  until it applies the item merges with nothing and nothing picks it up
+  (`GameHooks::item_waits`). The events of an item's own tick (its damage, a block it is in) lend
+  the entities, so their writes apply at once (`item_entity::Lent`).
 - **Transfer guard (no dupes).** A taking write (`entities.remove`, `inventories.set_slot`,
   `set_slots`, `set_slot_contents`, `entities.drop_slot`, `blocks.destroy`) records a stamp of what it takes
   when it is queued: the entity's id with its generation, the slots' contents, the block's state. A take of

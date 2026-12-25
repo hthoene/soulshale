@@ -83,7 +83,12 @@ impl Inner {
             .generator
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some((other, _)) = slot.as_ref() {
+        if let Some((other, kept)) = slot.as_mut() {
+            // As a named one: a restarted plugin registers its generator again.
+            if *other == plugin.local && self.is_restarting(plugin) {
+                *kept = Shared(*spec);
+                return Ok(());
+            }
             let other = self.plugin(*other).map_or_default(|p| p.id().to_owned());
             log::error!(
                 "Slot chunk-generator is already filled by plugin {other}; plugin {} cannot replace it",

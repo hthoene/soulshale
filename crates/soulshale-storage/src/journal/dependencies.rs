@@ -1,5 +1,5 @@
-//! Groups of a part of the open records. A synchronous plugin call owns one world: its cut may
-//! only include the records of that world, and only while it is independent of every other owner.
+//! What keeps the worlds in one group: the links between them, what is on its way, and the one
+//! group of a part of the open records, the players without the worlds.
 use super::{
     Arc, FxHashMap, Group, Journal, Key, Log, Ordering, Published, fs, invalid, io, lock, path,
 };
@@ -64,31 +64,16 @@ impl Journal {
         Ok(())
     }
 
-    /// Publishes the records of one world alone. Unrelated owners can still be ticking, and
-    /// their partial snapshots must stay in the open group.
-    pub(crate) fn publish_local(
-        &self,
-        world: u16,
-        dimension: &str,
-        allow_empty: bool,
-    ) -> io::Result<()> {
-        self.publish_part(
-            allow_empty,
-            |group, key| group.of_dimension(key, dimension),
-            || self.independent(world),
-        )
-    }
-
     /// Publishes the staged player records alone (automatic saving is off): the worlds'
     /// records stay in the open group, and no region file changes.
     pub(crate) fn publish_players(&self) -> io::Result<()> {
         let player = |_: &Group, key: &Key| matches!(key, Key::Player(_));
-        self.publish_part(true, player, || Ok(()))?;
+        self.publish_part(player)?;
         // Those of an earlier group whose file could not be written.
         let _guard = lock(&self.publishing);
         let mut sealed = lock(&self.sealed);
         if sealed.as_ref().is_some_and(|group| group.any(player))
-            && let Published::Waiting(e) = self.install(&path(&self.level), &mut sealed)?
+            && let Published::Waiting(e) = self.install(&path(&self.level), &mut sealed, None)?
             && sealed.as_ref().is_some_and(|group| group.any(player))
         {
             return Err(e);
@@ -97,21 +82,15 @@ impl Journal {
     }
 
     /// Copies the records `include` picks into a sealed log of their own and installs it; the
-    /// others stay in the open group. `check` runs before and right before it is published.
-    fn publish_part(
-        &self,
-        allow_empty: bool,
-        include: impl Fn(&Group, &Key) -> bool,
-        check: impl Fn() -> io::Result<()>,
-    ) -> io::Result<()> {
+    /// others stay in the open group.
+    fn publish_part(&self, include: impl Fn(&Group, &Key) -> bool) -> io::Result<()> {
         let _guard = lock(&self.publishing);
-        check()?;
         let p = path(&self.level);
         let mut sealed = lock(&self.sealed);
         self.publishable(&p, sealed.as_ref())?;
         let mut open = lock(&self.open);
         let Some(log) = &open.log else {
-            return if allow_empty { Ok(()) } else { Err(invalid()) };
+            return Ok(());
         };
         let own: Vec<Key> = log
             .entries
@@ -120,7 +99,7 @@ impl Journal {
             .cloned()
             .collect();
         if own.is_empty() {
-            return if allow_empty { Ok(()) } else { Err(invalid()) };
+            return Ok(());
         }
         let tmp = p.with_extension("local.tmp");
         if tmp.try_exists()? {
@@ -148,13 +127,12 @@ impl Journal {
             group.take_over(left)?;
         }
         group.log.as_ref().ok_or_else(invalid)?.seal()?;
-        check()?;
         fs::rename(&tmp, &p)?;
         // Not the records taken over: the open group may hold a newer version of them.
         open.forget(&own);
         *sealed = Some(group);
         drop(open);
-        let published = self.install(&p, &mut sealed)?;
+        let published = self.install(&p, &mut sealed, None)?;
         let mut open = lock(&self.open);
         if open.log.as_ref().is_some_and(|log| log.entries.is_empty())
             && fs::remove_file(p.with_extension("tmp")).is_ok()

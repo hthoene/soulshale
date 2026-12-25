@@ -196,6 +196,17 @@ fn position_of(
     })
 }
 
+/// The times a title sets; `None` when all are negative: the client keeps those it has.
+fn title_times(title: &TitleSpec) -> Option<SetTitlesAnimation> {
+    let times = [title.fade_in_ticks, title.stay_ticks, title.fade_out_ticks];
+    let [fade_in, stay, fade_out] = times;
+    times.iter().any(|t| *t >= 0).then_some(SetTitlesAnimation {
+        fade_in,
+        stay,
+        fade_out,
+    })
+}
+
 impl PlayersGlobal for Services {
     fn position(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<PlayerPosition> {
         let global = self
@@ -483,11 +494,9 @@ impl PlayersGlobal for Services {
         };
         let (main, subtitle) = (part(title.title)?, part(title.subtitle)?);
         let sink = self.sink(player)?;
-        sink.send(&SetTitlesAnimation {
-            fade_in: title.fade_in_ticks,
-            stay: title.stay_ticks,
-            fade_out: title.fade_out_ticks,
-        });
+        if let Some(times) = title_times(title) {
+            sink.send(&times);
+        }
         if let Some(subtitle) = subtitle {
             sink.send(&SetSubtitleText {
                 text: component(subtitle),
@@ -694,6 +703,23 @@ impl PlayersGlobal for Services {
         flags: u32,
     ) -> Result<String> {
         super::profiles::lookup_profile(self, caller.may_wait(), name, id, flags)
+    }
+
+    fn compass_target(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<Location> {
+        super::player_views::compass_target(self, player.to_u128())
+    }
+
+    fn set_compass_target(
+        &self,
+        _caller: &Caller<'_>,
+        player: AbiUuid,
+        to: &Location,
+    ) -> Result<()> {
+        super::player_views::set_compass_target(self, player.to_u128(), to)
+    }
+
+    fn reset_compass_target(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<()> {
+        super::player_views::reset_compass_target(self, player.to_u128())
     }
 
     fn play_times(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<PlayTimes> {
@@ -1356,5 +1382,33 @@ impl PlayersWrite for LevelView<'_> {
 
     fn open_merchant(&mut self, player: AbiUuid, merchant: AbiUuid, force: bool) -> Result<()> {
         self.standing(|w| w.open_merchant(player, merchant, force))
+    }
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::*;
+
+    /// All three times negative: none are sent. One that is set sends all of them, as before.
+    #[test]
+    fn a_title_without_times_sends_none() {
+        let times = |fade_in_ticks, stay_ticks, fade_out_ticks| {
+            let text = soulshale_abi::Text {
+                text: soulshale_abi::Str::EMPTY,
+                format: 0,
+            };
+            title_times(&TitleSpec {
+                size: soulshale_abi::size_of::<TitleSpec>(),
+                title: text,
+                subtitle: text,
+                fade_in_ticks,
+                stay_ticks,
+                fade_out_ticks,
+            })
+            .map(|t| (t.fade_in, t.stay, t.fade_out))
+        };
+        assert_eq!(times(-1, -1, -1), None);
+        assert_eq!(times(0, 0, 0), Some((0, 0, 0)));
+        assert_eq!(times(-1, 40, -1), Some((-1, 40, -1)));
     }
 }

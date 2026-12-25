@@ -24,10 +24,17 @@ use soulshale_platform::time::{Duration, Instant};
 
 use crate::loader::{self, Manifest};
 use crate::lockcheck::CheckedMutex;
+use crate::serial_lock::SerialLock;
 use crate::{
     GlobalWorlds, Inner, LOADED, MANAGER_SERVICE, Plugin, PluginEntry, PluginHost, Sender, Service,
     canonical, context, crash, entry, manager_op, off, pins,
 };
+
+/// How long a stop waits for a serialized plugin whose running call keeps its lock.
+pub(crate) const STOP_WAIT: Duration = Duration::from_secs(10);
+
+/// The same once one plugin did not come free: the worlds still wait to be saved.
+pub(crate) const STOP_WAIT_NEXT: Duration = Duration::from_secs(1);
 
 /// Name of the service a plugin that runs child plugins offers to turn them on and off
 /// (version 1: [`crate::ManagerTable`] with [`manager_op::ENABLE`], which loads or resumes the
@@ -146,6 +153,32 @@ impl Plugin {
                 })
             });
         });
+    }
+
+    /// [`Plugin::call_disable`] as the server stops: left out when another call of a serialized
+    /// plugin, a background task that never returns for example, keeps its lock for `wait`.
+    /// Whether it was not left out.
+    pub(crate) fn call_last_disable(&self, worlds: &mut dyn GlobalWorlds, wait: Duration) -> bool {
+        self.give_up_after(wait);
+        self.call_disable(worlds);
+        let given_up = self.serialized.as_ref().is_some_and(SerialLock::given_up);
+        if given_up {
+            log::warn!(
+                "Plugin {} is still in a call that does not return ({}) after {} s: the server \
+                 stops without its `disable`",
+                self.id(),
+                crash::threads_in(self.tag).join(", "),
+                wait.as_secs()
+            );
+        }
+        !given_up
+    }
+
+    /// From `wait` on, no call waits for the lock of a serialized plugin any more.
+    pub(crate) fn give_up_after(&self, wait: Duration) {
+        if let Some(serial) = &self.serialized {
+            serial.give_up_at(soulshale_platform::time::now() + wait);
+        }
     }
 }
 

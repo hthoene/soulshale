@@ -66,7 +66,7 @@ of Paper's API:
 | `PlayerAttemptPickupItemEvent` for an item that does not fit or belongs to somebody else | `event::PlayerPickupAttempt` |
 | `StructureGrowEvent`, `BlockFertilizeEvent` with `getBlocks` | `event::GrowthBlocks` ([Growing trees and bone meal](plugins-events.md#growing-trees-and-bone-meal)); `event::StructureGrow`, `event::BlockFertilize` to refuse the whole |
 | `PlayerTrackEntityEvent`, `PlayerUntrackEntityEvent` | `event::PlayerTrackEntity`, `event::PlayerUntrackEntity` |
-| `PermissionAttachment` | `raw::commands::grant`, `revoke`; `event::PermissionsChanged` |
+| `PermissionAttachment` | `raw::commands::grant`, `grant_many`, `revoke`; `event::PermissionsChanged` |
 | `Player.retrieveCookie` | `raw::client::request_cookie`, `event::CookieResponse` |
 | `Audience.sendMessage(message, ChatType.Bound)`, `deleteMessage` | `Player::send_chat`, `raw::players::delete_chat` |
 | `Toast` (Adventure), `UnsafeValues` toasts | `Player::toast` |

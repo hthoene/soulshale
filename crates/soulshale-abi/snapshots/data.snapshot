@@ -38,6 +38,10 @@ const upgrade_kind::ENTITY: u32 = 0
 const upgrade_kind::BLOCK_ENTITY: u32 = 1
 const upgrade_kind::ITEM: u32 = 2
 const upgrade_limits::MAX_NBT: u32 = 2097152
+const chunk_generator::NOISE: u32 = 0
+const chunk_generator::FLAT: u32 = 1
+const chunk_generator::DEBUG: u32 = 2
+const upgrade_chunk_limits::MAX_NBT: u32 = 4194304
 const entity_type_flag::FIRE_IMMUNE: u32 = 1
 const entity_type_flag::SUMMONABLE: u32 = 2
 const entity_type_flag::FIXED_SIZE: u32 = 4
@@ -108,7 +112,7 @@ struct BlockStateFacts size=48 align=8
   total: u32 @8
   light_opacity: ItemsMut<u8> @16
   map_rgb: ItemsMut<u32> @32
-struct Data size=232 align=8
+struct Data size=240 align=8
   config_load(plugin:PluginId,defaults:Str) [host] @8
   config_string(plugin:PluginId,key:Str)->Str [host] @16
   config_int(plugin:PluginId,key:Str)->i64 [host] @24
@@ -137,3 +141,4 @@ struct Data size=232 align=8
   upgrade_biome(plugin:PluginId,data_version:i32,biome:Str)->Str [global] @208
   defer_data_pack(plugin:PluginId,name:Str) [host] @216
   block_state_facts(plugin:PluginId,facts:InOut<BlockStateFacts>) [global] @224
+  upgrade_chunk(plugin:PluginId,dimension:Str,generator:u32,nbt:Bytes)->Bytes [global] @232

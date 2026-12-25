@@ -12,6 +12,10 @@ its `steps` say which of the server's own steps still run (biomes, caves, decora
 structures, mobs) and which the plugin does. Generators run on many threads at once and get
 whole chunks as arrays of numeric block state ids (`BlockState::parse(..).0`).
 
+Trims leave the worlds of a plugin's generator alone, also of one with `replace`: chunks made again
+might differ. Your own plugin may
+[remove chosen chunks](plugins-worlds.md#worlds-of-your-own-generator) there.
+
 ```rust
 slots::generator("flat", false, |_world| {
     Ok(Box::new(Flat { layers: vec![BlockState::parse("bedrock")?.0] }) as Box<dyn ChunkGenerator>)
