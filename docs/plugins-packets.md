@@ -29,6 +29,23 @@ network::listen(true, packet_state::PLAY, id).handle(|packet| {
 `network::send` sends a packet to a player, `network::receive` handles one as if the player had
 sent it.
 
+A sandboxed plugin (WebAssembly) also needs the right for what a packet does; native plugins need
+none. Without it a listener is not called with the packet, and sending, `set_body` and `insert`
+answer `DENIED`:
+
+| Packet | Right |
+|---|---|
+| Seeing private messages (`/msg`, `/teammsg`) in `player_chat` and `disguised_chat` | `commands.watch` |
+| Sending `disconnect` | `players.kick` |
+| Sending `transfer` | `players.transfer` |
+| Sending cookie packets, seeing `store_cookie` and `cookie_response` | `players.cookies` |
+| Sending `custom_payload` on a channel of BungeeCord or Velocity | `network.proxy` |
+| Sending `login_finished`, `finish_configuration` or `start_configuration` | `network.login` |
+
+`system_chat` packets carry `/tellraw` and the private messages of plugins with commands of their
+own. Nothing in the packet tells them from other messages, so listeners get them without
+`commands.watch`.
+
 ## Packet values
 
 `network::decode` turns a body into a value and `network::encode` a value into a body, with the

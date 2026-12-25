@@ -68,6 +68,11 @@ pub trait PacketProtocol: Send + Sync {
     fn sent(&self, _body: &[u8]) -> Sent {
         Sent::Nothing
     }
+    /// Whether the clientbound play packet `body`, a chat message, is a private one (`/msg`,
+    /// `/teammsg`) or cannot be read.
+    fn is_private(&self, _body: &[u8]) -> bool {
+        true
+    }
     /// The body of packet `id` from its value form (`encode` of [`net`]).
     fn encode_value(
         &self,
@@ -495,6 +500,8 @@ pub(crate) struct Packets {
     ping: Option<(i32, i32)>,
     /// The commands child plugins sent as packets of players.
     pub(crate) sent_commands: SentCommands,
+    /// The packets a child plugin needs more rights for.
+    guarded: rights::Guarded,
     /// The transaction handlers and the transactions on their way.
     pub(crate) transactions: Transactions,
     /// The ids of `add_entity` and `set_entity_data`; `None` without them.
@@ -543,12 +550,14 @@ impl Packets {
             translations::Translations::new(protocol.as_ref().map_or(&[][..], |p| {
                 p.names(net::packet_state::PLAY, net::packet_direction::CLIENTBOUND)
             }));
+        let guarded = rights::Guarded::new(protocol.as_deref());
         Self {
             tables: CheckedRwLock::new("packets.tables", std::array::from_fn(|_| Arc::from([]))),
             next: AtomicU64::new(0),
             protocol,
             ping,
             sent_commands,
+            guarded,
             transactions: Transactions::default(),
             view_ids,
             entity_views: EntityViews::default(),
@@ -706,6 +715,15 @@ impl Packets {
                 .add(player, &command)
                 .then_some(Cow::Borrowed(body)),
             Some(Sent::Body(own)) => Some(Cow::Owned(own)),
+        }
+    }
+
+    /// The replacement `body`: [`Self::note_command`] when it is a child plugin's `own` packet.
+    fn noted(&self, own: bool, player: u128, body: Vec<u8>) -> Option<Vec<u8>> {
+        if own {
+            self.note_command(player, &body).map(Cow::into_owned)
+        } else {
+            Some(body)
         }
     }
 
@@ -1007,10 +1025,21 @@ pub(crate) fn address_text(
 }
 
 /// [`net::PacketOut::set`].
-unsafe extern "C" fn packet_set(_state: *mut c_void, body: abi::Bytes) -> Status {
+unsafe extern "C" fn packet_set(state: *mut c_void, body: abi::Bytes) -> Status {
     let Some(body) = packet_body(&body) else {
         return status::INVALID_ARGUMENT;
     };
+    // SAFETY: the host's own state of the running call.
+    if let Some(state) = unsafe { state.cast::<OutState<'_>>().as_ref() }
+        && let Some((child, current)) = &*state.child.borrow()
+    {
+        // SAFETY: the packet of the running call.
+        let current = unsafe { current.as_slice() };
+        let allowed = state.inner.may_replace(child, state.kind, current, body);
+        if let Err(code) = allowed {
+            return code;
+        }
+    }
     let body = body.to_vec();
     REPLACEMENT.with(|slot| *slot.borrow_mut() = Some(body));
     status::OK
@@ -1038,6 +1067,10 @@ struct OutState<'a> {
     packets: &'a Packets,
     player: u128,
     plugin: Cell<u32>,
+    inner: &'a Inner,
+    kind: (State, Direction),
+    /// The listener's plugin when it is a child, and the packet as it sees it.
+    child: RefCell<Option<(Arc<crate::Plugin>, abi::Bytes)>>,
 }
 
 /// [`net::PacketOut::insert`].
@@ -1051,6 +1084,13 @@ unsafe extern "C" fn packet_insert(state: *mut c_void, place: u32, body: abi::By
     };
     if !state.packets.sendable(body) {
         return status::INVALID_ARGUMENT;
+    }
+    if let Some((child, current)) = &*state.child.borrow() {
+        // SAFETY: the packet of the running call.
+        let current = unsafe { current.as_slice() };
+        if let Err(code) = state.inner.may_insert(child, current, body) {
+            return code;
+        }
     }
     insert(state, place, body.to_vec())
 }
@@ -1178,6 +1218,9 @@ impl Inner {
             packets: &self.packets,
             player: peer.player,
             plugin: Cell::new(0),
+            inner: self,
+            kind: (state, direction),
+            child: RefCell::new(None),
         };
         let out = net::PacketOut {
             size: abi::size_of::<net::PacketOut>(),
@@ -1202,6 +1245,10 @@ impl Inner {
             let Some(plugin) = self.plugin(listener.plugin) else {
                 continue;
             };
+            let child = plugin.parent.is_some();
+            if child && !self.may_see(&plugin, state, direction, current) {
+                continue;
+            }
             let mut flags = 0;
             if broadcast {
                 flags |= net::packet_event::BROADCAST;
@@ -1228,6 +1275,7 @@ impl Inner {
             };
             REPLACEMENT.with(|slot| slot.borrow_mut().take());
             out_state.plugin.set(listener.plugin);
+            *out_state.child.borrow_mut() = child.then(|| (Arc::clone(&plugin), event.body));
             let mut ctx = CallCtx::new(None, &plugin);
             let run = || {
                 // SAFETY: the plugin's listener and user data live as long as the listener,
@@ -1244,17 +1292,11 @@ impl Inner {
             if listener.priority < abi::priority::MONITOR {
                 cancelled = event.cancelled;
                 if let Some(body) = replacement {
-                    let own = direction == Direction::Serverbound
-                        && plugin.parent.is_some()
-                        && body != current;
-                    replaced = Some(if own {
-                        match self.packets.note_command(peer.player, &body) {
-                            Some(body) => body.into_owned(),
-                            None => return Verdict::Drop,
-                        }
-                    } else {
-                        body
-                    });
+                    let own = child && direction == Direction::Serverbound && body != current;
+                    let Some(body) = self.packets.noted(own, peer.player, body) else {
+                        return Verdict::Drop;
+                    };
+                    replaced = Some(body);
                 }
             }
         }
@@ -1441,6 +1483,8 @@ impl PluginHost {
     }
 }
 
+#[path = "packet_rights.rs"]
+mod rights;
 #[path = "translations.rs"]
 pub(crate) mod translations;
 

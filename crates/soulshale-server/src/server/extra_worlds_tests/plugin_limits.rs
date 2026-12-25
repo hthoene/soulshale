@@ -320,6 +320,31 @@ fn limits_hold_for_packets_later_calls_and_command_blocks() {
         "a task of the operator's command afterwards"
     );
 
+    // The messages a plugin needs `commands.watch` for.
+    let types = server.global.roster.chat_types;
+    for (chat_type, private) in [
+        (types.chat, false),
+        (types.say_command, false),
+        (types.emote_command, false),
+        (types.msg_incoming, true),
+        (types.msg_outgoing, true),
+        (types.team_msg_incoming, true),
+        (types.team_msg_outgoing, true),
+        (999, true),
+    ] {
+        let message = soulshale_protocol::packets::play::clientbound::DisguisedChat {
+            message: "hi".into(),
+            chat_type: soulshale_protocol::chat::ChatTypeBound {
+                chat_type,
+                name: "Alex".into(),
+                target_name: None,
+            },
+        };
+        let message = soulshale_protocol::SharedPacket::of(&message);
+        let found = soulshale_plugin_bridge::is_private_message(message.body());
+        assert_eq!(found, private, "chat type {chat_type}");
+    }
+
     // Packets with a command, and the player's own afterwards.
     let command = |line: &str| {
         let command = line.to_owned();

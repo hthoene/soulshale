@@ -5,6 +5,7 @@
 
 use crate::outbound::Outbound;
 use crate::player::{ClientDetails, Injector};
+use soulshale_protocol::State;
 use soulshale_protocol::types::GameProfile;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -247,10 +248,32 @@ impl Connections {
         })
     }
 
-    /// Whether the connection is in play: what is fed into it before belongs to its login or
-    /// configuration.
-    pub fn in_play(&self, connection: u64) -> Result<bool, ConnectionError> {
-        self.with(connection, |e| Ok(e.details.in_play()))
+    /// [`Self::send`] of a body for `state`: nothing goes out when the connection was in play
+    /// and has left it before the body is written, as the client would read another packet.
+    pub fn send_in(
+        &self,
+        connection: u64,
+        state: State,
+        body: Vec<u8>,
+    ) -> Result<(), ConnectionError> {
+        if state != State::Play {
+            return self.send(connection, body);
+        }
+        if body.is_empty() || body.len() > MAX_BODY {
+            return Err(ConnectionError::Invalid);
+        }
+        self.with(connection, |e| {
+            if e.out.send_playing(body) {
+                Ok(())
+            } else {
+                Err(ConnectionError::NotFound)
+            }
+        })
+    }
+
+    /// The state the connection is in: what is fed into it belongs to that.
+    pub fn state(&self, connection: u64) -> Result<State, ConnectionError> {
+        self.with(connection, |e| Ok(e.details.state()))
     }
 
     /// Keeps the connection in configuration until `plugin` releases it.
