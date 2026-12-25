@@ -354,8 +354,6 @@ fn tick_air(t: &mut Tick<'_, '_>) {
                 m,
                 names::attribute::OXYGEN_BONUS,
                 0.0,
-                0.0,
-                1024.0,
             );
             if !(bonus > 0.0 && m.random.next_double() >= 1.0 / (bonus + 1.0)) {
                 set_air(t, m_air(t) - 1);
@@ -832,8 +830,6 @@ fn block_speed_factor(t: &Tick<'_, '_>) -> f32 {
         m,
         names::attribute::MOVEMENT_EFFICIENCY,
         m.attrs.movement_efficiency,
-        0.0,
-        1.0,
     ) as f32;
     factor + efficiency * (1.0 - factor)
 }

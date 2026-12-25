@@ -67,7 +67,7 @@ pub use mining::{destroy_progress, progress_with};
 pub use movement::{MovesAhead, rotate_delta, teleport_event, teleport_within_world};
 pub use play::{
     Actor, DigState, PlayContext, Swing, block_pos_of, direction_wrapped, interaction_ranges,
-    own_mining, throw_item, throw_item_event, throw_motion,
+    mining_limits, own_mining, throw_item, throw_item_event, throw_motion,
 };
 pub use spectator::{set_camera, spectate, tick as spectator_tick};
 pub use world::{PlayLevel, SoundSource};

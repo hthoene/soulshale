@@ -15,7 +15,7 @@ use soulshale_plugin::prelude::*;
 use soulshale_plugin::{
     BlockState, Color, Concurrent, DataVersion, ErrorCode, GeneratorType, Key, abi,
     block_state_count, block_type, item_type, light_opacities, map_colors, raw, server,
-    server_rule, upgrade_chunk,
+    server_rule, set_attribute_max, upgrade_chunk,
 };
 use soulshale_plugin_bridge::VanillaJar;
 
@@ -35,12 +35,27 @@ static PLACED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 struct Reader;
 
+/// A plugin raises the highest value of an attribute; what is no maximum is refused.
+fn attribute_maximum() -> Result<()> {
+    let health = Key::of("minecraft:max_health")?;
+    let max = || raw::data::attribute(health.raw()).map(|info| info.max);
+    assert_eq!(max()?, 1024.0);
+    set_attribute_max(health, 5000.0)?;
+    assert_eq!(max()?, 5000.0);
+    for refused in [0.5, f64::NAN, f64::INFINITY] {
+        let refused = set_attribute_max(health, refused).map_err(|e| e.code());
+        assert_eq!(refused, Err(ErrorCode::InvalidArgument));
+    }
+    assert_eq!(max()?, 5000.0);
+    Ok(())
+}
+
 impl ConcurrentPlugin for Reader {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
         let log = BlockState::parse("oak_log[axis=x]")?;
         raw::data::block_state_info(log.0)?;
         raw::data::entity_type(Key::of("minecraft:pig")?.raw())?;
-        raw::data::attribute(Key::of("minecraft:max_health")?.raw())?;
+        attribute_maximum()?;
         block_type(log.kind()?)?;
         upgrade_old_data()?;
         light_and_colours()?;
@@ -225,6 +240,7 @@ fn plugins_and_events_read_constants() {
         soulshale_platform::time::now()
             .checked_sub(std::time::Duration::from_secs(90))
             .expect("the machine runs longer"),
+        soulshale_game::effect::limits::AttributeLimits::default(),
         VanillaJar::None,
         || (),
     );

@@ -160,7 +160,7 @@ impl Owned for PluginWorld<'_> {
     fn attribute_value(&self, attribute: soulshale_abi::Key, value: f64) -> f64 {
         soulshale_plugin_host::api::keys::name(attribute)
             .and_then(|name| crate::entity_props::attribute_named(name).ok())
-            .map_or(value, |a| a.sanitize(value))
+            .map_or(value, |a| self.0.entities().limits.sanitize(a, value))
     }
 
     fn may_lack(&self, subject: &Subject) -> bool {

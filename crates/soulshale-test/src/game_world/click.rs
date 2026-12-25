@@ -185,6 +185,7 @@ impl GameWorld {
             ranges: {
                 let ranges = soulshale_game::player::interaction_ranges(
                     self.level.game_data(),
+                    &player.survival.effects.modifiers,
                     &player.inventory,
                     player.game_mode,
                 );
@@ -197,6 +198,9 @@ impl GameWorld {
                 }
             },
             own_mining: soulshale_game::player::own_mining(&player.survival.effects.modifiers),
+            mining_limits: soulshale_game::player::mining_limits(
+                &player.survival.effects.modifiers,
+            ),
             luck: player
                 .survival
                 .effects

@@ -303,8 +303,9 @@ impl ServerBuilder {
         // data pack (downloaded and unpacked on the first start) is prepared meanwhile, once
         // the Open Bukkit Layer and its Java runtime are installed.
         let jar = self.vanilla_pack.server_jar();
+        let limits = setup::attribute_limits(&config);
         let (plugins, net_hooks, vanilla) =
-            crate::plugins::load(&dir, &config, phases.started, jar, || {
+            crate::plugins::load(&dir, &config, phases.started, limits.clone(), jar, || {
                 crate::net::VanillaRoot::start(&self.vanilla_pack, &dir)
             });
         #[cfg(test)]
@@ -388,6 +389,7 @@ impl ServerBuilder {
             host: &self.host,
             level_setup: &level_setup,
             spawn_table: spawn_table.as_ref(),
+            attribute_limits: limits,
         };
         let (global, frame, clock, random_sequences) = new_global(env, &mut phases, global_parts)?;
         let (watch, heartbeat) = watch_state(&config);
@@ -864,6 +866,7 @@ struct GlobalParts<'a> {
     host: &'a crate::Host,
     level_setup: &'a crate::level::LevelSetup,
     spawn_table: Option<&'a Arc<soulshale_game::mob::SpawnTable>>,
+    attribute_limits: soulshale_game::effect::limits::AttributeLimits,
 }
 
 /// The shared random sequences of the worlds and `/random`.
@@ -953,6 +956,7 @@ fn new_global(
             templates: parts.templates,
             spawn_protection: config.properties.spawn_protection.into(),
             allow_flight: config.properties.allow_flight,
+            attribute_limits: parts.attribute_limits,
         },
         systems: crate::global::Systems {
             game: game_systems,

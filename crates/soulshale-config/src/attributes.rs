@@ -41,8 +41,9 @@ impl AttributeMaxima {
                 ));
             };
             for (name, value) in maxima {
-                out.read(&name, &value)
-                    .map_err(|reason| format!("attributes.max.{}: {reason}", toml_edit::Key::new(&name)))?;
+                out.read(&name, &value).map_err(|reason| {
+                    format!("attributes.max.{}: {reason}", toml_edit::Key::new(&name))
+                })?;
             }
         }
         Ok(out)

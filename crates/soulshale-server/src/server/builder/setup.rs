@@ -51,6 +51,17 @@ pub(super) fn prepare(
     Ok((prepared, services_keys))
 }
 
+/// The server's table of the highest attribute values: Vanilla's, then those of
+/// `[attributes.max]`. Plugins may change it from their `load` on.
+pub(super) fn attribute_limits(config: &Config) -> soulshale_game::effect::limits::AttributeLimits {
+    use soulshale_game::effect::attribute::Attribute;
+    let limits = soulshale_game::effect::limits::AttributeLimits::default();
+    for (id, max) in config.attribute_maxima.iter() {
+        limits.set_max(Attribute(id), max);
+    }
+    limits
+}
+
 /// Loads the configuration and the hardware budget, and checks the EULA.
 pub(super) fn load_config(
     dir: &std::path::Path,

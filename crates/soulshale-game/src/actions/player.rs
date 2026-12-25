@@ -1,3 +1,4 @@
+use crate::effect::attribute::Modifiers;
 use crate::event::Place;
 use crate::item::ItemStack;
 use crate::mob_kind::Kind;
@@ -68,12 +69,14 @@ pub(crate) trait PlayerUse {
     fn apply_block_state_component(stack: &ItemStack, state: BlockState) -> Option<BlockState>;
     fn equipment_attribute(
         data: Option<&GameData>,
+        limits: &Modifiers,
         inventory: &PlayerInventory,
         name: &str,
         base: f64,
     ) -> f64;
     fn interaction_ranges(
         data: Option<&GameData>,
+        own: &Modifiers,
         inventory: &PlayerInventory,
         game_mode: GameMode,
     ) -> (f64, f64);

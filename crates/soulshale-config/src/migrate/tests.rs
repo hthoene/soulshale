@@ -362,7 +362,12 @@ fn raised_attribute_maxima_of_spigot_yml_are_taken_over() {
     let maxima: Vec<_> = config
         .attribute_maxima
         .iter()
-        .map(|(id, max)| (soulshale_data::entity::ATTRIBUTES[usize::from(id)].name, max))
+        .map(|(id, max)| {
+            (
+                soulshale_data::entity::ATTRIBUTES[usize::from(id)].name,
+                max,
+            )
+        })
         .collect();
     assert_eq!(
         maxima,

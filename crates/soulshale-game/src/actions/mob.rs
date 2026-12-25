@@ -1,4 +1,5 @@
 use crate::contact_blocks::{BlockFacts, FluidContact};
+use crate::effect::limits::AttributeLimits;
 use crate::item::{EquipmentSlot, ItemStack};
 use crate::mob_kind::Kind;
 use crate::output::{Effect, GameEventContext};
@@ -57,27 +58,13 @@ pub(crate) trait MobActions {
         owner: Option<EntityId>,
     ) -> bool;
     fn burning_ticks(ticks: i32, burning_time: f64) -> i32;
-    fn player_attribute(
-        ents: &Entities,
-        player: EntityId,
-        name: &str,
-        base: f64,
-        min: f64,
-        max: f64,
-    ) -> f64;
-    fn player_data_attribute(p: &PlayerData, name: &str, base: f64, min: f64, max: f64) -> f64;
+    fn player_attribute(ents: &Entities, player: EntityId, name: &str, base: f64) -> f64;
+    fn player_data_attribute(p: &PlayerData, name: &str, base: f64) -> f64;
     fn is_angry(m: &MobData, game_time: i64) -> bool;
     fn target_anger_on_load(ents: &mut Entities, id: EntityId);
     fn constructor_y_rot(seed: i64) -> f32;
     fn entity_nbt_read_attributes(kind: EntityTypeId, tag: Option<&Tag>) -> Vec<NbtAttribute>;
-    fn attribute(
-        data: Option<&GameData>,
-        m: &MobData,
-        name: &str,
-        base: f64,
-        min: f64,
-        max: f64,
-    ) -> f64;
+    fn attribute(data: Option<&GameData>, m: &MobData, name: &str, base: f64) -> f64;
     fn eye_height(mob: &MobData) -> f64;
     fn valid_for_others(ents: &Entities, id: EntityId) -> bool;
     fn mob_has_target(ents: &Entities, difficulty: Difficulty, id: EntityId) -> bool;
@@ -322,7 +309,7 @@ pub(crate) trait MobNbt {
     fn load_boat(tag: &Compound, seed: i64) -> Option<(LoadedEntity, BoatData)>;
     fn load_cloud(tag: &Compound) -> Option<(Vec3, u128, CloudData)>;
     fn load_minecart(tag: &Compound, seed: i64) -> Option<(LoadedEntity, MinecartData)>;
-    fn load_mob(tag: &Compound, seed: i64) -> Option<LoadedMob>;
+    fn load_mob(tag: &Compound, seed: i64, limits: &AttributeLimits) -> Option<LoadedMob>;
     fn load_orb(seeds: &Seeds, tag: &Compound) -> Option<(Vec3, Vec3, u128, ExperienceOrbData)>;
     fn load_special(
         tag: &Compound,

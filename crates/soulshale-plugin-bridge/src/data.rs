@@ -150,11 +150,13 @@ impl DataGlobal for Services {
 
     fn registry_entry(&self, _caller: &Caller<'_>, registry: &str, entry: &str) -> Result<String> {
         let packs = self.loaded_packs()?;
+        let global = self.frame.upgrade().ok_or_else(Error::wrong_phase)?;
+        let limits = &global.parts().world.attribute_limits;
         packs
             .registry(registry)
             .and_then(|r| r.entries().iter().find(|e| e.id == entry))
             .map(|e| e.json.get().to_owned())
-            .or_else(|| super::builtin_entries::entry(registry, entry))
+            .or_else(|| super::builtin_entries::entry(registry, entry, limits))
             .ok_or_else(|| Error::not_found(format!("no entry {entry} in {registry}")))
     }
 
@@ -461,7 +463,7 @@ impl DataGlobal for Constants {
         let name = keys::require(attribute)?;
         let attribute = Attribute::by_name(name)
             .ok_or_else(|| Error::not_found(format!("no attribute {name}")))?;
-        let (min, max) = attribute.range();
+        let (min, max) = self.attribute_limits.range(attribute);
         Ok(AttributeInfo {
             size: size_of_record::<AttributeInfo>(),
             syncable: u32::from(attribute.syncable()),
@@ -469,6 +471,21 @@ impl DataGlobal for Constants {
             min,
             max,
         })
+    }
+
+    fn set_attribute_max(&self, _caller: &Caller<'_>, attribute: Key, max: f64) -> Result<()> {
+        use soulshale_game::effect::attribute::Attribute;
+        let name = keys::require(attribute)?;
+        let attribute = Attribute::by_name(name)
+            .ok_or_else(|| Error::not_found(format!("no attribute {name}")))?;
+        if self.attribute_limits.set_max(attribute, max) {
+            Ok(())
+        } else {
+            let (min, _) = self.attribute_limits.range(attribute);
+            Err(Error::invalid(format!(
+                "the maximum of {name} is a finite number of at least {min}"
+            )))
+        }
     }
 }
 

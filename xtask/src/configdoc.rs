@@ -67,7 +67,9 @@ fn attribute_maxima() -> String {
          of `spigot.yml`. Later changes in `spigot.yml` have no effect.\n\
          - **What players see:** the game itself still counts with Minecraft's limits. With more \
          than 1024 maximum health the health bar shows 1024 at most and is full above that. The \
-         real health counts on the server.\n\n\
+         real health counts on the server. This holds for every Java version and for Bedrock.\n\
+         - **Very fast players:** as in Minecraft, the server moves a player back who is faster \
+         than about 10 blocks per tick. The game rule `player_movement_check` turns this off.\n\n\
          | Attribute | Lowest value | Highest value in Minecraft |\n|---|---|---|\n",
     );
     for (attribute, (min, max)) in ATTRIBUTES.iter().zip(ATTRIBUTE_RANGES) {

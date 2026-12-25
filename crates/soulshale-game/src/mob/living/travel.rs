@@ -267,8 +267,6 @@ fn travel_in_fluid(t: &mut Tick<'_, '_>, input: Vec3) {
             m,
             names::attribute::WATER_MOVEMENT_EFFICIENCY,
             m.attrs.water_movement_efficiency,
-            0.0,
-            1.0,
         ) as f32;
         if !t.on_ground() {
             walker *= 0.5;

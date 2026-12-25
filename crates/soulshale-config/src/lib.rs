@@ -900,7 +900,10 @@ impl Config {
 fn located(text: &str, message: String) -> String {
     let line = message.split_once(": ").and_then(|(key, _)| {
         let path = toml_edit::Key::parse(key).ok()?;
-        soulshale_toml::line_of(text, &path.iter().map(toml_edit::Key::get).collect::<Vec<_>>())
+        soulshale_toml::line_of(
+            text,
+            &path.iter().map(toml_edit::Key::get).collect::<Vec<_>>(),
+        )
     });
     match line {
         Some(line) => format!("line {line}: {message}"),
