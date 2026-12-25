@@ -978,8 +978,9 @@ fn broadcasts_when_built(menu: &ContainerMenu) -> bool {
         MenuKind::Anvil
         | MenuKind::Stonecutter
         | MenuKind::Smithing
-        | MenuKind::Grindstone
         | MenuKind::CartographyTable => true,
+        // Without a place a plugin container shows it too, though it works.
+        MenuKind::Grindstone => !menu.placeless,
         // A plugin container shown as one is a plain menu.
         MenuKind::Crafter => menu.shared.is_none(),
         _ => false,
