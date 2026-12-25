@@ -52,14 +52,20 @@ fn on_disk(server: &mut Server, chunk: ChunkPos) -> bool {
 }
 
 /// Ticks and saves until `chunk` is on the disk. The steps of a test leave no time for the save
-/// rounds that write entities on a server.
+/// rounds that write entities on a server. Each save ends before the next one starts: its records
+/// would replace those still on their way to the disk, again and again where a step is fast.
 #[track_caller]
 fn until_on_disk(server: &mut Server, chunk: ChunkPos) {
     let deadline = Instant::now() + WAIT;
     while !on_disk(server, chunk) {
         assert!(Instant::now() < deadline, "{chunk:?} gets on the disk");
-        server.save_everything(false, true, None);
-        for _ in 0..50 {
+        let (done, saved) = std::sync::mpsc::channel();
+        let then = Box::new(move |_: std::result::Result<(), _>| {
+            let _ = done.send(());
+        });
+        server.save_everything(false, true, Some(then));
+        while saved.try_recv().is_err() {
+            assert!(Instant::now() < deadline, "the save ends");
             server.step_once();
         }
     }
