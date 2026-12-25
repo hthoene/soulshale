@@ -360,6 +360,21 @@ at its usual place. A player that a handler kicks respawns first and leaves then
 through the exit portal without the credits is no respawn for the client: `event::PlayerTeleport`
 and `event::PlayerChangeWorld` follow instead of `event::PlayerRespawn`.
 
+## Setting a respawn point
+
+`event::PlayerSpawnChange` asks before a player's respawn point is set. Since events 1.81 it also
+comes for `/spawnpoint`, once per player, and says more:
+
+- `e.spawn_cause()` (`spawn_change_cause`): a bed, a respawn anchor or the command.
+- `e.spawn()` is the new point. `e.set_spawn(..)` moves it, also to another loaded world; a place
+  that does not exist is ignored with a warning in the log.
+- `e.spawn_forced()`: the player respawns there also without a bed or anchor (`/spawnpoint`).
+- `e.spawn_notify()`: the player is told "Respawn point set". `/spawnpoint` tells nobody. A handler
+  changes it, and the text.
+
+A cancelled event keeps the old point. The command counts only the players whose point was set.
+A plugin that sets the point itself gets no event for it.
+
 ## Setting up a world before its first chunk
 
 `event::WorldInit` (events 1.47) fires for an extra world that a plugin or the config opens, once

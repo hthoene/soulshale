@@ -111,6 +111,7 @@ impl<'a> crate::Hooks<'a> {
                 world.and_then(|w| plugin.worlds.get(w, generation)),
             ),
             tags: &plugin.tags,
+            dimensions: &state.dimensions,
         }
     }
 }

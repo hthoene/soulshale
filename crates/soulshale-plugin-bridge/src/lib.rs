@@ -131,6 +131,7 @@ mod scoreboard;
 mod server;
 pub mod server_ping;
 mod slot_moves;
+mod spawn_change;
 #[cfg(test)]
 mod spawn_query_tests;
 #[cfg(test)]
@@ -814,6 +815,7 @@ pub struct Hooks<'a> {
     slot: world_slots::SlotRef<'a>,
     /// The registry tags.
     tags: &'a soulshale_command_exec::systems::SharedTags,
+    dimensions: &'a soulshale_server_state::dimensions::Dimensions,
 }
 
 impl<'a> Hooks<'a> {
@@ -1276,16 +1278,9 @@ impl GameHooks for Hooks<'_> {
         &self,
         world: HookWorld<'_>,
         player: u128,
-        pos: BlockPos,
-        state: BlockState,
+        change: &mut soulshale_game::hooks::SpawnChange,
     ) -> bool {
-        self.player_block(
-            soulshale_abi::events::event::PLAYER_SPAWN_CHANGE,
-            world,
-            player,
-            pos,
-            state,
-        )
+        self.ask_spawn_change(world, player, change)
     }
 
     fn player_death(

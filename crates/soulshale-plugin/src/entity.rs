@@ -221,7 +221,7 @@ impl<'c> EntityMut<'c> {
         raw::entities::nbt(self.ctx, self.uuid)
     }
 
-    /// Merges SNBT into its data.
+    /// Merges SNBT into its data. For players only `Tags`, `HasVisualFire` and `respawn`.
     pub fn merge_nbt(&self, snbt: &str) -> Result<()> {
         raw::entities::merge_nbt(self.ctx, self.uuid, snbt)
     }

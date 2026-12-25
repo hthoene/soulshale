@@ -51,6 +51,18 @@ codes! {
         STOP = 16,
     }
 
+    /// What sets a player's respawn point (`SpawnChange::cause`).
+    pub mod spawn_change_cause {
+        /// None of the others.
+        OTHER = 0,
+        /// The player uses a bed.
+        BED = 1,
+        /// The player uses a respawn anchor.
+        RESPAWN_ANCHOR = 2,
+        /// `/spawnpoint`.
+        COMMAND = 3,
+    }
+
     /// Which Vanilla goals `clear_goals` removes.
     pub mod goal_clear {
         /// The goal selector's goals.
