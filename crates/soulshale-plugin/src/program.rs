@@ -82,7 +82,7 @@ impl NewProgram {
     }
 
     /// Answers for the program's permission nodes. Called on any thread, also inside the
-    /// plugin's own [`run_command`](crate::World::run_command) and beside its other callbacks: a
+    /// plugin's own [`run_command`](crate::WorldMut::run_command) and beside its other callbacks: a
     /// lock the caller of `run_command` holds is a deadlock here. A panic denies.
     #[must_use]
     pub fn permission(
@@ -159,7 +159,7 @@ unsafe extern "C" fn take(user: *mut c_void, output: *const cmd::ProgramOutput) 
 }
 
 /// What a program gets ([`NewProgram::output`]). Lines count from 1, those whose
-/// [`run_command`](crate::World::run_command) succeeded; each has one `Done`.
+/// [`run_command`](crate::WorldMut::run_command) succeeded; each has one `Done`.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum ProgramOutput {
@@ -229,7 +229,7 @@ impl ProgramOutput {
 pub struct OpenProgram(Program);
 
 impl OpenProgram {
-    /// The sender to run its lines as, with [`run_command`](crate::World::run_command). The next
+    /// The sender to run its lines as, with [`run_command`](crate::WorldMut::run_command). The next
     /// line answers [`Limit`](crate::ErrorCode::Limit) before the `Done` of the last one.
     pub fn sender(&self) -> Sender {
         Sender::Program(self.0)
