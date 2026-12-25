@@ -729,7 +729,7 @@ impl WorldSurvival {
         let r = {
             let level: &soulshale_game::level::Level = level;
             let blocks = WorldBlocks(&level.chunks);
-            let raining = |_| false;
+            let raining = |pos| level.is_raining_at(pos);
             let mut no_gateway = |_| false;
             // The hooks the level keeps, else those of its dimension.
             let fallback;
