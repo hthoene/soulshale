@@ -1309,6 +1309,8 @@ static void conf_fill_ProtectionQuery(ConfCall *c, SoulProtectionQuery *r) {
     r->world = conf_world(c);
     r->pos = conf_pos(c);
     r->target = conf_uuid(c);
+    r->state = conf_state(c);
+    r->entity_type = conf_key(c);
 }
 static void conf_fill_ProtectionSpec(ConfCall *c, SoulProtectionSpec *r) {
     memset(r, 0, sizeof *r);

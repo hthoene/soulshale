@@ -120,6 +120,11 @@ version shows its section.
   a burning arrow without a shooter. Turtles, frogs and sniffers that mate fire the breed event.
 - **Plugins can give a mob back a Vanilla goal they took away.** `add_vanilla_goal` (`soulshale.ai`
   1.3) adds a removed goal back with a new priority, and `take_vanilla_goal` removes exactly one.
+- **Protection plugins can tell chests from doors and animals from monsters when another plugin asks.**
+  The question whether a player may do something somewhere now names the block and the type of the
+  entity it is about (`services::may_subject`, `check_subject`, plugin ABI `soulshale.services` 1.3).
+  Plugins built before keep working and are asked as before. More in
+  [The block and the kind of entity](docs/plugins-providers.md#the-block-and-the-kind-of-entity).
 - **Plugins learn who is put on the whitelist or taken off**, and may refuse it:
   `WHITELIST_CHANGE` (`soulshale.events` 1.78). A kick for floating in a vehicle has its own cause.
 - **Hoppers cost less while a plugin watches item movements**, as most protection plugins do. A
@@ -343,6 +348,9 @@ version shows its section.
   owner changed in the file while the server ran. Before, every comment was lost.
 - The documentation of `PlayerMut::statistic` names statistics the server knows
   (`minecraft.custom:minecraft.jump`). Before, its example answered `NOT_FOUND`.
+- Rust SDK 2.0.1: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
+  passes as the console. No server has such a sender yet. A plugin that decides by the sender should
+  refuse the kinds it does not know.
 
 ### Bedrock
 

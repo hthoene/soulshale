@@ -339,6 +339,8 @@ impl<'c> WorldMut<'c> {
 
     /// Runs a command line (without `/`) now on this world as `sender` (the console: on the
     /// overworld) and tells how it ended: whether it parsed, its successes and result value.
+    /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for a
+    /// [`Sender::Unknown`](crate::command::Sender::Unknown): nothing runs.
     pub fn run_command(
         &self,
         sender: crate::command::Sender,
@@ -375,6 +377,12 @@ impl<'c> WorldMut<'c> {
                 },
             ),
             crate::command::Sender::CommandBlock(_, pos) => (kind::COMMAND_BLOCK, none, pos),
+            crate::command::Sender::Unknown(_) => {
+                return Err(crate::Error::new(
+                    crate::ErrorCode::InvalidArgument,
+                    "a sender of an unknown kind cannot run commands",
+                ));
+            }
         };
         let sender = abi::commands::Sender {
             size: abi::size_of::<abi::commands::Sender>(),
