@@ -191,12 +191,10 @@ pub use world_hooks::WorldHooks;
 
 /// Loads the plugins of `dir/plugins` with the `plugins.*` settings, with the packet tap the
 /// network layer asks about every packet and the plugins' HTTP handlers of the game port.
-/// `started` is when the server's start began (their uptime), `attribute_limits` the server's
-/// table of the highest attribute values.
-/// `vanilla_jar` is where plugins get Mojang's server jar from. `prepared` runs when the Open
-/// Bukkit Layer and its Java runtime and the WebAssembly plugin layer are installed, before the
-/// plugins load; its result is returned with them. It has to start loading `english`
-/// ([`English::load_with`]): a plugin that asks for one of Vanilla's texts waits for it.
+/// `started` is when the server's start began (their uptime), `attribute_limits` the table of the
+/// highest attribute values, `vanilla_jar` where plugins get Mojang's server jar from. `prepared`
+/// runs once the layers (Bukkit, WebAssembly) are installed, before the plugins load; its result
+/// is returned with them. It has to start [`English::load_with`]: they wait for it.
 pub fn load<T>(
     dir: &std::path::Path,
     config: &Config,
