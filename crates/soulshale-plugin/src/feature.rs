@@ -1,12 +1,14 @@
-//! [`Feature`]: trees and other growing features of the data packs, and the search for biomes.
+//! [`Feature`]: trees and other growing features of the data packs, and the searches for biomes
+//! and structures.
 
 use soulshale_abi::worlds::{BiomeSearch, FeatureBlock, FeatureSpec, feature_flag};
 use soulshale_abi::{self as abi, BlockPos};
 
+use crate::ctx::Ctx;
 use crate::error::Result;
 use crate::key::Key;
 use crate::raw;
-use crate::world::{BlockState, WorldMut};
+use crate::world::{BlockState, World, WorldMut};
 
 /// A tree-like configured feature (`minecraft:fancy_oak`, a huge mushroom or fungus, a chorus
 /// plant) to grow from a position as a sapling does.
@@ -113,17 +115,86 @@ impl WorldMut<'_> {
         biomes: &[&str],
         radius: i32,
     ) -> Result<(BlockPos, Key)> {
-        let biomes = biomes.join(" ");
-        let search = BiomeSearch {
-            size: abi::size_of::<BiomeSearch>(),
-            from,
-            biomes: abi::Str::new(&biomes),
-            radius,
-            horizontal_step: 32,
-            vertical_step: 64,
-        };
-        // SAFETY: every pointer in the record is borrowed for the call.
-        unsafe { raw::worlds::locate_biome(self.ctx(), self.world().0, &search) }
-            .map(|hit| (hit.pos, Key::from_raw(hit.biome)))
+        locate_biome(self.ctx(), self.world(), from, biomes, radius)
+    }
+}
+
+fn locate_biome(
+    ctx: &Ctx<'_>,
+    world: World,
+    from: BlockPos,
+    biomes: &[&str],
+    radius: i32,
+) -> Result<(BlockPos, Key)> {
+    let biomes = biomes.join(" ");
+    let search = BiomeSearch {
+        size: abi::size_of::<BiomeSearch>(),
+        from,
+        biomes: abi::Str::new(&biomes),
+        radius,
+        horizontal_step: 32,
+        vertical_step: 64,
+    };
+    // SAFETY: every pointer in the record is borrowed for the call.
+    unsafe { raw::worlds::locate_biome(ctx, world.0, &search) }
+        .map(|hit| (hit.pos, Key::from_raw(hit.biome)))
+}
+
+/// The searches run on the calling thread, on what the world's generator gives, while the world
+/// ticks on. They can take 100 ms and more: start them in
+/// [`scheduler::run_concurrent`](crate::scheduler::run_concurrent) or on a thread of your own.
+///
+/// ```no_run
+/// # use soulshale_plugin::{ErrorCode, prelude::*, scheduler};
+/// # fn f(world: World, player: Player, from: BlockPos) -> Result<()> {
+/// scheduler::run_concurrent(move || {
+///     let text = match world.locate_structure(from, &["#minecraft:village"], 100) {
+///         Ok((pos, _)) => format!("The nearest village is at {} {}", pos.x, pos.z),
+///         Err(e) if e.code() == ErrorCode::NotFound => "No village is near".to_owned(),
+///         Err(e) => format!("The search failed: {e}"),
+///     };
+///     let _ = player.send(&*text);
+/// })?;
+/// # Ok(()) }
+/// ```
+///
+/// Since `soulshale.worlds` 1.29.
+impl World {
+    /// The nearest of some structures (ids or `#tag`s), as `/locate structure` finds it: where it
+    /// is and which one. `radius` counts steps of the grid the structure is placed on (a village:
+    /// 34 chunks); `/locate` takes 100.
+    ///
+    /// While a plugin listens to [`event::StructuresLocate`](crate::event::StructuresLocate) the
+    /// search needs the world and holds up its tick.
+    ///
+    /// # Errors
+    /// - [`ErrorCode::NotFound`](crate::ErrorCode::NotFound): there is none in reach, or this is
+    ///   the handle of an unloaded world. For strongholds also while the server still searches for
+    ///   them, in a world whose climate a plugin computes.
+    /// - [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded): the world was unloaded during the
+    ///   search.
+    pub fn locate_structure(
+        &self,
+        from: BlockPos,
+        structures: &[&str],
+        radius: i32,
+    ) -> Result<(BlockPos, Key)> {
+        let ctx = Ctx::new(raw::scheduler::thread_ctx()?);
+        raw::worlds::locate_structure(&ctx, self.0, from, &structures.join(" "), radius, false)
+            .map(|hit| (hit.pos, Key::from_raw(hit.structure)))
+    }
+
+    /// [`WorldMut::locate_biome`] without the world.
+    ///
+    /// # Errors
+    /// As [`World::locate_structure`].
+    pub fn locate_biome(
+        &self,
+        from: BlockPos,
+        biomes: &[&str],
+        radius: i32,
+    ) -> Result<(BlockPos, Key)> {
+        let ctx = Ctx::new(raw::scheduler::thread_ctx()?);
+        locate_biome(&ctx, *self, from, biomes, radius)
     }
 }

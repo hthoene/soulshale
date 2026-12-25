@@ -42,6 +42,12 @@ version shows its section.
   thread of its own, and can check, mask and undo them (`WorldMut::copy_area`, `Area::feature`,
   plugin ABI `soulshale.worldgen` 1.2). It works in void and plot worlds too. More in [Planning
   features](docs/plugins-worlds.md#planning-features).
+- **Plugins can search for structures and biomes while the world ticks on.** `World::locate_structure`
+  and `World::locate_biome` (`soulshale.worlds` 1.29) search in a background task and find what
+  `/locate` finds. Before, finding a village could hold up a tick by 100 ms. If the world is unloaded
+  meanwhile, the plugin gets an answer at once. Java plugins that search for a structure on a thread
+  of their own no longer hold up the world either. More in
+  [Search for structures and biomes](docs/plugins-worlds.md#search-for-structures-and-biomes).
 - **Worlds of plugin generators can take less space:** a generator can say that none of its chunks
   reaches into another (`slots::Generator::standalone_chunks`, plugin ABI `soulshale.slots` 1.18).
   The unfinished chunks around the visited area are then no longer saved. More in

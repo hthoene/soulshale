@@ -318,6 +318,12 @@ impl SharedTerrain {
         *lock(&self.0.memo_file) = None;
     }
 
+    /// Whether the world stopped ([`Self::stop_searches`]): a search that found nothing may have
+    /// ended early.
+    pub fn stopped(&self) -> bool {
+        self.0.control.stopped()
+    }
+
     /// Whether a generation step ended without a ring position it needed
     /// ([`Self::stop_searches`]).
     pub fn search_given_up(&self) -> bool {

@@ -303,6 +303,12 @@ impl Areas {
         Ok(handle)
     }
 
+    /// Whether the generator of the world with index `world` calls plugins, as far as known.
+    pub(crate) fn calls_plugins(&self, world: u32) -> bool {
+        let source = self.lock().sources.get(&world).map(Arc::clone);
+        source.is_none_or(|source| source.calls_plugins())
+    }
+
     /// `area_generate`.
     pub(crate) fn generate(
         &self,
@@ -764,9 +770,10 @@ impl PluginHost {
     }
 
     /// Lets at most `places` calls generate areas at the same time (at least one), instead of
-    /// one. Before the first call.
+    /// one, and as many search for structures and biomes beside the worlds. Before the first call.
     pub fn set_area_places(&self, places: usize) {
         self.inner.areas.lock().places.free = places.max(1);
+        self.inner.searches.set_places(places);
     }
 }
 
