@@ -215,6 +215,7 @@ typedef struct SoulWeatherChangeEvent SoulWeatherChangeEvent;
 typedef struct SoulTimeSkipEvent SoulTimeSkipEvent;
 typedef struct SoulPortalCreateEvent SoulPortalCreateEvent;
 typedef struct SoulWorldLoadEvent SoulWorldLoadEvent;
+typedef struct SoulWorldFailedEvent SoulWorldFailedEvent;
 typedef struct SoulOverloadEvent SoulOverloadEvent;
 typedef struct SoulSpawnChangeEvent SoulSpawnChangeEvent;
 typedef struct SoulDifficultyEvent SoulDifficultyEvent;
@@ -7576,6 +7577,24 @@ struct SoulWorldLoadEvent {
 };
 
 /**
+ * Since 1.80. `WORLD_LOAD_FAILED` and `WORLD_UNLOAD_FAILED`.
+ */
+struct SoulWorldFailedEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * The world's dimension key.
+     */
+    SoulStr dimension;
+    /**
+     * Why it failed, in English, for a log or an administrator; the wording may change.
+     */
+    SoulStr reason;
+};
+
+/**
  * `WORLD_OVERLOAD`.
  */
 struct SoulOverloadEvent {
@@ -14383,7 +14402,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 79
+#define SOUL_EVENTS_MINOR 80
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -16012,7 +16031,8 @@ struct SoulWorlds {
     /**
      * Creates an extra world, or loads it when its folder holds one (which keeps its seed
      * and generator), and writes its handle. It loads in the next global phase (the event
-     * `WORLD_LOAD`); until then it is not usable.
+     * `WORLD_LOAD`); until then it is not usable. When it cannot be loaded then, the event
+     * `WORLD_LOAD_FAILED` tells why (events 1.80).
      */
     SoulStatus (*create)(SoulPluginId plugin, const SoulWorldCreate *spec, SoulWorldHandle *out);
     /**
@@ -16025,8 +16045,9 @@ struct SoulWorlds {
      * Unloads an extra world in the next global phase. With `save` non-zero its changes are
      * written first while the server ticks on, and it unloads some ticks later: until its event
      * `WORLD_UNLOAD` it stays loaded, and what changes in it is saved too. To open it again or
-     * to use its files, wait until `find` no longer knows it. `status::DENIED` for the
-     * default world's dimensions, `status::INVALID_ARGUMENT` while players are in it.
+     * to use its files, wait until `find` no longer knows it. When it has to stay, the
+     * event `WORLD_UNLOAD_FAILED` tells why (events 1.80). `status::DENIED` for the default
+     * world's dimensions, `status::INVALID_ARGUMENT` while players are in it.
      */
     SoulStatus (*unload)(SoulPluginId plugin, SoulWorldHandle world, SoulBool save);
     /**
@@ -19282,6 +19303,8 @@ struct SoulInterop {
 #define SOUL_EVENT_STRUCTURE_GENERATE 1814u
 #define SOUL_EVENT_STRUCTURES_LOCATE 1815u
 #define SOUL_EVENT_WORLD_INIT 1818u
+#define SOUL_EVENT_WORLD_LOAD_FAILED 1819u
+#define SOUL_EVENT_WORLD_UNLOAD_FAILED 1820u
 #define SOUL_EVENT_RAID_TRIGGER 2049u
 #define SOUL_EVENT_RAID_SPAWN_WAVE 2050u
 #define SOUL_EVENT_RAID_FINISH 2051u

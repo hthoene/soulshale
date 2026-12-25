@@ -48,6 +48,9 @@ version shows its section.
 - **Unloading a world with a save no longer holds up the other worlds.** When a plugin asks for it
   with `unload(true)`, the changes are written while the server ticks on and the world is gone some
   ticks later.
+- **Converting a world no longer freezes the server.** With `storage.convert-world = true`, a Paper or
+  Vanilla world that a plugin loads while the server runs is converted in the background. Before, all
+  worlds stood still until it was done.
 - When you change the generator of an extra world, `/soulshale config` and
   `/soulshale reload config` say that it applies when the world is loaded the next time. Before,
   they asked for a restart or answered "Nothing changed".
@@ -58,6 +61,9 @@ version shows its section.
   loaded as a whole, also when the server crashes meanwhile. It refuses the main world, the worlds of
   `[extra-worlds]` and every world while a backup runs. `world_flag::CONFIGURED` marks the worlds of
   `[extra-worlds]`.
+- **Plugins learn why a world was not loaded or unloaded.** A refused call says the reason, and
+  `WORLD_LOAD_FAILED` and `WORLD_UNLOAD_FAILED` (`soulshale.events` 1.80) tell what failed after the
+  call. The console names the reason too, instead of `status 8`.
 - **`World::find` no longer finds unloaded worlds**, as its documentation says.
 - **Plugins learn that the last world of a joining player is not loaded**, and which one it was
   (`SpawnLocationEvent`, `soulshale.events` 1.79).

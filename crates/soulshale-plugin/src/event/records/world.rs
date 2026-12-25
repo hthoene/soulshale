@@ -1017,6 +1017,48 @@ impl<'a> StructuresLocateEvent<'a> {
     }
 }
 
+///  Since 1.80. `WORLD_LOAD_FAILED` and `WORLD_UNLOAD_FAILED`.
+///
+/// The record of [`WorldLoadFailed`](super::super::WorldLoadFailed), [`WorldUnloadFailed`](super::super::WorldUnloadFailed).
+#[derive(Debug)]
+pub struct WorldFailedEvent<'a> {
+    raw: &'a mut abi::events::WorldFailedEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for WorldFailedEvent<'a> {
+    type Raw = abi::events::WorldFailedEvent;
+
+    fn wrap(raw: &'a mut abi::events::WorldFailedEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> WorldFailedEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::WorldFailedEvent {
+        self.raw
+    }
+
+    ///  The world's dimension key.
+    pub fn dimension(&self) -> &'a str {
+        self.lent.str(self.raw.dimension)
+    }
+
+    ///  Why it failed, in English, for a log or an administrator; the wording may change.
+    pub fn reason(&self) -> &'a str {
+        self.lent.str(self.raw.reason)
+    }
+}
+
 ///  `ENTITIES_LOAD` and `ENTITIES_UNLOAD`. Since 1.30.
 ///
 /// The record of [`EntitiesLoad`](super::super::EntitiesLoad), [`EntitiesUnload`](super::super::EntitiesUnload).

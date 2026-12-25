@@ -196,6 +196,8 @@ fn sources(kind: u32) -> InputClass {
         | event::WORLD_INIT
         | event::WORLD_LOAD
         | event::WORLD_UNLOAD
+        | event::WORLD_LOAD_FAILED
+        | event::WORLD_UNLOAD_FAILED
         | event::PLUGIN_ENABLE
         | event::PLUGIN_DISABLE
         | event::RESOURCES_RELOADED

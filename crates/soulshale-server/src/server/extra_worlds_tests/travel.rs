@@ -283,8 +283,14 @@ fn a_vehicle_stack_with_a_player_travels_whole_and_saves_jointly() {
     {
         let mut worlds = lent::LentWorlds::new(&mut server);
         worlds.lend();
-        assert_eq!(worlds.save_now(main, true), Err(status::DENIED));
-        assert_eq!(worlds.save_now(end_handle, true), Err(status::DENIED));
+        assert_eq!(
+            worlds.save_now(main, true).map_err(|e| e.code),
+            Err(status::DENIED)
+        );
+        assert_eq!(
+            worlds.save_now(end_handle, true).map_err(|e| e.code),
+            Err(status::DENIED)
+        );
     }
     assert_eq!(
         on_disk(),

@@ -1009,7 +1009,8 @@ fn global_callbacks_use_every_world_and_open_worlds_at_once() {
                 name: "missing",
                 ..creator
             };
-            assert_eq!(worlds.open_world(&missing, false), Err(status::NOT_FOUND));
+            let refused = worlds.open_world(&missing, false).map_err(|e| e.code);
+            assert_eq!(refused, Err(status::NOT_FOUND));
         }
         // The worlds tick again after they were given back.
         for _ in 0..2 {
@@ -1174,6 +1175,9 @@ fn load_test_can_read_each_tick_before_the_next_one() {
 
 #[path = "extra_worlds_tests/console.rs"]
 mod console;
+
+#[path = "extra_worlds_tests/converted_worlds.rs"]
+mod converted_worlds;
 
 #[path = "extra_worlds_tests/own_values.rs"]
 mod own_values;

@@ -947,6 +947,8 @@ const WORLDLESS: &[u32] = &[
     ev::event::WORLD_INIT,
     ev::event::WORLD_LOAD,
     ev::event::WORLD_UNLOAD,
+    ev::event::WORLD_LOAD_FAILED,
+    ev::event::WORLD_UNLOAD_FAILED,
     ev::event::STRUCTURE_GENERATE,
     ev::event::TICK_START,
     ev::event::TICK_END,
