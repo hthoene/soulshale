@@ -44,18 +44,16 @@ impl Client {
 }
 
 /// The packet of a target.
-fn packet(dimension: &str, [x, y, z]: [i32; 3], yaw: f32, pitch: f32) -> Option<Vec<u8>> {
+fn packet(dimension: &str, [x, y, z]: [i32; 3], yaw: f32, pitch: f32) -> Vec<u8> {
     use soulshale_protocol::types::{BlockPos, GlobalPos, Identifier};
     let pos = GlobalPos {
         dimension: Identifier::new(dimension).unwrap(),
         pos: BlockPos { x, y, z },
     };
     let packet = SetDefaultSpawnPosition { pos, yaw, pitch };
-    Some(
-        soulshale_protocol::SharedPacket::of(&packet)
-            .body()
-            .to_vec(),
-    )
+    soulshale_protocol::SharedPacket::of(&packet)
+        .body()
+        .to_vec()
 }
 
 struct Scene {
@@ -123,7 +121,7 @@ fn a_target_lasts_until_the_client_is_told_the_spawn_again() {
         s.set(WorldId(0), [-8.5, 64.2, 100.9], [190.0, 95.0])
             .unwrap();
         let sent = packet("minecraft:overworld", [-9, 64, 100], -170.0, 90.0);
-        assert_eq!(s.client.told(), (1, sent));
+        assert_eq!(s.client.told(), (1, Some(sent)));
         assert_eq!(s.target(), TARGET);
     };
 
@@ -134,7 +132,7 @@ fn a_target_lasts_until_the_client_is_told_the_spawn_again() {
     let id = AbiUuid::from_u128(UUID);
     PlayersGlobal::reset_compass_target(&s.services, &Caller::server(), id).unwrap();
     let spawn = packet("minecraft:overworld", [3, 70, 4], 0.0, 0.0);
-    assert_eq!(s.client.told(), (1, spawn.clone()));
+    assert_eq!(s.client.told(), (1, Some(spawn.clone())));
     assert_eq!(s.target(), SPAWN);
 
     // Another world and back.
@@ -143,7 +141,7 @@ fn a_target_lasts_until_the_client_is_told_the_spawn_again() {
         let command = format!("execute in minecraft:{dimension} run tp Lost 0 100 0");
         s.server.run_console_command(&command);
         s.step_until("travels", |server| server.holds_player(world, UUID));
-        assert_eq!(s.client.told().1, spawn);
+        assert_eq!(s.client.told().1.as_ref(), Some(&spawn));
         assert_eq!(s.target(), SPAWN);
         point(&s);
     }
@@ -164,7 +162,7 @@ fn a_target_lasts_until_the_client_is_told_the_spawn_again() {
             player.is_some_and(|p| !p.survival.is_dead_or_dying())
         })
     });
-    assert_eq!(s.client.told().1, spawn);
+    assert_eq!(s.client.told().1.as_ref(), Some(&spawn));
     assert_eq!(s.target(), SPAWN);
 
     // A plugin's new world spawn leaves the target, the command replaces it.
@@ -183,7 +181,7 @@ fn a_target_lasts_until_the_client_is_told_the_spawn_again() {
     s.server.run_console_command("setworldspawn 6 70 6");
     s.server.step_once();
     let spawn = packet("minecraft:overworld", [6, 70, 6], 0.0, 0.0);
-    assert_eq!(s.client.told(), (1, spawn));
+    assert_eq!(s.client.told(), (1, Some(spawn)));
     assert_eq!(s.target(), (0, [6.0, 70.0, 6.0]));
     s.server.shutdown();
     let _ = fs::remove_dir_all(&dir);
