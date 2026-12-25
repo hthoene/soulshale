@@ -112,7 +112,19 @@ impl Handover for Services {
 
     fn open(&self, world: &mut dyn World, f: &mut dyn FnMut()) {
         let frame = self.frame.upgrade();
-        let index = world.handle().index;
+        let handle = world.handle();
+        let key = crate::world_slots::key(handle.index, handle.generation);
+        // The worlds that wait for their turn while this thread ticks another one are open with
+        // it (sequential dimensions, a console command's other worlds).
+        let inside = || match &frame {
+            Some(frame) => frame.open_idle_worlds(f),
+            None => f(),
+        };
+        // Most events of a host call: every world the caller around it opened is open with it.
+        if soulshale_handover::open_inside::<PluginWorlds, _, _>(key, world, inside).is_ok() {
+            return;
+        }
+        let index = handle.index;
         let own = (frame.as_ref()).and_then(|frame| slot_in(&**frame, index));
         // Inside a host call (an event it fires) also the worlds the caller around it opened or
         // holds and does not use: where they do not open with this one, each on its own.

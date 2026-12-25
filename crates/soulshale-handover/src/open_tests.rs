@@ -320,7 +320,7 @@ fn handlers_inside_host_calls_lend_every_other_open_world() {
     let [overworld_slot, nether_slot, end_slot] = &slots;
     let (mut overworld, mut nether, mut end) = (Vec::new(), Vec::new(), Vec::new());
     let handler = || {
-        for slot in [nether_slot, end_slot] {
+        for slot in &slots {
             let done = Arc::new(AtomicBool::new(false));
             let caller = note_what_is_lent(slot, &done);
             let waited = crate::away(|| plugin_wait(&done, std::time::Duration::from_secs(20)));
@@ -340,8 +340,8 @@ fn handlers_inside_host_calls_lend_every_other_open_world() {
             end_slot.open(&mut end, true, || {
                 crate::away(|| {
                     let _host_call = crate::back();
-                    for _ in 0..2 {
-                        let handled = overworld_slot.call(false, |w, whole| {
+                    for whole in [true, false] {
+                        let handled = overworld_slot.call(false, |w, _| {
                             assert!(overworld_slot.others_open_too());
                             overworld_slot.open(w, whole, || {
                                 handler();
@@ -368,6 +368,39 @@ fn handlers_inside_host_calls_lend_every_other_open_world() {
     for slot in &slots {
         assert!(!slot.opened_here(), "still open");
     }
-    assert_eq!(overworld, ["host call", "host call"]);
+    assert_eq!(overworld, ["caller", "host call", "caller", "host call"]);
     assert_eq!((nether.len(), end.len()), (2, 4));
+}
+
+#[test]
+fn a_handler_opens_the_world_of_its_key_inside_a_host_call() {
+    // The handler's borrow of the world is what its thread's calls and other threads get, that
+    // of the host call around it again afterwards; no other key and no withdrawn world opens.
+    let slot = Arc::new(Slot::<Log>::with_key("a", 1));
+    let done = Arc::new(AtomicBool::new(false));
+    let (mut world, mut lent) = (Vec::new(), Vec::new());
+    assert!(crate::open_inside::<Log, _, _>(1, &mut lent, || ()).is_err());
+    slot.open(&mut world, true, || {
+        crate::away(|| {
+            let _host_call = crate::back();
+            assert!(crate::open_inside::<Log, _, _>(2, &mut lent, || ()).is_err());
+            let opened = crate::open_inside::<Log, _, _>(1, &mut lent, || {
+                let caller = note_what_is_lent(&slot, &done);
+                let waited = crate::away(|| plugin_wait(&done, std::time::Duration::from_secs(20)));
+                assert!(waited, "the caller still waits");
+                assert_eq!(caller.join().expect("caller"), Ok((false, true)));
+                slot.call(false, |w, _| w.push("handler"))
+                    .expect("its own open world");
+            });
+            assert!(opened.is_ok());
+            slot.call(true, |w, _| w.push("host call"))
+                .expect("the world around the handler");
+            crate::withdraw();
+            assert!(crate::open_inside::<Log, _, _>(1, &mut lent, || ()).is_err());
+        });
+    });
+    assert_eq!(
+        (world, lent),
+        (vec!["host call"], vec!["caller", "handler"])
+    );
 }
