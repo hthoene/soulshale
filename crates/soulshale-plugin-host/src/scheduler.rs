@@ -19,6 +19,8 @@
 //! ticks (a look into its UUID map) for all of them together, and hands each to its world for
 //! the tick that follows.
 
+mod background;
+
 use crate::lockcheck::{CheckedMutex, CheckedRwLock};
 use soulshale_platform::time::{Duration, Instant};
 use std::cell::Cell;
@@ -88,6 +90,8 @@ struct Task {
     gone: bool,
     /// Runs on a background thread (waits on the global queue while delayed).
     background: bool,
+    /// Runs without the lock of a serialized plugin (`task_flag::CONCURRENT`).
+    unlocked: bool,
     run: abi::scheduler::TaskFn,
     /// Runs instead of `run` when the entity of an entity task is gone.
     retired: Option<abi::scheduler::TaskFn>,
@@ -131,6 +135,7 @@ pub(crate) struct Request {
     generation: Option<u32>,
     entity: Option<u128>,
     background: bool,
+    unlocked: bool,
     delay: u64,
     period: u64,
     run: abi::scheduler::TaskFn,
@@ -146,12 +151,19 @@ impl Request {
         spec: &abi::scheduler::TaskSpec,
         flags: u32,
     ) -> crate::api::Result<Self> {
+        use abi::scheduler::task_flag::{BETWEEN_TICKS, CONCURRENT};
         let owner = &spec.owner;
         let entity = (owner.kind == abi::owner::ENTITY).then(|| owner.entity.to_u128());
-        if flags & !abi::scheduler::task_flag::BETWEEN_TICKS != 0 {
+        if flags & !(BETWEEN_TICKS | CONCURRENT) != 0 {
             return Err(Error::invalid("unknown task flags"));
         }
-        if flags & abi::scheduler::task_flag::BETWEEN_TICKS != 0 {
+        let unlocked = flags & CONCURRENT != 0;
+        if unlocked && owner.kind != abi::owner::BACKGROUND {
+            return Err(Error::invalid(
+                "only a background task runs beside the plugin's other calls",
+            ));
+        }
+        if flags & BETWEEN_TICKS != 0 {
             if spec.delay_ticks != 0 || spec.period_ticks != 0 {
                 return Err(Error::invalid(
                     "a task between ticks runs once at once (no delay, no period)",
@@ -171,6 +183,7 @@ impl Request {
                 generation: None,
                 entity: None,
                 background: false,
+                unlocked: false,
                 delay: 0,
                 period: 0,
                 run: spec.run,
@@ -205,6 +218,7 @@ impl Request {
             generation,
             entity,
             background: owner.kind == abi::owner::BACKGROUND,
+            unlocked,
             delay: spec.delay_ticks,
             period: spec.period_ticks,
             run: spec.run,
@@ -330,6 +344,8 @@ pub(crate) struct Tasks {
     between_pending: AtomicBool,
     /// Wakes the server thread for the tasks between ticks ([`Tasks::run_between`]).
     between_waker: OnceLock<BetweenWaker>,
+    /// The background tasks on the threads all plugins share.
+    background: background::Background,
 }
 
 /// Wakes the server thread for the tasks between ticks.
@@ -491,6 +507,7 @@ impl Tasks {
             left: None,
             gone: false,
             background: request.background,
+            unlocked: request.unlocked,
             run: request.run,
             retired: request.retired,
             drop: request.drop,
@@ -498,8 +515,8 @@ impl Tasks {
         };
         if request.background && request.delay == 0 {
             let server = inner.server().ok_or(status::WRONG_PHASE)?;
-            let host = HostRef(inner.self_arc().ok_or(status::WRONG_PHASE)?);
-            server.spawn_background(Box::new(move || run_background(&host.0, task)));
+            let host = inner.self_arc().ok_or(status::WRONG_PHASE)?;
+            spawn_background(&**server, host, task);
             return Ok(id);
         }
         let queue = self.queue(request.queue);
@@ -687,8 +704,7 @@ impl Tasks {
             if task.background {
                 // A delayed background task: now off to a background thread.
                 if let (Some(server), Some(host)) = (inner.server(), inner.self_arc()) {
-                    let host = HostRef(host);
-                    server.spawn_background(Box::new(move || run_background(&host.0, task)));
+                    spawn_background(&**server, host, task);
                 } else {
                     drop_task(inner, &task);
                 }
@@ -698,6 +714,7 @@ impl Tasks {
             self.finish(inner, task, Queue::Global, turn, ran);
         }
         self.report_slow(false);
+        self.background.report(inner, turn);
         let due = self.take_due(Queue::Exclusive, turn);
         self.run_exclusive(inner, due, Queue::Exclusive, turn, worlds);
         self.find_entities(inner, tick, worlds);
@@ -858,6 +875,7 @@ impl Tasks {
             left: None,
             gone: false,
             background: false,
+            unlocked: false,
             run: spec.run,
             retired: None,
             drop: spec.drop,
@@ -1123,7 +1141,7 @@ fn call_task(
     f: abi::scheduler::TaskFn,
     ctx: &mut CallCtx<'_, '_>,
 ) -> Status {
-    plugin.call_in(ctx, "a scheduled task", |ctx| {
+    plugin.call_task(ctx, task.background, !task.unlocked, |ctx| {
         crate::context::open_call(ctx, |raw| {
             // SAFETY: the plugin's task and user data live until its drop function runs.
             unsafe { f(task.user.0, raw) }
@@ -1131,11 +1149,16 @@ fn call_task(
     })
 }
 
-/// A host reference for a background job.
-struct HostRef(Arc<Inner>);
+/// Hands a background task that is due to the threads all plugins share.
+fn spawn_background(server: &dyn crate::ServerHost, host: Arc<Inner>, task: Task) {
+    let entry = background::Entry::waits(host, task.id, task.plugin);
+    server.spawn_background(Box::new(move || run_background(&entry, task)));
+}
 
 /// Runs a background task; a periodic one waits on the global queue for its next run.
-fn run_background(inner: &Inner, task: Task) {
+fn run_background(entry: &background::Entry, task: Task) {
+    let inner = &*entry.host;
+    entry.runs();
     IN_BACKGROUND.set(true);
     let ran = run_with(inner, &task, task.run, None);
     IN_BACKGROUND.set(false);
@@ -1215,6 +1238,7 @@ mod tests {
             left: None,
             gone: false,
             background: false,
+            unlocked: false,
             run: no_task,
             retired: None,
             drop: None,
@@ -1252,7 +1276,7 @@ mod tests {
     }
 
     /// `BETWEEN_TICKS` is only for a task that runs once at once on the global or exclusive
-    /// owner, and unknown flags are refused.
+    /// owner, `CONCURRENT` only for a background task, and unknown flags are refused.
     #[test]
     fn tasks_between_ticks_are_checked() {
         let host = crate::PluginHost::empty();
@@ -1276,7 +1300,10 @@ mod tests {
         assert!(queue(&spec(abi::owner::GLOBAL, 0, 1), between).is_err());
         assert!(queue(&spec(abi::owner::WORLD, 0, 0), between).is_err());
         assert!(queue(&spec(abi::owner::BACKGROUND, 0, 0), between).is_err());
-        assert!(queue(&spec(abi::owner::GLOBAL, 0, 0), 2).is_err());
+        assert!(queue(&spec(abi::owner::GLOBAL, 0, 0), 4).is_err());
+        let concurrent = abi::scheduler::task_flag::CONCURRENT;
+        assert!(queue(&spec(abi::owner::GLOBAL, 0, 0), concurrent).is_err());
+        assert!(queue(&spec(abi::owner::BACKGROUND, 5, 5), concurrent).is_ok());
     }
 
     /// Tasks between ticks wake the server once for all of them, and a run takes them all,

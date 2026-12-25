@@ -106,6 +106,16 @@ pub(crate) fn waker_of(token: u64) -> Option<soulshale_handover::Waker> {
         .map(|slot| slot.waker.clone())
 }
 
+/// The name of the thread with `token` ([`waker_of`]).
+pub(crate) fn thread_of(token: u64) -> Option<&'static str> {
+    SLOTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|slot| slot.waker.token().get() == token)
+        .map(|slot| slot.thread.as_str())
+}
+
 /// Marks this thread as inside `tag` until dropped.
 #[derive(Debug)]
 pub(crate) struct Entered {
