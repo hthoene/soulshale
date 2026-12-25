@@ -199,9 +199,10 @@ impl CommandFrame for Frame {
         &self,
         sender: u32,
         from: (&str, u64),
+        typed: bool,
         command: &'a str,
     ) -> Option<(Cow<'a, str>, bool)> {
-        crate::plugins::server_command(self, sender, from, command)
+        crate::plugins::server_command(self, sender, from, typed, command)
     }
 
     fn block_command<'a>(

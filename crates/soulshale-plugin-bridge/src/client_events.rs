@@ -113,16 +113,19 @@ pub fn connection_close(
 
 /// Bukkit's `ServerCommandEvent` and `RemoteServerCommandEvent` (`SERVER_COMMAND`): the
 /// command line that runs and whether a sandboxed plugin put it there, `None` when a plugin
-/// cancelled it. `address` and `answer` are the
-/// RCON client's address and the id of its answer.
+/// cancelled it. A line a handler set is owned, the one that came in borrowed. `address` and
+/// `answer` are the RCON client's address and the id of its answer, `typed` tells whether the line
+/// was typed at the server console.
 pub fn server_command<'a>(
     global: &dyn PluginFrame,
     sender: u32,
     (address, answer): (&str, u64),
+    typed: bool,
     command: &'a str,
 ) -> Option<(Cow<'a, str>, bool)> {
     let ev = GameEvent {
         kind: event::SERVER_COMMAND,
+        flags: u32::from(typed),
         cause: sender,
         key: address,
         value: answer.cast_signed(),

@@ -661,6 +661,7 @@ fn only_a_command_for_programs_runs_for_one() {
             world: None,
             pos: [0.0; 3],
             answer: 0,
+            typed: false,
         };
         let command = tree.root.executes.expect("it runs");
         host.execute_command(command, &sender, name, &[], None)

@@ -177,6 +177,18 @@ decl! {
             /// [`command_flag::PROGRAMS`] get it.
             PROGRAM = 4,
         }
+        /// Since 1.17. Whether a command line was typed at the server console ([`Sender::typed`]).
+        pub mod typed: u32 {
+            /// The server is older and does not tell.
+            UNKNOWN = 0,
+            /// Someone typed the line at the server console. What `execute ... run` runs of such
+            /// a line is typed too.
+            YES = 1,
+            /// Anything else: players, command blocks, RCON, the control socket, scheduled tasks,
+            /// plugins, programs, every line of a function (also when a typed line called it), and
+            /// a line a handler of `SERVER_COMMAND` set.
+            NO = 2,
+        }
         /// Answers of a permission provider and of [`Commands::permission_state`].
         pub mod permission: u32 {
             /// Denied.
@@ -316,6 +328,11 @@ decl! {
             /// answer. Ids are never used again while the server runs. Since 1.16 with `PROGRAM`:
             /// the program's sender ([`Commands::open_sender`]), for [`Commands::answer`] too.
             pub answer: u64,
+            /// Since 1.17 (a smaller record has none). Whether the line was typed at the server
+            /// console, one of [`typed`]. [`Commands::run`] ignores it: a plugin's line is never
+            /// typed. It holds against operators and against plugins that use this interface; a
+            /// native plugin runs in the server's process and can get around it.
+            pub typed: u32,
         }
         /// A parsed command argument. In an array the arguments are `size` bytes apart.
         pub struct CommandArg {
@@ -470,7 +487,7 @@ output_by_pointer!(CommandResult);
 
 interface! {
     /// Command trees, running commands and permissions.
-    pub interface Commands = "soulshale.commands" (1, 16), export soulshale_commands {
+    pub interface Commands = "soulshale.commands" (1, 17), export soulshale_commands {
         /// Adds a command tree, also after `load`: the server adds the trees registered during
         /// a tick at its next tick and sends every player its command tree again. A top-level
         /// name of a server command replaces it, also `stop` and `op` (the server's stays as

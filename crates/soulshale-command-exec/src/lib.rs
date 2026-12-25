@@ -722,11 +722,12 @@ fn command_failed(
 }
 
 /// Bukkit's `ServerCommandEvent` and `RemoteServerCommandEvent` for a command of the console
-/// or RCON: the command line that runs and whether a sandboxed plugin put it there, `None` when
-/// a plugin cancelled it.
+/// or RCON: the command line that runs (borrowed unless a handler set one) and whether a sandboxed
+/// plugin put it there, `None` when a plugin cancelled it.
 fn server_command_event<'a>(
     frame: &dyn crate::CommandFrame,
     kind: &SourceKind,
+    attended: bool,
     command: &'a str,
 ) -> Option<(std::borrow::Cow<'a, str>, bool)> {
     use soulshale_abi::events::command_sender;
@@ -735,7 +736,8 @@ fn server_command_event<'a>(
         SourceKind::Rcon(out) => (command_sender::RCON, out.address(), out.id()),
         _ => return Some((std::borrow::Cow::Borrowed(command), false)),
     };
-    frame.server_command(sender, (address, answer), command)
+    let typed = kind.typed(attended);
+    frame.server_command(sender, (address, answer), typed, command)
 }
 
 /// `handleMessageDecodeFailure`: logged and shown to the sender in red.
@@ -1258,10 +1260,14 @@ fn run_server_command_at(
         return;
     }
     let mut fired = None;
-    world.idle(&mut |frame| fired = Some(server_command_event(frame, &kind, command)));
+    world.idle(&mut |frame| {
+        fired = Some(server_command_event(frame, &kind, by.attended, command));
+    });
     let Some((command, replaced)) = fired.flatten() else {
         return;
     };
+    // Nobody typed a line that a handler set.
+    let attended = by.attended && matches!(command, std::borrow::Cow::Borrowed(_));
     let command = command.as_ref();
     let level = match &kind {
         SourceKind::Rcon(out) => out.level(),
@@ -1276,7 +1282,7 @@ fn run_server_command_at(
         (0.0, 0.0),
         None,
     );
-    source.attended = by.attended;
+    source.attended = attended;
     source.sandboxed = by.sandboxed || replaced;
     source.feedback = feedback;
     if let Some(out) = &source.feedback {

@@ -52,7 +52,8 @@ pub(crate) fn run_or_queue(
         Ok(())
     })?;
     let (inner, plugin) = caller.ok_or_else(Error::wrong_phase)?;
-    if from.size < soulshale_abi::size_of::<Sender>() {
+    // Before 1.17 the record ends before `typed`.
+    if (from.size as usize) < std::mem::offset_of!(Sender, typed) {
         return Err(Error::invalid("the sender record is too short"));
     }
     let run = inner.programs.run(&plugin, from.answer, line)?;

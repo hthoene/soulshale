@@ -1300,6 +1300,13 @@ impl<'a> ServerCommandEvent<'a> {
     pub fn answer(&self) -> u64 {
         self.raw.answer
     }
+
+    ///  Since 1.95. Whether the line was typed at the server console, one of
+    ///  `typed`; read it only when the header's size covers it.
+    ///  Once a handler set a line, the later handlers and the command get `NO`.
+    pub fn typed(&self) -> u32 {
+        self.raw.typed
+    }
 }
 
 ///  `UNKNOWN_COMMAND`. Since 1.3.

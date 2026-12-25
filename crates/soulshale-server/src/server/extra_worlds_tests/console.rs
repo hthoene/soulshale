@@ -323,6 +323,7 @@ fn plugin_commands_answer_the_remote_console() {
             z: 0.,
         },
         answer: out.id(),
+        typed: soulshale_abi::commands::typed::UNKNOWN,
     };
     let line = "time query gametime";
     let ran = world.run(from.world, &from, line).unwrap();

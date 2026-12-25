@@ -1097,6 +1097,7 @@ impl Engine {
         let mut tracker = super::tracker::Tracker::<String>::default();
         let mut function_source = source.clone();
         function_source.silent = true;
+        function_source.attended = false;
         function_source.level = function_source.level.min(crate::syntax::level::GAMEMASTERS);
         let function_source = function_source.with_callback(Callback::Empty);
         for function in &found {

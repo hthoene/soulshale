@@ -8678,6 +8678,12 @@ struct SoulServerCommandEvent {
      * only when the header's size covers it.
      */
     uint64_t answer;
+    /**
+     * Since 1.95. Whether the line was typed at the server console, one of
+     * `typed`; read it only when the header's size covers it.
+     * Once a handler set a line, the later handlers and the command get `NO`.
+     */
+    uint32_t typed;
 };
 
 /**
@@ -9206,6 +9212,13 @@ struct SoulSender {
      * the program's sender (`Commands::open_sender`), for `Commands::answer` too.
      */
     uint64_t answer;
+    /**
+     * Since 1.17 (a smaller record has none). Whether the line was typed at the server
+     * console, one of `typed`. `Commands::run` ignores it: a plugin's line is never
+     * typed. It holds against operators and against plugins that use this interface; a
+     * native plugin runs in the server's process and can get around it.
+     */
+    uint32_t typed;
 };
 
 /**
@@ -15448,7 +15461,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 94
+#define SOUL_EVENTS_MINOR 95
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -15545,7 +15558,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 16
+#define SOUL_COMMANDS_MINOR 17
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -21872,6 +21885,13 @@ struct SoulInterop {
 #define SOUL_SENDER_COMMAND_BLOCK 2u
 #define SOUL_SENDER_ENTITY 3u
 #define SOUL_SENDER_PROGRAM 4u
+
+/**
+ * Since 1.17. Whether a command line was typed at the server console (`Sender::typed`).
+ */
+#define SOUL_TYPED_UNKNOWN 0u
+#define SOUL_TYPED_YES 1u
+#define SOUL_TYPED_NO 2u
 
 /**
  * Answers of a permission provider and of `Commands::permission_state`.

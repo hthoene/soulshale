@@ -44,6 +44,16 @@ pub enum SourceKind {
     Program(ProgramLine),
 }
 
+impl SourceKind {
+    /// Whether a line of this kind of sender was typed at the server console (not over RCON or the
+    /// control socket, by a scheduled task, a plugin or a function): the one rule for what only
+    /// the console may change and for what plugins are told. `attended`:
+    /// [`CommandSource::attended`].
+    pub fn typed(&self, attended: bool) -> bool {
+        attended && matches!(self, SourceKind::Console)
+    }
+}
+
 /// Takes the answer of an RCON command.
 pub type RconReply = Box<dyn FnOnce(String) + Send>;
 
@@ -305,7 +315,7 @@ pub struct CommandSource {
     pub frame: Arc<dyn crate::CommandFrame>,
     pub kind: SourceKind,
     /// Typed at the server console, unlike what runs as the console for someone else
-    /// (scheduled tasks, plugins).
+    /// (scheduled tasks, plugins, functions). [`Self::typed`] is what to ask.
     pub attended: bool,
     /// The sender at creation, independent of changes by execute as, at or positioned.
     sender_location: Option<(u128, soulshale_plugin_host::Location)>,
@@ -762,7 +772,13 @@ impl CommandSource {
                 SourceKind::Program(program) => program.sender(),
                 _ => 0,
             },
+            typed: self.typed(),
         }
+    }
+
+    /// Whether the command was typed at the server console ([`SourceKind::typed`]).
+    pub fn typed(&self) -> bool {
+        self.kind.typed(self.attended)
     }
 
     /// A source with the defaults of `CommandSourceStack`'s constructor.

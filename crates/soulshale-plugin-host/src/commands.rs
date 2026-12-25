@@ -41,6 +41,8 @@ pub struct Sender {
     pub pos: [f64; 3],
     /// Where a remote console's output goes ([`cmd::Sender::answer`]); 0 for none.
     pub answer: u64,
+    /// Whether the line was typed at the server console ([`cmd::Sender::typed`]).
+    pub typed: bool,
 }
 
 /// A parsed argument value.
@@ -834,6 +836,16 @@ pub(crate) fn encode_sender(inner: &Inner, sender: &Sender) -> cmd::Sender {
             z: sender.pos[2],
         },
         answer: sender.answer,
+        typed: typed_code(sender.typed),
+    }
+}
+
+/// The [`cmd::typed`] of a line.
+pub(crate) fn typed_code(typed: bool) -> u32 {
+    if typed {
+        cmd::typed::YES
+    } else {
+        cmd::typed::NO
     }
 }
 

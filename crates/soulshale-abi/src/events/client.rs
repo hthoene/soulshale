@@ -172,6 +172,10 @@ decl! {
             /// [`Sender::answer`](crate::commands::Sender::answer) (0 for the console); read it
             /// only when the header's size covers it.
             pub answer: u64,
+            /// Since 1.95. Whether the line was typed at the server console, one of
+            /// [`typed`](crate::commands::typed); read it only when the header's size covers it.
+            /// Once a handler set a line, the later handlers and the command get `NO`.
+            pub typed: u32,
         }
         /// `BLOCK_COMMAND`. Since 1.39.
         pub struct BlockCommandEvent {
