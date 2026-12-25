@@ -185,7 +185,13 @@ impl Server {
         let saved = crate::worlds::saved_world(&folder, &key, spec.environment)?;
         let new_world = saved.is_none();
         let (kind, world_gen, files) = match saved {
-            Some(saved) => (saved.kind, saved.world_gen, saved.files),
+            Some(saved) => {
+                let dir = place.dimension_dir(&saved.files);
+                let kind = saved
+                    .world_gen
+                    .extra_world_type(&key, packs.as_deref(), &dir)?;
+                (kind, saved.world_gen, saved.files)
+            }
             None if !create => {
                 return Err(StartError::Io(format!("there is no world in {name}/")));
             }

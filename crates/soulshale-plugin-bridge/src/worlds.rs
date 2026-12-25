@@ -207,7 +207,10 @@ impl WorldsGlobal for Services {
         let kind = dims
             .kind(id)
             .ok_or_else(|| Error::not_found("no such world"))?;
-        let environment = match crate::dimensions::Environment::of_kind(kind) {
+        // A dimension of the main world with Vanilla's key keeps its environment with any type.
+        let known = crate::dimensions::Environment::of_kind;
+        let own = || dims.name(id).filter(|_| dims.folder(id).is_none());
+        let environment = match known(kind).or_else(|| known(own()?)) {
             Some(crate::dimensions::Environment::Normal) => environment::NORMAL,
             Some(crate::dimensions::Environment::Nether) => environment::NETHER,
             Some(crate::dimensions::Environment::TheEnd) => environment::THE_END,

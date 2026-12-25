@@ -197,6 +197,13 @@ Vanilla, with the dimensions of `world_gen_settings.dat`) live in
 `<level>/dimensions/<namespace>/<path>/`, with `spigot` in
 `<level>_<namespace>_<path>/dimensions/<namespace>/<path>/`.
 
+A dimension's `type` is the name of a dimension type or, as in Vanilla, the type itself. Older
+versions of Soulshale did not read a type written there and took the one with the name of the
+dimension. If chunks were generated that way and would lose blocks with the height of the right
+type, the dimension keeps the old type and the log says so. If the chunks fit neither, the start
+stops and changes nothing. In an [extra world](#extra-worlds), only a type that is the same as one
+of a data pack is used; otherwise the log says what to do.
+
 Players, `level.dat` and the world-wide saved data stay in `<level>/` in both layouts. A world
 found in the other layout is moved into the configured one once at startup, so a world can go
 between Soulshale and Paper or Spigot without manual moving (Anvil format, or after

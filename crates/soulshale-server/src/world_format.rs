@@ -301,7 +301,7 @@ pub(crate) fn open_offline(dir: &Path) -> Result<Offline, StartError> {
     let lock = crate::server::lock_world(&level_dir)?;
     crate::server::recover_world(dir, &level_dir)?;
     let properties = &config.properties;
-    let packs = crate::net::load_world_packs(
+    let mut packs = crate::net::load_world_packs(
         &crate::net::VanillaPack::Download,
         dir,
         &level_dir,
@@ -312,12 +312,15 @@ pub(crate) fn open_offline(dir: &Path) -> Result<Offline, StartError> {
     )?;
     crate::world_setup::install_facts(packs.as_ref())?;
     // The dimensions of the data packs and `world_gen_settings.dat`, like a start.
-    let world_gen = crate::world_setup::WorldGen::load(&level_dir)?
+    let mut world_gen = crate::world_setup::WorldGen::load(&level_dir)?
         .unwrap_or_else(crate::world_setup::WorldGen::empty)
         .bake(packs.as_ref());
+    let layout = layout(&config);
+    world_gen.name_types(packs.as_mut(), |d| {
+        layout.dimension_dir(dir, &level_name, d)
+    })?;
     let dimensions = world_gen.dimensions(packs.as_ref());
     let old_chunks = world_gen.old_chunks(&config, dimensions.names());
-    let layout = layout(&config);
     let dimension_dirs: Vec<PathBuf> = dimensions
         .names()
         .map(|d| layout.dimension_dir(dir, &level_name, d))

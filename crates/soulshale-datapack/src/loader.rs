@@ -110,6 +110,30 @@ impl LoadedPacks {
         self.registries.as_slice()
     }
 
+    /// Adds entries (id and JSON) behind those of the packs, so no protocol id changes. Only
+    /// before these packs are shared; ids the registry has already are left as they are.
+    pub fn add_entries(
+        &mut self,
+        registry: &str,
+        added: Vec<(String, Box<RawValue>)>,
+    ) -> Result<(), Error> {
+        let registry = Arc::get_mut(&mut self.registries)
+            .and_then(|all| all.iter_mut().find(|r| r.name == registry))
+            .ok_or_else(|| Error::Unknown(format!("{registry} takes no more entries")))?;
+        for (id, json) in added {
+            if registry.index.contains_key(&id) {
+                continue;
+            }
+            registry.index.insert(id.clone(), registry.entries.len());
+            registry.entries.push(Entry {
+                id,
+                json,
+                known: false,
+            });
+        }
+        Ok(())
+    }
+
     /// Tags of a registry: tag id → resolved entry ids.
     pub fn tags(&self, registry: &str) -> Option<&BTreeMap<String, Vec<String>>> {
         self.tags.get(registry)

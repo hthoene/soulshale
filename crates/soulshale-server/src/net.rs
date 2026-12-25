@@ -264,12 +264,23 @@ pub(crate) fn prepare(
         flags.safe_mode,
     );
     phases.lap("select packs");
-    let packs = if loads_registries {
+    let mut packs = if loads_registries {
         Some(load_packs(&selected.opened, plugins)?)
     } else {
         None
     };
     phases.lap("load packs");
+    let mut world_gen = crate::world_setup::WorldGen::load_or_create(
+        level_dir,
+        &config.properties,
+        packs.as_ref(),
+        flags.bonus_chest,
+    )?;
+    // Before anything reads the dimension types: this adds those of the dimensions themselves.
+    let layout = crate::world_format::layout(config);
+    let level_name = &config.properties.level_name;
+    world_gen.name_types(packs.as_mut(), |d| layout.dimension_dir(dir, level_name, d))?;
+    phases.lap("world gen settings");
     let features: Vec<&str> = selected.packs.features.iter().map(String::as_str).collect();
     // Paper's raw chat type, for chat lines plugins format; Vanilla has none.
     let raw_chat_type = serde_json::json!({
@@ -297,15 +308,8 @@ pub(crate) fn prepare(
     phases.lap("configuration data");
     crate::world_setup::install_facts(packs.as_ref())?;
     phases.lap("facts");
-    let world_gen = crate::world_setup::WorldGen::load_or_create(
-        level_dir,
-        &config.properties,
-        packs.as_ref(),
-        flags.bonus_chest,
-    )?;
     let is_flat = world_gen.is_flat();
     let (spawn, spawn_known) = world_spawn(level_dir, is_flat);
-    phases.lap("world gen settings");
 
     let dimensions = world_gen.dimensions(packs.as_ref());
     let levels: Vec<Identifier> = dimensions

@@ -16,6 +16,7 @@ use std::sync::Arc;
 use soulshale_chunk::slots::{
     BuiltInChanges, ChunkGenerator, ChunkGeneratorProvider, FlatGenerator, WorldInfo,
 };
+use soulshale_data::registry::qualify;
 use soulshale_datapack::LoadedPacks;
 use soulshale_storage::OldChunks;
 use soulshale_worldgen::settings::NoiseGeneratorSettings;
@@ -24,6 +25,7 @@ use soulshale_worldgen::{DimensionSpec, TerrainGenerator, VanillaChunkGenerator}
 mod debug_generator;
 mod executor;
 mod flat_settings;
+mod inline_types;
 mod spawn_table;
 use crate::server::StartError;
 use debug_generator::DebugGenerator;
@@ -105,7 +107,11 @@ pub(crate) struct WorldGen {
 #[derive(Debug, Clone)]
 struct Stem {
     id: String,
+    /// The key of the dimension type.
     kind: String,
+    /// A dimension type written into the dimension itself, until it has a key
+    /// ([`WorldGen::name_types`]); `kind` is the dimension's own key meanwhile.
+    inline_type: Option<serde_json::Value>,
     generator: Option<serde_json::Value>,
     /// Whether `generator` was NBT, where booleans are numbers (else a data pack's JSON).
     saved: bool,
@@ -116,16 +122,15 @@ struct Stem {
 }
 
 impl Stem {
-    /// A stem from its JSON (`{"type": ..., "generator": ...}`); a type given inline is taken
-    /// as the dimension's own key.
+    /// A stem from its JSON (`{"type": ..., "generator": ...}`).
     fn from_json(id: &str, json: &serde_json::Value) -> Stem {
         Stem {
             id: id.to_owned(),
             kind: json
                 .get("type")
                 .and_then(serde_json::Value::as_str)
-                .unwrap_or(id)
-                .to_owned(),
+                .map_or_else(|| id.to_owned(), |t| qualify(t).into_owned()),
+            inline_type: json.get("type").filter(|t| t.is_object()).cloned(),
             generator: json.get("generator").cloned(),
             saved: false,
             seed: None,
@@ -180,6 +185,7 @@ impl WorldGen {
                 self.stems.push(Stem {
                     id: id.to_owned(),
                     kind: id.to_owned(),
+                    inline_type: None,
                     generator: None,
                     saved: false,
                     seed: None,
@@ -229,7 +235,7 @@ impl WorldGen {
             "" | "default" | names::dispense_behavior::DEFAULT => {
                 names::worldgen::world_preset::NORMAL.to_owned()
             }
-            name => soulshale_data::registry::qualify(name).into_owned(),
+            name => qualify(name).into_owned(),
         };
         let dimensions = packs
             .and_then(|p| p.registry(names::registry::WORLDGEN_WORLD_PRESET))
@@ -376,10 +382,12 @@ impl WorldGen {
                     log::error!("Skipping the dimension {key:?} of the world: not a valid key");
                     continue;
                 }
-                stems.push(Stem {
-                    saved: true,
-                    ..Stem::from_json(key, &nbt_to_json(stem))
-                });
+                let mut read = Stem::from_json(key, &nbt_to_json(stem));
+                read.saved = true;
+                if let Some(inline) = &mut read.inline_type {
+                    inline_types::restore_booleans(inline);
+                }
+                stems.push(read);
             }
         }
         // Vanilla reads a missing or non-numeric value as `true`.
@@ -416,10 +424,7 @@ impl WorldGen {
                 .generator(dimension)
                 .and_then(|g| g.get("type")?.as_str())
                 .unwrap_or(names::worldgen::chunk_generator::FLAT);
-            (
-                dimension.to_owned(),
-                soulshale_data::registry::qualify(generator).into_owned(),
-            )
+            (dimension.to_owned(), qualify(generator).into_owned())
         }))
     }
 
@@ -518,9 +523,7 @@ impl WorldGen {
     pub(crate) fn has_flat_generator(&self, dimension: &str) -> bool {
         self.generator(dimension)
             .and_then(|g| g.get("type")?.as_str())
-            .is_some_and(|t| {
-                soulshale_data::registry::qualify(t) == names::worldgen::chunk_generator::FLAT
-            })
+            .is_some_and(|t| qualify(t) == names::worldgen::chunk_generator::FLAT)
     }
 
     /// Whether a dimension uses no noise generator (`is_flat` of the login packet).
