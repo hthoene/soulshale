@@ -154,6 +154,14 @@ version shows its section.
   and with `/execute as`. It reaches commands of plugins that allow programs, and those of Java
   plugins (with the Open Bukkit Layer of this version) when it has `soulshale.program.<command>`.
   More in [Commands for programs](docs/plugins-commands.md#commands-for-programs).
+- **Plugins can tell whether a command was typed at the server console** or only runs as the console,
+  such as from RCON, a scheduled task, a function or another plugin (`Invocation::attended` and
+  `ServerCommandEvent::attended`, plugin ABI `soulshale.commands` 1.17 and `soulshale.events` 1.95).
+  WebAssembly plugins get this with a later version of their layer. More in
+  [Only from the console](docs/plugins-commands.md#only-from-the-console).
+- **Settings that only the console changes stay as they are when a function or another plugin's
+  handler sets them.** Before, `soulshale config set` changed them in a function that somebody called
+  at the console, and in a line that a plugin put in place of the typed one.
 - **Commands of plugins can answer RCON after a while.** A command that works on in a task takes
   `inv.later()` with it (Rust SDK 2.2.0). The RCON client waits for its texts for at most 5 seconds;
   before, they only stood in the server log. A program that runs the command gets them too. More in

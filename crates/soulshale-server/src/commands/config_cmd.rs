@@ -19,7 +19,7 @@ use soulshale_protocol::text::{Component, style};
 
 use super::BLOCKED_LEVEL;
 use super::soulshale_cmd::{arg, count, hinted, not_running, reload_failed, t, value};
-use super::source::{CommandSource, SourceKind};
+use super::source::CommandSource;
 use crate::global::Global;
 use crate::server::Server;
 
@@ -98,12 +98,6 @@ fn dimensions(server: &Server) -> Vec<String> {
         .collect()
 }
 
-/// Whether the command was typed at the server console (not over RCON, by a scheduled task or a
-/// plugin).
-fn console(source: &CommandSource) -> bool {
-    source.attended && matches!(source.kind, SourceKind::Console)
-}
-
 /// A failure of the configuration: what is wrong, and what is allowed or meant behind it.
 fn failure(text: Component) -> CommandError {
     CommandError::new("%s", vec![ErrArg::Component(Box::new(text))])
@@ -155,7 +149,7 @@ fn may_change(path: &KeyPath, source: &CommandSource) -> Result<(), CommandError
             "config.sandboxed_updates",
             "%s is about updates, a WebAssembly plugin cannot change it.",
         ))
-    } else if console(source) {
+    } else if source.typed() {
         None
     } else if path.secret() {
         Some((

@@ -1529,6 +1529,7 @@ static void conf_fill_Sender(ConfCall *c, SoulSender *r) {
     r->world = conf_world(c);
     r->pos = conf_vec3(c);
     r->answer = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    r->typed = (uint32_t)conf_uint(c, sizeof(uint32_t));
 }
 static void conf_fill_ServerLink(ConfCall *c, SoulServerLink *r) {
     memset(r, 0, sizeof *r);

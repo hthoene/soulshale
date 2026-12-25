@@ -727,6 +727,14 @@ pub enum Sender {
 /// The kind of a sender whose record the host left out or cut short.
 const NO_KIND: u32 = u32::MAX;
 
+/// What a [`cmd::typed`] says; `None` when the server does not tell.
+fn attended(typed: u32) -> Option<bool> {
+    match typed {
+        cmd::typed::UNKNOWN => None,
+        typed => Some(typed == cmd::typed::YES),
+    }
+}
+
 /// The arguments of a command.
 trait Args {
     fn raw_args(&self) -> abi::Items<cmd::CommandArg>;
@@ -771,19 +779,22 @@ trait Args {
                 z: 0.0,
             },
             answer: 0,
+            typed: cmd::typed::UNKNOWN,
         };
         if raw.is_null() {
             return record;
         }
-        // Before 1.9 the record ends before `answer`.
-        let short = std::mem::offset_of!(cmd::Sender, answer);
+        // Before 1.9 the record ends before `answer`, before 1.17 before `typed`.
+        let ends = [
+            size_of::<cmd::Sender>(),
+            std::mem::offset_of!(cmd::Sender, typed),
+            std::mem::offset_of!(cmd::Sender, answer),
+        ];
         // SAFETY: the host's record is valid for the call and as long as its first field says;
         // `record` has room for a whole one, whose bytes are all plain numbers.
         unsafe {
             let size = (&raw const (*raw).size).read() as usize;
-            if size >= short {
-                let whole = size_of::<cmd::Sender>();
-                let len = if size >= whole { whole } else { short };
+            if let Some(len) = ends.into_iter().find(|end| size >= *end) {
                 raw.cast::<u8>()
                     .copy_to_nonoverlapping((&raw mut record).cast(), len);
             }
@@ -909,6 +920,23 @@ impl Invocation<'_> {
         unsafe { str(self.raw.line) }
     }
 
+    /// Whether the line was typed at the server console; `None` on a server before commands 1.17,
+    /// which does not tell, and for WebAssembly plugins until their layer does.
+    ///
+    /// `Some(false)` for everything else that runs as the console: RCON, the control socket,
+    /// scheduled tasks, plugins, every line of a function (also when a typed line called it), and
+    /// a line that a handler of [`ServerCommand`](crate::event::ServerCommand) set. What
+    /// `execute ... run` runs of a typed line is typed too, also as an entity
+    /// ([`Sender::Entity`]).
+    ///
+    /// To let only the console confirm something, ask for `== Some(true)`. This holds against
+    /// operators and against plugins that use the server's functions. A native plugin runs in the
+    /// server's process and can get around any such check. What writes to the server's standard
+    /// input, such as a hosting panel, types at the console.
+    pub fn attended(&self) -> Option<bool> {
+        attended(self.sender_record().typed)
+    }
+
     /// The player who runs it, or an error for other senders.
     pub fn player(&self) -> Result<crate::Player> {
         match self.sender() {
@@ -956,6 +984,15 @@ impl Invocation<'_> {
             Sender::Player(player) => later::To::Player(player),
             _ => later::To::Answer(self.sender_record().answer),
         }
+    }
+}
+
+impl crate::event::ServerCommandEvent<'_> {
+    /// Whether the line was typed at the server console, as [`Invocation::attended`] tells it
+    /// (`None` on a server before events 1.95). Once a handler set a line, also the same one, it is
+    /// `Some(false)` for the handlers after it and for the command.
+    pub fn attended(&self) -> Option<bool> {
+        attended(self.raw().typed)
     }
 }
 
@@ -1209,6 +1246,46 @@ mod tests {
         assert_eq!(slot.fill(Arc::new("next"), 1), 0);
     }
 
+    /// A server that does not tell whether a line was typed gives `None`, one whose record ends
+    /// before the field too.
+    #[test]
+    fn a_line_is_typed_only_when_the_server_says_so() {
+        let whole = abi::size_of::<cmd::Sender>();
+        let before = u32::try_from(std::mem::offset_of!(cmd::Sender, typed)).unwrap();
+        for (size, typed, told) in [
+            (whole, cmd::typed::YES, Some(true)),
+            (whole + 8, cmd::typed::YES, Some(true)),
+            (whole, cmd::typed::NO, Some(false)),
+            (whole, 9, Some(false)),
+            (whole, cmd::typed::UNKNOWN, None),
+            (before, cmd::typed::YES, None),
+        ] {
+            let sender = cmd::Sender {
+                size,
+                kind: cmd::sender::CONSOLE,
+                entity: Uuid::from_u128(0),
+                world: WorldHandle::NONE,
+                pos: Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+                answer: 5,
+                typed,
+            };
+            let raw = cmd::CommandInvocation {
+                size: abi::size_of::<cmd::CommandInvocation>(),
+                command: 1,
+                sender: &raw const sender,
+                line: abi::Str::EMPTY,
+                args: abi::Items::EMPTY,
+            };
+            let invocation = Invocation { raw: &raw };
+            assert_eq!(invocation.attended(), told, "{size} {typed}");
+            assert_eq!(invocation.sender_record().answer, 5);
+        }
+    }
+
     /// A sender of a later server never passes as the console, neither here nor when it is
     /// handed on, and still gets its answer.
     #[test]
@@ -1224,6 +1301,7 @@ mod tests {
                 z: 0.0,
             },
             answer: 0,
+            typed: cmd::typed::YES,
         };
         let short = cmd::Sender {
             size: 4,

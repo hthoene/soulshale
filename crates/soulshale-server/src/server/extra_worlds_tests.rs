@@ -1216,6 +1216,9 @@ mod player_commands;
 #[path = "extra_worlds_tests/programs.rs"]
 mod programs;
 
+#[path = "extra_worlds_tests/typed_lines.rs"]
+mod typed_lines;
+
 #[path = "extra_worlds_tests/command_writes.rs"]
 mod command_writes;
 

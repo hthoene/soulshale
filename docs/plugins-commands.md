@@ -62,6 +62,35 @@ load.command(
   world's tick the line waits until the end of that step, and its result only tells whether the
   command exists and parses. A world the context does not own answers `WRONG_OWNER`.
 
+## Only from the console
+
+RCON clients, scheduled tasks and other plugins run commands as the console too. A command that
+should only do its work for somebody at the server console asks `inv.attended()` (commands 1.17):
+
+```rust
+load.command(Command::literal("approve").executes(|_, _, inv| {
+    if inv.attended() != Some(true) {
+        return Err(Error::msg("type this at the server console"));
+    }
+    // ...
+    Ok(1)
+}))?;
+```
+
+- `Some(true)`: somebody typed the line at the console, or it is what `execute ... run` runs of such a
+  line, also as an entity.
+- `Some(false)`: everything else, so players, command blocks, RCON, the control socket, scheduled
+  tasks, plugins of every kind and [programs](#commands-for-programs). Every line of a function is not
+  typed either, also when a typed line called the function.
+- `None`: the server is older and does not tell. A WebAssembly plugin gets `None` until its layer
+  passes the answer on; it needs no permission for it.
+- `ServerCommandEvent::attended` tells the same in `event::ServerCommand` (events 1.95). Once a handler
+  sets a line, even the same one, it is not typed for the later handlers and for the command.
+- The server itself asks the same question for the settings that only the console changes.
+- It holds against operators and against plugins that use the server's functions. A native plugin runs
+  in the server's process and can get around this check, as any other. What writes to the standard
+  input of the server, such as a hosting panel, counts as typing.
+
 ## Answer later
 
 `inv.reply` works while the handler runs. A command that goes on in a task takes `inv.later()` with

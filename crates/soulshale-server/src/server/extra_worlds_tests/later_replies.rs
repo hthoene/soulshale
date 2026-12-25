@@ -79,6 +79,7 @@ fn run(server: &mut Server, answer: u64, line: &str) {
         world: abi::WorldHandle::NONE,
         pos: zero,
         answer,
+        typed: abi::commands::typed::UNKNOWN,
     };
     let ran = world.run(from.world, &from, line).unwrap();
     assert_eq!(ran.successes, 1, "{line}");

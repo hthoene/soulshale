@@ -16,8 +16,8 @@
 //! - `PLAYER_SPAWN_LOCATION`: `entity` the player, `key` its name, `flags` new player, `to`
 //!   the location (in and out).
 //! - `SERVER_COMMAND`: `cause` the sender, `key` the RCON client's address (empty for the
-//!   console), `value` the id of its answer, `text` the command (a changed one goes back as
-//!   the text).
+//!   console), `value` the id of its answer, `flags` 1 when it was typed at the server console,
+//!   `text` the command (a changed one goes back as the text and is not typed).
 //! - `BLOCK_COMMAND`: `text` the command (a changed one goes back as the text), `to` the
 //!   command block's block or the minecart's place, `entity` the minecart (0 for a block).
 //! - `UNKNOWN_COMMAND`: `entity` the player (0 for the console), `key` the command, `text` the
@@ -29,6 +29,7 @@ use soulshale_abi::events::{self as ev, event};
 use soulshale_abi::{Str, Uuid, Vec3};
 
 use super::convert::{Conv, from_location};
+use crate::commands::typed_code;
 use crate::events::bus::{Handlers, record};
 use crate::events::{GameEvent, TextSlot};
 
@@ -237,11 +238,14 @@ pub(crate) fn fire(
                     command: Str::new(e.text),
                     command_out: text.out(),
                     address: Str::new(e.key),
-                    answer: e.value.cast_unsigned()
+                    answer: e.value.cast_unsigned(),
+                    typed: typed_code(e.flags & 1 != 0)
                 },
                 later | r,
                 _ | {
-                    conv.set_text(&mut r.command, text);
+                    if conv.set_text(&mut r.command, text) {
+                        r.typed = typed_code(false);
+                    }
                 }
             );
         }

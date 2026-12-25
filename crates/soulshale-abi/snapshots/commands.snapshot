@@ -1,4 +1,4 @@
-abi 1.16
+abi 1.17
 type CommandFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,invocation:*constCommandInvocation,result:*muti32,)->Status
 type SuggestFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constSuggestRequest,sink:*constListSink<Str>,)->Status
 type ProgramPermissionFn = unsafeextern"C"fn(user:*mutc_void,node:Str)->u32
@@ -57,6 +57,9 @@ const sender::PLAYER: u32 = 1
 const sender::COMMAND_BLOCK: u32 = 2
 const sender::ENTITY: u32 = 3
 const sender::PROGRAM: u32 = 4
+const typed::UNKNOWN: u32 = 0
+const typed::YES: u32 = 1
+const typed::NO: u32 = 2
 const permission::DENY: u32 = 0
 const permission::ALLOW: u32 = 1
 const permission::UNDEFINED: u32 = 2
@@ -97,13 +100,14 @@ struct CommandSpec size=72 align=8
   user: *mutc_void @40
   flags: u32 @48
   registries: Items<Str> @56
-struct Sender size=64 align=8
+struct Sender size=72 align=8
   size: u32 @0
   kind: u32 @4
   entity: Uuid @8
   world: WorldHandle @24
   pos: Vec3 @32
   answer: u64 @56
+  typed: u32 @64
 struct CommandArg size=120 align=8
   size: u32 @0
   name: Str @8

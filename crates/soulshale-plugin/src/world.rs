@@ -470,6 +470,7 @@ impl<'c> WorldMut<'c> {
             world: self.world,
             pos,
             answer,
+            typed: abi::commands::typed::UNKNOWN,
         };
         raw::commands::run(self.ctx, self.world, &sender, line)
     }

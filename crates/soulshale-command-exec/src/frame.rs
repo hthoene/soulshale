@@ -213,12 +213,14 @@ pub trait CommandFrame: Send + Sync + 'static {
 
     /// Bukkit's `ServerCommandEvent`/`RemoteServerCommandEvent` (`sender`:
     /// `soulshale_abi::events::command_sender`; `from`: the RCON client's address and the id
-    /// of its answer): the line that runs and whether a sandboxed plugin put it there, `None`
-    /// when cancelled.
+    /// of its answer; `typed`: whether the line was typed at the server console): the line that
+    /// runs, borrowed unless a handler set one, and whether a sandboxed plugin put it there,
+    /// `None` when cancelled.
     fn server_command<'a>(
         &self,
         sender: u32,
         from: (&str, u64),
+        typed: bool,
         command: &'a str,
     ) -> Option<(Cow<'a, str>, bool)>;
 
