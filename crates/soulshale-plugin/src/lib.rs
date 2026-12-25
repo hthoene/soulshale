@@ -136,7 +136,7 @@ pub use new_world::NewWorld;
 pub use npc::{FakePlayer, Npc};
 pub use offline::{OfflinePlayer, PlayTimes};
 pub use owner_local::OwnerLocal;
-pub use player::{ClientDetails, ModDetails, Player, PlayerMut, ServerLink};
+pub use player::{ClientDetails, ModDetails, Player, PlayerMut, RespawnPoint, ServerLink};
 pub use props::{Action, BlockAction, PropValue};
 pub use recipe::{Ingredient, Recipe};
 pub use soulshale_abi as abi;

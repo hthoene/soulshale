@@ -4,9 +4,9 @@ use soulshale_abi::advancements::ToastSpec;
 use soulshale_abi::client::server_link;
 use soulshale_abi::players::{
     ChatSpec, ClientInfo, ClientMod, ParticleSpec, PlayerInfo, PlayerPosition, PlayerState,
-    ResourcePackSpec, SoundSpec, TitleSpec,
+    ResourcePackSpec, RespawnPoint as RawRespawnPoint, SoundSpec, TitleSpec,
 };
-use soulshale_abi::{self as abi, Location, Uuid, Vec3};
+use soulshale_abi::{self as abi, BlockPos, Location, Uuid, Vec3};
 
 use crate::ctx::Ctx;
 use crate::entity::EntityMut;
@@ -46,6 +46,21 @@ pub struct ClientDetails {
     pub virtual_host: String,
     /// `virtual_host` with the host exactly as the client sent it; empty when unknown.
     pub handshake_host: String,
+}
+
+/// Where a player respawns ([`PlayerMut::respawn_point`]), as its data keeps it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RespawnPoint {
+    /// The dimension key of its world ([`World::dimension`](crate::World::dimension)).
+    pub dimension: String,
+    /// Its block: the bed, the respawn anchor or where the player stands.
+    pub pos: BlockPos,
+    /// The yaw there.
+    pub yaw: f32,
+    /// The pitch there.
+    pub pitch: f32,
+    /// The player respawns there also without a bed or respawn anchor.
+    pub forced: bool,
 }
 
 impl ClientDetails {
@@ -602,6 +617,58 @@ impl<'c> PlayerMut<'c> {
     /// Sets a statistic, named as in [`statistic`](Self::statistic).
     pub fn set_statistic(&self, name: &str, value: i32) -> Result<()> {
         raw::players::set_statistic(self.ctx, self.uuid, name, value)
+    }
+
+    /// Its respawn point, also one in a world that is not loaded; `None` without one. Loads no
+    /// chunk. Since `soulshale.players` 1.34, as the calls that set and clear it.
+    pub fn respawn_point(&self) -> Result<Option<RespawnPoint>> {
+        let mut found = None;
+        raw::players::respawn_point(self.ctx, self.uuid, &mut |at| {
+            found = Some(RespawnPoint {
+                dimension: string(at.dimension),
+                pos: at.pos,
+                yaw: at.yaw,
+                pitch: at.pitch,
+                forced: at.forced != 0,
+            });
+        })?;
+        Ok(found)
+    }
+
+    /// Sets its respawn point, in any loaded world and without loading a chunk. Plugins are asked
+    /// first ([`event::PlayerSpawnChange`](crate::event::PlayerSpawnChange)): when one refuses
+    /// it, this is an error and the old point stays.
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::{PlayerMut, RespawnPoint, World, prelude::*};
+    /// # fn f(player: &PlayerMut<'_>, arena: World, pos: BlockPos) -> Result<()> {
+    /// let before = player.respawn_point()?;
+    /// player.set_respawn_point(&RespawnPoint {
+    ///     dimension: arena.dimension()?,
+    ///     pos,
+    ///     yaw: 90.0,
+    ///     pitch: 0.0,
+    ///     forced: true,
+    /// })?;
+    /// # Ok(()) }
+    /// ```
+    pub fn set_respawn_point(&self, point: &RespawnPoint) -> Result<()> {
+        let point = RawRespawnPoint {
+            size: abi::size_of::<RawRespawnPoint>(),
+            dimension: abi::Str::new(&point.dimension),
+            pos: point.pos,
+            yaw: point.yaw,
+            pitch: point.pitch,
+            forced: point.forced.into(),
+        };
+        // SAFETY: the dimension in the record is borrowed for the call.
+        unsafe { raw::players::set_respawn_point(self.ctx, self.uuid, &point) }
+    }
+
+    /// Clears its respawn point, also one in a world that is gone; asks the plugins as
+    /// [`set_respawn_point`](Self::set_respawn_point) does.
+    pub fn clear_respawn_point(&self) -> Result<()> {
+        raw::players::clear_respawn_point(self.ctx, self.uuid)
     }
 
     /// Every statistic and obtained advancement criterion in one call, as a JSON object:

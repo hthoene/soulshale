@@ -61,7 +61,7 @@ decl! {
         }
         /// Since 1.81. What sets a player's respawn point ([`PlayerBlockEvent::spawn_cause`]).
         pub mod spawn_change_cause: u32 {
-            /// None of the others.
+            /// None of the others: a plugin (`players.set_respawn_point`, `clear_respawn_point`).
             OTHER = 0,
             /// The player uses a bed.
             BED = 1,

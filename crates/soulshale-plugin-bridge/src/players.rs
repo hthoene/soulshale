@@ -7,8 +7,9 @@ use std::sync::Arc;
 
 use soulshale_abi::players::{
     BlockChange, ChatSpec, ClientInfo, ClientMod, EquipmentItem, KnownPlayer, ParticleSpec,
-    PlayTimes, PlayerInfo, PlayerPosition, PlayerState, ResourcePackSpec, SignSpec, SoundSpec,
-    TitleSpec, client_edition, client_flag, input_key, player_flag, position_flag, sound_source,
+    PlayTimes, PlayerInfo, PlayerPosition, PlayerState, ResourcePackSpec, RespawnPoint, SignSpec,
+    SoundSpec, TitleSpec, client_edition, client_flag, input_key, player_flag, position_flag,
+    sound_source,
 };
 use soulshale_abi::{
     Aabb, BlockPos as AbiPos, ItemStack as Handle, Location, Str, Uuid as AbiUuid, Vec3 as AbiVec3,
@@ -1221,6 +1222,14 @@ macro_rules! players_read {
                 statistic(self, player.to_u128(), name)
             }
 
+            fn respawn_point(
+                &self,
+                player: AbiUuid,
+                out: &mut dyn FnMut(&RespawnPoint),
+            ) -> Result<()> {
+                super::spawn_change::respawn_point(self, player.to_u128(), out)
+            }
+
             fn records(&self, player: AbiUuid) -> Result<String> {
                 records(self, player.to_u128())
             }
@@ -1299,6 +1308,14 @@ impl PlayersWrite for PluginWorld<'_> {
 
     fn clear_entity_hidden(&mut self, player: AbiUuid, entity: AbiUuid) -> Result<()> {
         set_entity_hidden(self, player.to_u128(), entity.to_u128(), None)
+    }
+
+    fn set_respawn_point(&mut self, player: AbiUuid, point: &RespawnPoint) -> Result<()> {
+        super::spawn_change::set_respawn_point(self, player.to_u128(), point)
+    }
+
+    fn clear_respawn_point(&mut self, player: AbiUuid) -> Result<()> {
+        super::spawn_change::clear_respawn_point(self, player.to_u128())
     }
 
     fn load_data(&mut self, player: AbiUuid) -> Result<()> {

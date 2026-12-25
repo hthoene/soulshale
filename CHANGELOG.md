@@ -197,6 +197,10 @@ version shows its section.
   `PLAYER_ATTACK_ENTITY` first (in Java `PrePlayerAttackEntityEvent`), as any other attack does. The
   new action `PIERCING_ATTACK` refuses a jab as a whole, with its Lunge (`soulshale.events` 1.79). More
   in [Spears](docs/plugins-events.md#spears).
+- **Plugins can read, set and clear a player's respawn point** (`respawn_point`,
+  `set_respawn_point`, `clear_respawn_point`, plugin ABI `soulshale.players` 1.34): world, block,
+  direction and whether it works without a bed or respawn anchor. No chunk is loaded for it. Other
+  plugins are asked first and can refuse or move the point, as with a bed or `/spawnpoint`.
 - **Plugins hear about `/spawnpoint`.** They learn what sets a player's respawn point (a bed, a
   respawn anchor or the command) and can refuse it, move it, or change what the player is told, in
   Java with `PlayerSpawnChangeEvent` and `PlayerSetSpawnEvent` (`soulshale.events` 1.81). A bed the

@@ -382,6 +382,27 @@ impl Keep for abi::entities::SpawnSpec {
     }
 }
 
+impl Keep for abi::players::RespawnPoint {
+    /// The record and its dimension.
+    type Kept = ((abi::BlockPos, f32, f32, abi::Bool), String);
+
+    fn keep(&self, args: &CallArgs) -> Result<Self::Kept> {
+        let place = (self.pos, self.yaw, self.pitch, self.forced);
+        Ok((place, args.str(self.dimension)?))
+    }
+
+    fn lend(((pos, yaw, pitch, forced), dimension): &Self::Kept) -> Self {
+        abi::players::RespawnPoint {
+            size: u32::try_from(size_of::<Self>()).unwrap_or(u32::MAX),
+            dimension: abi::Str::new(dimension),
+            pos: *pos,
+            yaw: *yaw,
+            pitch: *pitch,
+            forced: *forced,
+        }
+    }
+}
+
 /// The owned copy of an NPC spawn: the record's values and its strings.
 #[derive(Debug)]
 pub struct KeptNpc {
