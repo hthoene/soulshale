@@ -116,8 +116,8 @@ pub(super) fn move_to(
     if !finite || !exec::in_spawnable_bounds(pos) {
         return Err(Error::invalid("the location is out of range"));
     }
-    let id = any_entity(&w.0.level().entities, entity).map_err(Error::code)?;
-    if w.0.level().entities.player(id).is_some() {
+    let id = any_entity(w.0.entities(), entity).map_err(Error::code)?;
+    if w.0.entities().player(id).is_some() {
         return Err(Error::invalid("players move with players.move_to"));
     }
     let parts = w.1.parts();

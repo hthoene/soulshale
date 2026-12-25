@@ -208,10 +208,7 @@ impl Level {
     pub fn despawn_for(&mut self, id: soulshale_world::entity::EntityId, cause: u32) {
         if self.entities.riding_is_empty()
             && self.entities.removal_hooks(id).is_none()
-            && self
-                .entities
-                .effects(id)
-                .is_none_or(crate::effect::ActiveEffects::is_empty)
+            && !self.entities.has_effects(id)
         {
             self.entities.despawn_in(None, id, cause);
         } else {

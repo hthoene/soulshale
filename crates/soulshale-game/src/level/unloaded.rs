@@ -35,6 +35,9 @@ const NEAR_LOADED: i32 = 11;
 /// Ticks between two looks at the chunks to hold near loaded ones.
 const HOLD_EVERY: u64 = 40;
 
+/// The chunk of a stored entity, the chunk's other records and the entity's data.
+type Unloaded = (ChunkPos, Vec<Arc<[u8]>>, Compound);
+
 impl Level {
     /// Notes the watched ones of `ids`, about to leave the level with `chunk`, whose stored
     /// entities hold them.
@@ -193,7 +196,7 @@ impl Level {
 
     /// The stored record of the entity `uuid` of [`Level::unloaded_in`]: its chunk, the chunk's
     /// other records and its data, with its vehicle and passengers.
-    fn unloaded_record(&self, uuid: u128) -> Option<(ChunkPos, Vec<Arc<[u8]>>, Compound)> {
+    fn unloaded_record(&self, uuid: u128) -> Option<Unloaded> {
         let chunk = self.unloaded_in(uuid)?;
         let mut rest = self.chunks.stored_entities(chunk).to_vec();
         let (i, nbt) = rest.iter().enumerate().find_map(|(i, record)| {
