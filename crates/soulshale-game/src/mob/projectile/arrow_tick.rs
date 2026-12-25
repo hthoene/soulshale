@@ -36,7 +36,7 @@ pub fn tick_arrow(
     };
     // `tickNonPassenger`: counted before the tick, whose events read the entity.
     d.tick_count += 1;
-    let mut a = d.clone();
+    let mut a = crate::state::cut::lent_copy(d);
     // `getOwner`: the owner by its UUID.
     if a.owner_uuid.is_none() {
         a.owner_uuid = a.owner.and_then(|o| ents.store.get(o)).map(|e| e.uuid());
@@ -606,7 +606,7 @@ pub(crate) fn forced_arrow_hit(
     target: EntityId,
     at: Vec3,
 ) -> bool {
-    let Some(mut a) = ents.arrow(id).cloned() else {
+    let Some(mut a) = ents.arrow(id).map(crate::state::cut::lent_copy) else {
         return false;
     };
     let Some(e) = ents.store.get(id) else {

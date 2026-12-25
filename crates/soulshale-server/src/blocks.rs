@@ -954,7 +954,7 @@ fn lent_copy(entities: &Entities, id: EntityId) -> Option<item_entity::ItemData>
     if listens(entities) == (false, false) {
         return None;
     }
-    entities.item(id).cloned()
+    entities.item(id).map(item_entity::lent_copy)
 }
 
 /// Whether a plugin listens to the `EntityInsideBlockEvent` and to the damage of entities.

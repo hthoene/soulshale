@@ -1119,7 +1119,7 @@ impl StoreInner {
         for (slot, seq, result) in written {
             if file.writes.get(&slot).is_none_or(|w| w.seq != seq) {
                 // A newer put of the key arrived meanwhile; it is written next.
-                file.dirty |= result.is_ok();
+                file.dirty |= result.is_ok() && file.region.is_some();
                 continue;
             }
             if let Err(e) = &result {
@@ -1144,7 +1144,8 @@ impl StoreInner {
             };
             self.backlog.fetch_sub(write.len(), Ordering::Relaxed);
             if result.is_ok() {
-                file.dirty = true;
+                // Deleting from a file that does not exist creates none: nothing to sync.
+                file.dirty |= file.region.is_some();
                 self.counters
                     .records_written
                     .fetch_add(1, Ordering::Relaxed);
