@@ -52,7 +52,9 @@ pub(crate) use tick::{Leave, Leaving};
 mod joining;
 pub(crate) use joining::send_player_list;
 mod joint;
+mod record;
 mod tick;
+pub(crate) use record::restore_saved;
 pub(crate) use tick::PlayerWalk;
 
 /// Packets handled per player and tick; the rest waits for the next tick (SEC-16).

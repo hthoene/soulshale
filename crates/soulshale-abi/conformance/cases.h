@@ -4374,6 +4374,26 @@ static SoulStatus conf_call_Ai_prepared_goals(ConfCall *c, const void *table) {
     return conf_done(c, t->prepared_goals(c->plugin, a1, out));
 }
 
+static SoulStatus conf_call_Ai_take_vanilla_goal(ConfCall *c, const void *table) {
+    const SoulAi *t = (const SoulAi *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    uint32_t a2;
+    a2 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    return conf_done(c, t->take_vanilla_goal(conf_ctx(c), a1, a2));
+}
+
+static SoulStatus conf_call_Ai_add_vanilla_goal(ConfCall *c, const void *table) {
+    const SoulAi *t = (const SoulAi *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    uint32_t a2;
+    a2 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    int32_t a3;
+    a3 = (int32_t)conf_int(c, sizeof(int32_t));
+    return conf_done(c, t->add_vanilla_goal(conf_ctx(c), a1, a2, a3));
+}
+
 static SoulStatus conf_call_Worlds_list(ConfCall *c, const void *table) {
     const SoulWorlds *t = (const SoulWorlds *)table;
     SoulListSink_WorldHandle sink = {(uint32_t)sizeof sink, c, conf_push_WorldHandle};
@@ -9258,6 +9278,8 @@ static const ConfFunction conf_functions[] = {
     {9, "look_at", offsetof(SoulAi, look_at), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Ai_look_at},
     {9, "remove_vanilla_goal", offsetof(SoulAi, remove_vanilla_goal), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Ai_remove_vanilla_goal},
     {9, "prepared_goals", offsetof(SoulAi, prepared_goals), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Ai_prepared_goals},
+    {9, "take_vanilla_goal", offsetof(SoulAi, take_vanilla_goal), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Ai_take_vanilla_goal},
+    {9, "add_vanilla_goal", offsetof(SoulAi, add_vanilla_goal), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Ai_add_vanilla_goal},
     {10, "list", offsetof(SoulWorlds, list), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Worlds_list},
     {10, "info", offsetof(SoulWorlds, info), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_WORLD_IN | CONF_F_LIST_OUT, conf_call_Worlds_info},
     {10, "find", offsetof(SoulWorlds, find), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Worlds_find},

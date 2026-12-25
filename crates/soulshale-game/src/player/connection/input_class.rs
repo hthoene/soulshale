@@ -31,8 +31,10 @@ pub const ATTACK: InputClass = 1 << 8;
 pub const ACT: InputClass = 1 << 9;
 /// No packet: for events the handling can fire without one, or whose packets are not known.
 pub const ALWAYS: InputClass = 1 << 10;
+/// The steps of a steered vehicle; they are [`MOVE`]s too.
+pub const VEHICLE: InputClass = 1 << 11;
 /// Any packet, or none.
-pub const ANY: InputClass = (1 << 11) - 1;
+pub const ANY: InputClass = (1 << 12) - 1;
 
 /// The classes of `packet`; 0 for one whose handling fires no event. A packet that is not
 /// known to belong elsewhere is an [`ACT`].
@@ -43,9 +45,9 @@ pub fn class_of(packet: &ServerboundPlay) -> InputClass {
         | ServerboundPlay::MovePlayerRot(_)
         | ServerboundPlay::MovePlayerStatusOnly(_)
         | ServerboundPlay::AcceptTeleportation(_)
-        | ServerboundPlay::MoveVehicle(_)
         | ServerboundPlay::PaddleBoat(_)
         | ServerboundPlay::ClientTickEnd(_) => MOVE,
+        ServerboundPlay::MoveVehicle(_) => MOVE | VEHICLE,
         ServerboundPlay::PlayerInput(_) => KEYS,
         ServerboundPlay::PlayerCommand(p) => match p.action {
             PlayerAction::StartSprinting | PlayerAction::StopSprinting => SPRINT,

@@ -103,6 +103,14 @@ impl Server {
         );
     }
 
+    fn step_until_unloaded(&mut self, id: WorldId) {
+        let deadline = Instant::now() + WAIT;
+        while self.global.world.dimensions.is_loaded(id) {
+            assert!(Instant::now() < deadline, "world {id:?} unloads");
+            self.step_once();
+        }
+    }
+
     fn sync_loads_to_report(&self, id: WorldId) -> (u64, u64) {
         match &self.worlds {
             Worlds::Sequential(worlds) => worlds[id.index()]
@@ -344,8 +352,7 @@ fn extra_worlds_load_move_players_and_unload() {
     services
         .unload(&Caller::server(), handle(&services, lobby), true)
         .unwrap();
-    server.step_once();
-    assert!(!dims.is_loaded(lobby));
+    server.step_until_unloaded(lobby);
     assert_eq!(dims.world("minecraft:lobby"), None);
     drop(lock_world(&lobby_dir).expect("an unloaded world's folder is free"));
     assert_eq!(
@@ -726,6 +733,9 @@ mod world_uids;
 
 #[path = "extra_worlds_tests/many_worlds.rs"]
 mod many_worlds;
+
+#[path = "extra_worlds_tests/resting_worlds.rs"]
+mod resting_worlds;
 
 #[path = "extra_worlds_tests/kills.rs"]
 mod kills;
@@ -1176,6 +1186,9 @@ mod remote_menus;
 #[path = "extra_worlds_tests/shoot_bow.rs"]
 mod shoot_bow;
 
+#[path = "extra_worlds_tests/riders.rs"]
+mod riders;
+
 #[path = "extra_worlds_tests/crashes.rs"]
 mod crashes;
 
@@ -1241,6 +1254,9 @@ mod player_commands;
 
 #[path = "extra_worlds_tests/command_writes.rs"]
 mod command_writes;
+
+#[path = "extra_worlds_tests/command_ports.rs"]
+mod command_ports;
 
 #[path = "extra_worlds_tests/joint_input.rs"]
 mod joint_input;

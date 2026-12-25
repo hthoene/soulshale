@@ -300,7 +300,13 @@ impl BossBarsRead for PluginWorld<'_> {
     fn entity_bar(&self, entity: AbiUuid, out: &mut dyn FnMut(&EntityBarInfo)) -> Result<()> {
         let (id, seed) = boss(self, entity)?;
         let made;
-        let bar = match (self.0.ports()?.mobs().boss_bar(id, entity.to_u128()), seed) {
+        let fight = self.0.level().dragon_fight.get();
+        let dragon = fight.filter(|f| f.dragon_uuid == Some(entity.to_u128()));
+        let ticked = match dragon {
+            Some(fight) => Some(fight.bar()),
+            None => self.0.ports()?.mobs().boss_bar(id),
+        };
+        let bar = match (ticked, seed) {
             (Some(bar), _) => bar,
             (None, Some(seed)) => {
                 let mut cx = soulshale_game::mob::MobContext::default();

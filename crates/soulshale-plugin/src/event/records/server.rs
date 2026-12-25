@@ -644,3 +644,50 @@ impl<'a> WhitelistToggleEvent<'a> {
         self.raw.on != 0
     }
 }
+
+///  `WHITELIST_CHANGE`. Since 1.78.
+///
+/// The record of [`WhitelistChange`](super::super::WhitelistChange).
+#[derive(Debug)]
+pub struct WhitelistChangeEvent<'a> {
+    raw: &'a mut abi::events::WhitelistChangeEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for WhitelistChangeEvent<'a> {
+    type Raw = abi::events::WhitelistChangeEvent;
+
+    fn wrap(raw: &'a mut abi::events::WhitelistChangeEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> WhitelistChangeEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::WhitelistChangeEvent {
+        self.raw
+    }
+
+    ///  The player.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  Its name, empty when unknown.
+    pub fn name(&self) -> &'a str {
+        self.lent.str(self.raw.name)
+    }
+
+    ///  Whether it is added (else removed).
+    pub fn add(&self) -> bool {
+        self.raw.add != 0
+    }
+}

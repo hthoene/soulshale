@@ -322,6 +322,9 @@ event_kinds! {
     /// Since 1.5. A boat or minecart is about to push or pick up an entity; cancellable:
     /// neither happens.
     VehicleEntityCollision = 0x409,
+    /// Since 1.78. A player's client is about to move or turn the vehicle it steers;
+    /// cancellable: the vehicle stays where it is.
+    VehicleSteer = 0x40A,
     /// A player is about to break a block; cancellable.
     BlockBreak = 0x501,
     /// A player is about to place a block; cancellable.
@@ -588,6 +591,9 @@ event_kinds! {
     RaidStop = 0x804,
     /// Since 1.74. A command or a plugin is about to switch the whitelist (`value`: on).
     WhitelistToggle = 0xA0F,
+    /// Since 1.78. A command or a plugin is about to put a player (`entity`, its name in `text`)
+    /// on the whitelist (`value` 1) or to take it off; cancellable.
+    WhitelistChange = 0xA10,
     /// Since 1.30. A player edits or signs a book; cancellable.
     PlayerEditBook = 0x139,
     /// Since 1.30. A player harvests a block without breaking it (sweet berries, glow

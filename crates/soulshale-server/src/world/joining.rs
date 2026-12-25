@@ -73,20 +73,27 @@ impl ServerWorld {
         &mut self,
         global: &Global,
         player: u128,
-        stack: soulshale_game::item::ItemStack,
+        stack: &soulshale_game::item::ItemStack,
         receipt: u128,
     ) -> std::io::Result<bool> {
         self.check_save_owner(global)?;
-        match self
-            .players
-            .restore_saved(&mut self.level, global, player, stack.clone(), receipt)
-        {
+        let restore = |world: &mut Self| {
+            let home = (&world.players.store, world.dimension.as_str());
+            crate::players::restore_saved(
+                home,
+                &mut world.level,
+                global,
+                player,
+                stack.clone(),
+                receipt,
+            )
+        };
+        match restore(self) {
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 // Commit the pre-deposit state first. No staged write ever contains
                 // the proposed deposit or its receipt.
                 self.commit_local(global)?;
-                self.players
-                    .restore_saved(&mut self.level, global, player, stack, receipt)
+                restore(self)
             }
             result => result,
         }

@@ -53,7 +53,9 @@ pub fn reduced(ticks: i32) -> i32 {
     (ticks + 1) / 2
 }
 
-pub use crate::state::mob::goals::{Goal, GoalSelector, MeleeKind, Slot, TargetState, TemptItems};
+pub use crate::state::mob::goals::{
+    Goal, GoalSelector, MeleeKind, Presence, Slot, TargetState, TemptItems, number,
+};
 
 impl TargetState {
     /// The state of a new target goal.
@@ -298,6 +300,7 @@ impl Default for GoalSelector {
             slots: Vec::new(),
             locked: [NO_SLOT; 4],
             disabled: 0,
+            next: 0,
         }
     }
 }
@@ -314,9 +317,24 @@ impl GoalSelector {
 
     /// `addGoal`.
     pub fn add(&mut self, priority: u8, goal: Goal) {
+        let number = self.next;
+        self.next = (number + 1) % number::RESERVED;
+        self.add_as(number, priority, goal);
+    }
+
+    /// [`GoalSelector::add`] of a goal the mob takes out and adds again itself ([`number`]).
+    pub fn add_as(&mut self, number: u16, priority: u8, goal: Goal) {
+        // The plugin goals after the Vanilla ones move up one place.
+        for l in &mut self.locked {
+            if *l != NO_SLOT && usize::from(*l) >= self.slots.len() {
+                *l += 1;
+            }
+        }
         self.slots.push(Slot {
-            priority,
+            priority: i32::from(priority),
+            number,
             running: false,
+            presence: Presence::Here,
             goal,
         });
     }
@@ -358,19 +376,28 @@ fn selector_of(m: &MobData, which: Which) -> &GoalSelector {
     }
 }
 
-/// Runs `f` on the goal of slot `i` (copied out and written back).
+/// Runs `f` on the goal of slot `i` (copied out and written back, also when a plugin moved the
+/// goal to another slot meanwhile).
 fn with_goal<R>(
     t: &mut Tick<'_, '_>,
     which: Which,
     i: usize,
     f: impl FnOnce(&mut Tick<'_, '_>, &mut Goal) -> R,
 ) -> Option<R> {
-    let mut goal = selector_ref(t, which).slots.get(i)?.goal;
+    let Slot {
+        mut goal, number, ..
+    } = *selector_ref(t, which).slots.get(i)?;
     let r = f(t, &mut goal);
-    if t.exists()
-        && let Some(slot) = selector(t, which).slots.get_mut(i)
-    {
-        slot.goal = goal;
+    if t.exists() {
+        let slots = &mut selector(t, which).slots;
+        let at = if slots.get(i).is_some_and(|s| s.number == number) {
+            Some(i)
+        } else {
+            slots.iter().position(|s| s.number == number)
+        };
+        if let Some(slot) = at.and_then(|i| slots.get_mut(i)) {
+            slot.goal = goal;
+        }
     }
     Some(r)
 }
@@ -385,6 +412,9 @@ fn stop_slot(t: &mut Tick<'_, '_>, which: Which, i: usize) {
     }
     if let Some(s) = selector(t, which).slots.get_mut(i) {
         s.running = false;
+        if s.presence == Presence::Again {
+            s.presence = Presence::Here;
+        }
     }
     with_goal(t, which, i, stop);
 }
@@ -408,6 +438,8 @@ fn start_slot(t: &mut Tick<'_, '_>, which: Which, i: usize) {
 #[derive(Clone, Copy, Debug)]
 struct Unit {
     running: bool,
+    /// Whether it is in the selector ([`Slot::presence`]).
+    presence: Presence,
     flags: u8,
     priority: i32,
     interruptable: bool,
@@ -430,8 +462,9 @@ fn unit_in(t: &Tick<'_, '_>, s: &GoalSelector, which: Which, n: usize, i: usize)
     let slot = s.slots.get(i)?;
     Some(Unit {
         running: slot.running,
+        presence: slot.presence,
         flags: slot.goal.flags(),
-        priority: i32::from(slot.priority),
+        priority: slot.priority,
         interruptable: slot.goal.interruptable(),
         every_tick: slot.goal.every_tick(),
     })
@@ -484,7 +517,6 @@ fn tick_unit(t: &mut Tick<'_, '_>, which: Which, n: usize, i: usize) {
 
 /// `GoalSelector.tick`.
 pub fn tick_selector(t: &mut Tick<'_, '_>, which: Which) {
-    removal::clear_vanilla(t, which);
     let n = selector_ref(t, which).slots.len();
     let total = n + plugin::count(t, which);
     for i in 0..total {
@@ -495,7 +527,9 @@ pub fn tick_selector(t: &mut Tick<'_, '_>, which: Which) {
             continue;
         };
         if u.running {
-            let stop_it = u.flags & disabled != 0 || !unit_can_continue(t, which, n, i);
+            let stop_it = u.presence != Presence::Here
+                || u.flags & disabled != 0
+                || !unit_can_continue(t, which, n, i);
             if stop_it {
                 stop_unit(t, which, n, i);
             }
@@ -517,7 +551,7 @@ pub fn tick_selector(t: &mut Tick<'_, '_>, which: Which) {
         let Some(u) = u else {
             continue;
         };
-        if u.running || u.flags & disabled != 0 {
+        if u.running || u.presence == Presence::Gone || u.flags & disabled != 0 {
             continue;
         }
         let replaceable = {
@@ -569,7 +603,7 @@ pub fn tick_running(t: &mut Tick<'_, '_>, which: Which, force: bool) {
         let Some(u) = unit_in(t, selector_of(m, which), which, n, i) else {
             return;
         };
-        if u.running && (force || u.every_tick) {
+        if u.running && u.presence == Presence::Here && (force || u.every_tick) {
             tick_unit(t, which, n, i);
         }
     }

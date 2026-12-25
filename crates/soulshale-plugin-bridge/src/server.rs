@@ -49,8 +49,12 @@ fn access_set(
     let changed = match (list, add) {
         (access_list::OPERATOR, true) => access.op(player, name),
         (access_list::OPERATOR, false) => access.deop(player),
-        (access_list::WHITELIST, true) => access.whitelist_add(player, name),
-        (access_list::WHITELIST, false) => access.whitelist_remove(player),
+        (access_list::WHITELIST, true) if quiet => access.whitelist_add(player, name),
+        (access_list::WHITELIST, false) if quiet => access.whitelist_remove(player),
+        (access_list::WHITELIST, add) => {
+            let place = (soulshale_server_state::WorldId(0), None);
+            exec::change_whitelist(&global.parts(), &**global, place, (player, name), add)
+        }
         (access_list::BAN, true) => {
             access.ban(UserBan {
                 uuid: Uuid(player),

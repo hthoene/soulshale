@@ -205,6 +205,11 @@ impl WorldClock {
         self.tick.store(self.tick.load(Relaxed) & !1, Relaxed);
     }
 
+    /// Tick number `tick` of a world with nothing in it is over: it took no time worth counting.
+    pub fn rested(&self, tick: u64) {
+        self.tick.store(tick * 2, Relaxed);
+    }
+
     /// How long a tick of the world lately takes.
     pub fn whole(&self) -> u64 {
         self.whole.get()

@@ -56,6 +56,8 @@ decl! {
             FLYING = 7,
             /// Too many messages or commands.
             SPAM = 8,
+            /// Since 1.78. Floating for too long in a vehicle (before: `FLYING`).
+            FLYING_VEHICLE = 9,
         }
         /// What a player does with an item frame ([`ItemFrameChangeEvent::action`]). Since 1.30.
         pub mod item_frame_action: u32 {
@@ -378,6 +380,29 @@ decl! {
             pub world: WorldHandle,
             /// The moves.
             pub moves: Items<PlayerMove>,
+        }
+        /// Since 1.78. One player of [`PlayersCarriedEvent`].
+        pub struct CarriedMove {
+            /// The player.
+            pub player: Uuid,
+            /// What it rides now ([`Uuid::NIL`] if it got off in this tick).
+            pub vehicle: Uuid,
+            /// The lowest vehicle below it, the one that moves by itself: `vehicle`, unless that
+            /// rides something too ([`Uuid::NIL`] as above).
+            pub root: Uuid,
+            /// Position after the tick's packets (the `to` of [`PlayerMove`]).
+            pub from: Vec3,
+            /// Position after the entities ticked.
+            pub to: Vec3,
+        }
+        /// Since 1.78. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
+        pub struct PlayersCarriedEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The riders.
+            pub moves: Items<CarriedMove>,
         }
         /// `PLAYER_MOVE`.
         pub struct PlayerMoveEvent {

@@ -18,12 +18,21 @@ version shows its section.
 - **Chests, signs and other such blocks always work, also when a world generator or an editor wrote
   only the block.** Before, such a chest could not be opened and such a sign held no text. In chunks
   saved that way they work as soon as the chunk loads. Vanilla does the same on the first click.
+- **Many worlds no longer freeze the server.** When a plugin creates hundreds of worlds in a row,
+  only a few are prepared at a time. Worlds without players, loaded chunks and waiting work cost
+  almost no computing time.
+- **Unloading a world with a save no longer saves all other worlds too.** When a plugin asks for it
+  with `unload(true)`, the world is written while the server ticks on and is gone some ticks later.
 - When you change the generator of an extra world, `/soulshale config` and
   `/soulshale reload config` say that it applies when the world is loaded the next time. Before,
   they asked for a restart or answered "Nothing changed".
 
 ### Plugins
 
+- **Plugins see players who ride, and can stop them.** Region plugins can refuse each step of a horse,
+  boat, camel, pig, strider or happy ghast a player steers (`VEHICLE_STEER`): it stays where it is and
+  its rider with it. All players their vehicles carried in a tick, minecarts included, come in one list
+  (`PLAYERS_CARRIED`; `soulshale.events` 1.78). More in [Riders](docs/plugins-events.md#riders).
 - **Plugins see and change the push of an explosion and of a mace's smash.** Each entity that is
   pushed asks `KNOCKBACK` first, with what exploded and who caused it: cancel it, or change the push.
 - **Plugins learn who lit an explosion.** Primed TNT, projectiles and sulfur cubes with TNT inside
@@ -35,6 +44,10 @@ version shows its section.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
   and breaking a cushion, each item a copper golem moves, honeycomb from a dispenser, and TNT hit by
   a burning arrow without a shooter. Turtles, frogs and sniffers that mate fire the breed event.
+- **Plugins can give a mob back a Vanilla goal they took away.** `add_vanilla_goal` (`soulshale.ai`
+  1.3) adds a removed goal back with a new priority, and `take_vanilla_goal` removes exactly one.
+- **Plugins learn who is put on the whitelist or taken off**, and may refuse it:
+  `WHITELIST_CHANGE` (`soulshale.events` 1.78). A kick for floating in a vehicle has its own cause.
 - **Hoppers cost less while a plugin watches item movements**, as most protection plugins do. A
   hopper with nothing to move rests although a plugin listens, and the event no longer turns the
   item into text and back. A move that finds no room is asked about once per transfer cooldown (8
@@ -623,6 +636,13 @@ The complete list follows.
   goals. Before, every call that gives an answer failed with `the context does not own the subject`,
   so `/shop` of the example `shop-menu` never opened its menu. When a call is still refused, the
   console names the plugin, the command and the reason.
+- Breaking a block as the player, the actions of the dragon fight and `restore_saved` work in a
+  plugin's command too. `restore_saved` answers `DENIED` there while the player's items are not saved
+  as they are now: keep the stack and make the call again after the save the server then does.
+- The Rust SDK has the calls of `soulshale.menu_storage` as `raw::menu_storage`, among them
+  `restore_saved`.
+- `restore_saved` gives a dead player nothing and answers that there is no room. Before, the player
+  lost the returned stack at the respawn.
 - An item on the cursor of a dead player drops when a plugin opens or closes a menu for that player.
   Before, it went into the inventory of the dead body and was lost.
 - Player NPCs take goals (`add_goal`), as the example `npc` does. Before, they were refused.

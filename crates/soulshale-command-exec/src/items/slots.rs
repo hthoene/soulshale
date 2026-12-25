@@ -251,7 +251,12 @@ pub fn slot_write(
         if armour_only && !any && !stack.is_empty() && !fits() {
             return None;
         }
-        return soulshale_game::equip::mob_set_item_slot(level, id, e, stack);
+        let equipped = soulshale_game::equip::mob_set_item_slot(level, id, e, stack);
+        let difficulty = level.values.difficulty();
+        if let Some(m) = level.entities.mob_mut(id) {
+            soulshale_game::mob::reassess_weapon_goal_due_now(m, difficulty);
+        }
+        return equipped;
     }
     written(
         entities

@@ -294,7 +294,7 @@ fn idle_remote_menu_allows_saved_return_after_joint_save() {
         session: 1,
     };
     let logs = |count| ItemStack::new(OAK_LOG.0, count);
-    let restore = |world: &mut ServerWorld| world.restore_saved(&global, viewer, logs(3), 42);
+    let restore = |world: &mut ServerWorld| world.restore_saved(&global, viewer, &logs(3), 42);
     let mut worlds = lent::LentWorlds::new(&mut server);
     worlds.lend();
     worlds.move_player_now(owner, &destination).unwrap();

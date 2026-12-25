@@ -1292,6 +1292,36 @@ pub fn whitelist_list(source: &CommandSource, global: &Parts<'_>) -> i32 {
     i32::try_from(names.len()).unwrap_or(i32::MAX)
 }
 
+/// Puts a player on the whitelist or takes it off, with Paper's `WhitelistStateUpdateEvent`
+/// before it (`WHITELIST_CHANGE`); whether the list changed. `level`: that of `world` when the
+/// caller has it at hand.
+pub fn change_whitelist(
+    global: &Parts<'_>,
+    frame: &dyn crate::CommandFrame,
+    (world, level): (crate::WorldId, Option<&Level>),
+    (player, name): (u128, &str),
+    add: bool,
+) -> bool {
+    use soulshale_game::hooks::{Event, EventKind};
+    if frame.wants_event(soulshale_abi::events::event::WHITELIST_CHANGE) {
+        let mut event = Event {
+            entity: player,
+            text: name.to_owned(),
+            value: i64::from(add),
+            ..Event::new(EventKind::WhitelistChange)
+        };
+        frame.fire_event(world, level, &mut event);
+        if event.cancelled {
+            return false;
+        }
+    }
+    if add {
+        global.roster.access.whitelist_add(player, name)
+    } else {
+        global.roster.access.whitelist_remove(player)
+    }
+}
+
 /// `whitelist add|remove`.
 pub fn whitelist_change(
     source: &CommandSource,
@@ -1301,13 +1331,14 @@ pub fn whitelist_change(
 ) -> Result<i32, CommandError> {
     let global = env.global;
     let mut count = 0;
+    let listed = global.roster.access.whitelisted();
     for p in profiles {
-        let changed = if add {
-            global.roster.access.whitelist_add(p.uuid, &p.name)
-        } else {
-            global.roster.access.whitelist_remove(p.uuid)
-        };
-        if changed {
+        if listed.contains(&p.uuid) != add {
+            // As on Paper, the command reports the change also when a plugin refused it.
+            let level = env.level_ref(source.world);
+            let place = (source.world, level.as_deref());
+            change_whitelist(global, env.frame, place, (p.uuid, &p.name), add);
+            drop(level);
             count += 1;
             let key = if add {
                 "commands.whitelist.add.success"
