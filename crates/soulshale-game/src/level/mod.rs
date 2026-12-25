@@ -18,6 +18,7 @@ pub(crate) mod cut;
 mod detached;
 pub(crate) mod difficulty;
 mod entity_storage;
+mod existing_blocks;
 mod listed;
 pub use detached::load_detached;
 pub(crate) use detached::{finalize_loaded, save_detached_mob};
@@ -63,6 +64,8 @@ pub type SharedRandomSequences = Arc<std::sync::Mutex<RandomSequences>>;
 mod block_entity_runtime_tests;
 #[cfg(test)]
 mod cut_tests;
+#[cfg(test)]
+mod existing_blocks_tests;
 #[cfg(test)]
 mod load_tests;
 #[cfg(test)]
