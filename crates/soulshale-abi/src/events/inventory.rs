@@ -371,6 +371,7 @@ decl! {
             /// Since 1.53 changeable; above the player's level nothing is enchanted.
             pub cost: i32,
             /// The enchantments as SNBT.
+            /// Later handlers read what earlier ones set.
             pub enchantments: Str,
             /// Since 1.53. The button (0 to 2).
             pub button: i32,
@@ -388,6 +389,7 @@ decl! {
             /// The brewing stand.
             pub pos: BlockPos,
             /// The results.
+            /// Later handlers read what earlier ones set.
             pub results: Items<ItemStack>,
             /// Replaces the results.
             pub results_out: *const ItemsOut,
@@ -553,6 +555,7 @@ decl! {
             /// The trade's index (the next one for a new trade).
             pub index: i32,
             /// The trade as Vanilla's offer SNBT ([`PlayerTradeEvent::trade`]).
+            /// Later handlers read what earlier ones set.
             pub trade: Str,
             /// Replaces the trade (offer SNBT).
             pub trade_out: *const TextOut,
@@ -594,6 +597,7 @@ decl! {
             /// The index selected.
             pub index: i32,
             /// The recipe or banner pattern selected.
+            /// Later handlers read what earlier ones set.
             pub key: Str,
             /// Replaces the selection with another recipe or pattern of the menu's list.
             pub key_out: *const TextOut,

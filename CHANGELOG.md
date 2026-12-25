@@ -69,6 +69,11 @@ version shows its section.
   fall back afterwards. Health now also reads as just set while the click is handled.
 - **Plugins that look at the world at the start or end of a tick or after `/reload` no longer freeze
   a server with the `vanilla` profile.**
+- **Plugins that change the same event no longer undo each other's changes.** A plugin now reads what
+  the plugins before it set: the drops of blocks, mobs and players, loot, chat, commands, sign lines,
+  kick, join, leave, login and death messages, and more. Before, it read the first value. When one
+  plugin took the drops and another one changed them, the items were there twice. This also works for
+  plugins built for older betas.
 - **Plugins see players who ride, and can stop them.** Region plugins can refuse each step of a horse,
   boat, camel, pig, strider or happy ghast a player steers (`VEHICLE_STEER`): it stays where it is and
   its rider with it. All players their vehicles carried in a tick, minecarts included, come in one list

@@ -591,6 +591,7 @@ impl<'a> GameRuleEvent<'a> {
     }
 
     ///  The new value as text.
+    ///  Later handlers read what earlier ones set.
     pub fn value(&self) -> &'a str {
         self.lent.str(self.raw.value)
     }
@@ -953,6 +954,7 @@ impl<'a> StructuresLocateEvent<'a> {
     }
 
     ///  The structures searched, e.g. `minecraft:stronghold`.
+    ///  Later handlers read what earlier ones set.
     pub fn structures(&self) -> &'a [abi::Key] {
         self.lent.items(self.raw.structures)
     }

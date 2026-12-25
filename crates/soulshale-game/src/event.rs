@@ -66,7 +66,8 @@ pub struct Death {
     pub keep_inventory: bool,
     /// What becomes of its level and experience.
     pub levels: LevelFate,
-    /// What drops, for the hooks to read; empty while none listens.
+    /// What drops, or would of an inventory the player keeps, for the hooks to read; empty while
+    /// none listens.
     pub drops: Vec<crate::item::ItemStack>,
     /// Out: the stacks that drop in place of the inventory's.
     pub drops_out: Option<Vec<crate::item::ItemStack>>,

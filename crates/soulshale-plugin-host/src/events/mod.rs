@@ -25,7 +25,7 @@ mod ping_names;
 #[cfg(test)]
 mod ping_names_tests;
 pub(crate) mod removal_watch;
-mod server_events;
+pub(crate) mod server_events;
 
 pub use bus::BatchTaker;
 use bus::record;
@@ -176,6 +176,10 @@ impl PluginHost {
                         world: conv.world(index),
                         message: abi::Str::new(message),
                         message_out: slot.out(),
+                    },
+                    later | r,
+                    _ | {
+                        conv.set_component(&mut r.message, &slot);
                     }
                 );
             },
@@ -270,7 +274,7 @@ impl PluginHost {
             kind,
             world,
             false,
-            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
                 record!(
                     h,
                     c,
@@ -280,6 +284,10 @@ impl PluginHost {
                         advancement,
                         message: abi::Str::new(message),
                         message_out: slot.out(),
+                    },
+                    later | r,
+                    _ | {
+                        conv.set_component(&mut r.message, &slot);
                     }
                 );
             },
@@ -354,7 +362,7 @@ impl PluginHost {
             kind,
             world,
             false,
-            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
                 record!(
                     h,
                     c,
@@ -367,6 +375,14 @@ impl PluginHost {
                         recipients: abi::Items::new(&recipient_ids),
                         receives: receives_raw,
                         renderer_out,
+                    },
+                    later | r,
+                    _ | {
+                        if kind == event::PLAYER_CHAT {
+                            conv.set_message(&mut r.text, &slot);
+                        } else {
+                            conv.set_text(&mut r.text, &slot);
+                        }
                     }
                 );
             },
@@ -665,12 +681,23 @@ pub enum NewText {
     Json(String),
 }
 
+impl NewText {
+    /// The text as the handler gave it (plain or JSON).
+    pub fn as_str(&self) -> &str {
+        match self {
+            NewText::Plain(s) | NewText::Json(s) => s,
+        }
+    }
+}
+
 /// The last text set through a [`TextSlot`], and whether it is a whole chat line
 /// ([`ev::chat_format::CHAT_LINE`]).
 #[derive(Default)]
 struct SlotText {
     text: Option<NewText>,
     line: bool,
+    /// Set since [`TextSlot::fresh`] was asked last.
+    fresh: Cell<bool>,
     /// Only shown (a message), no change of the simulation.
     display: bool,
 }
@@ -717,6 +744,12 @@ impl TextSlot {
         self.take_line().0
     }
 
+    /// The text and whether it is a whole chat line, when a handler set one since the last call.
+    pub(crate) fn fresh(&self) -> Option<(&NewText, bool)> {
+        let text = self.text.text.as_ref().filter(|_| self.text.fresh.take())?;
+        Some((text, self.text.line))
+    }
+
     /// The text and whether it is a whole chat line.
     fn take_line(self) -> (Option<NewText>, bool) {
         let TextSlot { text, .. } = self;
@@ -751,6 +784,7 @@ unsafe extern "C" fn set_text(state: *mut c_void, text: abi::Str, format: u32) {
         }
         slot.text = Some(text);
         slot.line = format == ev::chat_format::CHAT_LINE;
+        slot.fresh.set(true);
     }));
 }
 

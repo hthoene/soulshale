@@ -279,6 +279,10 @@ fn world(
                     rule: soulshale_abi::Str::new(e.key),
                     value: soulshale_abi::Str::new(e.text),
                     value_out: text.out()
+                },
+                later | r,
+                _ | {
+                    conv.set_text(&mut r.value, text);
                 }
             );
         }
@@ -321,6 +325,10 @@ fn world(
                     found: 0,
                     result: pos(e.pos),
                     result_structure: soulshale_abi::key::NONE
+                },
+                later | r,
+                _ | {
+                    conv.set_keys(&mut r.structures, text);
                 }
             );
             e.value = i64::from(r.radius);
@@ -394,6 +402,10 @@ fn loot(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Hand
             loot_table: soulshale_abi::Str::new(e.key),
             drops: Items::new(&drops),
             drops_out: slot.record()
+        },
+        later | r,
+        _ | {
+            conv.set_items(&mut r.drops, &slot);
         }
     );
     if let Some(list) = slot.take() {
@@ -759,6 +771,12 @@ fn block_more(
                     entity: u(e.entity),
                     drops: Items::new(&drops),
                     drops_out: slot.record()
+                },
+                later | r,
+                _ | {
+                    if kind == s::BLOCK_SHEAR_ENTITY {
+                        conv.set_items(&mut r.drops, &slot);
+                    }
                 }
             );
             if kind == s::BLOCK_DISPENSE_ARMOR {
@@ -872,6 +890,10 @@ fn block_items(
                     source: block_of(e.from.pos),
                     drops: Items::new(&drops),
                     drops_out: slot.record()
+                },
+                later | r,
+                _ | {
+                    conv.set_items(&mut r.drops, &slot);
                 }
             );
             if let Some(list) = slot.take() {
@@ -931,6 +953,10 @@ fn block_items(
                     hand: e.cause,
                     drops: Items::new(&drops),
                     drops_out: slot.record()
+                },
+                later | r,
+                _ | {
+                    conv.set_items(&mut r.drops, &slot);
                 }
             );
             if let Some(list) = slot.take() {
