@@ -183,6 +183,8 @@ pub(crate) struct Events {
     pub(crate) removal_watch: super::removal_watch::RemovalWatch,
     /// Whether the server list's answer has player names.
     pub(crate) ping_names: super::ping_names::PingNames,
+    /// The console lines on their way to the plugins (`SERVER_LOG`).
+    pub(crate) log: crate::server_log::Feed,
 }
 
 impl Events {
@@ -367,6 +369,7 @@ impl Events {
             if let Some(bit) = slot.mask_bit() {
                 let armed = list.iter().any(|s| s.armed.load(Ordering::Relaxed));
                 self.armed.set(bit, armed);
+                self.log.listen(self.wants(event::SERVER_LOG));
             } else {
                 self.custom_changed.store(true, Ordering::Release);
             }
@@ -395,6 +398,7 @@ impl Events {
             self.mask.set(bit, true);
             if armed {
                 self.armed.set(bit, true);
+                self.log.listen(self.wants(event::SERVER_LOG));
             }
         } else {
             self.custom_changed.store(true, Ordering::Release);
@@ -457,6 +461,7 @@ impl Events {
         for (m, word) in self.armed.0.iter().zip(armed) {
             m.store(word, Ordering::Release);
         }
+        self.log.listen(self.wants(event::SERVER_LOG));
         let old = self.table.swap(Arc::new(table));
         if custom_changed {
             self.custom_changed.store(true, Ordering::Release);
@@ -678,7 +683,7 @@ impl Inner {
     }
 
     /// [`Inner::fire`] to the subscribers in `list`.
-    pub(super) fn fire_list(
+    pub(crate) fn fire_list(
         &self,
         list: &[Subscriber],
         kind: u32,
@@ -800,6 +805,7 @@ fn call_handler(
             | event::VOICE_CONNECTED
             | event::VOICE_DISCONNECTED
             | event::VOICE_SPEAK
+            | event::SERVER_LOG
     );
     let locked = !ownerless || subscriber.flags & ev::subscribe_flag::CONCURRENT == 0;
     // The handler may wait for a lock of its plugin whose holder waits for this world.
@@ -965,6 +971,8 @@ pub(crate) struct CallState {
     placing: Option<Arc<crate::api::worldgen::Placing>>,
     /// The captures its event lends it.
     lent: LentCaptures,
+    /// The plugin whose handler of console lines it runs in.
+    hearing: Option<u32>,
 }
 
 impl CallState {
@@ -976,6 +984,7 @@ impl CallState {
             generates: soulshale_handover::generating(),
             placing: crate::api::worldgen::placing_now(),
             lent: LentCaptures::current(),
+            hearing: crate::server_log::hearing(),
         }
     }
 
@@ -992,6 +1001,7 @@ pub(crate) fn with_call_state<R>(state: CallState, f: impl FnOnce() -> R) -> (R,
     let take = TAKE.replace(state.take);
     let writes = OUT_WRITES.get();
     let lent = state.lent.enter();
+    let hearing = crate::server_log::hear(state.hearing);
     let result = crate::api::worldgen::in_placing(state.placing.clone(), || {
         if state.generates {
             soulshale_handover::as_generator(f)
@@ -999,6 +1009,7 @@ pub(crate) fn with_call_state<R>(state: CallState, f: impl FnOnce() -> R) -> (R,
             f()
         }
     });
+    drop(hearing);
     let after = CallState {
         take: TAKE.replace(take),
         writes: OUT_WRITES.get().wrapping_sub(writes),
@@ -1052,6 +1063,7 @@ const WORLDLESS: &[u32] = &[
     ev::event::PERMISSIONS_CHANGED,
     ev::event::SERVER_COMMAND,
     ev::event::SERVER_LIST_PING,
+    ev::event::SERVER_LOG,
     ev::event::WORLD_INIT,
     ev::event::WORLD_LOAD,
     ev::event::WORLD_UNLOAD,

@@ -112,6 +112,12 @@ version shows its section.
 
 ### Programs, players and other plugins
 
+- **Plugins can follow the console live,** for example to send errors to a team's chat
+  (`event::ServerLog`, plugin ABI `soulshale.events` 1.96). The lines come in batches beside the ticks;
+  a flood of them is cut and counted instead of holding up the server. Lines about issued commands and
+  lines with IP addresses are marked, and a plugin does not hear itself. More in [The console's
+  lines](docs/plugins-events.md#the-consoles-lines). WebAssembly plugins get this with a later version of
+  their layer.
 - **Plugins can run commands for a program, such as an AI agent, a web panel or a chat bridge,** with
   a name, rights and an output of its own instead of those of the console (`NewProgram`, plugin ABI
   `soulshale.commands` 1.16). The program has only the rights its plugin gives it, also in functions

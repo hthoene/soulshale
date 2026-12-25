@@ -26,6 +26,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
+use soulshale_plugin_host::server_log;
+
 use crate::logfile::{self, LogFile};
 
 /// Where log lines go while the console line editor runs: it prints them above the input line.
@@ -81,6 +83,10 @@ thread_local! {
 impl ConsoleLogger {
     fn emit(&self, record: &Record<'_>) {
         IN_LOG.with(|f| f.set(true));
+        if server_log::wanted() {
+            let hide = HIDE_IPS.load(std::sync::atomic::Ordering::Relaxed);
+            server_log::push(plugin_line(record, hide));
+        }
         self.write(record);
         IN_LOG.with(|f| f.set(false));
     }
@@ -165,6 +171,23 @@ impl ConsoleLogger {
     }
 }
 
+/// The text of `record` for the plugins that listen to the console, as the console shows it;
+/// `hide`: without IP addresses.
+fn plugin_line(record: &Record<'_>, hide: bool) -> server_log::Line {
+    let mut text = String::with_capacity(128);
+    let _ = write_message(&mut text, Style::Plain, "", record);
+    let hidden = match soulshale_server::control::redact_ips(&text) {
+        std::borrow::Cow::Borrowed(_) => None,
+        std::borrow::Cow::Owned(hidden) => Some(hidden),
+    };
+    server_log::Line {
+        level: record.level(),
+        command: record.target() == server_log::COMMAND_TARGET,
+        address: hidden.is_some() && !hide,
+        text: hidden.filter(|_| hide).unwrap_or(text),
+    }
+}
+
 /// The line of `record` with its colours as `§` codes (the ANSI colours of plugin output
 /// included), without its line end; `None` when it has none and is the same as `plain`.
 fn coded_line(secs: u64, record: &Record<'_>, plain: &str) -> Option<String> {
@@ -229,9 +252,20 @@ fn write_styled(
     } else {
         write!(out, "[{h:02}:{m:02}:{s:02}] [{name}/{level}]: ")?;
     }
+    write_message(out, style, base, record)?;
+    out.write_str("\n")
+}
+
+/// Writes the message of `record`; `base` is the line's own colour.
+fn write_message(
+    out: &mut impl fmt::Write,
+    style: Style,
+    base: &'static str,
+    record: &Record<'_>,
+) -> fmt::Result {
     let mut codes = Codes {
         out: &mut *out,
-        color,
+        color: style == Style::Terminal,
         keep: style == Style::Codes,
         base,
         state: State::Text,
@@ -252,7 +286,7 @@ fn write_styled(
     if codes.styled {
         out.write_str(RESET)?;
     }
-    out.write_str("\n")
+    Ok(())
 }
 
 /// Dark grey: the time and thread of every line, DEBUG and TRACE lines.
@@ -835,6 +869,37 @@ mod tests {
             coded("§aDone\x1b[31m red\x1b[0m"),
             Some("[01:02:03] [T/INFO]: §aDone§4 red§r".to_owned())
         );
+    }
+
+    #[test]
+    fn plugins_get_the_text_of_the_console_with_its_marks() {
+        let get = |target: &str, message: &str, hide| {
+            let args = format_args!("{message}");
+            let record = Record::builder()
+                .level(Level::Warn)
+                .target(target)
+                .args(args)
+                .build();
+            let line = plugin_line(&record, hide);
+            assert_eq!(line.level, Level::Warn);
+            (line.command, line.address, line.text)
+        };
+        let text = |s: &str| s.to_owned();
+        assert_eq!(
+            get("soulshale", "§a[P]\x1b[31m red\x1b[2K\nend", false),
+            (false, false, text("[P] red\\u{1b}[2K\n    end"))
+        );
+        let issued = "Steve issued server command: /ban-ip 192.0.2.7";
+        assert_eq!(
+            get(server_log::COMMAND_TARGET, issued, false),
+            (true, true, text(issued))
+        );
+        assert_eq!(
+            get(server_log::COMMAND_TARGET, issued, true),
+            (true, false, issued.replace("192.0.2.7", "<ip hidden>"))
+        );
+        // A plugin that only says so is not the server.
+        assert!(!get("soulshale::plugin", issued, false).0);
     }
 
     #[test]

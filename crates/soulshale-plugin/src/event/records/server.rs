@@ -707,3 +707,46 @@ impl<'a> WhitelistChangeEvent<'a> {
         self.raw.add != 0
     }
 }
+
+///  `SERVER_LOG`. Since 1.96.
+///
+/// The record of [`ServerLog`](super::super::ServerLog).
+#[derive(Debug)]
+pub struct ServerLogEvent<'a> {
+    raw: &'a mut abi::events::ServerLogEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for ServerLogEvent<'a> {
+    type Raw = abi::events::ServerLogEvent;
+
+    fn wrap(raw: &'a mut abi::events::ServerLogEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ServerLogEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ServerLogEvent {
+        self.raw
+    }
+
+    ///  The lines since the last batch, the oldest first, `size` bytes apart. A line may
+    ///  arrive before it is in `logs/latest.log`.
+    pub fn lines(&self) -> impl ExactSizeIterator<Item = crate::event::LogLine<'a>> + use<'a> {
+        self.lent.log_lines(self.raw.lines)
+    }
+
+    ///  How many lines for this plugin did not fit since its last batch.
+    pub fn dropped(&self) -> u32 {
+        self.raw.dropped
+    }
+}

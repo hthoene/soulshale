@@ -62,6 +62,7 @@ mod restart;
 mod scheduler;
 mod serial_lock;
 mod server;
+pub mod server_log;
 mod services;
 mod settings;
 mod sink;
