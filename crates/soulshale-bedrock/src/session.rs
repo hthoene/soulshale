@@ -290,6 +290,8 @@ struct World {
     lecterns: FxHashSet<[i32; 3]>,
     /// The entity data state of the own player (it is not in `entities`).
     me: Entity,
+    /// The own player's air ([`crate::entity::FULL_AIR`] on dry land).
+    air: i16,
     /// The hand raising a shield while sneaking (Bedrock blocks by sneaking).
     blocking: Option<psb::Hand>,
     /// The own player's `max_health` attribute.
@@ -1067,6 +1069,7 @@ impl Session {
                 kind: Kind::Player,
                 ..Entity::default()
             },
+            air: crate::entity::FULL_AIR,
             blocking: None,
             max_health: 20.0,
             reduced_debug: l.reduced_debug_info,

@@ -635,11 +635,6 @@ fn painting_center(block: [i32; 3], direction: u8, w: i32, h: i32) -> [f32; 3] {
 }
 
 /// All Bedrock flags of a known entity.
-/// The Bedrock flags of the own player's entity data.
-pub(super) fn own_actor_flags(e: &Entity) -> i64 {
-    actor_flags(e, true, false)
-}
-
 fn actor_flags(e: &Entity, player: bool, tnt: bool) -> i64 {
     let mut fl = base_flags(e.flags, player);
     if !player && let Some(l) = look_of(e, java_type_name(e.java_type)) {

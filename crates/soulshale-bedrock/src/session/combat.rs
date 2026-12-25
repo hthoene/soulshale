@@ -10,8 +10,9 @@ use soulshale_protocol::packets::play::serverbound::{self as psb, DigAction, Han
 use soulshale_protocol::types::BlockPos;
 
 use super::item_use::{Click, placed_on_water, rotation_along};
-use super::{EYE, Kind, Session, f3, rid};
+use super::{EYE, Kind, Session, World, f3, rid};
 use crate::AttackIndicator as CooldownIndicator;
+use crate::entity;
 use crate::packets::{self as bp, id, meta};
 
 /// Java's default title times (fade in, stay, fade out).
@@ -720,7 +721,7 @@ impl Session {
         self.send(id::SET_ACTOR_DATA, &bp::set_actor_data(runtime, &m));
     }
 
-    /// The own player's scale and collision box ([`Self::own_size`]). Bedrock moves the own player with the box it was told last and keeps
+    /// The own player's flags, air, scale and collision box ([`Self::own_size`]). Bedrock moves the own player with the box it was told last and keeps
     /// the small dying box after a respawn, so a missing box lets it walk into blocks the
     /// server then rejects.
     pub(super) fn send_own_box(&mut self) {
@@ -729,7 +730,11 @@ impl Session {
         };
         let scale = self.scale_attribute(w.java_id);
         let (width, height) = self.own_size();
+        let (flags, _) = self.own_flags(w);
         let m = bp::Metadata::default()
+            .long(meta::FLAGS, flags)
+            .short(meta::AIR, w.air)
+            .short(meta::AIR_MAX, entity::FULL_AIR)
             .float(meta::SCALE, scale)
             .float(meta::WIDTH, width)
             .float(meta::HEIGHT, height);
@@ -941,16 +946,19 @@ impl Session {
         self.send_own_position(pos);
     }
 
+    /// Both flag words of the own player.
+    fn own_flags(&self, w: &World) -> (i64, i64) {
+        let (one, two, _) = self.data_flags(w.java_id, &w.me, None, [true, true, false]);
+        (one, two)
+    }
+
     /// The flags of the own player again (gravity changed).
     fn send_own_flags(&mut self) {
         let Some(w) = &self.world else {
             return;
         };
         let runtime = rid(w.entity_id);
-        let mut flags = super::play::own_actor_flags(&w.me);
-        if self.combat.weightless {
-            flags &= !(1i64 << meta::FLAG_HAS_GRAVITY);
-        }
+        let (flags, _) = self.own_flags(w);
         let m = bp::Metadata::default().long(meta::FLAGS, flags);
         self.send(id::SET_ACTOR_DATA, &bp::set_actor_data(runtime, &m));
     }

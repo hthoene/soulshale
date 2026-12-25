@@ -328,6 +328,9 @@ pub mod meta {
     pub const FLAG2_SLEEPING: u32 = 76 - 64;
     /// `PLAYER_FLAGS` bit 1: the player sleeps in the bed at `BED_POSITION`.
     pub const PLAYER_FLAG_SLEEP: u8 = 2;
+    /// Air left and the most of it, in ticks (`int16`).
+    pub const AIR: u32 = 7;
+    pub const AIR_MAX: u32 = 42;
     pub const EFFECT_COLOR: u32 = 8;
     pub const MARK_VARIANT: u32 = 43;
     pub const FLAG_RIDING: u32 = 2;
