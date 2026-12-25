@@ -631,6 +631,8 @@ impl Inner {
             Scope::Local(world) => world.as_deref_mut().map(|w| w.handle()),
             Scope::Global(_) => None,
         };
+        #[cfg(debug_assertions)]
+        assert_readable(self, kind, &scope);
         let mut conv = Conv::new(self, first.plugin, here);
         let mut handlers = |header: *mut abi::EventHeader| {
             // A handler of a nested dispatch must not see or end the outer one's take.
@@ -926,6 +928,61 @@ impl crate::PluginHost {
                 u64::wrapping_add,
             )
     }
+}
+
+/// The events of no world, or of one that is not there yet or no more: the handlers reach every
+/// world through its owner.
+#[cfg(debug_assertions)]
+const WORLDLESS: &[u32] = &[
+    ev::event::PLAYER_PRE_LOGIN,
+    ev::event::PLAYER_LOGIN,
+    ev::event::PLAYER_CONFIGURE,
+    ev::event::PLAYER_SPAWN_LOCATION,
+    ev::event::PLAYER_CLIENT_OPTIONS,
+    ev::event::PLAYER_KICK,
+    ev::event::PLAYER_CONNECTION_CLOSE,
+    ev::event::PERMISSIONS_CHANGED,
+    ev::event::SERVER_COMMAND,
+    ev::event::SERVER_LIST_PING,
+    ev::event::WORLD_INIT,
+    ev::event::WORLD_LOAD,
+    ev::event::WORLD_UNLOAD,
+    ev::event::STRUCTURE_GENERATE,
+    ev::event::TICK_START,
+    ev::event::TICK_END,
+    // Of plugins, not of a world: a call of theirs that fires one reads the worlds around it.
+    ev::event::PLUGIN_API_ADDED,
+    ev::event::PLUGIN_API_REMOVED,
+    ev::event::HANDLERS_CHANGED,
+    ev::event::WHITELIST_TOGGLE,
+    ev::event::WHITELIST_CHANGE,
+    // Of the server, fired where it holds no world.
+    ev::event::RESOURCES_RELOADED,
+];
+
+/// As on Paper the handlers of every event read its world, blocks and players, also the one
+/// whose own action runs: the place that fires an event has to lend them.
+#[cfg(debug_assertions)]
+fn assert_readable(inner: &crate::Inner, kind: u32, scope: &Scope<'_>) {
+    let has_worlds = || {
+        let mut any = false;
+        let server = inner.server();
+        if let Some(handover) = server.as_ref().and_then(|s| s.handover()) {
+            handover.worlds(&mut |_| any = true);
+        }
+        any
+    };
+    let worldless = kind >= ev::event::FIRST_CUSTOM || WORLDLESS.contains(&kind);
+    let what = match scope {
+        Scope::Local(Some(world)) => world.unreadable(),
+        Scope::Local(None) if !worldless && has_worlds() => Some("its world"),
+        Scope::Local(None) | Scope::Global(_) => None,
+    };
+    assert!(
+        what.is_none(),
+        "the handlers of event {kind:#x} cannot read {}: the place that fires it does not lend it",
+        what.unwrap_or_default()
+    );
 }
 
 #[cfg(test)]

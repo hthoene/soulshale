@@ -469,12 +469,15 @@ fn bad_omen_to_trial_omen(level: &mut Level, player: EntityId) {
     if let Some(p) = level.entities.player_mut(player) {
         p.survival.effects.remove(MobEffect::BAD_OMEN);
     }
-    level.entities.add_effect(
-        level_data.as_deref(),
-        player,
-        EffectInstance::new(MobEffect::TRIAL_OMEN, duration, 0),
-        true,
-    );
+    level.with_lent_entities(|level, ents| {
+        ents.add_effect(
+            level_data.as_deref(),
+            Some(level),
+            player,
+            EffectInstance::new(MobEffect::TRIAL_OMEN, duration, 0),
+            true,
+        )
+    });
 }
 
 /// `tryDetectPlayers`.

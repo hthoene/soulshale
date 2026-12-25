@@ -42,7 +42,7 @@ pub(crate) trait MinecartActions {
         hand: Hand,
         sneaking: bool,
     ) -> Interaction;
-    fn push_by(ents: &mut Entities, cart: EntityId, other: EntityId);
+    fn push_by(level: &Level, ents: &mut Entities, cart: EntityId, other: EntityId);
     fn open_container(
         ents: &mut Entities,
         env: &mut Env<'_>,
@@ -51,7 +51,7 @@ pub(crate) trait MinecartActions {
         target: EntityId,
     );
     fn passenger_height(ents: &Entities, passenger: EntityId) -> f64;
-    fn minecart_spawn(
+    fn make_minecart(
         ents: &mut Entities,
         network_ids: &NetworkIds,
         uuid: u128,

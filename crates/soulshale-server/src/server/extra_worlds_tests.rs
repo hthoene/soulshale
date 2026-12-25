@@ -721,6 +721,9 @@ fn save_all_reports_level_dat_failure_and_recovery() {
 #[path = "extra_worlds_tests/world_save.rs"]
 mod world_save;
 
+#[path = "extra_worlds_tests/save_moment.rs"]
+mod save_moment;
+
 #[path = "extra_worlds_tests/large_records.rs"]
 mod large_records;
 
@@ -1268,6 +1271,9 @@ mod join_placement;
 
 #[path = "extra_worlds_tests/chosen_chunks.rs"]
 mod chosen_chunks;
+
+#[path = "extra_worlds_tests/trim_generators.rs"]
+mod trim_generators;
 
 /// With the worlds ticking in parallel, another world can get to its tick before the overworld
 /// advanced the shared game time: it still runs on the advanced time, like after the overworld in

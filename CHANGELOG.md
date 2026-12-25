@@ -7,6 +7,9 @@ version shows its section.
 
 ### Worlds
 
+- **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
+  plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
+  afterwards. It was only written once it unloaded.
 - **Deleting only the `region/` folder gives fresh terrain everywhere, as in Vanilla.** Before,
   chunks with stored animals or items stayed gaps. Now they are generated and keep their animals
   and items. The same holds for single chunks that were deleted, for example with a map editor, and
@@ -21,6 +24,11 @@ version shows its section.
 - **Many worlds no longer freeze the server.** When a plugin creates hundreds of worlds in a row,
   only a few are prepared at a time. Worlds without players, loaded chunks and waiting work cost
   almost no computing time.
+- **Unloading a world with a save no longer saves all other worlds too.** When a plugin asks for it
+  with `unload(true)`, the world is written while the server ticks on and is gone some ticks later.
+- **Trims leave extra worlds made by a plugin's generator alone.** Only the main world was
+  protected. In an extra world such chunks could be removed, and the plugin may not make them the
+  same way again.
 - **Unloading a world with a save no longer holds up the other worlds.** When a plugin asks for it
   with `unload(true)`, the changes are written while the server ticks on and the world is gone some
   ticks later.
@@ -30,6 +38,11 @@ version shows its section.
 
 ### Plugins
 
+- **Plugins can read blocks, entities and players in every event of a world.** Before, reads failed
+  in some events, for example when an animal was tamed, a boat or minecart was pushed, or a player
+  was changing worlds or used a chest in another world.
+- **Plugins that look at the world at the start or end of a tick or after `/reload` no longer freeze
+  a server with the `vanilla` profile.**
 - **Plugins see players who ride, and can stop them.** Region plugins can refuse each step of a horse,
   boat, camel, pig, strider or happy ghast a player steers (`VEHICLE_STEER`): it stays where it is and
   its rider with it. All players their vehicles carried in a tick, minecarts included, come in one list

@@ -210,7 +210,7 @@ mod tests {
             0,
             Vec3::new(0.5, 64.0, 0.5),
         );
-        let bat = ents.spawn_mob(new, MobData::new(Kind::Bat, 1));
+        let bat = ents.spawn_mob(None, new, MobData::new(Kind::Bat, 1));
         ents.store.clear_forced_data();
         let set_resting = |ents: &mut Entities, on: bool| {
             if let Some(m) = ents.mob_mut(bat) {
@@ -243,7 +243,7 @@ mod tests {
             0,
             Vec3::new(0.5, 64.0, 0.5),
         );
-        let bat = ents.spawn_mob(new, MobData::new(Kind::Bat, 1));
+        let bat = ents.spawn_mob(None, new, MobData::new(Kind::Bat, 1));
         ents.store.clear_forced_data();
         let set_resting = |ents: &mut Entities, on: bool| {
             if let Some(m) = ents.mob_mut(bat) {

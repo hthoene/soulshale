@@ -174,9 +174,9 @@ fn a_network_id_finds_its_entity() {
     let player = ents.spawn_player(&ids, 1, at, Rotation::default(), data);
     let player = ents.store.get(player).expect("player").network_id().0;
     let item = ItemData::new(ItemStack::new(1, 1), 0, None, 0);
-    ents.spawn_item(NetworkId(9000), 2, at, Vec3::ZERO, 0.0, item);
+    ents.spawn_item(None, NetworkId(9000), 2, at, Vec3::ZERO, 0.0, item);
     let stacks = crate::items::Stacks::default();
-    let view = LevelView::new(HookWorld::entities(&level.entities), 0, 0, &stacks);
+    let view = LevelView::new(HookWorld::of(&level), 0, 0, &stacks);
     let world = WorldHandle {
         index: 0,
         generation: 0,

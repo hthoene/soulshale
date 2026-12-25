@@ -118,7 +118,7 @@ impl ServerWorld {
             self.survival.deliver(&mut self.level, global, frame);
         }
         let pending = self.level.entities.take_pending();
-        self.level.entities.send_ghosts();
+        self.level.send_ghosts();
         pending
             .into_iter()
             .filter_map(|(id, pairing, sent)| sent.then_some((id, pairing)))

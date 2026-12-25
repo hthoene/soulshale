@@ -51,10 +51,7 @@ fn fruit_event(
     let rot = ents.store.get(player)?.rot();
     let landing = super::movement::teleport_event(
         Some(&*hooks),
-        crate::hooks::HookWorld {
-            level: env.hook_world.level,
-            ..crate::hooks::HookWorld::entities(ents)
-        },
+        crate::hooks::HookWorld::split(env.hook_world.level, ents),
         player,
         crate::hooks::codes::teleport_cause::CONSUMABLE,
         crate::hooks::Place::looking(to, rot.y_rot, rot.x_rot),

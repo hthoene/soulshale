@@ -677,7 +677,7 @@ pub fn explode_creeper(t: &mut Tick<'_, '_>) {
     let radius = c.explosion_radius as f32 * multiplier;
     // Bukkit's `ExplosionPrimeEvent`: cancelled, the creeper calms down.
     let Some((radius, fire)) =
-        crate::gameplay_actions::explosion_prime(t.ents, t.id, radius, false)
+        crate::gameplay_actions::explosion_prime(Some(t.level), t.ents, t.id, radius, false)
     else {
         classic::creeper_mut(t.mob()).swell = 0;
         return;
@@ -874,6 +874,7 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
             super::goals::enderman_set_target(t, None);
             let id = t.id;
             if crate::gameplay_actions::enderman_escape(
+                t.level,
                 t.ents,
                 id,
                 crate::gameplay_actions::escape_reason::RUNAWAY,
@@ -921,13 +922,7 @@ pub fn after_attack(t: &mut Tick<'_, '_>, target: EntityId) {
     }
     let diff = crate::level::difficulty::at(t.level, t.block_pos()).effective;
     if t.mob().random.next_float() < diff * 0.3 {
-        super::living::ignite_by(
-            t.level.game_data(),
-            t.ents,
-            target,
-            2 * diff as i32 * 20,
-            Some(t.id),
-        );
+        super::living::ignite_by(t.level, t.ents, target, 2 * diff as i32 * 20, Some(t.id));
     }
 }
 
@@ -962,7 +957,7 @@ pub fn eat_block(t: &mut Tick<'_, '_>) {
     super::living::post_game_event(t, crate::game_events::events().eat, at, None);
     // Bukkit's `SheepRegrowWoolEvent`: cancelled, the wool stays off.
     let regrow = !*t.mob_ref().sheared
-        || crate::gameplay_actions::allowed_split(
+        || crate::gameplay_actions::allowed(
             t.level,
             t.ents,
             crate::gameplay_actions::action::SHEEP_REGROW_WOOL,
@@ -1067,6 +1062,7 @@ pub fn after_hurt(
         && m.random.next_int_bounded(10) != 0
         && m.is_alive()
         && crate::gameplay_actions::enderman_escape(
+            level,
             ents,
             id,
             crate::gameplay_actions::escape_reason::INDIRECT,

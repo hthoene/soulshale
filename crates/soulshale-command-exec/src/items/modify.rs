@@ -75,7 +75,7 @@ pub fn item(
                 }
             }
             if changed > 0 {
-                sync_inventory(&mut level.entities, id);
+                sync_inventory(level, id);
             }
             changed
         });
@@ -180,7 +180,7 @@ fn modify_items(
                 }
             }
             if changed > 0 {
-                sync_inventory(&mut env.level.entities, id);
+                sync_inventory(env.level, id);
             }
             Ok(Some(changed))
         })?;
@@ -371,7 +371,7 @@ pub fn enchant(
                 }
                 stack.set_component(component, bytes.into());
             }
-            sync_inventory(entities, player_id);
+            sync_inventory(world, player_id);
             Ok(true)
         });
         if enchanted.transpose()?.unwrap_or(false) {

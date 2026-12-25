@@ -108,14 +108,14 @@ pub(super) fn shoot_made(
             return shot;
         }
     }
-    let spawn = site.part(|ents, _| {
-        crate::gameplay_actions::added_to_world(ents, id);
+    let spawn = site.part(|ents, env| {
+        crate::gameplay_actions::added_to_world(env.hook_world.level, ents, id);
         ents.launch_spawn_event(id, owner)
     });
     if !stays(site, id, spawn) {
         return Shot::Removed;
     }
-    let launch = site.part(|ents, _| ents.launched_event(id, owner));
+    let launch = site.part(|ents, env| ents.launched_event(env.hook_world.level, id, owner));
     if stays(site, id, launch) {
         Shot::Flies(id)
     } else {

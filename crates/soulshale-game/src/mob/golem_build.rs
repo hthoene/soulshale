@@ -274,7 +274,7 @@ fn spawn_golem(level: &mut Level, m: &Match, golem: MobData, spawn: BlockPos) ->
         y_head_rot: golem.constructor_y_rot,
         ..Rotation::default()
     };
-    let id = super::spawn(
+    let id = super::make(
         &mut level.entities,
         &network_ids,
         uuid,
@@ -286,6 +286,7 @@ fn spawn_golem(level: &mut Level, m: &Match, golem: MobData, spawn: BlockPos) ->
         rot,
         golem,
     );
+    level.added(id);
     let spawned = level.spawned(id, crate::hooks::codes::spawn_reason::TRIGGERED, 0);
     // `SUMMONED_ENTITY` for the players within 5 blocks of the golem's box.
     if spawned && let Some(b) = level.entities.store.get(id).map(|e| e.aabb()) {

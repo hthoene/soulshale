@@ -512,6 +512,7 @@ impl GameWorld {
             } = effect
             {
                 self.level.entities.spawn_item(
+                    None,
                     self.network_ids.next(),
                     uuid,
                     pos,

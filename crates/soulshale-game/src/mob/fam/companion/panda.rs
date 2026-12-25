@@ -511,7 +511,7 @@ pub fn hurt_by_can_continue(t: &mut Tick<'_, '_>) -> Option<bool> {
 
 /// `hurtServer`: a hurt panda stands up.
 pub fn hurt_filter(h: &mut Hurt<'_, '_>, amount: f32) -> Option<f32> {
-    if crate::mob::tame::may_sit_in(h.ents, h.target, false)
+    if crate::mob::tame::may_sit_in(Some(h.level), h.ents, h.target, false)
         && let Some(m) = h.ents.mob_mut(h.target)
     {
         st_mut(m).panda_flags &= !SITTING;
@@ -614,7 +614,7 @@ pub fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
     }
     let infinite = crate::mob::animal::infinite(ix.ents, ix.player);
     let one = ix.stack.with_count(1);
-    let sits = crate::mob::tame::may_sit_in(ix.ents, ix.target, true);
+    let sits = crate::mob::tame::may_sit_in(Some(ix.level), ix.ents, ix.target, true);
     let current = ix.ents.mob_mut(ix.target).map(|m| {
         m.zza = 0.0;
         m.nav.stop();

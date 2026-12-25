@@ -77,16 +77,18 @@ pub fn begin_use(ents: &mut Entities, env: &mut Env<'_>, player: EntityId) {
 pub fn end_use(ents: &mut Entities, env: &mut Env<'_>, player: EntityId) {
     use crate::hooks::{HookWorld, ItemUse};
     let uuid = ents.store.get(player).map_or(0, |e| e.uuid());
-    let world = HookWorld {
-        level: env.hook_world.level,
-        ..HookWorld::entities(ents)
-    };
+    let world = HookWorld::split(env.hook_world.level, ents);
     env.hooks.item_use(uuid, ItemUse::Ends(world));
 }
 
 /// `UseCooldown.apply`: a player's cooldown for the group of `before`.
-pub fn apply_use_cooldown(ents: &mut Entities, player: EntityId, before: &ItemStack) {
-    crate::gameplay_actions::apply_use_cooldown(ents, player, before);
+pub fn apply_use_cooldown(
+    level: Option<&Level>,
+    ents: &mut Entities,
+    player: EntityId,
+    before: &ItemStack,
+) {
+    crate::gameplay_actions::apply_use_cooldown(level, ents, player, before);
 }
 
 /// `ItemStack.applyAfterUseComponentSideEffects` of an instant use or an item interaction:
@@ -127,7 +129,7 @@ pub fn after_use(
             crate::player::items::drop_from_player(ents, env, player, rest, false);
         }
     }
-    apply_use_cooldown(ents, player, before);
+    apply_use_cooldown(env.level, ents, player, before);
 }
 
 /// Whether the player's cooldowns hold the stack back (`isOnCooldown(stack)`).

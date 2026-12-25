@@ -130,8 +130,14 @@ impl WorldSurvival {
         if self.effects.is_empty() {
             return;
         }
-        let (entities, _, _) = world.entity_parts();
         let effects = std::mem::take(&mut self.effects);
+        if world.wants_hook(soulshale_game::hooks::EventKind::PlayerTrackEntity) {
+            // Paired while the level is whole: the handlers read its blocks.
+            for (entity, ..) in effects.iter().filter_map(|e| tracking(&world.entities, e)) {
+                world.entities.pair_now(Some(world), entity);
+            }
+        }
+        let (entities, _, _) = world.entity_parts();
         self.settled = 0;
         self.build_grid(entities);
         let mut out = std::mem::take(&mut self.outgoing);
@@ -376,7 +382,7 @@ impl WorldSurvival {
         let paired = if seen.tracks(entity) {
             Some(seen.get(entity))
         } else {
-            entities.pair_now(entity)
+            entities.pair_now(None, entity)
         };
         if let Some(seen_by) = paired {
             out.extend(
@@ -611,7 +617,7 @@ pub(super) fn deliver_simple(
                 let paired = if seen.tracks(entity) {
                     Some(seen.get(entity))
                 } else {
-                    entities.pair_now(entity)
+                    entities.pair_now(level, entity)
                 };
                 for (id, p) in entities.all_players() {
                     let sees = paired.map(|viewers| viewers.contains(&id));

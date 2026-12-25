@@ -721,7 +721,7 @@ fn hit_entity(
     // A burning arrow sets the target on fire for 5 seconds before the hurt.
     let fire_before = fire_ticks(ents, target);
     if h.a.fire > 0 {
-        super::super::living::ignite_by(env.data, ents, target, 100, Some(id));
+        super::super::living::ignite_by(level, ents, target, 100, Some(id));
     }
     let hurt = combat::hurt(level, ents, env, cx, target, source, damage as f32);
     // A perched dragon sets the arrow burning (`AbstractDragonSittingPhase.onHurt`).
@@ -1000,7 +1000,7 @@ mod tests {
             data.left_owner = true;
             let from = at + Vec3::new(0.0, 2.5, 0.0);
             let new = NewEntity::new(entity_ids::ARROW, network_ids.next(), uuid, from);
-            let arrow = level.entities.spawn_arrow(new, data);
+            let arrow = level.entities.spawn_arrow(None, new, data);
             if let Some(mut e) = level.entities.store.get_mut(arrow) {
                 e.set_velocity(Vec3::new(0.0, -2.0, 0.0));
             }
@@ -1009,7 +1009,15 @@ mod tests {
         let zombie_at = Vec3::new(0.5, -60.0, 0.5);
         let data = crate::mob::MobData::new(crate::mob::Kind::Zombie, 1);
         let rot = Rotation::default();
-        let zombie = crate::mob::spawn(&mut level.entities, &network_ids, 5, zombie_at, rot, data);
+        let zombie = crate::mob::spawn(
+            None,
+            &mut level.entities,
+            &network_ids,
+            5,
+            zombie_at,
+            rot,
+            data,
+        );
         if let Some(m) = level.entities.mob_mut(zombie) {
             m.health = 1.0;
         }
