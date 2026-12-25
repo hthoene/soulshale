@@ -8,7 +8,7 @@ use soulshale_platform::time::{Duration, Instant, UNIX_EPOCH};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
-use soulshale_protocol::text::{Arg, Color, Component, NamedColor};
+use soulshale_protocol::text::{Arg, Component, style};
 
 use super::lock;
 use crate::global::Global;
@@ -141,12 +141,10 @@ pub(crate) fn duration_text(secs: u64) -> String {
 }
 
 fn countdown_text(seconds: u64, reason: &str) -> Component {
-    let time = Arg::Component(Box::new(
-        Component::text(duration_text(seconds)).color(Color::Named(NamedColor::Yellow)),
-    ));
+    let time = Arg::Component(Box::new(style::value(duration_text(seconds))));
     let line = if reason.is_empty() {
         Component::translatable_args("soulshale.restart.countdown", vec![time])
-            .fallback("The server restarts in %s")
+            .fallback("The server restarts in %s.")
     } else {
         Component::translatable_args(
             "soulshale.restart.countdown.reason",
@@ -154,19 +152,26 @@ fn countdown_text(seconds: u64, reason: &str) -> Component {
         )
         .fallback("The server restarts in %s: %s")
     };
-    line.color(Color::Named(NamedColor::Gold))
+    style::text(line)
 }
 
 fn announce(global: &Global, seconds: u64, reason: &str) {
     let line = countdown_text(seconds, reason);
-    log::info!("{}", global.edge.console_text(&line));
-    global
-        .roster
-        .players
-        .broadcast_system(line.clone(), false, None);
+    broadcast(global, line.clone());
     if seconds <= 10 {
+        let line = global.roster.chat.look.short(line);
         global.roster.players.broadcast_system(line, true, None);
     }
+}
+
+/// A notice in the server's own name for everyone and the log.
+fn broadcast(global: &Global, line: Component) {
+    let line = global.roster.chat.look.message(line);
+    log::info!(
+        "{}",
+        global.edge.console_text(&style::colorless(line.clone()))
+    );
+    global.roster.players.broadcast_system(line, false, None);
 }
 
 /// Schedules a restart in `seconds` (replacing one); `false` when a plugin cancelled it
@@ -214,24 +219,27 @@ pub(crate) fn cancel(global: &Global, frame: &std::sync::Arc<crate::frame::Frame
     let plan = lock(&restarts.plan).take()?;
     restarts.pending.store(false, Ordering::Relaxed);
     super::events::restart(global, false, plan.seconds_left(), &plan.reason);
-    let line = Component::translatable_args("soulshale.restart.cancelled", vec![])
-        .fallback("The restart was cancelled")
-        .color(Color::Named(NamedColor::Green));
-    log::info!("{}", global.edge.console_text(&line));
-    global.roster.players.broadcast_system(line, false, None);
+    broadcast(
+        global,
+        style::text(
+            Component::translatable_args("soulshale.restart.cancelled", vec![])
+                .fallback("The restart was cancelled."),
+        ),
+    );
     Some(plan)
 }
 
 /// The message a player taken over from the previous server process gets once it is back in
 /// the game: how long the restart took for it.
 pub(crate) fn resumed_message(pause: Duration) -> Component {
-    let seconds = Arg::Component(Box::new(
-        Component::text(format!("{:.1}s", pause.as_secs_f64()))
-            .color(Color::Named(NamedColor::Yellow)),
-    ));
-    Component::translatable_args("soulshale.restart.resumed", vec![seconds])
-        .fallback("The server restarted (%s)")
-        .color(Color::Named(NamedColor::Green))
+    let seconds = Arg::Component(Box::new(style::value(format!(
+        "{:.1}s",
+        pause.as_secs_f64()
+    ))));
+    style::text(
+        Component::translatable_args("soulshale.restart.resumed", vec![seconds])
+            .fallback("The server restarted in %s."),
+    )
 }
 
 /// The message players are kicked with when the server stops for a restart.
@@ -281,9 +289,10 @@ pub(crate) fn tick(server: &mut Server, tick: u64) {
         restarts.keep_players.store(keep, Ordering::Relaxed);
         if keep {
             log::info!("Restarting the server; players stay connected");
-            let line = Component::translatable_args("soulshale.restart.now.kept", vec![])
-                .fallback("The server restarts now. You stay connected.")
-                .color(Color::Named(NamedColor::Gold));
+            let line = global.roster.chat.look.message(style::text(
+                Component::translatable_args("soulshale.restart.now.kept", vec![])
+                    .fallback("The server restarts now, you stay connected."),
+            ));
             global.roster.players.broadcast_system(line, false, None);
         } else if config.keep_players {
             log::info!(

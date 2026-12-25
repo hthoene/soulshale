@@ -5,9 +5,9 @@
 //! group key must be unique across both sets. Performance knobs live under `performance.*`.
 
 use crate::rule::{
-    AttackIndicator, AutoOr, BackupFormat, DisabledOr, ExtraData, HardwareClass, HugePages,
-    JournalCut, PluginRuntime, RedstoneImplementation, StorageLayout, UpdateChannel, VanillaOr,
-    WorldFormat,
+    AttackIndicator, AutoOr, BackupFormat, ChatColor, DisabledOr, ExtraData, HardwareClass,
+    HugePages, JournalCut, PluginRuntime, RedstoneImplementation, StorageLayout, UpdateChannel,
+    VanillaOr, WorldFormat,
 };
 use crate::rules;
 
@@ -880,6 +880,27 @@ rules! {
             /// is kicked (`too_many_pending_chats`).
             max_pending_messages: u32 = "max-pending-messages", Security,
                 range = [64, 65536], vanilla = 4096;
+        }
+        /// How the server's own messages look in the chat: the answers of `/soulshale` and the
+        /// restart notices. A colour is a name of the game (`"gold"`, `"dark_gray"`) or
+        /// `"#rrggbb"`. The console and the log show the same texts without colours.
+        chat_design: ChatDesignRules = "chat.design" {
+            /// The name in front of each message (`Soulshale » ...`); empty: no name.
+            name: String = "name", Setting, restart = true, vanilla = "Soulshale".to_owned();
+            /// The name, and everything that can be clicked or typed as it stands.
+            accent: ChatColor = "accent", Setting, restart = true,
+                vanilla = ChatColor::of("#e6b04a");
+            /// The `»` behind the name, the `·` between parts and the arrows of pages.
+            marks: ChatColor = "marks", Setting, restart = true,
+                vanilla = ChatColor::of("dark_gray");
+            /// The text.
+            text: ChatColor = "text", Setting, restart = true, vanilla = ChatColor::of("gray");
+            /// Numbers, names and titles in the text.
+            values: ChatColor = "values", Setting, restart = true,
+                vanilla = ChatColor::of("white");
+            /// Refusals, mistakes and values that are a problem.
+            errors: ChatColor = "errors", Setting, restart = true,
+                vanilla = ChatColor::of("red");
         }
     }
 }

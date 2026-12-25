@@ -584,8 +584,8 @@ removed chunks the same way again.
 ```
 
 - `start` only looks: it shows the chunks to remove, their area and the disk space freed, how
-  many chunks stay and why, and the regions with the most chunks to remove (a click teleports
-  there). `inhabited <seconds>` uses another limit for this trim. Nothing changes before
+  many chunks stay and why, and the regions with the most chunks to remove (a click fills in the
+  teleport there). `inhabited <seconds>` uses another limit for this trim. Nothing changes before
   `confirm` (within 30 minutes).
 - The trim works region by region in the background and waits while ticks get slow. For each
   region the server reads the chunks again, judges them again, writes them into the undo

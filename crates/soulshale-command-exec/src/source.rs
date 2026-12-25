@@ -8,7 +8,7 @@ use soulshale_base::Vec3;
 use soulshale_game::player::{PacketSink, display_name};
 use soulshale_game::survival::Rule;
 use soulshale_protocol::packets::play::clientbound::SystemChat;
-use soulshale_protocol::text::{Color, Component, NamedColor};
+use soulshale_protocol::text::{Color, Component, NamedColor, style};
 
 use soulshale_command::values::Anchor;
 use soulshale_data::entity::EntityTypeId;
@@ -200,6 +200,11 @@ pub struct BlockOutput {
 }
 
 impl BlockOutput {
+    /// Whether the block keeps its last message (`trackOutput`).
+    pub(crate) fn tracks(&self) -> bool {
+        self.track
+    }
+
     pub fn new(track: bool, name: Component) -> Self {
         Self {
             track,
@@ -907,6 +912,31 @@ impl CommandSource {
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(message);
                 }
             }
+        }
+    }
+
+    /// An answer in the server's own name (`chat.design`): the name in front of its first line,
+    /// the others below it; without colours for the console and RCON.
+    pub fn answer(&self, global: &Parts<'_>, lines: impl IntoIterator<Item = Component>) {
+        let colored = matches!(
+            self.kind,
+            SourceKind::Player { .. } | SourceKind::CommandBlock(_)
+        );
+        for line in global.roster.chat.look.answer(lines) {
+            let line = if colored {
+                line
+            } else {
+                style::colorless(line)
+            };
+            self.send_system(global, line);
+        }
+    }
+
+    /// A refusal or mistake in the server's own name, in red, if the source accepts failures
+    /// (like [`Self::send_failure`]).
+    pub fn refuse(&self, global: &Parts<'_>, message: Component) {
+        if !matches!(&self.kind, SourceKind::CommandBlock(out) if !out.track) {
+            self.answer(global, [style::error(message)]);
         }
     }
 
