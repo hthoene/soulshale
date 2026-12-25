@@ -1270,6 +1270,12 @@ fn an_opened_menu_reports_the_filled_slots() {
     assert_eq!(check(&inv), [(36, false)]);
     show(&mut inv, MenuKind::Anvil, blocks::ANVIL);
     assert_eq!(check(&inv), []);
+    show(&mut inv, MenuKind::Grindstone, blocks::GRINDSTONE);
+    assert_eq!(check(&inv), []);
+    // One of a plugin's inventory shows a container that did not broadcast yet.
+    show(&mut inv, MenuKind::Grindstone, blocks::GRINDSTONE);
+    inv.container.as_mut().unwrap().placeless = true;
+    assert_eq!(check(&inv), [(9, true), (36, true)]);
     show(&mut inv, MenuKind::Lectern, blocks::LECTERN);
     inv.items[1] = stack("stone", 1);
     assert_eq!(check(&inv), []);
