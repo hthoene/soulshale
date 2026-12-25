@@ -27,7 +27,8 @@ impl EventKind for ExplosionPrime {
 }
 
 /// `EntityTeleportEvent`: `entity` is about to teleport from `from` to `to`
-/// (changeable). Cancellable.
+/// (changeable). Cancellable. Also through a portal, with what rides it asked one by
+/// one after it: `to` is then where it comes out, and may be changed to another world.
 ///
 /// Kind: `GAMEPLAY_ACTION`.
 #[derive(Debug)]

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use soulshale_base::{BlockPos, Vec3};
-use soulshale_game::hooks::Place;
+use soulshale_game::hooks::{EventKind, Place};
 use soulshale_game::survival::Rule;
 use soulshale_nbt::Compound;
 use soulshale_plugin_host::{Location, RespawnPlace};
@@ -31,6 +31,18 @@ pub(super) struct Landing {
     pub(super) missing: bool,
 }
 
+/// What became of a teleport the plugins were asked about.
+pub(super) enum Asked {
+    /// Nobody listens: it goes.
+    Nobody,
+    /// It goes where it was to.
+    Goes,
+    /// A handler cancelled it.
+    Stays,
+    /// A handler sent it to another place, or world.
+    Sent(WorldId, Landing),
+}
+
 impl Landing {
     /// Where a plugin's teleport puts an entity; `relatives`: the motion it keeps.
     pub(super) fn of_plugin(pos: Vec3, (y_rot, x_rot): (f32, f32), relatives: i32) -> Self {
@@ -42,6 +54,31 @@ impl Landing {
             sound: false,
             ticket: None,
             missing: false,
+        }
+    }
+}
+
+impl Landing {
+    /// The way to this place, whose chunks it waits for.
+    pub(super) fn route(&self) -> super::Route {
+        super::Route::Command {
+            pos: self.pos,
+            y_rot: self.y_rot,
+            x_rot: self.x_rot,
+            relatives: 0,
+        }
+    }
+
+    /// `withChangedLocation`, `withVelocity(ZERO)`, no relatives: where a handler of a teleport
+    /// event sent an entity.
+    pub(super) fn moved(self, to: &Place) -> Self {
+        Landing {
+            pos: to.vec(),
+            y_rot: to.yaw,
+            x_rot: to.pitch,
+            relatives: 0,
+            ticket: self.ticket.map(|_| containing(to.vec())),
+            ..self
         }
     }
 }
@@ -113,24 +150,8 @@ impl ServerWorld {
         landing: &Landing,
     ) -> Option<(Place, Option<Place>)> {
         use soulshale_game::hooks::{Event, EventKind, HookWorld};
-        use soulshale_protocol::packets::play::clientbound::relative;
         let hooks = self.level.hooks_for(EventKind::PlayerTeleport)?;
-        // `PositionMoveRotation.calculateAbsolute`.
-        let absolute = |bit: i32, old: f32, new: f32| {
-            if landing.relatives & bit != 0 {
-                old + new
-            } else {
-                new
-            }
-        };
-        let to = Place {
-            world: (target != self.id).then_some(u32::from(target.0)),
-            ..Place::looking(
-                landing.pos,
-                absolute(relative::Y_ROT, leaver.y_rot, landing.y_rot),
-                absolute(relative::X_ROT, leaver.x_rot, landing.x_rot),
-            )
-        };
+        let to = self.destination(target, landing, (leaver.y_rot, leaver.x_rot));
         let mut ev = Event {
             entity: leaver.uuid,
             entity_type: soulshale_data::names::entity_type::PLAYER.to_owned(),
@@ -144,6 +165,84 @@ impl ServerWorld {
         };
         hooks.event(HookWorld::of(&self.level), &mut ev);
         Some((to, (!ev.cancelled).then_some(ev.to)))
+    }
+
+    /// `landing` in `target` of an entity of this world turned as `rot`
+    /// (`PositionMoveRotation.calculateAbsolute`).
+    fn destination(&self, target: WorldId, landing: &Landing, rot: (f32, f32)) -> Place {
+        use soulshale_protocol::packets::play::clientbound::relative;
+        let absolute = |bit: i32, old: f32, new: f32| {
+            if landing.relatives & bit != 0 {
+                old + new
+            } else {
+                new
+            }
+        };
+        Place {
+            world: (target != self.id).then_some(u32::from(target.0)),
+            ..Place::looking(
+                landing.pos,
+                absolute(relative::Y_ROT, rot.0, landing.y_rot),
+                absolute(relative::X_ROT, rot.1, landing.x_rot),
+            )
+        }
+    }
+
+    /// Fires Bukkit's `EntityTeleportEvent` of the entity `id` (not a player) of this world
+    /// about to go to `landing` in `target`.
+    pub(super) fn ask_entity(&self, id: EntityId, target: WorldId, landing: &Landing) -> Asked {
+        if self.level.hooks_for(EventKind::GameplayAction).is_none() {
+            return Asked::Nobody;
+        }
+        let Some(rot) = self.level.entities.store.get(id).map(|e| e.rot()) else {
+            return Asked::Stays;
+        };
+        let to = self.destination(target, landing, (rot.y_rot, rot.x_rot));
+        let answer = soulshale_game::gameplay_actions::teleport_to(&self.level, id, to);
+        self.answered(target, landing, &to, answer)
+    }
+
+    /// Fires the teleport event of the player `id` like [`Self::ask_entity`].
+    pub(super) fn ask_player(
+        &self,
+        id: EntityId,
+        cause: u32,
+        target: WorldId,
+        landing: &Landing,
+    ) -> Asked {
+        let Some(leaver) = self.leaver(id) else {
+            return Asked::Stays;
+        };
+        match self.ask_teleport(cause, &leaver, target, landing) {
+            None => Asked::Nobody,
+            Some((to, answer)) => self.answered(target, landing, &to, Some(answer)),
+        }
+    }
+
+    /// What the handlers' `answer` to a teleport to `to` (`landing` in `target`) means; a place
+    /// that cannot be used counts as none.
+    #[allow(clippy::option_option, reason = "not asked, cancelled or answered")]
+    fn answered(
+        &self,
+        target: WorldId,
+        landing: &Landing,
+        to: &Place,
+        answer: Option<Option<Place>>,
+    ) -> Asked {
+        let Some(answer) = answer else {
+            return Asked::Nobody;
+        };
+        let Some(answer) = answer else {
+            return Asked::Stays;
+        };
+        let world = self.answered_world(&answer);
+        let same = world == target
+            && (answer.vec(), answer.yaw, answer.pitch) == (to.vec(), to.yaw, to.pitch);
+        let loaded = || self.frame.global.world.dimensions.is_loaded(world);
+        if same || !usable(&answer) || world != target && !loaded() {
+            return Asked::Goes;
+        }
+        Asked::Sent(world, landing.moved(&answer))
     }
 
     /// The world a teleport event's destination names; none is this one.

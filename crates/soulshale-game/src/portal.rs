@@ -514,6 +514,10 @@ pub fn tick_portal(
         });
         return true;
     }
+    if gateway_is_heard(ents, id) {
+        travel.push(TravelRequest::Gateway { entity: id, entry });
+        return false;
+    }
     match crate::block::portal::gateway_exit_now(level, entry, in_end) {
         crate::block::portal::GatewayExit::At(exit) => {
             let pos = teleport_through_gateway(ents, id, exit);
@@ -527,6 +531,15 @@ pub fn tick_portal(
         crate::block::portal::GatewayExit::Nowhere => {}
     }
     false
+}
+
+/// Whether a plugin may listen to the events of the entity `id` going through a gateway: they
+/// may send it or a rider to another world, so the world fires them.
+fn gateway_is_heard(ents: &Entities, id: EntityId) -> bool {
+    use crate::hooks::EventKind;
+    ents.hooks_for(EventKind::EntityPortal).is_some()
+        || ents.hooks_for(EventKind::GameplayAction).is_some()
+        || !ents.passengers_of(id).is_empty() && ents.hooks_for(EventKind::PlayerTeleport).is_some()
 }
 
 /// The teleport of an entity besides players through a gateway to `exit`

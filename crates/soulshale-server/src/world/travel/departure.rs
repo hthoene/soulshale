@@ -267,9 +267,15 @@ impl ServerWorld {
         // A stack, and what hangs on a lead, leaves in the hand-over step, all of it at once
         // and only when its landing is known: getting off and dropping the lead cannot be taken
         // back. So does everything whose landing can be looked up now (sequential dimensions):
-        // it ticks there in this tick as on Vanilla.
+        // it ticks there in this tick as on Vanilla. And what a plugin may keep here or send
+        // elsewhere (`EntityTeleportEvent`), but for what is gone here: that has no time to wait.
         let entities = &self.level.entities;
-        let bound = !entities.passengers_of(id).is_empty() || entities.is_leashed(id);
+        let heard = !removed_here
+            && self
+                .level
+                .hooks_for(soulshale_game::hooks::EventKind::GameplayAction)
+                .is_some();
+        let bound = heard || !entities.passengers_of(id).is_empty() || entities.is_leashed(id);
         if bound || self.lands_at_once(ctx, target, &route) {
             let departure = self.vehicle_departure(id, target, route);
             self.depart_now(ctx, departure);
@@ -298,7 +304,7 @@ impl ServerWorld {
         self.entity_arrivals.iter().any(|wait| {
             let t = &wait.traveller;
             std::iter::once(&t.nbt)
-                .chain(t.passengers.iter().map(|(nbt, _)| nbt))
+                .chain(t.passengers.iter().map(|(nbt, ..)| nbt))
                 .any(|nbt| soulshale_game::mob::uuid_of(nbt) == Some(entity))
                 || t.riders.iter().any(|r| r.uuid == entity)
         })
@@ -381,14 +387,16 @@ impl ServerWorld {
         // `teleportCrossDimension`: the passengers arrive first, each by its own transition
         // (`calculatePassengerTransition`), then the vehicle.
         let mut arrived = Vec::new();
-        for (mut tag, mount) in passengers {
+        for (mut tag, mount, sent) in passengers {
             let own = nbt_doubles(tag.get("Pos"));
             let own = Vec3::new(
                 own.first().copied().unwrap_or(0.0),
                 own.get(1).copied().unwrap_or(0.0),
                 own.get(2).copied().unwrap_or(0.0),
             );
-            let at = passenger_landing(&landing, old_pos, vehicle_rot, own, stored_rotation(&tag));
+            let rot = stored_rotation(&tag);
+            let at =
+                sent.unwrap_or_else(|| passenger_landing(&landing, old_pos, vehicle_rot, own, rot));
             teleport_set_position(&mut tag, &at);
             // `PLACE_PORTAL_TICKET` of the passenger's own transition.
             if at.ticket.is_some() {

@@ -121,7 +121,8 @@ decl! {
             /// radius, `flags` 1 with fire (both changeable). Cancellable: no explosion.
             EXPLOSION_PRIME = 0,
             /// `EntityTeleportEvent`: `entity` is about to teleport from `from` to `to`
-            /// (changeable). Cancellable.
+            /// (changeable). Cancellable. Also through a portal, with what rides it asked one by
+            /// one after it: `to` is then where it comes out, and may be changed to another world.
             ENTITY_TELEPORT = 1,
             /// `CreeperPowerEvent`: the creeper `entity` is about to be charged; `cause` one of
             /// [`power_cause`], `other` the lightning. Cancellable.

@@ -101,6 +101,14 @@ version shows its section.
   boat or horse that went through a portal, or that a plugin moved to another world, caused no
   teleport event, so a protection plugin could not stop them. Now each riding player does. If the
   event is cancelled, that player stays and the vehicle goes on.
+- **Plugins are asked about animals and vehicles that change worlds, as on Paper.** Boats, minecarts,
+  mobs and items that went through a Nether portal, an End portal or an End gateway caused no teleport
+  event of their own, and neither did players and mobs riding through a gateway. Now each one does,
+  the vehicle first. A plugin can keep it where it is or send it to another place or world. Without
+  such a plugin nothing changes.
+- **Plugins hear about the potion effects of a mob that is removed, as on Paper.** Each effect ends
+  with an event before the mob is gone. A weaker, longer effect also comes back again after a stronger,
+  shorter one when a plugin listens to potion effects, as in Vanilla. Before, it was lost then.
 - **Java plugins can ask protection plugins before they change blocks** (with the next Open Bukkit
   Layer). A tree cutter or an area mining tool learns with one question whether a player may build at
   a place, or which blocks of a box are refused, whether the protection plugin is a Java, a native or

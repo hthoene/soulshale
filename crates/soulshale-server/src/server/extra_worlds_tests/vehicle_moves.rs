@@ -12,6 +12,9 @@ use soulshale_game::item::ItemStack;
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::EntitiesWrite;
 
+#[path = "vehicle_moves/portal_events.rs"]
+mod portal_events;
+
 const BOAT: u128 = 1;
 const PIG: u128 = 2;
 const RIDER: u128 = 9;

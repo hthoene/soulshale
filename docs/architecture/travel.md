@@ -102,6 +102,15 @@ Before a stack is taken (`step_vehicle`, `travel/riders.rs`):
   ride: one cancelled or changed event and nothing moves. For portals and `move_now` it is as on
   Paper: all get off first, a player whose event is cancelled stays alone, one sent to a third world
   goes there alone.
+- Through a portal the vehicle itself and every other rider get their `EntityTeleportEvent`
+  (`ENTITY_TELEPORT`) too, the vehicle first, each rider before what rides it. A cancelled vehicle
+  stays with all on it; a cancelled rider gets off and keeps its own riders. A vehicle sent elsewhere
+  keeps its departure, which then waits for the chunks there and asks nobody twice
+  (`Departure::answered`). While a plugin listens, single entities take the step as well: the event
+  needs their landing while they are still here. A falling block that also landed here has no time to
+  wait and is asked only when its landing is known at once.
+- Through an End gateway (`ask_through_gateway`) the same events come, but the riders keep their seats:
+  only another world as destination changes something for them.
 
 ## Dupes and losses
 
