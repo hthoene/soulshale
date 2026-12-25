@@ -359,7 +359,7 @@ pub fn ai_step(t: &mut Tick<'_, '_>) {
             ydd = (ydd / horizontal_dist).clamp(f64::from(-max), f64::from(max));
         }
         let v = t.velocity();
-        t.set_velocity(Vec3::new(v.x, v.y + ydd * 0.1, v.z));
+        t.set_velocity(v + Vec3::new(0.0, ydd * 0.1, 0.0));
         let yr = soulshale_base::math::wrap_degrees_f(y_rot(t));
         set_y_rot(t, yr);
         let aim = (target - t.pos()).normalize();

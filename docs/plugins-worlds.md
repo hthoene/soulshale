@@ -25,6 +25,7 @@ world's changes first while the server ticks on, so the world is gone some ticks
   error says why it was refused; see [Extra worlds](worlds.md#extra-worlds).
 - `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use
   `dimension`.
+- `NewWorld::bonus_chest` gives a new world a bonus chest near its spawn (`soulshale.worlds` 1.25).
 - A world of `[extra-worlds]` in `soulshale.toml` has `world_flag::CONFIGURED` in `info`.
 - Worlds share their game rules, weather, time and difficulty, or each has its own
   ([`worlds.separate-values`](worlds.md#game-rules-weather-time-and-difficulty)). Since
@@ -822,7 +823,9 @@ player near and were not saved meanwhile. `restore` puts an undo file back where
 holds no chunk now, each chunk once; `run_create`, `runs`, `run_read`, `run_write` and
 `run_remove` keep a trim's state (`run.json`), `backup` makes a named backup, `busy` tells when
 ticks are slow. A trim belongs to the plugin that made it: no other plugin sees, restores or
-deletes it. Worlds of plugin generators are refused, except for
+deletes it. It also belongs to the world with the UUID it was made in: another world that gets the
+name later does not see it (trims of older servers note no UUID and go by the name).
+Worlds of plugin generators are refused, except for
 [the generator's own plugin](#worlds-of-your-own-generator).
 
 ### Removing chosen chunks

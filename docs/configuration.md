@@ -397,6 +397,17 @@ These apply to the whole server.
 |---|---|---|---|---|---|---|---|---|
 | `max-pending-messages` | security |  | `4096` | `4096` | `4096` | `4096` | `4096` | Signed messages a player may have received without acknowledging them before it is kicked (`too_many_pending_chats`). Integer from 64 to 65536. Environment: `SOULSHALE_CHAT__MAX_PENDING_MESSAGES`. |
 
+#### `[chat.design]`
+
+| Key | Kind | Restart | `vanilla` | `balanced` | `spigot` | `performance` | `crowd` | Description |
+|---|---|---|---|---|---|---|---|---|
+| `name` | setting | yes | `"Soulshale"` | `"Soulshale"` | `"Soulshale"` | `"Soulshale"` | `"Soulshale"` | The name in front of each message (`Soulshale » ...`); empty: no name. Environment: `SOULSHALE_CHAT__DESIGN__NAME`. |
+| `accent` | setting | yes | `"#e6b04a"` | `"#e6b04a"` | `"#e6b04a"` | `"#e6b04a"` | `"#e6b04a"` | The name, and everything that can be clicked or typed as it stands. Environment: `SOULSHALE_CHAT__DESIGN__ACCENT`. |
+| `marks` | setting | yes | `"dark_gray"` | `"dark_gray"` | `"dark_gray"` | `"dark_gray"` | `"dark_gray"` | The `»` behind the name, the `·` between parts and the arrows of pages. Environment: `SOULSHALE_CHAT__DESIGN__MARKS`. |
+| `text` | setting | yes | `"gray"` | `"gray"` | `"gray"` | `"gray"` | `"gray"` | The text. Environment: `SOULSHALE_CHAT__DESIGN__TEXT`. |
+| `values` | setting | yes | `"white"` | `"white"` | `"white"` | `"white"` | `"white"` | Numbers, names and titles in the text. Environment: `SOULSHALE_CHAT__DESIGN__VALUES`. |
+| `errors` | setting | yes | `"red"` | `"red"` | `"red"` | `"red"` | `"red"` | Refusals, mistakes and values that are a problem. Environment: `SOULSHALE_CHAT__DESIGN__ERRORS`. |
+
 ### World rules
 
 These can also be set per dimension in a section with the same keys, e.g.

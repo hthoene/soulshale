@@ -101,7 +101,7 @@ All need permission level 4 by default; each action has its own permission node.
 
 | Command | Permission | |
 |---|---|---|
-| `/soulshale schedule [list [<page>]]` | `soulshale.command.schedule` | The time zone and every task with its type, time and next run (relative, the full date on hover); paused and skipped tasks are marked. Buttons run (`[skip]`, `[pause]`/`[resume]`) or fill in (`[run]`, `[remove]`) the actions. |
+| `/soulshale schedule [list [<page>]]` | `soulshale.command.schedule` | The time zone and every task with its type, time and next run (relative, the full date on hover); paused and skipped tasks are marked. Clicks fill in `run`, `skip`, `pause` or `resume`, and `remove`. |
 | `/soulshale schedule add <name> restart\|backup <when>` | `soulshale.command.schedule.add` | Adds a restart or backup task, e.g. `/soul schedule add nightly restart daily 04:00`. |
 | `/soulshale schedule add <name> announce\|command "<when>" <text>` | `soulshale.command.schedule.add` | Adds an announcement or command task; the time in quotes, e.g. `/soul schedule add vote announce "every 30m" &6Vote for us!`. |
 | `/soulshale schedule remove <task>` | `soulshale.command.schedule.remove` | Removes the task (and cancels its running restart countdown). |

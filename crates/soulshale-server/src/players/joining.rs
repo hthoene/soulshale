@@ -272,7 +272,11 @@ impl WorldPlayers {
             );
             info.sink.send(
                 &soulshale_protocol::packets::play::clientbound::SystemChat {
-                    content: crate::operator::restart::resumed_message(pause),
+                    content: global
+                        .roster
+                        .chat
+                        .look
+                        .message(crate::operator::restart::resumed_message(pause)),
                     overlay: false,
                 },
             );

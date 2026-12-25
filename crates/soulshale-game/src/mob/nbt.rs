@@ -448,7 +448,7 @@ fn read_mob(m: &mut MobData, tag: &Compound) {
     } else {
         entity_nbt::load_attributes(m, tag.get("attributes"));
     }
-    m.effects.load(tag.get("active_effects"));
+    entity_nbt::load_effects(m, tag);
     load_steering(m, tag);
     if !m.effects.is_empty() {
         let dirty = m.effects.modifiers.take_dirty();

@@ -18,6 +18,9 @@ const EXCEPTIONS: [(&str, &str); 6] = [
     ("ItemsMut<Value>", "the host only overwrites the values"),
 ];
 
+/// Types whose functions the host calls only until the call returns, with a condition of their own.
+const DURING_THE_CALL: [&str; 2] = ["HostedLock", "NoWaitCall"];
+
 /// The types of the ABI by name: a record's field types or the aliased type.
 struct Types(BTreeMap<&'static str, Vec<String>>);
 
@@ -107,9 +110,6 @@ fn only_plain_parameters_are_safe() {
     );
 }
 
-/// The types whose functions the host calls only until the call that takes them returns.
-const FOR_THE_CALL: &[&str] = &["HostedLock", "NoWaitCall"];
-
 /// Every plain record with a `size` is checked for it, and the types with functions are the
 /// ones documented to be kept.
 #[test]
@@ -126,7 +126,7 @@ fn records_are_checked_and_functions_are_documented_as_kept() {
             if ["In", "Opt", "InOut"].contains(&wrap) && sizes.contains(inner) {
                 checked.insert(inner.to_owned());
             }
-        } else if types.any(inner, &|t| t.contains("fn(")) && !FOR_THE_CALL.contains(&inner) {
+        } else if types.any(inner, &|t| t.contains("fn(")) && !DURING_THE_CALL.contains(&inner) {
             kept.insert(inner.to_owned());
         }
     }

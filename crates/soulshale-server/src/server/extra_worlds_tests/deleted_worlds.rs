@@ -115,6 +115,63 @@ fn plugins_delete_unloaded_worlds() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The trims of a world whose folder is moved away wait for it: another world of its name neither
+/// sees nor settles them, nor takes them along when it is deleted. Trims of older servers, which
+/// name no world, are everybody's with the name, as before.
+#[test]
+fn trims_stay_with_their_world() {
+    use super::chosen_chunks::aside;
+    use soulshale_storage::trim::{DIR, trash::RunDir};
+    const KEY: &str = "minecraft:arena";
+    let (dir, mut server) = start("trims-of-worlds", "");
+    server.set_pause_when_empty(0);
+    let services = server.services();
+    let runs = |server: &mut Server, world: WorldHandle| {
+        let id = WorldId(u16::try_from(world.index).unwrap());
+        aside(server, move |trim| trim.runs("editor", id).unwrap())
+    };
+    let create = |server: &mut Server, world: WorldHandle| {
+        let id = WorldId(u16::try_from(world.index).unwrap());
+        aside(server, move |trim| trim.run_create("editor", id).unwrap())
+    };
+    let folder = dir.join("world/dimensions/minecraft/arena");
+    let parked = dir.join("parked");
+
+    let first = load(&mut server, &services, "arena", environment::NORMAL);
+    let own = create(&mut server, first);
+    let old = RunDir::create(&dir.join(DIR), KEY).unwrap();
+    old.write_meta(&serde_json::json!({"format": "soulshale"}))
+        .unwrap();
+    assert_eq!(runs(&mut server, first), [own.clone(), old.id()]);
+    let own_path = old.path.with_file_name(&own);
+    fs::write(own_path.join("r.1.1.doubt"), "[[40,40]]").unwrap();
+    unload(&mut server, &services, first);
+    fs::rename(&folder, &parked).unwrap();
+
+    let second = load(&mut server, &services, "arena", environment::NORMAL);
+    assert_eq!(runs(&mut server, second), [old.id()]);
+    assert!(own_path.join("r.1.1.doubt").exists(), "not settled here");
+    let id = WorldId(u16::try_from(second.index).unwrap());
+    let run = own.clone();
+    let restored = aside(&mut server, move |trim| {
+        trim.restore("editor", id, &run, 0)
+            .map(|_| ())
+            .map_err(|e| e.code)
+    });
+    assert_eq!(restored, Err(status::NOT_FOUND));
+    let its = create(&mut server, second);
+    unload(&mut server, &services, second);
+    assert_eq!(delete(&services, "arena"), Ok(()));
+    assert!(!old.path.exists() && !old.path.with_file_name(its).exists());
+
+    fs::rename(&parked, &folder).unwrap();
+    let back = load(&mut server, &services, "arena", environment::NORMAL);
+    assert_eq!(runs(&mut server, back), [own]);
+    assert!(!own_path.join("r.1.1.doubt").exists(), "settled");
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// What the event told: the saved dimension, whether it is not loaded, and where the player goes.
 static TOLD: Mutex<Vec<(String, bool, [f64; 3])>> = Mutex::new(Vec::new());
 

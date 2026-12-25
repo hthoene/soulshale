@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use soulshale_plugin_host::SwitchReply;
+use soulshale_protocol::text::style;
 
 use super::{Server, lent};
 use crate::commands::plugin_manager::{Reply, reload_summary};
@@ -77,7 +78,8 @@ impl Server {
                 if let Some(pending) = self.plugin_reload.take() {
                     if pending.log {
                         for line in &lines {
-                            log::info!("{}", global.edge.console_text(line));
+                            let line = style::colorless(line.clone());
+                            log::info!("{}", global.edge.console_text(&line));
                         }
                     }
                     (pending.reply)(&global, lines);

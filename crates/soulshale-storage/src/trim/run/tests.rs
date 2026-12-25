@@ -164,6 +164,7 @@ impl World {
             DimensionId(0),
             &self.trash(),
             "minecraft:overworld",
+            "a-world",
         )
         .unwrap();
     }

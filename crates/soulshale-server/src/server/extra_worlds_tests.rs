@@ -402,7 +402,7 @@ fn invalid_density_rejects_world_before_saving_generator() {
         (key, "minecraft:overworld"),
         Some(&generator),
         37,
-        true,
+        (true, false),
     )
     .unwrap();
     let mut level = LevelData::new("Broken");
@@ -456,7 +456,8 @@ fn imported_save_keeps_its_nested_dimension_across_restart() {
     let file = region.join("r.10.10.mca");
     fs::write(&file, [0; 8192]).unwrap();
     let key = "minecraft:overworld";
-    crate::world_setup::WorldGen::create_single(&folder, (key, key), None, 37, true).unwrap();
+    crate::world_setup::WorldGen::create_single(&folder, (key, key), None, 37, (true, false))
+        .unwrap();
     let mut level = LevelData::new("Imported");
     level.spawn = Some(Spawn {
         dimension: key.to_owned(),
@@ -551,7 +552,7 @@ fn new_worlds_are_dimension_folders_and_old_ones_stay() {
         ("minecraft:old", "minecraft:the_nether"),
         None,
         5,
-        true,
+        (true, false),
     )
     .unwrap();
     soulshale_storage::level_dat::LevelData::new("Old")
@@ -773,6 +774,7 @@ fn unloading_a_world_ends_its_thread_at_once() {
         generator: "void",
         seed: Some(7),
         structures: false,
+        bonus_chest: false,
         dimension_type: "",
         spawn: Some(([0.0, 80.0, 0.0], 0.0)),
         base: "",
@@ -834,6 +836,7 @@ fn new_worlds_prepare_off_the_server_thread() {
         generator: "void".to_owned(),
         seed: Some(1),
         generate_structures: true,
+        bonus_chest: false,
         dimension_type: None,
         spawn: None,
         base: String::new(),
@@ -897,6 +900,7 @@ fn forced_chunk_has_live_block_entities_when_a_world_reopens() {
         generator: "void",
         seed: Some(7),
         structures: false,
+        bonus_chest: false,
         dimension_type: "",
         spawn: Some(([0.0, 80.0, 0.0], 0.0)),
         base: "",
@@ -981,6 +985,7 @@ fn global_callbacks_use_every_world_and_open_worlds_at_once() {
             generator: "void",
             seed: Some(7),
             structures: true,
+            bonus_chest: false,
             dimension_type: "",
             spawn: None,
             base: "",
@@ -1256,6 +1261,9 @@ mod event_write_tests;
 
 #[path = "extra_worlds_tests/background_task_tests.rs"]
 mod background_task_tests;
+
+#[path = "extra_worlds_tests/structure_event_tests.rs"]
+mod structure_event_tests;
 
 #[path = "extra_worlds_tests/used_items.rs"]
 mod used_items;

@@ -303,12 +303,15 @@ fn transform(ctx: &mut PlayContext<'_>, click: Click, transformer: item::Transfo
         && old.get(CHEST_TYPE).is_some_and(|v| v != ChestType::Single)
     {
         let other = connected_chest_pos(pos, old);
-        let other_state = level.block(other);
-        level.game_event_block(
-            events().block_change,
-            other,
-            GameEventContext::with_state(player, other_state),
-        );
+        ctx.lend_level(|level| {
+            if let Some(level) = level.level_mut() {
+                let context = GameEventContext::with_state(player, level.block(other));
+                level.game_event_block(events().block_change, other, context);
+            }
+        });
+        let Some(level) = ctx.level.level_mut() else {
+            return Used::Success;
+        };
         if t.particle != 0 {
             level.level_event(player, t.particle, other, 0);
         }
@@ -423,12 +426,15 @@ fn honeycomb(ctx: &mut PlayContext<'_>, click: Click) -> Used {
     level.play_block_sound(player, pos, sound, SOUND_BLOCKS, 1.0, 1.0);
     if is_copper_chest(old) && old.get(CHEST_TYPE).is_some_and(|v| v != ChestType::Single) {
         let other = connected_chest_pos(pos, old);
-        let other_state = level.block(other);
-        level.game_event_block(
-            events().block_change,
-            other,
-            GameEventContext::with_state(player, other_state),
-        );
+        ctx.lend_level(|level| {
+            if let Some(level) = level.level_mut() {
+                let context = GameEventContext::with_state(player, level.block(other));
+                level.game_event_block(events().block_change, other, context);
+            }
+        });
+        let Some(level) = ctx.level.level_mut() else {
+            return Used::Success;
+        };
         level.level_event(player, 3003, other, 0);
         level.play_block_sound(player, pos, sound, SOUND_BLOCKS, 1.0, 1.0);
     }
@@ -796,23 +802,28 @@ fn spawn_egg_in_liquid(
     }
     let player = ctx.actor.entity;
     let op = ctx.actor.permission_level > 0;
-    let Some(level) = ctx.level.level_mut() else {
-        return Used::Pass;
-    };
-    let reason = crate::mob::fam::SpawnReason::SpawnItemUse;
-    let by = crate::block::hook_events::uuid(level, player);
-    let spawned = match kind {
-        Some(kind) => {
-            crate::mob::animal::spawn_from_item(level, kind, &stack, pos, reason, false, false, by)
+    let spawned = ctx.lend_level(|level| {
+        let level = level.level_mut()?;
+        let reason = crate::mob::fam::SpawnReason::SpawnItemUse;
+        let by = crate::block::hook_events::uuid(level, player);
+        let spawned = match kind {
+            Some(kind) => crate::mob::animal::spawn_from_item(
+                level, kind, &stack, pos, reason, false, false, by,
+            ),
+            None => crate::mob::animal::spawn_entity_from_item(
+                level, ty, &stack, pos, reason, false, op, by,
+            ),
+        };
+        if spawned.is_some() {
+            level.game_event_at(player, events().entity_place, pos);
         }
-        None => crate::mob::animal::spawn_entity_from_item(
-            level, ty, &stack, pos, reason, false, op, by,
-        ),
-    };
-    if spawned.is_none() {
-        return Used::Fail;
+        Some(spawned.is_some())
+    });
+    match spawned {
+        None => return Used::Pass,
+        Some(false) => return Used::Fail,
+        Some(true) => {}
     }
-    level.game_event_at(player, events().entity_place, pos);
     consume_held(ctx, hand);
     used_stat(ctx, stack.item);
     Used::Success
@@ -994,10 +1005,11 @@ pub(crate) fn on_equip_item(
     let seed = crate::equip::equip_sound(slot, new)
         .and(ctx.survival.as_deref_mut().map(|s| &mut s.random))
         .map(soulshale_base::random::RandomSource::next_long);
-    let Some(level) = ctx.level.level_mut() else {
-        return;
-    };
-    crate::equip::player_equip_effects(level, player, at, slot, new, seed);
+    ctx.lend_level(|level| {
+        if let Some(level) = level.level_mut() {
+            crate::equip::player_equip_effects(level, player, at, slot, new, seed);
+        }
+    });
 }
 
 /// `onEquipItem` from `setByPlayer` on armour slots and the offhand slot of `InventoryMenu`.

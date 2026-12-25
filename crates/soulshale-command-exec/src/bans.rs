@@ -71,7 +71,7 @@ fn reason(
 fn ban(
     parsed: &Parsed<CommandId>,
     source: &CommandSource,
-    env: &Env<'_>,
+    env: &mut Env<'_>,
 ) -> Result<i32, CommandError> {
     let global = env.global;
     let access = &global.roster.access;
@@ -102,12 +102,8 @@ fn ban(
         // A plugin may keep the player.
         if let Some(world) = global.roster.players.world_of(Uuid(p.uuid))
             && let Some((sink, _)) = global.roster.players.connection(Uuid(p.uuid))
-            && let Some(reason) = env.frame.player_kick(
-                (world, env.level_ref(world).as_deref()),
-                p.uuid,
-                reason,
-                kick_cause::BANNED,
-            )
+            && let Some(reason) =
+                super::exec::ask_kick(env, world, p.uuid, &reason, kick_cause::BANNED)
         {
             sink.kick(reason);
         }
@@ -122,7 +118,7 @@ fn ban(
 fn ban_ip(
     parsed: &Parsed<CommandId>,
     source: &CommandSource,
-    env: &Env<'_>,
+    env: &mut Env<'_>,
 ) -> Result<i32, CommandError> {
     let global = env.global;
     let access = &global.roster.access;
@@ -176,12 +172,9 @@ fn ban_ip(
     }
     for p in &players {
         let reason = Component::translatable("multiplayer.disconnect.ip_banned", vec![]);
-        if let Some(reason) = env.frame.player_kick(
-            (p.world, env.level_ref(p.world).as_deref()),
-            p.uuid.0,
-            reason,
-            kick_cause::IP_BANNED,
-        ) {
+        if let Some(reason) =
+            super::exec::ask_kick(env, p.world, p.uuid.0, &reason, kick_cause::IP_BANNED)
+        {
             p.sink.kick(reason);
         }
     }

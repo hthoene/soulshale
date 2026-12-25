@@ -159,7 +159,7 @@ impl CommandFrame for Frame {
 
     fn player_kick(
         &self,
-        (world, level): (WorldId, Option<&Level>),
+        (world, level): (WorldId, Option<&mut Level>),
         player: u128,
         reason: Component,
         cause: u32,
@@ -172,7 +172,7 @@ impl CommandFrame for Frame {
             return kick(None);
         };
         let hooks = crate::plugins::hooks_of_world(&self.global, world);
-        let mut view = hooks.view(soulshale_game::hooks::HookWorld::of(level));
+        let mut view = hooks.command_view(level, self);
         kick(Some(&mut view))
     }
 

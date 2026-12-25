@@ -59,7 +59,7 @@ pub(super) fn now(host: &str, target: Target, at: f64) -> Option<Reading> {
         &format!(
             "{} 2>&1; {} && journalctl -q -u {} -o cat -n 2000 | \
              grep -E 'Chunks: |Total: |Chunk work since start' | tail -n 20",
-            timed(1, "Soulshale memory", "memory"),
+            timed(1, "Process: ", "memory"),
             timed(COMMAND_TIMEOUT_S, "Chunk work since start", "status"),
             target.unit()
         ),
@@ -183,7 +183,7 @@ mod tests {
     fn a_reading_takes_nothing_from_an_earlier_one() {
         let work = "Chunk work since start: 1 made full, 2 skipped or cancelled, 3 finished \
                     unneeded, 4 unloaded before full, 5 full unloaded unsent, 6 loaded again";
-        let first = format!(" • Chunks: 318.5 MiB\nTotal: 17,820 chunks, 838 entities\n{work}");
+        let first = format!("  Chunks: 318.5 MiB\n  Total: 17,820 chunks · 838 entities\n{work}");
         let loaded = |text: &str| parse(text).map(|(_, loaded)| loaded);
         let both = Loaded {
             chunks: Some(17_820.0),

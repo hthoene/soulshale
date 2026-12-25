@@ -278,7 +278,7 @@ macro_rules! conditions {
                  its functions may be called with `user` on this thread until the call returns."
             };
             (NoWaitCall) => {
-                "its `run` may be called once with `user` on this thread until the call returns; \
+                "`run` may be called once with `user` on this thread until the call returns. \
                  `size` is at most the size of the record."
             };
             (GenChunk) => {

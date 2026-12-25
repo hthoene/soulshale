@@ -1045,14 +1045,15 @@ fn open_merchant(w: &mut PluginWorld<'_>, player: u128, merchant: u128, force: b
 }
 
 /// `Player.hideEntity` / `showEntity`: the calling plugin's vote on whether this player sees the
-/// entity, taken back when its default already says so. Hidden, it leaves the player's client at
-/// once, a player also its tab list; shown by every plugin, it comes back with the next tracker
-/// update.
+/// entity, `hidden` of `None` to take it back. A hide is kept whatever the default, which another
+/// plugin may change; a show of what is seen by default only ends the hide. Hidden, the entity
+/// leaves the player's client at once, a player also its tab list; shown by every plugin, it comes
+/// back with the next tracker update.
 pub(super) fn set_entity_hidden(
     w: &mut PluginWorld<'_>,
     player: u128,
     entity: u128,
-    hidden: bool,
+    hidden: Option<bool>,
 ) -> Result<()> {
     w.0.ports()?;
     let entities = w.0.entities_mut();
@@ -1080,7 +1081,8 @@ pub(super) fn set_entity_hidden(
             .map(|(_, p)| p.hidden_by_default())
     };
     let by_default = here.or_else(elsewhere);
-    let vote = (by_default != Some(hidden)).then_some(!hidden);
+    let vote =
+        (hidden.map(|hidden| !hidden)).filter(|&visible| !visible || by_default != Some(false));
     let plugin = soulshale_plugin_host::api::calling_plugin_number();
     let mut kept = true;
     let tab = players.change_sight(entity, |_| {
@@ -1099,7 +1101,7 @@ pub(super) fn set_entity_hidden(
     }
     // The entity leaves the client before its tab list entry, as on Paper.
     let sees = may_see(presence.told(entity), by_default == Some(true));
-    if let Some(target) = target.filter(|_| hidden && !sees) {
+    if let Some(target) = target.filter(|_| hidden != Some(false) && !sees) {
         w.0.ports_mut()?.stop_showing(id, target);
     }
     tab.send();
@@ -1292,7 +1294,11 @@ impl PlayersWrite for PluginWorld<'_> {
     }
 
     fn set_entity_hidden(&mut self, player: AbiUuid, entity: AbiUuid, hidden: bool) -> Result<()> {
-        set_entity_hidden(self, player.to_u128(), entity.to_u128(), hidden)
+        set_entity_hidden(self, player.to_u128(), entity.to_u128(), Some(hidden))
+    }
+
+    fn clear_entity_hidden(&mut self, player: AbiUuid, entity: AbiUuid) -> Result<()> {
+        set_entity_hidden(self, player.to_u128(), entity.to_u128(), None)
     }
 
     fn load_data(&mut self, player: AbiUuid) -> Result<()> {

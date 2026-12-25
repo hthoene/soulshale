@@ -182,12 +182,14 @@ impl ConcurrentPlugin for Handlers {
                         e.set_drops(&rest);
                     }
                 }
+                assert_eq!(e.screen_message(), "", "nobody set it yet");
+                e.set_screen_message(&Text::plain("Screen"));
                 e.set_message(&Text::plain("Changed"));
                 Ok(())
             })?;
         load.on::<event::PlayerDeath>().handle(|_, _, e| {
             let drops = e.drops();
-            heard(e.message(), &drops)?;
+            heard(&format!("{} {}", e.message(), e.screen_message()), &drops)?;
             if e.player().to_u128() == LATE {
                 // The first handler set the drops: they must not drop and stay.
                 e.set_keep_inventory(true);
@@ -312,6 +314,7 @@ fn messages_and_death_drops_reach_the_next_handler() {
         let heard = heard();
         assert_eq!(heard.len(), 1, "{name}");
         assert!(heard[0].0.contains("Changed"), "{name}: {}", heard[0].0);
+        assert!(heard[0].0.contains("Screen"), "{name}: {}", heard[0].0);
         assert_eq!(heard[0].1, read, "{name}: read");
         assert_eq!(pick_up(&mut server), lying, "{name}: lying");
         let left: i32 = travel::on(&mut server, WorldId(0), |w| {

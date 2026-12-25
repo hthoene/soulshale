@@ -15,7 +15,7 @@ use soulshale_protocol::commands::{NodeKind, Parser, StringKind, Suggestions};
 use soulshale_protocol::frame::RawFrame;
 use soulshale_protocol::ids;
 use soulshale_protocol::packets::{configuration as cfg, play};
-use soulshale_protocol::text::{ClickEvent, Color, Component, HoverEvent, NamedColor};
+use soulshale_protocol::text::{Component, style};
 use soulshale_protocol::types::{GameProfile, Identifier, RawBytes, Uuid};
 use soulshale_protocol::{Packet, State};
 use tokio::sync::mpsc;
@@ -23,6 +23,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::backend::{self, Backend, Refusal};
+use crate::chat::{self, note, refusal};
 use crate::client::{End, Registered, reason};
 use crate::link::{Rx, Tx};
 use crate::zlib;
@@ -528,10 +529,7 @@ impl Session {
                 let _ = r.varint()?;
                 let command = play::serverbound::ChatCommand::decode(&mut r)?;
                 if self.proxy_command(&command.command) && !self.commands.take(Instant::now()) {
-                    self.message(
-                        "You are sending commands too fast.".to_owned(),
-                        NamedColor::Red,
-                    )?;
+                    self.say(refusal(&["You are sending commands too fast."]))?;
                 } else if !self.command(&command.command)? {
                     self.forward()?;
                 }
@@ -867,8 +865,17 @@ impl Session {
 
     // ---- commands and orders ----
 
-    fn message(&mut self, text: String, color: NamedColor) -> Result<(), End> {
-        self.chat(Component::text(text).color(Color::Named(color)))
+    /// A message of the proxy itself.
+    fn say(&mut self, line: Component) -> Result<(), End> {
+        self.chat(chat::said(line))
+    }
+
+    /// An answer of the proxy itself.
+    fn answer(&mut self, lines: Vec<Component>) -> Result<(), End> {
+        for line in chat::answer(lines) {
+            self.chat(line)?;
+        }
+        Ok(())
     }
 
     fn chat(&mut self, content: Component) -> Result<(), End> {
@@ -906,7 +913,7 @@ impl Session {
                 match words.next() {
                     None => {
                         let list = self.server_list();
-                        self.chat(list)?;
+                        self.answer(list)?;
                     }
                     Some(target) => self.switch(target)?,
                 }
@@ -929,8 +936,8 @@ impl Session {
                     server: server.as_deref(),
                 };
                 match admin::run(&self.shared, &sender, line) {
-                    Some(out) => {
-                        self.chat(out)?;
+                    Some(lines) => {
+                        self.answer(lines)?;
                         Ok(true)
                     }
                     None => Ok(false),
@@ -1016,7 +1023,7 @@ impl Session {
 
     /// `/server` without a name: the current server and every server to click on, with its
     /// player count, like Velocity.
-    fn server_list(&self) -> Component {
+    fn server_list(&self) -> Vec<Component> {
         let config = self.shared.config();
         let current = self.backend.as_ref().map(|b| Arc::clone(&b.name));
         let mut counts = vec![0usize; config.servers.len()];
@@ -1031,36 +1038,25 @@ impl Session {
                 }
             }
         }
-        let yellow = Color::Named(NamedColor::Yellow);
-        let mut out = Component::text(match &current {
-            Some(name) => format!("You are currently connected to {name}.\n"),
-            None => "You are not connected to a server.\n".to_owned(),
-        })
-        .color(yellow)
-        .append(Component::text("Available servers: ").color(yellow));
-        for (i, (name, count)) in config.servers.keys().zip(counts).enumerate() {
-            if i > 0 {
-                out = out.append(Component::text(", ").color(Color::Named(NamedColor::Gray)));
-            }
-            let here = current.as_deref() == Some(name.as_str());
-            let players = if count == 1 {
-                "1 player online".to_owned()
+        let mut lines = vec![match &current {
+            Some(name) => style::title(Component::text(format!("You are on {name}"))),
+            None => style::title(Component::text("You are on no server")),
+        }];
+        lines.extend(config.servers.keys().zip(counts).map(|(name, count)| {
+            let players = admin::players_text(count);
+            let name = if current.as_deref() == Some(name.as_str()) {
+                style::value(name.as_str())
             } else {
-                format!("{count} players online")
+                let command = format!("/server {name}");
+                style::fill(
+                    Component::text(name.as_str()),
+                    &command,
+                    Component::text(format!("Fills in {command}")),
+                )
             };
-            let (color, hover) = if here {
-                (NamedColor::Green, format!("Currently connected\n{players}"))
-            } else {
-                (NamedColor::Gray, format!("Click to connect\n{players}"))
-            };
-            out = out.append(
-                Component::text(name.clone())
-                    .color(Color::Named(color))
-                    .click(ClickEvent::RunCommand(format!("/server {name}")))
-                    .hover(HoverEvent::ShowText(Component::text(hover))),
-            );
-        }
-        out
+            style::joined([name, players])
+        }));
+        lines
     }
 
     /// Tab completion of the proxy's commands; `false` passes the request on to the backend.
@@ -1130,27 +1126,18 @@ impl Session {
     fn switch(&mut self, target: &str) -> Result<(), End> {
         let config = self.shared.config();
         let Some((name, _)) = config.servers.get_key_value(target) else {
-            return self.message(
-                format!("There is no server named {target}."),
-                NamedColor::Red,
-            );
+            return self.say(admin::no_server(target));
         };
         if self.backend.as_ref().is_some_and(|b| *b.name == **name) {
-            return self.message(
-                format!("You are already connected to {name}."),
-                NamedColor::Red,
-            );
+            return self.say(refusal(&["You are already connected to ", name, "."]));
         }
         if self.pending.is_some() || self.phase != Phase::Play {
-            return self.message(
-                "You are already connecting to a server.".to_owned(),
-                NamedColor::Red,
-            );
+            return self.say(refusal(&["You are already connecting to a server."]));
         }
         let name: Arc<str> = Arc::from(name.as_str());
-        self.message(format!("Connecting to {name}..."), NamedColor::Gray)?;
+        self.say(note(&["Connecting to ", &name, "."]))?;
         if !self.start(Arc::clone(&name), Kind::Switch) {
-            return self.message(format!("There is no server named {name}."), NamedColor::Red);
+            return self.say(admin::no_server(&name));
         }
         Ok(())
     }
@@ -1223,8 +1210,8 @@ impl Session {
                     (target.address, Some(target.settings))
                 }
                 Some(Err(e)) => {
-                    let line = Component::text(e).color(Color::Named(NamedColor::Red));
-                    if let Err(e) = self.chat(line.clone()) {
+                    let line = refusal(&[&e]);
+                    if let Err(e) = self.say(line.clone()) {
                         log::debug!("{}: no message: {e:?}", self.player.profile.name);
                     }
                     self.last_error = line;
@@ -1295,9 +1282,7 @@ impl Session {
     /// Records why `name` refused or lost the player: a kick reason is shown as the server
     /// sent it, a failure says which server failed. Returns the line for the chat.
     fn note_refusal(&mut self, prefix: &str, name: &str, why: Refusal) -> Component {
-        let line = Component::text(format!("{prefix} {name}: "))
-            .append(why.component())
-            .color(Color::Named(NamedColor::Red));
+        let line = refusal(&[&format!("{prefix} {name}: ")]).append(why.component());
         self.last_error = match why {
             Refusal::Kicked(reason) => *reason,
             Refusal::Failed(_) => line.clone(),
@@ -1340,7 +1325,7 @@ impl Session {
                 );
                 let line = self.note_refusal("Could not connect to", name, why);
                 match kind {
-                    Kind::Switch if self.phase != Phase::Limbo => self.chat(line),
+                    Kind::Switch if self.phase != Phase::Limbo => self.say(line),
                     Kind::Switch | Kind::Join | Kind::Fallback => {
                         if self.connect_next(kind, Some(name)) {
                             Ok(())
@@ -1442,7 +1427,7 @@ impl Session {
             // A switch is already connecting; it takes the player.
             if self.phase == Phase::Play {
                 self.phase = Phase::Limbo;
-                return self.chat(line);
+                return self.say(line);
             }
             return Err(self.refused());
         }
@@ -1463,7 +1448,7 @@ impl Session {
                     return Err(self.refused());
                 }
                 self.phase = Phase::Limbo;
-                self.chat(line)
+                self.say(line)
             }
             Phase::BackendReconfig | Phase::AwaitAck | Phase::Limbo => Err(self.refused()),
         }

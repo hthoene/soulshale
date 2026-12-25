@@ -202,6 +202,12 @@ found in the other layout is moved into the configured one once at startup, so a
 between Soulshale and Paper or Spigot without manual moving (Anvil format, or after
 `soulshale export`).
 
+## Bonus chest
+
+To start with a chest of basic tools, food and wood near the spawn, create the world with
+`soulshale run --bonusChest`, as in Vanilla. It is placed once, when the world is created; for an
+existing world the option does nothing.
+
 ## Extra worlds
 
 Besides the default world (`level-name` with its Overworld, Nether and End) a server can run
@@ -272,7 +278,7 @@ backup runs. Each world ticks on its own thread with `performance.tick.parallel-
 every dimension.
 
 **Deleting a world:** `World::delete` removes the folder of a world that is not loaded, with what
-trims kept of it for undoing, for good. It refuses loaded worlds, the default world, the worlds of
+trims kept of it for undoing (not of an earlier world of its name), for good. It refuses loaded worlds, the default world, the worlds of
 `[extra-worlds]` (they would be created again at the next start), folders with symbolic links or
 another world in them, and every world while a backup runs. The folder first moves as a whole to
 `.deleted-worlds/` (in the server folder or the default world) and its files are removed there, so a
@@ -578,8 +584,8 @@ removed chunks the same way again.
 ```
 
 - `start` only looks: it shows the chunks to remove, their area and the disk space freed, how
-  many chunks stay and why, and the regions with the most chunks to remove (a click teleports
-  there). `inhabited <seconds>` uses another limit for this trim. Nothing changes before
+  many chunks stay and why, and the regions with the most chunks to remove (a click fills in the
+  teleport there). `inhabited <seconds>` uses another limit for this trim. Nothing changes before
   `confirm` (within 30 minutes).
 - The trim works region by region in the background and waits while ticks get slow. For each
   region the server reads the chunks again, judges them again, writes them into the undo
@@ -591,6 +597,9 @@ removed chunks the same way again.
 - `/trim undo` puts the chunks of the newest trim back where no chunk was generated meanwhile, each
   chunk once.
   The undo store is kept for `keep-days` days (14) or until `/trim purge`.
+- An undo store belongs to the world it was made in, by the world's UUID. When another world gets
+  the name, or folders were exchanged by hand, the trims of the old one are not offered there; the
+  console names them when the world opens, and they work again when the old world is back.
 - The trim refuses to start when the disk has too little free space for the undo store. Before
   the first trim of a world a named backup `pre-trim` is made when backups are set up
   (`backup.interval`, the plugin's `backup-first`).

@@ -86,6 +86,28 @@ pub struct Write {
     pub settles: bool,
 }
 
+/// A tick scheduled in a region whose writes are recorded ([`WorldGenRegion::take_ticks`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WrittenTick {
+    /// How many of the recorded writes came before it.
+    pub after: usize,
+    /// The position.
+    pub pos: BlockPos,
+    /// What ticks.
+    pub kind: WrittenTickKind,
+    /// The delay a live level gives it.
+    pub delay: i32,
+}
+
+/// What a [`WrittenTick`] ticks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WrittenTickKind {
+    /// A block.
+    Block(BlockId),
+    /// A fluid.
+    Fluid(FluidTickKind),
+}
+
 /// The chunks beyond the region a features step may still read: Vanilla's step requires the
 /// chunks up to [`FAR_RADIUS`] away at `structure_starts` and reads their blocks as they are,
 /// e.g. a structure piece whose processors look at the whole piece (#607).
@@ -126,6 +148,8 @@ pub struct WorldGenRegion<'a> {
     write_heights: (i32, i32),
     /// Every block write in call order, when recorded.
     journal: Option<Vec<Write>>,
+    /// The ticks scheduled while the writes are recorded, in call order.
+    tick_journal: Vec<WrittenTick>,
     /// How many of them placed a template's own blocks ([`Self::end_template_blocks`]).
     template_writes: usize,
     /// The entities added while the writes are recorded, in call order.
@@ -182,6 +206,7 @@ impl<'a> WorldGenRegion<'a> {
             placing: None,
             write_heights: (i32::MIN, i32::MAX),
             journal: None,
+            tick_journal: Vec::new(),
             template_writes: 0,
             entity_journal: Vec::new(),
             live: None,
@@ -289,6 +314,24 @@ impl<'a> WorldGenRegion<'a> {
     /// The recorded writes in call order.
     pub fn take_writes(&mut self) -> Vec<Write> {
         self.journal.take().unwrap_or_default()
+    }
+
+    /// The ticks scheduled while the writes were recorded, in call order: a live level schedules
+    /// them between the ticks its own shape updates cause. Take them before the writes.
+    pub fn take_ticks(&mut self) -> Vec<WrittenTick> {
+        std::mem::take(&mut self.tick_journal)
+    }
+
+    fn record_tick(&mut self, pos: BlockPos, kind: WrittenTickKind, delay: i32) {
+        if let Some(journal) = &self.journal {
+            let after = journal.len();
+            self.tick_journal.push(WrittenTick {
+                after,
+                pos,
+                kind,
+                delay,
+            });
+        }
     }
 
     /// Every block of a template is written; what follows fills them with fluids and updates
@@ -945,9 +988,15 @@ impl<'a> WorldGenRegion<'a> {
 
     /// `scheduleTick(pos, block, 0)` (the delay of generation ticks is always 0).
     pub fn schedule_block_tick(&mut self, pos: BlockPos, block: BlockId) {
+        self.schedule_block_tick_in(pos, block, 0);
+    }
+
+    /// `scheduleTick(pos, block, delay)`: only a live level keeps the delay.
+    pub(crate) fn schedule_block_tick_in(&mut self, pos: BlockPos, block: BlockId, delay: i32) {
         if let Some(live) = self.live.as_deref_mut() {
-            return live.schedule_block_tick(pos, block, 0);
+            return live.schedule_block_tick(pos, block, delay);
         }
+        self.record_tick(pos, WrittenTickKind::Block(block), delay);
         if self.is_read_only(pos) {
             return;
         }
@@ -958,9 +1007,20 @@ impl<'a> WorldGenRegion<'a> {
 
     /// `scheduleTick(pos, fluid, 0)`; `fluid` is the fluid's source block (water or lava).
     pub fn schedule_fluid_tick(&mut self, pos: BlockPos, fluid: FluidTickKind) {
+        self.schedule_fluid_tick_in(pos, fluid, 0);
+    }
+
+    /// `scheduleTick(pos, fluid, delay)`: only a live level keeps the delay.
+    pub(crate) fn schedule_fluid_tick_in(
+        &mut self,
+        pos: BlockPos,
+        fluid: FluidTickKind,
+        delay: i32,
+    ) {
         if let Some(live) = self.live.as_deref_mut() {
-            return live.schedule_fluid_tick(pos, fluid, 0);
+            return live.schedule_fluid_tick(pos, fluid, delay);
         }
+        self.record_tick(pos, WrittenTickKind::Fluid(fluid), delay);
         if self.is_read_only(pos) {
             return;
         }
