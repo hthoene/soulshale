@@ -441,22 +441,17 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
         stuck,
         water_visited,
         snowflakes,
-    } = walk_inside(level, id, pos, new_pos);
+        honey,
+    } = walk_inside(level, id, pos, new_pos, delta);
     if v.x != 0.0 || v.z != 0.0 {
         Game::snow_particles(level, new_pos, &snowflakes);
     }
     if stuck.is_some() {
         fall_distance = 0.0;
     }
-    for (at, state) in bubbles.into_iter().flatten() {
-        let above = BlockPos::new(at.x, at.y + 1, at.z);
-        let (top, y) = crate::block::bubble::drag(level.block(above), state, v.y);
-        v.y = y;
-        if top {
-            crate::block::bubble::send_particles(level, at);
-        } else {
-            fall_distance = 0.0;
-        }
+    let width = dims.map_or(0.5, |d| d.width);
+    if pushed_inside(level, (new_pos, on_ground, width), bubbles, honey, &mut v) {
+        fall_distance = 0.0;
     }
     // 26.4 `updateFallDistanceAndCheckFallDamage`: the height moved times the fluids'
     // multiplier (water touched ends the fall, lava halves it), then the landing.
@@ -521,6 +516,34 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     if expired {
         level.despawn_for(id, crate::gameplay_actions::remove_cause::DESPAWN);
     }
+}
+
+/// `entityInside` of the bubble columns and honey blocks on the way, which change the motion of
+/// the orb at `pos`; whether one ended its fall.
+#[inline]
+fn pushed_inside(
+    level: &mut Level,
+    (pos, on_ground, width): (Vec3, bool, f32),
+    bubbles: [Option<(BlockPos, soulshale_data::block::BlockState)>; 4],
+    honey: [Option<BlockPos>; 4],
+    v: &mut Vec3,
+) -> bool {
+    let mut fall_ends = false;
+    for (at, state) in bubbles.into_iter().flatten() {
+        let above = BlockPos::new(at.x, at.y + 1, at.z);
+        let (top, y) = crate::block::bubble::drag(level.block(above), state, v.y);
+        v.y = y;
+        if top {
+            crate::block::bubble::send_particles(level, at);
+        } else {
+            fall_ends = true;
+        }
+    }
+    // The slide down the side of a honey block (no slide effects).
+    for at in honey.into_iter().flatten() {
+        fall_ends |= crate::block::contact::honey_slide(at, pos, on_ground, width, v);
+    }
+    fall_ends
 }
 
 /// `checkBelowWorld` and the fire of `baseTick`: whether the orb is still there.
@@ -732,12 +755,13 @@ struct InsideWalk {
     /// `visitedFluidDuringMovement` of water.
     water_visited: bool,
     snowflakes: Vec<i32>,
+    honey: [Option<BlockPos>; 4],
 }
 
 /// `applyEffectsFromBlocks`: the blocks on the way (one walk; bubble columns act at once,
 /// cacti, plates and tripwire after the move is stored).
 #[inline]
-fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3) -> InsideWalk {
+fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3, delta: Vec3) -> InsideWalk {
     let dims = level.entities.store.get(id).map(|e| e.dims());
     let mut snowflakes = Vec::new();
     let mut cacti = 0;
@@ -747,11 +771,16 @@ fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3) -> InsideW
     let mut extinguish = Extinguish::default();
     let mut reacting = Vec::new();
     let mut bubbles = [None; 4];
+    let mut honey = [None; 4];
     // `makeStuckInBlock` of cobweb and powder snow (the last one on the way).
     let mut stuck = None;
     let mut water_visited = false;
     if let Some(dims) = dims {
-        let way = [crate::survival::inside::Movement::plain(pos, new_pos)];
+        let way = [crate::survival::inside::Movement {
+            from: pos,
+            to: new_pos,
+            original: Some(delta),
+        }];
         let view = level.view();
         let walker = crate::survival::inside::Walker {
             blocks: &view,
@@ -803,6 +832,10 @@ fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3) -> InsideW
                         *slot = Some((cell.pos, cell.state));
                         count += 1;
                     }
+                } else if cell.state.block() == soulshale_data::block::ids::HONEY_BLOCK {
+                    if let Some(slot) = honey.iter_mut().find(|h| h.is_none()) {
+                        *slot = Some(cell.pos);
+                    }
                 } else if level.has_entity_inside(cell.state) {
                     reacting.push(cell.pos);
                 }
@@ -821,6 +854,7 @@ fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3) -> InsideW
         stuck,
         water_visited,
         snowflakes,
+        honey,
     }
 }
 
