@@ -1175,6 +1175,7 @@ impl PluginHost {
     /// `enable`, a plugin that asks for an exclusive lifecycle gets every world: Bukkit plugins
     /// read chunks and blocks in their `onDisable` from the main thread.
     pub fn disable_all(&self, worlds: &mut dyn GlobalWorlds) {
+        self.stopping();
         let plugins = self
             .inner
             .plugins
@@ -1300,6 +1301,7 @@ impl PluginHost {
                 },
             );
         }
+        self.inner.withhold_names(old);
         if old.enabled.load(Ordering::Acquire) {
             let mut ctx = context::CallCtx::new(None, old);
             // SAFETY: validated entry; the context lives for the call.
@@ -1356,6 +1358,7 @@ impl PluginHost {
                 "the new build's enable failed (status {enabled}); {id} is disabled"
             ));
         }
+        self.inner.release_names(&new.key());
         self.inner.tell_apis(new.local, true);
         log::info!(
             "Reloaded plugin {id} {} (SHA-256 {})",

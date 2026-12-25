@@ -57,7 +57,8 @@ they can also be used through `soulshale.server` 1.2) and the [voice chat plugin
 (`event::VoiceConnected`, `event::VoiceDisconnected`, `event::VoiceSpeak`, events 1.13; the plugin
 fires them with `events.fire_voice`, 1.33). Events 1.30
 add the server list ping (`event::ServerListPing`: MOTD, player counts and sample, icon,
-version; or no answer at all), whole-line suggestions (`event::TabComplete`), the tick's start
+version; or no answer at all; while its plugin is reloaded or crashed, and once the server stops,
+the answer names no players), whole-line suggestions (`event::TabComplete`), the tick's start
 and end (`event::TickStart`, `event::TickEnd`, with the tick's time), other plugins being
 enabled or disabled, reloaded data packs (`event::ResourcesReloaded`), the entities of a chunk
 loaded or about to unload (`event::EntitiesLoad`, `event::EntitiesUnload`), book edits,
