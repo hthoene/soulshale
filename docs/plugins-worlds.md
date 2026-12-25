@@ -90,6 +90,11 @@ owner while the chunk is held loaded (`chunk_state` tells whether it could be lo
 A chunk that is requested again before the world let it go was never unloaded: its entities are still
 there, and `ChunkLoad` and `EntitiesLoad` do not come again.
 
+**Entities can come later than the blocks**, up to a few ticks: a plugin that reads them in `f` may
+find none although the chunk has some. `are_entities_loaded(x, z)` (since `soulshale.chunks` 1.11)
+tells whether they are there. While it is `false`, wait for `EntitiesLoad` of the chunk or ask again
+in the next tick, and keep the chunk loaded meanwhile. It is `false` for a chunk that is not loaded.
+
 ### Keeping a chunk loaded
 
 A chunk that no player is near unloads soon after `request_chunk` called `f`. An edit that reads a

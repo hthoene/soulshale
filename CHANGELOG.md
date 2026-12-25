@@ -119,6 +119,9 @@ version shows its section.
 - **Plugins can read the effects of players and mobs** with level, time left and flags, also the
   weaker ones hidden behind a stronger one (`effects`, plugin ABI `soulshale.entities` 1.34). So a
   plugin can take an effect away for a while and give it back as it was.
+- **Plugins can ask whether the entities of a chunk are loaded** (`are_entities_loaded`, plugin ABI
+  `soulshale.chunks` 1.11). They come a moment after the blocks, and a plugin could not tell a chunk
+  without entities from one whose entities were still on their way.
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing

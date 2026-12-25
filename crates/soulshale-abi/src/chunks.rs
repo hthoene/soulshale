@@ -157,7 +157,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 10), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 11), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -351,6 +351,15 @@ interface! {
         /// [`status::INVALID_ARGUMENT`] for a chunk outside the world's coordinate limits or
         /// `out` of another length.
         fn on_disk(ctx: Ctx, world: WorldHandle, chunks: Items<i64>, out: ItemsMut<Bool>) [read(world)];
+        /// Since 1.11. Whether the entities of a chunk are in the world
+        /// (`ServerLevel.areEntitiesLoaded`), also when it has none. They can come up to a few
+        /// ticks after its blocks, for example in `run` of a `request`: whoever reads or counts
+        /// entities before that finds none. 0 also for a chunk that is not loaded.
+        /// [`event::ENTITIES_LOAD`] tells when they come. [`status::INVALID_ARGUMENT`] outside
+        /// the world's coordinate limits.
+        ///
+        /// [`event::ENTITIES_LOAD`]: crate::events::event::ENTITIES_LOAD
+        fn entities_loaded(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> Bool [read(world)];
     }
 }
 
