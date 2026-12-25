@@ -815,6 +815,11 @@ The complete list follows.
   was lost. A restart with `restart.keep-players` had the same gap.
 - A player killed while moving leaves its items where the hit found it, as in Vanilla. An unhappy
   panda without bamboo looks at the nearest player.
+- **A plugin that sends joining players to another world, such as a lobby, no longer blocks the world
+  they had left.** That world could not be unloaded, deleted or replaced as long as the player was
+  online. A player who left while riding now also arrives at the chosen place, together with the
+  vehicle, its riders and its items. Before, all of them stood at the old coordinates in the new
+  world. When a Java plugin chooses the place, that is still so, as on Paper.
 
 ## 0.1.0-beta.39
 

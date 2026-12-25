@@ -50,6 +50,13 @@ pub(crate) struct Conv<'a> {
 }
 
 impl<'a> Conv<'a> {
+    /// Whether the handler that ran last ([`last_ran`](crate::events::bus::last_ran)) is the
+    /// Java layer's.
+    pub(crate) fn java_ran_last(&self) -> bool {
+        let plugin = self.inner.plugin(crate::events::bus::last_ran());
+        plugin.is_some_and(|p| p.id() == crate::commands::names::PAPER_LAYER)
+    }
+
     /// A converter for a dispatch in world `here` (when the dispatch has a world).
     pub(crate) fn new(inner: &'a Inner, plugin: u32, here: Option<WorldHandle>) -> Conv<'a> {
         Conv {
