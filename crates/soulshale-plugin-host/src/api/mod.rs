@@ -325,6 +325,27 @@ pub trait Owned {
     fn owns_inventory_only(&self, _subject: &Subject) -> bool {
         false
     }
+    /// Whether this view lends the data of the player `subject`, whose entity is in another world
+    /// (the viewer of a menu here, which [`Self::owns_inventory_only`] too): what its entity
+    /// has answers there.
+    fn lends_guest(&self, _subject: &Subject) -> bool {
+        false
+    }
+    /// Whether the entity of the player `subject` is here and its data is not: its own action has
+    /// it, maybe in a menu of another world ([`Self::lends_guest`]).
+    fn lacks_data(&self, _subject: &Subject) -> bool {
+        false
+    }
+    /// The queue the writes to `subject` take behind: [`Self::write_behind`], or that of the
+    /// own world of a guest ([`Self::lends_guest`]).
+    fn writes_to(&self, _subject: &Subject) -> Option<&write_behind::WriteBehind> {
+        self.write_behind()
+    }
+    /// What a handler of an event with this view cannot read of its world and can on Paper: its
+    /// blocks, or a player whose own action runs. Every event of a world must lend both.
+    fn unreadable(&self) -> Option<&'static str> {
+        None
+    }
     /// The answer of a `[write]` function this world does not implement: `UNSUPPORTED`; a
     /// view that cannot write (a read-only view of a ticking world) answers `WRONG_OWNER`.
     fn missing_write(&self) -> Error {
@@ -336,8 +357,9 @@ pub trait Owned {
     /// ticked before. Nothing runs when it cannot tell.
     fn last_tick(&self, _subject: &Subject, _visitor: &mut dyn FnMut(&mut dyn World)) {}
     /// A plugin's write to `entity` applied on this world: what [`Self::last_tick`] answers the
-    /// other worlds about it has the write from now on.
-    fn wrote(&self, _entity: Uuid) {}
+    /// other worlds about it has the write from now on, and its chunk is not on disk before the
+    /// entity is saved again (`chunks.on_disk`).
+    fn wrote(&mut self, _entity: Uuid) {}
     /// Whether this view answers for a player travelling between worlds ([`Self::last_tick`]):
     /// in no world, it misses no write a callback made into one.
     fn between_worlds(&self) -> bool {

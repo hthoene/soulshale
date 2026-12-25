@@ -118,9 +118,10 @@ fn grant_in(
     hooks: &(dyn soulshale_game::hooks::GameHooks + Send),
 ) -> Option<bool> {
     let uuid = level.entities.store.get(id)?.uuid();
-    let row = level.entities.player_row(id)?;
-    let mut players = level.entities.lend_players();
-    let changed = players.get_mut(row).map(|player| {
+    // The other players stay: the handlers read them.
+    let mut taken = level.entities.take_player(id)?;
+    let changed = {
+        let player = &mut taken.data;
         let soulshale_game::player::PlayerData {
             advancements,
             inventory,
@@ -141,9 +142,9 @@ fn grant_in(
             Some(c) => advancements.award_in(index, c, events),
             None => advancements.perform_in(Grant::Grant, index, events),
         }
-    });
-    level.entities.restore_players(players);
-    changed
+    };
+    level.entities.return_player(taken);
+    Some(changed)
 }
 
 /// `flushDirty` of the player `id`'s progress (`show`: with toasts).

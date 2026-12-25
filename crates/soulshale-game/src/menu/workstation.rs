@@ -653,11 +653,12 @@ impl ContainerView<'_> {
             };
             if let Some(block) = damaged {
                 let new = soulshale_block::with_properties_of(block, state);
-                self.level
-                    .set_block(pos, new, crate::level::update::CLIENTS);
+                self.lend_level(|level| {
+                    level.set_block(pos, new, crate::level::update::CLIENTS);
+                });
                 self.level.level_event(None, 1030, pos, 0);
             } else {
-                self.level.remove_block(pos, false);
+                self.lend_level(|level| level.remove_block(pos, false));
                 self.level.level_event(None, 1029, pos, 0);
             }
         } else {
@@ -755,19 +756,16 @@ impl ContainerView<'_> {
                 if !self.menu.placeless {
                     self.grindstone_reward(game_data);
                 }
-                self.set_local(0, ItemStack::EMPTY);
-                self.set_local(1, ItemStack::EMPTY);
-                self.workstation_changed(game_data);
+                // Each `Container.setItem` prepares the result, also of an empty slot.
+                for i in 0..2 {
+                    self.set_local(i, ItemStack::EMPTY);
+                    self.workstation_changed(game_data);
+                }
             }
             MenuKind::Smithing => {
                 for i in 0..3 {
-                    let mut s = self.local(i);
-                    if !s.is_empty() {
-                        s.shrink(1);
-                        self.set_local(i, s);
-                    }
+                    self.use_up_input(game_data, i);
                 }
-                self.workstation_changed(game_data);
                 self.level.level_event(None, 1044, pos, 0);
             }
             _ => {}

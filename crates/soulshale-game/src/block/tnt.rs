@@ -310,7 +310,7 @@ pub(crate) fn spawn_primed(
     let network_id = level.network_ids().next();
     let mut new = NewEntity::new(entity_ids::TNT, network_id, insecure_uuid(&level.seeds), at);
     new.velocity = velocity;
-    let id = level.entities.spawn_primed_tnt(
+    let id = level.entities.make_primed_tnt(
         new,
         PrimedTntData {
             fuse,
@@ -324,6 +324,7 @@ pub(crate) fn spawn_primed(
             tick_count: 0,
         },
     );
+    level.added(id);
     let parent = owner
         .and_then(|o| level.entities.store.get(o))
         .map_or(0, |e| e.uuid());
@@ -618,9 +619,13 @@ fn explode(level: &mut Level, id: EntityId, pos: Vec3, data: PrimedTntData, fire
     let height = f64::from(entity_ids::TNT.info().height);
     let center = Vec3::new(pos.x, pos.y + height * 0.0625, pos.z);
     // Bukkit's `ExplosionPrimeEvent`: cancelled, the TNT goes without exploding.
-    let Some((power, fire)) =
-        crate::gameplay_actions::explosion_prime(&level.entities, id, data.explosion_power, fire)
-    else {
+    let Some((power, fire)) = crate::gameplay_actions::explosion_prime(
+        Some(level),
+        &level.entities,
+        id,
+        data.explosion_power,
+        fire,
+    ) else {
         return;
     };
     // `USED_PORTAL_DAMAGE_CALCULATOR` after a portal.

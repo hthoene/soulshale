@@ -304,6 +304,7 @@ fn summon_vexes(t: &mut Tick<'_, '_>) {
             f64::from(pos.z) + 0.5,
         );
         let id = super::super::super::spawn(
+            Some(t.level),
             t.ents,
             t.level.network_ids(),
             uuid,

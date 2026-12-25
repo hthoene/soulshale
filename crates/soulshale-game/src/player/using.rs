@@ -25,6 +25,7 @@ pub use crate::state::using::UsingItem;
 mod consume;
 mod shoot;
 mod site;
+mod throw;
 
 pub use consume::finish;
 pub use shoot::release;

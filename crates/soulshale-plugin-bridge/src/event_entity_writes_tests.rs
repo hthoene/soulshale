@@ -289,7 +289,7 @@ fn merged_keys_of_other_servers_stay_on_the_entity() {
     let seeds = soulshale_game::seeds::Seeds::default();
     for looted in [1, 2] {
         let merge = parse_snbt(&format!("{{Bukkit.Looted:{{n:{looted}}}}}")).expect("merge");
-        super::entity_ops::merge_nbt_into(&mut level.entities, id, &seeds, None, &merge)
+        super::entity_ops::merge_nbt_into(None, &mut level.entities, id, &seeds, None, &merge)
             .expect("merged");
         let now = level.entities.foreign_data(id).expect("kept keys");
         assert_eq!(now.get("Bukkit.Looted"), merge.get("Bukkit.Looted"));

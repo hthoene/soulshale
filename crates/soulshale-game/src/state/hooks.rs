@@ -413,12 +413,27 @@ impl<C: WorldTypes> std::fmt::Debug for ItemUse<'_, C> {
     }
 }
 
+/// The plugin hooks a world's state keeps at hand (`Entities::hooks_for`).
+#[derive(Clone, Default)]
+pub(crate) struct EntityHooks(pub(crate) Option<std::sync::Arc<dyn GameHooks + Send>>);
+
+impl std::fmt::Debug for EntityHooks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() { "Hooks" } else { "NoHooks" })
+    }
+}
+
 /// Game events the server forwards to plugins.
 pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// Whether a plugin listens to an event kind of [`Event`]. With no plugin at all the
     /// level holds no hooks, so this is only asked when plugins are loaded.
     fn wants(&self, _kind: EventKind) -> bool {
         false
+    }
+
+    /// Whether a plugin listens to any event: the handlers may read the acting player then.
+    fn listens(&self) -> bool {
+        EventKind::ALL.iter().any(|&kind| self.wants(kind))
     }
 
     /// Whether a plugin watches the removal of the entity `uuid`: its `REMOVE_FROM_WORLD`

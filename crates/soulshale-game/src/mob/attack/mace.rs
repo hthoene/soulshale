@@ -223,10 +223,7 @@ fn smash_knockback(
         return Some(push);
     };
     let velocity = ents.store.get(nearby).map(|e| e.velocity())?;
-    let world = crate::hooks::HookWorld {
-        level: env.hook_world.level,
-        ..crate::hooks::HookWorld::entities(ents)
-    };
+    let world = crate::hooks::HookWorld::split(env.hook_world.level, ents);
     let fired = Action::of(ents, action::KNOCKBACK, nearby)?
         .other_of(ents, Some(attacker))
         .cause(knockback_cause::PUSH)

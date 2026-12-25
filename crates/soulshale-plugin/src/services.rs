@@ -768,7 +768,8 @@ pub enum Action {
 #[derive(Clone, Copy, Debug, Default)]
 #[non_exhaustive]
 pub struct Subject {
-    /// The block that is used or broken, or the one to be placed.
+    /// The block that is used or broken, or the one to be placed. The server does not check
+    /// what the caller names: the methods of a state that does not exist answer an error.
     pub state: Option<BlockState>,
     /// The type of the entity that is hit or used.
     pub entity_type: Option<Key>,

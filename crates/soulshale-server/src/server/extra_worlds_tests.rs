@@ -284,7 +284,9 @@ fn extra_worlds_load_move_players_and_unload() {
     assert_eq!(env, environment::NETHER);
     // The void generator is a flat one without layers.
     let flat_extra = world_flag::LOADED | world_flag::EXTRA | world_flag::FLAT;
-    assert_eq!((flags, info(&services, lobby).1), (flat_extra, flat_extra));
+    assert_eq!(flags, flat_extra);
+    let configured = flat_extra | world_flag::CONFIGURED;
+    assert_eq!(info(&services, lobby).1, configured);
     // Paper's World.getWorldFolder and getWorldPath: the dimension folder (Multiverse deletes
     // it), also the default world's overworld.
     assert_eq!(
@@ -721,11 +723,16 @@ fn save_all_reports_level_dat_failure_and_recovery() {
 #[path = "extra_worlds_tests/world_save.rs"]
 mod world_save;
 
+#[path = "extra_worlds_tests/save_moment.rs"]
+mod save_moment;
+
 #[path = "extra_worlds_tests/large_records.rs"]
 mod large_records;
 
 #[path = "extra_worlds_tests/new_world_files.rs"]
 mod new_world_files;
+#[path = "extra_worlds_tests/unload_transfers.rs"]
+mod unload_transfers;
 #[path = "extra_worlds_tests/unload_writes.rs"]
 mod unload_writes;
 #[path = "extra_worlds_tests/world_uids.rs"]
@@ -1002,7 +1009,8 @@ fn global_callbacks_use_every_world_and_open_worlds_at_once() {
                 name: "missing",
                 ..creator
             };
-            assert_eq!(worlds.open_world(&missing, false), Err(status::NOT_FOUND));
+            let refused = worlds.open_world(&missing, false).map_err(|e| e.code);
+            assert_eq!(refused, Err(status::NOT_FOUND));
         }
         // The worlds tick again after they were given back.
         for _ in 0..2 {
@@ -1168,6 +1176,9 @@ fn load_test_can_read_each_tick_before_the_next_one() {
 #[path = "extra_worlds_tests/console.rs"]
 mod console;
 
+#[path = "extra_worlds_tests/converted_worlds.rs"]
+mod converted_worlds;
+
 #[path = "extra_worlds_tests/own_values.rs"]
 mod own_values;
 
@@ -1258,14 +1269,26 @@ mod command_writes;
 #[path = "extra_worlds_tests/command_ports.rs"]
 mod command_ports;
 
+#[path = "extra_worlds_tests/later_handlers.rs"]
+mod later_handlers;
+
 #[path = "extra_worlds_tests/joint_input.rs"]
 mod joint_input;
+
+#[path = "extra_worlds_tests/join_input.rs"]
+mod join_input;
 
 #[path = "extra_worlds_tests/join_placement.rs"]
 mod join_placement;
 
 #[path = "extra_worlds_tests/chosen_chunks.rs"]
 mod chosen_chunks;
+
+#[path = "extra_worlds_tests/trim_generators.rs"]
+mod trim_generators;
+
+#[path = "extra_worlds_tests/deleted_worlds.rs"]
+mod deleted_worlds;
 
 /// With the worlds ticking in parallel, another world can get to its tick before the overworld
 /// advanced the shared game time: it still runs on the advanced time, like after the overworld in

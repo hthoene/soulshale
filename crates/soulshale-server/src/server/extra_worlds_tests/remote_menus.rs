@@ -8,7 +8,9 @@ use soulshale_plugin_host::{GlobalWorlds as _, Text};
 use soulshale_protocol::packets::play::serverbound::{ContainerClick, ContainerInput, HashedStack};
 use soulshale_protocol::sets::ServerboundPlay;
 
-/// Sets the viewer's food to 7 in every click and reads it back.
+/// Sets the viewer's own numbers in every click and reads each back. Its total experience tells
+/// afterwards which were not kept in the event: 100, the bit of each value's row, and 1024 for the
+/// read of several at once.
 const PLUGIN: &str = r#"
 #include <string.h>
 #include "soulshale.h"
@@ -20,17 +22,48 @@ static SoulStr str(const char *s) {
 
 static const SoulEntities *entities;
 
+static const struct { uint32_t prop; uint32_t tag; double value; } VALUES[] = {
+    { SOUL_PROP_HEALTH, SOUL_VALUE_TAG_FLOAT, 6.5 },
+    { SOUL_PROP_PLAYER_FOOD, SOUL_VALUE_TAG_INT, 7 },
+    { SOUL_PROP_PLAYER_SATURATION, SOUL_VALUE_TAG_FLOAT, 2.5 },
+    { SOUL_PROP_PLAYER_EXHAUSTION, SOUL_VALUE_TAG_FLOAT, 1.5 },
+    { SOUL_PROP_PLAYER_XP_LEVEL, SOUL_VALUE_TAG_INT, 4 },
+    { SOUL_PROP_PLAYER_XP_PROGRESS, SOUL_VALUE_TAG_FLOAT, 0.5 },
+    { SOUL_PROP_AIR, SOUL_VALUE_TAG_INT, 120 },
+    { SOUL_PROP_FIRE_TICKS, SOUL_VALUE_TAG_INT, 40 },
+    { SOUL_PROP_PLAYER_GAME_MODE, SOUL_VALUE_TAG_INT, SOUL_GAME_MODE_ADVENTURE },
+};
+
 static SoulStatus on_event(void *user, SoulContext *ctx, SoulEventHeader *header) {
     SoulUuid player = ((SoulClickEvent *)header)->player;
-    SoulValue value;
-    memset(&value, 0, sizeof(value));
-    value.tag = SOUL_VALUE_TAG_INT;
-    value.i = 7;
-    SoulStatus status = entities->set(ctx, player, SOUL_PROP_PLAYER_FOOD, &value);
-    SoulValue read;
-    memset(&read, 0, sizeof(read));
-    entities->get(ctx, player, SOUL_PROP_PLAYER_FOOD, &read);
-    return read.i == 7 ? status : SOUL_STATUS_ERROR;
+    SoulValue total;
+    memset(&total, 0, sizeof(total));
+    total.tag = SOUL_VALUE_TAG_INT;
+    total.i = 100;
+    for (int i = 0; i < (int)(sizeof(VALUES) / sizeof(VALUES[0])); i++) {
+        SoulValue value;
+        memset(&value, 0, sizeof(value));
+        value.tag = VALUES[i].tag;
+        value.i = (int64_t)VALUES[i].value;
+        value.f = VALUES[i].value;
+        SoulStatus set = entities->set(ctx, player, VALUES[i].prop, &value);
+        SoulValue read;
+        memset(&read, 0, sizeof(read));
+        SoulStatus got = entities->get(ctx, player, VALUES[i].prop, &read);
+        double now = read.tag == SOUL_VALUE_TAG_FLOAT ? read.f : (double)read.i;
+        if (set != SOUL_STATUS_OK || got != SOUL_STATUS_OK || now != VALUES[i].value) {
+            total.i += 1 << i;
+        }
+    }
+    uint32_t props[2] = { SOUL_PROP_HEALTH, SOUL_PROP_PLAYER_FOOD };
+    SoulValue many[2];
+    memset(many, 0, sizeof(many));
+    SoulItems_u32 in = { props, 2 };
+    SoulItemsMut_Value out = { many, 2 };
+    if (entities->get_many(ctx, player, in, out) != SOUL_STATUS_OK || many[0].f != 6.5 || many[1].i != 7) {
+        total.i += 1 << 10;
+    }
+    return entities->set(ctx, player, SOUL_PROP_PLAYER_XP_TOTAL, &total);
 }
 
 static SoulStatus load(const SoulHostRoot *host, SoulPluginId plugin) {
@@ -65,8 +98,8 @@ const SoulPluginInfo *soulshale_plugin_abi(void) {
 }
 "#;
 
-/// The write is queued in the world of the slots, which does not have the viewer: it goes to
-/// the viewer's world and applies there in the same tick instead of being lost.
+/// The viewer's data is with its menu in the world of the slots, its entity is in its own: what
+/// a click's handler sets of either is there at once and stays after the event.
 #[test]
 fn a_click_across_worlds_changes_its_viewer() {
     const VIEWER: u128 = 0xc11c;
@@ -121,7 +154,115 @@ fn a_click_across_worlds_changes_its_viewer() {
         })));
     worlds.tick_menus();
     let home = worlds.world(0).unwrap().entities_mut();
-    assert_eq!(home.player(viewer).unwrap().survival.food.food_level, 7);
+    let player = home.player(viewer).unwrap();
+    let (s, mode) = (&player.survival, player.game_mode);
+    assert_eq!((s.xp.total, s.xp.level, s.xp.progress), (100, 4, 0.5));
+    assert_eq!((s.health, s.air, s.fire_ticks), (6.5, 120, 40));
+    let food = &s.food;
+    assert_eq!(
+        (food.food_level, food.saturation, food.exhaustion),
+        (7, 2.5, 1.5)
+    );
+    assert_eq!(mode, soulshale_config::GameMode::Adventure);
+    drop(worlds);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The handler of an event the opening menu fires at its chest: it reads the viewer (food,
+/// inventory, place), moves its stack from slot 0 to slot 5 and leaves what it saw in the food:
+/// 13 less one for each read that gave the viewer's own value.
+const OPENED: &str = r#"
+static SoulStatus on_event(void *user, SoulContext *ctx, SoulEventHeader *header) {
+    SoulUuid player = { 0, 0xc11e };
+    SoulValue value;
+    memset(&value, 0, sizeof(value));
+    SoulStatus read = entities->get(ctx, player, SOUL_PROP_PLAYER_FOOD, &value);
+    if (read != SOUL_STATUS_OK || value.i != 13) {
+        return SOUL_STATUS_ERROR;
+    }
+    value.i = 12;
+    SoulLocation at;
+    if (entities->location(ctx, player, &at) == SOUL_STATUS_OK && at.world.index == 0) {
+        value.i--;
+    }
+    SoulItemStack stack = 0;
+    SoulItemStack none = 0;
+    if (inventories->slot(ctx, player, str("container.0"), &stack) == SOUL_STATUS_OK && stack != 0
+        && inventories->set_slot(ctx, player, str("container.5"), stack) == SOUL_STATUS_OK
+        && inventories->set_slot(ctx, player, str("container.0"), none) == SOUL_STATUS_OK) {
+        value.i--;
+    }
+    return entities->set(ctx, player, SOUL_PROP_PLAYER_FOOD, &value);
+}
+"#;
+
+/// A plugin opens a chest of the Nether for a player in the overworld: the handlers of the
+/// events at the chest read the player as it is, though its data is with the menu, and what they
+/// write is in its one inventory once.
+#[test]
+fn a_viewer_of_another_world_is_whole_for_the_events_there() {
+    const VIEWER: u128 = 0xc11e;
+    let dir = std::env::temp_dir().join(format!("soulshale-remote-open-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let start = PLUGIN.find("static SoulStatus on_event").unwrap();
+    let end = PLUGIN.find("static SoulStatus load").unwrap();
+    let plugin = format!("{}{OPENED}{}", &PLUGIN[..start], &PLUGIN[end..])
+        .replace(
+            "static const SoulEntities *entities;",
+            "static const SoulEntities *entities;\nstatic const SoulInventories *inventories;",
+        )
+        .replace(
+            "    if (events == NULL",
+            "    inventories = host->interface(plugin, str(SOUL_INVENTORIES_NAME), \
+             SOUL_INVENTORIES_MAJOR, SOUL_INVENTORIES_MINOR, &minor);\n    if (events == NULL",
+        )
+        .replace(
+            "SOUL_EVENT_INVENTORY_CLICK",
+            "SOUL_EVENT_GENERIC_GAME_EVENT",
+        );
+    if !respawn::install(&dir, &plugin) {
+        return;
+    }
+    let mut server = start_in(&dir, "");
+    let _viewer = server.join_unread("Viewer", VIEWER, None, 2);
+    server.step_until_held(WorldId(0), VIEWER);
+    let destination = to(&server.services(), WorldId(1));
+    let mut worlds = lent::LentWorlds::new(&mut server);
+    worlds.lend();
+    let home = worlds.world(0).unwrap().entities_mut();
+    let viewer = home.player_by_uuid(VIEWER).unwrap();
+    let player = home.player_mut(viewer).unwrap();
+    player.survival.food.food_level = 13;
+    let diamonds = soulshale_game::item::ItemStack::new(soulshale_data::item::ids::DIAMOND.0, 3);
+    player.inventory.items[0] = diamonds.clone();
+    let at = soulshale_base::BlockPos::new(0, 90, 0);
+    let level = worlds.world(1).unwrap().level_mut();
+    level.load_chunk(at.chunk());
+    let chest = soulshale_data::block::ids::CHEST.default_state();
+    level.set_block(at, chest, soulshale_game::level::update::ALL);
+    let identity = level.block_entity_identity(at).unwrap();
+    let pos = soulshale_abi::BlockPos { x: 0, y: 90, z: 0 };
+    let spec = MenuTarget {
+        size: soulshale_abi::size_of::<MenuTarget>(),
+        kind: menu_owner::BLOCK,
+        world: destination.world,
+        entity: Uuid::from_u128(0),
+        pos,
+        other: pos,
+        first: identity,
+        second: 0,
+        reachable: 0,
+        session: 1,
+    };
+    worlds
+        .open_remote(VIEWER, &spec, "minecraft:generic_9x3", Text::Plain("Chest"))
+        .unwrap();
+    let home = worlds.world(0).unwrap().entities_mut();
+    let player = home.player(viewer).unwrap();
+    assert_eq!(player.survival.food.food_level, 10);
+    assert!(player.inventory.items[0].is_empty());
+    assert_eq!(player.inventory.items[5], diamonds);
     drop(worlds);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);

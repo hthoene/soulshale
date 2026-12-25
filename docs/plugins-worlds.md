@@ -14,6 +14,21 @@ creates or loads an extra world with its own folder; `unload` unloads it. `unloa
 world's changes first while the server ticks on, so the world is gone some ticks later: wait until
 `World::find` no longer knows it before you use its files or open it again.
 
+- When a world cannot be loaded or unloaded, the error of the call says why. `create` and `unload`
+  do their work after the call: if that fails, `event::WorldLoadFailed` and
+  `event::WorldUnloadFailed` (events 1.80) name the world's dimension key and the reason, for example
+  that a backup is running or that a plugin cancelled `event::WorldUnload`. The console shows it too.
+- With `storage.convert-world = true` a world in the other format is converted first. Loaded with
+  `create`, that happens in the background and `event::WorldLoad` comes when it is done. `open` waits
+  for it, and the server with it.
+- `World::delete("arena")` deletes a world that is not loaded, by the name it was created with. An
+  error says why it was refused; see [Extra worlds](worlds.md#extra-worlds).
+- `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use
+  `dimension`.
+- A world of `[extra-worlds]` in `soulshale.toml` has `world_flag::CONFIGURED` in `info`.
+- A handle belongs to one load of a world. Old handles are refused, also when another world got the
+  place of an unloaded one.
+
 On the world's owner, `ctx.world(world)` reaches its blocks, entities and chunks.
 
 ## Blocks
@@ -364,6 +379,44 @@ world lie in its folder (`World::info`), which tells which regions exist.
 `event::ChunksSaved` reports, once per tick and world, the chunks that were handed to storage
 with changed blocks (autosave, `/save-all`, unloading): what a map or an index needs to bring
 up to date. Without a handler the world does not track them.
+
+### Knowing that chunks are on disk
+
+`event::ChunksSaved` comes when the server hands chunks to its storage. If the server is killed
+in the seconds after it, they can still be as before. A plugin that keeps data of its own to
+repair chunks after a crash (a building it moves from one place to another) asks before it deletes
+that data (`soulshale.chunks` 1.10):
+
+```rust
+// In a task on the world, every few seconds while the plugin still has the data:
+if ctx.world(world).chunks_on_disk(&chunks)?.iter().all(|on_disk| *on_disk) {
+    // A server killed from now on starts with the moved building.
+}
+```
+
+- `true` means that everything that changed in the chunk up to the call is in the world's files:
+  blocks, block entities and entities, also when only entities changed and when the chunk is not
+  loaded. A chunk nobody changed has nothing to save and is `true` as well.
+- `false` means that something still waits, also because the disk is full or refuses the write.
+- Each call answers for the chunk as it is then. When something changes later, the next call says
+  `false` until that is saved too. While players build or hoppers run in a chunk, it can say
+  `false` most of the time: keep others out of the place until the answer is there.
+- The call saves nothing and never waits. Changes are written with the next commit
+  (`storage.commit-interval`, 30 seconds). After `/save-off` they wait for a `/save-all`.
+- Ask in a task. Inside an event the answer can be `false` for every chunk, because the event's step
+  is not finished.
+- Up to 1024 chunks per call. One call for many chunks is much cheaper than many calls. A server
+  that no plugin asks does nothing for it.
+
+What it does not cover:
+
+- **Power loss:** the files survive a crash or a kill of the server. A power loss or a crash of the
+  operating system they survive only with `sync-chunk-writes`.
+- **What the game changes on its own without items:** an entity is in the right chunk with its items,
+  riders, plugin data and everything a plugin set. Where it stands in the chunk, its motion, health,
+  age and timers can be a moment older.
+- **Players** and a vehicle with exactly one player aboard are saved with the player's data:
+  `OfflinePlayer::data_on_disk`.
 
 ## Entities
 

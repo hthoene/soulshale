@@ -104,7 +104,9 @@ impl EventKind for PlayerInteractEntity {
     type Event<'a> = InteractEntityEvent<'a>;
 }
 
-///  A player is about to attack an entity (`InteractEntityEvent`); cancellable.
+///  A player is about to attack an entity (`InteractEntityEvent`),
+///  since 1.79 also each target of a spear's jab or charge; cancellable: this target
+///  is spared.
 #[derive(Debug)]
 pub enum PlayerAttackEntity {}
 

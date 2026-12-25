@@ -50,6 +50,7 @@ impl<'a> AdvancementEvent<'a> {
 
     ///  Since 1.18. `PLAYER_ADVANCEMENT_DONE`: the chat announcement as a JSON text
     ///  component; empty when none is shown.
+    ///  Later handlers read what earlier ones set.
     pub fn message(&self) -> &'a str {
         self.lent.str(self.raw.message)
     }
@@ -918,6 +919,18 @@ impl<'a> SpawnLocationEvent<'a> {
     pub fn set_location(&mut self, value: abi::Location) {
         self.raw.location = value;
     }
+
+    ///  Since 1.79. The dimension key of the world the player was last in, empty for a new
+    ///  one; read it only when the header's size covers it.
+    pub fn saved_dimension(&self) -> &'a str {
+        self.lent.str(self.raw.saved_dimension)
+    }
+
+    ///  Since 1.79. Whether that world is not loaded: `location` is the main world's spawn
+    ///  then; read it only when the header's size covers it.
+    pub fn not_loaded(&self) -> bool {
+        self.raw.not_loaded != 0
+    }
 }
 
 ///  `SERVER_COMMAND`. Since 1.3.
@@ -957,6 +970,7 @@ impl<'a> ServerCommandEvent<'a> {
     }
 
     ///  The command line without `/`.
+    ///  Later handlers read what earlier ones set.
     pub fn command(&self) -> &'a str {
         self.lent.str(self.raw.command)
     }
@@ -1022,6 +1036,7 @@ impl<'a> UnknownCommandEvent<'a> {
     }
 
     ///  The error message as a JSON text component.
+    ///  Later handlers read what earlier ones set.
     pub fn message(&self) -> &'a str {
         self.lent.str(self.raw.message)
     }

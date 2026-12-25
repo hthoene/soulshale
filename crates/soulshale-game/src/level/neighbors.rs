@@ -83,7 +83,7 @@ impl NeighborUpdater {
             count: 0,
             faces: FaceReads::NONE,
             batch: Vec::new(),
-            batch_hooks: crate::state::entities::EntityHooks(None),
+            batch_hooks: crate::state::hooks::EntityHooks(None),
             own: None,
             own_passed: None,
             own_last: false,

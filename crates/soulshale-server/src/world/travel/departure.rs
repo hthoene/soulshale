@@ -334,7 +334,8 @@ impl ServerWorld {
             &mut passengers,
             &mut riders,
         );
-        self.level.entities.despawn_moved(id);
+        self.level
+            .with_lent_entities(|level, ents| ents.despawn_moved(Some(level), id));
         Some(EntityTraveller {
             _transit: global
                 .world
@@ -390,7 +391,8 @@ impl ServerWorld {
             if let Some(mut tag) = self.level.save_entity(p) {
                 self.take_passengers(global, target, on_it, uuid, passengers, riders);
                 tag.remove("Passengers");
-                self.level.entities.despawn_moved(p);
+                self.level
+                    .with_lent_entities(|level, ents| ents.despawn_moved(Some(level), p));
                 passengers.push((tag, mount));
             }
         }
@@ -861,7 +863,7 @@ impl ServerWorld {
         // What plugins changed of it in the events before goes with it.
         level.plugin_safe_point();
         let mut nbt = level.save_entity(id)?;
-        level.entities.despawn_moved(id);
+        level.with_lent_entities(|level, ents| ents.despawn_moved(Some(level), id));
         nbt.insert(
             "Pos",
             Tag::List(List(vec![

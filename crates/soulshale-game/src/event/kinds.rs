@@ -34,7 +34,8 @@ event_kinds! {
     PlayerInteract = 0x109,
     /// A player uses its item on an entity; cancellable.
     PlayerInteractEntity = 0x10A,
-    /// A player is about to attack an entity; cancellable.
+    /// A player is about to attack an entity, also each target of a spear; cancellable. `flags`
+    /// 1: the attack hits it (`!cannotAttack`).
     PlayerAttackEntity = 0x10B,
     /// A player drops an item; cancellable: the item stays.
     PlayerDropItem = 0x10C,

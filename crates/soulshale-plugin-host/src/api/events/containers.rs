@@ -437,6 +437,10 @@ fn trades(
                     index: int(e.value),
                     trade: s(e.text),
                     trade_out: text.out()
+                },
+                later | r,
+                _ | {
+                    conv.set_text(&mut r.trade, text);
                 }
             );
         }
@@ -493,6 +497,10 @@ fn menus(
                     index: int(e.value),
                     key: s(e.text),
                     key_out: text.out()
+                },
+                later | r,
+                _ | {
+                    conv.set_text(&mut r.key, text);
                 }
             );
         }

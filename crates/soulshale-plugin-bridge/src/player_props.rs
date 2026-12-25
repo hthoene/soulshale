@@ -320,7 +320,7 @@ pub(super) fn set_live_player(
                 id,
                 soulshale_game::effect::attribute::Attribute::MOVEMENT_SPEED,
                 f64::from(speed),
-                false,
+                None,
             )
             .map_err(|_| status::ERROR);
         }

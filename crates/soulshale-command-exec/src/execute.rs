@@ -928,7 +928,7 @@ fn load_decor(
     full.insert("UUID", Tag::uuid(uuid));
     let loaded = soulshale_game::mob::load_mob(&full, seed).ok_or_else(failed)?;
     let network_ids = Arc::clone(level.network_ids_arc());
-    let id = soulshale_game::mob::spawn(
+    let id = soulshale_game::mob::make(
         &mut level.entities,
         &network_ids,
         loaded.uuid,
@@ -941,6 +941,7 @@ fn load_decor(
     }
     level.entities.set_tags(id, tags(nbt));
     soulshale_game::mob::load_base(&mut level.entities, id, &full, true);
+    level.added(id);
     Ok(id)
 }
 
@@ -1053,7 +1054,7 @@ fn load_plain(
         data.age = short("Age", 0);
         data.health = short("Health", 5);
         data.fire_ticks = i32::from(short("Fire", 0)).max(0);
-        entities.spawn_item(network_id, uuid, pos, Vec3::new(0.0, 0.0, 0.0), 0.0, data)
+        entities.make_item(network_id, uuid, pos, Vec3::new(0.0, 0.0, 0.0), 0.0, data)
     } else if kind == ids::FALLING_BLOCK {
         let mut data = FallingBlockData::new(
             block_state(
@@ -1083,7 +1084,7 @@ fn load_plain(
         if let Some(Tag::Compound(c)) = nbt.get("TileEntityData") {
             *data.block_data = Some(Box::new(c.clone()));
         }
-        entities.spawn_falling_block(new, data)
+        entities.make_falling_block(new, data)
     } else if kind == ids::TNT {
         let power = match nbt.get("explosion_power") {
             Some(Tag::Float(v)) => v.clamp(0.0, 128.0),
@@ -1106,7 +1107,7 @@ fn load_plain(
             used_portal: false,
             tick_count: 0,
         };
-        entities.spawn_primed_tnt(new, data)
+        entities.make_primed_tnt(new, data)
     } else {
         entities.store.spawn(new, |_| 0)
     };
@@ -1114,6 +1115,7 @@ fn load_plain(
     let mut loaded = nbt.clone();
     loaded.remove("Pos");
     data::apply_entity_nbt(&seeds, level_data.as_deref(), entities, id, &loaded)?;
+    level.added(id);
     Ok(id)
 }
 

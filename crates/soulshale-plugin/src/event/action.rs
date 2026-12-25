@@ -1011,3 +1011,23 @@ impl EventKind for ArrowBodyCount {
         event.action() == gameplay_action::ARROW_BODY_COUNT
     }
 }
+
+/// Since 1.79. The player `entity` is about to jab with `item` in its main hand, a
+/// spear or another `piercing_weapon`. Comes once, before the targets are looked for;
+/// each target then has its own `PLAYER_ATTACK_ENTITY`. Cancellable: no hit, no Lunge,
+/// no sound or swing for others, no durability or exhaustion, and the server's attack
+/// strength stays (the player's client shows its own swing, sound and cooldown).
+/// Not for a spear's charge.
+///
+/// Kind: `GAMEPLAY_ACTION`.
+#[derive(Debug)]
+pub enum PiercingAttack {}
+
+impl EventKind for PiercingAttack {
+    const KIND: u32 = event::GAMEPLAY_ACTION;
+    type Event<'a> = ActionEvent<'a>;
+
+    fn accepts(event: &ActionEvent<'_>) -> bool {
+        event.action() == gameplay_action::PIERCING_ATTACK
+    }
+}

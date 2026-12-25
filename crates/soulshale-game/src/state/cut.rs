@@ -295,10 +295,15 @@ impl<T: ?Sized> CutFieldStateMut for &mut CutFieldMut<'_, T> {}
 /// item-relevant state may have changed outside them (an interaction, an NBT merge, what
 /// their own tick spawned or changed in the world), and the chunks whose entity records
 /// changed when riding changed.
+///
+/// `touched` is no work for the cut: entities whose state without items was set on purpose (a
+/// plugin's write), which the next save round writes with everything else. Until then their chunk
+/// does not count as on disk ([`crate::level::Level::chunks_on_disk`]).
 #[derive(Debug, Default)]
 pub struct CutMarks {
     pub(crate) entities: FxHashSet<soulshale_world::entity::EntityId>,
     pub(crate) chunks: FxHashSet<soulshale_base::ChunkPos>,
+    pub(crate) touched: FxHashSet<soulshale_world::entity::EntityId>,
 }
 
 /// A side table of entity data (tags, plugin data, kept keys, leashes) that notes the keys

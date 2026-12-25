@@ -18,7 +18,8 @@ use soulshale_server_state::WorldId;
 /// (`PLAYER_SPAWN_LOCATION`): where a joining player appears, its saved place or the world
 /// spawn. A plugin's place in a loaded world goes into the arrival: the saved place of a known
 /// player (changed in `saved`), the exact landing place of a new one (returned: dimension,
-/// position, yaw and pitch).
+/// position, yaw and pitch). A player whose saved world is not loaded appears at the main world's
+/// spawn.
 pub fn spawn_location(
     global: &dyn PluginFrame,
     uuid: u128,
@@ -29,13 +30,12 @@ pub fn spawn_location(
     if !host.wants(event::PLAYER_SPAWN_LOCATION) {
         return None;
     }
-    let (world, pos, yaw, pitch) = if let Some(s) = saved.as_deref() {
-        let world = global
-            .parts()
-            .world
-            .dimensions
-            .world(&s.dimension)
-            .unwrap_or(WorldId(0));
+    let last = saved.as_deref().map(|s| {
+        let world = global.parts().world.dimensions.world(&s.dimension);
+        (s, world)
+    });
+    let not_loaded = matches!(last, Some((_, None)));
+    let (world, pos, yaw, pitch) = if let Some((s, Some(world))) = last {
         (world, s.pos, s.rotation[0], s.rotation[1])
     } else {
         let spawn = global.parts().systems.game.spawn();
@@ -52,7 +52,8 @@ pub fn spawn_location(
         entity: uuid,
         entity_type: names::entity_type::PLAYER,
         key: name,
-        flags: u32::from(saved.is_none()),
+        text: last.map_or("", |(s, _)| &s.dimension),
+        flags: u32::from(last.is_none()) | u32::from(not_loaded) << 1,
         to: from,
         ..GameEvent::default()
     };

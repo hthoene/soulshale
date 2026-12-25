@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use soulshale_game::item::ItemStack as Item;
 use soulshale_plugin::{
-    Action, BlockAction, Ctx, EventKind, ItemStack, Load, Owner, Plugin, Value, event,
+    Action, BlockAction, Ctx, Event as _, EventKind, ItemStack, Load, Owner, Plugin, Value, event,
 };
 use soulshale_protocol::packets::play::serverbound::{
     AcceptTeleportation, Hand, PlayerLoaded, UseItem, UseItemOn,
@@ -45,6 +45,8 @@ enum How {
     Stop,
     /// It kicks the player.
     Kick,
+    /// It cancels the event.
+    Cancel,
 }
 
 /// The event the plugin acts in, once, and how.
@@ -57,6 +59,8 @@ static ARROW: Mutex<Option<Uuid>> = Mutex::new(None);
 /// The pig and the block of the attack and the break.
 const FOE: u128 = 0x5410;
 const DIRT_BLOCK: soulshale_abi::BlockPos = soulshale_abi::BlockPos { x: 9, y: 180, z: 8 };
+/// Whether the plugin listens to statistics.
+static STATISTICS: AtomicBool = AtomicBool::new(false);
 /// How many items the plugin remembers.
 static TOOK: AtomicU32 = AtomicU32::new(0);
 
@@ -170,7 +174,16 @@ impl Plugin for Taker {
         })?;
         listen::<event::PlayerFoodLevelChange>(load, "food")?;
         listen::<event::PlayerLaunchProjectile>(load, "launch")?;
-        listen::<event::ProjectileLaunch>(load, "launched")?;
+        load.on::<event::ProjectileLaunch>().handle(|_, ctx, e| {
+            if *ACT.lock().unwrap() == Some(("launched", How::Cancel)) {
+                *ACT.lock().unwrap() = None;
+                e.cancel();
+            }
+            act("launched", ctx)
+        })?;
+        if STATISTICS.load(Ordering::Relaxed) {
+            listen::<event::PlayerStatistic>(load, "statistic")?;
+        }
         listen::<event::PlayerBucket>(load, "bucket")?;
         listen::<event::BlockFertilize>(load, "fertilize")?;
         Ok(Self)
@@ -196,7 +209,8 @@ enum Use {
     Block(soulshale_data::block::BlockState),
 }
 
-/// The slot, the chest and what the plugin remembers, as counts, and the thrown tridents.
+/// The slot, the chest and what the plugin remembers, as counts, and the thrown tridents that a
+/// player can pick up.
 type Left = ([(&'static str, i32); 1], i32, u32, usize);
 
 const NONE: (&str, i32) = ("minecraft:air", 0);
@@ -395,6 +409,7 @@ fn commands_attacks_breaks_and_drops_in_the_events_of_a_use_act_at_once() {
     ) {
         return;
     }
+    STATISTICS.store(true, Ordering::Relaxed);
     let (dir, mut server, inbound) = joined("used-items-at-once");
     server.run_console_command("gamerule keep_inventory false");
     let (eaten, shot) = ("consume", "shot");
@@ -423,6 +438,8 @@ fn commands_attacks_breaks_and_drops_in_the_events_of_a_use_act_at_once() {
         (ids::BREAD, 8, eaten, Amount(3), 3, (2, 0, 0), true),
         (ids::BREAD, 8, eaten, Amount(0), 0, (0, 0, 0), false),
         (ids::BOW, 1, shot, Amount(3), 3, (3, 0, 1), false),
+        (ids::BREAD, 8, "statistic", Amount(0), 0, (0, 0, 0), false),
+        (ids::BREAD, 8, "statistic", Amount(3), 3, (2, 0, 0), true),
         (ids::BREAD, 8, eaten, Stop, 8, (8, 0, 0), false),
         (ids::BREAD, 8, eaten, kill, 0, (0, 8, 0), false),
     ];
@@ -543,7 +560,7 @@ fn a_player_kicked_in_the_event_of_a_use_comes_back_with_what_the_use_left() {
 
 #[test]
 fn an_item_a_plugin_takes_while_it_is_used_exists_once() {
-    use How::{Store, Swap, Take};
+    use How::{Cancel, Store, Swap, Take};
     use soulshale_data::block::ids as blocks;
     use soulshale_data::entity::ids as entities_of;
     use soulshale_data::item::{ItemId, ids};
@@ -573,7 +590,10 @@ fn an_item_a_plugin_takes_while_it_is_used_exists_once() {
         // The thrown trident is an item that stays: it is not in the chest as well.
         (ids::TRIDENT, 1, Use::Release, "launch", Store, ([NONE], 0, 0, 1)),
         (ids::BOW, 1, Use::Release, "launched", Take, ([NONE], 0, 1, 0)),
-        (ids::TRIDENT, 1, Use::Release, "launched", Store, ([NONE], 0, 0, 1)),
+        // It is still in its slot as it is launched: the chest has it then, not who picks it up.
+        (ids::TRIDENT, 1, Use::Release, "launched", Store, ([NONE], 1, 0, 0)),
+        (ids::TRIDENT, 1, Use::Release, "launched", Take, ([NONE], 0, 1, 0)),
+        (ids::TRIDENT, 1, Use::Release, "launched", Cancel, ([("minecraft:trident", 1)], 0, 0, 0)),
     ];
     let (mut seen, mut want) = (Vec::new(), Vec::new());
     for (item, count, used, event, how, left) in cases {
@@ -618,6 +638,7 @@ fn an_item_a_plugin_takes_while_it_is_used_exists_once() {
             let tridents = |&id: &_| {
                 let e = entities.store.get(id);
                 e.is_some_and(|e| e.kind() == entities_of::TRIDENT)
+                    && entities.missile(id).is_some_and(|d| d.pickup == 1)
             };
             let shot = entities.store.ids().filter(tridents).count();
             ([slot], stored, TOOK.load(Ordering::Relaxed), shot)

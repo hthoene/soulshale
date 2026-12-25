@@ -126,6 +126,15 @@ pub(super) fn world_of(
     (global.parts().world.dimensions.generation(id)? == handle.generation).then_some(id)
 }
 
+/// Whether the entity of the player `subject` is in `entities` without its data.
+fn lacks_data(entities: Option<&Entities>, subject: &Subject) -> bool {
+    let (Some(entities), Subject::Entity(uuid)) = (entities, subject) else {
+        return false;
+    };
+    let id = entities.player_by_uuid(uuid.to_u128());
+    id.is_some_and(|id| entities.player(id).is_none())
+}
+
 /// Whether the data of a player is out of `entities`, whose own action runs.
 pub(super) fn player_out(entities: &Entities) -> bool {
     let mut ids = entities.store.ids();
@@ -154,6 +163,10 @@ impl Owned for PluginWorld<'_> {
         matches!(subject, Subject::Entity(_)) && self.0.entities().stand_in()
     }
 
+    fn lacks_data(&self, subject: &Subject) -> bool {
+        lacks_data(Some(self.0.entities()), subject)
+    }
+
     fn last_tick(
         &self,
         subject: &Subject,
@@ -162,8 +175,9 @@ impl Owned for PluginWorld<'_> {
         crate::last_tick::visit(self.0.entities(), subject, visitor);
     }
 
-    fn wrote(&self, entity: soulshale_abi::Uuid) {
+    fn wrote(&mut self, entity: soulshale_abi::Uuid) {
         crate::last_tick::rewrite(self, entity);
+        self.0.entities_mut().touch(entity.to_u128());
     }
 
     fn write_behind(&self) -> Option<&WriteBehind> {
@@ -288,6 +302,20 @@ impl ReadWorld for LevelView<'_> {
     }
 }
 
+impl LevelView<'_> {
+    /// The hooks of the own world of the player `subject` that uses a menu here
+    /// ([`Entities::guest_hooks`]).
+    fn guest_hooks(
+        &self,
+        subject: &Subject,
+    ) -> Option<&(dyn soulshale_game::hooks::GameHooks + Send)> {
+        let Subject::Entity(uuid) = subject else {
+            return None;
+        };
+        ReadWorld::entities(self).ok()?.guest_hooks(uuid.to_u128())
+    }
+}
+
 impl Owned for LevelView<'_> {
     fn handle(&self) -> WorldHandle {
         WorldHandle {
@@ -305,6 +333,44 @@ impl Owned for LevelView<'_> {
         // The acting player lent with its inventory (an event without its level) is its own.
         matches!(*subject, Subject::Entity(uuid) if self.player_inventory(uuid.to_u128()).is_some())
             || owns(self, self.handle(), subject)
+            || self.lends_guest(subject)
+    }
+
+    fn lends_guest(&self, subject: &Subject) -> bool {
+        self.guest_hooks(subject).is_some()
+    }
+
+    fn lacks_data(&self, subject: &Subject) -> bool {
+        lacks_data(ReadWorld::entities(self).ok(), subject)
+    }
+
+    fn writes_to(&self, subject: &Subject) -> Option<&WriteBehind> {
+        match self.guest_hooks(subject) {
+            Some(home) => home.plugin_writes()?.downcast_ref(),
+            None => self.write_behind(),
+        }
+    }
+
+    fn unreadable(&self) -> Option<&'static str> {
+        if self.level().is_err() {
+            return Some("the blocks");
+        }
+        let Ok(entities) = self.entities() else {
+            return Some("the entities");
+        };
+        let out = entities
+            .store
+            .ids()
+            .filter(|&id| entities.player_row(id).is_some() && entities.player(id).is_none());
+        for uuid in out.filter_map(|id| Some(entities.store.get(id)?.uuid())) {
+            if self.lent_attributes(uuid).is_none() {
+                return Some("the acting player");
+            }
+            if self.player_inventory(uuid).is_none() {
+                return Some("the acting player's inventory");
+            }
+        }
+        None
     }
 
     fn may_lack(&self, subject: &Subject) -> bool {
@@ -314,7 +380,8 @@ impl Owned for LevelView<'_> {
     fn owns_inventory_only(&self, subject: &Subject) -> bool {
         // A player between worlds whose landing lends its inventory: these entities do not
         // have it.
-        matches!(*subject, Subject::Entity(uuid) if self.player_inventory(uuid.to_u128()).is_some())
+        (matches!(*subject, Subject::Entity(uuid) if self.player_inventory(uuid.to_u128()).is_some())
+            || self.lends_guest(subject))
             && self.entities().is_ok()
             && !owns(self, self.handle(), subject)
     }
@@ -434,8 +501,11 @@ impl Owned for LevelView<'_> {
         }
     }
 
-    fn wrote(&self, entity: soulshale_abi::Uuid) {
+    fn wrote(&mut self, entity: soulshale_abi::Uuid) {
         crate::last_tick::rewrite(self, entity);
+        if let Ok(entities) = self.event_entities() {
+            entities.touch(entity.to_u128());
+        }
     }
 }
 

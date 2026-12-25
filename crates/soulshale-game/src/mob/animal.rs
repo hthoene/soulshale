@@ -281,6 +281,7 @@ pub fn breed(
         };
         let Some(xp) = breed_event(
             &*hooks,
+            crate::hooks::HookWorld::split(env.level, ents),
             ents,
             Some((uuid, child.kind)),
             parent,
@@ -304,7 +305,7 @@ pub fn breed(
         y_head_rot: super::constructor_y_rot(seed),
         ..Rotation::default()
     };
-    let child = super::spawn(ents, level.network_ids(), uuid, pos, rot, child);
+    let child = super::spawn(level, ents, level.network_ids(), uuid, pos, rot, child);
     let parent_uuid = ents.store.get(parent).map_or(0, |e| e.uuid());
     ents.spawned(Some(level), child, spawn_reason::BREEDING, parent_uuid);
     // The breeder for the orb's trigger (`getLoveCause` of either parent).
@@ -368,8 +369,10 @@ pub fn breeding_orb(
 /// about to make the child `child` (its UUID and kind, not added yet; none for an egg) for the player
 /// `breeder` (its UUID or 0): `None` when a plugin cancelled it, else the experience
 /// (`experience` or a handler's).
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn breed_event(
     hooks: &dyn crate::hooks::GameHooks,
+    world: crate::hooks::HookWorld<'_>,
     ents: &Entities,
     child: Option<(u128, Kind)>,
     parent: EntityId,
@@ -387,7 +390,7 @@ pub fn breed_event(
         value: i64::from(experience),
         ..crate::hooks::Event::new(crate::hooks::EventKind::EntityBreed)
     };
-    hooks.event(crate::hooks::HookWorld::entities(ents), &mut ev);
+    hooks.event(world, &mut ev);
     (!ev.cancelled).then(|| crate::hooks::experience_value(ev.value))
 }
 
@@ -419,7 +422,16 @@ pub fn egg_breeding(t: &mut super::Tick<'_, '_>, partner: EntityId) -> Option<Eg
     } else {
         0
     };
-    let fired = breed_event(&*hooks, t.ents, None, t.id, partner, breeder, xp);
+    let fired = breed_event(
+        &*hooks,
+        crate::hooks::HookWorld::split(t.level, t.ents),
+        t.ents,
+        None,
+        t.id,
+        partner,
+        breeder,
+        xp,
+    );
     if fired.is_none() {
         for id in [t.id, partner] {
             if let Some(m) = t.ents.mob_mut(id) {
@@ -697,7 +709,7 @@ pub fn interact_on(
     }
     if ents.boat(target).is_some() {
         // `AbstractBoat.interact`: leads first, then getting in.
-        let r = super::tame::leash_interact(ents, env, player, target, hand, sneaking);
+        let r = super::tame::leash_interact(level, ents, env, player, target, hand, sneaking);
         if r.consumes() {
             return r;
         }
@@ -811,7 +823,7 @@ fn mob_interact(
         entity_game_event(ents, env, target, event, Some(player));
     };
     if name == names::item::NAME_TAG {
-        let r = name_tag(ents, player, target, hand, stack);
+        let r = name_tag(level, ents, player, target, hand, stack);
         if r.consumes() {
             interacted(ents, env);
             return r;
@@ -827,7 +839,7 @@ fn mob_interact(
         }
     }
     // `Entity.interact`: leads (with their own game events).
-    let r = super::tame::leash_interact(ents, env, player, target, hand, sneaking);
+    let r = super::tame::leash_interact(level, ents, env, player, target, hand, sneaking);
     if r != Interaction::Pass {
         return r;
     }
@@ -901,6 +913,7 @@ fn own_interact(
             );
             // Paper's `CreeperIgniteEvent`: cancelled, the creeper stays calm.
             let ignite = crate::gameplay_actions::fire(
+                env.level,
                 ents,
                 crate::gameplay_actions::action::CREEPER_IGNITE,
                 target,
@@ -957,6 +970,7 @@ fn own_interact(
             // Bukkit's `PlayerShearEntityEvent`: cancelled, nothing happens.
             if ready
                 && crate::gameplay_actions::player_shear(
+                    level,
                     ents,
                     player,
                     target,
@@ -1109,10 +1123,7 @@ pub fn animal_interact(
         // Bukkit's `EntityEnterLoveModeEvent`: cancelled, the food is eaten without love.
         let action = crate::gameplay_actions::action::ENTER_LOVE_MODE;
         let build = |a: crate::gameplay_actions::Action| a.other_of(ents, Some(player)).value(600);
-        let fired = match env.hook_world.level {
-            Some(level) => crate::gameplay_actions::fire_split(level, ents, action, target, build),
-            None => crate::gameplay_actions::fire(ents, action, target, build),
-        };
+        let fired = crate::gameplay_actions::fire(env.level, ents, action, target, build);
         let ticks = match fired {
             Some(f) if f.cancelled => None,
             Some(f) => Some(i32::try_from(f.value).unwrap_or(600)),
@@ -1288,6 +1299,7 @@ fn equip_saddle(
 /// `NameTagItem.interactLivingEntity`: a named tag names the mob and keeps it from
 /// despawning.
 fn name_tag(
+    level: &Level,
     ents: &mut Entities,
     player: EntityId,
     target: EntityId,
@@ -1300,6 +1312,7 @@ fn name_tag(
     let name: Box<[u8]> = name.into();
     // Paper's `PlayerNameEntityEvent`: cancelled, the tag stays unused.
     if !crate::gameplay_actions::allowed(
+        level,
         ents,
         crate::gameplay_actions::action::NAME_ENTITY,
         player,

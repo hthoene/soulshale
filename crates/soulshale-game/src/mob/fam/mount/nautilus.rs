@@ -405,7 +405,7 @@ fn try_to_tame(ix: &mut Interact<'_, '_>) {
         return;
     };
     let tamed = m.random.next_int_bounded(3) == 0
-        && uuid.is_none_or(|u| crate::mob::tame::tame_event(ix.ents, ix.target, u));
+        && uuid.is_none_or(|u| crate::mob::tame::tame_event(ix.level, ix.ents, ix.target, u));
     if tamed
         && let Some(uuid) = uuid
         && let Some(m) = ix.ents.mob_mut(ix.target)
