@@ -24,6 +24,8 @@ static OUTPUTS: Mutex<Vec<ProgramOutput>> = Mutex::new(Vec::new());
 /// Who ran `open`, and how often `closed` ran.
 static OPENED: Mutex<Vec<Sender>> = Mutex::new(Vec::new());
 static CLOSED: AtomicU32 = AtomicU32::new(0);
+/// How many unknown commands were reported.
+static UNKNOWN: AtomicU32 = AtomicU32::new(0);
 /// The hold of the command `hold`.
 static HOLD: AtomicU64 = AtomicU64::new(0);
 /// The next spawn runs [`LINE`] and then closes the program.
@@ -83,6 +85,13 @@ impl ConcurrentPlugin for Panel {
             }
             Ok(1)
         }))?;
+        // As the Open Bukkit Layer marks the commands of Java plugins.
+        let layer = Command::literal("layer").requires("openbukkit.command:layer");
+        load.command(layer.programs().executes(|_, _, _| Ok(1)))?;
+        load.on::<event::UnknownCommand>().handle(|_, _, _| {
+            UNKNOWN.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })?;
         load.on::<event::EntitySpawn>().handle(|_, ctx, _| {
             let Some(close) = ON_SPAWN.lock().unwrap().take() else {
                 return Ok(());
@@ -332,6 +341,23 @@ fn a_program_has_never_more_rights_than_its_plugin_gives() {
         let text = |o: &ProgramOutput| matches!(o, ProgramOutput::Message { text, .. } if text.as_str() == "opened");
         assert!(outputs().iter().any(text), "its answer");
     }
+    // The layer's own nodes hide its commands from players only; nobody gives them.
+    open(0, &["-openbukkit.command:layer"]);
+    assert!(!parses(server, "layer"), "not granted");
+    allow(&["soulshale.program.layer", "-openbukkit.command:layer"]);
+    assert_eq!(run(server, "layer").successes, 1, "granted");
+    // An unknown command of a program is not reported as one of the console.
+    UNKNOWN.store(0, Ordering::SeqCst);
+    assert!(!parses(server, "nosuchcommand"));
+    assert_eq!(UNKNOWN.load(Ordering::SeqCst), 0, "a program's");
+    server.run_console_command("nosuchcommand");
+    assert_eq!(UNKNOWN.load(Ordering::SeqCst), 1, "the console's");
+    let agent = open(4, &["*"]);
+    let is_agent = |senders: Vec<Sender>| {
+        assert_eq!(senders.len(), 1);
+        matches!(senders[0], Sender::Program(p) if p == agent)
+    };
+
     // A function's lines are not checked again, but `closed` would take it for the console. It
     // knows the commands since the reload: the plugin came after it.
     server.run_console_command("reload");

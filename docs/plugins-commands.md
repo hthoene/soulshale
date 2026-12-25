@@ -91,8 +91,11 @@ entity selectors need 2. Besides that:
 - `execute as` changes nothing: the command still has the rights of the program.
 - It reaches a plugin's command only when that command allows it with `.programs()` on its first
   literal, and only with `Allow` for `soulshale.program.<name of the command>`. For that node
-  `Undefined` is not enough. All other plugin commands do not exist for programs, those of Java
-  plugins neither.
+  `Undefined` is not enough. All other plugin commands do not exist for programs.
+- The commands of Java plugins allow programs with an Open Bukkit Layer that knows `soulshale.commands` 1.16. They need `Allow` for
+  `soulshale.program.<label>` (each alias is a label of its own) and the permissions the Java
+  plugin asks for, for example `essentials.heal`. A plugin sees the program as an operator
+  (`isOp`) when it has the permission `openbukkit.operator`, by default from level 1 on.
 - The lines of a function are not checked again, as for players: they run at level 2 or higher.
   Give `minecraft.command.function` only to programs that may do what your functions do. A plugin's
   command without `.programs()` does not run there either.

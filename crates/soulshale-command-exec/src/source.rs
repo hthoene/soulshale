@@ -268,6 +268,14 @@ impl SourceEntity {
     }
 }
 
+/// Whether `node` is none that anybody gives: the Open Bukkit Layer marks its commands and their
+/// arguments with such nodes (`openbukkit.command:<label>`, `openbukkit.node:<number>`) to hide
+/// them from players without the rights. No plugin can answer them for a program. When the command
+/// runs, the layer checks the program's real permissions itself.
+fn is_layer_check(node: &str) -> bool {
+    node.starts_with("openbukkit.command:") || node.starts_with("openbukkit.node:")
+}
+
 /// The plugin sender kind and its player or entity for a source: the one who gets the
 /// feedback, as Paper's `getBukkitSender`. `execute as` changes only the executing entity, so
 /// a player's command stays the player's (its messages and errors go to the player, with its
@@ -384,7 +392,7 @@ impl soulshale_command::Source for CommandSource {
             | SourceKind::Rcon(_)
             | SourceKind::Server
             | SourceKind::CommandBlock(_) => true,
-            SourceKind::Program(program) => program.has_permission(node),
+            SourceKind::Program(program) => is_layer_check(node) || program.has_permission(node),
         }
     }
 

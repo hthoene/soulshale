@@ -702,7 +702,9 @@ fn command_failed(
 ) {
     use crate::UnknownCommand as Message;
     let kind = soulshale_abi::events::event::UNKNOWN_COMMAND;
-    if !source.frame.wants_event(kind) || !unknown() {
+    // The event has no form for a program: without a player it means the console.
+    let program = matches!(source.kind, SourceKind::Program(_));
+    if program || !source.frame.wants_event(kind) || !unknown() {
         send_error(source, global, error, command);
         return;
     }
