@@ -18,7 +18,7 @@
 //! Everything older goes through [`pre120`] first, which makes 1.20 records of it: worlds as a
 //! whole when they are opened, single records ([`upgrade_player`], [`upgrade_entity_chunk`],
 //! structure templates with [`upgrade_structure_template`]) when they are read, records plugins
-//! keep themselves ([`upgrade_record`]) when they ask for it.
+//! keep themselves ([`upgrade_record`], [`upgrade_chunk_record`]) when they ask for it.
 //!
 //! `level.dat` ([`upgrade_level`]) and saved data ([`upgrade_saved_data`]) have their own fixes;
 //! the file layout fixes of 26.1 that move them are in `soulshale_storage::world_fix`. Not
@@ -55,7 +55,8 @@ use soulshale_nbt::{Compound, List, Tag};
 pub use entity::upgrade_player;
 pub use level::upgrade_level;
 pub use record::{
-    MAX_NBT, RecordError, RecordKind, check_version, qualified_name, upgrade_biome, upgrade_record,
+    MAX_CHUNK_NBT, MAX_NBT, RecordError, RecordKind, check_version, qualified_name, upgrade_biome,
+    upgrade_chunk_record, upgrade_record,
 };
 pub use saved_data::upgrade_saved_data;
 
@@ -171,6 +172,17 @@ pub fn upgrade_chunk(root: &mut Compound, dimension: &str) {
     let cx = Ctx::new(data_version(root));
     block_entity::chunk(root, dimension, cx);
     root.insert("DataVersion", DATA_VERSION);
+}
+
+/// Upgrades a chunk record of 1.12 or later in place through both stages, whatever it holds: what
+/// this server does not know stays, for the caller to keep or refuse.
+pub fn upgrade_chunk_of_any_version(
+    root: &mut Compound,
+    context: pre120::ChunkContext<'_>,
+) -> pre120::Fix {
+    pre120::upgrade_chunk(root, context)?;
+    upgrade_chunk(root, context.dimension);
+    Ok(())
 }
 
 /// The oldest data version from which on [`upgrade_structure_template`] runs every fix Vanilla

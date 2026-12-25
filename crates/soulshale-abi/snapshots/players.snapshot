@@ -1,4 +1,4 @@
-abi 1.31
+abi 1.32
 type ClickCallbackFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,player:Uuid,payload:Str,)->Status
 const sound_source::MASTER: u32 = 0
 const sound_source::MUSIC: u32 = 1
@@ -166,7 +166,7 @@ struct KnownPlayer size=48 align=8
   player: Uuid @8
   name: Str @24
   last_seen: i64 @40
-struct Players size=552 align=8
+struct Players size=576 align=8
   online(plugin:PluginId)->Each<Uuid> [global] @8
   find(plugin:PluginId,name:Str)->Uuid [global] @16
   name(plugin:PluginId,player:Uuid)->Str [global] @24
@@ -235,3 +235,6 @@ struct Players size=552 align=8
   client_mods(plugin:PluginId,player:Uuid)->Each<ClientMod> [global] @528
   data_on_disk(plugin:PluginId,player:Uuid)->Bool [global] @536
   told_by_others(plugin:PluginId,viewer:Uuid,entity:Uuid)->i32 [global] @544
+  compass_target(plugin:PluginId,player:Uuid)->Location [global] @552
+  set_compass_target(plugin:PluginId,player:Uuid,to:In<Location>) [global] @560
+  reset_compass_target(plugin:PluginId,player:Uuid) [global] @568

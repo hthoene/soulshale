@@ -909,7 +909,9 @@ decl! {
             /// Since 1.72 also in this way when the player became an operator, is none any more or
             /// got another operator level, however that happened (commands, plugins, `ops.json`
             /// read again); the permission provider need not announce that. Once per tick and
-            /// player for all announcements together. Runs on the global owner.
+            /// player for all announcements together. Several nodes granted at once
+            /// (`commands.grant_many`) and their end come in this way too, once for all of them;
+            /// since 1.83 the record names them. Runs on the global owner.
             PERMISSIONS_CHANGED = 0x13D,
             /// Since 1.32. A player picks a block (middle click)
             /// ([`PickItemEvent`](crate::events::PickItemEvent)); cancellable.
@@ -1053,7 +1055,7 @@ decl! {
             /// handler delivers that entry it writes 1 to `own`: a change made there then runs its
             /// updates at once, as in the single event.
             BATCH_OWN = 1024,
-            /// Since 1.83. The handler wants no event of its plugin's own calls: what fires on a
+            /// Since 1.84. The handler wants no event of its plugin's own calls: what fires on a
             /// thread while the plugin is in a call there (the spawn event of an entity it
             /// spawns) skips it without a word in the log. The other handlers get the event as
             /// always. An event the call causes later, for example by a queued write, is not

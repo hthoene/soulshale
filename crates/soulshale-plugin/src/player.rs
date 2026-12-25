@@ -128,7 +128,7 @@ impl Player {
 
     /// Shows a title with the times the client has: those of the last title that set some, also
     /// of another plugin or `/title times`, else 10, 70 and 20 ticks. A server before
-    /// `soulshale.players` 1.31 sends the client negative times instead of none.
+    /// `soulshale.players` 1.32 sends the client negative times instead of none.
     pub fn title_keeping_times(&self, title: &Text, subtitle: &Text) -> Result<()> {
         self.title(title, subtitle, -1, -1, -1)
     }
@@ -286,6 +286,23 @@ impl Player {
     /// Moves it to a location, in any world (it changes owner).
     pub fn move_to(&self, to: &Location) -> Result<()> {
         raw::players::move_to(self.0, to)
+    }
+
+    /// Where its compass points: the server's spawn or a plugin's target, as a block position.
+    pub fn compass_target(&self) -> Result<Location> {
+        raw::players::compass_target(self.0)
+    }
+
+    /// Points its compass to the block of `to` at once; the compass spins in other worlds. It
+    /// lasts until the player respawns or changes its world, or until `/setworldspawn`: set it
+    /// again in the events of those.
+    pub fn set_compass_target(&self, to: &Location) -> Result<()> {
+        raw::players::set_compass_target(self.0, to)
+    }
+
+    /// Points its compass to the server's spawn again.
+    pub fn reset_compass_target(&self) -> Result<()> {
+        raw::players::reset_compass_target(self.0)
     }
 
     /// Whether it has a permission node.

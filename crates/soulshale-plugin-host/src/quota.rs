@@ -10,7 +10,7 @@ use crate::api::{Error, Result, keys};
 
 /// Permission nodes with a default.
 const NODES: usize = 4096;
-/// Permission grants that have not ended.
+/// Permission nodes of its grants that have not ended.
 pub(crate) const GRANTS: usize = 4096;
 /// Command trees at once.
 const TREES: usize = 1024;

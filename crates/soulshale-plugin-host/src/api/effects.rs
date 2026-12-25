@@ -12,7 +12,14 @@ pub(crate) const CHANGES: &[(&str, &[&str])] = &[
     ("Entities", &["move_now"]),
     (
         "Commands",
-        &["run_console", "grant", "revoke", "remove", "set_storage"],
+        &[
+            "run_console",
+            "grant",
+            "grant_many",
+            "revoke",
+            "remove",
+            "set_storage",
+        ],
     ),
     ("Data", &["modify_registry", "defer_data_pack"]),
     ("FakePlayers", &["place", "remove"]),
@@ -298,6 +305,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "game",
             "upgrade_nbt",
             "upgrade_biome",
+            "upgrade_chunk",
         ],
     ),
     (
@@ -468,6 +476,9 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "told_by_others",
             "client_mods",
             "data_on_disk",
+            "compass_target",
+            "set_compass_target",
+            "reset_compass_target",
             "item_use_hand",
             "find_known",
             "lookup_profile",

@@ -66,8 +66,19 @@ as the records of a chunk, but may come from a player, so more is checked:
   would take more than 8 MiB is refused before any fix runs. **A new fix that leaves a copy
   behind belongs into that list.**
 
-`tests/records.rs` holds a hostile record for each of these, the fuzz target `record_upgrade` looks
-for more, and the benchmark `upgrade` of the crate measures common and worst records.
+Whole chunks plugins keep (`record/chunk.rs`: `upgrade_chunk_record`; `data.upgrade_chunk`) go through
+`upgrade_chunk_of_any_version`, the same function as the chunks of a world. Only loading a world
+checks afterwards that the server knows every block and entity (`check_chunk`). The rules above hold
+here too, with 4 MiB and 64 MiB, and one more, which a world's chunks also have to keep:
+
+- Some old fields are far shorter than what they become: a tick of an unfinished chunk has one or two
+  bytes and becomes a compound of 600, a data array of 16 KiB asked for a palette of a billion entries.
+  **A fix that makes more of a chunk than was there takes the memory from `Room` first**, which
+  refuses the chunk when it is used up (32 MiB for a plugin's chunk, 256 MiB for a world's).
+
+`tests/records.rs` and `tests/chunks.rs` hold a hostile record for each of these, the fuzz targets
+`record_upgrade` and `chunk_upgrade` look for more, and the benchmark `upgrade` of the crate measures
+common and worst records.
 
 ## Module layout
 

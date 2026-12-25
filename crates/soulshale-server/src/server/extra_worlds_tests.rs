@@ -1192,6 +1192,8 @@ mod own_values;
 #[path = "extra_worlds_tests/tracking.rs"]
 mod tracking;
 
+#[path = "extra_worlds_tests/compass_targets.rs"]
+mod compass_targets;
 #[path = "extra_worlds_tests/respawn.rs"]
 mod respawn;
 #[path = "extra_worlds_tests/respawn_points.rs"]
@@ -1266,6 +1268,9 @@ mod permission_provider;
 
 #[path = "extra_worlds_tests/operator_changes.rs"]
 mod operator_changes;
+
+#[path = "extra_worlds_tests/permission_lists.rs"]
+mod permission_lists;
 #[path = "extra_worlds_tests/whitelist_changes.rs"]
 mod whitelist_changes;
 

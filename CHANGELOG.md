@@ -29,6 +29,9 @@ version shows its section.
 - **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
   plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
   afterwards. It was only written once it unloaded.
+- **A damaged chunk of 1.13 to 1.17 can no longer use up all memory when it is upgraded.** A few
+  kilobytes of broken block data asked for gigabytes. Such a chunk is refused now, with its reason
+  in the log.
 - **Deleting only the `region/` folder gives fresh terrain everywhere, as in Vanilla.** Before,
   chunks with stored animals or items stayed gaps. Now they are generated and keep their animals
   and items. The same holds for single chunks that were deleted, for example with a map editor, and
@@ -100,6 +103,9 @@ version shows its section.
   fall back afterwards. Health now also reads as just set while the click is handled.
 - **Plugins that look at the world at the start or end of a tick or after `/reload` no longer freeze
   a server with the `vanilla` profile.**
+- **Plugins can upgrade whole chunks they saved with an older Minecraft version**, back to 1.12, such
+  as their own backups or old schematics with numeric blocks: `upgrade_chunk` (`soulshale.data`
+  1.11). More in [Chunks of older versions](docs/plugins-worlds.md#chunks-of-older-versions).
 - **Plugins that change the same event no longer undo each other's changes.** A plugin now reads what
   the plugins before it set: the drops of blocks, mobs and players, loot, chat, commands, sign lines,
   kick, join, leave, login and death messages, and more. Before, it read the first value. When one
@@ -155,12 +161,12 @@ version shows its section.
   [Knowing that chunks are on disk](docs/plugins-worlds.md#knowing-that-chunks-are-on-disk).
   WebAssembly plugins get this with a later version of their layer.
 - **No more warning when a plugin causes an event it listens to.** With `skip_own()` (plugin ABI
-  `soulshale.events` 1.83) a handler says that it does not want the events of its plugin's own
+  `soulshale.events` 1.84) a handler says that it does not want the events of its plugin's own
   actions. Before, the log said "was called again while in a call", which only the plugin's author
   could do something about.
 - **The two crafting events tell in which menu somebody crafts:** a crafting table, a crafter or the
   small grid of the inventory (`menu_type` of `CRAFT_PREPARE` and `CRAFT_ITEM`, plugin ABI
-  `soulshale.events` 1.83).
+  `soulshale.events` 1.84).
 - **Plugins can ask who leads an animal.** Mobs and boats have the entity property `LEASH_HOLDER`
   (`leash_holder`, plugin ABI `soulshale.entities` 1.34): the player, the entity or the knot on the
   fence that holds the leash.
@@ -173,7 +179,7 @@ version shows its section.
 - **Plugins can ask for their own id** (`plugin_id`, plugin ABI `soulshale.lifecycle` 1.2), so a
   library that names things after the plugin using it needs no second copy of the id.
 - **Plugins can show a title without changing its times** (`title_keeping_times`, plugin ABI
-  `soulshale.players` 1.31), so the times an operator set with `/title times` stay.
+  `soulshale.players` 1.32), so the times an operator set with `/title times` stay.
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
@@ -184,6 +190,9 @@ version shows its section.
   again, and they can be put back as usual. Other plugins and `/trim` still leave such worlds alone.
 - **Plugins can give a mob back a Vanilla goal they took away.** `add_vanilla_goal` (`soulshale.ai`
   1.3) adds a removed goal back with a new priority, and `take_vanilla_goal` removes exactly one.
+- **Plugins can grant many permissions at once.** `grant_many` (`soulshale.commands` 1.14) gives a
+  player up to 4096 nodes with one command tree and one event, and one `revoke` takes them back
+  together. `PERMISSIONS_CHANGED` names them in `nodes` (`soulshale.events` 1.83).
 - **Plugins can ask how much light a block takes and which colour it has on maps**, for all block
   states at once and already while they load (`light_opacities`, `map_colors`, plugin ABI
   `soulshale.data` 1.11). More in
@@ -414,6 +423,12 @@ version shows its section.
 - **Plugins see the tags of the data packs as they are after `/reload`** (`registry_tags`,
   `tag_entries`), already when `RESOURCES_RELOADED` fires. Before, they kept the tags of the server's
   start until a restart.
+- **A plugin's compass target reaches the player.** With the Open Bukkit Layer, compasses now point
+  to the target of `Player.setCompassTarget` at once; before, the player saw no change. Native plugins
+  get the same with `set_compass_target`, `compass_target` and `reset_compass_target` (plugin ABI
+  `soulshale.players` 1.31). As on Paper, a target lasts until the player respawns or changes its
+  world, or until `/setworldspawn`. More in
+  [What one player sees](docs/plugins-items.md#what-one-player-sees).
 - **Suggestions of plugins with a namespace are shown.** `minecraft:stone` appears for the typed
   `stone`; before, the server left it out. A plugin that chooses its suggestions itself can have all of
   them shown (`show_all` in the Rust SDK, plugin ABI `soulshale.commands` 1.13). More in
