@@ -84,6 +84,14 @@ version shows its section.
 
 ### Plugins
 
+- **Java plugins can ask protection plugins before they change blocks** (with the next Open Bukkit
+  Layer). A tree cutter or an area mining tool learns with one question whether a player may build at
+  a place, or which blocks of a box are refused, whether the protection plugin is a Java, a native or
+  a WebAssembly one: `PluginApis.of(this).protection()` in the
+  [library for Java plugins](https://github.com/hthoene/open-bukkit-layer/blob/main/docs/plugin-apis.md#ask-protection-plugins).
+  Java plugins can also read events of other plugins that have no named fields (`PluginEvent.bytes()`),
+  and a plugin that depends on a name another plugin provides (`provides` in `plugin.yml`) finds that
+  plugin's libraries, as on Paper.
 - **No more GrimAC errors when players leave** (with the next Open Bukkit Layer). With GrimAC
   installed, the console showed `GrimQuitEvent may only be triggered asynchronously` for every player
   who left. Java plugins now see the end of a connection on a network thread, as on Paper, also when
