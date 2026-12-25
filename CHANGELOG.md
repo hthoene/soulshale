@@ -93,6 +93,12 @@ version shows its section.
 
 ### Plugins
 
+- **A world unloads although a plugin still waits for its chunks.** Before, one open
+  `World::request_chunk` or `World::hold_chunk` refused the unload until its chunk was generated.
+  Now the open requests end with the world: their function still runs exactly once, and the chunk
+  is not loaded then. Players and entities that are about to arrive still keep the world loaded.
+- **`World::all()` lists loaded worlds only**, as its documentation says. It also returned extra
+  worlds that had been unloaded. Rebuild a plugin with the new SDK to get this.
 - **Java plugins can ask protection plugins before they change blocks** (with the next Open Bukkit
   Layer). A tree cutter or an area mining tool learns with one question whether a player may build at
   a place, or which blocks of a box are refused, whether the protection plugin is a Java, a native or

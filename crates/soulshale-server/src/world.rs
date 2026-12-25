@@ -1293,9 +1293,17 @@ impl ServerWorld {
         })
     }
 
+    /// The plugins were told that their open chunk requests ended when the world was taken out,
+    /// but it stays.
+    pub(crate) fn end_chunk_requests(&mut self) {
+        let requests = &mut self.plugin_tickets.requests;
+        requests.end_open(&mut self.level.chunks);
+    }
+
+    /// Whether players or entities are in it or about to arrive. The open chunk requests of
+    /// plugins do not count: they end with the world.
     pub(crate) fn occupied(&self) -> bool {
         self.level.entities.all_players().next().is_some()
-            || !self.plugin_tickets.requests.is_empty()
             || !self.spawn_waiting.is_empty()
             || !self.spawn_prepared.is_empty()
             || !self.travel_areas.is_empty()

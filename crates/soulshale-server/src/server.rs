@@ -198,22 +198,30 @@ impl ServerHandle {
         world: WorldId,
         task: impl FnOnce(&mut ServerWorld) + Send + 'static,
     ) -> bool {
-        let route = self
-            .routes
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(world.index())
-            .cloned()
-            .flatten();
+        self.send_to_world(world, |route| {
+            // A queued task pins this generation until execution or cancellation.
+            let pin = Arc::clone(route);
+            Box::new(move |w| {
+                let _pin = pin;
+                task(w);
+            })
+        })
+    }
+
+    /// [`ServerHandle::run_in_world`] for work that does not keep the world from unloading: it is
+    /// dropped when the world goes first, or runs on the next world of that index.
+    pub(crate) fn pass_to_world(&self, world: WorldId, task: WorldTask) -> bool {
+        self.send_to_world(world, |_| task)
+    }
+
+    fn send_to_world(&self, id: WorldId, task: impl FnOnce(&Arc<Route>) -> WorldTask) -> bool {
+        let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
+        let route = routes.get(id.index()).cloned().flatten();
+        drop(routes);
         let Some(route) = route else { return false };
-        // A queued task pins this generation until execution or cancellation.
-        let pin = Arc::clone(&route);
-        let task: WorldTask = Box::new(move |w| {
-            let _pin = pin;
-            task(w);
-        });
+        let task = task(&route);
         match &*route {
-            Route::Server => self.sender.send(ServerMsg::WorldTask(world, task)).is_ok(),
+            Route::Server => self.sender.send(ServerMsg::WorldTask(id, task)).is_ok(),
             Route::World(sender) => sender.send(WorldMsg::Task(task)).is_ok(),
         }
     }
@@ -1242,7 +1250,7 @@ impl Server {
         match &mut self.worlds {
             Worlds::Sequential(worlds) => {
                 if crate::world::idle::run_on(&self.global, worlds, id.index(), task).is_none() {
-                    log::warn!("Task for unknown world {} dropped", id.0);
+                    log::debug!("Task for unknown world {} dropped", id.0);
                 }
             }
             Worlds::Parallel(threads) => match threads.get(id.index()).and_then(Option::as_ref) {
@@ -1251,7 +1259,7 @@ impl Server {
                         log::warn!("Task for stopped world {} dropped", id.0);
                     }
                 }
-                None => log::warn!("Task for unknown world {} dropped", id.0),
+                None => log::debug!("Task for unknown world {} dropped", id.0),
             },
         }
     }

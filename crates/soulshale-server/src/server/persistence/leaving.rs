@@ -295,6 +295,7 @@ impl Server {
         };
         world.set_off_tick(false);
         world.chunks_mut().wind_down(false);
+        world.end_chunk_requests();
         let attached = attach_world(
             &mut self.worlds,
             &self.routes,
