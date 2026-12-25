@@ -958,10 +958,13 @@ pub fn save_ageable(m: &MobData, out: &mut Compound) {
 /// Reads `Age`, `ForcedAge`, `InLove`.
 pub fn load_ageable(m: &mut MobData, tag: &Compound) {
     let int = |k: &str| crate::mob::entity_nbt::get_int(tag, k);
-    m.age = int("Age").unwrap_or(0);
-    m.baby = m.age < 0;
-    m.forced_age = int("ForcedAge").unwrap_or(0);
-    m.age_locked = tag.get_bool_or("AgeLocked", false);
+    // `AgeableMob.readAdditionalSaveData`: only kinds that `canBeABaby`.
+    if m.kind != Kind::Frog {
+        m.age = int("Age").unwrap_or(0);
+        m.baby = m.age < 0;
+        m.forced_age = int("ForcedAge").unwrap_or(0);
+        m.age_locked = tag.get_bool_or("AgeLocked", false);
+    }
     m.in_love = int("InLove").unwrap_or(0);
 }
 

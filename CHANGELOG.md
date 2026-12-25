@@ -710,6 +710,12 @@ The complete list follows.
 - **Thrown splash and lingering potions show the colour of their effect** while they fly, as in
   Vanilla. They looked like water, for clients of every version. The items that ominous trial
   spawners hold in the air before they drop them are visible now, too.
+- **Goats show the horns they really have.** A goat that had lost its right horn was shown without the
+  left one, and one that had lost the left horn was shown with both. Every kind of entity is now
+  compared with Vanilla in what a client gets when it appears. This also corrected: mannequins with the
+  invisibility effect are invisible, slimes and magma cubes with a potion effect or equipment have the
+  health and speed of their size, thrown and shot entities name their owner again after loading, and
+  camels and frogs summoned with NBT look as in Vanilla.
 - **`true` and `false` in predicates and item modifiers written directly in a command count now.**
   `/execute if predicate {type:"minecraft:weather_check",raining:true}` always passed, whatever the
   weather, and `add:true` in an item modifier did nothing. Numbers in `custom_data` written this way

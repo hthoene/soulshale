@@ -436,8 +436,12 @@ impl MobData {
             sheared: crate::state::cut::Tracked::new(false),
             climbing: false,
             goal_path: None,
-            // Chickens, cows and pigs start as the temperate variant (registry index 1).
-            variant: i32::from(matches!(kind, Kind::Chicken | Kind::Cow | Kind::Pig)),
+            // Chickens, cows and pigs start as the temperate variant, cats as the black one
+            // (registry index 1).
+            variant: i32::from(matches!(
+                kind,
+                Kind::Chicken | Kind::Cow | Kind::Pig | Kind::Cat
+            )),
             sound_variant: kinds::classic_sound_variant(kind),
             xp_reward: 0,
             effects: crate::effect::ActiveEffects::default(),
