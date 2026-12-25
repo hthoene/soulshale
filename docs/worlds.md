@@ -272,7 +272,7 @@ backup runs. Each world ticks on its own thread with `performance.tick.parallel-
 every dimension.
 
 **Deleting a world:** `World::delete` removes the folder of a world that is not loaded, with what
-trims kept of it for undoing, for good. It refuses loaded worlds, the default world, the worlds of
+trims kept of it for undoing (not of an earlier world of its name), for good. It refuses loaded worlds, the default world, the worlds of
 `[extra-worlds]` (they would be created again at the next start), folders with symbolic links or
 another world in them, and every world while a backup runs. The folder first moves as a whole to
 `.deleted-worlds/` (in the server folder or the default world) and its files are removed there, so a
@@ -591,6 +591,9 @@ removed chunks the same way again.
 - `/trim undo` puts the chunks of the newest trim back where no chunk was generated meanwhile, each
   chunk once.
   The undo store is kept for `keep-days` days (14) or until `/trim purge`.
+- An undo store belongs to the world it was made in, by the world's UUID. When another world gets
+  the name, or folders were exchanged by hand, the trims of the old one are not offered there; the
+  console names them when the world opens, and they work again when the old world is back.
 - The trim refuses to start when the disk has too little free space for the undo store. Before
   the first trim of a world a named backup `pre-trim` is made when backups are set up
   (`backup.interval`, the plugin's `backup-first`).

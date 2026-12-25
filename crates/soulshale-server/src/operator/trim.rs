@@ -21,6 +21,7 @@ use soulshale_base::ChunkPos;
 use soulshale_base::hash::FxHashMap;
 use soulshale_plugin_bridge::{StoredRun, TrimPorts};
 use soulshale_plugin_host::api::{Error, Result};
+use soulshale_protocol::types::Uuid;
 use soulshale_storage::WorldFormat;
 use soulshale_storage::trim::run::{self as trim_run, FileRestored};
 use soulshale_storage::trim::trash::RunDir;
@@ -115,7 +116,8 @@ pub(crate) fn open(
     format: WorldFormat,
 ) {
     let root = frame.operator.dir().join(trim::DIR);
-    if let Err(e) = trim_run::settle(store, DimensionId(world.0), &root, dimension) {
+    let uid = frame.world_uuid(world);
+    if let Err(e) = trim_run::settle(store, DimensionId(world.0), &root, dimension, &uid) {
         log::error!(
             "The undo stores of {dimension} could not be brought in line with the world after an \
              interrupted trim; nothing can be trimmed or undone there until the next start: {e}"
@@ -167,6 +169,20 @@ impl Frame {
             .dimensions
             .name_or_overworld(world)
             .to_owned()
+    }
+
+    /// The UUID of a world, as `run.json` has it.
+    fn world_uuid(&self, world: WorldId) -> String {
+        Uuid(self.global.world.dimensions.uid(world)).to_string()
+    }
+
+    /// The trims of a world that `plugin` may use, without those of another world that had its
+    /// name.
+    fn run_dirs(&self, plugin: &str, world: WorldId) -> impl Iterator<Item = RunDir> {
+        let uuid = self.world_uuid(world);
+        RunDir::list(&self.trim_root(), &self.dimension(world))
+            .into_iter()
+            .filter(move |r| r.is_of(&uuid).unwrap_or(false) && owns(plugin, r))
     }
 
     /// The world's store and facts from its owner.
@@ -226,17 +242,17 @@ impl Frame {
 
     /// Trim `run` of a world, if `plugin` may use it.
     fn run_dir(&self, plugin: &str, world: WorldId, run: &str) -> Result<RunDir> {
-        RunDir::list(&self.trim_root(), &self.dimension(world))
-            .into_iter()
-            .find(|r| r.id() == run && owns(plugin, r))
+        self.run_dirs(plugin, world)
+            .find(|r| r.id() == run)
             .ok_or_else(|| Error::not_found("no trim with that id"))
     }
 
     /// Refuses a trim of another world than `target`: the world of its handle was unloaded and
     /// another one took its place meanwhile.
-    fn same_world(&self, run: &RunDir, target: &Target) -> Result<()> {
+    fn same_world(&self, run: &RunDir, (target, facts): (&Target, &work::Facts)) -> Result<()> {
         let folder = trim::trash::dimension_dir(&self.trim_root(), &target.name);
-        if run.path.parent() == Some(&folder) {
+        let uuid = facts.uuid.to_string();
+        if run.path.parent() == Some(&folder) && run.is_of(&uuid).map_err(|e| io_error(&e))? {
             Ok(())
         } else {
             Err(Error::not_found("no trim with that id"))
@@ -428,12 +444,13 @@ impl TrimPorts for Frame {
     }
 
     fn run_create(&self, plugin: &str, world: WorldId) -> Result<String> {
-        let (target, _) = self.trim_target_changeable(world, Some(plugin))?;
+        let (target, facts) = self.trim_target_changeable(world, Some(plugin))?;
         let run = RunDir::create(&self.trim_root(), &target.name).map_err(|e| io_error(&e))?;
         let meta = serde_json::json!({
             "dimension": target.name,
             "format": self.operator.trim.format(world)?.name(),
             "plugin": plugin,
+            trim::trash::WORLD_KEY: facts.uuid.to_string(),
         });
         if let Err(e) = run.write_meta(&meta) {
             let _ = run.remove();
@@ -447,11 +464,7 @@ impl TrimPorts for Frame {
     }
 
     fn runs(&self, plugin: &str, world: WorldId) -> Result<Vec<String>> {
-        Ok(RunDir::list(&self.trim_root(), &self.dimension(world))
-            .iter()
-            .filter(|run| owns(plugin, run))
-            .map(RunDir::id)
-            .collect())
+        Ok(self.run_dirs(plugin, world).map(|run| run.id()).collect())
     }
 
     fn run_info(&self, plugin: &str, world: WorldId, run: &str) -> Result<StoredRun> {
@@ -471,7 +484,7 @@ impl TrimPorts for Frame {
         mut json: serde_json::Value,
     ) -> Result<()> {
         let run = self.run_dir(plugin, world, run)?;
-        // The format of the records and the owner are the server's to say.
+        // The format of the records, the owner and the world are the server's to say.
         let stored = run.read_meta().map_err(|e| io_error(&e))?;
         if let Some(json) = json.as_object_mut() {
             for key in trim::trash::SERVER_KEYS {
@@ -503,8 +516,8 @@ impl TrimPorts for Frame {
         max_inhabited_ticks: i64,
     ) -> Result<TrimRemoved> {
         let run = self.run_dir(plugin, world, run)?;
-        let (target, _) = self.trim_target_changeable(world, None)?;
-        self.same_world(&run, &target)?;
+        let (target, facts) = self.trim_target_changeable(world, None)?;
+        self.same_world(&run, (&target, &facts))?;
         same_format(&run, self.operator.trim.format(world)?)?;
         let rules = Rules {
             max_inhabited_ticks,
@@ -526,8 +539,8 @@ impl TrimPorts for Frame {
     ) -> Result<TrimRemoved> {
         let id = run;
         let run = self.run_dir(plugin, world, id)?;
-        let (target, _) = self.trim_target_changeable(world, Some(plugin))?;
-        self.same_world(&run, &target)?;
+        let (target, facts) = self.trim_target_changeable(world, Some(plugin))?;
+        self.same_world(&run, (&target, &facts))?;
         same_format(&run, self.operator.trim.format(world)?)?;
         let Some(mut kept) = work::unload(self, world, chunks) else {
             return Ok(removed_record(None));
@@ -572,8 +585,8 @@ impl TrimPorts for Frame {
 
     fn restore(&self, plugin: &str, world: WorldId, run: &str, index: u32) -> Result<TrimRestored> {
         let run = self.run_dir(plugin, world, run)?;
-        let (target, _) = self.trim_target(world)?;
-        self.same_world(&run, &target)?;
+        let (target, facts) = self.trim_target(world)?;
+        self.same_world(&run, (&target, &facts))?;
         same_format(&run, self.operator.trim.format(world)?)?;
         let files = run.batches().map_err(|e| io_error(&e))?;
         let file = files

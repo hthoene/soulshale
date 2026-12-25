@@ -822,7 +822,9 @@ player near and were not saved meanwhile. `restore` puts an undo file back where
 holds no chunk now, each chunk once; `run_create`, `runs`, `run_read`, `run_write` and
 `run_remove` keep a trim's state (`run.json`), `backup` makes a named backup, `busy` tells when
 ticks are slow. A trim belongs to the plugin that made it: no other plugin sees, restores or
-deletes it. Worlds of plugin generators are refused, except for
+deletes it. It also belongs to the world with the UUID it was made in: another world that gets the
+name later does not see it (trims of older servers note no UUID and go by the name).
+Worlds of plugin generators are refused, except for
 [the generator's own plugin](#worlds-of-your-own-generator).
 
 ### Removing chosen chunks

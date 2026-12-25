@@ -288,6 +288,27 @@ pub(crate) fn settle_default_world(
     Ok(())
 }
 
+/// The UUID of the extra world `key` that is not loaded, in the world folder `folder`; `own` when
+/// that is a folder beside the default world. Without a file the one derived from its name.
+pub(crate) fn of_stored_world(level_dir: &Path, key: &str, folder: &Path, own: bool) -> u128 {
+    let place = UidPlace {
+        paper: !own,
+        ..in_dimension_folder(folder)
+    };
+    let Ok(Some((paper, _))) = place.read() else {
+        return by_name(key);
+    };
+    let kept = read_kept(level_dir).ok().flatten().unwrap_or_default();
+    kept_or(&kept, key, paper)
+}
+
+/// The UUID the world `key` keeps from before, else `paper`, the one in its file.
+fn kept_or(kept: &KeptWorlds, key: &str, paper: u128) -> u128 {
+    kept.get(key)
+        .filter(|k| k.paper == paper)
+        .map_or(paper, |k| k.uid)
+}
+
 fn in_dimension_folder(dir: &Path) -> UidPlace {
     UidPlace {
         dimension: dir.to_path_buf(),
@@ -371,10 +392,7 @@ fn resolve(key: &str, place: &UidPlace, kept: &KeptWorlds, ran: bool) -> u128 {
                 }
                 Err(e) => log::warn!("World {key}: cannot save its UUID for Paper: {e}"),
             }
-            return kept
-                .get(key)
-                .filter(|k| k.paper == paper)
-                .map_or(paper, |k| k.uid);
+            return kept_or(kept, key, paper);
         }
         Ok(None) if ran => (by_name(key), place.write(by_name(key))),
         Ok(None) => {

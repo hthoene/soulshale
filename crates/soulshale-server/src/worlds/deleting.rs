@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use soulshale_abi::{Status, status};
 use soulshale_platform::fs;
 use soulshale_plugin_host::api::{Error, Result};
+use soulshale_protocol::types::Uuid;
 use soulshale_storage::deleted::{Taken, plain_folder};
-use soulshale_storage::trim;
+use soulshale_storage::trim::{self, trash::RunDir};
 
 use super::{dimension_key, hidden_folders::holds_world, holds_world_settings};
 use crate::dimensions::Dimensions;
@@ -22,7 +23,8 @@ fn failed(code: Status, what: &Path, e: &std::io::Error) -> Error {
 }
 
 /// Deletes the extra world `name` (as [`super::WorldSpec::name`]) of the server folder `dir` with
-/// the default world `level_name`, for `plugin`: its folder and the undo stores of its trims.
+/// the default world `level_name`, for `plugin`: its folder and the undo stores of its trims, not
+/// those of another world that had its name.
 /// Refused while it is loaded or opened and while a backup reads the worlds, for the default world,
 /// for a world of `[extra-worlds]` and for a folder that is not only this world's. It is gone when
 /// this returns; the files are removed on a thread.
@@ -61,14 +63,18 @@ pub(crate) fn delete(
     // Refuses links in it and a world another process has; Windows moves no open file.
     drop(crate::server::lock_world(&folder).map_err(denied)?);
 
+    let uid = super::world_uid::of_stored_world(&level_dir, &key, &folder, base == dir);
+    let undo =
+        undo_stores(dir, &key, uid).map_err(|e| failed(status::ERROR, &dir.join(trim::DIR), &e))?;
     let mut taken = Taken::default();
     let moved = dims.unless_copying(|| {
-        // The undo stores first: they must not outlive the world, a new one of its name would
-        // get its chunks back.
-        let undo = trim::trash::dimension_dir(Path::new(trim::DIR), &key);
-        taken
-            .take(dir, &undo)
-            .map_err(|e| failed(status::ERROR, &dir.join(&undo), &e))?;
+        // The undo stores first: they must not outlive the world. A new one of its name would
+        // get the chunks back from those of older servers, which name no world.
+        for undo in &undo {
+            taken
+                .take(dir, undo)
+                .map_err(|e| failed(status::ERROR, &dir.join(undo), &e))?;
+        }
         taken
             .take(&base, &inner)
             .map_err(|e| failed(status::ERROR, &folder, &e))
@@ -94,6 +100,22 @@ pub(crate) fn delete(
         log::warn!("The files of a deleted world stay until the next start: {e}");
     }
     Ok(())
+}
+
+/// The folders in the server folder `dir` with the undo stores of the world `key` with the UUID
+/// `uid`: the one of its name, or its runs in it when another world has some there too.
+fn undo_stores(dir: &Path, key: &str, uid: u128) -> std::io::Result<Vec<PathBuf>> {
+    let uuid = Uuid(uid).to_string();
+    let all = trim::trash::dimension_dir(Path::new(trim::DIR), key);
+    let runs = RunDir::list(&dir.join(trim::DIR), key);
+    let count = runs.len();
+    let mut own = Vec::new();
+    for run in runs {
+        if run.is_of(&uuid)? {
+            own.push(all.join(run.id()));
+        }
+    }
+    Ok(if own.len() == count { vec![all] } else { own })
 }
 
 /// The folder of the world `name` (key `key`), as the folder it lies in and its path there, where
