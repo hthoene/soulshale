@@ -36,8 +36,8 @@
 # 97: + the type of a generator's question whether a chunk is populated (`GeneratorPopulatesFn`).
 # 98: + `NoWaitFn` of interop 1.2, the C ABI callback `no_wait` runs.
 # 99: + `ChangeFn` of lifecycle 1.3, the C ABI callback that takes the end of a plugin change.
-# 100: + the types of the two C functions of a program's sender (`commands.open_sender`).
-# 99: + `JoinGateFn` of hosting 1.8, the C ABI callback that tells whether a child is free.
+# 101: + the types of the two C functions of a program's sender (`commands.open_sender`).
+# 102: + `JoinGateFn` of hosting 1.8, the C ABI callback that tells whether a child is free.
 "crates/soulshale-abi" = 102
 # 17: the floating point environment, prefetching and the FMA kernels (CPU instructions without a
 # safe function) and the counting allocator of the memory tests.
@@ -128,12 +128,12 @@
 # 404: + the call of `worldgen.area_read` in `Area::read_chunk` (`area.rs`), as for a capture.
 # 405: + the call of `worldgen.area_feature` in `Area::feature` (`area.rs`), whose record points to
 # the sinks of its lists.
-# 402: + `set_respawn_point` passes its record with the dimension key it borrows.
-# 407: + the changes of other plugins (`plugins.rs`): the trampoline of their end with the reads of its
+# 406: + `set_respawn_point` passes its record with the dimension key it borrows.
+# 412: + the changes of other plugins (`plugins.rs`): the trampoline of their end with the reads of its
 # box and text, the read of the strings of the plugin list and the two calls.
-# 411: + programs (`program.rs`): the two C functions, the reads of what the host lends them, the
+# 422: + programs (`program.rs`): the two C functions, the reads of what the host lends them, the
 # box they share until `CLOSED` frees it, the call that opens a sender, and their test.
-# 403: + `Recipe::get` copies the lists of the record the host lends.
+# 424: + `Recipe::get` copies the lists of the record the host lends.
 "crates/soulshale-plugin" = 424
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
@@ -205,15 +205,15 @@
 # 323: + the read of an area's chunk into the records of the plugin's call (`api/worldgen.rs`), as
 # for a capture.
 # 324: + the read of the feature's key in the record of `area_feature` (`api/worldgen.rs`).
-# 318: + the test of the property tags older plugins get (`entity_edit_tests.rs`) finds the interface's
+# 327: + the test of the property tags older plugins get (`entity_edit_tests.rs`) finds the interface's
 # table and calls its `get` and `get_many`, as a plugin does.
-# 342: + the managers of plugins inside plugins answer (`manager.rs`): the record types with their C
+# 354: + the managers of plugins inside plugins answer (`manager.rs`): the record types with their C
 # callbacks, reading a table by its size, the push of their plugin list and the end of a request;
 # the end of a change for the plugin that asked (`change.rs`): its call, box and drop. Nine are
 # the manager and the plugin of `manager_tests.rs`.
-# 325: + programs (`programs.rs`): the calls of a program's permission and output, its name, and in
+# 364: + programs (`programs.rs`): the calls of a program's permission and output, its name, and in
 # the tests the C functions with what they are lent.
-# 316: + the call of a child's join gate (`join_gates.rs`), a C function of its hosting plugin.
+# 365: + the call of a child's join gate (`join_gates.rs`), a C function of its hosting plugin.
 "crates/soulshale-plugin-host" = 365
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
@@ -231,7 +231,7 @@
 # SDK does not hand out (`server/extra_worlds_tests/structure_event_tests.rs`).
 # 17: + a test plugin that manages a child plugin and a child that calls the server
 # (`server/extra_worlds_tests/plugin_switching.rs`): both ends are C callbacks without a safe wrapper.
-# 7: + a test plugin gives a child a join gate with the raw `hosting.set_join_gate`, which has no safe
+# 18: + a test plugin gives a child a join gate with the raw `hosting.set_join_gate`, which has no safe
 # call (`server/extra_worlds_tests/waiting_joins.rs`).
 "crates/soulshale-server" = 18
 # 2: reading a section a holder keeps alive through its raw pointer (`chunks/holders.rs`).

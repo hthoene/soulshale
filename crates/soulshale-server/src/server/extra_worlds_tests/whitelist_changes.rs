@@ -233,6 +233,38 @@ fn bans_end_by_themselves_and_read_back_after_a_restart() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The SDK's functions, with the names of players who were never here.
+fn the_sdk_bans_and_lists_by_name(server: &mut Server) {
+    server.fire_global(|_| {
+        use soulshale_plugin::OfflinePlayer;
+        use soulshale_plugin::server::{self as sdk, Ban};
+        let (carl, end) = (Uuid::from_u128(9), 4_000_000_000_000);
+        sdk::ban(carl, "Carl", &Ban::new("spam").until(end).by("Alex")).unwrap();
+        assert!(OfflinePlayer::of(carl).is_banned().unwrap());
+        sdk::add_to_whitelist(Uuid::from_u128(10), "Dora").unwrap();
+        sdk::add_operator(Uuid::from_u128(11), "Emil").unwrap();
+        sdk::ban_ip("10.0.0.9", &Ban::default()).unwrap();
+        assert!(sdk::is_ip_banned("10.0.0.9").unwrap());
+        sdk::pardon_ip("10.0.0.9").unwrap();
+        assert!(!sdk::is_ip_banned("10.0.0.9").unwrap());
+        assert!(sdk::ban_ip("nowhere", &Ban::default()).is_err());
+        for on in [false, true] {
+            sdk::set_whitelist_on(on).unwrap();
+            assert_eq!(sdk::whitelist_on().unwrap(), on);
+        }
+    });
+    let access = &server.global.roster.access;
+    let carl = access.ban_of(9).unwrap();
+    assert_eq!((&*carl.name, &*carl.ban.source), ("Carl", "Alex"));
+    assert_eq!(carl.ban.reason.as_deref(), Some("spam"));
+    assert_eq!(
+        carl.ban.expires,
+        crate::access::Ban::expiry(4_000_000_000_000)
+    );
+    assert!(access.whitelisted_names().contains(&"Dora".to_owned()));
+    assert!(access.ops().iter().any(|o| o.name == "Emil"));
+}
+
 #[test]
 fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
     if !own_process::is_own(
@@ -372,35 +404,7 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
     let spam = format!("kick {} true", kick_cause::SPAM);
     assert!(heard.contains(&spam), "{heard:?}");
 
-    // The SDK's functions, with the names of players who were never here.
-    server.fire_global(|_| {
-        use soulshale_plugin::OfflinePlayer;
-        use soulshale_plugin::server::{self as sdk, Ban};
-        let (carl, end) = (Uuid::from_u128(9), 4_000_000_000_000);
-        sdk::ban(carl, "Carl", &Ban::new("spam").until(end).by("Alex")).unwrap();
-        assert!(OfflinePlayer::of(carl).is_banned().unwrap());
-        sdk::add_to_whitelist(Uuid::from_u128(10), "Dora").unwrap();
-        sdk::add_operator(Uuid::from_u128(11), "Emil").unwrap();
-        sdk::ban_ip("10.0.0.9", &Ban::default()).unwrap();
-        assert!(sdk::is_ip_banned("10.0.0.9").unwrap());
-        sdk::pardon_ip("10.0.0.9").unwrap();
-        assert!(!sdk::is_ip_banned("10.0.0.9").unwrap());
-        assert!(sdk::ban_ip("nowhere", &Ban::default()).is_err());
-        for on in [false, true] {
-            sdk::set_whitelist_on(on).unwrap();
-            assert_eq!(sdk::whitelist_on().unwrap(), on);
-        }
-    });
-    let access = &server.global.roster.access;
-    let carl = access.ban_of(9).unwrap();
-    assert_eq!((&*carl.name, &*carl.ban.source), ("Carl", "Alex"));
-    assert_eq!(carl.ban.reason.as_deref(), Some("spam"));
-    assert_eq!(
-        carl.ban.expires,
-        crate::access::Ban::expiry(4_000_000_000_000)
-    );
-    assert!(access.whitelisted_names().contains(&"Dora".to_owned()));
-    assert!(access.ops().iter().any(|o| o.name == "Emil"));
+    the_sdk_bans_and_lists_by_name(&mut server);
 
     set(server_setting::MAX_PLAYERS, 7).unwrap();
     set(server_setting::IDLE_TIMEOUT, -5).unwrap();

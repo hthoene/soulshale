@@ -100,16 +100,20 @@ impl ConcurrentPlugin for Panel {
             UNKNOWN.fetch_add(1, Ordering::SeqCst);
             Ok(())
         })?;
-        load.on::<event::GameRuleChange>().handle(|_, _, e| {
-            let name = e.by_program().map(Program::name).transpose()?;
-            CHANGED.lock().unwrap().push(name);
-            Ok(())
-        })?;
-        load.on::<event::DifficultyChange>().handle(|_, _, e| {
-            let name = e.by_program().map(Program::name).transpose()?;
-            CHANGED.lock().unwrap().push(name);
-            Ok(())
-        })?;
+        load.on::<event::GameRuleChange>()
+            .nested()
+            .handle(|_, _, e| {
+                let name = e.by_program().map(Program::name).transpose()?;
+                CHANGED.lock().unwrap().push(name);
+                Ok(())
+            })?;
+        load.on::<event::DifficultyChange>()
+            .nested()
+            .handle(|_, _, e| {
+                let name = e.by_program().map(Program::name).transpose()?;
+                CHANGED.lock().unwrap().push(name);
+                Ok(())
+            })?;
         load.on::<event::EntitySpawn>().handle(|_, ctx, _| {
             let Some(close) = ON_SPAWN.lock().unwrap().take() else {
                 return Ok(());
@@ -366,13 +370,18 @@ fn a_program_has_never_more_rights_than_its_plugin_gives() {
     assert_eq!(run(server, "layer").successes, 1, "granted");
     // Its changes of the world's rules carry its name, those of the console none.
     allow(&["*"]);
-    run(server, "gamerule minecraft:keep_inventory true");
-    run(server, "difficulty hard");
+    for line in ["gamerule minecraft:keep_inventory true", "difficulty hard"] {
+        let ran = run(server, line);
+        assert_eq!(ran.successes, 1, "`{line}`: {:?}", outputs());
+    }
     server.run_console_command("difficulty easy");
     server.step_once();
     let agent_name = Some("Agent".to_owned());
     let changed = std::mem::take(&mut *CHANGED.lock().unwrap());
     assert_eq!(changed, [agent_name.clone(), agent_name, None]);
+    let locale = |id| soulshale_plugin::Player::new(Uuid::from_u128(id)).locale();
+    assert_eq!(locale(1).unwrap().as_deref(), Some("en_us"));
+    assert_eq!(locale(2).unwrap_err().code(), ErrorCode::NotFound);
     // An unknown command of a program is not reported as one of the console.
     UNKNOWN.store(0, Ordering::SeqCst);
     assert!(!parses(server, "nosuchcommand"));
