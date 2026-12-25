@@ -506,6 +506,8 @@ version shows its section.
 
 ### Fixes
 
+- **After a respawn a player stands at the end of the player list, as in Vanilla.** `@a` and
+  everything else that goes through all players keeps that order, also after leaving the End.
 - **The server always stops, also when a plugin's background task never returns.** A task that waited
   on a dead connection, for example, kept the process running after `stop` until it was killed. With
   most plugins the worlds were not even saved then. Now the server waits up to 10 seconds for such a

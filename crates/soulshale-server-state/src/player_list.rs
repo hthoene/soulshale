@@ -226,8 +226,9 @@ impl TabChanges {
     }
 }
 
-/// Online players in join order (Vanilla's order). Cold data behind a mutex: changed on join,
-/// quit and world change, read for the server list, the tab list and messages to everyone.
+/// Online players in join order, a respawned one last (Vanilla's order). Cold data behind a
+/// mutex: changed on join, quit, respawn and world change, read for the server list, the tab
+/// list and messages to everyone.
 #[derive(Debug)]
 pub struct PlayerList {
     max_players: std::sync::atomic::AtomicUsize,
@@ -635,6 +636,14 @@ impl PlayerList {
             .filter(|p| p.debug_subscriptions & bit != 0)
             .map(|p| (p.uuid, Arc::clone(&p.sink)))
             .collect()
+    }
+
+    /// `PlayerList.respawn` takes the player off the list and adds the new one at its end.
+    pub fn move_to_end(&self, uuid: Uuid) {
+        let mut players = self.lock();
+        if let Some(at) = players.iter().position(|p| p.uuid == uuid) {
+            players[at..].rotate_left(1);
+        }
     }
 
     /// Records that a player moved to another world.
