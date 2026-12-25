@@ -744,7 +744,7 @@ fn chunk_generator(
     {
         Some((embedded, origin)) => {
             if let Some((id, _)) =
-                crate::plugins::chunk_generator::take_chunk_generator(plugins, built_in_generators)
+                crate::plugins::chunk_generator::slot_generator(plugins, built_in_generators)
             {
                 return Err(StartError::Slot(SlotError {
                     slot: "chunk-generator",
@@ -754,7 +754,7 @@ fn chunk_generator(
             }
             (embedded, origin)
         }
-        None => match crate::plugins::chunk_generator::take_chunk_generator(
+        None => match crate::plugins::chunk_generator::slot_generator(
             plugins,
             built_in_generators.clone(),
         ) {

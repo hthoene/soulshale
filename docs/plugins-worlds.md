@@ -716,16 +716,19 @@ loaded, puts the chunk, entity and POI records into the undo store and then dele
 ### Worlds of your own generator
 
 Since `soulshale.trim` 1.2 `run_create` and `remove_chosen` also work in a world whose generator
-(`plugin:<name>[:<id>]`) your plugin registered itself: it knows which chunks nobody needs and what
-its generator makes in their place, e.g. the unclaimed plots of a plot world. Ask for 1.2 before you
-offer the command; older servers answer `UNSUPPORTED`. `UNSUPPORTED` stays the answer
+your plugin registered itself, by name (`plugin:<name>[:<id>]`) or as the generator of worlds that
+name none (`replace`): it knows which chunks nobody needs and what its generator makes in their
+place, e.g. the unclaimed plots of a plot world. Ask for 1.2 before you offer the command; older
+servers answer `UNSUPPORTED`. `UNSUPPORTED` stays the answer
 
 - for `remove` in every world of a plugin generator: its rules keep what players left, but not a
   building of plain blocks;
 - for the generator of another plugin and for every `bukkit:` generator;
 - while the generator is missing or has failed in that world: the chunks would stay holes.
 
-`TrimWorld::plugin_generator` is set in these worlds as before.
+`TrimWorld::plugin_generator` is set in these worlds as before. `generator` names a `replace`
+generator `chunk-generator:<plugin id>`, in the worlds it really generates: one it leaves to the
+server's own generator is trimmed like any other. Up to 0.1.0-beta.39 such worlds were not protected.
 
 ## AI
 

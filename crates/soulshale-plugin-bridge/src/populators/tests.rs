@@ -15,7 +15,7 @@ use soulshale_plugin::slots::{self, GenChunkView};
 use soulshale_plugin_host::PluginHost;
 
 use super::with_populators;
-use crate::chunk_generator::{create_named, take_chunk_generator};
+use crate::chunk_generator::{create_named, slot_generator};
 
 const NOISE: u16 = 1;
 const SURFACE: u16 = 2;
@@ -319,8 +319,7 @@ fn populators_run_after_the_built_in_steps() {
 #[test]
 fn a_plugin_in_the_generator_slot_leaves_named_generators_the_built_in_parts() {
     let (host, world) = (&*HOST, world());
-    let (_, slot) =
-        take_chunk_generator(host, || Box::new(BuiltInProvider)).expect("a filled slot");
+    let (_, slot) = slot_generator(host, || Box::new(BuiltInProvider)).expect("a filled slot");
     let replaced = slot.create(&world).expect("a generator");
     check("replaced", &replaced, &[own(gen_step::BEDROCK)]);
     let named = host.named_generator("noise").expect("registered");

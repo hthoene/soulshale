@@ -555,7 +555,8 @@ nothing of players:
 - its records are still the ones the scan looked at: a chunk saved after the scan stays.
 
 Pregenerated chunks nobody visited are removed as well. Worlds of plugin generators are not
-trimmed: they may not generate removed chunks the same way again.
+trimmed, also when the plugin replaces the server's generator for all worlds: they may not generate
+removed chunks the same way again.
 
 ```text
 /trim start minecraft:overworld
