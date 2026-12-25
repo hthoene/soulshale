@@ -2,6 +2,8 @@
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use crate::state::player::movement::Body;
+use soulshale_world::entity::Rotation;
 
 /// `ServerPlayer.die`; `killer` is the UUID of the source's causing entity (the kill credit)
 /// for the plugins' death event, when the caller resolved it.
@@ -21,6 +23,45 @@ pub(super) fn combat_packets(env: &mut Env<'_>, player: EntityId, change: combat
             packet: SharedPacket::of(&PlayerCombatEnter),
         });
     }
+}
+
+/// Takes back the moves of the tick that arrived after the killing packet `at`: Vanilla
+/// handles that packet first and ignores the moves of the dead (`isImmobile`), while here the
+/// attacks run after the tick's packets. Returns the body those moves had led to.
+pub(super) fn take_back_moves(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    at: u64,
+) -> Option<Body> {
+    let moves = &player.connection.movement.before_moves;
+    let found = moves.iter().find(|(arrived, _)| *arrived > at)?.1;
+    let e = entity.as_ref();
+    let rot = e.rot();
+    let later = Body {
+        pos: e.pos(),
+        y_rot: rot.y_rot,
+        x_rot: rot.x_rot,
+        on_ground: e.flags().contains(EntityFlags::ON_GROUND),
+        ..found
+    };
+    place(entity, player, &found);
+    Some(later)
+}
+
+/// Puts the player where `body` is, looking the same way; a passenger only turns, as its
+/// vehicle places it.
+pub(super) fn place(entity: &mut EntityMut<'_>, player: &mut PlayerData, body: &Body) {
+    if !player.connection.movement.passenger {
+        entity.set_pos(body.pos);
+        entity.set_flags(EntityFlags::ON_GROUND, body.on_ground);
+        player.connection.movement.reset_position(body.pos);
+    }
+    let y_head_rot = entity.as_ref().rot().y_head_rot;
+    entity.set_rot(Rotation {
+        y_rot: body.y_rot,
+        x_rot: body.x_rot,
+        y_head_rot,
+    });
 }
 
 /// `ServerPlayer.die` up to the plugins' death event: nothing of the death has happened yet
@@ -50,7 +91,7 @@ pub(super) fn die_start(
         (None, message)
     };
     let keep = env.rules.bool(Rule::KEEP_INVENTORY) || player.game_mode == GameMode::Spectator;
-    let drops = if asked && !keep {
+    let drops = if asked {
         kept::listed_drops(env.data, &player.inventory)
     } else {
         Vec::new()
@@ -177,9 +218,8 @@ pub(super) fn die_drops(
     player.survival.death_levels = death.levels;
     // With rules per world the respawn may be in a world with another value: the world of the
     // death decides, once, so nothing is lost or kept twice.
-    if env.rules.of_one_world() || keep != env.rules.bool(Rule::KEEP_INVENTORY) {
-        player.survival.keep_inventory_override = Some(keep);
-    }
+    let differs = env.rules.of_one_world() || keep != env.rules.bool(Rule::KEEP_INVENTORY);
+    player.survival.keep_inventory_override = differs.then_some(keep);
     crate::survival::shoulder::remove_entities(entity, player, env);
     let mut rest = DeathDrops {
         consumed,

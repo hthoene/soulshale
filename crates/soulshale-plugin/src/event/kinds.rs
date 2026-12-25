@@ -75,6 +75,8 @@ impl EventKind for PlayerMove {
 }
 
 ///  A player is about to be teleported (`PlayerTeleportEvent`); cancellable.
+///  Since 1.75 also by a chorus fruit (`CONSUMABLE`), where the player has left its
+///  vehicle already; cancelled, the fruit is still eaten.
 #[derive(Debug)]
 pub enum PlayerTeleport {}
 
@@ -102,7 +104,9 @@ impl EventKind for PlayerInteractEntity {
     type Event<'a> = InteractEntityEvent<'a>;
 }
 
-///  A player is about to attack an entity (`InteractEntityEvent`); cancellable.
+///  A player is about to attack an entity (`InteractEntityEvent`),
+///  since 1.79 also each target of a spear's jab or charge; cancellable: this target
+///  is spared.
 #[derive(Debug)]
 pub enum PlayerAttackEntity {}
 
@@ -249,8 +253,9 @@ impl EventKind for PlayerBedLeave {
     type Event<'a> = PlayerBlockEvent<'a>;
 }
 
-///  A bed or respawn anchor is about to become a player's respawn point
-///  (`PlayerBlockEvent`); cancellable.
+///  A bed, a respawn anchor or, since 1.81, `/spawnpoint` is about to set a player's
+///  respawn point (`PlayerBlockEvent`); cancellable.
+///  Since 1.81 also when a bed sets the same point again.
 #[derive(Debug)]
 pub enum PlayerSpawnChange {}
 
@@ -713,7 +718,8 @@ impl EventKind for EntityTame {
     type Event<'a> = TameEvent<'a>;
 }
 
-///  Two animals are about to make a child (`BreedEvent`); cancellable.
+///  Two animals are about to make a child, since 1.75 also an egg or spawn
+///  (`BreedEvent`); cancellable.
 #[derive(Debug)]
 pub enum EntityBreed {}
 
@@ -860,7 +866,9 @@ impl EventKind for EntityShootBow {
 
 ///  Since 1.3. An entity is about to change a block (players only where Bukkit fires it
 ///  for them: melting powder snow, trampling farmland)
-///  (`ChangeBlockEvent`); cancellable.
+///  (`ChangeBlockEvent`); cancellable. A falling block
+///  whose landing is cancelled is gone, without a block and without an item: a handler
+///  that wants to keep it drops the item itself.
 #[derive(Debug)]
 pub enum EntityChangeBlock {}
 
@@ -1330,4 +1338,18 @@ pub enum PlayerPickupAttempt {}
 impl EventKind for PlayerPickupAttempt {
     const KIND: u32 = abi::events::event::PLAYER_PICKUP_ATTEMPT;
     type Event<'a> = PickupAttemptEvent<'a>;
+}
+
+///  Since 1.78. The players of a world whose vehicles carried them this tick, in one
+///  list after the entities ticked
+///  (`PlayersCarriedEvent`): everybody who rode
+///  at the start or the end of the tick, minecarts included, and is not where the
+///  tick's packets left it (`PLAYERS_MOVED`). To refuse the steps of a steered vehicle,
+///  use `VEHICLE_STEER`.
+#[derive(Debug)]
+pub enum PlayersCarried {}
+
+impl EventKind for PlayersCarried {
+    const KIND: u32 = abi::events::event::PLAYERS_CARRIED;
+    type Event<'a> = PlayersCarriedEvent<'a>;
 }

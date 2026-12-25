@@ -143,7 +143,7 @@ fn reads(view: &LevelView<'_>, stacks: &Stacks) -> Vec<(String, String)> {
         view.offers(of, &mut |_| n += 1).map(|()| n)
     };
     for uuid in [PLAIN, IN_CART, AT_OFFERS, CART, VILLAGER] {
-        for kind in [holder::ENTITY, holder::MENU] {
+        for kind in [holder::ENTITY, holder::MENU, holder::OWN_MENU] {
             let of = holder_of(kind, uuid);
             note(format!("slots {kind} {uuid}"), &slots(&of));
             note(format!("contents {kind} {uuid}"), &contents(&of));
@@ -241,6 +241,10 @@ fn split_events_read_as_the_whole_level() {
         (format!("contents {entity} {PLAIN}"), diamond(3)),
         (format!("slots {} {PLAIN}", holder::MENU), diamond(3)),
         (format!("slots {} {IN_CART}", holder::MENU), diamond(5)),
+        (
+            format!("slots {} {IN_CART}", holder::OWN_MENU),
+            format!("({}, 1)", IRON_CHESTPLATE.0),
+        ),
         (format!("slots {entity} {CART}"), diamond(5)),
         (format!("stamp {entity} {PLAIN}"), "Some(".to_owned()),
         (format!("offers {entity} {VILLAGER}"), "Ok(".to_owned()),
@@ -267,13 +271,83 @@ fn split_events_read_as_the_whole_level() {
 fn an_inventory_reads_without_the_level() {
     let level = level();
     let stacks = Stacks::default();
-    let view = LevelView::new(HookWorld::entities(&level.entities), 0, 0, &stacks);
+    let view = LevelView::new(HookWorld::split(None, &level.entities), 0, 0, &stacks);
     let player = Uuid::from_u128(PLAIN);
-    for kind in [holder::ENTITY, holder::MENU] {
+    for kind in [holder::ENTITY, holder::MENU, holder::OWN_MENU] {
         let of = holder_of(kind, PLAIN);
         view.slots(&of, 0, &mut [item_stack::EMPTY; 41])
             .expect("slots");
     }
     view.menu_slot(player, 6).expect("menu slot");
     view.menu_cursor(player).expect("cursor");
+}
+
+/// `give_outcome` tells what does not fit and whether an advancement's criterion is met, and
+/// changes nothing.
+#[test]
+fn a_give_is_foretold_without_giving() {
+    use soulshale_abi::inventories::give_effect;
+
+    let mut level = level();
+    let stacks = Stacks::default();
+    let diamonds = stacks.insert(ItemStack::new(DIAMOND.0, 64)).expect("stack");
+    let outcome = |level: &Level| {
+        let view = LevelView::new(HookWorld::of(level), 0, 0, &stacks);
+        view.give_outcome(Uuid::from_u128(PLAIN), &[diamonds])
+    };
+    assert_eq!(outcome(&level).expect("outcome"), 0);
+    let id = level.entities.player_by_uuid(PLAIN).expect("player");
+    let file = r#"{"criteria":{"x":{"trigger":"minecraft:inventory_changed","conditions":{"items":[{"items":"minecraft:diamond"}]}}}}"#;
+    let files = [("minecraft:a".to_owned(), file.to_owned())].into();
+    let set = std::sync::Arc::new(soulshale_game::advancements::Advancements::load(&files));
+    let index = set.index("minecraft:a").expect("advancement");
+    let player = level.entities.player_mut(id).expect("player");
+    player.advancements = soulshale_game::advancements::PlayerAdvancements::load(set, None);
+    assert_eq!(outcome(&level).expect("outcome"), give_effect::ADVANCES);
+    let player = level.entities.player_mut(id).expect("player");
+    assert!(player.advancements.award(index, 0));
+    assert_eq!(outcome(&level).expect("outcome"), 0);
+    for slot in 1..36 {
+        let inventory = &mut level.entities.player_mut(id).expect("player").inventory;
+        *inventory.get_mut(slot).expect("slot") = ItemStack::new(DIAMOND.0, 64);
+    }
+    assert_eq!(outcome(&level).expect("outcome"), give_effect::LEFT_OVER);
+    let inventory = &level.entities.player(id).expect("player").inventory;
+    assert_eq!(inventory.get(0).count, 3);
+}
+
+/// An event's view reads and changes the world's natural spawning and TNT limit at once.
+#[test]
+fn an_event_reaches_the_spawning_of_its_world() {
+    use soulshale_abi::worlds::{spawn_flag, world_prop};
+    use soulshale_plugin_host::api::{WorldsRead, WorldsWrite};
+
+    let level = level();
+    level
+        .spawning()
+        .configure([70; 7], [1, 400, 1, 1, 1, 1, 1], None);
+    let stacks = Stacks::default();
+    let mut view = LevelView::new(HookWorld::of(&level), 0, 0, &stacks);
+    let world = WORLD;
+    assert_eq!(view.spawn_limit(world, 1).expect("limit"), 70);
+    assert_eq!(view.ticks_per_spawn(world, 1).expect("ticks"), 400);
+    assert!(view.ticks_per_spawn(world, 7).is_err());
+    let all = spawn_flag::MONSTERS | spawn_flag::ANIMALS;
+    assert_eq!(view.spawn_flags(world).expect("flags"), all);
+    assert!(!view.bonus_chest(world).expect("bonus chest"));
+    view.set_spawn_limit(world, 1, 5).expect("limit");
+    view.set_ticks_per_spawn(world, 1, 0).expect("ticks");
+    view.set_spawn_flags(world, spawn_flag::ANIMALS)
+        .expect("flags");
+    let tnt = world_prop::MAX_TNT_PER_TICK;
+    assert_eq!(WorldsRead::prop(&view, world, tnt).expect("TNT").i, 0);
+    view.set_prop(world, tnt, &super::entity_gaps::int(100))
+        .expect("TNT");
+    assert_eq!(WorldsRead::prop(&view, world, tnt).expect("TNT").i, 100);
+    assert_eq!(view.spawn_limit(world, 1).expect("limit"), 5);
+    assert_eq!(view.ticks_per_spawn(world, 1).expect("ticks"), 0);
+    let flags = view.spawn_flags(world).expect("flags");
+    assert_eq!(flags, spawn_flag::ANIMALS);
+    view.set_spawn_limit(world, 1, -1).expect("limit");
+    assert_eq!(view.spawn_limit(world, 1).expect("limit"), 70);
 }

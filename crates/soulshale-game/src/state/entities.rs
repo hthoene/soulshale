@@ -129,6 +129,13 @@ pub struct Entities {
     /// The living data of the player whose own action runs, while the handlers of its events
     /// read it here ([`crate::state::acting::Acting`]); the player itself is out of the level then.
     pub(crate) acting: Option<Box<crate::state::acting::Acting>>,
+    /// The rest of the players whose packets are handled ([`crate::state::acting::Rest`]).
+    pub(crate) rests: Vec<(EntityId, crate::state::acting::Rest)>,
+    /// The players that stand in the level for a command inside their own event: their action
+    /// goes on with the menu it has.
+    pub(crate) standing: Vec<EntityId>,
+    /// The one of them whose action has let go of its open menu ([`Self::menu_in_use`]).
+    pub(crate) menu_free: Option<EntityId>,
     /// Whether the world has the `minecart_improvements` experiment
     /// (`AbstractMinecart.useExperimentalMovement`): minecarts move with `NewMinecartBehavior`.
     pub minecart_improvements: bool,
@@ -208,7 +215,7 @@ pub struct Entities {
     pub projectile_spawned: Vec<(EntityId, crate::item::ItemStack)>,
     /// The plugin hooks of the world (a copy of the level's), so the code that only holds the
     /// entities (mob ticks, spawning) reaches them; `None` without plugins.
-    pub(crate) hooks: EntityHooks,
+    pub(crate) hooks: crate::state::hooks::EntityHooks,
     /// The players of the other worlds (projectile owners that went through a portal).
     pub elsewhere: crate::state::presence::Elsewhere,
     /// What the tick owes projectile owners in other worlds, sent there after it.
@@ -241,11 +248,6 @@ pub struct Entities {
     pub(crate) cut: crate::state::cut::CutMarks,
 }
 
-/// The plugin hooks [`Entities`] keeps ([`Entities::hooks_for`]).
-#[derive(Clone, Default)]
-pub(crate) struct EntityHooks(
-    pub(crate) Option<std::sync::Arc<dyn crate::state::hooks::GameHooks + Send>>,
-);
 pub(crate) mod access;
 pub(crate) mod kinds;
 pub(crate) mod membership;
@@ -347,6 +349,19 @@ pub fn java_hash_order_sized<T>(items: &mut [T], entries: usize, hash_code: impl
 }
 
 impl Entities {
+    /// The UUIDs of the players that stand here for a command inside their own event.
+    pub fn standing_players(&self) -> Vec<u128> {
+        let uuid = |&id: &EntityId| self.store.get(id).map(|e| e.uuid());
+        self.standing.iter().filter_map(uuid).collect()
+    }
+
+    /// Whether the open menu of `player` belongs to its running action, which stands still for a
+    /// plugin's command: it cannot close, nor another one open, before the action goes on. An
+    /// action that looks again which menu is open lets go of it.
+    pub fn menu_in_use(&self, player: EntityId) -> bool {
+        self.standing.contains(&player) && self.menu_free != Some(player)
+    }
+
     /// Whether the acting player's inventory here misses its open menu, which its event's site
     /// holds: its cursor and slots cannot be read.
     pub fn menu_out(&self) -> bool {
@@ -366,6 +381,16 @@ impl Entities {
     ) -> Option<&crate::state::inventory::PlayerInventory> {
         let acting = self.acting.as_deref()?.find(|a| a.uuid == player)?;
         acting.inventory.as_ref()
+    }
+
+    /// The hooks of the own world of the acting player `player`, whose entity is there and not
+    /// here: it acts in a menu of this world.
+    pub fn guest_hooks(
+        &self,
+        player: u128,
+    ) -> Option<&(dyn crate::state::hooks::GameHooks + Send)> {
+        let acting = self.acting.as_deref()?.find(|a| a.uuid == player)?;
+        acting.home.0.as_deref()
     }
 
     /// The living data of the acting player `player`.

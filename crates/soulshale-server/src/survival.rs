@@ -39,6 +39,7 @@ use crate::level::LevelState;
 mod deliver;
 mod kills;
 mod player_ticks;
+pub(crate) mod use_site;
 #[allow(
     unused_imports,
     reason = "re-exports the split-off items to the sibling modules"
@@ -71,6 +72,8 @@ impl BlockAccess for WorldBlocks<'_> {
 
 /// The survival state of one world.
 pub(crate) struct WorldSurvival {
+    /// The world it belongs to.
+    pub(crate) world: crate::world::WorldId,
     pub(crate) weather: LevelWeather,
     /// `canHaveWeather` ([`crate::dimensions::Dimensions::can_have_weather`]).
     can_have_weather: bool,
@@ -341,7 +344,7 @@ impl WorldSurvival {
     }
 
     pub(crate) fn new(
-        dimension: &str,
+        (world, dimension): (crate::world::WorldId, &str),
         (can_have_weather, moves_weather): (bool, bool),
         values: &WorldValues,
         (min_y, _height): (i32, u32),
@@ -351,6 +354,7 @@ impl WorldSurvival {
     ) -> WorldSurvival {
         let overworld = dimension == names::dimension::OVERWORLD;
         WorldSurvival {
+            world,
             weather: if can_have_weather {
                 LevelWeather::prepare(&values.weather())
             } else {
@@ -407,17 +411,18 @@ impl WorldSurvival {
         dimension: &str,
     ) {
         let values = Arc::clone(&world.values);
-        let (entities, _, random) = world.entity_parts();
         let advance = self.moves_weather && values.rules.bool(Rule::ADVANCE_WEATHER);
+        let asked = self.can_have_weather && advance && {
+            let plugins = &global.plugin.plugins;
+            plugins.wants(soulshale_abi::events::event::WEATHER_CHANGE)
+        };
+        if asked {
+            weather_change_event(world);
+        }
+        let (entities, _, random) = world.entity_parts();
         self.weather_out.clear();
         if self.can_have_weather {
-            if advance
-                && global
-                    .plugin
-                    .plugins
-                    .wants(soulshale_abi::events::event::WEATHER_CHANGE)
-            {
-                weather_change_event(global, &values, dimension, random);
+            if asked {
                 let mut data = values.weather();
                 self.weather
                     .advance(Some(&mut data), false, random, &mut self.weather_out);
@@ -469,6 +474,11 @@ impl WorldSurvival {
         }
     }
 
+    /// Whether this world's tick moves its weather (of its own, or shared).
+    pub(crate) fn moves_its_weather(&self) -> bool {
+        self.can_have_weather && self.moves_weather
+    }
+
     /// The survival `Env` over this world's state; `random` is the level random
     /// ([`soulshale_game::level::Level::lend_random`] while the level is borrowed).
     #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
@@ -512,6 +522,7 @@ impl WorldSurvival {
             display_name,
             entity_team,
             ahead: &[],
+            packet_at: None,
             lend: None,
         }
     }
@@ -766,6 +777,7 @@ impl WorldSurvival {
                 random: &mut random,
                 out,
                 ahead: &[],
+                packet_at: None,
                 lend: None,
             };
             f(level, &mut ents, &mut env, cx)
@@ -905,6 +917,7 @@ impl WorldSurvival {
                 random: &mut random,
                 out: &mut out,
                 ahead: &[],
+                packet_at: None,
                 lend: None,
             };
             if !std::mem::replace(&mut named, true) {
@@ -947,16 +960,19 @@ impl WorldSurvival {
             kills::award_now(world, global, frame, dimension, &mut out);
             let deliver = |world: &mut Level, part: &[Effect]| {
                 let mut random = world.lend_random();
-                deliver_simple(
-                    &world.seeds,
-                    part,
-                    &mut world.entities,
-                    None,
-                    &global.roster.network_ids,
-                    &mut random,
-                    global,
-                    frame,
-                );
+                let seeds = world.seeds.clone();
+                world.with_spawn_world(|entities, level, network_ids| {
+                    deliver_simple(
+                        &seeds,
+                        part,
+                        entities,
+                        level,
+                        network_ids,
+                        &mut random,
+                        global,
+                        frame,
+                    );
+                });
                 world.restore_random(random);
             };
             kills::spawn_with_deaths(world, global, frame, dimension, &mut out, deliver);
@@ -1059,12 +1075,9 @@ pub(crate) fn own_weather_packets(downfall: bool) -> Vec<GameEvent> {
 /// The weather timers of `advanceWeatherCycle` with `WEATHER_CHANGE` (Bukkit's
 /// `WeatherChangeEvent` and `ThunderChangeEvent`): when the rain or thunder flips, plugins
 /// may cancel it and the old weather stays. The timers are not locked while handlers run.
-fn weather_change_event(
-    global: &Global,
-    values: &WorldValues,
-    dimension: &str,
-    random: &mut LegacyRandom,
-) {
+fn weather_change_event(world: &mut soulshale_game::level::Level) {
+    let values = Arc::clone(&world.values);
+    let (_, _, random) = world.entity_parts();
     let (old, new) = {
         let mut data = values.weather();
         let old = (data.raining, data.thundering);
@@ -1081,7 +1094,9 @@ fn weather_change_event(
         flags: thunder_bits(old.1, new.1),
         ..soulshale_game::hooks::Event::new(soulshale_game::hooks::EventKind::WeatherChange)
     };
-    crate::plugins::hooks(global, dimension).event(&mut ev);
+    if let Some(hooks) = world.hooks() {
+        hooks.event(soulshale_game::hooks::HookWorld::of(world), &mut ev);
+    }
     if ev.cancelled {
         let mut data = values.weather();
         data.raining = old.0;

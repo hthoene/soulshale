@@ -198,12 +198,18 @@ pub(crate) fn hanging_break(
         Some(_) => hanging_cause::DEFAULT,
     };
     let by = source.and_then(|s| s.cause.or(s.direct));
+    let direct = source.and_then(|s| s.direct);
     crate::gameplay_actions::allowed_lent(
         env.hook_world.level,
         ents,
         action::HANGING_BREAK,
         id,
-        |a, ents| a.cause(cause).other_of(ents, by),
+        |a, ents| {
+            let direct = direct.and_then(|d| ents.store.get(d));
+            a.cause(cause)
+                .other_of(ents, by)
+                .holder(direct.map_or(0, |e| e.uuid()))
+        },
     )
 }
 
@@ -840,7 +846,16 @@ pub fn knock_mob(
     {
         return;
     }
-    apply_knockback_by(env.data, ents, target, power, xd, zd, by.map(|b| b.0));
+    apply_knockback_by(
+        env.data,
+        env.level,
+        ents,
+        target,
+        power,
+        xd,
+        zd,
+        by.map(|b| b.0),
+    );
 }
 
 /// The armour and armour toughness of a mob: its attributes with the modifiers of its
@@ -1280,7 +1295,8 @@ pub fn knock_living(
         return;
     };
     let power = power * (1.0 - resistance);
-    let Some(v) = knockback_event(ents, target, by.map(|b| b.0), power, velocity, v) else {
+    let Some(v) = knockback_event(env.level, ents, target, by.map(|b| b.0), power, velocity, v)
+    else {
         return;
     };
     // `needsSync`: the viewers get the motion; the player itself only through the

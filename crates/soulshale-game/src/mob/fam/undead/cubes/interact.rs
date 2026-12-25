@@ -5,6 +5,8 @@ use super::{
     ArchetypeItems, Traits, can_explode, cs, cs_mut, has_body_item, is_primed, prime,
     register_goals, set_speed, sulfur_is_food, swallowable,
 };
+use crate::block::tnt::Primer;
+use crate::hooks::codes::tnt_cause;
 use crate::item::{EquipmentSlot, ItemStack};
 use crate::mob::animal::Interaction;
 use crate::mob::equipment;
@@ -66,7 +68,8 @@ pub fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
             // The "TNT explosions are disabled" overlay message is not sent (as for TNT).
             return Interaction::Pass;
         }
-        prime(ix.level, ix.ents, ix.env, ix.target, false);
+        let by = Primer::of(tnt_cause::PLAYER).by(Some(ix.player));
+        prime(ix.level, ix.ents, ix.env, ix.target, false, by);
         // 26.4: the item's use sound at the cube's block (`FlintAndSteelItem.playSound`,
         // `FireChargeItem.playSound`), pitched with the level random.
         let at = ix.ents.store.get(ix.target).map_or(Vec3::ZERO, |e| e.pos());
@@ -242,8 +245,8 @@ pub fn dispense_swallow(level: &mut Level, pos: BlockPos, stack: &mut ItemStack)
 }
 
 /// `FlintAndSteelDispenseItemBehavior.tryIgniteExplosiveEntities`: the first sulfur cube in the
-/// block at `pos` that can explode lights its fuse.
-pub fn dispense_ignite(level: &mut Level, pos: BlockPos) -> bool {
+/// block at `pos` that can explode lights its fuse, set off by the `dispenser`.
+pub fn dispense_ignite(level: &mut Level, pos: BlockPos, dispenser: BlockPos) -> bool {
     let found: Vec<EntityId> = cubes_in(level, pos)
         .into_iter()
         .filter(|&id| level.entities.mob(id).is_some_and(can_explode))
@@ -252,7 +255,8 @@ pub fn dispense_ignite(level: &mut Level, pos: BlockPos) -> bool {
         return false;
     };
     crate::level::mob_env::with_mob_env(level, |level, ents, env, _| {
-        prime(level, ents, env, first, false);
+        let by = Primer::of(tnt_cause::DISPENSER).block(dispenser);
+        prime(level, ents, env, first, false, by);
     });
     true
 }

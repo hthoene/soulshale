@@ -1,13 +1,13 @@
 //! `soulshale.chunks` for plugins: how far chunks are loaded, loading and keeping
 //! them, snapshots for other threads and whole-section batches.
 
-use soulshale_abi::chunks::{ChunkData, StructureRef};
+use soulshale_abi::chunks::{ChunkData, SectionMask, StructureRef, chunk_limits};
 use soulshale_abi::worldgen::AreaSpec;
-use soulshale_abi::{BlockPos as AbiPos, WorldHandle, status};
+use soulshale_abi::{BlockPos as AbiPos, Bool, WorldHandle, status};
 use soulshale_chunk::LightNibbles;
 use soulshale_plugin_host::api::{
-    Caller, ChunksGlobal, ChunksRead, ChunksWrite, Error, Result, WorldgenRead,
-    chunks as host_chunks,
+    Caller, ChunksGlobal, ChunksRead, ChunksWrite, Error, Owned, Result, WorldgenRead,
+    chunks as host_chunks, write_behind::WriteBehind,
 };
 
 use super::bounds::valid_chunk;
@@ -24,6 +24,20 @@ fn loaded_chunk(
         .chunks
         .chunk(soulshale_base::ChunkPos::new(x, z))
         .map(|c| &**c)
+        .ok_or_else(|| Error::new(status::NOT_LOADED, "the chunk is not loaded"))
+}
+
+/// Whether a loaded chunk is saved from now on; whether it is as asked now.
+fn set_persistent(
+    level: &mut soulshale_game::level::Level,
+    x: i32,
+    z: i32,
+    persistent: bool,
+) -> Result<bool> {
+    valid_chunk(x, z)?;
+    level
+        .chunks
+        .set_persistent(soulshale_base::ChunkPos::new(x, z), persistent)
         .ok_or_else(|| Error::new(status::NOT_LOADED, "the chunk is not loaded"))
 }
 
@@ -105,6 +119,32 @@ fn packet_data(level: &soulshale_game::level::Level, x: i32, z: i32) -> Result<V
         0,
     );
     Ok(out)
+}
+
+/// Whether each of `chunks` is on the disk as it is now; none while a plugin's write to the world
+/// waits for the end of the step.
+fn on_disk<W: ReadWorld + Owned>(w: &W, chunks: &[i64], out: &mut [Bool]) -> Result<()> {
+    let level = w.level()?;
+    if chunks.len() > chunk_limits::MAX_ON_DISK_BATCH as usize {
+        return Err(Error::new(status::LIMIT, "too many chunks for one call"));
+    }
+    if out.len() != chunks.len() {
+        return Err(Error::invalid("the call needs one answer per chunk"));
+    }
+    let mut positions = Vec::with_capacity(chunks.len());
+    for &packed in chunks {
+        let pos = soulshale_base::ChunkPos::from_long(packed);
+        valid_chunk(pos.x, pos.z)?;
+        positions.push(pos);
+    }
+    if w.write_behind().is_some_and(WriteBehind::is_pending) {
+        out.fill(Bool::from(false));
+        return Ok(());
+    }
+    for (out, on_disk) in out.iter_mut().zip(level.chunks_on_disk(&positions)) {
+        *out = Bool::from(on_disk);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -236,6 +276,10 @@ macro_rules! chunks_read {
                 packet_data(self.level()?, x, z)
             }
 
+            fn on_disk(&self, _world: WorldHandle, chunks: &[i64], out: &mut [Bool]) -> Result<()> {
+                on_disk(self, chunks, out)
+            }
+
             fn loaded(&self, _world: WorldHandle, out: &mut dyn FnMut(&i64)) -> Result<()> {
                 self.level()?
                     .chunks
@@ -320,6 +364,16 @@ impl ChunksWrite for PluginWorld<'_> {
         }
     }
 
+    fn set_persistent(
+        &mut self,
+        _world: WorldHandle,
+        x: i32,
+        z: i32,
+        persistent: bool,
+    ) -> Result<bool> {
+        set_persistent(self.0.level_mut(), x, z, persistent)
+    }
+
     fn refresh(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
         valid_chunk(x, z)?;
         let pos = soulshale_base::ChunkPos::new(x, z);
@@ -351,10 +405,21 @@ impl ChunksWrite for PluginWorld<'_> {
             host_chunks::write_batch(data, |write| Ok(chunk_batch::write_chunk(self, write)?))
         }
     }
+
+    fn update_blocks(
+        &mut self,
+        _world: WorldHandle,
+        x: i32,
+        z: i32,
+        sections: &[SectionMask],
+        flags: u32,
+    ) -> Result<u64> {
+        chunk_batch::update_blocks(self, (x, z), sections, flags)
+    }
 }
 
-/// A read-only view writes nothing but reads chunks that are loaded: block
-/// entities in a chunk's load event.
+/// A view reads chunks that are loaded, and writes them where its event lends the level (a
+/// chunk's load event).
 impl ChunksWrite for LevelView<'_> {
     /// Checked at once, the ticket is taken at the end of the step.
     fn set_ticket(&mut self, _world: WorldHandle, x: i32, z: i32, _held: bool) -> Result<()> {
@@ -362,8 +427,37 @@ impl ChunksWrite for LevelView<'_> {
         Err(Error::wrong_owner())
     }
 
+    /// Where the event lends the level (a chunk's load event).
+    fn set_persistent(
+        &mut self,
+        _world: WorldHandle,
+        x: i32,
+        z: i32,
+        persistent: bool,
+    ) -> Result<bool> {
+        set_persistent(super::LevelWrite::level_mut(self)?, x, z, persistent)
+    }
+
     fn read(&mut self, _world: WorldHandle, data: &mut ChunkData) -> Result<()> {
         // SAFETY: the record comes from the plugin's call, its pointers valid for it.
         unsafe { host_chunks::read_batch(data, |read| Ok(chunk_batch::read_loaded(self, read)?)) }
+    }
+
+    fn write(&mut self, _world: WorldHandle, data: &mut ChunkData) -> Result<()> {
+        // SAFETY: as in `read`.
+        unsafe {
+            host_chunks::write_batch(data, |write| Ok(chunk_batch::write_loaded(self, write)?))
+        }
+    }
+
+    fn update_blocks(
+        &mut self,
+        _world: WorldHandle,
+        x: i32,
+        z: i32,
+        sections: &[SectionMask],
+        flags: u32,
+    ) -> Result<u64> {
+        chunk_batch::update_blocks(self, (x, z), sections, flags)
     }
 }

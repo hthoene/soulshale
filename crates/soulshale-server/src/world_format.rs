@@ -3,7 +3,8 @@
 //!
 //! New worlds get `storage.world-format` (the own format by default). An existing world keeps
 //! the format it was found in, Anvil for every imported Vanilla, Paper or Spigot world, unless
-//! `storage.convert-world` converts it before it loads.
+//! `storage.convert-world` converts it before it loads. An own-format world into which Anvil
+//! files were copied is converted the same way ([`copied`] tells the operator).
 
 use soulshale_platform::time::UNIX_EPOCH;
 use std::path::{Path, PathBuf};
@@ -16,6 +17,8 @@ use soulshale_storage::{Compression, WorldFormat, WorldLayout};
 
 use crate::dimensions::Dimensions;
 use crate::server::StartError;
+
+mod copied;
 
 /// The configured format of new worlds.
 pub(crate) fn configured(config: &Config) -> WorldFormat {
@@ -98,15 +101,23 @@ pub(crate) fn plan_in(
         && (!config.server.storage.convert_world || wanted != to)
     {
         return Err(StartError::Io(format!(
-            "world {level_name}: incomplete conversion; resume with soulshale convert --to {} before opening",
-            to.name()
+            "world \"{level_name}\": the conversion of its files was interrupted. Nothing is lost. \
+             To finish it, run `soulshale convert --to {to}`, or set storage.world-format = \
+             \"{to}\" and storage.convert-world = true and start the server again",
+            to = to.name()
         )));
     }
     let found = format::detect(&level_dir, dimension_dirs).map_err(error)?;
     if found == Some(WorldFormat::Soulshale) {
+        format::adopt_names(&level_dir, dimension_dirs).map_err(error)?;
         // An own-format world of an older version: records are upgraded as they are saved.
         format::stamp_current(&level_dir).map_err(error)?;
     }
+    let mut remaining = if found == Some(WorldFormat::Soulshale) {
+        format::remaining(dir, &level_dir, dimension_dirs).map_err(error)?
+    } else {
+        format::Remaining::default()
+    };
     let plan = match found {
         None => {
             if wanted == WorldFormat::Soulshale {
@@ -120,7 +131,9 @@ pub(crate) fn plan_in(
         }
         Some(found) if found == wanted => FormatPlan {
             format: found,
-            convert_to: None,
+            convert_to: (config.server.storage.convert_world
+                && (remaining.files > 0 || remaining.pending))
+                .then_some(found),
         },
         Some(found) if config.server.storage.convert_world => FormatPlan {
             format: found,
@@ -154,16 +167,13 @@ pub(crate) fn plan_in(
         }
     };
     format::sync_hint(&level_dir, plan.format).map_err(error)?;
-    if plan.format == WorldFormat::Soulshale {
-        let stray: usize = dimension_dirs
-            .iter()
-            .map(|d| format::count_files(d, WorldFormat::Anvil))
-            .sum();
-        if stray > 0 {
-            log::warn!(
-                "World \"{level_name}\" is in the own format but has {stray} Anvil region files; conflicting region groups stay locked"
-            );
+    if found == Some(WorldFormat::Soulshale) {
+        let converting = plan.convert_to.is_some();
+        if plan.convert_to == Some(WorldFormat::Anvil) {
+            // The .mca files are in the wanted format already.
+            remaining.files = 0;
         }
+        copied::report(dir, level_name, dimension_dirs, &remaining, converting);
     }
     Ok(plan)
 }
@@ -244,6 +254,13 @@ pub(crate) fn convert_on_start(
     let settings = convert_settings(config, dir, threads, old_chunks);
     match format::convert_world(dir, &dir.join(level_name), infos, to, &settings) {
         Ok(_) => to,
+        Err(e) if plan.format == to => {
+            log::error!(
+                "Couldn't convert the .mca files of world \"{level_name}\": {e}; the server uses \
+                 them as they are"
+            );
+            to
+        }
         Err(e) => {
             log::error!(
                 "Couldn't convert world \"{level_name}\" to the {} format: {e}; it stays in the \
@@ -343,11 +360,26 @@ pub fn convert_world(dir: &Path, to: Option<WorldFormat>) -> Result<ConvertStats
     let error =
         |e: std::io::Error| StartError::Io(format!("world \"{}\": {e}", offline.level_name));
     if format::detect(&level_dir, &dirs).map_err(error)? == Some(to) {
-        return Err(StartError::Io(format!(
-            "world \"{}\" is in the {} format already",
-            offline.level_name,
-            to.name()
-        )));
+        let remaining = match to {
+            WorldFormat::Soulshale => format::remaining(dir, &level_dir, &dirs).map_err(error)?,
+            WorldFormat::Anvil => format::Remaining::default(),
+        };
+        if remaining.files == 0 && !remaining.pending {
+            let mut text = format!("it is in the {} format already", to.name());
+            if !remaining.doubled.is_empty() {
+                text = copied::doubled(dir, &remaining.doubled);
+            } else if !remaining.broken.is_empty() {
+                text = remaining.broken.join("\n");
+            }
+            return Err(StartError::Io(format!(
+                "world \"{}\": {text}",
+                offline.level_name
+            )));
+        }
+        for reason in &remaining.broken {
+            log::error!("{reason}");
+        }
+        copied::report(dir, &offline.level_name, &dirs, &remaining, true);
     }
     let settings = offline.settings(dir);
     format::convert_world(dir, &level_dir, &offline.infos, to, &settings).map_err(error)

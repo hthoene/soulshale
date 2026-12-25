@@ -44,6 +44,11 @@ pub enum Stream {
     Poi = 2,
 }
 
+impl Stream {
+    /// Every stream.
+    pub const ALL: [Stream; 3] = [Stream::Chunk, Stream::Entities, Stream::Poi];
+}
+
 /// The key of a record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RecordKey {
@@ -267,6 +272,14 @@ pub trait ChunkStore: Send + Sync {
     /// [`StoreResult::Cancelled`]. Ops that started finish normally.
     fn cancel(&self, token: Token);
 
+    /// Whether the terrain of `pos` is really absent. Asked on a worker when a chunk has stored
+    /// entities but its terrain read as [`StoreResult::Missing`]: `Ok` generates it again, an
+    /// error keeps it unloaded and unsaved. A store that can lose a record without noticing
+    /// reports its doubts here. Default: `Missing` is certain.
+    fn confirm_missing(&self, _pos: ChunkPos) -> io::Result<()> {
+        Ok(())
+    }
+
     /// Makes every `Put` submitted before the call durable as round `round`. Default: reports
     /// success at once; durability is then the provider's own (a database's transactions, an
     /// in-memory store).
@@ -284,6 +297,14 @@ pub trait ChunkStore: Send + Sync {
     /// limit, so RAM stays bounded.
     fn backlog(&self) -> usize {
         0
+    }
+
+    /// Whether every `Put` and `Delete` of the chunk's records submitted so far is on the disk,
+    /// so a kill of the process keeps it: not while one waits, failed or is not committed. Asked
+    /// on a tick: answers at once, never waits for IO. Default: `false`, the provider does not
+    /// tell.
+    fn on_disk(&self, _pos: ChunkPos) -> bool {
+        false
     }
 
     /// Gives back what the store keeps for speed (open files, records read ahead); nobody

@@ -147,6 +147,12 @@ decl! {
             /// Where the player appears: its saved place, else the world spawn (a new player
             /// then lands around it); changeable (a new player lands exactly there).
             pub location: Location,
+            /// Since 1.79. The dimension key of the world the player was last in, empty for a new
+            /// one; read it only when the header's size covers it.
+            pub saved_dimension: Str,
+            /// Since 1.79. Whether that world is not loaded: `location` is the main world's spawn
+            /// then; read it only when the header's size covers it.
+            pub not_loaded: Bool,
         }
         /// `SERVER_COMMAND`. Since 1.3.
         pub struct ServerCommandEvent {
@@ -155,6 +161,7 @@ decl! {
             /// Who runs it, one of [`command_sender`].
             pub sender: u32,
             /// The command line without `/`.
+            /// Later handlers read what earlier ones set.
             pub command: Str,
             /// Replaces the command line that runs (plain).
             pub command_out: *const TextOut,
@@ -171,6 +178,7 @@ decl! {
             /// Header; cancellable: the command does not run.
             pub header: EventHeader,
             /// The command line without `/`.
+            /// Later handlers read what earlier ones set.
             pub command: Str,
             /// Replaces the command line that runs (plain).
             pub command_out: *const TextOut,
@@ -186,6 +194,7 @@ decl! {
             /// The player the command runs as; nil for anything else.
             pub player: Uuid,
             /// The message with its selectors resolved, as a JSON text component.
+            /// Later handlers read what earlier ones set.
             pub message: Str,
             /// Replaces the message.
             pub message_out: *const TextOut,
@@ -199,6 +208,7 @@ decl! {
             /// The command line without `/`.
             pub command: Str,
             /// The error message as a JSON text component.
+            /// Later handlers read what earlier ones set.
             pub message: Str,
             /// Replaces the error message; an empty text sends none.
             pub message_out: *const TextOut,

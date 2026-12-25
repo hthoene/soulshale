@@ -54,6 +54,8 @@ decl! {
             BLOCK_BREAK = 5,
             /// A dispenser placed it primed.
             DISPENSER = 6,
+            /// Since 1.75. A plugin (the action `SULFUR_CUBE_IGNITE`).
+            PLUGIN = 7,
         }
         /// Why a cauldron changes ([`CauldronEvent::reason`]).
         pub mod cauldron_reason: u32 {
@@ -94,15 +96,18 @@ decl! {
             pub pos: BlockPos,
             /// The broken state.
             pub state: BlockState,
-            /// The drops.
+            /// What drops, as the handlers before left it: without those one of them took out
+            /// of `add`, removed or left out of the list it set. At the start one per entry of
+            /// `entities`.
             pub drops: Items<ItemStack>,
-            /// Replaces the drops.
+            /// Replaces the drops: the item entities left in `add` get the stacks in order,
+            /// those without one leave `add`.
             pub drops_out: *const ItemsOut,
             /// The experience; changeable.
             pub experience: i32,
             /// Since 1.34. The block entity before a player removed it, as SNBT, or empty.
             pub block_entity: Str,
-            /// Since 1.48. The item entity of each entry of `drops`, made but not yet in the
+            /// Since 1.48. The item entity of each entry `drops` had at the start, made but not yet in the
             /// world: a handler reads and changes them (their stacks too) with the entity
             /// functions, and one it removes does not drop. Entity queries leave them out. What
             /// is left joins the world after the event.
@@ -123,21 +128,23 @@ decl! {
             /// Its state now.
             pub old_state: BlockState,
             /// The state it gets ([`block_state::NONE`] for leaves that decay and burnt blocks:
-            /// they become air).
+            /// they become air; before 1.75 their old state).
             pub new_state: BlockState,
             /// Since 1.66. `BLOCK_BURN`: the block of the fire that burns it. Since 1.70 also
-            /// `BLOCK_SPREAD`: the block it spreads from (the catalyst for sculk). Else `pos`.
+            /// `BLOCK_SPREAD`: the block it spreads from (the catalyst for sculk). Since 1.75 also
+            /// `BLOCK_GROW` of a melon or pumpkin: its stem. Else `pos`.
             pub source: BlockPos,
         }
-        /// `BLOCK_FLUID_FLOW`.
+        /// `BLOCK_FLUID_FLOW`. Since 1.75 also a dragon egg that is about to teleport because it was
+        /// hit or used (as Bukkit's `BlockFromToEvent`): `new_state` is then the egg.
         pub struct FluidFlowEvent {
             /// Header; cancellable.
             pub header: EventHeader,
             /// The world.
             pub world: WorldHandle,
-            /// The block the fluid flows from.
+            /// The block the fluid flows from; the dragon egg's old place.
             pub from: BlockPos,
-            /// The block it flows into.
+            /// The block it flows into; the dragon egg's new place, for the egg changeable.
             pub pos: BlockPos,
             /// That block's state now.
             pub old_state: BlockState,
@@ -210,6 +217,7 @@ decl! {
             /// Whether the front side changes (else the back).
             pub front: Bool,
             /// The four lines as plain text.
+            /// Later handlers read what earlier ones set.
             pub lines: Items<Str>,
             /// Replaces the lines: a JSON array of four texts (strings or components).
             pub lines_out: *const TextOut,
@@ -295,12 +303,24 @@ decl! {
             pub pos: BlockPos,
             /// One of [`tnt_cause`].
             pub cause: u32,
-            /// The entity that primed it ([`Uuid::NIL`] for none).
+            /// The entity that primed it ([`Uuid::NIL`] for none): the player, the shooter of the
+            /// projectile or the one behind the explosion. Since 1.75 the same as `direct` when
+            /// nobody is behind that.
             pub entity: Uuid,
             /// Whether `source` is set.
             pub has_source: Bool,
-            /// The block that primed it: the fire, the redstone source or the dispenser.
+            /// The block that primed it: the fire, the redstone source or the dispenser. Since
+            /// 1.75 also the block at the centre of an explosion without an entity.
             pub source: BlockPos,
+            /// Since 1.75. The entity that set it off itself: the exploding entity or the
+            /// projectile ([`Uuid::NIL`] for none).
+            pub direct: Uuid,
+            /// Since 1.75. The sulfur cube whose swallowed TNT is about to be lit, at `pos`
+            /// ([`Uuid::NIL`] for a TNT block). Cancelled, its fuse is not lit.
+            pub cube: Uuid,
+            /// Since 1.75. For a sulfur cube the ticks until it explodes, changeable (0 or more);
+            /// 0 for a TNT block.
+            pub fuse: i32,
         }
         /// `SPONGE_ABSORB`.
         pub struct SpongeAbsorbEvent {
@@ -327,7 +347,8 @@ decl! {
             pub old_state: BlockState,
             /// The state it gets; changeable.
             pub new_state: BlockState,
-            /// The entity behind it ([`Uuid::NIL`] for none).
+            /// The entity behind it ([`Uuid::NIL`] for none). Since 1.75 also the one whose fire
+            /// goes out (`EXTINGUISH`).
             pub entity: Uuid,
             /// One of [`cauldron_reason`].
             pub reason: u32,
@@ -443,6 +464,7 @@ decl! {
             /// The entity.
             pub entity: Uuid,
             /// What shearing drops.
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces the drops.
             pub drops_out: *const ItemsOut,
@@ -462,6 +484,7 @@ decl! {
             /// The loot table, e.g. `minecraft:chests/simple_dungeon`.
             pub loot_table: Str,
             /// The loot.
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces the loot.
             pub drops_out: *const ItemsOut,
@@ -569,6 +592,7 @@ decl! {
             /// The block that broke it.
             pub source: BlockPos,
             /// The drops.
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces the drops.
             pub drops_out: *const ItemsOut,
@@ -618,6 +642,7 @@ decl! {
             /// The hand, one of [`hand`].
             pub hand: u32,
             /// The drops.
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces the drops.
             pub drops_out: *const ItemsOut,

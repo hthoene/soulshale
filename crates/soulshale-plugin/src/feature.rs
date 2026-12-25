@@ -43,15 +43,17 @@ impl<'a> Feature<'a> {
     /// Plans it on blocks that are in no world yet, for chunk generators: `states` are the 3 by
     /// 3 chunks from the block corner `min`, x fastest, then z, then y. `origin` must lie in the
     /// middle one of these chunks, else this fails with
-    /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument). It needs a
-    /// [`Feature::seed`]. The blocks it sets; none when it does not grow there.
+    /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument). So does a feature
+    /// without a [`Feature::seed`]: there is no world whose random it could use. The blocks it
+    /// sets; none when it does not grow there.
     pub fn plan(
         &self,
         origin: BlockPos,
         min: BlockPos,
         states: &[abi::BlockState],
     ) -> Result<Vec<(BlockPos, BlockState)>> {
-        let spec = self.raw(origin, 0);
+        // Servers up to 0.1.0-beta.39 require the flag.
+        let spec = self.raw(origin, feature_flag::CAPTURE);
         // SAFETY: every pointer in the record is borrowed for the call.
         blocks(|out| unsafe { raw::worlds::plan_feature(&spec, min, states, out) })
     }

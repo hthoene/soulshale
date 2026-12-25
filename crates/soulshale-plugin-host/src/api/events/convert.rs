@@ -1,7 +1,7 @@
 //! Values of event records from what the server fires: keys, block states, worlds and
 //! item stacks. Item stacks made for a dispatch are released when it ends.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::ffi::c_void;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
@@ -14,6 +14,21 @@ use soulshale_nbt::Tag;
 
 use crate::api::{BlocksGlobal, Caller, ItemsGlobal, Result, WorldsGlobal, keys};
 use crate::{Inner, Plugin};
+
+/// The place of an event record that names none.
+pub(crate) const NO_PLACE: abi::Location = abi::Location {
+    world: WorldHandle {
+        index: 0,
+        generation: 0,
+    },
+    pos: abi::Vec3 {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    },
+    yaw: 0.0,
+    pitch: 0.0,
+};
 
 /// The server and the plugin conversions are made for, when both exist.
 type Resolved = (Option<Arc<dyn crate::ServerHost>>, Option<Arc<Plugin>>);
@@ -30,6 +45,8 @@ pub(crate) struct Conv<'a> {
     here: Option<WorldHandle>,
     worlds: Option<Vec<WorldHandle>>,
     made: Vec<ItemStack>,
+    /// What the inputs of the record point to since a handler replaced them.
+    pub(super) kept: Vec<super::later::Kept>,
 }
 
 impl<'a> Conv<'a> {
@@ -42,6 +59,7 @@ impl<'a> Conv<'a> {
             here,
             worlds: None,
             made: Vec::new(),
+            kept: Vec::new(),
         }
     }
 
@@ -118,12 +136,24 @@ impl<'a> Conv<'a> {
         stack
     }
 
+    /// Releases a stack the dispatch got when it ends.
+    pub(super) fn release_later(&mut self, stack: ItemStack) {
+        if stack != item_stack::EMPTY {
+            self.made.push(stack);
+        }
+    }
+
     /// The SNBT of a stack.
     pub(crate) fn snbt(&self, stack: ItemStack) -> Option<String> {
         if stack == item_stack::EMPTY {
             return None;
         }
         self.with(|server, caller| ItemsGlobal::to_snbt(server, caller, stack))
+    }
+
+    /// A copy of a stack, for the server to release; `None` for a released handle.
+    pub(crate) fn copy(&self, stack: ItemStack) -> Option<ItemStack> {
+        self.with(|server, caller| ItemsGlobal::copy(server, caller, stack))
     }
 
     /// The stacks of an SNBT list made for this dispatch.
@@ -185,6 +215,7 @@ impl<'a> Conv<'a> {
             server: server.clone(),
             plugin: plugin.clone(),
             value: None,
+            fresh: Cell::new(false),
         });
         ItemsSlot {
             record: ItemsOut {
@@ -221,6 +252,8 @@ struct ItemsData {
     server: Option<Arc<dyn crate::ServerHost>>,
     plugin: Option<Arc<Plugin>>,
     value: Option<String>,
+    /// Set since [`ItemsSlot::fresh`] was asked last.
+    fresh: Cell<bool>,
 }
 
 /// Collects the stacks a handler sets through an [`ItemsOut`], as an SNBT list.
@@ -233,6 +266,11 @@ impl ItemsSlot {
     /// The record handed to plugins.
     pub(crate) fn record(&self) -> *const ItemsOut {
         &raw const self.record
+    }
+
+    /// The list, when a handler set one since the last call.
+    pub(super) fn fresh(&self) -> Option<String> {
+        self.data.fresh.take().then(|| self.data.value.clone())?
     }
 
     /// The stacks the handlers set last, as an SNBT list.
@@ -269,5 +307,6 @@ unsafe extern "C" fn set_items(state: *mut c_void, items: Items<ItemStack>) {
         }
         list.push(']');
         data.value = Some(list);
+        data.fresh.set(true);
     }));
 }

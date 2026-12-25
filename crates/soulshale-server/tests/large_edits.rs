@@ -1,6 +1,6 @@
 //! A large edit in view of a client that reads slower than the changes come: the client stays
 //! connected and ends with the blocks, the light (#2208) and the block entities (#2244) the
-//! server has.
+//! server has. A client that watches ends with the light one that joins afterwards has.
 
 #![allow(
     clippy::unwrap_used,
@@ -9,14 +9,18 @@
     reason = "tests may unwrap, index and do unchecked arithmetic on the values they build"
 )]
 
+#[path = "large_edits/client_light.rs"]
+mod client_light;
 mod memory_stream;
 
 use std::collections::HashMap;
 use std::io;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use client_light::ClientLight;
 use memory_stream::Mem;
-use soulshale_base::ChunkPos;
+use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::Section;
 use soulshale_data::block::{BlockState, ids as block};
 use soulshale_game::level::BlockEntity;
@@ -73,10 +77,25 @@ struct Client {
     bytes: usize,
     /// Chunk packets of chunks the client had already.
     again: usize,
+    /// The light the client shows, for the clients of which it matters.
+    light: Option<ClientLight>,
+    /// Whether it draws a frame before each block change. One that lags applies light it got
+    /// after it lit the block changes that came behind it, in Vanilla too, and the server only
+    /// makes up for that where the light was late.
+    prompt: bool,
+    /// How long nothing comes once the client has everything.
+    quiet: Duration,
 }
 
 impl Client {
     fn join(server: &Running, name: &str) -> Client {
+        let mut client = Client::enter(server, name, None);
+        client.read_until_settled(server);
+        client
+    }
+
+    /// Joins without waiting for the chunks.
+    fn enter(server: &Running, name: &str, light: Option<ClientLight>) -> Client {
         let profile = GameProfile {
             id: Uuid::offline(name),
             name: name.to_owned(),
@@ -95,7 +114,7 @@ impl Client {
         }))
         .unwrap();
         conn.stream_mut().wait = Duration::from_millis(5);
-        let mut client = Client {
+        Client {
             name: name.to_owned(),
             conn,
             chunks: HashMap::new(),
@@ -103,9 +122,10 @@ impl Client {
             packets: 0,
             bytes: 0,
             again: 0,
-        };
-        client.read_until_settled(server);
-        client
+            light,
+            prompt: false,
+            quiet: Duration::from_secs(1),
+        }
     }
 
     /// Reads until the server has sent everything it still had for the client: on a busy machine
@@ -121,10 +141,10 @@ impl Client {
         }
     }
 
-    /// Reads until no block, chunk or light packet came for a second.
+    /// Reads until no block, chunk or light packet came for a while.
     fn read_until_quiet(&mut self, limit: Instant) {
         let mut last = Instant::now();
-        while last.elapsed() < Duration::from_secs(1) {
+        while last.elapsed() < self.quiet {
             assert!(Instant::now() < limit, "the packets do not end");
             match self.conn.recv_raw() {
                 Ok(raw) => {
@@ -136,7 +156,12 @@ impl Client {
                     if matches!(
                         e.kind(),
                         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-                    ) => {}
+                    ) =>
+                {
+                    if let Some(light) = &mut self.light {
+                        light.frame();
+                    }
+                }
                 Err(e) => panic!("disconnected: {e:?}"),
             }
         }
@@ -156,6 +181,11 @@ impl Client {
         }
         if id == ids::LIGHT_UPDATE {
             let at = (r.varint().unwrap(), r.varint().unwrap());
+            if let Some(light) = &mut self.light {
+                let mut data = [vec![None; SECTIONS + 2], vec![None; SECTIONS + 2]];
+                read_light(&mut Reader::new(r.rest()), &mut data);
+                light.data(ChunkPos::new(at.0, at.1), data);
+            }
             if let Some(seen) = self.chunks.get_mut(&at) {
                 read_light(&mut r, &mut seen.light);
             }
@@ -205,8 +235,11 @@ impl Client {
                 }
                 let size = usize::try_from(r.varint().unwrap()).unwrap();
                 let mut sections = r.take(size).unwrap();
+                let mut own = Vec::new();
                 while !sections.is_empty() {
                     let section = Section::read(&mut sections).unwrap();
+                    let section = Arc::new(section);
+                    own.push(Arc::clone(&section));
                     let states = (0..4096).map(|i| section.block(i & 15, i >> 8, i >> 4 & 15));
                     seen.blocks.push(states.collect());
                 }
@@ -222,6 +255,11 @@ impl Client {
                     seen.data.insert(at, nbt);
                 }
                 read_light(&mut r, &mut seen.light);
+                if let Some(light) = &mut self.light {
+                    let pos = ChunkPos::new(c.x, c.z);
+                    light.chunk(pos, own);
+                    light.data(pos, seen.light.clone());
+                }
                 if self.chunks.insert((c.x, c.z), seen).is_some() {
                     self.again += 1;
                 }
@@ -234,11 +272,21 @@ impl Client {
                 );
                 let section = usize::try_from((u.section << 44 >> 44) + 4).unwrap();
                 self.changed.insert(chunk, self.packets);
+                if let Some(light) = self.light.as_mut().filter(|_| self.prompt) {
+                    light.frame();
+                }
                 let blocks = &mut self.chunks.get_mut(&chunk).unwrap().blocks[section];
                 for v in u.changes {
                     let at = usize::try_from(v & 0xFFF).unwrap();
                     let (x, z, y) = (at >> 8, at >> 4 & 15, at & 15);
-                    blocks[y << 8 | z << 4 | x] = u16::try_from(v >> 12).unwrap();
+                    let state = u16::try_from(v >> 12).unwrap();
+                    blocks[y << 8 | z << 4 | x] = state;
+                    if let Some(light) = &mut self.light {
+                        let part = |v: usize| i32::try_from(v).unwrap();
+                        let y = (part(section) - 4) * 16 + part(y);
+                        let pos = BlockPos::new(chunk.0 * 16 + part(x), y, chunk.1 * 16 + part(z));
+                        light.block(pos, state);
+                    }
                 }
                 return true;
             }
@@ -331,6 +379,24 @@ impl Running {
             done.send(unsent || owes).unwrap();
         });
         wait.recv().unwrap()
+    }
+
+    /// Sets the sections `from..to` of the chunks up to `edge` from the middle.
+    fn set(&self, edge: i32, (from, to): (i32, i32), state: BlockState) {
+        let (done, wait) = std::sync::mpsc::channel();
+        self.handle.run_in_world(WorldId(0), move |w| {
+            for (x, z) in (-edge..=edge).flat_map(|x| (-edge..=edge).map(move |z| (x, z))) {
+                for y in from..to {
+                    let chunk = ChunkPos::new(x, z);
+                    let set = w
+                        .level_mut()
+                        .set_section_blocks(chunk, y, |_| Some(state.0));
+                    assert!(set.is_some(), "the chunk is loaded");
+                }
+            }
+            done.send(()).unwrap();
+        });
+        wait.recv().unwrap();
     }
 
     fn stop(self) {
@@ -478,4 +544,127 @@ fn a_slow_client_stays_connected_and_ends_with_the_right_signs() {
         assert_eq!(now.len(), SIGNS);
         assert!(seen == now, "stale signs in chunk {x} {z}");
     }
+}
+
+/// Where the clients show different light, of the chunks both have the chunks around of.
+fn different_light(seen: &Client, fresh: &Client) -> Vec<String> {
+    let (light, other) = (seen.light.as_ref().unwrap(), fresh.light.as_ref().unwrap());
+    let inner = -VIEW + 1..VIEW;
+    inner
+        .clone()
+        .flat_map(|x| inner.clone().map(move |z| ChunkPos::new(x, z)))
+        .filter_map(|pos| light.differs(other, pos))
+        .collect()
+}
+
+/// Clients that show light: one that watches a server's edits, one that joins during them, and
+/// for each step one that joins afterwards.
+struct Watched {
+    server: Running,
+    clients: Vec<Client>,
+    fresh: usize,
+    wrong: Vec<String>,
+}
+
+impl Watched {
+    fn start(name: &str) -> Watched {
+        let mut watched = Watched {
+            server: Running::start(name),
+            clients: Vec::new(),
+            fresh: 0,
+            wrong: Vec::new(),
+        };
+        watched.join("Watching");
+        watched.clients[0].read_until_settled(&watched.server);
+        watched.ground();
+        watched
+    }
+
+    fn enter(&self, name: &str) -> Client {
+        let mut client = Client::enter(&self.server, name, Some(ClientLight::new()));
+        // What the server still has for the client is asked for (`Running::owes`).
+        client.quiet = Duration::from_millis(250);
+        client
+    }
+
+    fn join(&mut self, name: &str) {
+        let client = self.enter(name);
+        self.clients.push(client);
+    }
+
+    /// Stone up to y = 63.
+    fn ground(&mut self) {
+        self.server
+            .set(EDGE + 2, (-4, 4), block::STONE.default_state());
+        self.check("ground");
+    }
+
+    /// Digs a pit down to section `from`. The clients read nothing meanwhile: what is too much
+    /// for them goes out as whole chunks, whose light comes from the server.
+    fn dig(&self, from: i32) {
+        for block in [block::OBSIDIAN, block::NETHERRACK, block::STONE] {
+            self.server.set(EDGE + 1, (from, 4), block.default_state());
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        self.server.set(EDGE + 1, (from, 4), BlockState::AIR);
+    }
+
+    /// Compares what the clients show in the end with what one that joins now shows.
+    fn check(&mut self, step: &str) {
+        for client in &mut self.clients {
+            client.read_until_settled(&self.server);
+        }
+        self.fresh += 1;
+        let mut after = self.enter(&format!("Fresh{}", self.fresh));
+        after.read_until_settled(&self.server);
+        for client in &self.clients {
+            let found = different_light(client, &after);
+            if let Some(first) = found.first() {
+                let (name, chunks) = (&client.name, found.len());
+                self.wrong
+                    .push(format!("{step}, {name}: {chunks} chunks, {first}"));
+            }
+        }
+    }
+
+    fn end(self) {
+        self.server.stop();
+        assert!(self.wrong.is_empty(), "{:#?}", self.wrong);
+        assert!(self.clients[0].again > 0, "the edit was too small");
+    }
+}
+
+/// The light of an edit follows its blocks. Whatever goes out meanwhile, a client that watched
+/// and one that joined during it show the light of one that joins afterwards, also where
+/// something is built in the pit later.
+#[test]
+fn a_client_that_watches_an_edit_ends_with_the_right_light() {
+    let mut watched = Watched::start("light");
+    watched.dig(-4);
+    watched.join("Joined");
+    watched.check("dug");
+    watched
+        .server
+        .set(EDGE, (1, 2), block::STONE.default_state());
+    watched.check("built");
+    watched.end();
+}
+
+/// The same where an edit stops midway and is built over, or undone, before its light is there.
+#[test]
+fn a_client_that_watches_a_stopped_edit_ends_with_the_right_light() {
+    let mut watched = Watched::start("stopped");
+    for (step, edge, sections) in [("built over", EDGE, (1, 2)), ("undone", EDGE + 1, (-2, 4))] {
+        watched.dig(-2);
+        watched.join(&step.replace(' ', ""));
+        // How far the light is when its chunks go out depends on how busy the machine is.
+        watched.clients.last_mut().unwrap().prompt = true;
+        std::thread::sleep(Duration::from_millis(120));
+        watched
+            .server
+            .set(edge, sections, block::STONE.default_state());
+        watched.check(step);
+        watched.ground();
+    }
+    watched.end();
 }

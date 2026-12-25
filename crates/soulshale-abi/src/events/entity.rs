@@ -260,6 +260,7 @@ decl! {
             /// The damage type that kills it.
             pub damage_type: Key,
             /// What it drops.
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces the drops (none for no drops).
             pub drops_out: *const ItemsOut,
@@ -293,7 +294,8 @@ decl! {
             pub reason: u32,
             /// Where.
             pub at: Location,
-            /// The parent or spawner entity, [`Uuid::NIL`] for none.
+            /// The parent or spawner entity, [`Uuid::NIL`] for none. Since 1.75 also the player who
+            /// uses a spawn egg (`SPAWN_ITEM_USE`; for a baby from an egg used on a mob that mob).
             pub parent: Uuid,
         }
         /// `ENTITY_DROPS`.
@@ -311,6 +313,7 @@ decl! {
             /// The damage type.
             pub damage_type: Key,
             /// The drops (a player's: its inventory).
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces the drops (none for no drops).
             pub drops_out: *const ItemsOut,
@@ -334,11 +337,14 @@ decl! {
             pub header: EventHeader,
             /// The world.
             pub world: WorldHandle,
-            /// Its source entity, [`Uuid::NIL`] for a block.
+            /// Its source entity, [`Uuid::NIL`] for none: a block exploded, or a plugin made an
+            /// explosion without a source.
             pub source: Uuid,
-            /// The block that exploded (a bed or respawn anchor), when the source is no entity.
+            /// Without a source entity the block that exploded (a bed or respawn anchor), else the
+            /// block at the centre.
             pub source_pos: BlockPos,
-            /// That block's state, [`block_state::NONE`] for an entity source.
+            /// The state of the bed or respawn anchor that exploded, else [`block_state::NONE`]:
+            /// also for an explosion of a plugin without a source, where no block exploded.
             pub source_state: BlockState,
             /// The centre.
             pub center: Vec3,
@@ -423,11 +429,12 @@ decl! {
             /// The new owner.
             pub owner: Uuid,
         }
-        /// `ENTITY_BREED`.
+        /// `ENTITY_BREED`. Since 1.75 also turtles, frogs and sniffers, whose mother gets an egg
+        /// instead of a child.
         pub struct BreedEvent {
             /// Header; cancellable.
             pub header: EventHeader,
-            /// The child (not yet added).
+            /// The child (not yet added); [`Uuid::NIL`] for turtles, frogs and sniffers.
             pub child: Uuid,
             /// One parent.
             pub mother: Uuid,
@@ -450,6 +457,17 @@ decl! {
             pub from: Location,
             /// The destination; changeable, also its world.
             pub to: Location,
+            /// Since 1.82. `ENTITY_PORTAL` of a nether portal: how many blocks around `to` an
+            /// exit portal is searched (128, into the Nether 16); changeable. The server takes at
+            /// most 512; below 0 none is found. 0 for the other portals and kinds.
+            pub search_radius: i32,
+            /// Since 1.82. `ENTITY_PORTAL` of a nether portal: how many blocks around `to` a new
+            /// exit portal looks for a free place (16); changeable. The server takes at most 128;
+            /// without a free place it is built at `to`. 0 for the other portals and kinds.
+            pub creation_radius: i32,
+            /// Since 1.82. `ENTITY_PORTAL` of a nether portal: whether a new exit portal is built
+            /// when none is found; changeable. Without either the entity stays where it is.
+            pub may_create: Bool,
         }
         /// `ENTITY_TRANSFORM`.
         pub struct TransformEvent {
@@ -465,6 +483,11 @@ decl! {
             pub new_kind: Key,
             /// One of [`transform_reason`].
             pub reason: u32,
+            /// Since 1.75. `LIGHTNING`: the bolt that struck it ([`Uuid::NIL`] for none).
+            pub lightning: Uuid,
+            /// Since 1.75. `LIGHTNING`: who threw the trident that called the bolt
+            /// ([`Uuid::NIL`] for none).
+            pub thrower: Uuid,
         }
         /// `ENTITY_RESURRECT`.
         pub struct EntityEvent {
@@ -637,9 +660,10 @@ decl! {
             pub header: EventHeader,
             /// The world.
             pub world: WorldHandle,
-            /// The entity.
+            /// The entity. Since 1.75 [`Uuid::NIL`] for a dispenser that waxes the block with a
+            /// honeycomb.
             pub entity: Uuid,
-            /// Its type.
+            /// Its type ([`key::NONE`] for none).
             pub kind: Key,
             /// The block.
             pub pos: BlockPos,

@@ -143,14 +143,13 @@ fn shape_boxes(
 
 /// `hasAnchorBelow`: a block shape right under the box.
 fn has_anchor_below(level: &Level, b: &Aabb) -> bool {
-    let next_down = |v: f64| f64::from_bits(v.to_bits() - 1);
     let anchor = Aabb::new(
         b.min_x,
         b.min_y - 0.015_625,
         b.min_z,
-        next_down(b.max_x),
+        b.max_x.next_down(),
         b.min_y,
-        next_down(b.max_z),
+        b.max_z.next_down(),
     );
     let search = anchor.expand_towards(0.0, -0.125, 0.0);
     for x in floor(search.min_x)..=floor(search.max_x) {
@@ -257,7 +256,9 @@ pub fn use_on(
     stack: &mut ItemStack,
     player: Option<EntityId>,
     infinite: bool,
+    hand: u32,
 ) -> Placed {
+    let (against, clicked) = (pos, face);
     let level_data = level.game_data_arc().cloned();
     let Some(color) = placed_color(stack) else {
         return Placed::Fail;
@@ -330,7 +331,7 @@ pub fn use_on(
     let yaw = (super::data_2d(super::from_y_rot(y_rot)) * 90) as f32;
     let network_ids = std::sync::Arc::clone(level.network_ids_arc());
     let uuid = crate::seeds::new_uuid(&level.seeds);
-    let id = super::spawn(
+    let id = super::make(
         level_data.as_deref(),
         &mut level.entities,
         &network_ids,
@@ -344,16 +345,26 @@ pub fn use_on(
         },
         decor,
     );
+    level.added(id);
     super::stand::apply_entity_data_component(
         level_data.as_deref(),
         &mut level.entities,
         id,
         stack,
     );
-    if !level.spawned(id, crate::hooks::codes::spawn_reason::DEFAULT, 0) {
+    let placing = crate::gameplay_actions::Placing {
+        player,
+        against,
+        face: clicked,
+        hand,
+        item: stack,
+    };
+    if !level.place_event(crate::gameplay_actions::action::ENTITY_PLACE, id, &placing)
+        || !level.spawned(id, crate::hooks::codes::spawn_reason::DEFAULT, 0)
+    {
         return Placed::Fail;
     }
-    if in_fire(level, &aabb).is_some() {
+    if in_fire(level, &aabb).is_some() && may_burn_placed(level, id) {
         // `destroyIfInFire` right away: killed by `inFire`, dropped without a cause.
         let name = level.entities.decor(id).and_then(|d| d.name.clone());
         level.despawn_for(id, crate::gameplay_actions::remove_cause::DEATH);
@@ -394,6 +405,14 @@ pub fn use_on(
         stack.shrink(1);
     }
     Placed::Success
+}
+
+/// `HANGING_BREAK` of the cushion `id` just placed into a fire: whether it breaks.
+fn may_burn_placed(level: &Level, id: EntityId) -> bool {
+    use crate::gameplay_actions::{action, hanging_cause};
+    crate::gameplay_actions::allowed_in(level, action::HANGING_BREAK, id, |a| {
+        a.cause(hanging_cause::DEFAULT)
+    })
 }
 
 /// `isBreakingDeniedFor`: players that may not build cannot break cushions.

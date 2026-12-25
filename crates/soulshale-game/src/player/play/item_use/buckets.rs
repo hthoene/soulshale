@@ -264,6 +264,7 @@ pub(crate) fn release_mob(
         crate::mob::fam::SpawnReason::Bucket,
         true,
         false,
+        0,
     );
 }
 

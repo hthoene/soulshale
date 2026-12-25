@@ -97,6 +97,7 @@ decl! {
             /// Where the search starts.
             pub origin: BlockPos,
             /// The structures searched, e.g. `minecraft:stronghold`.
+            /// Later handlers read what earlier ones set.
             pub structures: Items<Key>,
             /// Replaces the structures searched: their names separated by spaces (plain text;
             /// names of no structure of the world are left out).
@@ -165,16 +166,24 @@ decl! {
             pub header: EventHeader,
             /// The world.
             pub world: WorldHandle,
-            /// The portal's lowest corner.
+            /// The portal's lowest corner. For the exit portal of the End the lowest corner of the
+            /// box around its frame: the centre of its portal blocks is 3, 1, 3 further.
             pub pos: BlockPos,
-            /// The entity whose travel created it ([`Uuid::NIL`] when fire lit it).
+            /// The entity whose travel created it ([`Uuid::NIL`] when fire lit it). For the exit
+            /// portal of the End the dragon whose death opens it, else [`Uuid::NIL`].
             pub entity: Uuid,
             /// Since 1.39. Every block the portal sets (a traveller's exit: its platform, frame
-            /// and portal blocks; fire: the portal blocks), each once, in the order of its last
-            /// change; read it only when the header's size covers it.
+            /// and portal blocks; fire: the portal blocks; the exit portal of the End: the old
+            /// frame a respawn clears, the podium, and the air around its pillar), each once, in
+            /// the order of its last change; read it only when the header's size covers it.
             pub blocks: Items<BlockPos>,
             /// Since 1.39. The state each of [`Self::blocks`] gets.
             pub states: Items<BlockState>,
+            /// Since 1.77. Which portal, one of [`portal_kind`](super::portal_kind): `NETHER`, or
+            /// `END` for the exit portal of the End. Without this field (the header's size does not
+            /// cover it) it is a nether portal. `END` reaches only a plugin that asked for
+            /// `soulshale.events` 1.77 or newer ([`PORTAL_CREATE`](super::event::PORTAL_CREATE)).
+            pub kind: u32,
         }
         /// `WORLD_INIT`, `WORLD_LOAD` and `WORLD_UNLOAD`.
         pub struct WorldLoadEvent {
@@ -188,6 +197,15 @@ decl! {
             pub folder: Str,
             /// Whether its chunks are saved (unloading).
             pub save: Bool,
+        }
+        /// Since 1.80. `WORLD_LOAD_FAILED` and `WORLD_UNLOAD_FAILED`.
+        pub struct WorldFailedEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world's dimension key.
+            pub dimension: Str,
+            /// Why it failed, in English, for a log or an administrator; the wording may change.
+            pub reason: Str,
         }
         /// `WORLD_OVERLOAD`.
         pub struct OverloadEvent {
@@ -242,6 +260,7 @@ decl! {
             /// The rule, e.g. `minecraft:keep_inventory`.
             pub rule: Str,
             /// The new value as text.
+            /// Later handlers read what earlier ones set.
             pub value: Str,
             /// Replaces the value (plain text).
             pub value_out: *const TextOut,

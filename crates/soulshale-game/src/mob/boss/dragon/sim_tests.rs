@@ -15,7 +15,7 @@ use crate::survival::Effect;
 use crate::survival::blocks::{BlockAccess, BlockFacts};
 use crate::survival::damage::{DamageType, DamageTypes, DeathMessageType, Effects, Scaling, tag};
 use crate::survival::rules::{Difficulty, GameRules};
-use soulshale_data::block::ids;
+use soulshale_data::block::{BlockState, ids};
 
 struct NoBlocks;
 
@@ -103,6 +103,7 @@ impl World {
             random: &mut self.random,
             out: &mut self.out,
             ahead: &[],
+            packet_at: None,
             lend: None,
         };
         let mut ents = std::mem::take(&mut self.level.entities);
@@ -118,6 +119,7 @@ impl World {
         }
         let ids = std::sync::Arc::clone(self.level.network_ids_arc());
         crate::mob::spawn(
+            None,
             &mut self.level.entities,
             &ids,
             1,
@@ -308,6 +310,7 @@ fn respawn_stages_take_604_ticks() {
             random,
             out,
             ahead: &[],
+            packet_at: None,
             lend: None,
         };
         fight.tick_respawn(level, &mut env, cx);
@@ -335,7 +338,12 @@ fn respawn_stages_take_604_ticks() {
 
 impl World {
     /// One `EnderDragonFight.tick` with the level as it is.
-    fn tick_fight(&mut self, fight: &mut DragonFight) {
+    pub(crate) fn tick_fight(&mut self, fight: &mut DragonFight) {
+        self.with_level(|level, env, cx| fight.tick(level, env, cx));
+    }
+
+    /// Runs `f` with the level as it is and an environment.
+    pub(crate) fn with_level(&mut self, f: impl FnOnce(&mut Level, &mut Env<'_>, &mut MobContext)) {
         let World {
             level,
             types,
@@ -373,9 +381,10 @@ impl World {
             random,
             out,
             ahead: &[],
+            packet_at: None,
             lend: None,
         };
-        fight.tick(level, &mut env, cx);
+        f(level, &mut env, cx);
     }
 }
 
@@ -504,6 +513,7 @@ fn kill_removes_the_fight_dragon_at_once_and_ends_the_fight() {
         random,
         out,
         ahead: &[],
+        packet_at: None,
         lend: None,
     };
     for event in events {
@@ -641,11 +651,20 @@ impl crate::hooks::GameHooks for WallHooks {
 }
 
 /// A dragon ticks once inside a cube of stone with a full chest in it: the events, the blocks
-/// that went, the entities left and whether it was slowed by a wall.
+/// that went, the entities left, whether it was slowed by a wall and the state of its random.
 fn fly_through_stone(
     hooks: Option<WallHooks>,
     griefing: bool,
-) -> (Vec<Asked>, Vec<BlockPos>, usize, bool) {
+) -> (Vec<Asked>, Vec<BlockPos>, usize, bool, i64) {
+    fly_through(ids::STONE.default_state(), hooks, griefing)
+}
+
+/// [`fly_through_stone`] with a cube of `block`.
+fn fly_through(
+    block: BlockState,
+    hooks: Option<WallHooks>,
+    griefing: bool,
+) -> (Vec<Asked>, Vec<BlockPos>, usize, bool, i64) {
     let mut w = World::new();
     w.rules
         .set(crate::rules::Rule::MOB_GRIEFING, i32::from(griefing));
@@ -653,16 +672,17 @@ fn fly_through_stone(
     let cube =
         || (1..15).flat_map(|x| (97..106).flat_map(move |y| (1..15).map(move |z| (x, y, z))));
     for (x, y, z) in cube() {
-        let stone = ids::STONE.default_state();
-        w.level.set_block(BlockPos::new(x, y, z), stone, 2);
+        w.level.set_block(BlockPos::new(x, y, z), block, 2);
     }
-    let chest = BlockPos::new(8, 101, 8);
-    w.level.set_block(chest, ids::CHEST.default_state(), 3);
-    crate::block::container::ContainerRef::Block(chest).set(
-        &mut w.level,
-        0,
-        crate::item::ItemStack::new(soulshale_data::item::ids::DIAMOND.0, 5),
-    );
+    if block == ids::STONE.default_state() {
+        let chest = BlockPos::new(8, 101, 8);
+        w.level.set_block(chest, ids::CHEST.default_state(), 3);
+        crate::block::container::ContainerRef::Block(chest).set(
+            &mut w.level,
+            0,
+            crate::item::ItemStack::new(soulshale_data::item::ids::DIAMOND.0, 5),
+        );
+    }
     let hooks = hooks.map(std::sync::Arc::new);
     if let Some(hooks) = &hooks {
         w.level.set_hooks(hooks.clone());
@@ -675,27 +695,22 @@ fn fly_through_stone(
         .map(|(x, y, z)| BlockPos::new(x, y, z))
         .filter(|p| w.level.block(*p).is_air())
         .collect();
-    let in_wall = w
-        .level
-        .entities
-        .mob(dragon)
-        .unwrap()
-        .boss
-        .dragon()
-        .unwrap()
-        .in_wall;
+    let mob = w.level.entities.mob(dragon).unwrap();
+    let (in_wall, random) = (mob.boss.dragon().unwrap().in_wall, mob.random.state());
     let seen = hooks.map_or(Vec::new(), |h| std::mem::take(&mut *h.seen.lock().unwrap()));
-    (seen, gone, w.level.entities.store.len(), in_wall)
+    (seen, gone, w.level.entities.store.len(), in_wall, random)
 }
 
 #[test]
 fn plugins_decide_about_the_blocks_a_dragon_flies_through() {
-    let (_, vanilla, entities, in_wall) = fly_through_stone(None, true);
+    let (_, vanilla, entities, in_wall, random) = fly_through_stone(None, true);
     assert!(!vanilla.is_empty() && !in_wall);
     assert_eq!(entities, 2, "the chest dropped its stack once");
 
-    let (seen, gone, entities, in_wall) = fly_through_stone(Some(WallHooks::default()), true);
+    let (seen, gone, entities, in_wall, listened) =
+        fly_through_stone(Some(WallHooks::default()), true);
     assert_eq!((&gone, entities, in_wall), (&vanilla, 2, false));
+    assert_eq!(listened, random);
     let mut named: Vec<_> = seen.iter().flat_map(|s| s.3.clone()).collect();
     assert_eq!(named.len(), gone.len(), "each block in one event");
     named.sort_by_key(|p| (p.x, p.y, p.z));
@@ -711,7 +726,8 @@ fn plugins_decide_about_the_blocks_a_dragon_flies_through() {
         cancel: true,
         ..Default::default()
     };
-    let (seen, gone, entities, in_wall) = fly_through_stone(Some(cancel), true);
+    let (seen, gone, entities, in_wall, cancelled) = fly_through_stone(Some(cancel), true);
+    assert_eq!(cancelled, random);
     assert!(!seen.is_empty() && gone.is_empty() && !in_wall);
     assert_eq!(entities, 1, "the chest keeps its stack");
 
@@ -720,10 +736,19 @@ fn plugins_decide_about_the_blocks_a_dragon_flies_through() {
         keep: Some(chest),
         ..Default::default()
     };
-    let (_, gone, entities, _) = fly_through_stone(Some(keep), true);
+    let (_, gone, entities, _, _) = fly_through_stone(Some(keep), true);
     let left: Vec<_> = vanilla.iter().copied().filter(|p| *p != chest).collect();
     assert_eq!((gone, entities), (left, 1));
 
-    let (seen, gone, _, in_wall) = fly_through_stone(Some(WallHooks::default()), false);
+    let (seen, gone, _, in_wall, _) = fly_through_stone(Some(WallHooks::default()), false);
     assert!(seen.is_empty() && gone.is_empty() && in_wall);
+}
+
+/// `checkWalls` draws only for a part that destroys a block: not in water, which stays.
+#[test]
+fn a_dragon_in_water_draws_as_in_air() {
+    let random = |block: BlockState| fly_through(block, None, true).4;
+    let water = random(ids::WATER.default_state());
+    assert_eq!(water, random(BlockState::AIR));
+    assert_ne!(water, random(ids::STONE.default_state()));
 }

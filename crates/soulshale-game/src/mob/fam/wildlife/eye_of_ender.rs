@@ -80,6 +80,7 @@ pub fn use_item(
     // `gameEvent(PROJECTILE_SHOOT, eye.position(), Context.of(player))` before it is added.
     missile::shoot_event(env.out, start, Some(player));
     missile::spawn(
+        level,
         ents,
         network_ids,
         uuid,

@@ -134,8 +134,10 @@ use crate::seeds::Seeds;
 use soulshale_gamedata::GameData;
 
 /// Adds a status effect to a mob or player, applied by `source`.
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub(crate) fn add_effect(
     data: Option<&GameData>,
+    level: Option<&crate::state::Level>,
     ents: &mut crate::state::Entities,
     target: EntityId,
     effect: soulshale_item::effect::MobEffect,
@@ -145,6 +147,7 @@ pub(crate) fn add_effect(
 ) {
     effects::living::add_detached_by(
         data,
+        level,
         ents,
         target,
         EffectInstance::new(effect, duration, i32::from(amplifier)),
@@ -199,7 +202,7 @@ pub(crate) fn save_ageable(m: &MobData, out: &mut Compound) {
 /// `Animal` save data (love).
 pub(crate) fn save_love(m: &MobData, out: &mut Compound) {
     out.insert("InLove", m.in_love);
-    if let Some(cause) = m.love_cause {
+    if let Some(&cause) = m.love_cause.as_deref() {
         out.insert("LoveCause", Tag::uuid(cause));
     }
 }
@@ -211,7 +214,7 @@ pub(crate) fn load_ageable(m: &mut MobData, tag: &Compound) {
     m.forced_age = int(tag, "ForcedAge").unwrap_or(0);
     m.age_locked = tag.get_bool_or("AgeLocked", false);
     m.in_love = int(tag, "InLove").unwrap_or(0);
-    m.love_cause = tag.get_uuid("LoveCause");
+    m.love_cause = tag.get_uuid("LoveCause").map(Box::new);
 }
 
 /// An int (or byte/short) value.
@@ -331,8 +334,14 @@ impl FamilyHooks for Hooks {
         ) || is_fish(kind)
     }
 
+    /// `AbstractFish.removeWhenFarAway`: a named fish stays, but still counts for the mob caps.
+    fn remove_when_far_away_mob(m: &MobData, _dist_sqr: f64) -> bool {
+        Self::remove_when_far_away(m.kind)
+            && !(is_fish(m.kind) && (st(m).from_bucket || m.custom_name.is_some()))
+    }
+
     fn requires_custom_persistence(m: &MobData) -> bool {
-        is_fish(m.kind) && (st(m).from_bucket || m.custom_name.is_some())
+        is_fish(m.kind) && st(m).from_bucket
     }
 
     fn malus(kind: Kind) -> &'static MalusTable {
@@ -887,10 +896,10 @@ impl FamilyHooks for Hooks {
         parent: &MobData,
         partner: &MobData,
         child: &mut MobData,
-        random: &mut LegacyRandom,
+        random: &mut crate::mob::fam::BreedRandom<'_>,
     ) {
         if parent.kind == Kind::Mooshroom {
-            mooshroom::offspring(parent, partner, child, random);
+            mooshroom::offspring(parent, partner, child, random.parent);
         }
     }
 
@@ -1045,7 +1054,6 @@ impl FamilyHooks for Hooks {
         match g {
             Goal::Swim { .. }
             | Goal::DolphinMoveToItem { .. }
-            | Goal::DolphinPlayWithItems { .. }
             | Goal::MoveTowardsTarget { .. }
             | Goal::TurtlePanic { .. }
             | Goal::TurtleStroll { .. }

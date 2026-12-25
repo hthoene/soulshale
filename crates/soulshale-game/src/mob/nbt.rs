@@ -239,7 +239,7 @@ pub fn save_mob(
             out.insert("ForcedAge", m.forced_age);
             out.insert("AgeLocked", m.age_locked);
             out.insert("InLove", m.in_love);
-            if let Some(cause) = m.love_cause {
+            if let Some(&cause) = m.love_cause.as_deref() {
                 out.insert("LoveCause", Tag::uuid(cause));
             }
             if m.kind == Kind::Sheep {
@@ -289,6 +289,15 @@ pub fn save_mob(
     if out.get("attributes").is_none() {
         out.insert("attributes", soulshale_nbt::List(created_attributes(m)));
     }
+    m.effects.save_modifiers(&mut out, |a| {
+        let kind = m.kind.type_id();
+        let own = || {
+            let kept = crate::effect::living::mob_attribute_base(m, a);
+            kept.or_else(|| m.effects.modifiers.base(a))
+        };
+        crate::effect::attribute_map::has_attribute(kind, a)
+            .then(|| own().unwrap_or_else(|| a.base_of(kind)))
+    });
     out.insert("current_impulse_context_reset_grace_time", 0);
     save_steering(m, &mut out);
     out
@@ -514,7 +523,7 @@ fn read_mob(m: &mut MobData, tag: &Compound) {
             m.age = int(tag, "Age").unwrap_or(0);
             m.baby = m.age < 0;
             m.in_love = int(tag, "InLove").unwrap_or(0);
-            m.love_cause = tag.get_uuid("LoveCause");
+            m.love_cause = tag.get_uuid("LoveCause").map(Box::new);
             m.forced_age = int(tag, "ForcedAge").unwrap_or(0);
             m.age_locked = tag.get_bool_or("AgeLocked", false);
             if kind == Kind::Sheep {

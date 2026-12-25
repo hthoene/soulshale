@@ -243,7 +243,8 @@ rules! {
             /// Lets an existing world take a changed `generator` or `engine`: new chunks come
             /// from the new one, and the terrain does not fit at the border to the chunks
             /// generated before (steps, cut caves). Off keeps what the world was created with
-            /// and logs the difference.
+            /// and logs the difference. The worlds of the default world take it after a restart,
+            /// an extra world when it is loaded the next time.
             switch: bool = "switch", Setting, restart = true, vanilla = false;
             /// A secret seed for the features (ores, trees, lakes, ...) instead of the world
             /// seed, so their places cannot be computed from it (like Paper's `feature-seeds`).
@@ -450,6 +451,19 @@ rules! {
             /// mobs notice things up to a second later. 1 = Vanilla.
             sensor_interval_scale: u8 = "sensor-interval-scale", Performance, range = [1, 8],
                 vanilla = 1, performance = 2;
+            /// Ticks between the full ticks of a mob in the middle of a large, dense crowd (more than
+            /// about 100 mobs, one or more per block, e.g. 1,000 goats from a command block); the
+            /// mobs take turns. Saves most of the mob tick of such crowds. Deviation: between its
+            /// turns a cow, mooshroom, pig, sheep, chicken or goat that stands there idle, or is
+            /// jammed with more than four mobs on its block, stands still, and other animals and
+            /// monsters there go on with what they do without choosing anew, so the middle of a crowd
+            /// spreads, turns and wanders more slowly. Mobs at the edge of a crowd (about four per
+            /// block), within 4 blocks of a player, or that are hurt, fed, in love, leashed, ridden,
+            /// have a target or a plugin's goal, swim, fall or are affected by a potion always tick
+            /// fully, and so do villagers and raiders. Ageing, egg laying and cramming damage keep
+            /// their speed. 1 = every tick (Vanilla); an odd value counts as the next even one.
+            crowd_interval: u8 = "crowd-interval", Performance, range = [1, 20],
+                vanilla = 1, balanced = 4, performance = 4;
             /// Villagers that cannot walk away (no free space next to them, e.g. a 1 × 1 cell
             /// of a trading hall, or riding) skip their AI. They still trade, restock at an
             /// adjacent job site during work time, let gossip decay, age and fall. The value is

@@ -86,11 +86,11 @@ decl! {
             /// The hand ([`hand`]) whose item a living entity uses now, -1 while it uses none
             /// (read only).
             ITEM_USE_HAND = 34,
-            /// Ticks the item use still takes (0 while none goes on). Set (players): the use
+            /// Ticks the item use still takes (0 while none goes on). Set: the use
             /// going on ends that many ticks from now.
             ITEM_USE_REMAINING = 35,
             /// Setting it to a hand ([`hand`]) starts using the item in that hand as
-            /// `LivingEntity.startUsingItem` does (players; reads 0).
+            /// `LivingEntity.startUsingItem` does (reads 0).
             ITEM_USE_START = 36,
             /// Setting it ends the item use as one of [`item_use_end`] says; mobs take only
             /// `STOP` (reads 0).
@@ -273,8 +273,8 @@ decl! {
             /// [`value_tag::VEC3`]; [`value_tag::NONE`] when it is not known. Recorded with
             /// [`prop::SPAWN_REASON`], saved as Paper's `Paper.Origin`; read only.
             ORIGIN = 151,
-            /// Since 1.8. The world of [`prop::ORIGIN`], a [`value_tag::UUID`] (Java's
-            /// `UUID.nameUUIDFromBytes` of its dimension key); nil without an origin. Read only.
+            /// Since 1.8. The world of [`prop::ORIGIN`], a [`value_tag::UUID`]: the world's `uid`
+            /// (`WorldInfo.uid`); nil without an origin. Read only.
             ORIGIN_WORLD = 152,
             /// Since 1.8. Whether the entity moves through blocks without collisions
             /// (`Entity.noPhysics`). Mobs keep a plugin's value (not saved, as on Paper); Vanilla
@@ -685,6 +685,10 @@ decl! {
             /// [`value_tag::UUID`] (nil: none). Setting it, nil too, makes the bullet choose its
             /// direction again as a new one does.
             BULLET_TARGET = 297,
+            /// Since 1.33. Who lit a primed TNT or a sulfur cube with TNT, or who shot or threw a
+            /// projectile (`owner`), a [`value_tag::UUID`]; nil: nobody, or not known. The one it
+            /// names can be gone. Read only.
+            OWNER = 298,
         }
         /// Since 1.13. Why an experience orb was added ([`prop::XP_ORB_REASON`]; Paper's
         /// `ExperienceOrb.SpawnReason`).
@@ -830,7 +834,8 @@ decl! {
             CAN_USE_SLOT = 53,
             /// Since 1.11. A player attacks the entity `target` with the item in its main hand
             /// as when the client attacks (`Player.attack`: strength, critical hits, sweeping,
-            /// knockback, the damage events). Writes true.
+            /// knockback, the damage events). Writes true. In an event in the middle of an action
+            /// of the player (an item that wears, a move) it comes right after the action.
             PLAYER_ATTACK = 54,
             /// Since 1.11. A player's attack strength starts charging anew
             /// (`resetAttackStrengthTicker`). Writes true.
@@ -1140,7 +1145,7 @@ output_by_pointer!(AttributeValue);
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (1, 32), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (1, 33), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.
@@ -1195,7 +1200,10 @@ interface! {
         fn remove_effect(ctx: Ctx, entity: Uuid, effect: Key) [write(entity)];
         /// The entity's data as `/data get entity` shows it, as SNBT.
         fn nbt(ctx: Ctx, entity: Uuid) -> Str [read(entity)];
-        /// Merges SNBT into the entity's data as `/data merge entity` (not players).
+        /// Merges SNBT into the entity's data as `/data merge entity`. For players only `Tags`
+        /// (as `/tag`), `HasVisualFire` and `respawn` (the respawn point as saved: `dimension`,
+        /// `pos`, `yaw`, `pitch`, `forced`; an empty compound clears it); with any other key
+        /// nothing changes and it answers [`status::INVALID_ARGUMENT`].
         fn merge_nbt(ctx: Ctx, entity: Uuid, snbt: Str) [write(entity)];
         /// A persistent data value (one element); [`status::NOT_FOUND`] when there is none.
         /// Keys are `namespace:path`; without a namespace the plugin's id. Saved with the

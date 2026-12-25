@@ -9,6 +9,7 @@ use soulshale_game::hooks::{GameHooks, HookWorld, LentLevel, LentMenu, LentPlay,
 use soulshale_game::level::Level;
 use soulshale_plugin_host::PluginHost;
 use soulshale_server_state::WorldId;
+use soulshale_server_state::dimensions::Dimensions;
 use soulshale_server_state::level::SpawnReader;
 use soulshale_server_state::parts::WorldState;
 
@@ -29,6 +30,7 @@ pub struct WorldHooks {
     /// The world's slot: the world owns it through its hooks.
     slot: Arc<world_slots::WorldSlot>,
     tags: soulshale_command_exec::systems::SharedTags,
+    dimensions: Dimensions,
 }
 
 /// The world goes: the threads waiting for it get no world ([`soulshale_handover::Refused::Closed`],
@@ -82,6 +84,7 @@ impl WorldHooks {
                 generation,
             ),
             tags: plugin.tags.clone(),
+            dimensions: state.dimensions.clone(),
         }
     }
 
@@ -97,6 +100,7 @@ impl WorldHooks {
             values: &self.values,
             slot: world_slots::SlotRef::Borrowed(&self.slot),
             tags: &self.tags,
+            dimensions: &self.dimensions,
         }
     }
 }
@@ -106,8 +110,16 @@ impl GameHooks for WorldHooks {
         self.hooks().wants(kind)
     }
 
+    fn listens(&self) -> bool {
+        self.host.listens()
+    }
+
     fn watches_removal(&self, uuid: u128) -> bool {
         self.host.removal_watched(uuid)
+    }
+
+    fn plugin_writes(&self) -> Option<&dyn std::any::Any> {
+        Some(&self.slot.writes)
     }
 
     fn safe_point_flag(&self) -> Option<Arc<std::sync::atomic::AtomicBool>> {
@@ -235,8 +247,16 @@ impl GameHooks for WorldHooks {
         self.slot.writes.waits_for(player)
     }
 
+    fn item_use(&self, player: u128, step: soulshale_game::hooks::ItemUse<'_>) {
+        self.hooks().item_use(player, step);
+    }
+
     fn removal_waits(&self, entity: u128) -> bool {
         self.slot.writes.removal_waits(entity)
+    }
+
+    fn slots_wait(&self, pos: soulshale_base::BlockPos) -> bool {
+        self.slot.writes.block_slots_wait(pos.x, pos.y, pos.z)
     }
 
     fn entity_damage(
@@ -293,10 +313,9 @@ impl GameHooks for WorldHooks {
         &self,
         world: HookWorld<'_>,
         player: u128,
-        pos: BlockPos,
-        state: BlockState,
+        change: &mut soulshale_game::hooks::SpawnChange,
     ) -> bool {
-        self.hooks().spawn_change(world, player, pos, state)
+        self.hooks().spawn_change(world, player, change)
     }
 
     fn player_death(

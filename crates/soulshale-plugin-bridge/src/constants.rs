@@ -71,7 +71,7 @@ macro_rules! need_the_server {
 }
 
 need_the_server! {
-    AdvancementsGlobal BedrockGlobal BossBarsGlobal ChunksGlobal ClientGlobal CommandsGlobal EntitiesGlobal HostingGlobal InventoriesGlobal ItemsGlobal MenuStorageGlobal MapsGlobal NetworkGlobal PlayersGlobal RecipesGlobal SchedulerGlobal ScoreboardGlobal StructuresGlobal TrimGlobal WorldsGlobal
+    AdvancementsGlobal AiGlobal BedrockGlobal BossBarsGlobal ChunksGlobal ClientGlobal CommandsGlobal EntitiesGlobal HostingGlobal InventoriesGlobal ItemsGlobal MenuStorageGlobal MapsGlobal NetworkGlobal PlayersGlobal RecipesGlobal SchedulerGlobal ScoreboardGlobal StructuresGlobal TrimGlobal WorldsGlobal
 }
 
 #[cfg(test)]

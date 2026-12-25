@@ -166,7 +166,7 @@ impl RegionFile {
             if len != 0 {
                 return Err(invalid(format!("{}: truncated region header", region.name)));
             }
-            if !writable {
+            if !create {
                 return Ok(Some(region));
             }
             // New: start with an empty header (Vanilla pads the same way).
@@ -243,6 +243,27 @@ impl RegionFile {
     /// Whether a chunk is stored, without reading it.
     pub fn contains(&self, pos: ChunkPos) -> bool {
         self.offsets[slot(pos)] != 0
+    }
+
+    /// Whether any chunk is stored.
+    pub(crate) fn holds_any(&self) -> bool {
+        self.offsets.iter().any(|&offset| offset != 0)
+    }
+
+    /// Whether the header is lost: there is data, but neither an entry nor a save time.
+    /// A deleted chunk keeps a save time, as in Vanilla, so a file whose chunks were all deleted
+    /// is not meant.
+    pub(crate) fn headless(&self) -> io::Result<bool> {
+        let len = self.file.metadata()?.len();
+        Ok(len > (HEADER_SECTORS * SECTOR) as u64
+            && !self.holds_any()
+            && self.timestamps.iter().all(|&time| time == 0))
+    }
+
+    /// Whether the external file of `pos` belongs to a replaced or deleted record and goes with
+    /// the next sync.
+    pub(crate) fn external_is_stale(&self, pos: ChunkPos) -> bool {
+        self.stale_external.contains(&pos)
     }
 
     /// Reads the raw data of a chunk: its compression and the compressed bytes.

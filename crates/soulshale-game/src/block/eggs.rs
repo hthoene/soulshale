@@ -107,7 +107,8 @@ fn dried_ghast_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
     };
     let network_ids = std::sync::Arc::clone(level.network_ids_arc());
     let uuid = crate::seeds::new_uuid(&level.seeds);
-    let id = Game::spawn_mob(&mut level.entities, &network_ids, uuid, at, rot, ghastling);
+    let id = Game::make_mob(&mut level.entities, &network_ids, uuid, at, rot, ghastling);
+    level.added(id);
     if !level.spawned(id, crate::hooks::codes::spawn_reason::BREEDING, 0) {
         return;
     }
@@ -148,7 +149,8 @@ fn add_hatchling(level: &mut Level, mob: MobData, pos: Vec3, y_rot: f32) -> Enti
     };
     let network_ids = std::sync::Arc::clone(level.network_ids_arc());
     let uuid = crate::seeds::new_uuid(&level.seeds);
-    let id = Game::spawn_mob(&mut level.entities, &network_ids, uuid, pos, rot, mob);
+    let id = Game::make_mob(&mut level.entities, &network_ids, uuid, pos, rot, mob);
+    level.added(id);
     level.spawned(id, crate::hooks::codes::spawn_reason::BREEDING, 0);
     id
 }

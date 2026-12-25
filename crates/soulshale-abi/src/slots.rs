@@ -162,6 +162,17 @@ decl! {
             instance: *mut c_void,
             out: *const ListSink<GenCarverRule>,
         ) -> Status;
+        /// Since 1.16. Whether a generator instance has something to do in its populate step for
+        /// chunk (`chunk_x`, `chunk_z`): writes 0 to `out` (prefilled with 1) when it has not.
+        /// Asked before the 3×3 area of the chunk is copied for the call, which is most of the
+        /// cost of an empty populate step. A pure function of the chunk, called from many world
+        /// generation threads at once; a failure stops the world's generation.
+        pub type GeneratorPopulatesFn = unsafe extern "C" fn(
+            instance: *mut c_void,
+            chunk_x: i32,
+            chunk_z: i32,
+            out: *mut u32,
+        ) -> Status;
     }
     consts {
         /// When a chunk populator runs ([`PopulatorSpec::stage`]), in every world: also in one of
@@ -305,14 +316,16 @@ decl! {
             pub height: u32,
             /// Numeric block state ids, index `((y - min_y) * w + z) * w + x` with
             /// `w = 16 * (2 * radius + 1)` and `x`, `z` in `0..w` from the area's lowest corner;
-            /// changed entries are kept, ids that name no block state are ignored. Empty in the
-            /// biome step.
+            /// changed entries are kept, ids that name no block state are ignored. A changed
+            /// block with a block entity (a chest, a sign) gets a new, empty one unless the
+            /// generator gives its data. Empty in the biome step.
             pub blocks: ItemsMut<u32>,
             /// Numeric biome ids ([`GenWorld::biomes`]) of the 4×4×4 cells, index
             /// `((qy * q) + qz) * q + qx` with `q = 4 * (2 * radius + 1)`,
             /// `qy = (y - min_y) / 4`. Changes are kept in the biome step, in terrain steps
-            /// without a built-in terrain part and in the populate step. Empty when the call
-            /// has none.
+            /// without a built-in terrain part and in the populate step. Those of the biome step
+            /// get Vanilla's uneven borders between the cells; a cell changed later sets its
+            /// 4×4×4 blocks. Empty when the call has none.
             pub biomes: ItemsMut<u32>,
             /// Since 1.12. The boxes of the structure pieces that reach the area in the
             /// populate step: what the built-in features step places there, also in chunks of
@@ -386,6 +399,9 @@ decl! {
             /// null: Vanilla's carvers. Only for instances with built-in `CAVES`. Records that end
             /// before this field have none.
             pub carvers: Option<GeneratorCarversFn>,
+            /// Since 1.16. Which chunks the populate step of an instance has something to do
+            /// for; null: all. Records that end before this field have none.
+            pub populates: Option<GeneratorPopulatesFn>,
         }
         /// Since 1.13. How often the built-in carvers step starts the carvers a rule names: a
         /// carver starts in a chunk with its probability times the scale. Rules apply in order:

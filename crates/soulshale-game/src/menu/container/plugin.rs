@@ -17,7 +17,7 @@ use super::{
     ContainerMenu, ContainerView, MenuKind, MenuRequest, PluginSlots, Storage, close, open_with,
     slot_item, with_player, with_view,
 };
-use crate::inventory::Drop;
+use crate::inventory::{Drop, PlayerInventory};
 use crate::item::ItemStack;
 use crate::menu::{ClickContext, MenuSlots};
 use crate::sink::PacketSink;
@@ -266,6 +266,23 @@ pub fn open_plugin(
     open_plugin_menu(level, player, kind, title, PluginSlots::Own(items))
 }
 
+/// [`open_plugin`] of a grindstone or loom that belongs to no place
+/// ([`ContainerMenu::placeless`]).
+pub fn open_placeless(
+    level: &mut Level,
+    player: EntityId,
+    kind: MenuKind,
+    title: Component,
+    items: Vec<ItemStack>,
+) -> Option<i32> {
+    let id = open_plugin(level, player, kind, title, items)?;
+    with_player(level, player, |inv, _, _, _, _, _| {
+        inv.container.as_mut()?.placeless = true;
+        Some(id)
+    })
+    .flatten()
+}
+
 /// Opens a plugin menu over a plugin container (as [`open_plugin`]); `None` also when the
 /// container has fewer slots than the menu, which shows the first of them. A workstation's menu
 /// is only its screen ([`MenuKind::Screen`]).
@@ -474,15 +491,6 @@ pub fn set_own_offers(
     .flatten()
 }
 
-/// The offers of the player's open plugin merchant menu with their uses; `None` without one.
-pub fn own_offers(
-    ents: &Entities,
-    player: EntityId,
-) -> Option<soulshale_gamedata::trading::MerchantOffers> {
-    let menu = super::open_container(ents, player)?;
-    menu.merchant.own.as_deref().cloned()
-}
-
 /// Runs `f` on the slots of a player's open menu (its inventory menu when no container is
 /// open) with its packet sink. `None` when the player is not in the level.
 pub fn with_open_menu<R>(
@@ -571,7 +579,16 @@ pub fn open_menu_item(
     player: EntityId,
     slot: usize,
 ) -> Option<ItemStack> {
-    let inv = &ents.player(player)?.inventory;
+    menu_item(level, ents, &ents.player(player)?.inventory, slot)
+}
+
+/// [`open_menu_item`] of the player whose inventory, with its open menu, is `inv`.
+pub fn menu_item(
+    level: &Level,
+    ents: &Entities,
+    inv: &PlayerInventory,
+    slot: usize,
+) -> Option<ItemStack> {
     match inv.container.as_deref() {
         Some(menu) if slot < menu.kind.container_slots() && menu.shared.is_some() => {
             menu.shared.as_ref().and_then(|s| s.get(slot))

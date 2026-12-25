@@ -175,7 +175,26 @@ impl MissileData {
 }
 
 /// Adds a projectile (`addFreshEntity`).
-pub fn spawn(
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
+pub fn spawn<'a>(
+    level: impl Into<Option<&'a crate::state::Level>>,
+    ents: &mut Entities,
+    network_ids: &NetworkIds,
+    uuid: u128,
+    pos: Vec3,
+    velocity: Vec3,
+    rot: Rotation,
+    data: MissileData,
+) -> EntityId {
+    let level = level.into();
+    let id = make(ents, network_ids, uuid, pos, velocity, rot, data);
+    crate::gameplay_actions::added_to_world(level, ents, id);
+    id
+}
+
+/// [`spawn`] before the projectile is announced as added to the world
+/// ([`crate::state::Level::added`]).
+pub fn make(
     ents: &mut Entities,
     network_ids: &NetworkIds,
     uuid: u128,
@@ -187,7 +206,7 @@ pub fn spawn(
     let mut new = NewEntity::new(data.kind.type_id(), network_ids.next(), uuid, pos);
     new.velocity = velocity;
     new.rot = rot;
-    ents.spawn_missile(new, data)
+    ents.make_missile(new, data)
 }
 
 /// Spawns a projectile from a mob's tick with a random UUID.
@@ -252,6 +271,7 @@ fn spawn_owned(
     let fangs = data.kind == MissileKind::EvokerFangs;
     let owner = data.owner;
     let id = spawn(
+        t.level,
         t.ents,
         t.level.network_ids(),
         uuid,
@@ -276,10 +296,11 @@ fn spawn_owned(
 /// draws the spread from its random and adds the source's known movement (its vertical part
 /// only off the ground), then it joins the world at `start`. Its random's state ends in
 /// `data.random_state`; the owner is the source. `None` when a plugin cancelled its spawn or
-/// launch (it is gone again).
+/// launch (it is gone again); `level` as in [`Entities::spawned`].
 #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn spawn_from_rotation(
     seeds: &crate::seeds::Seeds,
+    level: Option<&Level>,
     ents: &mut Entities,
     network_ids: &NetworkIds,
     source: EntityId,
@@ -287,6 +308,24 @@ pub fn spawn_from_rotation(
     y_offset: f32,
     pow: f32,
     uncertainty: f32,
+    data: MissileData,
+) -> Option<EntityId> {
+    let shot = (y_offset, pow, uncertainty);
+    let id = make_from_rotation(seeds, ents, network_ids, source, start, shot, data)?;
+    crate::gameplay_actions::added_to_world(level, ents, id);
+    // `spawnProjectile` → `addFreshEntity`: the spawn and launch events; cancelled, it is gone.
+    ents.launched(level, id, Some(source)).then_some(id)
+}
+
+/// The projectile of [`spawn_from_rotation`] (`shot`: its offset, power and uncertainty), whose
+/// launch plugins may still stop: the caller announces it.
+pub(crate) fn make_from_rotation(
+    seeds: &crate::seeds::Seeds,
+    ents: &mut Entities,
+    network_ids: &NetworkIds,
+    source: EntityId,
+    start: Vec3,
+    (y_offset, pow, uncertainty): (f32, f32, f32),
     mut data: MissileData,
 ) -> Option<EntityId> {
     let e = ents.store.get(source)?;
@@ -305,23 +344,23 @@ pub fn spawn_from_rotation(
     data.owner = Some(source);
     data.owner_uuid = Some(uuid);
     data.random_state = own.state();
-    let id = spawn(
+    let shot_rot = Rotation {
+        y_head_rot: 0.0,
+        ..shot_rot
+    };
+    let id = make(
         ents,
         network_ids,
         projectile_uuid,
         start,
         velocity,
-        Rotation {
-            y_head_rot: 0.0,
-            ..shot_rot
-        },
+        shot_rot,
         data,
     );
     if let Some(mut e) = ents.store.get_mut(id) {
         e.set_flags(soulshale_world::entity::EntityFlags::HAS_IMPULSE, true);
     }
-    // `spawnProjectile` → `addFreshEntity`: the spawn and launch events; cancelled, it is gone.
-    ents.launched(None, id, Some(source)).then_some(id)
+    Some(id)
 }
 
 /// The direction of `shootFromRotation(xRot, yRot, yOffset)`.

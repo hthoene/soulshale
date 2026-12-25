@@ -70,7 +70,7 @@ pub use timing::PluginTime;
 use crate::lockcheck::{CheckedMutex, CheckedRwLock};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, Weak};
 
 use soulshale_abi::{self as abi, Status, status};
@@ -78,14 +78,16 @@ use soulshale_abi::{self as abi, Status, status};
 pub use api::fakeplayers::FakePlayer;
 pub use blocks::{BlockBox, SetMode};
 pub use click::CLICK_CALLBACK_PREFIX;
-pub use commands::{Arg, ArgValue, CommandNode, CommandTree, SUGGEST_PREFIX, Sender, TypedArg};
+pub use commands::{
+    Arg, ArgValue, CommandNode, CommandTree, SUGGEST_PREFIX, Sender, Suggested, TypedArg,
+};
 pub use density::PluginDensity;
 pub use entity_views::EntityView;
 pub use events::{
     BatchTaker, ChatLine, ChatRenderer, ConfiguringPlayer, DamageReductions, DamagedBy, DeathSound,
     EntityDying, EventWorlds, GameEvent, InteractTarget, LoginOutcome, NewText, OfferedPack,
-    PingStatus, PlaceFacts, PlannedBlocks, PlayerDeath, RespawnPlace, TextDecision, Victim,
-    check_resource_pack,
+    PingStatus, PlaceFacts, PlannedBlocks, PlayerDeath, RespawnPlace, SpawnPoint, TextDecision,
+    Victim, check_resource_pack,
 };
 pub use generator::{
     ForArea, GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, Marks,
@@ -179,8 +181,12 @@ impl GlobalWorlds for NoWorlds {
         soulshale_abi::status::NOT_FOUND
     }
 
-    fn open_world(&mut self, _creator: &WorldCreator<'_>, _create: bool) -> Result<u32, Status> {
-        Err(soulshale_abi::status::UNSUPPORTED)
+    fn open_world(
+        &mut self,
+        _creator: &WorldCreator<'_>,
+        _create: bool,
+    ) -> crate::api::Result<u32> {
+        Err(crate::api::Error::unsupported())
     }
 
     fn entity_world(&mut self, _entity: u128) -> Option<u32> {
@@ -258,7 +264,7 @@ pub(crate) struct Plugin {
     stopped: CheckedMutex<Option<String>>,
     /// Its event handlers that panicked.
     pub(crate) panics: CheckedMutex<events::failure::Panics>,
-    pub(crate) config: CheckedMutex<Option<toml::Table>>,
+    pub(crate) config: CheckedMutex<Option<api::data::Config>>,
     /// Refused calls already logged: (why, event kind or `u32::MAX`).
     refused: CheckedMutex<std::collections::HashSet<(crash::Refused, u32)>>,
     /// The time of its calls while the server measures.
@@ -270,6 +276,9 @@ pub(crate) struct Plugin {
     /// It loads while the server runs (a child plugin in
     /// [`abi::hosting::child_state::LOADING`], a native one that is turned on): it may register.
     pub(crate) loading: AtomicBool,
+    /// A child in its `enable` (`child_state::ENABLING`): still `loading`, but it may call the
+    /// functions of other plugins.
+    pub(crate) enabling: AtomicBool,
     /// What it asked for in such a `load` that only a server start gives.
     pub(crate) needs_start: OnceLock<String>,
     /// A removed plugin (a child, or one that was turned off): its id is refused and nothing
@@ -288,6 +297,9 @@ pub(crate) struct Plugin {
     pub(crate) keeps_awake: AtomicBool,
     /// The keys a child plugin made ([`quota::key`]).
     pub(crate) new_keys: AtomicU32,
+    /// The newest minor version of `soulshale.events` it asked for (0 for none): what its
+    /// handlers know ([`events::bus::Subscriber::knows`]).
+    pub(crate) events_minor: AtomicU16,
 }
 
 impl std::fmt::Debug for Plugin {
@@ -326,6 +338,7 @@ impl Plugin {
             parent: None,
             group: None,
             loading: AtomicBool::new(false),
+            enabling: AtomicBool::new(false),
             needs_start: OnceLock::new(),
             removed: AtomicBool::new(false),
             threads: AtomicBool::new(false),
@@ -334,6 +347,7 @@ impl Plugin {
             refusals: commands::Refusals::default(),
             keeps_awake: AtomicBool::new(false),
             new_keys: AtomicU32::new(0),
+            events_minor: AtomicU16::new(0),
             manifest,
         }
     }
@@ -419,6 +433,11 @@ impl Plugin {
     /// of the plugin on this thread that removed what held the data (a refused drop would leak).
     pub(crate) fn call_drop(&self, what: &str, f: impl FnOnce() -> Status) -> Status {
         self.enter_always(what, Some((u32::MAX, true)), f)
+    }
+
+    /// Whether this thread runs a call into the plugin right now.
+    pub(crate) fn runs_here(&self) -> bool {
+        crash::inside(self.tag)
     }
 
     /// [`Plugin::call`] with the context `ctx` the call gets: while the call waits for the
@@ -1172,6 +1191,7 @@ impl PluginHost {
     /// `enable`, a plugin that asks for an exclusive lifecycle gets every world: Bukkit plugins
     /// read chunks and blocks in their `onDisable` from the main thread.
     pub fn disable_all(&self, worlds: &mut dyn GlobalWorlds) {
+        self.stopping();
         let plugins = self
             .inner
             .plugins
@@ -1299,6 +1319,7 @@ impl PluginHost {
                 },
             );
         }
+        self.inner.withhold_names(old);
         if old.enabled.load(Ordering::Acquire) {
             let mut ctx = context::CallCtx::new(None, old);
             self.inner.begin_disable(old);
@@ -1356,6 +1377,7 @@ impl PluginHost {
                 "the new build's enable failed (status {enabled}); {id} is disabled"
             ));
         }
+        self.inner.release_names(&new.key());
         self.inner.tell_apis(new.local, true);
         log::info!(
             "Reloaded plugin {id} {} (SHA-256 {})",
@@ -1370,6 +1392,11 @@ impl PluginHost {
     #[inline]
     pub fn wants(&self, kind: u32) -> bool {
         self.inner.events.wants(kind) || kind == packets::translations::LOCALE_EVENT
+    }
+
+    /// The built-in event kinds with a handler ([`Self::wants`]).
+    pub fn wanted_kinds(&self) -> impl Iterator<Item = u32> + '_ {
+        self.inner.events.wanted()
     }
 
     /// Whether any plugin listens to any event: its handlers may read the players of the other
@@ -1406,6 +1433,11 @@ impl PluginHost {
     /// Runs the tasks due on a world (call once per world tick, with the world borrowed).
     pub fn run_world_tasks(&self, world: &mut dyn crate::api::World, tick: u64) {
         self.inner.tasks.run_world(&self.inner, world, tick);
+    }
+
+    /// Whether tasks wait for world `world`, due or not.
+    pub fn has_world_tasks(&self, world: u32) -> bool {
+        self.inner.tasks.waits_for_world(world)
     }
 
     /// Runs the callbacks of the chunk requests that ended in `world`.

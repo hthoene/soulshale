@@ -299,6 +299,7 @@ impl<'a> ServerListPingEvent<'a> {
     }
 
     ///  The message of the day as a JSON text component.
+    ///  Later handlers read what earlier ones set.
     pub fn motd(&self) -> &'a str {
         self.lent.str(self.raw.motd)
     }
@@ -339,6 +340,7 @@ impl<'a> ServerListPingEvent<'a> {
     }
 
     ///  The players shown when hovering, as a JSON array of `{"name": ..., "id": ...}`.
+    ///  Later handlers read what earlier ones set.
     pub fn sample(&self) -> &'a str {
         self.lent.str(self.raw.sample)
     }
@@ -349,6 +351,7 @@ impl<'a> ServerListPingEvent<'a> {
     }
 
     ///  The icon as a `data:image/png;base64,` URL; empty for none.
+    ///  Later handlers read what earlier ones set.
     pub fn favicon(&self) -> &'a str {
         self.lent.str(self.raw.favicon)
     }
@@ -359,6 +362,7 @@ impl<'a> ServerListPingEvent<'a> {
     }
 
     ///  The version name shown.
+    ///  Later handlers read what earlier ones set.
     pub fn version(&self) -> &'a str {
         self.lent.str(self.raw.version)
     }
@@ -606,5 +610,88 @@ impl<'a> HandlersEvent<'a> {
     ///  The name of the plugin event.
     pub fn name(&self) -> &'a str {
         self.lent.str(self.raw.name)
+    }
+}
+
+///  `WHITELIST_TOGGLE`. Since 1.74.
+///
+/// The record of [`WhitelistToggle`](super::super::WhitelistToggle).
+#[derive(Debug)]
+pub struct WhitelistToggleEvent<'a> {
+    raw: &'a mut abi::events::WhitelistToggleEvent,
+}
+
+impl<'a> Event<'a> for WhitelistToggleEvent<'a> {
+    type Raw = abi::events::WhitelistToggleEvent;
+
+    fn wrap(raw: &'a mut abi::events::WhitelistToggleEvent, _lent: crate::event::Lent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> WhitelistToggleEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::WhitelistToggleEvent {
+        self.raw
+    }
+
+    ///  Whether the whitelist turns on.
+    pub fn on(&self) -> bool {
+        self.raw.on != 0
+    }
+}
+
+///  `WHITELIST_CHANGE`. Since 1.78.
+///
+/// The record of [`WhitelistChange`](super::super::WhitelistChange).
+#[derive(Debug)]
+pub struct WhitelistChangeEvent<'a> {
+    raw: &'a mut abi::events::WhitelistChangeEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for WhitelistChangeEvent<'a> {
+    type Raw = abi::events::WhitelistChangeEvent;
+
+    fn wrap(raw: &'a mut abi::events::WhitelistChangeEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> WhitelistChangeEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::WhitelistChangeEvent {
+        self.raw
+    }
+
+    ///  The player.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  Its name, empty when unknown.
+    pub fn name(&self) -> &'a str {
+        self.lent.str(self.raw.name)
+    }
+
+    ///  Whether it is added (else removed).
+    pub fn add(&self) -> bool {
+        self.raw.add != 0
     }
 }

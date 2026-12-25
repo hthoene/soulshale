@@ -309,8 +309,9 @@ impl<P: Send + 'static, M: Mode<P>> Command<P, M> {
     }
 
     /// Suggests values for this argument. They replace what is typed of the argument from its
-    /// start, or from where [`SuggestRequest::set_start`] says; those that do not continue the
-    /// text typed there are left out. An error gives no suggestions.
+    /// start, or from where [`SuggestRequest::set_start`] says; those that do not match the text
+    /// typed there are left out, unless [`SuggestRequest::show_all`] is called. An error gives no
+    /// suggestions.
     ///
     /// The context owns no world: calls on blocks and entities fail with
     /// [`ErrorCode::WrongOwner`], so a provider answers from the plugin's state and the request.
@@ -618,7 +619,7 @@ unsafe extern "C" fn suggest<P: Send + 'static, M: Mode<P>>(
         };
         // SAFETY: the first field is the record size. Only borrow fields within that
         // size, never the extended record itself on hosts before 1.6.
-        let (number, request, start) = unsafe {
+        let (number, request, start, show_all) = unsafe {
             let raw = request;
             let size = raw.cast::<u32>().as_ref().copied().unwrap_or(0) as usize;
             if size < std::mem::offset_of!(cmd::SuggestRequest, has_rotation) {
@@ -634,6 +635,13 @@ unsafe extern "C" fn suggest<P: Send + 'static, M: Mode<P>>(
             } else {
                 None
             };
+            let show_all = if size
+                >= std::mem::offset_of!(cmd::SuggestRequest, show_all) + size_of::<*mut u32>()
+            {
+                (*raw).show_all.as_mut()
+            } else {
+                None
+            };
             (
                 (*raw).provider,
                 SuggestRequest {
@@ -642,8 +650,10 @@ unsafe extern "C" fn suggest<P: Send + 'static, M: Mode<P>>(
                     args: (*raw).args,
                     rotation,
                     start: start.is_some().then(Cell::default),
+                    show_all: show_all.is_some().then(Cell::default),
                 },
                 start,
+                show_all,
             )
         };
         let ctx = Ctx::new(ctx);
@@ -657,6 +667,9 @@ unsafe extern "C" fn suggest<P: Send + 'static, M: Mode<P>>(
         if let (Some(start), Some(offset)) = (start, &request.start) {
             *start = offset.get();
         }
+        if let (Some(show_all), Some(chosen)) = (show_all, &request.show_all) {
+            *show_all = u32::from(chosen.get());
+        }
         for s in list.and_then(Result::ok).unwrap_or_default() {
             let s = abi::Str::new(&s);
             // SAFETY: the host's sink is valid for the call and copies the string.
@@ -667,7 +680,11 @@ unsafe extern "C" fn suggest<P: Send + 'static, M: Mode<P>>(
 }
 
 /// Who runs a command.
+///
+/// Later versions add kinds. A plugin that decides by the sender lets the kinds it knows through
+/// and refuses the rest: `_` must not mean "the console".
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub enum Sender {
     /// The console.
     Console,
@@ -677,7 +694,13 @@ pub enum Sender {
     CommandBlock(WorldHandle, Vec3),
     /// An entity (`/execute as`).
     Entity(Uuid),
+    /// A sender of a kind this SDK does not know, with the ABI's number of it. It is not the
+    /// console and has no rights of its own; [`Invocation::reply`] works.
+    Unknown(u32),
 }
+
+/// The kind of a sender whose record the host left out or cut short.
+const NO_KIND: u32 = u32::MAX;
 
 /// The arguments of a command.
 trait Args {
@@ -709,12 +732,12 @@ trait Args {
             .find(|a| unsafe { str(a.name) } == name)
     }
 
-    /// The sender; an unknown one (the console's rights) when the host's record is too short.
+    /// The sender; one of no known kind when the host's record is missing or too short.
     fn sender_record(&self) -> cmd::Sender {
         let raw = self.raw_sender();
         let mut record = cmd::Sender {
             size: 0,
-            kind: cmd::sender::CONSOLE,
+            kind: NO_KIND,
             entity: Uuid::from_u128(0),
             world: WorldHandle::NONE,
             pos: Vec3 {
@@ -813,10 +836,11 @@ macro_rules! args_api {
             pub fn sender(&self) -> Sender {
                 let s = self.sender_record();
                 match s.kind {
+                    cmd::sender::CONSOLE => Sender::Console,
                     cmd::sender::PLAYER => Sender::Player(s.entity),
                     cmd::sender::COMMAND_BLOCK => Sender::CommandBlock(s.world, s.pos),
                     cmd::sender::ENTITY => Sender::Entity(s.entity),
-                    _ => Sender::Console,
+                    kind => Sender::Unknown(kind),
                 }
             }
 
@@ -868,7 +892,7 @@ impl Invocation<'_> {
     }
 
     /// Sends a text to the sender: a player gets it, an RCON client in the command's answer,
-    /// the console logs it.
+    /// for the others the console logs it.
     pub fn reply(&self, text: &Text) -> Result<()> {
         if let Sender::Player(uuid) = self.sender() {
             return raw::players::send_message(uuid, text);
@@ -891,6 +915,8 @@ pub struct SuggestRequest<'a> {
     rotation: Option<(f32, f32)>,
     /// Where the suggestions begin; `None` on a server without it.
     start: Option<Cell<u32>>,
+    /// Whether all suggestions are shown; `None` on a server without it.
+    show_all: Option<Cell<bool>>,
 }
 
 impl Args for SuggestRequest<'_> {
@@ -942,6 +968,25 @@ impl SuggestRequest<'_> {
                 )
             })?;
         start.set(offset);
+        Ok(())
+    }
+
+    /// Shows the player every suggestion of this answer, for a provider that has chosen them
+    /// itself, e.g. `50%stone,dirt` for the typed `50%stone,di`. Without it the server leaves out
+    /// those the typed text does not match: it must be at the beginning of the suggestion or of
+    /// its path (`stone` of `minecraft:stone`), or follow a `.`, `_` or `/` there.
+    ///
+    /// # Errors
+    /// [`ErrorCode::Unsupported`] on a server before commands 1.13, which then leaves out what
+    /// does not match (there `minecraft:stone` for `stone` too).
+    pub fn show_all(&self) -> Result<()> {
+        let show_all = self.show_all.as_ref().ok_or_else(|| {
+            Error::new(
+                ErrorCode::Unsupported,
+                "this server always leaves out suggestions that do not match",
+            )
+        })?;
+        show_all.set(true);
         Ok(())
     }
 }
@@ -1089,5 +1134,50 @@ mod tests {
 
         assert_eq!(slot.fill(Arc::new("large"), MAX_NUMBER), 0);
         assert_eq!(slot.fill(Arc::new("next"), 1), 0);
+    }
+
+    /// A sender of a later server never passes as the console, neither here nor when it is
+    /// handed on, and still gets its answer.
+    #[test]
+    fn an_unknown_sender_is_not_the_console() {
+        let sender = cmd::Sender {
+            size: abi::size_of::<cmd::Sender>(),
+            kind: 99,
+            entity: Uuid::from_u128(7),
+            world: WorldHandle::NONE,
+            pos: Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            answer: 0,
+        };
+        let short = cmd::Sender {
+            size: 4,
+            kind: cmd::sender::CONSOLE,
+            ..sender
+        };
+        for (sender, kind) in [
+            (&raw const sender, 99),
+            (&raw const short, NO_KIND),
+            (std::ptr::null(), NO_KIND),
+        ] {
+            let raw = cmd::CommandInvocation {
+                size: abi::size_of::<cmd::CommandInvocation>(),
+                command: 1,
+                sender,
+                line: abi::Str::EMPTY,
+                args: abi::Items::EMPTY,
+            };
+            let invocation = Invocation { raw: &raw };
+            let sender = invocation.sender();
+            assert!(matches!(sender, Sender::Unknown(k) if k == kind));
+            assert!(invocation.player().is_err());
+            assert!(invocation.reply(&Text::plain("answer")).is_ok());
+
+            let ctx = Ctx::new(std::ptr::null_mut());
+            let run = ctx.world(WorldHandle::NONE).run_command(sender, "stop");
+            assert_eq!(run.unwrap_err().code(), crate::ErrorCode::InvalidArgument);
+        }
     }
 }

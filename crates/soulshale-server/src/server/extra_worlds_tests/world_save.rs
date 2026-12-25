@@ -1,5 +1,7 @@
 use super::*;
 
+mod chunks_on_disk;
+
 #[test]
 fn explicit_world_saves_preserve_player_reloads_with_auto_save_off() {
     use soulshale_data::item::ids::OAK_LOG;
@@ -52,7 +54,10 @@ fn explicit_world_saves_preserve_player_reloads_with_auto_save_off() {
         set(worlds.world(0).unwrap(), 2);
         worlds.save_now(main, false).unwrap();
         journal.link(0);
-        assert_eq!(worlds.save_now(main, true), Err(status::DENIED));
+        assert_eq!(
+            worlds.save_now(main, true).map_err(|e| e.code),
+            Err(status::DENIED)
+        );
     }
     server.commit_transfers(false);
     assert!(level.writer().barrier());
@@ -89,6 +94,57 @@ fn explicit_world_saves_preserve_player_reloads_with_auto_save_off() {
         server.player_store.load_for_reload(uuid).unwrap(),
         disk.load(uuid).unwrap()
     );
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A save goes over the values of the save before: what the player no longer has must leave the
+/// file, or it comes back with the next join (an inventory kept at an earlier death, the parrot
+/// that flew off the shoulder).
+#[test]
+fn values_a_player_no_longer_has_leave_its_file() {
+    use soulshale_game::survival::Survival;
+    use soulshale_nbt::{Compound, Tag};
+    use soulshale_plugin_host::GlobalWorlds as _;
+
+    let (dir, mut server) = start("player-values", "");
+    let global = server.global.clone();
+    let uuid = 0x1235;
+    let _inbound = server.join_unread("Changing", uuid, None, 2);
+    server.step_until_held(WorldId(0), uuid);
+    let disk = PlayerDataStore::files(global.world.level.data.dir());
+    let mut worlds = lent::LentWorlds::new(&mut server);
+    worlds.lend();
+    let world = worlds.world(0).unwrap();
+    let mut save = |change: &dyn Fn(&mut Survival)| {
+        let entities = &mut world.level_mut().entities;
+        let id = entities.player_by_uuid(uuid).unwrap();
+        change(&mut entities.player_mut(id).unwrap().survival);
+        assert!(world.save_player_data(&global, uuid).unwrap());
+        disk.load(uuid).unwrap().unwrap().other
+    };
+    let place = || Tag::List(soulshale_nbt::List(vec![Tag::Double(1.0); 3]));
+    let mut parrot = Compound::new();
+    parrot.insert("id", "minecraft:parrot");
+    let mut values = Compound::new();
+    values.insert("Health", Tag::Float(0.0));
+    values.insert("soulshale:keep_inventory", Tag::Byte(1));
+    values.insert("soulshale:death_levels", Tag::IntArray(Vec::new()));
+    values.insert("ShoulderEntityLeft", Tag::Compound(parrot.clone()));
+    values.insert("ShoulderEntityRight", Tag::Compound(parrot));
+    values.insert("raid_omen_position", Tag::IntArray(vec![1, 2, 3]));
+    values.insert("entered_nether_pos", place());
+    values.insert("last_explosion_impact_pos", place());
+    values.insert("Paper.Origin", place());
+    values.insert("Bukkit.MaxAirSupply", Tag::Int(600));
+    values.insert("Silent", Tag::Byte(1));
+    let first = save(&|survival| *survival = Survival::load(&values));
+    let then = save(&|survival| *survival = Survival::default());
+    for (key, _) in values.iter().filter(|(key, _)| *key != "Health") {
+        assert!(first.get(key).is_some(), "{key} is saved");
+        assert!(then.get(key).is_none(), "{key} is gone");
+    }
+    drop(worlds);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
@@ -321,7 +377,10 @@ fn failed_save_keeps_a_lent_world_and_its_generation() {
     {
         let mut worlds = lent::LentWorlds::new(&mut server);
         worlds.lend();
-        assert_eq!(worlds.unload_now(handle, true), Err(status::ERROR));
+        assert_eq!(
+            worlds.unload_now(handle, true).map_err(|e| e.code),
+            Err(status::ERROR)
+        );
         assert!(dims.is_loaded(id));
         assert_eq!(dims.generation(id), Some(generation));
         // Without a save the failed file, which is not the world's, does not keep it.
@@ -337,7 +396,10 @@ fn failed_save_keeps_a_lent_world_and_its_generation() {
         worlds.unload_now(handle, true).unwrap();
         assert!(!dims.is_loaded(id));
         assert_ne!(dims.generation(id), Some(generation));
-        assert_eq!(worlds.save_now(handle, true), Err(status::NOT_FOUND));
+        assert_eq!(
+            worlds.save_now(handle, true).map_err(|e| e.code),
+            Err(status::NOT_FOUND)
+        );
     }
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);

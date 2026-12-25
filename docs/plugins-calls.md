@@ -69,6 +69,16 @@ Three questions help. One "yes" is enough for **restricted**:
 
 Not sure? Take restricted. You can open a function later without breaking anybody.
 
+**Some of your functions are more dangerous than others?** Put them into APIs of their own, such as
+`shop:read` and `shop:delete`. Then the server owner can allow each API by itself:
+
+| Right | Allows |
+|---|---|
+| `plugins.call.shop:read` | The functions of `shop:read` |
+| `plugins.call.shop` | Every function of the plugin `shop`, in all its APIs |
+
+An API with the same name as your plugin (`shop`) has no right of its own: only the second one opens it.
+
 Why does it matter? WebAssembly plugins run in a sandbox: they can do only what the server owner
 allows. Your plugin has more power. An open function that gives money would hand that power to every
 plugin in the sandbox. Native and Paper plugins have no sandbox, so nothing holds them back: also
@@ -104,8 +114,30 @@ let price: Option<f64> = answer.get("price")?;
 | `Unclear` | **Maybe** | **Do not call again.** Ask the other plugin what happened |
 | `Other` | Yes | The function answered an error; the text says why |
 
+You can call others from `enable` on, but not in `load`.
+
+### Calling back: `Busy`
+
 `Busy` also comes when two plugins call each other in a circle: the first one is still in the middle
-of its own work.
+of its own work. **For WebAssembly plugins this is always so.** Such a plugin does one thing at a time
+and cannot take a second call while it waits for the answer to its first. Nothing is broken, and
+trying again in the same call does not help:
+
+```mermaid
+sequenceDiagram
+    participant menu as my-menu (WebAssembly)
+    participant shop
+    menu->>shop: price
+    shop->>menu: discount?
+    menu-->>shop: Busy
+    shop-->>menu: 12.5
+```
+
+There are two ways around it:
+
+- **Send the data along.** `my-menu` puts the discount into its request, so the shop need not ask.
+  This is the simplest and fastest way.
+- **Ask with `call_later`.** The shop gets the discount after `my-menu` is done with its call.
 
 ### Threads of your own
 
@@ -210,8 +242,9 @@ another plugin. Then the console says so, with the command that allows it:
 /wasm grant my-menu plugins.call.shop
 ```
 
-It means: `my-menu` may call the restricted functions of `shop`. It works at once, and it stays after a
-restart. Ask yourself before you allow it:
+It means: `my-menu` may call the restricted functions of `shop`. When `shop` has divided its functions
+into several APIs, the console names only the one that is needed, such as `plugins.call.shop:read`. It
+works at once, and it stays after a restart. Ask yourself before you allow it:
 
 - **Do you know why it needs this?** A shop menu that wants to use your shop makes sense. A plugin for
   colourful chat that wants to use your economy does not.

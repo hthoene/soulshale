@@ -34,7 +34,8 @@ event_kinds! {
     PlayerInteract = 0x109,
     /// A player uses its item on an entity; cancellable.
     PlayerInteractEntity = 0x10A,
-    /// A player is about to attack an entity; cancellable.
+    /// A player is about to attack an entity, also each target of a spear; cancellable. `flags`
+    /// 1: the attack hits it (`!cannotAttack`).
     PlayerAttackEntity = 0x10B,
     /// A player drops an item; cancellable: the item stays.
     PlayerDropItem = 0x10C,
@@ -322,6 +323,9 @@ event_kinds! {
     /// Since 1.5. A boat or minecart is about to push or pick up an entity; cancellable:
     /// neither happens.
     VehicleEntityCollision = 0x409,
+    /// Since 1.78. A player's client is about to move or turn the vehicle it steers;
+    /// cancellable: the vehicle stays where it is.
+    VehicleSteer = 0x40A,
     /// A player is about to break a block; cancellable.
     BlockBreak = 0x501,
     /// A player is about to place a block; cancellable.
@@ -528,7 +532,7 @@ event_kinds! {
     ItemCrafted = 0x62A,
     /// Since 1.65. A furnace or grindstone is about to drop experience.
     BlockExp = 0x62B,
-    /// A chunk was loaded.
+    /// A chunk was loaded; its entities are in the world unless a step holds them out of it.
     ChunkLoad = 0x701,
     /// A chunk is about to be unloaded.
     ChunkUnload = 0x702,
@@ -539,7 +543,7 @@ event_kinds! {
     /// A world's time is about to skip ahead by sleeping;
     /// cancellable.
     TimeSkip = 0x705,
-    /// A nether portal is about to be created; cancellable.
+    /// A nether portal or the exit portal of the End is about to be created; cancellable.
     PortalCreate = 0x706,
     /// A world was loaded.
     WorldLoad = 0x707,
@@ -586,6 +590,11 @@ event_kinds! {
     RaidFinish = 0x803,
     /// Since 1.7. A raid stopped.
     RaidStop = 0x804,
+    /// Since 1.74. A command or a plugin is about to switch the whitelist (`value`: on).
+    WhitelistToggle = 0xA0F,
+    /// Since 1.78. A command or a plugin is about to put a player (`entity`, its name in `text`)
+    /// on the whitelist (`value` 1) or to take it off; cancellable.
+    WhitelistChange = 0xA10,
     /// Since 1.30. A player edits or signs a book; cancellable.
     PlayerEditBook = 0x139,
     /// Since 1.30. A player harvests a block without breaking it (sweet berries, glow

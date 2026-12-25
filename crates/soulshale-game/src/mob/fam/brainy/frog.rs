@@ -17,7 +17,7 @@ use super::goat::{Jumper, long_jump_specs};
 use super::{SpawnContext, nbt_int, sound_at, spec, state, state_mut};
 use crate::entity_data::DataWriter;
 use crate::mob::animal::Interaction;
-use crate::mob::brain::behavior::{self as bh, Shape, Spec, for_manhattan};
+use crate::mob::brain::behavior::{self as bh, LookFilter, Shape, Spec, for_manhattan};
 use crate::mob::brain::memory::MemoryStatus as S;
 use crate::mob::brain::{
     self, Activity, ActivitySpec, Brain, BrainSpec, MemValue, MemoryStatus, MemoryType as M,
@@ -59,10 +59,6 @@ fn fr(b: Behavior) -> Spec {
     spec(super::Behavior::Frog(b))
 }
 
-fn is_player(t: &Tick<'_, '_>, id: EntityId) -> bool {
-    t.ents.player(id).is_some()
-}
-
 fn not_breeding(t: &mut Tick<'_, '_>) -> bool {
     !brain_ref(t).has(M::BreedTarget)
 }
@@ -92,7 +88,7 @@ pub(super) fn frog_brain() -> BrainSpec {
         vec![
             (
                 0,
-                Spec::look_at_entity_sometimes(Some(is_player), 6.0, 30, 60),
+                Spec::look_at_entity_sometimes(LookFilter::Player, 6.0, 30, 60),
             ),
             (0, Spec::make_love(Kind::Frog, 1.0, 2)),
             (1, Spec::follow_temptation(|_| 1.25, 2.5, false)),
@@ -124,7 +120,7 @@ pub(super) fn frog_brain() -> BrainSpec {
         vec![
             (
                 0,
-                Spec::look_at_entity_sometimes(Some(is_player), 6.0, 30, 60),
+                Spec::look_at_entity_sometimes(LookFilter::Player, 6.0, 30, 60),
             ),
             (1, Spec::follow_temptation(|_| 1.25, 2.5, false)),
             (
@@ -161,7 +157,7 @@ pub(super) fn frog_brain() -> BrainSpec {
         vec![
             (
                 0,
-                Spec::look_at_entity_sometimes(Some(is_player), 6.0, 30, 60),
+                Spec::look_at_entity_sometimes(LookFilter::Player, 6.0, 30, 60),
             ),
             (
                 1,
@@ -241,7 +237,7 @@ pub(super) fn tadpole_brain() -> BrainSpec {
         vec![
             (
                 0,
-                Spec::look_at_entity_sometimes(Some(is_player), 6.0, 30, 60),
+                Spec::look_at_entity_sometimes(LookFilter::Player, 6.0, 30, 60),
             ),
             (1, Spec::follow_temptation(|_| 1.25, 2.5, false)),
             (
@@ -405,7 +401,9 @@ pub fn acceptable_landing(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
 
 /// `Frog.spawnChildFromBreeding`: no baby; the frog becomes pregnant.
 pub fn spawn_child_from_breeding(t: &mut Tick<'_, '_>, partner: EntityId) {
-    super::finalize_child_from_breeding(t, partner);
+    if !super::finalize_child_from_breeding(t, partner) {
+        return;
+    }
     brain::brain(t).set(M::IsPregnant, MemValue::Unit);
 }
 

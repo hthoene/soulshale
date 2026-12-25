@@ -42,8 +42,8 @@ pub use respawn::{
 };
 pub use rules::{Difficulty, GameRules, RULES, Rule, RuleType};
 pub use sleep::{
-    plugin_sleep, run_block_uses, skip_night, stop_sleep_in_bed, tick_players,
-    update_sleeping_player_list,
+    apply_spawn_change, plugin_sleep, run_block_uses, skip_night, spawn_change, stop_sleep_in_bed,
+    tick_players, update_sleeping_player_list,
 };
 pub use weather::event::{
     IMMEDIATE_RESPAWN, LIMITED_CRAFTING, RAIN_LEVEL_CHANGE, START_RAINING, STOP_RAINING,

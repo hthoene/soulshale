@@ -14,9 +14,8 @@ use crate::player::world::SoundSource;
 use crate::stats::{Stat, StatType};
 use soulshale_base::{BlockPos, Direction, Vec3};
 use soulshale_config::GameMode;
-use soulshale_data::block::property::{AGE, HAS_BOOK, HAS_RECORD, TEST_BLOCK_MODE, WATERLOGGED};
+use soulshale_data::block::property::{AGE, HAS_BOOK, TEST_BLOCK_MODE};
 use soulshale_data::block::{BlockKind, BlockState};
-use soulshale_protocol::components::ids;
 use soulshale_protocol::packets::play::serverbound::Hand;
 
 impl Digging {
@@ -129,9 +128,11 @@ impl Digging {
         // the target (the placed block again, turned or replaced) stays, and the item is used.
         let written = ctx.level.block(target);
         if written != existing {
-            if let Some(level) = ctx.level.level_mut() {
-                level.finish_placement(target, existing);
-            }
+            ctx.lend_level(|level| {
+                if let Some(level) = level.level_mut() {
+                    level.finish_placement(target, existing);
+                }
+            });
             if written.block() != state.block() {
                 consume(ctx, hand, stack, false);
                 return true;
@@ -272,9 +273,7 @@ impl Digging {
         level.block_entity_changed(pos);
         level.game_event_at(player, crate::game_events::events().block_change, pos);
         if !ctx.actor.creative() {
-            let mut held = item_use::held(ctx, hand);
-            held.shrink(1);
-            item_use::set_held(ctx, hand, held);
+            item_use::use_up(ctx, hand, 1);
         }
         ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
         self.item_used = true;
@@ -313,6 +312,7 @@ impl Digging {
             self.plugin_denied = true;
             return true;
         }
+        ctx.inventory.start_use();
         match item_use::use_item(ctx, hand, y_rot, x_rot) {
             None => false,
             Some(item_use::UseAir::Done(result)) => {
@@ -506,49 +506,17 @@ fn set_placed_by(
         let Some(level) = level.level_mut() else {
             return;
         };
-        // `BlockItem.updateCustomBlockEntityTag`, `updateBlockEntityComponents` and
-        // `Block.setPlacedBy`.
-        crate::level::block_entity::apply_block_entity_data(
+        crate::block::placed::set_placed_by(
             level,
             target,
             stack,
+            placed,
+            actor.entity,
             crate::block::technical::can_use_game_master_blocks(
                 actor.creative(),
                 actor.permission_level,
             ),
         );
-        crate::level::block_entity::apply_components(level, target, stack);
-        crate::block::redstone::set_placed_by(level, placed, target);
-        crate::block::crafter::set_placed_by(level, placed, target);
-        crate::block::technical::command_block::set_placed_by(
-            level,
-            placed,
-            target,
-            stack.component(ids::BLOCK_ENTITY_DATA).is_some(),
-        );
-        if placed.block() == soulshale_data::block::ids::STRUCTURE_BLOCK {
-            crate::block::technical::structure_block::set_placed_by(level, target, actor.entity);
-        }
-        if placed.block() == soulshale_data::block::ids::TRIPWIRE_HOOK {
-            crate::block::tripwire::hook_set_placed_by(level, target, placed);
-        }
-        // `JukeboxBlock.setPlacedBy`: a record in the item's block entity data.
-        if placed.block() == soulshale_data::block::ids::JUKEBOX
-            && crate::level::block_entity::block_entity_data_contains(stack, "RecordItem")
-            && let Some(with) = placed.with(HAS_RECORD, true)
-        {
-            level.set_block(target, with, crate::level::update::CLIENTS);
-        }
-        // `DriedGhastBlock.setPlacedBy`: its own sound to everyone.
-        if placed.block() == soulshale_data::block::ids::DRIED_GHAST {
-            let sound = if placed.get(WATERLOGGED) == Some(true) {
-                "block.dried_ghast.place_in_water"
-            } else {
-                "block.dried_ghast.place"
-            };
-            let sound = crate::block::sound_id(sound);
-            level.play_block_sound(None, target, sound, crate::output::SOUND_BLOCKS, 1.0, 1.0);
-        }
         // `SignBlock.setPlacedBy`: the editor of the front opens unless the sign is waxed
         // or its front has text that is not plain.
         if crate::block::sign::is_sign(placed.block())

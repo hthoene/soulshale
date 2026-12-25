@@ -11,6 +11,7 @@
 use soulshale_data::names;
 use std::sync::{Arc, Weak};
 
+use soulshale_abi::item_stack;
 use soulshale_base::BlockPos;
 use soulshale_config::Config;
 use soulshale_data::block::BlockState;
@@ -86,6 +87,7 @@ mod hosting;
 mod http_bridge;
 mod hurt_props;
 mod inventories;
+mod item_use;
 mod items;
 #[cfg(test)]
 mod large_items_tests;
@@ -130,6 +132,7 @@ mod scoreboard;
 mod server;
 pub mod server_ping;
 mod slot_moves;
+mod spawn_change;
 #[cfg(test)]
 mod spawn_query_tests;
 #[cfg(test)]
@@ -418,6 +421,11 @@ pub trait ReadWorld {
     fn lent_inventory(&self, _player: u128) -> Option<&soulshale_game::inventory::PlayerInventory> {
         None
     }
+    /// The open container menu of `player`, wherever its running action has it.
+    fn open_menu(&self, player: u128) -> Option<&soulshale_game::menu::ContainerMenu> {
+        let entities = self.entities().ok()?;
+        soulshale_game::menu::open_container(entities, entities.player_by_uuid(player)?)
+    }
     /// The global state when this world reaches it (not during a hook of its level).
     fn global(&self) -> Option<&dyn PluginFrame> {
         None
@@ -435,7 +443,11 @@ pub trait ReadWorld {
 /// [`Level::plugin_writes`], so the lending site knows the world changed under its action.
 pub trait LevelWrite: ReadWorld + blocks::HeldStacks {
     /// A synchronous break with exclusive access to both participants.
-    fn break_as_player(&mut self, player: u128, pos: BlockPos) -> Result<bool, i32>;
+    fn break_as_player(
+        &mut self,
+        pos: BlockPos,
+        spec: &soulshale_abi::blocks::BlockActionSpec,
+    ) -> soulshale_plugin_host::api::Result<bool>;
     /// The level to change, counting a plugin write; `WRONG_OWNER` when it is not lent here.
     fn level_mut(&mut self) -> Result<&mut Level, i32>;
     /// [`Self::level_mut`] to write the slots of `container`.
@@ -445,8 +457,12 @@ pub trait LevelWrite: ReadWorld + blocks::HeldStacks {
 }
 
 impl LevelWrite for PluginWorld<'_> {
-    fn break_as_player(&mut self, player: u128, pos: BlockPos) -> Result<bool, i32> {
-        Ok(self.0.ports_mut()?.break_as_player(player, pos))
+    fn break_as_player(
+        &mut self,
+        pos: BlockPos,
+        spec: &soulshale_abi::blocks::BlockActionSpec,
+    ) -> soulshale_plugin_host::api::Result<bool> {
+        block_acts::break_as_player(self, pos, spec)
     }
 
     fn level_mut(&mut self) -> Result<&mut Level, i32> {
@@ -457,10 +473,12 @@ impl LevelWrite for PluginWorld<'_> {
 }
 
 impl LevelWrite for LevelView<'_> {
-    fn break_as_player(&mut self, player: u128, pos: BlockPos) -> Result<bool, i32> {
-        self.play_mut()
-            .and_then(|play| play.break_block(player, pos))
-            .ok_or(soulshale_abi::status::WRONG_OWNER)
+    fn break_as_player(
+        &mut self,
+        pos: BlockPos,
+        spec: &soulshale_abi::blocks::BlockActionSpec,
+    ) -> soulshale_plugin_host::api::Result<bool> {
+        block_acts::break_in_event(self, pos, spec)
     }
 
     fn level_mut(&mut self) -> Result<&mut Level, i32> {
@@ -563,6 +581,14 @@ impl ReadWorld for PluginWorld<'_> {
 
     fn level(&self) -> Result<&Level, i32> {
         Ok(self.0.level())
+    }
+
+    fn lent_attributes(&self, player: u128) -> Option<soulshale_game::hooks::LentAttributes<'_>> {
+        self.0.entities().acting_attributes(player)
+    }
+
+    fn lent_inventory(&self, player: u128) -> Option<&soulshale_game::inventory::PlayerInventory> {
+        self.0.entities().acting_inventory(player)
     }
 
     fn global(&self) -> Option<&dyn PluginFrame> {
@@ -681,19 +707,6 @@ impl<'a> LevelView<'a> {
             .ok_or_else(soulshale_plugin_host::api::Error::wrong_owner)
     }
 
-    fn packet_level(
-        &mut self,
-    ) -> soulshale_plugin_host::api::Result<(&mut Level, WorldId, &dyn PluginFrame)> {
-        use soulshale_plugin_host::api::Error;
-        let frame = self.packet_frame.ok_or_else(Error::wrong_owner)?;
-        let world = WorldId(u16::try_from(self.id).map_err(|_| Error::wrong_owner())?);
-        let level = self
-            .play_mut()
-            .and_then(|p| p.level_mut())
-            .ok_or_else(Error::wrong_owner)?;
-        Ok((level, world, frame))
-    }
-
     /// The world's weather and difficulty, set through this view.
     pub fn values(&self) -> Option<&'a soulshale_game::level::WorldValues> {
         self.values
@@ -803,6 +816,7 @@ pub struct Hooks<'a> {
     slot: world_slots::SlotRef<'a>,
     /// The registry tags.
     tags: &'a soulshale_command_exec::systems::SharedTags,
+    dimensions: &'a soulshale_server_state::dimensions::Dimensions,
 }
 
 impl<'a> Hooks<'a> {
@@ -923,7 +937,11 @@ impl Hooks<'_> {
         {
             return;
         }
-        let mut blocks = planned_blocks(&event.blocks);
+        let mut blocks = game_codes::planned_blocks(&event.blocks);
+        // Without a free handle the handlers see the empty stack.
+        let stack = event.stack.clone().map_or(item_stack::EMPTY, |stack| {
+            self.stacks.insert(stack).unwrap_or(item_stack::EMPTY)
+        });
         let mut e = soulshale_plugin_host::GameEvent {
             kind: game_codes::abi_kind(event.kind),
             cancelled: event.cancelled,
@@ -943,6 +961,7 @@ impl Hooks<'_> {
             from: place(self.world, event.from),
             to: place(self.world, event.to),
             item: &event.item,
+            stack,
             other_item: &event.other_item,
             text: &event.text,
             amount: event.amount,
@@ -950,11 +969,17 @@ impl Hooks<'_> {
             extra: event.extra,
             flags: event.flags,
             item_out: None,
+            stack_out: None,
             text_out: None,
             entities: &event.entities,
             blocks: blocks.as_mut(),
         };
         self.host.game_event(world, &mut e);
+        let _ = self.stacks.take(stack);
+        if let Some(Ok(mut stack)) = e.stack_out.map(|new| self.stacks.take(new)) {
+            stack.count = stack.count.min(soulshale_game::menu::CONTAINER_MAX);
+            event.stack = Some(stack);
+        }
         event.cancelled = e.cancelled;
         event.other = e.other;
         let back = |l: soulshale_plugin_host::Location| soulshale_game::hooks::Place {
@@ -984,27 +1009,13 @@ impl Hooks<'_> {
     }
 }
 
-/// The blocks of an event as the host passes them; `None` for the kinds without.
-fn planned_blocks(
-    blocks: &[soulshale_game::hooks::PlannedBlock],
-) -> Option<soulshale_plugin_host::PlannedBlocks> {
-    (!blocks.is_empty()).then(|| soulshale_plugin_host::PlannedBlocks {
-        blocks: blocks
-            .iter()
-            .map(|b| soulshale_abi::BlockPos {
-                x: b.pos.x,
-                y: b.pos.y,
-                z: b.pos.z,
-            })
-            .collect(),
-        states: blocks.iter().map(|b| u32::from(b.state.0)).collect(),
-        keep: blocks.iter().map(|b| u32::from(b.keep)).collect(),
-    })
-}
-
 impl GameHooks for Hooks<'_> {
     fn wants(&self, kind: soulshale_game::hooks::EventKind) -> bool {
         self.host.wants(game_codes::abi_kind(kind))
+    }
+
+    fn listens(&self) -> bool {
+        self.host.listens()
     }
 
     fn watches_removal(&self, uuid: u128) -> bool {
@@ -1142,10 +1153,20 @@ impl GameHooks for Hooks<'_> {
             .is_some_and(|slot| slot.writes.waits_for(player))
     }
 
+    fn item_use(&self, player: u128, step: soulshale_game::hooks::ItemUse<'_>) {
+        item_use::step(self, player, step);
+    }
+
     fn removal_waits(&self, entity: u128) -> bool {
         self.slot
             .get()
             .is_some_and(|slot| slot.writes.removal_waits(entity))
+    }
+
+    fn slots_wait(&self, pos: soulshale_base::BlockPos) -> bool {
+        self.slot
+            .get()
+            .is_some_and(|slot| slot.writes.block_slots_wait(pos.x, pos.y, pos.z))
     }
 
     fn entity_damage(
@@ -1258,16 +1279,9 @@ impl GameHooks for Hooks<'_> {
         &self,
         world: HookWorld<'_>,
         player: u128,
-        pos: BlockPos,
-        state: BlockState,
+        change: &mut soulshale_game::hooks::SpawnChange,
     ) -> bool {
-        self.player_block(
-            soulshale_abi::events::event::PLAYER_SPAWN_CHANGE,
-            world,
-            player,
-            pos,
-            state,
-        )
+        self.ask_spawn_change(world, player, change)
     }
 
     fn player_death(

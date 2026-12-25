@@ -1,4 +1,4 @@
-//! World formats (#25): Anvil (`.mca`, Vanilla's) and the own format (`.vwr`, the default for
+//! World formats (#25): Anvil (`.mca`, Vanilla's) and the own format (`.swr`, the default for
 //! new worlds), their detection, and the offline conversion and export between them.
 //!
 //! A world is in the own format when `<level>/soulshale/format` exists. Next to it,
@@ -24,6 +24,11 @@
 //! file is an empty region, as in Vanilla. A committed one is finished ([`finish_interrupted`])
 //! before the world is opened. Dimension folders that are not among the converted dimensions
 //! (those of a removed data pack) stop a conversion instead of being left behind.
+//!
+//! An own-format world can hold Anvil regions too: someone copied a world into a folder where
+//! this server had already created one (#2493). They are read as they are, and a conversion to
+//! the own format converts them ([`remaining`]). A region that exists in both formats stays
+//! locked and is never converted: which copy is right only the operator knows.
 
 use soulshale_base::jcast;
 use soulshale_platform::fs;
@@ -49,15 +54,19 @@ use crate::upgrade::{Upgrades, id_table_path, id_table_text};
 use crate::{AnvilCodec, OldChunks, files};
 
 mod light;
+mod names;
+mod remaining;
 
 pub use light::{LightChunk, MakeLight, OfflineLight};
+pub use names::{adopt_names, has_old_names};
+pub use remaining::{Doubled, Remaining, remaining};
 
 /// The format of a world's chunk, entity and POI files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WorldFormat {
     /// Vanilla's region files (`r.<x>.<z>.mca`).
     Anvil,
-    /// The own format (`r.<x>.<z>.vwr`, [`crate::vwr`]).
+    /// The own format (`r.<x>.<z>.swr`, [`crate::swr`]).
     Soulshale,
 }
 
@@ -66,7 +75,7 @@ impl WorldFormat {
     pub const fn extension(self) -> &'static str {
         match self {
             WorldFormat::Anvil => "mca",
-            WorldFormat::Soulshale => "vwr",
+            WorldFormat::Soulshale => "swr",
         }
     }
 
@@ -117,6 +126,9 @@ pub fn finish_interrupted(
     backup: Option<&Path>,
 ) -> io::Result<Interrupted> {
     adopt_legacy_dir(level_dir)?;
+    if read_journal(level_dir)?.is_some() {
+        adopt_names(level_dir, dimension_dirs)?;
+    }
     let Some(journal) = read_journal(level_dir)? else {
         return Ok(Interrupted::None);
     };
@@ -142,7 +154,10 @@ fn finish(
     backup: Option<&Path>,
 ) -> io::Result<()> {
     let originals = journal::originals(server_dir, level_dir, dimension_dirs, to)?;
+    let journal = read_journal(level_dir)?.ok_or_else(|| journal::conflict(level_dir))?;
     match to {
+        // The marker stays: other records may still have the older data versions it lists.
+        WorldFormat::Soulshale if journal.mixed => sync_hint(level_dir, to)?,
         WorldFormat::Soulshale => mark_own_format(level_dir)?,
         WorldFormat::Anvil => {
             match fs::remove_file(marker_path(level_dir)) {
@@ -150,6 +165,7 @@ fn finish(
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e),
             }
+            names::remove_guard(level_dir)?;
             sync_hint(level_dir, WorldFormat::Anvil)?;
         }
     }
@@ -172,6 +188,17 @@ fn finish(
         files::sync_parent(&path)?;
     }
     for dir in dimension_dirs {
+        if journal.mixed {
+            let converted = journal
+                .verified
+                .keys()
+                .map(|target| server_dir.join(target))
+                .filter(|target| target.parent().and_then(Path::parent) == Some(dir))
+                .filter_map(|target| journal::region_of(&target))
+                .collect();
+            crate::service::forget_regions(dir, &converted)?;
+            continue;
+        }
         let inventory = dir.join(crate::service::INVENTORY);
         if inventory.try_exists()? {
             fs::remove_file(&inventory)?;
@@ -260,7 +287,7 @@ fn unknown_dimensions(
 fn adopt_legacy_dir(level_dir: &Path) -> io::Result<()> {
     let legacy = level_dir.join("vanillite");
     let own = level_dir.join("soulshale");
-    if legacy.is_dir() && !own.exists() {
+    if legacy.is_dir() && !own.exists() && !names::is_guard(&legacy) {
         fs::rename(&legacy, &own)?;
         log::info!("Migrated the legacy world data folder to {}", own.display());
     }
@@ -274,6 +301,8 @@ pub fn marker_path(level_dir: &Path) -> PathBuf {
 
 /// The contents of `soulshale/format`.
 struct Marker {
+    /// Written while the region files were named `.vwr`.
+    old_names: bool,
     data_version: i32,
     older: Vec<i32>,
 }
@@ -298,7 +327,12 @@ fn read_marker(level_dir: &Path) -> io::Result<Option<Marker>> {
             .find(|(k, _)| k.trim() == key)
             .map(|(_, v)| v.trim().trim_matches('"').to_owned())
     };
-    if value("format").as_deref() != Some("vwr") || value("version").is_some_and(|v| v != "1") {
+    let old_names = match value("format").as_deref() {
+        Some("swr") => false,
+        Some(crate::swr::OLD_EXTENSION) => true,
+        _ => return Err(invalid_marker(level_dir, "unknown world format")),
+    };
+    if value("version").is_some_and(|v| v != "1") {
         return Err(invalid_marker(level_dir, "unknown world format"));
     }
     let data_version = value("data-version")
@@ -315,6 +349,7 @@ fn read_marker(level_dir: &Path) -> io::Result<Option<Marker>> {
         })
         .collect::<io::Result<Vec<_>>>()?;
     Ok(Some(Marker {
+        old_names,
         data_version,
         older,
     }))
@@ -333,7 +368,7 @@ fn write_marker_of(level_dir: &Path, data_version: i32, older: &[i32]) -> io::Re
         let list: Vec<String> = older.iter().map(i32::to_string).collect();
         format!("older-data-versions = \"{}\"\n", list.join(","))
     };
-    let text = format!("format = \"vwr\"\nversion = 1\ndata-version = {data_version}\n{older}");
+    let text = format!("format = \"swr\"\nversion = 1\ndata-version = {data_version}\n{older}");
     files::write_atomic(&marker_path(level_dir), text.as_bytes(), false)
 }
 
@@ -355,7 +390,9 @@ pub fn older_data_versions(level_dir: &Path) -> io::Result<Vec<i32>> {
 /// every chunk.
 pub fn detect(level_dir: &Path, dimension_dirs: &[PathBuf]) -> io::Result<Option<WorldFormat>> {
     adopt_legacy_dir(level_dir)?;
-    if let Some(journal) = read_journal(level_dir)? {
+    if let Some(journal) = read_journal(level_dir)?
+        && !journal.mixed
+    {
         return Ok(Some(journal.to.other()));
     }
     if let Some(marker) = read_marker(level_dir)? {
@@ -395,7 +432,7 @@ fn lost_marker(level_dir: &Path, dimension_dirs: &[PathBuf]) -> io::Result<Optio
                 if stream != Stream::Chunk {
                     continue;
                 }
-                let file = match crate::vwr::VwrFile::open(&path, false) {
+                let file = match crate::swr::SwrFile::open(&path, false) {
                     Ok(Some(file)) => file,
                     Ok(None) => return Err(journal::conflict(&path)),
                     Err(e) => {
@@ -429,7 +466,7 @@ fn lost_marker(level_dir: &Path, dimension_dirs: &[PathBuf]) -> io::Result<Optio
     write_id_table(level_dir)?;
     write_marker(level_dir, &older.into_iter().collect::<Vec<_>>())?;
     log::warn!(
-        "Restored {} from VWR inventory",
+        "Restored {} from its region files",
         marker_path(level_dir).display()
     );
     Ok(Some(WorldFormat::Soulshale))
@@ -445,7 +482,8 @@ pub fn count_files(dimension_dir: &Path, format: WorldFormat) -> usize {
         .sum()
 }
 
-/// The region files `r.<x>.<z>.<ext>` of a folder with their region coordinates.
+/// The region files `r.<x>.<z>.<ext>` of a folder with their region coordinates; the own format's
+/// also with their old name (`.vwr`), which old worlds have until a server opens them.
 type RegionPath = (PathBuf, (i32, i32));
 
 fn region_files(dir: &Path, format: WorldFormat) -> io::Result<Vec<RegionPath>> {
@@ -470,7 +508,8 @@ fn region_files(dir: &Path, format: WorldFormat) -> io::Result<Vec<RegionPath>> 
         ) else {
             continue;
         };
-        if ext != format.extension() {
+        let old_name = format == WorldFormat::Soulshale && ext == crate::swr::OLD_EXTENSION;
+        if ext != format.extension() && !old_name {
             continue;
         }
         let (Ok(x), Ok(z)) = (x.parse::<i32>(), z.parse::<i32>()) else {
@@ -501,7 +540,7 @@ pub fn mark_own_format(level_dir: &Path) -> io::Result<()> {
 pub const HINT_FILE: &str = "README-SOULSHALE.txt";
 
 const HINT_TEXT: &str = "\
-This world is stored in Soulshale's own world format (region files ending in .vwr).
+This world is stored in Soulshale's own world format (region files ending in .swr).
 
 Vanilla, Paper, Spigot and other servers cannot read these files: copied there as it is, the
 world is generated anew. To open it in another server, first make a Vanilla (Anvil) copy:
@@ -666,54 +705,34 @@ pub fn convert_world(
         }
         _ => {}
     }
+    adopt_names(level_dir, &dimension_dirs)?;
     unknown_dimensions(&[level_dir.to_path_buf()], dimensions, from)?;
     let journal = read_journal(level_dir)?;
-    if journal.is_none() {
-        for info in dimensions {
-            crate::service::check_groups(&info.dir)?;
+    let mixed = to == WorldFormat::Soulshale
+        && match &journal {
+            Some(journal) => journal.mixed,
+            None => marker_path(level_dir).try_exists()?,
+        };
+    let resuming = journal.is_some();
+    let verified = journal.map(|j| j.verified).unwrap_or_default();
+    if resuming {
+        journal::clear_staged(server_dir, &dimension_dirs, to, &verified)?;
+    } else if !mixed {
+        for dir in &dimension_dirs {
+            crate::service::check_groups(dir)?;
         }
     }
-    let mut verified = journal.map(|j| j.verified).unwrap_or_default();
-    let mut jobs = Vec::new();
-    let mut resumed = 0usize;
-    let (mut kept, mut dropped) = (Vec::new(), false);
-    for (index, info) in dimensions.iter().enumerate() {
-        for (stream, folder) in STREAMS {
-            let dir = info.dir.join(folder);
-            for (source, region) in region_files(&dir, from)? {
-                let target = source.with_extension(to.extension());
-                let relative = target
-                    .strip_prefix(server_dir)
-                    .map_err(|_| journal::conflict(&target))?;
-                if let Some((before, after)) = verified.remove(relative) {
-                    // Removed by an interrupted roll back: converted again.
-                    if !target.try_exists()? {
-                        dropped = true;
-                    } else if journal::stamp(&source, region)? != before
-                        || journal::stamp(&target, region)? != after
-                    {
-                        return Err(journal::conflict(&target));
-                    } else {
-                        kept.push((relative.to_path_buf(), before, after));
-                        resumed = resumed.saturating_add(1);
-                        continue;
-                    }
-                }
-                if target.try_exists()? {
-                    return Err(journal::conflict(&target));
-                }
-                jobs.push(Job {
-                    dimension: index,
-                    stream,
-                    region,
-                    source,
-                    target,
-                });
-            }
+    let remaining::Work {
+        jobs,
+        kept,
+        dropped,
+    } = remaining::work(server_dir, &dimension_dirs, to, mixed, verified)?;
+    if mixed {
+        if jobs.is_empty() && !resuming {
+            return Ok(ConvertStats::default());
         }
-    }
-    if !verified.is_empty() {
-        return Err(journal::conflict(level_dir));
+        // The new records have this data version.
+        stamp_current(level_dir)?;
     }
     let started = soulshale_platform::time::now();
     log::info!(
@@ -722,10 +741,10 @@ pub fn convert_world(
         level_dir.display(),
         from.name(),
         to.name(),
-        if resumed > 0 {
-            format!(" ({resumed} were converted before)")
-        } else {
+        if kept.is_empty() {
             String::new()
+        } else {
+            format!(" ({} were converted before)", kept.len())
         }
     );
     let upgrades = match from {
@@ -735,7 +754,7 @@ pub fn convert_world(
     let journal_file = {
         let path = journal_path(level_dir);
         if dropped || !path.try_exists()? {
-            let mut text = format!("to={}\n", to.name());
+            let mut text = journal::header(to, mixed);
             for line in &kept {
                 text.push_str(&serde_json::to_string(line)?);
                 text.push('\n');
@@ -912,8 +931,10 @@ pub fn upgrade_world(
     if read_journal(level_dir)?.is_some() {
         return Err(journal::conflict(level_dir));
     }
-    for info in dimensions {
-        crate::service::check_groups(&info.dir)?;
+    let dimension_dirs: Vec<PathBuf> = dimensions.iter().map(|d| d.dir.clone()).collect();
+    adopt_names(level_dir, &dimension_dirs)?;
+    for dir in &dimension_dirs {
+        crate::service::check_groups(dir)?;
     }
     stamp_current(level_dir)?;
     let upgrades = Upgrades::load(level_dir)?;
@@ -924,7 +945,7 @@ pub fn upgrade_world(
                 dimension: index,
                 stream: Stream::Chunk,
                 region,
-                target: source.with_extension("vwr.tmp"),
+                target: source.with_extension("swr.tmp"),
                 source,
             });
         }
@@ -996,7 +1017,7 @@ fn copy_tree(from: &Path, to: &Path, format: WorldFormat, skip: &[PathBuf]) -> i
         let name = name.to_string_lossy();
         let path = entry.path();
         let region_file = match format {
-            WorldFormat::Soulshale => name.ends_with(".vwr"),
+            WorldFormat::Soulshale => name.ends_with(".swr") || name.ends_with(".vwr"),
             WorldFormat::Anvil => {
                 (name.starts_with("r.") && name.ends_with(".mca"))
                     || (name.starts_with("c.") && name.ends_with(".mcc"))
@@ -1008,6 +1029,7 @@ fn copy_tree(from: &Path, to: &Path, format: WorldFormat, skip: &[PathBuf]) -> i
             || name == crate::service::INVENTORY
             || name.ends_with(".tmp")
             || (name == "soulshale" && path.join("format").exists())
+            || names::is_guard(&path)
             || skip.contains(&path)
         {
             continue;
@@ -1143,7 +1165,7 @@ fn read_all(
         let mut remaining = &slots[..];
         while !remaining.is_empty() {
             let count = match file {
-                OpenFile::Own(vwr) => vwr.batch_len(remaining.iter().copied()),
+                OpenFile::Own(file) => file.batch_len(remaining.iter().copied()),
                 OpenFile::Anvil(_) => remaining.len(),
             };
             file.read_many(region, &remaining[..count], &[], &mut out);

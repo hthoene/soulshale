@@ -440,6 +440,10 @@ impl api::InventoriesWrite for Probe<'_> {
         self.refused()
     }
 
+    fn change_slot(&mut self, holder: Uuid, slot: &str, stack: ItemStack) -> Result<()> {
+        self.set_slot(holder, slot, stack)
+    }
+
     fn give(&mut self, _player: Uuid, stack: ItemStack) -> Result<()> {
         self.stack(stack);
         self.refused()

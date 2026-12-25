@@ -10,10 +10,11 @@
 use std::sync::{Mutex, PoisonError};
 
 use soulshale_plugin::abi::data::upgrade_kind;
+use soulshale_plugin::abi::structures::{mirror, rotation};
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{
-    BlockState, Concurrent, DataVersion, ErrorCode, Key, block_type, item_type, raw, server,
-    server_rule,
+    BlockState, Color, Concurrent, DataVersion, ErrorCode, Key, abi, block_state_count, block_type,
+    item_type, light_opacities, map_colors, raw, server, server_rule,
 };
 use soulshale_plugin_bridge::VanillaJar;
 
@@ -40,6 +41,12 @@ impl ConcurrentPlugin for Reader {
         raw::data::attribute(Key::of("minecraft:max_health")?.raw())?;
         block_type(log.kind()?)?;
         upgrade_old_data()?;
+        light_and_colours()?;
+        let stairs = BlockState::parse("oak_stairs[facing=north]")?;
+        assert_eq!(
+            stairs.transformed(rotation::CLOCKWISE_90, mirror::NONE)?,
+            BlockState::parse("oak_stairs[facing=east]")?
+        );
         let read = (
             server::version()?,
             server::resources()?,
@@ -113,6 +120,64 @@ fn upgrade_old_data() -> Result<()> {
     Ok(())
 }
 
+/// The light each state takes and its map colour, for one state and for all of them.
+fn light_and_colours() -> Result<()> {
+    let (opacities, colors) = (light_opacities()?, map_colors()?);
+    let total = block_state_count()?;
+    assert_eq!(total, soulshale_data::block::STATE_COUNT);
+    assert_eq!((opacities.len(), colors.len()), (total, total));
+    for (text, opacity, rgb) in [
+        ("air", 0, None),
+        ("glass", 0, None),
+        ("stone", 15, Some(0x70_7070)),
+        ("water", 1, Some(0x40_40FF)),
+        ("oak_leaves", 1, Some(0x00_7C00)),
+        ("stone_slab[type=bottom]", 0, Some(0x70_7070)),
+        ("stone_slab[type=double]", 15, Some(0x70_7070)),
+    ] {
+        let state = BlockState::parse(text)?;
+        let color = rgb.map(Color::rgb);
+        assert_eq!(state.light_opacity()?, opacity, "{text}");
+        assert_eq!(state.map_color()?, color, "{text}");
+        assert_eq!(opacities[state.0 as usize], opacity, "{text}");
+        assert_eq!(colors[state.0 as usize], color, "{text}");
+    }
+
+    let end = u32::try_from(total).expect("a small number");
+    for unknown in [BlockState(end), BlockState::NONE] {
+        let error = unknown.light_opacity().expect_err("no such state");
+        assert_eq!(error.code(), ErrorCode::InvalidArgument);
+    }
+    // One array inside the states, the other past the last one or longer than any array, and a
+    // record cut short: refused, and nothing is written.
+    let ask = |size, first, opacity: &mut [u8], (ptr, len): (*mut u32, usize)| {
+        let mut facts = abi::data::BlockStateFacts {
+            size,
+            first,
+            total: 77,
+            light_opacity: abi::ItemsMut {
+                ptr: opacity.as_mut_ptr(),
+                len: opacity.len(),
+            },
+            map_rgb: abi::ItemsMut { ptr, len },
+        };
+        // SAFETY: the arrays outlive the call; a length that is not theirs is refused unread.
+        let result = unsafe { raw::data::block_state_facts(&mut facts) };
+        (result.map_err(|error| error.code()), facts.total)
+    };
+    let size = abi::size_of::<abi::data::BlockStateFacts>();
+    for (size, first, len) in [(size, end - 1, 2), (size, 1, usize::MAX), (size - 1, 0, 2)] {
+        let (mut opacity, mut rgb) = ([77], [77; 2]);
+        let answer = ask(size, first, &mut opacity, (rgb.as_mut_ptr(), len));
+        assert_eq!(answer, (Err(ErrorCode::InvalidArgument), 77));
+        assert_eq!((opacity, rgb), ([77], [77; 2]));
+    }
+    // A null array is an empty one, also where no state is left.
+    let null = (std::ptr::null_mut(), 5);
+    assert_eq!(ask(size, end, &mut [], null), (Ok(()), end));
+    Ok(())
+}
+
 extern "C" fn entry() -> *const soulshale_plugin::abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsConcurrent<Reader>>()
 }
@@ -147,4 +212,41 @@ fn plugins_and_events_read_constants() {
     let pos = [1, 64, 2];
     assert!(host.block_change(None, Some(&facts), 0, 7, pos, "minecraft:stone"));
     assert_eq!(*PLACED.lock().expect("heard"), ["minecraft:stone"]);
+}
+
+/// Every function `Constants` implements is listed as answered in every phase, and no other: a call
+/// of one that is missing there reaches an empty default and answers `UNSUPPORTED`.
+#[test]
+fn every_constant_answer_is_reachable() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut implemented = Vec::new();
+    for file in std::fs::read_dir(src).expect("the sources") {
+        let path = file.expect("an entry").path();
+        if path.extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("a source file");
+        let mut table = None;
+        for line in text.lines() {
+            if let Some(start) = line.strip_prefix("impl ") {
+                table = start
+                    .strip_suffix("Global for Constants {")
+                    .map(str::to_owned);
+            } else if line == "}" {
+                table = None;
+            } else if let Some(table) = &table
+                && let Some(function) = line.strip_prefix("    fn ")
+            {
+                let name = function.split(['(', '<']).next().expect("a name");
+                implemented.push(format!("{table}::{name}"));
+            }
+        }
+    }
+    let mut listed: Vec<String> = soulshale_plugin_host::api::AT_LOAD
+        .iter()
+        .flat_map(|(table, functions)| functions.iter().map(move |f| format!("{table}::{f}")))
+        .collect();
+    implemented.sort();
+    listed.sort();
+    assert_eq!(implemented, listed);
 }

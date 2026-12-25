@@ -138,13 +138,13 @@ crate::props::prop_methods! {
     /// The hand (`hand`) whose item a living entity uses now, -1 while it uses none
     /// (read only).
     get item_use_hand: i64 = prop::ITEM_USE_HAND;
-    /// Ticks the item use still takes (0 while none goes on). Set (players): the use
+    /// Ticks the item use still takes (0 while none goes on). Set: the use
     /// going on ends that many ticks from now.
     get item_use_remaining: i64 = prop::ITEM_USE_REMAINING;
     /// Sets [`item_use_remaining`](Self::item_use_remaining).
     set set_item_use_remaining: i64 = prop::ITEM_USE_REMAINING;
     /// Setting it to a hand (`hand`) starts using the item in that hand as
-    /// `LivingEntity.startUsingItem` does (players; reads 0).
+    /// `LivingEntity.startUsingItem` does (reads 0).
     set set_item_use_start: i64 = prop::ITEM_USE_START;
     /// Setting it ends the item use as one of `item_use_end` says; mobs take only
     /// `STOP` (reads 0).
@@ -349,8 +349,8 @@ crate::props::prop_methods! {
     /// `value_tag::VEC3`; `value_tag::NONE` when it is not known. Recorded with
     /// `prop::SPAWN_REASON`, saved as Paper's `Paper.Origin`; read only.
     get origin: Option<Vec3> = prop::ORIGIN;
-    /// Since 1.8. The world of `prop::ORIGIN`, a `value_tag::UUID` (Java's
-    /// `UUID.nameUUIDFromBytes` of its dimension key); nil without an origin. Read only.
+    /// Since 1.8. The world of `prop::ORIGIN`, a `value_tag::UUID`: the world's `uid`
+    /// (`WorldInfo.uid`); nil without an origin. Read only.
     get origin_world: Option<Uuid> = prop::ORIGIN_WORLD;
     /// Since 1.8. Whether the entity moves through blocks without collisions
     /// (`Entity.noPhysics`). Mobs keep a plugin's value (not saved, as on Paper); Vanilla
@@ -900,4 +900,8 @@ crate::props::prop_methods! {
     get bullet_target: Option<Uuid> = prop::BULLET_TARGET;
     /// Sets [`bullet_target`](Self::bullet_target).
     set set_bullet_target: Option<Uuid> = prop::BULLET_TARGET;
+    /// Since 1.33. Who lit a primed TNT or a sulfur cube with TNT, or who shot or threw a
+    /// projectile (`owner`), a `value_tag::UUID`; nil: nobody, or not known. The one it
+    /// names can be gone. Read only.
+    get owner: Option<Uuid> = prop::OWNER;
 }

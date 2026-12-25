@@ -82,7 +82,9 @@ impl Plugin {
         let Some(count) = self.count_panic(kind) else {
             return;
         };
-        let cancelled = if cancels(kind) {
+        let cancelled = if kind == event::PORTAL_CREATE {
+            "; a nether portal is cancelled, the exit portal of the End is not"
+        } else if cancels(kind) {
             "; what the event was about is cancelled if it can be"
         } else {
             ""

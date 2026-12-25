@@ -40,6 +40,9 @@ pub(super) trait Grow: BlockLevel + Sized {
     /// Whether plugins let the block at `pos` become `new` (`BLOCK_GROW`).
     fn may_grow(&mut self, pos: BlockPos, new: BlockState) -> bool;
 
+    /// [`Self::may_grow`] of the fruit `new` beside its `stem`.
+    fn may_fruit(&mut self, stem: BlockPos, pos: BlockPos, new: BlockState) -> bool;
+
     /// [`Self::set_block`] of a block that grows unless a plugin cancels it.
     fn grow(&mut self, pos: BlockPos, new: BlockState, flags: u32) -> bool {
         self.may_grow(pos, new) && self.set_block(pos, new, flags)
@@ -100,6 +103,10 @@ impl Grow for Level {
 
     fn may_grow(&mut self, pos: BlockPos, new: BlockState) -> bool {
         he::allows(self, EventKind::BlockGrow, pos, new)
+    }
+
+    fn may_fruit(&mut self, stem: BlockPos, pos: BlockPos, new: BlockState) -> bool {
+        he::may_fruit(self, stem, pos, new)
     }
 
     fn may_spread(&mut self, source: BlockPos, pos: BlockPos, new: BlockState) -> bool {
@@ -283,6 +290,10 @@ impl Grow for Plan<'_> {
 
     fn may_grow(&mut self, pos: BlockPos, new: BlockState) -> bool {
         self.may_change(EventKind::BlockGrow, pos, pos, new)
+    }
+
+    fn may_fruit(&mut self, stem: BlockPos, pos: BlockPos, new: BlockState) -> bool {
+        self.may_change(EventKind::BlockGrow, stem, pos, new)
     }
 
     fn may_spread(&mut self, source: BlockPos, pos: BlockPos, new: BlockState) -> bool {

@@ -51,6 +51,18 @@ codes! {
         STOP = 16,
     }
 
+    /// What sets a player's respawn point (`SpawnChange::cause`).
+    pub mod spawn_change_cause {
+        /// None of the others.
+        OTHER = 0,
+        /// The player uses a bed.
+        BED = 1,
+        /// The player uses a respawn anchor.
+        RESPAWN_ANCHOR = 2,
+        /// `/spawnpoint`.
+        COMMAND = 3,
+    }
+
     /// Which Vanilla goals `clear_goals` removes.
     pub mod goal_clear {
         /// The goal selector's goals.
@@ -550,6 +562,13 @@ codes! {
         /// (changeable, not negative): one fell out, or an arrow hit it. Cancellable: the
         /// count stays (a falling-out starts its countdown again).
         ARROW_BODY_COUNT = 58,
+        /// Since 1.79. The player `entity` is about to jab with `item` in its main hand, a
+        /// spear or another `piercing_weapon`. Comes once, before the targets are looked for;
+        /// each target then has its own `PLAYER_ATTACK_ENTITY`. Cancellable: no hit, no Lunge,
+        /// no sound or swing for others, no durability or exhaustion, and the server's attack
+        /// strength stays (the player's client shows its own swing, sound and cooldown).
+        /// Not for a spear's charge.
+        PIERCING_ATTACK = 59,
     }
 
     /// Since 1.10. Why a hanging entity breaks (`gameplay_action::HANGING_BREAK`),
@@ -784,6 +803,9 @@ codes! {
         /// Since 1.48. `INVENTORY_CLOSE`: the menu cannot stay open: its block, entity or world is
         /// gone or out of reach, or the player is dead.
         UNUSABLE = 32,
+        /// `INVENTORY_CLICK`, `INVENTORY_CLOSE`: the menu closes and others open at once when a
+        /// handler asks for it.
+        CHANGES = 64,
     }
 
     /// Portals (`PortalEvent::portal`).
@@ -1014,6 +1036,8 @@ codes! {
         BLOCK_BREAK = 5,
         /// A dispenser placed it primed.
         DISPENSER = 6,
+        /// Since 1.75. A plugin (the action `SULFUR_CUBE_IGNITE`).
+        PLUGIN = 7,
     }
 
     /// Since 1.4. What `EntityToggleEvent::toggle` toggles.

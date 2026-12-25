@@ -26,7 +26,7 @@ use crate::state::survival::combat::AttackerName;
 use crate::state::vehicle::BoatData;
 use crate::state::{Entities, Level, MobData, PlayerData};
 use soulshale_base::random::{LegacyRandom, RandomSource};
-use soulshale_base::{Aabb, BlockPos, Vec3};
+use soulshale_base::{Aabb, BlockPos, ChunkPos, Vec3};
 use soulshale_data::block::BlockState;
 use soulshale_data::entity::EntityTypeId;
 use soulshale_data::fluid::FluidState;
@@ -127,6 +127,7 @@ pub(crate) trait MobAnimal {
 pub(crate) trait MobBoss {
     fn apply_darkness_around(
         data: Option<&GameData>,
+        level: Option<&Level>,
         ents: &mut Entities,
         env: Option<&Env<'_>>,
         position: Vec3,
@@ -284,7 +285,7 @@ pub(crate) trait MobMissile {
     ) -> Option<EntityId>;
     fn missile_save(core: &EntityRef<'_>, d: &MissileData, owner: Option<u128>) -> Compound;
     fn shoot_event(out: &mut Vec<Effect>, pos: Vec3, owner: Option<EntityId>);
-    fn missile_spawn(
+    fn make_missile(
         ents: &mut Entities,
         network_ids: &NetworkIds,
         uuid: u128,
@@ -398,7 +399,7 @@ pub(crate) trait MobShear {
 }
 
 pub(crate) trait MobUndead {
-    fn dispense_ignite(level: &mut Level, pos: BlockPos) -> bool;
+    fn dispense_ignite(level: &mut Level, pos: BlockPos, dispenser: BlockPos) -> bool;
     fn dispense_swallow(level: &mut Level, pos: BlockPos, stack: &mut ItemStack) -> bool;
     fn set_size(m: &mut MobData, size: i32, update_health: bool);
     fn size(m: &MobData) -> i32;
@@ -421,7 +422,7 @@ pub(crate) trait MobWildlife {
 }
 
 pub(crate) trait Spawn {
-    fn spawn_mob(
+    fn make_mob(
         entities: &mut Entities,
         network_ids: &NetworkIds,
         uuid: u128,
@@ -489,4 +490,5 @@ pub(crate) trait Spawn {
     ) -> bool;
     fn in_block_tag(data: Option<&GameData>, state: BlockState, tag: BlockTag) -> bool;
     fn is_valid_spawn(level: &Level, state: BlockState, type_id: EntityTypeId) -> bool;
+    fn spawn_generation_animals_of(level: &mut Level, chunk: ChunkPos);
 }

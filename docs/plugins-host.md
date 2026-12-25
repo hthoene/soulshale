@@ -224,7 +224,10 @@ server gives through `ServerHost::spawn_background`.
 - **Which commands you have.** With the crate, set `Settings::server_commands` to the names of your
   own top-level commands. They decide which names the plugins' commands get.
 - **Dispatch contract (the Open Bukkit Layer relies on it):**
-  - one event record per dispatch, passed unchanged to every handler;
+  - one event record per dispatch, at the same address for every handler;
+  - what a handler sets through an out record (`drops_out`, `message_out`, ..) is in the input
+    (`drops`, `message`, ..) before the next handler runs, also when it is empty. What the input
+    pointed to before stays valid until the dispatch ends;
   - handlers called in ascending priority, each exactly once;
   - `MONITOR` last;
   - `cancelled` and the writable fields carried from one handler to the next.

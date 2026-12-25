@@ -4,7 +4,7 @@
 //! - [`IoPool`] is the disk IO thread group of the server (`storage.io-threads`, default 2). Its
 //!   threads only make system calls; codec work runs on the compute pool.
 //! - [`RegionStore`] is the built-in `chunk-storage` slot for region files of either world
-//!   format ([`WorldFormat`]): Anvil (`.mca`) or the own format (`.vwr`, [`crate::vwr`]). It
+//!   format ([`WorldFormat`]): Anvil (`.mca`) or the own format (`.swr`, [`crate::swr`]). It
 //!   is owner-agnostic: any thread may submit, results go to the requester's inbox by token.
 //!
 //! Open files live in a table sharded by region file. Each file has one owner at a time: the IO
@@ -42,7 +42,7 @@ use soulshale_chunk::store::{
 use crate::format::WorldFormat;
 use crate::health::{Backoff, StorageHealth};
 use crate::region::{self, RegionFile};
-use crate::vwr::VwrFile;
+use crate::swr::SwrFile;
 use read_cache::ReadCache;
 
 mod blocked;
@@ -355,7 +355,7 @@ fn worker_loop(pool: &PoolInner) {
 /// An open region file of either format.
 pub(crate) enum OpenFile {
     Anvil(Box<RegionFile>),
-    Own(VwrFile),
+    Own(SwrFile),
 }
 
 impl OpenFile {
@@ -368,7 +368,7 @@ impl OpenFile {
             WorldFormat::Anvil => {
                 RegionFile::open(path, create)?.map(|f| OpenFile::Anvil(Box::new(f)))
             }
-            WorldFormat::Soulshale => VwrFile::open(path, create)?.map(OpenFile::Own),
+            WorldFormat::Soulshale => SwrFile::open(path, create)?.map(OpenFile::Own),
         })
     }
 
@@ -1041,20 +1041,26 @@ impl StoreInner {
             if create && let Some(dir) = path.parent() {
                 soulshale_platform::fs::create_dir_all(dir)?;
             }
-            retry(|| OpenFile::open(format, path, create))
-                .inspect_err(|e| {
-                    if blocked::permanent(e) {
-                        self.blocked.region((fk.1, fk.2), e);
-                    }
-                })
-                .map(|mut file| {
-                    if self.settings.sync
-                        && let Some(OpenFile::Anvil(region)) = &mut file
-                    {
-                        region.order_writes();
-                    }
-                    file
-                })
+            retry(|| {
+                let file = OpenFile::open(format, path, create)?;
+                if !create && let Some(file) = &file {
+                    self.check_header(fk, file)?;
+                }
+                Ok(file)
+            })
+            .inspect_err(|e| {
+                if blocked::permanent(e) {
+                    self.blocked.region((fk.1, fk.2), e);
+                }
+            })
+            .map(|mut file| {
+                if self.settings.sync
+                    && let Some(OpenFile::Anvil(region)) = &mut file
+                {
+                    region.order_writes();
+                }
+                file
+            })
         }
     }
 
@@ -1332,6 +1338,15 @@ impl ChunkStore for RegionStore {
         self.inner.cancel(token);
     }
 
+    fn confirm_missing(&self, pos: ChunkPos) -> io::Result<()> {
+        // Asked before the files: what leaves the journal is in them.
+        let staged = self.staging.as_ref();
+        if staged.is_some_and(|stage| stage.deleted(Stream::Chunk, pos)) {
+            return self.inner.check(pos);
+        }
+        self.inner.confirm_missing(pos)
+    }
+
     fn commit(&self, round: u64, to: CompletionTarget) {
         if let Some(stage) = &self.staging {
             return stage.commit(round, to);
@@ -1355,6 +1370,11 @@ impl ChunkStore for RegionStore {
             .saturating_add(self.inner.backlog.load(Ordering::Relaxed))
     }
 
+    fn on_disk(&self, pos: ChunkPos) -> bool {
+        // In the order a record moves on, so it is seen at one of them.
+        self.staging.as_ref().is_none_or(|s| !s.holds(pos)) && self.inner.on_disk(pos)
+    }
+
     fn release_memory(&self) {
         self.inner
             .pool
@@ -1367,7 +1387,7 @@ impl ChunkStore for RegionStore {
 }
 
 pub use mixed::RegionStoreProvider;
-pub(crate) use mixed::{INVENTORY, check_groups};
+pub(crate) use mixed::{Group, INVENTORY, check_groups, forget_regions, groups};
 
 #[cfg(test)]
 mod tests;

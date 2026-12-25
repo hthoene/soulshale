@@ -370,6 +370,11 @@ decl! {
             /// `remaining` (a character boundary, at most its length) from which its suggestions
             /// replace the typed text; 0 = the argument's start. Other values are ignored.
             pub start: *mut u32,
+            /// Since 1.13. The provider may set it to non-zero when it has chosen its suggestions
+            /// itself: the client gets all of them. Else the server leaves out those the typed
+            /// text does not match: it must be at the beginning of the suggestion or of its path
+            /// (`stone` of `minecraft:stone`), or follow a `.`, `_` or `/` there.
+            pub show_all: *mut u32,
         }
     }
 }
@@ -378,7 +383,7 @@ output_by_pointer!(CommandResult);
 
 interface! {
     /// Command trees, running commands and permissions.
-    pub interface Commands = "soulshale.commands" (1, 12), export soulshale_commands {
+    pub interface Commands = "soulshale.commands" (1, 13), export soulshale_commands {
         /// Adds a command tree, also after `load`: the server adds the trees registered during
         /// a tick at its next tick and sends every player its command tree again. A top-level
         /// name of a server command replaces it, also `stop` and `op` (the server's stays as
@@ -407,10 +412,17 @@ interface! {
         /// `ServerCommandEvent` fires. Commands plugins added during this tick exist already;
         /// a command of the calling plugin the line runs (`execute as @a run <its command>`)
         /// reaches it nested, with its own context. A command run from inside a running
-        /// command nests at most 16 deep, then [`status::ERROR`]. [`status::WRONG_OWNER`] when the context
-        /// does not own `world` (e.g. the read-only view of an event while the world ticks:
-        /// queue the line for the world's owner with the same sender, never as the console);
-        /// [`status::NOT_FOUND`] for a player or entity sender that is not in `world`.
+        /// command nests at most 16 deep, then [`status::ERROR`]. Inside an event of `world` whose
+        /// action can let go of its player and of the world (clicks, interactions, block breaks and
+        /// places, damage, drops, joins) it runs at once like everywhere: its effect is there when
+        /// the call returns, the acting player's slots, carried stack and position included. A menu
+        /// of that player the line's own handlers open or close follows after the event. Inside the
+        /// other events (a step in the middle of the world's tick, read-only views) the line waits
+        /// for the world's next apply point in the same tick: the result tells only whether the
+        /// command is known and parses (`successes` and `result` are 0), and a line that does not
+        /// parse tells the sender at once and never runs. [`status::WRONG_OWNER`] when the context
+        /// does not reach `world`; [`status::NOT_FOUND`] for a player or entity sender that is not
+        /// in `world`.
         fn run(ctx: Ctx, world: WorldHandle, sender: In<Sender>, line: Str) -> CommandResult [write(world)];
         /// (1.2) The top-level commands of the server's command tree (Vanilla's, the
         /// server's and the plugins' added so far) in registration order, with the permission

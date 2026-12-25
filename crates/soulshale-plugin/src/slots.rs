@@ -258,6 +258,15 @@ pub trait ChunkGenerator: Send + Sync + 'static {
         let _ = population;
         self.step(abi::slots::gen_step::POPULATE, chunks)
     }
+    /// Whether the populate step has something to do for the chunk at (`chunk_x`, `chunk_z`).
+    /// Asked before the server copies the chunk's 3×3 area for [`Self::populate`], so a
+    /// generator that decorates only some chunks pays only for those. Must be a pure function
+    /// of the chunk. Called from many world generation threads at once; an error stops the
+    /// world's generation. Needs [`Generator::populates`].
+    fn populates(&self, chunk_x: i32, chunk_z: i32) -> Result<bool> {
+        let _ = (chunk_x, chunk_z);
+        Ok(true)
+    }
     /// The named density functions of the built-in generator that density function types
     /// ([`density_function`]) replace in its built-in parts, as (target, type) pairs: the
     /// target a noise router field (`final_density`, `depth`, ...) or a
@@ -362,6 +371,7 @@ pub struct Generator<'a> {
     feature_rules: bool,
     spawn: bool,
     carver_rules: bool,
+    populates: bool,
 }
 
 impl<'a> Generator<'a> {
@@ -377,6 +387,7 @@ impl<'a> Generator<'a> {
             feature_rules: false,
             spawn: false,
             carver_rules: false,
+            populates: false,
         }
     }
 
@@ -428,6 +439,13 @@ impl<'a> Generator<'a> {
     /// The built-in carvers step starts carvers by [`ChunkGenerator::carver_rules`].
     pub fn carver_rules(mut self) -> Self {
         self.carver_rules = true;
+        self
+    }
+
+    /// The populate step runs only for the chunks [`ChunkGenerator::populates`] names. Servers
+    /// up to 0.1.0-beta.39 run it for all.
+    pub fn populates(mut self) -> Self {
+        self.populates = true;
         self
     }
 
@@ -497,6 +515,9 @@ impl<'a> Generator<'a> {
             carvers: self
                 .carver_rules
                 .then_some(carver_rules as abi::slots::GeneratorCarversFn),
+            populates: self
+                .populates
+                .then_some(populates as abi::slots::GeneratorPopulatesFn),
         }
     }
 }
@@ -701,6 +722,28 @@ unsafe extern "C" fn feature_factors(
         let (i, out) = unsafe { (&*instance.cast::<Instance>(), out.as_mut_slice()) };
         match i.generator.feature_factors(chunk_x, chunk_z, out) {
             Ok(()) => status::OK,
+            Err(e) => e.status(),
+        }
+    })
+}
+
+unsafe extern "C" fn populates(
+    instance: *mut c_void,
+    chunk_x: i32,
+    chunk_z: i32,
+    out: *mut u32,
+) -> Status {
+    guard(|| {
+        // SAFETY: `instance` is a boxed instance; `out` is valid for the call.
+        let (i, out) = unsafe { (&*instance.cast::<Instance>(), out.as_mut()) };
+        let Some(out) = out else {
+            return status::INVALID_ARGUMENT;
+        };
+        match i.generator.populates(chunk_x, chunk_z) {
+            Ok(populates) => {
+                *out = u32::from(populates);
+                status::OK
+            }
             Err(e) => e.status(),
         }
     })
@@ -1152,6 +1195,7 @@ pub fn permission_provider_at(
 
 /// The records of a player in a player data store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PlayerRecord {
     /// Its data: named NBT (uncompressed) in Vanilla's player file layout.
     Data,
@@ -1313,164 +1357,4 @@ pub fn player_data(store: impl PlayerDataStore) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, reason = "a test: a failed step fails it")]
-
-    use abi::slots::{GeneratorPopulateDataFn, gen_step};
-    use abi::{Bytes, Items, ItemsMut, Str};
-
-    use super::*;
-
-    /// Biome 1 below Y 0, 0 above; populates one block, a cow and a chest.
-    struct Lands;
-
-    impl ChunkGenerator for Lands {
-        fn steps(&self) -> GenStepMask {
-            GenStepMask {
-                size: soulshale_abi::size_of::<GenStepMask>(),
-                built_in: gen_step::STRUCTURES,
-                plugin: gen_step::BIOMES,
-            }
-        }
-
-        fn step(&self, _step: u32, _chunks: &mut [GenChunkView<'_>]) -> Result<()> {
-            Ok(())
-        }
-
-        fn biomes_at(&self, cells: &[BlockPos], out: &mut [u32]) -> Result<()> {
-            for (cell, biome) in cells.iter().zip(out) {
-                *biome = u32::from(cell.y < 0);
-            }
-            Ok(())
-        }
-
-        fn populate(
-            &self,
-            chunks: &mut [GenChunkView<'_>],
-            population: &mut Population<'_>,
-        ) -> Result<()> {
-            let kinds: Vec<&str> = population.existing().map(|b| b.kind()).collect();
-            assert_eq!(kinds, ["minecraft:furnace"]);
-            let (blocks, biomes) = chunks[0].parts();
-            blocks[0] = biomes[0] + 7;
-            population.entity("{id:\"minecraft:cow\"}")?;
-            population.block_entity(chunks[0].x(), chunks[0].z(), "{id:\"minecraft:chest\"}")
-        }
-
-        fn spawn(&self) -> Option<BlockPos> {
-            Some(BlockPos {
-                x: 900,
-                y: 70,
-                z: -40,
-            })
-        }
-    }
-
-    /// The optional calls are offered only when chosen, and reach the trait's methods.
-    #[test]
-    fn options_offer_the_biome_lookup_and_population() {
-        let plain = Generator::named("lands").spec(std::ptr::null_mut());
-        assert!(plain.biomes.is_none() && plain.populate.is_none());
-        assert!(plain.populate_with_data.is_none() && plain.spawn.is_none() && plain.flags == 0);
-        let entities = Generator::named("lands")
-            .population()
-            .spec(std::ptr::null_mut());
-        assert!(entities.populate.is_some() && entities.populate_with_data.is_none());
-
-        let factory = Box::into_raw(Box::new(Factory {
-            create: Box::new(|world| {
-                assert_eq!((world.name(), world.generator_id()), ("world", "calm"));
-                Ok(Box::new(Lands) as Box<dyn ChunkGenerator>)
-            }),
-            block_entities: true,
-        }));
-        let spec = Generator::named("lands")
-            .replace()
-            .biomes_at()
-            .block_entities()
-            .existing_block_entities()
-            .spawn()
-            .spec(factory.cast());
-        assert_eq!(
-            spec.flags,
-            generator_flag::REPLACE | generator_flag::BLOCK_ENTITIES
-        );
-        assert!(spec.populate.is_none());
-        let world = GenWorld {
-            size: soulshale_abi::size_of::<GenWorld>(),
-            dimension: Str::new("minecraft:overworld"),
-            min_y: -64,
-            height: 384,
-            seed: 1,
-            name: Str::new("world"),
-            generator_id: Str::new("calm"),
-            biomes: Items::EMPTY,
-            uid: Uuid::NIL,
-        };
-        let mut instance = std::ptr::null_mut();
-        // SAFETY: the records live for the calls; `instance` is destroyed at the end.
-        unsafe {
-            assert_eq!(
-                (spec.create)(spec.user, &raw const world, &raw mut instance),
-                status::OK
-            );
-            let cells = [
-                BlockPos { x: 0, y: -8, z: 0 },
-                BlockPos { x: 4, y: 8, z: 0 },
-            ];
-            let mut out = [9_u32; 2];
-            let out_view = ItemsMut {
-                ptr: out.as_mut_ptr(),
-                len: out.len(),
-            };
-            let s = spec.biomes.unwrap()(instance, Items::new(&cells), out_view);
-            assert_eq!((s, out), (status::OK, [1, 0]));
-
-            let mut origin = BlockPos { x: 0, y: 0, z: 0 };
-            let s = spec.spawn.unwrap()(instance, &raw mut origin);
-            assert_eq!((s, origin.x, origin.z), (status::OK, 900, -40));
-
-            let (mut blocks, mut biomes) = (vec![0_u32; 16 * 16], vec![2_u32; 16]);
-            let chunk = GenChunk {
-                size: soulshale_abi::size_of::<GenChunk>(),
-                x: 3,
-                z: -2,
-                radius: 0,
-                min_y: 0,
-                height: 1,
-                blocks: ItemsMut {
-                    ptr: blocks.as_mut_ptr(),
-                    len: blocks.len(),
-                },
-                biomes: ItemsMut {
-                    ptr: biomes.as_mut_ptr(),
-                    len: biomes.len(),
-                },
-                structures: Items::EMPTY,
-            };
-            let furnace = GenBlockEntity {
-                size: soulshale_abi::size_of::<GenBlockEntity>(),
-                area: 0,
-                pos: BlockPos {
-                    x: 48,
-                    y: 0,
-                    z: -32,
-                },
-                kind: Str::new("minecraft:furnace"),
-                nbt: Bytes::new(&[]),
-            };
-            let populate: GeneratorPopulateDataFn = spec.populate_with_data.unwrap();
-            let chunks = Items::new(std::slice::from_ref(&chunk));
-            let added =
-                raw::read_bytes(|sink| populate(instance, chunks, Items::new(&[furnace]), sink))
-                    .unwrap();
-            assert_eq!(blocks[0], 9);
-            assert_eq!(
-                String::from_utf8(added).unwrap(),
-                "{id:\"minecraft:cow\"}{cx:3,cz:-2,block_entity:{id:\"minecraft:chest\"}}"
-            );
-            (spec.destroy)(instance);
-            drop(Box::from_raw(factory));
-        }
-    }
-}
+mod tests;

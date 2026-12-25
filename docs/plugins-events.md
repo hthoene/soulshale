@@ -25,6 +25,9 @@ load.on::<event::BlockBreak>()
 - **Changing**: fields a handler may change have setters (`e.set_amount(..)` of a damage,
   `e.set_to(..)` of a move, `e.set_message(..)` of a join message, `e.set_drops(..)`). Item
   stacks of an event are lent for the call (`ItemRef`); copy one with `to_owned()` to keep it.
+- **Several handlers**: a handler reads what the ones before it set, also when they took everything
+  (an empty list, no message), whether they are native, WebAssembly or Bukkit plugins. So read,
+  change and set again: `e.drops()` holds only what still drops.
 - **Context**: the handler runs on the owner of the event's subject; `ctx` owns it.
 - **Nested events**: by default a handler does not run for an event the plugin's own call
   caused on the same thread; `nested()` lets it.
@@ -49,13 +52,17 @@ deaths, respawns, game modes, advancements, plugin messages, ...), entities (dam
 spawn, drops, targets, explosions, taming, breeding, portals, ...), projectiles, vehicles,
 blocks (break, place, drops, growth, fluids, fire, pistons, signs, dispensers, ...),
 inventories (open, click, drag, close, crafting, anvils, furnaces, hoppers, enchanting,
-brewing), worlds (chunks, saves, weather, time, portals, loading and unloading,
-pregeneration) and the server's operator tools (restarts, backups;
+brewing), worlds (chunks, saves, weather, time, portals, loading and unloading, since events 1.80
+also why that failed with `event::WorldLoadFailed` and `event::WorldUnloadFailed`,
+pregeneration) and the server's operator tools (restarts, backups, since events 1.74 the whitelist
+turned on or off with `event::WhitelistToggle`, since 1.78 who is put on it or taken off with the
+cancellable `event::WhitelistChange`;
 they can also be used through `soulshale.server` 1.2) and the [voice chat plugin](voice.md)
 (`event::VoiceConnected`, `event::VoiceDisconnected`, `event::VoiceSpeak`, events 1.13; the plugin
 fires them with `events.fire_voice`, 1.33). Events 1.30
 add the server list ping (`event::ServerListPing`: MOTD, player counts and sample, icon,
-version; or no answer at all), whole-line suggestions (`event::TabComplete`), the tick's start
+version; or no answer at all; while its plugin is reloaded or crashed, and once the server stops,
+the answer names no players), whole-line suggestions (`event::TabComplete`), the tick's start
 and end (`event::TickStart`, `event::TickEnd`, with the tick's time), other plugins being
 enabled or disabled, reloaded data packs (`event::ResourcesReloaded`), the entities of a chunk
 loaded or about to unload (`event::EntitiesLoad`, `event::EntitiesUnload`), book edits,
@@ -64,8 +71,43 @@ harvests of berry bushes and cave vines, item frame changes, cookie answers
 with an empty node when the permission plugin says that any node of the player may have changed,
 since 1.72 also when the player's operator level changed, see
 [Permissions](plugins-commands.md#permissions)). Without a handler none of them costs more
-than a bit test. The crate
+than a bit test.
+
+`event::ResourcesReloaded` comes after `/reload` and `/datapack`, once the new data packs are in use.
+`registry_tags`, `tag_entries` and `in_tag` answer from the new tags then, and recipes, loot tables,
+advancements and functions are the new ones too. The registries (blocks, biomes, enchantments, ...)
+stay as they were at the start, as in Vanilla: `registry_entries` and `registry_entry` change only
+with a restart.
+
+The crate
 documentation of `soulshale_plugin::event` lists every kind with its record.
+
+## Pushes, and who lit an explosion
+
+`event::action::Knockback` comes for hits, explosions and the smash of a mace; `cause` tells them
+apart. It carries the push that will be added to the entity's speed: change it, or cancel the event
+and the entity stays where it is. The damage has its own event.
+
+For an explosion (since events 1.75), `other` is what exploded and `holder` is who caused it. To find
+out who lit something that has not exploded yet, read the entity property `OWNER`
+(`soulshale.entities` 1.33): of primed TNT, of a projectile, or of a sulfur cube with lit TNT inside.
+It is nil when nobody did, or when a world with lit TNT in a sulfur cube was loaded again.
+
+## Spears
+
+A spear can hit several entities at once. Since events 1.79 a plugin can refuse it at two places:
+
+| Event | When | Cancelled |
+| --- | --- | --- |
+| `event::action::PiercingAttack` | once, before a player jabs | the jab does nothing: no hit, no Lunge, no durability or hunger lost |
+| `event::PlayerAttackEntity` | for each entity a jab or a charge reaches | this entity is spared, the others are not |
+
+- Lunge moves the player also when every target is spared, as in Vanilla. To stop it, cancel
+  `PiercingAttack`.
+- After a cancelled jab the player still sees its own swing and cooldown, because the client shows them
+  without asking. Nobody else sees or hears anything, and the server keeps the attack strength.
+- `e.will_attack()` of `PlayerAttackEntity` is false for paintings, item frames, cushions and
+  interactions: they react to the attack themselves. Cancel the event and nothing happens to them either.
 
 ## Clicks: the block or the item
 
@@ -98,6 +140,41 @@ load.on::<event::PlayerInteract>().handle(|this, _ctx, e| {
   a plugin that wants the player to eat there starts the use itself (the entity property `ITEM_USE_START`).
 - For a left click (`LEFT_CLICK_BLOCK`), a refused item hits the block but does not dig it; a refused
   block is the same as a cancelled click.
+
+## Riders
+
+A riding player does not move by itself, so `PlayerMove` and `PlayersMoved` do not come for it. Two
+events do (events 1.78):
+
+| Event | When | Use it to |
+| --- | --- | --- |
+| `VehicleSteer` | before a vehicle takes a step its rider's client asks for | refuse the step |
+| `PlayersCarried` | once per world and tick, after the entities ticked | follow riders: regions entered, distances, maps |
+
+```rust
+load.on::<event::VehicleSteer>().handle(|this, _ctx, e| {
+    if !this.may_go(e.player(), e.from(), e.to()) {
+        e.cancel(); // the vehicle stays, and its riders on it
+    }
+    Ok(())
+})?;
+```
+
+- **Which vehicles are asked:** everything a client steers: boats, horses and their kin, camels, happy
+  ghasts, nautiluses, and pigs and striders while the rider holds the stick. Minecarts, drifting boats
+  and mobs that walk by themselves move on the server and cannot be refused; their riders are in
+  `PlayersCarried`, too.
+- **Check the way, not only the end.** The server keeps the last step a client sent in a tick, so `from`
+  and `to` can be several blocks apart. A client that stands still asks nothing. In rare cases a vehicle
+  is asked twice in a tick (the packet had to wait for another action of the player): each time for a new
+  step, from where the vehicle is then.
+- **Cancelled**, it is as if Vanilla refused the step: the client gets the old place back, and
+  the vehicle keeps only its turn, so a boat can turn round at a border. The client's packets on their
+  way ask again, from the same place.
+- `to` is read-only. To send a vehicle elsewhere, cancel the event and teleport it.
+- `PlayersCarried` lists who rode at the start or the end of the tick and is not where the tick's packets
+  left it: `from` goes on where the `to` of `PlayersMoved` ended. `vehicle` and `root` (the lowest one)
+  are nil for who got off in this tick. Who changed worlds is not in it.
 
 ## When a handler panics
 
@@ -255,7 +332,9 @@ fungus it is, for example `minecraft:fancy_oak`:
 Two events decide where a player appears before anybody sees it there and before its client gets
 a chunk of the place, so nothing has to be teleported afterwards:
 
-- `event::PlayerSpawnLocation` for a player that joins (`e.location()`, `e.set_location(..)`).
+- `event::PlayerSpawnLocation` for a player that joins (`e.location()`, `e.set_location(..)`). When the
+  world it was last in is not loaded, `e.not_loaded()` is true, the location is the main world's spawn
+  and `e.saved_dimension()` names that world.
 - `event::PlayerRespawnLocation` (events 1.45) for a player that respawns: `e.reason()`
   (`respawn_reason`: death, the End's exit portal, a plugin), whether its bed (`e.bed()`) or
   respawn anchor (`e.anchor()`) gives the place or is gone (`e.missing()`), and `e.location()`,
@@ -280,6 +359,21 @@ limits or in a world that is not loaded is ignored with a warning in the log: th
 at its usual place. A player that a handler kicks respawns first and leaves then. Leaving the End
 through the exit portal without the credits is no respawn for the client: `event::PlayerTeleport`
 and `event::PlayerChangeWorld` follow instead of `event::PlayerRespawn`.
+
+## Setting a respawn point
+
+`event::PlayerSpawnChange` asks before a player's respawn point is set. Since events 1.81 it also
+comes for `/spawnpoint`, once per player, and says more:
+
+- `e.spawn_cause()` (`spawn_change_cause`): a bed, a respawn anchor or the command.
+- `e.spawn()` is the new point. `e.set_spawn(..)` moves it, also to another loaded world; a place
+  that does not exist is ignored with a warning in the log.
+- `e.spawn_forced()`: the player respawns there also without a bed or anchor (`/spawnpoint`).
+- `e.spawn_notify()`: the player is told "Respawn point set". `/spawnpoint` tells nobody. A handler
+  changes it, and the text.
+
+A cancelled event keeps the old point. The command counts only the players whose point was set.
+A plugin that sets the point itself gets no event for it.
 
 ## Setting up a world before its first chunk
 

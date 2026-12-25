@@ -217,6 +217,7 @@ impl<'a> BlockCommandEvent<'a> {
     }
 
     ///  The command line without `/`.
+    ///  Later handlers read what earlier ones set.
     pub fn command(&self) -> &'a str {
         self.lent.str(self.raw.command)
     }
@@ -347,6 +348,7 @@ impl<'a> CommandMessageEvent<'a> {
     }
 
     ///  The message with its selectors resolved, as a JSON text component.
+    ///  Later handlers read what earlier ones set.
     pub fn message(&self) -> &'a str {
         self.lent.str(self.raw.message)
     }
@@ -411,6 +413,7 @@ impl<'a> TabCompleteEvent<'a> {
 
     ///  The suggestions of the server's command tree (with those of the plugins'
     ///  providers), as plain text.
+    ///  Later handlers read what earlier ones set.
     pub fn suggestions(&self) -> Vec<&'a str> {
         self.lent.strs(self.raw.suggestions)
     }
@@ -469,6 +472,7 @@ impl<'a> EditBookEvent<'a> {
     }
 
     ///  The book as it will be (a written book when signing).
+    ///  Later handlers read what earlier ones set.
     pub fn book(&self) -> crate::event::ItemRef<'a> {
         crate::event::ItemRef::new(self.raw.book)
     }
@@ -543,6 +547,7 @@ impl<'a> HarvestBlockEvent<'a> {
     }
 
     ///  What the player harvests.
+    ///  Later handlers read what earlier ones set.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
         self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }
@@ -600,6 +605,7 @@ impl<'a> ItemFrameChangeEvent<'a> {
     }
 
     ///  The item put in, taken out or turned.
+    ///  Later handlers read what earlier ones set.
     pub fn item(&self) -> crate::event::ItemRef<'a> {
         crate::event::ItemRef::new(self.raw.item)
     }
@@ -852,5 +858,47 @@ impl<'a> PickupAttemptEvent<'a> {
     /// Changes `animation`.
     pub fn set_animation(&mut self, value: u32) {
         self.raw.animation = value;
+    }
+}
+
+///  Since 1.78. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
+///
+/// The record of [`PlayersCarried`](super::super::PlayersCarried).
+#[derive(Debug)]
+pub struct PlayersCarriedEvent<'a> {
+    raw: &'a mut abi::events::PlayersCarriedEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for PlayersCarriedEvent<'a> {
+    type Raw = abi::events::PlayersCarriedEvent;
+
+    fn wrap(raw: &'a mut abi::events::PlayersCarriedEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> PlayersCarriedEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::PlayersCarriedEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The riders.
+    pub fn moves(&self) -> &'a [abi::events::CarriedMove] {
+        self.lent.items(self.raw.moves)
     }
 }

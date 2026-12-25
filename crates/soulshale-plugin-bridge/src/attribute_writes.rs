@@ -27,7 +27,7 @@ pub(super) fn set_attribute_base(
     } else {
         a.sanitize(value)
     };
-    soulshale_game::effect::attribute_map::set_base(entities, id, a, value, false)
+    soulshale_game::effect::attribute_map::set_base(entities, id, a, value, None)
         .map_err(|_| status::INVALID_ARGUMENT)
 }
 
@@ -67,7 +67,7 @@ pub(super) fn attribute_modifier(
     let a = attribute_of(entities, id, name, false)?;
     match change {
         ModifierChange::Add(amount, operation) => {
-            map::add_modifier(entities, id, a, modifier, amount, operation, false)
+            map::add_modifier(entities, id, a, modifier, amount, operation, None)
                 .map_err(|_| status::INVALID_ARGUMENT)
         }
         ModifierChange::AddTransient(amount, operation) => {
@@ -75,7 +75,7 @@ pub(super) fn attribute_modifier(
                 .map_err(|_| status::INVALID_ARGUMENT)
         }
         ModifierChange::Remove => {
-            map::remove_modifier(entities, id, a, modifier, false).map_err(|_| status::NOT_FOUND)
+            map::remove_modifier(entities, id, a, modifier, None).map_err(|_| status::NOT_FOUND)
         }
     }
 }

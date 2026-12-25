@@ -135,6 +135,7 @@ impl PluginGenerator {
         Ok(Arc::new(PluginGenerator {
             inner: Arc::clone(&self.inner),
             world: self.world.clone(),
+            zoom_seed: self.zoom_seed,
             built_in,
             answers: None,
             area: Some(AreaCalls {

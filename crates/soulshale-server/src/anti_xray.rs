@@ -387,6 +387,13 @@ pub(crate) mod tests {
 
     /// Full classic superflat chunks around the origin (bedrock, two dirt layers, grass).
     pub(crate) fn flat_chunks() -> Chunks {
+        flat_chunks_with(|_| Arc::new(NoLight))
+    }
+
+    /// [`flat_chunks`] with a light engine.
+    pub(crate) fn flat_chunks_with(
+        light: impl FnOnce(&WorldInfo) -> Arc<dyn soulshale_chunk::slots::LightEngine>,
+    ) -> Chunks {
         soulshale_chunk::facts::install_vanilla(&[], &[], 1);
         let info = WorldInfo {
             dimension: "minecraft:overworld".to_owned(),
@@ -403,7 +410,7 @@ pub(crate) mod tests {
             store: Arc::new(NullStore),
             codec: Arc::new(NullCodec),
             generator: Arc::new(FlatGenerator::classic(&info)),
-            light: Arc::new(NoLight),
+            light: light(&info),
             executor: Arc::new(InlineExecutor),
         };
         let settings = ChunkSettings {

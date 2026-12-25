@@ -100,7 +100,7 @@ pub fn spawn_crystal(
         x_rot: 0.0,
         y_head_rot: y_rot,
     };
-    let id = ents.spawn_special(new, SpecialData::EndCrystal(Box::new(crystal)));
+    let id = ents.spawn_special(level, new, SpecialData::EndCrystal(Box::new(crystal)));
     ents.spawned(
         Some(level),
         id,
@@ -131,6 +131,7 @@ pub fn spawn_fireball(
     new.rot = Rotation::default();
     let owner_uuid = ents.store.get(owner).map(|e| e.uuid());
     let id = ents.spawn_special(
+        level,
         new,
         SpecialData::DragonFireball(Box::new(Fireball {
             owner: Some(owner),
@@ -223,7 +224,9 @@ pub fn hurt_crystal(
     {
         return false;
     }
-    if crate::mob::combat::plugin_damage(None, ents, env, id, source, amount).is_none() {
+    if crate::mob::combat::plugin_damage(env.hook_world.level, ents, env, id, source, amount)
+        .is_none()
+    {
         return false;
     }
     let cause_is_dragon = source.cause.is_some_and(|c| {
@@ -236,7 +239,7 @@ pub fn hurt_crystal(
     let explodes = !env.types.is(source.kind, tag::IS_EXPLOSION);
     // Bukkit's `ExplosionPrimeEvent`: cancelled, the crystal stays.
     let radius = if explodes {
-        match crate::gameplay_actions::explosion_prime(ents, id, 6.0, false) {
+        match crate::gameplay_actions::explosion_prime(env.level, ents, id, 6.0, false) {
             Some((radius, _)) => radius,
             None => return false,
         }

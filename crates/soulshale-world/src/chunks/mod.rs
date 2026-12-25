@@ -78,6 +78,8 @@ mod step_tests;
 mod system;
 #[cfg(test)]
 mod ticking_area_tests;
+#[cfg(test)]
+mod unsaveable_tests;
 mod view;
 mod waste;
 pub use block_changes::{BlockChangeMark, BlockChanges};
@@ -291,6 +293,12 @@ struct Holder {
     entities_dirty: bool,
     /// The chunk has an entities record in the store (an empty list deletes it).
     entities_stored: bool,
+    /// The store has the chunk as a full one, or a save of it as one was captured: from then on
+    /// it cannot stop being saved ([`Chunks::set_persistent`]).
+    full_stored: bool,
+    /// No save takes the chunk ([`Chunks::set_persistent`]). The three marks of what changed are
+    /// set meanwhile, so no change queues it for a save round.
+    unsaveable: bool,
     /// The stored entities were upgraded by the data fixers when the chunk loaded. Like
     /// Vanilla, which reads an entities record only once its chunk is visible, the upgraded
     /// record is written once the game writes the chunk's entities back
@@ -362,9 +370,10 @@ impl Holder {
         }
     }
 
-    /// Whether anything is unsaved.
+    /// Whether anything is unsaved. A chunk that is not to be saved never is: save rounds and
+    /// unloads ask this first.
     fn unsaved(&self) -> bool {
-        self.dirty || self.entities_dirty || self.poi_dirty
+        !self.unsaveable && (self.dirty || self.entities_dirty || self.poi_dirty)
     }
 }
 
@@ -537,6 +546,9 @@ pub struct Chunks {
     /// While a pregeneration runs: the ticks a chunk that leaves the loaded levels waits before
     /// it unloads while no player ticket is in the world ([`Chunks::set_pregen_hold`]).
     pregen_hold: Option<u64>,
+    /// Chunks that leave the loaded levels before this tick while no player ticket is in the
+    /// world unload at once ([`Chunks::unload_early`]).
+    early_until: u64,
     /// Whether plugins' chunk requests are open ([`Chunks::set_requests_open`]).
     requests_open: bool,
     /// While they are open (and one unload delay after) and no player ticket is in the world:
@@ -617,6 +629,9 @@ pub struct Chunks {
     generated: Vec<ChunkPos>,
     /// Chunks that became live since the last [`Chunks::take_promoted`].
     promoted: Vec<ChunkPos>,
+    /// Live chunks that got blocks with a block entity from the generation next to them since
+    /// the last [`Chunks::take_patched`].
+    patched: Vec<ChunkPos>,
     /// Chunks that may have become ready to send since [`Chunks::take_ready_changes`].
     ready: ready::ReadyLog,
     /// Chunks whose generation finished since the start of the last [`Chunks::tick`]
@@ -785,6 +800,7 @@ impl Chunks {
             pregen: TicketLevels::default(),
             player_centers: Vec::new(),
             pregen_hold: None,
+            early_until: 0,
             requests_open: false,
             revisits: revisits::Revisits::default(),
             player_shape: player_shape(&settings, true),
@@ -829,6 +845,7 @@ impl Chunks {
             defer_ticking: false,
             generated: Vec::new(),
             promoted: Vec::new(),
+            patched: Vec::new(),
             ready: ready::ReadyLog::default(),
             generated_full: Vec::new(),
             no_save: false,
@@ -981,6 +998,25 @@ impl Chunks {
         self.pregen_hold = ticks;
     }
 
+    /// The chunks a new world loaded for its spawn search unload as soon as their tickets end
+    /// (within the next second), those without one with the next tick, not after the unload
+    /// delay: when many worlds are created in a row, the search chunks of all of them would be
+    /// in memory together.
+    pub fn unload_early(&mut self) {
+        self.early_until = self.tick + 20;
+        // Most left the loaded levels while the search went on.
+        let at = self.tick + 1;
+        let holders = self.holders.map_mut();
+        for pos in &self.unload_candidates {
+            if let Some(holder) = holders.get_mut(pos) {
+                holder.unload_at = holder.unload_at.map(|due| due.min(at));
+            }
+        }
+        if let Some(system) = &mut self.system {
+            system.unload_early(at);
+        }
+    }
+
     /// Whether plugins' chunk requests are open (a plugin's pregeneration), set every tick:
     /// while no player ticket is in the world, the saves of unloaded chunks are encoded before
     /// generation, as during a pregeneration, so they do not pile up in memory behind the
@@ -996,6 +1032,9 @@ impl Chunks {
     pub(super) fn unload_at(&self) -> u64 {
         let mut delay = self.settings.unload_delay;
         if self.player_centers.is_empty() {
+            if self.tick < self.early_until {
+                delay = 0;
+            }
             if let Some(hold) = self.pregen_hold {
                 delay = delay.min(hold);
             }

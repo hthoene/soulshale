@@ -17,6 +17,7 @@ pub(crate) mod combat;
 pub(crate) mod common;
 pub(crate) mod consume;
 pub(crate) mod conversion;
+pub(crate) mod crowds;
 mod cut_watch;
 pub(crate) mod entity_nbt;
 pub(crate) mod equipment;
@@ -72,6 +73,7 @@ pub use soulshale_world::entity::Dimensions;
 mod tick_access;
 mod world_action;
 
+pub use crate::state::mob::boss::dragon::fight::FightSlot;
 pub use activation::{
     Activation, ActivationSettings, Decision, Dynamic, WakeUp, age as activation_age,
 };
@@ -80,7 +82,7 @@ pub use animal::{
 };
 pub use arrow_pickup::take as arrow_pickup_take;
 pub use attack::{
-    PacketAttack, SavedPose, attack_strength_delay, attack_strength_scale,
+    PacketAttack, SavedPose, attack_allowed, attack_strength_delay, attack_strength_scale,
     equipment as attack_equipment, facts as attack_facts, hit_block_effects, player_attack,
     step_player_hurt, survival_attack_strength, with_attack_pose,
 };
@@ -102,6 +104,8 @@ pub use combat::{
     hurt as combat_hurt, mob_attack, own_type_name, source_names,
 };
 pub use common::{CommonGoal, target_anger_on_load, tell_neutral_mobs_player_died};
+pub use consume::start_hand;
+pub use crowds::{rest as crowd_rest, stands_free as crowd_stands_free};
 pub use entity_nbt::{
     get_float as nbt_get_float, get_int as nbt_get_int, last_hurt_by_mob_uuid, load_base,
     modifier_tag as nbt_modifier, motion as nbt_motion, rotation as nbt_rotation,
@@ -128,15 +132,19 @@ pub use fam::mount::copper_golem::{GolemState, Weather, golem, golem_mut};
 pub use fam::mount::creaking::{
     activate as creaking_activate, creaking, deactivate as creaking_deactivate,
 };
+pub use fam::mount::transport::settle_containers;
 pub use fam::mount::wind::explode_now;
 pub use fam::plugin_state;
 pub use fam::shear::{ready as shear_ready, shear};
 pub use fam::undead::cubes::{
-    can_explode, ignite as cubes_ignite, set_sulfur_fuse, sulfur_fuse, swallow as cubes_swallow,
+    can_explode, ignite as cubes_ignite, lighter as cubes_lighter, set_sulfur_fuse, sulfur_fuse,
+    swallow as cubes_swallow,
 };
 pub use fam::undead::phantom::{PhantomSpawner, phantom_spawner_tick};
 pub use fam::undead::set_baby;
-pub use fam::undead::skeletons::powder_snow_ticks;
+pub use fam::undead::skeletons::{
+    powder_snow_ticks, reassess_due_now as reassess_weapon_goal_due_now,
+};
 pub use fam::village::ai::prepare_villager_beds;
 pub use fam::village::conversions::zombify as conversions_zombify;
 pub use fam::village::merchant::{
@@ -160,7 +168,7 @@ pub use fam::wildlife::fish::max_school_size;
 pub use fam::wildlife::{st as wildlife_st, st_mut as wildlife_st_mut};
 pub use fam::{FamGoal, SpawnContext, SpawnReason, perform_ranged_attack};
 pub use goals::plugin as plugin_goals;
-pub use goals::{Goal, MeleeKind, Slot};
+pub use goals::{GOAL_CLASSES, Goal, GoalClass, MeleeKind, Slot, class_of};
 pub use item_components::{class_components, entity_component};
 pub use kinds::{
     FarmClimate, experience_reward, explode_creeper, finalize_spawn, max_head_x_rot,
@@ -196,8 +204,8 @@ pub use spawn::retire;
 pub use spawn::{
     BiomeSpawns, CatSpawner, Category, GeneratedMobs, PreparedMob, SpawnEntry, SpawnInput,
     SpawnLimits, SpawnTable, Spawner, StructureOverride, allowed_in_peaceful, cat_spawner_tick,
-    due_categories, install_table, prepare_mob, region_random_factory, spawn_for_chunk_generation,
-    tick as spawn_tick, tick_tiled,
+    due_categories, install_table, prepare_mob, spawn_generation_animals, tick as spawn_tick,
+    tick_tiled,
 };
 pub use structures::{StructureIndex, chunk_structures};
 pub use tame::{
@@ -421,6 +429,7 @@ impl MobData {
             age_locked: false,
             age_lock_timer: 0,
             using_item: -1,
+            plugin_use: None,
             last_known_pos: None,
             known_speed: Vec3::ZERO,
             stabbed: Vec::new(),
@@ -469,6 +478,7 @@ impl MobData {
             active_until: 0,
             boarding_cooldown: 0,
             follow_water_free: false,
+            crammed: false,
         };
         // `Mob.ambientSoundTime` starts at 0; only playing a sound resets it to `-interval`.
         // `LivingEntity`'s constructor turns the entity to a random yaw (`setYRot(random.nextFloat()
@@ -813,7 +823,24 @@ fn unscaled_eye_height(mob: &MobData) -> f64 {
 }
 
 /// Adds a mob to the entities (`addFreshEntity` without `finalizeSpawn`).
-pub fn spawn(
+pub fn spawn<'a>(
+    level: impl Into<Option<&'a crate::state::Level>>,
+    entities: &mut Entities,
+    network_ids: &NetworkIds,
+    uuid: u128,
+    pos: Vec3,
+    rot: Rotation,
+    mob: MobData,
+) -> EntityId {
+    let level = level.into();
+    let id = make(entities, network_ids, uuid, pos, rot, mob);
+    crate::gameplay_actions::added_to_world(level, entities, id);
+    id
+}
+
+/// [`spawn`] before the mob is announced as added to the world
+/// ([`crate::state::Level::added`]).
+pub fn make(
     entities: &mut Entities,
     network_ids: &NetworkIds,
     uuid: u128,
@@ -836,7 +863,7 @@ pub fn spawn(
     new.rot = rot;
     let dims = kinds::mob_dimensions(&mob);
     let decor = mob.kind.family() == Family::Decor;
-    let id = entities.spawn_mob(new, mob);
+    let id = entities.make_mob(new, mob);
     if let Some(mut e) = entities.store.get_mut(id)
         && e.as_ref().dims() != dims
     {

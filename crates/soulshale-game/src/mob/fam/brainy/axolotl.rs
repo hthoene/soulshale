@@ -16,7 +16,7 @@ use soulshale_world::entity::EntityId;
 use super::{SpawnContext, nbt_int, spec, state, state_mut};
 use crate::entity_data::DataWriter;
 use crate::mob::animal::Interaction;
-use crate::mob::brain::behavior::{self as bh, Shape, Spec};
+use crate::mob::brain::behavior::{self as bh, LookFilter, Shape, Spec};
 use crate::mob::brain::memory::MemoryStatus as S;
 use crate::mob::brain::{
     self, Activity, ActivitySpec, Brain, BrainSpec, MemValue, MemoryStatus, MemoryType as M,
@@ -60,10 +60,6 @@ fn is_breeding(t: &mut Tick<'_, '_>) -> bool {
     brain_ref(t).has(M::BreedTarget)
 }
 
-fn is_player(t: &Tick<'_, '_>, id: EntityId) -> bool {
-    t.ents.player(id).is_some()
-}
-
 /// `canSetWalkTargetFromLookTarget`: the look target is in water exactly when we are.
 fn look_target_same_medium(t: &mut Tick<'_, '_>) -> bool {
     let Some(look) = brain_ref(t).look_target() else {
@@ -91,7 +87,7 @@ pub(super) fn brain_spec() -> BrainSpec {
         vec![
             (
                 0,
-                Spec::look_at_entity_sometimes(Some(is_player), 6.0, 30, 60),
+                Spec::look_at_entity_sometimes(LookFilter::Player, 6.0, 30, 60),
             ),
             (1, Spec::make_love(crate::mob::Kind::Axolotl, 0.2, 2)),
             (
@@ -328,7 +324,8 @@ pub fn breed_offspring(
     random: &mut soulshale_base::random::LegacyRandom,
 ) {
     let variant = if random.next_int_bounded(1200) == 0 {
-        4
+        // `getRareSpawnVariant`: the only rare one, but drawn.
+        4 + random.next_int_bounded(1)
     } else if random.next_boolean() {
         state(parent).variant
     } else {

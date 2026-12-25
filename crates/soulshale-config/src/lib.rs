@@ -875,6 +875,11 @@ impl Config {
         Ok(changed)
     }
 
+    /// The dimension keys with a section of their own (`worlds.<dimension>`).
+    pub fn world_sections(&self) -> impl Iterator<Item = &str> {
+        self.worlds.keys().map(String::as_str)
+    }
+
     /// The rules of a world, by its dimension key (e.g. `minecraft:the_nether`).
     pub fn world_rules(&self, dimension: &str) -> WorldRules {
         self.worlds

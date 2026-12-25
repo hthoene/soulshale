@@ -138,6 +138,31 @@ pub struct LevelOutput {
     pub live: live::LiveReceivers,
 }
 
+impl LevelOutput {
+    /// Whether nothing waits to be sent or handed to the mob system.
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty()
+            && self.changed.is_empty()
+            && self.block_events.is_empty()
+            && self.level_events.is_empty()
+            && self.sounds.is_empty()
+            && self.particles.is_empty()
+            && self.explosions.is_empty()
+            && self.explosion_hurts.is_empty()
+            && self.falling_hurts.is_empty()
+            && self.magic_hurts.is_empty()
+            && self.rocket_hurts.is_empty()
+            && self.experience.is_empty()
+            && self.block_entity_updates.is_empty()
+            && self.global_level_events.is_empty()
+            && self.summon_checks.is_empty()
+            && self.piglin_anger.is_empty()
+            && !self.try_dragon_respawn
+            && self.dragon_events.is_empty()
+            && self.nearby_packets.is_empty()
+    }
+}
+
 /// The kind of an event of [`LevelOutput`], for [`LevelOutput::order`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {
@@ -207,6 +232,8 @@ pub struct Level {
     pub settings: LevelSettings,
     /// The world's game rules, weather, clocks and difficulty: the server's or its own.
     pub values: Arc<values::WorldValues>,
+    /// The world's natural spawning ([`Level::spawning`]); locked for one read or change.
+    pub(crate) spawning: std::sync::Mutex<spawning::Spawning>,
     pub(crate) behaviours: Arc<Behaviours>,
     /// The server's game data (loot tables, recipes, tags), replaced by `/reload`; `None`
     /// without data packs ([`Level::set_game_data`]).
@@ -228,6 +255,8 @@ pub struct Level {
     pub tracking_effects: Vec<crate::output::Effect>,
     /// This world's own spawn, when it does not use the server spawn.
     pub own_spawn: OwnSpawn,
+    /// The End's dragon fight (`getDragonFight`).
+    pub dragon_fight: crate::state::mob::boss::dragon::fight::FightSlot,
     /// The world border (`getWorldBorder`).
     pub border: border::WorldBorder,
     /// Force-loaded chunks (`getForceLoadedChunks`).
@@ -237,6 +266,8 @@ pub struct Level {
     pub generation: Option<Generation>,
     /// Plans features on copies of the world's chunks; `None` without data packs.
     pub feature_planner: Option<std::sync::Arc<soulshale_worldgen::slot::FeaturePlanner>>,
+    /// The animals of freshly generated chunks; `None` without spawn settings.
+    pub generation_spawns: Option<crate::state::level::generation::GenerationSpawns>,
     /// Reused buffers of the piston code.
     pub(crate) pistons: crate::state::block::piston::Scratch,
     /// `ServerLevel.handlingTick`: the simulation phases of the tick run (scheduled ticks to
@@ -253,6 +284,9 @@ pub struct Level {
     pub(crate) torch_toggles: Vec<(BlockPos, i64)>,
     /// Already active during world preparation, awaiting their normal chunk load events.
     pub(crate) prepared_chunks: Vec<ChunkPos>,
+    /// Chunks that went live together and whose `CHUNK_LOAD` is still to come, while the
+    /// handlers of those before them run; `None` for the ones done.
+    pub(crate) load_events: Vec<Option<ChunkPos>>,
     /// Scratch list of [`Level::tick_chunk_runtime`].
     pub(crate) chunk_scratch: Vec<ChunkPos>,
     /// Scratch list of the visibility changes.
@@ -394,6 +428,7 @@ pub(crate) mod neighbors;
 pub(crate) mod redstone_memo;
 pub(crate) mod searches;
 pub(crate) mod settings;
+pub(crate) mod spawning;
 pub(crate) mod structure_refs;
 pub(crate) mod timings;
 pub(crate) mod values;

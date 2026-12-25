@@ -12,7 +12,7 @@ use soulshale_abi::services::{
     protection_answer::{ABSTAIN, ALLOW, DENY, MIXED},
     service_priority,
 };
-use soulshale_abi::{BlockBox, BlockPos, Status, Uuid, WorldHandle, size_of, status};
+use soulshale_abi::{BlockBox, BlockPos, Status, Uuid, WorldHandle, block_state, size_of, status};
 
 use crate::api::HostCall;
 use crate::api::route::tests::plugin_named;
@@ -103,6 +103,7 @@ unsafe extern "C" fn check(
     let (rules, query, out) = unsafe { (&*user.cast::<Rules>(), &*query, &mut *out) };
     rules.asked.fetch_add(1, Ordering::Relaxed);
     assert!(query.action == PLACE || query.action == BREAK);
+    assert_eq!((query.state, query.entity_type), (block_state::NONE, 0));
     if rules.fault == Fault::Status {
         return status::ERROR;
     }
@@ -258,6 +259,8 @@ impl Providers {
                 world: WORLD,
                 pos,
                 target: Uuid::from_u128(0),
+                state: block_state::NONE,
+                entity_type: 0,
             })
             .unwrap()
     }
@@ -342,18 +345,27 @@ impl Dice {
 /// `may` says for each of its blocks.
 #[test]
 fn an_area_is_answered_like_its_blocks() {
+    // Miri takes 30 ms per block: 32 rounds, which have every length of the chain with every
+    // choice of area answers, with one box each, the largest a little over a word of the mask.
+    const ROUNDS: usize = if cfg!(miri) { 32 } else { 400 };
     let mut dice = Dice(1);
-    let boxes = [
-        area([0, 0, 0], [8, 4, 6]),
-        area([-3, 0, 1], [60, 0, 1]),
-        area([2, 1, 3], [2, 1, 3]),
-    ];
-    for round in 0..400u32 {
+    let boxes = if cfg!(miri) {
+        [([0, 0, 0], [10, 0, 5]), ([-1, 0, 1], [1, 0, 1])]
+    } else {
+        [([0, 0, 0], [8, 4, 6]), ([-3, 0, 1], [60, 0, 1])]
+    };
+    let boxes = [boxes[0], boxes[1], ([2, 1, 3], [2, 1, 3])].map(|(min, max)| area(min, max));
+    for round in 0..ROUNDS {
         let kinds: Vec<_> = (0..round % 4)
             .map(|i| (dice.rules(), round >> (2 + i) & 1 != 0))
             .collect();
         let areas = kinds.iter().any(|&(_, areas)| areas);
         let providers = Providers::new(&kinds);
+        let boxes = if cfg!(miri) {
+            &boxes[round % 3..][..1]
+        } else {
+            &boxes[..]
+        };
         for (area, action) in boxes
             .iter()
             .flat_map(|&area| [PLACE, BREAK, EDIT].map(|action| (area, action)))
@@ -496,6 +508,8 @@ fn a_malformed_question_is_refused() {
         world: WORLD,
         pos: section.min,
         target: Uuid::from_u128(0),
+        state: block_state::NONE,
+        entity_type: 0,
     });
     assert_eq!(refused.map_err(|e| e.code), Err(status::INVALID_ARGUMENT));
 }
@@ -532,20 +546,23 @@ fn area_answers_live_as_long_as_their_provider() {
 /// its area answers again and again: each answer is whole and right.
 #[test]
 fn threads_ask_at_once() {
-    let column = area([0, 0, 0], [15, 63, 15]);
-    let left = area([0, 0, 0], [7, 63, 15]);
-    let front = area([0, 0, 0], [15, 63, 3]);
+    const TOP: i32 = if cfg!(miri) { 0 } else { 63 };
+    const ASKERS: usize = if cfg!(miri) { 3 } else { 8 };
+    const ROUNDS: usize = if cfg!(miri) { 2 } else { 10 };
+    let column = area([0, 0, 0], [15, TOP, 15]);
+    let left = area([0, 0, 0], [7, TOP, 15]);
+    let front = area([0, 0, 0], [15, TOP, 3]);
     let first = Rules::new(vec![(PLACE, left, DENY), (BREAK, left, ALLOW)]);
     let second = Rules::new(vec![(PLACE, front, DENY), (BREAK, front, DENY)]);
     let providers = Providers::new(&[(first, true), (second, false)]);
     let expected = [PLACE, BREAK, EDIT].map(|a| (a, one_by_one(&providers, a, column)));
     let done = AtomicBool::new(false);
     std::thread::scope(|threads| {
-        let askers: Vec<_> = (0..8)
+        let askers: Vec<_> = (0..ASKERS)
             .map(|_| {
                 threads.spawn(|| {
-                    let mut denied = vec![0; 256];
-                    for _ in 0..10 {
+                    let mut denied = vec![0; volume(column) / 64];
+                    for _ in 0..ROUNDS {
                         for (action, (mask, whole)) in &expected {
                             let answer = providers.may_area(*action, column, &mut denied);
                             assert_eq!(answer, Ok(*whole));
@@ -562,6 +579,6 @@ fn threads_ask_at_once() {
         });
         let ended: Vec<_> = askers.into_iter().map(|a| a.join().is_ok()).collect();
         done.store(true, Ordering::Relaxed);
-        assert_eq!(ended, [true; 8]);
+        assert_eq!(ended, [true; ASKERS]);
     });
 }

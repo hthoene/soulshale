@@ -44,13 +44,18 @@ impl LentWorlds<'_> {
     }
 
     /// The join event of a player world `index` placed, then the join message and the
-    /// player's first chunks there.
+    /// player's first chunks there. A player kicked in its join event leaves at once, before
+    /// any of its input and without a join message (`PlayerList.placeNewPlayer` on Paper).
     fn joint_join(&mut self, index: usize, uuid: u128, name: &str, back: bool) {
         let global = Arc::clone(&self.global);
         let frame = Arc::clone(&self.server.frame);
         let plugins = global.plugin.plugins.clone();
         let message = crate::players::joined_message(&global, name, uuid);
         let world = u32::try_from(index).unwrap_or_default();
+        // A client that is gone already still has the input it sent before handled.
+        let open = self
+            .on_player(uuid, |w| w.player_sink(uuid))
+            .filter(|sink| !sink.is_closed());
         let message = crate::plugins::player_message(&*frame, message, |json| {
             plugins.player_join(
                 EventWorlds::All {
@@ -62,6 +67,10 @@ impl LentWorlds<'_> {
                 json,
             )
         });
+        if open.is_some_and(|sink| sink.is_closed()) {
+            self.joint_leave(uuid, Leave::Disconnected);
+            return;
+        }
         if let Some(message) = message.filter(|_| !back) {
             global.roster.players.broadcast_system(message, false, None);
         }
@@ -113,9 +122,10 @@ impl LentWorlds<'_> {
             let world = self
                 .world_holding(uuid)
                 .map_or(world, |i| u32::try_from(i).unwrap_or_default());
-            if let Some(reason) =
-                kicked.and_then(|r| crate::plugins::player_kick(&plugins, world, uuid, r))
-            {
+            if let Some(reason) = kicked.and_then(|r| {
+                let cause = soulshale_abi::events::kick_cause::SPAM;
+                crate::plugins::player_kick(&plugins, (world, None), uuid, r, cause)
+            }) {
                 self.joint_leave(uuid, Leave::Kick(Box::new(reason)));
                 return;
             }

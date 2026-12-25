@@ -143,7 +143,8 @@ pub(crate) fn apply(
                 cx.actions.push(WorldAction::DestroyBlock(snow, false));
             }
             if let Some(cauldron) = step.cauldron {
-                cx.actions.push(WorldAction::BurningInCauldron(cauldron));
+                cx.actions
+                    .push(WorldAction::BurningInCauldron(cauldron, id));
             }
             if let Some((fire_ticks, _)) = state(ents, id) {
                 *fire_ticks = 0;

@@ -61,6 +61,7 @@ impl Default for CubeState {
             pickup_timer: 0,
             fuse: -1,
             max_fuse: -1,
+            lighter: [0; 16],
             push_sound_cooldown: 0,
             invulnerable: false,
             last_body: ItemStack::EMPTY,
@@ -449,6 +450,7 @@ fn split(t: &mut Tick<'_, '_>) {
     // Bukkit's `SlimeSplitEvent`: cancelled, no cubes.
     let count = if count > 0 {
         match crate::gameplay_actions::fire(
+            t.level,
             t.ents,
             crate::gameplay_actions::action::SLIME_SPLIT,
             t.id,
@@ -463,6 +465,7 @@ fn split(t: &mut Tick<'_, '_>) {
     };
     if count > 0
         && !t.ents.transforming(
+            Some(t.level),
             t.id,
             kind.type_id(),
             0,
@@ -500,6 +503,7 @@ fn split(t: &mut Tick<'_, '_>) {
         let at = Vec3::new(pos.x + f64::from(xd), pos.y + 0.5, pos.z + f64::from(zd));
         let uuid = crate::seeds::new_uuid(&t.level.seeds);
         let id = crate::mob::spawn(
+            Some(t.level),
             t.ents,
             t.level.network_ids(),
             uuid,
@@ -863,7 +867,7 @@ fn wanders(t: &Tick<'_, '_>) -> bool {
 /// `action` (towards `other`).
 fn cube_allowed(t: &Tick<'_, '_>, action: u32, other: Option<EntityId>) -> bool {
     let ents: &crate::state::Entities = t.ents;
-    crate::gameplay_actions::allowed_split(t.level, ents, action, t.id, |a| a.other_of(ents, other))
+    crate::gameplay_actions::allowed(t.level, ents, action, t.id, |a| a.other_of(ents, other))
 }
 
 pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
@@ -1014,7 +1018,7 @@ pub fn goal_tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
                 // direction for this tick (the new one applies from the next).
                 let ents: &crate::state::Entities = t.ents;
                 let degrees = f64::from(*chosen);
-                if let Some(f) = crate::gameplay_actions::fire_split(
+                if let Some(f) = crate::gameplay_actions::fire(
                     t.level,
                     ents,
                     crate::gameplay_actions::action::SLIME_CHANGE_DIRECTION,

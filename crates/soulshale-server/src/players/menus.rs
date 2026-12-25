@@ -4,10 +4,17 @@
 use super::*;
 
 /// Closes the open menu of a player about to leave, as [`drop_menus_on_leave`] would after the
-/// quit event: Paper's close event comes first, and what its handlers change is saved.
-pub(crate) fn close_menu_of_leaving(level: &mut Level, id: EntityId) {
+/// quit event: Paper's close event comes first, and what its handlers change is saved. Where a
+/// plugin listens to that, a player that went by itself (`gone`) gets the carried stack and the
+/// menu's inputs back: on Paper its tick closes the menu of a lost connection before the player is
+/// removed. Vanilla drops them.
+pub(crate) fn close_menu_of_leaving(level: &mut Level, id: EntityId, gone: bool) {
     if soulshale_game::menu::open_container(&level.entities, id).is_some() {
-        let drops = soulshale_game::menu::close_leaving(level, id);
+        let keeps = gone
+            && level
+                .hooks_for(soulshale_game::hooks::EventKind::InventoryClose)
+                .is_some();
+        let drops = soulshale_game::menu::close_leaving(level, id, keeps);
         throw(level, id, drops);
     }
 }

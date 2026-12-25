@@ -163,10 +163,10 @@ fn random_float(t: &mut Tick<'_, '_>) -> f32 {
 /// `LookAtPlayerGoal.canUse` for players or any mob.
 fn find_look_target(t: &mut Tick<'_, '_>, players: bool, distance: f32) -> Option<EntityId> {
     // The target Vanilla looks at first is always replaced by the search.
-    let d = f64::from(distance);
     if players {
-        goals::nearest_player(t, false, d, true)
+        goals::nearest_player_to_look_at(t, distance)
     } else {
+        let d = f64::from(distance);
         // `getNearestEntity(getEntitiesOfClass(Mob, box.inflate(d, 3, d)), conditions, ...)`.
         let area = t.aabb().inflate(d, 3.0, d);
         let mut candidates = std::mem::take(&mut t.cx.ids);
@@ -236,7 +236,7 @@ fn update_drinking(t: &mut Tick<'_, '_>) {
     let remaining = remaining - 1;
     state_mut(t.mob()).trader.use_remaining = remaining;
     if remaining == 0 {
-        crate::mob::consume::finish_using_item(t, Some(sound));
+        crate::mob::consume::finish_using_item(t, EquipmentSlot::MainHand, Some(sound));
         crate::mob::projectile::stop_using_item(t);
     }
 }

@@ -960,7 +960,7 @@ fn a_removed_passenger_leaves_its_vehicle_once() {
 fn unloading_a_passenger_fires_no_exit() {
     let (mut level, [_, pig, chicken], exits) = ride_with_exits(OnExit::Cancel);
     for id in [chicken, pig] {
-        level.entities.despawn_kept(id);
+        level.entities.despawn_kept(None, id);
     }
     level.post_dismounts();
     assert!(exits.left.lock().expect("left").is_empty());
@@ -1269,5 +1269,74 @@ fn plugins_let_every_sitting_mob_sit_and_stand_up() {
             let now = level.entities.mob(id).and_then(sitting);
             assert_eq!((done, now), (sits, sits.then_some(on)), "{kind} {on}");
         }
+    }
+}
+
+/// A vehicle a listener of its destruction removes is removed once more, for `DEATH` after the
+/// plugin's removal, as on Paper; it drops nothing on top of it. A TNT minecart that would only
+/// be primed is not.
+#[test]
+fn a_vehicle_removed_in_its_destroy_event_is_removed_again() {
+    use crate::gameplay_actions::remove_cause::{DEATH, PLUGIN};
+    use crate::hooks::{Event, EventKind, GameHooks, HookWorld};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    struct Listener(Mutex<Vec<u32>>);
+    impl GameHooks for Listener {
+        fn wants(&self, kind: EventKind) -> bool {
+            matches!(
+                kind,
+                EventKind::VehicleDestroy | EventKind::EntityWorldChange
+            )
+        }
+
+        fn event(&self, _: HookWorld<'_>, event: &mut Event) {
+            assert_eq!(event.entity, 1);
+            self.0.lock().expect("causes").push(event.cause);
+        }
+
+        fn event_entities(
+            &self,
+            level: Option<&Level>,
+            ents: &mut crate::state::Entities,
+            event: &mut Event,
+        ) {
+            let id = ents.store.by_uuid(event.entity).expect("vehicle");
+            assert!(ents.remove_by_plugin_in(level, id));
+        }
+    }
+
+    let twice = &[PLUGIN, DEATH][..];
+    for (kind, primed, causes) in [
+        ("oak_boat", false, twice),
+        ("minecart", false, twice),
+        ("tnt_minecart", false, twice),
+        ("tnt_minecart", true, &[PLUGIN]),
+    ] {
+        let mut level = flat_level();
+        let motion = i32::from(primed);
+        let nbt = format!(
+            r#"{{id:"minecraft:{kind}",Pos:[4.5d,-60d,4.5d],Motion:[{motion}.0d,0d,0d],UUID:[I;0,0,0,1]}}"#
+        );
+        let id = load(&mut level, &nbt);
+        let listener: &'static Arc<Listener> = Box::leak(Box::default());
+        level.set_hooks(Arc::<Listener>::clone(listener));
+        with_tick(&mut level, id, 0, |t| {
+            t.env.hooks = &**listener;
+            let source = crate::state::damage::DamageSource::of(t.env.types.generic);
+            let hit = if kind == "oak_boat" {
+                crate::vehicle::hurt_boat(t.ents, t.env, t.cx, id, source, 100.0)
+            } else {
+                crate::minecart::hurt(t.ents, t.env, t.cx, id, source, 100.0)
+            };
+            assert!(hit, "{kind}");
+            assert!(t.ents.store.get(id).is_none(), "{kind}");
+            assert!(t.cx.discarded.is_empty(), "{kind}");
+            let drops =
+                |e: &crate::output::Effect| matches!(e, crate::output::Effect::DropItem { .. });
+            assert!(!t.env.out.iter().any(drops), "{kind}");
+        });
+        assert_eq!(*listener.0.lock().expect("causes"), causes, "{kind}");
     }
 }

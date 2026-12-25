@@ -222,6 +222,10 @@ impl ChunkStore for WatchedStore {
         self.inner.cancel(token);
     }
 
+    fn confirm_missing(&self, pos: ChunkPos) -> io::Result<()> {
+        self.inner.confirm_missing(pos)
+    }
+
     fn commit(&self, round: u64, to: CompletionTarget) {
         self.inner.commit(round, to);
     }
@@ -232,6 +236,10 @@ impl ChunkStore for WatchedStore {
 
     fn backlog(&self) -> usize {
         self.inner.backlog()
+    }
+
+    fn on_disk(&self, pos: ChunkPos) -> bool {
+        self.inner.on_disk(pos)
     }
 
     fn release_memory(&self) {

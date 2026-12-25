@@ -54,6 +54,7 @@ impl<'a> PlayerJoinEvent<'a> {
     }
 
     ///  The join or leave message as a JSON text component (empty for none).
+    ///  Later handlers read what earlier ones set.
     pub fn message(&self) -> &'a str {
         self.lent.str(self.raw.message)
     }
@@ -116,6 +117,7 @@ impl<'a> LoginEvent<'a> {
     }
 
     ///  The refusal message as a JSON text component; empty when not refused.
+    ///  Later handlers read what earlier ones set.
     pub fn message(&self) -> &'a str {
         self.lent.str(self.raw.message)
     }
@@ -134,6 +136,7 @@ impl<'a> LoginEvent<'a> {
     ///  Since 1.35. `PLAYER_PRE_LOGIN`: the properties of the profile the player logs in
     ///  with (its skin and cape), as the session server's JSON array
     ///  (`[{"name":…,"value":…,"signature":…}]`). Empty on `PLAYER_LOGIN`.
+    ///  Later handlers read what earlier ones set.
     pub fn properties(&self) -> &'a str {
         self.lent.str(self.raw.properties)
     }
@@ -198,6 +201,7 @@ impl<'a> PlayerTextEvent<'a> {
     }
 
     ///  The message, or the command line without `/`.
+    ///  Later handlers read what earlier ones set.
     pub fn text(&self) -> &'a str {
         self.lent.str(self.raw.text)
     }
@@ -516,7 +520,7 @@ impl<'a> InteractEntityEvent<'a> {
         self.raw.entity
     }
 
-    ///  One of `hand` (the main hand for attacks).
+    ///  One of `hand` (the main hand for attacks, but for a spear charged in the off hand).
     pub fn hand(&self) -> u32 {
         self.raw.hand
     }
@@ -529,6 +533,14 @@ impl<'a> InteractEntityEvent<'a> {
     ///  The point clicked on the entity (interactions).
     pub fn point(&self) -> abi::Vec3 {
         self.raw.point
+    }
+
+    ///  Since 1.79. Attacks: whether the player's attack hits the entity. Not for
+    ///  paintings, item frames, cushions and interactions, which react to it themselves,
+    ///  nor where the player may not touch an armor stand; cancelled, nothing happens to
+    ///  these either.
+    pub fn will_attack(&self) -> bool {
+        self.raw.will_attack != 0
     }
 }
 
@@ -708,6 +720,7 @@ impl<'a> KickEvent<'a> {
     }
 
     ///  The reason as a JSON text component.
+    ///  Later handlers read what earlier ones set.
     pub fn reason(&self) -> &'a str {
         self.lent.str(self.raw.reason)
     }
@@ -715,6 +728,11 @@ impl<'a> KickEvent<'a> {
     ///  Replaces the reason.
     pub fn set_reason(&mut self, text: &crate::Text) {
         self.lent.set_text(self.raw.reason_out, text);
+    }
+
+    ///  Since 1.74. Who kicks the player, or why (`kick_cause`).
+    pub fn cause(&self) -> u32 {
+        self.raw.cause
     }
 }
 
@@ -1033,13 +1051,14 @@ impl<'a> FishEvent<'a> {
 #[derive(Debug)]
 pub struct PlayerBlockEvent<'a> {
     raw: &'a mut abi::events::PlayerBlockEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for PlayerBlockEvent<'a> {
     type Raw = abi::events::PlayerBlockEvent;
 
-    fn wrap(raw: &'a mut abi::events::PlayerBlockEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::PlayerBlockEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -1111,6 +1130,52 @@ impl<'a> PlayerBlockEvent<'a> {
     pub fn set_drop_items(&mut self, value: bool) {
         self.raw.drop_items = abi::Bool::from(value);
     }
+
+    ///  Since 1.81. `PLAYER_SPAWN_CHANGE`: what sets the point, one of
+    ///  `spawn_change_cause`. For `/spawnpoint`, `world` and `pos` are the new point and
+    ///  `state` is the block there (`crate::block_state::NONE` where it is not loaded).
+    pub fn spawn_cause(&self) -> u32 {
+        self.raw.spawn_cause
+    }
+
+    ///  Since 1.81. `PLAYER_SPAWN_CHANGE`: the player respawns there also without a bed or
+    ///  respawn anchor; changeable.
+    pub fn spawn_forced(&self) -> bool {
+        self.raw.spawn_forced != 0
+    }
+
+    /// Changes `spawn_forced`.
+    pub fn set_spawn_forced(&mut self, value: bool) {
+        self.raw.spawn_forced = abi::Bool::from(value);
+    }
+
+    ///  Since 1.81. `PLAYER_SPAWN_CHANGE`: the player is told ("Respawn point set", or the
+    ///  text of `spawn_message_out`); changeable.
+    pub fn spawn_notify(&self) -> bool {
+        self.raw.spawn_notify != 0
+    }
+
+    /// Changes `spawn_notify`.
+    pub fn set_spawn_notify(&mut self, value: bool) {
+        self.raw.spawn_notify = abi::Bool::from(value);
+    }
+
+    ///  Since 1.81. `PLAYER_SPAWN_CHANGE`: the new point, the corner of its block;
+    ///  changeable, also to another loaded world. A place that does not exist is ignored.
+    pub fn spawn(&self) -> abi::Location {
+        self.raw.spawn
+    }
+
+    /// Changes `spawn`.
+    pub fn set_spawn(&mut self, value: abi::Location) {
+        self.raw.spawn = value;
+    }
+
+    ///  Since 1.81. `PLAYER_SPAWN_CHANGE`: replaces the text the player is told; null for
+    ///  the other kinds.
+    pub fn set_spawn_message(&mut self, text: &crate::Text) {
+        self.lent.set_text(self.raw.spawn_message_out, text);
+    }
 }
 
 ///  `PLAYER_DEATH`.
@@ -1165,6 +1230,7 @@ impl<'a> PlayerDeathEvent<'a> {
     }
 
     ///  The death message as a JSON text component; empty when none is shown.
+    ///  Later handlers read what earlier ones set.
     pub fn message(&self) -> &'a str {
         self.lent.str(self.raw.message)
     }
@@ -1195,7 +1261,8 @@ impl<'a> PlayerDeathEvent<'a> {
     }
 
     ///  Since 1.50. The stacks that drop: the inventory without what vanishes, none when
-    ///  the player keeps it.
+    ///  the player keeps it. Later handlers read what earlier ones set; one that lets
+    ///  the player keep the inventory empties it.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
         self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }

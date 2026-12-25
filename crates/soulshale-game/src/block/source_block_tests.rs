@@ -79,6 +79,26 @@ fn plants_name_the_block_they_spread_from() {
     assert_ne!(pos, POS);
 }
 
+#[test]
+fn a_fruit_names_its_stem() {
+    let mut level = flat_level();
+    let stem = ids::MELON_STEM
+        .default_state()
+        .set(soulshale_data::block::property::AGE, 7);
+    for x in -1..=1 {
+        for z in -1..=1 {
+            let ground = POS.offset(x, -1, z);
+            level.set_block(ground, ids::FARMLAND.default_state(), update::CLIENTS);
+        }
+    }
+    level.set_block(POS, stem, update::CLIENTS);
+    let (kind, fruit, source) = first(&mut level, |level| {
+        growth::stem_random_tick(level, stem, POS);
+    });
+    assert_eq!((kind, source), (EventKind::BlockGrow, from(POS)));
+    assert_ne!(fruit, POS);
+}
+
 /// As on Paper the first amethyst bud spreads from its block and the later stages grow.
 #[test]
 fn amethyst_spreads_once_and_then_grows() {

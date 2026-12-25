@@ -100,6 +100,7 @@ mod platform_check;
 mod realclients;
 mod robustness;
 mod roundtrip;
+mod run_dirs;
 mod size;
 mod split_reads;
 mod toml_check;
@@ -488,7 +489,7 @@ pub const USAGE: &str = "usage:
       profile, Vanilla and Paper (taking turns on 30900), or the proxies Velocity and soulshale-proxy,
       with the same settings and a new world each (`soulshale-bench` on the benchmark server
       set by SOULSHALE_BENCH_HOST). Player load from tools/loadbot
-      there; command-built scenarios (redstone, mobs, farm, monsters, villagers, mobs-far,
+      there; command-built scenarios (redstone, mobs, farm, crowd, monsters, villagers, mobs-far,
       items, hoppers, TNT, fluids, light) use console commands and one observer bot. A server
       that lacks a
       command is reported as n/a. Writes target/bench/<time>/results.json and keeps the raw
@@ -541,7 +542,8 @@ pub const USAGE: &str = "usage:
       --publish, --repeat) under the hardware profile 3c6g unless the command sets --limits
       (the A/B machine has four cores: three for the server, the fourth for the bots), and
       only against Soulshale unless it names servers (loadtest --server soulshale; bench
-      --servers soulshale,soulshale-paper). Prints and writes target/ab/<time>/summary.md: the machine's CPU
+      --servers soulshale,soulshale-paper). Prints and writes target/ab/<time>/summary.md (each
+      run's own results next to it in runs/): the machine's CPU
       model, kernel, governor and virtualisation, then per metric (loadtest: MSPT p50/p95 and
       chunks/s per step; bench: each headline; steal per run) the values of every run, the
       medians, B against A with its 95 % confidence interval, the spread of each side, why it

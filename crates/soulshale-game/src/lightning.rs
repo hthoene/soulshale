@@ -74,7 +74,8 @@ pub fn strike(level: &mut Level, column: BlockPos, input: StrikeInput) -> Option
         let at = Vec3::new(f64::from(pos.x), f64::from(pos.y), f64::from(pos.z));
         let network_ids = std::sync::Arc::clone(level.network_ids_arc());
         let rot = soulshale_world::entity::Rotation::default();
-        crate::mob::spawn(&mut level.entities, &network_ids, uuid, at, rot, horse);
+        let horse = crate::mob::make(&mut level.entities, &network_ids, uuid, at, rot, horse);
+        level.added(horse);
     }
     let id = strike_at(level, center, Bolt::of(trap, cause)).ok()?;
     level
@@ -92,7 +93,7 @@ pub fn strike_at(level: &mut Level, pos: Vec3, bolt: Bolt) -> Result<EntityId, u
         data.cause = bolt.by;
     }
     let Some(hooks) = level.hooks_for(crate::hooks::EventKind::LightningStrike) else {
-        crate::gameplay_actions::added_to_world(&level.entities, id);
+        level.added(id);
         return Ok(id);
     };
     let uuid = level.entities.store.get(id).map_or(0, |e| e.uuid());
@@ -109,7 +110,7 @@ pub fn strike_at(level: &mut Level, pos: Vec3, bolt: Bolt) -> Result<EntityId, u
     if event.cancelled || level.entities.store.get(id).is_none() {
         return Err(uuid);
     }
-    crate::gameplay_actions::added_to_world(&level.entities, id);
+    level.added(id);
     Ok(id)
 }
 
@@ -117,7 +118,7 @@ pub fn strike_at(level: &mut Level, pos: Vec3, bolt: Bolt) -> Result<EntityId, u
 /// flashes from its own random.
 pub fn spawn(level: &mut Level, pos: Vec3, visual_only: bool) -> EntityId {
     let id = make(level, pos, visual_only, None);
-    crate::gameplay_actions::added_to_world(&level.entities, id);
+    level.added(id);
     id
 }
 
@@ -147,7 +148,7 @@ pub fn trap_strike(level: &Level, ents: &mut Entities, pos: Vec3) -> Option<Enti
         }
         ents.store.get(id)?;
     }
-    crate::gameplay_actions::added_to_world(ents, id);
+    crate::gameplay_actions::added_to_world(level, ents, id);
     Some(id)
 }
 
@@ -362,7 +363,9 @@ pub fn tick(level: &mut Level, id: EntityId, hits: &mut Vec<EntityId>) {
     if bolt.life < 0 {
         if bolt.flashes == 0 {
             strike_triggers(level_data.as_deref(), &mut level.entities, id, pos);
-            level.despawn_for(id, crate::gameplay_actions::remove_cause::DESPAWN);
+            if !lost_below_world(level, id) {
+                level.despawn_for(id, crate::gameplay_actions::remove_cause::DESPAWN);
+            }
             return;
         }
         if bolt.life < -bolt.random.next_int_bounded(10) {
@@ -410,6 +413,20 @@ pub fn tick(level: &mut Level, id: EntityId, hits: &mut Vec<EntityId>) {
             )
         });
     }
+}
+
+/// `checkBelowWorld` of a bolt after its tick's strikes, which still name it: a bolt in the void
+/// strikes once and is gone. Whether it went.
+pub fn lost_below_world(level: &mut Level, id: EntityId) -> bool {
+    let lost = level
+        .entities
+        .store
+        .get(id)
+        .is_some_and(|e| level.below_world(e.pos().y));
+    if lost {
+        level.despawn_for(id, crate::gameplay_actions::remove_cause::OUT_OF_WORLD);
+    }
+    lost
 }
 
 /// The `lightning_strike` trigger when the bolt goes: the players closer than 256 blocks, with
@@ -632,7 +649,7 @@ pub fn thunder_hit(
     if ents.decor(target).is_some() {
         // `BlockAttachedEntity.thunderHit` does nothing, cushions break; markers, displays and
         // interactions take no damage (`Entity.thunderHit` ignites them only).
-        crate::decoration::thunder_hit(level, ents, env, cx, target, None);
+        crate::decoration::thunder_hit(level, ents, env, cx, target, Some(bolt));
         return;
     }
     let Some(kind) = ents.mob(target).filter(|m| m.is_alive()).map(|m| m.kind) else {
@@ -659,7 +676,7 @@ pub fn thunder_hit(
             return;
         }
     }
-    if kind == Kind::Pig && pig_struck(level, ents, env, cx, target) {
+    if kind == Kind::Pig && pig_struck(level, ents, env, cx, target, bolt) {
         discard_converted(ents, cx, target);
         return;
     }
@@ -688,6 +705,7 @@ pub fn thunder_hit(
     // Bukkit's `CreeperPowerEvent` of the bolt.
     if creeper
         && crate::gameplay_actions::allowed(
+            level,
             ents,
             crate::gameplay_actions::action::CREEPER_POWER,
             target,
@@ -723,6 +741,7 @@ fn pig_struck(
     env: &mut Env<'_>,
     cx: &mut MobContext,
     target: EntityId,
+    bolt: EntityId,
 ) -> bool {
     if env.difficulty == Difficulty::Peaceful {
         return false;
@@ -742,7 +761,10 @@ fn pig_struck(
         Kind::ZombifiedPiglin,
         false,
         true,
-        crate::hooks::codes::transform_reason::LIGHTNING,
+        crate::output::TransformCause {
+            reason: crate::hooks::codes::transform_reason::LIGHTNING,
+            bolt: Some(bolt),
+        },
         |z| {
             // `populateDefaultEquipmentSlots(pig.getRandom(), ...)`.
             let item = if random.next_int_bounded(20) == 0 {

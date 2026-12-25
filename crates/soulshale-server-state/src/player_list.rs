@@ -52,6 +52,8 @@ pub struct PlayerEntry {
     pub sink: Arc<dyn PacketSink>,
     /// The receiver side of the player's chat.
     pub inbox: Arc<Mutex<ChatInbox>>,
+    /// The packets the player's world has not taken yet.
+    pub inbound: soulshale_protocol::InboundPeek,
     /// The remote IP address (`getIpAddress`), for IP bans.
     pub ip: String,
     /// The remote port (behind a forwarding proxy: of the proxy's connection, as on Paper).
@@ -427,7 +429,7 @@ impl PlayerList {
         let index = players.iter().position(|p| p.uuid == uuid)?;
         let gone = players.remove(index);
         for p in players.iter() {
-            p.presence.tell(uuid.0, None);
+            p.presence.forget_told(uuid.0);
         }
         Some(gone)
     }
@@ -518,6 +520,19 @@ impl PlayerList {
         hidden.sort_unstable();
         hidden.dedup();
         Some(hidden)
+    }
+
+    /// The last world (by index) with a player that passes `test`.
+    pub fn last_world(&self, mut test: impl FnMut(&PlayerEntry) -> bool) -> Option<WorldId> {
+        let players = self.lock();
+        players.iter().fold(None, |last: Option<WorldId>, p| {
+            let later = last.is_none_or(|w| p.world.index() > w.index());
+            if later && test(p) {
+                Some(p.world)
+            } else {
+                last
+            }
+        })
     }
 
     /// The world an online player is in.
@@ -861,6 +876,38 @@ impl PlayerList {
             changed,
             info: entry.map(PlayerEntry::current_info),
         }
+    }
+
+    /// Takes back everything the plugin with this number told players about whom they see. The
+    /// tab list changes that come of it, and the players that see something else now.
+    pub fn withdraw_sight(&self, plugin: u32) -> (Vec<TabChanges>, Vec<Uuid>) {
+        let players = self.lock();
+        let mut tabs = Vec::new();
+        let mut viewers = Vec::new();
+        for p in players.iter().filter(|p| p.presence.has_told()) {
+            let before: FxHashMap<u128, bool> = p.presence.withdraw(plugin).into_iter().collect();
+            if before.is_empty() {
+                continue;
+            }
+            viewers.push(p.uuid);
+            for other in players
+                .iter()
+                .filter(|o| p.listed && o.listed && o.uuid != p.uuid)
+            {
+                let Some(&before) = before.get(&other.uuid.0) else {
+                    continue;
+                };
+                let after = p.sees(other);
+                if before != after {
+                    tabs.push(TabChanges {
+                        other: other.uuid.0,
+                        changed: vec![(Arc::clone(&p.sink), after)],
+                        info: Some(other.current_info()),
+                    });
+                }
+            }
+        }
+        (tabs, viewers)
     }
 
     /// Sends an encoded packet to every player except `except`.

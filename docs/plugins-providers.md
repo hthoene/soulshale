@@ -34,6 +34,10 @@ answers through default methods; each is made only when chosen:
   that type.
 - `.existing_block_entities()`: `Population::existing()` lists the block entities the areas hold
   (type, position, network NBT); the server copies them out for every call.
+- `.populates()`: `populates(chunk_x, chunk_z)` says whether the populate step has something to do for
+  a chunk. The server asks before it copies the 3×3 area, which is most of the cost of an empty
+  populate step, so a generator that decorates few chunks pays only for those
+  (`soulshale.slots` 1.16; older servers run the step for all chunks).
 - `.spawn()`: `spawn` names the column where the spawn search of a new world starts (Vanilla's
   generator origin, the role of Bukkit's `getFixedSpawnLocation`), for example dry land the
   generator knows of. The server searches that chunk first, then the chunks around it, for a
@@ -210,6 +214,15 @@ Populators run in the order they were registered. They also run for chunks a plu
 called for a chunk that never enters the world, and again for one that is there already.
 Declare `provides = ["chunk-generator"]` in `plugin.toml`.
 
+A chest, a sign or another block with a block entity that a generator or populator writes gets a new,
+empty one. To fill it, use `Population::block_entity`, or furnish the chunk when it is there: a
+handler of `ChunkLoad` writes blocks, block entities and entities at once, so add what needs no
+neighbours in it when `generated()` is set. Do not schedule a task for it: a pregenerated chunk may
+unload again before the task runs, and `generated()` comes only once.
+
+Biomes of the biome step get Vanilla's uneven borders, with the plugin's own terrain too. A cell
+changed in a later step sets its 4×4×4 blocks.
+
 Blocks a generator writes are stored as they are. Water or lava it places next to air would
 stay still, and fences, walls or vines would keep the shape they were written with, so
 `GenChunkView::mark_post_processing(&positions)` marks them, as Vanilla's generation does: when
@@ -267,7 +280,7 @@ answers `NotFound` when no plugin provides the contract.
 | Placeholders | `register_placeholders(namespace, priority, \|player, params\| ...)` | `resolve_placeholders(player, text)`, `placeholder(namespace, params, player)` |
 | Economy | `register_economy(priority, impl EconomyProvider)` | `Economy::balance`, `deposit`, `withdraw`, `transfer`, `format`, `currency_name`, `has_account`, `create_account` |
 | Groups | `register_groups(priority, impl GroupsProvider)`, `groups_changed(holder)` | `Groups::of`, `all`, `primary`, `prefix`, `suffix`, `meta`, `value`; `on_groups_changed` |
-| Protection | `register_protection(priority, impl ProtectionProvider)`, with answers for boxes `register_area_protection(priority, impl AreaProtectionProvider)` | `may(player, action, world, pos)`, for a box `may_area(player, action, world, area, denied)` |
+| Protection | `register_protection(priority, impl ProtectionProvider)`, with answers for boxes `register_area_protection(priority, impl AreaProtectionProvider)` | `may(player, action, world, pos)`, with the block or kind of entity `may_subject(player, action, subject, world, pos)`, for a box `may_area(player, action, world, area, denied)` |
 
 ```rust
 use soulshale_plugin::services::{self, Action, Economy, ServicePriority};
@@ -300,13 +313,52 @@ if services::may(Some(player), Action::Break, world, pos)? { /* ... */ }
 - **Protection**: `may` asks the providers by priority until one allows or denies; without an
   answer (and without providers) the action is allowed, and a provider that fails denies. The
   actions are placing, breaking, using a block, damaging an entity and entering a position.
-  Providers only answer; protecting the blocks (cancelling events) stays their own work. For
-  boxes of blocks see [Protection of areas](#protection-of-areas).
+  Providers only answer; protecting the blocks (cancelling events) stays their own work. What
+  the question is about can be named too, see
+  [The block and the kind of entity](#the-block-and-the-kind-of-entity). For boxes of blocks see
+  [Protection of areas](#protection-of-areas).
 
 With the Open Bukkit Layer, the contracts connect to Paper plugins in both directions: a native
 economy, groups provider and placeholders serve Vault and PlaceholderAPI users, and Vault
 economies and groups, PlaceholderAPI expansions and WorldGuard regions answer native plugins.
 Without a native provider, Paper plugins behave exactly as on Paper.
+
+### The block and the kind of entity
+
+`may_subject` (`soulshale.services` 1.3) is `may` with a `Subject`: the block that is used or broken,
+or the one to be placed, and the type of the entity that is hit or used. With it a provider can tell
+a chest from a door, and an animal from a monster or a player:
+
+```rust
+use soulshale_plugin::services::{self, Action, Subject};
+
+let chest = Subject::new().state(state);
+if services::may_subject(Some(player), Action::Interact, chest, world, pos)? { /* open it */ }
+let cow = Subject::new().entity_type(Key::of("cow")?);
+if services::may_subject(Some(player), Action::Damage(uuid), cow, world, pos)? { /* hit it */ }
+```
+
+`Interact` can name an entity as well: one to ride, a chest minecart, an item frame. The server looks
+nothing up, because `may` works on any thread and it cannot know a block that is yet to be placed.
+So name what you know. A provider reads it in `check_subject`, a method of `ProtectionProvider` that
+calls `check` unless the provider has its own:
+
+```rust
+fn check_subject(&self, player: Option<Uuid>, action: Action, subject: Subject, world: World, pos: BlockPos) -> Protection {
+    match (action, subject.state) {
+        (Action::Interact, Some(state)) if self.containers.contains(&state) => self.check_chest(player, world, pos),
+        // Not named, by an older plugin for example: the kind is unknown.
+        _ => self.check(player, action, world, pos),
+    }
+}
+```
+
+In the ABI a block that is not named is `block_state::NONE` (0, air, counts as that too) and an entity
+type that is not named is 0. Providers always get the full record, also from plugins built before 1.3.
+
+**A question reserves nothing.** Two plugins, or one that asks for many blocks in a row, may all hear
+"allowed" before the first block is there. A provider that limits a number, for example 16 hoppers per
+chunk, still counts when the block is placed.
 
 ### Protection of areas
 
@@ -318,7 +370,7 @@ for the console, for example). It reads no world and works on any thread, severa
 
 The question comes from tools that change many blocks at once for a player, and a provider may be
 stricter here than in `may`: it can let a player build by hand and still refuse editing tools. So an
-editor asks `may_area` for small edits too, not `may`.
+editor asks `may_area` for small edits too, and only `may_area`, not `may` for the same blocks as well.
 
 Ask for the whole selection first, without a mask; mostly that settles it. On `Mixed` ask again for
 each chunk column while you compute that chunk, and only where that is `Mixed` too with a mask of
@@ -373,6 +425,11 @@ It may be stricter than `check`, which `may` still asks, but never more lenient:
 block that `check` denies (to abstain is not enough, the next provider may allow it) and allows only
 blocks that `check` allows. A provider without rules of its own for editing tools gives the same
 answers as `check`.
+
+There is one exception, for a player who holds a permission the administrator gives for editing tools
+(to edit inside the claims of others, for example): there `check_area` may abstain where `check` denies.
+It abstains instead of allowing, so that the providers after it still count. A provider without area
+answers cannot offer this, because it is asked with `check` for each block.
 
 Per block the rule is that of `may`: by priority until a provider allows or denies, allowed when none
 does. A provider that fails or answers nonsense denies the blocks that were still open. In the ABI a
@@ -476,9 +533,13 @@ side can be turned off or reloaded at any time. With an SDK, use its safe API:
   thread follow the same rule, and the function sees the flag in `FunctionCall.flags`.
 - The provider learns from the server who calls; no plugin can pretend to be another one.
 - Each function is **open** or **restricted**. It matters for plugins in a sandbox (WebAssembly):
-  a restricted function needs the right `plugins.call.<id>`, and so does every function of
-  another sandboxed plugin that has rights the caller lacks. A refusal and the console name the
-  command that gives the right. A function whose plugin does not say what it is, is restricted.
+  a restricted function needs the right `plugins.call.<name of the API>` or, for all APIs of the
+  plugin, `plugins.call.<id>`. So does every function of another sandboxed plugin that has rights
+  the caller lacks. A refusal and the console name the command that gives the narrower right. A
+  function whose plugin does not say what it is, is restricted.
+- A layer that hosts plugins sets a child to `ENABLING` (hosting 1.6) before its `enable`. From then
+  on the child may call others; its own functions are called once it is `ENABLED`. An older server
+  refuses that state: the child stays `LOADING` and calls others only after its `enable`.
 
 `events.publish` (events 1.65) fires a plugin event whose name begins with the plugin's own id
 (`shop:sold`). A handler with the flag `GENUINE` hears only events the named plugin really fired.

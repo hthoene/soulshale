@@ -1,8 +1,9 @@
-//! Region files of the own world format (`r.<x>.<z>.vwr`, #25): 32 × 32 chunks, like Anvil's
+//! Region files of the own world format (`r.<x>.<z>.swr`, #25): 32 × 32 chunks, like Anvil's
 //! grid, so conversion is 1:1 per file.
 //!
 //! ```text
-//! offset 0          header (4 KiB): magic "VWR\x01", format version
+//! offset 0          header (4 KiB): magic "SWR\x01" ("VWR\x01" in files
+//!                   from before the rename), format version
 //! offset 4 KiB      index copy A: generation u64, checksum u32, reserved u32,
 //!                   then 1024 entries of 24 B
 //! offset INDEX_B    index copy B, the same
@@ -15,7 +16,7 @@
 //!
 //! Crash safety (copy on write, A/B index like LMDB's meta pages): a record is never written
 //! over a record the index on disk points to. Writes change only the index in memory;
-//! [`VwrFile::flush`] syncs the records, writes the index into the older copy with the next
+//! [`SwrFile::flush`] syncs the records, writes the index into the older copy with the next
 //! generation and its checksum, and syncs again. An ambiguous generation or failed checksum
 //! blocks access. The older copy may point at reused space and is never replayed.
 #![allow(
@@ -35,7 +36,11 @@ use crate::files::MAX_FILE;
 use crate::region::{RecordRead, gate, slot};
 
 /// Magic and format version at the start of every file.
-const MAGIC: [u8; 4] = *b"VWR\x01";
+const MAGIC: [u8; 4] = *b"SWR\x01";
+/// The magic of files written while they were named `.vwr`. They keep it: only names change.
+const OLD_MAGIC: [u8; 4] = *b"VWR\x01";
+/// The extension of these files before their rename, still in old worlds and backups.
+pub(crate) const OLD_EXTENSION: &str = "vwr";
 const FORMAT_VERSION: u32 = 1;
 const HEADER: u64 = 4096;
 const ENTRIES: usize = 1024;
@@ -55,6 +60,15 @@ const ALIGN: u64 = 256;
 const MAX_GAP: u64 = 32 * 1024;
 /// Largest single read of neighbouring records.
 const MAX_RUN: u64 = 1024 * 1024;
+
+/// `path` of a region file as it is named now: `.swr` for `.vwr`.
+pub(crate) fn current_name(path: &Path) -> PathBuf {
+    if path.extension().is_some_and(|e| e == OLD_EXTENSION) {
+        path.with_extension(crate::WorldFormat::Soulshale.extension())
+    } else {
+        path.to_path_buf()
+    }
+}
 
 /// The checksum of stored bytes: the low 32 bits of xxh3-64 (88 ns for a 4.5 KB record).
 pub fn checksum(bytes: &[u8]) -> u32 {
@@ -185,7 +199,7 @@ fn initialize(path: &Path) -> io::Result<()> {
 
 /// One open own-format region file.
 #[derive(Debug)]
-pub struct VwrFile {
+pub struct SwrFile {
     file: File,
     /// The file name, for the backup lock ([`gate`]).
     name: String,
@@ -210,9 +224,9 @@ pub struct VwrFile {
     committed_end: u64,
 }
 
-impl VwrFile {
+impl SwrFile {
     /// Only a missing path is absent. Publish a new, complete empty file without replacing one.
-    pub fn open(path: &Path, create: bool) -> io::Result<Option<VwrFile>> {
+    pub fn open(path: &Path, create: bool) -> io::Result<Option<SwrFile>> {
         let open = || OpenOptions::new().read(true).write(true).open(path);
         let file = match open() {
             Ok(file) => file,
@@ -228,7 +242,7 @@ impl VwrFile {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let length = file.metadata()?.len();
-        let mut region = VwrFile {
+        let mut region = SwrFile {
             file,
             name,
             dir: path.parent().map(Path::to_path_buf).unwrap_or_default(),
@@ -248,7 +262,7 @@ impl VwrFile {
             // The original writer stopped immediately after the first empty index.
             if length == INDEX_A.saturating_add(INDEX_BYTES as u64) {
                 fs::read_exact_at(&region.file, &mut head[..length as usize], 0)?;
-                if head == empty_header() {
+                if head[..4] == OLD_MAGIC && head[4..] == empty_header()[4..] {
                     region.active = 0;
                     region.generation = 1;
                     return Ok(Some(region));
@@ -257,7 +271,7 @@ impl VwrFile {
             return Err(invalid(format!("{}: truncated header", region.name)));
         }
         fs::read_exact_at(&region.file, &mut head, 0)?;
-        if head[..4] != MAGIC {
+        if head[..4] != MAGIC && head[..4] != OLD_MAGIC {
             return Err(invalid(format!(
                 "{}: not a Soulshale region file",
                 region.name
@@ -272,7 +286,7 @@ impl VwrFile {
         }
         let ambiguous = || {
             invalid(format!(
-                "{}: ambiguous or damaged VWR index",
+                "{}: ambiguous or damaged region index",
                 path.display()
             ))
         };
@@ -360,7 +374,7 @@ impl VwrFile {
         Ok(used)
     }
 
-    /// The file name (`r.<x>.<z>.vwr`).
+    /// The file name (`r.<x>.<z>.swr`).
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -721,7 +735,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("soulshale-vwr-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("soulshale-swr-{name}-{}", std::process::id()));
         let _ = soulshale_platform::fs::remove_dir_all(&dir);
         soulshale_platform::fs::create_dir_all(&dir).unwrap();
         dir
@@ -751,10 +765,10 @@ mod tests {
     #[test]
     fn write_flush_reopen() {
         let dir = temp("basic");
-        let path = dir.join("r.0.0.vwr");
-        drop(VwrFile::open(&path, true).unwrap().unwrap());
+        let path = dir.join("r.0.0.swr");
+        drop(SwrFile::open(&path, true).unwrap().unwrap());
         assert_eq!(fs::metadata(&path).unwrap().len(), DATA_START);
-        let mut file = VwrFile::open(&path, false).unwrap().unwrap();
+        let mut file = SwrFile::open(&path, false).unwrap().unwrap();
         for slot in 0..40 {
             file.write_record(pos(slot), meta(1), &record(slot, 1, 300 + slot * 50))
                 .unwrap();
@@ -762,7 +776,7 @@ mod tests {
         file.delete(pos(3)).unwrap();
         file.flush(true).unwrap();
         drop(file);
-        let file = VwrFile::open(&path, false).unwrap().unwrap();
+        let file = SwrFile::open(&path, false).unwrap().unwrap();
         let mut out = Vec::new();
         let (reads, _) = file.read_many((0, 0), &[0, 1, 2, 3, 4], &[5, 6], &mut out);
         assert_eq!(reads, 1);
@@ -788,8 +802,8 @@ mod tests {
     #[test]
     fn crash_leaves_the_last_flush() {
         let dir = temp("crash");
-        let path = dir.join("r.0.0.vwr");
-        let mut file = VwrFile::open(&path, true).unwrap().unwrap();
+        let path = dir.join("r.0.0.swr");
+        let mut file = SwrFile::open(&path, true).unwrap().unwrap();
         for slot in 0..64 {
             file.write_record(pos(slot), meta(1), &record(slot, 1, 4000))
                 .unwrap();
@@ -806,7 +820,7 @@ mod tests {
         file.dirty = false;
         drop(file);
         let check = |version: u8, len: usize| {
-            let file = VwrFile::open(&path, false).unwrap().unwrap();
+            let file = SwrFile::open(&path, false).unwrap().unwrap();
             for slot in 0..64 {
                 let (meta, bytes) = file.read_record(pos(slot)).unwrap().unwrap();
                 assert_eq!(bytes, record(slot, version, len), "slot {slot}");
@@ -819,7 +833,7 @@ mod tests {
         assert_eq!(now[..flushed.len()], flushed[..]);
 
         // Flush a new version, but tear its index copy: the generation is ambiguous.
-        let mut file = VwrFile::open(&path, false).unwrap().unwrap();
+        let mut file = SwrFile::open(&path, false).unwrap().unwrap();
         for slot in 0..64 {
             file.write_record(pos(slot), meta(5), &record(slot, 5, 3000))
                 .unwrap();
@@ -831,7 +845,7 @@ mod tests {
         let mut bytes = soulshale_platform::fs::read(&path).unwrap();
         bytes[index_offset(copy) as usize + TRAILER + 100] ^= 0xff;
         soulshale_platform::fs::write(&path, &bytes).unwrap();
-        assert!(VwrFile::open(&path, false).is_err());
+        assert!(SwrFile::open(&path, false).is_err());
         soulshale_platform::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -839,8 +853,8 @@ mod tests {
     #[test]
     fn checksums_catch_damage() {
         let dir = temp("damage");
-        let path = dir.join("r.0.0.vwr");
-        let mut file = VwrFile::open(&path, true).unwrap().unwrap();
+        let path = dir.join("r.0.0.swr");
+        let mut file = SwrFile::open(&path, true).unwrap().unwrap();
         file.write_record(pos(0), meta(1), &record(0, 1, 2000))
             .unwrap();
         file.write_record(pos(1), meta(1), &record(1, 1, 2000))
@@ -856,7 +870,7 @@ mod tests {
         bytes[first + 10] ^= 1;
         bytes[second + 10] ^= 1;
         soulshale_platform::fs::write(&path, &bytes).unwrap();
-        let file = VwrFile::open(&path, false).unwrap().unwrap();
+        let file = SwrFile::open(&path, false).unwrap().unwrap();
         let error = file.read_record(pos(0)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert!(error.to_string().contains("checksum"), "{error}");
@@ -869,8 +883,8 @@ mod tests {
     #[test]
     fn space_is_reused() {
         let dir = temp("reuse");
-        let path = dir.join("r.0.0.vwr");
-        let mut file = VwrFile::open(&path, true).unwrap().unwrap();
+        let path = dir.join("r.0.0.swr");
+        let mut file = SwrFile::open(&path, true).unwrap().unwrap();
         for version in 0..50u8 {
             for slot in 0..32 {
                 file.write_record(pos(slot), meta(version), &record(slot, version, 1000))

@@ -49,6 +49,13 @@ pub fn may_spread(level: &mut Level, source: BlockPos, pos: BlockPos, new: Block
     change_event(level, EventKind::BlockSpread, source, pos, new)
 }
 
+/// Whether plugins let the fruit `new` grow at `pos` beside its `stem` (`BLOCK_GROW`). `true`
+/// when no plugin listens.
+#[inline]
+pub fn may_fruit(level: &mut Level, stem: BlockPos, pos: BlockPos, new: BlockState) -> bool {
+    change_event(level, EventKind::BlockGrow, stem, pos, new)
+}
+
 /// `level.setBlock(pos, new, flags)` of a block that spreads from `source` unless a plugin
 /// cancels it ([`may_spread`]); `false` when cancelled or nothing changed.
 #[inline]

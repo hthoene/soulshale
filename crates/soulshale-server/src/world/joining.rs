@@ -73,20 +73,27 @@ impl ServerWorld {
         &mut self,
         global: &Global,
         player: u128,
-        stack: soulshale_game::item::ItemStack,
+        stack: &soulshale_game::item::ItemStack,
         receipt: u128,
     ) -> std::io::Result<bool> {
         self.check_save_owner(global)?;
-        match self
-            .players
-            .restore_saved(&mut self.level, global, player, stack.clone(), receipt)
-        {
+        let restore = |world: &mut Self| {
+            let home = (&world.players.store, world.dimension.as_str());
+            crate::players::restore_saved(
+                home,
+                &mut world.level,
+                global,
+                player,
+                stack.clone(),
+                receipt,
+            )
+        };
+        match restore(self) {
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 // Commit the pre-deposit state first. No staged write ever contains
                 // the proposed deposit or its receipt.
                 self.commit_local(global)?;
-                self.players
-                    .restore_saved(&mut self.level, global, player, stack, receipt)
+                restore(self)
             }
             result => result,
         }
@@ -214,7 +221,21 @@ impl ServerWorld {
         global: &Global,
         frame: &std::sync::Arc<crate::frame::Frame>,
     ) {
-        if self.spawn_waiting.is_empty() || !global.systems.game.advancements_ready() {
+        if self.spawn_waiting.is_empty() {
+            return;
+        }
+        // Join events run in the joint input phase, which the ticks have while a join waits.
+        if global
+            .plugin
+            .plugins
+            .wants(soulshale_abi::events::event::PLAYER_JOIN)
+        {
+            wait_for_joint_input(global);
+            if !self.players.in_joint() {
+                return;
+            }
+        }
+        if !global.systems.game.advancements_ready() {
             return;
         }
         let radius = i32::from(PREPARE_CHUNK_RADIUS);

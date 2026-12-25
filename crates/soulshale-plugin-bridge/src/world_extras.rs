@@ -7,10 +7,11 @@ use soulshale_abi::worlds::{
 };
 use soulshale_abi::{BlockPos as AbiPos, Uuid, Vec3};
 use soulshale_data::names;
-use soulshale_game::mob::PluginAct;
+use soulshale_game::level::Level;
+use soulshale_game::mob::{FightSlot, PluginAct};
 use soulshale_plugin_host::api::{Error, Result, keys};
 
-use super::PluginWorld;
+use super::{PluginWorld, ReadWorld};
 
 /// A `spawn_category` as an index of `soulshale_game::mob::Category::ALL`.
 fn category(c: u32) -> Result<usize> {
@@ -20,42 +21,45 @@ fn category(c: u32) -> Result<usize> {
         .ok_or_else(|| Error::invalid("unknown spawn category"))
 }
 
-pub(super) fn spawn_limit(w: &PluginWorld<'_>, c: u32) -> Result<i32> {
-    w.0.ports()?
-        .mobs()
-        .spawn_limit(category(c)?)
-        .ok_or_else(|| Error::invalid("unknown spawn category"))
+pub(super) fn spawn_limit(w: &impl ReadWorld, c: u32) -> Result<i32> {
+    let limit = w.level()?.spawning().cap(category(c)?);
+    limit.ok_or_else(|| Error::invalid("unknown spawn category"))
 }
 
-pub(super) fn set_spawn_limit(w: &mut PluginWorld<'_>, c: u32, limit: i32) -> Result<()> {
-    w.0.ports_mut()?
-        .mobs_mut()
-        .set_spawn_limit(category(c)?, (limit >= 0).then_some(limit));
+pub(super) fn set_spawn_limit(w: &impl ReadWorld, c: u32, limit: i32) -> Result<()> {
+    w.level()?.spawning().caps[category(c)?] = (limit >= 0).then_some(limit);
     Ok(())
 }
 
-pub(super) fn ticks_per_spawn(w: &PluginWorld<'_>, c: u32) -> Result<i32> {
-    let ticks =
-        w.0.ports()?
-            .mobs()
-            .ticks_per_spawn(category(c)?)
-            .ok_or_else(|| Error::invalid("unknown spawn category"))?;
+pub(super) fn ticks_per_spawn(w: &impl ReadWorld, c: u32) -> Result<i32> {
+    let ticks = w.level()?.spawning().interval(category(c)?);
+    let ticks = ticks.ok_or_else(|| Error::invalid("unknown spawn category"))?;
     Ok(i32::try_from(ticks).unwrap_or(i32::MAX))
 }
 
-pub(super) fn set_ticks_per_spawn(w: &mut PluginWorld<'_>, c: u32, ticks: i32) -> Result<()> {
-    w.0.ports_mut()?
-        .mobs_mut()
-        .set_ticks_per_spawn(category(c)?, u32::try_from(ticks).ok());
+pub(super) fn set_ticks_per_spawn(w: &impl ReadWorld, c: u32, ticks: i32) -> Result<()> {
+    w.level()?.spawning().intervals[category(c)?] = u32::try_from(ticks).ok();
     Ok(())
 }
 
-pub(super) fn set_spawn_flags(w: &mut PluginWorld<'_>, flags: u32) -> Result<()> {
+pub(super) fn spawn_flags(w: &impl ReadWorld) -> Result<u32> {
+    let spawning = *w.level()?.spawning();
+    let bit = |on, bit| if on { bit } else { 0 };
+    Ok(bit(spawning.monsters, spawn_flag::MONSTERS) | bit(spawning.animals, spawn_flag::ANIMALS))
+}
+
+pub(super) fn set_spawn_flags(w: &impl ReadWorld, flags: u32) -> Result<()> {
     if flags & !(spawn_flag::MONSTERS | spawn_flag::ANIMALS) != 0 {
         return Err(Error::invalid("unknown spawn flags"));
     }
-    w.0.ports_mut()?.mobs_mut().set_spawn_flags(flags);
+    let mut spawning = w.level()?.spawning();
+    spawning.monsters = flags & spawn_flag::MONSTERS != 0;
+    spawning.animals = flags & spawn_flag::ANIMALS != 0;
     Ok(())
+}
+
+pub(super) fn bonus_chest(w: &impl ReadWorld) -> Result<bool> {
+    Ok(w.level()?.spawning().bonus_chest)
 }
 
 /// `Level.gameEvent(source, event, pos)`.
@@ -177,12 +181,12 @@ pub(crate) fn locate_biome_in(
 }
 
 /// The dragon fight's state.
-pub(super) fn dragon_fight(w: &PluginWorld<'_>) -> Result<DragonFightInfo> {
-    let fight =
-        w.0.ports()?
-            .mobs()
-            .fight()
-            .ok_or_else(|| Error::not_found("the world has no dragon fight"))?;
+pub(super) fn dragon_fight(level: &Level) -> Result<DragonFightInfo> {
+    let fight = match &level.dragon_fight {
+        FightSlot::Here(fight) => fight,
+        FightSlot::None => return Err(no_fight()),
+        FightSlot::Lent => return Err(Error::wrong_owner()),
+    };
     let (stage, gateways, crystals) = fight.plugin_view();
     let portal = fight.exit_portal.unwrap_or_default();
     Ok(DragonFightInfo {
@@ -213,7 +217,17 @@ pub(super) fn dragon_fight_act(w: &mut PluginWorld<'_>, action: u32, arg: i64) -
         dragon_fight_action::SPAWN_GATEWAY => PluginAct::SpawnGateway,
         _ => return Err(Error::invalid("unknown dragon fight action")),
     };
-    w.0.ports_mut()?
-        .dragon_fight_act(act)
-        .ok_or_else(|| Error::not_found("the world has no dragon fight"))
+    w.0.in_order(None)?;
+    let level = w.0.level_mut();
+    if matches!(level.dragon_fight, FightSlot::None) {
+        return Err(no_fight());
+    }
+    let mut fight = level.dragon_fight.lend().ok_or_else(Error::wrong_owner)?;
+    let done = fight.plugin_act(level, act);
+    level.dragon_fight = FightSlot::Here(fight);
+    Ok(done)
+}
+
+fn no_fight() -> Error {
+    Error::not_found("the world has no dragon fight")
 }

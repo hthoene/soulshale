@@ -4,12 +4,13 @@
 use std::process::Command;
 
 use soulshale_abi::WorldHandle;
-use soulshale_abi::chunks::ChunkData;
+use soulshale_abi::chunks::{ChunkData, SectionMask as MaskRecord};
 use soulshale_abi::worldgen::AreaSpec;
 use soulshale_data::block::BlockId;
 use soulshale_game::level::Level;
 use soulshale_plugin::chunk::{
-    BiomeDetail, Biomes, ChunkRead, ChunkSection, ChunkSections, ChunkWrite, KEEP_BIOME,
+    BiomeDetail, Biomes, BlockUpdates, ChunkRead, ChunkSection, ChunkSections, ChunkWrite,
+    KEEP_BIOME, SectionMask,
 };
 use soulshale_plugin::nbt::{Compound, Nbt};
 use soulshale_plugin::prelude::{ConcurrentPlugin, Load, Owner, Result};
@@ -17,7 +18,7 @@ use soulshale_plugin::{BlockState, Concurrent, Ctx, ErrorCode, World, scheduler}
 use soulshale_plugin_host::api::{self, Owned, Subject, chunks as host_chunks};
 use soulshale_plugin_host::{NoWorlds, PluginHost, areas};
 
-use super::{chunk, read_sections, write_sections};
+use super::{chunk, read_sections, update_marked, write_sections};
 use crate::test_level::flat_level;
 
 pub(crate) const WORLD: WorldHandle = WorldHandle {
@@ -56,6 +57,17 @@ impl api::ChunksWrite for Whole {
         unsafe {
             host_chunks::write_batch(data, |write| Ok(write_sections(&mut self.0, write, 2)?))
         }
+    }
+
+    fn update_blocks(
+        &mut self,
+        _: WorldHandle,
+        x: i32,
+        z: i32,
+        sections: &[MaskRecord],
+        flags: u32,
+    ) -> api::Result<u64> {
+        update_marked(&mut self.0, (x, z), sections, flags)
     }
 }
 
@@ -109,10 +121,13 @@ impl ConcurrentPlugin for Editor {
 
     fn enable(&self, _: &Ctx<'_>) -> Result<()> {
         scheduler::run_on(Owner::World(WORLD), 0, |ctx| {
+            // The SDK's hook writes to the server's log, which nobody reads here.
+            std::panic::set_hook(Box::new(|info| eprintln!("{info}")));
             blocks(ctx)?;
             biomes(ctx)?;
             chest(ctx)?;
             refusals(ctx);
+            updates(ctx).expect("updates");
             println!("{DONE}");
             Ok(())
         })?;
@@ -262,6 +277,66 @@ fn refusals(ctx: &Ctx<'_>) {
     assert_eq!(queued.expect_err("refused").code(), ErrorCode::WrongOwner);
     let queued = World(WORLD).write_chunk_queued(0, 0, &mut buf, ChunkWrite::new());
     assert_eq!(queued.expect_err("refused").code(), ErrorCode::WrongOwner);
+}
+
+/// Writes one block without updates in each of two chunks.
+fn place(ctx: &Ctx<'_>, blocks: [(i32, usize, &str); 2]) -> Result<()> {
+    let mut buf = ChunkSections::new();
+    for (x, index, block) in blocks {
+        let section = buf.section(-3);
+        section.fill(BlockState::NONE);
+        let block = section.palette_index(state(block))?;
+        section.indices_mut().expect("filled")[index] = block;
+        ctx.world(WORLD)
+            .write_chunk(x, 0, &mut buf, ChunkWrite::new())?;
+    }
+    Ok(())
+}
+
+/// Marked blocks take their shape and are counted; a refused call runs nothing.
+fn updates(ctx: &Ctx<'_>) -> Result<()> {
+    let world = ctx.world(WORLD);
+    let (west, east) = (ChunkSection::index(0, 0, 5), ChunkSection::index(15, 0, 5));
+    let one = |index| {
+        let mut mask = SectionMask::new(-3);
+        mask.insert(index);
+        assert!(mask.contains(index) && !mask.contains(index + 1));
+        mask
+    };
+    // Without tags in this level a fence connects to stone, not to another fence.
+    let (fence, stone) = ("minecraft:oak_fence", "minecraft:stone");
+    place(ctx, [(0, east, fence), (1, west, stone)])?;
+    let update = |x, sections: &[SectionMask]| {
+        let done = world.update_blocks(x, 0, sections, BlockUpdates::Both);
+        done.map_err(|e| e.code())
+    };
+    let invalid = Err(ErrorCode::InvalidArgument);
+    assert_eq!(update(0, &[one(east), one(east)]), invalid);
+    assert_eq!(update(0, &[one(east), SectionMask::new(1000)]), invalid);
+    assert_eq!(update(0, &[one(east), SectionMask::new(i32::MIN)]), invalid);
+    let many: Vec<_> = (-4..13).map(SectionMask::full).collect();
+    assert_eq!(update(0, &many), Err(ErrorCode::Limit));
+    assert_eq!(update(1000, &[one(east)]), Err(ErrorCode::NotLoaded));
+    assert_eq!(update(0, &[]), Ok(0));
+    // The refused calls left the fence as it was.
+    assert_eq!(update(0, &[one(east)]), Ok(1));
+    assert_eq!(update(1, &[one(west)]), Ok(0));
+
+    // The last loaded chunk: a block at its open side is refused, with nothing done for the
+    // others.
+    let mut buf = ChunkSections::new();
+    let mut loaded = |x| {
+        world
+            .read_chunk(x, 0, [-3], ChunkRead::new(), &mut buf)
+            .is_ok()
+    };
+    let last = (0..100).take_while(|&x| loaded(x)).last().expect("chunk 0");
+    place(ctx, [(last - 1, east, stone), (last, west, fence)])?;
+    let mut both = one(west);
+    both.insert(east);
+    assert_eq!(update(last, &[both]), Err(ErrorCode::NotLoaded));
+    assert_eq!(update(last, &[one(west)]), Ok(1));
+    Ok(())
 }
 
 const MANIFEST: &str = r#"

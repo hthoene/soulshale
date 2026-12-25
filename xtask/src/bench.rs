@@ -213,6 +213,19 @@ const SCENARIOS: &[Scenario] = &[
         },
     },
     Scenario {
+        name: "crowd",
+        title: "Mob crowd: 1 000 goats in one place",
+        what: "1 000 goats summoned within 6 × 6 blocks of a 12 × 12 glass pen, the \
+               max_entity_cramming game rule 0 so none die (brains, sensors, collisions, \
+               tracking for one player).",
+        servers: WORLD_SERVERS,
+        headline: ("mean MSPT", "ms", Better::Lower),
+        kind: Kind::Built {
+            setup: crowd,
+            cycle: None,
+        },
+    },
+    Scenario {
         name: "villagers",
         title: "Village: 400 villagers with beds and job sites",
         what: "400 villagers on a walled 96 × 96 platform, each with a bed and a job site \
@@ -686,7 +699,7 @@ fn suite(root: &Path, args: &[&str]) -> Result<()> {
     software::read_soulshale(&mut ctx, &servers);
 
     let record = !dirty && std::env::var_os("SOULSHALE_DIAGNOSE").is_none();
-    let out_dir = root.join("target/bench").join(&stamp);
+    let out_dir = crate::run_dirs::result_dir(&root.join("target/bench"), &stamp)?;
     let mut results = Map::new();
     for scenario in &scenarios {
         let mut per_server = Map::new();

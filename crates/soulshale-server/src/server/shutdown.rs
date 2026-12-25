@@ -33,10 +33,7 @@ impl Server {
         mut self,
         may_keep: bool,
     ) -> (Option<soulshale_net::handover::Package>, bool) {
-        // Saving may take long; the watchdog must not kill the process now.
-        self.watch.progress.store(0, Ordering::Relaxed);
-        log::info!("{}", style::console(style::WARNING, "Stopping server"));
-        self.events.emit(|| crate::ServerEvent::Stopping);
+        self.begin_stop();
         self.frame.operator.pregen.save(self.frame.operator.dir());
         crate::operator::trim::stop(&self.frame);
         // As at `enable`: the worlds are lent to the plugins' `disable` (between ticks), and
@@ -198,6 +195,15 @@ impl Server {
         (package, saved)
     }
 
+    /// Tells everyone that the server stops.
+    fn begin_stop(&self) {
+        // Saving may take long; the watchdog must not kill the process now.
+        self.watch.progress.store(0, Ordering::Relaxed);
+        log::info!("{}", style::console(style::WARNING, "Stopping server"));
+        self.global.plugin.plugins.stopping();
+        self.events.emit(|| crate::ServerEvent::Stopping);
+    }
+
     /// [`Self::write_the_rest`], then answers the saves that still wait. Whether every world
     /// (`complete`: none is missing) and player is saved.
     fn end_saves(&mut self, complete: bool) -> bool {
@@ -236,7 +242,12 @@ impl Server {
                 return true;
             }
             if left.is_zero() || !health.worth_waiting() {
-                return false;
+                // The worlds are written: a player's file that still cannot be read makes room
+                // for the player's last state.
+                if published {
+                    self.player_store.replace_unreadable();
+                }
+                return published && health.unwritten() == 0;
             }
             health.wait_written(left.min(RETRY));
         }

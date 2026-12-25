@@ -20,7 +20,7 @@ const CHEST: soulshale_abi::BlockPos = soulshale_abi::BlockPos {
 const HOME: WorldId = WorldId(0);
 
 /// Runs `f` on a thread of its own, as a plugin would, while the server ticks.
-fn aside<T: Send + 'static>(
+pub(super) fn aside<T: Send + 'static>(
     server: &mut Server,
     f: impl FnOnce(&dyn TrimPorts) -> T + Send + 'static,
 ) -> T {

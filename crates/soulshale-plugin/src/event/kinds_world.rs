@@ -103,7 +103,7 @@ impl EventKind for FurnaceExtract {
 }
 
 ///  A hopper, hopper minecart or dropper moves an item, since 1.72 also a crafter what it
-///  crafted (`ItemMoveEvent`); cancellable.
+///  crafted, since 1.75 also a copper golem (`ItemMoveEvent`); cancellable.
 #[derive(Debug)]
 pub enum InventoryMoveItem {}
 
@@ -433,7 +433,13 @@ impl EventKind for BlockExp {
     type Event<'a> = BlockExpEvent<'a>;
 }
 
-///  A chunk was loaded (`ChunkEvent`).
+///  A chunk was loaded (`ChunkEvent`). Its entities are
+///  in the world already, and its `ENTITIES_LOAD` comes right after this event. Only
+///  for a chunk the game loads in the middle of an entity's own action do both come
+///  later: the entities and `ENTITIES_LOAD` at the end of this or the next tick.
+///  Handlers write its blocks, block entities and entities at once: the
+///  place to furnish a chunk that was generated now, as a task they schedule may run after
+///  the chunk has unloaded again.
 #[derive(Debug)]
 pub enum ChunkLoad {}
 
@@ -479,7 +485,23 @@ impl EventKind for TimeSkip {
     type Event<'a> = TimeSkipEvent<'a>;
 }
 
-///  A nether portal is about to be created (`PortalCreateEvent`); cancellable.
+///  A portal is about to be created (`PortalCreateEvent`); cancellable.
+///  A nether portal, lit by fire or made for a traveller. Since 1.77 also the exit portal
+///  of the End (`PortalCreateEvent::kind` is
+///  `END`), each time the dragon fight places it: closed when the End is first entered
+///  and when the dragon is respawned, open when the dragon dies and when a respawn is
+///  broken off. Not when a plugin places it (`GENERATE_PORTAL`).
+///
+///  Cancelled, no block of the exit portal changes, and the fight goes on: a killed
+///  dragon still leaves its gateway and egg. The server does not try again, not after a
+///  restart either. The portal's place stays known, so four crystals around it respawn
+///  the dragon, which asks again. Until then players leave the End only by other means. A
+///  handler that panics does not cancel the exit portal, unlike a nether portal.
+///
+///  The exit portal is told only to a plugin that asked for `soulshale.events` 1.77 or
+///  newer (`min_minor` of `HostRoot::interface`) before it added the
+///  handler: an older one would take it for a nether portal and could refuse the way
+///  out of the End.
 #[derive(Debug)]
 pub enum PortalCreate {}
 
@@ -681,6 +703,32 @@ impl EventKind for WorldInit {
     type Event<'a> = WorldLoadEvent<'a>;
 }
 
+///  Since 1.80. An extra world a plugin asked for with `worlds.create` (or `worlds.open`
+///  where that is `create`) could not be loaded
+///  (`WorldFailedEvent`); it may be tried again.
+///  Not when the call itself failed: its caller has the reason
+///  (`HostRoot::last_error`). Runs on the global owner.
+#[derive(Debug)]
+pub enum WorldLoadFailed {}
+
+impl EventKind for WorldLoadFailed {
+    const KIND: u32 = abi::events::event::WORLD_LOAD_FAILED;
+    type Event<'a> = WorldFailedEvent<'a>;
+}
+
+///  Since 1.80. An extra world a plugin asked to unload with `worlds.unload` stays loaded
+///  (`WorldFailedEvent`): something uses it, a
+///  handler of `WORLD_UNLOAD` cancelled it, or it could not be saved. Not when the call
+///  itself failed, and not for `worlds.unload_now`: their caller has the reason. Runs on
+///  the global owner.
+#[derive(Debug)]
+pub enum WorldUnloadFailed {}
+
+impl EventKind for WorldUnloadFailed {
+    const KIND: u32 = abi::events::event::WORLD_UNLOAD_FAILED;
+    type Event<'a> = WorldFailedEvent<'a>;
+}
+
 ///  Since 1.7. A raid is about to start (`RaidEvent`); cancellable.
 #[derive(Debug)]
 pub enum RaidTrigger {}
@@ -776,7 +824,8 @@ impl EventKind for ServerBackupFinish {
     type Event<'a> = BackupEvent<'a>;
 }
 
-///  Since 1.30. The entities of a chunk were loaded
+///  Since 1.30. The entities of a chunk were loaded; not again for a chunk that is asked
+///  for again before it was unloaded
 ///  (`ChunkEntitiesEvent`).
 #[derive(Debug)]
 pub enum EntitiesLoad {}
@@ -896,4 +945,29 @@ pub enum HandlersChanged {}
 impl EventKind for HandlersChanged {
     const KIND: u32 = abi::events::event::HANDLERS_CHANGED;
     type Event<'a> = HandlersEvent<'a>;
+}
+
+///  Since 1.74. `/whitelist on|off` or a plugin's `server.access_set` is about to
+///  switch the whitelist (`WhitelistToggleEvent`);
+///  not for `server.set_setting`. Not cancellable. Runs where the command or the call
+///  runs, read-only.
+#[derive(Debug)]
+pub enum WhitelistToggle {}
+
+impl EventKind for WhitelistToggle {
+    const KIND: u32 = abi::events::event::WHITELIST_TOGGLE;
+    type Event<'a> = WhitelistToggleEvent<'a>;
+}
+
+///  Since 1.78. `/whitelist add|remove` or a plugin's `server.access_set` is about to
+///  change who is on the whitelist
+///  (`WhitelistChangeEvent`); not for
+///  `server.access_write`. Cancellable: the list stays (the command still reports its
+///  success, as on Paper). Runs where the command or the call runs, read-only.
+#[derive(Debug)]
+pub enum WhitelistChange {}
+
+impl EventKind for WhitelistChange {
+    const KIND: u32 = abi::events::event::WHITELIST_CHANGE;
+    type Event<'a> = WhitelistChangeEvent<'a>;
 }

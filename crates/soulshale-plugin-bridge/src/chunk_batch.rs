@@ -9,19 +9,22 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, Weak};
 
+use soulshale_abi::chunks::SectionMask;
 use soulshale_abi::{block_state, status};
-use soulshale_base::{BlockPos, ChunkPos};
+use soulshale_base::{BlockMask, BlockPos, ChunkPos};
 use soulshale_chunk::{Chunk, SectionBlocks};
 use soulshale_data::block::BlockState;
 use soulshale_game::level::{Level, update};
 use soulshale_nbt::Tag;
 use soulshale_plugin_host::WorldTask;
-use soulshale_plugin_host::api::chunks::{ChunkRead, ChunkWrite, SectionRead};
+use soulshale_plugin_host::api::chunks::{self as host_chunks, ChunkRead, ChunkWrite, SectionRead};
 
 use super::bounds::valid_chunk;
 use super::{PluginWorld, ReadWorld};
 use crate::{PluginFrame, PluginPorts};
 use soulshale_server_state::WorldId;
+
+mod updates;
 
 type Result<T> = std::result::Result<T, i32>;
 
@@ -172,6 +175,49 @@ pub(super) fn read_loaded(w: &impl ReadWorld, read: &mut ChunkRead<'_>) -> Resul
         None if read.load => Err(status::WRONG_OWNER),
         None => Err(status::NOT_LOADED),
     }
+}
+
+/// `chunks.write` where an event lends its level for writing (a chunk's load event): into a
+/// chunk that is loaded, as from its owner. `WRONG_OWNER` where nothing is lent, and for a chunk
+/// that would have to be loaded first.
+pub(super) fn write_loaded(w: &mut impl super::LevelWrite, write: &ChunkWrite<'_>) -> Result<u32> {
+    let level = w.level_mut()?;
+    valid_chunk(write.x, write.z).map_err(|e| e.code)?;
+    if write.load
+        && level
+            .chunks
+            .chunk(ChunkPos::new(write.x, write.z))
+            .is_none()
+    {
+        return Err(status::WRONG_OWNER);
+    }
+    let biome_count = level.climate().map_or(0, |c| c.biomes.all().len());
+    write_sections(level, write, biome_count)
+}
+
+/// `chunks.update_blocks` on the level `w` lends for writing.
+pub(super) fn update_blocks(
+    w: &mut impl super::LevelWrite,
+    chunk: (i32, i32),
+    sections: &[SectionMask],
+    flags: u32,
+) -> soulshale_plugin_host::api::Result<u64> {
+    update_marked(w.level_mut()?, chunk, sections, flags)
+}
+
+/// [`update_blocks`] on the level.
+fn update_marked(
+    level: &mut Level,
+    chunk: (i32, i32),
+    sections: &[SectionMask],
+    flags: u32,
+) -> soulshale_plugin_host::api::Result<u64> {
+    // SAFETY: the records come from the plugin's call, their pointers valid for it.
+    let marked: Vec<_> = unsafe { host_chunks::marked_blocks(sections, flags) }?
+        .into_iter()
+        .map(|(y, words)| (y, BlockMask::from_words(words)))
+        .collect();
+    Ok(updates::update_blocks(level, chunk, &marked, flags)?)
 }
 
 /// Fills a batch read from the loaded chunk at `pos`.
@@ -338,17 +384,11 @@ fn write_sections(level: &mut Level, write: &ChunkWrite<'_>, biome_count: usize)
                         }
                         continue;
                     }
-                    // A cell of the API sets its 4³ blocks.
-                    for (i, &b) in biomes.iter().enumerate() {
-                        if b == u32::MAX {
-                            continue;
-                        }
-                        let (x, y, z) = ((i & 3) as u32, (i >> 4) as u32, ((i >> 2) & 3) as u32);
-                        for (dx, dy, dz) in (0..64u32).map(|j| (j & 3, j >> 4, (j >> 2) & 3)) {
-                            let at = ((x << 2) | dx, (y << 2) | dy, (z << 2) | dz);
-                            any |= blocks.set_at(at.0, at.1, at.2, b as u16) != b as u16;
-                        }
+                    let mut cells = [None; 64];
+                    for (cell, &b) in cells.iter_mut().zip(biomes) {
+                        *cell = (b != u32::MAX).then_some(b as u16);
                     }
+                    any |= blocks.set_cells(&cells);
                 }
                 any
             })

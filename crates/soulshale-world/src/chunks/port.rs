@@ -6,6 +6,7 @@ use std::sync::Arc;
 use soulshale_base::ChunkPos;
 use soulshale_chunk::light::ChunkLight;
 use soulshale_chunk::{ChunkStatus, ProtoChunk};
+use soulshale_data::block::BlockState;
 
 use super::cold::Slot;
 use super::light_change::note_light;
@@ -64,6 +65,7 @@ impl LivePort for Chunks {
             dirty: saved.dirty,
             entities_dirty: saved.entities_dirty,
             entities_stored: saved.entities_stored,
+            full_stored: saved.full_stored,
             poi_dirty: saved.poi_dirty,
             entities_upgraded: saved.entities_upgraded,
             unload_at,
@@ -124,6 +126,13 @@ impl LivePort for Chunks {
             return;
         };
         let mut relight = Vec::new();
+        if blocks
+            .iter()
+            .any(|&(_, _, new)| BlockState(new).block().info().block_entity != u16::MAX)
+            && !holder.unpromoted
+        {
+            self.patched.push(pos);
+        }
         if finished::apply_patch(
             &mut Arc::make_mut(chunk).chunk,
             blocks,

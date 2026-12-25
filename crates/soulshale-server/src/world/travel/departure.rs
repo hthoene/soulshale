@@ -12,7 +12,7 @@ use landing::Landing;
 use placement::{containing, size, valid_destination};
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_game::mob;
-use soulshale_game::portal::{self, PortalKind, TravelRequest};
+use soulshale_game::portal::{self, ExitSearch, PortalKind, TravelRequest};
 use soulshale_game::survival::Rule;
 use soulshale_protocol::packets::play::clientbound::{RemoveEntities, relative};
 use soulshale_world::chunks::FULL_LEVEL;
@@ -85,10 +85,18 @@ impl ServerWorld {
             PortalKind::End => soulshale_abi::events::portal_kind::END,
             PortalKind::Gateway => soulshale_abi::events::portal_kind::END_GATEWAY,
         };
+        // Paper's values for the End's portals, where no exit is searched or built: 0, 0, true.
+        let (search_radius, creation_radius, may_create) = match &route {
+            Route::NetherPortal { search: s, .. } => (s.radius, s.creation_radius, s.may_create),
+            _ => (0, 0, true),
+        };
         let mut ev = soulshale_game::hooks::Event {
             entity: entity.uuid(),
             entity_type: entity.kind().name().to_owned(),
             cause: code,
+            value: i64::from(search_radius),
+            extra: i64::from(creation_radius),
+            flags: u32::from(may_create),
             from: soulshale_game::hooks::Place::looking(entity.pos(), rot.y_rot, rot.x_rot),
             to: soulshale_game::hooks::Place {
                 world: (target != self.id).then_some(u32::from(target.0)),
@@ -104,6 +112,11 @@ impl ServerWorld {
             None => self.id,
             Some(w) => crate::commands::exec::plugin_world(&global.parts(), w).unwrap_or(target),
         };
+        let mut route = route;
+        // The handlers' values hold for every destination (`PortalEventResult`).
+        if let Route::NetherPortal { search, .. } = &mut route {
+            *search = ExitSearch::of_plugin(ev.value, ev.extra, ev.flags & 1 != 0);
+        }
         let new = ev.to.vec();
         if (new == to && new_target == target) || !valid_destination(new) {
             return Some((target, route));
@@ -111,10 +124,15 @@ impl ServerWorld {
         Some((
             new_target,
             match route {
-                Route::NetherPortal { approx, entry, .. } => Route::NetherPortal {
+                Route::NetherPortal {
+                    approx,
+                    search,
+                    entry,
+                    ..
+                } => Route::NetherPortal {
                     scaled: new,
                     approx,
-                    to_nether: is_nether(global, new_target),
+                    search,
                     entry,
                 },
                 _ if entity.kind() == soulshale_data::entity::ids::PLAYER => Route::Command {
@@ -180,7 +198,7 @@ impl ServerWorld {
                 let route = Route::NetherPortal {
                     scaled: Vec3::new(pos.x * scale, pos.y, pos.z * scale),
                     approx: BlockPos::new(0, 0, 0),
-                    to_nether: target == NETHER,
+                    search: ExitSearch::vanilla(target == NETHER),
                     entry,
                 };
                 Some((target, route))
@@ -334,7 +352,8 @@ impl ServerWorld {
             &mut passengers,
             &mut riders,
         );
-        self.level.entities.despawn_moved(id);
+        self.level
+            .with_lent_entities(|level, ents| ents.despawn_moved(Some(level), id));
         Some(EntityTraveller {
             _transit: global
                 .world
@@ -390,7 +409,8 @@ impl ServerWorld {
             if let Some(mut tag) = self.level.save_entity(p) {
                 self.take_passengers(global, target, on_it, uuid, passengers, riders);
                 tag.remove("Passengers");
-                self.level.entities.despawn_moved(p);
+                self.level
+                    .with_lent_entities(|level, ents| ents.despawn_moved(Some(level), p));
                 passengers.push((tag, mount));
             }
         }
@@ -631,12 +651,10 @@ impl ServerWorld {
         match route {
             Route::NetherPortal {
                 approx,
-                to_nether,
+                search,
                 entry,
                 ..
-            } => self.nether_landing(
-                global, *approx, *to_nether, entry, width, height, false, uuid,
-            ),
+            } => self.nether_landing(global, *approx, *search, entry, width, height, false, uuid),
             Route::EndPlatform => {
                 let spawn = portal::END_SPAWN_POINT;
                 portal::create_end_platform(&mut self.level, spawn.offset(0, -1, 0));
@@ -861,7 +879,7 @@ impl ServerWorld {
         // What plugins changed of it in the events before goes with it.
         level.plugin_safe_point();
         let mut nbt = level.save_entity(id)?;
-        level.entities.despawn_moved(id);
+        level.with_lent_entities(|level, ents| ents.despawn_moved(Some(level), id));
         nbt.insert(
             "Pos",
             Tag::List(List(vec![

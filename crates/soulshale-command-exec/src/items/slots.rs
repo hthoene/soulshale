@@ -251,7 +251,12 @@ pub fn slot_write(
         if armour_only && !any && !stack.is_empty() && !fits() {
             return None;
         }
-        return soulshale_game::equip::mob_set_item_slot(level, id, e, stack);
+        let equipped = soulshale_game::equip::mob_set_item_slot(level, id, e, stack);
+        let difficulty = level.values.difficulty();
+        if let Some(m) = level.entities.mob_mut(id) {
+            soulshale_game::mob::reassess_weapon_goal_due_now(m, difficulty);
+        }
+        return equipped;
     }
     written(
         entities
@@ -295,6 +300,12 @@ pub fn player_slot_set(
     stack: ItemStack,
     armour_only: bool,
 ) -> bool {
+    let replaced = match slot {
+        EntitySlot::Inventory(i) if *inventory.get(i) != stack => {
+            Some((i, inventory.get(i).is_empty()))
+        }
+        _ => None,
+    };
     let target = match slot {
         EntitySlot::Inventory(i @ 36..=38) => {
             let wanted = match i {
@@ -317,10 +328,14 @@ pub fn player_slot_set(
         | EntitySlot::MobInventory(_)
         | EntitySlot::MountChest(_) => None,
     };
-    target.is_some_and(|t| {
-        *t = stack;
-        true
-    })
+    let Some(target) = target else {
+        return false;
+    };
+    *target = stack;
+    if let Some((i, was_empty)) = replaced {
+        inventory.note_replaced(i, was_empty);
+    }
+    true
 }
 
 /// The slot range of a slot source argument: its name and indices (a slot source from the

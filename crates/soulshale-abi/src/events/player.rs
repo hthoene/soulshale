@@ -35,6 +35,41 @@ decl! {
         ) -> Status;
     }
     consts {
+        /// Since 1.74. Why a player is kicked ([`KickEvent::cause`]).
+        pub mod kick_cause: u32 {
+            /// None of the others.
+            OTHER = 0,
+            /// A plugin (`players.kick`).
+            PLUGIN = 1,
+            /// `/kick`.
+            COMMAND = 2,
+            /// Not whitelisted after a command or a plugin's `server.access_set` changed the
+            /// whitelist (`enforce-whitelist`).
+            WHITELIST = 3,
+            /// `/ban`.
+            BANNED = 4,
+            /// `/ban-ip`.
+            IP_BANNED = 5,
+            /// Idle for too long (`player-idle-timeout`).
+            IDLING = 6,
+            /// Floating for too long (`allow-flight`).
+            FLYING = 7,
+            /// Too many messages or commands.
+            SPAM = 8,
+            /// Since 1.78. Floating for too long in a vehicle (before: `FLYING`).
+            FLYING_VEHICLE = 9,
+        }
+        /// Since 1.81. What sets a player's respawn point ([`PlayerBlockEvent::spawn_cause`]).
+        pub mod spawn_change_cause: u32 {
+            /// None of the others.
+            OTHER = 0,
+            /// The player uses a bed.
+            BED = 1,
+            /// The player uses a respawn anchor.
+            RESPAWN_ANCHOR = 2,
+            /// `/spawnpoint`.
+            COMMAND = 3,
+        }
         /// What a player does with an item frame ([`ItemFrameChangeEvent::action`]). Since 1.30.
         pub mod item_frame_action: u32 {
             /// Puts an item into the empty frame.
@@ -205,6 +240,7 @@ decl! {
             /// Its world.
             pub world: WorldHandle,
             /// The join or leave message as a JSON text component (empty for none).
+            /// Later handlers read what earlier ones set.
             pub message: Str,
             /// Replaces the message; an empty text shows none.
             pub message_out: *const TextOut,
@@ -222,6 +258,7 @@ decl! {
             /// Why the server refused it, one of [`login_reason`] (`ALLOWED` when not).
             pub reason: u32,
             /// The refusal message as a JSON text component; empty when not refused.
+            /// Later handlers read what earlier ones set.
             pub message: Str,
             /// Replaces the refusal message.
             pub message_out: *const TextOut,
@@ -231,6 +268,7 @@ decl! {
             /// Since 1.35. `PLAYER_PRE_LOGIN`: the properties of the profile the player logs in
             /// with (its skin and cape), as the session server's JSON array
             /// (`[{"name":…,"value":…,"signature":…}]`). Empty on `PLAYER_LOGIN`.
+            /// Later handlers read what earlier ones set.
             pub properties: Str,
             /// Since 1.35. `PLAYER_PRE_LOGIN` only (null on `PLAYER_LOGIN`): replaces the profile
             /// this connection logs in with, as the session server's JSON object
@@ -294,6 +332,7 @@ decl! {
             /// Its name.
             pub name: Str,
             /// The message, or the command line without `/`.
+            /// Later handlers read what earlier ones set.
             pub text: Str,
             /// Replaces the text: for chat what the players see (the message stays signed, the
             /// new text is sent as its unsigned content; [`chat_format::CHAT_LINE`] replaces the
@@ -356,6 +395,29 @@ decl! {
             pub world: WorldHandle,
             /// The moves.
             pub moves: Items<PlayerMove>,
+        }
+        /// Since 1.78. One player of [`PlayersCarriedEvent`].
+        pub struct CarriedMove {
+            /// The player.
+            pub player: Uuid,
+            /// What it rides now ([`Uuid::NIL`] if it got off in this tick).
+            pub vehicle: Uuid,
+            /// The lowest vehicle below it, the one that moves by itself: `vehicle`, unless that
+            /// rides something too ([`Uuid::NIL`] as above).
+            pub root: Uuid,
+            /// Position after the tick's packets (the `to` of [`PlayerMove`]).
+            pub from: Vec3,
+            /// Position after the entities ticked.
+            pub to: Vec3,
+        }
+        /// Since 1.78. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
+        pub struct PlayersCarriedEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The riders.
+            pub moves: Items<CarriedMove>,
         }
         /// `PLAYER_MOVE`.
         pub struct PlayerMoveEvent {
@@ -426,12 +488,17 @@ decl! {
             pub player: Uuid,
             /// The entity.
             pub entity: Uuid,
-            /// One of [`hand`] (the main hand for attacks).
+            /// One of [`hand`] (the main hand for attacks, but for a spear charged in the off hand).
             pub hand: u32,
             /// The item in that hand.
             pub item: ItemStack,
             /// The point clicked on the entity (interactions).
             pub point: Vec3,
+            /// Since 1.79. Attacks: whether the player's attack hits the entity. Not for
+            /// paintings, item frames, cushions and interactions, which react to it themselves,
+            /// nor where the player may not touch an armor stand; cancelled, nothing happens to
+            /// these either.
+            pub will_attack: Bool,
         }
         /// `PLAYER_DROP_ITEM`, `PLAYER_ITEM_CONSUME` and `ITEM_CRAFTED`.
         pub struct PlayerItemEvent {
@@ -474,9 +541,12 @@ decl! {
             /// The player.
             pub player: Uuid,
             /// The reason as a JSON text component.
+            /// Later handlers read what earlier ones set.
             pub reason: Str,
             /// Replaces the reason.
             pub reason_out: *const TextOut,
+            /// Since 1.74. Who kicks the player, or why ([`kick_cause`]).
+            pub cause: u32,
         }
         /// `PLAYER_STATISTIC`.
         pub struct StatisticEvent {
@@ -576,6 +646,22 @@ decl! {
             pub experience: i32,
             /// Since 1.34. `BLOCK_BREAK`: drop items and fire `BLOCK_DROP`, changeable.
             pub drop_items: Bool,
+            /// Since 1.81. `PLAYER_SPAWN_CHANGE`: what sets the point, one of
+            /// [`spawn_change_cause`]. For `/spawnpoint`, `world` and `pos` are the new point and
+            /// `state` is the block there ([`crate::block_state::NONE`] where it is not loaded).
+            pub spawn_cause: u32,
+            /// Since 1.81. `PLAYER_SPAWN_CHANGE`: the player respawns there also without a bed or
+            /// respawn anchor; changeable.
+            pub spawn_forced: Bool,
+            /// Since 1.81. `PLAYER_SPAWN_CHANGE`: the player is told ("Respawn point set", or the
+            /// text of `spawn_message_out`); changeable.
+            pub spawn_notify: Bool,
+            /// Since 1.81. `PLAYER_SPAWN_CHANGE`: the new point, the corner of its block;
+            /// changeable, also to another loaded world. A place that does not exist is ignored.
+            pub spawn: Location,
+            /// Since 1.81. `PLAYER_SPAWN_CHANGE`: replaces the text the player is told; null for
+            /// the other kinds.
+            pub spawn_message_out: *const TextOut,
         }
         /// `PLAYER_DEATH`.
         pub struct PlayerDeathEvent {
@@ -591,6 +677,7 @@ decl! {
             /// The entity responsible ([`Uuid::NIL`] for none).
             pub killer: Uuid,
             /// The death message as a JSON text component; empty when none is shown.
+            /// Later handlers read what earlier ones set.
             pub message: Str,
             /// Replaces the death message; an empty text shows none.
             pub message_out: *const TextOut,
@@ -599,7 +686,8 @@ decl! {
             /// Since 1.50. One of [`level_fate`]; changeable.
             pub level_fate: u32,
             /// Since 1.50. The stacks that drop: the inventory without what vanishes, none when
-            /// the player keeps it.
+            /// the player keeps it. Later handlers read what earlier ones set; one that lets
+            /// the player keep the inventory empties it.
             pub drops: Items<ItemStack>,
             /// Since 1.50. Replaces the drops (none for no drops), also of a player that keeps its
             /// inventory.
@@ -689,6 +777,7 @@ decl! {
             pub advancement: Str,
             /// Since 1.18. `PLAYER_ADVANCEMENT_DONE`: the chat announcement as a JSON text
             /// component; empty when none is shown.
+            /// Later handlers read what earlier ones set.
             pub message: Str,
             /// Since 1.18. `PLAYER_ADVANCEMENT_DONE`: replaces the announcement; an empty text
             /// shows none (null for the other kinds).
@@ -827,6 +916,7 @@ decl! {
             pub start: u32,
             /// The suggestions of the server's command tree (with those of the plugins'
             /// providers), as plain text.
+            /// Later handlers read what earlier ones set.
             pub suggestions: Items<Str>,
             /// Replaces the suggestions: a JSON array of strings or of
             /// `{"text": ..., "tooltip": <text component>}`.
@@ -843,6 +933,7 @@ decl! {
             /// The book before.
             pub previous: ItemStack,
             /// The book as it will be (a written book when signing).
+            /// Later handlers read what earlier ones set.
             pub book: ItemStack,
             /// Whether the player signs it; changeable (false: it stays a writable book with
             /// the new pages).
@@ -864,6 +955,7 @@ decl! {
             /// The hand used, one of [`hand`].
             pub hand: u32,
             /// What the player harvests.
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces what is harvested.
             pub drops_out: *const ItemsOut,
@@ -879,6 +971,7 @@ decl! {
             /// One of [`item_frame_action`].
             pub action: u32,
             /// The item put in, taken out or turned.
+            /// Later handlers read what earlier ones set.
             pub item: ItemStack,
             /// Replaces the item put in ([`item_frame_action::PLACE`]; one stack).
             pub item_out: *const ItemsOut,

@@ -182,6 +182,9 @@ Since `soulshale.inventories` 1.2:
 - With a `container` these menus and `beacon` are only a screen: the slots keep what players put in,
   also after the menu closes, and nothing is crafted, enchanted or paid (Bukkit's
   `Server.createInventory` with a workstation's type).
+- Since 1.12 a `grindstone` or `loom` can be `placeless` (`MenuSpec::placeless`): it works out its
+  results without a place, so they give no experience and make no sound, and the loom's patterns
+  cannot be picked. A pattern item with a single pattern still makes its result.
 - **What a player pays in such a menu, plugins can refuse as at the block.** The same events fire:
   `EnchantPrepare` for the offers and `EnchantItem` before levels and lapis lazuli are taken,
   `AnvilPrepare` and `PrepareResult` for results, `MenuSelect` for a stonecutter recipe or loom
@@ -265,7 +268,10 @@ In the Rust SDK these are methods of `PlayerView` ([Client views](plugins-packet
 - `set_list_name` and `set_list_order` change the player's entry in everyone's player list,
   also for players that join later. A player hidden with `set_entity_hidden` also leaves the
   viewer's player list. The hide ends when that player quits: hide it again when it joins, before
-  its entry goes out (in the join event).
+  its entry goes out (in the join event). Every plugin has its own say, Bukkit plugins included: a
+  player stays hidden while any plugin hides it, and what a plugin said ends when it is turned off
+  or reloaded. `told_by_others` tells what the other plugins said (both since `soulshale.players`
+  1.30).
 - `can_see` tells whether a player may see another player or an entity, as Bukkit's
   `Player.canSee`, and `hidden_from` lists everything hidden from a player in one call (since
   `soulshale.players` 1.27; `Player::can_see` and `Player::hidden` in the Rust SDK). Both work

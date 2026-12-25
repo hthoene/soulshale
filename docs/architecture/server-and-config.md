@@ -60,6 +60,9 @@ The `player-data` slot opens one store per server. Its writes run on the storage
 in the order the server made them; reads run where Vanilla reads (a join on the server thread).
 A join whose read fails is refused with a message, and nothing is written for that player
 until a join reads it: a player never plays without its saved data and then saves over it.
+Changes of a player whose record cannot be read wait in their order (`player_data/waiting.rs`) and
+are merged into it together once it can; joins are refused until then. At the end of a stop a
+waiting live state replaces the unreadable record, which is kept aside.
 Damaged data of which the store kept a copy starts the player anew, like Vanilla. At shutdown
 the plugins are disabled, the players saved, the writes flushed, and only then the store is
 closed.
@@ -181,7 +184,10 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
 - Synchronous plugin saves can commit an independent world. While a transfer links owners,
   `save_player_data` and `restore_saved` return `DENIED` and request a joint save. Keep
   the source and receipt. After a successful global player save or world flush, retry the
-  call with the same receipt. The server never executes a rejected request later.
+  call with the same receipt. The server never executes a rejected request later. A plugin's
+  command runs inside a step, where the world has no point in time to save: `restore_saved`
+  commits there only for a player whose record on disk has the items it has now, else it is
+  `DENIED` the same way. A dead player has no room for a returned stack.
 - Shutdown (Ctrl-C, SIGTERM, `stop`): stops ticking, saves every world with flush on its
   owner thread, joins the world threads, drains the compute pool, releases `session.lock`
   (held with an OS file lock so a second server cannot open the same world).

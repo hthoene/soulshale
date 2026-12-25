@@ -174,10 +174,18 @@ impl Frame {
         work::target(self, world).ok_or_else(|| Error::not_found("the world is not loaded"))
     }
 
-    /// [`Self::trim_target`] of a world a trim may change: none a plugin generator makes.
-    fn trim_target_changeable(&self, world: WorldId) -> Result<(Target, work::Facts)> {
+    /// [`Self::trim_target`] of a world a trim may change: none a plugin generator makes, unless
+    /// `chooser`, the plugin that chooses the chunks, registered it and it still generates.
+    fn trim_target_changeable(
+        &self,
+        world: WorldId,
+        chooser: Option<&str>,
+    ) -> Result<(Target, work::Facts)> {
         let generator = self.trim_generator(world);
         if !generator.is_empty() {
+            if chooser.is_some_and(|plugin| self.generates_for(plugin, &generator)) {
+                return self.trim_target_generated(world, &generator);
+            }
             return Err(Error::new(
                 status::UNSUPPORTED,
                 format!(
@@ -188,14 +196,43 @@ impl Frame {
         self.trim_target(world)
     }
 
+    /// Whether `plugin` registered `generator`. Never for the Open Bukkit Layer's: it stands for
+    /// every Bukkit plugin, not for the one that chooses the chunks.
+    fn generates_for(&self, plugin: &str, generator: &str) -> bool {
+        match soulshale_config::plugin_generator(generator) {
+            Some(Ok((name, _))) if name != "bukkit" => {
+                let named = self.global.plugin.plugins.named_generator(name);
+                named.is_some_and(|g| g.plugin() == plugin)
+            }
+            _ => false,
+        }
+    }
+
+    /// [`Self::trim_target`] of a world of `generator`, unless that is missing or failed: the
+    /// removed chunks would stay holes.
+    fn trim_target_generated(
+        &self,
+        world: WorldId,
+        generator: &str,
+    ) -> Result<(Target, work::Facts)> {
+        let dimension = self.dimension(world);
+        let failures = self.global.plugin.plugins.generator_failures();
+        if let Some(failure) = failures.iter().find(|f| f.world == dimension) {
+            return Err(Error::new(
+                status::UNSUPPORTED,
+                format!(
+                    "the world's generator {generator} makes no new chunks: {}",
+                    failure.what
+                ),
+            ));
+        }
+        self.trim_target(world)
+    }
+
+    /// The plugin generator that makes the world's chunks; empty for the server's own.
     fn trim_generator(&self, world: WorldId) -> String {
-        let dimension = self.global.world.dimensions.name_or_overworld(world);
-        self.global
-            .world
-            .level
-            .generator(dimension)
-            .map(|r| r.generator)
-            .unwrap_or_default()
+        let generator = self.global.world.dimensions.generator(world);
+        generator.map_or_else(String::new, |g| g.generator.clone())
     }
 
     /// Trim `run` of a world, if `plugin` may use it.
@@ -402,7 +439,7 @@ impl TrimPorts for Frame {
     }
 
     fn run_create(&self, plugin: &str, world: WorldId) -> Result<String> {
-        let (target, _) = self.trim_target_changeable(world)?;
+        let (target, _) = self.trim_target_changeable(world, Some(plugin))?;
         let run = RunDir::create(&self.trim_root(), &target.name).map_err(|e| io_error(&e))?;
         let meta = serde_json::json!({
             "dimension": target.name,
@@ -477,7 +514,7 @@ impl TrimPorts for Frame {
         max_inhabited_ticks: i64,
     ) -> Result<TrimRemoved> {
         let run = self.run_dir(plugin, world, run)?;
-        let (target, _) = self.trim_target_changeable(world)?;
+        let (target, _) = self.trim_target_changeable(world, None)?;
         self.same_world(&run, &target)?;
         same_format(&run, self.operator.trim.format(world)?)?;
         let rules = Rules {
@@ -500,7 +537,7 @@ impl TrimPorts for Frame {
     ) -> Result<TrimRemoved> {
         let id = run;
         let run = self.run_dir(plugin, world, id)?;
-        let (target, _) = self.trim_target_changeable(world)?;
+        let (target, _) = self.trim_target_changeable(world, Some(plugin))?;
         self.same_world(&run, &target)?;
         same_format(&run, self.operator.trim.format(world)?)?;
         let Some(mut kept) = work::unload(self, world, chunks) else {

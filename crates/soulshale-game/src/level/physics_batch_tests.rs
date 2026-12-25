@@ -395,3 +395,41 @@ fn a_changed_block_has_its_own_physics_event() {
     level.update_neighbors_at(CENTER.relative(west), ids::REDSTONE_WIRE);
     assert_eq!(hooks.writable.lock().unwrap().len(), UPDATE_ORDER.len());
 }
+
+/// Plugins that take no batches are asked once per chain, not at each of its steps.
+#[test]
+fn a_refused_batch_is_not_collected_again() {
+    #[derive(Default)]
+    struct Single {
+        asked: std::sync::atomic::AtomicUsize,
+        events: std::sync::atomic::AtomicUsize,
+    }
+    impl GameHooks for Single {
+        fn wants(&self, kind: crate::hooks::EventKind) -> bool {
+            kind == crate::hooks::EventKind::BlockPhysics
+        }
+
+        fn event_level(&self, _: &mut LentLevel<'_>, _: &mut Event) {
+            self.events
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+
+        fn physics_batch(
+            &self,
+            _: &mut Level,
+            _: bool,
+            _: BlockState,
+            _: &mut [PhysicsEntry],
+        ) -> Option<usize> {
+            self.asked
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            None
+        }
+    }
+    let mut level = flat_level();
+    let hooks = Arc::new(Single::default());
+    level.set_hooks(hooks.clone());
+    level.update_neighbors_at(CENTER, ids::STONE);
+    let count = |n: &std::sync::atomic::AtomicUsize| n.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!((count(&hooks.asked), count(&hooks.events)), (1, 6));
+}

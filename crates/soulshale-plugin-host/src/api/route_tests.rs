@@ -62,6 +62,14 @@ impl Owned for Lent {
 /// The plugin API of a mock world: every function answers as the world does not implement it.
 macro_rules! no_functions {
     ($t:ty) => {
+        impl api::EntitiesRead for $t {}
+        no_functions_but_entity_reads!($t);
+    };
+}
+
+/// [`no_functions`] for a mock world that answers reads of entities.
+macro_rules! no_functions_but_entity_reads {
+    ($t:ty) => {
         impl api::AdvancementsRead for $t {}
         impl api::AiRead for $t {}
         impl api::AiWrite for $t {}
@@ -72,7 +80,6 @@ macro_rules! no_functions {
         impl api::ChunksRead for $t {}
         impl api::ChunksWrite for $t {}
         impl api::CommandsWrite for $t {}
-        impl api::EntitiesRead for $t {}
         impl api::EntitiesWrite for $t {}
         impl api::InventoriesRead for $t {}
         impl api::InventoriesWrite for $t {}
@@ -112,6 +119,7 @@ impl Owned for Step<'_> {
     fn owns(&self, subject: &Subject) -> bool {
         let index = self.handle.index;
         matches!(*subject, Subject::World(w) | Subject::Block(w, _) if w.index == index)
+            || is_player_in(subject, index)
     }
 
     fn missing_write(&self) -> Error {
@@ -292,7 +300,15 @@ impl api::DataGlobal for Server {}
 impl api::HostingGlobal for Server {}
 impl api::InventoriesGlobal for Server {}
 impl api::MenuStorageGlobal for Server {}
-impl api::ItemsGlobal for Server {}
+impl api::ItemsGlobal for Server {
+    fn copy(&self, _: &Caller<'_>, stack: abi::ItemStack) -> Result<abi::ItemStack> {
+        Ok(stack)
+    }
+
+    fn to_nbt(&self, _: &Caller<'_>, _: abi::ItemStack) -> Result<Vec<u8>> {
+        Ok(entity_edit_tests::helmet())
+    }
+}
 impl api::MapsGlobal for Server {}
 impl api::NetworkGlobal for Server {}
 impl api::PlayersGlobal for Server {}
@@ -300,6 +316,7 @@ impl api::RecipesGlobal for Server {}
 impl api::SchedulerGlobal for Server {}
 impl api::ScoreboardGlobal for Server {}
 impl api::ServerGlobal for Server {}
+impl api::AiGlobal for Server {}
 impl api::EntitiesGlobal for Server {}
 impl api::StructuresGlobal for Server {}
 impl api::TrimGlobal for Server {}
@@ -588,8 +605,8 @@ impl crate::GlobalWorlds for SlowWorlds {
         &mut self,
         _creator: &crate::WorldCreator<'_>,
         _create: bool,
-    ) -> std::result::Result<u32, abi::Status> {
-        Err(status::UNSUPPORTED)
+    ) -> crate::api::Result<u32> {
+        Err(crate::api::Error::unsupported())
     }
 
     fn entity_world(&mut self, _entity: u128) -> Option<u32> {
@@ -1375,7 +1392,7 @@ fn a_read_answered_by_what_the_world_publishes_asks_no_owner() {
 
 /// Runs `callback` as a command of world [`OTHER`] (its own thread's) whose plugin code waits
 /// for its own thread to end, as a Java plugin's `awaitTermination` does: the thread reads a
-/// player of that world. `nested`: the command runs inside a host call (no safe point). Whether
+/// player of that world. `nested`: the command runs inside a host call. Whether
 /// the thread's read ended within `limit`.
 fn command_waiting_for_its_thread(nested: bool, limit: std::time::Duration) -> bool {
     let mut server = Server::default();
@@ -1401,7 +1418,7 @@ fn command_waiting_for_its_thread(nested: bool, limit: std::time::Duration) -> b
         let mut thread = None;
         let mut ended = false;
         {
-            let _inside = nested.then(|| crate::context::Calling::new(None));
+            let _inside = nested.then(soulshale_handover::back);
             let mut ctx = CallCtx::new(Some(&mut world), &plugin);
             crate::context::open_call(&mut ctx, |_| {
                 thread = Some(scope.spawn(reader));
@@ -1435,13 +1452,12 @@ fn a_command_waiting_for_its_plugin_thread_lends_its_world_to_it() {
     ));
 }
 
-/// A callback inside a host call (an event the call fires) is no safe point of its world:
-/// nobody takes the world while its plugin code runs; the owner serves the read after it.
+/// So does a callback inside a host call (a command another plugin's command runs).
 #[test]
-fn a_callback_inside_a_host_call_does_not_open_its_world() {
-    assert!(!command_waiting_for_its_thread(
+fn a_callback_inside_a_host_call_lends_its_world_too() {
+    assert!(command_waiting_for_its_thread(
         true,
-        std::time::Duration::from_millis(200)
+        std::time::Duration::from_secs(20)
     ));
 }
 
@@ -1468,6 +1484,8 @@ mod interop_worlds;
 #[path = "route_tests/applied.rs"]
 mod applied;
 
+#[path = "route_tests/entity_edit_tests.rs"]
+mod entity_edit_tests;
 #[path = "route_tests/event_worlds_tests.rs"]
 mod event_worlds_tests;
 

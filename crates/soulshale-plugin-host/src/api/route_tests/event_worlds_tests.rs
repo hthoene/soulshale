@@ -23,6 +23,8 @@ const GONE: u128 = 0x77;
 /// The world of a step that fires an event.
 struct Stepping<'a> {
     behind: &'a WriteBehind,
+    /// It is whole, as a join handler's: it keeps writes only for other threads.
+    joins: bool,
     /// The step has the entities out of the world.
     out: bool,
     whole: bool,
@@ -49,7 +51,8 @@ impl Owned for Stepping<'_> {
     }
 
     fn write_behind(&self) -> Option<&WriteBehind> {
-        (!self.whole).then_some(self.behind)
+        let keeps = !self.whole && (!self.joins || soulshale_handover::in_event_world());
+        keeps.then_some(self.behind)
     }
 }
 
@@ -85,10 +88,29 @@ extern "C" fn enter_lock(_: *mut c_void, _: Ctx, _: *mut EventHeader) -> Status 
     status::OK
 }
 
+/// Where an event is fired.
+#[derive(Clone, Copy, PartialEq)]
+enum Fired {
+    /// By the game.
+    ByTheGame,
+    /// By a host call of a plugin's callback (a command that spawns an entity).
+    InAHostCall,
+}
+
+/// [`during_event_fired`] by the game.
+fn during_event<R: Send>(
+    world: Stepping<'_>,
+    limit: Duration,
+    call: impl FnOnce(&mut CallCtx<'_, '_>) -> R + Send,
+) -> (R, bool) {
+    during_event_fired(Fired::ByTheGame, world, limit, call)
+}
+
 /// Fires an event on `world` whose handler waits at most `limit` for the plugin's lock, while
 /// the plugin's thread holds it and runs `call`; then the world's owner reaches its next points
 /// with the whole world. What `call` gave, and whether it ended within the event.
-fn during_event<R: Send>(
+fn during_event_fired<R: Send>(
+    fired: Fired,
     mut world: Stepping<'_>,
     limit: Duration,
     call: impl FnOnce(&mut CallCtx<'_, '_>) -> R + Send,
@@ -133,7 +155,9 @@ fn during_event<R: Send>(
             world: OTHER.index,
             ..GameEvent::default()
         };
+        let host_call = (fired == Fired::InAHostCall).then(soulshale_handover::back);
         assert!(host.game_event(Some(&mut world), &mut spawn));
+        drop(host_call);
         world.whole = true;
         world.out = false;
         while shared.locked.load(Ordering::Acquire) {
@@ -152,6 +176,7 @@ fn queue() -> WriteBehind {
 fn step(behind: &WriteBehind, out: bool) -> Stepping<'_> {
     Stepping {
         behind,
+        joins: false,
         out,
         whole: false,
     }
@@ -200,6 +225,18 @@ fn an_entity_the_step_has_out_of_the_world_is_still_found() {
     assert_eq!((read, ended), (Ok(()), false), "it waits for the world");
 }
 
+/// A player the step has that lacks what is asked (no name, no such data) is no missing player:
+/// the thread is answered within the event instead of at its end, for which the handler waits.
+#[test]
+fn what_a_player_does_not_have_is_answered_within_the_event() {
+    let behind = queue();
+    let (read, ended) = during_event(step(&behind, false), ENDS, |ctx| {
+        let none = |_: &dyn api::WorldRead| Err(Error::has_none("no custom name"));
+        read_on_owner(ctx, &player_in(OTHER.index), |w| none(w)).map_err(|e| e.code)
+    });
+    assert_eq!((read, ended), (Err(status::NOT_FOUND), true));
+}
+
 /// A thread that writes into the world of a running event leaves the write in the world's
 /// queue, also one the step's view could make at once: its events could wait for a lock the
 /// handler holds. A write that has no queue waits for the owner.
@@ -227,4 +264,29 @@ fn a_write_into_the_world_of_an_event_is_queued() {
         on_owner(ctx, &block, |w| Ok(w.write_behind().is_none())).map_err(|e| e.code)
     });
     assert_eq!((whole, ended), (Ok(true), false));
+}
+
+/// The handler of an event that a host call of its plugin fires lends the step too.
+#[test]
+fn a_handler_inside_a_host_call_lends_its_step() {
+    let behind = queue();
+    let (read, ended) = during_event_fired(Fired::InAHostCall, step(&behind, false), ENDS, |ctx| {
+        read_on_owner(ctx, &player_in(OTHER.index), |_| Ok(()))
+    });
+    assert!(read.is_ok() && ended, "{read:?}, ended {ended}");
+}
+
+/// A join handler's world is whole and makes its own writes at once; a write of the thread it
+/// waits for is queued there too.
+#[test]
+fn a_write_into_the_world_of_a_join_handler_is_queued() {
+    let block = Subject::Block(OTHER, abi::BlockPos { x: 1, y: 2, z: 3 });
+    let behind = queue();
+    let mut world = step(&behind, false);
+    world.joins = true;
+    let (write, ended) = during_event(world, ENDS, |ctx| {
+        on_owner_or_queue(ctx, &block, |_| Ok(()), queue_nothing).map_err(|e| e.code)
+    });
+    assert_eq!((write, ended), (Ok(()), true));
+    assert!(behind.is_pending());
 }

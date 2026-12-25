@@ -475,7 +475,7 @@ fn discard_entities(level: &mut Level, aabb: &Aabb) {
         .for_each_non_player_in(aabb, |id| found.push(id));
     for id in found {
         if level.entities.player(id).is_none() {
-            level.entities.despawn(id);
+            level.despawn(id);
         }
     }
 }

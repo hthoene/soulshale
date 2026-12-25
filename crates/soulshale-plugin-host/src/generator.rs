@@ -91,7 +91,8 @@ impl PluginHost {
         })
     }
 
-    /// The generator a plugin registered as `name`, if any.
+    /// The generator a plugin registered as `name`, if any; none once that plugin is removed: it
+    /// generates nothing more, also when another one took its id.
     pub fn named_generator(&self, name: &str) -> Option<GeneratorProvider> {
         let named = self
             .inner
@@ -99,9 +100,13 @@ impl PluginHost {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let (_, local, spec) = named.iter().find(|(n, _, _)| n == name)?;
+        let plugin = self.inner.plugin(*local)?;
+        if plugin.removed.load(Ordering::Acquire) {
+            return None;
+        }
         Some(GeneratorProvider {
             host: Arc::clone(&self.inner),
-            plugin: self.inner.plugin(*local)?,
+            plugin,
             spec: *spec,
         })
     }
@@ -575,6 +580,33 @@ impl GeneratorInstance {
             return false;
         }
         true
+    }
+
+    /// Whether the plugin says which chunks its populate step has something to do for.
+    pub fn has_populates(&self) -> bool {
+        self.spec.populates.is_some()
+    }
+
+    /// Whether the plugin's populate step has something to do for chunk (`x`, `z`)
+    /// ([`slots::GeneratorPopulatesFn`]), asked for the world or for `area`; false (and the one it
+    /// was asked for failed) when the plugin fails or has failed before.
+    pub fn populates(&self, area: Option<&ForArea>, x: i32, z: i32) -> bool {
+        let Some(populates) = self.spec.populates else {
+            return true;
+        };
+        if self.failed() || area.is_some_and(ForArea::failed) {
+            return false;
+        }
+        let mut out = 1;
+        let s = generating(&self.plugin, || {
+            // SAFETY: the instance comes from `create`; `out` is valid for the call.
+            unsafe { populates(self.instance.0, x, z, &raw mut out) }
+        });
+        if s != status::OK {
+            self.fail_for(area, "populate question", s);
+            return false;
+        }
+        out != 0
     }
 
     /// The plugin density functions that replace named density functions of the built-in

@@ -92,7 +92,7 @@ impl Changed {
 }
 
 /// The 3 × 3 area around `center`, x fastest.
-fn around(center: ChunkPos) -> impl Iterator<Item = ChunkPos> {
+pub(super) fn around(center: ChunkPos) -> impl Iterator<Item = ChunkPos> {
     (0..9).map(move |i: i32| ChunkPos::new(center.x + i % 3 - 1, center.z + i / 3 - 1))
 }
 
@@ -280,7 +280,10 @@ impl ChunkSystem {
                     read.push(chunk);
                 }
             }
-            if let Some(blocks) = port.relight_queue().take(center) {
+            let queue = port.relight_queue();
+            let since = queue.since(center).unwrap_or(queue.round);
+            if let Some(blocks) = queue.take(center) {
+                self.relighting.insert(center, since);
                 count += blocks.len();
                 changes.push((center, blocks));
                 self.mark_light_read(center);
@@ -299,8 +302,6 @@ impl ChunkSystem {
             }
         }
         self.relight_jobs.push(job);
-        self.relighting
-            .extend(changes.iter().map(|(center, _)| *center));
         let light = Arc::clone(&self.slots.light);
         let tx = self.done_tx.clone();
         let job = Box::new(move || {
@@ -336,7 +337,9 @@ impl ChunkSystem {
     /// The light update of `changes` is done.
     pub(super) fn relight_ended(&mut self, changes: &[(ChunkPos, RelightBlocks)]) {
         for (center, _) in changes {
-            self.relighting.remove(center);
+            if let Some(since) = self.relighting.remove(center) {
+                self.just_relit.insert(*center, since);
+            }
         }
         let ended = Changed::of(changes);
         self.relight_jobs.retain(|job| Some(job) != ended.as_ref());
@@ -353,7 +356,7 @@ impl ChunkSystem {
     /// many new ones come meanwhile.
     pub(in crate::chunks) fn await_light(&mut self, queue: &RelightQueue) {
         self.awaited_light.clear();
-        for center in self.relighting.iter().copied().chain(queue.chunks()) {
+        for center in self.relighting.keys().copied().chain(queue.chunks()) {
             *self.awaited_light.entry(center).or_default() += 1;
         }
     }
@@ -435,7 +438,8 @@ impl ChunkSystem {
             self.light_applied(center, again);
             if again {
                 thrown += 1;
-                port.relight_queue().give_back(center, blocks);
+                let since = self.just_relit.get(&center).copied().unwrap_or(0);
+                port.relight_queue().give_back(center, blocks, since);
             }
         }
         self.relights.discarded += thrown as u64;

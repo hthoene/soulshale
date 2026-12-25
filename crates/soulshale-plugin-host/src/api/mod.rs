@@ -24,6 +24,7 @@ pub(crate) use route::{on_owner, on_owner_or_queue};
 pub mod advancements;
 pub mod ai;
 mod at_load;
+pub use at_load::AT_LOAD;
 pub mod audio;
 pub mod bedrock;
 pub mod blocks;
@@ -63,7 +64,7 @@ pub mod worlds;
 pub mod write_behind;
 
 pub use advancements::{AdvancementsGlobal, AdvancementsRead};
-pub use ai::{AiRead, AiWrite};
+pub use ai::{AiGlobal, AiRead, AiWrite};
 pub use bedrock::BedrockGlobal;
 pub use blocks::{BlocksGlobal, BlocksRead, BlocksWrite};
 pub use bossbars::{BossBarsGlobal, BossBarsRead, BossBarsWrite};
@@ -102,6 +103,8 @@ pub struct Error {
     message: Cow<'static, str>,
     /// Whether a listener refused the call ([`Error::cancelled`]).
     cancelled: bool,
+    /// Whether the world has the subject, which only lacks what was asked ([`Error::has_none`]).
+    has_none: bool,
 }
 
 impl Error {
@@ -111,6 +114,7 @@ impl Error {
             code,
             message: message.into(),
             cancelled: false,
+            has_none: false,
         }
     }
 
@@ -120,6 +124,7 @@ impl Error {
             code: status::INVALID_ARGUMENT,
             message: Cow::Borrowed(why),
             cancelled: true,
+            has_none: false,
         }
     }
 
@@ -134,6 +139,7 @@ impl Error {
             code,
             message: Cow::Borrowed(""),
             cancelled: false,
+            has_none: false,
         }
     }
 
@@ -145,6 +151,20 @@ impl Error {
     /// Something named does not exist.
     pub fn not_found(what: impl Into<Cow<'static, str>>) -> Error {
         Error::new(status::NOT_FOUND, what)
+    }
+
+    /// The subject is there and has no `what` (an entity without a name): `NOT_FOUND` that no
+    /// other view of its world answers otherwise.
+    pub fn has_none(what: impl Into<Cow<'static, str>>) -> Error {
+        Error {
+            has_none: true,
+            ..Error::not_found(what)
+        }
+    }
+
+    /// Whether the subject itself may be missing ([`Error::has_none`] tells it is not).
+    pub(crate) const fn may_lack_subject(&self) -> bool {
+        self.code == status::NOT_FOUND && !self.has_none
     }
 
     /// An argument is wrong.
@@ -238,6 +258,11 @@ impl Caller<'_> {
         self.plugin.map_or(0, |p| p.abi_id)
     }
 
+    /// [`Self::number`]; `None` for the server, as the first plugin has the number 0 too.
+    pub fn plugin_number(&self) -> Option<u32> {
+        self.plugin.map(|p| p.abi_id)
+    }
+
     /// Whether the calling thread may wait for slow work such as a request to a service: one
     /// outside plugin callbacks (a plugin's own thread) or a background task's.
     pub fn may_wait(&self) -> bool {
@@ -283,7 +308,7 @@ impl From<&abi::inventories::Holder> for Subject {
     fn from(holder: &abi::inventories::Holder) -> Subject {
         use abi::inventories::holder;
         match holder.kind {
-            holder::ENTITY | holder::MENU => Subject::Entity(holder.entity),
+            holder::ENTITY | holder::MENU | holder::OWN_MENU => Subject::Entity(holder.entity),
             holder::BLOCK | holder::BLOCK_ENTITY => Subject::Block(holder.world, holder.pos),
             _ => Subject::Any,
         }
@@ -307,6 +332,27 @@ pub trait Owned {
     fn owns_inventory_only(&self, _subject: &Subject) -> bool {
         false
     }
+    /// Whether this view lends the data of the player `subject`, whose entity is in another world
+    /// (the viewer of a menu here, which [`Self::owns_inventory_only`] too): what its entity
+    /// has answers there.
+    fn lends_guest(&self, _subject: &Subject) -> bool {
+        false
+    }
+    /// Whether the entity of the player `subject` is here and its data is not: its own action has
+    /// it, maybe in a menu of another world ([`Self::lends_guest`]).
+    fn lacks_data(&self, _subject: &Subject) -> bool {
+        false
+    }
+    /// The queue the writes to `subject` take behind: [`Self::write_behind`], or that of the
+    /// own world of a guest ([`Self::lends_guest`]).
+    fn writes_to(&self, _subject: &Subject) -> Option<&write_behind::WriteBehind> {
+        self.write_behind()
+    }
+    /// What a handler of an event with this view cannot read of its world and can on Paper: its
+    /// blocks, or a player whose own action runs. Every event of a world must lend both.
+    fn unreadable(&self) -> Option<&'static str> {
+        None
+    }
     /// The answer of a `[write]` function this world does not implement: `UNSUPPORTED`; a
     /// view that cannot write (a read-only view of a ticking world) answers `WRONG_OWNER`.
     fn missing_write(&self) -> Error {
@@ -318,8 +364,9 @@ pub trait Owned {
     /// ticked before. Nothing runs when it cannot tell.
     fn last_tick(&self, _subject: &Subject, _visitor: &mut dyn FnMut(&mut dyn World)) {}
     /// A plugin's write to `entity` applied on this world: what [`Self::last_tick`] answers the
-    /// other worlds about it has the write from now on.
-    fn wrote(&self, _entity: Uuid) {}
+    /// other worlds about it has the write from now on, and its chunk is not on disk before the
+    /// entity is saved again (`chunks.on_disk`).
+    fn wrote(&mut self, _entity: Uuid) {}
     /// Whether this view answers for a player travelling between worlds ([`Self::last_tick`]):
     /// in no world, it misses no write a callback made into one.
     fn between_worlds(&self) -> bool {
@@ -346,6 +393,11 @@ pub trait Owned {
     /// point, but those to the slots of an acting player whose inventory it lends
     /// ([`write_behind::WriteBehind::apply_to_player`]).
     fn apply_waiting(&mut self) {}
+    /// Whether this view can make writes to `subject` now; one that cannot leaves them to the
+    /// world's next apply point.
+    fn writes_now(&self, _subject: &Subject) -> bool {
+        true
+    }
     /// The stamp of what a taking write takes, as it is now (an entity's identity and
     /// generation, a slot's contents, a block's state); `None` when this world cannot tell.
     fn stamp(&self, _take: &write_behind::Take) -> Option<u64> {
@@ -393,6 +445,11 @@ pub trait Owned {
     fn lends_player(&self, _player: Uuid) -> bool {
         false
     }
+    /// `value` in the range of `attribute` (`Attribute.sanitizeValue`), for the value queued
+    /// writes will give it.
+    fn attribute_value(&self, _attribute: abi::Key, value: f64) -> f64 {
+        value
+    }
     /// The UUID of an entity a queued spawn adds, drawn now as the world draws a new entity's;
     /// `None` when this world queues no spawn.
     fn new_uuid(&self) -> Option<Uuid> {
@@ -413,6 +470,16 @@ pub trait Owned {
     fn strike_lightning_as(&mut self, _pos: abi::Vec3, _flags: u32, _uuid: Uuid) -> Result<Uuid> {
         Err(self.missing_write())
     }
+    /// What `commands.run` answers of a line that waits: whether its command is known and
+    /// parses (else the sender got the error and nothing waits). It cannot tell what the
+    /// command will do. `None` when this world queues no command.
+    fn command_ahead(
+        &self,
+        _from: &abi::commands::Sender,
+        _line: &str,
+    ) -> Option<abi::commands::CommandResult> {
+        None
+    }
 }
 
 macro_rules! super_traits {
@@ -425,7 +492,7 @@ macro_rules! super_traits {
 
 super_traits! {
     /// The `[global]` functions of every interface, answered by the server from any thread.
-    Server: Send, Sync, AdvancementsGlobal, BedrockGlobal, BlocksGlobal, BossBarsGlobal,
+    Server: Send, Sync, AdvancementsGlobal, AiGlobal, BedrockGlobal, BlocksGlobal, BossBarsGlobal,
         ChunksGlobal, ClientGlobal, CommandsGlobal, DataGlobal, EntitiesGlobal, HostingGlobal, InventoriesGlobal, ItemsGlobal, MenuStorageGlobal,
         MapsGlobal, NetworkGlobal, PlayersGlobal, RecipesGlobal, SchedulerGlobal, ScoreboardGlobal,
         ServerGlobal, StructuresGlobal, TrimGlobal, WorldsGlobal, WorldHandles
@@ -449,6 +516,12 @@ super_traits! {
 /// queued write that applies now the plugin that made it, also when it was turned off since.
 pub fn calling_plugin_id() -> Option<String> {
     calling_build().map(|build| build.id.clone())
+}
+
+/// The number of the plugin of [`calling_plugin_id`] ([`Caller::plugin_number`]); `None` outside
+/// such a call.
+pub fn calling_plugin_number() -> Option<u32> {
+    crate::context::calling_plugin()
 }
 
 /// The build of the plugin of [`calling_plugin_id`].

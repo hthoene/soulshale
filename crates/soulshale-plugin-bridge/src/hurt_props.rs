@@ -95,13 +95,22 @@ pub(super) fn get(entities: &Entities, id: EntityId, p: u32) -> Option<Result<f6
 /// Sets one of this module's properties, `None` for the others. A changed default visibility
 /// makes the world's players check their views again with the next tracker update.
 pub(super) fn set(w: &mut PluginWorld<'_>, id: EntityId, p: u32, value: f64) -> Option<Result<()>> {
-    if !ours(p) {
-        return None;
-    }
     if p == prop::VISIBLE_BY_DEFAULT {
         return Some(set_visible_by_default(w, id, value));
     }
-    let entities = w.0.entities_mut();
+    set_stored(w.0.entities_mut(), id, p, value)
+}
+
+/// [`set`] of what only the entities hold, `None` for the others.
+pub(super) fn set_stored(
+    entities: &mut Entities,
+    id: EntityId,
+    p: u32,
+    value: f64,
+) -> Option<Result<()>> {
+    if !ours(p) || p == prop::VISIBLE_BY_DEFAULT {
+        return None;
+    }
     if food_rate(p) {
         return Some(set_food_rate(entities, id, p, value));
     }
@@ -136,7 +145,7 @@ fn set_visible_by_default(w: &mut PluginWorld<'_>, id: EntityId, value: f64) -> 
             presence.set_hidden_by_default(hidden);
         }
         for p in players {
-            p.presence.tell(uuid, None);
+            p.presence.forget_told(uuid);
         }
     });
     if hidden {

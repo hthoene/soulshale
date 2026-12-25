@@ -40,14 +40,22 @@ fn start_in(dir: &Path, toml: &str) -> Server {
 
 /// [`start_in`]; `at_once`: a chunk ticket loads its chunks before the tick goes on.
 fn start_loading(dir: &Path, toml: &str, at_once: bool) -> Server {
+    write_config(dir, toml);
+    start_with(dir, at_once, |_| {}).expect("server starts")
+}
+
+/// Writes the configuration of a test server into its folder `dir`.
+fn write_config(dir: &Path, toml: &str) {
     fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
     // The watchdog's limit above `WAIT`: a synchronous world open under heavy parallel test
     // load can take longer than the default 60 s tick, and the watchdog would end the whole
-    // test process without a failure message.
+    // test process without a failure message. No pause without players: the ticks here follow
+    // each other at once, so the default would stop the worlds before slow saves are done.
     fs::write(
         dir.join("server.properties"),
         format!(
-            "view-distance=2\nsimulation-distance=2\nmax-tick-time={}\n",
+            "view-distance=2\nsimulation-distance=2\npause-when-empty-seconds=0\n\
+             max-tick-time={}\n",
             2 * WAIT.as_millis()
         ),
     )
@@ -57,7 +65,6 @@ fn start_loading(dir: &Path, toml: &str, at_once: bool) -> Server {
         format!("profile = \"vanilla\"\n{toml}"),
     )
     .unwrap();
-    start_with(dir, at_once, |_| {}).expect("server starts")
 }
 
 /// Starts the server of the prepared folder `dir`, its builder changed by `change`.
@@ -101,6 +108,14 @@ impl Server {
             self.global.world.dimensions.is_loaded(id),
             "world {id:?} loads"
         );
+    }
+
+    fn step_until_unloaded(&mut self, id: WorldId) {
+        let deadline = Instant::now() + WAIT;
+        while self.global.world.dimensions.is_loaded(id) {
+            assert!(Instant::now() < deadline, "world {id:?} unloads");
+            self.step_once();
+        }
     }
 
     fn sync_loads_to_report(&self, id: WorldId) -> (u64, u64) {
@@ -276,7 +291,9 @@ fn extra_worlds_load_move_players_and_unload() {
     assert_eq!(env, environment::NETHER);
     // The void generator is a flat one without layers.
     let flat_extra = world_flag::LOADED | world_flag::EXTRA | world_flag::FLAT;
-    assert_eq!((flags, info(&services, lobby).1), (flat_extra, flat_extra));
+    assert_eq!(flags, flat_extra);
+    let configured = flat_extra | world_flag::CONFIGURED;
+    assert_eq!(info(&services, lobby).1, configured);
     // Paper's World.getWorldFolder and getWorldPath: the dimension folder (Multiverse deletes
     // it), also the default world's overworld.
     assert_eq!(
@@ -344,8 +361,7 @@ fn extra_worlds_load_move_players_and_unload() {
     services
         .unload(&Caller::server(), handle(&services, lobby), true)
         .unwrap();
-    server.step_once();
-    assert!(!dims.is_loaded(lobby));
+    server.step_until_unloaded(lobby);
     assert_eq!(dims.world("minecraft:lobby"), None);
     drop(lock_world(&lobby_dir).expect("an unloaded world's folder is free"));
     assert_eq!(
@@ -714,15 +730,26 @@ fn save_all_reports_level_dat_failure_and_recovery() {
 #[path = "extra_worlds_tests/world_save.rs"]
 mod world_save;
 
+#[path = "extra_worlds_tests/save_moment.rs"]
+mod save_moment;
+
 #[path = "extra_worlds_tests/large_records.rs"]
 mod large_records;
 
 #[path = "extra_worlds_tests/new_world_files.rs"]
 mod new_world_files;
+#[path = "extra_worlds_tests/unload_transfers.rs"]
+mod unload_transfers;
 #[path = "extra_worlds_tests/unload_writes.rs"]
 mod unload_writes;
 #[path = "extra_worlds_tests/world_uids.rs"]
 mod world_uids;
+
+#[path = "extra_worlds_tests/many_worlds.rs"]
+mod many_worlds;
+
+#[path = "extra_worlds_tests/resting_worlds.rs"]
+mod resting_worlds;
 
 #[path = "extra_worlds_tests/kills.rs"]
 mod kills;
@@ -989,7 +1016,8 @@ fn global_callbacks_use_every_world_and_open_worlds_at_once() {
                 name: "missing",
                 ..creator
             };
-            assert_eq!(worlds.open_world(&missing, false), Err(status::NOT_FOUND));
+            let refused = worlds.open_world(&missing, false).map_err(|e| e.code);
+            assert_eq!(refused, Err(status::NOT_FOUND));
         }
         // The worlds tick again after they were given back.
         for _ in 0..2 {
@@ -1155,6 +1183,9 @@ fn load_test_can_read_each_tick_before_the_next_one() {
 #[path = "extra_worlds_tests/console.rs"]
 mod console;
 
+#[path = "extra_worlds_tests/converted_worlds.rs"]
+mod converted_worlds;
+
 #[path = "extra_worlds_tests/own_values.rs"]
 mod own_values;
 
@@ -1163,6 +1194,8 @@ mod tracking;
 
 #[path = "extra_worlds_tests/respawn.rs"]
 mod respawn;
+#[path = "extra_worlds_tests/respawn_points.rs"]
+mod respawn_points;
 
 #[path = "extra_worlds_tests/world_init.rs"]
 mod world_init;
@@ -1173,6 +1206,9 @@ mod remote_menus;
 #[path = "extra_worlds_tests/shoot_bow.rs"]
 mod shoot_bow;
 
+#[path = "extra_worlds_tests/riders.rs"]
+mod riders;
+
 #[path = "extra_worlds_tests/crashes.rs"]
 mod crashes;
 
@@ -1181,6 +1217,9 @@ mod travel;
 
 #[path = "extra_worlds_tests/refused_portals.rs"]
 mod refused_portals;
+
+#[path = "extra_worlds_tests/portal_values.rs"]
+mod portal_values;
 
 #[path = "extra_worlds_tests/player_ping.rs"]
 mod player_ping;
@@ -1197,6 +1236,10 @@ mod tick_time_left;
 #[path = "extra_worlds_tests/own_process.rs"]
 mod own_process;
 
+#[cfg(unix)]
+#[path = "extra_worlds_tests/plugin_data_packs_tests.rs"]
+mod plugin_data_packs_tests;
+
 #[path = "extra_worlds_tests/plugin_reads.rs"]
 mod plugin_reads;
 
@@ -1205,6 +1248,9 @@ mod plugin_builds;
 
 #[path = "extra_worlds_tests/event_write_tests.rs"]
 mod event_write_tests;
+
+#[path = "extra_worlds_tests/used_items.rs"]
+mod used_items;
 
 #[path = "extra_worlds_tests/unload_events.rs"]
 mod unload_events;
@@ -1220,6 +1266,8 @@ mod permission_provider;
 
 #[path = "extra_worlds_tests/operator_changes.rs"]
 mod operator_changes;
+#[path = "extra_worlds_tests/whitelist_changes.rs"]
+mod whitelist_changes;
 
 #[path = "extra_worlds_tests/late_plugins.rs"]
 mod late_plugins;
@@ -1230,11 +1278,35 @@ mod player_commands;
 #[path = "extra_worlds_tests/command_writes.rs"]
 mod command_writes;
 
+#[path = "extra_worlds_tests/command_ports.rs"]
+mod command_ports;
+
+#[path = "extra_worlds_tests/later_handlers.rs"]
+mod later_handlers;
+
+#[path = "extra_worlds_tests/joint_input.rs"]
+mod joint_input;
+
+#[path = "extra_worlds_tests/join_input.rs"]
+mod join_input;
+
 #[path = "extra_worlds_tests/join_placement.rs"]
 mod join_placement;
 
 #[path = "extra_worlds_tests/chosen_chunks.rs"]
 mod chosen_chunks;
+
+#[path = "extra_worlds_tests/trim_generators.rs"]
+mod trim_generators;
+
+#[path = "extra_worlds_tests/deleted_worlds.rs"]
+mod deleted_worlds;
+
+#[path = "extra_worlds_tests/unsaved_chunks.rs"]
+mod unsaved_chunks;
+
+#[path = "extra_worlds_tests/trim_own_generator_tests.rs"]
+mod trim_own_generator_tests;
 
 /// With the worlds ticking in parallel, another world can get to its tick before the overworld
 /// advanced the shared game time: it still runs on the advanced time, like after the overworld in
@@ -1371,124 +1443,6 @@ fn damage_and_death_read_live_player_distances() {
             (EventKind::PlayerDeath, 6, 5),
         ]
     );
-    server.shutdown();
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn idle_remote_menu_allows_saved_return_after_joint_save() {
-    use soulshale_abi::menu_targets::{MenuTarget, menu_owner};
-    use soulshale_data::item::ids::OAK_LOG;
-    use soulshale_game::item::ItemStack;
-    use soulshale_plugin_host::{GlobalWorlds, Text};
-    use soulshale_protocol::packets::play::serverbound::{
-        ContainerClick, ContainerInput, HashedStack,
-    };
-    use soulshale_protocol::sets::ServerboundPlay;
-
-    let (dir, mut server) = start("remote-return", "");
-    let (viewer, owner) = (1, 2);
-    let _viewer = server.join_unread("Viewer", viewer, None, 2);
-    let _owner = server.join_unread("Owner", owner, None, 2);
-    server.step_until_held(WorldId(0), viewer);
-    server.step_until_held(WorldId(0), owner);
-    let global = Arc::clone(&server.global);
-    let mut destination = to(&server.services(), WorldId(1));
-    destination.pos.y = 95.0;
-    let pos = soulshale_abi::BlockPos { x: 0, y: 0, z: 0 };
-    let spec = MenuTarget {
-        size: soulshale_abi::size_of::<MenuTarget>(),
-        kind: menu_owner::PLAYER,
-        world: destination.world,
-        entity: Uuid::from_u128(owner),
-        pos,
-        other: pos,
-        first: 0,
-        second: 0,
-        reachable: 0,
-        session: 1,
-    };
-    let logs = |count| ItemStack::new(OAK_LOG.0, count);
-    let restore = |world: &mut ServerWorld| world.restore_saved(&global, viewer, logs(3), 42);
-    let mut worlds = lent::LentWorlds::new(&mut server);
-    worlds.lend();
-    worlds.move_player_now(owner, &destination).unwrap();
-    let target = worlds.world(1).unwrap().entities_mut();
-    let other = target.player_by_uuid(owner).unwrap();
-    target.player_mut(other).unwrap().inventory.items[0] = logs(7);
-    let window = worlds
-        .open_remote(viewer, &spec, "minecraft:generic_9x4", Text::Plain("Items"))
-        .unwrap();
-    let home = worlds.world(0).unwrap().entities_mut();
-    let player = home.player_by_uuid(viewer).unwrap();
-    let menu = home
-        .player_mut(player)
-        .unwrap()
-        .inventory
-        .container
-        .as_mut()
-        .unwrap();
-    menu.remote
-        .as_mut()
-        .unwrap()
-        .push(ServerboundPlay::ContainerClick(Box::new(ContainerClick {
-            container_id: i32::try_from(window).unwrap(),
-            state_id: 0,
-            slot: 0,
-            button: 0,
-            input: ContainerInput::Pickup,
-            changed: Vec::new(),
-            carried: HashedStack { item: None },
-        })));
-    worlds.save_players_now().unwrap();
-    worlds.tick_menus();
-    let home = worlds.world(0).unwrap();
-    assert_eq!(restore(home).unwrap_err().kind(), io::ErrorKind::WouldBlock);
-    // Paper's saveData does not fail here: the live state joins the joint save it requests.
-    assert!(
-        global
-            .world
-            .level
-            .writer()
-            .journal()
-            .unwrap()
-            .independent(0)
-            .is_err()
-    );
-    assert!(home.save_player_data(&global, viewer).unwrap());
-    assert_eq!(
-        soulshale_game::menu::cursor(&home.level().entities, player),
-        Some(logs(7))
-    );
-    assert!(home.entities().player(player).unwrap().inventory.items[0].is_empty());
-    let target = worlds.world(1).unwrap();
-    assert!(target.entities().player(other).unwrap().inventory.items[0].is_empty());
-    assert!(
-        global
-            .world
-            .level
-            .writer()
-            .journal()
-            .unwrap()
-            .independent(1)
-            .is_err()
-    );
-    worlds.save_players_now().unwrap();
-    drop(worlds);
-    server.global_pre_phase();
-    let mut worlds = lent::LentWorlds::new(&mut server);
-    worlds.lend();
-    let home = worlds.world(0).unwrap();
-    assert!(restore(home).unwrap());
-    assert!(restore(home).unwrap());
-    let inv = &home.entities().player(player).unwrap().inventory;
-    assert_eq!(inv.items[0], logs(3));
-    assert_eq!(inv.container.as_ref().unwrap().session, spec.session);
-    assert_eq!(
-        soulshale_game::menu::cursor(&home.level().entities, player),
-        Some(logs(7))
-    );
-    drop(worlds);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

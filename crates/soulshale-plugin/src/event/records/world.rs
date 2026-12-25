@@ -237,19 +237,22 @@ impl<'a> PortalCreateEvent<'a> {
         self.raw.world
     }
 
-    ///  The portal's lowest corner.
+    ///  The portal's lowest corner. For the exit portal of the End the lowest corner of the
+    ///  box around its frame: the centre of its portal blocks is 3, 1, 3 further.
     pub fn pos(&self) -> abi::BlockPos {
         self.raw.pos
     }
 
-    ///  The entity whose travel created it (`Uuid::NIL` when fire lit it).
+    ///  The entity whose travel created it (`Uuid::NIL` when fire lit it). For the exit
+    ///  portal of the End the dragon whose death opens it, else `Uuid::NIL`.
     pub fn entity(&self) -> abi::Uuid {
         self.raw.entity
     }
 
     ///  Since 1.39. Every block the portal sets (a traveller's exit: its platform, frame
-    ///  and portal blocks; fire: the portal blocks), each once, in the order of its last
-    ///  change; read it only when the header's size covers it.
+    ///  and portal blocks; fire: the portal blocks; the exit portal of the End: the old
+    ///  frame a respawn clears, the podium, and the air around its pillar), each once, in
+    ///  the order of its last change; read it only when the header's size covers it.
     pub fn blocks(&self) -> &'a [abi::BlockPos] {
         self.lent.items(self.raw.blocks)
     }
@@ -257,6 +260,14 @@ impl<'a> PortalCreateEvent<'a> {
     ///  Since 1.39. The state each of `Self::blocks` gets.
     pub fn states(&self) -> &'a [abi::BlockState] {
         self.lent.items(self.raw.states)
+    }
+
+    ///  Since 1.77. Which portal, one of `portal_kind`: `NETHER`, or
+    ///  `END` for the exit portal of the End. Without this field (the header's size does not
+    ///  cover it) it is a nether portal. `END` reaches only a plugin that asked for
+    ///  `soulshale.events` 1.77 or newer (`PORTAL_CREATE`).
+    pub fn kind(&self) -> u32 {
+        self.raw.kind
     }
 }
 
@@ -580,6 +591,7 @@ impl<'a> GameRuleEvent<'a> {
     }
 
     ///  The new value as text.
+    ///  Later handlers read what earlier ones set.
     pub fn value(&self) -> &'a str {
         self.lent.str(self.raw.value)
     }
@@ -942,6 +954,7 @@ impl<'a> StructuresLocateEvent<'a> {
     }
 
     ///  The structures searched, e.g. `minecraft:stronghold`.
+    ///  Later handlers read what earlier ones set.
     pub fn structures(&self) -> &'a [abi::Key] {
         self.lent.items(self.raw.structures)
     }
@@ -1003,6 +1016,48 @@ impl<'a> StructuresLocateEvent<'a> {
     /// Changes `result_structure`.
     pub fn set_result_structure(&mut self, value: abi::Key) {
         self.raw.result_structure = value;
+    }
+}
+
+///  Since 1.80. `WORLD_LOAD_FAILED` and `WORLD_UNLOAD_FAILED`.
+///
+/// The record of [`WorldLoadFailed`](super::super::WorldLoadFailed), [`WorldUnloadFailed`](super::super::WorldUnloadFailed).
+#[derive(Debug)]
+pub struct WorldFailedEvent<'a> {
+    raw: &'a mut abi::events::WorldFailedEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for WorldFailedEvent<'a> {
+    type Raw = abi::events::WorldFailedEvent;
+
+    fn wrap(raw: &'a mut abi::events::WorldFailedEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> WorldFailedEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::WorldFailedEvent {
+        self.raw
+    }
+
+    ///  The world's dimension key.
+    pub fn dimension(&self) -> &'a str {
+        self.lent.str(self.raw.dimension)
+    }
+
+    ///  Why it failed, in English, for a log or an administrator; the wording may change.
+    pub fn reason(&self) -> &'a str {
+        self.lent.str(self.raw.reason)
     }
 }
 

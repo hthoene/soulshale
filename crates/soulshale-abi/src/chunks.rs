@@ -42,6 +42,20 @@ decl! {
             /// Since 1.8. The most holds ([`chunk_request_flag::HOLD`]) a plugin has at once, in
             /// all worlds together.
             MAX_HOLDS = 512,
+            /// Since 1.9. The most blocks one `update_blocks` call updates (16 whole sections).
+            MAX_UPDATE_BLOCKS = 65536,
+            /// Since 1.10. The most chunks one `on_disk` call answers for.
+            MAX_ON_DISK_BATCH = 1024,
+        }
+        /// Since 1.9. What `update_blocks` runs.
+        pub mod block_update_flag: u32 {
+            /// Every marked block takes its shape from its six neighbours
+            /// (`Block.updateFromNeighbourShapes`): fences and walls connect, water and sand
+            /// start to move, a block that cannot stay breaks and drops its items.
+            SHAPES = 1,
+            /// Every marked block and its six neighbours get a neighbour update
+            /// (`neighborChanged`): redstone, pistons and rails without support react.
+            NEIGHBORS = 2,
         }
         /// Options of `request`.
         pub mod chunk_request_flag: u32 {
@@ -128,12 +142,22 @@ decl! {
             /// The highest corner of the box around its pieces (inclusive).
             pub max: BlockPos,
         }
+        /// Since 1.9. The blocks of one section that `update_blocks` updates.
+        pub struct SectionMask {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Section Y (block Y >> 4), inside the world's height.
+            pub y: i32,
+            /// 64 words, a bit per block: bit `i & 63` of word `i >> 6` for the block at
+            /// `i = (y * 16 + z) * 16 + x` in section coordinates.
+            pub blocks: Items<u64>,
+        }
     }
 }
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 8), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 11), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -166,7 +190,10 @@ interface! {
         /// (`refresh` after a write that replaces most of a chunk sends them less).
         /// [`status::NOT_LOADED`] for a chunk that is not loaded (see [`batch_flag::LOAD`]).
         /// [`status::INVALID_ARGUMENT`] for an unknown block state or biome id, a palette index
-        /// out of range or a section outside the world's height; nothing is written then.
+        /// out of range or a section outside the world's height; nothing is written then. An
+        /// event that lends its world for writing (a chunk's load event) writes chunks that are
+        /// loaded; one that only reads, and a chunk `LOAD` would have to load first, is
+        /// [`status::WRONG_OWNER`].
         fn write(ctx: Ctx, world: WorldHandle, data: InOut<ChunkData>) [write(world)];
         /// `read` from a thread that runs no plugin callback (the plugin's own threads): it is
         /// queued to the world's owner, runs between the world's ticks and the call waits. The
@@ -181,7 +208,9 @@ interface! {
         /// like the chunks of its players, and `spec.run` runs on the chunk's owner once the
         /// request ended. Writes the request's id. [`status::INVALID_ARGUMENT`] outside the
         /// world's coordinate limits, [`status::LIMIT`] for a hold beyond
-        /// [`chunk_limits::MAX_HOLDS`]; when refused, `spec.drop` does not run.
+        /// [`chunk_limits::MAX_HOLDS`]; when refused, `spec.drop` does not run. A chunk that is
+        /// requested again before the world let it go was never unloaded: its entities are still
+        /// there, and neither `CHUNK_LOAD` nor `ENTITIES_LOAD` comes again.
         fn request(plugin: PluginId, world: WorldHandle, x: i32, z: i32, flags: u32, spec: In<ChunkRequestSpec>) -> u64 [host];
         /// Since 1.2. Unloads a chunk soon (`World.unloadChunk`): one that no ticket keeps
         /// loaded (no player sees it, not force-loaded, no plugin ticket) unloads within the
@@ -259,6 +288,86 @@ interface! {
         /// Before the request ended, it goes on and `run` runs, only the hold is gone. Nothing
         /// for an id that holds nothing (any more).
         fn release(plugin: PluginId, request: u64, unload: Bool) [host];
+        /// Since 1.9. Runs Vanilla's updates for blocks that are already there, for example after
+        /// a `write` without [`batch_flag::UPDATE`]: `flags` from [`block_update_flag`], the
+        /// marked blocks of one chunk in `sections`. First [`block_update_flag::SHAPES`] for all
+        /// of them, then [`block_update_flag::NEIGHBORS`]; the sections in the given order, the
+        /// blocks of each by y, z and x. For several chunks call it with `SHAPES` for all of them
+        /// first, then with `NEIGHBORS`. Every block is read when its turn comes, so what an
+        /// earlier update or an event handler changed counts.
+        ///
+        /// Answers how many marked blocks changed their own shape or broke when their turn came in
+        /// the `SHAPES` pass. What their updates changed in turn is not counted, also not where that
+        /// is a marked block: one that an earlier marked block already changed has nothing left to
+        /// do. A full section of unconnected fences answers 16, not 4096. What `NEIGHBORS` changed
+        /// is not counted either.
+        ///
+        /// It is not a placement: `onPlace` does not run, so rails do not reconnect. A marked
+        /// observer pulses in the `SHAPES` pass, whether the block it watches changed or not.
+        ///
+        /// The updates fire the events they always do, no event lists them all. A fence that
+        /// connects fires only `BLOCK_PHYSICS`, after the change and without a player: ask
+        /// `services.may_area` before, for the marked blocks and one block around them.
+        ///
+        /// [`status::NOT_LOADED`] when the chunk, or one beside it that a marked block touches, is
+        /// not loaded. Updates can run on further than that and load chunks as they do in
+        /// Vanilla: hold the 3x3 chunks around it. [`status::LIMIT`] for more than
+        /// [`chunk_limits::MAX_UPDATE_BLOCKS`] marked blocks. [`status::INVALID_ARGUMENT`] for an
+        /// unknown flag, a mask without 64 words, a section named twice or outside the world's
+        /// height. Nothing runs when it fails. Events answer as for `write`.
+        fn update_blocks(ctx: Ctx, world: WorldHandle, x: i32, z: i32, sections: Items<SectionMask>, flags: u32) -> u64 [write(world)];
+        /// Since 1.10. Whether each of `chunks` (packed as [`Chunks::force_loaded`] packs them)
+        /// is on disk with everything that changed in it up to this call, its blocks, block
+        /// entities and entities, so it survives a kill of the server; loaded or not, also when
+        /// only entities changed. Writes non-zero or 0 for each to `out`, which has the same
+        /// length. For a plugin that keeps data of its own until the world has a change: ask
+        /// every few seconds until it is non-zero.
+        ///
+        /// 0 while something of the chunk is unsaved or waits for its write, also while a full
+        /// disk refuses it and for a chunk that cannot be saved or is left out of the saves
+        /// ([`Chunks::set_persistent`]). Each call answers for the
+        /// chunk as it is then: what changes afterwards takes no answer back, but the next call
+        /// is 0 again until that is saved too. The call saves nothing (the autosave, a commit,
+        /// `/save-all` and unloading do; after `/save-off` the answer can stay 0) and never
+        /// waits for the disk. A chunk nobody changed, or that was never generated, has
+        /// nothing to save: non-zero.
+        ///
+        /// Of an entity counts that it is there, in this chunk, its stacks, its riders, and all
+        /// that plugins, players' interactions and `/data` set. What the game changes on its own
+        /// or by other commands and holds no item (where it stands within the chunk, its motion,
+        /// health, age and timers) may be on disk as of a moment before; so may the timers of a
+        /// block entity. Not in the answer: players and a vehicle with exactly one player aboard,
+        /// which are in the player's data (`players.data_on_disk`), and light, which is computed
+        /// again.
+        ///
+        /// Ask in a task. Inside an event all answers can be 0: while a step has the world's
+        /// entities or a write of a plugin waits for its end, nobody can tell.
+        ///
+        /// On disk means written to the world's files. That survives a crash or a kill of the
+        /// server; a power loss or a crash of the operating system only with
+        /// `sync-chunk-writes`. 0 in a world that is never saved, and with a chunk store of an
+        /// embedder that does not tell.
+        ///
+        /// At most [`chunk_limits::MAX_ON_DISK_BATCH`] chunks ([`status::LIMIT`]);
+        /// [`status::INVALID_ARGUMENT`] for a chunk outside the world's coordinate limits or
+        /// `out` of another length.
+        fn on_disk(ctx: Ctx, world: WorldHandle, chunks: Items<i64>, out: ItemsMut<Bool>) [read(world)];
+        /// Since 1.11. Whether a loaded chunk is saved: with 0 nothing writes it any more, neither
+        /// autosave, `/save-all`, its unload, a world's unload nor the server's stop, for terrain
+        /// that its generator makes again at any time. The mark ends when the chunk unloads, not
+        /// when the plugin is disabled; the last call wins. **Everything in the chunk is lost when
+        /// it unloads or the server stops**: blocks, containers and the items in them, also those
+        /// players carried in, items on the ground, pets, vehicles, and what other plugins
+        /// changed. It is generated again when it loads, with new loot. Non-zero saves the chunk
+        /// again, with everything in it. [`Chunks::on_disk`] is 0 for the chunk meanwhile.
+        ///
+        /// Answers 1 when the chunk is as asked. Answers 0, and changes nothing, for a chunk that
+        /// was saved before, finished or with entities, or may be while an earlier save of it is
+        /// written: its old record would bring back what players took from it since. So mark a
+        /// chunk in the `CHUNK_LOAD` that generated it. Chunks at the edge of the generated
+        /// area that are not finished are saved as always; finished later, they can be marked.
+        /// [`status::NOT_LOADED`] for a chunk that is not loaded.
+        fn set_persistent(ctx: Ctx, world: WorldHandle, x: i32, z: i32, persistent: Bool) -> Bool [write(world)];
     }
 }
 

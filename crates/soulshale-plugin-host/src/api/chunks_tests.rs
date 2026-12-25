@@ -85,3 +85,37 @@ fn a_capture_belongs_to_its_plugin_and_goes_with_it() {
     host.inner.unload(&other);
     assert_eq!(Arc::strong_count(&shared), 1);
 }
+
+/// What the records of `chunks.update_blocks` may not say.
+#[test]
+fn marked_blocks_are_checked() {
+    use soulshale_abi::chunks::{SectionMask, block_update_flag};
+    use soulshale_abi::{Items, status};
+    let all = [u64::MAX; 65];
+    let record = |y, words: usize| SectionMask {
+        size: soulshale_abi::size_of::<SectionMask>(),
+        y,
+        blocks: Items::new(&all[..words]),
+    };
+    let marked = |sections: &[SectionMask], flags| {
+        // SAFETY: the records borrow `all`, which outlives the call.
+        unsafe { super::marked_blocks(sections, flags) }.map_err(|e| e.code)
+    };
+    let invalid = |sections: &[SectionMask], flags| {
+        assert_eq!(marked(sections, flags), Err(status::INVALID_ARGUMENT));
+    };
+    let both = block_update_flag::SHAPES | block_update_flag::NEIGHBORS;
+    invalid(&[], 4);
+    invalid(&[record(0, 63)], both);
+    invalid(&[record(0, 65)], both);
+    invalid(&[record(0, 0)], both);
+    invalid(&[record(0, 64), record(1, 64), record(0, 64)], both);
+    let mut longer = record(0, 64);
+    longer.size += 8;
+    invalid(&[longer], both);
+    let sections: Vec<_> = (0..17).map(|y| record(y, 64)).collect();
+    assert_eq!(marked(&sections, both), Err(status::LIMIT));
+    let marked = marked(&sections[..16], both).unwrap();
+    assert_eq!(marked.len(), 16);
+    assert_eq!(marked[3], (3, [u64::MAX; 64]));
+}

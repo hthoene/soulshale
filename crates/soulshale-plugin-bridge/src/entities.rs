@@ -385,12 +385,19 @@ fn get_many(w: &impl ReadWorld, entity: Uuid, props: &[u32], out: &mut [Value]) 
     if props.len() != out.len() {
         return Err(Error::invalid("out must hold one value per property"));
     }
-    entity_ops::entity_type(w, entity.to_u128()).map_err(err)?;
+    let here = entity_ops::entity_type(w, entity.to_u128()).map_err(err);
+    if props.is_empty() {
+        return here.map(drop);
+    }
     for (&p, slot) in props.iter().zip(out.iter_mut()) {
-        *slot = get(w, entity, p).unwrap_or(Value {
-            tag: value_tag::NONE,
-            ..tagged(p, 0.0)
-        });
+        *slot = match get(w, entity, p) {
+            // What the lent data of another world's player does not have is there.
+            Err(_) if here.is_err() => return here.map(drop),
+            value => value.unwrap_or(Value {
+                tag: value_tag::NONE,
+                ..tagged(p, 0.0)
+            }),
+        };
     }
     Ok(())
 }
@@ -439,7 +446,7 @@ fn data(
     let tag = w
         .persistent(entity.to_u128())?
         .and_then(|d| d.get(&k))
-        .ok_or_else(|| Error::not_found("no value under the key"))?;
+        .ok_or_else(|| Error::has_none("no value under the key"))?;
     persistent::deliver(tag, out);
     Ok(())
 }
@@ -564,7 +571,7 @@ macro_rules! entities_read {
             fn name(&self, entity: Uuid) -> Result<String> {
                 entity_props::entity_name(self, entity.to_u128())
                     .map_err(err)?
-                    .ok_or_else(|| Error::not_found("the entity has no custom name"))
+                    .ok_or_else(|| Error::has_none("the entity has no custom name"))
             }
 
             fn passengers(&self, entity: Uuid, out: &mut dyn FnMut(&Uuid)) -> Result<()> {
@@ -578,7 +585,7 @@ macro_rules! entities_read {
                 entity_props::vehicle(self, entity.to_u128())
                     .map_err(err)?
                     .map(Uuid::from_u128)
-                    .ok_or_else(|| Error::not_found("the entity rides nothing"))
+                    .ok_or_else(|| Error::has_none("the entity rides nothing"))
             }
 
             fn attribute(&self, entity: Uuid, attribute: Key) -> Result<AttributeValue> {
@@ -1051,6 +1058,12 @@ pub(super) fn modifier_change(
 }
 
 impl EntitiesWrite for LevelView<'_> {
+    fn act(&mut self, entity: Uuid, spec: &ActionSpec) -> Result<Value> {
+        let mut done = None;
+        self.on_standing(&mut |w| done = Some(EntitiesWrite::act(w, entity, spec)));
+        done.unwrap_or_else(|| Err(Error::wrong_owner()))
+    }
+
     fn remove(&mut self, entity: Uuid) -> Result<()> {
         if let Some((entities, id)) = self.waiting_item(entity) {
             entities.despawn_unspawned(id);
@@ -1058,6 +1071,15 @@ impl EntitiesWrite for LevelView<'_> {
         }
         let level = self.world.level;
         let uuid = entity.to_u128();
+        // The projectile of a shot between two steps of its player is not in the world yet: the
+        // shot goes on without it.
+        if let Some(soulshale_game::hooks::DamageWorld::Level(level)) = &mut self.damage
+            && let Some(id) = level.entities.store.by_uuid(uuid)
+            && level.entities.unadded.contains(&id)
+        {
+            level.entities.despawn_unspawned(id);
+            return Ok(());
+        }
         // At an apply point of the level a lying item goes at once, so what the plugin wrote after
         // the removal does not wait. Other entities may be in the middle of their step.
         if self.behind.is_none()
@@ -1089,8 +1111,16 @@ impl EntitiesWrite for LevelView<'_> {
 
     fn set_name(&mut self, entity: Uuid, name: Text<'_>) -> Result<()> {
         let name = (!name.as_str().is_empty()).then_some(name);
-        let (entities, id) = self.waiting_item(entity).ok_or_else(Error::wrong_owner)?;
-        entity_props::set_name_of(entities, id, name).map_err(err)
+        if let Some((entities, id)) = self.waiting_item(entity) {
+            return entity_props::set_name_of(entities, id, name).map_err(err);
+        }
+        let entities = self.event_entities()?;
+        let id = player_props::any_entity(entities, entity.to_u128()).map_err(err)?;
+        entity_props::set_name_of(entities, id, name).map_err(|code| match code {
+            // The step holds what keeps its name, or it has none, which the apply point tells.
+            soulshale_abi::status::UNSUPPORTED => Error::wrong_owner(),
+            code => err(code),
+        })
     }
 
     fn set_velocity(&mut self, entity: Uuid, velocity: Vec3) -> Result<()> {
@@ -1209,6 +1239,16 @@ impl EntitiesWrite for LevelView<'_> {
         count: u32,
         spec: &SpawnSpec,
     ) -> Result<Uuid> {
+        if self.play().is_none() {
+            // Between two steps of the player (an item it ate, a shot): it stands in the level.
+            let mut done = None;
+            self.on_standing(&mut |w| {
+                done = Some(EntitiesWrite::drop_slot(
+                    w, player, slot, expected, count, spec,
+                ));
+            });
+            return done.unwrap_or_else(|| Err(Error::wrong_owner()));
+        }
         let (pos, nbt) = drop_data(spec)?;
         let stacks = self.stacks;
         let expected = stacks.get(expected)?;
@@ -1252,7 +1292,32 @@ impl EntitiesWrite for LevelView<'_> {
             }
             return entity_props::set_glowing(entities, id, on).map_err(err);
         }
+        if p == prop::ITEM_USE_END
+            && number(value)? == f64::from(soulshale_abi::entities::item_use_end::STOP)
+        {
+            // `stopUsingItem`: the use this event belongs to ends with it. It waits only where the
+            // event's site holds a part of the level.
+            if self
+                .standing(|w| EntitiesWrite::set(w, entity, p, value))
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        let mut is_player = || {
+            self.lent_play(uuid).is_some()
+                || (self.event_entities()).is_ok_and(|e| e.player_by_uuid(uuid).is_some())
+        };
+        if p == prop::HEALTH && number(value)? == 0.0 && is_player() {
+            // CraftBukkit's `setHealth(0)`: the player dies inside the event. It waits only where
+            // the event's site holds a part of the level.
+            match self.standing(|w| EntitiesWrite::set(w, entity, p, value)) {
+                Err(e) if e.code == soulshale_abi::status::WRONG_OWNER => {}
+                done => return done,
+            }
+        }
         if self.lent_play(uuid).is_none() {
+            let (seeds, data) = (crate::seeds_of(&*self), crate::game_data_of(&*self));
             let entities = self.event_entities()?;
             let id = player_props::any_entity(entities, uuid).map_err(err)?;
             // The players are out of the level while one of them acts, and what needs the whole
@@ -1278,16 +1343,14 @@ impl EntitiesWrite for LevelView<'_> {
                 }
                 return player_props::set_live_player(entities, id, p, value).map_err(err);
             }
-            // An entity the event is about may leave right after it (`EntitiesUnloadEvent`).
-            if let Some(r) = entity_props::set_object(entities, id, p, value) {
-                return r.map_err(err);
-            }
-            if entities.mob(id).is_none() || (p == prop::HEALTH && value == 0.0) {
-                return Err(Error::wrong_owner());
-            }
-            let on = matches!(p, prop::NO_AI | prop::SILENT | prop::PERSISTENT)
-                && player_props::whole(value, 0..=1).map_err(err)? == 1;
-            return entity_props::set_live_mob(entities, id, p, value, on).map_err(err);
+            // Another part of the server holds it, or what is set needs more than the entities (a
+            // death, a turn of the entity): the write waits.
+            let stored = entity_props::stored(entities, id, p)
+                .then(|| entity_props::set_stored(entities, &seeds, data.as_deref(), id, p, value));
+            return stored
+                .flatten()
+                .ok_or_else(Error::wrong_owner)?
+                .map_err(err);
         }
         if p == prop::PLAYER_GAME_MODE {
             return player_props::set_acting_game_mode(self, uuid, number(value)?).map_err(err);
@@ -1400,17 +1463,21 @@ impl EntitiesWrite for LevelView<'_> {
         let data = crate::game_data_of(self);
         let uuid = entity.to_u128();
         if self.lent_play(uuid).is_none() {
-            let entities = self.event_entities()?;
-            let id = entity_ops::effect_target(entities, data.as_deref(), uuid, &instance)
-                .map_err(err)?;
-            return soulshale_game::effect::add_queued_by_plugin(
-                data.as_deref(),
-                entities,
-                id,
-                instance,
-            )
-            .then_some(())
-            .ok_or_else(|| err(soulshale_abi::status::ERROR));
+            let id =
+                entity_ops::effect_target(self.event_entities()?, data.as_deref(), uuid, &instance)
+                    .map_err(err)?;
+            return self
+                .with_event_entities(|level, entities| {
+                    soulshale_game::effect::add_queued_by_plugin(
+                        data.as_deref(),
+                        level,
+                        entities,
+                        id,
+                        instance,
+                    )
+                })?
+                .then_some(())
+                .ok_or_else(|| err(soulshale_abi::status::ERROR));
         }
         if !soulshale_game::effect::can_be_affected(
             data.as_deref(),

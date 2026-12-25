@@ -221,7 +221,7 @@ impl<'c> EntityMut<'c> {
         raw::entities::nbt(self.ctx, self.uuid)
     }
 
-    /// Merges SNBT into its data.
+    /// Merges SNBT into its data. For players only `Tags`, `HasVisualFire` and `respawn`.
     pub fn merge_nbt(&self, snbt: &str) -> Result<()> {
         raw::entities::merge_nbt(self.ctx, self.uuid, snbt)
     }
@@ -270,6 +270,12 @@ impl<'c> EntityMut<'c> {
     /// Puts a copy of a stack into a slot.
     pub fn set_slot(&self, slot: &str, stack: &ItemStack) -> Result<()> {
         raw::inventories::set_slot(self.ctx, self.uuid, slot, stack.handle())
+    }
+
+    /// [`Self::set_slot`] with the stack that lies there, only changed: an item use that runs goes
+    /// on with it (hosts with inventories 1.15).
+    pub fn change_slot(&self, slot: &str, stack: &ItemStack) -> Result<()> {
+        raw::inventories::change_slot(self.ctx, self.uuid, slot, stack.handle())
     }
 
     /// A mob's attack target; `None` without one, [`ErrorCode::NotFound`] when the mob is gone.

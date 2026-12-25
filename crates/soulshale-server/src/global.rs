@@ -27,6 +27,8 @@ pub struct Global {
     pub edge: Edge,
     /// The program around the server ([`crate::ServerBuilder::host`]).
     pub(crate) host: crate::Host,
+    /// The memory the server holds, for the worlds' memory relief. Owner: the worlds' ticks.
+    pub(crate) held_memory: crate::budget::HeldSample,
     /// How many players wait in their world to leave it ([`crate::world::travel::Departure`]).
     /// Owner: the departures themselves, by their drop guard.
     pub(crate) departures: crate::world::travel::Departures,

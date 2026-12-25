@@ -5,6 +5,7 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use soulshale_abi::events::kick_cause;
 use soulshale_base::Vec3;
 use soulshale_command::coords::Coordinates;
 use soulshale_command::error::CommandError;
@@ -18,6 +19,7 @@ use soulshale_protocol::packets::play::clientbound::{PlayerInfoUpdate, info_acti
 use soulshale_protocol::text::{Arg, ClickEvent, Color, Component, HoverEvent, NamedColor};
 use soulshale_world::entity::{EntityFlags, Rotation};
 
+use super::Env;
 use super::select::Target;
 use super::source::CommandSource;
 use crate::Parts;
@@ -1095,17 +1097,15 @@ pub fn msg(
 }
 
 /// `KickCommand`.
-pub fn kick(
-    source: &CommandSource,
-    global: &Parts<'_>,
-    targets: &[Target],
-    reason: &Component,
-) -> i32 {
+pub fn kick(source: &CommandSource, env: &Env<'_>, targets: &[Target], reason: &Component) -> i32 {
+    let global = env.global;
     for target in targets {
         if let Some((sink, _)) = global.roster.players.connection(Uuid(target.uuid)) {
-            match source
+            let level = env.level_ref(target.world);
+            let at = (target.world, level.as_deref());
+            match env
                 .frame
-                .player_kick(target.world, target.uuid, reason.clone())
+                .player_kick(at, target.uuid, reason.clone(), kick_cause::COMMAND)
             {
                 Some(reason) => sink.kick(reason),
                 // A plugin kept the player (Bukkit's cancelled `PlayerKickEvent`).
@@ -1198,27 +1198,50 @@ pub fn deop(
     Ok(count)
 }
 
-/// `PlayerList.kickUnlistedPlayers` when `enforce-whitelist` is on.
-pub fn kick_unlisted(global: &Parts<'_>) {
+/// `MinecraftServer.kickUnlistedPlayers` when `enforce-whitelist` is on. `env`: of the command.
+pub fn kick_unlisted(global: &Parts<'_>, frame: &dyn crate::CommandFrame, env: Option<&Env<'_>>) {
     if !global.roster.access.enforce_whitelist() || !global.roster.access.whitelist_enabled() {
         return;
     }
     for p in global.roster.players.snapshot() {
         if !global.roster.access.is_whitelisted(p.uuid.0) {
-            p.sink.kick(Component::translatable(
-                "multiplayer.disconnect.not_whitelisted",
-                vec![],
-            ));
+            let reason = Component::translatable("multiplayer.disconnect.not_whitelisted", vec![]);
+            // A plugin may keep the player.
+            let level = env.and_then(|env| env.level_ref(p.world));
+            let at = (p.world, level.as_deref());
+            if let Some(reason) = frame.player_kick(at, p.uuid.0, reason, kick_cause::WHITELIST) {
+                p.sink.kick(reason);
+            }
         }
     }
+}
+
+/// `DedicatedServer.setUsingWhitelist` with Paper's `WhitelistToggleEvent` before it
+/// (`WHITELIST_TOGGLE`); `level`: that of `world` when the caller has it at hand.
+pub fn switch_whitelist(
+    global: &Parts<'_>,
+    frame: &dyn crate::CommandFrame,
+    (world, level): (crate::WorldId, Option<&Level>),
+    on: bool,
+) {
+    use soulshale_game::hooks::{Event, EventKind};
+    if frame.wants_event(soulshale_abi::events::event::WHITELIST_TOGGLE) {
+        let mut event = Event {
+            value: i64::from(on),
+            ..Event::new(EventKind::WhitelistToggle)
+        };
+        frame.fire_event(world, level, &mut event);
+    }
+    global.roster.access.set_whitelist_enabled(on);
 }
 
 /// `whitelist on|off`.
 pub fn whitelist_switch(
     source: &CommandSource,
-    global: &Parts<'_>,
+    env: &Env<'_>,
     on: bool,
 ) -> Result<i32, CommandError> {
+    let global = env.global;
     if global.roster.access.whitelist_enabled() == on {
         let key = if on {
             "commands.whitelist.alreadyOn"
@@ -1227,7 +1250,11 @@ pub fn whitelist_switch(
         };
         return Err(CommandError::new(key, vec![]));
     }
-    global.roster.access.set_whitelist_enabled(on);
+    {
+        let level = env.level_ref(source.world);
+        let place = (source.world, level.as_deref());
+        switch_whitelist(global, env.frame, place, on);
+    }
     let key = if on {
         "commands.whitelist.enabled"
     } else {
@@ -1235,7 +1262,7 @@ pub fn whitelist_switch(
     };
     source.send_success(global, Component::translatable(key, vec![]), true);
     if on {
-        kick_unlisted(global);
+        kick_unlisted(global, env.frame, Some(env));
     }
     Ok(1)
 }
@@ -1265,21 +1292,53 @@ pub fn whitelist_list(source: &CommandSource, global: &Parts<'_>) -> i32 {
     i32::try_from(names.len()).unwrap_or(i32::MAX)
 }
 
+/// Puts a player on the whitelist or takes it off, with Paper's `WhitelistStateUpdateEvent`
+/// before it (`WHITELIST_CHANGE`); whether the list changed. `level`: that of `world` when the
+/// caller has it at hand.
+pub fn change_whitelist(
+    global: &Parts<'_>,
+    frame: &dyn crate::CommandFrame,
+    (world, level): (crate::WorldId, Option<&Level>),
+    (player, name): (u128, &str),
+    add: bool,
+) -> bool {
+    use soulshale_game::hooks::{Event, EventKind};
+    if frame.wants_event(soulshale_abi::events::event::WHITELIST_CHANGE) {
+        let mut event = Event {
+            entity: player,
+            text: name.to_owned(),
+            value: i64::from(add),
+            ..Event::new(EventKind::WhitelistChange)
+        };
+        frame.fire_event(world, level, &mut event);
+        if event.cancelled {
+            return false;
+        }
+    }
+    if add {
+        global.roster.access.whitelist_add(player, name)
+    } else {
+        global.roster.access.whitelist_remove(player)
+    }
+}
+
 /// `whitelist add|remove`.
 pub fn whitelist_change(
     source: &CommandSource,
-    global: &Parts<'_>,
+    env: &Env<'_>,
     profiles: &[Profile],
     add: bool,
 ) -> Result<i32, CommandError> {
+    let global = env.global;
     let mut count = 0;
+    let listed = global.roster.access.whitelisted();
     for p in profiles {
-        let changed = if add {
-            global.roster.access.whitelist_add(p.uuid, &p.name)
-        } else {
-            global.roster.access.whitelist_remove(p.uuid)
-        };
-        if changed {
+        if listed.contains(&p.uuid) != add {
+            // As on Paper, the command reports the change also when a plugin refused it.
+            let level = env.level_ref(source.world);
+            let place = (source.world, level.as_deref());
+            change_whitelist(global, env.frame, place, (p.uuid, &p.name), add);
+            drop(level);
             count += 1;
             let key = if add {
                 "commands.whitelist.add.success"
@@ -1302,17 +1361,14 @@ pub fn whitelist_change(
         return Err(CommandError::new(key, vec![]));
     }
     if !add {
-        kick_unlisted(global);
+        kick_unlisted(global, env.frame, Some(env));
     }
     Ok(count)
 }
 
 /// `whitelist reload`.
-pub fn whitelist_reload(
-    source: &CommandSource,
-    global: &Parts<'_>,
-    frame: &dyn crate::CommandFrame,
-) -> i32 {
+pub fn whitelist_reload(source: &CommandSource, env: &Env<'_>) -> i32 {
+    let (global, frame) = (env.global, env.frame);
     let operators = global.roster.access.reload();
     if !operators.is_empty() {
         for player in global.roster.players.snapshot() {
@@ -1326,7 +1382,7 @@ pub fn whitelist_reload(
         Component::translatable("commands.whitelist.reloaded", vec![]),
         true,
     );
-    kick_unlisted(global);
+    kick_unlisted(global, frame, Some(env));
     1
 }
 

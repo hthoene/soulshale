@@ -71,6 +71,11 @@ decl! {
             /// A redstone conductor (`isRedstoneConductor`).
             REDSTONE_CONDUCTOR = 32,
         }
+        /// Special values of [`BlockStateFacts::map_rgb`]. Since 1.11.
+        pub mod map_rgb: u32 {
+            /// The state has no map colour (id 0: air, glass): maps show what is below it.
+            NONE = u32::MAX,
+        }
         /// How pistons treat a block state (`PushReaction`). Since 1.1.
         pub mod push_reaction: u32 {
             /// Moves with the piston.
@@ -213,7 +218,6 @@ decl! {
             /// offhand, feet, legs, chest, head, body, saddle), `u32::MAX` for none.
             pub equip_slot: u32,
         }
-        /// Static facts of a block state (`block_state_info`), from Vanilla's block data. Since 1.1.
         /// What the server is (`game`). Since 1.8.
         pub struct GameInfo {
             /// Size of this record in bytes.
@@ -229,6 +233,8 @@ decl! {
             /// The server software's version.
             pub version: Str,
         }
+        /// Static facts of a block state (`block_state_info`), from Vanilla's block data. Since 1.1.
+        /// It stays as it is; newer facts are in [`BlockStateFacts`].
         pub struct BlockStateInfo {
             /// Size of this record in bytes.
             pub size: u32,
@@ -257,6 +263,32 @@ decl! {
             /// Its fall sound event.
             pub fall_sound: Key,
         }
+        /// Static facts of consecutive block states (`block_state_facts`), one array per fact.
+        /// Entry `i` of an array is about state `first + i`; an array is as long as the caller
+        /// wants, and an empty one is skipped. Since 1.11. Later minors append arrays; the host
+        /// fills those the caller's `size` covers.
+        pub struct BlockStateFacts {
+            /// Size of this record in bytes, set by the caller.
+            pub size: u32,
+            /// The state the arrays begin with.
+            pub first: BlockState,
+            /// Set by the call: the number of block states. Their ids are 0 to `total - 1`.
+            pub total: u32,
+            /// How much light the state takes, 0 to 15 (`getLightDampening`): 15 lets none
+            /// through (stone), 1 is water and leaves, 0 air and glass. Light loses at least 1
+            /// from block to block also where this is 0; only full sky light falls straight down
+            /// through such states without a loss.
+            ///
+            /// For a state whose light depends on its shape (slabs, stairs, snow layers) this is
+            /// only what light loses on its way through the open sides. The sides its shape
+            /// closes let none through, which the number does not tell: a single slab is 0, a
+            /// double slab 15.
+            pub light_opacity: ItemsMut<u8>,
+            /// The colour of the state's map colour id (`BlockStateInfo::map_color`) as
+            /// `0xRRGGBB`: the base colour, before a map shades it by height or water depth.
+            /// [`map_rgb::NONE`] for a state without one.
+            pub map_rgb: ItemsMut<u32>,
+        }
     }
 }
 
@@ -270,7 +302,7 @@ output_by_pointer!(
 
 interface! {
     /// Configuration, rules, registries, tags, keys and data packs.
-    pub interface Data = "soulshale.data" (1, 10), export soulshale_data {
+    pub interface Data = "soulshale.data" (1, 11), export soulshale_data {
         /// Loads `config.toml` from the data folder; writes `defaults` there first when the
         /// file does not exist. Keys are read with the `config_*` functions.
         fn config_load(plugin: PluginId, defaults: Str) [host];
@@ -321,10 +353,11 @@ interface! {
         /// `minecraft:entity_type` (`{"attributes": {attribute key: default base}}`, empty for
         /// a type that is not living).
         fn registry_entry(plugin: PluginId, registry: Str, entry: Str) -> Str [global];
-        /// The tag names of a registry loaded from the data packs.
+        /// The tag names of a registry in the data packs, after a reload
+        /// (`RESOURCES_RELOADED`) those of the new ones.
         fn registry_tags(plugin: PluginId, registry: Str) -> Each<Str> [global];
-        /// The entries of a tag of a registry (resolved); [`status::NOT_FOUND`] for an unknown
-        /// registry or tag.
+        /// The entries of a tag of a registry (resolved), after a reload those of the new data
+        /// packs; [`status::NOT_FOUND`] for an unknown registry or tag.
         fn tag_entries(plugin: PluginId, registry: Str, tag: Str) -> Each<Str> [global];
         /// The world's `datapacks` folder.
         fn data_pack_dir(plugin: PluginId) -> Str [global];
@@ -394,6 +427,14 @@ interface! {
         /// `load` only: a pack put there after a server like Paper would have read the folder.
         /// The first reload finds it. A pack the world enabled before is loaded all the same.
         fn defer_data_pack(plugin: PluginId, name: Str) [host];
+        /// Since 1.11. Static facts of many block states in one call: how much light each takes
+        /// and the RGB value of its map colour ([`BlockStateFacts`]). They never change while the
+        /// server runs, so read all states once: a call with empty arrays answers `total`, a
+        /// second one fills arrays of that length from state 0. [`status::INVALID_ARGUMENT`] when
+        /// an array reaches past the last state, or for a record shorter than that of 1.11;
+        /// nothing is written then.
+        /// Also in `load`.
+        fn block_state_facts(plugin: PluginId, facts: InOut<BlockStateFacts>) [global];
     }
 }
 

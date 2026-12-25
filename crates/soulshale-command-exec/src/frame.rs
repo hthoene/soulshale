@@ -181,9 +181,25 @@ pub trait CommandFrame: Send + Sync + 'static {
         to: soulshale_config::GameMode,
     ) -> bool;
 
+    /// Bukkit's `PlayerSpawnChangeEvent`: whether the respawn point of `player`, who is in the
+    /// world `at`, may be set; handlers change it and read that world.
+    fn spawn_change(
+        &self,
+        at: (WorldId, &Level),
+        player: u128,
+        change: &mut soulshale_game::hooks::SpawnChange,
+    ) -> bool;
+
     /// Bukkit's `PlayerKickEvent`: the reason to kick with, `None` when a plugin kept the
-    /// player.
-    fn player_kick(&self, world: WorldId, player: u128, reason: Component) -> Option<Component>;
+    /// player. `cause`: a `soulshale_abi::events::kick_cause`; `level`: the player's level when
+    /// the command has it at hand, which the handlers read.
+    fn player_kick(
+        &self,
+        at: (WorldId, Option<&Level>),
+        player: u128,
+        reason: Component,
+        cause: u32,
+    ) -> Option<Component>;
 
     /// Bukkit's `UnknownCommandEvent`; `at`: the level and world the command runs in, which
     /// the handlers read; `from`: the player and the id of the RCON answer (0: none).

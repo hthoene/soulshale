@@ -263,7 +263,9 @@ pub fn stand_up(t: &mut Tick<'_, '_>) {
 /// `standUpInstantly` (from outside a tick: when hurt).
 pub fn stand_up_instantly(ents: &mut Entities, env: &mut Env<'_>, id: EntityId) {
     let now = env.game_time;
-    if ents.mob(id).is_some_and(is_sitting) && !crate::mob::tame::may_sit_in(ents, id, false) {
+    if ents.mob(id).is_some_and(is_sitting)
+        && !crate::mob::tame::may_sit_in(env.level, ents, id, false)
+    {
         return;
     }
     let Some(m) = ents.mob_mut(id) else {
@@ -482,7 +484,7 @@ fn fed_food(ix: &mut Interact<'_, '_>) -> Interaction {
         }
         if can_love {
             m.in_love = 600;
-            m.love_cause = player_uuid;
+            m.love_cause = player_uuid.map(Box::new);
         }
         if can_age_up {
             // `ageUp(10)`.

@@ -57,6 +57,8 @@ pub(crate) const CHANGES: &[(&str, &[&str])] = &[
         "Server",
         &[
             "access_set",
+            "access_write",
+            "reload_whitelist",
             "set_pause_allowed",
             "set_spawn_protection",
             "start_pregen",
@@ -112,6 +114,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "watch_removal",
         ],
     ),
+    ("Ai", &["prepared_goals"]),
     // Audio only the voice chat's clients hear, and the plugins' own codecs and channels.
     (
         "Audio",
@@ -279,6 +282,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "block_type",
             "item_type",
             "block_state_info",
+            "block_state_facts",
             "entity_type",
             "attribute",
             "config_load",
@@ -460,6 +464,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "hidden_by_default",
             "can_see",
             "hidden_from",
+            "told_by_others",
             "client_mods",
             "data_on_disk",
             "item_use_hand",
@@ -512,6 +517,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "tick_window",
             "resources",
             "set_max_players",
+            "set_setting",
             "update_resources",
             "next_entity_id",
             "frozen_ticks_to_run",
@@ -570,6 +576,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "create",
             "unload",
             "unload_now",
+            "delete_world",
             "save_now",
             "tick_time_left",
             "time",

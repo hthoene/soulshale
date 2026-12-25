@@ -13,15 +13,17 @@
 //! does what of the same callback could hand out the taken things again: for slots the writes that
 //! move the same items ([`refused`]), for an entity whose loot is not known every later write. A
 //! plugin never hands out something for a
-//! subject the game consumed first. After the removal of an entity the game took out itself, only
-//! what would copy what the game made of it is dropped, whether the callback wrote it before or after
-//! the removal ([`gone`]). The durability an item loses in the event a handler writes its slot in
-//! is no such change ([`worn`]).
+//! subject the game consumed first. What a player uses of an item is no such change ([`used`]), nor
+//! is the durability an item loses in the event a handler writes its slot in ([`worn`]). After the
+//! removal of an entity the game took out itself, only what would copy what the game made of it is
+//! dropped, whether the callback wrote it before or after the removal ([`gone`]).
 
+pub mod edits;
 mod gone;
 pub mod keep;
 pub mod overlay;
 mod refused;
+mod used;
 mod worn;
 
 use std::sync::Arc;
@@ -80,6 +82,8 @@ struct Write {
     /// queued write changed it before, or the world cannot tell): the game changing one later in
     /// its step wins, as it would after the write on Paper.
     guard: Vec<(Aspect, Option<u64>)>,
+    /// The slots of `guard` whose player was using an item ([`used`]).
+    used: Vec<used::Used>,
     /// Further stamps of slots it changes that are no game change ([`worn`]).
     worn: Vec<(Aspect, u64)>,
     apply: QueuedWrite,
@@ -117,6 +121,8 @@ struct PluginWrites {
     /// Whether a write that waits may take an entity with what it carried
     /// ([`WriteBehind::holds_back`]): only then the writes are searched for it.
     carries: bool,
+    /// The players that use an item now ([`WriteBehind::begin_use`]).
+    using: rustc_hash::FxHashSet<u128>,
     /// The item losing durability in the event that runs now.
     wearing: Option<Wearing>,
     /// The order number of the next write.
@@ -219,19 +225,32 @@ impl WriteBehind {
     /// command could make at once: one that moves what a player carries ([`Self::moves_items`]), and
     /// an explosion, which breaks and hurts what is there. Menus open and close at once all the same.
     pub(crate) fn comes_first(&self, subject: &Subject, call: &'static str) -> bool {
+        if call_name(call).contains("menu") {
+            self.moves_items(subject)
+        } else {
+            self.precedes(subject)
+        }
+    }
+
+    /// [`Self::comes_first`] for a call that is no menu's and gives an answer, so cannot wait.
+    pub fn precedes(&self, subject: &Subject) -> bool {
         self.is_pending()
             && (self.moves_items(subject)
-                || (!call_name(call).contains("menu")
-                    && self
-                        .lock()
-                        .writes
-                        .iter()
-                        .any(|w| call_name(w.call) == "worlds::explode")))
+                || self
+                    .lock()
+                    .writes
+                    .iter()
+                    .any(|w| call_name(w.call) == "worlds::explode"))
     }
 
     /// Whether a write to slots of `subject` waits.
     pub(crate) fn slots_wait(&self, subject: &Subject) -> bool {
         self.is_pending() && SlotsOf::of(subject).is_some_and(|of| self.lock().slots.contains(&of))
+    }
+
+    /// Whether a write to slots of the block at (`x`, `y`, `z`) waits.
+    pub fn block_slots_wait(&self, x: i32, y: i32, z: i32) -> bool {
+        self.is_pending() && self.lock().slots.contains(&SlotsOf::Block(x, y, z))
     }
 
     fn lock(&self) -> crate::lockcheck::CheckedMutexGuard<'_, PluginWrites> {
@@ -256,7 +275,7 @@ impl WriteBehind {
             parts: Vec::new(),
             moved: None,
         });
-        self.push_guarded("", subject, take, Vec::new(), seen, apply);
+        self.push_guarded("", subject, take, (Vec::new(), Vec::new()), seen, apply);
     }
 
     fn push_guarded(
@@ -264,7 +283,7 @@ impl WriteBehind {
         call: &'static str,
         subject: Subject,
         take: Option<Taken>,
-        guard: Vec<(Aspect, Option<u64>)>,
+        (guard, used): (Vec<(Aspect, Option<u64>)>, Vec<used::Used>),
         seen: Vec<(Aspect, Seen)>,
         apply: QueuedWrite,
     ) {
@@ -277,6 +296,7 @@ impl WriteBehind {
                 call,
                 take,
                 guard,
+                used,
                 worn: Vec::new(),
                 apply,
             },
@@ -302,6 +322,7 @@ impl WriteBehind {
         if self.removed_already(take.as_ref()) {
             return Ok(());
         }
+        edits::check(world, &seen)?;
         let mut unchanged = !seen.is_empty();
         let mut guard = Vec::with_capacity(seen.len());
         for (aspect, value) in &seen {
@@ -356,7 +377,9 @@ impl WriteBehind {
             // A queued spawn adds the subject.
             _ => None,
         };
-        self.push_guarded(call, subject, take, guard, seen, write);
+        let using = self.lock().using.clone();
+        let used = used::slots(&using, world, &guard);
+        self.push_guarded(call, subject, take, (guard, used), seen, write);
         Ok(())
     }
 
@@ -367,6 +390,11 @@ impl WriteBehind {
             return None;
         }
         self.lock().overlay.get(aspect).map(f)
+    }
+
+    /// Reads the overlay of the queued writes. `f` must not read a world: that locks it again.
+    fn overlay<R>(&self, f: impl FnOnce(&overlay::Overlay) -> R) -> R {
+        f(&self.lock().overlay)
     }
 
     /// Notes an entity a queued spawn adds (its draft): writes to it wait for the spawn.
@@ -403,7 +431,10 @@ impl WriteBehind {
     /// Applies the queued writes on the view of an event that lends the inventory of `player`,
     /// whose packet is handled, when one of them changes its slots: before a plugin reads or
     /// writes them there, so no later write passes them. From the first write the view cannot make
-    /// on, only the writes to the slots of `player` apply; the others stay queued in order.
+    /// on, only the writes to the slots of `player` apply; the others stay queued in order. So does
+    /// a write whose items another write of its callback, which the view cannot make, puts or takes
+    /// elsewhere, with every write after it: the game could change that place before the other
+    /// applies, and the items would be lost.
     pub fn apply_to_player(&self, world: &mut dyn World, player: Uuid) {
         if self.slots_wait(&Subject::Entity(player)) {
             self.apply_for(world, false, None, Some(player.to_u128()));
@@ -481,10 +512,15 @@ impl WriteBehind {
         for taken in writes.iter_mut().filter_map(|w| w.take.as_mut()) {
             taken.settle(&*world, true);
         }
+        let using = self.lock().using.clone();
+        used::settle(&mut writes, &using, &*world);
+        let split = player.and_then(|player| refused::first_split(&*world, &writes, player));
         too_late.note(&*world, &mut writes);
         let mut writes = writes.into_iter();
         while let Some(mut write) = writes.next() {
-            if !waiting.is_empty() && write.slots_of() != player {
+            if split.is_some_and(|split| write.seq >= split)
+                || !waiting.is_empty() && write.slots_of() != player
+            {
                 waiting.push(write);
                 continue;
             }
@@ -747,6 +783,9 @@ macro_rules! take {
             $holder,
             $slot.to_owned(),
         ))
+    };
+    (InventoriesWrite change_slot $p:tt) => {
+        $crate::api::write_behind::take!(InventoriesWrite set_slot $p)
     };
     (InventoriesWrite set_slots ($holder:ident, $first:ident, $stacks:ident)) => {
         Some($crate::api::write_behind::Take::Slots(
