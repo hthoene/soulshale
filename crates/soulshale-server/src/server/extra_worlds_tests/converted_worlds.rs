@@ -14,6 +14,7 @@ const ARENA: WorldCreator<'static> = WorldCreator {
     name: "arena",
     environment: environment::NORMAL,
     generator: "void",
+    generator_settings: "",
     seed: Some(7),
     structures: false,
     bonus_chest: false,

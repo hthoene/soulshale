@@ -235,7 +235,8 @@ impl<'a> LentWorlds<'a> {
     fn open_now(&mut self, creator: &WorldCreator<'_>, create: bool) -> ApiResult<u32> {
         let spec = crate::worlds::WorldSpec::from_creator(creator)?;
         let key = crate::worlds::dimension_key(&spec.name).map_err(Error::invalid)?;
-        if !create {
+        // Settings are refused before the new world gets a folder.
+        if !create || !spec.generator_settings.is_empty() {
             let dir = &self.server.dir;
             let saved = crate::worlds::world_folder(
                 dir,
@@ -249,7 +250,14 @@ impl<'a> LentWorlds<'a> {
                 Error::invalid(e.to_string())
             })?;
             if saved.is_none() {
-                return Err(Error::not_found(format!("there is no world {}", spec.name)));
+                if !create {
+                    return Err(Error::not_found(format!("there is no world {}", spec.name)));
+                }
+                spec.own_settings(self.server.factory.packs.as_deref())
+                    .map_err(|e| {
+                        log::warn!("Cannot create the world {}: {e}", spec.name);
+                        Error::invalid(e)
+                    })?;
             }
         }
         if let Some(id) = self.global.world.dimensions.world(&key)

@@ -1,6 +1,7 @@
 //! `generator-settings` of `server.properties`: Vanilla's `DedicatedServerProperties`
 //! `WorldDimensionData` parses it as `FlatLevelGeneratorSettings` and puts it into the
-//! overworld of a new `minecraft:flat` world.
+//! overworld of a new `minecraft:flat` world. The settings plugins give a new world are read the
+//! same way, but any problem refuses them ([`own`]).
 
 use serde_json::{Map, Value};
 use soulshale_data::names;
@@ -37,20 +38,114 @@ pub(super) fn parse(raw: &str) -> Result<Map<String, Value>, String> {
     }
 }
 
-/// The `minecraft:flat` generator `FlatLevelGeneratorSettings.CODEC` makes of `settings`, read
-/// like `resultOrPartial`: layers that do not parse are left out, a bad `biome` or
-/// `structure_overrides` is dropped (lenient), a bad `lakes` or `features` is `false`; every
-/// problem is logged. `None` (the preset's generator stays) without a `layers` list.
-/// `exists(registry, id)` says whether a dynamic registry has the entry (`#` ids: the tag).
-pub(super) fn flat_generator(
+/// What the settings of a plugin's new world replace in the generator of its preset.
+#[derive(Debug, PartialEq)]
+pub(crate) enum OwnSettings {
+    /// The whole generator.
+    Generator(Value),
+    /// Its biome source.
+    BiomeSource(Value),
+}
+
+/// The settings `raw` a plugin gives the generator type `base` of a new world; `None` for none
+/// (empty or `{}`). The first problem in them is the error.
+pub(crate) fn own(
+    base: &str,
+    raw: &str,
+    packs: Option<&LoadedPacks>,
+) -> Result<Option<OwnSettings>, String> {
+    own_with(base, raw, &|registry, id| registry_has(packs, registry, id))
+}
+
+fn own_with(
+    base: &str,
+    raw: &str,
+    exists: &dyn Fn(&str, &str) -> bool,
+) -> Result<Option<OwnSettings>, String> {
+    let settings = parse(raw)?;
+    if settings.is_empty() {
+        return Ok(None);
+    }
+    let known: &[&str] = match base {
+        "flat" => &[
+            "layers",
+            "biome",
+            "features",
+            "lakes",
+            "structure_overrides",
+        ],
+        "single_biome_surface" => &["biome"],
+        other => {
+            return Err(format!(
+                "generator-settings: the generator {other:?} has none, only flat and \
+                 single_biome_surface"
+            ));
+        }
+    };
+    if let Some(key) = settings.keys().find(|k| !known.contains(&k.as_str())) {
+        return Err(format!(
+            "generator-settings: unknown field {key:?} for {base} (known: {})",
+            known.join(", ")
+        ));
+    }
+    if base != "flat" {
+        let biome = known_biome(&settings["biome"], exists)
+            .map_err(|e| format!("generator-settings: {e}"))?;
+        return Ok(Some(OwnSettings::BiomeSource(serde_json::json!({
+            "type": names::worldgen::biome_source::FIXED,
+            "biome": biome,
+        }))));
+    }
+    let mut first = None;
+    let generator = flat_generator(&settings, exists, &mut |problem| {
+        first.get_or_insert(problem);
+    });
+    match first {
+        Some(problem) => Err(format!("generator-settings: {problem}")),
+        None => Ok(generator.map(OwnSettings::Generator)),
+    }
+}
+
+/// The biome a settings value names.
+fn known_biome(value: &Value, exists: &dyn Fn(&str, &str) -> bool) -> Result<String, String> {
+    value
+        .as_str()
+        .and_then(identifier)
+        .filter(|id| exists(names::registry::WORLDGEN_BIOME, id))
+        .ok_or_else(|| format!("unknown biome {value}"))
+}
+
+/// [`flat_generator`] of the server's own settings: every problem is only logged, and without a
+/// generator the preset's stays.
+pub(super) fn lenient(
     settings: &Map<String, Value>,
     exists: &dyn Fn(&str, &str) -> bool,
 ) -> Option<Value> {
+    // Vanilla logs the missing layers of its own default `{}` too; that one stays silent here.
+    if settings.is_empty() {
+        return None;
+    }
+    let generator = flat_generator(settings, exists, &mut |problem| {
+        log::error!("generator-settings: {problem}");
+    });
+    if generator.is_none() {
+        log::error!("generator-settings: the preset's flat world is used");
+    }
+    generator
+}
+
+/// The `minecraft:flat` generator `FlatLevelGeneratorSettings.CODEC` makes of `settings`, read
+/// like `resultOrPartial`: layers that do not parse are left out, a bad `biome` or
+/// `structure_overrides` is dropped (lenient), a bad `lakes` or `features` is `false`; every
+/// problem is told `problem`. `None` (the preset's generator stays) without a `layers` list.
+/// `exists(registry, id)` says whether a dynamic registry has the entry (`#` ids: the tag).
+fn flat_generator(
+    settings: &Map<String, Value>,
+    exists: &dyn Fn(&str, &str) -> bool,
+    problem: &mut dyn FnMut(String),
+) -> Option<Value> {
     let Some(Value::Array(layers)) = settings.get("layers") else {
-        // Vanilla logs this for its own default `{}` too; that one stays silent here.
-        if !settings.is_empty() {
-            log::error!("generator-settings: no layers list, the preset's flat world is used");
-        }
+        problem("no layers list".to_owned());
         return None;
     };
     let mut out = Vec::with_capacity(layers.len());
@@ -61,34 +156,34 @@ pub(super) fn flat_generator(
                 rows += height;
                 out.push(serde_json::json!({"height": height, "block": block}));
             }
-            Err(e) => log::error!("generator-settings: layer {}: {e}", i + 1),
+            Err(e) => problem(format!("layer {}: {e}", i + 1)),
         }
     }
     if rows > Y_SIZE {
         // Vanilla keeps such layers and then cannot load the world it saved.
-        log::error!(
-            "generator-settings: Sum of layer heights is > {Y_SIZE}, the preset's flat world is used"
-        );
+        problem(format!("Sum of layer heights is > {Y_SIZE}"));
         return None;
     }
     let mut flat = Map::new();
-    if let Some(overrides) = settings
-        .get("structure_overrides")
-        .and_then(|o| structure_overrides(o, exists))
-    {
-        flat.insert("structure_overrides".to_owned(), overrides);
+    if let Some(value) = settings.get("structure_overrides") {
+        if let Some(overrides) = structure_overrides(value, exists) {
+            flat.insert("structure_overrides".to_owned(), overrides);
+        } else {
+            problem(format!("unknown structure set in {value}"));
+        }
     }
     flat.insert("layers".to_owned(), Value::Array(out));
-    flat.insert("lakes".to_owned(), Value::from(flag(settings, "lakes")));
+    flat.insert(
+        "lakes".to_owned(),
+        Value::from(flag(settings, "lakes", problem)),
+    );
     flat.insert(
         "features".to_owned(),
-        Value::from(flag(settings, "features")),
+        Value::from(flag(settings, "features", problem)),
     );
     let biome = settings
         .get("biome")
-        .and_then(Value::as_str)
-        .and_then(identifier)
-        .filter(|id| exists(names::registry::WORLDGEN_BIOME, id))
+        .and_then(|value| known_biome(value, exists).map_err(&mut *problem).ok())
         .unwrap_or_else(|| names::worldgen::biome::PLAINS.to_owned());
     flat.insert("biome".to_owned(), Value::from(biome));
     let mut generator = Map::new();
@@ -128,8 +223,8 @@ fn number(value: &Value) -> Option<i64> {
 }
 
 /// `optionalAlwaysPresentFieldOf(Codec.BOOL, name, false)`: booleans and numbers (non-zero
-/// byte); anything else is logged and `false`.
-fn flag(settings: &Map<String, Value>, name: &str) -> bool {
+/// byte); anything else is a problem and `false`.
+fn flag(settings: &Map<String, Value>, name: &str, problem: &mut dyn FnMut(String)) -> bool {
     match settings.get(name) {
         None => false,
         Some(Value::Bool(b)) => *b,
@@ -138,7 +233,7 @@ fn flag(settings: &Map<String, Value>, name: &str) -> bool {
             |i| i as i8 != 0,
         ),
         Some(other) => {
-            log::error!("generator-settings: {name} is not a boolean: {other}");
+            problem(format!("{name} is not a boolean: {other}"));
             false
         }
     }
@@ -197,7 +292,87 @@ mod tests {
     }
 
     fn generator(raw: &str) -> Option<Value> {
-        flat_generator(&parse(raw).unwrap(), &exists)
+        lenient(&parse(raw).unwrap(), &exists)
+    }
+
+    #[test]
+    fn a_plugins_settings_are_taken_whole_or_refused() {
+        let own = |base: &str, raw: &str| own_with(base, raw, &exists);
+        for base in [
+            "flat",
+            "single_biome_surface",
+            "normal",
+            "minecraft:the_nether",
+        ] {
+            assert_eq!(own(base, ""), Ok(None), "{base}");
+            assert_eq!(own(base, "{}"), Ok(None), "{base}");
+        }
+        let raw = r#"{"layers":[{"block":"stone","height":3}],"biome":"desert"}"#;
+        assert_eq!(
+            own("flat", raw),
+            Ok(generator(raw).map(OwnSettings::Generator))
+        );
+        assert_eq!(
+            own("single_biome_surface", r#"{"biome":"desert"}"#),
+            Ok(Some(OwnSettings::BiomeSource(
+                json!({"type": "minecraft:fixed", "biome": "minecraft:desert"})
+            )))
+        );
+        for (base, raw, reason) in [
+            (
+                "flat",
+                "minecraft:bedrock,2*minecraft:dirt",
+                "not valid JSON",
+            ),
+            ("flat", "[]", "must be a JSON object"),
+            ("flat", r#"{"biome":"desert"}"#, "no layers list"),
+            (
+                "flat",
+                r#"{"layers":[],"biom":"desert"}"#,
+                "unknown field \"biom\"",
+            ),
+            (
+                "flat",
+                r#"{"layers":[],"biome":"nowhere"}"#,
+                "unknown biome \"nowhere\"",
+            ),
+            ("flat", r#"{"layers":[],"biome":7}"#, "unknown biome 7"),
+            (
+                "flat",
+                r#"{"layers":[],"lakes":"yes"}"#,
+                "lakes is not a boolean",
+            ),
+            (
+                "flat",
+                r#"{"layers":[],"structure_overrides":["nowhere"]}"#,
+                "unknown structure set",
+            ),
+            (
+                "flat",
+                r#"{"layers":[{"block":"stone","height":1},{"block":"ston","height":1}]}"#,
+                "layer 2: unknown block",
+            ),
+            (
+                "flat",
+                r#"{"layers":[{"block":"stone"}]}"#,
+                "layer 1: no height",
+            ),
+            (
+                "flat",
+                r#"{"layers":[{"block":"stone","height":4064},{"block":"stone","height":1}]}"#,
+                "Sum of layer heights",
+            ),
+            (
+                "single_biome_surface",
+                r#"{"biome":"nowhere"}"#,
+                "unknown biome",
+            ),
+            ("single_biome_surface", r#"{"layers":[]}"#, "unknown field"),
+            ("normal", r#"{"biome":"desert"}"#, "has none"),
+        ] {
+            let error = own(base, raw).unwrap_err();
+            assert!(error.contains(reason), "{base} {raw}: {error}");
+        }
     }
 
     #[test]

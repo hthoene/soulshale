@@ -30,6 +30,12 @@ opens as soon as it is unloaded. The old handle stays refused, take the new one 
 - `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use
   `dimension`.
 - `NewWorld::bonus_chest` gives a new world a bonus chest near its spawn (`soulshale.worlds` 1.25).
+- `NewWorld::generator_settings` gives a new world the settings of its generator as JSON
+  (`soulshale.worlds` 1.28). With `generator("flat")` they are Vanilla's `generator-settings`:
+  `{"layers": [{"block": "stone", "height": 3}], "biome": "desert"}`, optionally with `features`,
+  `lakes` and `structure_overrides`. With `generator("single_biome_surface")` they name the biome of
+  the whole world: `{"biome": "desert"}`. A mistake in them is an error with its reason and creates
+  nothing. The world keeps its settings: they are not needed, and not read, when it is opened again.
 - A world of `[extra-worlds]` in `soulshale.toml` has `world_flag::CONFIGURED` in `info`.
 - Worlds share their game rules, weather, time and difficulty, or each has its own
   ([`worlds.separate-values`](worlds.md#game-rules-weather-time-and-difficulty)). Since

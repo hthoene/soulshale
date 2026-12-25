@@ -6,6 +6,7 @@ pub(super) fn creator(name: &str) -> WorldCreator<'_> {
         name,
         environment: environment::NORMAL,
         generator: "flat",
+        generator_settings: "",
         seed: Some(7),
         structures: false,
         bonus_chest: false,

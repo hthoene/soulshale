@@ -25,6 +25,7 @@ fn worlds_created_in_a_row_prepare_a_few_at_a_time() {
                     name: format!("arena{i}"),
                     environment: Environment::Normal,
                     generator: "void".to_owned(),
+                    generator_settings: String::new(),
                     seed: Some(7),
                     generate_structures: false,
                     bonus_chest: false,

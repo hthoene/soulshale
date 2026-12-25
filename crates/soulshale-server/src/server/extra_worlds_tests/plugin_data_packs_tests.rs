@@ -121,8 +121,8 @@ extern "C" fn entry() -> *const abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Reader>>()
 }
 
-/// A server of a flat world with the Vanilla data pack and the plugin.
-fn start_with_packs(dir: &Path) -> Server {
+/// A server of a flat world with the Vanilla data pack.
+pub(super) fn start_vanilla(dir: &Path) -> Server {
     let cache = std::env::var_os("SOULSHALE_CACHE").map_or_else(
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla-cache"),
         PathBuf::from,
@@ -142,7 +142,12 @@ fn start_with_packs(dir: &Path) -> Server {
     let packs = |builder: &mut ServerBuilder| {
         builder.vanilla_pack(VanillaPack::Download);
     };
-    let mut server = start_with(dir, true, packs).expect("server starts");
+    start_with(dir, true, packs).expect("server starts")
+}
+
+/// [`start_vanilla`] with the plugin.
+fn start_with_packs(dir: &Path) -> Server {
+    let mut server = start_vanilla(dir);
     let host = server.global.plugin.plugins.clone();
     let manifest = "id = \"reader\"\nname = \"reader\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"reader\"\n";
     host.load_linked(manifest, entry).expect("the plugin loads");

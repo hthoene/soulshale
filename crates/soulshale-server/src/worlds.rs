@@ -45,6 +45,7 @@ use crate::players::WorldPlayers;
 use crate::server::StartError;
 use crate::world::{ServerWorld, WorldId};
 use crate::world_setup::WorldGen;
+use crate::world_setup::flat_settings::OwnSettings;
 
 mod deleting;
 mod hidden_folders;
@@ -97,10 +98,12 @@ pub(crate) struct WorldSpec {
     /// The folder and name.
     pub(crate) name: String,
     pub(crate) environment: Environment,
-    /// `normal`, `flat`, `void`, `amplified`, `large_biomes`, a dimension key whose
-    /// generator it takes, or a named plugin generator (`plugin:<name>[:<id>]`,
+    /// `normal`, `flat`, `void`, `amplified`, `large_biomes`, `single_biome_surface`, a
+    /// dimension key whose generator it takes, or a named plugin generator (`plugin:<name>[:<id>]`,
     /// `bukkit:<Plugin>[:<id>]`).
     pub(crate) generator: String,
+    /// The generator's settings (JSON) for a new world; empty for its preset's.
+    pub(crate) generator_settings: String,
     /// `None`: a random one.
     pub(crate) seed: Option<i64>,
     pub(crate) generate_structures: bool,
@@ -135,6 +138,7 @@ impl WorldSpec {
             name: world.name.to_owned(),
             environment,
             generator: generator.to_owned(),
+            generator_settings: world.generator_settings.to_owned(),
             seed: world.seed,
             generate_structures: world.structures,
             bonus_chest: world.bonus_chest,
@@ -155,6 +159,7 @@ impl WorldSpec {
             environment: Environment::parse(&world.environment)
                 .ok_or_else(|| format!("unknown environment {:?}", world.environment))?,
             generator: world.generator.clone(),
+            generator_settings: String::new(),
             seed: crate::world_setup::parse_seed(&world.seed),
             generate_structures: world.generate_structures,
             bonus_chest: false,
@@ -184,6 +189,29 @@ impl WorldSpec {
             .unwrap_or(self.environment.name())
     }
 
+    /// The world type of its built-in generator or built-in parts. A plugin generator:
+    /// `world_gen_settings.dat` keeps the built-in generator of its world type, which its
+    /// built-in parts are, so Vanilla and other servers open the world (Bukkit keeps its plugin
+    /// generator in bukkit.yml).
+    fn base_type(&self) -> &str {
+        match self.generator.as_str() {
+            g if soulshale_config::plugin_generator(g).is_some() => match self.base.as_str() {
+                t @ ("flat" | "amplified" | "large_biomes") => t,
+                _ => "normal",
+            },
+            g => g,
+        }
+    }
+
+    /// What `generator_settings` replace in the generator's preset, checked: nothing is left
+    /// out, as it would be of the server's own `generator-settings`.
+    pub(crate) fn own_settings(
+        &self,
+        packs: Option<&LoadedPacks>,
+    ) -> Result<Option<OwnSettings>, String> {
+        crate::world_setup::flat_settings::own(self.base_type(), &self.generator_settings, packs)
+    }
+
     /// The generator JSON of the new world (`None`: the classic flat layers, only without
     /// data packs). `saved` has the dimensions of the default world.
     pub(crate) fn generator_json(
@@ -199,21 +227,14 @@ impl WorldSpec {
             let json: serde_json::Value = serde_json::from_str(entry.json.get()).ok()?;
             json.get("dimensions")?.get(kind)?.get("generator").cloned()
         };
-        // A plugin generator: `world_gen_settings.dat` keeps the built-in generator of its world
-        // type, which its built-in parts are, so Vanilla and other servers open the world
-        // (Bukkit keeps its plugin generator in bukkit.yml).
-        let base = match self.generator.as_str() {
-            g if soulshale_config::plugin_generator(g).is_some() => match self.base.as_str() {
-                t @ ("flat" | "amplified" | "large_biomes") => t,
-                _ => "normal",
-            },
-            g => g,
-        };
+        let own = self.own_settings(packs)?;
+        let base = self.base_type();
         let plugin = base != self.generator.as_str();
         let mut generator = match base {
             "normal" | "" => preset(names::worldgen::world_preset::NORMAL),
             "amplified" => preset(names::worldgen::world_preset::AMPLIFIED),
             "large_biomes" => preset(names::worldgen::world_preset::LARGE_BIOMES),
+            "single_biome_surface" => preset(names::worldgen::world_preset::SINGLE_BIOME_SURFACE),
             "flat" => {
                 let flat = packs
                     .and_then(|p| p.registry(names::registry::WORLDGEN_WORLD_PRESET))
@@ -244,6 +265,15 @@ impl WorldSpec {
             ),
             other => return Err(format!("unknown generator {other:?}")),
         };
+        match own {
+            Some(OwnSettings::Generator(own)) => generator = Some(own),
+            Some(OwnSettings::BiomeSource(source)) => {
+                if let Some(json) = generator.as_mut() {
+                    json["biome_source"] = source;
+                }
+            }
+            None => {}
+        }
         // Paper's custom generator takes the structure sets of a normal world, whatever the
         // flat preset overrides.
         if plugin
