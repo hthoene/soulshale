@@ -11,7 +11,7 @@ use soulshale_data::names;
 use soulshale_data::registry::ITEM;
 use soulshale_game::item::ItemStack;
 use soulshale_game::recipe::{
-    CookingKind, Crafting, CraftingInput, EXACT_STACKS, Ingredient, Recipes, Smithing,
+    CookingKind, Crafting, CraftingInput, EXACT_STACKS, Ingredient, PotionMatch, Recipes, Smithing,
 };
 use soulshale_nbt::Tag;
 use soulshale_plugin_host::api::{
@@ -423,6 +423,21 @@ fn describe(recipes: &Recipes, id: &str) -> Option<Described> {
             result: s.result.clone(),
             ingredients: vec![names(&s.ingredient)],
             ..Described::default()
+        });
+    }
+    if let Some(b) = recipes.brewing.iter().find(|b| b.id == id) {
+        // The record has no place for the potions a recipe asks for.
+        return Some(match (&b.input_potion, &b.reagent_potion) {
+            (PotionMatch::Any, PotionMatch::Any) => Described {
+                kind: recipe_type::BREWING,
+                result: b.output.clone(),
+                ingredients: vec![names(&b.input), names(&b.reagent)],
+                ..Described::default()
+            },
+            _ => Described {
+                result: b.output.clone(),
+                ..Described::default()
+            },
         });
     }
     let (_, smithing) = recipes.smithing.iter().find(|(i, _)| i == id)?;

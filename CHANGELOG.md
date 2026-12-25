@@ -614,6 +614,10 @@ version shows its section.
   `neighborChanged` of a level, which WorldEdit calls for example, failed with an error. Now redstone,
   pistons and rails react as on Paper (needs the next Open Bukkit Layer). Native plugins have the same
   as `blocks.update_neighbors` and `blocks.neighbor_changed` (`soulshale.blocks` 1.19).
+- **Native plugins can read recipes.** `Recipe::get` in the Rust SDK tells what a recipe is made of,
+  also one of a data pack or of another plugin, for example for a recipe book or a shop. Brewing
+  recipes can be read too now; before, the server answered that they do not exist. More in
+  [Recipes](docs/plugins-items.md#recipes).
 
 ### Bedrock
 

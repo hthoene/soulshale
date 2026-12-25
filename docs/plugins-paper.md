@@ -43,7 +43,7 @@ of Paper's API:
 | Adventure's `GlobalTranslator`, `TranslationStore` (the plugin's own translation keys) | `lang/<locale>.json` in the package or `soulshale_plugin::translations::register`; the server renders the keys per player like Paper, `translations::pattern` for item texts ([Plugin translations](plugins.md#plugin-translations)) |
 | `Player.playSound`, `World.playSound`, `stopSound`, `setResourcePack`, `addResourcePack` | `Player::play_sound`, `World::play_sound`, `Player::stop_sound`, `push_resource_pack`, `pop_resource_pack` |
 | `Player.spawnParticle`, `World.spawnParticle` | `Player::show_particles`, `World::show_particles` |
-| `Bukkit.addRecipe`, `removeRecipe`, `discoverRecipe` | `Recipe` with `add` and `remove`, `ctx.player(p).discover_recipe` ([Recipes](plugins-items.md#recipes)) |
+| `Bukkit.addRecipe`, `getRecipe`, `removeRecipe`, `discoverRecipe` | `Recipe` with `add`, `get` and `remove`, `ctx.player(p).discover_recipe` ([Recipes](plugins-items.md#recipes)) |
 | `World.generateTree`, `locateNearestBiome` | `Feature` with `ctx.world(w).place_feature`, `locate_biome` |
 | `MapRenderer`, `MapCanvas` | `raw::maps::set_plugin_drawn`, `PlayerView::map` with `MapCanvas` |
 | `RegistryEntryAddEvent` | `load.modify_registry` |

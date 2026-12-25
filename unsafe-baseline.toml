@@ -118,7 +118,8 @@
 # 397: + `grant_many` passes its nodes as strings that borrow them.
 # 400: + `calls::no_wait`: the C function that runs the closure, its record, and the call.
 # 401: + `Player::permission_states` passes its nodes as strings that borrow them.
-"crates/soulshale-plugin" = 401
+# 403: + `Recipe::get` copies the lists of the record the host lends.
+"crates/soulshale-plugin" = 403
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.

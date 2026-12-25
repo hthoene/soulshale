@@ -138,7 +138,7 @@ pub use offline::{OfflinePlayer, PlayTimes};
 pub use owner_local::OwnerLocal;
 pub use player::{ClientDetails, ModDetails, Player, PlayerMut, ServerLink};
 pub use props::{Action, BlockAction, PropValue};
-pub use recipe::{Ingredient, Recipe};
+pub use recipe::{Choice, Ingredient, Recipe};
 pub use soulshale_abi as abi;
 pub use soulshale_abi::entities::prop;
 pub use soulshale_abi::size_of as record_size;
