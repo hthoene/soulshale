@@ -1103,21 +1103,40 @@ fn with_player<R>(
     player: EntityId,
     f: impl FnOnce(&mut PlayerInventory, &mut Level, Opener, Vec3, &mut Vec<Drop>, &dyn PacketSink) -> R,
 ) -> Option<R> {
-    let pos = level.entities.store.get(player).map(|e| e.pos())?;
+    let (mut f, mut result) = (Some(f), None);
+    with_player_dyn(level, player, &mut |inv, level, who, pos, drops, sink| {
+        if let Some(f) = f.take() {
+            result = Some(f(inv, level, who, pos, drops, sink));
+        }
+    });
+    result
+}
+
+/// What [`with_player`] runs on the player.
+type OnPlayer<'a> =
+    dyn FnMut(&mut PlayerInventory, &mut Level, Opener, Vec3, &mut Vec<Drop>, &dyn PacketSink) + 'a;
+
+/// [`with_player`], compiled once for all its callers; runs `f` once, or not at all when the
+/// player is not in the level.
+fn with_player_dyn(level: &mut Level, player: EntityId, f: &mut OnPlayer<'_>) {
+    let Some(pos) = level.entities.store.get(player).map(|e| e.pos()) else {
+        return;
+    };
     // The others stay: the handlers read them, also the one whose inventory the menu shows.
-    let mut taken = level.entities.take_player(player)?;
+    let Some(mut taken) = level.entities.take_player(player) else {
+        return;
+    };
     let p = &mut taken.data;
     let mut drops = Vec::new();
     let who = Opener::of(p);
     let sink = std::sync::Arc::clone(&p.connection.sink);
-    let result = p.acting(level, player, |p, level| {
-        f(&mut p.inventory, level, who, pos, &mut drops, sink.as_ref())
+    p.acting(level, player, |p, level| {
+        f(&mut p.inventory, level, who, pos, &mut drops, sink.as_ref());
     });
     level.entities.return_player(taken);
     for drop in drops {
         Game::drop_in_level(level, player, drop);
     }
-    Some(result)
 }
 
 /// Bukkit's `PrepareItemCraftEvent` of the open crafter menus whose slots changed
