@@ -158,6 +158,12 @@ Being an operator and the defaults of nodes never count as set. When the permiss
 `Undefined`. Open Bukkit Layers older than this call report the default of a registered Bukkit
 permission as `Allow` or `Deny`.
 
+`Player::permission_states(nodes, flags)` (commands 1.15) asks for 1 to 4096 nodes at once. It
+answers in the order of the nodes, or with an error for all of them when the permission plugin fails
+for one. The flag `abi::commands::permission_flag::WITHOUT_OWN_GRANTS` leaves out the grants of the
+calling plugin; those of other plugins still count. For a WebAssembly plugin these are its own
+grants, not those of the layer or of other WebAssembly plugins.
+
 After a player's permissions change, `soulshale_plugin::update(player)` sends the player its
 command tree again.
 
@@ -175,6 +181,18 @@ event. All nodes are checked first: when one is invalid, none is granted. A list
 ordinary grant. The event of several nodes has the change `ANNOUNCED` and an **empty node**, so that
 listeners which know only one node per event ask again for all; `e.nodes()` (events 1.83) names the
 nodes that changed.
+
+A bundle that must not override a denial grants only the nodes that are `Undefined`. Its own grant
+answers before the permission plugin, so ask with `WITHOUT_OWN_GRANTS` whether that is still so when
+`event::PermissionsChanged` comes:
+
+- **The same nodes as before:** do nothing.
+- **Other nodes:** grant the new list first, then revoke the old one. The player has the permissions
+  at every moment.
+
+Remember the new list before you grant it: when you call `grant_many` and `revoke` on a thread of your
+own, their events reach your handler too, and it must find nothing to change. For calls in a callback
+it does not run (see nested events in [Events](plugins-events.md)).
 
 A permission plugin (the server's permission provider) calls
 `soulshale_plugin::permissions_changed(Some(player))` after it changed what it answers for a

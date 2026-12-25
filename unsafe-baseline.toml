@@ -117,7 +117,8 @@
 # 396: + the test of a batch's outcome (`event/batched.rs`) lends its own record.
 # 397: + `grant_many` passes its nodes as strings that borrow them.
 # 400: + `calls::no_wait`: the C function that runs the closure, its record, and the call.
-"crates/soulshale-plugin" = 400
+# 401: + `Player::permission_states` passes its nodes as strings that borrow them.
+"crates/soulshale-plugin" = 401
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
@@ -173,7 +174,8 @@
 # tests of refused calls (`refusal_tests.rs`), which read what they are lent.
 # 316: + the C event handler of the structure event tests (`chunk_wait_tests.rs`), which reads the
 # record it is lent.
-"crates/soulshale-plugin-host" = 316
+# 317: + `commands.permission_states` reads the nodes of the list a plugin passed.
+"crates/soulshale-plugin-host" = 317
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an

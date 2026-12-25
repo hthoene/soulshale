@@ -142,7 +142,7 @@ impl soulshale_handover::Lend for Views {
 /// A server whose owners lend the view of a step first, then the whole world when asked for
 /// it; it records each handover as (world index, whole asked).
 #[derive(Default)]
-struct Server {
+pub(crate) struct Server {
     asked: CheckedMutex<Vec<(u32, bool)>>,
     /// How long each handover takes, in microseconds.
     micros: AtomicU64,
