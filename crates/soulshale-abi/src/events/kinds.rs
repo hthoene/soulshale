@@ -74,8 +74,9 @@ decl! {
             PLAYER_BED_ENTER = 0x119,
             /// A player left its bed ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)).
             PLAYER_BED_LEAVE = 0x11A,
-            /// A bed or respawn anchor is about to become a player's respawn point
-            /// ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)); cancellable.
+            /// A bed, a respawn anchor or, since 1.80, `/spawnpoint` is about to set a player's
+            /// respawn point ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)); cancellable.
+            /// Since 1.80 also when a bed sets the same point again.
             PLAYER_SPAWN_CHANGE = 0x11B,
             /// A player died ([`PlayerDeathEvent`](crate::events::PlayerDeathEvent)); since 1.50
             /// cancellable: it lives on and nothing of the death happens.

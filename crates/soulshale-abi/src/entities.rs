@@ -1200,7 +1200,10 @@ interface! {
         fn remove_effect(ctx: Ctx, entity: Uuid, effect: Key) [write(entity)];
         /// The entity's data as `/data get entity` shows it, as SNBT.
         fn nbt(ctx: Ctx, entity: Uuid) -> Str [read(entity)];
-        /// Merges SNBT into the entity's data as `/data merge entity` (not players).
+        /// Merges SNBT into the entity's data as `/data merge entity`. For players only `Tags`
+        /// (as `/tag`), `HasVisualFire` and `respawn` (the respawn point as saved: `dimension`,
+        /// `pos`, `yaw`, `pitch`, `forced`; an empty compound clears it); with any other key
+        /// nothing changes and it answers [`status::INVALID_ARGUMENT`].
         fn merge_nbt(ctx: Ctx, entity: Uuid, snbt: Str) [write(entity)];
         /// A persistent data value (one element); [`status::NOT_FOUND`] when there is none.
         /// Keys are `namespace:path`; without a namespace the plugin's id. Saved with the

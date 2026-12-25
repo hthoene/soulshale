@@ -2826,6 +2826,32 @@ struct SoulPlayerBlockEvent {
      * Since 1.34. `BLOCK_BREAK`: drop items and fire `BLOCK_DROP`, changeable.
      */
     SoulBool drop_items;
+    /**
+     * Since 1.80. `PLAYER_SPAWN_CHANGE`: what sets the point, one of
+     * `spawn_change_cause`. For `/spawnpoint`, `world` and `pos` are the new point and
+     * `state` is the block there (`crate::block_state::NONE` where it is not loaded).
+     */
+    uint32_t spawn_cause;
+    /**
+     * Since 1.80. `PLAYER_SPAWN_CHANGE`: the player respawns there also without a bed or
+     * respawn anchor; changeable.
+     */
+    SoulBool spawn_forced;
+    /**
+     * Since 1.80. `PLAYER_SPAWN_CHANGE`: the player is told ("Respawn point set", or the
+     * text of `spawn_message_out`); changeable.
+     */
+    SoulBool spawn_notify;
+    /**
+     * Since 1.80. `PLAYER_SPAWN_CHANGE`: the new point, the corner of its block;
+     * changeable, also to another loaded world. A place that does not exist is ignored.
+     */
+    SoulLocation spawn;
+    /**
+     * Since 1.80. `PLAYER_SPAWN_CHANGE`: replaces the text the player is told; null for
+     * the other kinds.
+     */
+    const SoulTextOut *spawn_message_out;
 };
 
 /**
@@ -14371,7 +14397,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 79
+#define SOUL_EVENTS_MINOR 80
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -15586,7 +15612,10 @@ struct SoulEntities {
      */
     SoulStatus (*nbt)(SoulContext *ctx, SoulUuid entity, SoulStrBuf *out);
     /**
-     * Merges SNBT into the entity's data as `/data merge entity` (not players).
+     * Merges SNBT into the entity's data as `/data merge entity`. For players only `Tags`
+     * (as `/tag`), `HasVisualFire` and `respawn` (the respawn point as saved: `dimension`,
+     * `pos`, `yaw`, `pitch`, `forced`; an empty compound clears it); with any other key
+     * nothing changes and it answers `status::INVALID_ARGUMENT`.
      */
     SoulStatus (*merge_nbt)(SoulContext *ctx, SoulUuid entity, SoulStr snbt);
     /**
@@ -19318,6 +19347,14 @@ struct SoulInterop {
 #define SOUL_KICK_CAUSE_FLYING 7u
 #define SOUL_KICK_CAUSE_SPAM 8u
 #define SOUL_KICK_CAUSE_FLYING_VEHICLE 9u
+
+/**
+ * Since 1.80. What sets a player's respawn point (`PlayerBlockEvent::spawn_cause`).
+ */
+#define SOUL_SPAWN_CHANGE_CAUSE_OTHER 0u
+#define SOUL_SPAWN_CHANGE_CAUSE_BED 1u
+#define SOUL_SPAWN_CHANGE_CAUSE_RESPAWN_ANCHOR 2u
+#define SOUL_SPAWN_CHANGE_CAUSE_COMMAND 3u
 
 /**
  * What a player does with an item frame (`ItemFrameChangeEvent::action`). Since 1.30.

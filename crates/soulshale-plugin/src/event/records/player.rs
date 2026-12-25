@@ -1046,13 +1046,14 @@ impl<'a> FishEvent<'a> {
 #[derive(Debug)]
 pub struct PlayerBlockEvent<'a> {
     raw: &'a mut abi::events::PlayerBlockEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for PlayerBlockEvent<'a> {
     type Raw = abi::events::PlayerBlockEvent;
 
-    fn wrap(raw: &'a mut abi::events::PlayerBlockEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::PlayerBlockEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -1123,6 +1124,52 @@ impl<'a> PlayerBlockEvent<'a> {
     /// Changes `drop_items`.
     pub fn set_drop_items(&mut self, value: bool) {
         self.raw.drop_items = abi::Bool::from(value);
+    }
+
+    ///  Since 1.80. `PLAYER_SPAWN_CHANGE`: what sets the point, one of
+    ///  `spawn_change_cause`. For `/spawnpoint`, `world` and `pos` are the new point and
+    ///  `state` is the block there (`crate::block_state::NONE` where it is not loaded).
+    pub fn spawn_cause(&self) -> u32 {
+        self.raw.spawn_cause
+    }
+
+    ///  Since 1.80. `PLAYER_SPAWN_CHANGE`: the player respawns there also without a bed or
+    ///  respawn anchor; changeable.
+    pub fn spawn_forced(&self) -> bool {
+        self.raw.spawn_forced != 0
+    }
+
+    /// Changes `spawn_forced`.
+    pub fn set_spawn_forced(&mut self, value: bool) {
+        self.raw.spawn_forced = abi::Bool::from(value);
+    }
+
+    ///  Since 1.80. `PLAYER_SPAWN_CHANGE`: the player is told ("Respawn point set", or the
+    ///  text of `spawn_message_out`); changeable.
+    pub fn spawn_notify(&self) -> bool {
+        self.raw.spawn_notify != 0
+    }
+
+    /// Changes `spawn_notify`.
+    pub fn set_spawn_notify(&mut self, value: bool) {
+        self.raw.spawn_notify = abi::Bool::from(value);
+    }
+
+    ///  Since 1.80. `PLAYER_SPAWN_CHANGE`: the new point, the corner of its block;
+    ///  changeable, also to another loaded world. A place that does not exist is ignored.
+    pub fn spawn(&self) -> abi::Location {
+        self.raw.spawn
+    }
+
+    /// Changes `spawn`.
+    pub fn set_spawn(&mut self, value: abi::Location) {
+        self.raw.spawn = value;
+    }
+
+    ///  Since 1.80. `PLAYER_SPAWN_CHANGE`: replaces the text the player is told; null for
+    ///  the other kinds.
+    pub fn set_spawn_message(&mut self, text: &crate::Text) {
+        self.lent.set_text(self.raw.spawn_message_out, text);
     }
 }
 

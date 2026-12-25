@@ -5,7 +5,7 @@
 use soulshale_abi::events::{self as ev, event};
 use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Uuid, Vec3, item_stack};
 
-use super::convert::{Conv, ItemsSlot, from_location};
+use super::convert::{Conv, ItemsSlot, NO_PLACE, from_location};
 use super::text::{json_numbers, json_strings, positions, positions_text};
 use crate::events::bus::{Handlers, record};
 use crate::events::{GameEvent, NewText, PlannedBlocks, TextSlot};
@@ -661,6 +661,11 @@ fn block(
                     item: soulshale_abi::item_stack::EMPTY,
                     experience: int(e.value),
                     drop_items: u32::from(e.flags != 0),
+                    spawn_cause: 0,
+                    spawn_forced: 0,
+                    spawn_notify: 0,
+                    spawn: NO_PLACE,
+                    spawn_message_out: std::ptr::null(),
                 }
             );
             e.value = i64::from(r.experience);
@@ -769,7 +774,12 @@ fn block(
                     hand: 0,
                     experience: 0,
                     drop_items: 1,
-                    item: soulshale_abi::item_stack::EMPTY
+                    item: soulshale_abi::item_stack::EMPTY,
+                    spawn_cause: 0,
+                    spawn_forced: 0,
+                    spawn_notify: 0,
+                    spawn: NO_PLACE,
+                    spawn_message_out: std::ptr::null(),
                 }
             );
         }

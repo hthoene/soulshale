@@ -15,6 +15,21 @@ use soulshale_nbt::Tag;
 use crate::api::{BlocksGlobal, Caller, ItemsGlobal, Result, WorldsGlobal, keys};
 use crate::{Inner, Plugin};
 
+/// The place of an event record that names none.
+pub(crate) const NO_PLACE: abi::Location = abi::Location {
+    world: WorldHandle {
+        index: 0,
+        generation: 0,
+    },
+    pos: abi::Vec3 {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    },
+    yaw: 0.0,
+    pitch: 0.0,
+};
+
 /// The server and the plugin conversions are made for, when both exist.
 type Resolved = (Option<Arc<dyn crate::ServerHost>>, Option<Arc<Plugin>>);
 

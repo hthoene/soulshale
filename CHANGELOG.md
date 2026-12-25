@@ -56,6 +56,10 @@ version shows its section.
   `PLAYER_ATTACK_ENTITY` first (in Java `PrePlayerAttackEntityEvent`), as any other attack does. The
   new action `PIERCING_ATTACK` refuses a jab as a whole, with its Lunge (`soulshale.events` 1.79). More
   in [Spears](docs/plugins-events.md#spears).
+- **Plugins hear about `/spawnpoint`.** They learn what sets a player's respawn point (a bed, a
+  respawn anchor or the command) and can refuse it, move it, or change what the player is told, in
+  Java with `PlayerSpawnChangeEvent` and `PlayerSetSpawnEvent` (`soulshale.events` 1.80). A bed the
+  player already respawns at asks again, as on Paper.
 - **Plugins see and change the push of an explosion and of a mace's smash.** Each entity that is
   pushed asks `KNOCKBACK` first, with what exploded and who caused it: cancel it, or change the push.
 - **Plugins learn who lit an explosion.** Primed TNT, projectiles and sulfur cubes with TNT inside

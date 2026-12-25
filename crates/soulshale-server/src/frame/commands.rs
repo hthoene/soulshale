@@ -13,6 +13,7 @@ use soulshale_command_exec::{
     UnknownCommand, WorldPorts, WorldTask,
 };
 use soulshale_game::entities::Entities;
+use soulshale_game::hooks::GameHooks as _;
 use soulshale_game::level::Level;
 use soulshale_nbt::Compound;
 use soulshale_protocol::SharedPacket;
@@ -144,6 +145,16 @@ impl CommandFrame for Frame {
         let hooks = crate::plugins::hooks_of_world(&self.global, world);
         let mut view = hooks.view(soulshale_game::hooks::HookWorld::of(level));
         crate::plugins::game_mode_change(self, Some(&mut view), player, from, to)
+    }
+
+    fn spawn_change(
+        &self,
+        (world, level): (WorldId, &Level),
+        player: u128,
+        change: &mut soulshale_game::hooks::SpawnChange,
+    ) -> bool {
+        let hooks = crate::plugins::hooks_of_world(&self.global, world);
+        hooks.spawn_change(soulshale_game::hooks::HookWorld::of(level), player, change)
     }
 
     fn player_kick(

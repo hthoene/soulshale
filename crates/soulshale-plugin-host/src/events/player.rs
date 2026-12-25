@@ -242,6 +242,62 @@ impl PluginHost {
         chosen
     }
 
+    /// A player's respawn point is about to be set (`PLAYER_SPAWN_CHANGE`); handlers change
+    /// `point`. Its world is `u32::MAX` when a handler named one that is gone. Returns `false`
+    /// when a plugin cancelled it.
+    pub fn spawn_change(
+        &self,
+        world: &mut dyn crate::api::World,
+        player: u128,
+        point: &mut super::SpawnPoint,
+    ) -> bool {
+        let kind = event::PLAYER_SPAWN_CHANGE;
+        if !self.wants(kind) {
+            return true;
+        }
+        let slot = TextSlot::display();
+        let cancelled =
+            self.inner.fire_kind(
+                kind,
+                Some(world),
+                false,
+                &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
+                    let spawn = conv.location(point.location);
+                    #[allow(clippy::cast_possible_truncation, reason = "a block's corner")]
+                    let pos = block_pos(point.location.pos.map(|v| v.floor() as i32));
+                    let r = record!(
+                        h,
+                        c,
+                        kind,
+                        ev::PlayerBlockEvent {
+                            world: spawn.world,
+                            player: id(player),
+                            pos,
+                            state: point.state.map_or(abi::block_state::NONE, u32::from),
+                            against: pos,
+                            hand: 0,
+                            item: abi::item_stack::EMPTY,
+                            experience: 0,
+                            drop_items: 1,
+                            spawn_cause: point.cause,
+                            spawn_forced: abi::Bool::from(point.forced),
+                            spawn_notify: abi::Bool::from(point.notify),
+                            spawn,
+                            spawn_message_out: slot.out(),
+                        }
+                    );
+                    point.location = from_location(r.spawn);
+                    if conv.world(r.spawn.world.index).generation != r.spawn.world.generation {
+                        point.location.world = u32::MAX;
+                    }
+                    point.forced = r.spawn_forced != 0;
+                    point.notify = r.spawn_notify != 0;
+                },
+            );
+        point.message = slot.take();
+        !cancelled
+    }
+
     /// A player's game mode is about to change (modes from [`abi::game_mode`]). Returns
     /// `false` when a plugin cancelled it.
     pub fn game_mode_change(

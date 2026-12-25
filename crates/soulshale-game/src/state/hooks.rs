@@ -1,9 +1,26 @@
 use crate::event::{Death, Dying, Event, FishCatch, GoalAction, GoalMob, PhysicsEntry, codes};
 use crate::event::{EventKind, item_snbt};
 use crate::state::callback::{World, WorldTypes};
+use crate::state::survival::player::RespawnConfig;
 use soulshale_base::BlockPos;
 use soulshale_data::block::BlockState;
 use soulshale_data::names;
+use soulshale_protocol::text::Component;
+
+/// A player's respawn point about to be set ([`GameHooks::spawn_change`]).
+#[derive(Clone, Debug)]
+pub struct SpawnChange {
+    /// What sets it, one of [`codes::spawn_change_cause`].
+    pub cause: u32,
+    /// The block there, `None` where it is not loaded.
+    pub state: Option<BlockState>,
+    /// The new point.
+    pub config: RespawnConfig,
+    /// The player is told.
+    pub notify: bool,
+    /// What the player is told in place of `block.minecraft.set_spawn`.
+    pub message: Option<Component>,
+}
 
 /// The state a damage site can release while listeners run.
 pub enum DamageWorld<'a, C: WorldTypes = World> {
@@ -798,14 +815,12 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     ) {
     }
 
-    /// A bed or respawn anchor (`state` at `pos`) is about to become the player's respawn
-    /// point. `false` cancels it.
+    /// The player's respawn point is about to be set; hooks may change it. `false` cancels it.
     fn spawn_change(
         &self,
         _world: HookWorld<'_, C>,
         _player: u128,
-        _pos: BlockPos,
-        _state: BlockState,
+        _change: &mut SpawnChange,
     ) -> bool {
         true
     }
