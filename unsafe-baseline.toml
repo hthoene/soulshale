@@ -134,7 +134,8 @@
 # 422: + programs (`program.rs`): the two C functions, the reads of what the host lends them, the
 # box they share until `CLOSED` frees it, the call that opens a sender, and their test.
 # 424: + `Recipe::get` copies the lists of the record the host lends.
-"crates/soulshale-plugin" = 424
+# 425: + `ServerLogEvent::lines` steps by the size of the host's records.
+"crates/soulshale-plugin" = 425
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
@@ -214,7 +215,9 @@
 # 364: + programs (`programs.rs`): the calls of a program's permission and output, its name, and in
 # the tests the C functions with what they are lent.
 # 365: + the call of a child's join gate (`join_gates.rs`), a C function of its hosting plugin.
-"crates/soulshale-plugin-host" = 365
+# 366: + the C event handler of the `SERVER_LOG` tests, which reads the record it is lent with its
+# lines and their texts.
+"crates/soulshale-plugin-host" = 366
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an

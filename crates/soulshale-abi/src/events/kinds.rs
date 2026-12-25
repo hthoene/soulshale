@@ -1013,6 +1013,20 @@ decl! {
             /// `server.access_write`. Cancellable: the list stays (the command still reports its
             /// success, as on Paper). Runs where the command or the call runs, read-only.
             WHITELIST_CHANGE = 0xA10,
+            /// Since 1.96. The lines the console got ([`ServerLogEvent`](crate::events::ServerLogEvent)),
+            /// in batches at most every 100 ms; not cancellable. Runs on no owner and in no tick,
+            /// on a thread of the server that serves the plugins one after the other: handlers may
+            /// wait, which holds up only the batches of all listeners. The bounds of a batch are
+            /// 1,000 lines and 256 KiB, a quarter of both only for warnings and errors; what does
+            /// not fit is counted, and no thread that logs waits. A plugin gets no line it logged
+            /// itself, from any thread, and none that was logged on the delivering thread while
+            /// its handler ran. Lines the server logs on other threads because of what a handler
+            /// did, and plugins that answer each other's lines, are held back only by the bounds:
+            /// never log or run a command for each line. While every handler of a plugin rests
+            /// ([`Events::set_armed`](crate::events::Events::set_armed)) the plugin gets no batch.
+            /// [`Events::subscribe`](crate::events::Events::subscribe) answers
+            /// [`crate::status::ERROR`] when the thread cannot start.
+            SERVER_LOG = 0xA11,
             /// The first kind `kind_of` hands out to plugin events ([`CustomEvent`](crate::events::CustomEvent)).
             FIRST_CUSTOM = 0x10000,
         }
@@ -1029,7 +1043,8 @@ decl! {
             /// Since 1.10. For a `serialized` plugin: the handler of an event that runs on no
             /// owner ([`event::PLAYER_PRE_LOGIN`]; since 1.13 also [`event::VOICE_CONNECTED`],
             /// [`event::VOICE_DISCONNECTED`] and [`event::VOICE_SPEAK`]; since 1.24 also
-            /// [`event::STRUCTURE_GENERATE`]; since 1.44 also [`event::PLAYER_CONFIGURE`]) runs
+            /// [`event::STRUCTURE_GENERATE`]; since 1.44 also [`event::PLAYER_CONFIGURE`]; since 1.96 also
+            /// [`event::SERVER_LOG`]) runs
             /// without the
             /// plugin's lock, at the same time as its other calls; it and what it touches must
             /// be thread-safe. No effect on other kinds.

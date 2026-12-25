@@ -547,6 +547,7 @@ pub const EVENT_RECORDS: &[EventRecord] = &[
     record(event::HANDLERS_CHANGED, "HandlersEvent"),
     record(event::WHITELIST_TOGGLE, "WhitelistToggleEvent"),
     record(event::WHITELIST_CHANGE, "WhitelistChangeEvent"),
+    record(event::SERVER_LOG, "ServerLogEvent"),
     record(event::RESOURCES_RELOADED, "ReloadEvent"),
     record(event::PLUGIN_API_ADDED, "PluginApiEvent"),
     record(event::PLUGIN_API_REMOVED, "PluginApiEvent"),

@@ -719,6 +719,7 @@ impl Programs {
             program.running().ok_or_else(closed)?
         };
         log::info!(
+            target: crate::server_log::COMMAND_TARGET,
             "[{}] {} issued server command: /{}",
             plugin.id(),
             program.name,

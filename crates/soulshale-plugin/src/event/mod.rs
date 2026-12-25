@@ -30,6 +30,7 @@ use soulshale_abi::{self as abi, EventHeader};
 mod batched;
 mod chat;
 mod click;
+mod log_line;
 mod packs;
 #[rustfmt::skip]
 pub mod action;
@@ -48,6 +49,7 @@ pub use chat::{ChatRender, ChatRenderFn};
 pub use kinds::*;
 pub use kinds_block::*;
 pub use kinds_world::*;
+pub use log_line::LogLine;
 pub use packs::ResourcePack;
 pub use records::*;
 pub use structures::EntityChange;
@@ -157,6 +159,27 @@ impl Lent {
     pub(crate) fn items<'a, T>(&self, items: abi::Items<T>) -> &'a [T] {
         // SAFETY: as `str`.
         unsafe { items.as_slice() }
+    }
+
+    /// The console lines of the lent record. They begin with their size and lie that far apart: a
+    /// newer server's are longer. None when they are shorter than this SDK's.
+    pub(crate) fn log_lines<'a>(
+        &self,
+        lines: abi::Items<abi::events::LogLine>,
+    ) -> impl ExactSizeIterator<Item = LogLine<'a>> + use<'a> {
+        let first = abi::Items {
+            ptr: lines.ptr.cast::<u32>(),
+            len: usize::from(lines.len != 0),
+        };
+        let step = self.items(first).first().map_or(0, |size| *size as usize);
+        let fits = step >= size_of::<abi::events::LogLine>()
+            && step.is_multiple_of(align_of::<abi::events::LogLine>());
+        let count = if fits { lines.len } else { 0 };
+        (0..count).map(move |i| {
+            // SAFETY: as `str`; line `i` lies `i * step` bytes in, whole.
+            let line = unsafe { &*lines.ptr.byte_add(i * step) };
+            LogLine::new(&Lent(()), line)
+        })
     }
 
     /// A changeable list of the lent record; only the view of the record uses it.

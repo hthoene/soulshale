@@ -584,6 +584,45 @@ Without a handler the event costs one check per call: nothing is captured or cou
 one, each call copies the block entities of the sections it writes. So an editor sets many blocks in
 one call: a call per block is slow in a section full of chests.
 
+## The console's lines
+
+`event::ServerLog` (events 1.96) brings the lines of the console, for example to tell a team of errors
+or to wait for the next warning:
+
+```rust
+load.on::<event::ServerLog>().handle(|this, _ctx, e| {
+    for line in e.lines() {
+        if line.level() <= log_level::WARN && !line.is_command() && !line.has_address() {
+            this.report(line.plugin(), line.text());
+        }
+    }
+    Ok(())
+})?;
+```
+
+- **Batches:** they come at most every 100 ms, in no tick and with no world, on a thread of the server
+  that serves the plugins one after the other. A handler that takes long delays only the next batches,
+  of every plugin. The other calls of a `serialized` plugin wait for it, as for every handler.
+- **Bounds:** a batch has at most 1,000 lines and 256 KiB of text. A quarter of both is kept for
+  warnings and errors. `e.dropped()` counts the lines that did not fit. A text longer than 8 KiB is cut
+  (`is_cut()`). A thread that logs never waits for a plugin.
+- **Not your own lines:** a plugin does not get what it logs itself, from any thread, nor what is
+  logged on the delivering thread while its handler runs. `line.seq()` has a gap where lines are
+  missing.
+- **Never log or run a command for each line.** The server does not know when a line on another thread
+  comes from what your handler did, or when two plugins answer each other's lines. Then only the bounds
+  hold the lines back.
+- **What is in them:** the text as the console shows it, without time, thread, level and colours. With
+  `log-ips=false` the addresses are left out. Otherwise `has_address()` marks lines with an IP
+  address. `is_command()` marks the server's lines about issued commands, which may hold what players
+  typed. Both help to leave lines out, but guarantee nothing: plugins log what they like. Think of that
+  before you send lines to another service.
+- **Whose line:** `line.plugin()` is the id of the plugin that logged it, empty for the server. Lines of
+  Java plugins come from `openbukkit`, with `[Name]` in the text.
+- **Earlier lines** are in `logs/latest.log`. A line may reach the handler before it is in the file.
+
+While no handler is armed the logger looks at one flag and copies nothing.
+
 ## Click callbacks
 
 `soulshale_plugin::click_callback(uses, ttl_seconds, player, f)` (players 1.22, Paper's

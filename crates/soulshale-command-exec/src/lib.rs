@@ -900,6 +900,7 @@ pub fn finish_player_command(
     };
     let parse = commands.parse(&command, &source);
     log::info!(
+        target: soulshale_plugin_host::server_log::COMMAND_TARGET,
         "{} issued server command: /{}",
         ready.name,
         logged_command(&command)

@@ -982,3 +982,24 @@ impl EventKind for WhitelistChange {
     const KIND: u32 = abi::events::event::WHITELIST_CHANGE;
     type Event<'a> = WhitelistChangeEvent<'a>;
 }
+
+///  Since 1.96. The lines the console got (`ServerLogEvent`),
+///  in batches at most every 100 ms; not cancellable. Runs on no owner and in no tick,
+///  on a thread of the server that serves the plugins one after the other: handlers may
+///  wait, which holds up only the batches of all listeners. The bounds of a batch are
+///  1,000 lines and 256 KiB, a quarter of both only for warnings and errors; what does
+///  not fit is counted, and no thread that logs waits. A plugin gets no line it logged
+///  itself, from any thread, and none that was logged on the delivering thread while
+///  its handler ran. Lines the server logs on other threads because of what a handler
+///  did, and plugins that answer each other's lines, are held back only by the bounds:
+///  never log or run a command for each line. While every handler of a plugin rests
+///  (`Events::set_armed`) the plugin gets no batch.
+///  `Events::subscribe` answers
+///  `crate::status::ERROR` when the thread cannot start.
+#[derive(Debug)]
+pub enum ServerLog {}
+
+impl EventKind for ServerLog {
+    const KIND: u32 = abi::events::event::SERVER_LOG;
+    type Event<'a> = ServerLogEvent<'a>;
+}
