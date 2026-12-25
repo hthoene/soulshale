@@ -1,7 +1,7 @@
 //! `soulshale.chunks` for plugins: how far chunks are loaded, loading and keeping
 //! them, snapshots for other threads and whole-section batches.
 
-use soulshale_abi::chunks::{ChunkData, StructureRef};
+use soulshale_abi::chunks::{ChunkData, SectionMask, StructureRef};
 use soulshale_abi::{BlockPos as AbiPos, WorldHandle, status};
 use soulshale_chunk::LightNibbles;
 use soulshale_plugin_host::api::{
@@ -335,6 +335,17 @@ impl ChunksWrite for PluginWorld<'_> {
             host_chunks::write_batch(data, |write| Ok(chunk_batch::write_chunk(self, write)?))
         }
     }
+
+    fn update_blocks(
+        &mut self,
+        _world: WorldHandle,
+        x: i32,
+        z: i32,
+        sections: &[SectionMask],
+        flags: u32,
+    ) -> Result<u64> {
+        chunk_batch::update_blocks(self, (x, z), sections, flags)
+    }
 }
 
 /// A view reads chunks that are loaded, and writes them where its event lends the level (a
@@ -356,5 +367,16 @@ impl ChunksWrite for LevelView<'_> {
         unsafe {
             host_chunks::write_batch(data, |write| Ok(chunk_batch::write_loaded(self, write)?))
         }
+    }
+
+    fn update_blocks(
+        &mut self,
+        _world: WorldHandle,
+        x: i32,
+        z: i32,
+        sections: &[SectionMask],
+        flags: u32,
+    ) -> Result<u64> {
+        chunk_batch::update_blocks(self, (x, z), sections, flags)
     }
 }

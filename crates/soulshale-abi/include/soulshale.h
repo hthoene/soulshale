@@ -329,6 +329,7 @@ typedef struct SoulChunkSection SoulChunkSection;
 typedef struct SoulChunkData SoulChunkData;
 typedef struct SoulChunkRequestSpec SoulChunkRequestSpec;
 typedef struct SoulStructureRef SoulStructureRef;
+typedef struct SoulSectionMask SoulSectionMask;
 typedef struct SoulHolder SoulHolder;
 typedef struct SoulMerchantOffer SoulMerchantOffer;
 typedef struct SoulSlotItem SoulSlotItem;
@@ -567,6 +568,9 @@ typedef struct SoulItems_RecipeChoice { const SoulRecipeChoice *ptr; size_t len;
 
 /** An array the caller passes. */
 typedef struct SoulItems_RecipeIngredient { const SoulRecipeIngredient *ptr; size_t len; } SoulItems_RecipeIngredient;
+
+/** An array the caller passes. */
+typedef struct SoulItems_SectionMask { const SoulSectionMask *ptr; size_t len; } SoulItems_SectionMask;
 
 /** An array the caller passes. */
 typedef struct SoulItems_ServerLink { const SoulServerLink *ptr; size_t len; } SoulItems_ServerLink;
@@ -10987,6 +10991,25 @@ struct SoulStructureRef {
 };
 
 /**
+ * Since 1.9. The blocks of one section that `update_blocks` updates.
+ */
+struct SoulSectionMask {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Section Y (block Y >> 4), inside the world's height.
+     */
+    int32_t y;
+    /**
+     * 64 words, a bit per block: bit `i & 63` of word `i >> 6` for the block at
+     * `i = (y * 16 + z) * 16 + x` in section coordinates.
+     */
+    SoulItems_u64 blocks;
+};
+
+/**
  * Since 1.6. What holds slots (`holder_size`, `slots`, `set_slots`, `offers`,
  * `set_offers`): only the fields its `kind` names count.
  */
@@ -16571,7 +16594,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 8
+#define SOUL_CHUNKS_MINOR 9
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -16762,6 +16785,33 @@ struct SoulChunks {
      * for an id that holds nothing (any more).
      */
     SoulStatus (*release)(SoulPluginId plugin, uint64_t request, SoulBool unload);
+    /**
+     * Since 1.9. Runs Vanilla's updates for blocks that are already there, for example after
+     * a `write` without `batch_flag::UPDATE`: `flags` from `block_update_flag`, the
+     * marked blocks of one chunk in `sections`. First `block_update_flag::SHAPES` for all
+     * of them, then `block_update_flag::NEIGHBORS`; the sections in the given order, the
+     * blocks of each by y, z and x. For several chunks call it with `SHAPES` for all of them
+     * first, then with `NEIGHBORS`. Every block is read when its turn comes, so what an
+     * earlier update or an event handler changed counts.
+     *
+     * Answers how many marked blocks changed their own shape or broke in the `SHAPES` pass.
+     * What their updates changed in turn, and what `NEIGHBORS` changed, is not counted.
+     *
+     * It is not a placement: `onPlace` does not run, so rails do not reconnect. A marked
+     * observer sees the update of its neighbour and pulses.
+     *
+     * The updates fire the events they always do, no event lists them all. A fence that
+     * connects fires only `BLOCK_PHYSICS`, after the change and without a player: ask
+     * `services.may_area` before, for the marked blocks and one block around them.
+     *
+     * `status::NOT_LOADED` when the chunk, or one beside it that a marked block touches, is
+     * not loaded. Updates can run on further than that and load chunks as they do in
+     * Vanilla: hold the 3x3 chunks around it. `status::LIMIT` for more than
+     * `chunk_limits::MAX_UPDATE_BLOCKS` marked blocks. `status::INVALID_ARGUMENT` for an
+     * unknown flag, a mask without 64 words, a section named twice or outside the world's
+     * height. Nothing runs when it fails. Events answer as for `write`.
+     */
+    SoulStatus (*update_blocks)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulItems_SectionMask sections, uint32_t flags, uint64_t *out);
 };
 
 /**
@@ -20848,6 +20898,13 @@ struct SoulInterop {
  */
 #define SOUL_CHUNK_LIMITS_MAX_CAPTURE_BATCH 4096u
 #define SOUL_CHUNK_LIMITS_MAX_HOLDS 512u
+#define SOUL_CHUNK_LIMITS_MAX_UPDATE_BLOCKS 65536u
+
+/**
+ * Since 1.9. What `update_blocks` runs.
+ */
+#define SOUL_BLOCK_UPDATE_FLAG_SHAPES 1u
+#define SOUL_BLOCK_UPDATE_FLAG_NEIGHBORS 2u
 
 /**
  * Options of `request`.

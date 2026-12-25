@@ -856,7 +856,7 @@ impl Level {
 /// Whether the shape of `state` never changes and its shape update does nothing else
 /// (`BlockBehaviour.updateShape` without override; the level's extra work for beehives and
 /// potent sulfur aside).
-fn is_plain(state: BlockState) -> bool {
+pub(super) fn is_plain(state: BlockState) -> bool {
     use soulshale_block::{Class, class_of};
     class_of(state) == Class::Plain
         && state.block() != ids::POTENT_SULFUR
