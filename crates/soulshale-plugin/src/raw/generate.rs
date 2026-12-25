@@ -277,6 +277,10 @@ macro_rules! conditions {
                 "its context is the one of the running callback, `holder` and `user` are valid and \
                  its functions may be called with `user` on this thread until the call returns."
             };
+            (NoWaitCall) => {
+                "`run` may be called once with `user` on this thread until the call returns. \
+                 `size` is at most the size of the record."
+            };
             (GenChunk) => {
                 "the record the host passed to the generator or populator that is running, \
                  unchanged."
