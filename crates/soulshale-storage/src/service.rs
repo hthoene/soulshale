@@ -1382,7 +1382,7 @@ impl ChunkStore for RegionStore {
 }
 
 pub use mixed::RegionStoreProvider;
-pub(crate) use mixed::{INVENTORY, check_groups};
+pub(crate) use mixed::{Group, INVENTORY, check_groups, forget_regions, groups};
 
 #[cfg(test)]
 mod tests;
