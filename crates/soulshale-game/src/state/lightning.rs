@@ -6,6 +6,8 @@ use soulshale_world::entity::EntityId;
 pub struct LightningData {
     /// Ticks of the current flash left (`life`).
     pub life: i32,
+    /// `tickCount` (not saved).
+    pub tick_count: i32,
     /// The seed of the bolt's shape on clients (`seed`).
     pub seed: i64,
     /// Flashes left after the current one.

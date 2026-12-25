@@ -38,6 +38,7 @@ impl KnotData {
             pos,
             held: false,
             since_check: 0,
+            tick_count: 0,
         }
     }
 }

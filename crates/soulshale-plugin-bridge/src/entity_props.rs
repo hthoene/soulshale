@@ -119,6 +119,18 @@ fn portal_cooldown(entities: &Entities, id: EntityId) -> i32 {
     }
 }
 
+/// The living data of the player `id`, also while it acts and its data is lent to its events.
+pub(super) fn survival<'a>(
+    w: &'a impl ReadWorld,
+    entities: &'a Entities,
+    (id, uuid): (EntityId, u128),
+) -> Option<&'a soulshale_game::survival::Survival> {
+    match entities.player(id) {
+        Some(p) => Some(&p.survival),
+        None => w.lent_attributes(uuid).map(|lent| lent.survival),
+    }
+}
+
 pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<f64> {
     let entities = w.entities()?;
     let Some(id) = entities.store.by_uuid(entity) else {
@@ -137,11 +149,16 @@ pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<
     if let Some(r) = super::npcs::get(entities, id, prop) {
         return r;
     }
-    if let Some(r) = super::hurt_props::get(entities, id, prop) {
+    if let Some(r) = super::hurt_props::get(w, entities, (id, entity), prop) {
         return r;
     }
     if let Some(r) = super::mob_props::get(entities, id, prop) {
         return r;
+    }
+    if prop == p::MAX_AIR
+        && let Some(s) = survival(w, entities, (id, entity))
+    {
+        return Ok(f64::from(s.max_air.unwrap_or(MAX_AIR)));
     }
     if let Some(r) = super::paper_props::get(entities, id, prop) {
         return r;
@@ -173,11 +190,7 @@ pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<
         p::GLOWING => return Ok(flag(flags.contains(EntityFlags::GLOWING_TAG))),
         _ => {}
     }
-    if let Some(s) = entities
-        .player(id)
-        .map(|p| &p.survival)
-        .or_else(|| w.lent_attributes(entity).map(|lent| lent.survival))
-    {
+    if let Some(s) = survival(w, entities, (id, entity)) {
         return Ok(match prop {
             p::HEALTH | p::MAX_HEALTH | p::AIR | p::FIRE_TICKS => {
                 super::player_props::player_get(w, entity, prop)?
@@ -238,11 +251,6 @@ pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<
     }
     match (prop, entities.decor(id)) {
         (p::TICKS_LIVED, Some(d)) => Ok(f64::from(d.tick_count)),
-        (p::TICKS_LIVED, None) => entities
-            .primed_tnt(id)
-            .map(|t| f64::from(t.tick_count))
-            .or_else(|| object_field(entities, id, prop))
-            .ok_or(status::INVALID_ARGUMENT),
         _ => object_base(w, entities, id, prop),
     }
 }
@@ -250,7 +258,9 @@ pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<
 /// The `Entity` fields every other entity (items, vehicles, projectiles ...) has, as its
 /// saved data shows them (`Entity.saveWithoutId`: the values the server keeps for it).
 fn object_base(w: &impl ReadWorld, entities: &Entities, id: EntityId, prop: u32) -> Result<f64> {
-    if let Some(value) = object_field(entities, id, prop) {
+    let value =
+        object_field(entities, id, prop).or_else(|| super::object_fields::get(entities, id, prop));
+    if let Some(value) = value {
         return Ok(value);
     }
     let key = match prop {
@@ -710,7 +720,9 @@ pub(super) fn set_stored(
     {
         return Some(set_decor_flag(seeds, data, entities, id, key, on));
     }
-    if let Some(r) = set_object(entities, id, prop, value) {
+    if let Some(r) = set_object(entities, id, prop, value)
+        .or_else(|| super::object_fields::set(entities, id, prop, value))
+    {
         return Some(r);
     }
     let is_player = entities.player(id).is_some();
@@ -1030,49 +1042,16 @@ pub(super) fn set_live_mob(
     Ok(())
 }
 
-/// Where an entity keeps its custom name (network NBT of the `custom_name` component).
-fn name_slot(entities: &mut Entities, id: EntityId) -> Option<&mut Option<Box<[u8]>>> {
-    if entities.mob(id).is_some() {
-        return entities.mob_mut(id).map(|m| &mut m.custom_name);
-    }
-    if entities.decor(id).is_some() {
-        return entities.decor_mut(id).map(|d| &mut d.name);
-    }
-    if entities.boat(id).is_some() {
-        return entities.boat_mut(id).map(|b| &mut b.custom_name);
-    }
-    if entities.item(id).is_some() {
-        return entities.item_mut(id).map(|i| &mut i.custom_name);
-    }
-    entities.minecart_mut(id).map(|c| &mut c.custom_name)
-}
-
-fn name_of(entities: &Entities, id: EntityId) -> Option<&[u8]> {
-    if let Some(m) = entities.mob(id) {
-        return m.custom_name.as_deref();
-    }
-    if let Some(d) = entities.decor(id) {
-        return d.name.as_deref();
-    }
-    if let Some(b) = entities.boat(id) {
-        return b.custom_name.as_deref();
-    }
-    if let Some(i) = entities.item(id) {
-        return i.custom_name.as_deref();
-    }
-    entities.minecart(id)?.custom_name.as_deref()
-}
-
 /// `getCustomName` as JSON.
 pub(super) fn entity_name(w: &impl ReadWorld, entity: u128) -> Result<Option<String>> {
     let entities = w.entities()?;
     let id = any_entity(entities, entity)?;
-    Ok(name_of(entities, id)
+    Ok(soulshale_game::entity_fields::custom_name(entities, id)
         .and_then(soulshale_game::mob::component_tag)
         .map(|tag| Component::from_nbt(&tag).to_json_string()))
 }
 
-/// `setCustomName`: mobs, decorations, boats, minecarts and item entities keep one.
+/// `setCustomName`: every entity but a player keeps one.
 pub(super) fn set_entity_name(
     w: &mut PluginWorld<'_>,
     entity: u128,
@@ -1100,14 +1079,11 @@ pub(super) fn set_name_of(
         }
         None => None,
     };
-    let slot = name_slot(entities, id).ok_or(status::UNSUPPORTED)?;
-    if *slot != encoded {
-        *slot = encoded;
-        if let Some(mut e) = entities.store.get_mut(id) {
-            e.mark_data_dirty();
-        }
+    if soulshale_game::entity_fields::set_custom_name(entities, id, encoded) {
+        Ok(())
+    } else {
+        Err(status::UNSUPPORTED)
     }
-    Ok(())
 }
 
 pub(super) fn passengers(w: &impl ReadWorld, entity: u128) -> Result<Vec<u128>> {

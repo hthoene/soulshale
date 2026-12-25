@@ -110,10 +110,6 @@ impl DecorationActions for Game {
         crate::decoration::break_in_level(level, id);
     }
     #[inline(always)]
-    fn custom_name(ents: &Entities, id: EntityId) -> Option<&[u8]> {
-        crate::decoration::custom_name(ents, id)
-    }
-    #[inline(always)]
     fn decoration_data_2d(d: Direction) -> i32 {
         crate::decoration::data_2d(d)
     }
