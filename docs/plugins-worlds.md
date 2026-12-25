@@ -129,6 +129,9 @@ there. If the unload is refused, for example because a player is about to arrive
 A `World::unload` that saves waits until the chunks being generated right now are done with their
 current step.
 
+Delayed tasks of a player or another entity (`Owner::of_entity`) do not keep a world from unloading
+either: they go where the entity goes. Tasks of the world itself do.
+
 A chunk that is requested again before the world let it go was never unloaded: its entities are still
 there, and `ChunkLoad` and `EntitiesLoad` do not come again.
 

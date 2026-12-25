@@ -15933,7 +15933,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 37
+#define SOUL_ENTITIES_MINOR 38
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -18062,7 +18062,7 @@ struct SoulScheduler {
     /**
      * Schedules a task; writes its id. From any thread. An `owner::ENTITY` task runs in
      * the world its entity is in when it is due, for every kind of entity; the owner's
-     * `world` may be `WorldHandle::NONE`. `status::INVALID_ARGUMENT` for
+     * `world` may be `WorldHandle::NONE`. Such a task keeps no world from unloading. `status::INVALID_ARGUMENT` for
      * an unknown owner kind or flag, or a flag on a task it does not allow.
      */
     SoulStatus (*schedule)(SoulPluginId plugin, const SoulTaskSpec *spec, uint64_t *out);
@@ -20913,7 +20913,10 @@ struct SoulInterop {
 /**
  * Properties of entities for `get` and `set` (players too; the `PLAYER_*` ones only
  * players). Flags are `value_tag::BOOL`, counts `value_tag::INT`, the others
- * `value_tag::FLOAT` unless they say otherwise; `set` converts numbers.
+ * `value_tag::FLOAT` unless they say otherwise; `set` converts numbers. Before 1.38
+ * the flags `GLIDING`, `SWIMMING`, `TAMED`, `PLAYING_DEAD`, `SHIVERING` and `CHARGING`
+ * (0 or 1) and the counts `SPELL` and `ANGER_END` were `value_tag::FLOAT`: a plugin that
+ * asked for an older version of this interface still gets them so.
  */
 #define SOUL_PROP_HEALTH 1u
 #define SOUL_PROP_MAX_HEALTH 2u

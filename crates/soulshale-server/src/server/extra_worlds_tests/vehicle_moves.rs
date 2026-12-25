@@ -14,6 +14,8 @@ use soulshale_plugin_host::api::EntitiesWrite;
 
 #[path = "vehicle_moves/portal_events.rs"]
 mod portal_events;
+#[path = "vehicle_moves/waiting_tasks.rs"]
+mod waiting_tasks;
 
 const BOAT: u128 = 1;
 const PIG: u128 = 2;
@@ -134,7 +136,11 @@ impl Scene {
 
     /// `entities.move_to` as a plugin on the overworld calls it.
     fn send(&mut self, entity: u128, to: Location) -> Result<(), i32> {
-        on(&mut self.server, HOME, |w| {
+        self.send_from(HOME, entity, to)
+    }
+
+    fn send_from(&mut self, world: WorldId, entity: u128, to: Location) -> Result<(), i32> {
+        on(&mut self.server, world, |w| {
             let frame = Arc::clone(w.frame());
             let entity = soulshale_abi::Uuid::from_u128(entity);
             crate::plugins::PluginWorld(w, &*frame)

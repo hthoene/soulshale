@@ -363,9 +363,6 @@ fn set_object_field(entities: &mut Entities, id: EntityId, prop: u32, value: f64
     }
     let fire = whole(value, i32::MIN..=i32::MAX);
     let ticks = whole(value, 0..=i32::MAX);
-    if prop == p::FALL_DISTANCE && value < 0.0 {
-        return Err(status::INVALID_ARGUMENT);
-    }
     if let Some(i) = entities.item_mut(id) {
         match prop {
             p::FIRE_TICKS => i.fire_ticks = fire?,
@@ -521,6 +518,7 @@ fn items_and_vehicles_answer_their_entity_fields() {
         for (prop, value) in [
             (p::FIRE_TICKS, f64::from(i32::MIN)),
             (p::FALL_DISTANCE, 4.0),
+            (p::FALL_DISTANCE, -4.0),
             (p::TICKS_LIVED, 30.0),
             (p::INVULNERABLE, 1.0),
         ] {
@@ -531,10 +529,6 @@ fn items_and_vehicles_answer_their_entity_fields() {
             let view = crate::LevelView::new(HookWorld::of(&level), 0, 0, &stacks);
             assert_eq!(entity_get(&view, uuid, prop), Ok(value), "{uuid} {prop}");
         }
-        assert_eq!(
-            set_object(&mut level.entities, id, p::FALL_DISTANCE, -1.0),
-            Some(Err(status::INVALID_ARGUMENT))
-        );
         assert_eq!(set_object(&mut level.entities, id, p::SILENT, 1.0), None);
     }
     // The kinds without a field for it keep their fire too, beyond the short they save.
@@ -802,7 +796,7 @@ fn set_player(
             s.absorption = amount.min(s.max_absorption());
         }
         p::FREEZE_TICKS => s.ticks_frozen = whole(value, 0..=i32::MAX)?,
-        p::FALL_DISTANCE if value >= 0.0 => {
+        p::FALL_DISTANCE => {
             s.fall_distance = value;
             return Ok(());
         }
@@ -1009,7 +1003,7 @@ pub(super) fn set_live_mob(
         }
         p::FREEZE_TICKS => m.ticks_frozen = whole(value, 0..=i32::MAX)?,
         p::AIR => m.air = whole(value, i32::MIN..=i32::MAX)?,
-        p::FALL_DISTANCE if value >= 0.0 => {
+        p::FALL_DISTANCE => {
             m.fall_distance = value;
             data_changed = false;
         }

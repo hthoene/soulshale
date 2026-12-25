@@ -5,8 +5,8 @@ use soulshale_base::ChunkPos;
 use soulshale_game::level::Level;
 use soulshale_plugin_host::GlobalWorlds;
 
-use super::unload_writes::creator;
-use super::*;
+use super::super::unload_writes::creator;
+use super::super::*;
 
 /// Hears every removal, as a plugin that holds every entity.
 struct WatchAll;

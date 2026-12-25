@@ -3,6 +3,46 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## Unreleased after 0.1.0-beta.40
+
+- **Extra worlds unload although a delayed plugin task of a player or mob still waits.** Before, a
+  task that a plugin had planned for a player kept the world the player had left from unloading
+  until it was due. Now it goes where the player goes and runs once, in the world the player is in
+  then. A task that is cancelled in the tick it is due no longer runs.
+- **Plugins can set a fall distance below 0, as in Vanilla,** to spare a player or mob part of the
+  next fall. Before, the server refused it.
+- **For plugin developers:** `get` and `get_many` answer `GLIDING`, `SWIMMING`, `TAMED`,
+  `PLAYING_DEAD`, `SHIVERING` and `CHARGING` as true or false (`Value::Bool`), as the other flags of
+  entities, and `SPELL` and `ANGER_END` as whole numbers (`Value::Int`), with `soulshale.entities`
+  1.38. Before, all of them came as `Value::Float`. Plugins that are already built still get them so.
+  If your plugin matches on `Value::Float` for one of them, change that when you build it with the
+  new SDK. The typed getters such as `tamed()` read both.
+- **What a Java plugin changes in an entity stays when its chunk was unloaded just before,** as on
+  Paper (with the Open Bukkit Layer of this version): name, equipment, inventory, attributes, stored
+  plugin data, who rides what and everything else plugins set. Before, such a change was lost without
+  a word. Entities near the place a player just left also stay valid for 10 seconds, as on Paper,
+  instead of disappearing for plugins at once. Native plugins have `entities.open_unloaded` and
+  `entities.close_unloaded` for it (`soulshale.entities` 1.36).
+- **Plugins can send a vehicle with everyone on it to another world without stopping all worlds.** The
+  riders stay where they are until the other side is loaded, then all of them move together, or nobody
+  does. New in the plugin interface: `entities.move_to` (`soulshale.entities` 1.37), in the Rust SDK
+  `move_to_world`.
+- **Plugins are asked about players who ride along into another world, as on Paper.** A player on a
+  boat or horse that went through a portal, or that a plugin moved to another world, caused no
+  teleport event, so a protection plugin could not stop them. Now each riding player does. If the
+  event is cancelled, that player stays and the vehicle goes on.
+- **Plugins are asked about animals and vehicles that change worlds, as on Paper.** Boats, minecarts,
+  mobs and items that went through a Nether portal, an End portal or an End gateway caused no teleport
+  event of their own, and neither did players and mobs riding through a gateway. Now each one does,
+  the vehicle first. A plugin can keep it where it is or send it to another place or world. Without
+  such a plugin nothing changes.
+- **Plugins hear about the potion effects of a mob that is removed, as on Paper.** Each effect ends
+  with an event before the mob is gone. A weaker, longer effect also comes back again after a stronger,
+  shorter one when a plugin listens to potion effects, as in Vanilla. Before, it was lost then.
+- **An animal or item no longer gets lost in a portal when its UUID is already in use on the other
+  side.** This can happen after a world was copied or restored in part. In Vanilla it disappears. Now
+  it stays on this side, together with its vehicle and riders, and the console says why.
+
 ## Unreleased
 
 - Bundles the Open Bukkit Layer 0.1.55 and the WebAssembly plugin layer 0.1.5.
@@ -205,30 +245,6 @@ The complete list follows.
   Java plugins can also read events of other plugins that have no named fields
   (`PluginEvent.bytes()`), and a plugin that depends on a name another plugin provides (`provides`
   in `plugin.yml`) finds that plugin's libraries, as on Paper.
-- **Plugins can send a vehicle with everyone on it to another world without stopping all worlds.** The
-  riders stay where they are until the other side is loaded, then all of them move together, or nobody
-  does. New in the plugin interface: `entities.move_to` (`soulshale.entities` 1.37), in the Rust SDK
-  `move_to_world`.
-- **Plugins are asked about players who ride along into another world, as on Paper.** A player on a
-  boat or horse that went through a portal, or that a plugin moved to another world, caused no
-  teleport event, so a protection plugin could not stop them. Now each riding player does. If the
-  event is cancelled, that player stays and the vehicle goes on.
-- **Plugins are asked about animals and vehicles that change worlds, as on Paper.** Boats, minecarts,
-  mobs and items that went through a Nether portal, an End portal or an End gateway caused no teleport
-  event of their own, and neither did players and mobs riding through a gateway. Now each one does,
-  the vehicle first. A plugin can keep it where it is or send it to another place or world. Without
-  such a plugin nothing changes.
-- **Plugins hear about the potion effects of a mob that is removed, as on Paper.** Each effect ends
-  with an event before the mob is gone. A weaker, longer effect also comes back again after a stronger,
-  shorter one when a plugin listens to potion effects, as in Vanilla. Before, it was lost then.
-- **Java plugins can ask protection plugins before they change blocks** (with the next Open Bukkit
-  Layer). A tree cutter or an area mining tool learns with one question whether a player may build at
-  a place, or which blocks of a box are refused, whether the protection plugin is a Java, a native or
-  a WebAssembly one: `PluginApis.of(this).protection()` in the
-  [library for Java plugins](https://github.com/hthoene/open-bukkit-layer/blob/main/docs/plugin-apis.md#ask-protection-plugins).
-  Java plugins can also read events of other plugins that have no named fields (`PluginEvent.bytes()`),
-  and a plugin that depends on a name another plugin provides (`provides` in `plugin.yml`) finds that
-  plugin's libraries, as on Paper.
 - **WebAssembly plugins can no longer manage plugins with commands.** `/wasm` and the settings under
   `[plugins]` are refused for them now, like `/soulshale plugins enable` and `disable` before. They
   can no longer add, change or run scheduled tasks that run a command. Other tasks work as before,
@@ -284,18 +300,6 @@ The complete list follows.
   plugin loads with `World.loadChunk` now also stays loaded for 30 seconds, as on Paper, instead of
   unloading at once. Native plugins have `entities.is_unloaded` and `entities.remove_unloaded` for
   it (`soulshale.entities` 1.35), and `chunks.keep_loaded` (`soulshale.chunks` 1.13).
-  the next time someone came by. The removal now counts for as long as Paper has the
-  chunk in memory: at least 10 seconds after a player left, and longer near loaded chunks. A chunk a Java plugin loads with `World.loadChunk` now also
-  stays loaded for 30 seconds, as on Paper, instead of unloading at once. Native plugins have
-  `entities.is_unloaded` and `entities.remove_unloaded` for it (`soulshale.entities` 1.35), and
-  `chunks.keep_loaded` (`soulshale.chunks` 1.13).
-- **What a Java plugin changes in an entity stays when its chunk was unloaded just before,** as on
-  Paper (with the next Open Bukkit Layer release): name, equipment, inventory, attributes, stored
-  plugin data, who rides what and everything else plugins set.
-  Before, such a change was lost without a word. Entities near
-  the place a player just left also stay valid for 10 seconds, as on Paper, instead of
-  disappearing for plugins at once. Native plugins have `entities.open_unloaded` and
-  `entities.close_unloaded` for it (`soulshale.entities` 1.36).
 - **A plugin's own thread can also ask the economy or for a permission without ever waiting**
   (`calls::no_wait` in the Rust SDK, plugin ABI `soulshale.interop` 1.2). When a handler of the plugin
   waits for that thread, the call answers `Busy` instead of hanging the server, and nothing was paid.
@@ -754,9 +758,6 @@ The complete list follows.
   weather, and `add:true` in an item modifier did nothing. Numbers in `custom_data` written this way
   also keep their type. As in Vanilla, a data pack file with a number in place of `true` or `false`
   is now reported as broken.
-- **An animal or item no longer gets lost in a portal when its UUID is already in use on the other
-  side.** This can happen after a world was copied or restored in part. In Vanilla it disappears. Now
-  it stays on this side, together with its vehicle and riders, and the console says why.
 - **Backups hold every extra world with a folder of its own, also when it was not loaded since the
   start.** Before, a world such as `hub/` beside the default world was missing without a message until
   a plugin or `[extra-worlds]` loaded it. The first backup after the update can therefore be larger. The

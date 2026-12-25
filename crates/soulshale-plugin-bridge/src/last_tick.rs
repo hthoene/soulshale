@@ -14,7 +14,7 @@ use soulshale_plugin_host::api::{self, EntitiesRead, Error, Owned, Result, Subje
 use soulshale_world::entity::{EntityFlags, EntityId};
 
 use super::ReadWorld;
-use super::entities::tagged;
+use super::prop_tags::tagged;
 use crate::world_slots::PublishedTerrain;
 
 /// The properties a world publishes of its players, in [`PlayerValues::props`] order: the

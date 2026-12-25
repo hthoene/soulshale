@@ -17,7 +17,8 @@
 //! that schedules it. A task without such a world, or whose entity is not there when it is due,
 //! goes to the queue [`Queue::Entity`]: the server thread asks every loaded world once between
 //! ticks (a look into its UUID map) for all of them together, and hands each to its world for
-//! the tick that follows.
+//! the tick that follows. The tasks of entities do not keep a world from unloading: those on
+//! its queue go to [`Queue::Entity`] with it ([`Tasks::release_world`]).
 
 mod background;
 
@@ -307,7 +308,8 @@ impl Waiting {
         due
     }
 
-    fn drain(&mut self, keep: impl Fn(&Task) -> bool) -> Vec<Task> {
+    /// Takes the tasks not to `keep`, with their due ticks.
+    fn drain(&mut self, keep: impl Fn(&Task) -> bool) -> Vec<(u64, Task)> {
         let ids: Vec<(u64, u64)> = self
             .due
             .iter()
@@ -317,7 +319,7 @@ impl Waiting {
         ids.into_iter()
             .filter_map(|key| {
                 self.at.remove(&key.1);
-                self.due.remove(&key)
+                Some((key.0, self.due.remove(&key)?))
             })
             .collect()
     }
@@ -427,11 +429,13 @@ impl crate::PluginHost {
         self.inner.tasks.run_between(&self.inner, worlds);
     }
 
-    /// Reserve an empty world queue for unloading without holding a lock across plugin calls.
+    /// Reserve a world queue for unloading without holding a lock across plugin calls. Only
+    /// tasks of the world itself refuse it: those of entities leave with
+    /// [`Self::release_world`].
     pub fn close_world_queue(&self, index: u32) -> Result<impl Drop + use<>, Status> {
         let queue = self.inner.tasks.queue(Queue::World(index));
         let mut waiting = queue.lock().unwrap_or_else(PoisonError::into_inner);
-        if waiting.closing || !waiting.due.is_empty() {
+        if waiting.closing || waiting.due.values().any(|t| t.entity.is_none()) {
             return Err(status::DENIED);
         }
         waiting.closing = true;
@@ -851,6 +855,11 @@ impl Tasks {
                 continue;
             }
             task.gone = false;
+            // Cancelled by a task of this turn that ran before it.
+            if self.was_cancelled(task.id) {
+                drop_task(inner, &task);
+                continue;
+            }
             let ran = run_with(inner, &task, task.run, Some(&mut *world));
             self.finish(inner, task, Queue::World(id), tick, ran);
         }
@@ -1096,9 +1105,23 @@ impl Tasks {
         }
     }
 
-    /// Ends the open chunk requests of a world that goes, without their chunks. Their tasks run
+    /// Lets go of a world that goes. The tasks of entities on its queue keep their due tick and
+    /// look for their entity then. Its open chunk requests end without their chunks, their tasks
     /// on the global owner: the world has been saved, so nothing may change it any more.
-    pub(crate) fn end_world_requests(&self, world: u32) {
+    pub(crate) fn release_world(&self, inner: &Inner, world: u32) {
+        let entities = self
+            .existing(Queue::World(world))
+            .map_or_else(Vec::new, |q| {
+                q.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .drain(|t| t.entity.is_none())
+            });
+        for (due, mut task) in entities {
+            // Looked for in every world again, and `retired` cannot run in this one any more.
+            task.gone = false;
+            task.left = None;
+            self.forward(inner, Queue::Entity, due, task);
+        }
         let ended: Vec<Task> = self
             .chunk_requests
             .lock()
@@ -1133,9 +1156,9 @@ impl Tasks {
             .map(|(_, (_, t))| t)
             .collect();
         removed.extend(self.all().into_iter().flat_map(|q| {
-            q.lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .drain(|t| t.plugin != plugin)
+            let mut waiting = q.lock().unwrap_or_else(PoisonError::into_inner);
+            let tasks = waiting.drain(|t| t.plugin != plugin);
+            tasks.into_iter().map(|(_, task)| task)
         }));
         for task in &removed {
             drop_task(inner, task);
@@ -1156,9 +1179,8 @@ impl Tasks {
             .map(|(_, (_, t))| t)
             .collect();
         removed.extend(self.all().into_iter().flat_map(|q| {
-            q.lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .drain(|_| false)
+            let mut waiting = q.lock().unwrap_or_else(PoisonError::into_inner);
+            waiting.drain(|_| false).into_iter().map(|(_, task)| task)
         }));
         for task in &removed {
             drop_task(inner, task);

@@ -126,6 +126,7 @@ mod populators;
 mod prepared;
 mod profiles;
 mod projectile_acts;
+mod prop_tags;
 mod raids;
 mod recipes;
 pub mod region_readers;
