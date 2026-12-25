@@ -215,7 +215,7 @@ pub struct Entities {
     pub projectile_spawned: Vec<(EntityId, crate::item::ItemStack)>,
     /// The plugin hooks of the world (a copy of the level's), so the code that only holds the
     /// entities (mob ticks, spawning) reaches them; `None` without plugins.
-    pub(crate) hooks: EntityHooks,
+    pub(crate) hooks: crate::state::hooks::EntityHooks,
     /// The players of the other worlds (projectile owners that went through a portal).
     pub elsewhere: crate::state::presence::Elsewhere,
     /// What the tick owes projectile owners in other worlds, sent there after it.
@@ -247,12 +247,6 @@ pub struct Entities {
     /// ([`crate::state::cut`]).
     pub(crate) cut: crate::state::cut::CutMarks,
 }
-
-/// The plugin hooks [`Entities`] keeps ([`Entities::hooks_for`]).
-#[derive(Clone, Default)]
-pub(crate) struct EntityHooks(
-    pub(crate) Option<std::sync::Arc<dyn crate::state::hooks::GameHooks + Send>>,
-);
 
 pub(crate) mod access;
 pub(crate) mod kinds;

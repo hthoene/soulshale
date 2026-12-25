@@ -413,6 +413,16 @@ impl<C: WorldTypes> std::fmt::Debug for ItemUse<'_, C> {
     }
 }
 
+/// The plugin hooks a world's state keeps at hand (`Entities::hooks_for`).
+#[derive(Clone, Default)]
+pub(crate) struct EntityHooks(pub(crate) Option<std::sync::Arc<dyn GameHooks + Send>>);
+
+impl std::fmt::Debug for EntityHooks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() { "Hooks" } else { "NoHooks" })
+    }
+}
+
 /// Game events the server forwards to plugins.
 pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// Whether a plugin listens to an event kind of [`Event`]. With no plugin at all the

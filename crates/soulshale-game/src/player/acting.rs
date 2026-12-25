@@ -92,7 +92,7 @@ impl Living<'_> {
             moved: std::mem::take(&mut self.moved),
             stood: self.stood.take(),
             outer,
-            home: crate::state::entities::EntityHooks(None),
+            home: crate::state::hooks::EntityHooks(None),
         }));
     }
 
