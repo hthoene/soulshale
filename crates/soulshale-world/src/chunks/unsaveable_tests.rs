@@ -337,6 +337,19 @@ fn a_chunk_without_a_change_is_not_saved() {
     unload(&mut chunks, PLOT, plot);
 }
 
+/// Asked for later than in the tick that generated the chunk, what happened since would be lost.
+#[test]
+fn only_a_chunk_generated_now_can_wait_for_a_change() {
+    let (mut chunks, store) = stored_world();
+    let plot = load(&mut chunks, PLOT);
+    chunks.tick();
+    chunks.set_block(BlockPos::new(1, 3, 1), DIRT);
+    assert_eq!(chunks.save_from_first_change(PLOT), Some(false));
+    unload(&mut chunks, PLOT, plot);
+    chunks.save_all(true);
+    assert!(records(&store, PLOT)[0]);
+}
+
 /// Whatever changes first: the next save has all of the chunk, and it stays saved.
 #[test]
 fn the_first_change_saves_the_whole_chunk() {

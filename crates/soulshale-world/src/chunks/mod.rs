@@ -352,7 +352,8 @@ enum Saving {
     /// Not before the first change ([`Chunks::save_from_first_change`]). The three marks are
     /// clear until then, so nothing has to ask for this.
     FromFirstChange,
-    /// Always again, since that change.
+    /// Always, since that change or because of the mobs of its generation
+    /// ([`Chunks::note_generated_mobs`]): it cannot wait for a first change any more.
     Changed,
 }
 

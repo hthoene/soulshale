@@ -359,6 +359,9 @@ impl ChunkSystem {
                     let pos = target.pos;
                     self.count_unneeded(pos);
                     self.put_back(pos, Arc::new(target), port);
+                    if status == ChunkStatus::InitializeLight {
+                        self.gather_light_of_before(pos, port);
+                    }
                     if let Some(holder) = self.protos.get_mut(&pos) {
                         holder.job_done();
                         holder.unneeded = None;

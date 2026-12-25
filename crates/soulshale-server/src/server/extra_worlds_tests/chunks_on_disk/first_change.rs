@@ -76,11 +76,12 @@ fn only_changed_chunks_are_saved_and_with_all_that_changed() {
     let toml = format!("[storage]\nworld-format = \"anvil\"\n\n{LOBBY}");
     let (dir, mut server) = start("first-change", &toml);
     server.set_pause_when_empty(0);
-    for chunk in [LAMP, STABLE] {
-        hold(&mut server, chunk, true);
-    }
+    // Before the chunks beside them, which would load them too: only a new chunk can wait.
     for chunk in WATCHED {
         assert!(make(&mut server, chunk), "{chunk:?} is new");
+    }
+    for chunk in [LAMP, STABLE] {
+        hold(&mut server, chunk, true);
     }
     save_flushed(&mut server);
     for chunk in WATCHED {
@@ -132,8 +133,11 @@ fn only_changed_chunks_are_saved_and_with_all_that_changed() {
     let mut after = start_in(&killed, &toml);
     after.set_pause_when_empty(0);
     for chunk in WATCHED {
-        assert_eq!(make(&mut after, chunk), chunk == LIT, "{chunk:?}");
+        // Also the one without a record: it is loaded since the start.
+        assert!(!make(&mut after, chunk), "{chunk:?} is loaded already");
     }
+    let light = on(&mut after, lobby, |w| w.level_mut().light(lit).1);
+    assert_eq!(light, 14, "the light of the saved lamp comes over again");
     let glass = u32::from(soulshale_data::block::ids::GLASS.default_state().0);
     let block = plugin(&mut after, |w, world| {
         BlocksRead::get(w, world, block_of(BLOCK)).unwrap()
