@@ -382,6 +382,10 @@ version shows its section.
   entities or read the inventory in `PlayerKickEvent` got an error. Handlers of game events
   (`GenericGameEvent`) can now also read the player who puts on armour, uses a spawn egg on water or
   a spawner, or scrapes or waxes a double copper chest.
+- **Plugins learn why a backup failed** (`event::ServerBackupFinish`, `reason`; `soulshale.events` 1.88).
+  Before, they only heard that it did. The text names files of the server folder; other paths and the
+  access data of `backup.remote` are left out, the console shows the whole error as before. A plugin
+  that reads a world in this event gets its answer at once now.
 - **Java plugins that change server settings no longer kick players.** With `enforce-whitelist = true`,
   `Server.setWhitelist(true)`, `setWhitelistEnforced`, `reloadWhitelist`, taking a player off the
   whitelist and the ban lists only change the setting or the list, as on Paper; the commands kick as

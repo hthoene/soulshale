@@ -190,8 +190,8 @@ fn player_entity(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv
 }
 
 /// The operator tools' events (`/soulshale`): `value` is the switch, the seconds or the
-/// chunks done, `text` the reason or the archive, `key` the world that failed; a pregeneration's center is `pos` x and z,
-/// its radius `pos` y, `extra` whether it finished.
+/// chunks done, `text` the reason or the archive, `key` the world that failed or why a backup
+/// did; a pregeneration's center is `pos` x and z, its radius `pos` y, `extra` whether it finished.
 fn server(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) {
     let on = u32::from(e.value != 0);
     let text = soulshale_abi::Str::new(e.text);
@@ -252,7 +252,17 @@ fn server(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Ha
             );
         }
         _ => {
-            record!(h, c, kind, ev::BackupEvent { path: text, ok: on });
+            let reason = soulshale_abi::Str::new(e.key);
+            record!(
+                h,
+                c,
+                kind,
+                ev::BackupEvent {
+                    path: text,
+                    ok: on,
+                    reason
+                }
+            );
         }
     }
 }
