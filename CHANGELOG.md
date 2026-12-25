@@ -84,6 +84,10 @@ version shows its section.
 
 ### Plugins
 
+- **No more GrimAC errors when players leave** (with the next Open Bukkit Layer). With GrimAC
+  installed, the console showed `GrimQuitEvent may only be triggered asynchronously` for every player
+  who left. Java plugins now see the end of a connection on a network thread, as on Paper, also when
+  a player is kicked.
 - **A plugin that handles structure generation can load chunks in its own code without freezing the
   server.** If a `serialized` plugin loaded a chunk in a handler and also listened to
   `StructureGenerate`, both could wait for each other: the server stood still for 20 seconds, and the
