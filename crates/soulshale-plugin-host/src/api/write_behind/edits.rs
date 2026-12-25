@@ -45,7 +45,7 @@ pub(super) fn lying_stack(read: &dyn WorldRead, entity: Uuid) -> Option<u64> {
     let item = Compound::new().with("Item", item.unwrap_or_else(|| Compound::new().into()));
     let mut stack = Vec::new();
     soulshale_nbt::write::write_named("", &item, &mut stack).ok()?;
-    Some(super::overlay::hash(stack))
+    Some(crate::stamp::keyed(stack))
 }
 
 /// The queued edits of each entity in their order, with the order numbers of their writes.

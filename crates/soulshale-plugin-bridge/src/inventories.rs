@@ -3,8 +3,8 @@
 
 use soulshale_data::names;
 use soulshale_plugin_host::lockcheck::CheckedMutex;
+use soulshale_plugin_host::stamp;
 use std::collections::HashMap;
-use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 
@@ -548,7 +548,7 @@ pub(crate) fn stamp_player<'a>(
         let stack = lent(slot)
             .or_else(|| items::player_slot_ref(inventory, slot))
             .unwrap_or(&ItemStack::EMPTY);
-        *stamp = soulshale_base::hash::FxBuildHasher.hash_one(stack).max(1);
+        *stamp = stamp::keyed(stack).max(1);
     }
     Ok(())
 }
