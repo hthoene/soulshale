@@ -236,8 +236,10 @@ fn fits_neither(dimension: &str, dir: &Path, right: Bounds, old: Bounds) -> Star
     StartError::Io(format!(
         "{dimension}: its chunks in {} were stored with different world heights. Its own dimension \
          type is {} blocks high from y {}, the type that older versions took is {} from y {}, and \
-         with either some chunks would lose blocks. Nothing was changed. Write a type into the \
-         dimension that is high enough for all of them",
+         with either some chunks would lose blocks. Nothing was changed. In an Anvil world, \
+         write a type into the dimension that is high enough for all of them. Chunks in the own \
+         format load only with the height they were stored with: restore a backup from before the \
+         older version ran",
         dir.display(),
         right.height,
         right.min_y,

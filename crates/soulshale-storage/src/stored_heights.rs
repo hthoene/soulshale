@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use soulshale_data::names::block;
 use soulshale_nbt::{Compound, Tag};
 
 use crate::compression::{Compression, record_budget, zstd_decompress};
@@ -204,10 +205,7 @@ fn has_blocks(section: &Compound) -> bool {
                 .find_map(|key| state.get(key)?.as_str()),
             other => other.as_str(),
         };
-        !matches!(
-            name,
-            Some("minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
-        )
+        !matches!(name, Some(block::AIR | block::CAVE_AIR | block::VOID_AIR))
     })
 }
 
@@ -305,12 +303,11 @@ impl HeightCheck {
     }
 
     fn note(&self, state: u64) -> String {
-        let mut text = format!("{} {}", self.used.min_y, self.used.height);
-        for bounds in &self.candidates {
-            text.push_str(&format!(" / {} {}", bounds.min_y, bounds.height));
-        }
-        text.push_str(&format!(" / {state:016x}\n"));
-        text
+        let bounds: Vec<String> = std::iter::once(&self.used)
+            .chain(&self.candidates)
+            .map(|bounds| format!("{} {}", bounds.min_y, bounds.height))
+            .collect();
+        format!("{} / {state:016x}\n", bounds.join(" / "))
     }
 
     /// Without the note the next start only reads the chunks again.
