@@ -372,7 +372,16 @@ fn limits_hold_for_packets_later_calls_and_command_blocks() {
                 server.step_once();
             }
             APART.store(0, Ordering::Relaxed);
-            server.step_once();
+            for _ in 0..4 {
+                server.step_once();
+            }
+            // The line of an operator's command takes effect some ticks after its thread ended.
+            while !sandboxed
+                && server.config().server.plugins.required.is_empty()
+                && Instant::now() < deadline
+            {
+                server.step_once();
+            }
             assert_eq!(
                 managed(&mut server),
                 !sandboxed,
