@@ -87,8 +87,6 @@ pub(crate) struct WorldMobs {
     /// What the overload regulator sheds (`performance.overload`).
     relief: crate::world::overload::Relief,
     limits: SpawnLimits,
-    /// Plugins' changes of the spawning and the bonus chest setting.
-    pub(crate) plugin: plugin_spawns::PluginSpawns,
     /// Ticks between natural spawn rounds per category (`performance.spawning.*-interval`).
     spawn_intervals: [u16; 7],
     /// The players' speeds for `performance.spawning.fast-player-speed`.
@@ -165,7 +163,6 @@ impl WorldMobs {
             rule_spawn_intervals: spawn_intervals(rules),
             relief: crate::world::overload::Relief::default(),
             limits: spawn_limits(rules),
-            plugin: plugin_spawns::PluginSpawns::default(),
             spawn_intervals: spawn_intervals(rules),
             speeds: PlayerSpeeds::new(rules),
             ticks: 0,
@@ -423,12 +420,21 @@ impl WorldMobs {
     }
 
     /// Takes over changed rules (config reload).
-    pub(crate) fn set_rules(&mut self, rules: &WorldRules) {
+    pub(crate) fn set_rules(&mut self, rules: &WorldRules, level: &Level) {
         self.rule_settings = settings(rules);
         self.limits = spawn_limits(rules);
         self.rule_spawn_intervals = spawn_intervals(rules);
         self.speeds = PlayerSpeeds::new(rules);
         self.apply_relief();
+        self.configure_spawning(level);
+    }
+
+    /// Gives the level the rules' caps and intervals ([`Level::spawning`]).
+    pub(crate) fn configure_spawning(&self, level: &Level) {
+        let max_tnt = self.rule_settings.max_tnt_per_tick;
+        level
+            .spawning()
+            .configure(self.limits.caps, self.rule_spawn_intervals, max_tnt);
     }
 
     /// Takes the overload regulator's relief: rarer natural spawn rounds, no wake-ups of
@@ -493,6 +499,7 @@ impl WorldMobs {
         let mut players: Vec<(EntityId, Vec3)> = live_players(&level.entities).collect();
         // `performance.spawning.fast-player-speed`: fast players make no chunks spawn.
         self.speeds.retain_slow(&mut players);
+        let spawning = *level.spawning();
         let input = SpawnInput {
             players: &players,
             spawn_point,
@@ -501,12 +508,12 @@ impl WorldMobs {
             spawn_enemies: values.rules.bool(Rule::SPAWN_MONSTERS),
             difficulty,
             env,
-            limits: self.plugin.limits(self.limits),
+            limits: plugin_spawns::limits(&spawning, self.limits),
             thunder: StrikeInput {
                 spawn_mobs: values.rules.bool(Rule::SPAWN_MOBS),
                 clock_time: overworld_clock_time(level),
             },
-            due: self.plugin.due(self.spawn_intervals, level.game_time()),
+            due: plugin_spawns::due(&spawning, self.spawn_intervals, level.game_time()),
         };
         match tiles {
             Some(run) => {
@@ -751,7 +758,7 @@ impl WorldMobs {
             players,
             in_end: dimension == END_DIMENSION,
             activation: self.activation.enabled(),
-            tnt_left: self.settings.max_tnt_per_tick,
+            tnt_left: level.spawning().max_tnt_per_tick,
             profile: if self.profiling {
                 Some(self.entity_profile.take().unwrap_or_default())
             } else {
@@ -1372,6 +1379,7 @@ impl WorldMobs {
             }
             survival.deliver(level, global, frame);
         }
+        lightning::lost_below_world(level, id);
         self.bolt_hits = hits;
     }
 

@@ -375,7 +375,8 @@ impl WorldFactory {
             soulshale_game::level::GenerationSpawns::new(table, place.seed, legacy_random)
         });
         let mut mobs = crate::mobs::WorldMobs::new(table, place.seed, rules);
-        mobs.plugin.bonus_chest = world_gen.bonus_chest;
+        mobs.configure_spawning(level);
+        level.spawning().bonus_chest = world_gen.bonus_chest;
         mobs.structure_mobs = structure_mobs(level, global, dimension);
         mobs
     }

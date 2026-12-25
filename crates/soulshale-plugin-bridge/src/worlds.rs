@@ -648,60 +648,67 @@ fn spawn(
     })
 }
 
+/// The reads both kinds of world views answer alike, from [`ReadWorld`].
+macro_rules! world_reads {
+    () => {
+        fn border(&self, _world: WorldHandle) -> Result<BorderInfo> {
+            border(self)
+        }
+
+        fn raytrace(&self, _world: WorldHandle, ray: &RaySpec) -> Result<RayHit> {
+            raytrace(self, ray)
+        }
+
+        fn collision_boxes(
+            &self,
+            _world: WorldHandle,
+            area: Aabb,
+            flags: u32,
+            out: &mut dyn FnMut(&Aabb),
+        ) -> Result<()> {
+            collision_boxes(self, area, flags, out)
+        }
+
+        fn box_check(&self, _world: WorldHandle, area: Aabb, flags: u32) -> Result<u32> {
+            box_check(self, area, flags)
+        }
+
+        fn collide_move(&self, _world: WorldHandle, query: &MoveQuery) -> Result<MoveResult> {
+            collide_move(self, query)
+        }
+
+        fn game_time(&self, _world: WorldHandle) -> Result<i64> {
+            Ok(self.level()?.game_time())
+        }
+
+        fn sky_darken(&self, _world: WorldHandle) -> Result<i32> {
+            Ok(self.level()?.spawner_env.env.sky_darken)
+        }
+
+        fn spawn_limit(&self, _world: WorldHandle, category: u32) -> Result<i32> {
+            world_extras::spawn_limit(self, category)
+        }
+
+        fn ticks_per_spawn(&self, _world: WorldHandle, category: u32) -> Result<i32> {
+            world_extras::ticks_per_spawn(self, category)
+        }
+
+        fn spawn_flags(&self, _world: WorldHandle) -> Result<u32> {
+            world_extras::spawn_flags(self)
+        }
+
+        fn bonus_chest(&self, _world: WorldHandle) -> Result<bool> {
+            world_extras::bonus_chest(self)
+        }
+    };
+}
+
 impl WorldsRead for PluginWorld<'_> {
     fn spawn(&self, _world: WorldHandle) -> Result<Location> {
         spawn(self, Some(self.1.parts().world.level.spawn_reader()), None)
     }
 
-    fn border(&self, _world: WorldHandle) -> Result<BorderInfo> {
-        border(self)
-    }
-
-    fn raytrace(&self, _world: WorldHandle, ray: &RaySpec) -> Result<RayHit> {
-        raytrace(self, ray)
-    }
-
-    fn collision_boxes(
-        &self,
-        _world: WorldHandle,
-        area: Aabb,
-        flags: u32,
-        out: &mut dyn FnMut(&Aabb),
-    ) -> Result<()> {
-        collision_boxes(self, area, flags, out)
-    }
-
-    fn box_check(&self, _world: WorldHandle, area: Aabb, flags: u32) -> Result<u32> {
-        box_check(self, area, flags)
-    }
-
-    fn collide_move(&self, _world: WorldHandle, query: &MoveQuery) -> Result<MoveResult> {
-        collide_move(self, query)
-    }
-
-    fn game_time(&self, _world: WorldHandle) -> Result<i64> {
-        Ok(self.level()?.game_time())
-    }
-
-    fn sky_darken(&self, _world: WorldHandle) -> Result<i32> {
-        Ok(self.level()?.spawner_env.env.sky_darken)
-    }
-
-    fn spawn_limit(&self, _world: WorldHandle, category: u32) -> Result<i32> {
-        world_extras::spawn_limit(self, category)
-    }
-
-    fn ticks_per_spawn(&self, _world: WorldHandle, category: u32) -> Result<i32> {
-        world_extras::ticks_per_spawn(self, category)
-    }
-
-    fn spawn_flags(&self, _world: WorldHandle) -> Result<u32> {
-        Ok(self.0.ports()?.mobs().spawn_flags())
-    }
-
-    fn bonus_chest(&self, _world: WorldHandle) -> Result<bool> {
-        Ok(self.0.ports()?.mobs().bonus_chest())
-    }
+    world_reads!();
 
     fn dragon_fight(&self, _world: WorldHandle) -> Result<DragonFightInfo> {
         world_extras::dragon_fight(self.0.level())
@@ -723,11 +730,6 @@ impl WorldsRead for PluginWorld<'_> {
         if let Some(flag) = super::world_props::weather_flag(&self.0.level().values.weather(), prop)
         {
             return Ok(flag);
-        }
-        if prop == world_prop::MAX_TNT_PER_TICK {
-            return Ok(super::world_props::tnt_limit(
-                self.0.ports()?.mobs().max_tnt_per_tick(),
-            ));
         }
         super::world_props::get(self, prop)
     }
@@ -757,57 +759,7 @@ impl WorldsRead for LevelView<'_> {
         spawn(self, self.spawn, self.own_spawn)
     }
 
-    fn border(&self, _world: WorldHandle) -> Result<BorderInfo> {
-        border(self)
-    }
-
-    fn raytrace(&self, _world: WorldHandle, ray: &RaySpec) -> Result<RayHit> {
-        raytrace(self, ray)
-    }
-
-    fn collision_boxes(
-        &self,
-        _world: WorldHandle,
-        area: Aabb,
-        flags: u32,
-        out: &mut dyn FnMut(&Aabb),
-    ) -> Result<()> {
-        collision_boxes(self, area, flags, out)
-    }
-
-    fn box_check(&self, _world: WorldHandle, area: Aabb, flags: u32) -> Result<u32> {
-        box_check(self, area, flags)
-    }
-
-    fn collide_move(&self, _world: WorldHandle, query: &MoveQuery) -> Result<MoveResult> {
-        collide_move(self, query)
-    }
-
-    fn game_time(&self, _world: WorldHandle) -> Result<i64> {
-        Ok(self.level()?.game_time())
-    }
-
-    fn sky_darken(&self, _world: WorldHandle) -> Result<i32> {
-        Ok(self.level()?.spawner_env.env.sky_darken)
-    }
-
-    // The spawning, the generation settings and the dragon fight are kept beside the level,
-    // which a view while the world ticks does not reach.
-    fn spawn_limit(&self, _world: WorldHandle, _category: u32) -> Result<i32> {
-        Err(Error::wrong_owner())
-    }
-
-    fn ticks_per_spawn(&self, _world: WorldHandle, _category: u32) -> Result<i32> {
-        Err(Error::wrong_owner())
-    }
-
-    fn spawn_flags(&self, _world: WorldHandle) -> Result<u32> {
-        Err(Error::wrong_owner())
-    }
-
-    fn bonus_chest(&self, _world: WorldHandle) -> Result<bool> {
-        Err(Error::wrong_owner())
-    }
+    world_reads!();
 
     fn dragon_fight(&self, _world: WorldHandle) -> Result<DragonFightInfo> {
         world_extras::dragon_fight(ReadWorld::level(self)?)
@@ -1016,6 +968,23 @@ impl WorldsWrite for PluginWorld<'_> {
 }
 
 impl WorldsWrite for LevelView<'_> {
+    fn set_spawn_limit(&mut self, _world: WorldHandle, category: u32, limit: i32) -> Result<()> {
+        world_extras::set_spawn_limit(self, category, limit)
+    }
+
+    fn set_ticks_per_spawn(
+        &mut self,
+        _world: WorldHandle,
+        category: u32,
+        ticks: i32,
+    ) -> Result<()> {
+        world_extras::set_ticks_per_spawn(self, category, ticks)
+    }
+
+    fn set_spawn_flags(&mut self, _world: WorldHandle, flags: u32) -> Result<()> {
+        world_extras::set_spawn_flags(self, flags)
+    }
+
     fn respawn_position(
         &mut self,
         world: WorldHandle,
@@ -1066,6 +1035,9 @@ impl WorldsWrite for LevelView<'_> {
         match self.values() {
             Some(values) if matches!(prop, world_prop::RAINING | world_prop::THUNDERING) => {
                 super::world_props::set_weather_flag(&mut values.weather(), prop, value)
+            }
+            _ if prop == world_prop::MAX_TNT_PER_TICK => {
+                super::world_props::set_tnt_limit(self, value)
             }
             _ => Err(Error::wrong_owner()),
         }

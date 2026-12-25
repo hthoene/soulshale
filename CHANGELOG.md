@@ -201,6 +201,11 @@ version shows its section.
 - **`World.save()` works in every event.** In a chunk load event it failed with an error, on Paper it
   does not. The save starts as soon as the running tick is over, so it never writes half a chunk.
   Only `World.save(true)`, which waits for the disk, is still refused there.
+- **Plugins can read and change mob spawning in every event.** The spawn limits, the ticks per spawn,
+  the spawn flags, the bonus chest and the TNT limit of a world failed with an error there, for
+  example `Server.getTicksPerWaterSpawns()` while a block breaks. Changes now apply at once.
+- A lightning bolt below the world is removed with the cause `OUT_OF_WORLD`, as on Paper
+  (`EntityRemoveEvent`). Before, it flashed on there and its cause was `DESPAWN`.
 - Java plugins find an unloading chunk as on Paper: `EntitiesUnloadEvent.getEntities` has its
   entities, while the chunk and the world no longer list them. What a listener changes on them is
   saved. A chunk that a plugin asks for while others load has its entities at once.

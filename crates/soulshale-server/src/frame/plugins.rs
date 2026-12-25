@@ -433,10 +433,6 @@ impl PluginPorts for ServerWorld {
         &self.mobs
     }
 
-    fn mobs_mut(&mut self) -> &mut dyn MobPorts {
-        &mut self.mobs
-    }
-
     fn boss_bar_mut(
         &mut self,
         id: EntityId,
@@ -505,43 +501,7 @@ impl PluginPorts for ServerWorld {
 }
 
 impl MobPorts for WorldMobs {
-    fn spawn_limit(&self, category: usize) -> Option<i32> {
-        WorldMobs::spawn_limit(self, category)
-    }
-
-    fn set_spawn_limit(&mut self, category: usize, limit: Option<i32>) -> bool {
-        WorldMobs::set_spawn_limit(self, category, limit)
-    }
-
-    fn ticks_per_spawn(&self, category: usize) -> Option<u32> {
-        WorldMobs::ticks_per_spawn(self, category)
-    }
-
-    fn set_ticks_per_spawn(&mut self, category: usize, ticks: Option<u32>) -> bool {
-        WorldMobs::set_ticks_per_spawn(self, category, ticks)
-    }
-
-    fn spawn_flags(&self) -> u32 {
-        WorldMobs::spawn_flags(self)
-    }
-
-    fn set_spawn_flags(&mut self, flags: u32) {
-        WorldMobs::set_spawn_flags(self, flags);
-    }
-
-    fn bonus_chest(&self) -> bool {
-        self.plugin.bonus_chest
-    }
-
     fn boss_bar(&self, id: EntityId) -> Option<&BossBar> {
         WorldMobs::boss_bar(self, id)
-    }
-
-    fn max_tnt_per_tick(&self) -> Option<u32> {
-        WorldMobs::max_tnt_per_tick(self)
-    }
-
-    fn set_max_tnt_per_tick(&mut self, limit: Option<u32>) {
-        WorldMobs::set_max_tnt_per_tick(self, limit);
     }
 }
