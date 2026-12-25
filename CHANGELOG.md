@@ -101,6 +101,12 @@ version shows its section.
   function they schedule with `/schedule` and to a command line they change. They also apply to what goes on later: a task or
   thread another plugin starts in a command a WebAssembly plugin ran, a command sent as a player's
   packet, and the commands in command blocks, signs and `/test` functions a WebAssembly plugin set.
+- **The limits of WebAssembly plugins also hold for items, structures and advancements.** The commands
+  in an item, a structure or a sign text from a WebAssembly plugin, and the reward function of an
+  advancement it adds or grants, keep the limits of that plugin, whoever uses them later. The same
+  goes for structure, jigsaw and test blocks it sets off. Feeding packets into a connection before
+  the player is in the game now needs the right `network.login` too. Items, structures and commands
+  of operators work as before.
 - **`/test run` finds the tests of data packs.** Before, it answered "No matches for selector" for
   every test.
 - **`commands.blocked` now also stops plugins.** With `soulshale restart`, `soulshale backup` or

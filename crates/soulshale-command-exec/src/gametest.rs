@@ -475,6 +475,8 @@ struct Info {
     tracked: bool,
     /// In the current batch's tracker.
     in_batch: bool,
+    /// A sandboxed plugin runs the test.
+    sandboxed: bool,
 }
 
 impl Info {
@@ -497,6 +499,7 @@ impl Info {
             report: 0,
             tracked: false,
             in_batch: false,
+            sandboxed: false,
         }
     }
 
@@ -906,14 +909,23 @@ fn template_of(
     level.structure_template(&registry.get(test)?.structure)
 }
 
-/// `TestInstanceBlockEntity.placeStructure()`: whether the test had a structure.
-fn place_test_structure(registry: &Registry, level: &mut Level, pos: BlockPos) -> bool {
+/// `TestInstanceBlockEntity.placeStructure()`: whether the test had a structure. `sandboxed`:
+/// a sandboxed plugin runs the test, its command blocks have that plugin's limits.
+fn place_test_structure(
+    registry: &Registry,
+    level: &mut Level,
+    pos: BlockPos,
+    sandboxed: bool,
+) -> bool {
     let Some(test) = test_instance::get(level, pos).and_then(|t| t.data.test.clone()) else {
         return false;
     };
-    let Some(template) = template_of(registry, level, &test) else {
+    let Some(mut template) = template_of(registry, level, &test) else {
         return false;
     };
+    if sandboxed {
+        template = soulshale_game::command_marks::marked_template(&template);
+    }
     let shape = shape_of(registry, level, pos);
     test_instance::place_structure(level, pos, shape, &template);
     true
@@ -923,17 +935,25 @@ fn coords(pos: BlockPos) -> Vec<Arg> {
     vec![Arg::Int(pos.x), Arg::Int(pos.y), Arg::Int(pos.z)]
 }
 
-/// `TestInstanceBlockEntity.resetTest`.
+/// `TestInstanceBlockEntity.resetTest`; `sandboxed` as in [`place_test_structure`].
 fn reset_test(
     registry: &Registry,
     level: &mut Level,
     pos: BlockPos,
+    sandboxed: bool,
     feedback: &mut dyn FnMut(Component),
 ) {
     let shape = shape_of(registry, level, pos);
     let template = test_instance::get(level, pos)
         .and_then(|t| t.data.test.clone())
-        .and_then(|test| template_of(registry, level, &test));
+        .and_then(|test| template_of(registry, level, &test))
+        .map(|template| {
+            if sandboxed {
+                soulshale_game::command_marks::marked_template(&template)
+            } else {
+                template
+            }
+        });
     test_instance::reset_test(level, pos, shape, template.as_ref(), feedback);
 }
 
@@ -985,7 +1005,7 @@ fn handle_action(env: &mut Env<'_>, a: Action) {
     if test_instance::get(env.level, a.pos).is_none() {
         return;
     }
-    let player = a.player;
+    let (player, sandboxed) = (a.player, a.sandboxed);
     let mut feedback = |m: Component| tell_player(global, player, m);
     if a.action == action::QUERY || a.action == action::INIT {
         let registry = with_tests(env, |tests, step| tests.registry(step.env.global));
@@ -1015,21 +1035,26 @@ fn handle_action(env: &mut Env<'_>, a: Action) {
     test_instance::set(env.level, a.pos, a.data);
     let registry = with_tests(env, |tests, step| tests.registry(step.env.global));
     match a.action {
-        action::RESET => reset_test(&registry, env.level, a.pos, &mut feedback),
+        action::RESET => reset_test(&registry, env.level, a.pos, sandboxed, &mut feedback),
         action::SAVE => {
             save_test(&registry, env.level, a.pos, &mut feedback);
         }
         action::EXPORT => {
             export_test(&registry, env.level, a.pos, &mut feedback);
         }
-        action::RUN => run_test_block(env, a.pos, &mut feedback),
+        action::RUN => run_test_block(env, a.pos, sandboxed, &mut feedback),
         _ => {}
     }
     env.level.send_block_entity_updated(a.pos);
 }
 
 /// `TestInstanceBlockEntity.runTest`.
-fn run_test_block(env: &mut Env<'_>, pos: BlockPos, feedback: &mut dyn FnMut(Component)) {
+fn run_test_block(
+    env: &mut Env<'_>,
+    pos: BlockPos,
+    sandboxed: bool,
+    feedback: &mut dyn FnMut(Component),
+) {
     with_tests(env, |tests, step| {
         let registry = tests.registry(step.env.global);
         let level = &mut *step.env.level;
@@ -1050,7 +1075,7 @@ fn run_test_block(env: &mut Env<'_>, pos: BlockPos, feedback: &mut dyn FnMut(Com
             );
             return;
         };
-        if !place_test_structure(&registry, level, pos) {
+        if !place_test_structure(&registry, level, pos, sandboxed) {
             feedback(
                 Component::translatable_args(
                     "test_instance_block.error.no_test_structure",
@@ -1070,7 +1095,8 @@ fn run_test_block(env: &mut Env<'_>, pos: BlockPos, feedback: &mut dyn FnMut(Com
         let world = step.env.world;
         let mut info = Info::new(Arc::clone(&test), world, rotation, Retry::NONE);
         info.pos = Some(pos);
-        let source = server_source(step.env.global, env.frame);
+        let mut source = server_source(step.env.global, env.frame);
+        source.sandboxed = sandboxed;
         let runner = Runner::from_infos(
             vec![info],
             MAX_TESTS_PER_BATCH,

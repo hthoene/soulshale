@@ -231,6 +231,15 @@ that do not belong to somebody else: the server's (`minecraft.…`, `bukkit.…`
 those of another loaded plugin and wildcards answer `DENIED`. It has at most 4096 nodes with a
 default, 4096 granted nodes at once and 1024 commands at once.
 
+What such a plugin leaves behind keeps its limits: a command block, an item, a structure, a sign or
+an advancement it made runs its commands later with the limits of the plugin (no settings under
+`[plugins]`, no commands that manage plugins, no scheduled tasks with a command), whoever uses it.
+The same holds for your plugin while it runs a command for such a plugin, and for the tasks it
+starts there. The server cannot tell what your own threads work on: once your plugin ran a command
+for such a plugin, commands from its own threads have these limits until it is loaded again. The
+Open Bukkit Layer is one plugin here, so this covers the threads of all Java plugins together. A
+scheduler task that starts outside such a command has no limits.
+
 The command storage (what `/data ... storage` reads and writes) is open to plugins too:
 `raw::commands::storage(id)` returns the compound of an id as NBT, `set_storage(id, nbt)`
 replaces it (an empty compound removes it) and `storage_keys()` lists the ids. The server

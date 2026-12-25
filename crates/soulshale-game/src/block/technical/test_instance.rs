@@ -610,11 +610,13 @@ pub fn handle(level: &mut Level, packet: TestInstanceBlockAction, editor: &Edito
     if !editor.allowed || get(level, pos).is_none() {
         return;
     }
+    let sandboxed = editor.sandboxed_packet(&packet);
     level.test_instance_actions.push(Action {
         player: editor.uuid,
         pos,
         action: packet.action,
         data: Data::from_packet(packet.data),
+        sandboxed,
     });
 }
 
