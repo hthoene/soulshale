@@ -189,20 +189,25 @@ fn a_structure_event_reaches_the_plugin_that_waits_for_the_loading_world() {
         let (end, ended) = mpsc::channel();
         let decision = std::thread::scope(|scope| {
             let world = &world;
+            // Dropped here when an assertion below fails, so the owner ends too.
+            let end = end;
+            let over = move || ended.try_recv() != Err(mpsc::TryRecvError::Empty);
             let owner = scope.spawn(move || {
                 let owned = world.own();
                 loads.send(()).expect("the call waits for it");
                 let decision = owner_wait(Wait::ChunkLoad, || done.try_recv().ok());
                 if decision == Made::GiveUp {
                     // The load tries the step again as long as the call goes on.
-                    owner_wait(Wait::ChunkLoad, || ended.try_recv().ok());
+                    owner_wait(Wait::ChunkLoad, || over().then_some(()));
                     return decision;
                 }
                 drop(owned);
-                while !world.pending() {
+                // More than once: a call that still ends the event it ran gets no world yet. A
+                // server's owner is woken for it (`Slot::wake_with`).
+                while !over() {
+                    world.serve(&mut 0, true);
                     std::thread::yield_now();
                 }
-                world.serve(&mut 0, true);
                 decision
             });
             loading.recv().expect("the world loads");
