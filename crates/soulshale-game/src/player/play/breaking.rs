@@ -433,7 +433,13 @@ impl crate::hooks::LentPlay for PlayLoan<'_, '_> {
             });
         }
         let survival = ctx.survival.as_deref_mut()?;
-        Some(crate::effect::add_lent(&level.entities, id, survival, new))
+        Some(crate::effect::add_lent(
+            Some(level),
+            &level.entities,
+            id,
+            survival,
+            new,
+        ))
     }
 
     fn with_survival(

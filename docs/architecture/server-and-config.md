@@ -60,6 +60,9 @@ The `player-data` slot opens one store per server. Its writes run on the storage
 in the order the server made them; reads run where Vanilla reads (a join on the server thread).
 A join whose read fails is refused with a message, and nothing is written for that player
 until a join reads it: a player never plays without its saved data and then saves over it.
+Changes of a player whose record cannot be read wait in their order (`player_data/waiting.rs`) and
+are merged into it together once it can; joins are refused until then. At the end of a stop a
+waiting live state replaces the unreadable record, which is kept aside.
 Damaged data of which the store kept a copy starts the player anew, like Vanilla. At shutdown
 the plugins are disabled, the players saved, the writes flushed, and only then the store is
 closed.

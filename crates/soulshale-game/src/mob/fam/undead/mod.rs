@@ -259,8 +259,16 @@ pub fn convert_to(
     };
     let uuid = crate::seeds::new_uuid(&t.level.seeds);
     // Paper makes the new mob before the event and adds it after: it is not added yet.
-    let id = crate::mob::spawn(t.ents, t.level.network_ids(), uuid, pos, rot, new);
-    if !t.ents.transforming_into(t.id, id, reason) {
+    let id = crate::mob::spawn(
+        Some(t.level),
+        t.ents,
+        t.level.network_ids(),
+        uuid,
+        pos,
+        rot,
+        new,
+    );
+    if !t.ents.transforming_into(t.level, t.id, id, reason) {
         t.ents.despawn_unspawned(id);
         return None;
     }
@@ -301,7 +309,15 @@ pub fn spawn_extras(
         let mob = e.mob;
         let uuid = crate::seeds::new_uuid(&level.seeds);
         let rot = rotation(mob.y_body_rot);
-        let other = crate::mob::spawn(ents, level.network_ids(), uuid, pos + e.offset, rot, mob);
+        let other = crate::mob::spawn(
+            level,
+            ents,
+            level.network_ids(),
+            uuid,
+            pos + e.offset,
+            rot,
+            mob,
+        );
         spawned.push(other);
         match e.relation {
             Relation::RidesIt => ents.add_passenger(other, id, false),
@@ -725,6 +741,7 @@ pub fn living_cause(h: &Hurt<'_, '_>, source: &DamageSource) -> Option<EntityId>
 /// Adds an effect to a living target (mob or player) from `source`.
 pub fn add_effect(
     data: Option<&soulshale_gamedata::GameData>,
+    level: Option<&crate::state::Level>,
     ents: &mut crate::state::Entities,
     target: EntityId,
     effect: soulshale_item::effect::EffectInstance,
@@ -732,6 +749,7 @@ pub fn add_effect(
 ) {
     crate::effect::living::add_detached_by(
         data,
+        level,
         ents,
         target,
         effect,

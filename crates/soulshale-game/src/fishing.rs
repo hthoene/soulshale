@@ -142,7 +142,15 @@ pub fn use_rod(
         )
     });
     let lure_speed = (lure * 20.0) as i32;
-    cast(env.seeds, ents, network_ids, player, luck, lure_speed);
+    cast(
+        env.seeds,
+        Some(level),
+        ents,
+        network_ids,
+        player,
+        luck,
+        lure_speed,
+    );
     if let Some(p) = ents.player_mut(player) {
         p.stats.award(
             crate::stats::Stat::of(crate::stats::StatType::Used, stack.item),
@@ -155,6 +163,7 @@ pub fn use_rod(
 /// `new FishingHook(player, level, luck, lureSpeed)` and `addFreshEntity`.
 fn cast(
     seeds: &crate::seeds::Seeds,
+    level: Option<&crate::state::Level>,
     ents: &mut Entities,
     network_ids: &NetworkIds,
     player: EntityId,
@@ -208,7 +217,7 @@ fn cast(
         synced_state: LegacyRandom::new(0).state(),
         ..Bobber::default()
     }));
-    let id = missile::spawn(ents, network_ids, hook_uuid, start, m, r, d);
+    let id = missile::spawn(level, ents, network_ids, hook_uuid, start, m, r, d);
     if let Some(p) = ents.player_mut(player) {
         p.survival.fishing = Some(id);
     }

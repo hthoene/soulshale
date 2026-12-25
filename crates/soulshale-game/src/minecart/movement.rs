@@ -1123,12 +1123,12 @@ fn push_and_pickup_entities(c: &mut Cart<'_, '_>) {
                 && c.ents.vehicle_of(o).is_none();
             // Bukkit's `VehicleEntityCollisionEvent` before either.
             if pick_up {
-                if super::hooks::may_pick_up(Some(c.level), c.ents, id, o) {
+                if super::hooks::may_pick_up(c.level, c.ents, id, o) {
                     crate::riding::start_riding(c.ents, c.env, o, id, false);
                 }
-            } else if super::hooks::may_push(Some(c.level), c.ents, id, o) {
+            } else if super::hooks::may_push(c.level, c.ents, id, o) {
                 if c.ents.minecart(o).is_some() {
-                    push_by(c.ents, o, id);
+                    push_by(c.level, c.ents, o, id);
                 } else {
                     entity_push(&c.level.chunks, c.ents, o, id);
                 }
@@ -1139,9 +1139,9 @@ fn push_and_pickup_entities(c: &mut Cart<'_, '_>) {
             let rides = c.ents.vehicle_of(o) == Some(id);
             if !rides
                 && c.ents.minecart(o).is_some()
-                && super::hooks::may_push(Some(c.level), c.ents, id, o)
+                && super::hooks::may_push(c.level, c.ents, id, o)
             {
-                push_by(c.ents, o, id);
+                push_by(c.level, c.ents, o, id);
             }
         }
     }
@@ -1200,8 +1200,8 @@ pub(super) fn entity_push(
 
 /// `AbstractMinecart.push(entity)`: minecart `cart` is pushed by `other`; two minecarts share
 /// their speed, a furnace minecart pushes the other along.
-pub fn push_by(ents: &mut Entities, cart: EntityId, other: EntityId) {
-    if ents.vehicle_of(other) == Some(cart) || !super::hooks::may_push(None, ents, cart, other) {
+pub fn push_by(level: &Level, ents: &mut Entities, cart: EntityId, other: EntityId) {
+    if ents.vehicle_of(other) == Some(cart) || !super::hooks::may_push(level, ents, cart, other) {
         return;
     }
     let (Some(a), Some(b)) = (ents.store.get(cart), ents.store.get(other)) else {

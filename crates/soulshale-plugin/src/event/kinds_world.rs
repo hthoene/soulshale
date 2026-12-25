@@ -703,6 +703,32 @@ impl EventKind for WorldInit {
     type Event<'a> = WorldLoadEvent<'a>;
 }
 
+///  Since 1.80. An extra world a plugin asked for with `worlds.create` (or `worlds.open`
+///  where that is `create`) could not be loaded
+///  (`WorldFailedEvent`); it may be tried again.
+///  Not when the call itself failed: its caller has the reason
+///  (`HostRoot::last_error`). Runs on the global owner.
+#[derive(Debug)]
+pub enum WorldLoadFailed {}
+
+impl EventKind for WorldLoadFailed {
+    const KIND: u32 = abi::events::event::WORLD_LOAD_FAILED;
+    type Event<'a> = WorldFailedEvent<'a>;
+}
+
+///  Since 1.80. An extra world a plugin asked to unload with `worlds.unload` stays loaded
+///  (`WorldFailedEvent`): something uses it, a
+///  handler of `WORLD_UNLOAD` cancelled it, or it could not be saved. Not when the call
+///  itself failed, and not for `worlds.unload_now`: their caller has the reason. Runs on
+///  the global owner.
+#[derive(Debug)]
+pub enum WorldUnloadFailed {}
+
+impl EventKind for WorldUnloadFailed {
+    const KIND: u32 = abi::events::event::WORLD_UNLOAD_FAILED;
+    type Event<'a> = WorldFailedEvent<'a>;
+}
+
 ///  Since 1.7. A raid is about to start (`RaidEvent`); cancellable.
 #[derive(Debug)]
 pub enum RaidTrigger {}

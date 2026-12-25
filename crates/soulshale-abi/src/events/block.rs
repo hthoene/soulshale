@@ -96,15 +96,18 @@ decl! {
             pub pos: BlockPos,
             /// The broken state.
             pub state: BlockState,
-            /// The drops.
+            /// What drops, as the handlers before left it: without those one of them took out
+            /// of `add`, removed or left out of the list it set. At the start one per entry of
+            /// `entities`.
             pub drops: Items<ItemStack>,
-            /// Replaces the drops.
+            /// Replaces the drops: the item entities left in `add` get the stacks in order,
+            /// those without one leave `add`.
             pub drops_out: *const ItemsOut,
             /// The experience; changeable.
             pub experience: i32,
             /// Since 1.34. The block entity before a player removed it, as SNBT, or empty.
             pub block_entity: Str,
-            /// Since 1.48. The item entity of each entry of `drops`, made but not yet in the
+            /// Since 1.48. The item entity of each entry `drops` had at the start, made but not yet in the
             /// world: a handler reads and changes them (their stacks too) with the entity
             /// functions, and one it removes does not drop. Entity queries leave them out. What
             /// is left joins the world after the event.
@@ -214,6 +217,7 @@ decl! {
             /// Whether the front side changes (else the back).
             pub front: Bool,
             /// The four lines as plain text.
+            /// Later handlers read what earlier ones set.
             pub lines: Items<Str>,
             /// Replaces the lines: a JSON array of four texts (strings or components).
             pub lines_out: *const TextOut,
@@ -460,6 +464,7 @@ decl! {
             /// The entity.
             pub entity: Uuid,
             /// What shearing drops.
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces the drops.
             pub drops_out: *const ItemsOut,
@@ -479,6 +484,7 @@ decl! {
             /// The loot table, e.g. `minecraft:chests/simple_dungeon`.
             pub loot_table: Str,
             /// The loot.
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces the loot.
             pub drops_out: *const ItemsOut,
@@ -586,6 +592,7 @@ decl! {
             /// The block that broke it.
             pub source: BlockPos,
             /// The drops.
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces the drops.
             pub drops_out: *const ItemsOut,
@@ -635,6 +642,7 @@ decl! {
             /// The hand, one of [`hand`].
             pub hand: u32,
             /// The drops.
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces the drops.
             pub drops_out: *const ItemsOut,

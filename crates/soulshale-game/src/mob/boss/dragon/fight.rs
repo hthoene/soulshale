@@ -539,7 +539,7 @@ impl DragonFight {
             f64::from(self.origin.z),
         );
         let ids = std::sync::Arc::clone(level.network_ids_arc());
-        let id = crate::mob::spawn(
+        let id = crate::mob::make(
             &mut level.entities,
             &ids,
             uuid,
@@ -552,6 +552,7 @@ impl DragonFight {
             },
             mob,
         );
+        level.added(id);
         if !level.spawned(id, crate::hooks::codes::spawn_reason::EVENT, 0) {
             return None;
         }
@@ -995,13 +996,14 @@ pub fn use_end_crystal(
         Vec3::new(x + 0.5, y, z + 0.5),
     );
     new.rot = Rotation::default();
-    let id = level.entities.spawn_special(
+    let id = level.entities.make_special(
         new,
         SpecialData::EndCrystal(Box::new(super::Crystal {
             show_bottom: false,
             ..super::Crystal::default()
         })),
     );
+    level.added(id);
     // Bukkit's `EntityPlaceEvent`: cancelled, nothing is placed and the item stays.
     if !level.place_event(crate::gameplay_actions::action::ENTITY_PLACE, id, placing)
         || !level.spawned(id, crate::hooks::codes::spawn_reason::DEFAULT, 0)

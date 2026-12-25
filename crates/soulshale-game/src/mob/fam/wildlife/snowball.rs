@@ -555,6 +555,7 @@ fn egg_or_bottle_hit(
         let (hatching, count, hatched) = egg_throw_event(t, owner, hatching, count);
         // Paper's `ThrownEggHatchEvent`: the hatching and the number may change.
         let (hatching, count) = match crate::gameplay_actions::fire(
+            t.level,
             t.ents,
             crate::gameplay_actions::action::EGG_HATCH,
             t.id,
@@ -592,7 +593,7 @@ fn egg_or_bottle_hit(
         let block = soulshale_base::BlockPos::containing(at.x, at.y, at.z);
         let amount = 3 + random.next_int_bounded(5) + random.next_int_bounded(5);
         // Bukkit's `ExpBottleEvent`: the experience and the effect may change.
-        let (amount, show) = match crate::gameplay_actions::fire_split(
+        let (amount, show) = match crate::gameplay_actions::fire(
             t.level,
             t.ents,
             crate::gameplay_actions::action::EXP_BOTTLE,
@@ -722,6 +723,7 @@ fn spawn_chick(t: &mut MissileTick<'_, '_>, at: Vec3, y_rot: f32, variant: i32) 
     };
     let network_ids = std::sync::Arc::clone(t.level.network_ids_arc());
     crate::mob::spawn(
+        Some(t.level),
         t.ents,
         &network_ids,
         crate::seeds::new_uuid(&t.level.seeds),
@@ -789,6 +791,7 @@ fn spawn_hatched(t: &mut MissileTick<'_, '_>, kind: Kind, at: Vec3, y_rot: f32) 
     let mob = crate::state::MobData::new(kind, crate::seeds::new_entity_seed(&t.level.seeds));
     let network_ids = std::sync::Arc::clone(t.level.network_ids_arc());
     crate::mob::spawn(
+        Some(t.level),
         t.ents,
         &network_ids,
         crate::seeds::new_uuid(&t.level.seeds),

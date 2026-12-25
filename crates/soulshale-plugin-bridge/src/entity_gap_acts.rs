@@ -258,6 +258,7 @@ fn release_shoulder(
         w.0.level_mut()
             .with_spawn_world(|ents, level, network_ids| {
                 let new = soulshale_game::mob::spawn(
+                    level,
                     ents,
                     network_ids,
                     loaded.uuid,

@@ -1,4 +1,4 @@
-abi 1.78
+abi 1.80
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -248,6 +248,8 @@ const event::CHUNKS_SAVED: u32 = 1813
 const event::STRUCTURE_GENERATE: u32 = 1814
 const event::STRUCTURES_LOCATE: u32 = 1815
 const event::WORLD_INIT: u32 = 1818
+const event::WORLD_LOAD_FAILED: u32 = 1819
+const event::WORLD_UNLOAD_FAILED: u32 = 1820
 const event::RAID_TRIGGER: u32 = 2049
 const event::RAID_SPAWN_WAVE: u32 = 2050
 const event::RAID_FINISH: u32 = 2051
@@ -527,6 +529,7 @@ const gameplay_action::SLIME_CHANGE_DIRECTION: u32 = 55
 const gameplay_action::PLAYER_NATURAL_SPAWN: u32 = 56
 const gameplay_action::ENTITY_INTERACT: u32 = 57
 const gameplay_action::ARROW_BODY_COUNT: u32 = 58
+const gameplay_action::PIERCING_ATTACK: u32 = 59
 const hanging_cause::DEFAULT: u32 = 0
 const hanging_cause::ENTITY: u32 = 1
 const hanging_cause::EXPLOSION: u32 = 2
@@ -792,13 +795,14 @@ struct InteractEvent size=120 align=8
   cursor: Vec3 @80
   has_cursor: Bool @104
   refused: u64 @112
-struct InteractEntityEvent size=88 align=8
+struct InteractEntityEvent size=96 align=8
   header: EventHeader @0
   player: Uuid @16
   entity: Uuid @32
   hand: u32 @48
   item: ItemStack @56
   point: Vec3 @64
+  will_attack: Bool @88
 struct PlayerItemEvent size=64 align=8
   header: EventHeader @0
   player: Uuid @16
@@ -1939,6 +1943,10 @@ struct WorldLoadEvent size=64 align=8
   dimension: Str @24
   folder: Str @40
   save: Bool @56
+struct WorldFailedEvent size=48 align=8
+  header: EventHeader @0
+  dimension: Str @16
+  reason: Str @32
 struct OverloadEvent size=56 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -2049,12 +2057,14 @@ struct ConnectionCloseEvent size=64 align=8
   player: Uuid @16
   name: Str @32
   address: Str @48
-struct SpawnLocationEvent size=96 align=8
+struct SpawnLocationEvent size=120 align=8
   header: EventHeader @0
   player: Uuid @16
   name: Str @32
   new_player: Bool @48
   location: Location @56
+  saved_dimension: Str @96
+  not_loaded: Bool @112
 struct ServerCommandEvent size=64 align=8
   header: EventHeader @0
   sender: u32 @12

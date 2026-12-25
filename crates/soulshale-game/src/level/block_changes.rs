@@ -455,7 +455,7 @@ impl Level {
         }
     }
 
-    /// `Block.updateOrDestroy(old, new, level, pos, flags, limit)`.
+    /// `Block.updateOrDestroy(old, new, level, pos, flags, limit)`; whether the block changed.
     pub fn update_or_destroy(
         &mut self,
         old: BlockState,
@@ -463,14 +463,13 @@ impl Level {
         pos: BlockPos,
         flags: u32,
         limit: i32,
-    ) {
+    ) -> bool {
         if new == old {
-            return;
-        }
-        if new.is_air() {
-            self.destroy_block_depth(pos, flags & update::SUPPRESS_DROPS == 0, None, limit);
+            false
+        } else if new.is_air() {
+            self.destroy_block_depth(pos, flags & update::SUPPRESS_DROPS == 0, None, limit)
         } else {
-            self.set_block_depth(pos, new, flags & !update::SUPPRESS_DROPS, limit);
+            self.set_block_depth(pos, new, flags & !update::SUPPRESS_DROPS, limit)
         }
     }
 

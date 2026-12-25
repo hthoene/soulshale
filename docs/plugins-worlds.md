@@ -14,6 +14,21 @@ creates or loads an extra world with its own folder; `unload` unloads it. `unloa
 world's changes first while the server ticks on, so the world is gone some ticks later: wait until
 `World::find` no longer knows it before you use its files or open it again.
 
+- When a world cannot be loaded or unloaded, the error of the call says why. `create` and `unload`
+  do their work after the call: if that fails, `event::WorldLoadFailed` and
+  `event::WorldUnloadFailed` (events 1.80) name the world's dimension key and the reason, for example
+  that a backup is running or that a plugin cancelled `event::WorldUnload`. The console shows it too.
+- With `storage.convert-world = true` a world in the other format is converted first. Loaded with
+  `create`, that happens in the background and `event::WorldLoad` comes when it is done. `open` waits
+  for it, and the server with it.
+- `World::delete("arena")` deletes a world that is not loaded, by the name it was created with. An
+  error says why it was refused; see [Extra worlds](worlds.md#extra-worlds).
+- `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use
+  `dimension`.
+- A world of `[extra-worlds]` in `soulshale.toml` has `world_flag::CONFIGURED` in `info`.
+- A handle belongs to one load of a world. Old handles are refused, also when another world got the
+  place of an unloaded one.
+
 On the world's owner, `ctx.world(world)` reaches its blocks, entities and chunks.
 
 ## Blocks
@@ -127,7 +142,7 @@ Other languages set `chunk_request_flag::HOLD` in `chunks.request` and end the h
 ### Chunks that are not saved
 
 Terrain that its generator makes again at any time, such as the empty plots of a plot world, needs no
-place on the disk. `WorldMut::set_chunk_persistent(x, z, false)` (since `soulshale.chunks` 1.9) leaves
+place on the disk. `WorldMut::set_chunk_persistent(x, z, false)` (since `soulshale.chunks` 1.11) leaves
 a loaded chunk out of every save: autosave, `/save-all`, its unload, the world's unload and the
 server's stop.
 
@@ -143,11 +158,18 @@ load.on::<event::ChunkLoad>().handle(|plugin, ctx, e| {
 ctx.world(world).set_chunk_persistent(x, z, true)?;
 ```
 
-- **Everything in the chunk is lost when it unloads:** blocks, full containers, items on the ground,
-  pets and other mobs that walked in, and what other plugins changed. The chunk is generated again when
-  it loads, with new loot in its chests, so players can take that loot again.
+- **Everything in the chunk is lost when it unloads or the server stops:** blocks, containers with
+  everything in them, items on the ground, vehicles, pets and other mobs that walked in, and what other
+  plugins changed. **Items that players carry into the chunk and leave there are gone for good.** Keep
+  players from building and dropping things there, or save the chunk again before they do.
+- The chunk is generated again when it loads, with new loot in its chests and new mobs, so players can
+  take them again. Generators with neither fit best.
 - **The mark ends with the unload.** Set it again in each `ChunkLoad`. The last call wins, also between
   plugins.
+- **The mark stays when your plugin is disabled**, until the chunk unloads. Nobody protects the chunk
+  then, and what players build in it is lost. A call with `true` for the loaded chunks in `disable` saves
+  them, but `disable` also runs at every stop of the server: then these chunks take their space on the
+  disk.
 - **Only chunks that were never saved.** The call answers `false` and changes nothing when the store
   has the finished chunk or entities of it, or may get them from a save under way. Otherwise a player
   could empty a saved chest, and it would be full again after the next load. A chunk that was
@@ -158,7 +180,8 @@ ctx.world(world).set_chunk_persistent(x, z, true)?;
 - **In a few `ChunkLoad` events the call fails with `ErrorCode::WrongOwner`:** when the game loads the
   chunk in the middle of an action, it lends the world for reading only. Mark the chunk in a task
   then.
-- `ChunksSaved` does not name such chunks, and a map or an index finds no record of them.
+- `ChunksSaved` does not name such chunks, `chunks_on_disk` answers `false` for them while they are
+  loaded, and a map or an index finds no record of them.
 
 ### Large edits
 
@@ -300,6 +323,49 @@ before the write, which then needs `load()` too. [`hold_chunk`](#keeping-a-chunk
 
 WebAssembly plugins have no threads of their own, so the queued calls are of no use to them.
 
+### Updates for blocks that are already there
+
+`write_chunk` without `updates()` leaves a fence unconnected and water still. `update_blocks`
+(`soulshale.chunks` 1.9) runs the game's updates for such blocks afterwards, when all their
+neighbours are in place:
+
+```rust
+use soulshale_plugin::chunk::{BlockUpdates, ChunkSection, SectionMask};
+
+// In a task on the world, after everything is written. Marks the blocks of one section.
+let mut mask = SectionMask::new(y >> 4);
+mask.insert(ChunkSection::index(x, y, z)); // SectionMask::full(y >> 4) marks them all
+let changed = ctx.world(world).update_blocks(x >> 4, z >> 4, &[mask], BlockUpdates::Both)?;
+```
+
+| `BlockUpdates` | What it runs for each marked block | What follows, for example |
+|---|---|---|
+| `Shapes` | It takes its shape from its six neighbours | Fences, walls, stairs and chests connect, water and sand start to move, a torch without support drops |
+| `Neighbors` | A neighbour update for it and for its six neighbours, comparators included | Redstone, lamps and pistons react, a rail without support drops |
+| `Both` | `Shapes` for all blocks of the call, then `Neighbors` | |
+
+- **Several chunks:** call it with `Shapes` for all of them first, then with `Neighbors` for all.
+- **Order:** the sections as given, the blocks of each by y, z and x. Every block is read when its
+  turn comes, so what an earlier update or an event handler changed counts.
+- **The answer** is how many marked blocks changed their own shape or broke when their turn came. A
+  marked block that an earlier one already changed through its updates is not counted: a full section
+  of unconnected fences answers 16, not 4,096, although all of them connect. What `Neighbors` changed
+  is not counted either. So 0 means that `Shapes` had nothing to do, but the number is not the size
+  of the change.
+- **It is not a placement:** rails do not reconnect. A marked observer pulses with `Shapes`, whether
+  the block it watches changed or not.
+- **Neighbour chunks:** a marked block at the side of its chunk needs the chunk beside it, else the
+  call answers `NotLoaded` and nothing runs. Updates can run on further and then load chunks, which
+  holds up the world: [hold](#keeping-a-chunk-loaded) the 3×3 chunks around.
+- **Limit:** 65,536 marked blocks per call (16 whole sections). What they set off comes on top, so
+  look at `tick_time_left` between the calls ([Large edits](#large-edits)).
+- **Protection:** a fence that connects fires only `BLOCK_PHYSICS`, after the change and without a
+  player. Ask `may_area` before the call, for the marked blocks and one block around them.
+- **Undo:** the updates fire their usual events, but no event lists all changes. An undo that
+  restores only the marked blocks does not cover what they set off.
+
+It may be called where `write_chunk` may be.
+
 ### Reading chunks on other threads
 
 Work that reads many chunks (rendering, indexing, exports) belongs on the plugin's own threads,
@@ -357,6 +423,45 @@ world lie in its folder (`World::info`), which tells which regions exist.
 `event::ChunksSaved` reports, once per tick and world, the chunks that were handed to storage
 with changed blocks (autosave, `/save-all`, unloading): what a map or an index needs to bring
 up to date. Without a handler the world does not track them.
+
+### Knowing that chunks are on disk
+
+`event::ChunksSaved` comes when the server hands chunks to its storage. If the server is killed
+in the seconds after it, they can still be as before. A plugin that keeps data of its own to
+repair chunks after a crash (a building it moves from one place to another) asks before it deletes
+that data (`soulshale.chunks` 1.10):
+
+```rust
+// In a task on the world, every few seconds while the plugin still has the data:
+if ctx.world(world).chunks_on_disk(&chunks)?.iter().all(|on_disk| *on_disk) {
+    // A server killed from now on starts with the moved building.
+}
+```
+
+- `true` means that everything that changed in the chunk up to the call is in the world's files:
+  blocks, block entities and entities, also when only entities changed and when the chunk is not
+  loaded. A chunk nobody changed has nothing to save and is `true` as well.
+- `false` means that something still waits, also because the disk is full or refuses the write. A
+  loaded chunk that is [left out of the saves](#chunks-that-are-not-saved) is always `false`.
+- Each call answers for the chunk as it is then. When something changes later, the next call says
+  `false` until that is saved too. While players build or hoppers run in a chunk, it can say
+  `false` most of the time: keep others out of the place until the answer is there.
+- The call saves nothing and never waits. Changes are written with the next commit
+  (`storage.commit-interval`, 30 seconds). After `/save-off` they wait for a `/save-all`.
+- Ask in a task. Inside an event the answer can be `false` for every chunk, because the event's step
+  is not finished.
+- Up to 1024 chunks per call. One call for many chunks is much cheaper than many calls. A server
+  that no plugin asks does nothing for it.
+
+What it does not cover:
+
+- **Power loss:** the files survive a crash or a kill of the server. A power loss or a crash of the
+  operating system they survive only with `sync-chunk-writes`.
+- **What the game changes on its own without items:** an entity is in the right chunk with its items,
+  riders, plugin data and everything a plugin set. Where it stands in the chunk, its motion, health,
+  age and timers can be a moment older.
+- **Players** and a vehicle with exactly one player aboard are saved with the player's data:
+  `OfflinePlayer::data_on_disk`.
 
 ## Entities
 

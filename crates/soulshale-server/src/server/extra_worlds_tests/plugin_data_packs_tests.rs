@@ -6,6 +6,7 @@
 //! `<workspace>/target/vanilla-cache`); `$SOULSHALE_SERVER_JAR` is used instead of a download.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use soulshale_plugin::abi::worlds::{FeatureSpec, feature_flag};
 use soulshale_plugin::prelude::*;
@@ -20,11 +21,32 @@ const TAG: &str = "trial:some";
 /// The block and the biome tag as `ResourcesReloaded` found them, each time.
 static SEEN: Mutex<Vec<[Vec<String>; 2]>> = Mutex::new(Vec::new());
 
+/// Which tick events' handlers read a block: 1 the start's, 2 the end's.
+static READ: AtomicU32 = AtomicU32::new(0);
+
+/// Reads a block of the overworld in an event of no world.
+fn read_spawn(ctx: &Ctx<'_>) -> Result<()> {
+    let spawn = BlockPos { x: 0, y: 64, z: 0 };
+    ctx.world(World::find("overworld")?.0).block(spawn)?;
+    Ok(())
+}
+
 struct Reader;
 
 impl Plugin for Reader {
     fn load(load: &mut Load<Self>) -> Result<Self> {
-        load.on::<event::ResourcesReloaded>().handle(|_, _, _| {
+        load.on::<event::TickStart>().handle(|_, ctx, _| {
+            read_spawn(ctx)?;
+            READ.fetch_or(1, Relaxed);
+            Ok(())
+        })?;
+        load.on::<event::TickEnd>().handle(|_, ctx, _| {
+            read_spawn(ctx)?;
+            READ.fetch_or(2, Relaxed);
+            Ok(())
+        })?;
+        load.on::<event::ResourcesReloaded>().handle(|_, ctx, _| {
+            read_spawn(ctx)?;
             let tags = [tag_entries(BLOCKS, TAG)?, tag_entries(BIOMES, TAG)?];
             assert!(soulshale_plugin::registry_tags(BLOCKS)?.contains(&TAG.to_owned()));
             SEEN.lock().unwrap().push(tags);
@@ -142,6 +164,9 @@ fn plugins_use_the_data_packs_of_the_running_server() {
     }
     let dir = new_dir("plugin-data-packs");
     let mut server = start_with_packs(&dir);
+
+    server.step_once();
+    assert_eq!(READ.load(Relaxed), 3, "the tick events read a block");
 
     server.run_console_command("plan");
     assert!(*PLANNED.lock().unwrap(), "the trees are planned");

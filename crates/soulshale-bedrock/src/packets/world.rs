@@ -67,7 +67,11 @@ pub fn read_auth_input_extra(body: &[u8], v: &Version) -> Result<AuthInputExtra>
         }
     }
     if read_optional_flag(&mut r, v)? {
-        extra.vehicle_rotation = Some([r.f32()?, r.f32()?]);
+        let rotation = [r.f32()?, r.f32()?];
+        if !rotation.iter().all(|v| v.is_finite()) {
+            return Err(io::Error::Invalid("vehicle rotation"));
+        }
+        extra.vehicle_rotation = Some(rotation);
     }
     Ok(extra)
 }

@@ -265,17 +265,29 @@ impl ContainerView<'_> {
         true
     }
 
+    /// `Slot.remove(1)` of a result slot's `onTake`: each input that loses an item changes the
+    /// container on its own, so the result is prepared (and its event fires) once per input.
+    pub(super) fn use_up_input(
+        &mut self,
+        game_data: Option<&soulshale_gamedata::GameData>,
+        i: usize,
+    ) {
+        let mut s = self.station_local(i);
+        if !s.is_empty() {
+            s.shrink(1);
+            self.station_set_local(i, s);
+            self.workstation_changed(game_data);
+        }
+    }
+
     /// The loom result slot's `onTake`.
     pub(super) fn loom_take(&mut self, game_data: Option<&soulshale_gamedata::GameData>) {
         for i in 0..2 {
-            let mut s = self.station_local(i);
-            s.shrink(1);
-            self.station_set_local(i, s);
+            self.use_up_input(game_data, i);
         }
         if self.station_local(0).is_empty() || self.station_local(1).is_empty() {
             self.set_selected(-1);
         }
-        self.loom_changed(game_data);
         self.take_sound("ui.loom.take_result");
     }
 
@@ -292,7 +304,7 @@ impl ContainerView<'_> {
             0,
             self.menu.player,
         );
-        self.level.award_experience_by(at, xp, cause);
+        self.lend_level(|level| level.award_experience_by(at, xp, cause));
         self.level.level_event(None, 1042, pos, 0);
     }
 
@@ -402,11 +414,8 @@ impl ContainerView<'_> {
         taken: &mut ItemStack,
     ) {
         for i in 0..2 {
-            let mut s = self.station_local(i);
-            s.shrink(1);
-            self.station_set_local(i, s);
+            self.use_up_input(game_data, i);
         }
-        self.cartography_changed(game_data);
         crate::map::on_crafted(self.level, taken);
         self.take_sound("ui.cartography_table.take_result");
     }
@@ -638,7 +647,7 @@ impl ContainerView<'_> {
             _ => false,
         };
         if changed {
-            crate::block::container::set_changed(self.level, pos);
+            self.lend_level(|level| crate::block::container::set_changed(level, pos));
             self.level.block_entities.touch(pos.chunk());
         }
     }
@@ -659,7 +668,7 @@ impl ContainerView<'_> {
         };
         match id {
             100.. => {
-                crate::block::lectern::set_page(self.level, pos, id - 100);
+                self.lend_level(|level| crate::block::lectern::set_page(level, pos, id - 100));
                 true
             }
             1 | 2 => {
@@ -670,7 +679,7 @@ impl ContainerView<'_> {
                 let Some(new) = self.lectern_event(EventKind::LecternPage, pos, p, new) else {
                     return false;
                 };
-                crate::block::lectern::set_page(self.level, pos, new);
+                self.lend_level(|level| crate::block::lectern::set_page(level, pos, new));
                 true
             }
             3 => {
@@ -686,8 +695,11 @@ impl ContainerView<'_> {
                     return false;
                 }
                 // The book as the handlers left it, none when they took it or the lectern.
-                let mut book = crate::block::lectern::remove_book(self.level, pos);
-                crate::block::container::set_changed(self.level, pos);
+                let mut book = self.lend_level(|level| {
+                    let book = crate::block::lectern::remove_book(level, pos);
+                    crate::block::container::set_changed(level, pos);
+                    book
+                });
                 if !book.is_empty() && !self.inv.add(None, &mut book, false) {
                     drops.push(Drop {
                         stack: book,

@@ -15,6 +15,7 @@ use soulshale_data::entity::EntityTypeId;
 use soulshale_data::registry::qualify;
 use soulshale_game::effect::{EffectInstance, MobEffect};
 use soulshale_game::entities::PERSISTENT_DATA;
+use soulshale_game::level::Level;
 use soulshale_game::survival::RespawnConfig;
 use soulshale_nbt::Compound;
 use soulshale_plugin_host::Location;
@@ -366,11 +367,14 @@ pub(super) fn merge_entity_nbt(
     if entities.player(id).is_some() {
         return merge_player_data(entities, id, nbt);
     }
-    merge_nbt_into(entities, id, &seeds, w_data.as_deref(), nbt)
+    w.0.level_mut().with_lent_entities(|level, entities| {
+        merge_nbt_into(Some(level), entities, id, &seeds, w_data.as_deref(), nbt)
+    })
 }
 
-/// [`merge_entity_nbt`] of the entity `id`, not a player.
+/// [`merge_entity_nbt`] of the entity `id`, not a player; `entities` are lent out of `level`.
 pub(super) fn merge_nbt_into(
+    level: Option<&Level>,
     entities: &mut soulshale_game::entities::Entities,
     id: soulshale_world::entity::EntityId,
     seeds: &soulshale_game::seeds::Seeds,
@@ -391,7 +395,7 @@ pub(super) fn merge_nbt_into(
         .map_err(|_| status::INVALID_ARGUMENT)?;
     unsaved.restore(entities, id, &merged);
     if nbt.get("ConversionTime").is_some() {
-        soulshale_game::mob::cure_effects(data, entities, id);
+        soulshale_game::mob::cure_effects(data, level, entities, id);
     }
     // Keys Vanilla never reads (`Paper.…`, `Bukkit.…`) stay on the entity, each as it was given.
     for (key, value) in nbt.iter() {

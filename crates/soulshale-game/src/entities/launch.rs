@@ -54,10 +54,7 @@ impl Entities {
         };
         let mut data = self.take_spawn_data(id);
         self.unadded.push(id);
-        let world = crate::hooks::HookWorld {
-            level,
-            ..crate::hooks::HookWorld::entities(self)
-        };
+        let world = crate::hooks::HookWorld::split(level, self);
         hooks.event_spawn(world, &mut ev, &mut data);
         self.unadded.pop();
         self.finish_spawn_event(id, data, !ev.cancelled)
@@ -96,10 +93,13 @@ impl Entities {
     /// The second one, once the handlers of the spawn let `id` into the world: its launch.
     pub(crate) fn launched_event(
         &mut self,
+        level: Option<&crate::state::Level>,
         id: EntityId,
         shooter: EntityId,
     ) -> Option<crate::hooks::Event> {
-        self.added_fresh(id, crate::hooks::codes::spawn_reason::DEFAULT);
+        if self.added_fresh(id, crate::hooks::codes::spawn_reason::DEFAULT) {
+            self.pair_now(level, id);
+        }
         self.hooks_for(crate::hooks::EventKind::ProjectileLaunch)?;
         let shooter = self.store.get(shooter).map_or(0, |e| e.uuid());
         self.launch_notification(id, shooter)

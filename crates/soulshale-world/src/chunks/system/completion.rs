@@ -229,7 +229,7 @@ impl ChunkSystem {
             return;
         };
         holder.retrogen = chunk.biome_retrogen;
-        holder.saved.full_stored = chunk.status == ChunkStatus::Full;
+        holder.saved.full_stored = chunk.highest_generated() == ChunkStatus::Full;
         let relit = ProtoHolder::lights_again(&chunk);
         if relit {
             holder.light_again(&mut chunk);

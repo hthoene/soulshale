@@ -5,9 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use soulshale_base::{BlockPos, ChunkPos};
+use soulshale_chunk::ProtoChunk;
 use soulshale_chunk::slots::{
-    ChunkStore, CompletionTarget, DimensionId, MemoryStore, Priority, RecordKey, StoreOp,
-    StoreResult, Token,
+    ChunkCodec, ChunkStatus, ChunkStore, CompletionTarget, DimensionId, MemoryStore, Priority,
+    RecordKey, Retrogen, StoreOp, StoreResult, Token,
 };
 use soulshale_nbt::{Compound, Tag};
 use soulshale_storage::{AnvilCodec, Compression};
@@ -128,6 +129,7 @@ fn no_save_takes_a_chunk_that_is_not_to_be_saved() {
     // No later change queues it: it is unsaved nowhere and no round visits it.
     chunks.set_block(BlockPos::new(1, 3, 1), DIRT);
     chunks.mark_dirty(PLOT);
+    assert!(chunks.modify_chunk(PLOT, |_| ()).is_some());
     assert!(!chunks.changed.contains(&PLOT));
     // `save-all flush`, a world's unload and the stop, then a joint save point in both forms.
     chunks.save_all(true);
@@ -174,6 +176,37 @@ fn a_chunk_saved_again_has_everything_in_it() {
     // Refused, it is saved as before.
     chunks.set_block(BlockPos::new(1, 3, 1), DIRT);
     assert!(chunks.changed.contains(&PLOT));
+}
+
+/// A chunk of a version whose world ended at Y 0 is stored below full until the steps below it ran:
+/// it has what players left in it.
+#[test]
+fn a_finished_chunk_of_an_older_version_is_refused() {
+    let (mut chunks, store) = stored_world();
+    let info = blank_world(&std::env::temp_dir());
+    let mut old = ProtoChunk::empty(PLOT, &info);
+    old.status = ChunkStatus::Empty;
+    old.retrogen = Some(Arc::new(Retrogen {
+        target: ChunkStatus::Full,
+        missing_bedrock: [0; 16],
+    }));
+    let retrogen = Compound::new()
+        .with("target_status", "minecraft:full")
+        .with("has_below_zero_retrogen", true);
+    let mut extra = Vec::new();
+    let tags = Compound::new().with("retrogen", retrogen);
+    soulshale_nbt::write::write_stored_compound(&tags, &mut extra).expect("nbt");
+    old.extra = Some(extra.into());
+    let (meta, bytes) = AnvilCodec::new(&info, Compression::Deflate)
+        .encode(&old)
+        .expect("record");
+    let key = RecordKey::chunk(DimensionId::default(), PLOT);
+    let (target, _results) = CompletionTarget::channel();
+    let put = vec![StoreOp::Put { key, meta, bytes }];
+    store.submit(Token(0), put, Priority::Background, target);
+
+    let _plot = load(&mut chunks, PLOT);
+    assert_eq!(chunks.set_persistent(PLOT, false), Some(false));
 }
 
 /// The last call before its unload wins.

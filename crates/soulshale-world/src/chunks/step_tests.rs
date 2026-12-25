@@ -592,6 +592,25 @@ fn a_joint_save_point_leaves_its_encoding_to_the_pool() {
     );
 }
 
+/// A chunk changed in place (`/fillbiome`, plugin writes) is saved by the next save, and so are
+/// block changes made to it afterwards.
+#[test]
+fn a_chunk_changed_in_place_is_queued_for_saving() {
+    let (mut chunks, pool) = world();
+    let pos = ChunkPos::new(0, 0);
+    chunks.add_ticket(pos, 30);
+    settle(&mut chunks, &pool, 0..=0, 0..=0);
+    chunks.changed.clear();
+    let holder = chunks.holders.map_mut().get_mut(&pos).unwrap();
+    (holder.dirty, holder.entities_dirty, holder.poi_dirty) = (false, false, false);
+
+    assert!(chunks.modify_chunk(pos, |_| ()).is_some());
+    assert_eq!(chunks.changed, [pos]);
+    assert!(chunks.modify_chunk(pos, |_| ()).is_some());
+    chunks.set_block(BlockPos::new(1, 1, 1), 1);
+    assert_eq!(chunks.changed, [pos], "queued once");
+}
+
 /// Notes the changes of each light update and leaves the light as it is.
 struct Noted(Mutex<Vec<Vec<BlockPos>>>);
 

@@ -342,6 +342,10 @@ On a machine with fewer than two cores, background work and disk writers run bet
    changes are captured and written while the server ticks on, one world after the other, then a
    later global phase fires `WORLD_UNLOAD`, saves what changed since and detaches the world. A
    stop or a crash in between finds a loaded world with an ordinary save under way.
+6. An extra world whose files `storage.convert-world` may convert is settled on a preparation thread
+   (`server/world_convert.rs`) before the server thread builds it. That thread owns the folder's
+   lock meanwhile and needs nothing from the server thread, so a plugin's `worlds.open` may wait
+   for it. A conversion and the copying of a backup never run at the same time.
 
 ## Extension points
 

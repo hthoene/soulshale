@@ -37,7 +37,9 @@ decl! {
             PLAYER_INTERACT = 0x109,
             /// A player uses its item on an entity ([`InteractEntityEvent`](crate::events::InteractEntityEvent)); cancellable.
             PLAYER_INTERACT_ENTITY = 0x10A,
-            /// A player is about to attack an entity ([`InteractEntityEvent`](crate::events::InteractEntityEvent)); cancellable.
+            /// A player is about to attack an entity ([`InteractEntityEvent`](crate::events::InteractEntityEvent)),
+            /// since 1.79 also each target of a spear's jab or charge; cancellable: this target
+            /// is spared.
             PLAYER_ATTACK_ENTITY = 0x10B,
             /// A player drops an item ([`PlayerItemEvent`](crate::events::PlayerItemEvent)); cancellable: the item stays.
             PLAYER_DROP_ITEM = 0x10C,
@@ -845,6 +847,18 @@ decl! {
             /// flags, distances, border). A new world's spawn set here is replaced by the
             /// searched one. `WORLD_LOAD` follows once it is loaded.
             WORLD_INIT = 0x71A,
+            /// Since 1.80. An extra world a plugin asked for with `worlds.create` (or `worlds.open`
+            /// where that is `create`) could not be loaded
+            /// ([`WorldFailedEvent`](crate::events::WorldFailedEvent)); it may be tried again.
+            /// Not when the call itself failed: its caller has the reason
+            /// ([`HostRoot::last_error`](crate::HostRoot)). Runs on the global owner.
+            WORLD_LOAD_FAILED = 0x71B,
+            /// Since 1.80. An extra world a plugin asked to unload with `worlds.unload` stays loaded
+            /// ([`WorldFailedEvent`](crate::events::WorldFailedEvent)): something uses it, a
+            /// handler of `WORLD_UNLOAD` cancelled it, or it could not be saved. Not when the call
+            /// itself failed, and not for `worlds.unload_now`: their caller has the reason. Runs on
+            /// the global owner.
+            WORLD_UNLOAD_FAILED = 0x71C,
             /// Since 1.7. A raid is about to start ([`RaidEvent`](crate::events::RaidEvent)); cancellable.
             RAID_TRIGGER = 0x801,
             /// Since 1.7. A raid's wave spawned ([`RaidEvent`](crate::events::RaidEvent)).

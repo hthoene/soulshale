@@ -51,21 +51,23 @@ impl Explorer for Treasure {
     }
 }
 
+/// The Vanilla data pack.
+pub(crate) fn vanilla_packs() -> soulshale_datapack::LoadedPacks {
+    let cache = std::env::var_os("SOULSHALE_CACHE").map_or_else(
+        || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla-cache"),
+        std::path::PathBuf::from,
+    );
+    let jar = std::env::var_os("SOULSHALE_SERVER_JAR").map(std::path::PathBuf::from);
+    let pack = soulshale_datapack::vanilla::ensure_vanilla_pack(&cache, jar.as_deref())
+        .expect("Vanilla data pack (set SOULSHALE_SERVER_JAR for an offline copy)");
+    soulshale_datapack::load(&[pack.as_path()]).expect("load the pack")
+}
+
 /// An overworld's generator and the loot tables of the Vanilla pack.
 fn vanilla() -> &'static (SharedTerrain, Arc<LootTables>) {
     static VANILLA: OnceLock<(SharedTerrain, Arc<LootTables>)> = OnceLock::new();
     VANILLA.get_or_init(|| {
-        let cache = std::env::var_os("SOULSHALE_CACHE").map_or_else(
-            || {
-                std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../target/vanilla-cache")
-            },
-            std::path::PathBuf::from,
-        );
-        let jar = std::env::var_os("SOULSHALE_SERVER_JAR").map(std::path::PathBuf::from);
-        let pack = soulshale_datapack::vanilla::ensure_vanilla_pack(&cache, jar.as_deref())
-            .expect("Vanilla data pack (set SOULSHALE_SERVER_JAR for an offline copy)");
-        let packs = soulshale_datapack::load(&[pack.as_path()]).expect("load the pack");
+        let packs = vanilla_packs();
         let source = serde_json::json!({
             "type": "minecraft:multi_noise", "preset": "minecraft:overworld"
         });

@@ -255,7 +255,7 @@ pub(super) fn push_entities(t: &mut Tick<'_, '_>) {
     let aabb = t.aabb();
     let id = t.id;
     if t.mob_ref().kind == super::super::Kind::ArmorStand {
-        Game::push_minecarts(t.ents, id);
+        Game::push_minecarts(t.level, t.ents, id);
         return;
     }
     // `Bat.pushEntities` does nothing; the dragon (`noPhysics`) pushes nobody.
@@ -323,7 +323,7 @@ pub(super) fn push_entities(t: &mut Tick<'_, '_>) {
     let mut own: Option<Vec3> = None;
     for &other in ids.iter().take(limit) {
         // Paper's `EntityCollideWithEntityEvent`: cancelled, neither pushes.
-        if collide_hooked && !crate::gameplay_actions::collide(t.ents, id, other) {
+        if collide_hooked && !crate::gameplay_actions::collide(t.level, t.ents, id, other) {
             continue;
         }
         if golem {
@@ -469,7 +469,7 @@ fn push_vehicle(
     if t.ents.minecart(other).is_some() {
         write_own(t, own);
         // `AbstractMinecart.push(this)`.
-        Game::push_by(t.ents, other, id);
+        Game::push_by(t.level, t.ents, other, id);
     } else if t.ents.boat(other).is_some() {
         write_own(t, own);
         // `AbstractBoat.push(this)`: a mob whose bottom is not above the boat's pushes and is
@@ -480,7 +480,7 @@ fn push_vehicle(
             .get(other)
             .is_some_and(|b| aabb.min_y <= b.aabb().min_y);
         if below && super::super::root_vehicle(t.ents, other) != root {
-            Game::push_apart(t.ents, other, id);
+            Game::push_apart(t.level, t.ents, other, id);
         }
     } else {
         return false;
@@ -640,7 +640,7 @@ pub fn player_push_entities(
     });
     for other in ids {
         if ents.minecart(other).is_some() {
-            Game::push_by(ents, other, player);
+            Game::push_by(level, ents, other, player);
             continue;
         }
         // A sleeper's `LivingEntity.push(player)` does nothing.

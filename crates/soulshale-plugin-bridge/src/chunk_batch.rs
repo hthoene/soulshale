@@ -9,19 +9,22 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, Weak};
 
+use soulshale_abi::chunks::SectionMask;
 use soulshale_abi::{block_state, status};
-use soulshale_base::{BlockPos, ChunkPos};
+use soulshale_base::{BlockMask, BlockPos, ChunkPos};
 use soulshale_chunk::{Chunk, SectionBlocks};
 use soulshale_data::block::BlockState;
 use soulshale_game::level::{Level, update};
 use soulshale_nbt::Tag;
 use soulshale_plugin_host::WorldTask;
-use soulshale_plugin_host::api::chunks::{ChunkRead, ChunkWrite, SectionRead};
+use soulshale_plugin_host::api::chunks::{self as host_chunks, ChunkRead, ChunkWrite, SectionRead};
 
 use super::bounds::valid_chunk;
 use super::{PluginWorld, ReadWorld};
 use crate::{PluginFrame, PluginPorts};
 use soulshale_server_state::WorldId;
+
+mod updates;
 
 type Result<T> = std::result::Result<T, i32>;
 
@@ -190,6 +193,31 @@ pub(super) fn write_loaded(w: &mut impl super::LevelWrite, write: &ChunkWrite<'_
     }
     let biome_count = level.climate().map_or(0, |c| c.biomes.all().len());
     write_sections(level, write, biome_count)
+}
+
+/// `chunks.update_blocks` on the level `w` lends for writing.
+pub(super) fn update_blocks(
+    w: &mut impl super::LevelWrite,
+    chunk: (i32, i32),
+    sections: &[SectionMask],
+    flags: u32,
+) -> soulshale_plugin_host::api::Result<u64> {
+    update_marked(w.level_mut()?, chunk, sections, flags)
+}
+
+/// [`update_blocks`] on the level.
+fn update_marked(
+    level: &mut Level,
+    chunk: (i32, i32),
+    sections: &[SectionMask],
+    flags: u32,
+) -> soulshale_plugin_host::api::Result<u64> {
+    // SAFETY: the records come from the plugin's call, their pointers valid for it.
+    let marked: Vec<_> = unsafe { host_chunks::marked_blocks(sections, flags) }?
+        .into_iter()
+        .map(|(y, words)| (y, BlockMask::from_words(words)))
+        .collect();
+    Ok(updates::update_blocks(level, chunk, &marked, flags)?)
 }
 
 /// Fills a batch read from the loaded chunk at `pos`.

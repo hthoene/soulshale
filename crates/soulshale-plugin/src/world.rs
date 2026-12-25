@@ -72,7 +72,8 @@ impl World {
         self.text(|info| info.dimension)
     }
 
-    /// Its folder name (the default world's for its dimensions).
+    /// Its folder in the server folder (the default world's for its dimensions). It can be a path
+    /// (`world/dimensions/minecraft/arena`): for a name to show use [`World::dimension`].
     pub fn folder(&self) -> Result<String> {
         self.text(|info| info.folder)
     }
@@ -97,9 +98,18 @@ impl World {
     /// Unloads an extra world in the next global phase. With `save` its changes are written first
     /// while the server ticks on, and it unloads some ticks later
     /// ([`WorldUnload`](crate::event::WorldUnload)). It is gone once [`World::find`] no longer
-    /// knows it.
+    /// knows it; [`WorldUnloadFailed`](crate::event::WorldUnloadFailed) tells why it stays loaded.
     pub fn unload(&self, save: bool) -> Result<()> {
         raw::worlds::unload(self.0, save)
+    }
+
+    /// Deletes an extra world that is not loaded, for good, by the name it was created with, also
+    /// one that was not loaded since the start. After [`World::unload`] wait until [`World::find`]
+    /// no longer knows it. `NotFound` when there is no such world; `Denied`, with the reason,
+    /// while it is loaded or a backup runs, for the default world and for the worlds of
+    /// `[extra-worlds]`.
+    pub fn delete(name: &str) -> Result<()> {
+        raw::worlds::delete_world(name)
     }
 
     /// Its time of day in ticks.
@@ -329,6 +339,8 @@ impl<'c> WorldMut<'c> {
 
     /// Runs a command line (without `/`) now on this world as `sender` (the console: on the
     /// overworld) and tells how it ended: whether it parsed, its successes and result value.
+    /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for a
+    /// [`Sender::Unknown`](crate::command::Sender::Unknown): nothing runs.
     pub fn run_command(
         &self,
         sender: crate::command::Sender,
@@ -365,6 +377,12 @@ impl<'c> WorldMut<'c> {
                 },
             ),
             crate::command::Sender::CommandBlock(_, pos) => (kind::COMMAND_BLOCK, none, pos),
+            crate::command::Sender::Unknown(_) => {
+                return Err(crate::Error::new(
+                    crate::ErrorCode::InvalidArgument,
+                    "a sender of an unknown kind cannot run commands",
+                ));
+            }
         };
         let sender = abi::commands::Sender {
             size: abi::size_of::<abi::commands::Sender>(),
@@ -569,11 +587,25 @@ impl<'c> WorldMut<'c> {
         raw::chunks::set_force_loaded(self.ctx, self.world, x, z, loaded)
     }
 
-    /// Whether a loaded chunk is saved (`soulshale.chunks` 1.9): with `false` nothing writes it any
+    /// Whether each of `chunks` (x and z, loaded or not) is on disk with everything that changed
+    /// in it so far, its blocks, block entities and entities, so it survives a kill of the
+    /// server. Answers at once and saves nothing. Before a plugin deletes data of its own that
+    /// could repair the chunks (a building it moved), it asks this every few seconds until all
+    /// are `true`; a later change makes the next answer `false` until it is saved too. At most
+    /// [`abi::chunks::chunk_limits::MAX_ON_DISK_BATCH`] chunks per call, one call for many is
+    /// much cheaper than many calls. What it does not cover: `on_disk` of [`abi::chunks`].
+    pub fn chunks_on_disk(&self, chunks: &[(i32, i32)]) -> Result<Vec<bool>> {
+        let mut out = vec![0; chunks.len()];
+        raw::chunks::on_disk(self.ctx, self.world, &pack_chunks(chunks), &mut out)?;
+        Ok(out.into_iter().map(|on_disk| on_disk != 0).collect())
+    }
+
+    /// Whether a loaded chunk is saved (`soulshale.chunks` 1.11): with `false` nothing writes it any
     /// more, neither autosave, `/save-all`, its unload, the world's unload nor the server's stop,
-    /// for terrain that its generator makes again at any time. It ends when the chunk unloads, and
-    /// **everything in the chunk is lost then**: blocks, containers, items, pets, and what other
-    /// plugins changed. `true` saves it again, with everything in it.
+    /// for terrain that its generator makes again at any time. It ends when the chunk unloads, not
+    /// when the plugin is disabled, and **everything in the chunk is lost then**: blocks,
+    /// containers, items players carried in, pets, vehicles, and what other plugins changed. `true`
+    /// saves it again, with everything in it.
     ///
     /// `Ok(false)`, and no change: the chunk was saved before or may be right now, and its old
     /// record would bring back what players took from it since. Mark new chunks in the
@@ -603,10 +635,7 @@ impl World {
     /// fails with [`ErrorCode::WrongOwner`](crate::ErrorCode::WrongOwner)): one task on the world's owner captures them all between its ticks
     /// while this call waits. At most [`abi::chunks::chunk_limits::MAX_CAPTURE_BATCH`] chunks.
     pub fn capture_chunks(&self, chunks: &[(i32, i32)]) -> Result<Vec<ChunkCapture>> {
-        let packed: Vec<i64> = chunks
-            .iter()
-            .map(|&(x, z)| (i64::from(x) & 0xFFFF_FFFF) | (i64::from(z) << 32))
-            .collect();
+        let packed = pack_chunks(chunks);
         let mut handles = vec![0u64; packed.len()];
         raw::chunks::capture_queued(self.0, &packed, &mut handles)?;
         Ok(handles.into_iter().map(ChunkCapture).collect())
@@ -644,6 +673,14 @@ impl World {
         let flags = generate_flag(generate) | abi::chunks::chunk_request_flag::HOLD;
         crate::scheduler::request_chunk(self.0, (x, z), flags, f).map(ChunkHold)
     }
+}
+
+/// Chunks as Vanilla's `ChunkPos.toLong`.
+fn pack_chunks(chunks: &[(i32, i32)]) -> Vec<i64> {
+    chunks
+        .iter()
+        .map(|&(x, z)| (i64::from(x) & 0xFFFF_FFFF) | (i64::from(z) << 32))
+        .collect()
 }
 
 fn generate_flag(generate: bool) -> u32 {

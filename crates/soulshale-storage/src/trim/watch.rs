@@ -238,6 +238,10 @@ impl ChunkStore for WatchedStore {
         self.inner.backlog()
     }
 
+    fn on_disk(&self, pos: ChunkPos) -> bool {
+        self.inner.on_disk(pos)
+    }
+
     fn release_memory(&self) {
         self.inner.release_memory();
     }

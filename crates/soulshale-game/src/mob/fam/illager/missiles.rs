@@ -352,7 +352,7 @@ fn fireball_hit(t: &mut MissileTick<'_, '_>, d: &MissileData, hit: Hit, at: Vec3
             src.cause = src.cause.or(Some(me));
             if d.kind == MissileKind::SmallFireball {
                 let before = fire_ticks(t.ents, target);
-                crate::mob::living::ignite_by(t.level.game_data(), t.ents, target, 100, Some(me));
+                crate::mob::living::ignite_by(t.level, t.ents, target, 100, Some(me));
                 if combat::hurt(t.level, t.ents, t.env, t.cx, target, src, 5.0) {
                     crate::mob::attack::post_attack_effects(
                         t.level, t.ents, t.env, t.cx, target, &src,
@@ -410,7 +410,8 @@ fn explode_fireball(t: &mut MissileTick<'_, '_>, d: &MissileData, at: Vec3) {
         .ents
         .incendiary(me)
         .unwrap_or_else(|| t.env.rules.bool(Rule::MOB_GRIEFING));
-    let Some((radius, fire)) = crate::gameplay_actions::explosion_prime(t.ents, me, radius, fire)
+    let Some((radius, fire)) =
+        crate::gameplay_actions::explosion_prime(Some(t.level), t.ents, me, radius, fire)
     else {
         return;
     };

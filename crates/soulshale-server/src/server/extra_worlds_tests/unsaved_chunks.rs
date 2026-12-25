@@ -8,6 +8,7 @@ use soulshale_storage::region::RegionFile;
 
 use super::*;
 use soulshale_plugin_host::GlobalWorlds as _;
+use soulshale_plugin_host::api::ChunksRead;
 
 /// Generated and marked by the plugin, far from the spawn.
 const PLOT: ChunkPos = ChunkPos::new(20, 20);
@@ -144,6 +145,14 @@ fn chunks_a_plugin_leaves_out_are_in_no_file() {
     save_all(&mut server, true);
     assert!(stored(&dir, ROAD));
     assert!(!stored(&dir, PLOT), "after the saves");
+    // A plugin must not take what is in it for safe (`chunks.on_disk`).
+    let on_disk = on(&mut server, |w| {
+        let mut out = [0; 2];
+        let chunks = [ROAD.as_long(), PLOT.as_long()];
+        ChunksRead::on_disk(w, w.handle(), &chunks, &mut out).unwrap();
+        out
+    });
+    assert_eq!(on_disk, [1, 0]);
 
     // The world's unload with a save; the plot is generated again, its chest is empty.
     server.unload_world(id, true).unwrap();

@@ -24,6 +24,11 @@
 //! file is an empty region, as in Vanilla. A committed one is finished ([`finish_interrupted`])
 //! before the world is opened. Dimension folders that are not among the converted dimensions
 //! (those of a removed data pack) stop a conversion instead of being left behind.
+//!
+//! An own-format world can hold Anvil regions too: someone copied a world into a folder where
+//! this server had already created one (#2493). They are read as they are, and a conversion to
+//! the own format converts them ([`remaining`]). A region that exists in both formats stays
+//! locked and is never converted: which copy is right only the operator knows.
 
 use soulshale_base::jcast;
 use soulshale_platform::fs;
@@ -49,8 +54,10 @@ use crate::upgrade::{Upgrades, id_table_path, id_table_text};
 use crate::{AnvilCodec, OldChunks, files};
 
 mod light;
+mod remaining;
 
 pub use light::{LightChunk, MakeLight, OfflineLight};
+pub use remaining::{Doubled, Remaining, remaining};
 
 /// The format of a world's chunk, entity and POI files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -142,7 +149,10 @@ fn finish(
     backup: Option<&Path>,
 ) -> io::Result<()> {
     let originals = journal::originals(server_dir, level_dir, dimension_dirs, to)?;
+    let journal = read_journal(level_dir)?.ok_or_else(|| journal::conflict(level_dir))?;
     match to {
+        // The marker stays: other records may still have the older data versions it lists.
+        WorldFormat::Soulshale if journal.mixed => sync_hint(level_dir, to)?,
         WorldFormat::Soulshale => mark_own_format(level_dir)?,
         WorldFormat::Anvil => {
             match fs::remove_file(marker_path(level_dir)) {
@@ -172,6 +182,17 @@ fn finish(
         files::sync_parent(&path)?;
     }
     for dir in dimension_dirs {
+        if journal.mixed {
+            let converted = journal
+                .verified
+                .keys()
+                .map(|target| server_dir.join(target))
+                .filter(|target| target.parent().and_then(Path::parent) == Some(dir))
+                .filter_map(|target| journal::region_of(&target))
+                .collect();
+            crate::service::forget_regions(dir, &converted)?;
+            continue;
+        }
         let inventory = dir.join(crate::service::INVENTORY);
         if inventory.try_exists()? {
             fs::remove_file(&inventory)?;
@@ -355,7 +376,9 @@ pub fn older_data_versions(level_dir: &Path) -> io::Result<Vec<i32>> {
 /// every chunk.
 pub fn detect(level_dir: &Path, dimension_dirs: &[PathBuf]) -> io::Result<Option<WorldFormat>> {
     adopt_legacy_dir(level_dir)?;
-    if let Some(journal) = read_journal(level_dir)? {
+    if let Some(journal) = read_journal(level_dir)?
+        && !journal.mixed
+    {
         return Ok(Some(journal.to.other()));
     }
     if let Some(marker) = read_marker(level_dir)? {
@@ -668,52 +691,31 @@ pub fn convert_world(
     }
     unknown_dimensions(&[level_dir.to_path_buf()], dimensions, from)?;
     let journal = read_journal(level_dir)?;
-    if journal.is_none() {
-        for info in dimensions {
-            crate::service::check_groups(&info.dir)?;
+    let mixed = to == WorldFormat::Soulshale
+        && match &journal {
+            Some(journal) => journal.mixed,
+            None => marker_path(level_dir).try_exists()?,
+        };
+    let resuming = journal.is_some();
+    let verified = journal.map(|j| j.verified).unwrap_or_default();
+    if resuming {
+        journal::clear_staged(server_dir, &dimension_dirs, to, &verified)?;
+    } else if !mixed {
+        for dir in &dimension_dirs {
+            crate::service::check_groups(dir)?;
         }
     }
-    let mut verified = journal.map(|j| j.verified).unwrap_or_default();
-    let mut jobs = Vec::new();
-    let mut resumed = 0usize;
-    let (mut kept, mut dropped) = (Vec::new(), false);
-    for (index, info) in dimensions.iter().enumerate() {
-        for (stream, folder) in STREAMS {
-            let dir = info.dir.join(folder);
-            for (source, region) in region_files(&dir, from)? {
-                let target = source.with_extension(to.extension());
-                let relative = target
-                    .strip_prefix(server_dir)
-                    .map_err(|_| journal::conflict(&target))?;
-                if let Some((before, after)) = verified.remove(relative) {
-                    // Removed by an interrupted roll back: converted again.
-                    if !target.try_exists()? {
-                        dropped = true;
-                    } else if journal::stamp(&source, region)? != before
-                        || journal::stamp(&target, region)? != after
-                    {
-                        return Err(journal::conflict(&target));
-                    } else {
-                        kept.push((relative.to_path_buf(), before, after));
-                        resumed = resumed.saturating_add(1);
-                        continue;
-                    }
-                }
-                if target.try_exists()? {
-                    return Err(journal::conflict(&target));
-                }
-                jobs.push(Job {
-                    dimension: index,
-                    stream,
-                    region,
-                    source,
-                    target,
-                });
-            }
+    let remaining::Work {
+        jobs,
+        kept,
+        dropped,
+    } = remaining::work(server_dir, &dimension_dirs, to, mixed, verified)?;
+    if mixed {
+        if jobs.is_empty() && !resuming {
+            return Ok(ConvertStats::default());
         }
-    }
-    if !verified.is_empty() {
-        return Err(journal::conflict(level_dir));
+        // The new records have this data version.
+        stamp_current(level_dir)?;
     }
     let started = soulshale_platform::time::now();
     log::info!(
@@ -722,10 +724,10 @@ pub fn convert_world(
         level_dir.display(),
         from.name(),
         to.name(),
-        if resumed > 0 {
-            format!(" ({resumed} were converted before)")
-        } else {
+        if kept.is_empty() {
             String::new()
+        } else {
+            format!(" ({} were converted before)", kept.len())
         }
     );
     let upgrades = match from {
@@ -735,7 +737,7 @@ pub fn convert_world(
     let journal_file = {
         let path = journal_path(level_dir);
         if dropped || !path.try_exists()? {
-            let mut text = format!("to={}\n", to.name());
+            let mut text = journal::header(to, mixed);
             for line in &kept {
                 text.push_str(&serde_json::to_string(line)?);
                 text.push('\n');

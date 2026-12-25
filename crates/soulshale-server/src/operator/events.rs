@@ -65,6 +65,21 @@ pub(crate) fn backup_finish(global: &Global, archive: Option<&str>) {
     }
 }
 
+/// `WORLD_LOAD_FAILED` or `WORLD_UNLOAD_FAILED` (`kind`) of the world `key`.
+pub(crate) fn world_failed(global: &Global, kind: u32, key: &str, reason: &str) {
+    if wants(global, kind) {
+        fire(
+            global,
+            GameEvent {
+                kind,
+                key,
+                text: reason,
+                ..GameEvent::default()
+            },
+        );
+    }
+}
+
 /// What a pregeneration event tells.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Pregen {

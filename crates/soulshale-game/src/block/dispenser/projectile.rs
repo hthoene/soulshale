@@ -85,7 +85,7 @@ pub fn spawn_projectile_item(
     }
     if id == items::FIREWORK_ROCKET {
         // `new FireworkRocketEntity(level, stack, x, y, z, true)`, then `shoot`.
-        let rocket = Game::spawn_rocket(
+        let rocket = Game::make_rocket(
             &level.seeds,
             &mut level.entities,
             &network_ids,
@@ -95,6 +95,7 @@ pub fn spawn_projectile_item(
             None,
             Some(Vec3::ZERO),
         );
+        level.added(rocket);
         shoot_missile(level, rocket, dir, power, uncertainty);
         return level.with_spawn_world(|entities, level, _| {
             entities.launched(level, rocket, None).then_some(rocket)
@@ -145,7 +146,8 @@ pub fn spawn_projectile_item(
     data.random_state = own.state();
     let uuid = crate::seeds::new_uuid(&level.seeds);
     level.with_spawn_world(|entities, level, network_ids| {
-        let id = Game::missile_spawn(entities, network_ids, uuid, at, velocity, rot, data);
+        let id = Game::make_missile(entities, network_ids, uuid, at, velocity, rot, data);
+        crate::gameplay_actions::added_to_world(level, entities, id);
         entities.launched(level, id, None).then_some(id)
     })
 }

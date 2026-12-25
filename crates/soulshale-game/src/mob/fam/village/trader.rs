@@ -236,7 +236,7 @@ fn update_drinking(t: &mut Tick<'_, '_>) {
     let remaining = remaining - 1;
     state_mut(t.mob()).trader.use_remaining = remaining;
     if remaining == 0 {
-        crate::mob::consume::finish_using_item(t, Some(sound));
+        crate::mob::consume::finish_using_item(t, EquipmentSlot::MainHand, Some(sound));
         crate::mob::projectile::stop_using_item(t);
     }
 }

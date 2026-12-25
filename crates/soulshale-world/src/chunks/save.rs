@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use soulshale_base::ChunkPos;
 use soulshale_chunk::ProtoChunk;
+use soulshale_chunk::slots::ChunkStatus;
 
 use super::{Chunks, Snapshot, system};
 
@@ -23,6 +24,24 @@ impl Chunks {
         )
     }
 
+    /// Whether the chunk as last written back (its blocks, stored entities and POI) is on the
+    /// disk, loaded or not ([`soulshale_chunk::slots::ChunkStore::on_disk`]). Never waits.
+    pub fn on_disk(&self, pos: ChunkPos) -> bool {
+        // In the order a change moves on. Inside a step of the chunk system its chunks are not
+        // seen: such a chunk counts as unsaved. So do a refused one and one left out of the saves
+        // ([`Chunks::set_persistent`]), which are never saved.
+        let unsaved = match self.holders.get(&pos) {
+            Some(holder) => holder.unsaveable || holder.unsaved(),
+            None => self.system.as_ref().is_none_or(|system| {
+                system
+                    .protos
+                    .get(&pos)
+                    .is_some_and(|holder| holder.refused || holder.unsaved())
+            }),
+        };
+        !unsaved && !self.save.is_encoding(pos) && self.slots.store.on_disk(pos)
+    }
+
     /// Reports the chunks handed to storage with changed blocks (`on`): those since the last
     /// call; `None` on the first call and while it is off. Off it costs nothing.
     pub fn track_saved(&mut self, on: bool) -> Option<Vec<ChunkPos>> {
@@ -30,13 +49,15 @@ impl Chunks {
     }
 
     /// Whether saves take the full chunk at `pos` (`true`, as every chunk starts) or leave it out:
-    /// save rounds, joint save points and its unload then skip it, and it is not unsaved
-    /// anywhere. It ends when the chunk unloads. `Some(false)`, and no change: the store has the
+    /// save rounds, joint save points and its unload then skip it, and nothing waits for
+    /// it. It ends when the chunk unloads. `Some(false)`, and no change: the store has the
     /// chunk as a full one or entities of it, or may get them from a save under way. Left out of
     /// the saves then, what a player took from it would be there again after the next load.
     /// `None`: no full chunk is loaded there.
     pub fn set_persistent(&mut self, pos: ChunkPos, persistent: bool) -> Option<bool> {
-        let refused = self.save.left_out().contains_key(&pos);
+        let refused = self.save.left_out().contains_key(&pos)
+            || (self.save.encoding(pos))
+                .is_some_and(|c| c.highest_generated() == ChunkStatus::Full);
         let holder = self.holders.map_mut().get_mut(&pos)?;
         if holder.unsaveable != persistent {
             return Some(true);
