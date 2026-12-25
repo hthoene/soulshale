@@ -30,10 +30,10 @@ pub use properties::{
     Difficulty, GameMode, PropertyInfo, PropertyKind, RegionFileCompression, ServerProperties,
 };
 pub use rule::{
-    AntiXrayMode, AttackIndicator, AutoOr, BackupFormat, ColdChunks, DisabledOr, ExtraData,
-    FullRingShape, GeneratorEngine, HardwareClass, HugePages, JournalCut, Kind, PluginRuntime,
-    Profile, RedstoneImplementation, RuleInfo, RuleSet, RuleValue, StorageLayout, UpdateChannel,
-    ValueShape, ValueType, VanillaOr, WorldFormat,
+    AntiXrayMode, AttackIndicator, AutoOr, BackupFormat, ChatColor, ColdChunks, DisabledOr,
+    ExtraData, FullRingShape, GeneratorEngine, HardwareClass, HugePages, JournalCut, Kind,
+    PluginRuntime, Profile, RedstoneImplementation, RuleInfo, RuleSet, RuleValue, StorageLayout,
+    UpdateChannel, ValueShape, ValueType, VanillaOr, WorldFormat,
 };
 pub use soulshale_toml::parse as parse_toml;
 pub use toml;

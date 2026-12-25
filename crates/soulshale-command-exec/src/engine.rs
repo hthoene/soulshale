@@ -1356,6 +1356,13 @@ fn is_custom_modifier(modifier: CommandId) -> bool {
     )
 }
 
+/// Whether `command` is one of Soulshale's own, which answers in its name (`tps` and `mspt` are
+/// Paper's).
+fn is_own(command: CommandId) -> bool {
+    use crate::syntax::SoulshaleOp::{Mspt, Tps};
+    matches!(command, CommandId::Soulshale(op) if !matches!(op, Tps | Mspt))
+}
+
 /// `ExecuteCommand.execute`: runs the command for one source; the result goes to its callback.
 fn run_command(line: &Line, source: &CommandSource, mods: Mods, env: &mut Env<'_>) {
     let empty = SignedArguments::new();
@@ -1373,7 +1380,12 @@ fn run_command(line: &Line, source: &CommandSource, mods: Mods, env: &mut Env<'_
         Ok(result) => source.callback.fire(env, true, result),
         Err(e) => {
             source.callback.fire(env, false, 0);
-            if !mods.forked {
+            if mods.forked {
+                return;
+            }
+            if is_own(line.parsed.command) {
+                source.refuse(env.global, super::error_message(&e));
+            } else {
                 handle_error(source, env, &e, false);
             }
         }

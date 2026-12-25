@@ -100,6 +100,8 @@ pub struct ChatSettings {
     pub joined_parse_error: bool,
     /// `commands.max-data-bytes` (0 = no limit).
     pub max_data_bytes: usize,
+    /// `chat.design`: the name and colours of the server's own messages.
+    pub look: soulshale_protocol::text::style::Look,
 }
 
 impl Default for ChatSettings {
@@ -114,6 +116,7 @@ impl Default for ChatSettings {
             book_resolution_for_everyone: true,
             joined_parse_error: false,
             max_data_bytes: 0,
+            look: soulshale_protocol::text::style::Look::default(),
         }
     }
 }

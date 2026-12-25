@@ -1357,6 +1357,10 @@ The complete list follows.
 
 ### Updates and settings
 
+- **Everything Soulshale says in the chat has one look now**: the `/soulshale` commands, the restart
+  notices, the proxy's commands and the Soulshale plugins. `Soulshale » ` stands in front, gold is what
+  you can click or type, red is what went wrong. A click that changes something only fills the command
+  in. The name and the colours are settings (`chat.design` in `soulshale.toml`).
 - **Errors about a configuration no longer show what the file holds.** Before, a typo in a line with a
   password or key (missing quotes, for example) wrote that whole line into the log. Now the message
   names the file, the line, the column and the reason. An error about a value names the setting and
