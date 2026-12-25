@@ -174,9 +174,9 @@ impl Server {
         self.ticks_until_autosave
     }
 
-    /// Whether a backup or its upload runs.
+    /// Whether a backup or its upload runs, or one waits for worlds that are being unloaded.
     pub(crate) fn backup_running(&self) -> bool {
-        self.backup.as_ref().is_some_and(|b| !b.is_finished())
+        self.backup.as_ref().is_some_and(|b| !b.is_finished()) || self.unloads.holds_backup()
     }
 
     /// Saves everything and archives the world on a background thread once the saves are
@@ -203,6 +203,9 @@ impl Server {
             log::warn!("Skipping a backup: the previous one is still running");
             return refuse(then, "the previous backup is still running");
         }
+        let Some((label, then)) = self.backup_after_leaving((label, then)) else {
+            return true;
+        };
         if let Some(key) = self.converting.keys().next() {
             // Its files change place meanwhile: the backup would miss some.
             log::warn!("Skipping a backup: the files of the world {key} are being converted");

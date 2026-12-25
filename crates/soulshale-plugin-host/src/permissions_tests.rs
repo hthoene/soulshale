@@ -10,7 +10,7 @@ use soulshale_abi::{Ctx, EventHeader, Status, Str, Uuid, priority, status};
 
 use crate::api::route::tests::plugin_named;
 use crate::lockcheck::CheckedMutex;
-use crate::permissions::{has_permission, permission_answer, permission_state};
+use crate::permissions::{has_permission, permission_answer, permission_state, permission_states};
 use crate::{Nodes, PermissionCheck, PermissionProvider, PluginHost, Shared};
 
 const PLAYER: u128 = 1;
@@ -122,6 +122,50 @@ fn defaults_and_operators_are_not_set_but_grants_are() {
     grants.add("kits", PLAYER, nodes(&["kits.false"]), true, None);
     assert_eq!(state(&host, "kits.true"), Ok(permission::DENY));
     assert_eq!(state(&host, "kits.false"), Ok(permission::ALLOW));
+}
+
+#[test]
+fn a_plugin_may_ask_for_a_list_without_its_own_grants() {
+    use permission::{ALLOW, DENY, UNDEFINED};
+    let host = host_with_provider();
+    let grants = &host.inner.grants;
+    let list = [
+        "shop.admin",
+        "other.node",
+        "shop.buy",
+        "kit.on",
+        "soulshale.command.old",
+        "shop.admin",
+    ];
+    let ask = |list: &[&str], without| {
+        permission_states(&host.inner, PLAYER, list, without).map_err(|e| e.code)
+    };
+    let set = [DENY, UNDEFINED, ALLOW, UNDEFINED, ALLOW, DENY];
+    assert_eq!(ask(&list, None), Ok(set.to_vec()));
+    assert_eq!(ask(&list, Some("kits")), Ok(set.to_vec()));
+
+    // The plugin's own grant hides the provider's denial, unless it is left out.
+    grants.add("kits", PLAYER, nodes(&list), true, None);
+    assert_eq!(ask(&list, None), Ok(vec![ALLOW; 6]));
+    assert_eq!(ask(&list, Some("kits")), Ok(set.to_vec()));
+
+    // The newest grant of another plugin still answers, whether it is older or newer.
+    for value in [true, false] {
+        grants.add("events", PLAYER, nodes(&["other.node"]), value, None);
+        grants.add("kits", PLAYER, nodes(&["other.node"]), true, None);
+        let other = if value { ALLOW } else { DENY };
+        assert_eq!(ask(&["other.node"], Some("kits")), Ok(vec![other]));
+        assert_eq!(ask(&["other.node"], None), Ok(vec![ALLOW]));
+    }
+    assert_eq!(ask(&["other.node"], Some("events")), Ok(vec![ALLOW]));
+
+    // No answer at all when the provider fails for one node, but only if it is asked for it.
+    for broken in ["broken.answer", "broken.call"] {
+        let list = ["shop.buy", broken, "shop.admin"];
+        grants.add("kits", PLAYER, nodes(&[broken]), true, None);
+        assert_eq!(ask(&list, Some("kits")), Err(status::ERROR), "{broken}");
+        assert_eq!(ask(&list, None), Ok(vec![ALLOW; 3]), "{broken}");
+    }
 }
 
 #[test]

@@ -1108,6 +1108,15 @@ impl Permission {
             Permission::Undefined => abi::commands::permission::UNDEFINED,
         }
     }
+
+    /// What `permission_state` and `permission_states` answer.
+    pub(crate) fn from_state(state: u32) -> Self {
+        match state {
+            abi::commands::permission::ALLOW => Permission::Allow,
+            abi::commands::permission::DENY => Permission::Deny,
+            _ => Permission::Undefined,
+        }
+    }
 }
 
 type Provider = dyn Fn(Uuid, &str) -> Permission + Send + Sync;

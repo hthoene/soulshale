@@ -196,13 +196,11 @@ fn chunks_of_plugin_generators_keep_biomes_and_get_block_entities() {
     let host = PluginHost::empty();
     host.load_linked(MANIFEST, entry).expect("the plugin loads");
     let packs = common::packs();
-    let templates = Arc::new(soulshale_worldgen::template::StructureTemplateManager::new(
-        packs,
-    ));
+    let templates = soulshale_worldgen::template::StructureTemplateManager::new(packs);
+    let parts = soulshale_worldgen::parts::SharedParts::new(Arc::new(templates));
     let settings = FlatSettings::classic();
-    let flat =
-        TerrainGenerator::flat_with_templates(packs, &settings, -64, 384, true, 372, templates)
-            .expect("flat generator");
+    let flat = TerrainGenerator::flat_with_parts(packs, &settings, -64, 384, true, 372, &parts)
+        .expect("flat generator");
     let info = WorldInfo {
         dimension: "minecraft:overworld".to_owned(),
         dir: std::env::temp_dir(),

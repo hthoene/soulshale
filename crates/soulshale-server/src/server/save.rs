@@ -182,18 +182,6 @@ impl Server {
         self.publish_for(waiting.into_iter().collect());
     }
 
-    /// [`Server::publish_worlds`] that does not wait for a cut still being written: its turn
-    /// comes in a later tick then.
-    pub(super) fn publish_after_cut(&mut self, done: AfterSave) {
-        if !self.factory.save_fence.holding() {
-            return self.publish_worlds(Some(done));
-        }
-        let now = soulshale_platform::time::now();
-        let until = now + CUT_WAIT;
-        self.waiting_saves.saves.push(WaitingSave { until, done });
-        self.waiting_saves.next = Some(now);
-    }
-
     /// Tries again for the saves that wait for a joint cut.
     fn retry_waiting_saves(&mut self) {
         let now = soulshale_platform::time::now();
@@ -284,6 +272,7 @@ impl Server {
         if self.factory.save_fence.holding() {
             return;
         }
+        self.unload_waiting();
         self.retry_waiting_saves();
         let level = &self.global.world.level;
         let Some(j) = level.writer().journal() else {

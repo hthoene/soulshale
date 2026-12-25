@@ -326,7 +326,8 @@ interface! {
         /// [`call_flag::NO_WAIT`]. For a thread a callback of the calling plugin waits for. It
         /// ends with [`interop_status::BUSY`] instead, and the other plugin did nothing:
         /// - every `call`, `events.publish` and `events.fire`;
-        /// - `commands.has_permission` and `commands.permission_state`;
+        /// - `commands.has_permission`, `commands.permission_state` and
+        ///   `commands.permission_states`;
         /// - the calls of `soulshale.services` and `soulshale.audio` that ask a provider, when the
         ///   provider answers so: one in a sandbox does by itself, any other one asks
         ///   `must_not_wait` before it waits for something. A transfer that ends so moved

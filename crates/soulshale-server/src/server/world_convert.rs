@@ -1,6 +1,7 @@
-//! The files of an extra world before it is built: which format they are in, and with
-//! `storage.convert-world` their conversion. For a world that loads while the server runs this
-//! happens on a preparation thread ([`super::world_prep::Preparations`]), so the worlds tick on.
+//! What is slow before an extra world is built: its files (which format they are in, and with
+//! `storage.convert-world` their conversion), then the server's own generator for it. For a world
+//! that loads while the server runs this happens on a preparation thread
+//! ([`super::world_prep::Preparations`]), so the worlds tick on.
 //!
 //! The thread owns the world's folder lock and its reserved key until it hands them back with
 //! the result, and it needs nothing from the server thread meanwhile. So the server thread may
@@ -15,9 +16,12 @@ use soulshale_datapack::LoadedPacks;
 use soulshale_handover::Wait;
 use soulshale_storage::WorldFormat;
 use soulshale_storage::format::{self, Interrupted};
+use soulshale_storage::level_dat::{GeneratorRecord, LevelData, Spawn};
+use soulshale_storage::upgrade::Upgrades;
 
 use super::{Server, StartError, WorldId, WorldLock, world_prep};
 use crate::dimensions::Reserved;
+use crate::world_setup::{BuiltInGenerators, MadeAhead};
 
 /// An extra world that is being opened.
 pub(super) struct Opening {
@@ -53,13 +57,47 @@ pub(super) struct WorldFiles {
 /// The files and the format they are in now.
 type Settled = (WorldFiles, Result<WorldFormat, StartError>);
 
-/// What a preparation thread takes; `None` once somebody did.
-type Job = Arc<Mutex<Option<(Opening, WorldFiles)>>>;
+/// What an extra world is generated with, and what was read for it.
+pub(super) struct Chosen {
+    /// The name of its folder.
+    pub(super) name: String,
+    pub(super) format: WorldFormat,
+    pub(super) upgrades: Arc<Upgrades>,
+    pub(super) level_data: Option<LevelData>,
+    pub(super) saved_spawn: Option<Spawn>,
+    pub(super) generator: GeneratorRecord,
+    /// Whether the generator is not in its `level.dat` yet.
+    pub(super) store: bool,
+    /// What a preparation thread made.
+    pub(super) ahead: Option<MadeAhead>,
+}
 
-/// A world whose files are settled on a preparation thread.
+/// What a thread needs to make a world's generator.
+pub(super) struct MakeAhead {
+    pub(super) built_in: Arc<BuiltInGenerators>,
+    /// The default world's tree features, when those of the world have another seed.
+    pub(super) trees: Option<Arc<soulshale_game::block::TreeFeatures>>,
+}
+
+/// The slow part of opening a world that a preparation thread does next.
+pub(super) enum Work {
+    Files(WorldFiles),
+    Generator(WorldFiles, Box<Chosen>, MakeAhead),
+}
+
+/// What came of a [`Work`].
+pub(super) enum Done {
+    Files(Settled),
+    Generator(WorldFiles, Box<Chosen>),
+}
+
+/// What a preparation thread takes; `None` once somebody did.
+type Job = Arc<Mutex<Option<(Opening, Work)>>>;
+
+/// A world some of whose work is done on a preparation thread.
 pub(super) struct Converting {
     job: Job,
-    done: Receiver<(Opening, Settled)>,
+    done: Receiver<(Opening, Done)>,
 }
 
 impl std::fmt::Debug for Converting {
@@ -68,7 +106,7 @@ impl std::fmt::Debug for Converting {
     }
 }
 
-fn take(job: &Job) -> Option<(Opening, WorldFiles)> {
+fn take(job: &Job) -> Option<(Opening, Work)> {
     job.lock().unwrap_or_else(PoisonError::into_inner).take()
 }
 
@@ -148,33 +186,61 @@ impl WorldFiles {
     }
 }
 
+impl MakeAhead {
+    /// Makes the generator of the world with `files`; without one the server's thread makes it, and
+    /// says why it cannot.
+    fn make(self, files: &WorldFiles) -> Option<MadeAhead> {
+        let packs = files.packs.as_deref();
+        let seed = files.world_gen.seed;
+        let dir = files.dimension_dir();
+        let info =
+            crate::world_setup::world_info(packs, dir, &files.key, &files.kind, seed).ok()?;
+        let trees = (self.trees).and_then(|t| crate::world_setup::trees_with_seed(&t, packs, seed));
+        let mut made = MadeAhead::new(self.built_in, &info);
+        made.trees = trees;
+        Some(made)
+    }
+}
+
+impl Work {
+    fn run(self) -> Done {
+        match self {
+            Self::Files(files) => Done::Files(files.settled()),
+            Self::Generator(files, mut chosen, make) => {
+                let made = catch_unwind(AssertUnwindSafe(|| make.make(&files)));
+                chosen.ahead = made.unwrap_or_default();
+                Done::Generator(files, chosen)
+            }
+        }
+    }
+}
+
 impl Converting {
-    /// The world and its settled files: waits for the thread that has them, or settles them here
-    /// when none took them yet.
-    pub(super) fn wait(self) -> Result<(Opening, Settled), StartError> {
-        if let Some((opening, files)) = take(&self.job) {
-            return Ok((opening, files.settled()));
+    /// The world and what came of its work: waits for the thread that has it, or does it here
+    /// when none took it yet.
+    pub(super) fn wait(self) -> Result<(Opening, Done), StartError> {
+        if let Some((opening, work)) = take(&self.job) {
+            return Ok((opening, work.run()));
         }
         // Lends the worlds this thread has to those that wait for them meanwhile.
         soulshale_handover::owner_wait(Wait::Conversion, || match self.done.try_recv() {
-            Ok(settled) => Some(Ok(settled)),
+            Ok(done) => Some(Ok(done)),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => Some(Err(StartError::Io(
-                "the thread that converts its files is gone".into(),
+                "the thread that prepares it is gone".into(),
             ))),
         })
     }
 }
 
 impl Server {
-    /// Settles the files of a world on a preparation thread, then opens it.
-    pub(super) fn convert_later(&mut self, opening: Opening, mut files: WorldFiles) {
-        // The other half ticks the worlds.
-        files.threads = (files.threads / 2).max(1);
+    /// Has a preparation thread do the `work` of a world, then goes on opening it.
+    pub(super) fn work_later(&mut self, opening: Opening, work: Work) {
+        let (Work::Files(files) | Work::Generator(files, ..)) = &work;
         let key = files.key.clone();
         let (sender, done) = mpsc::channel();
         self.preparing.insert(key.clone(), opening.id);
-        let job: Job = Arc::new(Mutex::new(Some((opening, files))));
+        let job: Job = Arc::new(Mutex::new(Some((opening, work))));
         let converting = Converting {
             job: Arc::clone(&job),
             done,
@@ -183,9 +249,9 @@ impl Server {
         let handle = self.handle();
         let preparing = key.clone();
         let run = move || {
-            if let Some((opening, files)) = take(&job) {
+            if let Some((opening, work)) = take(&job) {
                 // Nobody takes it when the server is gone.
-                let _ = sender.send((opening, files.settled()));
+                let _ = sender.send((opening, work.run()));
             }
             handle.run_global(move |server| server.converted(&key, &job));
         };
@@ -195,7 +261,7 @@ impl Server {
         });
     }
 
-    /// The preparation thread is done with `job`, the files of the world `key`: opens the world
+    /// The preparation thread is done with `job` of the world `key`: goes on opening the world
     /// unless a plugin's `worlds.open` did.
     fn converted(&mut self, key: &str, job: &Job) {
         self.preparation_ended();
@@ -209,7 +275,7 @@ impl Server {
         };
         let opened = converting
             .wait()
-            .and_then(|(opening, settled)| self.open_settled(opening, settled, true));
+            .and_then(|(opening, done)| self.open_done(opening, done, true));
         match opened {
             Ok(id) if self.global.world.dimensions.is_loaded(id) => self.announce_world(id),
             Ok(_) => {}

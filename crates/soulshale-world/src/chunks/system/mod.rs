@@ -338,6 +338,8 @@ pub(super) struct ChunkSystem {
     /// The job budget in use ([`ChunkSettings::max_jobs`]): one per job, a group of steps
     /// by the chunks it takes ([`group`]).
     pub(super) in_flight: usize,
+    /// The world goes: no job starts that no tick waits for ([`super::Chunks::wind_down`]).
+    pub(super) winding_down: bool,
     /// Generation and light step jobs queued or running.
     step_jobs: usize,
     /// The groups of generation steps being formed ([`group`]).
@@ -418,6 +420,7 @@ impl ChunkSystem {
             given_up: false,
             waiters: FxHashMap::default(),
             in_flight: 0,
+            winding_down: false,
             step_jobs: 0,
             groups: group::Groups::default(),
             done_tx,

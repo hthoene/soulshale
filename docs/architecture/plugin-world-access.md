@@ -537,7 +537,9 @@ flowchart TD
   Populators and generators need no lock, and the other world events do not run in chunk jobs.
   If the handler cannot run nested either, the job gives up its step (`slots::give_up_step`): the
   chunks stay as they were before it and the step runs again later, so no structure is placed
-  without asking the plugin. The holder is told (`Waker::refuse`): its synchronous load ends without
+  without asking the plugin. The handler may still name the context of the call it is nested in (the
+  Java layer keeps one per thread): the host holds that one for the load, so it makes the calls as
+  through the thread's own context (`context::held_by_a_load`). The holder is told (`Waker::refuse`): its synchronous load ends without
   the chunk, its wait for the loading world is declined.
   A serialized plugin of the Rust SDK has its state borrowed by the call that waits, so it cannot
   run nested; its event is cancelled then (`events::failure::UNDECIDED`), never let through.

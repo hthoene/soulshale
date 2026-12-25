@@ -17,6 +17,7 @@ use soulshale_base::{ChunkPos, hash::FxHashMap};
 use soulshale_chunk::store::{DimensionId, RecordKey, RecordMeta, StoreOp, StoreResult, Stream};
 use soulshale_platform::fs::{self, File};
 use soulshale_platform::time::{Duration, Instant};
+mod let_go;
 mod owner;
 mod record;
 use self::record::{Blob, Key, Log, invalid};
@@ -106,7 +107,8 @@ pub fn recover(base: &Path, level: &Path) -> io::Result<()> {
     let p = path(level);
     checked(level, Path::new("soulshale/transfer.redo"))?;
     if p.try_exists()? {
-        let group = Log::load(File::open(&p)?)?;
+        let mut group = Log::load(File::open(&p)?)?;
+        let_go::forget_gone(&p, &mut group)?;
         let _locks = lock_dimensions(base, level, &group)?;
         log::info!(
             "Finishing a world recovery journal ({} records)",
@@ -115,6 +117,7 @@ pub fn recover(base: &Path, level: &Path) -> io::Result<()> {
         replay(base, level, &group.entries, group.old_names)?;
         retire(&p)?;
     }
+    let_go::clear(&p);
     for ext in ["tmp", "local.tmp"] {
         let tmp = p.with_extension(ext);
         if tmp.try_exists()? {
@@ -237,9 +240,25 @@ fn replay(
     Ok(())
 }
 
-/// A dimension whose files a publication writes first, and who learns then whether they are
-/// written; dropped untold when nothing was published.
-pub type First = (String, Box<dyn FnOnce(bool) + Send>);
+/// A dimension whose files a publication writes first.
+pub struct First {
+    /// The dimension's key.
+    pub dimension: String,
+    /// The world goes: once `done` is told, nothing writes into its folder any more, neither the
+    /// rest of the publication nor a start after a kill.
+    pub leaves: bool,
+    /// Told once whether its files are written; dropped untold when nothing was published.
+    pub done: Box<dyn FnOnce(bool) + Send>,
+}
+
+impl std::fmt::Debug for First {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("First")
+            .field("dimension", &self.dimension)
+            .field("leaves", &self.leaves)
+            .finish_non_exhaustive()
+    }
+}
 
 #[derive(Default)]
 struct Group {
@@ -248,6 +267,8 @@ struct Group {
     stores: FxHashMap<Arc<Path>, Arc<Stage>>,
     /// The published log also holds versions that are installed already.
     stale: bool,
+    /// The folders the published log no longer counts for.
+    gone: let_go::Folders,
 }
 
 impl Group {
@@ -637,7 +658,7 @@ impl Journal {
             if let Some(left) = sealed.as_ref() {
                 open.take_over(left)?;
             }
-            open.log.as_ref().ok_or_else(invalid)?.seal()?;
+            open.log.as_mut().ok_or_else(invalid)?.seal()?;
             fs::rename(p.with_extension("tmp"), &p)?;
             *sealed = Some(std::mem::take(&mut *open));
             self.staged.store(false, Ordering::Release);
@@ -663,17 +684,32 @@ impl Journal {
         first: Option<First>,
     ) -> io::Result<Published> {
         let Some(group) = sealed else {
-            if let Some((_, done)) = first {
-                done(true);
+            if let Some(first) = first {
+                (first.done)(true);
             }
             return Ok(Published::Installed);
         };
         files::sync_parent(p)?;
+        if group.gone.is_empty() {
+            let_go::clear(p);
+        }
         let mut failed = Failures::default();
-        if let Some((dimension, done)) = first {
+        let mut untold = None;
+        if let Some(First {
+            dimension,
+            leaves,
+            done,
+        }) = first
+        {
             self.install_records(group, |of| of == Some(&*dimension), &mut failed)?;
+            let written = failed.keys.is_empty();
             // The published log has the others: a kill from here on loses nothing.
-            done(failed.keys.is_empty());
+            if !leaves || !written || group.let_go(p, &dimension) {
+                done(written);
+            } else {
+                // Until the log is gone or rewritten, a start would write them again.
+                untold = Some(done);
+            }
             self.install_records(group, |of| of != Some(&*dimension), &mut failed)?;
         } else {
             self.install_records(group, |_| true, &mut failed)?;
@@ -683,6 +719,7 @@ impl Journal {
         let mut installed = 0_usize;
         if failed.keys.is_empty() && p.try_exists()? {
             retire(p)?;
+            let_go::clear(p);
         }
         log.entries.retain(|key, b| {
             if failed.keys.contains(key) {
@@ -707,6 +744,9 @@ impl Journal {
         let Some(error) = failed.error else {
             *sealed = None;
             self.health.report(SOURCE, 0, None);
+            if let Some(done) = untold {
+                done(true);
+            }
             return Ok(Published::Installed);
         };
         // Reported before the stores forget the failed writes: the trouble goes on.
@@ -718,13 +758,18 @@ impl Journal {
         if installed > 0 || group.stale {
             group.stale = true;
             let smaller = p.with_extension("local.tmp");
-            let copy = Log::copy(&smaller, &log.entries)?;
+            let mut copy = Log::copy(&smaller, &log.entries)?;
             copy.seal()?;
             fs::rename(&smaller, p)?;
             files::sync_parent(p)?;
             self.rehome(&copy, stores);
             *log = copy;
             group.stale = false;
+            group.gone.clear();
+            let_go::clear(p);
+        }
+        if let Some(done) = untold {
+            done(true);
         }
         // The next commit interval tries again.
         self.staged.store(true, Ordering::Release);

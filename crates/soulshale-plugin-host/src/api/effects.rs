@@ -275,6 +275,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "hold_answer",
             "release_answer",
             "permission_state",
+            "permission_states",
             "taken_commands",
             "permissions_changed",
         ],

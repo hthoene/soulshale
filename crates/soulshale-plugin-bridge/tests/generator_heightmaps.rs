@@ -312,16 +312,14 @@ fn terrains() -> (Vec<(&'static str, SharedTerrain)>, WorldInfo) {
         has_sky_light: true,
     };
     let noise = TerrainGenerator::new(packs, spec, 372).expect("generator");
-    let templates = Arc::new(soulshale_worldgen::template::StructureTemplateManager::new(
-        packs,
-    ));
+    let templates = soulshale_worldgen::template::StructureTemplateManager::new(packs);
+    let parts = soulshale_worldgen::parts::SharedParts::new(Arc::new(templates));
     let settings = FlatSettings {
         features: true,
         ..FlatSettings::classic()
     };
-    let flat =
-        TerrainGenerator::flat_with_templates(packs, &settings, -64, 384, true, 372, templates)
-            .expect("flat generator");
+    let flat = TerrainGenerator::flat_with_parts(packs, &settings, -64, 384, true, 372, &parts)
+        .expect("flat generator");
     let info = WorldInfo {
         dimension: "minecraft:overworld".to_owned(),
         dir: std::env::temp_dir(),
