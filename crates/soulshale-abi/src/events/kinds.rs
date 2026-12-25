@@ -37,7 +37,9 @@ decl! {
             PLAYER_INTERACT = 0x109,
             /// A player uses its item on an entity ([`InteractEntityEvent`](crate::events::InteractEntityEvent)); cancellable.
             PLAYER_INTERACT_ENTITY = 0x10A,
-            /// A player is about to attack an entity ([`InteractEntityEvent`](crate::events::InteractEntityEvent)); cancellable.
+            /// A player is about to attack an entity ([`InteractEntityEvent`](crate::events::InteractEntityEvent)),
+            /// since 1.79 also each target of a spear's jab or charge; cancellable: this target
+            /// is spared.
             PLAYER_ATTACK_ENTITY = 0x10B,
             /// A player drops an item ([`PlayerItemEvent`](crate::events::PlayerItemEvent)); cancellable: the item stays.
             PLAYER_DROP_ITEM = 0x10C,

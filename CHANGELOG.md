@@ -7,6 +7,13 @@ version shows its section.
 
 ### Worlds
 
+- **A world copied into a folder that Soulshale has already used can be converted now.** Before,
+  `convert-world = true` did nothing there and `soulshale convert` said the world "is in the
+  soulshale format already". Now both convert the copied `.mca` files in all dimensions and keep
+  the originals in `world-format-backup/`. Parts of the world that exist in both formats stay
+  locked, and nothing in them is changed until you move one of the two copies away; the message
+  at startup names the files. It also tells you when the seed, `level.dat` or old folders of the
+  copied world are not used.
 - **Data packs that work in several worlds at once no longer lose command storage data or skip a
   world.** While one world changed a command storage (`/data modify storage`, `/execute store`), a
   command running in another world at that moment could find it empty: `/function ... with storage`
@@ -29,11 +36,15 @@ version shows its section.
 - **Many worlds no longer freeze the server.** When a plugin creates hundreds of worlds in a row,
   only a few are prepared at a time. Worlds without players, loaded chunks and waiting work cost
   almost no computing time.
-- **Unloading a world with a save no longer saves all other worlds too.** When a plugin asks for it
-  with `unload(true)`, the world is written while the server ticks on and is gone some ticks later.
 - **Trims leave extra worlds made by a plugin's generator alone.** Only the main world was
   protected. In an extra world such chunks could be removed, and the plugin may not make them the
   same way again.
+- **Plugins can load any number of different worlds one after the other.** Before, the server refused
+  new worlds after 1,024 different ones until a restart, even if only a few were loaded. Now only the
+  worlds loaded at the same time count. The name of an unloaded world can also come back with another
+  environment.
+- **Players whose last world is not loaded join at the main world's spawn**, as on Paper. Before, they
+  appeared in the main world at the coordinates of the other world, sometimes inside the ground.
 - **Unloading a world with a save no longer holds up the other worlds.** When a plugin asks for it
   with `unload(true)`, the changes are written while the server ticks on and the world is gone some
   ticks later.
@@ -43,6 +54,13 @@ version shows its section.
 
 ### Plugins
 
+- **Plugins can delete worlds.** `World::delete` (`soulshale.worlds` 1.23) removes a world that is not
+  loaded as a whole, also when the server crashes meanwhile. It refuses the main world, the worlds of
+  `[extra-worlds]` and every world while a backup runs. `world_flag::CONFIGURED` marks the worlds of
+  `[extra-worlds]`.
+- **`World::find` no longer finds unloaded worlds**, as its documentation says.
+- **Plugins learn that the last world of a joining player is not loaded**, and which one it was
+  (`SpawnLocationEvent`, `soulshale.events` 1.79).
 - **Plugins can read blocks, entities and players in every event of a world.** Before, reads failed
   in some events, for example when an animal was tamed, a boat or minecart was pushed, or a player
   was changing worlds or used a chest in another world.
@@ -55,6 +73,10 @@ version shows its section.
   boat, camel, pig, strider or happy ghast a player steers (`VEHICLE_STEER`): it stays where it is and
   its rider with it. All players their vehicles carried in a tick, minecarts included, come in one list
   (`PLAYERS_CARRIED`; `soulshale.events` 1.78). More in [Riders](docs/plugins-events.md#riders).
+- **Protection plugins can stop spears.** Each entity a spear's jab or charge reaches now asks
+  `PLAYER_ATTACK_ENTITY` first (in Java `PrePlayerAttackEntityEvent`), as any other attack does. The
+  new action `PIERCING_ATTACK` refuses a jab as a whole, with its Lunge (`soulshale.events` 1.79). More
+  in [Spears](docs/plugins-events.md#spears).
 - **Plugins see and change the push of an explosion and of a mace's smash.** Each entity that is
   pushed asks `KNOCKBACK` first, with what exploded and who caused it: cancel it, or change the push.
 - **Plugins learn who lit an explosion.** Primed TNT, projectiles and sulfur cubes with TNT inside
@@ -289,8 +311,29 @@ version shows its section.
 - World generators can plan a tree on blocks that are in no world yet (`Feature::plan`) also with the
   Rust SDK 2.0.0. Before, the server refused the call. The Rust SDK 2.0.1 also works with older servers.
 
+### Bedrock
+
+- **Bedrock players are no longer pulled back when they jump under a low ceiling or walk up slabs and
+  stairs.** Rounding in the position a Bedrock client sends looked like a move into the ceiling.
+- **Air bubbles are right for Bedrock players.** They no longer show up on dry land, and under water
+  they show the air that is left.
+- **Bedrock players swim whenever their client does.** The server now also hears of a swim that starts
+  or stops without a sprint, so they fit through low gaps under water.
+- **Player heads keep appearing for Bedrock players on long journeys.** Heads of unloaded chunks were
+  kept, and after 128 of them no new ones came. Golden hearts are up to date as well, and a rocket's
+  boost, fire or a song no longer goes on after a respawn or a change of worlds.
+- A chest or menu that a Bedrock client does not show, because the chat was open, no longer stays open
+  on the server.
+
 ### Fixes
 
+- **A player's last changes survive when the player file cannot be read for a while.** If the disk or
+  the file rights kept the server from reading the file while the player left, everything since the
+  last save was lost, although the console said that every kept record is saved. Now items, position
+  and ender pearls are all written once the file can be read again, also when the server stops
+  first. Until then the player cannot join, so nobody plays with the older state. If the file still
+  cannot be read at the end of a stop, the last state is saved in its place and the old file is kept
+  as `<uuid>.dat.unreadable-<time>`.
 - **Many lingering potions at one spot no longer slow the server down so much.** Every potion cloud
   looked at every other cloud it touched, so a few thousand of them cost most of a tick. Now a cloud
   looks only for players and mobs. What the clouds do has not changed.

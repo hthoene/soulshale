@@ -473,12 +473,17 @@ decl! {
             pub player: Uuid,
             /// The entity.
             pub entity: Uuid,
-            /// One of [`hand`] (the main hand for attacks).
+            /// One of [`hand`] (the main hand for attacks, but for a spear charged in the off hand).
             pub hand: u32,
             /// The item in that hand.
             pub item: ItemStack,
             /// The point clicked on the entity (interactions).
             pub point: Vec3,
+            /// Since 1.79. Attacks: whether the player's attack hits the entity. Not for
+            /// paintings, item frames, cushions and interactions, which react to it themselves,
+            /// nor where the player may not touch an armor stand; cancelled, nothing happens to
+            /// these either.
+            pub will_attack: Bool,
         }
         /// `PLAYER_DROP_ITEM`, `PLAYER_ITEM_CONSUME` and `ITEM_CRAFTED`.
         pub struct PlayerItemEvent {

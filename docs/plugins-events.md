@@ -88,6 +88,22 @@ out who lit something that has not exploded yet, read the entity property `OWNER
 (`soulshale.entities` 1.33): of primed TNT, of a projectile, or of a sulfur cube with lit TNT inside.
 It is nil when nobody did, or when a world with lit TNT in a sulfur cube was loaded again.
 
+## Spears
+
+A spear can hit several entities at once. Since events 1.79 a plugin can refuse it at two places:
+
+| Event | When | Cancelled |
+| --- | --- | --- |
+| `event::action::PiercingAttack` | once, before a player jabs | the jab does nothing: no hit, no Lunge, no durability or hunger lost |
+| `event::PlayerAttackEntity` | for each entity a jab or a charge reaches | this entity is spared, the others are not |
+
+- Lunge moves the player also when every target is spared, as in Vanilla. To stop it, cancel
+  `PiercingAttack`.
+- After a cancelled jab the player still sees its own swing and cooldown, because the client shows them
+  without asking. Nobody else sees or hears anything, and the server keeps the attack strength.
+- `e.will_attack()` of `PlayerAttackEntity` is false for paintings, item frames, cushions and
+  interactions: they react to the attack themselves. Cancel the event and nothing happens to them either.
+
 ## Clicks: the block or the item
 
 A right click on a block asks two things: does the block react (a door opens), and does the item in
@@ -311,7 +327,9 @@ fungus it is, for example `minecraft:fancy_oak`:
 Two events decide where a player appears before anybody sees it there and before its client gets
 a chunk of the place, so nothing has to be teleported afterwards:
 
-- `event::PlayerSpawnLocation` for a player that joins (`e.location()`, `e.set_location(..)`).
+- `event::PlayerSpawnLocation` for a player that joins (`e.location()`, `e.set_location(..)`). When the
+  world it was last in is not loaded, `e.not_loaded()` is true, the location is the main world's spawn
+  and `e.saved_dimension()` names that world.
 - `event::PlayerRespawnLocation` (events 1.45) for a player that respawns: `e.reason()`
   (`respawn_reason`: death, the End's exit portal, a plugin), whether its bed (`e.bed()`) or
   respawn anchor (`e.anchor()`) gives the place or is gone (`e.missing()`), and `e.location()`,

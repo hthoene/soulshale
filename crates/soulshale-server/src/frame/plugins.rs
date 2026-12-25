@@ -131,6 +131,11 @@ impl PluginFrame for Frame {
             }
             return Ok(u32::from(world.0));
         }
+        // Until it is open: nobody deletes it, and no other world gets its slot.
+        let reserved = global.world.dimensions.reserve(&key).map_err(|e| {
+            log::warn!("Cannot load the world {}: {e}", spec.name);
+            status::INVALID_ARGUMENT
+        })?;
         crate::worlds::adopt_old_plugin_world(dir, &dir.join(level_name), &key).map_err(|e| {
             log::warn!("Cannot load the world {}: {e}", spec.name);
             status::INVALID_ARGUMENT
@@ -158,8 +163,8 @@ impl PluginFrame for Frame {
         let world = global
             .world
             .dimensions
-            .register(
-                &key,
+            .open(
+                &reserved,
                 &kind,
                 Some(spec.name.as_str()),
                 global.systems.packs.loaded().map(|p| &**p),
@@ -185,11 +190,22 @@ impl PluginFrame for Frame {
         .map_err(refused)?;
         global.world.dimensions.set_uid(world, uid);
         handle.run_global(move |server| {
+            let _reserved = reserved;
             if let Err(e) = server.open_world_in_background(&spec, create) {
                 log::error!("Cannot load the world {}: {e}", spec.name);
             }
         });
         Ok(u32::from(world.0))
+    }
+
+    fn delete_world(
+        &self,
+        name: &str,
+        plugin: &str,
+        dir: &Path,
+        level_name: &str,
+    ) -> ApiResult<()> {
+        crate::worlds::delete(&self.global, dir, level_name, name, plugin)
     }
 
     fn plugin_key_dir(&self, level_dir: &Path, key: &str) -> Option<PathBuf> {

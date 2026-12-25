@@ -303,7 +303,7 @@ pub(crate) mod tests {
         s
     }
 
-    fn texture_value(hash: &str) -> String {
+    pub(crate) fn texture_value(hash: &str) -> String {
         let json = format!(
             r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"}}}}}}"#
         );
@@ -341,7 +341,7 @@ pub(crate) mod tests {
             .collect()
     }
 
-    fn load(s: &Session, texture: &Texture, id: &str) {
+    pub(crate) fn load(s: &Session, texture: &Texture, id: &str) {
         let skin = Skin {
             id: id.into(),
             ..Skin::plain()

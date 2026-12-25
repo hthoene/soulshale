@@ -676,18 +676,7 @@ pub fn stab_attack(
     stab: Stab,
 ) -> bool {
     if a.is_player {
-        return player_stab_attack(
-            level,
-            ents,
-            env,
-            cx,
-            a,
-            weapon,
-            slot,
-            target,
-            base_damage,
-            stab,
-        );
+        return player_stab_attack(level, ents, env, cx, a, slot, target, base_damage, stab);
     }
     let Stab {
         deals_damage,
@@ -747,23 +736,32 @@ fn player_stab_attack(
     env: &mut Env<'_>,
     cx: &mut MobContext,
     a: &Attacker,
-    weapon: &ItemStack,
     slot: item::EquipmentSlot,
     target: EntityId,
     base_damage: f32,
     stab: Stab,
 ) -> bool {
     use crate::mob::attack;
+    let hand = if slot == item::EquipmentSlot::OffHand {
+        Hand::OffHand
+    } else {
+        Hand::MainHand
+    };
+    if !attack::attack_allowed(level, ents, env.hooks, a.id, hand, target) {
+        return false;
+    }
     // `cannotAttack`: block-attached entities and interactions take the attack themselves.
-    if !attack::is_attackable(ents, target)
-        || ents.decor(target).is_some()
-            && crate::decoration::attack(level, ents, env, cx, a.id, target)
-    {
+    if !attack::will_attack(level, ents, a.id, target) {
+        if ents.decor(target).is_some() {
+            crate::decoration::attack(level, ents, env, cx, a.id, target);
+        }
         return false;
     }
     let Some(p) = ents.player(a.id) else {
         return false;
     };
+    // `getItemBySlot`: what an earlier target or the event's handlers left there.
+    let weapon = &p.inventory.equipment(slot).clone();
     // `getWeaponItem` (the main hand) for `getEnchantedDamage` and `getKnockback`.
     let main = p
         .survival
@@ -1015,7 +1013,8 @@ fn make_hit_sound(ents: &Entities, env: &mut Env<'_>, causer: EntityId, sound: O
 // --- Players ----------------------------------------------------------------------------------
 
 /// `handlePlayerAction(STAB)`: a player jabs with the piercing weapon in the main hand unless
-/// the attack is not charged enough (`cannotAttackWithItem(item, 5)`).
+/// the attack is not charged enough (`cannotAttackWithItem(item, 5)`) or a plugin refuses it
+/// (`PIERCING_ATTACK`).
 pub fn player_stab(
     level: &Level,
     ents: &mut Entities,
@@ -1023,23 +1022,35 @@ pub fn player_stab(
     cx: &mut MobContext,
     player: EntityId,
 ) {
-    let Some(p) = ents.player(player) else {
+    let Some((weapon, _)) = ready_jab(ents, player) else {
         return;
     };
-    if p.game_mode == GameMode::Spectator {
+    let action = crate::gameplay_actions::action::PIERCING_ATTACK;
+    if !crate::gameplay_actions::allowed_lent(Some(level), ents, action, player, |a, _| {
+        a.item(&weapon)
+    }) {
         return;
     }
-    let weapon = p.inventory.selected_item().clone();
+    // The handlers may have changed the player and what it holds.
+    if let Some((weapon, piercing)) = ready_jab(ents, player) {
+        piercing_attack(level, ents, env, cx, player, &weapon, &piercing);
+    }
+}
+
+/// The stack `player` can jab with now.
+fn ready_jab(ents: &Entities, player: EntityId) -> Option<(ItemStack, PiercingWeapon)> {
+    let p = ents.player(player)?;
+    if p.game_mode == GameMode::Spectator || p.survival.is_dead_or_dying() {
+        return None;
+    }
+    let weapon = p.inventory.selected_item();
     let ticker = p.survival.attack_ticker as f32;
-    let required = minimum_attack_charge(&weapon);
+    let required = minimum_attack_charge(weapon);
     let optimistic = (ticker + 5.0) / attack_strength_delay(ents, player);
     if required > 0.0 && optimistic < required {
-        return;
+        return None;
     }
-    let Some(piercing) = piercing_weapon(&weapon) else {
-        return;
-    };
-    piercing_attack(level, ents, env, cx, player, &weapon, &piercing);
+    Some((weapon.clone(), piercing_weapon(weapon)?))
 }
 
 /// `PiercingWeapon.attack(attacker, MAINHAND)`.

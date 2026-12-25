@@ -14,6 +14,14 @@ creates or loads an extra world with its own folder; `unload` unloads it. `unloa
 world's changes first while the server ticks on, so the world is gone some ticks later: wait until
 `World::find` no longer knows it before you use its files or open it again.
 
+- `World::delete("arena")` deletes a world that is not loaded, by the name it was created with. An
+  error says why it was refused; see [Extra worlds](worlds.md#extra-worlds).
+- `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use
+  `dimension`.
+- A world of `[extra-worlds]` in `soulshale.toml` has `world_flag::CONFIGURED` in `info`.
+- A handle belongs to one load of a world. Old handles are refused, also when another world got the
+  place of an unloaded one.
+
 On the world's owner, `ctx.world(world)` reaches its blocks, entities and chunks.
 
 ## Blocks
