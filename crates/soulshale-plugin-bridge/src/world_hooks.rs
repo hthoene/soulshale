@@ -103,6 +103,21 @@ impl WorldHooks {
             dimensions: &self.dimensions,
         }
     }
+
+    /// An apply point of the level alone, whose entities change as `writes` says.
+    fn apply_writes(&self, level: &mut Level, writes: LentWrites, held: Option<u128>) {
+        let hooks = self.hooks();
+        let mut lent = LentLevel {
+            level,
+            writes,
+            player: None,
+            attributes: None,
+        };
+        let mut view = hooks.lent_view(&mut lent);
+        // Writes the view cannot make (they need the world's ports) wait for the phase.
+        view.behind = None;
+        self.slot.safe_point(&mut view, false, held);
+    }
 }
 
 impl GameHooks for WorldHooks {
@@ -135,17 +150,13 @@ impl GameHooks for WorldHooks {
     }
 
     fn safe_point(&self, level: &mut Level, held: Option<u128>) {
-        let hooks = self.hooks();
-        let mut lent = LentLevel {
-            level,
-            writes: LentWrites::WorldAndEntities,
-            player: None,
-            attributes: None,
-        };
-        let mut view = hooks.lent_view(&mut lent);
-        // Writes the view cannot make (they need the world's ports) wait for the phase.
-        view.behind = None;
-        self.slot.safe_point(&mut view, false, held);
+        self.apply_writes(level, LentWrites::WorldAndEntities, held);
+    }
+
+    fn turn_point(&self, level: &mut Level, held: u128) {
+        if !self.slot.writes.is_applying() {
+            self.apply_writes(level, LentWrites::Released, Some(held));
+        }
     }
 
     fn while_loading(&self, level: &mut Level, run: &mut dyn FnMut()) {

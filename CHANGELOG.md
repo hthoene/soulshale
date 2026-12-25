@@ -186,6 +186,10 @@ The complete list follows.
 
 ### Plugins
 
+- **Explosions take one entity after the other for plugins, as on Paper:** first its damage, then its
+  push, then the next entity. An entity whose damage a plugin cancels is no longer pushed, and one
+  that a plugin moves away or removes in between is no longer hit. Nothing changes without a plugin
+  that listens to one of the two.
 - **A world unloads although a plugin still waits for its chunks.** Before, one open
   `World::request_chunk` or `World::hold_chunk` refused the unload until its chunk was generated.
   Now the open requests end with the world: their function still runs exactly once, and the chunk

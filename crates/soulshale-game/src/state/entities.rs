@@ -245,6 +245,9 @@ pub struct Entities {
     /// The source of the explosion whose damage and blocks wait, with its UUID and type: it may
     /// be gone before them (an end crystal hit outside the tick, [`Entities::damager`]).
     pub(crate) exploded: Option<(EntityId, u128, soulshale_data::entity::EntityTypeId)>,
+    /// The UUID of the last entity whose damage a plugin cancelled (Paper's
+    /// `lastDamageCancelled`), 0 for none: an explosion does not push it.
+    pub(crate) refused_damage: u128,
     /// The leashed entities and what holds them (`leashHolder`): a player, mob or leash knot.
     pub(crate) leashes:
         crate::state::cut::TrackedMap<EntityId, EntityId, soulshale_base::hash::FxBuildHasher>,

@@ -96,6 +96,10 @@ documentation of `soulshale_plugin::event` lists every kind with its record.
 apart. It carries the push that will be added to the entity's speed: change it, or cancel the event
 and the entity stays where it is. The damage has its own event.
 
+While a plugin listens to the damage or the push, an explosion takes one entity after the other:
+first its damage, then its push, then the next entity. What your handler does counts at once. An
+entity whose damage you cancel is not pushed, and one you move away or remove is not hit any more.
+
 For an explosion (since events 1.75), `other` is what exploded and `holder` is who caused it. To find
 out who lit something that has not exploded yet, read the entity property `OWNER`
 (`soulshale.entities` 1.33): of primed TNT, of a projectile, or of a sulfur cube with lit TNT inside.

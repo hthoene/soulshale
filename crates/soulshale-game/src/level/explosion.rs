@@ -11,7 +11,9 @@
 //! the entities take their damage (and die and drop) before the blocks are destroyed: while
 //! damage is queued, the block phase waits for [`Level::finish_explosion`], which the mob
 //! system calls after the damage. Plugins get an event before the explosion, which may change it, and
-//! one for its blocks after the damage ([`EventKind::ExplosionBlocks`]).
+//! one for its blocks after the damage ([`EventKind::ExplosionBlocks`]). While they listen to the
+//! damage or the push, each entity takes both before the next one is looked at
+//! ([`Level::next_explosion_hurt`]), so what a handler does counts for the rest.
 //!
 //! Items lose health and are destroyed, boats take damage like living entities.
 //!
@@ -56,18 +58,10 @@ pub use soulshale_gamedata::explosion::{
     BlockInteraction, BlockResistance, CustomExplosion, ExplosionStyle,
 };
 
-pub(super) use crate::state::level::explosion::{CubeBuffers, PendingBlast, Scratch};
+pub(super) use crate::state::level::explosion::{
+    BlastWalk, CubeBuffers, PendingBlast, Scratch, Shapes,
+};
 pub use crate::state::level::explosion::{ExplosionEvent, ExplosionHurt};
-
-/// The block states around an explosion's centre, read once for all its exposure rays
-/// (the rays of all entities meet at the centre). Blocks do not change while an explosion
-/// hurts entities, so this is exact.
-struct Shapes {
-    min: BlockPos,
-    side: i32,
-    /// Per block: [`Shapes::UNKNOWN`], [`Shapes::EMPTY`] or the state.
-    states: Vec<u16>,
-}
 
 impl Shapes {
     const UNKNOWN: u16 = u16::MAX;
@@ -97,6 +91,11 @@ impl Shapes {
             side,
             states,
         }
+    }
+
+    /// Reads every block again.
+    fn forget(&mut self) {
+        self.states.fill(Self::UNKNOWN);
     }
 
     /// [`shape_clips`] of the block at `pos`; blocks without a collision shape are marked
@@ -339,22 +338,36 @@ impl Level {
             BlockInteraction::Destroy | BlockInteraction::DestroyWithDecay
         );
         let queued = self.output.explosion_hurts.len();
-        let hit_players =
-            self.hurt_entities(source, indirect, center, radius, style, destroys, spared);
-        for hurt in self.output.explosion_hurts.iter_mut().skip(queued) {
-            hurt.block = block;
-        }
+        let reach = self.explosion_reach(
+            source, indirect, center, radius, style, destroys, block, spared,
+        );
         let count = targets.len();
-        self.output.explosions.push(ExplosionEvent {
+        let mut event = ExplosionEvent {
             center,
             radius,
             block_count: i32::try_from(count).unwrap_or(i32::MAX),
             small: radius < 2.0 || interaction == BlockInteraction::Keep,
-            hit_players,
+            hit_players: Vec::new(),
             wind_sound: style.wind_sound,
             look: self.custom_explosion.as_ref().map(|c| c.look.clone()),
-        });
-        self.output.order.push(super::EventKind::Explosion);
+        };
+        match reach {
+            Some(reach) if style.damages_entities && self.explosion_heard() => {
+                self.blast_walk = Some(Box::new(BlastWalk {
+                    reach,
+                    next: 0,
+                    key: self.chunks.view().read_key(),
+                    struck: None,
+                    event,
+                }));
+            }
+            reach => {
+                if let Some(reach) = reach {
+                    self.hurt_entities(reach, &mut event.hit_players);
+                }
+                self.explosion_done(event);
+            }
+        }
         self.entities.exploded = source
             .and_then(|s| Some((s, self.entities.store.get(s)?)))
             .map(|(id, e)| (id, e.uuid(), e.kind()));
@@ -369,6 +382,7 @@ impl Level {
             block,
             source_leaves: false,
         });
+        self.advance_explosion(false);
         // `hurtEntities` comes before `interactWithBlocks`: the blocks wait for the damage.
         if self.output.explosion_hurts.len() == queued {
             self.finish_explosion();
@@ -455,8 +469,12 @@ impl Level {
     }
 
     /// The block phase of the last explosion (`interactWithBlocks`, `createFire`), once the
-    /// entities it hit took their damage. Does nothing when no explosion waits.
+    /// entities it hit took their damage. Does nothing when no explosion waits. Entities that
+    /// had no turn yet ([`Self::next_explosion_hurt`]) are pushed and their damage queued.
     pub fn finish_explosion(&mut self) {
+        while self.explosion_walks() {
+            self.advance_explosion(false);
+        }
         let Some(mut blast) = self.pending_blast.take() else {
             return;
         };

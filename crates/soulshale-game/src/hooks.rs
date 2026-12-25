@@ -58,6 +58,24 @@ impl DamageWorld<'_> {
             Self::Read(world) => *world,
         }
     }
+
+    /// The same world for one call.
+    pub(crate) fn lend(&mut self) -> DamageWorld<'_> {
+        match self {
+            Self::Level(level) => DamageWorld::Level(&mut **level),
+            Self::Split(level, entities) => DamageWorld::Split(*level, &mut **entities),
+            Self::Read(world) => DamageWorld::Read(*world),
+        }
+    }
+
+    /// Notes that a plugin cancelled the damage of `entity`.
+    pub(crate) fn refused(&mut self, entity: u128) {
+        match self {
+            Self::Level(level) => level.entities.refused_damage = entity,
+            Self::Split(_, entities) => entities.refused_damage = entity,
+            Self::Read(_) => {}
+        }
+    }
 }
 
 impl<'a> HookWorld<'a> {

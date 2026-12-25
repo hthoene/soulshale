@@ -486,6 +486,11 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// (the player whose packets are handled).
     fn safe_point(&self, _level: &mut C::Level, _held: Option<u128>) {}
 
+    /// An apply point between two entities of an explosion: as [`Self::safe_point`], and the
+    /// writes move and remove entities at once ([`LentWrites::Released`]), except `held`, which
+    /// exploded. Does nothing while the plugins' writes apply (one of them made the explosion).
+    fn turn_point(&self, _level: &mut C::Level, _held: u128) {}
+
     /// Runs `run`, a turn of a synchronous chunk load of `level`: it runs a chunk job on this
     /// thread or answers the threads that run them. Generator code in these jobs (generators,
     /// populators, structure events) reaches `level` meanwhile, in the middle of the step that

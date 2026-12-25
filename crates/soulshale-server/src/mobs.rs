@@ -1182,10 +1182,13 @@ impl WorldMobs {
             }
             level.entities = ents;
             level.restore_random(random);
-            if hurts.len() == 0 {
+            if hurts.len() == 0 && !level.explosion_walks() {
                 break;
             }
             survival.settle(level, global, frame);
+            if hurts.len() == 0 {
+                hurts = self.next_explosion_hurts(level).into_iter();
+            }
         }
         // What the victims dropped (`dropAllDeathLoot`: items and experience orbs) comes
         // before the blocks' drops of `interactWithBlocks`.
@@ -1193,6 +1196,17 @@ impl WorldMobs {
         // `interactWithBlocks` after `hurtEntities`.
         level.finish_explosion();
         self.finish_removals(level);
+    }
+
+    /// While plugins listen: the push of the entity hurt last and the damage of the next one.
+    /// What the damage destroyed is gone by then.
+    fn next_explosion_hurts(
+        &mut self,
+        level: &mut Level,
+    ) -> Vec<soulshale_game::level::ExplosionHurt> {
+        self.finish_removals(level);
+        level.next_explosion_hurt();
+        std::mem::take(&mut level.output().explosion_hurts)
     }
 
     /// The magic damage block entities dealt this tick (conduits hunting mobs).

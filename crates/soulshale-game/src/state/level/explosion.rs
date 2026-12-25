@@ -1,6 +1,6 @@
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::block::BlockState;
-use soulshale_gamedata::explosion::{BlockInteraction, ExplosionLook};
+use soulshale_gamedata::explosion::{BlockInteraction, ExplosionLook, ExplosionStyle};
 use soulshale_world::entity::EntityId;
 
 /// The block phase of an explosion that waits for the damage of the entities it hit
@@ -20,6 +20,70 @@ pub(crate) struct PendingBlast {
     ///
     /// [`Level::despawn_exploded`]: crate::state::Level::despawn_exploded
     pub(crate) source_leaves: bool,
+}
+
+/// The explosion of `hurtEntities`, as its entities see it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Blast {
+    pub(crate) source: Option<EntityId>,
+    pub(crate) indirect: Option<EntityId>,
+    pub(crate) center: Vec3,
+    pub(crate) double_radius: f32,
+    pub(crate) style: ExplosionStyle,
+    pub(crate) destroys: bool,
+    pub(crate) wind: bool,
+    pub(crate) player_wind_charge: bool,
+    /// The block that exploded, as it was.
+    pub(crate) block: Option<(BlockPos, BlockState)>,
+}
+
+/// The block states around an explosion's centre, read once for all its exposure rays
+/// (the rays of all entities meet at the centre).
+#[derive(Debug)]
+pub(crate) struct Shapes {
+    pub(crate) min: BlockPos,
+    pub(crate) side: i32,
+    /// Per block: [`Shapes::UNKNOWN`], [`Shapes::EMPTY`] or the state.
+    pub(crate) states: Vec<u16>,
+}
+
+/// What an explosion reaches, in Vanilla's order: the entities, then the dragon parts.
+#[derive(Debug)]
+pub(crate) struct Reach {
+    pub(crate) blast: Blast,
+    pub(crate) shapes: Shapes,
+    pub(crate) entities: Vec<EntityId>,
+    /// The dragon and the index of its part.
+    pub(crate) parts: Vec<(EntityId, usize)>,
+}
+
+/// An entity an explosion reached, as it was before its damage: what its push needs.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Struck {
+    pub(crate) id: EntityId,
+    /// Its distance in double radii.
+    pub(crate) dist: f64,
+    pub(crate) exposure: f64,
+    pub(crate) direction: Vec3,
+    /// It takes damage but does not move (block-attached entities).
+    pub(crate) fixed: bool,
+}
+
+/// An explosion plugins listen to: each entity takes its damage and its push before the next
+/// one is looked at ([`Level::next_explosion_hurt`]).
+///
+/// [`Level::next_explosion_hurt`]: crate::state::Level::next_explosion_hurt
+#[derive(Debug)]
+pub(crate) struct BlastWalk {
+    pub(crate) reach: Reach,
+    /// The next of [`Reach::entities`].
+    pub(crate) next: usize,
+    /// The chunk table's read key [`Reach::shapes`] was read under.
+    pub(crate) key: (u64, u64),
+    /// The entity whose damage applies now; its push follows.
+    pub(crate) struck: Option<Struck>,
+    /// For the clients once every entity had its turn.
+    pub(crate) event: ExplosionEvent,
 }
 
 /// Reused buffers of a level's explosions and the per-tick exposure cache.

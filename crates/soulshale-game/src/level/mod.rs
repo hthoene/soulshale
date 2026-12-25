@@ -110,7 +110,9 @@ pub use block_entity::{
     update_packet as block_entity_update_packet, update_tag as block_entity_update_tag,
 };
 pub use border::{MAX_CENTER_COORDINATE, MAX_SIZE, Settings, WorldBorder, initialize_packet};
-pub use explosion::{BlockInteraction, BlockResistance, ExplosionEvent, ExplosionStyle};
+pub use explosion::{
+    BlockInteraction, BlockResistance, ExplosionEvent, ExplosionHurt, ExplosionStyle,
+};
 pub use fluid_shapes::FluidShapes;
 pub use forced::{
     FORCED_TICKET_LEVEL, PortalTicket, SAVED_DATA as FORCED_SAVED_DATA, SavedTickets,
@@ -307,6 +309,16 @@ impl Level {
         }
     }
 
+    /// The apply point between two entities of an explosion
+    /// ([`crate::hooks::GameHooks::turn_point`]) of the entity `held` (0 for none).
+    pub(crate) fn plugin_turn_point(&mut self, held: u128) {
+        if self.plugin_safe_point_due()
+            && let Some(hooks) = self.hooks.clone()
+        {
+            hooks.turn_point(self, held);
+        }
+    }
+
     /// Whether [`Self::plugin_safe_point`] has work: for apply points that first have to put
     /// back what the step took out of the level.
     #[inline]
@@ -484,6 +496,7 @@ impl Level {
             game_time: 0,
             output: LevelOutput::default(),
             pending_blast: None,
+            blast_walk: None,
             explosion_scratch: explosion::Scratch::default(),
             path_batch: None,
             lent_path_exclusions: None,
