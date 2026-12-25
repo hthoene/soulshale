@@ -579,9 +579,9 @@ impl ContainerView<'_> {
         let shared = self.menu.shared.is_some().then(|| self.menu.local.clone());
         self.menu.preparing = true;
         let player = self.menu.player;
-        let flags = flags | codes::craft_prepare::CRAFTER;
+        let menu = (self.menu.kind.name(), flags | codes::craft_prepare::CRAFTER);
         let data = data.as_deref();
-        let new = super::craft_prepare_event_lent(data, hooks, player, self, flags, |view| {
+        let new = super::craft_prepare_event_lent(data, hooks, player, self, menu, |view| {
             (
                 view.item(CRAFTER_RESULT),
                 (view.crafter_items().unwrap_or_default(), 3, 3),

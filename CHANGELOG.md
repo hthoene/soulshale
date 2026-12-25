@@ -80,6 +80,9 @@ version shows its section.
   and chests connect also across chunk borders, water and sand start to move, redstone reacts. More
   in [Updates for blocks that are already there](docs/plugins-worlds.md#updates-for-blocks-that-are-already-there).
   WebAssembly plugins get this with a later version of their layer.
+- **The two crafting events tell in which menu somebody crafts:** a crafting table, a crafter or the
+  small grid of the inventory (`menu_type` of `CRAFT_PREPARE` and `CRAFT_ITEM`, plugin ABI
+  `soulshale.events` 1.80).
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing

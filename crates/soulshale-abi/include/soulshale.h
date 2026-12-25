@@ -6357,6 +6357,12 @@ struct SoulCraftPrepareEvent {
      * Since 1.43. Bits of `craft_prepare`.
      */
     uint32_t flags;
+    /**
+     * Since 1.80. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
+     * own inventory, `minecraft:crafting` for a crafting table, `minecraft:crafter_3x3`
+     * for a crafter.
+     */
+    SoulStr menu_type;
 };
 
 /**
@@ -6391,6 +6397,11 @@ struct SoulCraftEvent {
      * Since 1.65. One of `click_action`, see `ClickEvent::action`.
      */
     uint32_t action;
+    /**
+     * Since 1.80. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
+     * own inventory, `minecraft:crafting` for a crafting table.
+     */
+    SoulStr menu_type;
 };
 
 /**
@@ -14383,7 +14394,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 79
+#define SOUL_EVENTS_MINOR 80
 struct SoulEvents {
     uint32_t size;
     uint16_t major;

@@ -755,6 +755,7 @@ fn plugin_crafter_prepares_its_result_and_keeps_it() {
             kind == EventKind::CraftPrepare
         }
         fn event_lent(&self, _: HookWorld<'_>, ev: &mut Event, _: u128, lent: &mut dyn LentMenu) {
+            assert_eq!(ev.text, "minecraft:crafter_3x3");
             let logs = self.0.get(0).expect("slot").count;
             self.1.lock().expect("events").push((ev.flags, logs));
             let living = lent.play().is_some_and(|p| p.world().attributes.is_some());
