@@ -646,12 +646,13 @@ pub struct GameTests {
 /// (they may run `/test` themselves).
 #[derive(Debug, Default)]
 struct Deferred {
-    functions: Vec<String>,
+    /// Each with whether a sandboxed plugin started its test.
+    functions: Vec<(String, bool)>,
 }
 
 impl Deferred {
     fn run(self, env: &mut Env<'_>) {
-        for id in self.functions {
+        for (id, sandboxed) in self.functions {
             let library = env.global.systems.game.functions();
             let Some(function) = library.get(&id).cloned() else {
                 log::error!("Test Batch failed for non-existent function {id}");
@@ -667,6 +668,7 @@ impl Deferred {
                 None,
             );
             source.silent = true;
+            source.sandboxed = sandboxed;
             super::functions::run_function(&function, &source, env);
         }
     }
@@ -676,6 +678,8 @@ impl Deferred {
 struct Step<'e, 'a> {
     env: &'e mut Env<'a>,
     deferred: Deferred,
+    /// A sandboxed plugin started the runner whose environment the step changes.
+    sandboxed: bool,
 }
 
 impl GameTests {
@@ -708,6 +712,7 @@ fn with_tests<R>(env: &mut Env<'_>, f: impl FnOnce(&mut GameTests, &mut Step<'_,
         let mut step = Step {
             env,
             deferred: Deferred::default(),
+            sandboxed: false,
         };
         let result = f(&mut tests, &mut step);
         (result, step.deferred)
@@ -789,7 +794,7 @@ fn activate(def: &EnvDef, registry: &Registry, step: &mut Step<'_, '_>) -> Activ
         }
         EnvDef::Function { setup, teardown } => {
             if let Some(f) = setup {
-                step.deferred.functions.push(f.clone());
+                step.deferred.functions.push((f.clone(), step.sandboxed));
             }
             Activation::Function(teardown.clone())
         }
@@ -842,7 +847,7 @@ fn teardown(activation: Activation, step: &mut Step<'_, '_>) {
         Activation::Difficulty(d) => set_difficulty(global, world, d),
         Activation::Function(f) => {
             if let Some(f) = f {
-                step.deferred.functions.push(f);
+                step.deferred.functions.push((f, step.sandboxed));
             }
         }
         Activation::Rules(rules) => set_rules(global, world, step.env.frame, &rules),
@@ -876,6 +881,7 @@ fn set_rules(
 }
 
 fn end_environment(runner: &mut Runner, step: &mut Step<'_, '_>) {
+    step.sandboxed = runner.source.sandboxed;
     if let Some(a) = runner.environment.take() {
         teardown(a, step);
     }

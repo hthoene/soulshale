@@ -877,6 +877,9 @@ pub fn finish_player_command(
             .and_then(|player| command_spam(player, global, uuid));
     }
     let mut source = player_source(&level.entities, global, frame, id, world)?;
+    source.sandboxed = level
+        .hooks()
+        .is_some_and(|hooks| hooks.sent_by_sandboxed(uuid, &ready.command));
     let commands = global.systems.commands();
     let replaced = decision.text.map(|t| match t {
         soulshale_plugin_host::NewText::Plain(s) | soulshale_plugin_host::NewText::Json(s) => s,
@@ -885,7 +888,7 @@ pub fn finish_player_command(
     // original's signatures), so what is logged is what runs.
     let (command, signed_arguments) = match replaced {
         Some(text) if text != ready.command => {
-            source.sandboxed = decision.sandboxed;
+            source.sandboxed |= decision.sandboxed;
             (text, SignedArguments::new())
         }
         _ => (ready.command, ready.signed),

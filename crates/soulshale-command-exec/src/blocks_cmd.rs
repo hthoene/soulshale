@@ -5,6 +5,7 @@
 //! (`execute in`). `clone` between two worlds continues on the other world's thread.
 
 use soulshale_data::names;
+use std::borrow::Cow;
 use std::collections::VecDeque;
 
 use crate::syntax::{CloneFilter, CloneMode, FillMode, SetBlockMode};
@@ -49,9 +50,19 @@ pub fn max_block_modifications(env: &Env<'_>) -> i32 {
     Rule::by_name("max_block_modifications").map_or(32768, |rule| env.level.values.rules.get(rule))
 }
 
-fn block_input<'a>(args: &'a Args, name: &str) -> Result<&'a BlockStateArg, CommandError> {
+fn block_input<'a>(
+    args: &'a Args,
+    name: &str,
+    source: &CommandSource,
+) -> Result<Cow<'a, BlockStateArg>, CommandError> {
     match args.game(name) {
-        Some(GameValue::BlockState(block)) => Ok(block),
+        Some(GameValue::BlockState(block)) => Ok(match &block.nbt {
+            Some(nbt) if source.sandboxed => Cow::Owned(BlockStateArg {
+                nbt: Some(super::data::marked(source, nbt).into_owned()),
+                ..(**block).clone()
+            }),
+            _ => Cow::Borrowed(block),
+        }),
         _ => Err(missing(name)),
     }
 }
@@ -133,7 +144,7 @@ pub fn set_block(
     env: &mut Env<'_>,
 ) -> Result<i32, CommandError> {
     let pos = loaded_block_pos(args, "pos", source, env)?;
-    let input = block_input(args, "block")?;
+    let input = &*block_input(args, "block", source)?;
     let failed = || CommandError::new("commands.setblock.failed", vec![]);
     let level = &mut *env.level;
     if mode == SetBlockMode::Keep && !level.block(pos).is_air() {
@@ -187,7 +198,7 @@ fn fill_blocks(
     let from = loaded_block_pos(args, "from", source, env)?;
     let to = loaded_block_pos(args, "to", source, env)?;
     let (min, max) = bounds(from, to);
-    let input = block_input(args, "block")?;
+    let input = &*block_input(args, "block", source)?;
     let area = volume(min, max);
     let limit = max_block_modifications(env);
     if area > i64::from(limit) {

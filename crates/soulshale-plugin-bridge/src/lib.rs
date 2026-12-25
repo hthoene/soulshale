@@ -1022,6 +1022,10 @@ impl GameHooks for Hooks<'_> {
         self.host.removal_watched(uuid)
     }
 
+    fn sent_by_sandboxed(&self, uuid: u128, command: &str) -> bool {
+        self.host.sent_by_sandboxed(uuid, command)
+    }
+
     fn event(&self, world: HookWorld<'_>, event: &mut soulshale_game::hooks::Event) {
         if !self
             .host

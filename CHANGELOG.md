@@ -98,7 +98,11 @@ version shows its section.
   `[plugins]` are refused for them now, like `/soulshale plugins enable` and `disable` before. They
   can no longer add, change or run scheduled tasks that run a command. Other tasks work as before,
   and so do the tasks and commands of operators and native plugins. The same limits apply to a
-  function they schedule with `/schedule` and to a command line they change.
+  function they schedule with `/schedule` and to a command line they change. They also apply to what goes on later: a task or
+  thread another plugin starts in a command a WebAssembly plugin ran, a command sent as a player's
+  packet, and the commands in command blocks, signs and `/test` functions a WebAssembly plugin set.
+- **`/test run` finds the tests of data packs.** Before, it answered "No matches for selector" for
+  every test.
 - **`commands.blocked` now also stops plugins.** With `soulshale restart`, `soulshale backup` or
   `soulshale pregen` in the list, a plugin that asks the server for a restart, a backup or the
   pre-generation of chunks gets the answer `DENIED`, and the console names the plugin and the entry.

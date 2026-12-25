@@ -24,8 +24,10 @@ use soulshale_platform::time::Instant;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
+use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
+use std::time::Duration;
 
 use soulshale_abi::network as net;
 use soulshale_abi::{self as abi, Status, status};
@@ -409,6 +411,57 @@ impl Transactions {
     }
 }
 
+/// How long a command a child plugin sent as a packet is known: longer than a packet can wait
+/// for its world, as the connection times out before.
+const SENT_COMMAND_KEPT: Duration = Duration::from_secs(60);
+
+/// Commands known at once; a child plugin that sends more has to wait.
+const MAX_SENT_COMMANDS: usize = 65536;
+
+/// The commands child plugins sent as packets of players, by player and hash of the line: they
+/// run with the limits of the child plugin. A note stays for its time instead of until the
+/// first command that fits it, as the player may send the same line meanwhile.
+#[derive(Default)]
+pub(crate) struct SentCommands {
+    /// Whether there ever was one.
+    any: AtomicBool,
+    /// The ids of the serverbound play packets with a command.
+    ids: [Option<i32>; 4],
+    hasher: std::hash::RandomState,
+    notes: CheckedMutex<HashMap<(u128, u64), Instant>>,
+}
+
+impl SentCommands {
+    /// Notes `command`; `false` when there is no room.
+    fn add(&self, player: u128, command: &str) -> bool {
+        let now = soulshale_platform::time::now();
+        let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);
+        if notes.len() >= MAX_SENT_COMMANDS {
+            notes.retain(|_, sent| now.duration_since(*sent) < SENT_COMMAND_KEPT);
+            if notes.len() >= MAX_SENT_COMMANDS {
+                return false;
+            }
+        }
+        notes.insert((player, self.hasher.hash_one(command)), now);
+        self.any.store(true, Ordering::Release);
+        true
+    }
+
+    fn has(&self, player: u128, command: &str) -> bool {
+        if !self.any.load(Ordering::Acquire) {
+            return false;
+        }
+        let now = soulshale_platform::time::now();
+        let line = self.hasher.hash_one(command);
+        let notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);
+        [player, 0].iter().any(|&player| {
+            notes
+                .get(&(player, line))
+                .is_some_and(|sent| now.duration_since(*sent) < SENT_COMMAND_KEPT)
+        })
+    }
+}
+
 /// The packet listeners of a host.
 pub(crate) struct Packets {
     /// The listeners per state and direction ([`table`]), sorted by priority, then plugin
@@ -421,6 +474,8 @@ pub(crate) struct Packets {
     /// The ids of the play `ping` (clientbound) and `pong` (serverbound) packets transactions
     /// use; `None` without them.
     ping: Option<(i32, i32)>,
+    /// The commands child plugins sent as packets of players.
+    pub(crate) sent_commands: SentCommands,
     /// The transaction handlers and the transactions on their way.
     pub(crate) transactions: Transactions,
     /// The ids of `add_entity` and `set_entity_data`; `None` without them.
@@ -451,6 +506,16 @@ impl Packets {
                 add_entity,
                 set_entity_data,
             });
+        let sent_commands = SentCommands {
+            ids: [
+                "chat_command",
+                "chat_command_signed",
+                "set_command_block",
+                "set_command_minecart",
+            ]
+            .map(|name| id(net::packet_direction::SERVERBOUND, name)),
+            ..SentCommands::default()
+        };
         let translations =
             translations::Translations::new(protocol.as_ref().map_or(&[][..], |p| {
                 p.names(net::packet_state::PLAY, net::packet_direction::CLIENTBOUND)
@@ -460,6 +525,7 @@ impl Packets {
             next: AtomicU64::new(0),
             protocol,
             ping,
+            sent_commands,
             transactions: Transactions::default(),
             view_ids,
             entity_views: EntityViews::default(),
@@ -603,6 +669,26 @@ impl Packets {
             .and_then(|i| self.names(direction, state).get(i))
             .copied()
             .ok_or(status::NOT_FOUND)
+    }
+
+    /// [`PluginHost::note_sent_command`].
+    fn note_command(&self, player: u128, body: &[u8]) -> bool {
+        let id = packet_id(body);
+        let Some(protocol) = &self.protocol else {
+            return true;
+        };
+        if id.is_none() || !self.sent_commands.ids.contains(&id) {
+            return true;
+        }
+        // What does not read runs nothing.
+        let (state, direction) = (net::packet_state::PLAY, net::packet_direction::SERVERBOUND);
+        let Ok(value) = protocol.decode_value(state, direction, body) else {
+            return true;
+        };
+        value
+            .get("command")
+            .and_then(soulshale_nbt::Tag::as_str)
+            .is_none_or(|command| self.sent_commands.add(player, command))
     }
 
     /// Whether `body` starts with the id of a clientbound play packet and is not too long.
@@ -1139,8 +1225,15 @@ impl Inner {
             // Monitors observe the outcome; they cannot change it.
             if listener.priority < abi::priority::MONITOR {
                 cancelled = event.cancelled;
-                if replacement.is_some() {
-                    replaced = replacement;
+                if let Some(body) = replacement {
+                    if direction == Direction::Serverbound
+                        && plugin.parent.is_some()
+                        && body != current
+                        && !self.packets.note_command(peer.player, &body)
+                    {
+                        return Verdict::Drop;
+                    }
+                    replaced = Some(body);
                 }
             }
         }
@@ -1243,6 +1336,19 @@ impl PluginHost {
             }
             None => Verdict::Pass,
         }
+    }
+
+    /// Notes the command in the packet `body`, which a child plugin sends as `player` (0: a
+    /// connection whose player is not known), for [`Self::sent_by_sandboxed`]. `false`: there
+    /// are too many, the packet must not go on.
+    pub fn note_sent_command(&self, player: u128, body: &[u8]) -> bool {
+        self.inner.packets.note_command(player, body)
+    }
+
+    /// Whether a child plugin sent `command` as a packet of `player` in the last minute. One
+    /// load while none did.
+    pub fn sent_by_sandboxed(&self, player: u128, command: &str) -> bool {
+        self.inner.packets.sent_commands.has(player, command)
     }
 
     /// A player left: its transactions will not be answered. One load without a handler.

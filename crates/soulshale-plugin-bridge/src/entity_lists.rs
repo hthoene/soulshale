@@ -243,12 +243,13 @@ pub(super) fn parse(list: &[u8]) -> Result<Vec<Entry>> {
         return Err(too_large());
     }
     let mut budget = Budget::new(u64::from(entity_limits::MAX_LIST_MEMORY), MAX_DEPTH);
-    let mut root =
-        soulshale_nbt::read::read_named(&mut &*list, &mut budget).map_err(|e| match e {
+    let mut root = soulshale_nbt::read::read_named(&mut &*list, &mut budget)
+        .map_err(|e| match e {
             soulshale_nbt::Error::BudgetExceeded => limit("the list takes too much memory"),
             soulshale_nbt::Error::DepthExceeded => limit("the list is nested too deep"),
             e => Error::invalid(format!("NBT: {e}")),
-        })?;
+        })
+        .map(super::items::own_commands)?;
     if let Some(version) = root.get("DataVersion")
         && version.as_i64() != Some(i64::from(DATA_VERSION))
     {

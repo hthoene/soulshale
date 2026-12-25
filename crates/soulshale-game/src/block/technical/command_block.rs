@@ -5,6 +5,7 @@
 //! (`level.getServer().getCommands()`), synchronously inside the block tick like Vanilla.
 
 use soulshale_data::block::property::{CONDITIONAL, FACING};
+use soulshale_data::names;
 use std::sync::Arc;
 
 use soulshale_base::{BlockPos, Direction, Vec3};
@@ -34,7 +35,69 @@ impl Default for BaseCommandBlock {
             last_output: None,
             update_last_execution: true,
             last_execution: -1,
+            sandboxed: false,
         }
+    }
+}
+
+/// The key of our own in the data of a command block, its minecart or a sign whose command a
+/// sandboxed plugin wrote ([`BaseCommandBlock::sandboxed`]), only there when it is set.
+pub(crate) const SANDBOXED: &str = "SoulshaleSandboxed";
+
+/// Whether `data` is that of a command block, its minecart or a sign that runs commands.
+fn has_command(data: &Compound) -> bool {
+    data.get("Command")
+        .and_then(Tag::as_str)
+        .is_some_and(|command| !command.is_empty())
+        || (data.get_bool_or("allow_op_features", false)
+            && (data.get("front_text").is_some() || data.get("back_text").is_some()))
+}
+
+/// Marks every command in `data`, which a sandboxed plugin wrote, at any depth (the block of a
+/// falling block, the entity of a spawner, passengers). What only plugins read stays as it is.
+pub fn mark_commands(data: &mut Compound) {
+    if has_command(data) {
+        data.insert(SANDBOXED, Tag::Byte(1));
+    }
+    for (key, value) in data.iter_mut() {
+        if !matches!(
+            key,
+            names::data_component_type::CUSTOM_DATA
+                | "custom_data"
+                | "PublicBukkitValues"
+                | "BukkitValues"
+        ) {
+            mark_in(value);
+        }
+    }
+}
+
+fn mark_in(tag: &mut Tag) {
+    match tag {
+        Tag::Compound(c) => mark_commands(c),
+        Tag::List(l) => l.0.iter_mut().for_each(mark_in),
+        _ => {}
+    }
+}
+
+/// Whether the command of a block or entity with this data is marked ([`mark_commands`]).
+pub fn is_marked(data: &Compound) -> bool {
+    data.get_bool_or(SANDBOXED, false)
+}
+
+/// Sets the mark of a block or entity whose data changes from `old` to `new`: the command
+/// belongs to whoever wrote it last, and one that stays the same stays whose it was.
+pub fn mark_changed(old: &Compound, new: &mut Compound, sandboxed: bool) {
+    let same = ["Command", "front_text", "back_text", "allow_op_features"]
+        .iter()
+        .all(|key| old.get(key) == new.get(key));
+    let was = old.get_bool_or(SANDBOXED, false);
+    if sandboxed {
+        mark_commands(new);
+    }
+    let keep = if same { was } else { sandboxed };
+    if !keep {
+        new.remove(SANDBOXED);
     }
 }
 
@@ -66,6 +129,7 @@ impl BaseCommandBlock {
             Some(Tag::Long(v)) if self.update_last_execution => *v,
             _ => -1,
         };
+        self.sandboxed = nbt.get_bool_or(SANDBOXED, false);
     }
 
     /// `save`.
@@ -88,10 +152,15 @@ impl BaseCommandBlock {
         if self.update_last_execution && self.last_execution != -1 {
             nbt.insert("LastExecution", Tag::Long(self.last_execution));
         }
+        if self.sandboxed {
+            nbt.insert(SANDBOXED, Tag::Byte(1));
+        }
     }
 
-    /// `setCommand`: a new command resets the success count.
-    pub fn set_command(&mut self, command: String) {
+    /// `setCommand`: a new command resets the success count. `sandboxed`: a sandboxed plugin
+    /// sent it in the player's name.
+    pub fn set_command(&mut self, command: String, sandboxed: bool) {
+        self.sandboxed = sandboxed || self.sandboxed && self.command == command;
         self.command = command;
         self.success_count = 0;
     }
@@ -276,6 +345,7 @@ pub fn perform_command(level: &mut Level, owner: Owner) -> bool {
     base.success_count = 0;
     let command = base.command.clone();
     let track_output = base.track_output;
+    let sandboxed = base.sandboxed;
     let name = base.name();
     if level.settings.command_blocks_work && !command.is_empty() {
         if let Some(base) = base_mut(level, owner) {
@@ -295,6 +365,7 @@ pub fn perform_command(level: &mut Level, owner: Owner) -> bool {
                     name,
                     entity,
                     track_output,
+                    sandboxed,
                 },
             )
         });
@@ -627,7 +698,8 @@ pub fn handle(level: &mut Level, packet: SetCommandBlock, editor: &Editor<'_>) {
     }
     let command = packet.command;
     if let Some(c) = command_block_mut(level, pos) {
-        c.base.set_command(command.clone());
+        c.base
+            .set_command(command.clone(), editor.sandboxed(&command));
         c.base.track_output = packet.track_output;
         if !packet.track_output {
             c.base.last_output = None;
@@ -653,10 +725,11 @@ pub fn handle_minecart(level: &mut Level, packet: &SetCommandMinecart, editor: &
         return;
     };
     let owner = Owner::Minecart(id);
+    let sandboxed = editor.sandboxed(&packet.command);
     let Some(base) = base_mut(level, owner) else {
         return;
     };
-    base.set_command(packet.command.clone());
+    base.set_command(packet.command.clone(), sandboxed);
     base.track_output = packet.track_output;
     if !packet.track_output {
         base.last_output = None;
@@ -703,7 +776,7 @@ mod tests {
     fn nbt_round_trips_like_vanilla() {
         let mut c = CommandBlock::new(ids::CHAIN_COMMAND_BLOCK);
         assert!(c.auto);
-        c.base.set_command("say hi".to_owned());
+        c.base.set_command("say hi".to_owned(), false);
         c.base.success_count = 3;
         c.base.last_output = Some(Component::text("[00:00:00] hi"));
         c.base.last_execution = 42;

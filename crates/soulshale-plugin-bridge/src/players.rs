@@ -745,6 +745,7 @@ impl PlayersGlobal for Services {
     fn save_data(&self, _caller: &Caller<'_>, player: AbiUuid, mut nbt: &[u8]) -> Result<()> {
         let root =
             soulshale_nbt::read::read_named(&mut nbt, &mut soulshale_nbt::read::Budget::file())
+                .map(super::items::own_commands)
                 .map_err(|_| Error::invalid("the data is no NBT compound"))?;
         let global = self.live()?;
         let player = Uuid(player.to_u128());

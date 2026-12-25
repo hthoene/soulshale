@@ -456,6 +456,12 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
         false
     }
 
+    /// Whether a sandboxed plugin sent `command` as a packet of the player `uuid`: it runs
+    /// with the limits of that plugin.
+    fn sent_by_sandboxed(&self, _uuid: u128, _command: &str) -> bool {
+        false
+    }
+
     /// The queue of plugin writes these hooks keep for their world, for the plugin bridge, which
     /// knows its type.
     fn plugin_writes(&self) -> Option<&dyn std::any::Any> {

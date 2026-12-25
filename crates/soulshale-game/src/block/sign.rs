@@ -18,6 +18,7 @@ use soulshale_data::block::{BlockId, BlockKind, BlockState};
 use soulshale_nbt::{Compound, List, Tag};
 use soulshale_protocol::text::Component;
 
+use super::technical::command_block::SANDBOXED;
 use super::{BlockBehaviour, Interaction, ItemInteraction, UseContext, sound_id};
 use crate::item::ItemStack;
 use crate::state::level::Level;
@@ -141,6 +142,9 @@ impl Sign {
         if self.allow_op_features {
             out.insert("allow_op_features", Tag::Byte(1));
         }
+        if self.sandboxed {
+            out.insert(SANDBOXED, Tag::Byte(1));
+        }
         out.insert("front_text", self.front.save());
         out.insert("back_text", self.back.save());
         out.insert("is_waxed", Tag::Byte(i8::from(self.waxed)));
@@ -149,6 +153,7 @@ impl Sign {
     /// Loads the stored fields.
     pub fn load(&mut self, nbt: &Compound) {
         self.allow_op_features = nbt.get_bool_or("allow_op_features", false);
+        self.sandboxed = nbt.get_bool_or(SANDBOXED, false);
         if let Some(Tag::Compound(c)) = nbt.get("front_text") {
             self.front = SignText::load(c);
         }
@@ -290,7 +295,7 @@ fn execute_click_commands(level: &mut Level, pos: BlockPos, player: EntityId, fr
     let Some(BlockEntity::Sign(sign)) = level.block_entity_mut(pos) else {
         return false;
     };
-    let allowed = sign.allow_op_features;
+    let (allowed, sandboxed) = (sign.allow_op_features, sign.sandboxed);
     let mut commands = Vec::new();
     let mut any = false;
     for message in &sign.text_mut(front).messages {
@@ -325,6 +330,7 @@ fn execute_click_commands(level: &mut Level, pos: BlockPos, player: EntityId, fr
                         name: name.clone(),
                         entity: Some(player),
                         track_output: false,
+                        sandboxed,
                     },
                 );
             }

@@ -347,13 +347,24 @@ fn checked_count(count: u32) -> Result<i32> {
     i32::try_from(count).map_err(|_| Error::invalid("count out of range"))
 }
 
+/// The data a plugin writes, its commands marked when the plugin is sandboxed: command blocks,
+/// their minecarts and signs run them with its limits.
+pub(super) fn own_commands(mut data: Compound) -> Compound {
+    if soulshale_plugin_host::api::calling_sandboxed() {
+        soulshale_game::block::mark_commands(&mut data);
+    }
+    data
+}
+
 /// A plugin's SNBT compound (empty text: an empty compound) of any length: whatever the host
 /// hands out it takes back.
 pub(super) fn snbt_compound(snbt: &str) -> Result<Compound> {
     if snbt.trim().is_empty() {
         return Ok(Compound::new());
     }
-    soulshale_nbt::snbt::parse_compound(snbt).map_err(|e| Error::invalid(format!("SNBT: {e}")))
+    soulshale_nbt::snbt::parse_compound(snbt)
+        .map(own_commands)
+        .map_err(|e| Error::invalid(format!("SNBT: {e}")))
 }
 
 impl ItemsGlobal for Services {
@@ -666,6 +677,7 @@ pub(super) fn read_nbt(nbt: &[u8]) -> Result<Compound> {
     let mut input = nbt;
     let mut budget = soulshale_nbt::Budget::input(nbt.len());
     soulshale_nbt::read::read_named(&mut input, &mut budget)
+        .map(own_commands)
         .map_err(|e| Error::invalid(format!("NBT: {e}")))
 }
 

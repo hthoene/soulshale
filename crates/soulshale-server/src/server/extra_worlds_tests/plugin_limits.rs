@@ -1,20 +1,34 @@
 //! What a sandboxed plugin may not do holds for what it leaves behind to run later too, and
 //! `commands.blocked` for the plugin calls that do the same as a command.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use soulshale_abi::hosting::ChildPlugin;
 use soulshale_abi::{Str, size_of, status};
-use soulshale_plugin::{Command, Load, Plugin, raw};
-use soulshale_plugin_host::Switched;
-use soulshale_plugin_host::api::ServerGlobal;
+use soulshale_plugin::{Command, Load, Owner, Plugin, World, raw, run_console, scheduler};
+use soulshale_plugin_host::api::{NetworkGlobal, ServerGlobal, run_sandboxed};
+use soulshale_plugin_host::{GlobalWorlds as _, Switched};
+use soulshale_protocol::packets::play::serverbound::{ChatCommand, SetCommandBlock};
+use soulshale_protocol::sets::ServerboundPlay;
+use soulshale_protocol::{Inbound, InboundSender};
 
 use super::*;
 
 /// How often the command of the plugin that runs others ran.
 static MANAGED: AtomicU32 = AtomicU32::new(0);
 
-/// A plugin that runs another one in a sandbox and has a command to manage it.
+/// How often the thread of `/apart` ended.
+static APART: AtomicU32 = AtomicU32::new(0);
+
+/// Whether [`Layer`] runs another plugin: its commands are refused to that one then.
+static HOSTS: AtomicBool = AtomicBool::new(true);
+
+/// What a sandboxed plugin may not do.
+const MANAGE: &str = "soulshale config set plugins.required [\"guest\"]";
+
+/// A plugin that runs another one in a sandbox and has a command to manage it, and two whose
+/// work goes on after they returned.
 struct Layer;
 
 impl Plugin for Layer {
@@ -23,6 +37,23 @@ impl Plugin for Layer {
             MANAGED.fetch_add(1, Ordering::Relaxed);
             Ok(1)
         }))?;
+        load.command(Command::literal("later").executes(|_, _, _| {
+            let world = World::find("world")?;
+            scheduler::run_on(Owner::World(world.0), 1, |_| run_console(MANAGE))?;
+            Ok(1)
+        }))?;
+        load.command(Command::literal("apart").executes(|_, _, _| {
+            soulshale_platform::thread::named("apart".to_owned())
+                .spawn(|| {
+                    run_console(MANAGE).expect("the server takes the line");
+                    APART.fetch_add(1, Ordering::Relaxed);
+                })
+                .expect("the thread starts");
+            Ok(1)
+        }))?;
+        if !HOSTS.load(Ordering::Relaxed) {
+            return Ok(Self);
+        }
         let guest = ChildPlugin {
             size: size_of::<ChildPlugin>(),
             id: Str::new("guest"),
@@ -53,6 +84,23 @@ fn run(server: &mut Server, sandboxed: bool, line: &str) {
     }
 }
 
+/// A server in `dir` with the plugin [`Layer`].
+fn start_with_layer(dir: &Path, packs: VanillaPack) -> Server {
+    let mut server = start_with(dir, true, |builder| {
+        builder.vanilla_pack(packs);
+    })
+    .expect("server starts");
+    let host = server.global.plugin.plugins.clone();
+    let manifest =
+        "id = \"layer\"\nname = \"layer\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"l\"\n";
+    host.load_linked(manifest, entry).expect("the plugin loads");
+    let on = host.enable_linked("layer", &mut lent::LentWorlds::new(&mut server));
+    assert_eq!(on, Switched::On { pack: false });
+    drop(std::panic::take_hook());
+    server.step_once();
+    server
+}
+
 #[test]
 fn a_sandboxed_plugin_leaves_nothing_behind_that_may_do_more() {
     if !own_process::is_own(
@@ -71,15 +119,7 @@ fn a_sandboxed_plugin_leaves_nothing_behind_that_may_do_more() {
     let properties = dir.join("server.properties");
     let text = fs::read_to_string(&properties).unwrap() + "function-permission-level=4\n";
     fs::write(&properties, text).unwrap();
-    let mut server = start_with(&dir, true, |_| {}).expect("server starts");
-    let host = server.global.plugin.plugins.clone();
-    let manifest =
-        "id = \"layer\"\nname = \"layer\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"l\"\n";
-    host.load_linked(manifest, entry).expect("the plugin loads");
-    let on = host.enable_linked("layer", &mut lent::LentWorlds::new(&mut server));
-    assert_eq!(on, Switched::On { pack: false });
-    drop(std::panic::take_hook());
-    server.step_once();
+    let mut server = start_with_layer(&dir, VanillaPack::None);
 
     let has_task = |server: &Server, name| server.config().schedule.task(name).is_some();
     let required = |server: &Server| server.config().server.plugins.required.len();
@@ -121,6 +161,209 @@ fn a_sandboxed_plugin_leaves_nothing_behind_that_may_do_more() {
     assert_eq!(required(&server), 1);
     run(&mut server, false, "sandboxes");
     assert_eq!(MANAGED.load(Ordering::Relaxed), 1);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The player's connection: what plugins send in its name arrives like its own packets.
+struct Client(Arc<OnceLock<InboundSender>>);
+
+impl soulshale_game::player::PacketSink for Client {
+    fn send_body(&self, _: Vec<u8>) -> bool {
+        true
+    }
+    fn send_shared(&self, _: &Arc<soulshale_protocol::SharedPacket>) -> bool {
+        true
+    }
+    fn inject(&self, body: Vec<u8>, _: bool) -> bool {
+        let packet = ServerboundPlay::decode(&body).expect("it decodes");
+        let inbound = self.0.get().expect("the player joined");
+        inbound.try_send(Inbound { seq: 0, packet })
+    }
+    fn close(&self) {}
+    fn is_closed(&self) -> bool {
+        false
+    }
+    fn latency_ms(&self) -> u32 {
+        0
+    }
+}
+
+const PLAYER: u128 = 0x2623;
+
+/// Whether [`MANAGE`] ran since the last call.
+fn managed(server: &mut Server) -> bool {
+    let done = !server.config().server.plugins.required.is_empty();
+    if done {
+        run(server, false, "soulshale config set plugins.required []");
+        assert_eq!(server.config().server.plugins.required.len(), 0);
+    }
+    done
+}
+
+/// A plugin sends `packet` as the player.
+fn send(server: &mut Server, sandboxed: bool, packet: &ServerboundPlay) {
+    let body = packet.encode_body();
+    let player = soulshale_abi::Uuid::from_u128(PLAYER);
+    let services = server.services();
+    run_sandboxed(sandboxed, || {
+        services.receive(&Caller::server(), player, &body, 0)
+    })
+    .expect("the packet is taken");
+    for _ in 0..4 {
+        server.step_once();
+    }
+}
+
+#[test]
+fn limits_hold_for_packets_later_calls_and_command_blocks() {
+    if !own_process::is_own(
+        module_path!(),
+        "limits_hold_for_packets_later_calls_and_command_blocks",
+    ) {
+        return;
+    }
+    HOSTS.store(false, Ordering::Relaxed);
+    let dir = new_dir("limits-hold");
+    let pack = dir.join("world/datapacks/trial");
+    let files = [
+        (
+            "pack.mcmeta",
+            r#"{"pack": {"description": "T", "min_format": 100, "max_format": 9999}}"#,
+        ),
+        ("data/trial/function/manage.mcfunction", MANAGE),
+        (
+            "data/trial/test_environment/e.json",
+            r#"{"type": "minecraft:function", "setup": "trial:manage"}"#,
+        ),
+        (
+            "data/trial/test_instance/t.json",
+            r#"{"type": "minecraft:block_based", "environment": "trial:e",
+                "structure": "minecraft:empty", "max_ticks": 1}"#,
+        ),
+    ];
+    for (name, text) in files {
+        let file = pack.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    write_config(&dir, "");
+    let properties = dir.join("server.properties");
+    let text = fs::read_to_string(&properties).unwrap()
+        + "function-permission-level=4\nlevel-type=flat\ninitial-enabled-packs=vanilla,file/trial\n";
+    fs::write(&properties, text).unwrap();
+    plugin_data_packs_tests::link_vanilla_pack(&dir);
+    let mut server = start_with_layer(&dir, VanillaPack::Download);
+    let inbound = Arc::new(OnceLock::new());
+    let client = Arc::new(Client(Arc::clone(&inbound)));
+    let _ = inbound.set(server.join_unread("Operator", PLAYER, Some(client), 2));
+    server.step_until_held(WorldId(0), PLAYER);
+    run(&mut server, false, "op Operator");
+    run(&mut server, false, "gamemode creative Operator");
+    run(&mut server, false, "forceload add 0 0");
+    let at = soulshale_base::BlockPos::new(0, 100, 0);
+    let deadline = Instant::now() + WAIT;
+    while Instant::now() < deadline {
+        server.step_once();
+        let mut worlds = lent::LentWorlds::new(&mut server);
+        worlds.lend();
+        if worlds
+            .world(0)
+            .unwrap()
+            .level_mut()
+            .loaded_block(at)
+            .is_some()
+        {
+            break;
+        }
+    }
+
+    // What a plugin's command leaves for later: a task and a thread of the plugin.
+    for sandboxed in [false, true] {
+        for line in [MANAGE, "later", "apart"] {
+            run(&mut server, sandboxed, line);
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while line == "apart" && APART.load(Ordering::Relaxed) == 0 {
+                assert!(Instant::now() < deadline, "the thread ends");
+                server.step_once();
+            }
+            APART.store(0, Ordering::Relaxed);
+            server.step_once();
+            assert_eq!(
+                managed(&mut server),
+                !sandboxed,
+                "{line}, sandboxed: {sandboxed}"
+            );
+        }
+    }
+    run(&mut server, false, "later");
+    assert!(
+        managed(&mut server),
+        "a task of the operator's command afterwards"
+    );
+
+    // Packets with a command, and the player's own afterwards.
+    let command = |line: &str| {
+        let command = line.to_owned();
+        ServerboundPlay::ChatCommand(ChatCommand { command })
+    };
+    for sandboxed in [false, true] {
+        send(&mut server, sandboxed, &command(MANAGE));
+        assert_eq!(
+            managed(&mut server),
+            !sandboxed,
+            "a packet, sandboxed: {sandboxed}"
+        );
+    }
+    let packet = command(&format!("execute run {MANAGE}"));
+    assert!(inbound.get().unwrap().try_send(Inbound { seq: 0, packet }));
+    for _ in 0..4 {
+        server.step_once();
+    }
+    assert!(managed(&mut server), "the player's own command");
+
+    // Command blocks: written by a command, by a packet; with a function; and `/test`.
+    let block = "setblock 0 100 0 command_block";
+    let clear = "fill 0 100 0 1 100 0 air";
+    let power = "setblock 1 100 0 redstone_block";
+    for sandboxed in [false, true] {
+        run(&mut server, false, clear);
+        let data = format!("{block}{{Command:\"function trial:manage\"}}");
+        run(&mut server, sandboxed, &data);
+        run(&mut server, false, power);
+        assert_eq!(
+            managed(&mut server),
+            !sandboxed,
+            "a block, sandboxed: {sandboxed}"
+        );
+        run(&mut server, false, clear);
+        run(&mut server, false, block);
+        let packet = SetCommandBlock {
+            pos: at,
+            command: "function trial:manage".to_owned(),
+            mode: 2,
+            track_output: true,
+            conditional: false,
+            automatic: false,
+        };
+        send(
+            &mut server,
+            sandboxed,
+            &ServerboundPlay::SetCommandBlock(packet),
+        );
+        run(&mut server, false, power);
+        assert_eq!(
+            managed(&mut server),
+            !sandboxed,
+            "an edited block, sandboxed: {sandboxed}"
+        );
+        run(&mut server, sandboxed, "test run trial:t");
+        assert_eq!(
+            managed(&mut server),
+            !sandboxed,
+            "a test, sandboxed: {sandboxed}"
+        );
+    }
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
