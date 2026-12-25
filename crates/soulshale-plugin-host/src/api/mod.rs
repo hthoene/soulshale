@@ -89,6 +89,7 @@ pub use scheduler::SchedulerGlobal;
 pub use scoreboard::ScoreboardGlobal;
 pub use server::ServerGlobal;
 pub use structures::{StructuresGlobal, StructuresRead, StructuresWrite};
+pub use translations::TranslationsGlobal;
 pub use trim::TrimGlobal;
 pub use worldgen::{StructureDecision, StructureHook, StructurePart, StructureTransformers};
 pub use worlds::{WorldsGlobal, WorldsRead, WorldsWrite};
@@ -505,7 +506,7 @@ super_traits! {
     Server: Send, Sync, AdvancementsGlobal, AiGlobal, BedrockGlobal, BlocksGlobal, BossBarsGlobal,
         ChunksGlobal, ClientGlobal, CommandsGlobal, DataGlobal, EntitiesGlobal, HostingGlobal, InventoriesGlobal, ItemsGlobal, MenuStorageGlobal,
         MapsGlobal, NetworkGlobal, PlayersGlobal, RecipesGlobal, SchedulerGlobal, ScoreboardGlobal,
-        ServerGlobal, StructuresGlobal, TrimGlobal, WorldsGlobal, WorldHandles
+        ServerGlobal, StructuresGlobal, TranslationsGlobal, TrimGlobal, WorldsGlobal, WorldHandles
 }
 
 super_traits! {

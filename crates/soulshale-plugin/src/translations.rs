@@ -15,6 +15,9 @@
 //! ([`set_default_locale`], `en_us` unless set), else of `en_us`. WebAssembly plugins have no
 //! package: register the files with [`register`] and `include_str!`.
 //!
+//! Minecraft's own texts are there in English only: [`vanilla`] gives the one of a key, [`plain`]
+//! turns a whole text into words.
+//!
 //! ```no_run
 //! use soulshale_plugin::prelude::*;
 //! use soulshale_plugin::translations;
@@ -32,6 +35,7 @@
 
 use crate::error::Result;
 use crate::raw;
+use crate::text::Text;
 
 /// Adds patterns for a locale (`en_us`, `ru_ru`, or a language alone: `ru`): `json` is a JSON
 /// object of keys and patterns. A key registered before for that locale gets the new pattern;
@@ -54,4 +58,32 @@ pub fn clear() -> Result<()> {
 /// patterns; [`crate::ErrorCode::NotFound`] when no plugin has one.
 pub fn pattern(key: &str, locale: &str) -> Result<String> {
     raw::translations::pattern(key, locale)
+}
+
+/// Minecraft's own English text of a key, e.g. of `block.minecraft.oak_stairs`, with its
+/// placeholders (`%s`) as the language file has them: for finding things by the name players
+/// see, and for logs. English only: the server has no other language, whatever a player uses;
+/// send `Component::translatable` for a text in the player's own.
+///
+/// From any thread, also in [`Plugin::load`](crate::Plugin::load): there it waits until the
+/// server has the file, which it downloads at its first start.
+/// [`crate::ErrorCode::NotFound`] for a key Minecraft does not have, a plugin's included
+/// ([`pattern`] knows those).
+///
+/// ```no_run
+/// # use soulshale_plugin::{prelude::*, translations};
+/// # fn f() -> Result<()> {
+/// let name = translations::vanilla("item.minecraft.iron_sword")?;
+/// # Ok(()) }
+/// ```
+pub fn vanilla(key: &str) -> Result<String> {
+    raw::translations::vanilla(key)
+}
+
+/// A text as the server's console shows it, without colours and formats: translated keys in
+/// English, Minecraft's and the plugins'. From [`Plugin::enable`](crate::Plugin::enable) on and
+/// from any thread. The result is cut at 32 KiB, and a text of more than 256 KiB fails with
+/// [`crate::ErrorCode::Limit`].
+pub fn plain(text: impl Into<Text>) -> Result<String> {
+    raw::translations::plain(&text.into())
 }

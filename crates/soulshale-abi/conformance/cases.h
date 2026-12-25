@@ -9184,6 +9184,22 @@ static SoulStatus conf_call_Translations_pattern(ConfCall *c, const void *table)
     return conf_done(c, t->pattern(c->plugin, a1, a2, out));
 }
 
+static SoulStatus conf_call_Translations_vanilla(ConfCall *c, const void *table) {
+    const SoulTranslations *t = (const SoulTranslations *)table;
+    SoulStr a1;
+    a1 = conf_str(c);
+    SoulStrBuf *out = conf_strbuf(c);
+    return conf_done(c, t->vanilla(c->plugin, a1, out));
+}
+
+static SoulStatus conf_call_Translations_plain(ConfCall *c, const void *table) {
+    const SoulTranslations *t = (const SoulTranslations *)table;
+    SoulText a1;
+    a1 = conf_text(c);
+    SoulStrBuf *out = conf_strbuf(c);
+    return conf_done(c, t->plain(c->plugin, a1, out));
+}
+
 static SoulStatus conf_call_Interop_offer(ConfCall *c, const void *table) {
     const SoulInterop *t = (const SoulInterop *)table;
     const SoulApiSpec *a1;
@@ -10038,6 +10054,8 @@ static const ConfFunction conf_functions[] = {
     {34, "set_default_locale", offsetof(SoulTranslations, set_default_locale), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Translations_set_default_locale},
     {34, "clear", offsetof(SoulTranslations, clear), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Translations_clear},
     {34, "pattern", offsetof(SoulTranslations, pattern), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Translations_pattern},
+    {34, "vanilla", offsetof(SoulTranslations, vanilla), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Translations_vanilla},
+    {34, "plain", offsetof(SoulTranslations, plain), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Translations_plain},
     {35, "offer", offsetof(SoulInterop, offer), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_offer},
     {35, "withdraw", offsetof(SoulInterop, withdraw), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_withdraw},
     {35, "find", offsetof(SoulInterop, find), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Interop_find},

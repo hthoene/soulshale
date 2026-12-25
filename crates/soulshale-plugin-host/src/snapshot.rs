@@ -574,6 +574,7 @@ impl api::NetworkGlobal for GlobalSnapshot {}
 impl api::RecipesGlobal for GlobalSnapshot {}
 impl api::SchedulerGlobal for GlobalSnapshot {}
 impl api::ScoreboardGlobal for GlobalSnapshot {}
+impl api::TranslationsGlobal for GlobalSnapshot {}
 impl api::TrimGlobal for GlobalSnapshot {}
 
 impl ServerHost for GlobalSnapshot {

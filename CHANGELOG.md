@@ -216,6 +216,11 @@ version shows its section.
   `PLAYER_ATTACK_ENTITY` first (in Java `PrePlayerAttackEntityEvent`), as any other attack does. The
   new action `PIERCING_ATTACK` refuses a jab as a whole, with its Lunge (`soulshale.events` 1.79). More
   in [Spears](docs/plugins-events.md#spears).
+- **Plugins can read Minecraft's English names and texts.** A shop or a search finds a block
+  by the name players see, and a plugin can write a whole text into a log as the console shows it.
+  English only: the server has no other language (`translations::vanilla` and `translations::plain`,
+  `soulshale.translations` 1.1). More in
+  [Minecraft's texts in English](docs/plugins.md#minecrafts-texts-in-english).
 - **Plugins hear about `/spawnpoint`.** They learn what sets a player's respawn point (a bed, a
   respawn anchor or the command) and can refuse it, move it, or change what the player is told, in
   Java with `PlayerSpawnChangeEvent` and `PlayerSetSpawnEvent` (`soulshale.events` 1.81). A bed the

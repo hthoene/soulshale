@@ -169,7 +169,7 @@ pub use client_events::{
     block_command, command_message, connection_close, server_command, spawn_location,
     unknown_command,
 };
-pub use constants::Constants;
+pub use constants::{Constants, English};
 pub use data::registry_changes;
 pub use entities::teleport_relatives;
 pub use hosting::VanillaJar;
@@ -194,12 +194,13 @@ pub use world_hooks::WorldHooks;
 /// table of the highest attribute values.
 /// `vanilla_jar` is where plugins get Mojang's server jar from. `prepared` runs when the Open
 /// Bukkit Layer and its Java runtime and the WebAssembly plugin layer are installed, before the
-/// plugins load; its result is returned with them.
+/// plugins load; its result is returned with them. It has to start loading `english`
+/// ([`English::load_with`]): a plugin that asks for one of Vanilla's texts waits for it.
 pub fn load<T>(
     dir: &std::path::Path,
     config: &Config,
     started: soulshale_platform::time::Instant,
-    attribute_limits: soulshale_game::effect::limits::AttributeLimits,
+    (attribute_limits, english): (soulshale_game::effect::limits::AttributeLimits, English),
     vanilla_jar: hosting::VanillaJar<'_>,
     prepared: impl FnOnce() -> T,
 ) -> (PluginHost, NetHooks, T) {
@@ -258,6 +259,7 @@ pub fn load<T>(
                 config,
                 started,
                 attribute_limits,
+                english,
             )))),
         },
     );
