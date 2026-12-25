@@ -569,6 +569,26 @@ impl<'c> WorldMut<'c> {
         raw::chunks::set_force_loaded(self.ctx, self.world, x, z, loaded)
     }
 
+    /// Whether a loaded chunk is saved (`soulshale.chunks` 1.9): with `false` nothing writes it any
+    /// more, neither autosave, `/save-all`, its unload, the world's unload nor the server's stop,
+    /// for terrain that its generator makes again at any time. It ends when the chunk unloads, and
+    /// **everything in the chunk is lost then**: blocks, containers, items, pets, and what other
+    /// plugins changed. `true` saves it again, with everything in it.
+    ///
+    /// `Ok(false)`, and no change: the chunk was saved before or may be right now, and its old
+    /// record would bring back what players took from it since. Mark new chunks in the
+    /// [`ChunkLoad`](crate::event::ChunkLoad) that generated them
+    /// ([`ChunkEvent::generated`](crate::event::ChunkEvent::generated)).
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) for a chunk that is not loaded,
+    /// [`ErrorCode::WrongOwner`](crate::ErrorCode::WrongOwner) in an event that lends the world for
+    /// reading only.
+    pub fn set_chunk_persistent(&self, x: i32, z: i32, persistent: bool) -> Result<bool> {
+        raw::chunks::set_persistent(self.ctx, self.world, x, z, persistent)
+    }
+
     /// Captures a chunk for reading on another thread ([`ChunkCapture::read`]): a loaded one
     /// as it is now with its current block entities (the blocks are a shared copy, only the
     /// block entities are copied here), any other as it was last saved.

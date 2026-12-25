@@ -16571,7 +16571,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 8
+#define SOUL_CHUNKS_MINOR 9
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -16762,6 +16762,22 @@ struct SoulChunks {
      * for an id that holds nothing (any more).
      */
     SoulStatus (*release)(SoulPluginId plugin, uint64_t request, SoulBool unload);
+    /**
+     * Since 1.9. Whether a loaded chunk is saved: with 0 nothing writes it any more, neither
+     * autosave, `/save-all`, its unload, a world's unload nor the server's stop, for terrain
+     * that its generator makes again at any time. The mark ends when the chunk unloads, the
+     * last call wins. **Everything in the chunk is lost then**: blocks, containers, items on
+     * the ground, pets, and what other plugins changed. It is generated again when it loads,
+     * with new loot. Non-zero saves the chunk again, with everything in it.
+     *
+     * Answers 1 when the chunk is as asked. Answers 0, and changes nothing, for a chunk that
+     * was saved before, finished or with entities, or may be while an earlier save of it is
+     * written: its old record would bring back what players took from it since. So
+     * mark a chunk in the `CHUNK_LOAD` that generated it. Chunks at the edge of the generated
+     * area that are not finished are saved as always; finished later, they can be marked.
+     * `status::NOT_LOADED` for a chunk that is not loaded.
+     */
+    SoulStatus (*set_persistent)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulBool persistent, SoulBool *out);
 };
 
 /**

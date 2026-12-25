@@ -13,9 +13,12 @@ impl Chunks {
     /// the running round still to capture (`None`: no round runs), and bytes of saves waiting
     /// for the disk.
     pub fn save_state(&self) -> (usize, Option<usize>, usize) {
+        let saved = |pos: &&ChunkPos| self.holders.get(pos).is_none_or(|h| !h.unsaveable);
         (
-            self.changed.len(),
-            self.save.round_pending(),
+            self.changed.iter().filter(saved).count(),
+            self.save
+                .round_chunks()
+                .map(|pending| pending.iter().filter(saved).count()),
             self.slots.store.backlog(),
         )
     }
@@ -24,6 +27,47 @@ impl Chunks {
     /// call; `None` on the first call and while it is off. Off it costs nothing.
     pub fn track_saved(&mut self, on: bool) -> Option<Vec<ChunkPos>> {
         self.save.track_saved(on)
+    }
+
+    /// Whether saves take the full chunk at `pos` (`true`, as every chunk starts) or leave it out:
+    /// save rounds, joint save points and its unload then skip it, and it is not unsaved
+    /// anywhere. It ends when the chunk unloads. `Some(false)`, and no change: the store has the
+    /// chunk as a full one or entities of it, or may get them from a save under way. Left out of
+    /// the saves then, what a player took from it would be there again after the next load.
+    /// `None`: no full chunk is loaded there.
+    pub fn set_persistent(&mut self, pos: ChunkPos, persistent: bool) -> Option<bool> {
+        let refused = self.save.left_out().contains_key(&pos);
+        let holder = self.holders.map_mut().get_mut(&pos)?;
+        if holder.unsaveable != persistent {
+            return Some(true);
+        }
+        if !persistent && (refused || holder.full_stored || holder.entities_stored) {
+            return Some(false);
+        }
+        holder.unsaveable = !persistent;
+        holder.dirty = true;
+        holder.entities_dirty = true;
+        holder.poi_dirty = true;
+        if persistent {
+            // Its changes queued it for no save round.
+            self.changed.push(pos);
+        }
+        Some(true)
+    }
+
+    /// Takes the chunks out of an encode job's errors that are not to be saved any more: the job
+    /// had them from before they were full.
+    pub(super) fn drop_unsaveable(
+        &self,
+        errors: &mut Vec<(ChunkPos, std::io::Error)>,
+        failed: &mut Vec<Snapshot>,
+    ) {
+        if errors.is_empty() {
+            return;
+        }
+        let saved = |pos: &ChunkPos| self.holders.get(pos).is_none_or(|h| !h.unsaveable);
+        errors.retain(|(pos, _)| saved(pos));
+        failed.retain(|snapshot| saved(&snapshot.chunk.pos));
     }
 
     /// Keeps what an encode job could not turn into records: the stored record stays the last
@@ -98,6 +142,7 @@ impl Chunks {
             holder.entities_stored = !chunk.entities.is_empty();
         }
         let poi = std::mem::take(&mut holder.poi_dirty);
+        holder.full_stored |= blocks;
         if blocks {
             let chunk = Arc::make_mut(chunk);
             chunk.inhabited_time = chunk

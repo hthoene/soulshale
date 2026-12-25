@@ -133,7 +133,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 8), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 9), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -264,6 +264,20 @@ interface! {
         /// Before the request ended, it goes on and `run` runs, only the hold is gone. Nothing
         /// for an id that holds nothing (any more).
         fn release(plugin: PluginId, request: u64, unload: Bool) [host];
+        /// Since 1.9. Whether a loaded chunk is saved: with 0 nothing writes it any more, neither
+        /// autosave, `/save-all`, its unload, a world's unload nor the server's stop, for terrain
+        /// that its generator makes again at any time. The mark ends when the chunk unloads, the
+        /// last call wins. **Everything in the chunk is lost then**: blocks, containers, items on
+        /// the ground, pets, and what other plugins changed. It is generated again when it loads,
+        /// with new loot. Non-zero saves the chunk again, with everything in it.
+        ///
+        /// Answers 1 when the chunk is as asked. Answers 0, and changes nothing, for a chunk that
+        /// was saved before, finished or with entities, or may be while an earlier save of it is
+        /// written: its old record would bring back what players took from it since. So
+        /// mark a chunk in the `CHUNK_LOAD` that generated it. Chunks at the edge of the generated
+        /// area that are not finished are saved as always; finished later, they can be marked.
+        /// [`status::NOT_LOADED`] for a chunk that is not loaded.
+        fn set_persistent(ctx: Ctx, world: WorldHandle, x: i32, z: i32, persistent: Bool) -> Bool [write(world)];
     }
 }
 

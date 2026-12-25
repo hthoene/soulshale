@@ -25,6 +25,20 @@ fn loaded_chunk(
         .ok_or_else(|| Error::new(status::NOT_LOADED, "the chunk is not loaded"))
 }
 
+/// Whether a loaded chunk is saved from now on; whether it is as asked now.
+fn set_persistent(
+    level: &mut soulshale_game::level::Level,
+    x: i32,
+    z: i32,
+    persistent: bool,
+) -> Result<bool> {
+    valid_chunk(x, z)?;
+    level
+        .chunks
+        .set_persistent(soulshale_base::ChunkPos::new(x, z), persistent)
+        .ok_or_else(|| Error::new(status::NOT_LOADED, "the chunk is not loaded"))
+}
+
 /// The structures reaching into a loaded chunk.
 fn structures(
     level: &soulshale_game::level::Level,
@@ -304,6 +318,16 @@ impl ChunksWrite for PluginWorld<'_> {
         }
     }
 
+    fn set_persistent(
+        &mut self,
+        _world: WorldHandle,
+        x: i32,
+        z: i32,
+        persistent: bool,
+    ) -> Result<bool> {
+        set_persistent(self.0.level_mut(), x, z, persistent)
+    }
+
     fn refresh(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
         valid_chunk(x, z)?;
         let pos = soulshale_base::ChunkPos::new(x, z);
@@ -344,6 +368,17 @@ impl ChunksWrite for LevelView<'_> {
     fn set_ticket(&mut self, _world: WorldHandle, x: i32, z: i32, _held: bool) -> Result<()> {
         valid_chunk(x, z)?;
         Err(Error::wrong_owner())
+    }
+
+    /// Where the event lends the level (a chunk's load event).
+    fn set_persistent(
+        &mut self,
+        _world: WorldHandle,
+        x: i32,
+        z: i32,
+        persistent: bool,
+    ) -> Result<bool> {
+        set_persistent(super::LevelWrite::level_mut(self)?, x, z, persistent)
     }
 
     fn read(&mut self, _world: WorldHandle, data: &mut ChunkData) -> Result<()> {

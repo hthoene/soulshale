@@ -36,7 +36,7 @@ impl LightEngine for NoLight {
 
 /// A pool that runs only as many jobs per tick as the test lets it.
 #[derive(Default)]
-struct Slow(Mutex<VecDeque<Box<dyn FnOnce() + Send>>>);
+pub(super) struct Slow(Mutex<VecDeque<Box<dyn FnOnce() + Send>>>);
 
 impl Executor for Slow {
     fn spawn(&self, _: u32, job: Box<dyn FnOnce() + Send>) {
@@ -49,7 +49,7 @@ impl Slow {
         self.0.lock().unwrap().len()
     }
 
-    fn run(&self, jobs: usize) {
+    pub(super) fn run(&self, jobs: usize) {
         for _ in 0..jobs {
             let Some(job) = self.0.lock().unwrap().pop_front() else {
                 return;
@@ -104,7 +104,7 @@ impl LightEngine for Glow {
 }
 
 /// An empty world (view distance 6) on a slow pool.
-fn world() -> (Chunks, Arc<Slow>) {
+pub(super) fn world() -> (Chunks, Arc<Slow>) {
     world_from(false, Arc::new(NoLight))
 }
 

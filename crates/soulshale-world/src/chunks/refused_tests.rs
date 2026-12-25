@@ -480,7 +480,7 @@ fn format_world(name: &str, format: WorldFormat) -> (PathBuf, WorldInfo, Arc<dyn
     (dir, info, codec)
 }
 
-fn blank_world(dir: &Path) -> WorldInfo {
+pub(super) fn blank_world(dir: &Path) -> WorldInfo {
     WorldInfo {
         dimension: "minecraft:overworld".to_owned(),
         dir: dir.to_owned(),
@@ -513,7 +513,11 @@ fn store_of(info: &WorldInfo, format: WorldFormat) -> (Arc<dyn ChunkStore>, IoPo
     (Arc::new(store), io)
 }
 
-fn world_on(info: WorldInfo, codec: Arc<dyn ChunkCodec>, store: Arc<dyn ChunkStore>) -> Chunks {
+pub(super) fn world_on(
+    info: WorldInfo,
+    codec: Arc<dyn ChunkCodec>,
+    store: Arc<dyn ChunkStore>,
+) -> Chunks {
     let slots = ChunkSlots {
         store,
         codec,

@@ -116,6 +116,8 @@ pub(super) struct SaveState {
     pub(super) dirty: bool,
     pub(super) entities_dirty: bool,
     pub(super) entities_stored: bool,
+    /// The store has the chunk as a full one ([`super::Holder`]'s `full_stored`).
+    pub(super) full_stored: bool,
     pub(super) poi_dirty: bool,
     /// The stored entities were upgraded when the chunk loaded ([`super::Holder`]'s
     /// `entities_upgraded`): written once the game writes the entities back.

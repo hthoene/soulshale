@@ -1,4 +1,4 @@
-abi 1.8
+abi 1.9
 const chunk_state::UNLOADED: u32 = 0
 const chunk_state::FULL: u32 = 1
 const chunk_state::BLOCK_TICKING: u32 = 2
@@ -36,7 +36,7 @@ struct StructureRef size=32 align=4
   structure: Key @4
   min: BlockPos @8
   max: BlockPos @20
-struct Chunks size=200 align=8
+struct Chunks size=208 align=8
   state(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->u32 [read(world)] @8
   load(ctx:Ctx,world:WorldHandle,x:i32,z:i32) [write(world)] @16
   set_force_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32,loaded:Bool) [write(world)] @24
@@ -61,3 +61,4 @@ struct Chunks size=200 align=8
   packet_data(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->Bytes [read(world)] @176
   capture_read(plugin:PluginId,capture:u64,data:InOut<ChunkData>) [global] @184
   release(plugin:PluginId,request:u64,unload:Bool) [host] @192
+  set_persistent(ctx:Ctx,world:WorldHandle,x:i32,z:i32,persistent:Bool)->Bool [write(world)] @200
