@@ -318,7 +318,7 @@ mod tests {
         // A slow machine may take longer than such a row does.
         let started = soulshale_platform::time::now();
         let first = row(3);
-        let again = (0..5).map(|_| row(3)).last().unwrap();
+        let again = (0..5).fold(first, |_, _| row(3));
         assert!(again == first || started.elapsed().as_millis() >= 1000);
         assert_eq!(row(4), again + 1);
         let saved = store.load(7).unwrap().unwrap();
