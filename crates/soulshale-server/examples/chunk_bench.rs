@@ -148,6 +148,10 @@ impl ChunkGenerator for TimedGenerator {
         self.0.generates_groups()
     }
 
+    fn chunks_stand_alone(&self) -> bool {
+        self.0.chunks_stand_alone()
+    }
+
     fn runs_plugin_code(&self) -> bool {
         self.0.runs_plugin_code()
     }

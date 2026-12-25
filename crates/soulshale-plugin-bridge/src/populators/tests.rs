@@ -210,6 +210,10 @@ impl ChunkGenerator for BuiltIn {
     fn generates_groups(&self) -> bool {
         true
     }
+
+    fn chunks_stand_alone(&self) -> bool {
+        true
+    }
 }
 
 struct BuiltInProvider;
@@ -314,6 +318,9 @@ fn populators_run_after_the_built_in_steps() {
     // A populated chunk must not depend on the group its features ran in.
     assert!(!both.generates_groups());
     assert!(with(&[gen_stage::AFTER_SURFACE]).generates_groups());
+    // A populator may write into the chunks around its own.
+    assert!(!with(&[gen_stage::AFTER_SURFACE]).chunks_stand_alone());
+    assert!(with(&[]).chunks_stand_alone());
 }
 
 #[test]

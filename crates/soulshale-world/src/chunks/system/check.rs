@@ -308,6 +308,7 @@ impl ChunkSystem {
             pos,
             ProtoHolder {
                 level,
+                stands_alone: self.chunks_stand_alone,
                 ..ProtoHolder::default()
             },
         );

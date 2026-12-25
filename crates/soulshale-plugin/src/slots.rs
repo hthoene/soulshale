@@ -416,6 +416,15 @@ impl<'a> Generator<'a> {
         self.population()
     }
 
+    /// No chunk of it reaches into another one: each step writes only its own chunk, and always the
+    /// same. The server then does not save the unfinished chunks at the edge of the generated
+    /// area (`soulshale.slots` 1.17; older servers save them). Without effect with the built-in
+    /// decorations or structures and in a world with a populator.
+    pub fn standalone_chunks(mut self) -> Self {
+        self.flags |= generator_flag::STANDALONE_CHUNKS;
+        self
+    }
+
     /// [`ChunkGenerator::populate`] also reads the block entities its areas hold
     /// ([`Population::existing`]); the server then copies them out for every call.
     pub fn existing_block_entities(mut self) -> Self {

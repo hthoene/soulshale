@@ -233,6 +233,14 @@ decl! {
             /// compound containing id and absolute integer x, y, z inside that area.
             /// The final block must have the given block entity type.
             BLOCK_ENTITIES = 2,
+            /// Since 1.17. No chunk of the generator reaches into another one: each step writes
+            /// only its own chunk and makes the same of it whenever it runs, whatever the chunks
+            /// around it hold. The server then does not save the unfinished chunks at the edge of
+            /// the generated area, which are made again when they are needed; finished ones are
+            /// saved as always. A tree that such a generator sets across a border is cut there.
+            /// Without effect where the built-in `DECORATIONS` or `STRUCTURES` run, and in a world
+            /// with a populator ([`Slots::populator`]). Older servers save these chunks.
+            STANDALONE_CHUNKS = 4,
         }
         /// Since 1.8. The axes a density function's value depends on
         /// ([`DensityInstance::axes`]).
@@ -564,7 +572,7 @@ decl! {
 
 interface! {
     /// Providers of replaceable systems.
-    pub interface Slots = "soulshale.slots" (1, 16), export soulshale_slots {
+    pub interface Slots = "soulshale.slots" (1, 17), export soulshale_slots {
         /// Adds a chunk generator (`load` only); [`status::ERROR`] when the name or the slot is
         /// taken.
         fn generator(plugin: PluginId, spec: In<GeneratorSpec>) [host];
