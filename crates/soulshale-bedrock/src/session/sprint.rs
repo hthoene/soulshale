@@ -74,7 +74,11 @@ mod tests {
         use PlayerAction::{StartSprinting as Start, StopSprinting as Stop};
         let mut s = crate::session::skins::tests::session();
         let water = "minecraft:water";
-        s.blocks = view(&[([5, 299, 5], "minecraft:stone"), ([9, 300, 9], water), ([9, 301, 9], water)]);
+        s.blocks = view(&[
+            ([5, 299, 5], "minecraft:stone"),
+            ([9, 300, 9], water),
+            ([9, 301, 9], water),
+        ]);
         let step = |s: &mut Session, wet: bool, flags: &[u32]| {
             let at = if wet { 9.5 } else { 5.5 };
             s.world.as_mut().unwrap().pos = [at, 300.0, at];

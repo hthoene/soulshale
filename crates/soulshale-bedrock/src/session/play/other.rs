@@ -431,7 +431,16 @@ impl Session {
         let tick = self.combat.client_tick;
         self.send(
             id::MOVE_PLAYER,
-            &bp::move_player(rid, eye, pitch, yaw, yaw, move_mode::TELEPORT, on_ground, tick),
+            &bp::move_player(
+                rid,
+                eye,
+                pitch,
+                yaw,
+                yaw,
+                move_mode::TELEPORT,
+                on_ground,
+                tick,
+            ),
         );
     }
 }

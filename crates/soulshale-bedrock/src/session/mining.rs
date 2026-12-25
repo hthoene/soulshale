@@ -348,7 +348,11 @@ impl Session {
 
     /// Whether the own player's feet or eyes are in water.
     pub(super) fn in_water(&mut self) -> bool {
-        let Some(feet) = self.world.as_ref().map(|w| w.pos.map(crate::num::floor_i32)) else {
+        let Some(feet) = self
+            .world
+            .as_ref()
+            .map(|w| w.pos.map(crate::num::floor_i32))
+        else {
             return false;
         };
         self.blocks.get(feet).is_some_and(water) || self.eyes_in_water()

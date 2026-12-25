@@ -1035,7 +1035,10 @@ mod tests {
         let w = chest(&mut s, 7);
         s.java_menu_closed(7);
         s.container_close(&[w, 0, 0]).unwrap();
-        assert_eq!(closed(&mut s, &mut rx), (vec![(w, true), (w, false)], vec![]));
+        assert_eq!(
+            closed(&mut s, &mut rx),
+            (vec![(w, true), (w, false)], vec![])
+        );
 
         // A window the client does not show closes on Java too.
         let w = chest(&mut s, 8);

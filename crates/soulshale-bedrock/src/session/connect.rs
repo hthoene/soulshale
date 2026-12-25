@@ -343,8 +343,8 @@ impl Session {
         // seen a small correction yet as arrived, and its next move fails again. A client that
         // still says nothing after [`TELEPORT_PATIENCE`] has seen it: near is enough then.
         let arrived = super::footing::arrived(feet, target);
-        let near = waited > TELEPORT_PATIENCE
-            && feet.iter().zip(target).all(|(a, b)| (a - b).abs() < 0.1);
+        let near =
+            waited > TELEPORT_PATIENCE && feet.iter().zip(target).all(|(a, b)| (a - b).abs() < 0.1);
         if !(arrived || near || i.has(input::HANDLED_TELEPORT)) {
             return None;
         }

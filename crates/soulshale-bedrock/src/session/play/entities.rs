@@ -509,7 +509,12 @@ impl Session {
             fl &= !1i64.wrapping_shl(meta::FLAG_HAS_GRAVITY);
         }
         // Bedrock draws the air bubbles of a player who does not breathe.
-        if own && self.world.as_ref().is_some_and(|w| w.air < entity::FULL_AIR) {
+        if own
+            && self
+                .world
+                .as_ref()
+                .is_some_and(|w| w.air < entity::FULL_AIR)
+        {
             fl &= !1i64.wrapping_shl(meta::FLAG_BREATHING);
         }
         // The Java client caps the frozen overlay at 140 ticks.

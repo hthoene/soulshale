@@ -189,13 +189,20 @@ pub(super) mod tests {
     #[test]
     fn only_rounding_is_taken_back() {
         let stone = "minecraft:stone";
-        let mut v = view(&[([5, 299, 5], stone), ([5, 302, 5], stone), ([6, 300, 5], stone)]);
+        let mut v = view(&[
+            ([5, 299, 5], stone),
+            ([5, 302, 5], stone),
+            ([6, 300, 5], stone),
+        ]);
         let ceiling = 302.0 - f64::from(1.8_f32);
         let high = [5.5, sent(ceiling), 5.5];
         assert!(high[1] > ceiling + 1.0e-5, "{}", high[1]);
         assert_eq!(v.unrounded(high, STANDING), [5.5, ceiling, 5.5]);
         // The floor and a wall.
-        assert_eq!(v.unrounded([5.5, 299.99999, 5.5], STANDING), [5.5, 300.0, 5.5]);
+        assert_eq!(
+            v.unrounded([5.5, 299.99999, 5.5], STANDING),
+            [5.5, 300.0, 5.5]
+        );
         let wall = 6.0 - f64::from(0.6_f32 / 2.0);
         let beside = v.unrounded([wall + 1.0e-5, 300.0, 5.5], STANDING);
         assert!((beside[0] - wall).abs() < 1.0e-12 && beside[1] == 300.0);
