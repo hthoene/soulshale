@@ -225,6 +225,15 @@ impl<'a> PlayerTextEvent<'a> {
     pub fn receives(&mut self) -> &mut [abi::Bool] {
         self.lent.items_mut(self.raw.receives)
     }
+
+    ///  Since 1.93. `PLAYER_CHAT`: the message's 256-byte signature, for
+    ///  `Players::delete_chat` once the message was sent;
+    ///  empty for an unsigned message and for commands. It signs what the player wrote
+    ///  and stays with the message when a handler replaces `text`. Nobody gets a
+    ///  cancelled message, so there is nothing to delete then.
+    pub fn signature(&self) -> &'a [u8] {
+        self.lent.bytes(self.raw.signature)
+    }
 }
 
 ///  `PLAYERS_MOVED`: all moves of one world in one tick.

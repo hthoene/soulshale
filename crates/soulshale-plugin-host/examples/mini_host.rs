@@ -211,6 +211,7 @@ fn main() {
         PLAYER,
         NAME,
         "hello",
+        &[],
         &[PLAYER],
     );
     println!("chat: {chat:?}");

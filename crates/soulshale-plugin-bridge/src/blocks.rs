@@ -1193,23 +1193,31 @@ mod tests {
                 nbt: soulshale_abi::Bytes::new(&bytes),
                 remove: soulshale_abi::Items::new(&[]),
             };
-            v.update_state(world, pos, &spec).expect("update")
+            v.update_state(world, pos, &spec)
+                .map_err(|e| e.message().to_owned())
         };
-        assert!(!write(&mut view, 0, 0, 0, set_mode::UPDATE));
-        assert!(!write(&mut view, 27, 1, 0, set_mode::UPDATE));
+        let lost = "minecraft:chest does not keep `Items` as given";
+        assert_eq!(write(&mut view, 0, 0, 0, set_mode::UPDATE), Ok(false));
+        assert_eq!(
+            write(&mut view, 27, 1, 0, set_mode::UPDATE),
+            Err(lost.into())
+        );
         assert_eq!(view.level().expect("level").block(at), before);
-        assert!(write(&mut view, 0, 1, 0, set_mode::NO_PHYSICS));
+        assert_eq!(write(&mut view, 0, 1, 0, set_mode::NO_PHYSICS), Ok(true));
         let level = view.level().expect("level");
         let id = level.block_entity_identity(at).expect("identity");
         let saved = level.block_entity_nbt(at).expect("chest");
         assert!(saved.get("PublicBukkitValues").is_some());
-        assert!(!write(&mut view, 2, 1, id + 1, set_mode::UPDATE));
-        assert!(!write(&mut view, 30, 1, id, set_mode::UPDATE));
+        assert_eq!(write(&mut view, 2, 1, id + 1, set_mode::UPDATE), Ok(false));
+        assert_eq!(
+            write(&mut view, 30, 1, id, set_mode::UPDATE),
+            Err(lost.into())
+        );
         assert_eq!(
             view.level().expect("level").block_entity_nbt(at).as_ref(),
             Some(&saved)
         );
-        assert!(write(&mut view, 2, 0, id, set_mode::UPDATE));
+        assert_eq!(write(&mut view, 2, 0, id, set_mode::UPDATE), Ok(true));
         let level = view.level().expect("level");
         assert_eq!(level.block_entity_identity(at), Some(id));
         assert_ne!(level.block_entity_nbt(at).as_ref(), Some(&saved));

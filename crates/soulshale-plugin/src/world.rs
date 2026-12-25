@@ -378,7 +378,14 @@ impl<'c> WorldMut<'c> {
 
     /// Sets a block together with the data of its block entity (a chest with its items, a sign
     /// with its text) before neighbours are updated; whether it did. `data` replaces the entries
-    /// it names. A container that stood there does not drop its contents.
+    /// it names. A container that stood there does not drop its contents, they are replaced.
+    ///
+    /// `id`, `x`, `y` and `z` in `data` are ignored: data read from a block can be written back as
+    /// they are. What an entry leaves out gets its default (a sign with only its lines is black).
+    /// Data the block would not keep, such as an unknown entry or two stacks in one slot, fail with
+    /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) and a message that names
+    /// the entry; nothing is set then. `false`: the position is above or
+    /// below the world.
     pub fn set_block_with_data(
         &self,
         pos: BlockPos,

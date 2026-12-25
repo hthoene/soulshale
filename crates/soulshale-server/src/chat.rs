@@ -309,6 +309,7 @@ pub(crate) fn deliver(
             uuid,
             name,
             &message.decorated_content().plain(),
+            message.signature.as_ref().map_or(&[], |s| s.0.as_slice()),
             &recipients,
         );
         if decision.cancelled {
