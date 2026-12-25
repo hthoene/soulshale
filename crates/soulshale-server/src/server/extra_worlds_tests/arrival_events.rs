@@ -8,8 +8,8 @@ use soulshale_game::inventory::PlayerInventory;
 use soulshale_plugin::{Ctx, ItemStack, Load, Plugin, event};
 use soulshale_storage::player_data::PlayerDataStore;
 
-use super::travel::{end_portal, on};
-use super::*;
+use super::super::*;
+use super::{end_portal, on};
 
 const TRAVELLER: u128 = 0x71;
 /// Stands in the nether: every handler reads it there.
@@ -52,10 +52,14 @@ impl Plugin for Listener {
             }
             Ok(())
         })?;
-        load.on::<event::PlayerChangeWorld>()
-            .handle(|_, ctx, _| Ok(log("changed", ctx)))?;
-        load.on::<event::PlayerRespawn>()
-            .handle(|_, ctx, _| Ok(log("respawn", ctx)))?;
+        load.on::<event::PlayerChangeWorld>().handle(|_, ctx, _| {
+            log("changed", ctx);
+            Ok(())
+        })?;
+        load.on::<event::PlayerRespawn>().handle(|_, ctx, _| {
+            log("respawn", ctx);
+            Ok(())
+        })?;
         Ok(Self)
     }
 }
@@ -117,7 +121,10 @@ fn arrivals(parallel: bool) {
     server.run_console_command("gamerule keep_inventory true");
     let nether = ("minecraft:the_nether", [8.5, 100.0, 8.5], [0.0, 0.0]);
     let _other = server.join_new_at("Other", OTHER, None, 2, nether);
-    server.step_until_held(WorldId(1), OTHER);
+    let deadline = Instant::now() + WAIT;
+    while !on(&mut server, WorldId(1), |w| w.holds_player(OTHER)) && Instant::now() < deadline {
+        server.step_once();
+    }
 
     let lines = |lines: &[&str]| lines.iter().map(|&l| l.to_owned()).collect::<Vec<_>>();
     let _inbound = server.join_unread("Traveller", TRAVELLER, None, 2);
