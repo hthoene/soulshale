@@ -298,7 +298,7 @@ impl LentWorlds<'_> {
         {
             "players are in the world"
         } else if self.world(id.index()).is_none_or(|w| w.occupied()) {
-            "players or entities are about to arrive in it, or a plugin waits for its chunks"
+            "players or entities are about to arrive in it"
         } else if self.worlds_here().iter().any(|w| w.may_send_back_to(id)) {
             "an entity that left it has not arrived in its new world"
         } else {
@@ -513,9 +513,10 @@ impl LentWorlds<'_> {
         Ok((key, name))
     }
 
-    /// Takes the world `id` out of the server, with its thread, which ends without it.
+    /// Takes the world `id` out of the server, with its thread, which ends without it. Nothing
+    /// refuses the unload any more, so the open chunk requests of plugins end here.
     fn take_out(&mut self, id: WorldId) -> ApiResult<(Box<ServerWorld>, Option<WorldThread>)> {
-        Ok(match &mut self.server.worlds {
+        let taken = match &mut self.server.worlds {
             Worlds::Sequential(worlds) => {
                 let world = worlds
                     .get_mut(id.index())
@@ -537,7 +538,9 @@ impl LentWorlds<'_> {
                 drop(lent);
                 (world, slot.take())
             }
-        })
+        };
+        self.global.plugin.plugins.end_world_requests(id.0.into());
+        Ok(taken)
     }
 
     pub(super) fn save_sessions(&mut self) -> Result<(), Status> {

@@ -1300,6 +1300,13 @@ impl PluginHost {
             .chunk_requests_done(&self.inner, world, done);
     }
 
+    /// Ends the open chunk requests of world `world`, which goes, without their chunks: their
+    /// callbacks run in the next global phase. Call it while the world's queue is closed
+    /// ([`Self::close_world_queue`]), so that no request comes after it.
+    pub fn end_world_requests(&self, world: u32) {
+        self.inner.tasks.end_world_requests(world);
+    }
+
     /// Runs `job` on a plugin thread (it runs plugin code that may wait); dropped when the
     /// server is not connected or stops.
     pub fn run_in_background(&self, job: Box<dyn FnOnce() + Send>) {

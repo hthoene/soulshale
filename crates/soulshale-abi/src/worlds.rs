@@ -566,7 +566,8 @@ output_by_pointer!(
 interface! {
     /// The worlds.
     pub interface Worlds = "soulshale.worlds" (1, 25), export soulshale_worlds {
-        /// The worlds, loaded or not, in index order.
+        /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
+        /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
         /// What a world is (one element).
         fn info(plugin: PluginId, world: WorldHandle) -> Each<WorldInfo> [global];

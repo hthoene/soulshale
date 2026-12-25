@@ -93,6 +93,12 @@ version shows its section.
 
 ### Plugins
 
+- **A world unloads although a plugin still waits for its chunks.** Before, one open
+  `World::request_chunk` or `World::hold_chunk` refused the unload until its chunk was generated.
+  Now the open requests end with the world: their function still runs exactly once, and the chunk
+  is not loaded then. Players and entities that are about to arrive still keep the world loaded.
+- **`World::all()` lists loaded worlds only**, as its documentation says. It also returned extra
+  worlds that had been unloaded. Rebuild a plugin with the new SDK to get this.
 - **Plugins can launch players, mobs and projectiles faster than 10 blocks per tick, as on Paper.**
   `Entity.setVelocity` with a higher value failed with an error, and a projectile launched that fast
   did not move in that direction. Values above 1024 blocks per tick count as 1024, so that a mistake

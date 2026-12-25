@@ -109,3 +109,7 @@ fn check_writes(parallel: bool) {
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
+
+// Here because the list of `extra_worlds_tests.rs` is full.
+#[path = "unload_requests.rs"]
+mod unload_requests;
