@@ -141,6 +141,12 @@ version shows its section.
   stays loaded for 30 seconds, as on Paper, instead of unloading at once. Native plugins have
   `entities.is_unloaded` and `entities.remove_unloaded` for it (`soulshale.entities` 1.35), and
   `chunks.keep_loaded` (`soulshale.chunks` 1.13).
+- **What a Java plugin changes in an entity stays when its chunk was unloaded just before,** as on
+  Paper (with the next Open Bukkit Layer release): name, equipment, inventory, attributes, stored
+  plugin data and everything else plugins set. Before, such a change was lost without a word. Entities near
+  the place a player just left also stay valid for 10 seconds, as on Paper, instead of
+  disappearing for plugins at once. Native plugins have `entities.open_unloaded` and
+  `entities.close_unloaded` for it (`soulshale.entities` 1.36).
 - **A plugin's own thread can also ask the economy or for a permission without ever waiting**
   (`calls::no_wait` in the Rust SDK, plugin ABI `soulshale.interop` 1.2). When a handler of the plugin
   waits for that thread, the call answers `Busy` instead of hanging the server, and nothing was paid.

@@ -569,6 +569,8 @@ pub struct Chunks {
     generation_tickets: FxHashMap<ChunkPos, u8>,
     next_ticket: u64,
     level_changes: Vec<LevelChange>,
+    /// The chunks a player's ticket left full level with in [`Chunks::level_changes`].
+    player_left: Vec<ChunkPos>,
     /// What runs while no job is in flight ([`idle`]).
     idle: idle::Idle,
     /// The chunks below full: loading, generation and light ([`system`]). Taken out while it
@@ -815,6 +817,7 @@ impl Chunks {
             generation_tickets: FxHashMap::default(),
             next_ticket: 0,
             level_changes: Vec::new(),
+            player_left: Vec::new(),
             idle: idle::Idle::default(),
             system: Some(Box::new(system)),
             done_tx,

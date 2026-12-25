@@ -15932,7 +15932,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 35
+#define SOUL_ENTITIES_MINOR 36
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -16305,8 +16305,8 @@ struct SoulEntities {
      * watched (`watch_removal`) and is still the same entity: the chunk stayed in memory
      * since. Either it is stored there, where `remove_unloaded` removes it, or the chunk
      * loaded again and it is back in the world. The chunk of an entity a plugin made stays
-     * in memory for at least 10 seconds and as long as it is within 11 chunks of a loaded
-     * one; `chunks.unload` ends that.
+     * loaded for 10 seconds after a player left, and then in memory as long as it is within 11
+     * chunks of a loaded one; `chunks.unload` ends that.
      */
     SoulStatus (*is_unloaded)(SoulContext *ctx, SoulWorldHandle world, SoulUuid entity, SoulBool *out);
     /**
@@ -16316,6 +16316,19 @@ struct SoulEntities {
      * it is loaded again: it is another one then.
      */
     SoulStatus (*remove_unloaded)(SoulContext *ctx, SoulWorldHandle world, SoulUuid entity, SoulBool *out);
+    /**
+     * Since 1.36. Brings an entity of `is_unloaded` that is stored with its chunk into the
+     * world for a change, with its vehicle and passengers: until `close_unloaded` every
+     * call finds it there. The chunk is not loaded and no event is fired. Writes 0 when
+     * there is no such entity (any more), also when it is loaded again.
+     */
+    SoulStatus (*open_unloaded)(SoulContext *ctx, SoulWorldHandle world, SoulUuid entity, SoulBool *out);
+    /**
+     * Since 1.36. Ends `open_unloaded` of the same entity: it is stored as it is now, in the
+     * chunk it is in now. In a loaded chunk it stays in the world. The next tick ends what
+     * was not ended. Nothing happens for another entity.
+     */
+    SoulStatus (*close_unloaded)(SoulContext *ctx, SoulWorldHandle world, SoulUuid entity);
 };
 
 /**

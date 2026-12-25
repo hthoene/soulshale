@@ -560,6 +560,21 @@ impl<'c> WorldMut<'c> {
         raw::entities::remove_unloaded(self.ctx, self.world, entity)
     }
 
+    /// Runs `change` with such an entity in the world, though its chunk is not loaded, and stores
+    /// it again as it is then. `None` when it was not there.
+    pub fn change_unloaded<R>(
+        &self,
+        entity: Uuid,
+        change: impl FnOnce(&Self) -> R,
+    ) -> Result<Option<R>> {
+        if !raw::entities::open_unloaded(self.ctx, self.world, entity)? {
+            return Ok(None);
+        }
+        let result = change(self);
+        raw::entities::close_unloaded(self.ctx, self.world, entity)?;
+        Ok(Some(result))
+    }
+
     /// Entities within a radius (`kind` [`Key::NONE`] for every type).
     pub fn entities_near(&self, center: Vec3, radius: f64, kind: Key) -> Result<Vec<Uuid>> {
         raw::values(|out| {

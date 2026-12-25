@@ -606,3 +606,19 @@ pub(super) fn spawn_in_play(
     soulshale_command_exec::execute::summon_in_level(level, kind, pos, nbt)
         .map_err(|e| spawn_error(&e, "the spawn was refused"))
 }
+
+/// The highest velocity a plugin gives, in blocks per tick per axis.
+const MAX_VELOCITY: f64 = 10.0;
+
+/// A plugin's velocity, at most [`MAX_VELOCITY`] per axis.
+pub(super) fn checked_velocity(
+    velocity: soulshale_abi::Vec3,
+) -> std::result::Result<[f64; 3], Error> {
+    let v = super::entities::vec3(velocity);
+    if v.iter().any(|c| !c.is_finite() || c.abs() > MAX_VELOCITY) {
+        return Err(Error::invalid(
+            "a velocity is above 10 blocks per tick per axis",
+        ));
+    }
+    Ok(v)
+}
