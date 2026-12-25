@@ -14,6 +14,7 @@ use soulshale_nbt::Compound;
 use soulshale_world::entity::{Dimensions, EntityId};
 
 use super::{Goal, State, goal, sound, state, state_mut};
+use crate::effect::attribute::Attribute;
 use crate::entity_data::DataWriter;
 use crate::item::{EquipmentSlot, ItemStack};
 use crate::mob::common::CommonGoal;
@@ -110,22 +111,36 @@ pub fn set_size(m: &mut MobData, size: i32, update_health: bool) {
     let cube = cs_mut(m);
     cube.size = size;
     cube.size_initialized = true;
-    let sulfur = m.kind == Kind::SulfurCube;
-    m.attrs.max_health = if sulfur {
+    let (kind, sulfur) = (m.kind, m.kind == Kind::SulfurCube);
+    // With modifiers active (an effect, equipment) the unmodified values wait in `base_attrs`.
+    let modified = m.base_attrs.is_some();
+    let attrs = m.base_attrs.as_deref_mut().unwrap_or(&mut m.attrs);
+    attrs.max_health = if sulfur {
         f64::from(4 * size)
     } else {
         f64::from(size * size)
     };
-    {
-        m.attrs.movement_speed = f64::from(0.2_f32 + 0.1_f32 * size as f32);
-    }
-    match m.kind {
-        Kind::Slime => m.attrs.attack_damage = f64::from(size),
+    attrs.movement_speed = f64::from(0.2_f32 + 0.1_f32 * size as f32);
+    match kind {
+        Kind::Slime => attrs.attack_damage = f64::from(size),
         Kind::MagmaCube => {
-            m.attrs.attack_damage = f64::from(size);
-            m.attrs.armor = f64::from(size * 3);
+            attrs.attack_damage = f64::from(size);
+            attrs.armor = f64::from(size * 3);
         }
         _ => {}
+    }
+    if modified {
+        let health = m.health;
+        crate::effect::living::apply_mob_modifiers(
+            m,
+            &[
+                Attribute::MAX_HEALTH,
+                Attribute::MOVEMENT_SPEED,
+                Attribute::ATTACK_DAMAGE,
+                Attribute::ARMOR,
+            ],
+        );
+        m.health = health;
     }
     if update_health {
         m.health = m.max_health();

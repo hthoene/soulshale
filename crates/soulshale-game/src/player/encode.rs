@@ -593,7 +593,10 @@ fn mob_data(
             o.extend_from_slice(&mob.health.to_be_bytes());
         });
     }
-    effect_data(out, &mob.effects, all);
+    // `ArmorStand.updateInvisibilityStatus` replaces what shows a stand's effects.
+    if mob.kind != Kind::ArmorStand {
+        effect_data(out, &mob.effects, all);
+    }
     arrow_count(out, arrows, all);
     let flags =
         u8::from(mob.no_ai) | (u8::from(mob.left_handed) << 1) | (u8::from(mob.aggressive) << 2);
@@ -683,6 +686,7 @@ fn mob_data(
         ),
         Kind::Cow | Kind::Pig | Kind::Sheep | Kind::Chicken => {
             boolean(out, data_id::KIND_16, mob.baby);
+            boolean(out, data_id::KIND_17, mob.age_locked);
             match mob.kind {
                 Kind::Sheep => {
                     let color = crate::mob::fam::classic::sheep(mob).color;
@@ -795,6 +799,23 @@ fn hurting_projectile_power(entities: &Entities, entity: EntityId) -> Option<f64
     }
 }
 
+/// The owner of a `Projectile` and the UUID it was loaded with; `None` for other entities.
+fn projectile_owner(
+    entities: &Entities,
+    entity: EntityId,
+) -> Option<(Option<EntityId>, Option<u128>)> {
+    use crate::mob::missile::MissileKind;
+    if let Some(a) = entities.arrow(entity) {
+        return Some((a.owner, a.owner_uuid));
+    }
+    if let Some(m) = entities.missile(entity) {
+        // They have an owner, but are no projectiles: their packet does not name it.
+        let own = matches!(m.kind, MissileKind::EvokerFangs | MissileKind::EyeOfEnder);
+        return (!own).then_some((m.owner, m.owner_uuid));
+    }
+    crate::mob::boss::special::spawn_owner(entities.special(entity)?)
+}
+
 /// The `add_entity` data of a spawning entity (`getAddEntityPacket`).
 #[inline]
 fn add_entity_data(entities: &Entities, message: &Message, hanging: Option<(i32, Vec3)>) -> i32 {
@@ -806,16 +827,10 @@ fn add_entity_data(entities: &Entities, message: &Message, hanging: Option<(i32,
                 .map(|f| i32::from(f.state.0))
         })
         .or_else(|| {
-            let owner = entities.arrow(message.entity)?.owner?;
-            Some(entities.store.get(owner)?.network_id().0)
-        })
-        .or_else(|| {
-            let owner = entities.missile(message.entity)?.owner?;
-            Some(entities.store.get(owner)?.network_id().0)
-        })
-        .or_else(|| {
-            let special = entities.special(message.entity)?;
-            let owner = crate::mob::boss::special::spawn_owner(special)?;
+            // `Projectile.getAddEntityPacket`: `getOwner` also finds the owner a loaded
+            // projectile only knows by its UUID.
+            let (owner, uuid) = projectile_owner(entities, message.entity)?;
+            let owner = crate::mob::missile::resolve_owner(entities, owner, uuid)?;
             Some(entities.store.get(owner)?.network_id().0)
         })
         .unwrap_or(0)

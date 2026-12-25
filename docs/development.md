@@ -146,6 +146,7 @@ Tests that fail when a new version brings something nobody handled yet:
 | `soulshale-block` `class` | a block is missing from the generation class table while other blocks of its Vanilla class are listed, or a new Vanilla block class has not been classified |
 | `soulshale-bedrock` `data::tests` | the Bedrock tables do not cover every Java block state and item |
 | `soulshale-multiversion` `steps::every_entity_type_reaches_every_version` | a new entity type has no stand-in for clients of an older supported version |
+| `soulshale-test` `entity_appearance` | a new entity type or synched entry has no case in `EntityAppearanceGoldens` that compares with Vanilla what a client gets when the entity appears |
 
 ## Build profiles
 
