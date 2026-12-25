@@ -14,7 +14,8 @@ use soulshale_base::ChunkPos;
 use soulshale_base::hash::FxHashMap;
 use soulshale_chunk::ProtoChunk;
 use soulshale_chunk::slots::{
-    ChunkCodec, ChunkStore, CompletionTarget, DimensionId, Priority, RecordKey, StoreOp, Token,
+    ChunkCodec, ChunkStatus, ChunkStore, CompletionTarget, DimensionId, Priority, RecordKey,
+    StoreOp, Token,
 };
 
 use super::{
@@ -268,6 +269,13 @@ impl SavePipeline {
     /// The version of a chunk being saved, which a load must take.
     pub(super) fn encoding(&self, pos: ChunkPos) -> Option<Arc<ProtoChunk>> {
         self.encoding.get(&pos).map(|(chunk, ..)| Arc::clone(chunk))
+    }
+
+    /// Whether the version of a chunk being saved is generated to the end.
+    pub(super) fn is_encoding_full(&self, pos: ChunkPos) -> bool {
+        self.encoding
+            .get(&pos)
+            .is_some_and(|(chunk, ..)| chunk.status == ChunkStatus::Full)
     }
 
     /// The latest commit that has not succeeded, if any.

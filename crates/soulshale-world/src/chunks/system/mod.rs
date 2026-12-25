@@ -910,6 +910,13 @@ impl ChunkSystem {
         self.protos.get(&pos).and_then(ProtoHolder::status)
     }
 
+    /// Whether a chunk was loaded full and is only lit again ([`ProtoHolder::relit_from`]).
+    pub(super) fn was_full(&self, pos: ChunkPos) -> bool {
+        self.protos
+            .get(&pos)
+            .is_some_and(|h| h.relit_from == Some(ChunkStatus::Full))
+    }
+
     /// A chunk below full at `StructureStarts` or later ([`super::Chunks::structure_chunk`]).
     pub(super) fn structure_chunk(&self, pos: ChunkPos) -> Option<&ProtoChunk> {
         self.protos
