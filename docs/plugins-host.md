@@ -63,6 +63,8 @@ From zero to the first plugin:
    `turn_off`), `run_world_tasks` per world, the queued world tasks and writes,
    and the event functions at your hook points (`player_join`, `player_chat`, ...).
 4. At shutdown, while the worlds still exist: `disable_all`, with the worlds as for `enable_all`.
+   `disable_all_watched` also tells your server, on another thread, to save and in the end to stop
+   while a plugin's `disable` does not return.
 5. Put a plugin package into `plugins/<id>/` (the Open Bukkit Layer's `plugins/openbukkit/`,
    plus Paper plugin jars in `plugins/`) and check the host with the conformance kit below.
 

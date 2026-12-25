@@ -153,6 +153,10 @@ impl Owned for PluginWorld<'_> {
         owns(self, self.handle(), subject)
     }
 
+    fn save_held(&mut self, last: bool) -> bool {
+        self.0.ports_mut().is_ok_and(|world| world.save_held(last))
+    }
+
     fn attribute_value(&self, attribute: soulshale_abi::Key, value: f64) -> f64 {
         soulshale_plugin_host::api::keys::name(attribute)
             .and_then(|name| crate::entity_props::attribute_named(name).ok())

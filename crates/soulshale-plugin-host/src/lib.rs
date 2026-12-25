@@ -61,6 +61,7 @@ mod services;
 mod settings;
 mod sink;
 pub mod snapshot;
+mod stop;
 mod switch;
 mod timing;
 mod user;
@@ -109,6 +110,7 @@ use serial_lock::SerialLock;
 pub use server::{Handover, ServerHost};
 pub use settings::{Constants, Game, ServerJar, Settings};
 pub use snapshot::{GlobalSnapshot, GlobalWrite, Snapshot, SnapshotPlayer, SnapshotWorld, TextBuf};
+pub use stop::{HeldUp, StopLimits};
 pub use switch::{CHILD_MANAGER_SERVICE, SwitchReply, Switched, Target, TargetKind};
 
 /// A message for players.
@@ -1056,48 +1058,6 @@ impl PluginHost {
                 self.inner.forget(plugin.local);
             }
         }
-    }
-
-    /// Disables every plugin in reverse load order (shutdown) and drops their tasks. As in
-    /// `enable`, a plugin that asks for an exclusive lifecycle gets every world: Bukkit plugins
-    /// read chunks and blocks in their `onDisable` from the main thread.
-    pub fn disable_all(&self, worlds: &mut dyn GlobalWorlds) {
-        self.stopping();
-        let plugins = self
-            .inner
-            .plugins
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        let enabled = |p: &Plugin| p.enabled.load(Ordering::Acquire) && p.parent.is_none();
-        if plugins
-            .iter()
-            .any(|p| enabled(p) && p.info.exclusive_lifecycle())
-        {
-            worlds.lend();
-        }
-        let mut wait = switch::STOP_WAIT;
-        for plugin in plugins.iter().rev() {
-            if !enabled(plugin) {
-                continue;
-            }
-            self.inner.plugin_state(plugin, false);
-            log::info!("Disabling plugin {}", plugin.id());
-            if !plugin.call_last_disable(worlds, wait) {
-                // The worlds are not saved yet: the next one that hangs costs less time.
-                wait = switch::STOP_WAIT_NEXT;
-            }
-            plugin.enabled.store(false, Ordering::Release);
-            hang_report::remove_plugin(plugin.abi_id);
-            api::chunks::drop_captures(plugin.abi_id);
-        }
-        // What is dropped now is called without waiting for ever, too.
-        for plugin in &plugins {
-            plugin.give_up_after(wait);
-        }
-        self.inner.tasks.report_slow(true);
-        self.inner.clear_later_calls();
-        self.inner.tasks.clear(&self.inner);
     }
 
     /// Development reload (`plugins.development`): loads the current build of a plugin under a
