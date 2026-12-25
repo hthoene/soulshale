@@ -1,9 +1,9 @@
 //! Stop signals (SIGINT, SIGTERM, SIGHUP) while this process replaces itself with another
 //! program (sleep, wake, a restart that keeps the players). Whatever a signal set in the old
 //! program is gone after `exec`, so from the last look on nothing may only take note of one:
-//! [`hold`] makes a signal end the process at once and, on the thread that calls `exec`, blocks
-//! it. A blocked signal stays pending in the new program, which lets it through with
-//! [`take_over`].
+//! [`hold`] makes a signal end the process at once and then blocks it, in every thread: one that
+//! took it would be gone before it could act. A blocked signal stays pending in the new
+//! program, which lets it through with [`take_over`].
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,6 +17,8 @@ const SIGNALS: [Signal; 3] = [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP];
 static ARRIVED: AtomicBool = AtomicBool::new(false);
 /// Nothing is left to save: a signal ends the process with exit code 0.
 static LEAVING: AtomicBool = AtomicBool::new(false);
+/// Tells a thread to block [`SIGNALS`]; ignored by default, and nothing here uses it.
+const QUIET: Signal = Signal::SIGURG;
 /// `ctrlc`'s handler, which wakes its thread.
 static NEXT: OnceLock<extern "C" fn(libc::c_int)> = OnceLock::new();
 
@@ -37,7 +39,8 @@ fn install() -> nix::Result<()> {
     let action = SigAction::new(
         SigHandler::Handler(arrived),
         SaFlags::SA_RESTART,
-        SigSet::empty(),
+        // Such a thread is not `quiet` yet.
+        SigSet::from(QUIET),
     );
     for signal in SIGNALS {
         // SAFETY: `arrived` only does what a signal handler may: atomics, `_exit` and `ctrlc`'s
@@ -88,6 +91,10 @@ pub fn hold(pass_on: bool) -> bool {
         release();
         return false;
     }
+    #[cfg(target_os = "linux")]
+    if pass_on {
+        quiet::block_in_other_threads();
+    }
     true
 }
 
@@ -99,6 +106,86 @@ pub fn release() {
 
 fn set() -> SigSet {
     SIGNALS.into_iter().collect()
+}
+
+/// Blocking the signals in the other threads: a thread can only do that itself, so each gets
+/// [`QUIET`], whose handler changes the mask the thread goes on with.
+#[cfg(target_os = "linux")]
+mod quiet {
+    use std::collections::BTreeSet;
+    use std::time::{Duration, Instant};
+
+    use super::{QUIET, SIGNALS, SaFlags, SigAction, SigHandler, set, sigaction};
+
+    /// Longest wait for threads that block [`QUIET`] or do not run.
+    const LIMIT: Duration = Duration::from_millis(200);
+
+    extern "C" fn block(_: libc::c_int, _: *mut libc::siginfo_t, context: *mut libc::c_void) {
+        let context = context.cast::<libc::ucontext_t>();
+        for signal in SIGNALS {
+            // SAFETY: with `SA_SIGINFO` the kernel passes the thread's `ucontext_t`, whose mask
+            // it restores when the handler returns; `sigaddset` may be called in a handler.
+            unsafe { libc::sigaddset(&raw mut (*context).uc_sigmask, signal as libc::c_int) };
+        }
+    }
+
+    pub fn block_in_other_threads() {
+        let action = SigAction::new(
+            SigHandler::SigAction(block),
+            SaFlags::SA_RESTART | SaFlags::SA_ONSTACK,
+            set(),
+        );
+        // SAFETY: `block` only changes the mask of the interrupted thread.
+        if unsafe { sigaction(QUIET, &action) }.is_err() {
+            return;
+        }
+        let own = nix::unistd::gettid().as_raw();
+        let deadline = Instant::now() + LIMIT;
+        let mut told = BTreeSet::new();
+        loop {
+            let mut waiting = false;
+            for thread in threads().filter(|&t| t != own && !is_quiet(t)) {
+                waiting = true;
+                if told.insert(thread) {
+                    // SAFETY: sends a signal to a thread of this process; if it ended, fails.
+                    unsafe {
+                        libc::syscall(
+                            libc::SYS_tgkill,
+                            libc::getpid(),
+                            thread,
+                            QUIET as libc::c_int,
+                        )
+                    };
+                }
+            }
+            if !waiting || Instant::now() > deadline {
+                return;
+            }
+            std::thread::sleep(Duration::from_micros(100));
+        }
+    }
+
+    fn threads() -> impl Iterator<Item = libc::pid_t> {
+        std::fs::read_dir("/proc/self/task")
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+    }
+
+    /// Whether `thread` blocks the signals and is in neither handler (there [`QUIET`] is
+    /// blocked), or ended.
+    fn is_quiet(thread: libc::pid_t) -> bool {
+        let Ok(status) = std::fs::read_to_string(format!("/proc/self/task/{thread}/status")) else {
+            return true;
+        };
+        let blocked = status
+            .lines()
+            .find_map(|line| line.strip_prefix("SigBlk:"))
+            .and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
+            .unwrap_or(0);
+        let has = |signal| blocked & (1 << (signal as libc::c_int - 1)) != 0;
+        SIGNALS.into_iter().all(has) && !has(QUIET)
+    }
 }
 
 #[cfg(test)]
@@ -124,12 +211,16 @@ mod tests {
     /// The child: replaces itself with itself until a signal ends it.
     fn replace_itself() -> ! {
         take_over();
-        ctrlc::set_handler(|| {}).unwrap();
+        // Other threads that may get the signal. Not `ctrlc`: what its handler alone hears
+        // before `watch` is only known to its thread.
+        for _ in 0..3 {
+            soulshale_platform::thread::named("Idle".to_owned())
+                .spawn(|| std::thread::sleep(Duration::from_secs(60)))
+                .unwrap();
+        }
         watch().unwrap();
         println!("\nready");
-        if hold(true) {
-            panic!("{}", this_test().exec());
-        }
+        assert!(!hold(true), "{}", this_test().exec());
         std::process::exit(0);
     }
 
@@ -142,7 +233,9 @@ mod tests {
             let mut child = this_test().stdout(Stdio::piped()).spawn().unwrap();
             let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
             assert!(lines.any(|line| line.unwrap() == "ready"));
-            let drain = std::thread::spawn(move || lines.count());
+            let drain = soulshale_platform::thread::named("Drain".to_owned())
+                .spawn(move || lines.count())
+                .unwrap();
             // Spread over the few milliseconds of a round.
             std::thread::sleep(Duration::from_micros(attempt * 53 % 5000));
             let pid = nix::unistd::Pid::from_raw(child.id().cast_signed());

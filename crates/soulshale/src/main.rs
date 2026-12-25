@@ -351,14 +351,9 @@ fn run(
         #[cfg(unix)]
         Ok(Ok(Some(Ended::Sleep(handover)))) if !signals.stop_requested() => {
             terminal::finish();
-            let socket = control.as_ref().map(|c| c.sleep());
             running.ended();
             log::logger().flush();
-            // A stop request of a client before it was disconnected.
-            if control.as_ref().is_some_and(|c| c.stop_requested()) {
-                return ExitCode::SUCCESS;
-            }
-            return sleep::enter(handover, socket);
+            return sleep::enter(handover, control.as_deref());
         }
         Ok(Ok(Some(Ended::Sleep(_)))) => Some(0),
         Ok(Ok(None)) => None,
