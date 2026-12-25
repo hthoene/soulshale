@@ -103,7 +103,8 @@ impl EventKind for FurnaceExtract {
 }
 
 ///  A hopper, hopper minecart or dropper moves an item, since 1.72 also a crafter what it
-///  crafted, since 1.75 also a copper golem (`ItemMoveEvent`); cancellable.
+///  crafted, since 1.75 also a copper golem, and a jukebox that swaps its disc with the
+///  chest above (`ItemMoveEvent`); cancellable.
 #[derive(Debug)]
 pub enum InventoryMoveItem {}
 
