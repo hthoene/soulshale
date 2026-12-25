@@ -357,7 +357,8 @@ impl<P: Send + 'static, M: Mode<P>> Command<P, M> {
     /// Lets programs that plugins run commands for ([`Sender::Program`]) run the whole command,
     /// when they have the permission `soulshale.program.<name>` too. Set it on the command's first
     /// literal, and only when the command tells such a sender from the console. A server before
-    /// commands 1.16 refuses the command.
+    /// commands 1.16 refuses the command. In a WebAssembly plugin it changes nothing: no program reaches
+    /// its commands.
     #[must_use]
     pub fn programs(mut self) -> Self {
         self.programs = true;
@@ -500,7 +501,8 @@ pub(crate) fn register<P: Send + 'static, M: Mode<P>>(command: Command<P, M>) ->
         if c.async_suggestions {
             flags |= cmd::command_flag::ASYNC_SUGGEST;
         }
-        if c.programs {
+        // In a sandbox no program reaches the plugin's commands, and the host refuses the flag.
+        if c.programs && !cfg!(target_family = "wasm") {
             flags |= cmd::command_flag::PROGRAMS;
         }
         let index = u32::try_from(nodes.len()).map_err(|_| Error::msg("command tree too large"))?;

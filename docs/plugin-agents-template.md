@@ -43,6 +43,10 @@ with examples.
   Open only for what gives the caller no power (ask for a price); restricted for everything else (give
   money), and when in doubt. After `Unclear` never call again. See
   [Functions other plugins call](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-calls.md).
+- **Commands for programs.** Set `.programs()` on commands that make sense without a player, take the
+  player or place as an argument and answer with text, not only a menu. Check the program's own rights
+  there, it is not the console (native plugins). See
+  [Commands for programs](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-agents.md#commands-for-programs).
 - **Tools for AI agents.** Offer what an owner may want to use or change as an API `<plugin id>:tools`
   with an open function `describe`: few clear tools, reading open, changes restricted, players' text
   marked `foreign`. Never secrets, free console lines, SQL or file paths. The plugin also works when

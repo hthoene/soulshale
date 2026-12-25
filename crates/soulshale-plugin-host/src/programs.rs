@@ -59,6 +59,9 @@ pub(crate) struct Programs {
 #[derive(Debug, Default)]
 struct List {
     open: Vec<Arc<Program>>,
+    /// The closed ones whose `CLOSED` was not delivered yet: the end of their plugin waits for
+    /// them too.
+    closing: Vec<Arc<Program>>,
     /// The plugins that open none until they are enabled again, by their local index.
     stopped: HashSet<u32>,
 }
@@ -548,6 +551,9 @@ fn serve(events: &Receiver<Event>) {
                 });
                 program.cut.store(true, Ordering::SeqCst);
                 program.ended.store(true, Ordering::SeqCst);
+                if let Some(inner) = program.host.upgrade() {
+                    inner.programs.forget(program.id);
+                }
             }
         }
     }
@@ -618,8 +624,14 @@ impl Programs {
         if list.stopped.contains(&plugin.local) || !plugin.enabled.load(Ordering::Acquire) {
             return Err(Error::wrong_phase());
         }
-        let mut own = list.open.iter().filter(|p| p.is_of(plugin));
-        let events = if let Some(other) = own.next() {
+        if list.open.iter().filter(|p| p.is_of(plugin)).count() >= MAX_SENDERS {
+            return Err(Error::new(
+                status::LIMIT,
+                format!("a plugin has at most {MAX_SENDERS} open senders"),
+            ));
+        }
+        let mut own = list.open.iter().chain(&list.closing);
+        let events = if let Some(other) = own.find(|p| p.is_of(plugin)) {
             other.events.clone()
         } else {
             let (events, received) = channel();
@@ -628,12 +640,6 @@ impl Programs {
                 .map_err(|e| Error::new(status::ERROR, format!("no thread: {e}")))?;
             events
         };
-        if own.count() + 1 >= MAX_SENDERS {
-            return Err(Error::new(
-                status::LIMIT,
-                format!("a plugin has at most {MAX_SENDERS} open senders"),
-            ));
-        }
         let id = self.new_id();
         list.open.push(Arc::new_cyclic(|me| Program {
             id,
@@ -660,10 +666,22 @@ impl Programs {
         let program = {
             let mut list = self.lock();
             let at = list.open.iter().position(|p| p.id == id && p.is_of(plugin));
-            at.map(|at| list.open.swap_remove(at)).ok_or_else(closed)?
+            let program = at.map(|at| list.open.swap_remove(at)).ok_or_else(closed)?;
+            list.closing.push(Arc::clone(&program));
+            program
         };
         program.close();
         Ok(())
+    }
+
+    /// The `CLOSED` of a sender was delivered.
+    fn forget(&self, id: u64) {
+        let ended = {
+            let mut list = self.lock();
+            let at = list.closing.iter().position(|p| p.id == id);
+            at.map(|at| list.closing.swap_remove(at))
+        };
+        drop(ended);
     }
 
     fn find(&self, id: u64) -> Option<Arc<Program>> {
@@ -719,7 +737,7 @@ impl Programs {
         let own = {
             let mut list = self.lock();
             list.stopped.insert(plugin.local);
-            take(&mut list.open, plugin)
+            list.take(plugin)
         };
         if own.is_empty() {
             return;
@@ -757,7 +775,7 @@ impl Programs {
         let (own, others) = {
             let mut list = self.lock();
             list.stopped.insert(plugin.local);
-            (take(&mut list.open, plugin), list.open.clone())
+            (list.take(plugin), list.open.clone())
         };
         for program in own {
             program.cut.store(true, Ordering::SeqCst);
@@ -769,13 +787,14 @@ impl Programs {
     }
 }
 
-/// Takes the senders of `plugin` out of `open`.
-fn take(open: &mut Vec<Arc<Program>>, plugin: &Plugin) -> Vec<Arc<Program>> {
-    let (own, others) = std::mem::take(open)
-        .into_iter()
-        .partition(|p| p.is_of(plugin));
-    *open = others;
-    own
+impl List {
+    /// Takes out the senders of `plugin`, also those that are closing.
+    fn take(&mut self, plugin: &Plugin) -> Vec<Arc<Program>> {
+        let own = |p: &mut Arc<Program>| p.is_of(plugin);
+        let mut taken: Vec<_> = self.open.extract_if(.., own).collect();
+        taken.extend(self.closing.extract_if(.., own));
+        taken
+    }
 }
 
 /// Programs are for native plugins: one in a sandbox has nothing to do with them.

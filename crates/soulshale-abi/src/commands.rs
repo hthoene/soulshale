@@ -641,7 +641,7 @@ interface! {
         /// (`NOT_RUN`), one that runs goes on without output or rights (`UNFINISHED`); then
         /// `CLOSED` is the last call of `output`, once no call of `permission` runs any more.
         /// The server closes the senders itself before the plugin's `disable`: no call comes
-        /// after that. [`status::NOT_FOUND`] for one that is closed or another plugin's.
+        /// after that. A plugin that crashed gets no more calls, no `CLOSED` either. [`status::NOT_FOUND`] for one that is closed or another plugin's.
         fn close_sender(plugin: PluginId, sender: u64) [host];
         /// Since 1.16. A program's name. Other plugins than the one that opened the sender may
         /// ask while a line of it runs, else [`status::NOT_FOUND`].

@@ -117,10 +117,18 @@ holds up no tick, only the plugin's other programs.
 
 **Closing** never waits. A line that still waits does not run, one that runs goes on without output
 and rights. `ProgramOutput::Closed` is the last call. The server closes all programs of a plugin
-before its `disable`, also at a reload and when the server stops.
+before its `disable`, also at a reload and when the server stops. A plugin that crashed gets no more
+calls, so no `Closed` either.
 
-**In your own commands** the sender is `Sender::Program(program)`. Set `.programs()` only when the
-command treats it differently from the console:
+**In your own commands** the sender is `Sender::Program(program)`. Allow it with `.programs()` on
+commands that fit all of these:
+
+- **It makes sense without a player.** A shop's prices or a list of regions, not a menu or `/fly`.
+- **It takes the player or place as an argument:** `/balance <player>`, `/region info <name>`, never
+  only "you" or "here". A program has no body: it runs at the world spawn.
+- **It answers with text** (`inv.reply`), also when it failed. A menu, a title or a line in the log
+  does not reach the program.
+- **It asks for the program's rights** and does not treat it as the console:
 
 ```rust
 Command::<Self>::literal("region").programs().executes(|this, _ctx, inv| {
@@ -139,8 +147,9 @@ Command::<Self>::literal("region").programs().executes(|this, _ctx, inv| {
 - A server before commands 1.16 refuses a command with `.programs()` (`InvalidArgument`).
 - `requires("node")` asks the program's `permission` as it asks for a player.
 
-The log names the plugin, the program and the line. WebAssembly plugins can neither open a sender nor
-use `.programs()` (`Denied`).
+The log names the plugin, the program and the line. WebAssembly plugins cannot open a sender
+(`Denied`), and no program reaches their commands: `.programs()` changes nothing there, so one source can
+build both kinds.
 
 ## Commands while the plugin runs
 

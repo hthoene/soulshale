@@ -532,6 +532,43 @@ fn the_end_of_a_plugin_waits_for_its_outputs() {
     assert_eq!(got.kinds(), ended);
 }
 
+/// Also for one the plugin closed itself right before: its `CLOSED` may still be on its way.
+#[test]
+fn the_end_of_a_plugin_waits_for_what_it_closed_itself() {
+    let host = host();
+    let plugin = plugin_named(&host, "panel", None);
+    let programs = &host.inner.programs;
+    let slow = || Recorder {
+        output: Box::new(|_| settle()),
+        ..Recorder::new()
+    };
+    let (id, got) = open(&host, &plugin, 0, slow());
+    programs.close(&plugin, id).expect("it closes");
+    programs.close_all(&plugin);
+    assert_eq!(got.kinds(), [CLOSED], "before `disable`");
+
+    // One that crashed gets no call, also not the one that was on its way.
+    programs.admit(&plugin);
+    let free = Arc::new(AtomicBool::new(false));
+    let waits = Arc::clone(&free);
+    let held_up = Recorder {
+        output: Box::new(move |_| until(|| waits.load(Ordering::SeqCst))),
+        ..Recorder::new()
+    };
+    let (first, before) = open(&host, &plugin, 0, held_up);
+    let (second, got) = open(&host, &plugin, 0, Recorder::new());
+    programs.close(&plugin, first).expect("it closes");
+    programs.close(&plugin, second).expect("it closes");
+    // The thread is in the first one's call.
+    until(|| !crate::crash::threads_in(plugin.tag).is_empty());
+    programs.drop_plugin(&plugin);
+    free.store(true, Ordering::SeqCst);
+    assert_eq!(before.wait(1), [last()]);
+    settle();
+    assert_eq!(got.got(), []);
+    assert!(programs.lock().closing.is_empty());
+}
+
 #[test]
 fn a_crashed_plugin_gets_no_call() {
     let host = host();
