@@ -6,6 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::Ordering;
 
 use soulshale_abi::events::event;
+use soulshale_data::version::DATA_VERSION;
 use soulshale_plugin_host::api::Error as ApiError;
 
 use super::world_convert::{Chosen, Done, Opening, Work, WorldFiles};
@@ -246,7 +247,10 @@ impl Server {
             reserved,
             lock,
         };
-        if background && !new_world && self.config.server.storage.convert_world {
+        // The table of all block ids, which a new world and one of an older version get, takes a
+        // good part of a tick to make.
+        let table = soulshale_storage::upgrade::id_table_path(&folder, DATA_VERSION);
+        if background && (self.config.server.storage.convert_world || !table.is_file()) {
             // The other half ticks the worlds.
             let mut files = files;
             files.threads = (files.threads / 2).max(1);
