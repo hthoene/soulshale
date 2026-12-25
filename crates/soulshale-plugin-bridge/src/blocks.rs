@@ -20,7 +20,7 @@ use soulshale_plugin_host::api::{
 
 use super::{
     Constants, LevelView, LevelWrite, PluginWorld, ReadWorld, Services, biomes_light, block_data,
-    block_spawn, parse_state, state_text,
+    block_spawn, neighbor_updates, parse_state, state_text,
 };
 
 /// A block state id from a plugin, if it is one.
@@ -41,7 +41,7 @@ pub(super) fn set_flags(mode: SetMode) -> u32 {
 }
 
 /// A state id a plugin passes, checked.
-fn state(state: BlockState) -> Result<soulshale_data::block::BlockState> {
+pub(super) fn state(state: BlockState) -> Result<soulshale_data::block::BlockState> {
     plugin_state(state).ok_or_else(|| Error::invalid("unknown block state id"))
 }
 
@@ -122,7 +122,7 @@ fn checked_box(area: BlockBox) -> Result<(soulshale_plugin_host::BlockBox, usize
     Ok((area, volume))
 }
 
-fn not_loaded() -> Error {
+pub(super) fn not_loaded() -> Error {
     Error::new(status::NOT_LOADED, "the chunk is not loaded")
 }
 
@@ -360,7 +360,7 @@ impl HeldStacks for LevelView<'_> {
 }
 
 /// A face a plugin passes ([`soulshale_abi::face`]).
-fn face(face: u32) -> Result<Direction> {
+pub(super) fn face(face: u32) -> Result<Direction> {
     usize::try_from(face)
         .ok()
         .and_then(|i| Direction::ALL.get(i).copied())
@@ -900,6 +900,27 @@ macro_rules! blocks_write {
                     _ => return Err(Error::invalid("unknown tick kind")),
                 }
                 Ok(())
+            }
+
+            fn update_neighbors(
+                &mut self,
+                _world: WorldHandle,
+                pos: BlockPos,
+                source: BlockState,
+                skip: u32,
+            ) -> Result<()> {
+                neighbor_updates::update_neighbors(self.level_mut()?, pos, source, skip)
+            }
+
+            fn neighbor_changed(
+                &mut self,
+                _world: WorldHandle,
+                pos: BlockPos,
+                source: BlockState,
+                state: BlockState,
+                moved: bool,
+            ) -> Result<()> {
+                neighbor_updates::neighbor_changed(self.level_mut()?, pos, source, state, moved)
             }
 
                     $($own)*

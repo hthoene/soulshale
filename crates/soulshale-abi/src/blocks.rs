@@ -256,7 +256,7 @@ interface! {
     /// Blocks on their owner. States are numeric ([`BlockState`]); `parse_state` and
     /// `state_text` convert them from and to text. Block arrays over a [`BlockBox`] are indexed
     /// `((y - min.y) * size_z + (z - min.z)) * size_x + (x - min.x)`.
-    pub interface Blocks = "soulshale.blocks" (1, 18), export soulshale_blocks {
+    pub interface Blocks = "soulshale.blocks" (1, 19), export soulshale_blocks {
         /// The state of a text (`minecraft:stone`, `minecraft:oak_log[axis=x]`).
         /// Also in `load`.
         fn parse_state(plugin: PluginId, text: Str) -> BlockState [global];
@@ -424,6 +424,18 @@ interface! {
         /// The number is valid until the server stops, like every [`BlockState`]: on disk
         /// belongs the text, with the data version (`Data::game`). Any thread; also in `load`.
         fn upgrade_state(plugin: PluginId, data_version: i32, text: Str) -> BlockState [global];
+        /// Since 1.19. `updateNeighborsAt(pos, block)`: the six neighbours of `pos` get a neighbour
+        /// update (`neighborChanged`) from the block of `source`, whatever stands at `pos`, so
+        /// redstone, pistons and rails without support react. `skip` leaves out the neighbour at a
+        /// [`face`](crate::face) (`updateNeighborsAtExceptFromFacing`), [`u32::MAX`] none.
+        /// While other updates run they come after the running one, as in Vanilla. Neighbours in
+        /// chunks that are not loaded load them; [`status::NOT_LOADED`] when that of `pos` is not.
+        fn update_neighbors(ctx: Ctx, world: WorldHandle, pos: BlockPos, source: BlockState, skip: u32) [write(world, pos)];
+        /// Since 1.19. `neighborChanged`: the block at `pos` alone gets a neighbour update from the
+        /// block of `source`. `state` is the state that gets it, [`block_state::NONE`] the one that
+        /// stands there when its turn comes; `moved` tells it that a piston moved `source` (only
+        /// with a `state`). Order and chunks as for `update_neighbors`.
+        fn neighbor_changed(ctx: Ctx, world: WorldHandle, pos: BlockPos, source: BlockState, state: BlockState, moved: Bool) [write(world, pos)];
     }
 }
 

@@ -100,6 +100,7 @@ mod menu_targets;
 mod mob_more_props;
 mod mob_props;
 mod mob_state_props;
+mod neighbor_updates;
 mod network;
 mod npcs;
 mod object_state_props;
