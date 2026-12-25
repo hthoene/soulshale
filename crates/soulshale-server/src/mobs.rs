@@ -661,6 +661,22 @@ impl WorldMobs {
         }
     }
 
+    /// Finds the players and the crowds that decide which mobs tick fully this tick.
+    fn begin_activation(&mut self, level: &Level) {
+        self.activation_players.clear();
+        if self.settings.activation.enabled() {
+            self.activation_players
+                .extend(live_players(&level.entities));
+        }
+        self.activation.begin_tick(
+            self.settings.activation,
+            self.ticks,
+            &self.activation_players,
+        );
+        self.activation
+            .find_crowds(&level.entities, &self.activation_players);
+    }
+
     /// `entityTickList.forEach(tickNonPassenger)`: falling blocks, mobs, arrows, orbs and the
     /// players' `ServerPlayer.tick` in tick order. Mobs, arrows and orbs only tick in chunks
     /// that tick.
@@ -720,16 +736,7 @@ impl WorldMobs {
             spawn_mobs: values.rules.bool(Rule::SPAWN_MOBS),
             spawn_monsters: values.rules.bool(Rule::SPAWN_MONSTERS),
         };
-        self.activation_players.clear();
-        if self.settings.activation.enabled() {
-            self.activation_players
-                .extend(live_players(&level.entities));
-        }
-        self.activation.begin_tick(
-            self.settings.activation,
-            self.ticks,
-            &self.activation_players,
-        );
+        self.begin_activation(level);
         let mut cursor = level.entities.store.tick_cursor();
         survival.settle(level, global, frame);
         let mut run = entity_phase::PhaseRun {
