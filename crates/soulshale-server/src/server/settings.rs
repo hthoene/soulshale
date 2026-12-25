@@ -99,6 +99,17 @@ impl super::Server {
         warnings
     }
 
+    /// Gives every world the game data a reload just installed. A world with a thread of its own
+    /// takes it there, before its next message.
+    pub(crate) fn share_game_data(&mut self) {
+        if let super::Worlds::Sequential(worlds) = &mut self.worlds {
+            for world in worlds.iter_mut().flatten() {
+                let data = self.global.world.game();
+                world.level_mut().set_game_data(Some(data));
+            }
+        }
+    }
+
     /// The server owner's stand-in blocks for older clients, while the network runs.
     pub(crate) fn stand_ins(&self) -> Option<&soulshale_multiversion::StandIns> {
         Some(&self.net.as_ref()?.stand_ins)

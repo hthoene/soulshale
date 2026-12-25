@@ -11,6 +11,12 @@ use crate::compute::Compute;
 use crate::global::Global;
 use crate::players::WorldPlayers;
 
+/// Whether the player left the level and waits for its respawn: `tickDeath` removed it, or the
+/// end credits roll.
+fn left_level(player: &soulshale_game::player::PlayerData) -> bool {
+    player.survival.removed || player.survival.portal.won_game
+}
+
 impl ServerWorld {
     /// Fills this tick's viewers and the players that moved to another chunk (anew), and
     /// updates the players' spectator flags the tracker reads.
@@ -21,20 +27,22 @@ impl ServerWorld {
         for (entity, player) in kinds.players.iter_mut() {
             // What `ServerPlayer.broadcastToPlayer` reads of the player.
             if let Some(mut e) = store.get_mut(entity) {
+                // Nobody tracks a player that left the level and waits for its respawn: both
+                // flags hide it from everyone.
+                let gone = left_level(player);
                 let spectator = player.game_mode == GameMode::Spectator;
-                e.set_flags(EntityFlags::SPECTATOR, spectator);
+                e.set_flags(EntityFlags::SPECTATOR, spectator || gone);
                 e.set_flags(
                     EntityFlags::CAMERA_ELSEWHERE,
-                    spectator && player.connection.camera.is_some(),
+                    (spectator && player.connection.camera.is_some()) || gone,
                 );
                 e.set_flags(
                     EntityFlags::VIEW_FILTERED,
                     player.connection.presence.has_told(),
                 );
             }
-            // `ChunkMap.removeEntity`: a dead player removed at the end of `tickDeath` sees no
-            // entities until it respawns.
-            if player.survival.removed {
+            // `ChunkMap.removeEntity`: it sees no entities until it respawns.
+            if left_level(player) {
                 continue;
             }
             let view_center = player.chunk_view.center;
@@ -133,7 +141,7 @@ impl ServerWorld {
                     sent_radius: 0,
                 };
                 id != entity
-                    && !player.survival.removed
+                    && !left_level(player)
                     && view.sees_chunk(chunk)
                     && ents.may_see(id, entity)
                     && ents.store.get(id).is_some_and(|p| {
@@ -261,11 +269,11 @@ impl ServerWorld {
             self.fan_out
                 .paired_at_entry(&self.level.entities, adopted.iter().map(|(id, _)| id));
             let (entities, seen) = self.level.entities.tracking_parts();
-            // The players `tickDeath` removed since the viewers were collected.
+            // The players that left since the viewers were collected.
             self.viewers.retain(|v| {
                 entities
                     .player(v.entity)
-                    .is_none_or(|p| !p.survival.removed)
+                    .is_none_or(|p| !left_level(p))
             });
             let input = TrackerInput {
                 entities: entities.store,

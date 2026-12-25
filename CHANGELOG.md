@@ -552,6 +552,12 @@ version shows its section.
 - **`function … with storage` in another world gets the values of the moment it is called** when worlds
   tick in parallel. Before, it could read what the caller wrote next.
 - **Trees that one `/place` puts into each other** get the same leaf distances as in Vanilla.
+- **`/reload` also reaches the worlds when they tick one after another** (`parallel-dimensions = false`,
+  as in the profile `vanilla`). Before, they kept the loot tables, enchantments and item tags of the
+  data packs, and the recipes plugins add, from the server's start until a restart.
+- **`/data` can take the effects of a mob away** (`/data remove entity <mob> active_effects`). Before, they
+  stayed. As in Vanilla, the speed or strength the effect gave stays with the mob.
+- Players who come near a dead player that has not respawned yet no longer see the body appear again.
 - **The server always stops, also when a plugin's background task never returns.** A task that waited
   on a dead connection, for example, kept the process running after `stop` until it was killed. With
   most plugins the worlds were not even saved then. Now the server waits up to 10 seconds for such a

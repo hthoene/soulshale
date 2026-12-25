@@ -389,7 +389,10 @@ impl WorldSurvival {
     ) {
         let level_data = world.game_data_arc().cloned();
         let mut seen = Vec::new();
-        for id in removed.drain(..) {
+        // The players that left before in this tick: they and the others do not see each other
+        // any more.
+        let mut gone = soulshale_base::hash::FxHashSet::default();
+        for &id in &*removed {
             // `setRemoved(KILLED)`; a player that won the game stays as it is.
             if (world.entities.player(id)).is_some_and(|p| p.survival.removed) {
                 world.leave_removed(id);
@@ -398,10 +401,12 @@ impl WorldSurvival {
             // leaves its view (the viewers drop it without packets from now on).
             seen.clear();
             self.tracker.seen_of(id, &mut seen);
+            seen.retain(|n| !gone.contains(&n.0));
             crate::world::untrack_seen(world, id, &seen);
-            if crate::world::untrack_viewers(world, world.entities.seen_by().get(id), id) {
-                self.untracked_dead.push(id);
-            }
+            let network_id = |id| world.entities.store.get(id).map(|e| e.network_id().0);
+            let mut viewers = world.entities.seen_by().get(id).to_vec();
+            viewers.retain(|&v| network_id(v).is_some_and(|n| !gone.contains(&n)));
+            crate::world::untrack_viewers(world, &viewers, id);
             if !seen.is_empty() {
                 self.effects.push(Effect::To {
                     player: id,
@@ -412,14 +417,16 @@ impl WorldSurvival {
             }
             // `remove(KILLED)`: the entity leaves the others' view; the player itself stays
             // until it respawns.
-            if let Some(entity) = world.entities.store.get(id) {
-                self.effects.push(Effect::Tracking {
-                    entity: id,
-                    with_self: false,
-                    packet: SharedPacket::of(&RemoveEntities {
-                        ids: VarIntList(vec![entity.network_id().0]),
-                    }),
+            if let Some(n) = network_id(id) {
+                let packet = SharedPacket::of(&RemoveEntities {
+                    ids: VarIntList(vec![n]),
                 });
+                let to = |player| Effect::To {
+                    player,
+                    packet: std::sync::Arc::clone(&packet),
+                };
+                self.effects.extend(viewers.into_iter().map(to));
+                gone.insert(n);
             }
             // `updatePlayerStatus(false)` → `applyChunkTrackingView(EMPTY)`: the player tracks
             // no chunk until it respawns, so it gets no block, light or block entity updates
@@ -434,6 +441,16 @@ impl WorldSurvival {
             &mut world.entities,
         );
         self.deliver(world, global, frame);
+        // The tracker has nothing left to announce when the entity leaves the world.
+        for id in removed.drain(..) {
+            let seen = world.entities.tracking_parts().1;
+            // Always the first: found at once, however many there are.
+            while let Some(&viewer) = seen.get(id).first() {
+                if self.tracker.unpair(seen, id, viewer).is_none() {
+                    break;
+                }
+            }
+        }
     }
 }
 
