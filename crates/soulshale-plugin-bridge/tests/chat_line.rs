@@ -30,7 +30,7 @@ impl ConcurrentPlugin for Format {
             Ok(())
         })?;
         load.on::<event::PlayerCommand>().handle(|_, _, e| {
-            assert!(e.signature().is_empty());
+            assert_eq!(e.signature(), [0u8; 0]);
             e.set_line(&Text::plain("no line"));
             Ok(())
         })?;
