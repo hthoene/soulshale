@@ -616,6 +616,10 @@ version shows its section.
   `server::uptime` (`soulshale.server` 1.15) counts from the start of the server, also for a plugin
   that was reloaded or added later. `Player::client_details` and `Player::client_mod_details` give
   version, brand, address and mods as normal texts, `World::dimension_type` the type of a world.
+- **Commands of plugins can answer RCON after a while.** A command that works on in a task takes
+  `inv.later()` with it (Rust SDK 2.1.0). The RCON client waits for its texts for at most 5 seconds;
+  before, they only stood in the server log. More in
+  [Answer later](docs/plugins-commands.md#answer-later).
 - Rust SDK 2.1.0: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
   passes as the console. No server has such a sender yet. A plugin that decides by the sender should
   refuse the kinds it does not know.
