@@ -4363,6 +4363,27 @@ static SoulStatus conf_call_Entities_remove_unloaded(ConfCall *c, const void *ta
     return conf_done(c, t->remove_unloaded(conf_ctx(c), a1, a2, out));
 }
 
+static SoulStatus conf_call_Entities_open_unloaded(ConfCall *c, const void *table) {
+    const SoulEntities *t = (const SoulEntities *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    SoulUuid a2;
+    a2 = conf_uuid(c);
+    struct { SoulBool v; uint8_t canary[CONF_CANARY]; } o;
+    SoulBool *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->open_unloaded(conf_ctx(c), a1, a2, out));
+}
+
+static SoulStatus conf_call_Entities_close_unloaded(ConfCall *c, const void *table) {
+    const SoulEntities *t = (const SoulEntities *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    SoulUuid a2;
+    a2 = conf_uuid(c);
+    return conf_done(c, t->close_unloaded(conf_ctx(c), a1, a2));
+}
+
 static SoulStatus conf_call_Ai_target(ConfCall *c, const void *table) {
     const SoulAi *t = (const SoulAi *)table;
     SoulUuid a1;
@@ -9606,6 +9627,8 @@ static const ConfFunction conf_functions[] = {
     {8, "effects", offsetof(SoulEntities, effects), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_LIST_OUT, conf_call_Entities_effects},
     {8, "is_unloaded", offsetof(SoulEntities, is_unloaded), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Entities_is_unloaded},
     {8, "remove_unloaded", offsetof(SoulEntities, remove_unloaded), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Entities_remove_unloaded},
+    {8, "open_unloaded", offsetof(SoulEntities, open_unloaded), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Entities_open_unloaded},
+    {8, "close_unloaded", offsetof(SoulEntities, close_unloaded), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Entities_close_unloaded},
     {9, "target", offsetof(SoulAi, target), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Ai_target},
     {9, "set_target", offsetof(SoulAi, set_target), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Ai_set_target},
     {9, "navigate", offsetof(SoulAi, navigate), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Ai_navigate},

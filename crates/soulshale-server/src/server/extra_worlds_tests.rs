@@ -1351,6 +1351,9 @@ mod deleted_worlds;
 #[path = "extra_worlds_tests/unsaved_chunks.rs"]
 mod unsaved_chunks;
 
+#[path = "extra_worlds_tests/unloaded_entities.rs"]
+mod unloaded_entities;
+
 #[path = "extra_worlds_tests/held_stops.rs"]
 mod held_stops;
 

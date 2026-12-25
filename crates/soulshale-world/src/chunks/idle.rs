@@ -100,6 +100,16 @@ impl Chunks {
         }
     }
 
+    /// The accessible chunks that no ticket keeps full any more since a player left them, before the
+    /// ticket changes count ([`Chunks::tick`]): a ticket added now keeps them so.
+    pub fn left_by_players(&self) -> Vec<ChunkPos> {
+        let mut left = self.player_left.clone();
+        left.retain(|&pos| self.level(pos) > FULL_LEVEL && self.is_accessible(pos));
+        left.sort_unstable_by_key(|c| (c.x, c.z));
+        left.dedup();
+        left
+    }
+
     /// The ticks the chunk runtime ran ([`Chunks::tick`]).
     pub fn ticks(&self) -> u64 {
         self.tick

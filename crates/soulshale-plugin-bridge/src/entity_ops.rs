@@ -646,3 +646,13 @@ pub(super) fn spawn_in_play(
         .map_err(|e| spawn_error(&e, "the spawn was refused"))
         .inspect(|&uuid| keep_fast_motion(&mut level.entities, uuid, nbt))
 }
+
+/// A plugin's velocity, bounded as [`soulshale_game::mob::plugin_motion`] says.
+pub(super) fn checked_velocity(
+    velocity: soulshale_abi::Vec3,
+) -> std::result::Result<[f64; 3], Error> {
+    let v = super::player_props::position(super::entities::vec3(velocity))
+        .map_err(|_| Error::invalid("a velocity is not a finite number"))?;
+    let v = soulshale_game::mob::plugin_motion(v);
+    Ok([v.x, v.y, v.z])
+}

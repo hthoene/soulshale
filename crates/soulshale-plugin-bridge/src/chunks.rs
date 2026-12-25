@@ -360,12 +360,9 @@ impl ChunksWrite for PluginWorld<'_> {
     fn unload(&mut self, _world: WorldHandle, x: i32, z: i32, save: bool) -> Result<bool> {
         valid_chunk(x, z)?;
         // Where the world lends no tickets there is none to end.
-        self.keep(soulshale_base::ChunkPos::new(x, z), 0).ok();
-        Ok(self
-            .0
-            .level_mut()
-            .chunks
-            .request_unload(soulshale_base::ChunkPos::new(x, z), save))
+        let pos = soulshale_base::ChunkPos::new(x, z);
+        self.keep(pos, 0).ok();
+        Ok(self.0.level_mut().chunks.request_unload(pos, save))
     }
 
     fn set_inhabited_time(

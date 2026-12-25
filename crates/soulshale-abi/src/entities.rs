@@ -1168,7 +1168,7 @@ output_by_pointer!(AttributeValue);
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (1, 35), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (1, 36), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.
@@ -1406,14 +1406,23 @@ interface! {
         /// watched (`watch_removal`) and is still the same entity: the chunk stayed in memory
         /// since. Either it is stored there, where `remove_unloaded` removes it, or the chunk
         /// loaded again and it is back in the world. The chunk of an entity a plugin made stays
-        /// in memory for at least 10 seconds and as long as it is within 11 chunks of a loaded
-        /// one; `chunks.unload` ends that.
+        /// loaded for 10 seconds after a player left, and then in memory as long as it is within 11
+        /// chunks of a loaded one; `chunks.unload` ends that.
         fn is_unloaded(ctx: Ctx, world: WorldHandle, entity: Uuid) -> Bool [read(world)];
         /// Since 1.35. Removes an entity of `is_unloaded` from its chunk's saved entities without
         /// loading the chunk: it does not come back with it. Its passengers stay, what it holds
         /// drops. No event is fired. Writes 0 when there is no such entity (any more), also when
         /// it is loaded again: it is another one then.
         fn remove_unloaded(ctx: Ctx, world: WorldHandle, entity: Uuid) -> Bool [write(world)];
+        /// Since 1.36. Brings an entity of `is_unloaded` that is stored with its chunk into the
+        /// world for a change, with its vehicle and passengers: until `close_unloaded` every
+        /// call finds it there. The chunk is not loaded and no event is fired. Writes 0 when
+        /// there is no such entity (any more), also when it is loaded again.
+        fn open_unloaded(ctx: Ctx, world: WorldHandle, entity: Uuid) -> Bool [write(world)];
+        /// Since 1.36. Ends `open_unloaded` of the same entity: it is stored as it is now, in the
+        /// chunk it is in now. In a loaded chunk it stays in the world. The next tick ends what
+        /// was not ended. Nothing happens for another entity.
+        fn close_unloaded(ctx: Ctx, world: WorldHandle, entity: Uuid) [write(world)];
     }
 }
 

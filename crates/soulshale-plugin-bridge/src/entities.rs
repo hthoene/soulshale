@@ -692,14 +692,6 @@ fn drop_data(spec: &SpawnSpec) -> Result<([f64; 3], Compound)> {
     Ok((pos, nbt))
 }
 
-/// A plugin's velocity, bounded as [`soulshale_game::mob::plugin_motion`] says.
-fn checked_velocity(velocity: Vec3) -> Result<[f64; 3]> {
-    let v = super::player_props::position(vec3(velocity))
-        .map_err(|_| Error::invalid("a velocity is not a finite number"))?;
-    let v = soulshale_game::mob::plugin_motion(v);
-    Ok([v.x, v.y, v.z])
-}
-
 /// The packet's relative bits of `teleport_with`'s `flags`, and whether a rider stays on its
 /// vehicle.
 fn teleport_bits(flags: u32) -> Result<(i32, bool)> {
@@ -744,7 +736,7 @@ impl EntitiesWrite for PluginWorld<'_> {
     }
 
     fn set_velocity(&mut self, entity: Uuid, velocity: Vec3) -> Result<()> {
-        let v = checked_velocity(velocity)?;
+        let v = entity_ops::checked_velocity(velocity)?;
         entity_ops::set_velocity(self, entity.to_u128(), v).map_err(err)
     }
 
@@ -797,6 +789,15 @@ impl EntitiesWrite for PluginWorld<'_> {
 
     fn remove_unloaded(&mut self, _world: WorldHandle, entity: Uuid) -> Result<bool> {
         Ok(self.0.level_mut().remove_unloaded(entity.to_u128()))
+    }
+
+    fn open_unloaded(&mut self, _world: WorldHandle, entity: Uuid) -> Result<bool> {
+        Ok(self.0.level_mut().open_unloaded(entity.to_u128()))
+    }
+
+    fn close_unloaded(&mut self, _world: WorldHandle, entity: Uuid) -> Result<()> {
+        self.0.level_mut().close_unloaded(entity.to_u128());
+        Ok(())
     }
 
     fn set(&mut self, entity: Uuid, p: u32, value: &Value) -> Result<()> {
@@ -1039,6 +1040,14 @@ impl EntitiesWrite for LevelView<'_> {
         self.standing(|w| EntitiesWrite::remove_unloaded(w, world, entity))
     }
 
+    fn open_unloaded(&mut self, world: WorldHandle, entity: Uuid) -> Result<bool> {
+        self.standing(|w| EntitiesWrite::open_unloaded(w, world, entity))
+    }
+
+    fn close_unloaded(&mut self, world: WorldHandle, entity: Uuid) -> Result<()> {
+        self.standing(|w| EntitiesWrite::close_unloaded(w, world, entity))
+    }
+
     fn act(&mut self, entity: Uuid, spec: &ActionSpec) -> Result<Value> {
         let mut done = None;
         self.on_standing(&mut |w| done = Some(EntitiesWrite::act(w, entity, spec)));
@@ -1107,7 +1116,7 @@ impl EntitiesWrite for LevelView<'_> {
     }
 
     fn set_velocity(&mut self, entity: Uuid, velocity: Vec3) -> Result<()> {
-        let v = checked_velocity(velocity)?;
+        let v = entity_ops::checked_velocity(velocity)?;
         entity_ops::set_entity_velocity(self.event_entities()?, entity.to_u128(), v).map_err(err)
     }
 
