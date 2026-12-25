@@ -1019,13 +1019,16 @@ impl Tasks {
             hold: false,
             token: id,
         };
+        soulshale_handover::refused();
         if server.request_chunk(request).is_ok() {
             soulshale_handover::owner_wait(soulshale_handover::Wait::ChunkRequest, || {
                 let gone = server
                     .current_handle(world.index)
                     .is_none_or(|h| h.generation != world.generation);
-                (done.load(Ordering::Acquire) || gone || !plugin.enabled.load(Ordering::Relaxed))
-                    .then_some(())
+                // A structure of the chunk needs a call this thread cannot make while it waits.
+                let refused = soulshale_handover::refused();
+                let off = !plugin.enabled.load(Ordering::Relaxed);
+                (done.load(Ordering::Acquire) || gone || refused || off).then_some(())
             });
         }
         self.chunk_waits

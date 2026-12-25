@@ -5,7 +5,7 @@
 //! The event runs on the world generation thread that places the part, with no world in the
 //! handlers' context, so their world, chunk, block and entity calls are refused instead of
 //! waiting for generation. The transformers are kept per thread for the dispatch running on
-//! it ([`ADDED`]).
+//! it ([`PLACING`]).
 
 #[allow(
     unused_imports,
@@ -29,7 +29,8 @@ soulshale_abi::soulshale_worldgen!(crate::api::generate::host_interface {
 });
 
 use std::cell::RefCell;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError};
 
 use soulshale_abi::events as ev;
 use soulshale_abi::status;
@@ -37,13 +38,54 @@ use soulshale_abi::status;
 use crate::api::events::convert::Conv;
 use crate::api::{Error, HostCall, Result};
 use crate::events::bus::{self, record};
+use crate::lockcheck::CheckedMutex;
 use crate::user::UserData;
-use crate::{Inner, Plugin};
+use crate::{Inner, Plugin, Shared};
 
 thread_local! {
-    /// The transformers the handlers of the `STRUCTURE_GENERATE` dispatch running on this
-    /// thread added; `None` outside one.
-    static ADDED: RefCell<Option<Vec<Added>>> = const { RefCell::new(None) };
+    /// The `STRUCTURE_GENERATE` dispatch running on this thread; `None` outside one.
+    static PLACING: RefCell<Option<Arc<Placing>>> = const { RefCell::new(None) };
+}
+
+/// What the handlers of one dispatch did; a call handed to another thread takes it along.
+#[derive(Default)]
+pub(crate) struct Placing {
+    added: CheckedMutex<Vec<Added>>,
+    /// Whether a handler could not run ([`give_up`]).
+    given_up: AtomicBool,
+}
+
+impl std::fmt::Debug for Placing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Placing")
+            .field("given_up", &self.given_up)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The dispatch of `STRUCTURE_GENERATE` running on this thread.
+pub(crate) fn placing_now() -> Option<Arc<Placing>> {
+    PLACING.with_borrow(Clone::clone)
+}
+
+/// Runs `f` as a part of the dispatch `placing`.
+pub(crate) fn in_placing<R>(placing: Option<Arc<Placing>>, f: impl FnOnce() -> R) -> R {
+    let outer = PLACING.replace(placing);
+    let result = f();
+    PLACING.set(outer);
+    result
+}
+
+/// A handler of a structure event could not run, as its plugin's call that runs waits for this
+/// chunk: the step is given up, so the part is not placed without asking the handler.
+pub(crate) fn give_up() {
+    PLACING.with_borrow(|placing| {
+        if let Some(placing) = placing {
+            placing.given_up.store(true, Ordering::Relaxed);
+        }
+    });
+    // The load may wait on this very thread, which ran the step itself.
+    soulshale_handover::waker().refuse();
 }
 
 /// Transformers one plugin added.
@@ -51,7 +93,7 @@ struct Added {
     /// First, so it is freed while `plugin` is still held.
     user: UserData,
     plugin: Arc<Plugin>,
-    spec: StructureTransformer,
+    spec: Shared<StructureTransformer>,
 }
 
 impl WorldgenHost for HostCall<'_> {
@@ -59,13 +101,17 @@ impl WorldgenHost for HostCall<'_> {
         if (spec.size as usize) < size_of::<StructureTransformer>() {
             return Err(Error::invalid("the spec is too small"));
         }
-        ADDED.with(|added| match added.borrow_mut().as_mut() {
-            Some(list) => {
-                list.push(Added {
-                    user: UserData::contained(self.plugin, spec.user, spec.drop),
-                    plugin: Arc::clone(self.plugin),
-                    spec: *spec,
-                });
+        PLACING.with_borrow(|placing| match placing {
+            Some(placing) => {
+                placing
+                    .added
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(Added {
+                        user: UserData::contained(self.plugin, spec.user, spec.drop),
+                        plugin: Arc::clone(self.plugin),
+                        spec: Shared(*spec),
+                    });
                 Ok(())
             }
             None => Err(Error::new(
@@ -96,6 +142,9 @@ pub enum StructureDecision {
     Skip,
     /// Placed through these transformers.
     Transform(StructureTransformers),
+    /// Not known: a handler could not run, as its plugin's call that runs waits for this chunk.
+    /// The generation step has to be dropped and to run again later.
+    GiveUp,
 }
 
 /// The plugins' structure hook of one world (`STRUCTURE_GENERATE`, Paper's
@@ -117,12 +166,12 @@ impl StructureHook {
 
     /// Before a structure places its part in a chunk: what to do with it.
     pub fn placing(&self, part: &StructurePart<'_>) -> StructureDecision {
-        let outer = ADDED.with(|added| added.borrow_mut().replace(Vec::new()));
+        let placing = Arc::new(Placing::default());
         let (min, max) = part.bounds;
         let world = self.world;
         // A generation job runs it, which a synchronous chunk load of the world's owner may
         // wait for: its listeners' calls on that world are generator calls.
-        let cancelled = soulshale_handover::as_generator(|| {
+        let fire = || {
             self.inner.fire_kind(
                 soulshale_abi::events::event::STRUCTURE_GENERATE,
                 None,
@@ -142,10 +191,15 @@ impl StructureHook {
                     );
                 },
             )
+        };
+        let cancelled = in_placing(Some(Arc::clone(&placing)), || {
+            soulshale_handover::as_generator(fire)
         });
-        let added = ADDED
-            .with(|a| std::mem::replace(&mut *a.borrow_mut(), outer))
-            .unwrap_or_default();
+        let added =
+            std::mem::take(&mut *placing.added.lock().unwrap_or_else(PoisonError::into_inner));
+        if placing.given_up.load(Ordering::Relaxed) {
+            return StructureDecision::GiveUp;
+        }
         if cancelled {
             // Dropping releases the transformers: the part is left out.
             drop(added);

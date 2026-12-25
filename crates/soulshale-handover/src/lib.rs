@@ -41,6 +41,11 @@
 //!   that waits for a lock of the thread it borrowed the world from. A call that cannot run on
 //!   the holder declines it, or ends without the lock when nobody else can end the cycle
 //!   ([`owner_wait_or_refuse`]).
+//! - **Chunk jobs that need a lock.** A thread that waits for chunks names no thread it waits
+//!   for. So a lock wait inside a chunk job ([`as_job`]) looks whether the waits of the lock's
+//!   holder end at one for chunks, and hands its call to the holder in the same way. If the call
+//!   cannot run there either, the job tells the holder ([`Waker::refuse`]) and gives up its step;
+//!   the holder's wait then ends without the chunk or the world ([`refused`]).
 //! - **Open worlds.** A thread that holds worlds at a safe point and runs plugin code with them
 //!   (a command, a scheduled task, a plugin's enable or disable) opens them for that code
 //!   ([`Slot::open`], [`away`]): plugin code can block on threads that wait for these worlds
@@ -70,7 +75,7 @@ mod loom_tests;
 
 pub use bell::{
     Helped, LockWait, PollingWait, ThreadToken, Waker, offer_help, owner_wait, owner_wait_for,
-    owner_wait_or_help, owner_wait_or_refuse, thread_token, waker,
+    owner_wait_or_help, owner_wait_or_refuse, refused, thread_token, waker,
 };
 pub use lend::{
     Back, Owned, Slot, as_event, as_generator, as_job, as_part, as_server, away, back, end_leases,

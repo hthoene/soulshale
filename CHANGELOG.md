@@ -69,6 +69,13 @@ version shows its section.
 
 ### Plugins
 
+- **A plugin that handles structure generation can load chunks in its own code without freezing the
+  server.** If a `serialized` plugin loaded a chunk in a handler and also listened to
+  `StructureGenerate`, both could wait for each other: the server stood still for 20 seconds, and the
+  chunk was missing afterwards. Now the plugin gets the event while it waits. A handler written with
+  the Rust SDK cannot take it at that moment: its load then fails at once with `NotLoaded`, and the
+  chunk is generated later with the plugin's say. No structure is placed without asking the plugin.
+  More in [Structures in your own chunk loads](docs/plugins-events.md#structures-in-your-own-chunk-loads).
 - **A plugin's own thread can also ask the economy or for a permission without ever waiting**
   (`calls::no_wait` in the Rust SDK, plugin ABI `soulshale.interop` 1.2). When a handler of the plugin
   waits for that thread, the call answers `Busy` instead of hanging the server, and nothing was paid.
