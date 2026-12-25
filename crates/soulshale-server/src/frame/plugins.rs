@@ -88,8 +88,8 @@ impl PluginFrame for Frame {
         self.global.edge.motd.json()
     }
 
-    fn set_motd(&self, motd: Component) {
-        self.global.edge.motd.set(motd);
+    fn set_motd(&self, motd: Component) -> bool {
+        self.global.edge.motd.set(motd)
     }
 
     fn utc_offset(&self, unix_ms: i64) -> Option<i32> {
