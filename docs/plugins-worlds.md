@@ -19,7 +19,8 @@ take the new one from `event::WorldLoad`.
 - When a world cannot be loaded or unloaded, the error of the call says why. `create` and `unload`
   do their work after the call: if that fails, `event::WorldLoadFailed` and
   `event::WorldUnloadFailed` (events 1.80) name the world's dimension key and the reason, for example
-  that a backup is running or that a plugin cancelled `event::WorldUnload`. The console shows it too.
+  that a backup is running or that a plugin cancelled `event::WorldUnload`. The console shows it too,
+  with the paths outside the server folder that plugins do not get.
   A world whose files cannot be written loads again with all its changes, after its
   `event::WorldUnload`.
 - With `storage.convert-world = true` a world in the other format is converted first. Loaded with

@@ -214,7 +214,7 @@ fn commands_come_and_go(test: &Test) {
     // A development reload: the new build registers its own ones only.
     test.chat("add extra");
     assert_eq!(test.commands(), ["switchy", "extra"]);
-    host.reload("switchy").unwrap();
+    host.reload("switchy", &mut NoWorlds).unwrap();
     assert!(host.take_commands_rebuild());
     let trees = host.command_trees();
     assert_eq!(trees.len(), 1);

@@ -272,8 +272,17 @@ extern "C" fn lifecycle(_: abi::Ctx) -> Status {
     status::OK
 }
 
-/// A handler on a worker reads the world of the thread that turns its plugin on or off: it gets
-/// the world, and `enable` and `disable` run after it instead of failing nested in it.
+/// What the thread with the worlds does with the plugin.
+#[derive(Clone, Copy, Debug)]
+enum Turns {
+    On,
+    Off,
+    /// A development reload: the old build's `disable`, then the new one's `enable`.
+    Anew,
+}
+
+/// A handler on a worker reads the world of the thread that turns its plugin on or off or reloads
+/// it: it gets the world, and `enable` and `disable` run after it instead of failing nested in it.
 #[test]
 fn a_plugin_is_turned_on_and_off_while_its_handler_waits_for_the_world() {
     let host = running();
@@ -288,7 +297,7 @@ fn a_plugin_is_turned_on_and_off_while_its_handler_waits_for_the_world() {
             Entry::with_lifecycle(lifecycle),
         )
     };
-    for on in [true, false] {
+    for (turns, runs) in [(Turns::On, 1), (Turns::Off, 1), (Turns::Anew, 2)] {
         let world = Slot::<Loading>::new("starting");
         let (send, handling) = mpsc::channel();
         std::thread::scope(|scope| {
@@ -308,10 +317,22 @@ fn a_plugin_is_turned_on_and_off_while_its_handler_waits_for_the_world() {
             });
             handling.recv().expect("the handler runs");
             let mut worlds = Started(world, 0);
-            if on {
-                let _ = host.inner.call_enable(plugin, &mut worlds);
-            } else {
-                plugin.call_disable(&mut worlds);
+            match turns {
+                Turns::On => {
+                    let _ = host.inner.call_enable(plugin, &mut worlds);
+                }
+                Turns::Off => plugin.call_disable(&mut worlds),
+                Turns::Anew => {
+                    let package = crate::loader::Package {
+                        path: std::path::PathBuf::new(),
+                        manifest: plugin.manifest.clone(),
+                        library: std::path::PathBuf::new(),
+                        sha256: String::new(),
+                    };
+                    let new = Entry::with_lifecycle(lifecycle);
+                    let replaced = host.replace(plugin, &package, new, &mut worlds);
+                    assert_eq!(replaced, Ok(()));
+                }
             }
             // Lets the handler end when the call did not wait for it.
             while !handler.is_finished() {
@@ -319,6 +340,55 @@ fn a_plugin_is_turned_on_and_off_while_its_handler_waits_for_the_world() {
                 std::thread::yield_now();
             }
         });
-        assert_eq!(RAN.swap(0, Ordering::SeqCst), 1, "turned on: {on}");
+        assert_eq!(RAN.swap(0, Ordering::SeqCst), runs, "{turns:?}");
     }
+}
+
+/// Whether the handler of the next test got the world.
+static GOT: AtomicU32 = AtomicU32::new(0);
+
+extern "C" fn reads(user: *mut c_void, _: abi::Ctx, _: *mut EventHeader) -> Status {
+    // SAFETY: the slot of the test, which outlives its events.
+    let world = unsafe { &*user.cast::<Slot<Loading>>() };
+    if world.call(true, |_, _| ()).is_ok() {
+        GOT.fetch_add(1, Ordering::SeqCst);
+    }
+    status::OK
+}
+
+/// The handlers of what the global owner tells of plugins reach its worlds.
+#[test]
+fn handlers_of_changed_plugins_and_handlers_reach_the_worlds() {
+    let host = running();
+    let (guard, shop) = (serialized(&host, "guard"), serialized(&host, "shop"));
+    let world = Slot::<Loading>::new("told");
+    let _owned = world.own();
+    let subscribe = |plugin: &Arc<Plugin>, kind| {
+        let spec = SubscribeSpec {
+            size: size_of::<SubscribeSpec>(),
+            kind,
+            priority: 0,
+            flags: 0,
+            run: reads,
+            drop: None,
+            user: std::ptr::from_ref(&world).cast_mut().cast(),
+        };
+        assert!(on(&host, plugin).subscribe(&spec).is_ok());
+    };
+    for kind in [
+        event::HANDLERS_CHANGED,
+        event::PLUGIN_ENABLE,
+        event::PLUGIN_DISABLE,
+    ] {
+        subscribe(&guard, kind);
+    }
+    let sold = on(&host, &shop).kind_of("shop:sold");
+    subscribe(&shop, sold.map_err(|e| e.code).expect("a kind"));
+    let mut worlds = Started(&world, 0);
+    host.run_global_tasks(1, &mut worlds);
+    assert_eq!(GOT.swap(0, Ordering::SeqCst), 1, "handlers changed");
+    assert_eq!(host.inner.call_enable(&shop, &mut worlds), status::OK);
+    assert_eq!(GOT.swap(0, Ordering::SeqCst), 1, "enabled");
+    host.disable_all(&mut worlds);
+    assert_eq!(GOT.swap(0, Ordering::SeqCst), 1, "disabled");
 }

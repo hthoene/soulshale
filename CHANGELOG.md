@@ -712,6 +712,14 @@ version shows its section.
   restart, a pre-generation, a login or changed permissions.** This happened only where the worlds
   tick one after the other: with the `vanilla` profile or `parallel-dimensions = false`. The same
   holds for the events that a world is being set up or could not be loaded or unloaded.
+- **Plugins can use worlds when they hear that another plugin is turned on or off** or that the
+  handlers of a plugin event changed (`event::PluginEnable`, `event::PluginDisable`,
+  `event::HandlersChanged`), with every profile.
+- **Errors of worlds that could not be loaded or unloaded no longer tell plugins where the server is
+  installed.** `event::WorldLoadFailed`, `event::WorldUnloadFailed` and the error of `open` name files of
+  the server folder; other paths are left out. The console shows the whole error as before.
+- **`soulshale plugin reload` (development) no longer turns a plugin off by chance** when one of its
+  handlers reads a world at that moment.
 - **The server stops when a backup has only just started.** Before, it could wait for that backup
   forever and had to be killed. Everything was saved by then; only the backup is missing, and the
   console says so.

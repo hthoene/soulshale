@@ -70,13 +70,15 @@ impl Server {
                 log::warn!("A WebAssembly plugin cannot reload plugin {}", id.trim());
                 return;
             }
+            let global = Arc::clone(&self.global);
+            let development = self.config.server.plugins.development;
+            let mut worlds = lent::LentWorlds::new(self);
             // The new build of a plugin that failed at the start may be the first that runs.
-            if self.config.server.plugins.development {
-                let mut worlds = lent::LentWorlds::new(self);
+            if development {
                 soulshale_plugin_host::GlobalWorlds::lend(&mut worlds);
                 worlds.attach_plugins();
             }
-            match self.global.plugin.plugins.reload(id.trim()) {
+            match global.plugin.plugins.reload(id.trim(), &mut worlds) {
                 Ok(()) => {}
                 Err(e) => log::warn!("Reloading plugin {} failed: {e}", id.trim()),
             }

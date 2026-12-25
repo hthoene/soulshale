@@ -1057,6 +1057,8 @@ const WORLDLESS: &[u32] = &[
     ev::event::PLUGIN_API_ADDED,
     ev::event::PLUGIN_API_REMOVED,
     ev::event::HANDLERS_CHANGED,
+    ev::event::PLUGIN_ENABLE,
+    ev::event::PLUGIN_DISABLE,
     ev::event::WHITELIST_TOGGLE,
     ev::event::WHITELIST_CHANGE,
     // Of the server, fired by the global owner.

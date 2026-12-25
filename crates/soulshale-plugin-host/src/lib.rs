@@ -981,6 +981,19 @@ impl PluginHost {
         .map(drop)
     }
 
+    /// Loads a plugin without code beside the one of [`Self::load_linked`], which hears of it.
+    #[doc(hidden)]
+    pub fn load_empty(&self, manifest: &str) -> Result<(), String> {
+        let package = loader::Package {
+            path: self.inner.dir.clone(),
+            manifest: loader::Manifest::parse(manifest)?,
+            library: PathBuf::new(),
+            sha256: String::new(),
+        };
+        self.start_package(&package, |_| Ok(entry::Entry::child(0)))
+            .map(drop)
+    }
+
     /// The rest of [`Self::load_package`] once `open` gave the plugin's entry.
     fn start_package(
         &self,
@@ -1078,7 +1091,7 @@ impl PluginHost {
     /// and drops everything the old build registered, as when it is turned off, before the new one
     /// loads. The old library stays mapped (a deliberate leak). Generators, populators and the
     /// player data store are fixed at startup: a new one needs a restart.
-    pub fn reload(&self, id: &str) -> Result<(), String> {
+    pub fn reload(&self, id: &str, worlds: &mut dyn GlobalWorlds) -> Result<(), String> {
         if !self.inner.settings.development {
             return Err(
                 "reloading needs plugins.development = true; restart the server instead".into(),
@@ -1116,7 +1129,7 @@ impl PluginHost {
             .map_err(|e| format!("{}: {e}", copy.display()))?;
         let info = entry::open(&copy, &package.manifest, self.inner.settings.data_version)?;
         self.keep_package(&package);
-        self.replace(&old, &package, info)
+        self.replace(&old, &package, info, worlds)
     }
 
     /// Enables a plugin loaded with [`Self::load_linked`] on a running server, as the end of
@@ -1138,7 +1151,12 @@ impl PluginHost {
     /// [`Self::reload`] of a plugin that is linked into this program ([`Self::load_linked`]):
     /// `entry` is its new build's.
     #[doc(hidden)]
-    pub fn reload_linked(&self, id: &str, entry: abi::EntryFn) -> Result<(), String> {
+    pub fn reload_linked(
+        &self,
+        id: &str,
+        entry: abi::EntryFn,
+        worlds: &mut dyn GlobalWorlds,
+    ) -> Result<(), String> {
         let old = self.inner.native(id).ok_or("no such plugin")?;
         let package = loader::Package {
             path: self.inner.dir.clone(),
@@ -1147,38 +1165,43 @@ impl PluginHost {
             sha256: String::new(),
         };
         let info = entry::check(entry, &package.manifest, self.inner.settings.data_version)?;
-        self.replace(&old, &package, info)
+        self.replace(&old, &package, info, worlds)
     }
 
     /// Stops the build `old`, drops everything it registered and starts the one of `info` in its
-    /// place.
+    /// place. Its calls reach the `worlds`, which are lent while one waits for the plugin's lock:
+    /// a handler on another thread may wait for a world with it.
     fn replace(
         &self,
         old: &Plugin,
         package: &loader::Package,
         info: entry::Entry,
+        worlds: &mut dyn GlobalWorlds,
     ) -> Result<(), String> {
         let id = old.id();
+        worlds.lend();
         let mut state = Vec::new();
         if let Some(save) = old.info.save_state {
-            sink::with_byte_sink(
-                |bytes| state.extend_from_slice(bytes),
-                |sink| {
-                    // SAFETY: validated entry; the sink lives for the call.
-                    old.call("save_state", || unsafe { save(sink) })
-                },
-            );
+            worlds.hold(&mut || {
+                sink::with_byte_sink(
+                    |bytes| state.extend_from_slice(bytes),
+                    |sink| {
+                        // SAFETY: validated entry; the sink lives for the call.
+                        old.call("save_state", || unsafe { save(sink) })
+                    },
+                );
+            });
         }
         self.inner.withhold_names(old);
         if old.enabled.load(Ordering::Acquire) {
-            let mut ctx = context::CallCtx::new(None, old);
-            // SAFETY: validated entry; the context lives for the call.
-            old.call("disable", || unsafe { (old.info.disable)(ctx.as_raw()) });
+            old.call_disable(worlds);
         }
         old.enabled.store(false, Ordering::Release);
         // While the old build is still in its place, disabled: nothing calls what goes.
-        self.inner.drop_registered(old.local);
-        self.inner.registry_modifiers.remove_plugin(old.local);
+        worlds.hold(&mut || {
+            self.inner.drop_registered(old.local);
+            self.inner.registry_modifiers.remove_plugin(old.local);
+        });
 
         let new = Arc::new(Plugin::new(
             package.manifest.clone(),
@@ -1199,8 +1222,11 @@ impl PluginHost {
         self.inner.commands.begin_reload(old.local);
         self.inner.reloading.store(old.local + 1, Ordering::Release);
         self.inner.translations_of_package(new.local, &package.path);
-        // SAFETY: the host table is static; `load` is the validated entry of the new build.
-        let loaded = new.call("load", || unsafe { new.info.load(new.abi_id) });
+        let mut loaded = status::NOT_FOUND;
+        worlds.hold(&mut || {
+            // SAFETY: the host table is static; `load` is the validated entry of the new build.
+            loaded = new.call("load", || unsafe { new.info.load(new.abi_id) });
+        });
         self.inner.reloading.store(0, Ordering::Release);
         self.inner.commands.end_reload();
         if loaded != status::OK {
@@ -1211,14 +1237,14 @@ impl PluginHost {
             ));
         }
         if let Some(restore) = new.info.restore_state {
-            // SAFETY: validated entry; the bytes live for the call.
-            new.call("restore_state", || unsafe {
-                restore(abi::Bytes::new(&state))
+            worlds.hold(&mut || {
+                // SAFETY: validated entry; the bytes live for the call.
+                new.call("restore_state", || unsafe {
+                    restore(abi::Bytes::new(&state))
+                });
             });
         }
-        let mut ctx = context::CallCtx::new(None, &new);
-        // SAFETY: validated entry; the context lives for the call.
-        let enabled = new.call("enable", || unsafe { (new.info.enable)(ctx.as_raw()) });
+        let enabled = new.run_enable(worlds);
         if enabled != status::OK {
             new.stop(format!("its enable failed (status {enabled})"));
             self.inner.forget(new.local);
@@ -1227,7 +1253,7 @@ impl PluginHost {
             ));
         }
         self.inner.release_names(&new.key());
-        self.inner.tell_apis(new.local, true);
+        worlds.hold(&mut || self.inner.tell_apis(new.local, true));
         log::info!(
             "Reloaded plugin {id} {} (SHA-256 {})",
             new.manifest.version,
@@ -1259,7 +1285,7 @@ impl PluginHost {
     pub fn run_global_tasks(&self, tick: u64, worlds: &mut dyn GlobalWorlds) {
         self.inner.tick.store(tick, Ordering::Release);
         self.inner.expire_later_calls();
-        self.inner.tell_handler_changes();
+        self.inner.tell_handler_changes(worlds);
         self.inner.tasks.run_global(&self.inner, tick, worlds);
     }
 

@@ -73,15 +73,22 @@ pub(crate) fn backup_finish(server: &mut Server, archive: Result<&str, &str>) {
     );
 }
 
+/// `error`, why a world was not loaded or unloaded, as plugins may read it
+/// ([`super::failure`]).
+pub(crate) fn world_error(server: &Server, error: &str) -> String {
+    super::failure::for_plugins(error, server.frame().operator.dir(), None)
+}
+
 /// `WORLD_LOAD_FAILED` or `WORLD_UNLOAD_FAILED` (`kind`) of the world `key`.
 pub(crate) fn world_failed(server: &mut Server, kind: u32, key: &str, reason: &str) {
     if wants(server, kind) {
+        let reason = world_error(server, reason);
         fire(
             server,
             GameEvent {
                 kind,
                 key,
-                text: reason,
+                text: &reason,
                 ..GameEvent::default()
             },
         );
