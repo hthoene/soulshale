@@ -16601,7 +16601,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 9
+#define SOUL_CHUNKS_MINOR 10
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -16822,6 +16822,17 @@ struct SoulChunks {
      * height. Nothing runs when it fails. Events answer as for `write`.
      */
     SoulStatus (*update_blocks)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulItems_SectionMask sections, uint32_t flags, uint64_t *out);
+    /**
+     * Since 1.10. Whether the entities of a chunk are in the world
+     * (`ServerLevel.areEntitiesLoaded`), also when it has none. They can come up to a few
+     * ticks after its blocks, for example in `run` of a `request`: whoever reads or counts
+     * entities before that finds none. 0 also for a chunk that is not loaded.
+     * `event::ENTITIES_LOAD` tells when they come. `status::INVALID_ARGUMENT` outside
+     * the world's coordinate limits.
+     *
+     * `event::ENTITIES_LOAD`: crate::events::event::ENTITIES_LOAD
+     */
+    SoulStatus (*entities_loaded)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulBool *out);
 };
 
 /**

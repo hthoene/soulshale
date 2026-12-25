@@ -559,6 +559,14 @@ impl<'c> WorldMut<'c> {
         Ok(self.chunk_state(x, z)? != chunk_state::UNLOADED)
     }
 
+    /// Whether the entities of a chunk are in the world. They can come up to a few ticks after
+    /// its blocks (in the task of [`World::request_chunk`]): entities read before that are
+    /// missing, not gone. `false` also for a chunk that is not loaded;
+    /// [`EntitiesLoad`](crate::event::EntitiesLoad) tells when they come.
+    pub fn are_entities_loaded(&self, x: i32, z: i32) -> Result<bool> {
+        raw::chunks::entities_loaded(self.ctx, self.world, x, z)
+    }
+
     /// Loads (or generates) a chunk now, on this owner.
     pub fn load_chunk(&self, x: i32, z: i32) -> Result<()> {
         raw::chunks::load(self.ctx, self.world, x, z)

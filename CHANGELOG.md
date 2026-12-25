@@ -69,6 +69,9 @@ version shows its section.
   and chests connect also across chunk borders, water and sand start to move, redstone reacts. More
   in [Updates for blocks that are already there](docs/plugins-worlds.md#updates-for-blocks-that-are-already-there).
   WebAssembly plugins get this with a later version of their layer.
+- **Plugins can ask whether the entities of a chunk are loaded** (`are_entities_loaded`, plugin ABI
+  `soulshale.chunks` 1.10). They come a moment after the blocks, and a plugin could not tell a chunk
+  without entities from one whose entities were still on their way.
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
