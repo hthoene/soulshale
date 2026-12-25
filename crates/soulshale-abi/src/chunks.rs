@@ -157,7 +157,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 12), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 13), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -375,6 +375,12 @@ interface! {
         /// The event `ENTITIES_LOAD` tells when they come. [`status::INVALID_ARGUMENT`] outside
         /// the world's coordinate limits.
         fn entities_loaded(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> Bool [read(world)];
+        /// Since 1.13. Keeps a chunk loaded for `ticks` ticks of the world from now on (Paper's
+        /// `World.loadChunk` does so for 600), its blocks ticking but not its entities. It counts
+        /// for all plugins together: another call sets the time anew, 0 ends it, and so does
+        /// `unload`, after which the chunk unloads when nothing else keeps it. It is not saved. To
+        /// have the chunk at once, `load` it first.
+        fn keep_loaded(ctx: Ctx, world: WorldHandle, x: i32, z: i32, ticks: u32) [write(world)];
     }
 }
 

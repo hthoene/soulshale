@@ -42,6 +42,10 @@ load.on::<event::BlockBreak>()
 - **Watched removals**: `entities.watch_removal` (`soulshale.entities` 1.22) makes the server
   fire `REMOVE_FROM_WORLD` of one entity also while every `ENTITY_WORLD_CHANGE` handler rests;
   a layer keeps the last state of the entities it handed out without hearing every removal.
+  When such an entity leaves with its chunk, `entities.remove_unloaded` (1.35) still removes it
+  while the chunk is in memory. For an entity a plugin made that is at least 10 seconds after a
+  player left, and longer within 11 chunks of a loaded chunk: a plugin that takes its hologram away just
+  after the last player left does not find it again when the chunk loads.
 
 The smaller actions of entities share one record (`ActionEvent`, the kind `GAMEPLAY_ACTION`
 and a few own kinds for frequent ones); `event::action` has one kind per action

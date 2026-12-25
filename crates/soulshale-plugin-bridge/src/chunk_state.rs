@@ -168,6 +168,48 @@ pub struct PluginTickets {
     chunks: FxHashMap<ChunkPos, (Vec<Holder>, TicketId, TicketId)>,
     /// The plugins' asynchronous chunk requests.
     pub requests: super::chunk_requests::ChunkRequests,
+    /// The chunks kept loaded for a time (`chunks.keep_loaded`).
+    pub kept: KeptChunks,
+}
+
+/// Chunks kept loaded for a time, whichever plugin asked: their tickets and the ticks left.
+#[derive(Debug, Default)]
+pub struct KeptChunks(FxHashMap<ChunkPos, (TicketId, TicketId, u32)>);
+
+impl KeptChunks {
+    /// Vanilla's ticket of radius 1: the chunk ticks blocks, not entities.
+    const LEVEL: u8 = FORCED_TICKET_LEVEL + 1;
+
+    /// Keeps `pos` loaded for `ticks` from now, 0 for no longer.
+    pub(super) fn keep(&mut self, chunks: &mut Chunks, pos: ChunkPos, ticks: u32) {
+        if ticks == 0 {
+            if let Some((load, simulation, _)) = self.0.remove(&pos) {
+                chunks.remove_ticket(load);
+                chunks.remove_simulation_ticket(simulation);
+            }
+            return;
+        }
+        let kept = self.0.entry(pos).or_insert_with(|| {
+            let load = chunks.add_ticket(pos, Self::LEVEL);
+            (load, chunks.add_simulation_ticket(pos, Self::LEVEL), 0)
+        });
+        kept.2 = ticks;
+    }
+
+    /// A tick of the world passed.
+    pub(super) fn tick(&mut self, chunks: &mut Chunks) {
+        if self.0.is_empty() {
+            return;
+        }
+        self.0.retain(|_, (load, simulation, left)| {
+            *left -= 1;
+            if *left == 0 {
+                chunks.remove_ticket(*load);
+                chunks.remove_simulation_ticket(*simulation);
+            }
+            *left > 0
+        });
+    }
 }
 
 impl PluginTickets {
@@ -222,6 +264,21 @@ impl PluginTickets {
             self.set(chunks, plugin, pos, None);
         }
         self.requests.drop_plugin(chunks, plugin);
+    }
+}
+
+impl PluginWorld<'_> {
+    /// Keeps a chunk loaded for `ticks` from now ([`KeptChunks`]).
+    pub(super) fn keep(
+        &mut self,
+        pos: ChunkPos,
+        ticks: u32,
+    ) -> soulshale_plugin_host::api::Result<()> {
+        self.0.ports()?;
+        let mut kept = std::mem::take(&mut self.0.ports_mut()?.plugin_tickets().kept);
+        kept.keep(&mut self.0.level_mut().chunks, pos, ticks);
+        self.0.ports_mut()?.plugin_tickets().kept = kept;
+        Ok(())
     }
 }
 

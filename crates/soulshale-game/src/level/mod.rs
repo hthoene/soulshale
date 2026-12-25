@@ -55,6 +55,9 @@ pub use crate::random_sequences::RandomSequences;
 mod block_changes;
 mod block_level;
 mod travelled;
+mod unloaded;
+#[cfg(test)]
+mod unloaded_tests;
 mod upgrade_data;
 
 /// The loot random sequences the levels of a server share.
@@ -462,6 +465,7 @@ impl Level {
             entity_loads_next_tick: Vec::new(),
             entity_nbt: FxHashMap::default(),
             parked_entities: FxHashMap::default(),
+            unloaded_watched: crate::state::level::unloaded::UnloadedWatched::default(),
             record_cut: crate::state::cut::RecordCut::default(),
             entity_chunks: FxHashSet::default(),
             block_events: Vec::new(),

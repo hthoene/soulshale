@@ -455,6 +455,9 @@ impl ChunkRequests {
 pub fn tick_chunk_runtime(world: &mut dyn PluginPorts, global: &dyn PluginFrame) {
     let open = !world.plugin_tickets().requests.is_empty();
     world.level_mut().chunks.set_requests_open(open);
+    let mut kept = std::mem::take(&mut world.plugin_tickets().kept);
+    kept.tick(&mut world.level_mut().chunks);
+    world.plugin_tickets().kept = kept;
     if open {
         tick_with_requests(world, global);
     } else {
@@ -749,6 +752,35 @@ mod tests {
         );
         assert!(requests.is_empty());
         assert!(chunks.is_full(pos), "the plugin finds the chunk loaded");
+    }
+
+    /// A chunk a plugin loads stays loaded for the time asked for, which each call sets anew.
+    #[test]
+    fn a_kept_chunk_unloads_after_its_time() {
+        let pool = Arc::new(Held::default());
+        let mut chunks = crate::test_level::flat_chunks(pool.clone());
+        let (chunks, pos) = (&mut chunks, ChunkPos::new(12, -9));
+        let mut kept = crate::chunk_state::KeptChunks::default();
+        let run = |kept: &mut crate::chunk_state::KeptChunks, chunks: &mut Chunks, ticks| {
+            for _ in 0..ticks {
+                kept.tick(chunks);
+                chunks.tick();
+                pool.run_all();
+            }
+        };
+        kept.keep(chunks, pos, 80);
+        run(&mut kept, chunks, 60);
+        assert!(chunks.is_accessible(pos));
+        assert!(!chunks.in_entity_ticking_range(pos));
+        kept.keep(chunks, pos, 80);
+        run(&mut kept, chunks, 79);
+        assert!(chunks.is_accessible(pos), "the second call counts");
+        run(&mut kept, chunks, 2);
+        assert!(!chunks.is_accessible(pos));
+        kept.keep(chunks, pos, 80);
+        kept.keep(chunks, pos, 0);
+        run(&mut kept, chunks, 2);
+        assert!(!chunks.is_accessible(pos), "ended early");
     }
 
     /// A new chunk that unloaded is neither loaded nor in the store until its first save is
