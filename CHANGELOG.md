@@ -23,6 +23,9 @@ version shows its section.
   almost no computing time.
 - **Unloading a world with a save no longer saves all other worlds too.** When a plugin asks for it
   with `unload(true)`, the world is written while the server ticks on and is gone some ticks later.
+- **Trims leave extra worlds made by a plugin's generator alone.** Only the main world was
+  protected. In an extra world such chunks could be removed, and the plugin may not make them the
+  same way again.
 - When you change the generator of an extra world, `/soulshale config` and
   `/soulshale reload config` say that it applies when the world is loaded the next time. Before,
   they asked for a restart or answered "Nothing changed".
