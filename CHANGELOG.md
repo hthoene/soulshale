@@ -92,6 +92,9 @@ version shows its section.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
   and breaking a cushion, each item a copper golem moves, honeycomb from a dispenser, and TNT hit by
   a burning arrow without a shooter. Turtles, frogs and sniffers that mate fire the breed event.
+- **A plugin with its own chunk generator can remove chosen chunks of its worlds** (plugin ABI
+  `soulshale.trim` 1.2), for example the unclaimed plots of a plot world. The generator makes them
+  again, and they can be put back as usual. Other plugins and `/trim` still leave such worlds alone.
 - **Plugins can give a mob back a Vanilla goal they took away.** `add_vanilla_goal` (`soulshale.ai`
   1.3) adds a removed goal back with a new priority, and `take_vanilla_goal` removes exactly one.
 - **Plugins learn who is put on the whitelist or taken off**, and may refuse it:

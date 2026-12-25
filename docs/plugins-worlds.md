@@ -618,7 +618,7 @@ colours of its own for that map, and the plugin sends its pixels and cursors wit
 
 ## Trimming chunks
 
-`raw::trim` (`soulshale.trim` 1.1) is the world storage side of removing barely visited
+`raw::trim` (`soulshale.trim` 1.2) is the world storage side of removing barely visited
 chunks; the trim plugin (`soulshale-trim`) is its user. A plugin never writes region
 files: `scan_region` judges the stored chunks of a region (time players spent near them, block
 entities and entities of players, unknown or unreadable data) and gives each a fingerprint of
@@ -631,7 +631,8 @@ player near and were not saved meanwhile. `restore` puts an undo file back where
 holds no chunk now, each chunk once; `run_create`, `runs`, `run_read`, `run_write` and
 `run_remove` keep a trim's state (`run.json`), `backup` makes a named backup, `busy` tells when
 ticks are slow. A trim belongs to the plugin that made it: no other plugin sees, restores or
-deletes it. Worlds of plugin generators are refused.
+deletes it. Worlds of plugin generators are refused, except for
+[the generator's own plugin](#worlds-of-your-own-generator).
 
 ### Removing chosen chunks
 
@@ -666,6 +667,20 @@ loaded, puts the chunk, entity and POI records into the undo store and then dele
 - **A crash or a stop in the middle (`gone`) loses and doubles nothing.** The world is saved before
   the undo store is written. A chunk that is in both afterwards is taken out of the undo store when
   the world opens again, before anybody can change it.
+
+### Worlds of your own generator
+
+Since `soulshale.trim` 1.2 `run_create` and `remove_chosen` also work in a world whose generator
+(`plugin:<name>[:<id>]`) your plugin registered itself: it knows which chunks nobody needs and what
+its generator makes in their place, e.g. the unclaimed plots of a plot world. Ask for 1.2 before you
+offer the command; older servers answer `UNSUPPORTED`. `UNSUPPORTED` stays the answer
+
+- for `remove` in every world of a plugin generator: its rules keep what players left, but not a
+  building of plain blocks;
+- for the generator of another plugin and for every `bukkit:` generator;
+- while the generator is missing or has failed in that world: the chunks would stay holes.
+
+`TrimWorld::plugin_generator` is set in these worlds as before.
 
 ## AI
 
