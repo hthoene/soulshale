@@ -76,6 +76,26 @@ if w.block(pos)? == BlockState::parse("minecraft:dirt")? {
 - Explosions (`explode`), ray traces (`raytrace`), the border (`border`, `set_border`) and the
   spawn point (`spawn_point`, `set_spawn_point`).
 
+### Light and map colour of block states
+
+What a plugin wants to know of every block state, it reads once, best in `load`:
+
+```rust
+let opacity = light_opacities()?; // Vec<u8>, by state id: how much light a state takes, 0 to 15
+let colors = map_colors()?;       // Vec<Option<Color>>: its colour on maps
+let stone = BlockState::parse("minecraft:stone")?;
+assert_eq!(opacity[stone.0 as usize], 15);
+```
+
+`BlockState::light_opacity()` and `map_color()` ask for one state. All of them are one function of
+the ABI, `data.block_state_facts` (`soulshale.data` 1.11), which fills arrays for a range of states.
+
+- **Light:** stone is 15, water and leaves are 1, air and glass 0. For blocks whose light depends on
+  their shape (slabs, stairs, snow layers) the number says what light loses through the open sides,
+  not which sides are closed: a single slab is 0, although no light passes its flat side.
+- **Colour:** the base colour of the state's map colour. Maps make it lighter or darker by height and
+  water depth. States that maps look through, such as air and glass, have none.
+
 ## Chunks
 
 `chunk_state`, `is_chunk_loaded`, `load_chunk` (loads or generates a chunk now),
@@ -138,6 +158,50 @@ if let Some(hold) = edits.remove(&(x, z)) {
 
 Other languages set `chunk_request_flag::HOLD` in `chunks.request` and end the hold with
 `chunks.release` and the id that `request` wrote.
+
+### Chunks that are not saved
+
+Terrain that its generator makes again at any time, such as the empty plots of a plot world, needs no
+place on the disk. `WorldMut::set_chunk_persistent(x, z, false)` (since `soulshale.chunks` 1.11) leaves
+a loaded chunk out of every save: autosave, `/save-all`, its unload, the world's unload and the
+server's stop.
+
+```rust
+load.on::<event::ChunkLoad>().handle(|plugin, ctx, e| {
+    if e.generated() && !plugin.claimed(e.x(), e.z()) {
+        ctx.world(e.world()).set_chunk_persistent(e.x(), e.z(), false)?;
+    }
+    Ok(())
+})?;
+
+// Somebody claims the plot: from now on it is saved, with everything that is in it now.
+ctx.world(world).set_chunk_persistent(x, z, true)?;
+```
+
+- **Everything in the chunk is lost when it unloads or the server stops:** blocks, containers with
+  everything in them, items on the ground, vehicles, pets and other mobs that walked in, and what other
+  plugins changed. **Items that players carry into the chunk and leave there are gone for good.** Keep
+  players from building and dropping things there, or save the chunk again before they do.
+- The chunk is generated again when it loads, with new loot in its chests and new mobs, so players can
+  take them again. Generators with neither fit best.
+- **The mark ends with the unload.** Set it again in each `ChunkLoad`. The last call wins, also between
+  plugins.
+- **The mark stays when your plugin is disabled**, until the chunk unloads. Nobody protects the chunk
+  then, and what players build in it is lost. A call with `true` for the loaded chunks in `disable` saves
+  them, but `disable` also runs at every stop of the server: then these chunks take their space on the
+  disk.
+- **Only chunks that were never saved.** The call answers `false` and changes nothing when the store
+  has the finished chunk or entities of it, or may get them from a save under way. Otherwise a player
+  could empty a saved chest, and it would be full again after the next load. A chunk that was
+  generated just now is refused too if entities of it were saved before it was finished. For chunks
+  that are given up later there is [`remove_chosen`](#removing-chosen-chunks).
+- **Unfinished chunks at the edge of the generated area** are saved as always. When they are finished
+  later, their `ChunkLoad` comes and they can be marked.
+- **In a few `ChunkLoad` events the call fails with `ErrorCode::WrongOwner`:** when the game loads the
+  chunk in the middle of an action, it lends the world for reading only. Mark the chunk in a task
+  then.
+- `ChunksSaved` does not name such chunks, `chunks_on_disk` answers `false` for them while they are
+  loaded, and a map or an index finds no record of them.
 
 ### Large edits
 
@@ -397,7 +461,8 @@ if ctx.world(world).chunks_on_disk(&chunks)?.iter().all(|on_disk| *on_disk) {
 - `true` means that everything that changed in the chunk up to the call is in the world's files:
   blocks, block entities and entities, also when only entities changed and when the chunk is not
   loaded. A chunk nobody changed has nothing to save and is `true` as well.
-- `false` means that something still waits, also because the disk is full or refuses the write.
+- `false` means that something still waits, also because the disk is full or refuses the write. A
+  loaded chunk that is [left out of the saves](#chunks-that-are-not-saved) is always `false`.
 - Each call answers for the chunk as it is then. When something changes later, the next call says
   `false` until that is saved too. While players build or hoppers run in a chunk, it can say
   `false` most of the time: keep others out of the place until the answer is there.

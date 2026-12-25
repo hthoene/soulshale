@@ -221,6 +221,24 @@ impl BlockState {
         raw::blocks::transform_states(&[self.0], rotation, mirror, &mut out)?;
         Ok(BlockState(out[0]))
     }
+
+    /// How much light the state takes, 0 (air, glass) to 15 (stone). A slab, stairs or another
+    /// state whose light depends on its shape tells only what light loses through its open sides,
+    /// not which sides it closes ([`abi::data::BlockStateFacts::light_opacity`]).
+    /// [`light_opacities`](crate::light_opacities) reads all states in one call.
+    pub fn light_opacity(self) -> Result<u8> {
+        let mut out = [0];
+        crate::data::block_state_facts(self, &mut out, &mut [])?;
+        Ok(out[0])
+    }
+
+    /// The state's colour on maps before they shade it, `None` for a state maps look through (air,
+    /// glass). [`map_colors`](crate::map_colors) reads all states in one call.
+    pub fn map_color(self) -> Result<Option<crate::Color>> {
+        let mut out = [0];
+        crate::data::block_state_facts(self, &mut [], &mut out)?;
+        Ok(crate::data::map_color(out[0]))
+    }
 }
 
 /// The block and the properties of a state's text (`minecraft:oak_log[axis=y]`).
@@ -598,6 +616,27 @@ impl<'c> WorldMut<'c> {
         let mut out = vec![0; chunks.len()];
         raw::chunks::on_disk(self.ctx, self.world, &pack_chunks(chunks), &mut out)?;
         Ok(out.into_iter().map(|on_disk| on_disk != 0).collect())
+    }
+
+    /// Whether a loaded chunk is saved (`soulshale.chunks` 1.11): with `false` nothing writes it any
+    /// more, neither autosave, `/save-all`, its unload, the world's unload nor the server's stop,
+    /// for terrain that its generator makes again at any time. It ends when the chunk unloads, not
+    /// when the plugin is disabled, and **everything in the chunk is lost then**: blocks,
+    /// containers, items players carried in, pets, vehicles, and what other plugins changed. `true`
+    /// saves it again, with everything in it.
+    ///
+    /// `Ok(false)`, and no change: the chunk was saved before or may be right now, and its old
+    /// record would bring back what players took from it since. Mark new chunks in the
+    /// [`ChunkLoad`](crate::event::ChunkLoad) that generated them
+    /// ([`ChunkEvent::generated`](crate::event::ChunkEvent::generated)).
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) for a chunk that is not loaded,
+    /// [`ErrorCode::WrongOwner`](crate::ErrorCode::WrongOwner) in an event that lends the world for
+    /// reading only.
+    pub fn set_chunk_persistent(&self, x: i32, z: i32, persistent: bool) -> Result<bool> {
+        raw::chunks::set_persistent(self.ctx, self.world, x, z, persistent)
     }
 
     /// Captures a chunk for reading on another thread ([`ChunkCapture::read`]): a loaded one
