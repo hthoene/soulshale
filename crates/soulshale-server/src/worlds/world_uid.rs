@@ -11,6 +11,11 @@
 //! Paper it is noted in [`FILE`]. Which worlds those are is decided once for a world folder,
 //! at the first start that reads the UUIDs ([`settle`]); that file, also an empty one, says it
 //! is done.
+//!
+//! An extra world whose UUID is in its file says so in its `level.dat`
+//! ([`LevelData::uuid_in_file`]). If the file is gone, it is a copy or another world put in its
+//! place and gets a random UUID, as on Paper. A world without that mark may be one an older
+//! version ran, and gets the UUID of its name.
 
 use std::collections::BTreeMap;
 use std::io::{self, Read as _};
@@ -206,16 +211,17 @@ fn write_kept(folder: &Path, kept: &KeptWorlds) -> io::Result<()> {
 /// Whether Soulshale was the last server that saved the world in `folder`: Paper, Spigot and
 /// Vanilla drop its own part of `level.dat` when they save it.
 fn ran_here_last(folder: &Path) -> bool {
-    LevelData::read(folder).is_ok_and(|l| l.is_some_and(|l| l.saved_by_soulshale()))
+    level_is(folder, LevelData::saved_by_soulshale)
 }
 
-/// Whether Soulshale ever saved the world in `folder`.
-pub(crate) fn ran_here(folder: &Path) -> bool {
-    LevelData::read(folder).is_ok_and(|l| {
-        l.is_some_and(|l| {
-            l.saved_by_soulshale() || l.server_brands.iter().any(|b| b == "soulshale")
-        })
-    })
+/// Whether Soulshale ever saved the world of `level`.
+fn ran_here(level: &LevelData) -> bool {
+    level.saved_by_soulshale() || level.server_brands.iter().any(|b| b == "soulshale")
+}
+
+/// Whether the `level.dat` in `folder` is one that `f` accepts.
+fn level_is(folder: &Path, f: impl FnOnce(&LevelData) -> bool) -> bool {
+    LevelData::read(folder).is_ok_and(|l| l.is_some_and(|l| f(&l)))
 }
 
 /// Decides, once, which of `worlds` (key, place, the folder of its `level.dat`) in the world
@@ -269,7 +275,7 @@ pub(crate) fn settle_default_world(
         .map(|(key, dir)| (key, in_dimension_folder(&dir), dir));
     let kept =
         settle(&level_dir, defaults.chain(extra)).map_err(|e| StartError::io(&level_dir, &e))?;
-    let ran = ran_here(&level_dir);
+    let ran = level_is(&level_dir, ran_here);
     let mut taken: Vec<u128> = Vec::new();
     for (id, key, _) in dimensions.iter() {
         let mut uid = resolve(key, &place(key), &kept, ran);
@@ -343,14 +349,15 @@ fn extra_dimensions(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) 
 }
 
 /// The UUID of the extra world `key` in `folder`, whose chunks are in `dimension`; `new` for one
-/// that is created now. Asked before the world is saved.
+/// that is created now, and whether that UUID is in its file
+/// ([`LevelData::set_uuid_in_file`]). Asked before the world is saved.
 pub(crate) fn of_extra_world(
     level_dir: &Path,
     key: &str,
     folder: &super::WorldFolder,
     dimension: &Path,
     new: bool,
-) -> Result<u128, StartError> {
+) -> Result<(u128, bool), StartError> {
     let path = folder.path.as_path();
     let error = |e: &io::Error| StartError::io(path, e);
     let (place, kept) = if folder.direct {
@@ -375,11 +382,14 @@ pub(crate) fn of_extra_world(
         }
         (place, kept)
     };
-    Ok(folder.write(|| resolve(key, &place, &kept, !new && ran_here(path))))
+    let by_name = !new && level_is(path, |l| ran_here(l) && !l.uuid_in_file());
+    let uid = folder.write(|| resolve(key, &place, &kept, by_name));
+    let in_file = matches!(place.read(), Ok(Some((file, _))) if file == uid);
+    Ok((uid, in_file))
 }
 
 /// The UUID of the world `key` in `place`, written there when it has none: the one derived from
-/// its name when Soulshale `ran` it before, else a random one, as on Paper.
+/// its name when Soulshale `ran` it before without one, else a random one, as on Paper.
 fn resolve(key: &str, place: &UidPlace, kept: &KeptWorlds, ran: bool) -> u128 {
     let (uid, write) = match place.read() {
         Ok(Some((paper, first))) => {

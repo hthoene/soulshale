@@ -24,6 +24,8 @@ const SOULSHALE: &str = "soulshale";
 const LEGACY: &str = "vanillite";
 /// `Data.soulshale.generators`: the generator choice of each dimension, by dimension key.
 const GENERATORS: &str = "generators";
+/// `Data.soulshale.uuid-in-file`: plugins know the world by the UUID in its own file.
+const UUID_IN_FILE: &str = "uuid-in-file";
 
 /// The generator a dimension was created with (`Data.soulshale.generators.<dimension>`): it
 /// wins over the configuration on later starts.
@@ -219,6 +221,31 @@ impl LevelData {
         generators.insert(dimension, entry);
         own.insert(GENERATORS, generators);
         self.other.insert(SOULSHALE, own);
+    }
+
+    /// Whether the file with the world's UUID had the one plugins know it by when Soulshale last
+    /// loaded it: a world without that file now lost it since. Never set by versions before it.
+    pub fn uuid_in_file(&self) -> bool {
+        matches!(self.other.get(SOULSHALE), Some(Tag::Compound(own))
+            if own.get(UUID_IN_FILE).and_then(Tag::as_bool) == Some(true))
+    }
+
+    /// Sets [`LevelData::uuid_in_file`]; whether that changed it.
+    pub fn set_uuid_in_file(&mut self, in_file: bool) -> bool {
+        if self.uuid_in_file() == in_file {
+            return false;
+        }
+        let mut own = match self.other.remove(SOULSHALE) {
+            Some(Tag::Compound(own)) => own,
+            _ => Compound::new(),
+        };
+        if in_file {
+            own.insert(UUID_IN_FILE, true);
+        } else {
+            own.remove(UUID_IN_FILE);
+        }
+        self.other.insert(SOULSHALE, own);
+        true
     }
 
     /// Whether Soulshale was the last to save it: other servers drop `Data.soulshale`.

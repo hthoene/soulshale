@@ -3,6 +3,14 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## Unreleased after 0.1.0-beta.40
+
+- **A map replaced by a fresh copy is a new world for plugins.** An extra world whose folder was
+  replaced by another map without a UUID file always got the same UUID, so plugins applied data of
+  the old map, such as undo steps, to the new one. Now it gets a random one, as on Paper. Maps last
+  loaded by an older version keep the UUID of their name; load a template once with this version to
+  change that, see [World UUIDs](docs/migration.md#world-uuids).
+
 ## Unreleased
 
 - Bundles the Open Bukkit Layer 0.1.55 and the WebAssembly plugin layer 0.1.5.
