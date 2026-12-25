@@ -955,6 +955,9 @@ const WORLDLESS: &[u32] = &[
     ev::event::PLUGIN_API_REMOVED,
     ev::event::HANDLERS_CHANGED,
     ev::event::WHITELIST_TOGGLE,
+    ev::event::WHITELIST_CHANGE,
+    // Of the server, fired where it holds no world.
+    ev::event::RESOURCES_RELOADED,
 ];
 
 /// As on Paper the handlers of every event read its world, blocks and players, also the one

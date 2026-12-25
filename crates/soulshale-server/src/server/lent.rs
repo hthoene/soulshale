@@ -11,7 +11,7 @@ use soulshale_game::level::Level;
 use soulshale_game::menu::remote::{Between, Ticked};
 use soulshale_handover::{Owned, PollingWait, Wait, Waker};
 use soulshale_platform::thread::mailbox;
-use soulshale_plugin_host::{GlobalWorlds, WorldCreator};
+use soulshale_plugin_host::{GlobalWorlds, PluginHost, WorldCreator};
 
 mod fake_players;
 pub(in crate::server) mod input;
@@ -318,6 +318,13 @@ impl Server {
         if self.global.departures.pending() {
             LentWorlds::new(self).travel();
         }
+    }
+
+    /// Runs `fire`, an event of no world, while this thread holds the worlds it has: the handlers
+    /// reach them at once, where this thread would else wait for itself.
+    pub(crate) fn fire_global(&mut self, fire: impl Fn(&PluginHost)) {
+        let global = Arc::clone(&self.global);
+        LentWorlds::new(self).hold(&mut || fire(&global.plugin.plugins));
     }
 }
 
