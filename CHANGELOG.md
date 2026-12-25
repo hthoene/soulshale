@@ -636,6 +636,9 @@ version shows its section.
 
 ### Fixes
 
+- **The server stops when a backup has only just started.** Before, it could wait for that backup
+  forever and had to be killed. Everything was saved by then; only the backup is missing, and the
+  console says so.
 - **Hits on running players push them the right way.** The knockback and the direction the screen tilts
   followed the place the player reached after the hit, up to one tick of movement further on. Now
   the place where the hit found them counts, as in Vanilla.

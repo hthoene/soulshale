@@ -161,6 +161,9 @@ impl Server {
         {
             log::info!("Waiting for the running backup to finish");
             self.frame.operator.backups.stop_upload();
+            // The save it waits for may be a message nobody handles any more: dropped, the
+            // backup ends without it.
+            while self.receiver.try_recv().is_ok() {}
             let _ = backup.join();
         }
         if let Some(net) = self.net.take() {
