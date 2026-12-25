@@ -152,8 +152,7 @@ version shows its section.
   (`event::ServerLog`, plugin ABI `soulshale.events` 1.96). The lines come in batches beside the ticks;
   a flood of them is cut and counted instead of holding up the server. Lines about issued commands and
   lines with IP addresses are marked, and a plugin does not hear itself. More in [The console's
-  lines](docs/plugins-events.md#the-consoles-lines). WebAssembly plugins get this with a later version of
-  their layer.
+  lines](docs/plugins-events.md#the-consoles-lines).
 - **Plugins can run commands for a program, such as an AI agent, a web panel or a chat bridge,** with
   a name, rights and an output of its own instead of those of the console (`NewProgram`, plugin ABI
   `soulshale.commands` 1.16). The program has only the rights its plugin gives it, also in functions
@@ -162,8 +161,7 @@ version shows its section.
   More in [Commands for programs](docs/plugins-commands.md#commands-for-programs).
 - **Plugins can tell whether a command was typed at the server console** or only runs as the console,
   such as from RCON, a scheduled task, a function or another plugin (`Invocation::attended` and
-  `ServerCommandEvent::attended`, plugin ABI `soulshale.commands` 1.17 and `soulshale.events` 1.95).
-  WebAssembly plugins get this with a later version of their layer. More in
+  `ServerCommandEvent::attended`, plugin ABI `soulshale.commands` 1.17 and `soulshale.events` 1.95). More in
   [Only from the console](docs/plugins-commands.md#only-from-the-console).
 - **Settings that only the console changes stay as they are when a function or another plugin's
   handler sets them.** Before, `soulshale config set` changed them in a function that somebody called
@@ -221,9 +219,10 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 - **`cancel-on-crash` takes single actions**, such as `GAMEPLAY_ACTION.HANGING_BREAK`, so a crashed
   plugin that protects paintings no longer stops all the other actions too.
 - **WebAssembly plugins get the new functions and events of this version**, except running commands for
-  programs and turning plugins on and off. Three need your approval: `worldgen.areas` (chunks apart from
-  a world), `plugins.list` (all plugins, with those that do not run) and, for copying and renaming worlds,
-  `worlds.manage`.
+  programs and turning plugins on and off. Four need your approval: `worldgen.areas` (chunks apart from
+  a world), `plugins.list` (all plugins, with those that do not run), `server.log` (the lines of the
+  console) and, for copying and renaming worlds, `worlds.manage`. Lines about issued commands also need
+  `commands.watch`, lines with an IP address `players.addresses`.
 
 ### Bans, restarts, recipes and texts for plugins
 

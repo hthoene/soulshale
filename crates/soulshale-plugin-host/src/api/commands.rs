@@ -33,6 +33,22 @@ use crate::{Inner, Plugin};
 /// The longest permission node in bytes.
 const MAX_NODE: usize = 256;
 
+/// The sender's record without what one of an older size lacks: a line that waits copies it, which
+/// must not read past the end of the plugin's.
+fn whole(from: &Sender) -> Sender {
+    let answers = from.size as usize >= std::mem::offset_of!(Sender, typed);
+    Sender {
+        size: from.size,
+        kind: from.kind,
+        entity: from.entity,
+        world: from.world,
+        pos: from.pos,
+        answer: if answers { from.answer } else { 0 },
+        // Never what the plugin says.
+        typed: soulshale_abi::commands::typed::NO,
+    }
+}
+
 /// `commands.run`. On a view that cannot let the line run in its place, the line waits for the
 /// world's next apply point ([`super::write_behind`]): it answers at once whether its command
 /// is known and parses, with no successes and no result, and a line that does not parse tells
@@ -43,6 +59,7 @@ pub(crate) fn run_or_queue(
     from: &Sender,
     line: &str,
 ) -> Result<CommandResult> {
+    let from = &whole(from);
     if from.kind != sender::PROGRAM {
         return run_in_turn(raw, world, from, line, None);
     }

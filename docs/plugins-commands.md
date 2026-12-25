@@ -82,8 +82,8 @@ load.command(Command::literal("approve").executes(|_, _, inv| {
 - `Some(false)`: everything else, so players, command blocks, RCON, the control socket, scheduled
   tasks, plugins of every kind and [programs](#commands-for-programs). Every line of a function is not
   typed either, also when a typed line called the function.
-- `None`: the server is older and does not tell. A WebAssembly plugin gets `None` until its layer
-  passes the answer on; it needs no permission for it.
+- `None`: the server, or the layer of a WebAssembly plugin, is older and does not tell. A WebAssembly plugin
+  needs no permission for it.
 - `ServerCommandEvent::attended` tells the same in `event::ServerCommand` (events 1.95). Once a handler
   sets a line, even the same one, it is not typed for the later handlers and for the command.
 - The server itself asks the same question for the settings that only the console changes.

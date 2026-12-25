@@ -921,7 +921,7 @@ impl Invocation<'_> {
     }
 
     /// Whether the line was typed at the server console; `None` on a server before commands 1.17,
-    /// which does not tell, and for WebAssembly plugins until their layer does.
+    /// which does not tell, and in a WebAssembly plugin built before its layer did.
     ///
     /// `Some(false)` for everything else that runs as the console: RCON, the control socket,
     /// scheduled tasks, plugins, every line of a function (also when a typed line called it), and
