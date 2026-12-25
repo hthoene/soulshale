@@ -1116,7 +1116,10 @@ pub fn with_names<'t>(target: &'t Target, env: &Env<'_>) -> std::borrow::Cow<'t,
     }
 }
 
-fn check_permission(source: &CommandSource, selector: &EntitySelector) -> Result<(), CommandError> {
+pub(crate) fn check_permission(
+    source: &CommandSource,
+    selector: &EntitySelector,
+) -> Result<(), CommandError> {
     if selector.uses_selector && !source.allows_selectors() {
         return Err(CommandError::new(
             "argument.entity.selector.not_allowed",

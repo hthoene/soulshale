@@ -18,11 +18,17 @@ use soulshale_nbt::Tag;
 
 use crate::engine::{self, Line, Mods, handle_error};
 use crate::source::CommandSource;
-use crate::syntax::{CommandId, DataOp, ExecuteOp, ItemOp, LootSource, LootTool, ModifySource};
-use crate::{CommandFrame, Env, WorldId, data, data_cmd, functions, items, loot_cmd, select};
+use crate::syntax::{
+    CommandId, DataKind, DataOp, ExecuteCondition, ExecuteOp, ItemOp, LootSource, LootTool,
+    ModifySource,
+};
+use crate::{
+    CommandFrame, Env, WorldId, data, data_cmd, execute, functions, items, loot_cmd, select,
+};
+use soulshale_world::entity::EntityId;
 
 /// What a command read of an entity or a command storage before it ran in its own world.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Read {
     /// The stacks of the source slots of `/item`, or the tool of `/loot`.
     Items(Result<Vec<ItemStack>, CommandError>),
@@ -156,6 +162,7 @@ impl<'a> Wanted<'a> {
 }
 
 /// One entity a line reads.
+#[derive(Clone)]
 struct Part {
     uuid: u128,
     world: WorldId,
@@ -172,13 +179,23 @@ impl Part {
     }
 }
 
+/// The entity whose place or relation the modifier of `stage` needs, in a world not at hand.
+#[derive(Clone, Copy)]
+struct Look {
+    stage: usize,
+    uuid: u128,
+    world: WorldId,
+}
+
 /// A line on its way through the worlds it reads to its source's world.
 struct Trip {
     line: Line,
+    /// Where it goes on, after the modifier of `look`.
     stage: usize,
     mods: Mods,
     source: CommandSource,
     parts: Vec<Part>,
+    look: Option<Look>,
     /// The worlds it went to so far.
     hops: u8,
 }
@@ -212,17 +229,80 @@ impl Trip {
         }
     }
 
-    /// Goes to the next world to read in, or to the source's when all is read.
+    /// Goes to the next world to read in, then to the one of the entity it looks for, then to the
+    /// source's.
     fn go(mut self, frame: &dyn CommandFrame) {
         self.hops = self.hops.saturating_add(1);
-        let own = self.source.world;
+        let own = self.look.map_or(self.source.world, |look| look.world);
         let left = || self.parts.iter().filter(|p| p.read.is_none());
         let next = left().map(|p| p.world).find(|&w| w != own).unwrap_or(own);
         in_world(frame, next, move |env| self.arrive(env));
     }
 
     fn arrive(mut self, env: &mut Env<'_>) {
+        self.find_entity(env);
         self.read(env);
+        let Some(mut look) = self.look else {
+            return self.go_on(env);
+        };
+        if env.world != look.world {
+            return self.go(env.frame);
+        }
+        if let Some(id) = select::find_uuid(&env.level.entities, look.uuid) {
+            return self.look_at(look, id, env);
+        }
+        // A player that changed worlds first is looked for where it went; without the entity
+        // the line has no source.
+        if self.hops < MAX_HOPS
+            && let Some(now) = items::moved_on(env.global, env.world, look.uuid)
+        {
+            look.world = now;
+            self.look = Some(look);
+            self.go(env.frame);
+        }
+    }
+
+    /// The source's entity as it is in the world of `env`, when it is there now.
+    fn find_entity(&mut self, env: &Env<'_>) {
+        if let Some(own) = &mut self.source.entity
+            && (own.id.is_none() || own.world != env.world)
+            && let Some(id) = select::find_uuid(&env.level.entities, own.uuid)
+        {
+            let own = Arc::make_mut(own);
+            own.id = Some(id);
+            own.world = env.world;
+        }
+    }
+
+    /// Runs the modifier that needed the entity `id` of the world of `env` and goes on with each
+    /// source it makes.
+    fn look_at(mut self, look: Look, id: EntityId, env: &mut Env<'_>) {
+        self.look = None;
+        let line = self.line.clone();
+        let Some(stage) = line.parsed.stages.get(look.stage) else {
+            return;
+        };
+        let Some(CommandId::Execute(op)) = stage.modifier else {
+            return;
+        };
+        match execute::modify_there(op, &stage.args, &self.source, id, env) {
+            Ok(sources) => {
+                for source in sources {
+                    let trip = Trip {
+                        line: self.line.clone(),
+                        source,
+                        parts: self.parts.clone(),
+                        ..self
+                    };
+                    trip.go_on(env);
+                }
+            }
+            Err(e) => handle_error(&self.source, env, &e, self.mods.forked),
+        }
+    }
+
+    /// Runs the rest of the line in the source's world, with all it reads elsewhere.
+    fn go_on(mut self, env: &mut Env<'_>) {
         if env.world != self.source.world || self.parts.iter().any(|p| p.read.is_none()) {
             return self.go(env.frame);
         }
@@ -308,6 +388,7 @@ pub(crate) fn read_away(
         mods,
         source: source.clone(),
         parts,
+        look: None,
         hops: 0,
     };
     trip.read(env);
@@ -344,9 +425,109 @@ pub(crate) fn forward_remote(
         }
         Some(Err(_)) => line.clone(),
     };
+    let remote = remote.into_iter().map(|source| (source, None)).collect();
+    send(remote, &line, stage, mods, env);
+    local
+}
+
+/// Goes on with a line whose modifier at `stage` needs an entity that is not at hand
+/// (`execute as @a at @s`): in the entity's world, which runs the modifier and, for `at`, the
+/// rest of the line, once for each source with the entity it needs. An entity that is gone by
+/// then gives no source.
+pub(crate) fn look_there(
+    away: Vec<(CommandSource, execute::Entity)>,
+    line: &Line,
+    stage: usize,
+    mods: Mods,
+    env: &mut Env<'_>,
+) {
+    let Some((first, _)) = away.first() else {
+        return;
+    };
+    let line = match with_storage_read(line, first, env) {
+        Ok(Some(read)) => read,
+        // An error comes again where the command runs.
+        Ok(None) | Err(_) => line.clone(),
+    };
+    let remote = away.into_iter().map(|(mut source, (uuid, world))| {
+        if matches!(
+            line.parsed.stages.get(stage).and_then(|s| s.modifier),
+            Some(CommandId::Execute(ExecuteOp::At))
+        ) {
+            source.world = world;
+        }
+        (source, Some(Look { stage, uuid, world }))
+    });
+    let remote = remote.collect();
+    send(remote, &line, stage, mods, env);
+}
+
+/// Tests the scores and command storages the line asks for next: they are the same in all worlds,
+/// but the next command may change them. The stage after them, or `None` when `source` fails.
+fn tests_ahead(
+    line: &Line,
+    mut stage: usize,
+    mods: &mut Mods,
+    source: &CommandSource,
+    env: &mut Env<'_>,
+) -> Option<usize> {
+    // `@s` is known here when it is a player.
+    if let Some(own) = &source.entity
+        && !own.is_player()
+        && !env.has(own.world)
+    {
+        return Some(stage);
+    }
+    let mut here = source.clone();
+    here.world = env.world;
+    while let Some(st) = line.parsed.stages.get(stage) {
+        let Some(CommandId::Execute(ExecuteOp::Test { condition, unless })) = st.modifier else {
+            break;
+        };
+        let scores = || {
+            let prepared = line.prepared.as_deref();
+            prepared.is_some_and(|p| p.tests_scores(stage))
+        };
+        if condition != ExecuteCondition::Data(DataKind::Storage) && !scores() {
+            break;
+        }
+        mods.forked |= st.forks;
+        match execute::test(condition, &st.args, &here, env) {
+            Ok(count) if (count > 0) != unless => {}
+            Ok(_) => return None,
+            Err(e) => {
+                handle_error(source, env, &e, mods.forked);
+                return None;
+            }
+        }
+        stage = stage.saturating_add(1);
+    }
+    Some(stage)
+}
+
+/// Sends the line off to the world of each source, or first to the entity its modifier at `stage`
+/// looks for.
+fn send(
+    remote: Vec<(CommandSource, Option<Look>)>,
+    line: &Line,
+    stage: usize,
+    mods: Mods,
+    env: &mut Env<'_>,
+) {
     let left = line.parsed.stages.get(stage..).unwrap_or_default();
+    let on = left.first().and_then(|s| s.modifier);
+    let on = matches!(on, Some(CommandId::Execute(ExecuteOp::On(_))));
     let wanted = Wanted::of(&line.parsed).filter(|w| w.settled(left));
-    for mut source in remote {
+    for (mut source, look) in remote {
+        let mut mods = mods;
+        let mut stage = stage.saturating_add(usize::from(look.is_some()));
+        // `on` changes who `@s` is.
+        if look.is_none() || !on {
+            match tests_ahead(line, stage, &mut mods, &source, env) {
+                Some(next) => stage = next,
+                None => continue,
+            }
+        }
         let mut parts = Vec::new();
         match wanted.filter(|_| source.read.is_none()) {
             Some(Wanted::Storage) => {
@@ -360,8 +541,8 @@ pub(crate) fn forward_remote(
                 let mut here = source.clone();
                 here.world = env.world;
                 parts = wanted.parts(&here, env);
-                // What is all in the source's world is read there.
-                if parts.iter().all(|p| p.world == source.world) {
+                // What is all in the source's world is read there, unless that may still change.
+                if look.is_none() && parts.iter().all(|p| p.world == source.world) {
                     parts.clear();
                 }
             }
@@ -373,12 +554,12 @@ pub(crate) fn forward_remote(
             mods,
             source,
             parts,
+            look,
             hops: 0,
         };
         trip.read(env);
         trip.go(env.frame);
     }
-    local
 }
 
 /// The line of a `function … with storage` that goes on in another world with the values the
