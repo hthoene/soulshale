@@ -298,6 +298,7 @@ fn block_entity_data_is_merged_or_replaced() {
 /// block), and mixed ones.
 #[test]
 fn uniform_and_mixed_sections_read_alike() {
+    soulshale_chunk::facts::install_vanilla(&[], &[], 1);
     let state = |name| BlockId::by_name(name).expect(name).default_state().0;
     let (stone, glass) = (state("minecraft:stone"), state("minecraft:glass"));
     let entry = |i: u16| {
