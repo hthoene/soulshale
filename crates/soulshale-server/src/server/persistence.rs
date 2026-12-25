@@ -54,6 +54,9 @@ impl Drop for Closing {
     }
 }
 
+/// How many waiting commands one save point runs itself: each may send the next one.
+const MAX_COMMANDS: usize = 1000;
+
 /// Why no world can be saved now: an item on its way would be in none of them.
 const NO_JOINT_SAVE: &str = "the worlds cannot be saved together now: players or entities are \
                              changing worlds, or a world crashed";
@@ -68,6 +71,20 @@ impl LentWorlds<'_> {
         }
         for id in ids {
             self.visit_world(id.index(), |w| w.level_mut().unload_hidden());
+        }
+    }
+
+    /// Runs the commands that wait for their turn in another world, in their order: a save point
+    /// that cannot wait for them has what they change too, like what their callers changed.
+    fn run_held_commands(&mut self) {
+        if !self.lent_all || !self.server.crashed.is_empty() {
+            return;
+        }
+        for _ in 0..MAX_COMMANDS {
+            let Some((world, command)) = self.global.held_commands.take_first() else {
+                return;
+            };
+            self.visit_world(world.index(), command);
         }
     }
 
@@ -97,6 +114,7 @@ impl LentWorlds<'_> {
     }
 
     pub(crate) fn capture_group(&mut self) -> bool {
+        self.run_held_commands();
         let loaded = self.server.loaded_worlds();
         self.unload_hidden(loaded);
         let Ok(ids) = self.group_worlds() else {
@@ -122,6 +140,7 @@ impl LentWorlds<'_> {
         &mut self,
         include: impl Fn(WorldId) -> bool,
     ) -> (Vec<WorldId>, Result<(), NotSaved>) {
+        self.run_held_commands();
         let loaded = self.server.loaded_worlds();
         self.unload_hidden(loaded.into_iter().filter(|id| include(*id)));
         let ids = match self.group_worlds() {
@@ -285,24 +304,28 @@ impl LentWorlds<'_> {
         // job, so it never waits for this thread.
         world.level_mut().chunks.settle_saves(asked);
         let name = world.dimension().to_owned();
-        // Its records belong to one cut with those of the other worlds: an item can have
-        // changed worlds on ways the journal knows nothing of.
+        // Its records belong to one cut with those of the other worlds or stay where they are: an
+        // item can have changed worlds on ways the journal knows nothing of.
         if writer.holds_world(&name) {
             match self.publish_group_now(|other| other != id, None) {
-                // Whether this world's records are in their files is asked below.
-                Ok(()) => {}
                 Err(NotSaved::Failed) if self.server.crashed.is_empty() => {}
-                // An accepted save goes with the other worlds or not at all.
-                Err(_) if asked => return Err(denied(NO_JOINT_SAVE)),
-                Err(_) => {}
+                Err(_) => {
+                    if let Some(j) = writer.journal() {
+                        j.request();
+                    }
+                    return Err(denied(NO_JOINT_SAVE));
+                }
+                Ok(()) => {}
+            }
+            // The files of another world may have failed, not its own.
+            if writer.holds_world(&name) {
+                let unsaved = writer.health().unsaved();
+                log::error!("Cannot unload {name}, its last writes failed:{unsaved}");
+                return Err(denied("its last writes failed; the log has the cause"));
             }
         }
-        if let Err(e) = writer.settle_world(id.0, name.clone()) {
-            log::error!("Cannot unload {name}, its last writes failed: {e}");
-            return Err(Error::new(
-                status::DENIED,
-                format!("its last writes failed: {e}"),
-            ));
+        if !writer.barrier() {
+            return Err(denied("the file writer stopped"));
         }
         let world = self.world(id.index()).ok_or_else(not_loaded)?;
         if world.data.writes.pending() || world.level().chunks.outstanding_writes() {
@@ -505,6 +528,8 @@ impl LentWorlds<'_> {
         if !self.lent_all {
             return Err(status::WRONG_OWNER);
         }
+        // Before the pass below: they may move players.
+        self.run_held_commands();
         let global = Arc::clone(&self.global);
         let mut online = FxHashMap::default();
         for (uuid, world, session) in global.roster.players.presences() {

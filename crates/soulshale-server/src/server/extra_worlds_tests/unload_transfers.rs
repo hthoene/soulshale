@@ -20,7 +20,7 @@ fn copy_all(from: &Path, to: &Path) {
 }
 
 /// Opens the world `Gone` and returns its index.
-fn open(server: &mut Server) -> u32 {
+pub(super) fn open(server: &mut Server) -> u32 {
     let mut worlds = lent::LentWorlds::new(server);
     worlds.lend();
     worlds.open_world(&creator("Gone"), false).unwrap()
@@ -45,13 +45,23 @@ fn diamonds(server: &mut Server, gone: u32) -> [usize; 2] {
 }
 
 /// The diamonds a server started from the files as they are now finds: what a kill leaves.
-fn after_a_kill(dir: &Path, toml: &str) -> [usize; 2] {
+pub(super) fn after_a_kill(dir: &Path, toml: &str) -> [usize; 2] {
+    let (_, found) = after_a_kill_with(dir, toml, |_| ());
+    found
+}
+
+/// [`after_a_kill`], and what `read` finds in that server.
+pub(super) fn after_a_kill_with<R>(
+    dir: &Path,
+    toml: &str,
+    read: impl FnOnce(&Server) -> R,
+) -> (R, [usize; 2]) {
     let image = dir.with_extension("image");
     let _ = fs::remove_dir_all(&image);
     copy_all(dir, &image);
     let mut server = start_in(&image, toml);
     let gone = open(&mut server);
-    let found = diamonds(&mut server, gone);
+    let found = (read(&server), diamonds(&mut server, gone));
     server.shutdown();
     let _ = fs::remove_dir_all(&image);
     found
@@ -82,19 +92,24 @@ fn move_diamond(server: &mut Server, gone: u32, by_command: bool, into_gone: boo
     }
     let mut worlds = lent::LentWorlds::new(server);
     worlds.lend();
-    for (dim, items) in [
-        (to, "{Slot:0b,id:\"minecraft:diamond\",count:1}"),
-        (from, ""),
-    ] {
-        worlds.with_world([0, gone][dim], &mut |w| {
-            let world = w.handle();
-            ChunksWrite::load(w, world, 0, 0).unwrap();
-            let chest = soulshale_data::block::ids::CHEST.default_state().0;
-            BlocksWrite::set(w, world, POS, u32::from(chest), 0).unwrap();
-            BlocksWrite::merge_entity_nbt(w, world, POS, &format!("{{Items:[{items}]}}")).unwrap();
-            status::OK
-        });
+    for (dim, items) in [(to, DIAMOND), (from, "")] {
+        fill(&mut worlds, [0, gone][dim], items);
     }
+}
+
+pub(super) const DIAMOND: &str = "{Slot:0b,id:\"minecraft:diamond\",count:1}";
+
+/// Puts a chest with `items` at [`POS`] of the world `index`, as a plugin that writes the block
+/// entity's data: the journal learns of no item.
+pub(super) fn fill(worlds: &mut lent::LentWorlds<'_>, index: u32, items: &str) {
+    worlds.with_world(index, &mut |w| {
+        let world = w.handle();
+        ChunksWrite::load(w, world, 0, 0).unwrap();
+        let chest = soulshale_data::block::ids::CHEST.default_state().0;
+        BlocksWrite::set(w, world, POS, u32::from(chest), 0).unwrap();
+        BlocksWrite::merge_entity_nbt(w, world, POS, &format!("{{Items:[{items}]}}")).unwrap();
+        status::OK
+    });
 }
 
 #[test]

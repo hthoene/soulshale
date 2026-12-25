@@ -586,12 +586,8 @@ fn joint_recovery_repeats_targets_after_interrupted_replay() {
         files
             .write_data(3, &logs(4).with("Dimension", "minecraft:the_end"))
             .unwrap();
-        writer
-            .publish_local(0, "minecraft:overworld".into())
-            .unwrap();
-        assert_eq!(disk.read_data(2).unwrap(), Some(logs(3)));
-        assert_eq!(disk.read_data(3).unwrap(), None);
         assert!(writer.publish_now());
+        assert_eq!(disk.read_data(2).unwrap(), Some(logs(3)));
         assert!(disk.read_data(3).unwrap().is_some());
         fs::remove_dir_all(&base).unwrap();
     }

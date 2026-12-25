@@ -68,6 +68,17 @@ impl Frame {
             .is_some_and(|handle| handle.run_in_world(world, task))
     }
 
+    /// [`Frame::run_in_world`] for work that belongs to one save point with what its caller did
+    /// before ([`crate::held_commands`]).
+    pub(crate) fn run_held(
+        &self,
+        world: WorldId,
+        task: impl FnOnce(&mut ServerWorld) + Send + 'static,
+    ) -> bool {
+        let turn = self.global.held_commands.hold(world, Box::new(task));
+        self.run_in_world(world, move |w| turn.run(w))
+    }
+
     /// Asks the server to stop after the current tick (`/stop`).
     pub fn stop(&self) {
         if let Some(handle) = self.handle.get() {

@@ -31,6 +31,7 @@ use soulshale_server_state::{
 mod generator_choice;
 mod global;
 mod hardware;
+mod held_commands;
 mod mobs;
 mod net;
 mod net_sink;

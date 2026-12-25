@@ -26,11 +26,17 @@ pub(super) struct WaitingSave {
     done: AfterSave,
 }
 
+/// How many ticks in a row a joint cut waits for the commands that wait for their turn in another
+/// world. After that it runs them itself: a plugin may send one every tick.
+const COMMAND_WAIT: u32 = 5;
+
 /// The saves that found no moment for a joint cut yet, and when they try again.
 #[derive(Default)]
 pub(super) struct WaitingSaves {
     saves: Vec<WaitingSave>,
     next: Option<Instant>,
+    /// The ticks the next cut has waited for commands ([`COMMAND_WAIT`]).
+    for_commands: u32,
 }
 
 impl WaitingSaves {
@@ -189,15 +195,24 @@ impl Server {
     fn retry_waiting_saves(&mut self) {
         let now = soulshale_platform::time::now();
         if self.waiting_saves.next.is_some_and(|next| next <= now) {
-            let saves = std::mem::take(&mut self.waiting_saves).saves;
+            self.waiting_saves.next = None;
+            let saves = std::mem::take(&mut self.waiting_saves.saves);
             self.publish_for(saves);
         }
     }
 
     fn publish_for(&mut self, waiting: Vec<WaitingSave>) {
         let writer = self.global.world.level.writer().clone();
+        let global = Arc::clone(&self.global);
+        let may_wait = self.waiting_saves.for_commands < COMMAND_WAIT;
         let mut worlds = LentWorlds::new(self);
+        // The world threads have run the commands sent to them before.
         worlds.lend();
+        if may_wait && global.held_commands.waiting() {
+            drop(worlds);
+            self.wait_for_commands(waiting);
+            return;
+        }
         // Rare: the previous cut is still being written (a save right after it).
         worlds.wait_for_fence();
         let (begun, ready) = worlds.begin_group();
@@ -208,6 +223,7 @@ impl Server {
                 j.request();
             }
             drop(worlds);
+            self.waiting_saves.for_commands = 0;
             self.wait_for_cut(waiting, why);
             return;
         }
@@ -217,7 +233,19 @@ impl Server {
             }
         });
         drop(worlds);
+        self.waiting_saves.for_commands = 0;
         self.pending_world_saves.clear();
+    }
+
+    /// Commands wait for their turn in another world: the cut comes in the next tick, after them.
+    fn wait_for_commands(&mut self, waiting: Vec<WaitingSave>) {
+        self.waiting_saves.for_commands += 1;
+        if !waiting.is_empty() {
+            self.waiting_saves.saves.extend(waiting);
+            self.waiting_saves.next = Some(soulshale_platform::time::now());
+        } else if let Some(j) = self.global.world.level.writer().journal() {
+            j.request();
+        }
     }
 
     /// No joint cut was possible for `waiting`: they try again until their time is over. After
@@ -266,6 +294,8 @@ impl Server {
         // A save that still waits for its moment is tried again by itself.
         if self.waiting_saves.saves.is_empty() && j.take_explicit() {
             let journal = Arc::clone(j);
+            // The same cut answers a request made with it.
+            j.take_request();
             self.publish_worlds(Some(Box::new(move |ok| {
                 if ok.is_err() {
                     journal.request_explicit();

@@ -72,7 +72,8 @@ version shows its section.
   a plugin or a command had moved between two worlds could be in both of them or in neither after the
   restart. Now `World.save()` always saves all worlds together. When a plugin saves many worlds in a
   row, they share one save. `World.save(true)` also no longer fails after a player or an item changed
-  worlds.
+  worlds. The same holds for a plugin's `execute in <world> run ...`, for `Player.saveData()` and for
+  `unloadWorld(world, false)`.
 - **Plugins learn why a world was not loaded or unloaded.** A refused call says the reason, and
   `WORLD_LOAD_FAILED` and `WORLD_UNLOAD_FAILED` (`soulshale.events` 1.80) tell what failed after the
   call. The console names the reason too, instead of `status 8`.
