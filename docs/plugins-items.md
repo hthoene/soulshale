@@ -238,7 +238,10 @@ stack comes and goes as a handle.
 
 Since 1.9 `player_stamps` gives one number per slot of a player's inventory, cursor, crafting grid
 and ender chest. A number stays the same while the slot does not change, so a plugin that keeps a
-copy reads only the slots with another number; 0 means that a write is still waiting.
+copy reads only the slots with another number; 0 means that a write is still waiting. The number is
+a 64-bit hash with a secret key, so nobody can make two different stacks with the same number; by
+chance it happens to one pair in 2^64. The key is new after every start of the server: do not save
+the numbers.
 
 `slots` and `slot_contents` show a container as it is: one whose loot table nobody rolled yet looks
 empty. Since 1.10 `rolled_slot_contents` answers `WRONG_PHASE` for such a container, and `roll_loot`
