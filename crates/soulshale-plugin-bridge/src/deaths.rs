@@ -75,9 +75,16 @@ impl Hooks<'_> {
             damage_type,
             killer,
         };
+        let drops = game::items_snbt(&death.drops);
+        let (drops, kept) = if death.keep_inventory {
+            ("[]".to_owned(), drops)
+        } else {
+            (drops, String::new())
+        };
         let mut record = PlayerDeath {
             keep_inventory: death.keep_inventory,
-            drops: Some(game::items_snbt(&death.drops)),
+            drops: Some(drops),
+            kept,
             experience: death.experience,
             sound: sound(&death.sound),
             revive_health: death.revive_health,

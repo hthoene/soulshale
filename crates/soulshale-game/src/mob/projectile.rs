@@ -128,6 +128,7 @@ pub fn arrow_of(
 pub fn start_using_item(t: &mut Tick<'_, '_>) {
     let m = t.mob();
     m.using_item = 0;
+    m.plugin_use = None;
     m.stabbed.clear();
     t.core_mut().mark_data_dirty();
 }
@@ -137,6 +138,7 @@ pub fn stop_using_item(t: &mut Tick<'_, '_>) {
     if t.mob_ref().using_item >= 0 {
         let m = t.mob();
         m.using_item = -1;
+        m.plugin_use = None;
         m.stabbed = Vec::new();
         t.core_mut().mark_data_dirty();
     }

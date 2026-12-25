@@ -175,8 +175,9 @@ impl Owned for PluginWorld<'_> {
         crate::last_tick::visit(self.0.entities(), subject, visitor);
     }
 
-    fn wrote(&self, entity: soulshale_abi::Uuid) {
+    fn wrote(&mut self, entity: soulshale_abi::Uuid) {
         crate::last_tick::rewrite(self, entity);
+        self.0.entities_mut().touch(entity.to_u128());
     }
 
     fn write_behind(&self) -> Option<&WriteBehind> {
@@ -500,8 +501,11 @@ impl Owned for LevelView<'_> {
         }
     }
 
-    fn wrote(&self, entity: soulshale_abi::Uuid) {
+    fn wrote(&mut self, entity: soulshale_abi::Uuid) {
         crate::last_tick::rewrite(self, entity);
+        if let Ok(entities) = self.event_entities() {
+            entities.touch(entity.to_u128());
+        }
     }
 }
 

@@ -229,6 +229,7 @@ decl! {
             /// Its world.
             pub world: WorldHandle,
             /// The join or leave message as a JSON text component (empty for none).
+            /// Later handlers read what earlier ones set.
             pub message: Str,
             /// Replaces the message; an empty text shows none.
             pub message_out: *const TextOut,
@@ -246,6 +247,7 @@ decl! {
             /// Why the server refused it, one of [`login_reason`] (`ALLOWED` when not).
             pub reason: u32,
             /// The refusal message as a JSON text component; empty when not refused.
+            /// Later handlers read what earlier ones set.
             pub message: Str,
             /// Replaces the refusal message.
             pub message_out: *const TextOut,
@@ -255,6 +257,7 @@ decl! {
             /// Since 1.35. `PLAYER_PRE_LOGIN`: the properties of the profile the player logs in
             /// with (its skin and cape), as the session server's JSON array
             /// (`[{"name":…,"value":…,"signature":…}]`). Empty on `PLAYER_LOGIN`.
+            /// Later handlers read what earlier ones set.
             pub properties: Str,
             /// Since 1.35. `PLAYER_PRE_LOGIN` only (null on `PLAYER_LOGIN`): replaces the profile
             /// this connection logs in with, as the session server's JSON object
@@ -318,6 +321,7 @@ decl! {
             /// Its name.
             pub name: Str,
             /// The message, or the command line without `/`.
+            /// Later handlers read what earlier ones set.
             pub text: Str,
             /// Replaces the text: for chat what the players see (the message stays signed, the
             /// new text is sent as its unsigned content; [`chat_format::CHAT_LINE`] replaces the
@@ -526,6 +530,7 @@ decl! {
             /// The player.
             pub player: Uuid,
             /// The reason as a JSON text component.
+            /// Later handlers read what earlier ones set.
             pub reason: Str,
             /// Replaces the reason.
             pub reason_out: *const TextOut,
@@ -645,6 +650,7 @@ decl! {
             /// The entity responsible ([`Uuid::NIL`] for none).
             pub killer: Uuid,
             /// The death message as a JSON text component; empty when none is shown.
+            /// Later handlers read what earlier ones set.
             pub message: Str,
             /// Replaces the death message; an empty text shows none.
             pub message_out: *const TextOut,
@@ -653,7 +659,8 @@ decl! {
             /// Since 1.50. One of [`level_fate`]; changeable.
             pub level_fate: u32,
             /// Since 1.50. The stacks that drop: the inventory without what vanishes, none when
-            /// the player keeps it.
+            /// the player keeps it. Later handlers read what earlier ones set; one that lets
+            /// the player keep the inventory empties it.
             pub drops: Items<ItemStack>,
             /// Since 1.50. Replaces the drops (none for no drops), also of a player that keeps its
             /// inventory.
@@ -743,6 +750,7 @@ decl! {
             pub advancement: Str,
             /// Since 1.18. `PLAYER_ADVANCEMENT_DONE`: the chat announcement as a JSON text
             /// component; empty when none is shown.
+            /// Later handlers read what earlier ones set.
             pub message: Str,
             /// Since 1.18. `PLAYER_ADVANCEMENT_DONE`: replaces the announcement; an empty text
             /// shows none (null for the other kinds).
@@ -881,6 +889,7 @@ decl! {
             pub start: u32,
             /// The suggestions of the server's command tree (with those of the plugins'
             /// providers), as plain text.
+            /// Later handlers read what earlier ones set.
             pub suggestions: Items<Str>,
             /// Replaces the suggestions: a JSON array of strings or of
             /// `{"text": ..., "tooltip": <text component>}`.
@@ -897,6 +906,7 @@ decl! {
             /// The book before.
             pub previous: ItemStack,
             /// The book as it will be (a written book when signing).
+            /// Later handlers read what earlier ones set.
             pub book: ItemStack,
             /// Whether the player signs it; changeable (false: it stays a writable book with
             /// the new pages).
@@ -918,6 +928,7 @@ decl! {
             /// The hand used, one of [`hand`].
             pub hand: u32,
             /// What the player harvests.
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces what is harvested.
             pub drops_out: *const ItemsOut,
@@ -933,6 +944,7 @@ decl! {
             /// One of [`item_frame_action`].
             pub action: u32,
             /// The item put in, taken out or turned.
+            /// Later handlers read what earlier ones set.
             pub item: ItemStack,
             /// Replaces the item put in ([`item_frame_action::PLACE`]; one stack).
             pub item_out: *const ItemsOut,

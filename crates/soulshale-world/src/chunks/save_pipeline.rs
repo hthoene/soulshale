@@ -278,6 +278,11 @@ impl SavePipeline {
             .is_some_and(|(chunk, ..)| chunk.status == ChunkStatus::Full)
     }
 
+    /// Whether the store does not have the newest records of a chunk yet.
+    pub(super) fn is_encoding(&self, pos: ChunkPos) -> bool {
+        self.encoding.contains_key(&pos)
+    }
+
     /// The latest commit that has not succeeded, if any.
     pub(super) fn unconfirmed(&self) -> Option<u64> {
         (self.confirmed < self.commits).then_some(self.commits)

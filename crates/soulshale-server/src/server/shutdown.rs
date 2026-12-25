@@ -33,10 +33,7 @@ impl Server {
         mut self,
         may_keep: bool,
     ) -> (Option<soulshale_net::handover::Package>, bool) {
-        // Saving may take long; the watchdog must not kill the process now.
-        self.watch.progress.store(0, Ordering::Relaxed);
-        log::info!("{}", style::console(style::WARNING, "Stopping server"));
-        self.events.emit(|| crate::ServerEvent::Stopping);
+        self.begin_stop();
         self.frame.operator.pregen.save(self.frame.operator.dir());
         crate::operator::trim::stop(&self.frame);
         // As at `enable`: the worlds are lent to the plugins' `disable` (between ticks), and
@@ -196,6 +193,15 @@ impl Server {
         // Before the world's lock goes: the next server may open it at once.
         self.global.world.level.writer().close();
         (package, saved)
+    }
+
+    /// Tells everyone that the server stops.
+    fn begin_stop(&self) {
+        // Saving may take long; the watchdog must not kill the process now.
+        self.watch.progress.store(0, Ordering::Relaxed);
+        log::info!("{}", style::console(style::WARNING, "Stopping server"));
+        self.global.plugin.plugins.stopping();
+        self.events.emit(|| crate::ServerEvent::Stopping);
     }
 
     /// [`Self::write_the_rest`], then answers the saves that still wait. Whether every world

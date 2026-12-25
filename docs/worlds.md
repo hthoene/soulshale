@@ -42,7 +42,7 @@ the file as of its last completed save.
 | How | What |
 |---|---|
 | `soulshale convert [--to soulshale\|anvil]` | Converts a stopped world into the given format (default: `storage.world-format`). |
-| `storage.convert-world = true` | The same at startup, before the world loads. |
+| `storage.convert-world = true` | The same before a world loads: at startup, and for an [extra world](#extra-worlds) that a plugin loads later while the other worlds go on. |
 | `soulshale export <folder> [--to anvil\|soulshale]` | Writes a copy of the world in the other format into `<folder>`: by default a Vanilla (Anvil) copy of an own-format world, with `--to soulshale` an own-format copy of an Anvil world. Every file is copied, every record verified; the world itself stays unchanged. |
 | `soulshale upgrade-world` | Rewrites every chunk of an own-format world that an older Minecraft version wrote (otherwise chunks are upgraded when they are saved). |
 
@@ -63,6 +63,9 @@ to the own format does this once: each such chunk whose eight neighbours are sto
 gets the light the server would compute for it when it loads, cell by cell the same, and is
 stored as lit. Chunks at the edge of the generated area and chunks Vanilla stored as lit are
 converted as they are. The log line of the conversion counts the chunks it lit.
+
+While a plugin's world is converted, the server starts no backup, and while a backup copies the
+worlds, a world is not converted: it loads in its format and is converted the next time it loads.
 
 A conversion that stopped (killed, disk full, an unreadable chunk) is resumed by running it
 again: files that were already verified and whose original did not change since are kept. One
