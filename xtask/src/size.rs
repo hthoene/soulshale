@@ -11,6 +11,8 @@
 //!
 //! More than [`MAX_GROWTH_PERCENT`] above the baseline fails. `--update` records the current
 //! size: raising the baseline is a deliberate, reviewed change.
+//!
+//! The same build shows which generic functions are compiled too often ([`crate::copies`]).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -32,6 +34,8 @@ const USAGE: &str = "usage: cargo xtask size [--update] | cargo xtask size --bin
 struct Baseline {
     release_fast: BTreeMap<String, u64>,
     release: BTreeMap<String, u64>,
+    /// `[copies]`: generic functions that take much room in all their copies.
+    copies: BTreeMap<String, u64>,
 }
 
 pub fn run(root: &Path, args: &[&str]) -> Result<()> {
@@ -49,6 +53,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     }
     let path = root.join(BASELINE);
     let mut baseline = read(&path)?;
+    let mut copies = None;
     let (table, key, size, what) = match (binary, key) {
         (Some(file), Some(key)) => {
             let size = std::fs::metadata(&file)
@@ -59,6 +64,12 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         (None, None) => {
             let target = host_target()?;
             let size = release_fast_size(root, &target)?;
+            // Windows keeps the symbols in a file of its own; macOS' `nm` knows no sizes.
+            if target.contains("linux") {
+                copies = Some(crate::copies::large(
+                    &release_fast_dir(root).join("soulshale"),
+                )?);
+            }
             (&mut baseline.release_fast, target, size, "release-fast")
         }
         _ => return Err(USAGE.to_owned()),
@@ -66,6 +77,9 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     let label = format!("soulshale ({what}, {key})");
     if update {
         table.insert(key, size);
+        if let Some(copies) = copies {
+            baseline.copies = copies;
+        }
         std::fs::write(&path, render(&baseline)).map_err(|e| format!("{BASELINE}: {e}"))?;
         println!("{label}: {} recorded in {BASELINE}", mb(size));
         return Ok(());
@@ -99,6 +113,20 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         );
     }
     println!("{line}");
+    let often = copies.map_or_else(Vec::new, |now| {
+        crate::copies::compare(&now, &baseline.copies)
+    });
+    if !often.is_empty() {
+        return report(
+            warn,
+            &format!(
+                "generic functions compiled many times:\n  {}\nMove the body into a function that \
+                 takes `&mut dyn FnMut`, or record them with `cargo xtask size --update` \
+                 (docs/development.md, \"Binary size\").",
+                often.join("\n  ")
+            ),
+        );
+    }
     if change < -SHRINK_HINT_PERCENT {
         println!("smaller than recorded: `cargo xtask size --update` lowers the baseline");
     }
@@ -140,6 +168,12 @@ fn host_target() -> Result<String> {
         .ok_or_else(|| "rustc -vV names no host target".to_owned())
 }
 
+fn release_fast_dir(root: &Path) -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| root.join("target"), PathBuf::from)
+        .join("release-fast")
+}
+
 /// Builds `soulshale` with the release-fast profile and returns its stripped size.
 fn release_fast_size(root: &Path, target: &str) -> Result<u64> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
@@ -161,9 +195,7 @@ fn release_fast_size(root: &Path, target: &str) -> Result<u64> {
             "cargo build --profile release-fast failed ({status})"
         ));
     }
-    let target_dir =
-        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
-    let dir = target_dir.join("release-fast");
+    let dir = release_fast_dir(root);
     if target.contains("windows") {
         // The symbols are in the .pdb next to it.
         let exe = dir.join("soulshale.exe");
@@ -216,6 +248,7 @@ fn read(path: &Path) -> Result<Baseline> {
     Ok(Baseline {
         release_fast: table("release-fast")?,
         release: table("release")?,
+        copies: table("copies")?,
     })
 }
 
@@ -225,11 +258,14 @@ fn render(baseline: &Baseline) -> String {
          # 5 % growth fails. Written by `cargo xtask size --update`, never edited by hand.\n\
          # [release-fast]: `cargo xtask size` (stripped release-fast build) per target; CI checks\n\
          # x86_64-unknown-linux-gnu. [release]: the release workflow's binaries per artifact\n\
-         # (`cargo xtask size --binary <file> --key <os-arch/file> --warn`).\n",
+         # (`cargo xtask size --binary <file> --key <os-arch/file> --warn`).\n\
+         # [copies]: generic functions of ours that are large in all their copies together\n\
+         # (xtask/src/copies.rs).\n",
     );
     for (name, table) in [
         ("release-fast", &baseline.release_fast),
         ("release", &baseline.release),
+        ("copies", &baseline.copies),
     ] {
         let _ = write!(out, "\n[{name}]\n");
         for (key, size) in table {

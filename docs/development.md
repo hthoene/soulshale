@@ -835,6 +835,11 @@ size; the changed baseline is part of the reviewed change, never edited by hand.
 first: the release profile stays at opt-level 3 with fat LTO, never opt-level `s`/`z`,
 `panic = "abort"` or packed executables.
 
+The same run adds up the copies of every generic function of ours (`xtask/src/copies.rs`). It
+fails for one compiled 16 times or more that takes over 80 KB and has no entry in `[copies]` of
+`size-baseline.toml`, or grew more than 25 % above it. Most often the body belongs into a function
+that takes the closure as `&mut dyn FnMut` and is compiled once.
+
 `.github/workflows/nightly.yml` records missing bulk goldens, makes the Vanilla reference worlds
 (`scripts/reference-worlds.sh`, cached) and runs the ignored bulk tests (with Java 25 and a goldens
 cache), a
