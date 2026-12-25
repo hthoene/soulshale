@@ -1040,6 +1040,8 @@ fn a_call_handed_to_a_thread_that_handed_its_own_over_gets_its_world() {
 #[test]
 fn a_chunk_load_declines_only_the_generators_of_its_jobs() {
     let slot = Arc::new(Slot::<Log>::new("a"));
+    // An owner that serves between its ticks.
+    slot.wake_with(|| ());
     let call = |jobs: u64| {
         let slot = Arc::clone(&slot);
         spawn(move || {
@@ -1211,4 +1213,59 @@ fn a_chunk_load_serves_the_generator_that_holds_the_lock_it_waits_for() {
     });
     assert_eq!(job.join().expect("job"), Ok(()));
     assert_eq!(world, ["holder"]);
+}
+
+/// A chunk job of a new world that asks for it while nobody has it, its spawn search over and
+/// not handed to the thread that ticks it yet: the job may hold a plugin's lock that thread waits
+/// for, so it gets no world instead of waiting for it.
+#[test]
+fn generators_of_a_world_its_owner_gave_up_end() {
+    let slot = Arc::new(Slot::<Log>::new("a"));
+    let owned = slot.own();
+    let job = generator(&slot, 1, false);
+    while !slot.pending() {
+        std::thread::yield_now();
+    }
+    drop(owned);
+    assert_eq!(job.join().expect("job"), Err(Refused::Generator));
+    let late = generator(&slot, 1, false);
+    assert_eq!(late.join().expect("late"), Err(Refused::Generator));
+
+    // With its next owner it is lent again.
+    let (woken, wakes) = std::sync::mpsc::channel();
+    slot.wake_with(move || {
+        let _ = woken.send(());
+    });
+    let job = generator(&slot, 1, false);
+    wakes.recv().expect("wake");
+    let mut world = Vec::new();
+    slot.serve(&mut world, true);
+    assert_eq!(job.join().expect("job"), Ok(()));
+}
+
+/// A plugin's own thread that asks for such a world waits for its next owner, unless it holds a
+/// lock another thread waits for: that one may be the thread that gives the world its owner.
+#[test]
+fn a_lock_holder_does_not_wait_for_a_world_nobody_has() {
+    let slot = Arc::new(Slot::<Log>::new("a"));
+    drop(slot.own());
+    let lock = Arc::new(HelpLock::default());
+    let (send, holder) = std::sync::mpsc::channel();
+    let caller = {
+        let (slot, lock) = (Arc::clone(&slot), Arc::clone(&lock));
+        spawn(move || {
+            lock.lock();
+            send.send(waker()).expect("send");
+            let result = slot.call(false, |w, _| w.push("holder"));
+            lock.unlock();
+            result
+        })
+    };
+    let holder = holder.recv().expect("holder");
+    while !slot.pending() {
+        std::thread::yield_now();
+    }
+    let ran_on = lock.run(&holder, || ());
+    assert_eq!(ran_on, crate::thread_token());
+    assert_eq!(caller.join().expect("caller"), Err(Refused::Cycle));
 }

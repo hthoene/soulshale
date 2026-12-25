@@ -26,7 +26,7 @@ pub(super) fn run(
     let reason = parsed.args.string("reason").cloned().unwrap_or_default();
     match op {
         SoulshaleOp::RestartCancel => on_server(frame, source, |server, source| {
-            let line = match restart::cancel(server.global(), server.frame()) {
+            let line = match restart::cancel(server) {
                 Some(_) => {
                     style::text(t("restart.cancelled", "The restart was cancelled.", vec![]))
                 }
@@ -44,13 +44,13 @@ pub(super) fn run(
 /// Schedules the restart and answers; `update`: the version of the checked new program and
 /// whether it takes the players over.
 pub(super) fn schedule(
-    server: &Server,
+    server: &mut Server,
     source: &CommandSource,
     seconds: Option<i32>,
     reason: &str,
     update: Option<&handover::Checked>,
 ) {
-    let config = &server.config().server.restart;
+    let config = server.config().server.restart.clone();
     let seconds = seconds.map_or_else(
         || u64::from(config.countdown),
         |s| u64::try_from(s).unwrap_or(0),
@@ -59,7 +59,7 @@ pub(super) fn schedule(
         Some(checked) if reason.is_empty() => format!("Update to {}", checked.version),
         _ => reason.to_owned(),
     };
-    if !restart::schedule(server.global(), server.frame(), seconds, &reason) {
+    if !restart::schedule(server, seconds, &reason) {
         reply(
             source,
             style::error(t(

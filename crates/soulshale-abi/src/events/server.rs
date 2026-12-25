@@ -41,10 +41,11 @@ decl! {
             pub path: Str,
             /// Whether the archive was written (`SERVER_BACKUP_FINISH`).
             pub ok: Bool,
-            /// Since 1.88. Why it failed, in English (`SERVER_BACKUP_FINISH`); empty when it
+            /// Since 1.89. Why it failed, in English (`SERVER_BACKUP_FINISH`); empty when it
             /// worked. Paths are relative to the server folder; others and the access data of
-            /// `backup.remote` are left out, the log has the whole error. Read it only when the
-            /// header's size covers it.
+            /// `backup.remote` are left out, the log has the whole error. A backup that was
+            /// cancelled or skipped fires no such event. Read it only when the header's size
+            /// covers it.
             pub reason: Str,
         }
         /// Since 1.9. `WORLD_PREGEN_START` and `WORLD_PREGEN_FINISH`.
@@ -64,7 +65,10 @@ decl! {
             /// Whether every chunk is done (`WORLD_PREGEN_FINISH`; false when cancelled).
             pub finished: Bool,
         }
-        /// `SERVER_LIST_PING`. Since 1.30.
+        /// `SERVER_LIST_PING`. Since 1.30. Clients read at most 32,767 characters (UTF-16
+        /// units) of the whole answer as JSON: when it gets longer, the longest replaced texts
+        /// are dropped until it fits (the message of the day, icon and version go back to the
+        /// server's own, the players shown to none), with one warning in the log.
         pub struct ServerListPingEvent {
             /// Header; cancellable: the client gets no answer (the server looks offline).
             pub header: EventHeader,

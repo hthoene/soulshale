@@ -196,6 +196,9 @@ pub(crate) mod structure_block {
         pub integrity: f32,
         /// `seed`.
         pub seed: i64,
+        /// A sandboxed plugin set what it does: the command blocks of the structure it loads run
+        /// with that plugin's limits.
+        pub sandboxed: bool,
     }
 }
 
@@ -282,5 +285,7 @@ pub(crate) mod test_instance {
         pub action: u8,
         /// The block's data as the player edited it.
         pub data: Data,
+        /// A sandboxed plugin sent it in the player's name: what it runs has that plugin's limits.
+        pub sandboxed: bool,
     }
 }

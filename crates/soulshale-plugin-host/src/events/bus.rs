@@ -1059,9 +1059,16 @@ const WORLDLESS: &[u32] = &[
     ev::event::HANDLERS_CHANGED,
     ev::event::WHITELIST_TOGGLE,
     ev::event::WHITELIST_CHANGE,
-    // Of the server, fired where it holds no world.
+    // Of the server, fired by the global owner.
     ev::event::RESOURCES_RELOADED,
+    ev::event::SERVER_RESTART_SCHEDULE,
+    ev::event::SERVER_RESTART_CANCEL,
+    ev::event::SERVER_BACKUP_START,
     ev::event::SERVER_BACKUP_FINISH,
+    ev::event::WORLD_PREGEN_START,
+    ev::event::WORLD_PREGEN_FINISH,
+    ev::event::COOKIE_RESPONSE,
+    ev::event::BEDROCK_FORM_RESPONSE,
 ];
 
 /// As on Paper the handlers of every event read its world, blocks and players, also the one

@@ -303,3 +303,27 @@ fn a_child_calls_others_while_it_is_enabled() {
     sandbox.state(&gui, child_state::DISABLED);
     assert_ne!(find(host, "gui", "run").err(), None);
 }
+
+#[test]
+fn a_missing_right_is_named_with_the_command_that_gives_it() {
+    let sandbox = Sandbox::new("require");
+    let child = sandbox.child("my-gui");
+    let ask = |plugin: &Plugin| {
+        let inner = &sandbox.host.inner;
+        let answer = inner.require_right(plugin, "network.login", "sending login packets");
+        answer.map_err(|e| (e.code, e.message().to_owned()))
+    };
+    sandbox.rights(&child, &["network.packets"]);
+    let Err((code, text)) = ask(&child) else {
+        panic!("the child does not have the right");
+    };
+    assert_eq!(code, status::DENIED);
+    assert!(text.contains("needs the right `network.login`"), "{text}");
+    assert!(
+        text.ends_with("run `/wasm grant my-gui network.login`"),
+        "{text}"
+    );
+    sandbox.rights(&child, &["network.packets", "network.login"]);
+    assert_eq!(ask(&child), Ok(()));
+    assert_eq!(ask(&sandbox.layer), Ok(()), "a native plugin");
+}

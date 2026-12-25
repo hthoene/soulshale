@@ -994,7 +994,7 @@ fn new_global(
             bedrock: std::sync::OnceLock::new(),
             connections: std::sync::OnceLock::new(),
             version: parts.version.to_owned(),
-            motd: crate::global::Motd::new(&config.properties.motd),
+            motd: crate::global::Motd::new(&config.properties.motd, server_icon.as_deref()),
             server_data: std::sync::RwLock::new(crate::admin::server_data(
                 soulshale_protocol::text::Component::text(config.properties.motd.clone()),
                 server_icon.clone(),

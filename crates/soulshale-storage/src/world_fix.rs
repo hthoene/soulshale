@@ -59,17 +59,25 @@ pub fn fix_world_dir(world_dir: &Path) -> io::Result<Vec<String>> {
     fix(world_dir, &[])
 }
 
-fn fix(world: &Path, siblings: &[(PathBuf, &str)]) -> io::Result<Vec<String>> {
+/// Whether [`fix_world_dir`] has something to do in the world in `world_dir`; its error if it
+/// refuses the world.
+pub fn needs_fix(world_dir: &Path) -> io::Result<bool> {
+    Ok(old_level(world_dir)?.is_some())
+}
+
+/// `level.dat` of a `world` that needs file fixes: all of it without its data, the data and its
+/// version.
+fn old_level(world: &Path) -> io::Result<Option<(Compound, Compound, i64)>> {
     let Some(mut root) = files::read_gzip_nbt_or_old(&world.join("level.dat"))? else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
-    let mut data = match root.remove("Data") {
+    let data = match root.remove("Data") {
         Some(Tag::Compound(data)) => data,
         _ => Compound::new(),
     };
     let version = data_version(&data);
     if version > i64::from(DATA_VERSION) {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     if version < i64::from(OLDEST_DATA_VERSION) {
         return Err(io::Error::new(
@@ -83,15 +91,14 @@ fn fix(world: &Path, siblings: &[(PathBuf, &str)]) -> io::Result<Vec<String>> {
             ),
         ));
     }
-    let from = if version < i64::from(FILE_FIX_VERSION) {
-        0
-    } else {
-        version
-    };
-    let runs = |fix: i32| from < i64::from(fix);
-    if !runs(HARDCORE_SPECTATORS_VERSION) {
+    Ok((version < i64::from(HARDCORE_SPECTATORS_VERSION)).then_some((root, data, version)))
+}
+
+fn fix(world: &Path, siblings: &[(PathBuf, &str)]) -> io::Result<Vec<String>> {
+    let Some((root, mut data, version)) = old_level(world)? else {
         return Ok(Vec::new());
-    }
+    };
+    let runs = |fix: i32| version < i64::from(fix);
 
     let mut plan = Plan::new(world);
     if runs(FILE_FIX_VERSION) {

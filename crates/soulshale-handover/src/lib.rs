@@ -102,7 +102,8 @@ pub enum Refused {
     /// world): waiting would close a cycle.
     LockHolder,
     /// The owner waits for a synchronous chunk load this generator thread makes and cannot
-    /// lend the world at the moment.
+    /// lend the world at the moment, or the thread that prepared a new world gave it up and it
+    /// has no other owner yet.
     Generator,
     /// The owner waits for this thread through a chain of other threads' waits (worlds that
     /// wait for each other in a ring) and has no free view of the world that can make the

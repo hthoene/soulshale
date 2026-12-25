@@ -8461,10 +8461,11 @@ struct SoulBackupEvent {
      */
     SoulBool ok;
     /**
-     * Since 1.88. Why it failed, in English (`SERVER_BACKUP_FINISH`); empty when it
+     * Since 1.89. Why it failed, in English (`SERVER_BACKUP_FINISH`); empty when it
      * worked. Paths are relative to the server folder; others and the access data of
-     * `backup.remote` are left out, the log has the whole error. Read it only when the
-     * header's size covers it.
+     * `backup.remote` are left out, the log has the whole error. A backup that was
+     * cancelled or skipped fires no such event. Read it only when the header's size
+     * covers it.
      */
     SoulStr reason;
 };
@@ -8504,7 +8505,10 @@ struct SoulPregenEvent {
 };
 
 /**
- * `SERVER_LIST_PING`. Since 1.30.
+ * `SERVER_LIST_PING`. Since 1.30. Clients read at most 32,767 characters (UTF-16
+ * units) of the whole answer as JSON: when it gets longer, the longest replaced texts
+ * are dropped until it fits (the message of the day, icon and version go back to the
+ * server's own, the players shown to none), with one warning in the log.
  */
 struct SoulServerListPingEvent {
     /**
@@ -14733,7 +14737,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 88
+#define SOUL_EVENTS_MINOR 89
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -15700,7 +15704,10 @@ struct SoulServer {
      */
     SoulStatus (*stats)(SoulPluginId plugin, SoulServerStats *out);
     /**
-     * Replaces the server list's message of the day.
+     * Replaces the server list's message of the day. `status::INVALID_ARGUMENT`, and the
+     * old one stays, when it is too long: clients read at most 32,767 characters (UTF-16
+     * units) of the whole answer as JSON, of which the server icon as Base64 and 2,048 for
+     * the version and the players are taken off.
      */
     SoulStatus (*set_motd)(SoulPluginId plugin, SoulText motd);
     /**

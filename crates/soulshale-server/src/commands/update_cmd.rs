@@ -91,7 +91,7 @@ fn start(server: &Server, source: &CommandSource, then: Then) {
 
 /// Answers what [`update_now`] found and did, then schedules the restart.
 fn answer(
-    server: &Server,
+    server: &mut Server,
     source: &CommandSource,
     outcome: Outcome,
     other: Option<&Found>,
@@ -197,15 +197,14 @@ fn ready(found: &Found, new: &Path) -> Vec<Component> {
 /// Restarts onto the new program: in the same process where it can take the players over,
 /// else by exiting for the process manager.
 fn restart(
-    server: &Server,
+    server: &mut Server,
     source: &CommandSource,
     then: &Then,
     found: &Found,
     checked: &soulshale_net::handover::Checked,
 ) {
-    let config = &server.config().server.restart;
-    let host = &server.global().host;
-    if config.keep_players && host.hands_over() {
+    let config = server.config().server.restart.clone();
+    if config.keep_players && server.global().host.hands_over() {
         super::restart_cmd::schedule(server, source, then.seconds, &then.reason, Some(checked));
         return;
     }

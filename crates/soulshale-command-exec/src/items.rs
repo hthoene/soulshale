@@ -379,6 +379,9 @@ impl ItemInput {
                 nbt.insert(format!("!{component}"), Compound::new());
             }
         }
+        if soulshale_plugin_host::api::runs_sandboxed() {
+            soulshale_game::command_marks::mark_item(&mut stack);
+        }
         Ok(ItemInput {
             stack,
             components: (!nbt.is_empty()).then_some(nbt),

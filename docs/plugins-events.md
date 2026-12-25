@@ -60,14 +60,16 @@ blocks (break, place, drops, growth, fluids, fire, pistons, signs, dispensers, .
 inventories (open, click, drag, close, crafting, anvils, furnaces, hoppers, enchanting,
 brewing), worlds (chunks, saves, weather, time, portals, loading and unloading, since events 1.80
 also why that failed with `event::WorldLoadFailed` and `event::WorldUnloadFailed`,
-pregeneration) and the server's operator tools (restarts, backups, since events 1.74 the whitelist
+pregeneration) and the server's operator tools (restarts, backups, since events 1.89 also
+why one failed with `event::ServerBackupFinish`, since 1.74 the whitelist
 turned on or off with `event::WhitelistToggle`, since 1.78 who is put on it or taken off with the
 cancellable `event::WhitelistChange`;
 they can also be used through `soulshale.server` 1.2) and the [voice chat plugin](voice.md)
 (`event::VoiceConnected`, `event::VoiceDisconnected`, `event::VoiceSpeak`, events 1.13; the plugin
 fires them with `events.fire_voice`, 1.33). Events 1.30
 add the server list ping (`event::ServerListPing`: MOTD, player counts and sample, icon,
-version; or no answer at all; while its plugin is reloaded or crashed, and once the server stops,
+version; or no answer at all; texts that make the answer longer than the 32,767 characters a client
+reads are left out; while its plugin is reloaded or crashed, and once the server stops,
 the answer names no players), whole-line suggestions (`event::TabComplete`), the tick's start
 and end (`event::TickStart`, `event::TickEnd`, with the tick's time), other plugins being
 enabled or disabled, reloaded data packs (`event::ResourcesReloaded`), the entities of a chunk

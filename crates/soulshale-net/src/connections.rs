@@ -247,6 +247,12 @@ impl Connections {
         })
     }
 
+    /// Whether the connection is in play: what is fed into it before belongs to its login or
+    /// configuration.
+    pub fn in_play(&self, connection: u64) -> Result<bool, ConnectionError> {
+        self.with(connection, |e| Ok(e.details.in_play()))
+    }
+
     /// Keeps the connection in configuration until `plugin` releases it.
     pub fn hold_configuration(&self, plugin: u32, connection: u64) -> Result<(), ConnectionError> {
         self.with(connection, |e| e.holds.hold(plugin))

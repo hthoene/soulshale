@@ -242,7 +242,8 @@ impl<'a> LentWorlds<'a> {
         }
         if !create {
             let dir = &self.server.dir;
-            let saved = crate::worlds::world_folder(
+            let saved = crate::worlds::settled_folder(
+                &self.global.world.dimensions,
                 dir,
                 &self.server.config.properties.level_name,
                 &spec.name,
@@ -325,11 +326,18 @@ impl Server {
         }
     }
 
-    /// Runs `fire`, an event of no world, while this thread holds the worlds it has: the handlers
-    /// reach them at once, where this thread would else wait for itself.
-    pub(crate) fn fire_global(&mut self, fire: impl Fn(&PluginHost)) {
+    /// Runs `fire`, an event of no world, while this thread holds the worlds it has
+    /// ([`Server::holding_worlds`]).
+    pub(crate) fn fire_global(&mut self, mut fire: impl FnMut(&PluginHost)) {
         let global = Arc::clone(&self.global);
-        LentWorlds::new(self).hold(&mut || fire(&global.plugin.plugins));
+        self.holding_worlds(|| fire(&global.plugin.plugins));
+    }
+
+    /// Runs `f`, which calls plugins, once while this thread holds the worlds it has: the
+    /// plugins reach them at once, where this thread would else wait for itself. The worlds
+    /// other threads have are idle meanwhile and serve the calls.
+    pub(crate) fn holding_worlds(&mut self, mut f: impl FnMut()) {
+        LentWorlds::new(self).hold(&mut f);
     }
 }
 
