@@ -61,7 +61,7 @@ The console names the plugin when a task takes too long:
   author can change the task to `run_concurrent`:
 
   ```text
-  Plugin my-plugin holds up the server: main has waited 5 s for a background task of the plugin to return (on compute-1). The plugin is `serialized`, so its events and commands wait until then. Its author can let such tasks run beside them: docs/plugins-scheduler.md#background-tasks
+  Plugin my-plugin holds up the server: Server thread has waited 5 s for a background task of the plugin to return (on Plugin compute #1). The plugin is `serialized`, so its events and commands wait until then. Its author can let such tasks run beside them: docs/plugins-scheduler.md#background-tasks
   ```
 
 - A task has waited 10 seconds for a thread while others keep theirs for just as long. The message

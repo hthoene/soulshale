@@ -17876,7 +17876,7 @@ struct SoulAdvancements {
 /* Tier: core. */
 #define SOUL_SCHEDULER_NAME "soulshale.scheduler"
 #define SOUL_SCHEDULER_MAJOR 1
-#define SOUL_SCHEDULER_MINOR 2
+#define SOUL_SCHEDULER_MINOR 3
 struct SoulScheduler {
     uint32_t size;
     uint16_t major;
@@ -17885,8 +17885,7 @@ struct SoulScheduler {
      * Schedules a task; writes its id. From any thread. An `owner::ENTITY` task runs in
      * the world its entity is in when it is due, for every kind of entity; the owner's
      * `world` may be `WorldHandle::NONE`. `status::INVALID_ARGUMENT` for
-     * an unknown owner kind or flag, or `task_flag::BETWEEN_TICKS` on a task it does not
-     * allow.
+     * an unknown owner kind or flag, or a flag on a task it does not allow.
      */
     SoulStatus (*schedule)(SoulPluginId plugin, const SoulTaskSpec *spec, uint64_t *out);
     /**
@@ -21501,6 +21500,7 @@ struct SoulInterop {
  * Flags of `TaskSpec::flags`. Since 1.1.
  */
 #define SOUL_TASK_FLAG_BETWEEN_TICKS 1u
+#define SOUL_TASK_FLAG_CONCURRENT 2u
 
 /**
  * Protocol states of packets.
