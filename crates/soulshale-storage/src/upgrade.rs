@@ -569,7 +569,10 @@ pub(crate) mod tests {
         for version in [i32::MIN, 1138, DATA_VERSION + 1] {
             assert_eq!(
                 upgrade_state(version, "stone"),
-                Err(RecordError::Version(version))
+                Err(RecordError::Version {
+                    version,
+                    oldest: 1139
+                })
             );
         }
     }

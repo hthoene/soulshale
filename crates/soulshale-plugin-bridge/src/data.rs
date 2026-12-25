@@ -218,7 +218,7 @@ impl DataGlobal for Services {
 /// Why data of an older version is not upgraded, as a plugin sees it.
 pub(crate) fn record_error(error: &RecordError) -> Error {
     let code = match error {
-        RecordError::Version(_) | RecordError::NoVersion => status::UNSUPPORTED,
+        RecordError::Version { .. } | RecordError::NoVersion => status::UNSUPPORTED,
         RecordError::Invalid(_) => status::INVALID_ARGUMENT,
         RecordError::Limit(_) => status::LIMIT,
         RecordError::Thread(_) => status::ERROR,

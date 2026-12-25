@@ -46,8 +46,13 @@ pub enum RecordKind {
 /// Why a record is not upgraded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecordError {
-    /// The data version is not between [`pre120::OLDEST`] and the server's.
-    Version(i32),
+    /// The data version is not between the oldest one such data is upgraded from and the server's.
+    Version {
+        /// The data version asked for.
+        version: i32,
+        /// The oldest one.
+        oldest: i32,
+    },
     /// A chunk without a data version.
     NoVersion,
     /// It does not have the form of its kind.
@@ -61,10 +66,9 @@ pub enum RecordError {
 impl fmt::Display for RecordError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Version(version) => write!(
+            Self::Version { version, oldest } => write!(
                 f,
-                "data version {version} is not between {} and {DATA_VERSION}",
-                pre120::OLDEST
+                "data version {version} is not between {oldest} and {DATA_VERSION}"
             ),
             Self::NoVersion => f.write_str("the chunk has no valid DataVersion"),
             Self::Invalid(why) => f.write_str(why),
@@ -76,17 +80,23 @@ impl fmt::Display for RecordError {
 
 impl std::error::Error for RecordError {}
 
-/// Whether a record of `data_version` can be upgraded: Minecraft 1.12 up to the server's.
+/// Whether a chunk, block state or biome of `data_version` can be upgraded: Minecraft 1.12
+/// ([`pre120::OLDEST`]) up to the server's.
 pub fn check_version(data_version: i32) -> Result<(), RecordError> {
-    if (pre120::OLDEST..=DATA_VERSION).contains(&data_version) {
+    check_range(data_version, pre120::OLDEST)
+}
+
+fn check_range(version: i32, oldest: i32) -> Result<(), RecordError> {
+    if (oldest..=DATA_VERSION).contains(&version) {
         Ok(())
     } else {
-        Err(RecordError::Version(data_version))
+        Err(RecordError::Version { version, oldest })
     }
 }
 
 /// Upgrades a record of `data_version` (an uncompressed NBT compound with a root name) to this
-/// server's version; a record of that version comes back as it is.
+/// server's version; a record of that version comes back as it is. The oldest version is
+/// [`pre120::OLDEST_RECORD`], before Minecraft 1.9.
 ///
 /// Fits a stack of 128 KiB whatever the record is: a deep one is upgraded on a thread of its own.
 pub fn upgrade_record(
@@ -94,7 +104,7 @@ pub fn upgrade_record(
     data_version: i32,
     nbt: &[u8],
 ) -> Result<Cow<'_, [u8]>, RecordError> {
-    check_version(data_version)?;
+    check_range(data_version, pre120::OLDEST_RECORD)?;
     if nbt.len() > MAX_NBT {
         return Err(RecordError::Limit("the record is larger than 2 MiB"));
     }

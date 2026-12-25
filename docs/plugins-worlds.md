@@ -731,9 +731,21 @@ In other languages: `blocks.upgrade_state` (`soulshale.blocks` 1.18), `data.upgr
 `data.upgrade_biome` (`soulshale.data` 1.9). They work on any thread, also in `load`; only the
 `ItemStack` of `item` needs the running server.
 
-- **Versions**: from 1.12 (data version 1139) to the server's. Numeric block ids (1.12 schematics)
-  are only covered [in a chunk](#chunks-of-older-versions); block states have the names 1.12 gave them
-  (`minecraft:stone[variant=granite]`).
+- **Versions**: block states and biomes from 1.12 (data version 1139), block entities, entities and
+  items from 1.9 (169; the lowest data version taken is 165, shortly before that release) to the
+  server's. A server older than `soulshale.data` 1.12 takes nothing from below 1139. Numeric block
+  ids (1.12 schematics) are only covered [in a chunk](#chunks-of-older-versions); block states have the
+  names 1.12 gave them (`minecraft:stone[variant=granite]`).
+- **Data from before 1.12** must come with the version that saved it. Minecraft 1.11 gave block
+  entities (704) and entities (705) new ids: `Chest` became `minecraft:chest`, `PigZombie`
+  `minecraft:zombie_pigman`. A record with an id its version did not have comes back unchanged as a
+  whole, with old items in it and without an error. A file without a data version, such as a
+  `.schematic`, tells by these ids which side of 1.11 it is from.
+- **What stays unconverted** of such data: records from before 165 (Minecraft 1.8 and older), which
+  are refused; block states, biomes and whole chunks from before 1139, which are refused too; the
+  copies some fixes leave behind in fields nothing reads any more. Flower pots and note blocks have
+  no block entity since 1.13: their records come back with an id that no longer exists, and what
+  was in them is only put into the block [in a chunk](#chunks-of-older-versions).
 - **Data of the server's own version** goes through the same checks and comes back as it was, so
   call these functions for every file and you find a mistake before the next Minecraft update does.
 - **Success** means that every fix the server knows was applied, not that it knows the content.

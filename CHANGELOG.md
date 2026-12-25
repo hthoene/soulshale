@@ -105,6 +105,10 @@ version shows its section.
   see what a native plugin hides. Now every plugin has its own say, and what it hid is seen again
   when it is turned off or reloaded (`soulshale.players` 1.30; Java plugins need the next Open Bukkit
   Layer for `canSee`).
+- **Plugins can upgrade chests, signs, mobs and items of Minecraft 1.9 to 1.11.**
+  `DataVersion::block_entity`, `entity` and `item` (`data.upgrade_nbt`, `soulshale.data` 1.12) take
+  data from data version 165 on instead of 1139, for example the contents of old schematics. Block
+  states, biomes and whole chunks still start at Minecraft 1.12, and so do worlds.
 - **Hidden players stay hidden when another plugin changes who can be seen.** One plugin hid a player
   from somebody, for example inside a protected area, and a vanish plugin switched that player's
   `VISIBLE_BY_DEFAULT` off and on again: then the player could be seen although the first plugin
@@ -121,7 +125,6 @@ version shows its section.
   row, they share one save. `World.save(true)` also no longer fails after a player or an item changed
   worlds. The same holds for a plugin's `execute in <world> run ...`, for `Player.saveData()` and for
   `unloadWorld(world, false)`.
-  worlds.
 - **Native plugins can ask for separate game rules, weather, time and difficulty per world.** With
   `separate-values = true` in its `plugin.toml` a plugin counts like a Java plugin for
   `worlds.separate-values = "auto"`; `true` or `false` in `soulshale.toml` still decides alone. When

@@ -175,8 +175,9 @@ pub fn item_type(item: Key) -> Result<abi::data::ItemTypeInfo> {
 }
 
 /// The data version a plugin's data was saved with (`DataVersion` in Vanilla's files), to
-/// upgrade blocks, biomes, block entities, entities and items of older Minecraft versions, back
-/// to 1.12 (1139). Save [`DataVersion::current`] next to such data.
+/// upgrade data of older Minecraft versions: blocks and biomes back to 1.12 (1139), block entities,
+/// entities and items back to 1.9 (169, at the lowest 165; a server older than `soulshale.data`
+/// 1.12 refuses them below 1139). Save [`DataVersion::current`] next to such data.
 ///
 /// ```no_run
 /// # use soulshale_plugin::{BlockState, DataVersion, Result};

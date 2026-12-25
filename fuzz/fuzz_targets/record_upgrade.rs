@@ -19,8 +19,8 @@ fuzz_target!(|data: &[u8]| {
         RecordKind::BlockEntity,
         RecordKind::Item,
     ][usize::from(kind % 3)];
-    let versions = DATA_VERSION - pre120::OLDEST + 1;
-    let version = pre120::OLDEST + i32::from(u16::from_be_bytes([*high, *low])) % versions;
+    let versions = DATA_VERSION - pre120::OLDEST_RECORD + 1;
+    let version = pre120::OLDEST_RECORD + i32::from(u16::from_be_bytes([*high, *low])) % versions;
     if let Ok(record) = upgrade_record(kind, version, nbt) {
         // It may have grown past the limits, but is no malformed record of this version.
         match upgrade_record(kind, DATA_VERSION, &record) {

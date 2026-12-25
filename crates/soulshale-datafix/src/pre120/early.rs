@@ -1,6 +1,6 @@
 //! The fixes between 1.9 and 1.12 (502 to 1125) of entities, block entities and item stacks. Only
 //! single records of those versions get here (structure files without a `DataVersion` count as
-//! 500, player data); worlds of them are refused.
+//! 500, player data, records plugins keep); worlds of them are refused.
 
 use soulshale_nbt::{Compound, Tag};
 

@@ -1,4 +1,4 @@
-abi 1.11
+abi 1.12
 type RegistryEntryFn = unsafeextern"C"fn(user:*mutc_void,registry:Str,entry:Str,json:Str,out:*constTextOut,)->Status
 const block_type_flag::AIR: u32 = 1
 const block_type_flag::SOLID: u32 = 2
