@@ -713,6 +713,9 @@ The complete list follows.
 
 ### Fixes
 
+- **Thrown splash and lingering potions show the colour of their effect** while they fly, as in
+  Vanilla. They looked like water, for clients of every version. The items that ominous trial
+  spawners hold in the air before they drop them are visible now, too.
 - **`true` and `false` in predicates and item modifiers written directly in a command count now.**
   `/execute if predicate {type:"minecraft:weather_check",raining:true}` always passed, whatever the
   weather, and `add:true` in an item modifier did nothing. Numbers in `custom_data` written this way
