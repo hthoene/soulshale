@@ -211,12 +211,7 @@ fn a_restart_scheduled_while_paused_stops_the_server() {
     server.pause_test_step();
     assert_eq!(server.tick_count, paused_at, "an empty server pauses");
 
-    assert!(crate::operator::restart::schedule(
-        &server.global,
-        &server.frame,
-        0,
-        "test"
-    ));
+    assert!(crate::operator::restart::schedule(&mut server, 0, "test"));
     server.pause_test_step();
     assert!(!server.running, "the paused server stops for the restart");
     assert!(server.frame.operator.restart.restarting());

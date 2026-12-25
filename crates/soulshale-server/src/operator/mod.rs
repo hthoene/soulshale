@@ -196,7 +196,7 @@ pub(crate) fn backup_finished(
     });
     if let Some(handle) = frame.handle.get() {
         handle.run_global(move |server| {
-            events::backup_finish(server.global(), path.as_deref());
+            events::backup_finish(server, path.as_deref());
         });
     }
 }

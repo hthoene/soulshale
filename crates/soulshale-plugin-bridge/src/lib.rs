@@ -108,6 +108,7 @@ mod object_state_props;
 mod openbukkit;
 mod owners;
 mod packet_bridge;
+pub use packet_bridge::is_private_message;
 mod paper_props;
 pub mod permission_grants;
 mod physics;

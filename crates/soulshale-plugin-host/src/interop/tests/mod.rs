@@ -2,7 +2,7 @@
 
 #![allow(clippy::expect_used, reason = "a test: a failed step fails it")]
 
-mod access;
+pub(crate) mod access;
 mod cycles;
 mod directory;
 mod events;
@@ -72,7 +72,11 @@ unsafe extern "C" fn free(user: *mut c_void) {
 
 /// A running host.
 pub(crate) fn running() -> PluginHost {
-    let host = PluginHost::empty();
+    run_host(PluginHost::empty())
+}
+
+/// `host` as if it had started.
+pub(crate) fn run_host(host: PluginHost) -> PluginHost {
     host.inner.phase.store(RUNNING, Ordering::Release);
     host
 }

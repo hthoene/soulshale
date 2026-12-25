@@ -107,6 +107,11 @@ version shows its section.
   goes for structure, jigsaw and test blocks it sets off. Feeding packets into a connection before
   the player is in the game now needs the right `network.login` too. Items, structures and commands
   of operators work as before.
+- **WebAssembly plugins with raw packets need the right for what a packet does.** With
+  `network.packets` alone, a plugin no longer gets private messages (`/msg`, `/teammsg`: now also
+  `commands.watch`) or cookies, and it can no longer send packets that kick or transfer a player, use
+  cookies, go to the proxy or start and end the configuration. The console names the missing right and
+  the command that gives it. Native and Java plugins work as before.
 - **`/test run` finds the tests of data packs.** Before, it answered "No matches for selector" for
   every test.
 - **`commands.blocked` now also stops plugins.** With `soulshale restart`, `soulshale backup` or
@@ -683,6 +688,10 @@ version shows its section.
 - **The empty server saves before every pause.** It did not when a plugin shortened
   `pause-when-empty-seconds` below the time the server was already empty, or allowed the pause again
   later: what had changed since the last autosave was only in memory until the next one or the stop.
+- **The server no longer hangs when a plugin uses a world as it hears of a backup, a planned
+  restart, a pre-generation, a login or changed permissions.** This happened only where the worlds
+  tick one after the other: with the `vanilla` profile or `parallel-dimensions = false`. The same
+  holds for the events that a world is being set up or could not be loaded or unloaded.
 - **The server stops when a backup has only just started.** Before, it could wait for that backup
   forever and had to be killed. Everything was saved by then; only the backup is missing, and the
   console says so.
@@ -749,6 +758,9 @@ version shows its section.
   desert. Before, it always got a colour of the plains.
 - The experience from breeding turtles, frogs and sniffers comes as one orb, as in Vanilla, and spawn
   eggs used on parrots, frogs, camel husks and zombie nautiluses no longer make babies.
+- **Web pages of plugins on the game port work for many visitors behind a proxy.** All visitors that
+  came through an address in `proxy.trusted-proxies` shared 8 connections. Now that limit no longer
+  applies to these addresses, as the setting promises.
 
 ## 0.1.0-beta.39
 
