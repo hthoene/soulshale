@@ -11,6 +11,7 @@ use soulshale_base::hash::FxHashMap;
 use soulshale_data::block::{BLOCKS, BlockState};
 use soulshale_data::item::ITEMS;
 use soulshale_data::names;
+use soulshale_nbt::json::reading_nbt;
 use soulshale_protocol::item::ItemStack;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -412,7 +413,7 @@ impl LootTables {
         rng: &mut dyn LootRandom,
         out: &mut Vec<ItemStack>,
     ) -> Result<(), String> {
-        let table = self.parser().table(json)?;
+        let table = reading_nbt(|| self.parser().table(json))?;
         let mut eval = Eval {
             tables: self,
             ctx,
@@ -472,13 +473,13 @@ impl LootTables {
                 let mut parser = self.parser();
                 let all = list
                     .iter()
-                    .map(|c| parser.cond(c))
+                    .map(|c| reading_nbt(|| parser.cond(c)))
                     .collect::<Res<Vec<_>>>()?;
                 owned = Cond::AllOf(all.into());
                 &owned
             }
             (None, Some(v)) => {
-                owned = self.parser().cond(v)?;
+                owned = reading_nbt(|| self.parser().cond(v))?;
                 &owned
             }
             (None, None) => return Err("no predicate".to_owned()),
@@ -528,7 +529,7 @@ impl LootTables {
                     .get(id)
                     .ok_or_else(|| format!("unknown context_int_provider {id}"))?,
             ),
-            (None, Some(v)) => self.parser().int_provider(v)?,
+            (None, Some(v)) => reading_nbt(|| self.parser().int_provider(v))?,
             (None, None) => return Err("no provider".to_owned()),
         };
         let mut out = Vec::new();
@@ -565,7 +566,7 @@ impl LootTables {
                     .get(id)
                     .ok_or_else(|| format!("unknown context_float_provider {id}"))?,
             ),
-            (None, Some(v)) => self.parser().float_provider(v)?,
+            (None, Some(v)) => reading_nbt(|| self.parser().float_provider(v))?,
             (None, None) => return Err("no provider".to_owned()),
         };
         let mut out = Vec::new();
@@ -611,7 +612,7 @@ impl LootTables {
                 let mut parser = self.parser();
                 let all = list
                     .iter()
-                    .map(|f| parser.func(f))
+                    .map(|f| reading_nbt(|| parser.func(f)))
                     .collect::<Res<Vec<_>>>()?;
                 owned = Func {
                     condition: None,
@@ -620,7 +621,7 @@ impl LootTables {
                 &owned
             }
             (None, Some(v)) => {
-                owned = self.parser().func(v)?;
+                owned = reading_nbt(|| self.parser().func(v))?;
                 &owned
             }
             (None, None) => return Err("no item modifier".to_owned()),

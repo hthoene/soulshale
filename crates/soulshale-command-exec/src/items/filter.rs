@@ -251,10 +251,12 @@ fn check(test: &ItemTest, env: &Env<'_>) -> Result<ItemCheck, CommandError> {
                 | names::data_component_type::JUKEBOX_PLAYABLE
                 | names::data_component_type::VILLAGER_VARIANT => {
                     let json = serde_json::json!({
-                        "predicates": { name.as_str(): crate::nbt_json::nbt_to_json(value) }
+                        "predicates": { name.as_str(): soulshale_nbt::json::inline(value) }
                     });
-                    let p = soulshale_game::advancements::predicate::ItemPredicate::parse(&json)
-                        .map_err(|_| bad())?;
+                    let p = soulshale_nbt::json::reading_nbt(|| {
+                        soulshale_game::advancements::predicate::ItemPredicate::parse(&json)
+                    })
+                    .map_err(|_| bad())?;
                     if !p.is_supported() {
                         return Err(unsupported(&format!("item predicate {name}")));
                     }

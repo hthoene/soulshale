@@ -16,6 +16,7 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 use soulshale_data::registry::{HolderSetRef, qualify};
+use soulshale_nbt::json::as_bool;
 
 mod period;
 pub use period::timeline_period;
@@ -328,14 +329,13 @@ impl Discrete {
 
     fn parse_kind(kind: DiscreteKind, v: &Value) -> Option<Discrete> {
         Some(match kind {
-            DiscreteKind::Bool => Discrete::Bool(v.as_bool()?),
+            DiscreteKind::Bool => Discrete::Bool(as_bool(v)?),
             // `Codec.either(BOOL, enum)`.
             DiscreteKind::TriState => match v {
-                Value::Bool(b) => Discrete::Name(if *b { "true" } else { "false" }.into()),
                 Value::String(s) if matches!(s.as_str(), "true" | "false" | "default") => {
                     Discrete::Name(s.as_str().into())
                 }
-                _ => return None,
+                _ => Discrete::Name(if as_bool(v)? { "true" } else { "false" }.into()),
             },
             DiscreteKind::Activity => {
                 let s = v.as_str()?;
@@ -365,7 +365,7 @@ impl Discrete {
                 };
                 let flag = |k: &str| match o.get(k) {
                     None => Some(false),
-                    Some(v) => v.as_bool(),
+                    Some(v) => as_bool(v),
                 };
                 let mut rule_record = serde_json::Map::new();
                 rule_record.insert("can_sleep".into(), rule("can_sleep")?);

@@ -697,6 +697,11 @@ version shows its section.
 
 ### Fixes
 
+- **`true` and `false` in predicates and item modifiers written directly in a command count now.**
+  `/execute if predicate {type:"minecraft:weather_check",raining:true}` always passed, whatever the
+  weather, and `add:true` in an item modifier did nothing. Numbers in `custom_data` written this way
+  also keep their type. As in Vanilla, a data pack file with a number in place of `true` or `false`
+  is now reported as broken.
 - **Backups hold every extra world with a folder of its own, also when it was not loaded since the
   start.** Before, a world such as `hub/` beside the default world was missing without a message until
   a plugin or `[extra-worlds]` loaded it. The first backup after the update can therefore be larger. The
