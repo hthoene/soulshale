@@ -114,7 +114,7 @@ impl BoatData {
 }
 
 /// Adds a boat (`EntityType.create` + `setInitialPos`).
-pub fn spawn_boat(
+pub fn make_boat(
     ents: &mut Entities,
     network_ids: &NetworkIds,
     uuid: u128,
@@ -131,7 +131,6 @@ pub fn spawn_boat(
     let network_id = new.network_id.0;
     let id = ents.spawn_with(new, |kinds, id| kinds.boats.push(id, data));
     ents.by_network_id.insert(network_id, id);
-    crate::gameplay_actions::added_to_world(ents, id);
     id
 }
 
@@ -783,7 +782,7 @@ fn board_nearby(
     let top = e.aabb().max_y;
     for o in near {
         let Some(m) = ents.mob(o) else {
-            push_vehicle(ents, id, o, bottom, top);
+            push_vehicle(level, ents, id, o, bottom, top);
             continue;
         };
         // `EntitySelector.pushableBy`: pushable mobs.
@@ -804,7 +803,7 @@ fn board_nearby(
             );
         if boards {
             // Bukkit's `VehicleEntityCollisionEvent` before it.
-            if crate::minecart::hooks::may_pick_up(Some(level), ents, id, o) {
+            if crate::minecart::hooks::may_pick_up(level, ents, id, o) {
                 crate::riding::start_riding(ents, env, o, id, false);
             }
         } else if ents.store.get(o).is_some_and(|e| e.aabb().min_y <= bottom)
@@ -812,7 +811,7 @@ fn board_nearby(
         {
             // `AbstractBoat.push(entity)`: only what is not above the boat's bottom, nothing
             // of the same vehicle (`Entity.push`).
-            push_apart(ents, id, o);
+            push_apart(level, ents, id, o);
         }
     }
 }
@@ -844,7 +843,14 @@ pub fn fluid_interaction_box(ents: &Entities, id: EntityId, aabb: Aabb) -> Optio
 /// `AbstractBoat.push(entity)` of the boats and minecarts next to the boat (both always
 /// `isPushable`): another boat when its bottom is below this one's top, a minecart when its
 /// bottom is not above this one's; nothing that carries the boat (`hasPassenger(this)`).
-fn push_vehicle(ents: &mut Entities, id: EntityId, other: EntityId, bottom: f64, top: f64) {
+fn push_vehicle(
+    level: &Level,
+    ents: &mut Entities,
+    id: EntityId,
+    other: EntityId,
+    bottom: f64,
+    top: f64,
+) {
     let boat = ents.boat(other).is_some();
     if !boat && ents.minecart(other).is_none() || ents.vehicle_of(id) == Some(other) {
         return;
@@ -854,15 +860,15 @@ fn push_vehicle(ents: &mut Entities, id: EntityId, other: EntityId, bottom: f64,
     };
     let pushes = if boat { min_y < top } else { min_y <= bottom };
     if pushes && crate::mob::root_vehicle(ents, other) != crate::mob::root_vehicle(ents, id) {
-        push_apart(ents, id, other);
+        push_apart(level, ents, id, other);
     }
 }
 
 /// `Entity.push(entity)` of a boat and a mob: both are pushed apart (5 % of the unit direction
 /// along the larger axis), unless they carry passengers.
-pub(crate) fn push_apart(ents: &mut Entities, boat: EntityId, other: EntityId) {
+pub(crate) fn push_apart(level: &Level, ents: &mut Entities, boat: EntityId, other: EntityId) {
     // Bukkit's `VehicleEntityCollisionEvent` before it.
-    if !crate::minecart::hooks::may_push(None, ents, boat, other) {
+    if !crate::minecart::hooks::may_push(level, ents, boat, other) {
         return;
     }
     let (Some(a), Some(b)) = (ents.store.get(boat), ents.store.get(other)) else {

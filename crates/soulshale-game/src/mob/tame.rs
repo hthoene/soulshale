@@ -45,7 +45,7 @@ pub fn tame(m: &mut MobData, owner: u128) {
 /// The plugins' tame event (`crate::hooks::EventKind::EntityTame`) of `animal` by the player
 /// `owner` (its UUID): whether it may (`false`: the attempt fails). Without listeners one
 /// branch.
-pub fn tame_event(ents: &Entities, animal: EntityId, owner: u128) -> bool {
+pub fn tame_event(level: &Level, ents: &Entities, animal: EntityId, owner: u128) -> bool {
     let Some(hooks) = ents.hooks_for(crate::hooks::EventKind::EntityTame) else {
         return true;
     };
@@ -59,7 +59,7 @@ pub fn tame_event(ents: &Entities, animal: EntityId, owner: u128) -> bool {
         player: owner,
         ..crate::hooks::Event::new(crate::hooks::EventKind::EntityTame)
     };
-    hooks.event(crate::hooks::HookWorld::entities(ents), &mut ev);
+    hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
     !ev.cancelled
 }
 
@@ -103,10 +103,10 @@ pub(crate) fn may_sit(t: &Tick<'_, '_>, on: bool) -> bool {
 }
 
 /// [`may_sit`] of the mob `id` outside its tick (hurt or used by a player).
-pub(crate) fn may_sit_in(ents: &Entities, id: EntityId, on: bool) -> bool {
+pub(crate) fn may_sit_in(level: Option<&Level>, ents: &Entities, id: EntityId, on: bool) -> bool {
     crate::gameplay_events::toggle_of(
         ents,
-        crate::hooks::HookWorld::entities(ents),
+        crate::hooks::HookWorld::split(level, ents),
         id,
         crate::gameplay_events::toggle_kind::SIT,
         on,
@@ -636,6 +636,7 @@ fn shear_equipment(
 
 /// The lead part of `Entity.interact`: tie, untie or pass on leads.
 pub fn leash_interact(
+    level: &Level,
     ents: &mut Entities,
     env: &mut Env<'_>,
     player: EntityId,
@@ -655,7 +656,7 @@ pub fn leash_interact(
         let mut any = false;
         for m in mine {
             // Bukkit's `PlayerLeashEntityEvent` per mob.
-            if !crate::gameplay_actions::leash(ents, m, target, player, 0) {
+            if !crate::gameplay_actions::leash(level, ents, m, target, player, 0) {
                 continue;
             }
             set_leashed_to(ents, env, m, target);
@@ -709,6 +710,7 @@ pub fn leash_interact(
             .is_some_and(|p| p.game_mode == GameMode::Creative);
         // Bukkit's `PlayerUnleashEntityEvent`: cancelled, the lead stays.
         let Some(drops) = crate::gameplay_actions::unleash(
+            level,
             ents,
             target,
             crate::gameplay_actions::unleash_reason::PLAYER_UNLEASH,
@@ -731,7 +733,8 @@ pub fn leash_interact(
         };
         let hand_code = u32::from(hand == Hand::OffHand);
         // Bukkit's `PlayerLeashEntityEvent`: cancelled, nothing happens.
-        if close && !crate::gameplay_actions::leash(ents, target, player, player, hand_code) {
+        if close && !crate::gameplay_actions::leash(level, ents, target, player, player, hand_code)
+        {
             return Interaction::Pass;
         }
         if close {
@@ -886,7 +889,9 @@ fn leashed_to_attachable_around(
 /// get tied to the knot, else (not sneaking) the knot's mobs go onto the player's lead
 /// (`BLOCK_ATTACH`, the tie sound). `Pass` when nothing changed; an emptied knot is discarded
 /// (`notifyLeasheeRemoved`).
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn knot_interact(
+    level: &Level,
     ents: &mut Entities,
     env: &mut Env<'_>,
     cx: &mut MobContext,
@@ -906,7 +911,7 @@ pub fn knot_interact(
     let mine = leashed_to_attachable(ents, player, knot);
     let attached = !mine.is_empty();
     for m in mine {
-        if crate::gameplay_actions::leash(ents, m, knot, player, 0) {
+        if crate::gameplay_actions::leash(level, ents, m, knot, player, 0) {
             set_leashed_to(ents, env, m, knot);
         }
     }
@@ -986,6 +991,7 @@ pub fn tick_leashes(
             let drops = env.rules.bool(Rule::ENTITY_DROPS);
             // Bukkit's `EntityUnleashEvent` (`HOLDER_GONE`): it may keep the lead item.
             let drops = crate::gameplay_actions::unleash(
+                level,
                 ents,
                 mob,
                 crate::gameplay_actions::unleash_reason::HOLDER_GONE,
@@ -1210,6 +1216,7 @@ fn leash_step(
     if !can_interact_with_level(ents, id) || !can_interact_with_level(ents, holder) {
         let drops = env.rules.bool(Rule::ENTITY_DROPS);
         let drops = crate::gameplay_actions::unleash(
+            level,
             ents,
             id,
             crate::gameplay_actions::unleash_reason::UNKNOWN,
@@ -1268,6 +1275,7 @@ fn leash_step(
         );
         // Bukkit's `EntityUnleashEvent` (`DISTANCE`).
         let drops = crate::gameplay_actions::unleash(
+            level,
             ents,
             id,
             crate::gameplay_actions::unleash_reason::DISTANCE,

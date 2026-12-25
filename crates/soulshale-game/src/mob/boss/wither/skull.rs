@@ -201,7 +201,9 @@ fn explode(t: &mut SpecialTick<'_, '_>, skull: &Skull, pos: Vec3) {
     let indirect = skull
         .owner
         .filter(|&o| t.ents.mob(o).is_some() || t.ents.player(o).is_some());
-    if let Some((radius, fire)) = crate::gameplay_actions::explosion_prime(t.ents, id, 1.0, false) {
+    if let Some((radius, fire)) =
+        crate::gameplay_actions::explosion_prime(Some(t.level), t.ents, id, 1.0, false)
+    {
         t.cx.actions.push(WorldAction::Explode(ExplosionRequest {
             source: Some(id),
             indirect,
@@ -259,6 +261,7 @@ fn skull_hit_entity(t: &mut SpecialTick<'_, '_>, skull: &Skull, target: EntityId
                 .or(Some(id));
             crate::effect::living::add_detached_by(
                 t.level.game_data(),
+                Some(t.level),
                 t.ents,
                 target,
                 effect,

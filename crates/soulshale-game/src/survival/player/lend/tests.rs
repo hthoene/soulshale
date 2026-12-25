@@ -270,6 +270,7 @@ fn tick_path(
         let speed = crate::effect::EffectInstance::new(crate::effect::MobEffect::SPEED, 100, 0);
         crate::effect::living::add_to_player(
             game_data,
+            None,
             ents,
             id,
             speed,

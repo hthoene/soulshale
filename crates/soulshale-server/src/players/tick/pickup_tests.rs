@@ -88,7 +88,7 @@ fn collect(level: &mut Level, hooks: Option<&(dyn GameHooks + Send)>) {
     }
     level.entities.restore_players(players);
     for (item, picker, amount) in lists.shown_pickups {
-        show_pickup(&level.entities, item, picker, amount);
+        show_pickup(level, item, picker, amount);
     }
     for take in lists.taken {
         take.deliver(level);
@@ -157,6 +157,7 @@ fn check_pickup(profile: Profile) {
     let mut tracker = ChunkTracker::new(TrackerSettings::new(4, 100, &rules.tracking));
     let spawn = |level: &mut Level, net| {
         level.entities.spawn_item(
+            None,
             NetworkId(net),
             99,
             pos,
@@ -368,12 +369,17 @@ fn an_item_a_pickup_handler_removed_is_removed_again_by_the_pickup() {
                 self.0.lock().unwrap().push(event.cause);
             }
         }
-        fn event_entities(&self, _: Option<&Level>, entities: &mut Entities, event: &mut Event) {
+        fn event_entities(
+            &self,
+            level: Option<&Level>,
+            entities: &mut Entities,
+            event: &mut Event,
+        ) {
             if event.kind == EventKind::EntityPickupItem {
                 let item = entities.store.by_uuid(event.other).unwrap();
                 assert!(entities.remove_by_plugin(item));
             } else {
-                self.event(HookWorld::entities(entities), event);
+                self.event(HookWorld::split(level, entities), event);
             }
         }
     }
@@ -429,6 +435,7 @@ fn player_at_item(hooks: &Arc<dyn GameHooks + Send>) -> (Level, EntityId, Entity
         PlayerData::placeholder(),
     );
     let item = level.entities.spawn_item(
+        None,
         NetworkId(2),
         99,
         pos,

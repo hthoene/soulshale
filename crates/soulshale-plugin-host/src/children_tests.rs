@@ -215,6 +215,27 @@ fn a_child_sets_defaults_only_of_nodes_nobody_else_has() {
 }
 
 #[test]
+fn saving_a_config_keeps_the_owners_comments() {
+    let hosted = Hosted::new("comments");
+    let config = hosted.dir.join("config.toml");
+    let text = "# Careful!\nopen = false # closed\n\n[prices]\napple = 1\n";
+    assert!(hosted.layer.config_load(text).is_ok());
+    let changed = fs::write(&config, text.replace("closed", "closed until May"));
+    assert!(changed.is_ok(), "the owner edits the file meanwhile");
+    assert!(hosted.layer.config_set("open", "true").is_ok());
+    assert!(hosted.layer.config_set("prices.pear", "2").is_ok());
+    assert!(hosted.layer.config_save().is_ok());
+    let saved = "# Careful!\nopen = true # closed until May\n\n[prices]\napple = 1\npear = 2\n";
+    let read = || fs::read_to_string(&config).unwrap_or_default();
+    assert_eq!(read(), saved);
+    assert_eq!(files(&hosted.dir), ["config.toml"]);
+    // A file that is gone comes back.
+    assert!(fs::remove_file(&config).is_ok());
+    assert!(hosted.layer.config_save().is_ok());
+    assert_eq!(read(), saved);
+}
+
+#[test]
 fn a_child_config_is_a_file_of_its_folder() {
     let hosted = Hosted::new("config");
     let guest = hosted.child("notes");

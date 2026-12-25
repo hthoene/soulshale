@@ -22,7 +22,7 @@ soulshale_abi::soulshale_services!(crate::api::generate::host_interface {
     global ServicesGlobal, read ServicesRead, write ServicesWrite, host ServicesHost;
 });
 
-use soulshale_abi::{ListSink, size_of, status};
+use soulshale_abi::{ListSink, block_state, size_of, status};
 
 use crate::api::{Error, HostCall, Result};
 use crate::services::{Called, check, namespace, text_of, valid_priority};
@@ -48,6 +48,30 @@ fn priority(priority: u32) -> Result<()> {
             "the priority is not one of service_priority",
         ))
     }
+}
+
+/// The caller's question as the full record providers get: records of plugins built before 1.3
+/// end before `state`, and a block that is not named is `NONE`, also when the caller left 0.
+fn full_query(query: &ProtectionQuery) -> Result<ProtectionQuery> {
+    let size = query.size as usize;
+    if size < std::mem::offset_of!(ProtectionQuery, state) {
+        return Err(Error::invalid("the protection query is too small"));
+    }
+    let (state, entity_type) = if size >= std::mem::size_of::<ProtectionQuery>() {
+        (query.state, query.entity_type)
+    } else {
+        (0, 0)
+    };
+    Ok(ProtectionQuery {
+        size: size_of::<ProtectionQuery>(),
+        action: query.action,
+        player: query.player,
+        world: query.world,
+        pos: query.pos,
+        target: query.target,
+        state: if state == 0 { block_state::NONE } else { state },
+        entity_type,
+    })
 }
 
 fn player_ptr(player: Option<&Uuid>) -> *const Uuid {
@@ -449,7 +473,7 @@ impl ServicesHost for HostCall<'_> {
     }
 
     fn may(&self, query: &ProtectionQuery) -> Result<bool> {
-        full::<ProtectionQuery>(query.size, "the protection query is too small")?;
+        let query = full_query(query)?;
         if !(protection_action::PLACE..=protection_action::ENTER).contains(&query.action) {
             return Err(Error::invalid("the action is not one of protection_action"));
         }
@@ -458,7 +482,7 @@ impl ServicesHost for HostCall<'_> {
             let mut answer = protection_answer::ABSTAIN;
             let s = provider.call(|spec, user| {
                 // SAFETY: the provider's function with its data; arguments valid for the call.
-                unsafe { (spec.check)(user, query, &raw mut answer) }
+                unsafe { (spec.check)(user, &raw const query, &raw mut answer) }
             });
             match (s, answer) {
                 (status::OK, protection_answer::ABSTAIN) => {}
@@ -534,3 +558,6 @@ unsafe extern "C" fn push_name(state: *mut std::ffi::c_void, name: *const Str) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests;

@@ -1905,7 +1905,7 @@
     },
     {
       "name": "Storage: Convert World",
-      "description": "Converts an existing world into `world-format` at startup, before it loads. The new files are read back and compared before the old ones are removed; if that fails, the world stays as it is and the server starts with it. default: soulshale.toml decides, else the profile (balanced profile: false). soulshale.toml: storage.convert-world.",
+      "description": "Converts an existing world into `world-format` before it loads. The new files are read back and compared before the old ones are removed; if that fails, the world stays as it is and the server starts with it. default: soulshale.toml decides, else the profile (balanced profile: false). soulshale.toml: storage.convert-world.",
       "env_variable": "SOULSHALE_STORAGE__CONVERT_WORLD",
       "default_value": "default",
       "user_viewable": true,

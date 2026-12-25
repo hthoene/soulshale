@@ -184,7 +184,9 @@ fn set_difficulty(w: &mut PluginWorld<'_>, value: &Value) -> Result<()> {
             extra: i64::from(previous.id()),
             ..soulshale_game::hooks::Event::new(soulshale_game::hooks::EventKind::DifficultyChange)
         };
-        crate::fire_detached(global.plugin(), global.parts().world, w.0.id(), &mut ev);
+        let hooks = crate::Hooks::of_world(global.plugin(), global.parts().world, w.0.id());
+        let mut view = hooks.view(soulshale_game::hooks::HookWorld::of(w.0.level()));
+        hooks.event_in(Some(&mut view), &mut ev);
     }
     Ok(())
 }

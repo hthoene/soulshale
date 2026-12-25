@@ -199,7 +199,7 @@ rules! {
             /// An existing world keeps its format unless `convert-world` is set.
             world_format: WorldFormat = "world-format", Setting, restart = true,
                 vanilla = WorldFormat::Soulshale;
-            /// Converts an existing world into `world-format` at startup, before it loads.
+            /// Converts an existing world into `world-format` before it loads.
             /// The new files are read back and compared before the old ones are removed; if
             /// that fails, the world stays as it is and the server starts with it.
             convert_world: bool = "convert-world", Setting, restart = true, vanilla = false;

@@ -132,6 +132,9 @@ pub struct MobData {
     pub age_lock_timer: u8,
     /// Ticks the mob draws its bow (`useItemRemaining` counted up), `-1` when not using it.
     pub using_item: i32,
+    /// The use a plugin started (`startUsingItem`), of any item in either hand; `None` for the
+    /// uses of the mob's own goals.
+    pub plugin_use: Option<Box<crate::state::using::UsingItem>>,
     /// `Entity.lastKnownPosition` (`None` before the first tick).
     pub last_known_pos: Option<Vec3>,
     /// `Entity.lastKnownSpeed`: the movement between the starts of the last two ticks.

@@ -631,8 +631,9 @@ fn dispense_boat(
     let yaw = ((Game::decoration_data_2d(source.facing) & 3) * 90) as f32;
     let uuid = crate::seeds::new_uuid(&level.seeds);
     let (ents, network_ids, _) = level.entity_parts();
-    let id = Game::spawn_boat(ents, network_ids, uuid, at, yaw, data);
+    let id = Game::make_boat(ents, network_ids, uuid, at, yaw, data);
     Game::apply_stack_entity_data(ents, id, &stack, false);
+    level.added(id);
     if level.spawned(id, crate::hooks::codes::spawn_reason::DISPENSER, 0) {
         stack.shrink(1);
     }

@@ -69,7 +69,7 @@ impl PluginHost {
             kind,
             None,
             false,
-            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
                 record!(
                     h,
                     c,
@@ -85,6 +85,11 @@ impl PluginHost {
                         properties: abi::Str::new(properties),
                         profile_out: profile.out(),
                         handshake_host: abi::Str::new(handshake_host),
+                    },
+                    later | r,
+                    _ | {
+                        conv.set_component(&mut r.message, &message);
+                        conv.set_profile((&mut r.player, &mut r.name, &mut r.properties), &profile);
                     }
                 );
             },
@@ -123,7 +128,7 @@ impl PluginHost {
             kind,
             None,
             reason != ev::login_reason::ALLOWED,
-            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
                 record!(
                     h,
                     c,
@@ -139,6 +144,10 @@ impl PluginHost {
                         properties: abi::Str::new(""),
                         profile_out: std::ptr::null(),
                         handshake_host: abi::Str::new(handshake_host),
+                    },
+                    later | r,
+                    _ | {
+                        conv.set_component(&mut r.message, &slot);
                     }
                 );
             },

@@ -70,6 +70,7 @@ decl! {
             /// The client's protocol version.
             pub client_protocol: i32,
             /// The message of the day as a JSON text component.
+            /// Later handlers read what earlier ones set.
             pub motd: Str,
             /// Replaces the message of the day.
             pub motd_out: *const TextOut,
@@ -80,14 +81,17 @@ decl! {
             /// Whether the client sees no player numbers and names; changeable.
             pub hide_players: Bool,
             /// The players shown when hovering, as a JSON array of `{"name": ..., "id": ...}`.
+            /// Later handlers read what earlier ones set.
             pub sample: Str,
             /// Replaces the players shown (the same form).
             pub sample_out: *const TextOut,
             /// The icon as a `data:image/png;base64,` URL; empty for none.
+            /// Later handlers read what earlier ones set.
             pub favicon: Str,
             /// Replaces the icon (an empty text: none).
             pub favicon_out: *const TextOut,
             /// The version name shown.
+            /// Later handlers read what earlier ones set.
             pub version: Str,
             /// Replaces the version name.
             pub version_out: *const TextOut,

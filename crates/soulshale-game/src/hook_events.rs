@@ -198,10 +198,7 @@ pub fn combust_of(
     let Some((uuid, kind)) = entities.store.get(id).map(|e| (e.uuid(), e.kind().name())) else {
         return Some(ticks);
     };
-    let world = match level {
-        Some(level) => HookWorld::split(level, entities),
-        None => HookWorld::entities(entities),
-    };
+    let world = HookWorld::split(level, entities);
     combust_ticks(&*hooks, world, (uuid, kind), ticks, by)
 }
 

@@ -680,7 +680,7 @@ pub fn target_changed(t: &mut Tick<'_, '_>, target: Option<EntityId>) -> bool {
     } else {
         crate::hooks::codes::target_reason::UNKNOWN
     };
-    if crate::mob::goals::target_event(t.ents, t.id, old, target, reason) {
+    if crate::mob::goals::target_event(t.level, t.ents, t.id, old, target, reason) {
         return true;
     }
     match old {

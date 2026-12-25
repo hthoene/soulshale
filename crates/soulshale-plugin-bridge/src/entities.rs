@@ -385,12 +385,19 @@ fn get_many(w: &impl ReadWorld, entity: Uuid, props: &[u32], out: &mut [Value]) 
     if props.len() != out.len() {
         return Err(Error::invalid("out must hold one value per property"));
     }
-    entity_ops::entity_type(w, entity.to_u128()).map_err(err)?;
+    let here = entity_ops::entity_type(w, entity.to_u128()).map_err(err);
+    if props.is_empty() {
+        return here.map(drop);
+    }
     for (&p, slot) in props.iter().zip(out.iter_mut()) {
-        *slot = get(w, entity, p).unwrap_or(Value {
-            tag: value_tag::NONE,
-            ..tagged(p, 0.0)
-        });
+        *slot = match get(w, entity, p) {
+            // What the lent data of another world's player does not have is there.
+            Err(_) if here.is_err() => return here.map(drop),
+            value => value.unwrap_or(Value {
+                tag: value_tag::NONE,
+                ..tagged(p, 0.0)
+            }),
+        };
     }
     Ok(())
 }
@@ -1456,17 +1463,21 @@ impl EntitiesWrite for LevelView<'_> {
         let data = crate::game_data_of(self);
         let uuid = entity.to_u128();
         if self.lent_play(uuid).is_none() {
-            let entities = self.event_entities()?;
-            let id = entity_ops::effect_target(entities, data.as_deref(), uuid, &instance)
-                .map_err(err)?;
-            return soulshale_game::effect::add_queued_by_plugin(
-                data.as_deref(),
-                entities,
-                id,
-                instance,
-            )
-            .then_some(())
-            .ok_or_else(|| err(soulshale_abi::status::ERROR));
+            let id =
+                entity_ops::effect_target(self.event_entities()?, data.as_deref(), uuid, &instance)
+                    .map_err(err)?;
+            return self
+                .with_event_entities(|level, entities| {
+                    soulshale_game::effect::add_queued_by_plugin(
+                        data.as_deref(),
+                        level,
+                        entities,
+                        id,
+                        instance,
+                    )
+                })?
+                .then_some(())
+                .ok_or_else(|| err(soulshale_abi::status::ERROR));
         }
         if !soulshale_game::effect::can_be_affected(
             data.as_deref(),

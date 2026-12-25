@@ -44,6 +44,14 @@ impl UseSite for Lent<'_, '_> {
     }
 }
 
+/// Shows the client its inventory again: a plugin stopped the use it saw.
+pub(super) fn resend_inventory(ents: &mut Entities, player: EntityId) {
+    if let Some(p) = ents.player_mut(player) {
+        let sink = std::sync::Arc::clone(&p.connection.sink);
+        p.inventory.broadcast_full_state(sink.as_ref());
+    }
+}
+
 /// Whether `hooks` listen to an event of a use whose handlers get the whole level.
 pub fn wants_level(hooks: &dyn GameHooks) -> bool {
     use crate::gameplay_actions::{action, kind_of};
@@ -108,19 +116,25 @@ pub(super) fn shoot_made(
             return shot;
         }
     }
-    let spawn = site.part(|ents, _| {
-        crate::gameplay_actions::added_to_world(ents, id);
-        ents.launch_spawn_event(id, owner)
-    });
-    if !stays(site, id, spawn) {
-        return Shot::Removed;
-    }
-    let launch = site.part(|ents, _| ents.launched_event(id, owner));
-    if stays(site, id, launch) {
+    if launch_made(site, id, owner) {
         Shot::Flies(id)
     } else {
         Shot::Removed
     }
+}
+
+/// `Projectile.spawnProjectile` of the made projectile `id` of `owner`: its spawn and launch
+/// events. Whether it flies; else it is gone.
+pub(super) fn launch_made(site: &mut impl UseSite, id: EntityId, owner: EntityId) -> bool {
+    let spawn = site.part(|ents, env| {
+        crate::gameplay_actions::added_to_world(env.hook_world.level, ents, id);
+        ents.launch_spawn_event(id, owner)
+    });
+    if !stays(site, id, spawn) {
+        return false;
+    }
+    let launch = site.part(|ents, env| ents.launched_event(env.hook_world.level, id, owner));
+    stays(site, id, launch)
 }
 
 /// Fires `event` of the made entity `id`, where a plugin listens; whether it stays.

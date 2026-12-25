@@ -1248,6 +1248,7 @@ fn create_worlds(
         }
         let place = crate::worlds::WorldPlace {
             dir: env.layout.dimension_dir(dir, level_name, dimension),
+            root: dir.join(level_name),
             seed: world_gen.seed_of(dimension),
             format: world_format,
             upgrades: Arc::clone(parts.upgrades),
@@ -1423,6 +1424,7 @@ impl Server {
             factory: parts.factory,
             extra_locks: soulshale_base::hash::FxHashMap::default(),
             preparing: soulshale_base::hash::FxHashMap::default(),
+            converting: soulshale_base::hash::FxHashMap::default(),
             preparations: world_prep::Preparations::default(),
             closing: VecDeque::new(),
             world_gen: parts.world_gen,
@@ -1459,6 +1461,7 @@ impl Server {
             .filter(|&w| dims.folder(w).is_none())
             .filter_map(|w| dims.name(w))
             .collect();
+        crate::worlds::clear_deleted(&self.dir, &self.config.properties.level_name);
         crate::worlds::uncover_own_folder_worlds(
             &self.dir,
             &self.config.properties.level_name,
