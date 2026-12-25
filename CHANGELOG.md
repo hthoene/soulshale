@@ -83,6 +83,12 @@ version shows its section.
   see what a native plugin hides. Now every plugin has its own say, and what it hid is seen again
   when it is turned off or reloaded (`soulshale.players` 1.30; Java plugins need the next Open Bukkit
   Layer for `canSee`).
+- **Hidden players stay hidden when another plugin changes who can be seen.** One plugin hid a player
+  from somebody, for example inside a protected area, and a vanish plugin switched that player's
+  `VISIBLE_BY_DEFAULT` off and on again: then the player could be seen although the first plugin
+  still hid it. Plugins can now also take back what they said without showing anybody another plugin
+  hides (`PlayerView::clear_entity`, `soulshale.players` 1.33). Java plugins need the next Open
+  Bukkit Layer for it.
 - **Plugins can delete worlds.** `World::delete` (`soulshale.worlds` 1.23) removes a world that is not
   loaded as a whole, also when the server crashes meanwhile. It refuses the main world, the worlds of
   `[extra-worlds]` and every world while a backup runs. `world_flag::CONFIGURED` marks the worlds of

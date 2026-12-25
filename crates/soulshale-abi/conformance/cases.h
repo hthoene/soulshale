@@ -2907,6 +2907,15 @@ static SoulStatus conf_call_Players_reset_compass_target(ConfCall *c, const void
     return conf_done(c, t->reset_compass_target(c->plugin, a1));
 }
 
+static SoulStatus conf_call_Players_clear_entity_hidden(ConfCall *c, const void *table) {
+    const SoulPlayers *t = (const SoulPlayers *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    SoulUuid a2;
+    a2 = conf_uuid(c);
+    return conf_done(c, t->clear_entity_hidden(conf_ctx(c), a1, a2));
+}
+
 static SoulStatus conf_call_Scoreboard_objective_add(ConfCall *c, const void *table) {
     const SoulScoreboard *t = (const SoulScoreboard *)table;
     SoulStr a1;
@@ -9371,6 +9380,7 @@ static const ConfFunction conf_functions[] = {
     {4, "compass_target", offsetof(SoulPlayers, compass_target), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Players_compass_target},
     {4, "set_compass_target", offsetof(SoulPlayers, set_compass_target), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Players_set_compass_target},
     {4, "reset_compass_target", offsetof(SoulPlayers, reset_compass_target), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Players_reset_compass_target},
+    {4, "clear_entity_hidden", offsetof(SoulPlayers, clear_entity_hidden), CONF_TIER_CORE, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Players_clear_entity_hidden},
     {5, "objective_add", offsetof(SoulScoreboard, objective_add), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_add},
     {5, "objective_remove", offsetof(SoulScoreboard, objective_remove), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_remove},
     {5, "objective_display", offsetof(SoulScoreboard, objective_display), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_display},
