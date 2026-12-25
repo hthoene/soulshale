@@ -300,19 +300,25 @@ impl Level {
                 level.store_opened(id, &mut stored);
             }
         });
+        // One that got on during the change is stored with its vehicle, whoever opened it.
+        for other in &mut self.unloaded_watched.open {
+            (other.members).retain(|(id, _)| !stored.iter().any(|s| s.0 == *id));
+        }
         let store = &self.entities.store;
         let known = &mut self.unloaded_watched.entities;
         for (id, uuid) in opened.members {
-            let Some(noted) = known.get_mut(&uuid) else {
-                continue;
-            };
             if store.contains(id) {
-                noted.back = Some(id);
-            } else if let Some(&(_, chunk)) = stored.iter().find(|(member, _)| *member == id) {
-                noted.chunk = chunk;
-            } else {
+                if let Some(noted) = known.get_mut(&uuid) {
+                    noted.back = Some(id);
+                }
+            } else if !stored.iter().any(|s| s.0 == id) {
                 // removed, or gone to another world
                 known.remove(&uuid);
+            }
+        }
+        for (_, uuid, chunk) in stored {
+            if let Some(noted) = known.get_mut(&uuid) {
+                (noted.chunk, noted.back) = (chunk, None);
             }
         }
     }
@@ -326,7 +332,7 @@ impl Level {
 
     /// Stores the root vehicle `id` with all its passengers in its chunk when that is hidden; adds
     /// them to `out` with it.
-    fn store_opened(&mut self, id: EntityId, out: &mut Vec<(EntityId, ChunkPos)>) {
+    fn store_opened(&mut self, id: EntityId, out: &mut Vec<(EntityId, u128, ChunkPos)>) {
         let Some(pos) = self.entities.store.get(id).map(|e| e.pos()) else {
             return;
         };
@@ -347,9 +353,11 @@ impl Level {
         stored.extend(records);
         self.put_entities(chunk, stored);
         for &member in members.iter().rev() {
+            if let Some(e) = self.entities.store.get(member) {
+                out.push((member, e.uuid(), chunk));
+            }
             self.with_lent_entities(|level, ents| ents.despawn_kept(Some(level), member));
             self.entity_nbt.remove(&member);
-            out.push((member, chunk));
         }
         self.entities.cut_written(chunk, &[]);
     }

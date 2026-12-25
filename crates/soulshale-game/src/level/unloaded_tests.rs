@@ -138,11 +138,12 @@ fn copies(level: &Level, uuid: u128, chunks: &[ChunkPos]) -> (usize, usize) {
             .get(id)
             .is_some_and(|e| e.uuid() == uuid)
     });
-    let bytes = uuid.to_be_bytes();
+    // an int array of four
+    let bytes = [&[0, 0, 0, 4], &uuid.to_be_bytes()[..]].concat();
     let stored = chunks
         .iter()
         .flat_map(|&c| level.chunks.stored_entities(c).to_vec())
-        .map(|r| r.windows(16).filter(|w| *w == bytes).count());
+        .map(|r| r.windows(20).filter(|w| *w == bytes).count());
     (live.count(), stored.sum())
 }
 
@@ -267,6 +268,20 @@ fn an_unloaded_entity_moves_and_goes_once() {
     for n in [3, 4] {
         assert_eq!(copies(&level, uuid(n), &all), (1, 0));
         assert!(level.is_back(uuid(n)));
+    }
+
+    // One such entity gets on another: both are stored once and stay the same ones.
+    let (mut level, far) = hidden_carts();
+    assert!(level.open_unloaded(uuid(4)) && level.open_unloaded(uuid(1)));
+    let id = |level: &Level, n| level.entities.store.by_uuid(uuid(n)).expect("open");
+    let (rider, cart) = (id(&level, 4), id(&level, 1));
+    level.entities.remove_passenger(rider);
+    level.entities.add_passenger(rider, cart, true);
+    level.close_unloaded(uuid(1));
+    level.close_unloaded(uuid(4));
+    for n in [1, 2, 3, 4] {
+        assert_eq!(copies(&level, uuid(n), &[far]), (0, 1), "{n}");
+        assert!(level.unloaded_in(uuid(n)).is_some(), "{n}");
     }
 
     // Removed during the change; its passenger stays, once.

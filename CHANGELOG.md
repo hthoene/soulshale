@@ -154,7 +154,8 @@ version shows its section.
   `chunks.keep_loaded` (`soulshale.chunks` 1.13).
 - **What a Java plugin changes in an entity stays when its chunk was unloaded just before,** as on
   Paper (with the next Open Bukkit Layer release): name, equipment, inventory, attributes, stored
-  plugin data and everything else plugins set. Before, such a change was lost without a word. Entities near
+  plugin data, who rides what and everything else plugins set.
+  Before, such a change was lost without a word. Entities near
   the place a player just left also stay valid for 10 seconds, as on Paper, instead of
   disappearing for plugins at once. Native plugins have `entities.open_unloaded` and
   `entities.close_unloaded` for it (`soulshale.entities` 1.36).
