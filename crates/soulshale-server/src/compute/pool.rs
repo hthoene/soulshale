@@ -71,7 +71,11 @@ impl ComputePool {
         match self.shared.plugin_state.load(Ordering::Acquire) {
             PLUGIN_THREADS_RUNNING => return true,
             PLUGIN_THREADS_FAILED => return false,
-            _ if LOWERED.get() => return false,
+            _ if LOWERED.get() => {
+                // The next thread at the normal priority that queues a job starts them.
+                self.shared.plugin_wanted.store(true, Ordering::Relaxed);
+                return false;
+            }
             _ => {}
         }
         let mut threads = self.threads.lock().unwrap_or_else(PoisonError::into_inner);
@@ -250,6 +254,8 @@ struct Shared {
     /// Whether the plugin threads run: started with the first plugin job, so a server without
     /// plugin code has none ([`PLUGIN_THREADS_IDLE`] and the others).
     plugin_state: AtomicU8,
+    /// Whether a thread that cannot start them asked for the plugin threads.
+    plugin_wanted: AtomicBool,
     /// Tick helpers; 0 = the workers take the urgent jobs.
     helpers: usize,
     /// Decides when background jobs may start ([`Budget::background_wait`]).
@@ -478,6 +484,7 @@ impl ComputePool {
             jobs_taken: AtomicU64::new(0),
             plugin_threads,
             plugin_state: AtomicU8::new(PLUGIN_THREADS_IDLE),
+            plugin_wanted: AtomicBool::new(false),
             helpers,
             budget,
         });
@@ -755,12 +762,20 @@ impl Scheduler for ComputePool {
     }
 
     fn spawn_background(&self, priority: u32, job: Job) {
+        if self.shared.plugin_wanted.load(Ordering::Relaxed) && !LOWERED.get() {
+            self.shared.plugin_wanted.store(false, Ordering::Relaxed);
+            self.start_plugin_threads();
+        }
         let job = self.shared.background_job(priority, false, job);
         self.shared.background.push(job);
     }
 
     fn background_waits(&self) -> bool {
         self.shared.background.waiting.load(Ordering::Relaxed) > 0
+    }
+
+    fn has_normal_threads(&self) -> bool {
+        self.shared.plugin_threads > 0 && self.start_plugin_threads()
     }
 
     fn spawn_plugin(&self, priority: u32, job: Job) {

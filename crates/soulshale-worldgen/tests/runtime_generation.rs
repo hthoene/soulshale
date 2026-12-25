@@ -14,7 +14,7 @@ use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::ChunkLight;
 use soulshale_chunk::slots::{
     ChunkGenerator, ChunkStatus, LightEngine, Neighbours, NullCodec, NullStore, ProtoChunk,
-    Retrogen, WorldInfo,
+    Retrogen, StepClaim, WorldInfo, run_step,
 };
 use soulshale_data::block::{BlockState, ids};
 use soulshale_nbt::{Budget, Compound, List, Tag};
@@ -171,6 +171,68 @@ fn half_finished_chunks_keep_their_stored_entities() {
         entity_kinds(&chunks[&center]),
         ["minecraft:pig", "minecraft:witch", "minecraft:cat"]
     );
+}
+
+/// A step computed again after it was taken over from a worker without a core gives the chunk it
+/// would have been, whether the worker's run ends before or after it: a swamp hut's witch and cat
+/// stand in it once, its height is settled once.
+#[test]
+fn a_step_taken_over_gives_the_same_chunk() {
+    let center = ChunkPos::new(-114, 19);
+    let generate = |taken_over: bool| {
+        let (terrain, info) = overworld(0);
+        let slot = VanillaChunkGenerator::new(terrain, info);
+        let mut chunks: HashMap<ChunkPos, Arc<ProtoChunk>> = HashMap::new();
+        for (status, radius) in [
+            (ChunkStatus::StructureStarts, 10),
+            (ChunkStatus::StructureReferences, 2),
+            (ChunkStatus::Biomes, 2),
+            (ChunkStatus::Terrain, 2),
+            (ChunkStatus::Features, 1),
+        ] {
+            for (dx, dz) in (-radius..=radius).flat_map(|z| (-radius..=radius).map(move |x| (x, z)))
+            {
+                let pos = ChunkPos::new(center.x + dx, center.z + dz);
+                let before = chunks.clone();
+                let late = || {
+                    let claim = Arc::new(StepClaim::default());
+                    assert!(claim.take_over());
+                    run_step(&claim, || step(&slot, &mut before.clone(), status, pos));
+                };
+                if taken_over {
+                    late();
+                }
+                step(&slot, &mut chunks, status, pos);
+                if taken_over {
+                    late();
+                }
+            }
+        }
+        chunks
+    };
+    let (plain, again) = (generate(false), generate(true));
+    assert_eq!(
+        entity_kinds(&again[&center]),
+        ["minecraft:witch", "minecraft:cat"]
+    );
+    for (pos, plain) in &plain {
+        let again = &again[pos];
+        for y in -64..320 {
+            for (x, z) in (0..16).flat_map(|z| (0..16).map(move |x| (x, z))) {
+                let at = |c: &ProtoChunk| c.chunk.block(x, y, z);
+                assert_eq!(at(plain), at(again), "{pos:?}: {x} {y} {z}");
+            }
+        }
+        assert_eq!(plain.block_entities, again.block_entities, "{pos:?}");
+        assert_eq!(plain.block_ticks, again.block_ticks, "{pos:?}");
+        assert_eq!(plain.fluid_ticks, again.fluid_ticks, "{pos:?}");
+        assert_eq!(plain.post_processing, again.post_processing, "{pos:?}");
+        let structures = |c: &ProtoChunk| {
+            let tags = c.extra.is_some().then(|| stored_tags(c))?;
+            tags.get("structures").cloned()
+        };
+        assert_eq!(structures(plain), structures(again), "{pos:?}");
+    }
 }
 
 /// What a plugin's populators add to a decorated chunk stays when a neighbour is decorated

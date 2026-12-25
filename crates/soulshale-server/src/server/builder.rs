@@ -1186,6 +1186,7 @@ fn create_worlds(
         light: slots.light,
         executor: slots.executors.0 as Arc<dyn soulshale_world::chunks::Executor>,
         plugin_executor: slots.executors.1 as Arc<dyn soulshale_world::chunks::Executor>,
+        compute: env.compute.clone(),
         compression: crate::world_format::anvil_compression(config),
         own_level: i32::from(config.server.storage.compression_level),
         save: slots.storage.save,

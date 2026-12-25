@@ -10,6 +10,10 @@ const MAX_WANTED: usize = 32;
 /// jobs: longer than a worker takes for a step.
 const OTHER_JOBS_AFTER: Duration = Duration::from_millis(20);
 
+/// How often a waiting thread looks for jobs to take over
+/// ([`system::ChunkSystem::take_over_stalled`]).
+const STALLED_LOOK: Duration = Duration::from_millis(10);
+
 /// After this many other jobs one by one ([`OTHER_JOBS_AFTER`] apart, so about half a second)
 /// a wait for wanted steps becomes one for all jobs: whatever the chunk still waits for, it is
 /// among them.
@@ -367,6 +371,7 @@ impl<'a, W: LoadWait> Running<'a, W> {
         // What waits for the next tick is wanted now.
         system.release_waiting(waiter.chunks());
         let mut last_progress = soulshale_platform::time::now();
+        let mut last_look = last_progress;
         let mut waiting = None;
         let mut first = true;
         let mut others = 0;
@@ -411,6 +416,14 @@ impl<'a, W: LoadWait> Running<'a, W> {
             }
             if !system.may_progress() {
                 return false;
+            }
+            // What a thread without a core began, this one runs again below.
+            if told.is_some() && last_look.elapsed() >= STALLED_LOOK {
+                last_look = soulshale_platform::time::now();
+                if system.take_over_stalled(system::STALLED_AFTER, chunks) {
+                    last_progress = last_look;
+                    continue;
+                }
             }
             // An owner's wait: it declines the generators it waits for what it cannot lend
             // them (H).

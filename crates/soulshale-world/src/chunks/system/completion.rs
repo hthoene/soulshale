@@ -143,11 +143,13 @@ impl ChunkSystem {
                 (priority, h.urgent)
             },
         );
-        let queued = super::step::spawn_step(
+        let queued = super::job::spawn(
             &self.slots,
+            tx,
             urgent,
             priority,
-            Box::new(move || {
+            super::job::Holds::Load(pos),
+            Box::new(move |_| {
                 let chunk = load_result(chunk).and_then(|record| {
                     guard::decode(pos, || {
                         record
@@ -184,10 +186,10 @@ impl ChunkSystem {
                             .transpose()
                     })
                 });
-                tx.send(SystemDone::Loaded(pos, chunk, (entities, poi)));
+                Some(SystemDone::Loaded(pos, chunk, (entities, poi)))
             }),
         );
-        self.set_job(&[pos], &[], &queued);
+        self.set_job(&queued);
     }
 
     /// A finished load: the chunk (or a new one) goes into its holder with its stored entities;

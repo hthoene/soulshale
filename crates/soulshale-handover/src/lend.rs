@@ -1473,7 +1473,13 @@ fn drop_lease(lease: &Arc<Request>) {
     local(|l| l.leases.borrow_mut().retain(|r| !Arc::ptr_eq(r, lease)));
 }
 
-/// Runs `f` as a chunk job run with `jobs` (a key of the world's chunk system, not 0): a
+/// The key of the chunk jobs this thread runs one of ([`as_job`]), 0 for none: for a part of the
+/// job another thread runs.
+pub fn job() -> u64 {
+    local(|l| l.job.get()).unwrap_or(0)
+}
+
+/// Runs `f` as a chunk job run with `jobs` (a key of the world's chunk system; 0: none): a
 /// synchronous load that waits for these jobs ([`PollingWait::for_jobs`](crate::PollingWait))
 /// declines the calls of its generator code; other loads let it wait.
 pub fn as_job<R>(jobs: u64, f: impl FnOnce() -> R) -> R {

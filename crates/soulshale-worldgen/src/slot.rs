@@ -1054,7 +1054,8 @@ impl ChunkGenerator for VanillaChunkGenerator {
                             .get()
                             .generate_structure_starts(std::slice::from_mut(&mut proto));
                         let starts = proto.structure_starts().clone();
-                        if !starts.is_empty() {
+                        // The starts that are kept must be those of the chunk.
+                        if !starts.is_empty() && slots::commit_step() {
                             self.starts.keep(target.pos, starts);
                         }
                     }

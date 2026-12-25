@@ -14,9 +14,12 @@
 mod check;
 mod completion;
 mod group;
+mod job;
 mod light;
 mod order;
 mod step;
+
+pub(super) use job::STALLED_AFTER;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -143,7 +146,7 @@ pub(super) struct ProtoHolder {
     /// [`MAX_LEVEL`]); the step is then skipped when it starts.
     pub(super) unneeded: Option<Arc<AtomicBool>>,
     /// The job that keeps the chunk busy, while it runs or waits for a thread.
-    pub(super) job: Option<Arc<step::StepJob>>,
+    pub(super) job: Option<Arc<job::StepJob>>,
     /// The order within its level it was last queued with ([`ChunkSystem::set_focus`]).
     pub(super) rank: u8,
     /// Whether it was last queued within an urgent area ([`ChunkSystem::set_urgent`]).

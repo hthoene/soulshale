@@ -12,7 +12,7 @@ use soulshale_abi::slots::gen_stage;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{
     ChunkGenerator, ChunkStatus, CustomBiomes, FeatureSteps, Neighbours, ProtoChunk, StructureHook,
-    TerrainHook, TerrainSteps, WorldInfo,
+    TerrainHook, TerrainSteps, WorldInfo, commit_step,
 };
 use soulshale_data::block::BlockState;
 use soulshale_plugin_host::PluginPopulator;
@@ -69,8 +69,8 @@ impl ChunkGenerator for Populating {
             ChunkStatus::Features => gen_stage::AFTER_FEATURES,
             _ => return,
         };
-        // The step of a failed generator is dropped.
-        if self.runs_at(stage) && !self.inner.failed() {
+        // The step of a failed generator is dropped, and one that was taken over.
+        if self.runs_at(stage) && !self.inner.failed() && commit_step() {
             for batch in targets.chunks_mut(BATCH) {
                 self.populate(stage, batch);
             }
