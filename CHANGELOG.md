@@ -112,6 +112,10 @@ version shows its section.
 - **Plugins can delete chat messages of players.** The chat event now has the message's signature
   (`signature`, plugin ABI `soulshale.events` 1.93), which `players.delete_chat` needs. It is empty
   for unsigned messages. More in [Chat](docs/plugins-events.md#chat).
+- **Java plugins can delete chat messages of players** (with the Open Bukkit Layer of this version),
+  for example with a delete button for moderators. `deleteMessage` now works with the message of
+  `AsyncChatEvent` and `ChatEvent`, also later and when a plugin changed the text, the format or who
+  sees it. If a plugin also hides the message from the console, it still cannot be deleted.
 - **Block data can be written back as they were read.** `WorldMut::set_block_with_data` ignores `id`,
   `x`, `y` and `z` and fills in what is missing, for example the colour of a sign. Data the block
   would not keep now give an error that names the entry; before, the answer was only `false`.
