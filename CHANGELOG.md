@@ -30,11 +30,16 @@ version shows its section.
 - **Huge crowds of mobs in one place slow the server down far less.** In the profiles `balanced` and
   `performance`, mobs in the middle of such a crowd take turns. `crowd-interval = 1` under
   `[performance.mobs]` turns that off.
-- **Commands work across worlds as in Vanilla:** `/item`, `/loot`, `/data`, `/ride` and
+- **More commands work across worlds:** `/item`, `/loot`, `/data`, `/ride` and
   `/execute if items` find players and mobs in other worlds.
 - **`true` and `false` count in conditions written in a command.** A check for rain always passed
   before.
 - **No more black patches** after very large building changes.
+- **Thrown potions show their colour again.** They looked like water while flying, in every Minecraft
+  version.
+- **A plugin that sends joining players to another world no longer blocks the world they had left,**
+  and the vehicle they rode comes along. When a Java plugin does it, the vehicle stays at its old
+  place, as on Paper.
 - All messages of Soulshale itself have one look now. Vanilla's messages stay as they are.
 
 **Before you update**
