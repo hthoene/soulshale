@@ -758,7 +758,9 @@ interface! {
         /// feature finds air and sets nothing. [`status::NOT_FOUND`] for another feature than
         /// those of `place_feature`.
         fn plan_feature(plugin: PluginId, spec: In<FeatureSpec>, min: BlockPos, states: Items<u32>) -> Each<FeatureBlock> [global];
-        /// Since 1.19. Exclusive global callbacks only. Saves this generation without players.
+        /// Since 1.19. Exclusive global callbacks only. Saves this generation. What changed in
+        /// the other worlds and the players' data is written with it, so that a crash leaves no
+        /// moved item twice; without flush all saves of a tick share that one write.
         /// Without flush, success confirms acceptance. With flush, it confirms the writes.
         fn save_now(ctx: Ctx, world: WorldHandle, flush: Bool) [host];
         /// Since 1.19. Removes this extra world during an exclusive global callback.

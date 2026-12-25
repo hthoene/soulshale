@@ -84,23 +84,14 @@ impl LentWorlds<'_> {
     }
 
     pub(crate) fn capture_group(&mut self) -> bool {
-        self.capture_group_of(|_| true)
-    }
-
-    /// The joint cut without the unsaved changes of `closing`.
-    fn capture_others(&mut self, closing: WorldId) -> bool {
-        self.capture_group_of(|id| id != closing)
-    }
-
-    fn capture_group_of(&mut self, include: impl Fn(WorldId) -> bool) -> bool {
         let loaded = self.server.loaded_worlds();
-        self.unload_hidden(loaded.into_iter().filter(|id| include(*id)));
+        self.unload_hidden(loaded);
         let Ok(ids) = self.group_worlds() else {
             return false;
         };
         let global = Arc::clone(&self.global);
         let mut ok = true;
-        for id in ids.into_iter().filter(|id| include(*id)) {
+        for id in ids {
             ok &= self
                 .world(id.index())
                 .is_some_and(|w| w.capture_group(&global));
@@ -111,8 +102,15 @@ impl LentWorlds<'_> {
     /// [`LentWorlds::capture_group`] without waiting for the chunk encoding: returns the worlds
     /// whose rounds [`LentWorlds::finish_group`] must commit and why the cut is not complete.
     pub(crate) fn begin_group(&mut self) -> (Vec<WorldId>, Result<(), NotSaved>) {
+        self.begin_group_of(|_| true)
+    }
+
+    fn begin_group_of(
+        &mut self,
+        include: impl Fn(WorldId) -> bool,
+    ) -> (Vec<WorldId>, Result<(), NotSaved>) {
         let loaded = self.server.loaded_worlds();
-        self.unload_hidden(loaded);
+        self.unload_hidden(loaded.into_iter().filter(|id| include(*id)));
         let ids = match self.group_worlds() {
             Ok(ids) => ids,
             Err(why) => return (Vec::new(), Err(why)),
@@ -121,7 +119,7 @@ impl LentWorlds<'_> {
         let compute = self.server.compute.clone();
         let mut ready = Ok(());
         let mut begun = Vec::with_capacity(ids.len());
-        for id in ids {
+        for id in ids.into_iter().filter(|id| include(*id)) {
             if self
                 .world(id.index())
                 .is_some_and(|w| w.begin_group(&global, &compute))
@@ -132,6 +130,69 @@ impl LentWorlds<'_> {
             }
         }
         (begun, ready)
+    }
+
+    /// Hands the cut of [`LentWorlds::begin_group`] to the writer, which publishes it once its
+    /// records are encoded and tells `done`. Until then the fence keeps later records out of it.
+    /// `first`: a dimension whose files come first, and who is told once they are written.
+    pub(crate) fn publish_group(
+        &mut self,
+        begun: &[WorldId],
+        first: Option<soulshale_storage::journal::First>,
+        done: impl FnOnce(bool) + Send + 'static,
+    ) {
+        let fence = Arc::clone(&self.server.factory.save_fence);
+        fence.hold();
+        let drained = Arc::clone(&fence);
+        self.global.world.level.writer().publish_when(
+            move || drained.drained(),
+            move || fence.release(),
+            first,
+            done,
+        );
+        self.finish_group(begun);
+    }
+
+    /// The joint cut of the worlds `include` picks, safe from a kill when this returns. With
+    /// `only` the files of that dimension are written then, those of the others follow from the
+    /// journal. The calling thread helps to encode it.
+    fn publish_group_now(
+        &mut self,
+        include: impl Fn(WorldId) -> bool,
+        only: Option<String>,
+    ) -> Result<(), NotSaved> {
+        if !self.lent_all || !self.server.crashed.is_empty() {
+            return Err(NotSaved::Failed);
+        }
+        // Entities still read from the disk would refuse the cut, and no tick comes meanwhile.
+        for id in self.server.loaded_worlds() {
+            if include(id) {
+                self.visit_world(id.index(), |w| w.level_mut().load_pending_entities());
+            }
+        }
+        self.wait_for_fence();
+        let (begun, ready) = self.begin_group_of(include);
+        if let Err(why) = ready {
+            self.finish_group(&begun);
+            return Err(why);
+        }
+        let (send, wait) = std::sync::mpsc::channel();
+        let told = send.clone();
+        let first = only.map(|dimension| -> soulshale_storage::journal::First {
+            let done = move |ok| {
+                let _ = told.send(ok);
+            };
+            (dimension, Box::new(done))
+        });
+        self.publish_group(&begun, first, move |ok| {
+            let _ = send.send(ok);
+        });
+        self.wait_for_fence();
+        if wait.recv() == Ok(true) {
+            Ok(())
+        } else {
+            Err(NotSaved::Failed)
+        }
     }
 
     /// Commits the rounds of [`LentWorlds::begin_group`] (behind the cut's publication).
@@ -205,20 +266,19 @@ impl LentWorlds<'_> {
         // job, so it never waits for this thread.
         world.level_mut().chunks.settle_saves(asked);
         let name = world.dimension().to_owned();
-        let mut settled = writer.settle_world(id.0, name.clone());
-        if settled
-            .as_ref()
-            .is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock)
-        {
-            // Its records belong to one cut with those of the world a player went to.
-            if !self.capture_others(id) {
-                return Err(status::DENIED);
+        // Its records belong to one cut with those of the other worlds: an item can have
+        // changed worlds on ways the journal knows nothing of.
+        if writer.holds_world(&name) {
+            match self.publish_group_now(|other| other != id, None) {
+                // Whether this world's records are in their files is asked below.
+                Ok(()) => {}
+                Err(NotSaved::Failed) if self.server.crashed.is_empty() => {}
+                // An accepted save goes with the other worlds or not at all.
+                Err(_) if asked => return Err(status::DENIED),
+                Err(_) => {}
             }
-            // Whether this world's records are in their files is asked below.
-            writer.publish_now();
-            settled = writer.settle_world(id.0, name.clone());
         }
-        if let Err(e) = settled {
+        if let Err(e) = writer.settle_world(id.0, name.clone()) {
             log::error!("Cannot unload {name}, its last writes failed: {e}");
             return Err(status::DENIED);
         }
@@ -234,39 +294,17 @@ impl LentWorlds<'_> {
         Ok(())
     }
 
-    fn check_independent(&mut self, id: WorldId) -> Result<(), Status> {
-        if let Some(j) = self.global.world.level.writer().journal()
-            && (!self.server.crashed.is_empty()
-                || j.independent(id.0).is_err()
-                || self.world(id.index()).is_none_or(|w| w.in_transit()))
+    /// Refuses a save that must be on the disk at once while no joint cut is possible, and
+    /// asks for one.
+    fn check_joint(&mut self) -> Result<(), Status> {
+        let global = Arc::clone(&self.global);
+        if let Some(j) = global.world.level.writer().journal()
+            && self.group_worlds().is_err()
         {
+            j.request();
             return Err(status::DENIED);
         }
         Ok(())
-    }
-
-    /// The post-tick owner captures the selected generation before releasing it.
-    /// A transfer since acceptance requires a joint cut instead.
-    pub(crate) fn publish_pending(&mut self) {
-        let global = Arc::clone(&self.global);
-        let writer = global.world.level.writer();
-        let Some(j) = writer.journal() else { return };
-        for (id, generation) in std::mem::take(&mut self.server.pending_world_saves) {
-            if global.world.dimensions.generation(id) != Some(generation) {
-                continue;
-            }
-            self.unload_hidden([id]);
-            if self.check_independent(id).is_err()
-                || !self.world(id.index()).is_some_and(|world| {
-                    world.capture_group(&global)
-                        && writer
-                            .publish_world(id.0, world.dimension().to_owned(), false)
-                            .is_ok()
-                })
-            {
-                j.request_explicit();
-            }
-        }
     }
 
     /// Whether a joint save written ahead helps the unload of the world `handle`: it can go now
@@ -283,7 +321,7 @@ impl LentWorlds<'_> {
     ) -> Result<(), Status> {
         let id = self.current(handle)?;
         if flush && !unloading {
-            self.check_independent(id)?;
+            self.check_joint()?;
         }
         // The other worlds answer the listeners' reads meanwhile.
         self.visit_world(id.index(), crate::world::ServerWorld::fire_save)
@@ -297,7 +335,7 @@ impl LentWorlds<'_> {
         let global = Arc::clone(&self.global);
         let level = &global.world.level;
         if flush && !unloading {
-            self.check_independent(id)?;
+            self.check_joint()?;
         }
         let world = self.world(id.index()).ok_or(status::NOT_FOUND)?;
         let data_errors = world.data.writes.failures();
@@ -319,37 +357,30 @@ impl LentWorlds<'_> {
         ok &= data_errors == world.data.writes.failures();
         let name = world.dimension().to_owned();
         if ok && level.writer().journal().is_some() {
+            // Always every world: an item can have come from another one on ways the journal
+            // knows nothing of (a command, block entity data).
             if flush {
-                // An unload always saves every world with it: an item can come from another world
-                // on ways the journal knows nothing of (a command, block entity data).
-                let captured = if unloading {
+                ok = if unloading {
                     self.capture_group()
+                        && level.writer().publish_now()
+                        && self.world(id.index()).is_some_and(|world| {
+                            world.level_mut().chunks.wait_for_commit();
+                            world.level().chunks.unconfirmed_commit().is_none()
+                        })
                 } else {
-                    self.check_independent(id).is_ok()
-                        && self
-                            .world(id.index())
-                            .is_some_and(|world| world.capture_group(&global))
+                    self.publish_group_now(|_| true, Some(name.clone())).is_ok()
                 };
-                ok = captured
-                    && self.world(id.index()).is_some_and(|world| {
-                        world.level_mut().chunks.wait_for_commit();
-                        world.level().chunks.unconfirmed_commit().is_none()
-                    })
-                    && if unloading {
-                        level.writer().publish_now()
-                    } else {
-                        level
-                            .writer()
-                            .publish_world(id.0, name.clone(), true)
-                            .is_ok()
-                    };
                 if ok {
-                    self.server.pending_world_saves.remove(&id);
+                    self.server.pending_world_saves.clear();
                 }
             } else {
+                // One cut after the tick for all worlds saved until then.
                 self.server
                     .pending_world_saves
                     .insert(id, handle.generation);
+                if let Some(j) = level.writer().journal() {
+                    j.request_explicit();
+                }
             }
         }
         if !ok || level_errors != level.level_writes.failures() {

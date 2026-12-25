@@ -58,6 +58,11 @@ version shows its section.
   loaded as a whole, also when the server crashes meanwhile. It refuses the main world, the worlds of
   `[extra-worlds]` and every world while a backup runs. `world_flag::CONFIGURED` marks the worlds of
   `[extra-worlds]`.
+- **No doubled or lost items when the server is killed after a plugin saved one world.** Items that
+  a plugin or a command had moved between two worlds could be in both of them or in neither after the
+  restart. Now `World.save()` always saves all worlds together. When a plugin saves many worlds in a
+  row, they share one save. `World.save(true)` also no longer fails after a player or an item changed
+  worlds.
 - **`World::find` no longer finds unloaded worlds**, as its documentation says.
 - **Plugins learn that the last world of a joining player is not loaded**, and which one it was
   (`SpawnLocationEvent`, `soulshale.events` 1.79).
