@@ -178,6 +178,45 @@ pub(super) fn spawn_entity(
     )
     .map(|target| target.uuid)
     .map_err(|e| spawn_error(&e, "the entity could not be spawned"))
+    .inspect(|&uuid| keep_fast_motion(w.0.entities_mut(), uuid, nbt))
+}
+
+/// Gives the entity `uuid` just spawned from `nbt` the axes of its `Motion` above 10 blocks per
+/// tick, which loading an entity drops: a plugin that launches something means them. An axis a
+/// listener of the spawn set stays.
+pub(super) fn keep_fast_motion(
+    entities: &mut soulshale_game::entities::Entities,
+    uuid: u128,
+    nbt: &Compound,
+) {
+    let Some(asked) = soulshale_game::mob::nbt_vec3(nbt.get("Motion")) else {
+        return;
+    };
+    let fast = |v: f64| v.abs() > 10.0;
+    if !(fast(asked.x) || fast(asked.y) || fast(asked.z)) {
+        return;
+    }
+    let Some(mut e) = entities
+        .store
+        .by_uuid(uuid)
+        .and_then(|id| entities.store.get_mut(id))
+    else {
+        return;
+    };
+    let now = e.as_ref().velocity();
+    let asked = soulshale_game::mob::plugin_motion(asked);
+    let axis = |now: f64, asked: f64| {
+        if now == 0.0 && fast(asked) {
+            asked
+        } else {
+            now
+        }
+    };
+    e.set_velocity(soulshale_base::Vec3::new(
+        axis(now.x, asked.x),
+        axis(now.y, asked.y),
+        axis(now.z, asked.z),
+    ));
 }
 
 /// The answer to a plugin whose spawn failed: apart from one a listener cancelled, for `why`.
@@ -605,4 +644,5 @@ pub(super) fn spawn_in_play(
     }
     soulshale_command_exec::execute::summon_in_level(level, kind, pos, nbt)
         .map_err(|e| spawn_error(&e, "the spawn was refused"))
+        .inspect(|&uuid| keep_fast_motion(&mut level.entities, uuid, nbt))
 }

@@ -32,9 +32,6 @@ use soulshale_game::entities::Entities;
 /// The largest radius of `near` in blocks.
 const MAX_RADIUS: f64 = 1024.0;
 
-/// The highest speed per axis of `set_velocity` in blocks per tick.
-const MAX_VELOCITY: f64 = 10.0;
-
 /// A string of a plugin.
 ///
 /// # Safety
@@ -695,15 +692,12 @@ fn drop_data(spec: &SpawnSpec) -> Result<([f64; 3], Compound)> {
     Ok((pos, nbt))
 }
 
-/// A plugin's velocity, at most [`MAX_VELOCITY`] per axis.
+/// A plugin's velocity, bounded as [`soulshale_game::mob::plugin_motion`] says.
 fn checked_velocity(velocity: Vec3) -> Result<[f64; 3]> {
-    let v = vec3(velocity);
-    if v.iter().any(|c| !c.is_finite() || c.abs() > MAX_VELOCITY) {
-        return Err(Error::invalid(
-            "a velocity is above 10 blocks per tick per axis",
-        ));
-    }
-    Ok(v)
+    let v = super::player_props::position(vec3(velocity))
+        .map_err(|_| Error::invalid("a velocity is not a finite number"))?;
+    let v = soulshale_game::mob::plugin_motion(v);
+    Ok([v.x, v.y, v.z])
 }
 
 /// The packet's relative bits of `teleport_with`'s `flags`, and whether a rider stays on its

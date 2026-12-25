@@ -645,15 +645,7 @@ fn collide(c: &mut Cart<'_, '_>, aabb: Aabb, delta: Vec3) -> Vec3 {
     } else {
         &view
     };
-    physics::colliders_for(
-        blocks,
-        &area,
-        &mut boxes,
-        None,
-        physics::SnowCollision::None,
-        Some(aabb.min_y),
-    );
-    physics::border_boxes(&c.level.border, &aabb, &area, &mut boxes);
+    let mut solid = Vec::new();
     let size = (area.max_x - area.min_x + area.max_y - area.min_y + area.max_z - area.min_z) / 3.0;
     if size >= 1.0e-7 {
         let root = root_vehicle(c.ents, c.id);
@@ -665,11 +657,36 @@ fn collide(c: &mut Cart<'_, '_>, aabb: Aabb, delta: Vec3) -> Vec3 {
                 return;
             }
             if let Some(e) = ents.store.get(o) {
-                boxes.push(e.aabb().into());
+                solid.push(e.aabb());
             }
         });
     }
-    let out = physics::collide_with_shapes(delta, aabb, &boxes);
+    let out = if physics::is_far(delta) {
+        physics::collide_with_entities(
+            blocks,
+            aabb,
+            delta,
+            0.0,
+            false,
+            &mut boxes,
+            false,
+            physics::SnowCollision::None,
+            true,
+            &solid,
+        )
+    } else {
+        physics::colliders_for(
+            blocks,
+            &area,
+            &mut boxes,
+            None,
+            physics::SnowCollision::None,
+            Some(aabb.min_y),
+        );
+        physics::border_boxes(&c.level.border, &aabb, &area, &mut boxes);
+        boxes.extend(solid.into_iter().map(physics::Collider::from));
+        physics::collide_with_shapes(delta, aabb, &boxes)
+    };
     c.cx.colliders = boxes;
     out
 }
