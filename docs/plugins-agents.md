@@ -418,6 +418,8 @@ load.offer("shop", (1, 0)).open("price", price).restricted("give_money", give_mo
 
 **A call that ended `Unclear` may have happened.** Never repeat it, also not in a retry helper. Only
 `Busy` may be tried again, in a later tick. For money send an order number the other plugin remembers.
+On a thread one of your handlers waits for, use `try_call_from_thread`, and `calls::no_wait(|| ..)` around
+economy, permission and other service calls: they answer `Busy` instead of hanging the server.
 
 ```rust
 // Bad: pays twice when the first call failed in the middle.

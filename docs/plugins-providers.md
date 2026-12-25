@@ -205,7 +205,8 @@ fn carver_rules(&self) -> Vec<(String, f32, Option<u32>)> {
 after the decorations. In the world of a plugin generator it runs after the generator's own steps of
 that stage (its populate step too), also when the generator uses none of the server's steps, as a
 Bukkit `BlockPopulator` does. Which of the server's steps run stays the generator's choice.
-Populators run in the order they were registered.
+Populators run in the order they were registered, on many threads at once and also while a handler of
+your plugin runs, even in a `serialized` plugin: the handler may be waiting for that very chunk.
 Declare `provides = ["chunk-generator"]` in `plugin.toml`.
 
 A chest, a sign or another block with a block entity that a generator or populator writes gets a new,
@@ -311,6 +312,22 @@ if services::may(Some(player), Action::Break, world, pos)? { /* ... */ }
   the question is about can be named too, see
   [The block and the kind of entity](#the-block-and-the-kind-of-entity). For boxes of blocks see
   [Protection of areas](#protection-of-areas).
+
+### When a provider is at work
+
+A provider may be busy on another thread: a WebAssembly plugin does one thing at a time, others have
+locks of their own. A call then waits. That is fine, except on a thread that one of your handlers waits
+for: both could wait forever. Put the calls in `calls::no_wait` there
+([Threads of your own](plugins-calls.md#threads-of-your-own)). They answer `Busy` instead, and the
+provider did nothing. The same holds for `has_permission` and `permission_state`.
+
+- **Transfers:** after `Busy` both accounts are as they were.
+- **Protection and placeholders:** `Busy` when one of the providers could not be asked, never half an
+  answer. Without `no_wait` a provider that fails denies.
+- **Your own provider** never waits for a thread, a task or a world when `calls::must_not_wait()` is
+  `true`. Return an error with `ErrorCode::Busy` before you change anything.
+
+Paper plugins answer on the calling thread, as on Paper.
 
 With the Open Bukkit Layer, the contracts connect to Paper plugins in both directions: a native
 economy, groups provider and placeholders serve Vault and PlaceholderAPI users, and Vault
@@ -525,6 +542,9 @@ side can be turned off or reloaded at any time. With an SDK, use its safe API:
   waits for. The server cannot see that wait. With the flag, a `call` ends with `BUSY` when a plugin
   it needs is at work on another thread. The calls and published events the function makes on this
   thread follow the same rule, and the function sees the flag in `FunctionCall.flags`.
+- **`no_wait`** (interop 1.2) runs a function of yours under the same rule. It also covers permission
+  checks and the [standard contracts](#when-a-provider-is-at-work). `must_not_wait` tells a provider
+  that it is asked this way. Handlers of the game's events and commands you run still wait.
 - The provider learns from the server who calls; no plugin can pretend to be another one.
 - Each function is **open** or **restricted**. It matters for plugins in a sandbox (WebAssembly):
   a restricted function needs the right `plugins.call.<name of the API>` or, for all APIs of the

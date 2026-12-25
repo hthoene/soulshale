@@ -550,6 +550,12 @@ flowchart TD
   handed to the call that waits for it, so a thread that calls again at once cannot close the same
   cycle before that call ran (`serial_lock.rs`). A call that ended with `BUSY` did not run. `call_later` waits for nobody: it runs as a task of the provider, and its answer comes as
   a task of the caller.
+- **Waits inside a plugin.** The host does not see a holder of a lock that waits in its own code for
+  the thread that needs the lock. That thread says so (`call_flag::NO_WAIT`, `interop.no_wait`;
+  `no_wait.rs`): its calls, published events and permission checks take a free lock or end with
+  `BUSY`. The providers of `soulshale.services`, audio, player data and generators run without their
+  plugin's lock; a sandboxed one waits in `wait_lock`, which refuses likewise. So does a chunk
+  populator: the lock's holder may wait for its chunk job.
 - **Watchdog.** A wait over 1 ms is logged at debug level; a wait over 1 s logs the whole
   chain of waiting threads and the worlds they wait for, at debug level (a slow tick, which
   "Can't keep up!" shows, as on Paper) or as a warning if the chain is a cycle; a wait over

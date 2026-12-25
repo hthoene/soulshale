@@ -4,6 +4,7 @@
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
+use soulshale_abi::interop::interop_status;
 use soulshale_abi::{self as abi, status};
 
 use crate::api::{Error, Result};
@@ -31,6 +32,36 @@ impl Answer {
             Answer::Failed => Some(false),
         }
     }
+}
+
+/// Runs `check`, a plugin's check of `node`. In a call that must not wait ([`crate::no_wait`])
+/// it takes the lock of the provider first: `BUSY`, and nobody was asked, when another thread
+/// holds it.
+pub(crate) fn unless_busy<T>(
+    inner: &Inner,
+    player: u128,
+    node: &str,
+    check: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    if !crate::no_wait::active() || inner.grants.answer(player, node).is_some() {
+        return check();
+    }
+    let provider = inner
+        .permission
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .and_then(|provider| inner.plugin(provider.plugin));
+    let _lock = match provider.as_ref().and_then(|p| p.serialized.as_ref()) {
+        Some(serial) => Some(serial.lock_now().ok_or_else(|| {
+            Error::new(
+                interop_status::BUSY,
+                "the permission provider is at work and this call must not wait",
+            )
+        })?),
+        None => None,
+    };
+    check()
 }
 
 /// Whether a node was allowed or denied on purpose: one of [`abi::commands::permission`].
