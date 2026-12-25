@@ -148,8 +148,8 @@ type LoadOf<'l, P, M, E> = (&'l mut Load<P, M>, fn() -> E);
 #[must_use = "a subscription does nothing until `handle` registers it"]
 pub struct On<'l, P, M, E> {
     kind: u32,
-    priority: i32,
-    flags: u32,
+    pub(crate) priority: i32,
+    pub(crate) flags: u32,
     _load: PhantomData<LoadOf<'l, P, M, E>>,
 }
 
@@ -255,7 +255,10 @@ impl<P: Send + 'static, M: Mode<P>, E: EventKind> On<'_, P, M, E> {
     }
 }
 
-unsafe extern "C" fn run_event<P, M, E, F>(
+/// # Safety
+/// `user` is a handler `F` that outlives the call; `header` is null or begins a record of the kind
+/// the host lends for the call, `ctx` its context.
+pub(crate) unsafe extern "C" fn run_event<P, M, E, F>(
     user: *mut c_void,
     ctx: abi::Ctx,
     header: *mut EventHeader,
