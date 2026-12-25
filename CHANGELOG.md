@@ -336,6 +336,9 @@ version shows its section.
   owner changed in the file while the server ran. Before, every comment was lost.
 - The documentation of `PlayerMut::statistic` names statistics the server knows
   (`minecraft.custom:minecraft.jump`). Before, its example answered `NOT_FOUND`.
+- Rust SDK 2.0.1: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
+  passes as the console. No server has such a sender yet. A plugin that decides by the sender should
+  refuse the kinds it does not know.
 
 ### Bedrock
 
