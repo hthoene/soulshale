@@ -6,8 +6,8 @@ use soulshale_protocol::ids;
 use soulshale_protocol::packets::play::serverbound::{
     Attack, ClientTickEnd, CommandSuggestion, ContainerButtonClick, ContainerClick, ContainerClose,
     ContainerInput, CustomClickAction, CustomPayload, DigAction, Hand, HashedStack, Input,
-    Interact, MoveFlags, MovePlayerPosRot, PickItemFromBlock, PlayerAction, PlayerActionPacket,
-    PlayerCommand, PlayerInput, Punch, SetCarriedItem, UseItem, UseItemOn,
+    Interact, MoveFlags, MovePlayerPosRot, MoveVehicle, PickItemFromBlock, PlayerAction,
+    PlayerActionPacket, PlayerCommand, PlayerInput, Punch, SetCarriedItem, UseItem, UseItemOn,
 };
 use soulshale_protocol::types::{BlockPos, Identifier, LpVec3, RawBytes, Vec3};
 
@@ -264,7 +264,8 @@ pub(crate) fn say(
 /// `!attack <entity id>`, `!interact <entity id> [sneak]` (`sneak`: as a sneaking player, whose
 /// interaction the server takes as sneaking), `!rightclick <entity id>` (both hands at once, as a
 /// client clicks an entity that does nothing for the first hand), `!sneak`/`!unsneak`, `!sprint`/`!unsprint`
-/// and `!move x y z [yaw pitch]` (one position update). `false` for other texts.
+/// `!move x y z [yaw pitch]` (one position update) and `!steer x y z [yaw pitch]` (one position of
+/// the vehicle the bot controls). `false` for other texts.
 fn player_action(conn: &mut Conn, words: &[&str], sequence: &mut i32) -> BotResult<bool> {
     let num = |i: usize| words.get(i).and_then(|w| w.parse::<i32>().ok());
     let real = |i: usize| words.get(i).and_then(|w| w.parse::<f64>().ok());
@@ -277,6 +278,11 @@ fn player_action(conn: &mut Conn, words: &[&str], sequence: &mut i32) -> BotResu
         })
     };
     let origin = BlockPos { x: 0, y: 0, z: 0 };
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "angles are f32 on the wire"
+    )]
+    let angle = |i: usize| real(i).unwrap_or(0.0) as f32;
     let input = |shift| Input {
         shift,
         ..Input::default()
@@ -342,17 +348,12 @@ fn player_action(conn: &mut Conn, words: &[&str], sequence: &mut i32) -> BotResu
         Some("!unsprint") => conn.queue(&command(PlayerAction::StopSprinting))?,
         Some("!move") => {
             if let (Some(x), Some(y), Some(z)) = (real(1), real(2), real(3)) {
-                #[allow(
-                    clippy::cast_possible_truncation,
-                    reason = "angles are f32 on the wire"
-                )]
-                let (y_rot, x_rot) = (real(4).unwrap_or(0.0) as f32, real(5).unwrap_or(0.0) as f32);
                 conn.queue(&MovePlayerPosRot {
                     x,
                     y,
                     z,
-                    y_rot,
-                    x_rot,
+                    y_rot: angle(4),
+                    x_rot: angle(5),
                     flags: MoveFlags {
                         on_ground: true,
                         horizontal_collision: false,
@@ -361,6 +362,18 @@ fn player_action(conn: &mut Conn, words: &[&str], sequence: &mut i32) -> BotResu
                 // The move is a client tick of its own: two positions in one client tick (with
                 // the bot's position reminder) are an invalid movement to the server.
                 conn.queue(&ClientTickEnd)?;
+            }
+        }
+        Some("!steer") => {
+            if let (Some(x), Some(y), Some(z)) = (real(1), real(2), real(3)) {
+                conn.queue(&MoveVehicle {
+                    x,
+                    y,
+                    z,
+                    y_rot: angle(4),
+                    x_rot: angle(5),
+                    on_ground: true,
+                })?;
             }
         }
         _ => return Ok(false),

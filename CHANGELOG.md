@@ -103,6 +103,10 @@ version shows its section.
   Vanilla.
 - **Plugins learn which cart or boat with a chest a hopper fills or empties**
   (`INVENTORY_MOVE_ITEM`: `from_entity` and `to_entity`, plugin ABI `soulshale.events` 1.76).
+- **Java plugins notice who steers a horse, a boat or another mount** (with the next Open Bukkit
+  Layer): `PlayerMoveEvent` comes for each step, as on Paper. Before, riders got past the entry bans of
+  region plugins such as WorldGuard. Cancelling the event does not stop the vehicle, on Paper neither:
+  a plugin has to take the rider off or send both elsewhere, as WorldGuard does.
 - **Eating and shooting go on with a stack a Java plugin changes in the event,** as on Paper. After
   `setAmount` on the stack in the hand one item is still used up, and a renamed bow still wears.
   Before, the player ate for free. `clearActiveItem` in `PlayerItemConsumeEvent` now stops the use,
