@@ -1062,6 +1062,9 @@ impl EntitiesWrite for LevelView<'_> {
             entities.despawn_unspawned(id);
             return Ok(());
         }
+        if let Some(level) = self.released_level() {
+            return entity_ops::remove_entity(level, entity.to_u128()).map_err(err);
+        }
         let level = self.world.level;
         let uuid = entity.to_u128();
         // The projectile of a shot between two steps of its player is not in the world yet: the
@@ -1391,6 +1394,11 @@ impl EntitiesWrite for LevelView<'_> {
         remove_data(self, entity, k)
     }
 
+    fn dismount(&mut self, entity: Uuid) -> Result<()> {
+        let level = self.released_level().ok_or_else(Error::wrong_owner)?;
+        entity_ops::dismount_in_event(level, entity.to_u128()).map_err(err)
+    }
+
     fn teleport(&mut self, entity: Uuid, to: &Location) -> Result<()> {
         self.teleport_with(entity, to, 0)
     }
@@ -1412,22 +1420,21 @@ impl EntitiesWrite for LevelView<'_> {
         }
         let uuid = entity.to_u128();
         if self.lent_play(uuid).is_none() {
+            let released = self.released_level().is_some();
             let level = self.event_level()?;
-            let id = level
-                .entities
-                .player_by_uuid(uuid)
-                .ok_or_else(Error::wrong_owner)?;
-            return soulshale_command_exec::exec::teleport_local_player(
-                level,
-                id,
+            let to = (
                 soulshale_base::Vec3::new(pos[0], pos[1], pos[2]),
                 to.yaw,
                 to.pitch,
-                relatives,
-                keep_vehicle,
+            );
+            return entity_ops::teleport_in_event(
+                level,
+                uuid,
+                to,
+                (relatives, keep_vehicle),
+                released,
             )
-            .then_some(())
-            .ok_or_else(|| err(soulshale_abi::status::ERROR));
+            .map_err(err);
         }
         // The acting player's own movement takes no flags: with some, the teleport waits. So
         // does one out of a vehicle in a menu's event, which has to leave it first.

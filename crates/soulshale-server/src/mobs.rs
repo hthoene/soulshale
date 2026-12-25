@@ -65,8 +65,8 @@ use environment::{EnvMemo, environment, environment_with};
 
 use player_events::{entity_event, player_entity_event, unknown_entity_event};
 use saved::{FightData, RaidsData, TraderSavedData};
-pub use vehicle_input::player_vehicle_input;
 use vehicle_input::stop_riding_in_walk;
+pub use vehicle_input::{Steering, player_vehicle_input};
 
 /// The mob state of one world.
 #[derive(Debug)]

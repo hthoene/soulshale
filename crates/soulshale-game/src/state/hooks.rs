@@ -253,6 +253,10 @@ pub trait LentPlay<C: WorldTypes = World> {
 pub enum LentWrites {
     /// The caller has released the whole level, including the entities and players.
     WorldAndEntities,
+    /// As `WorldAndEntities`, and no entity is in the middle of its step: the handlers move
+    /// entities, take them off their vehicles and remove them at once. The site looks its
+    /// entities up again and checks them.
+    Released,
     /// Blocks, block entities, block containers and the plugin data of loaded chunks. The
     /// site re-validates its running action when [`crate::state::Level::plugin_writes`] moved.
     World,

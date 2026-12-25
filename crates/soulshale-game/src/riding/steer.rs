@@ -9,7 +9,7 @@ use soulshale_world::entity::{EntityFlags, EntityId};
 
 use super::controls;
 use crate::hooks::codes::move_flag;
-use crate::hooks::{Event, EventKind, GameHooks, Place};
+use crate::hooks::{Event, EventKind, GameHooks, LentLevel, Place};
 use crate::mob::{MobContext, physics};
 
 use crate::state::Entities;
@@ -53,57 +53,85 @@ fn refuse(
     send_back(ents, player, vehicle, old);
 }
 
-/// What becomes of a step after `VEHICLE_STEER`.
-enum Answer {
-    /// The vehicle takes it.
-    Go,
-    /// A handler cancelled it.
-    Stay,
-    /// A handler moved or removed the vehicle or its rider: the step is void, and the client heard
-    /// of the change already.
-    Gone,
-}
-
-/// Asks the plugins whether `player` may steer `vehicle` to `to` (`VEHICLE_STEER`); a step that
-/// changes nothing asks nobody.
-#[allow(
-    clippy::float_cmp,
-    reason = "any change of the client's exact angles is a turn"
-)]
-fn ask(
-    hooks: &dyn GameHooks,
-    level: &Level,
-    ents: &mut Entities,
-    (player, vehicle): (EntityId, EntityId),
+/// A step of a steered vehicle that passed Vanilla's checks and still has to ask the plugins
+/// (`VEHICLE_STEER`), whose handlers get the whole level.
+#[derive(Debug)]
+pub struct SteeredStep {
+    player: EntityId,
+    vehicle: EntityId,
+    /// Where the vehicle is.
+    old: Vec3,
     to: Place,
     on_ground: bool,
-) -> Answer {
-    let (Some(p), Some(v)) = (ents.store.get(player), ents.store.get(vehicle)) else {
-        return Answer::Gone;
-    };
-    let (old, rot) = (v.pos(), v.rot());
-    // A mob takes its rider's yaw as it is, which counts on past 180 degrees.
-    if to.vec() == old && to.yaw == wrap_degrees_f(rot.y_rot) && to.pitch == rot.x_rot {
-        return Answer::Go;
+    /// The way down or up the client reports, and what the blocks leave of it.
+    way: (f64, f64),
+    event: Event,
+}
+
+impl SteeredStep {
+    /// The step of `player`'s `vehicle` from `old` to `to`; `None` when it changes nothing.
+    #[allow(
+        clippy::float_cmp,
+        reason = "any change of the client's exact angles is a turn"
+    )]
+    fn new(
+        ents: &Entities,
+        (player, vehicle): (EntityId, EntityId),
+        old: Vec3,
+        to: Place,
+        on_ground: bool,
+        way: (f64, f64),
+    ) -> Option<SteeredStep> {
+        let (p, v) = (ents.store.get(player)?, ents.store.get(vehicle)?);
+        let rot = v.rot();
+        // A mob takes its rider's yaw as it is, which counts on past 180 degrees.
+        if to.vec() == old && to.yaw == wrap_degrees_f(rot.y_rot) && to.pitch == rot.x_rot {
+            return None;
+        }
+        let event = Event {
+            entity: v.uuid(),
+            entity_type: v.kind().name().to_owned(),
+            player: p.uuid(),
+            from: Place::looking(old, rot.y_rot, rot.x_rot),
+            to: to.clone(),
+            flags: if on_ground { move_flag::ON_GROUND } else { 0 },
+            ..Event::new(EventKind::VehicleSteer)
+        };
+        Some(SteeredStep {
+            player,
+            vehicle,
+            old,
+            to,
+            on_ground,
+            way,
+            event,
+        })
     }
-    let mut event = Event {
-        entity: v.uuid(),
-        entity_type: v.kind().name().to_owned(),
-        player: p.uuid(),
-        from: Place::looking(old, rot.y_rot, rot.x_rot),
-        to,
-        flags: if on_ground { move_flag::ON_GROUND } else { 0 },
-        ..Event::new(EventKind::VehicleSteer)
-    };
-    hooks.event_entities(Some(level), ents, &mut event);
-    // The handlers had the entities.
-    let there = ents.store.get(vehicle).is_some_and(|v| v.pos() == old);
-    if !there || ents.vehicle_of(player) != Some(vehicle) {
-        Answer::Gone
-    } else if event.cancelled {
-        Answer::Stay
-    } else {
-        Answer::Go
+
+    /// Who steers.
+    pub fn player(&self) -> EntityId {
+        self.player
+    }
+
+    /// Asks the plugins. What they do to the vehicle or its rider counts at once.
+    pub fn ask(&mut self, level: &mut Level, hooks: &dyn GameHooks) {
+        hooks.event_level(&mut LentLevel::released(level), &mut self.event);
+    }
+
+    /// Takes the step, unless a handler cancelled it. It is void when a handler moved or removed
+    /// the vehicle or its rider: the client heard of that already.
+    pub fn finish(self, level: &Level, ents: &mut Entities) {
+        let there = (ents.store.get(self.vehicle)).is_some_and(|v| v.pos() == self.old);
+        if !there || ents.vehicle_of(self.player) != Some(self.vehicle) {
+            return;
+        }
+        let riders = (self.player, self.vehicle);
+        if self.event.cancelled {
+            let rot = (self.to.yaw, self.to.pitch);
+            refuse(ents, self.player, self.vehicle, self.old, rot);
+        } else {
+            take(level, ents, riders, &self.to, self.on_ground, self.way);
+        }
     }
 }
 
@@ -124,7 +152,8 @@ pub fn hold_vehicle(ents: &Entities, player: EntityId) {
 /// target comes clamped ([`crate::player::movement::Movement::vehicle_target`]), which also
 /// notes whether floating is allowed. `target`: position, yaw, pitch, on ground and whether
 /// the "vehicle moved too quickly" check applies (not for `movement.too-fast-exempt`, Vanilla's
-/// `isSingleplayerOwner`).
+/// `isSingleplayerOwner`). A step plugins want to be asked about comes back instead
+/// ([`SteeredStep::ask`], [`SteeredStep::finish`]).
 pub fn move_vehicle(
     level: &Level,
     ents: &mut Entities,
@@ -132,30 +161,25 @@ pub fn move_vehicle(
     cx: &mut MobContext,
     player: EntityId,
     target: (Vec3, f32, f32, bool, bool),
-) {
+) -> Option<SteeredStep> {
     let (target, y_rot, x_rot, on_ground, too_fast_check) = target;
-    let Some(vehicle) = ents.vehicle_of(player) else {
-        return;
-    };
+    let vehicle = ents.vehicle_of(player)?;
     if ents.vehicle_of(vehicle).is_some() || !controls(ents, player, vehicle) {
-        return;
+        return None;
     }
-    let Some(v) = ents.store.get(vehicle) else {
-        return;
-    };
+    let v = ents.store.get(vehicle)?;
     let old = v.pos();
     let old_box = v.aabb();
     let velocity = v.velocity();
     let x_rot = x_rot.clamp(-90.0, 90.0);
     let delta = target - old;
     let was_on_ground = v.flags().contains(EntityFlags::ON_GROUND);
-    let no_gravity = v.flags().contains(EntityFlags::NO_GRAVITY);
     let way = ents.player_mut(player).map_or(0.0, |p| {
         p.connection.movement.vehicle_way(vehicle, old, target)
     });
     if way - velocity.length_sqr() > 100.0 && too_fast_check {
         send_back(ents, player, vehicle, old);
-        return;
+        return None;
     }
     let step = if ents.mob(vehicle).is_some() {
         1.0
@@ -209,7 +233,7 @@ pub fn move_vehicle(
         let at = (old + moved, moved, on_ground);
         crate::mob::steps::boat_steps(level, ents, env, vehicle, at);
     }
-    let (delta_y, moved_y) = (delta.y, moved.y);
+    let way = (delta.y, moved.y);
     let mut err = target - (old + moved);
     // Vanilla's `yDist > -0.5 || yDist < 0.5` always holds: the height never counts.
     err.y = 0.0;
@@ -220,19 +244,34 @@ pub fn move_vehicle(
         || physics::collides_with_anything_new(&blocks, &old_box, &target_box)
     {
         refuse(ents, player, vehicle, old, (y_rot, x_rot));
+        return None;
+    }
+    let to = Place::looking(target, y_rot, x_rot);
+    let steered = (player, vehicle);
+    if ents.hooks_for(EventKind::VehicleSteer).is_some()
+        && let Some(step) = SteeredStep::new(ents, steered, old, to.clone(), on_ground, way)
+    {
+        return Some(step);
+    }
+    take(level, ents, steered, &to, on_ground, way);
+    None
+}
+
+/// The vehicle takes the checked step of its rider `player`.
+fn take(
+    level: &Level,
+    ents: &mut Entities,
+    (player, vehicle): (EntityId, EntityId),
+    to: &Place,
+    on_ground: bool,
+    (delta_y, moved_y): (f64, f64),
+) {
+    let Some(v) = ents.store.get(vehicle) else {
         return;
-    }
-    if let Some(hooks) = ents.hooks_for(EventKind::VehicleSteer) {
-        let to = Place::looking(target, y_rot, x_rot);
-        match ask(&*hooks, level, ents, (player, vehicle), to, on_ground) {
-            Answer::Go => {}
-            Answer::Stay => {
-                refuse(ents, player, vehicle, old, (y_rot, x_rot));
-                return;
-            }
-            Answer::Gone => return,
-        }
-    }
+    };
+    let (target, delta) = (to.vec(), to.vec() - v.pos());
+    let target_box = v.aabb().offset(delta.x, delta.y, delta.z);
+    let no_gravity = v.flags().contains(EntityFlags::NO_GRAVITY);
     let (rests_on_something, flight_allowed) = ents.player(player).map_or((true, true), |p| {
         let f = &p.connection.movement.floating;
         (f.vehicle_below, f.flight_allowed)
@@ -244,7 +283,7 @@ pub fn move_vehicle(
         && !flight_allowed
         && !Game::is_flying_vehicle(ents, vehicle)
         && !no_gravity
-        && Game::no_blocks_around(&blocks, target_box);
+        && Game::no_blocks_around(&level.view(), target_box);
     if let Some(p) = ents.player_mut(player) {
         let f = &mut p.connection.movement.floating;
         f.vehicle = floating;
@@ -257,14 +296,14 @@ pub fn move_vehicle(
     if let Some(mut e) = ents.store.get_mut(vehicle) {
         e.set_pos(target);
         e.set_rot(soulshale_world::entity::Rotation {
-            y_rot,
-            x_rot,
-            y_head_rot: y_rot,
+            y_rot: to.yaw,
+            x_rot: to.pitch,
+            y_head_rot: to.yaw,
         });
         e.set_flags(EntityFlags::ON_GROUND, on_ground);
     }
     if let Some(m) = ents.mob_mut(vehicle) {
-        m.y_body_rot = y_rot;
+        m.y_body_rot = to.yaw;
     }
     if let Some(p) = ents.player_mut(player) {
         p.connection.movement.chunk_move = true;

@@ -166,7 +166,9 @@ load.on::<event::VehicleSteer>().handle(|this, _ctx, e| {
 - **Cancelled**, it is as if Vanilla refused the step: the client gets the old place back, and
   the vehicle keeps only its turn, so a boat can turn round at a border. The client's packets on their
   way ask again, from the same place.
-- `to` is read-only. To send a vehicle elsewhere, cancel the event and teleport it.
+- `to` is read-only. To send a vehicle elsewhere, teleport it in the handler. A handler may change the
+  whole world: when it moves or removes the vehicle or takes the rider off, that counts at once and
+  the step is dropped.
 - `PlayersCarried` lists who rode at the start or the end of the tick and is not where the tick's packets
   left it: `from` goes on where the `to` of `PlayersMoved` ended. `vehicle` and `root` (the lowest one)
   are nil for who got off in this tick. Who changed worlds is not in it.

@@ -258,6 +258,7 @@ enum Paused {
     Hit(Box<Hit>),
     Interact(Box<Interacting>),
     Use(Option<Box<LevelUse>>),
+    Steer(Box<super::Steering>),
 }
 
 /// An interaction of a player with an entity in its reach, up to its event.
@@ -815,6 +816,7 @@ impl WorldMobs {
                         Paused::Interact(asked) => {
                             asked.finish(level, &mut ents, &mut env, &mut self.cx);
                         }
+                        Paused::Steer(asked) => asked.finish(level, &mut ents, &mut env),
                         // It ran whole; its projectiles' enchantments follow.
                         Paused::Use(_) => {}
                     }
@@ -829,15 +831,17 @@ impl WorldMobs {
                     packet_at = next.as_ref().and_then(|(_, a)| a.attacked_at());
                     env.packet_at = packet_at;
                     let Some((player, action)) = next else {
-                        if let Some((player, input)) = todo.inputs.next() {
-                            player_vehicle_input(
+                        if let Some((player, input)) = todo.inputs.next()
+                            && let Some(asked) = player_vehicle_input(
                                 level,
                                 &mut ents,
                                 &mut env,
                                 &mut self.cx,
                                 player,
                                 input,
-                            );
+                            )
+                        {
+                            break 'actions Some(Paused::Steer(asked));
                         }
                         continue;
                     };
@@ -893,6 +897,7 @@ impl WorldMobs {
             match &mut paused {
                 Paused::Hit(asked) => asked.0.ask(level, &hooks, &state.damage_types),
                 Paused::Interact(asked) => asked.ask(level, &hooks),
+                Paused::Steer(asked) => asked.ask(level, &hooks),
                 Paused::Use(use_) => {
                     let mut site = LevelSite {
                         level,

@@ -3,7 +3,7 @@
 
 use soulshale_abi::Uuid;
 use soulshale_game::entities::Entities;
-use soulshale_game::hooks::DamageWorld;
+use soulshale_game::hooks::{DamageWorld, LentWrites};
 use soulshale_game::level::Level;
 use soulshale_nbt::{Compound, Tag};
 use soulshale_plugin_host::api::{Error, Result};
@@ -92,6 +92,14 @@ impl LevelView<'_> {
             },
         };
         level.ok_or_else(Error::wrong_owner)
+    }
+
+    /// The level of an event between two steps of its entities ([`LentWrites::Released`]).
+    pub(super) fn released_level(&mut self) -> Option<&mut Level> {
+        match &mut self.damage {
+            Some(DamageWorld::Level(level)) if self.writes == LentWrites::Released => Some(level),
+            _ => None,
+        }
     }
 
     pub(super) fn event_entities(&mut self) -> Result<&mut Entities> {

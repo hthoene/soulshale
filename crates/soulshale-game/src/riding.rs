@@ -27,7 +27,7 @@ mod teleport;
 use crate::state::entities::LeftBehind;
 use dismount::{EnvBlocks, dismount_to, dismount_vehicle, removed_vehicle_spot};
 
-pub use steer::{hold_vehicle, move_vehicle, paddle_boat};
+pub use steer::{SteeredStep, hold_vehicle, move_vehicle, paddle_boat};
 pub use teleport::{send_teleport_transition, teleport_reaches_trackers, wire_vec};
 
 /// `getVehicleAttachmentPoint` height of a passenger (`Avatar.DEFAULT_VEHICLE_ATTACHMENT`,
@@ -482,12 +482,23 @@ fn riding_event(
 /// `stopRiding` of a player that lies down in a bed: the players near the vehicle see it get off.
 /// The exit event cannot be cancelled here.
 pub fn stop_riding_in_level(level: &mut crate::state::Level, passenger: EntityId) {
+    get_off_in(level, passenger, true);
+}
+
+/// [`stop_riding`] with the whole level at hand. A plugin may cancel it.
+pub fn dismount_in_level(level: &mut crate::state::Level, passenger: EntityId) {
+    get_off_in(level, passenger, false);
+}
+
+fn get_off_in(level: &mut crate::state::Level, passenger: EntityId, always: bool) {
     let Some(vehicle) = level.entities.vehicle_of(passenger) else {
         return;
     };
     level.with_lent_entities(|level, ents| {
         stop_riding_lent(ents, level, passenger);
-        remove_silently(ents, passenger);
+        if always {
+            remove_silently(ents, passenger);
+        }
     });
     let Some(packet) = set_passengers(&level.entities, vehicle) else {
         return;

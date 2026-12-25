@@ -860,11 +860,11 @@ impl<'a> Hooks<'a> {
             held: None,
         };
         let mut view = self.view(world);
-        if lent.writes == LentWrites::WorldAndEntities {
+        view.writes = lent.writes;
+        if let LentWrites::WorldAndEntities | LentWrites::Released = lent.writes {
             view.damage = Some(soulshale_game::hooks::DamageWorld::Level(lent.level));
         } else {
             view.level_mut = Some(&mut *lent.level);
-            view.writes = lent.writes;
         }
         view
     }

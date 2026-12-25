@@ -106,6 +106,36 @@ pub(super) fn teleport(
     Ok(())
 }
 
+/// [`teleport`] within the world of an event: a player, or with `released`
+/// ([`soulshale_game::hooks::LentWrites::Released`]) any entity.
+pub(super) fn teleport_in_event(
+    level: &mut Level,
+    entity: u128,
+    (pos, yaw, pitch): (soulshale_base::Vec3, f32, f32),
+    (relatives, keep_vehicle): (i32, bool),
+    released: bool,
+) -> Result<()> {
+    let moved = if let Some(id) = level.entities.player_by_uuid(entity) {
+        exec::teleport_local_player(level, id, pos, yaw, pitch, relatives, keep_vehicle)
+    } else if released {
+        let id = any_entity(&level.entities, entity)?;
+        exec::teleport_entity(level, id, pos, yaw, pitch, relatives, keep_vehicle)
+    } else {
+        return Err(status::WRONG_OWNER);
+    };
+    moved.then_some(()).ok_or(status::ERROR)
+}
+
+/// `Entity.stopRiding` in an event that released the level: `NOT_FOUND` when it rides nothing.
+pub(super) fn dismount_in_event(level: &mut Level, passenger: u128) -> Result<()> {
+    let id = any_entity(&level.entities, passenger)?;
+    if level.entities.vehicle_of(id).is_none() {
+        return Err(status::NOT_FOUND);
+    }
+    soulshale_game::riding::dismount_in_level(level, id);
+    Ok(())
+}
+
 /// `setDeltaMovement` with `hurtMarked`: the tracker sends the motion to everyone, the entity
 /// itself too.
 pub(super) fn set_velocity(w: &mut PluginWorld<'_>, entity: u128, v: [f64; 3]) -> Result<()> {

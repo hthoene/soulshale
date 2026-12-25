@@ -7,11 +7,14 @@ const RIDER: u128 = 0xb02;
 const CART: &str = "minecraft:minecart";
 const BOAT: &str = "minecraft:oak_boat";
 
-/// Notes who was carried, and each step of a steered vehicle; it refuses steps to X above 6.
+/// Notes who was carried, and each step of a steered vehicle; it refuses steps to X above 6, and
+/// for one to X below 3 it takes the rider off and puts the vehicle to X 9.5.
 const PLUGIN: &str = r#"
 #include <stdio.h>
 #include <string.h>
 #include "soulshale.h"
+
+static const SoulEntities *entities;
 
 static SoulStr str(const char *s) {
     SoulStr out = { (const uint8_t *)s, strlen(s) };
@@ -33,6 +36,13 @@ static SoulStatus on_event(void *user, SoulContext *ctx, SoulEventHeader *header
         if (e->to.pos.x > 6.0) {
             header->cancelled = 1;
         }
+        if (e->to.pos.x < 3.0) {
+            SoulLocation away = e->to;
+            away.pos.x = 9.5;
+            SoulStatus off = entities->dismount(ctx, e->player);
+            SoulStatus put = entities->teleport(ctx, e->vehicle, &away);
+            fprintf(seen, "sent away %d %d\n", (int)off, (int)put);
+        }
     } else {
         SoulPlayersCarriedEvent *e = (SoulPlayersCarriedEvent *)header;
         for (size_t i = 0; i < e->moves.len; i++) {
@@ -50,7 +60,9 @@ static SoulStatus load(const SoulHostRoot *host, SoulPluginId plugin) {
     uint16_t minor = 0;
     const SoulEvents *events =
         host->interface(plugin, str(SOUL_EVENTS_NAME), SOUL_EVENTS_MAJOR, SOUL_EVENTS_MINOR, &minor);
-    if (events == NULL) {
+    entities = host->interface(plugin, str(SOUL_ENTITIES_NAME), SOUL_ENTITIES_MAJOR,
+        SOUL_ENTITIES_MINOR, &minor);
+    if (events == NULL || entities == NULL) {
         return SOUL_STATUS_UNSUPPORTED;
     }
     const uint32_t kinds[] = { SOUL_EVENT_VEHICLE_STEER, SOUL_EVENT_PLAYERS_CARRIED };
@@ -171,6 +183,21 @@ fn a_native_plugin_follows_a_rider_and_stops_its_boat() {
     assert_eq!(seen(&mut server), "steer 5.50 6.50 1\n");
     steer(&mut server, 5.5);
     assert_eq!(seen(&mut server), "", "a step to where it is");
+
+    // What a handler does to the rider and the boat happens at once, and the step is void.
+    steer(&mut server, 2.5);
+    assert_eq!(
+        seen(&mut server),
+        "steer 5.50 2.50 1\nsent away 0 0\ncarried 5.50 5.50 off\n"
+    );
+    on(&mut server, WorldId(0), |w| {
+        let entities = w.entities_mut();
+        let boat = entities.store.get(first(entities, BOAT)).unwrap();
+        assert_eq!(boat.pos().x, 9.5);
+    });
+    put(&mut server, BOAT, 5.5);
+    server.run_console_command("ride Rider mount @e[type=minecraft:oak_boat,limit=1]");
+    seen(&mut server);
 
     // The sneak key takes it off in the boat's tick.
     on(&mut server, WorldId(0), |w| {
