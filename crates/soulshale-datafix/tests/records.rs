@@ -23,6 +23,8 @@ use soulshale_nbt::{Budget, Compound, List, Tag, snbt};
 #[global_allocator]
 static ALLOC: Tracking = Tracking;
 
+const V1_9: i32 = 169;
+const V1_11: i32 = 819;
 const V1_12_2: i32 = 1343;
 const V1_16_5: i32 = 2586;
 const V1_20_1: i32 = 3465;
@@ -95,6 +97,100 @@ fn records_of_every_kind_are_upgraded() {
     }
 }
 
+/// Without the old fields two fixes copy (`EquipmentFormatFix` 4301, `SplashPotionItemFieldRenameFix`
+/// 2511): nothing reads them any more, and what the pinned server leaves in those of such records is
+/// not upgraded.
+fn without_old_copies(tag: Tag) -> Tag {
+    match tag {
+        Tag::Compound(c) => {
+            let copied = |name: &str| match name {
+                "ArmorItems" | "HandItems" => c.get("equipment").is_some(),
+                "Potion" => c.get("Item").is_some(),
+                _ => false,
+            };
+            let entries = c.iter().filter(|(name, _)| !copied(name));
+            Tag::Compound(Compound::from_entries(
+                entries
+                    .map(|(name, value)| (name.to_owned(), without_old_copies(value.clone())))
+                    .collect(),
+            ))
+        }
+        Tag::List(list) => Tag::List(List(list.0.into_iter().map(without_old_copies).collect())),
+        tag => tag,
+    }
+}
+
+/// Records Minecraft 1.9, 1.10 and 1.11 saved, each as the pinned Vanilla server upgrades it:
+/// `before-1.12.txt` has three lines each, the kind with the data version, the old record and the new
+/// one. The old servers saved them after `setblock` and `summon` commands of ours; the new ones are
+/// from the data generator of the pinned server jar, which upgrades the structure files of its
+/// `--input` folder (a file per record).
+#[test]
+fn records_from_before_1_12_become_vanillas() {
+    let sorted = |tag| snbt::to_sorted_string(&without_old_copies(tag));
+    let lines: Vec<&str> = include_str!("before-1.12.txt").lines().collect();
+    assert_eq!(lines.len(), 39 * 3);
+    for record in lines.chunks(3) {
+        let [head, old, new] = record else {
+            panic!("three lines each: {record:?}")
+        };
+        let (kind, version) = head.split_once(' ').unwrap();
+        let kind = match kind {
+            "Entity" => Entity,
+            "BlockEntity" => BlockEntity,
+            kind => panic!("{kind}"),
+        };
+        let nbt = parse(old);
+        let ours = upgrade_record(kind, version.parse().unwrap(), &nbt).unwrap();
+        assert_eq!(
+            sorted(Tag::Compound(read(&ours))),
+            sorted(snbt::parse(new).unwrap()),
+            "{head} {old}"
+        );
+    }
+}
+
+/// What Vanilla's fixers fail on, and what they leave alone.
+#[test]
+fn records_from_before_1_12_beyond_vanilla() {
+    // Vanilla cannot upgrade a chunk with one of these two.
+    becomes(
+        Entity,
+        V1_9,
+        r#"{id:"ThrownPotion",Potion:{id:"minecraft:splash_potion",Count:1b,Damage:0s,
+            tag:{Potion:"minecraft:healing"}},inGround:0b,shake:0b}"#,
+        r#"{id:"minecraft:splash_potion",Item:{id:"minecraft:splash_potion",count:1,components:{
+            "minecraft:potion_contents":{potion:"minecraft:healing"}}},inGround:0b,shake:0b,
+            Potion:{id:"minecraft:splash_potion",Count:1b,tag:{Potion:"minecraft:healing"}}}"#,
+    );
+    becomes(
+        Item,
+        V1_9,
+        r#"{id:"minecraft:spawn_egg",Count:1b,Damage:0s,tag:{EntityTag:{id:"Ozelot",
+            CustomName:"Tom"}}}"#,
+        r#"{id:"minecraft:ocelot_spawn_egg",count:1,components:{"minecraft:entity_data":{
+            id:"minecraft:ocelot",CustomName:{text:"Tom"}}}}"#,
+    );
+    // The ids of 1.11 in data of a version before: nobody knows what else is of 1.11.
+    let chest =
+        r#"{id:"minecraft:chest",Items:[{Slot:0b,id:"minecraft:wool",Count:1b,Damage:2s}]}"#;
+    becomes(BlockEntity, V1_9, chest, chest);
+    becomes(
+        BlockEntity,
+        V1_11,
+        chest,
+        r#"{id:"minecraft:chest",Items:[{Slot:0b,id:"minecraft:magenta_wool",count:1}]}"#,
+    );
+    // An item alone.
+    becomes(
+        Item,
+        V1_9,
+        r#"{id:"minecraft:spawn_egg",Count:2b,Damage:0s,tag:{EntityTag:{id:"PigZombie"}}}"#,
+        r#"{id:"minecraft:zombified_piglin_spawn_egg",count:2,components:{
+            "minecraft:entity_data":{id:"minecraft:zombified_piglin"}}}"#,
+    );
+}
+
 #[test]
 fn unknown_content_stays() {
     becomes(
@@ -116,14 +212,28 @@ fn unknown_content_stays() {
 fn every_version_is_checked_alike() {
     let refused = |kind, version, nbt: &[u8]| upgrade_record(kind, version, nbt).unwrap_err();
     let zombie = parse(r#"{id:"minecraft:zombie"}"#);
-    for version in [1138, 0, -1, i32::MIN, DATA_VERSION + 1, i32::MAX] {
+    for version in [164, 0, -1, i32::MIN, DATA_VERSION + 1, i32::MAX] {
         assert_eq!(
             refused(Entity, version, &zombie),
-            RecordError::Version(version)
+            RecordError::Version {
+                version,
+                oldest: 165
+            }
         );
+    }
+    for version in [164, 1138, DATA_VERSION + 1] {
         assert!(upgrade_biome(version, "minecraft:plains").is_err());
     }
-    for version in [1139, V1_12_2, V1_16_5, V1_20_1, V1_21_4, DATA_VERSION] {
+    for version in [
+        165,
+        V1_9,
+        1139,
+        V1_12_2,
+        V1_16_5,
+        V1_20_1,
+        V1_21_4,
+        DATA_VERSION,
+    ] {
         for kind in [Entity, BlockEntity, Item] {
             let mut trailing = zombie.clone();
             trailing.push(0);
@@ -662,6 +772,9 @@ const SMALL_STACK: usize = if cfg!(debug_assertions) {
 
 /// A chunk of `version` with `record` in it, if a chunk has such records.
 fn in_chunk(kind: RecordKind, version: i32, record: Compound) -> Option<Vec<u8>> {
+    if version < 1139 {
+        return None;
+    }
     let field = match (kind, version < 2842) {
         (Entity, true) => "Entities",
         (Entity, false) => "entities",
@@ -681,12 +794,32 @@ fn in_chunk(kind: RecordKind, version: i32, record: Compound) -> Option<Vec<u8>>
     Some(bytes(&root.with("DataVersion", version)))
 }
 
+fn get_id(record: &Compound) -> &str {
+    record.get("id").and_then(Tag::as_str).unwrap()
+}
+
 /// Upgrades a deep record on a small stack, alone and in a chunk: it comes back, or is refused by a
 /// limit.
 fn upgrade_deep(kind: RecordKind, version: i32, record: Tag) {
-    let Tag::Compound(record) = record else {
+    let Tag::Compound(mut record) = record else {
         panic!("a compound")
     };
+    // Before 1.11 a record with a later id is not walked.
+    if version < V1_11 && kind != Item {
+        let old = match get_id(&record) {
+            "minecraft:pig" => "Pig",
+            "minecraft:zombie" => "Zombie",
+            "minecraft:horse" => "EntityHorse",
+            "minecraft:potion" => "ThrownPotion",
+            "minecraft:falling_block" => "FallingSand",
+            "minecraft:spawner_minecart" => "MinecartSpawner",
+            "minecraft:mob_spawner" => "MobSpawner",
+            "minecraft:chest" => "Chest",
+            "minecraft:jukebox" => "RecordPlayer",
+            _ => return,
+        };
+        record.insert("id", old);
+    }
     let nbt = bytes(&record);
     let chunk = in_chunk(kind, version, record);
     let call = move || {
@@ -706,7 +839,7 @@ fn upgrade_deep(kind: RecordKind, version: i32, record: Tag) {
 }
 
 /// One of every format records had.
-const VERSIONS: [i32; 6] = [1139, V1_12_2, V1_16_5, 3463, 3955, V1_21_4];
+const VERSIONS: [i32; 8] = [165, V1_11, 1139, V1_12_2, V1_16_5, 3463, 3955, V1_21_4];
 
 #[test]
 fn the_deepest_records_fit_a_small_stack() {
@@ -826,20 +959,34 @@ fn the_largest_records_take_bounded_memory() {
     };
     // Fewer in a debug build, which takes ten times as long.
     let share = if cfg!(debug_assertions) { 10 } else { 1 };
-    for (name, kind, nbt) in [
+    for (name, kind, version, nbt) in [
         (
             "pigs",
             Entity,
+            V1_12_2,
             full("pig", "Passengers", r#"{id:"pig"}"#, 150_000 / share),
+        ),
+        (
+            "villagers of 1.9",
+            Entity,
+            V1_9,
+            full(
+                "Pig",
+                "Passengers",
+                r#"{id:"Zombie",IsVillager:1b}"#,
+                70_000 / share,
+            ),
         ),
         (
             "stacks",
             BlockEntity,
+            V1_12_2,
             full("chest", "Items", r#"{id:"a",Count:1b}"#, 110_000 / share),
         ),
         (
             "signs a fix copies",
             Entity,
+            V1_12_2,
             bytes(&c().with("id", "trident").with(
                 "Trident",
                 old_item(
@@ -861,6 +1008,7 @@ fn the_largest_records_take_bounded_memory() {
         (
             "signs",
             BlockEntity,
+            V1_12_2,
             full(
                 "chest",
                 "Items",
@@ -870,7 +1018,7 @@ fn the_largest_records_take_bounded_memory() {
         ),
     ] {
         let start = Instant::now();
-        let (result, memory) = peak(|| upgrade_record(kind, V1_12_2, &nbt).unwrap().len());
+        let (result, memory) = peak(|| upgrade_record(kind, version, &nbt).unwrap().len());
         println!(
             "{name}: {} to {result} bytes, {memory} at most, {:?}",
             nbt.len(),

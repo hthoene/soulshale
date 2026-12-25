@@ -101,8 +101,12 @@ fn upgrade_old_data() -> Result<()> {
     assert_eq!(item(wool.clone().with("Count", 3i8))?, record(red_wool));
 
     let code = |result: Result<Vec<u8>>| result.map_err(|e| e.code()).expect_err("refused");
-    for version in [DataVersion(1138), DataVersion(current.0 + 1)] {
+    let oldest = record(nothing().with("id", "Pig"));
+    assert_eq!(DataVersion(165).entity(&oldest)?, pig);
+    for version in [DataVersion(164), DataVersion(current.0 + 1)] {
         assert_eq!(code(version.entity(&pig)), ErrorCode::Unsupported);
+    }
+    for version in [DataVersion(1138), DataVersion(current.0 + 1)] {
         assert!(version.block_state("stone").is_err() && version.biome("hell").is_err());
     }
     assert_eq!(

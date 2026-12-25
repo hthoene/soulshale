@@ -14448,7 +14448,7 @@ struct SoulLifecycle {
 /* Tier: core. */
 #define SOUL_DATA_NAME "soulshale.data"
 #define SOUL_DATA_MAJOR 1
-#define SOUL_DATA_MINOR 11
+#define SOUL_DATA_MINOR 12
 struct SoulData {
     uint32_t size;
     uint16_t major;
@@ -14601,10 +14601,13 @@ struct SoulData {
      * data out: nothing enters a world, and UUIDs stay.
      *
      * OK means that every fix the server knows was applied, not that it knows the content:
-     * unknown ids and fields, e.g. of mods, come back unchanged.
+     * unknown ids and fields, e.g. of mods, come back unchanged. Below 704 (block entities)
+     * and 705 (entities) that includes everything in a record whose `id` is of a later
+     * version (`minecraft:chest`, then `Chest`): pass the version that saved it.
      *
-     * `status::UNSUPPORTED`: an unknown kind, or a data version below 1139 (Minecraft
-     * 1.12) or above the server's. `status::INVALID_ARGUMENT`: no NBT, no `id`, or an
+     * `status::UNSUPPORTED`: an unknown kind, or a data version below 165 (Minecraft 1.9
+     * has 169; before 1.12 of this interface 1139, Minecraft 1.12) or above the server's.
+     * `status::INVALID_ARGUMENT`: no NBT, no `id`, or an
      * item stack from before 1.20.5 without `Count`. `status::LIMIT`: more than
      * `upgrade_limits::MAX_NBT` bytes, more than 32 MiB in memory (estimated as Vanilla
      * does), or nested deeper than 512 levels; also for the result's depth, and when the
@@ -14623,7 +14626,8 @@ struct SoulData {
      * Since 1.9. The name a biome of an older data version has now, always with its
      * namespace (`plains` is `minecraft:plains`). A name no version renamed stays, also
      * one the server does not know. `status::INVALID_ARGUMENT` for text that is no valid
-     * name, `status::UNSUPPORTED` as for `upgrade_nbt`. Any thread; also in `load`.
+     * name, `status::UNSUPPORTED` for a data version below 1139 (Minecraft 1.12) or above
+     * the server's. Any thread; also in `load`.
      */
     SoulStatus (*upgrade_biome)(SoulPluginId plugin, int32_t data_version, SoulStr biome, SoulStrBuf *out);
     /**
