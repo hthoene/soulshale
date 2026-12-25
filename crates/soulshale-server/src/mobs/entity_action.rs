@@ -238,7 +238,8 @@ fn begin_attack(
     network_id: i32,
 ) -> Option<EntityId> {
     let target = attack_target(level, ents, player, network_id)?;
-    if player_entity_event(env.hooks, level, ents, player, target, None) {
+    let hand = soulshale_protocol::packets::play::serverbound::Hand::MainHand;
+    if !mob::attack_allowed(level, ents, env.hooks, player, hand, target) {
         return None;
     }
     // The part the player hit takes the damage (`EnderDragon.hurt(part)`).
@@ -291,7 +292,7 @@ impl Interacting {
             return None;
         }
         let target = in_reach_bordered(level, ents, player, entity)?;
-        let event = entity_event(hooks, ents, player, target, Some((hand, location)))?;
+        let event = entity_event(hooks, ents, player, target, (hand, location))?;
         cut_mark_target(ents, entity);
         Some(Box::new(Interacting {
             player,
@@ -371,14 +372,7 @@ fn interact(
     let Some(target) = in_reach_bordered(level, ents, player, entity) else {
         return;
     };
-    if player_entity_event(
-        env.hooks,
-        level,
-        ents,
-        player,
-        target,
-        Some((hand, location)),
-    ) {
+    if player_entity_event(env.hooks, level, ents, player, target, (hand, location)) {
         return;
     }
     let how = (hand, sneaking, location);

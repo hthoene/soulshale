@@ -2519,7 +2519,7 @@ struct SoulInteractEntityEvent {
      */
     SoulUuid entity;
     /**
-     * One of `hand` (the main hand for attacks).
+     * One of `hand` (the main hand for attacks, but for a spear charged in the off hand).
      */
     uint32_t hand;
     /**
@@ -2530,6 +2530,13 @@ struct SoulInteractEntityEvent {
      * The point clicked on the entity (interactions).
      */
     SoulVec3 point;
+    /**
+     * Since 1.79. Attacks: whether the player's attack hits the entity. Not for
+     * paintings, item frames, cushions and interactions, which react to it themselves,
+     * nor where the player may not touch an armor stand; cancelled, nothing happens to
+     * these either.
+     */
+    SoulBool will_attack;
 };
 
 /**
@@ -14364,7 +14371,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 78
+#define SOUL_EVENTS_MINOR 79
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -19650,6 +19657,7 @@ struct SoulInterop {
 #define SOUL_GAMEPLAY_ACTION_PLAYER_NATURAL_SPAWN 56u
 #define SOUL_GAMEPLAY_ACTION_ENTITY_INTERACT 57u
 #define SOUL_GAMEPLAY_ACTION_ARROW_BODY_COUNT 58u
+#define SOUL_GAMEPLAY_ACTION_PIERCING_ATTACK 59u
 
 /**
  * Since 1.10. Why a hanging entity breaks (`gameplay_action::HANGING_BREAK`),

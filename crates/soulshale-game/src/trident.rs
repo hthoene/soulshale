@@ -353,7 +353,8 @@ pub fn check_spin_attack(
     if let Some(target) = hit {
         // `doAutoAttackOnTouch`: `Player.attack(target)` with the riptide trident, behind
         // Paper's `PrePlayerAttackEntityEvent` (cancelled: no attack, the spin ends).
-        if attack_allowed(ents, env, player, target) {
+        let hand = soulshale_protocol::packets::play::serverbound::Hand::MainHand;
+        if crate::mob::attack_allowed(level, ents, env.hooks, player, hand, target) {
             Game::attack_entity(level, ents, env, cx, player, target);
         }
         ticks = 0;
@@ -377,32 +378,6 @@ pub fn check_spin_attack(
     } else if let Some(s) = data.survival.spin_attack.as_mut() {
         s.ticks = ticks;
     }
-}
-
-/// Paper's `PrePlayerAttackEntityEvent` (`PLAYER_ATTACK_ENTITY`) of `player` about to attack
-/// `target` with the stack in its main hand: whether no plugin cancelled it.
-fn attack_allowed(ents: &Entities, env: &Env<'_>, player: EntityId, target: EntityId) -> bool {
-    let kind = crate::hooks::EventKind::PlayerAttackEntity;
-    if !env.hooks.wants(kind) {
-        return true;
-    }
-    let (Some(pe), Some(te)) = (ents.store.get(player), ents.store.get(target)) else {
-        return true;
-    };
-    let hand = soulshale_protocol::packets::play::serverbound::Hand::MainHand;
-    let stack = crate::mob::animal::held(ents, player, hand);
-    let mut ev = crate::hooks::Event {
-        entity: pe.uuid(),
-        entity_type: names::entity_type::PLAYER.to_owned(),
-        other: te.uuid(),
-        other_type: te.kind().name().to_owned(),
-        key: item::item_id(&stack).name().to_owned(),
-        item: crate::hooks::item_snbt(&stack),
-        ..crate::hooks::Event::new(kind)
-    };
-    env.hooks
-        .event(crate::hooks::HookWorld::entities(ents), &mut ev);
-    !ev.cancelled
 }
 
 /// `getWeaponItem` of a spinning player: the riptide trident.

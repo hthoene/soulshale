@@ -3,7 +3,7 @@
 //! changes of the handlers go back.
 
 use soulshale_abi::events::{self as ev, event};
-use soulshale_abi::{BlockPos, Items, ItemsMut, Uuid, Vec3, item_stack};
+use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Uuid, Vec3, item_stack};
 
 use super::convert::{Conv, ItemsSlot, from_location};
 use super::text::{json_numbers, json_strings, positions, positions_text};
@@ -145,7 +145,8 @@ fn player(
                     entity: u(e.other),
                     hand: e.cause,
                     item,
-                    point: v3(e.to.pos)
+                    point: v3(e.to.pos),
+                    will_attack: Bool::from(e.kind == k::PLAYER_ATTACK_ENTITY && e.flags & 1 != 0)
                 }
             );
         }

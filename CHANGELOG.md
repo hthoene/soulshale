@@ -34,6 +34,10 @@ version shows its section.
   boat, camel, pig, strider or happy ghast a player steers (`VEHICLE_STEER`): it stays where it is and
   its rider with it. All players their vehicles carried in a tick, minecarts included, come in one list
   (`PLAYERS_CARRIED`; `soulshale.events` 1.78). More in [Riders](docs/plugins-events.md#riders).
+- **Protection plugins can stop spears.** Each entity a spear's jab or charge reaches now asks
+  `PLAYER_ATTACK_ENTITY` first (in Java `PrePlayerAttackEntityEvent`), as any other attack does. The
+  new action `PIERCING_ATTACK` refuses a jab as a whole, with its Lunge (`soulshale.events` 1.79). More
+  in [Spears](docs/plugins-events.md#spears).
 - **Plugins see and change the push of an explosion and of a mace's smash.** Each entity that is
   pushed asks `KNOCKBACK` first, with what exploded and who caused it: cancel it, or change the push.
 - **Plugins learn who lit an explosion.** Primed TNT, projectiles and sulfur cubes with TNT inside

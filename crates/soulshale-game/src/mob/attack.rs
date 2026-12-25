@@ -598,6 +598,9 @@ fn prepare_attack(
     None
 }
 
+mod event;
+pub use event::attack_allowed;
+pub(crate) use event::will_attack;
 mod packet;
 pub use packet::PacketAttack;
 mod pose;
