@@ -143,6 +143,10 @@ version shows its section.
   again, and they can be put back as usual. Other plugins and `/trim` still leave such worlds alone.
 - **Plugins can give a mob back a Vanilla goal they took away.** `add_vanilla_goal` (`soulshale.ai`
   1.3) adds a removed goal back with a new priority, and `take_vanilla_goal` removes exactly one.
+- **Plugins can ask how much light a block takes and which colour it has on maps**, for all block
+  states at once and already while they load (`light_opacities`, `map_colors`, plugin ABI
+  `soulshale.data` 1.11). More in
+  [Light and map colour](docs/plugins-worlds.md#light-and-map-colour-of-block-states).
 - **Protection plugins can tell chests from doors and animals from monsters when another plugin asks.**
   The question whether a player may do something somewhere now names the block and the type of the
   entity it is about (`services::may_subject`, `check_subject`, plugin ABI `soulshale.services` 1.3).

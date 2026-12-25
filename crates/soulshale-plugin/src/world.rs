@@ -221,6 +221,24 @@ impl BlockState {
         raw::blocks::transform_states(&[self.0], rotation, mirror, &mut out)?;
         Ok(BlockState(out[0]))
     }
+
+    /// How much light the state takes, 0 (air, glass) to 15 (stone). A slab, stairs or another
+    /// state whose light depends on its shape tells only what light loses through its open sides,
+    /// not which sides it closes ([`abi::data::BlockStateFacts::light_opacity`]).
+    /// [`light_opacities`](crate::light_opacities) reads all states in one call.
+    pub fn light_opacity(self) -> Result<u8> {
+        let mut out = [0];
+        crate::data::block_state_facts(self, &mut out, &mut [])?;
+        Ok(out[0])
+    }
+
+    /// The state's colour on maps before they shade it, `None` for a state maps look through (air,
+    /// glass). [`map_colors`](crate::map_colors) reads all states in one call.
+    pub fn map_color(self) -> Result<Option<crate::Color>> {
+        let mut out = [0];
+        crate::data::block_state_facts(self, &mut [], &mut out)?;
+        Ok(crate::data::map_color(out[0]))
+    }
 }
 
 /// The block and the properties of a state's text (`minecraft:oak_log[axis=y]`).
