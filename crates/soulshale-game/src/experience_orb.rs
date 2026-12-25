@@ -449,22 +449,9 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     if stuck.is_some() {
         fall_distance = 0.0;
     }
-    for (at, state) in bubbles.into_iter().flatten() {
-        let above = BlockPos::new(at.x, at.y + 1, at.z);
-        let (top, y) = crate::block::bubble::drag(level.block(above), state, v.y);
-        v.y = y;
-        if top {
-            crate::block::bubble::send_particles(level, at);
-        } else {
-            fall_distance = 0.0;
-        }
-    }
-    // `HoneyBlock.entityInside`: the slide down its side (no slide effects).
-    for at in honey.into_iter().flatten() {
-        let width = dims.map_or(0.5, |d| d.width);
-        if crate::block::contact::honey_slide(at, new_pos, on_ground, width, &mut v) {
-            fall_distance = 0.0;
-        }
+    let width = dims.map_or(0.5, |d| d.width);
+    if pushed_inside(level, (new_pos, on_ground, width), bubbles, honey, &mut v) {
+        fall_distance = 0.0;
     }
     // 26.4 `updateFallDistanceAndCheckFallDamage`: the height moved times the fluids'
     // multiplier (water touched ends the fall, lava halves it), then the landing.
@@ -529,6 +516,34 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     if expired {
         level.despawn_for(id, crate::gameplay_actions::remove_cause::DESPAWN);
     }
+}
+
+/// `entityInside` of the bubble columns and honey blocks on the way, which change the motion of
+/// the orb at `pos`; whether one ended its fall.
+#[inline]
+fn pushed_inside(
+    level: &mut Level,
+    (pos, on_ground, width): (Vec3, bool, f32),
+    bubbles: [Option<(BlockPos, soulshale_data::block::BlockState)>; 4],
+    honey: [Option<BlockPos>; 4],
+    v: &mut Vec3,
+) -> bool {
+    let mut fall_ends = false;
+    for (at, state) in bubbles.into_iter().flatten() {
+        let above = BlockPos::new(at.x, at.y + 1, at.z);
+        let (top, y) = crate::block::bubble::drag(level.block(above), state, v.y);
+        v.y = y;
+        if top {
+            crate::block::bubble::send_particles(level, at);
+        } else {
+            fall_ends = true;
+        }
+    }
+    // The slide down the side of a honey block (no slide effects).
+    for at in honey.into_iter().flatten() {
+        fall_ends |= crate::block::contact::honey_slide(at, pos, on_ground, width, v);
+    }
+    fall_ends
 }
 
 /// `checkBelowWorld` and the fire of `baseTick`: whether the orb is still there.

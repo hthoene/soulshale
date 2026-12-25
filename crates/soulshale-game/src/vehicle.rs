@@ -993,9 +993,7 @@ fn move_boat(
     id: EntityId,
     delta: Vec3,
 ) -> Option<Movement> {
-    let Some(e) = ents.store.get(id) else {
-        return None;
-    };
+    let e = ents.store.get(id)?;
     let aabb = e.aabb();
     let on_ground = e.flags().contains(EntityFlags::ON_GROUND);
     let pos = e.pos();
