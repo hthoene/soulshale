@@ -7,6 +7,7 @@ use soulshale_platform::fs;
 use soulshale_plugin_host::api::{Error, Result};
 use soulshale_protocol::types::Uuid;
 use soulshale_storage::deleted::{Taken, plain_folder};
+use soulshale_storage::new_world::unfinished;
 use soulshale_storage::trim::{self, trash::RunDir};
 
 use super::{dimension_key, hidden_folders::holds_world, holds_world_settings};
@@ -119,7 +120,8 @@ fn undo_stores(dir: &Path, key: &str, uid: u128) -> std::io::Result<Vec<PathBuf>
 }
 
 /// The folder of the world `name` (key `key`), as the folder it lies in and its path there, where
-/// [`super::world_folder`] finds it.
+/// [`super::world_folder`] finds it. Without a world there, what a creation that failed left in the
+/// dimension folder.
 fn find(dir: &Path, level_dir: &Path, name: &str, key: &str) -> Result<(PathBuf, PathBuf)> {
     let mut places = vec![(
         level_dir.to_path_buf(),
@@ -129,6 +131,7 @@ fn find(dir: &Path, level_dir: &Path, name: &str, key: &str) -> Result<(PathBuf,
         places.push((dir.to_path_buf(), PathBuf::from(name)));
     }
     let mut found = Vec::new();
+    let mut leftover = None;
     for (base, inner) in places {
         let folder = base.join(&inner);
         if !plain_folder(&base, &inner).map_err(denied)? {
@@ -141,10 +144,13 @@ fn find(dir: &Path, level_dir: &Path, name: &str, key: &str) -> Result<(PathBuf,
         };
         if holds {
             found.push((base, inner));
+        } else if base != dir && unfinished(&folder) {
+            leftover = Some((base, inner));
         }
     }
     let place = found
         .pop()
+        .or(leftover)
         .ok_or_else(|| Error::not_found(format!("there is no world {name}")))?;
     if let Some(other) = found.pop() {
         return Err(denied(super::conflicting_worlds(
@@ -183,7 +189,7 @@ fn other_world(folder: &Path) -> std::io::Result<Option<PathBuf>> {
             continue;
         }
         let inner = entry.path();
-        if holds_world(&inner) {
+        if holds_world(&inner) || unfinished(&inner) {
             return Ok(Some(inner));
         }
         if let Some(found) = other_world(&inner)? {

@@ -283,6 +283,7 @@ trims kept of it for undoing (not of an earlier world of its name), for good. It
 another world in them, and every world while a backup runs. The folder first moves as a whole to
 `.deleted-worlds/` (in the server folder or the default world) and its files are removed there, so a
 crash never leaves half a world. The name is free at once, also for a world of another environment.
+It also removes what a failed creation (`WorldLoadFailed`) left in the world's folder.
 
 **Joining when the last world is not loaded:** the player joins at the default world's spawn, as on
 Paper, with its items and the vehicle it rode. Plugins get the key of the missing world in
