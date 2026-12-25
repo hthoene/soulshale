@@ -23,6 +23,8 @@ world's changes first while the server ticks on, so the world is gone some ticks
   for it, and the server with it.
 - `World::delete("arena")` deletes a world that is not loaded, by the name it was created with. An
   error says why it was refused; see [Extra worlds](worlds.md#extra-worlds).
+- `world.snapshot("arena_copy")` copies a loaded world to a new one while players are in it
+  (`soulshale.worlds` 1.26); see [Copy a running world](#copy-a-running-world).
 - `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use
   `dimension`.
 - A world of `[extra-worlds]` in `soulshale.toml` has `world_flag::CONFIGURED` in `info`.
@@ -36,6 +38,41 @@ world's changes first while the server ticks on, so the world is gone some ticks
   place of an unloaded one.
 
 On the world's owner, `ctx.world(world)` reaches its blocks, entities and chunks.
+
+### Copy a running world
+
+`snapshot` copies any loaded world, also the default one, to a new extra world. The server ticks on
+and nobody has to leave. Use it to reset an arena, to try something out on a copy, or to keep a state.
+
+```rust
+World::find("arena")?.snapshot("arena_copy")?;
+
+// In load: tells how it ended.
+load.on::<event::WorldSnapshotFinish>().handle(|_, _, e| {
+    if e.ok() {
+        World::create(&NewWorld::new(e.name()))?;
+    }
+    Ok(())
+})?;
+```
+
+- **One moment:** the copy shows the world between two ticks: its chunks, entities, points of interest,
+  border and spawn, and its own game rules, time and weather if it has them. What happens afterwards is
+  not in it.
+- **What is not copied:** players and what they carry. The copy has a UUID of its own, but its entities
+  keep theirs.
+- **The name** is the name of a new world, not a path. A name that a world or a folder already has is
+  refused, also if that world is not loaded.
+- **The event** `event::WorldSnapshotFinish` (events 1.87) comes when the whole copy is on the disk, or
+  with `reason` when there is none. `World::create` opens the copy; give it the environment of the
+  original, seed and generator come from the copy.
+- **No half copies:** after an error, a stop or a crash there is no world of that name, and you can
+  copy again. The event does not come when the server stops.
+- **While it copies** no world can be unloaded, and `save(true)` waits, both as during a backup. While a
+  backup runs, `snapshot` is refused with `Denied`.
+- **Disk space:** the copy needs as much as the world. It fails if less than 1 GB would stay free.
+- `Unsupported` means that a plugin stores the chunks or the players' data itself. Then there is no
+  common save to copy from.
 
 ## Blocks
 

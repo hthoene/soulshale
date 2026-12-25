@@ -15,6 +15,8 @@ use soulshale_storage::backup::{BackupSettings, Format};
 
 use super::{Server, StartError};
 
+pub(crate) use super::lent::snapshot;
+
 /// Gets the archive of a backup or why it failed.
 pub(crate) type BackupDone = Box<dyn FnOnce(Result<PathBuf, String>) + Send>;
 

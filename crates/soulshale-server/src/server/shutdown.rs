@@ -156,6 +156,7 @@ impl Server {
         self.player_store.close();
         self.io.shutdown();
         tell_end(&self.global, saved, &unsaved);
+        self.frame.operator.copies.join();
         if let Some(backup) = self.backup.take()
             && !backup.is_finished()
         {
@@ -180,6 +181,8 @@ impl Server {
         // Saving may take long; the watchdog must not kill the process now.
         self.watch.progress.store(0, Ordering::Relaxed);
         log::info!("{}", style::console(style::WARNING, "Stopping server"));
+        // The last saves wait for the files a copy reads.
+        self.frame.operator.copies.stop();
         self.global.plugin.plugins.stopping();
         // A plugin's player data store is not waited for without end from now on.
         self.global.world.level.writer().health().stop();

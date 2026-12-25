@@ -18,6 +18,7 @@ mod fake_players;
 pub(in crate::server) mod input;
 mod joint_input;
 mod persistence;
+pub(crate) mod snapshot;
 
 use super::{Route, Server, ServerMsg, WorldMsg, Worlds};
 use crate::global::Global;

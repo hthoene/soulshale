@@ -115,6 +115,8 @@ struct Changes {
     reserved: FxHashMap<String, u32>,
     /// The keys whose files are being deleted ([`Deleting`]).
     deleting: FxHashSet<String>,
+    /// The keys worlds are being copied to ([`Copying`]).
+    copies: FxHashSet<String>,
     /// Since when the slots without a loaded world rest.
     since: FxHashMap<usize, Instant>,
     /// The keys of the worlds of `[extra-worlds]`.
@@ -227,6 +229,21 @@ impl Drop for Deleting {
     }
 }
 
+/// Holds the key a running world is being copied to: nobody opens or deletes a world there until
+/// the copy has its place.
+#[derive(Debug)]
+#[must_use]
+pub struct Copying {
+    dimensions: Dimensions,
+    key: String,
+}
+
+impl Drop for Copying {
+    fn drop(&mut self) {
+        self.dimensions.0.changes().copies.remove(&self.key);
+    }
+}
+
 /// The dimensions of a server in tick order: the overworld, the nether and the end, then the
 /// others, then the extra worlds. Cheap to clone; clones share the registry.
 #[derive(Clone, Debug)]
@@ -336,6 +353,9 @@ impl Dimensions {
         let mut changes = self.0.changes();
         if let Some(gone) = changes.deleting.iter().find(|gone| within(key, gone)) {
             return Err(format!("world {gone} is being deleted"));
+        }
+        if changes.copies.contains(key) {
+            return Err(format!("world {key} is still being copied"));
         }
         *changes.reserved.entry(key.to_owned()).or_default() += 1;
         Ok(Reserved {
@@ -493,11 +513,43 @@ impl Dimensions {
         {
             return Err(format!("world {other} is being deleted already"));
         }
+        if let Some(copy) = changes.copies.iter().find(|k| within(k, key)) {
+            return Err(format!("world {copy} is still being copied"));
+        }
         changes.deleting.insert(key.to_owned());
         Ok(Deleting {
             dimensions: self.clone(),
             key: key.to_owned(),
         })
+    }
+
+    /// Reserves the key of the world a running one is about to be copied to. Fails while it is
+    /// loaded, being opened, deleted or copied to already.
+    pub fn begin_copy(&self, key: &str) -> Result<Copying, String> {
+        let mut changes = self.0.changes();
+        let loaded = |d: &Dimension| d.folder.is_none() || d.loaded.load(Ordering::Acquire);
+        if changes.reserved.contains_key(key)
+            || changes.copies.contains(key)
+            || self
+                .index_of(key)
+                .and_then(|i| self.slot(i))
+                .is_some_and(loaded)
+        {
+            return Err(format!("there is a world {key} already"));
+        }
+        if let Some(gone) = changes.deleting.iter().find(|gone| within(key, gone)) {
+            return Err(format!("world {gone} is being deleted"));
+        }
+        changes.copies.insert(key.to_owned());
+        Ok(Copying {
+            dimensions: self.clone(),
+            key: key.to_owned(),
+        })
+    }
+
+    /// Whether a running world is being copied ([`Dimensions::begin_copy`]).
+    pub fn copies_worlds(&self) -> bool {
+        !self.0.changes().copies.is_empty()
     }
 
     /// Records the keys of the worlds the server's configuration names (`[extra-worlds]`).
@@ -1275,6 +1327,14 @@ mod tests {
         assert!(dims.reserve("iris:ab/c").is_err() && dims.reserve("iris:a").is_ok());
         drop((inner, deleting));
 
+        let copy = dims.begin_copy("iris:a/copy").unwrap();
+        for taken in ["iris:a/copy", "minecraft:the_end"] {
+            assert!(dims.begin_copy(taken).is_err() && dims.begin_delete(taken).is_err());
+        }
+        assert!(dims.reserve("iris:a/copy").is_err() && dims.copies_worlds());
+        assert!(dims.begin_delete("iris:a").is_err());
+        drop(copy);
+        dims.begin_delete("iris:a").unwrap().done();
         let copy = dims.copying();
         assert_eq!(dims.unless_copying(|| ()), None);
         drop(copy);

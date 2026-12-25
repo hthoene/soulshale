@@ -729,6 +729,17 @@ impl EventKind for WorldUnloadFailed {
     type Event<'a> = WorldFailedEvent<'a>;
 }
 
+///  Since 1.87. A copy a plugin asked for with `worlds.snapshot` is complete, or failed
+///  (`WorldSnapshotEvent`). Not when the server
+///  stops meanwhile. Runs on the global owner.
+#[derive(Debug)]
+pub enum WorldSnapshotFinish {}
+
+impl EventKind for WorldSnapshotFinish {
+    const KIND: u32 = abi::events::event::WORLD_SNAPSHOT_FINISH;
+    type Event<'a> = WorldSnapshotEvent<'a>;
+}
+
 ///  Since 1.7. A raid is about to start (`RaidEvent`); cancellable.
 #[derive(Debug)]
 pub enum RaidTrigger {}

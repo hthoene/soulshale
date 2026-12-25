@@ -400,6 +400,11 @@ fn resolve(key: &str, place: &UidPlace, kept: &KeptWorlds, ran: bool) -> u128 {
     }
 }
 
+/// Gives the world in the dimension folder `dir`, a copy of another one, a UUID of its own.
+pub(super) fn assign_new(dir: &Path) -> io::Result<()> {
+    in_dimension_folder(dir).write(random())
+}
+
 /// `UUID.randomUUID`.
 fn random() -> u128 {
     let half = || u128::from(crate::world_setup::random_seed().cast_unsigned());

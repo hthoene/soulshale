@@ -83,6 +83,12 @@ version shows its section.
   see what a native plugin hides. Now every plugin has its own say, and what it hid is seen again
   when it is turned off or reloaded (`soulshale.players` 1.30; Java plugins need the next Open Bukkit
   Layer for `canSee`).
+- **Plugins can copy a running world while players are in it.** `World::snapshot`
+  (`soulshale.worlds` 1.26) copies any loaded world to a new one in the background, for example to
+  reset an arena or to try something out. The copy shows a single moment of the world.
+  `event::WorldSnapshotFinish` (events 1.87) tells when it is ready or why it failed. An error, a
+  stop or a crash leaves no half world. More in
+  [Copy a running world](docs/plugins-worlds.md#copy-a-running-world).
 - **Plugins can delete worlds.** `World::delete` (`soulshale.worlds` 1.23) removes a world that is not
   loaded as a whole, also when the server crashes meanwhile. It refuses the main world, the worlds of
   `[extra-worlds]` and every world while a backup runs. `world_flag::CONFIGURED` marks the worlds of

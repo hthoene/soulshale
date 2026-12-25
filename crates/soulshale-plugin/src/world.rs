@@ -112,6 +112,16 @@ impl World {
         raw::worlds::delete_world(name)
     }
 
+    /// Copies this loaded world to the new extra world `name` while it ticks on with its players:
+    /// one single point in time of its chunks, entities and data. Returns at once;
+    /// [`WorldSnapshotFinish`](crate::event::WorldSnapshotFinish) tells that the copy is complete,
+    /// so that [`World::create`] can open it, or why there is none. `Denied`, with the reason,
+    /// when there is a world `name` and while a backup runs; `Unsupported` while a plugin stores
+    /// the chunks or the players' data. Since `soulshale.worlds` 1.26.
+    pub fn snapshot(&self, name: &str) -> Result<()> {
+        raw::worlds::snapshot(self.0, name)
+    }
+
     /// Its time of day in ticks.
     pub fn time(&self) -> Result<i64> {
         raw::worlds::time(self.0)

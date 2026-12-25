@@ -345,6 +345,12 @@ impl WorldsGlobal for Services {
             .delete_world(name, caller.id(), &self.dir, &self.level_name)
     }
 
+    fn snapshot(&self, _caller: &Caller<'_>, world: WorldHandle, name: &str) -> Result<()> {
+        let global = global(self)?;
+        let id = current(&*global, world)?;
+        global.snapshot_world(id, name, &self.dir, &self.level_name)
+    }
+
     fn time(&self, _caller: &Caller<'_>, world: WorldHandle) -> Result<i64> {
         let global = global(self)?;
         let id = current(&*global, world)?;

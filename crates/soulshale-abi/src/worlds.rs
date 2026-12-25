@@ -562,7 +562,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 24), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 26), export soulshale_worlds {
         /// The worlds, loaded or not, in index order.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
         /// What a world is (one element).
@@ -807,6 +807,22 @@ interface! {
         /// dimensions, for a world of the server's configuration ([`world_flag::CONFIGURED`]) and
         /// for a folder with links or another world in it.
         fn delete_world(plugin: PluginId, name: Str) [global];
+        /// Since 1.26. Copies the loaded world `world`, any one, to the new extra world `name` (as
+        /// `create` takes it) while the worlds tick on and players are in it. The copy shows one
+        /// single point in time between two ticks: chunks, entities, points of interest and the
+        /// world's own data. It gets a UUID of its own, has no players, and is not loaded:
+        /// `create` opens it.
+        ///
+        /// The call returns at once. The event `WORLD_SNAPSHOT_FINISH` (events 1.87) tells that
+        /// the copy is complete, or why there is none. An error, a stop or a crash leaves no part
+        /// of it under `name`. Until the event no world unloads (`unload` answers as during a
+        /// backup) and a save with `flush` waits for the copy.
+        ///
+        /// [`status::INVALID_ARGUMENT`] for an invalid name, [`status::NOT_FOUND`] for a world
+        /// that is not loaded. [`status::DENIED`], with the reason in the error, for the name of
+        /// a world that is there, loaded or not, and while a backup reads the worlds.
+        /// [`status::UNSUPPORTED`] while a plugin stores the chunks or the players' data itself.
+        fn snapshot(plugin: PluginId, world: WorldHandle, name: Str) [global];
     }
 }
 

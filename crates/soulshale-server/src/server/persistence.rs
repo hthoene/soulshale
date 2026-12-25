@@ -268,6 +268,8 @@ impl LentWorlds<'_> {
             "the default world's dimensions stay loaded"
         } else if self.server.backup_running() {
             "a backup is running"
+        } else if self.global.world.dimensions.copies_worlds() {
+            "a world is being copied"
         } else if self.server.frame.operator.pregen.of(id).is_some() {
             "its chunks are being pregenerated"
         } else if menus.any(|m| m.home.index == index || m.target.index == index) {
