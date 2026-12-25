@@ -1052,7 +1052,7 @@ decl! {
             /// handler delivers that entry it writes 1 to `own`: a change made there then runs its
             /// updates at once, as in the single event.
             BATCH_OWN = 1024,
-            /// Since 1.80. The handler wants no event of its plugin's own calls: what fires on a
+            /// Since 1.82. The handler wants no event of its plugin's own calls: what fires on a
             /// thread while the plugin is in a call there (the spawn event of an entity it
             /// spawns) skips it without a word in the log. The other handlers get the event as
             /// always. An event the call causes later, for example by a queued write, is not

@@ -355,10 +355,8 @@ interface! {
         /// (`ServerLevel.areEntitiesLoaded`), also when it has none. They can come up to a few
         /// ticks after its blocks, for example in `run` of a `request`: whoever reads or counts
         /// entities before that finds none. 0 also for a chunk that is not loaded.
-        /// [`event::ENTITIES_LOAD`] tells when they come. [`status::INVALID_ARGUMENT`] outside
+        /// The event `ENTITIES_LOAD` tells when they come. [`status::INVALID_ARGUMENT`] outside
         /// the world's coordinate limits.
-        ///
-        /// [`event::ENTITIES_LOAD`]: crate::events::event::ENTITIES_LOAD
         fn entities_loaded(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> Bool [read(world)];
     }
 }

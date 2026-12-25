@@ -107,12 +107,12 @@ version shows its section.
   [Knowing that chunks are on disk](docs/plugins-worlds.md#knowing-that-chunks-are-on-disk).
   WebAssembly plugins get this with a later version of their layer.
 - **No more warning when a plugin causes an event it listens to.** With `skip_own()` (plugin ABI
-  `soulshale.events` 1.80) a handler says that it does not want the events of its plugin's own
+  `soulshale.events` 1.82) a handler says that it does not want the events of its plugin's own
   actions. Before, the log said "was called again while in a call", which only the plugin's author
   could do something about.
 - **The two crafting events tell in which menu somebody crafts:** a crafting table, a crafter or the
   small grid of the inventory (`menu_type` of `CRAFT_PREPARE` and `CRAFT_ITEM`, plugin ABI
-  `soulshale.events` 1.80).
+  `soulshale.events` 1.82).
 - **Plugins can ask who leads an animal.** Mobs and boats have the entity property `LEASH_HOLDER`
   (`leash_holder`, plugin ABI `soulshale.entities` 1.34): the player, the entity or the knot on the
   fence that holds the leash.

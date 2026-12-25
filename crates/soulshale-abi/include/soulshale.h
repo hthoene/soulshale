@@ -6385,7 +6385,7 @@ struct SoulCraftPrepareEvent {
      */
     uint32_t flags;
     /**
-     * Since 1.80. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
+     * Since 1.82. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
      * own inventory, `minecraft:crafting` for a crafting table, `minecraft:crafter_3x3`
      * for a crafter.
      */
@@ -6425,7 +6425,7 @@ struct SoulCraftEvent {
      */
     uint32_t action;
     /**
-     * Since 1.80. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
+     * Since 1.82. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
      * own inventory, `minecraft:crafting` for a crafting table.
      */
     SoulStr menu_type;
@@ -14505,7 +14505,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 80
+#define SOUL_EVENTS_MINOR 82
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -16759,7 +16759,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 10
+#define SOUL_CHUNKS_MINOR 11
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -17017,6 +17017,15 @@ struct SoulChunks {
      * `out` of another length.
      */
     SoulStatus (*on_disk)(SoulContext *ctx, SoulWorldHandle world, SoulItems_i64 chunks, SoulItemsMut_Bool out);
+    /**
+     * Since 1.11. Whether the entities of a chunk are in the world
+     * (`ServerLevel.areEntitiesLoaded`), also when it has none. They can come up to a few
+     * ticks after its blocks, for example in `run` of a `request`: whoever reads or counts
+     * entities before that finds none. 0 also for a chunk that is not loaded.
+     * The event `ENTITIES_LOAD` tells when they come. `status::INVALID_ARGUMENT` outside
+     * the world's coordinate limits.
+     */
+    SoulStatus (*entities_loaded)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulBool *out);
 };
 
 /**
