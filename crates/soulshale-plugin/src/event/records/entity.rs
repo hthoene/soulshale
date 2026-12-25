@@ -697,7 +697,7 @@ impl<'a> PortalEvent<'a> {
         self.raw.to = value;
     }
 
-    ///  Since 1.81. `ENTITY_PORTAL` of a nether portal: how many blocks around `to` an
+    ///  Since 1.82. `ENTITY_PORTAL` of a nether portal: how many blocks around `to` an
     ///  exit portal is searched (128, into the Nether 16); changeable. The server takes at
     ///  most 512; below 0 none is found. 0 for the other portals and kinds.
     pub fn search_radius(&self) -> i32 {
@@ -709,7 +709,7 @@ impl<'a> PortalEvent<'a> {
         self.raw.search_radius = value;
     }
 
-    ///  Since 1.81. `ENTITY_PORTAL` of a nether portal: how many blocks around `to` a new
+    ///  Since 1.82. `ENTITY_PORTAL` of a nether portal: how many blocks around `to` a new
     ///  exit portal looks for a free place (16); changeable. The server takes at most 128;
     ///  without a free place it is built at `to`. 0 for the other portals and kinds.
     pub fn creation_radius(&self) -> i32 {
@@ -721,7 +721,7 @@ impl<'a> PortalEvent<'a> {
         self.raw.creation_radius = value;
     }
 
-    ///  Since 1.81. `ENTITY_PORTAL` of a nether portal: whether a new exit portal is built
+    ///  Since 1.82. `ENTITY_PORTAL` of a nether portal: whether a new exit portal is built
     ///  when none is found; changeable. Without either the entity stays where it is.
     pub fn may_create(&self) -> bool {
         self.raw.may_create != 0
