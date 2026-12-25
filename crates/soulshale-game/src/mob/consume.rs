@@ -3,6 +3,7 @@
 //! `use_remainder`, and the uses plugins start.
 
 use soulshale_base::random::RandomSource;
+use soulshale_data::names;
 use soulshale_gamedata::GameData;
 use soulshale_item::consumable::{self, Consumable, ConsumeEffect};
 use soulshale_world::entity::EntityId;
@@ -118,7 +119,8 @@ pub fn plugin_use_tick(t: &mut Tick<'_, '_>) {
     // `onUseTick` sees the remaining ticks before this tick's decrement.
     let before = u.duration.saturating_sub(u.ticks);
     u.ticks = u.ticks.saturating_add(1);
-    if before == 1 && u.duration < 72000 && !crate::crossbow::is_crossbow(stack) {
+    let on_release = crate::item::item_id(stack).name() == names::item::CROSSBOW;
+    if before == 1 && u.duration < 72000 && !on_release {
         finish_using_item(t, hand, None);
         if t.exists() {
             super::projectile::stop_using_item(t);
