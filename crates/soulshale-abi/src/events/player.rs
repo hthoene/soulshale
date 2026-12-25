@@ -58,6 +58,29 @@ decl! {
             SPAM = 8,
             /// Since 1.78. Floating for too long in a vehicle (before: `FLYING`).
             FLYING_VEHICLE = 9,
+            /// Since 1.88. No answer to the server's keep-alive in time, from a client that still sends.
+            TIMEOUT = 10,
+            /// Since 1.88. Declined a required resource pack.
+            RESOURCE_PACK = 11,
+            /// Since 1.88. The same account logged in again. Cancelling keeps this player; the new login waits
+            /// for it to leave, at most 30 seconds.
+            DUPLICATE_LOGIN = 12,
+            /// Since 1.88. A move with impossible numbers. Cancelling has no effect.
+            INVALID_PLAYER_MOVEMENT = 13,
+            /// Since 1.88. A vehicle's move with impossible numbers. Cancelling has no effect.
+            INVALID_VEHICLE_MOVEMENT = 14,
+            /// Since 1.88. Something a Vanilla client never does (a book too large, items dropped too fast). Cancelling has no effect.
+            ILLEGAL_ACTION = 15,
+            /// Since 1.88. Illegal characters in a chat message or command. Cancelling has no effect.
+            ILLEGAL_CHARACTERS = 16,
+            /// Since 1.88. A signed chat message or its acknowledgements do not fit. Cancelling has no effect.
+            CHAT_VALIDATION = 17,
+            /// Since 1.88. The key of the client's chat session expired. Cancelling has no effect.
+            EXPIRED_PUBLIC_KEY = 18,
+            /// Since 1.88. The key of the client's chat session is not signed by Mojang. Cancelling has no effect.
+            INVALID_PUBLIC_KEY = 19,
+            /// Since 1.88. An answer to a cookie request nobody made. Cancelling has no effect.
+            INVALID_COOKIE = 20,
         }
         /// Since 1.81. What sets a player's respawn point ([`PlayerBlockEvent::spawn_cause`]).
         pub mod spawn_change_cause: u32 {
@@ -540,7 +563,7 @@ decl! {
         }
         /// `PLAYER_KICK`.
         pub struct KickEvent {
-            /// Header; cancellable.
+            /// Header; cancellable, except where [`kick_cause`] says otherwise.
             pub header: EventHeader,
             /// The player.
             pub player: Uuid,

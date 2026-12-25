@@ -1,0 +1,241 @@
+//! The kicks the server decides outside commands: a second login, a connection that does not
+//! answer, a refused resource pack and packets that break the rules. Plugins hear of each with
+//! every world lent, and a second login never doubles a player or its items.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use soulshale_abi::events::kick_cause;
+use soulshale_data::item::ids as items;
+use soulshale_game::item::ItemStack;
+use soulshale_net::KickCause;
+use soulshale_plugin::{Event, Load, Plugin, event};
+use soulshale_plugin_bridge::PluginFrame as _;
+use soulshale_protocol::Inbound;
+use soulshale_protocol::client::{ClientError, TestClient};
+use soulshale_protocol::packets::handshake::Intent;
+use soulshale_protocol::packets::play::serverbound::{MoveFlags, MovePlayerPos};
+use soulshale_protocol::sets::{ClientboundPlay, ServerboundPlay};
+use soulshale_protocol::text::Component;
+use soulshale_protocol::types::Uuid as WireUuid;
+
+use super::travel::on;
+use super::*;
+
+/// The cause of each kick since the last look, and whether the handler could read the player's
+/// world and another one.
+static HEARD: Mutex<Vec<(u32, bool)>> = Mutex::new(Vec::new());
+/// Whether the plugin cancels the kicks.
+static KEEP: AtomicBool = AtomicBool::new(false);
+
+struct Hears;
+
+impl Plugin for Hears {
+    fn load(load: &mut Load<Self>) -> soulshale_plugin::Result<Self> {
+        load.on::<event::PlayerKick>()
+            .nested()
+            .handle(|_, ctx, e| {
+                let any = soulshale_plugin::Key::NONE;
+                let at = ctx.entity(e.player()).location()?;
+                let other = soulshale_plugin::World::find("minecraft:arena")
+                    .or_else(|_| soulshale_plugin::World::find("arena"))?;
+                let read = [at.world, other.0]
+                    .iter()
+                    .all(|&w| ctx.world(w).entities_near(at.pos, 8.0, any).is_ok());
+                HEARD.lock().unwrap().push((e.cause(), read));
+                if KEEP.load(Ordering::Relaxed) {
+                    e.cancel();
+                }
+                Ok(())
+            })?;
+        Ok(Self)
+    }
+}
+
+extern "C" fn entry() -> *const soulshale_plugin::abi::PluginInfo {
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Hears>>()
+}
+
+/// A client of the player Alice, on its own thread: the reason it was disconnected with.
+fn client(server: &Server) -> std::thread::JoinHandle<String> {
+    let opener = server.virtual_opener().unwrap();
+    let named = soulshale_platform::thread::named("Alice".to_owned());
+    let spawned = named.spawn(move || {
+        let mut client = TestClient::new(crate::test_bot::Stream::open(&opener, "Alice"));
+        let joined = client
+            .handshake("localhost", 25565, Intent::Login)
+            .and_then(|()| client.login("Alice", None))
+            .and_then(|_| client.configure());
+        if let Err(e) = joined {
+            return e.to_string();
+        }
+        loop {
+            match client.recv_raw() {
+                Ok(body) => {
+                    if let Ok(ClientboundPlay::Disconnect(d)) = ClientboundPlay::decode(&body) {
+                        return d.reason.plain();
+                    }
+                }
+                Err(ClientError::Disconnected(reason)) => return reason,
+                Err(e) => return e.to_string(),
+            }
+        }
+    });
+    spawned.unwrap()
+}
+
+/// Ticks until `done`.
+fn until(server: &mut Server, what: &str, done: impl Fn(&mut Server) -> bool) {
+    let deadline = Instant::now() + WAIT;
+    while !done(server) {
+        assert!(Instant::now() < deadline, "{what}");
+        server.step_once();
+    }
+}
+
+fn heard() -> Vec<(u32, bool)> {
+    std::mem::take(&mut *HEARD.lock().unwrap())
+}
+
+fn sink(server: &Server, uuid: u128) -> Arc<dyn soulshale_game::player::PacketSink> {
+    let players = &server.global.roster.players;
+    players
+        .connection(crate::player_list::Uuid(uuid))
+        .unwrap()
+        .0
+}
+
+/// The diamonds of all players and on the ground of the overworld, and its players.
+fn diamonds(server: &mut Server) -> (i32, usize) {
+    on(server, WorldId(0), |w| {
+        let entities = w.entities();
+        let diamond = |s: &ItemStack| {
+            if s.item == items::DIAMOND.0 {
+                s.count
+            } else {
+                0
+            }
+        };
+        let ground: i32 = (entities.store.ids())
+            .filter_map(|id| entities.item(id))
+            .map(|i| diamond(&i.stack))
+            .sum();
+        let (mut held, mut players) = (0, 0);
+        for (_, p) in entities.all_players() {
+            players += 1;
+            held += p.inventory.items.iter().map(diamond).sum::<i32>();
+            held += diamond(p.inventory.carried());
+        }
+        (ground + held, players)
+    })
+}
+
+#[test]
+fn plugins_hear_of_kicks_the_server_decides() {
+    if !own_process::is_own(module_path!(), "plugins_hear_of_kicks_the_server_decides") {
+        return;
+    }
+    let (dir, mut server) = start(
+        "asked-kicks",
+        "[extra-worlds.arena]\ngenerator = \"void\"\n",
+    );
+    let host = server.global.plugin.plugins.clone();
+    let manifest = "id = \"hears\"\nname = \"hears\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"hears\"\n";
+    host.load_linked(manifest, entry).expect("the plugin loads");
+    let turned = host.enable_linked("hears", &mut lent::LentWorlds::new(&mut server));
+    assert_eq!(turned, soulshale_plugin_host::Switched::On { pack: false });
+    // The SDK's hook logs panics in the plugin's name: this test's own would not be seen.
+    drop(std::panic::take_hook());
+
+    let alice = WireUuid::offline("Alice").0;
+    let first = client(&server);
+    until(&mut server, "Alice joins", |s| {
+        s.holds_player(WorldId(0), alice)
+    });
+    on(&mut server, WorldId(0), |w| {
+        let id = w.entities().player_by_uuid(alice).unwrap();
+        let inventory = &mut w.entities_mut().player_mut(id).unwrap().inventory;
+        inventory.items[0] = ItemStack::new(items::DIAMOND.0, 5);
+        *inventory.carried_mut() = ItemStack::new(items::DIAMOND.0, 3);
+    });
+
+    // A second login while the plugin keeps the player: nothing changes, and the new one gives up
+    // after Vanilla's limit.
+    KEEP.store(true, Ordering::Relaxed);
+    let old = sink(&server, alice);
+    let second = client(&server);
+    until(&mut server, "the login is heard", |_| {
+        !HEARD.lock().unwrap().is_empty()
+    });
+    assert_eq!(heard(), [(kick_cause::DUPLICATE_LOGIN, true)]);
+    until(&mut server, "the second login ends", |_| {
+        second.is_finished()
+    });
+    assert_eq!(second.join().unwrap(), "multiplayer.disconnect.slow_login");
+    assert!(Arc::ptr_eq(&old, &sink(&server, alice)) && !old.is_closed());
+    assert_eq!(diamonds(&mut server), (8, 1));
+    assert_eq!(heard(), [], "once for a login");
+
+    // The network's kicks of the player in the game, which a plugin may refuse too.
+    let hook = crate::plugins::asked_kicks::hook(&server.frame.plugin_arc());
+    let ask = |server: &Server, cause: KickCause| {
+        let details = (server.global.roster.players)
+            .with(crate::player_list::Uuid(alice), |p| p.details.clone());
+        let details = details.flatten().unwrap();
+        hook.ask(WireUuid(alice), &details, &Component::text("out"), cause)
+    };
+    for (cause, told) in [
+        (KickCause::Timeout, kick_cause::TIMEOUT),
+        (KickCause::ResourcePack, kick_cause::RESOURCE_PACK),
+    ] {
+        // Asked twice before the server looks: one event.
+        assert!(ask(&server, cause) && ask(&server, cause));
+        server.step_once();
+        assert_eq!(heard(), [(told, true)]);
+        assert!(server.holds_player(WorldId(0), alice) && !old.is_closed());
+    }
+
+    // The plugin lets the second login through: the old player is gone and saved before the new
+    // one joins, with every item once.
+    KEEP.store(false, Ordering::Relaxed);
+    let third = client(&server);
+    until(&mut server, "the first login ends", |_| first.is_finished());
+    assert_eq!(
+        first.join().unwrap(),
+        "multiplayer.disconnect.duplicate_login"
+    );
+    until(&mut server, "the third login joins", |s| {
+        s.holds_player(WorldId(0), alice)
+    });
+    assert_eq!(heard(), [(kick_cause::DUPLICATE_LOGIN, true)]);
+    assert!(old.is_closed() && !Arc::ptr_eq(&old, &sink(&server, alice)));
+    assert_eq!(diamonds(&mut server), (8, 1));
+
+    // The connection closes before the event runs: no event, and the player leaves although the
+    // plugin would keep it.
+    KEEP.store(true, Ordering::Relaxed);
+    assert!(ask(&server, KickCause::Timeout));
+    sink(&server, alice).close();
+    until(&mut server, "Alice leaves", |s| {
+        !s.holds_player(WorldId(0), alice)
+    });
+    assert_eq!(heard(), []);
+    drop(third);
+
+    // A client that breaks the rules leaves whatever the plugin says.
+    let bob = server.join_unread("Bob", 2, None, 2);
+    server.step_until_held(WorldId(0), 2);
+    let packet = ServerboundPlay::MovePlayerPos(MovePlayerPos {
+        x: f64::NAN,
+        y: 0.0,
+        z: 0.0,
+        flags: MoveFlags::default(),
+    });
+    assert!(bob.try_send(Inbound { seq: 0, packet }));
+    until(&mut server, "Bob leaves", |s| {
+        !s.holds_player(WorldId(0), 2)
+    });
+    assert_eq!(heard(), [(kick_cause::INVALID_PLAYER_MOVEMENT, true)]);
+
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

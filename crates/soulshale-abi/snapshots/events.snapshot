@@ -1,4 +1,4 @@
-abi 1.87
+abi 1.88
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -306,6 +306,17 @@ const kick_cause::IDLING: u32 = 6
 const kick_cause::FLYING: u32 = 7
 const kick_cause::SPAM: u32 = 8
 const kick_cause::FLYING_VEHICLE: u32 = 9
+const kick_cause::TIMEOUT: u32 = 10
+const kick_cause::RESOURCE_PACK: u32 = 11
+const kick_cause::DUPLICATE_LOGIN: u32 = 12
+const kick_cause::INVALID_PLAYER_MOVEMENT: u32 = 13
+const kick_cause::INVALID_VEHICLE_MOVEMENT: u32 = 14
+const kick_cause::ILLEGAL_ACTION: u32 = 15
+const kick_cause::ILLEGAL_CHARACTERS: u32 = 16
+const kick_cause::CHAT_VALIDATION: u32 = 17
+const kick_cause::EXPIRED_PUBLIC_KEY: u32 = 18
+const kick_cause::INVALID_PUBLIC_KEY: u32 = 19
+const kick_cause::INVALID_COOKIE: u32 = 20
 const spawn_change_cause::OTHER: u32 = 0
 const spawn_change_cause::BED: u32 = 1
 const spawn_change_cause::RESPAWN_ANCHOR: u32 = 2

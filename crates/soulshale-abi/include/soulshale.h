@@ -2669,7 +2669,7 @@ struct SoulItemHeldEvent {
  */
 struct SoulKickEvent {
     /**
-     * Header; cancellable.
+     * Header; cancellable, except where `kick_cause` says otherwise.
      */
     SoulEventHeader header;
     /**
@@ -14730,7 +14730,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 87
+#define SOUL_EVENTS_MINOR 88
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -19973,6 +19973,17 @@ struct SoulInterop {
 #define SOUL_KICK_CAUSE_FLYING 7u
 #define SOUL_KICK_CAUSE_SPAM 8u
 #define SOUL_KICK_CAUSE_FLYING_VEHICLE 9u
+#define SOUL_KICK_CAUSE_TIMEOUT 10u
+#define SOUL_KICK_CAUSE_RESOURCE_PACK 11u
+#define SOUL_KICK_CAUSE_DUPLICATE_LOGIN 12u
+#define SOUL_KICK_CAUSE_INVALID_PLAYER_MOVEMENT 13u
+#define SOUL_KICK_CAUSE_INVALID_VEHICLE_MOVEMENT 14u
+#define SOUL_KICK_CAUSE_ILLEGAL_ACTION 15u
+#define SOUL_KICK_CAUSE_ILLEGAL_CHARACTERS 16u
+#define SOUL_KICK_CAUSE_CHAT_VALIDATION 17u
+#define SOUL_KICK_CAUSE_EXPIRED_PUBLIC_KEY 18u
+#define SOUL_KICK_CAUSE_INVALID_PUBLIC_KEY 19u
+#define SOUL_KICK_CAUSE_INVALID_COOKIE 20u
 
 /**
  * Since 1.81. What sets a player's respawn point (`PlayerBlockEvent::spawn_cause`).

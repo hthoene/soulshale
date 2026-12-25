@@ -21,6 +21,7 @@ use soulshale_protocol::types::Uuid;
 
 use super::movement::Kick;
 use super::sink::PacketSink;
+use crate::hooks::codes::kick_cause;
 
 /// Entries of a receiver's signature cache (`MessageSignatureCache.DEFAULT_CAPACITY`).
 const SIGNATURE_CACHE_SIZE: usize = 128;
@@ -144,10 +145,10 @@ impl ChatSession {
         keys: &ServicesKeys,
     ) -> Result<ChatSession, Kick> {
         let invalid = || {
-            Kick(Box::new(Component::translatable(
+            Kick::translatable(
                 "multiplayer.disconnect.invalid_public_key_signature",
-                vec![],
-            )))
+                kick_cause::INVALID_PUBLIC_KEY,
+            )
         };
         let mut payload = Vec::with_capacity(data.public_key.len().saturating_add(24));
         payload.extend_from_slice(&profile_id.to_be_bytes());

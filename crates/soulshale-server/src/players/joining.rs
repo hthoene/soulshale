@@ -647,7 +647,11 @@ impl WorldPlayers {
         match handled {
             Handled::Ok => {}
             Handled::Disconnected => self.leaving.push((id, None)),
-            Handled::Kick(reason) => self.leaving.push((id, Some(reason))),
+            Handled::Kick(kick) => {
+                if let Some(reason) = tell_of_kick(global, player, actor.uuid, kick) {
+                    self.leaving.push((id, Some(reason)));
+                }
+            }
             Handled::Reconfigure => self.reconfiguring.push(id),
         }
         soulshale_game::player::client_options(level, actor.uuid, &player.client, &state);
@@ -907,6 +911,38 @@ pub(super) fn with_packet_player(
     *players = level.entities.lend_players();
 }
 
+/// A client broke the rules. Where a plugin listens, its kick event runs before the next tick's
+/// input, with every world lent, and the player leaves then in any case; else the reason to
+/// leave with now.
+fn tell_of_kick(
+    global: &Global,
+    player: &PlayerData,
+    uuid: u128,
+    kick: soulshale_game::player::Kick,
+) -> Option<Box<soulshale_protocol::text::Component>> {
+    let Some(cause) = kick.cause else {
+        return Some(kick.reason);
+    };
+    let asked = global
+        .plugin
+        .ask_kick(crate::plugins::asked_kicks::AskedKick {
+            player: uuid,
+            sink: std::sync::Arc::clone(&player.connection.sink),
+            reason: *kick.reason,
+            cause,
+            certain: true,
+        });
+    asked.map(Box::new)
+}
+
+/// Kicks a player once its kick event ran; at once where no plugin listens.
+pub(crate) fn kick_asking(global: &Global, kick: crate::plugins::asked_kicks::AskedKick) {
+    let sink = std::sync::Arc::clone(&kick.sink);
+    if let Some(reason) = global.plugin.ask_kick(kick) {
+        sink.kick(reason);
+    }
+}
+
 /// The reason of a kick for being idle.
 pub(crate) fn idling() -> soulshale_protocol::text::Component {
     soulshale_protocol::text::Component::translatable("multiplayer.disconnect.idling", vec![])
@@ -934,7 +970,10 @@ impl WorldPlayers {
             return handled;
         }
         if !(global.plugin.plugins).wants(soulshale_abi::events::event::PLAYER_KICK) {
-            return Handled::Kick(Box::new(idling()));
+            return Handled::Kick(soulshale_game::player::Kick {
+                reason: Box::new(idling()),
+                cause: None,
+            });
         }
         if self.in_joint() {
             self.queue_joint(super::joint::JointInput::Idle(uuid));

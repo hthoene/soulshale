@@ -1106,6 +1106,7 @@ fn start_net(
             soulshale_net::Hooks {
                 status: Some(crate::plugins::server_ping::hook(&plugin_frame)),
                 configure: Some(crate::plugins::player_configure::hook(&plugin_frame)),
+                kick: Some(crate::plugins::asked_kicks::hook(&plugin_frame)),
             },
         ),
         // One core: the writers frame and compress after the tick, not in the middle of it.

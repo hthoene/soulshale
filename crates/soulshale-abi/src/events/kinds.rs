@@ -53,8 +53,10 @@ decl! {
             PLAYER_ITEM_HELD = 0x110,
             /// A player finishes eating or drinking ([`PlayerItemEvent`](crate::events::PlayerItemEvent)); cancellable.
             PLAYER_ITEM_CONSUME = 0x111,
-            /// A player is about to be kicked ([`KickEvent`](crate::events::KickEvent)); cancellable (not for protocol
-            /// errors and shutdown).
+            /// A player is about to be kicked ([`KickEvent`](crate::events::KickEvent)); cancellable
+            /// (not where the client broke the protocol, see
+            /// [`kick_cause`](crate::events::kick_cause)). Not for packets that cannot be read, too
+            /// many packets, a silent connection and shutdown.
             PLAYER_KICK = 0x112,
             /// A player's statistic changes ([`StatisticEvent`](crate::events::StatisticEvent)); cancellable.
             PLAYER_STATISTIC = 0x113,

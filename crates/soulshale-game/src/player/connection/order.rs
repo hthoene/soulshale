@@ -11,7 +11,6 @@ use soulshale_protocol::Inbound;
 
 use super::{ChatContext, Connection, EntityAction, Handled, PlayerState};
 use crate::hooks::ItemUse;
-use crate::player::movement::Kick;
 use crate::player::movement::MoveContext;
 use crate::player::play::PlayContext;
 
@@ -35,9 +34,9 @@ impl Connection {
         play: &mut PlayContext<'_>,
     ) -> Handled {
         self.drop_poses.clear();
-        if let Some(Kick(reason)) = self.kick_ahead.take() {
+        if let Some(kick) = self.kick_ahead.take() {
             self.taken = taken;
-            return Handled::Kick(reason);
+            return Handled::Kick(kick);
         }
         let mut rest = None;
         let mut writes_wait = false;
@@ -93,8 +92,8 @@ impl Connection {
                 let ends = ItemUse::Ends(play.hook_world());
                 play.hooks.item_use(play.actor.uuid, ends);
             }
-            if let Err(Kick(reason)) = handled {
-                return Handled::Kick(reason);
+            if let Err(kick) = handled {
+                return Handled::Kick(kick);
             }
             let mode_changed = play.actor.game_mode != mode;
             if mode_changed && let Some(connection) = &play.connection {

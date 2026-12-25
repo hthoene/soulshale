@@ -187,15 +187,13 @@ impl WorldPlayers {
         world: crate::world::WorldId,
         floating: Vec<EntityId>,
     ) {
-        use soulshale_game::player::{Kick, float_tick};
+        use soulshale_game::player::float_tick;
         for id in floating {
             let tick = float_tick(level, id);
             let Some(player) = level.entities.player_mut(id) else {
                 continue;
             };
-            let Some(Kick(reason)) =
-                tick.and_then(|t| player.connection.movement.floating.tick(&t))
-            else {
+            let Some(kick) = tick.and_then(|t| player.connection.movement.floating.tick(&t)) else {
                 continue;
             };
             let Some(uuid) = level.entities.store.get(id).map(|e| e.uuid()) else {
@@ -207,7 +205,7 @@ impl WorldPlayers {
                 soulshale_abi::events::kick_cause::FLYING
             };
             if let Some(reason) =
-                frame.player_kick((world, Some(&mut *level)), uuid, *reason, cause)
+                frame.player_kick((world, Some(&mut *level)), uuid, *kick.reason, cause)
             {
                 if global
                     .plugin

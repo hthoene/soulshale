@@ -46,7 +46,8 @@ pub use auth::{
 pub use bodies::{BodyReceiver, BodySender, body_channel};
 pub use config::{
     ConfigureHook, ConfigureRequest, Hooks, HttpHandoff, HttpReceiver, HttpSender, IdleHook,
-    NetConfig, RateLimit, ResourcePackInfo, StatusAnswer, StatusHook, StatusRequest,
+    KickCause, KickHook, NetConfig, RateLimit, ResourcePackInfo, StatusAnswer, StatusHook,
+    StatusRequest,
 };
 pub use configuration::{ConfigurationData, network_tags};
 pub use conn::rand_bytes;

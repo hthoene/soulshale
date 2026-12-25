@@ -49,6 +49,8 @@ pub struct PluginParts {
     /// A player's input (a chat message, a command, a join, a kick) waits for the joint input
     /// phase, which the next tick has then.
     pub input_waiting: std::sync::atomic::AtomicBool,
+    /// Kicks that wait for their event.
+    pub kicks: crate::asked_kicks::AskedKicks,
     /// The slots of the loaded worlds (their queued plugin writes), by world id.
     pub worlds: crate::world_slots::WorldSlots,
     /// The registry tags as `/reload` replaces them: hook views read them (a structure search).
@@ -77,6 +79,7 @@ impl PluginParts {
             plugins_disabled: std::sync::atomic::AtomicU64::new(0),
             joint_input: std::sync::atomic::AtomicU16::new(0),
             input_waiting: std::sync::atomic::AtomicBool::new(false),
+            kicks: crate::asked_kicks::AskedKicks::default(),
             worlds: crate::world_slots::WorldSlots::default(),
             tags,
         }
