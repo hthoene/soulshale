@@ -142,10 +142,10 @@ fn a_world_unloads_and_its_folder_goes_while_its_chunks_are_written() {
     }
 }
 
-/// A plugin's `unload` with a save writes the world while it ticks on and unloads it afterwards:
-/// a change in between is saved too, and the world can be opened again at any moment.
+/// A plugin's `unload` with a save takes the world out in a later global phase: a change until
+/// then is saved too, and the world can be opened again at any moment.
 #[test]
-fn an_unload_with_a_save_writes_ahead_and_keeps_later_changes() {
+fn an_unload_with_a_save_keeps_later_changes() {
     use soulshale_plugin_host::api::BlocksWrite;
     let stone = u32::from(soulshale_data::block::ids::STONE.default_state().0);
     let glass = u32::from(soulshale_data::block::ids::GLASS.default_state().0);
@@ -167,10 +167,10 @@ fn an_unload_with_a_save_writes_ahead_and_keeps_later_changes() {
             drop(worlds);
             let id = WorldId(u16::try_from(gone.index).unwrap());
             let dims = server.global.world.dimensions.clone();
-            server.unload_world_later(id, true);
+            server.unload_later(id, true);
             // The second request changes nothing about the first one's save.
-            server.unload_world_later(id, false);
-            assert!(dims.is_loaded(id) && dims.is_closing(id), "{case}");
+            server.unload_later(id, false);
+            assert!(dims.is_loaded(id) && dims.closing(id).is_some(), "{case}");
 
             let mut worlds = lent::LentWorlds::new(&mut server);
             worlds.lend();
@@ -186,6 +186,9 @@ fn an_unload_with_a_save_writes_ahead_and_keeps_later_changes() {
             if reopen == "background" {
                 let spec = crate::worlds::WorldSpec::from_creator(&creator("Gone")).unwrap();
                 server.open_world_in_background(&spec, false).unwrap();
+                while dims.generation(id) == Some(gone.generation) {
+                    server.step_once();
+                }
                 server.step_until_loaded(id);
             }
             if reopen == "later" {
@@ -203,7 +206,7 @@ fn an_unload_with_a_save_writes_ahead_and_keeps_later_changes() {
                 again = w.handle();
                 status::OK
             });
-            assert!(!dims.is_closing(id), "{case}");
+            assert!(dims.closing(id).is_none(), "{case}");
             assert_eq!(block(&mut worlds, again), block_set, "{case}");
             assert_eq!(worlds.unload_now(again, false), Ok(()), "{case}");
         }
@@ -212,8 +215,8 @@ fn an_unload_with_a_save_writes_ahead_and_keeps_later_changes() {
     }
 }
 
-/// Worlds a plugin unloads together with a save go one after the other; one that is opened again
-/// while it waits for its turn is saved, and stays loaded when its turn comes.
+/// Worlds a plugin unloads together with a save go together; one that is opened again while it
+/// waits is saved, and stays loaded.
 #[test]
 fn worlds_unloaded_together_with_a_save_are_all_saved() {
     let stone = u32::from(soulshale_data::block::ids::STONE.default_state().0);
@@ -228,8 +231,8 @@ fn worlds_unloaded_together_with_a_save_are_all_saved() {
     drop(worlds);
     let dims = server.global.world.dimensions.clone();
     for id in ids {
-        server.unload_world_later(id, true);
-        assert!(dims.is_loaded(id) && dims.is_closing(id));
+        server.unload_later(id, true);
+        assert!(dims.is_loaded(id) && dims.closing(id).is_some());
     }
     let mut worlds = lent::LentWorlds::new(&mut server);
     worlds.lend();
@@ -237,7 +240,7 @@ fn worlds_unloaded_together_with_a_save_are_all_saved() {
     drop(worlds);
     server.step_until_unloaded(ids[0]);
     server.step_until_unloaded(ids[2]);
-    assert!(dims.is_loaded(ids[1]) && server.closing.is_empty());
+    assert!(dims.is_loaded(ids[1]) && dims.closing(ids[1]).is_none());
     let mut worlds = lent::LentWorlds::new(&mut server);
     worlds.lend();
     for name in names {

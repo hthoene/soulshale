@@ -27,6 +27,8 @@ pub struct SpawnChange {
     pub notify: bool,
     /// What the player is told in place of `block.minecraft.set_spawn`.
     pub message: Option<Component>,
+    /// The point is cleared; the place is the old one.
+    pub cleared: bool,
 }
 
 /// The state a damage site can release while listeners run.
@@ -451,6 +453,12 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// Whether a plugin watches the removal of the entity `uuid`: its `REMOVE_FROM_WORLD`
     /// action is fired also when no plugin listens to [`EventKind::EntityWorldChange`].
     fn watches_removal(&self, _uuid: u128) -> bool {
+        false
+    }
+
+    /// Whether a sandboxed plugin sent `command` as a packet of the player `uuid`: it runs
+    /// with the limits of that plugin.
+    fn sent_by_sandboxed(&self, _uuid: u128, _command: &str) -> bool {
         false
     }
 

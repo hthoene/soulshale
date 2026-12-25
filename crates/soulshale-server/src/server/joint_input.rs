@@ -72,7 +72,10 @@ impl LentWorlds<'_> {
             return;
         }
         if let Some(message) = message.filter(|_| !back) {
-            global.roster.players.broadcast_system(message, false, None);
+            global
+                .roster
+                .players
+                .broadcast_join(crate::player_list::Uuid(uuid), message);
         }
         crate::players::send_player_list(&global, &frame, uuid);
         self.visit_world(index, |w| w.send_joined_chunks(uuid));

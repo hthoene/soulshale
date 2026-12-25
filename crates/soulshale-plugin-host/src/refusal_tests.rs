@@ -27,9 +27,9 @@ use crate::api::services::ServicesHost as _;
 use crate::api::{HostCall, Result};
 use crate::generator::GeneratorWorld;
 use crate::lockcheck::CheckedMutex;
-use crate::permissions::{permission_state, unless_busy};
+use crate::permissions::{permission_state, permission_states, unless_busy};
 use crate::serial_lock::{Lock, SerialLock};
-use crate::{PermissionCheck, PermissionProvider, Plugin, PluginHost, Shared};
+use crate::{Nodes, PermissionCheck, PermissionProvider, Plugin, PluginHost, Shared};
 
 const PLAYER: Uuid = Uuid::from_u128(1);
 const OTHER: Uuid = Uuid::from_u128(2);
@@ -144,6 +144,57 @@ fn a_permission_check_is_refused_when_it_must_not_wait() {
         // Free again: nobody is refused.
         assert_eq!(no_wait(&host, &shop, check), Ok(permission::ALLOW));
     }
+}
+
+/// The caller's own grants spare a check the provider's lock, unless they are left out.
+#[test]
+fn a_check_without_own_grants_is_refused_when_it_must_not_wait() {
+    let host = PluginHost::empty();
+    let perms = plugin_named(&host, "perms", Some(SerialLock::default()));
+    let shop = plugin_named(&host, "shop", None);
+    let asked = AtomicU32::new(0);
+    *host.inner.permission.write().expect("the slot") = Some(PermissionProvider {
+        plugin: perms.local,
+        check: PermissionCheck::Plain(allow),
+        user: Shared(std::ptr::from_ref(&asked).cast_mut().cast()),
+    });
+    let (inner, player) = (&host.inner, PLAYER.to_u128());
+    let list = ["shop.buy", "shop.sell"];
+    let nodes = |list: &[&str]| Nodes::new(list).expect("valid nodes");
+    inner
+        .grants
+        .add("other", player, nodes(&list[..1]), false, None);
+    inner.grants.add("shop", player, nodes(&list), true, None);
+    let ask = |list: &[&str], without| {
+        no_wait(&host, &shop, || {
+            code(permission_states(inner, player, list, without))
+        })
+    };
+    in_a_circle(
+        |inside| {
+            perms.call("a command", || {
+                inside();
+                assert_eq!(asked.load(Ordering::Relaxed), 0);
+                status::OK
+            });
+        },
+        Some(&(
+            Ok(vec![permission::ALLOW; 2]),
+            Err(interop_status::BUSY),
+            Ok(vec![permission::DENY]),
+        )),
+        &(Ok(Vec::new()), Ok(Vec::new()), Ok(Vec::new())),
+        || {
+            (
+                ask(&list, None),
+                ask(&list, Some("shop")),
+                ask(&list[..1], Some("shop")),
+            )
+        },
+    );
+    // Free again: nobody is refused.
+    let free = [permission::DENY, permission::ALLOW];
+    assert_eq!(ask(&list, Some("shop")), Ok(free.to_vec()));
 }
 
 /// An economy with a lock of its own.

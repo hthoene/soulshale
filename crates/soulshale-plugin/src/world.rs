@@ -64,6 +64,11 @@ impl World {
         self.text(|info| info.folder)
     }
 
+    /// Its dimension type key, e.g. `minecraft:overworld`.
+    pub fn dimension_type(&self) -> Result<String> {
+        self.text(|info| info.dimension_type)
+    }
+
     /// The folder of its chunks (`region/`, `entities/`, `poi/`, `data/`), relative to the server
     /// folder: `world/dimensions/minecraft/overworld`. Empty before the world was first loaded and
     /// on a server before `soulshale.worlds` 1.16.
@@ -85,7 +90,8 @@ impl World {
         Ok(text)
     }
 
-    /// Its dimension, folder, seed and height.
+    /// Its dimension, folder, seed and height. For the texts use [`World::dimension`],
+    /// [`World::folder`], [`World::dimension_type`] and [`World::dimension_dir`].
     pub fn info(&self, f: impl FnOnce(&WorldInfo)) -> Result<()> {
         let mut f = Some(f);
         raw::worlds::info(self.0, &mut |info| {
@@ -95,9 +101,9 @@ impl World {
         })
     }
 
-    /// Unloads an extra world in the next global phase. With `save` its changes are written first
-    /// while the server ticks on, and it unloads some ticks later
-    /// ([`WorldUnload`](crate::event::WorldUnload)). It is gone once [`World::find`] no longer
+    /// Unloads an extra world in one of the next global phases
+    /// ([`WorldUnload`](crate::event::WorldUnload)). With `save` its changes are written while the
+    /// server ticks on: its files are complete once [`World::find`] no longer
     /// knows it; [`WorldUnloadFailed`](crate::event::WorldUnloadFailed) tells why it stays loaded.
     pub fn unload(&self, save: bool) -> Result<()> {
         raw::worlds::unload(self.0, save)
@@ -541,6 +547,19 @@ impl<'c> WorldMut<'c> {
         raw::entities::remove_list(self.ctx, self.world, entities, flags)
     }
 
+    /// Whether an entity that left this world with its chunk is still the same one: the plugin
+    /// watched its removal (`entities.watch_removal`), and the chunk stayed in memory. It is
+    /// stored there ([`remove_unloaded`](Self::remove_unloaded)) or back in the world.
+    pub fn is_unloaded(&self, entity: Uuid) -> Result<bool> {
+        raw::entities::is_unloaded(self.ctx, self.world, entity)
+    }
+
+    /// Removes such an entity from the saved entities of its chunk without loading the chunk, so it
+    /// does not come back. Whether it was there.
+    pub fn remove_unloaded(&self, entity: Uuid) -> Result<bool> {
+        raw::entities::remove_unloaded(self.ctx, self.world, entity)
+    }
+
     /// Entities within a radius (`kind` [`Key::NONE`] for every type).
     pub fn entities_near(&self, center: Vec3, radius: f64, kind: Key) -> Result<Vec<Uuid>> {
         raw::values(|out| {
@@ -657,6 +676,12 @@ impl<'c> WorldMut<'c> {
     /// reading only.
     pub fn set_chunk_persistent(&self, x: i32, z: i32, persistent: bool) -> Result<bool> {
         raw::chunks::set_persistent(self.ctx, self.world, x, z, persistent)
+    }
+
+    /// Keeps a chunk loaded for `ticks` ticks from now on, its blocks ticking but not its entities.
+    /// Another call sets the time anew, for all plugins together; 0 or unloading the chunk ends it.
+    pub fn keep_chunk_loaded(&self, x: i32, z: i32, ticks: u32) -> Result<()> {
+        raw::chunks::keep_loaded(self.ctx, self.world, x, z, ticks)
     }
 
     /// Captures a chunk for reading on another thread ([`ChunkCapture::read`]): a loaded one

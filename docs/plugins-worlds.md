@@ -10,19 +10,25 @@ dimension key or the name of a world's folder (`world`, an extra world's folder)
 End of the default world also have Bukkit's names, `<level-name>_nether` and `<level-name>_the_end`
 (`world_nether`), unless another world is really called so. `World::folder` answers the default
 world's folder (`world`) for all three. `World::create`
-creates or loads an extra world with its own folder; `unload` unloads it. `unload(true)` writes the
-world's changes first while the server ticks on, so the world is gone some ticks later: wait until
-`World::find` no longer knows it before you use its files or open it again.
+creates or loads an extra world with its own folder; `unload` unloads it. The slow part of both runs
+beside the ticks, so the server does not pause. `unload(true)` takes the world out within a few ticks
+and writes its files afterwards: wait until `World::find` no longer knows it before you use them.
+You can `create` it again at once: it opens as soon as it is unloaded. The old handle stays refused,
+take the new one from `event::WorldLoad`.
 
 - When a world cannot be loaded or unloaded, the error of the call says why. `create` and `unload`
   do their work after the call: if that fails, `event::WorldLoadFailed` and
   `event::WorldUnloadFailed` (events 1.80) name the world's dimension key and the reason, for example
   that a backup is running or that a plugin cancelled `event::WorldUnload`. The console shows it too.
+  A world whose files cannot be written loads again with all its changes, after its
+  `event::WorldUnload`.
 - With `storage.convert-world = true` a world in the other format is converted first. Loaded with
   `create`, that happens in the background and `event::WorldLoad` comes when it is done. `open` waits
   for it, and the server with it.
 - `World::delete("arena")` deletes a world that is not loaded, by the name it was created with. An
   error says why it was refused; see [Extra worlds](worlds.md#extra-worlds).
+- The copy of an extra world's folder opens under its new name with the dimension and the generator
+  of the original.
 - `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use
   `dimension`.
 - `NewWorld::bonus_chest` gives a new world a bonus chest near its spawn (`soulshale.worlds` 1.25).
@@ -509,6 +515,10 @@ What it does not cover:
 `remove`, properties, names, passengers, attributes and modifiers, effects, persistent data,
 equipment slots, and SNBT for import and export.
 
+The highest value of an attribute (`max_health` 1024) is the server's, `[attributes.max]` in
+`soulshale.toml`; `set_attribute_max` (`soulshale.data` 1.13, also in `load`) changes it until the
+server stops.
+
 An attribute modifier of `add_modifier` is saved with the entity. For one that your plugin gives anew
 each time, for example at every join, use `add_transient_modifier` (plugin ABI `soulshale.entities`
 1.32): it counts the same and is never saved. It ends when a player leaves, when a mob's chunk unloads
@@ -727,9 +737,21 @@ In other languages: `blocks.upgrade_state` (`soulshale.blocks` 1.18), `data.upgr
 `data.upgrade_biome` (`soulshale.data` 1.9). They work on any thread, also in `load`; only the
 `ItemStack` of `item` needs the running server.
 
-- **Versions**: from 1.12 (data version 1139) to the server's. Numeric block ids (1.12 schematics)
-  are only covered [in a chunk](#chunks-of-older-versions); block states have the names 1.12 gave them
-  (`minecraft:stone[variant=granite]`).
+- **Versions**: block states and biomes from 1.12 (data version 1139), block entities, entities and
+  items from 1.9 (169; the lowest data version taken is 165, shortly before that release) to the
+  server's. A server older than `soulshale.data` 1.12 takes nothing from below 1139. Numeric block
+  ids (1.12 schematics) are only covered [in a chunk](#chunks-of-older-versions); block states have the
+  names 1.12 gave them (`minecraft:stone[variant=granite]`).
+- **Data from before 1.12** must come with the version that saved it. Minecraft 1.11 gave block
+  entities (704) and entities (705) new ids: `Chest` became `minecraft:chest`, `PigZombie`
+  `minecraft:zombie_pigman`. A record with an id its version did not have comes back unchanged as a
+  whole, with old items in it and without an error. A file without a data version, such as a
+  `.schematic`, tells by these ids which side of 1.11 it is from.
+- **What stays unconverted** of such data: records from before 165 (Minecraft 1.8 and older), which
+  are refused; block states, biomes and whole chunks from before 1139, which are refused too; the
+  copies some fixes leave behind in fields nothing reads any more. Flower pots and note blocks have
+  no block entity since 1.13: their records come back with an id that no longer exists, and what
+  was in them is only put into the block [in a chunk](#chunks-of-older-versions).
 - **Data of the server's own version** goes through the same checks and comes back as it was, so
   call these functions for every file and you find a mistake before the next Minecraft update does.
 - **Success** means that every fix the server knows was applied, not that it knows the content.
@@ -823,7 +845,9 @@ player near and were not saved meanwhile. `restore` puts an undo file back where
 holds no chunk now, each chunk once; `run_create`, `runs`, `run_read`, `run_write` and
 `run_remove` keep a trim's state (`run.json`), `backup` makes a named backup, `busy` tells when
 ticks are slow. A trim belongs to the plugin that made it: no other plugin sees, restores or
-deletes it. Worlds of plugin generators are refused, except for
+deletes it. It also belongs to the world with the UUID it was made in: another world that gets the
+name later does not see it (trims of older servers note no UUID and go by the name).
+Worlds of plugin generators are refused, except for
 [the generator's own plugin](#worlds-of-your-own-generator).
 
 ### Removing chosen chunks

@@ -1205,8 +1205,9 @@ fn only_the_editor_writes_signs_and_wax_locks_them() {
     assert_eq!(text(&level), "ab");
 }
 
-/// A plugin that sets the lines of a changed sign (Bukkit's `SignChangeEvent.line`).
-struct SetSignLines;
+/// A plugin that sets the lines of a changed sign (Bukkit's `SignChangeEvent.line`), and whether
+/// it runs in a sandbox.
+struct SetSignLines(bool);
 
 impl crate::hooks::GameHooks for SetSignLines {
     fn wants(&self, kind: crate::hooks::EventKind) -> bool {
@@ -1214,21 +1215,33 @@ impl crate::hooks::GameHooks for SetSignLines {
     }
 
     fn event(&self, _: crate::hooks::HookWorld<'_>, event: &mut crate::hooks::Event) {
-        assert_eq!(event.text, r#"["{\"text\":\"x\"}","b","",""]"#);
+        // The lines come in the style of the ones they replace.
+        let lines: serde_json::Value = serde_json::from_str(&event.text).unwrap();
+        let blue = serde_json::json!({"text": "b", "color": "blue"});
+        assert_eq!(lines, serde_json::json!([r#"{"text":"x"}"#, blue, "", ""]));
         event.text_out = Some(crate::hooks::NewText::Json(
             r#"["{\"text\":\"x\"}",{"text":"b","color":"red","bold":true},"\u00a7ac"]"#.to_owned(),
         ));
+        event.text_sandboxed = self.0;
     }
 }
 
 #[test]
 fn sign_lines_of_a_plugin_keep_their_formatting() {
-    use soulshale_protocol::text::Component;
     install_data();
+    for sandboxed in [false, true] {
+        sign_lines_of_a_plugin(sandboxed);
+    }
+}
+
+fn sign_lines_of_a_plugin(sandboxed: bool) {
+    use soulshale_protocol::text::Component;
     let pos = BlockPos::new(0, 0, 0);
     let mut level = level_with(pos, blocks::OAK_SIGN.default_state());
-    level.set_hooks(std::sync::Arc::new(SetSignLines));
+    level.set_hooks(std::sync::Arc::new(SetSignLines(sandboxed)));
     if let Some(BlockEntity::Sign(s)) = level.block_entity_mut(pos) {
+        s.front.messages[1] =
+            Component::from_json(&serde_json::json!({"text": "old", "color": "blue"}));
         s.editor = Some(7);
     }
     // A component a player writes stays text.
@@ -1245,6 +1258,7 @@ fn sign_lines_of_a_plugin_keep_their_formatting() {
         Component::text(""),
     ];
     assert_eq!(sign.front.messages, expected);
+    assert_eq!(sign.sandboxed, sandboxed, "whose clicks the lines run");
 }
 
 // --- Plugin click events ---------------------------------------------------------------------

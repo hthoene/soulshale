@@ -20,13 +20,17 @@ impl soulshale_handover::Lend for PluginWorlds {
     type World<'a> = dyn World + 'a;
 }
 
+/// The slot of the loaded world `index` of `frame`.
+fn slot_in(frame: &dyn crate::PluginFrame, index: u32) -> Option<std::sync::Arc<WorldSlot>> {
+    let id = WorldId(u16::try_from(index).ok()?);
+    let generation = frame.parts().world.dimensions.generation(id)?;
+    frame.plugin().worlds.get(id, generation)
+}
+
 impl Services {
     /// The slot of the loaded world `index`.
     fn slot(&self, index: u32) -> Option<std::sync::Arc<WorldSlot>> {
-        let frame = self.frame.upgrade()?;
-        let id = WorldId(u16::try_from(index).ok()?);
-        let generation = frame.parts().world.dimensions.generation(id)?;
-        frame.plugin().worlds.get(id, generation)
+        slot_in(&*self.frame.upgrade()?, index)
     }
 }
 
@@ -108,11 +112,28 @@ impl Handover for Services {
 
     fn open(&self, world: &mut dyn World, f: &mut dyn FnMut()) {
         let frame = self.frame.upgrade();
-        let index = world.handle().index;
+        let handle = world.handle();
+        let key = crate::world_slots::key(handle.index, handle.generation);
+        // The worlds that wait for their turn while this thread ticks another one are open with
+        // it (sequential dimensions, a console command's other worlds).
+        let inside = || match &frame {
+            Some(frame) => frame.open_idle_worlds(f),
+            None => f(),
+        };
+        // Most events of a host call: every world the caller around it opened is open with it.
+        if soulshale_handover::open_inside::<PluginWorlds, _, _>(key, world, inside).is_ok() {
+            return;
+        }
+        let index = handle.index;
+        let own = (frame.as_ref()).and_then(|frame| slot_in(&**frame, index));
         // Inside a host call (an event it fires) also the worlds the caller around it opened or
-        // holds and does not use.
+        // holds and does not use: where they do not open with this one, each on its own.
         let mut around = Vec::new();
-        if soulshale_handover::nested() {
+        if soulshale_handover::nested()
+            && !own
+                .as_ref()
+                .is_some_and(|slot| slot.handover.others_open_too())
+        {
             self.worlds(&mut |i| {
                 if i != index
                     && let Some(slot) = self.slot(i)
@@ -128,7 +149,7 @@ impl Handover for Services {
             Some(frame) => frame.open_idle_worlds(&mut || open_again(&around, f)),
             None => f(),
         };
-        match self.slot(index) {
+        match own {
             // A callback's view, as in `hold`: calls that need the whole world wait for the
             // owner's next point that has it.
             Some(slot) => slot.handover.open(world, false, f),

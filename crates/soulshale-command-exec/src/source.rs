@@ -309,10 +309,12 @@ pub struct CommandSource {
     pub anchor: Anchor,
     /// No feedback at all (`withSuppressedOutput`).
     pub silent: bool,
-    /// A plugin of a hosting layer's sandbox runs the line: it turns no plugins on or off.
+    /// A plugin of a hosting layer's sandbox runs the line, now or later: it manages no plugins.
     pub sandboxed: bool,
     /// Gets the result of the command (`execute store`, function results).
     pub callback: Callback,
+    /// What the command read elsewhere before it came to its world.
+    pub read: Option<Arc<crate::handover::Read>>,
     /// Console sources of parity scenarios: the messages as `msg <network JSON>` and (by
     /// [`Callback::Record`]) the results, collected instead of logged.
     pub feedback: Option<Arc<std::sync::Mutex<Vec<String>>>>,
@@ -767,6 +769,7 @@ impl CommandSource {
             silent: false,
             sandboxed: false,
             callback: Callback::Empty,
+            read: None,
             feedback: None,
             game: None,
             tags: None,

@@ -462,7 +462,10 @@ flowchart TD
   request from a thread that waits for the owner through a chain of waits of worlds alone
   (`cycle`), and a request of plugin code in a chunk job of the world to that world while it
   waits for a synchronous chunk load (`generator`); generator code of another world's job waits
-  for the owner's next safe point, as the load does not wait for it. A `cycle` is one only while
+  for the owner's next safe point, as the load does not wait for it. A world that was prepared (its
+  spawn search) and has no thread to tick it yet has no owner that could answer: generator code is
+  declined at once, and any other caller once a thread waits for a plugin's lock it holds, as the
+  start of the server may wait for that thread (`owned.rs`). A `cycle` is one only while
   every thread of it sleeps in its wait and nothing woke it: a chain that passes a call about to
   end, or a world about to be lent, declines nothing. In a cycle with a call for a whole world
   that one is declined, not a write a step's view would queue. The gate counts
@@ -537,7 +540,9 @@ flowchart TD
   Populators and generators need no lock, and the other world events do not run in chunk jobs.
   If the handler cannot run nested either, the job gives up its step (`slots::give_up_step`): the
   chunks stay as they were before it and the step runs again later, so no structure is placed
-  without asking the plugin. The holder is told (`Waker::refuse`): its synchronous load ends without
+  without asking the plugin. The handler may still name the context of the call it is nested in (the
+  Java layer keeps one per thread): the host holds that one for the load, so it makes the calls as
+  through the thread's own context (`context::held_by_a_load`). The holder is told (`Waker::refuse`): its synchronous load ends without
   the chunk, its wait for the loading world is declined.
   A serialized plugin of the Rust SDK has its state borrowed by the call that waits, so it cannot
   run nested; its event is cancelled then (`events::failure::UNDECIDED`), never let through.

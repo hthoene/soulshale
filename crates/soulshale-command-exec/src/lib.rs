@@ -14,6 +14,7 @@ pub mod border_cmd;
 pub mod bossbar_cmd;
 mod changed;
 pub mod chat_cmd;
+mod clone_away;
 pub mod compute_cmd;
 pub mod data;
 pub mod data_cmd;
@@ -25,6 +26,7 @@ pub mod execute;
 pub mod functions;
 pub mod game_mode;
 pub mod gametest;
+pub mod handover;
 pub mod items;
 pub mod locate;
 pub mod loot_cmd;
@@ -719,17 +721,18 @@ fn command_failed(
 }
 
 /// Bukkit's `ServerCommandEvent` and `RemoteServerCommandEvent` for a command of the console
-/// or RCON: the command line that runs, `None` when a plugin cancelled it.
+/// or RCON: the command line that runs and whether a sandboxed plugin put it there, `None` when
+/// a plugin cancelled it.
 fn server_command_event<'a>(
     frame: &dyn crate::CommandFrame,
     kind: &SourceKind,
     command: &'a str,
-) -> Option<std::borrow::Cow<'a, str>> {
+) -> Option<(std::borrow::Cow<'a, str>, bool)> {
     use soulshale_abi::events::command_sender;
     let (sender, address, answer) = match kind {
         SourceKind::Console => (command_sender::CONSOLE, "", 0),
         SourceKind::Rcon(out) => (command_sender::RCON, out.address(), out.id()),
-        _ => return Some(std::borrow::Cow::Borrowed(command)),
+        _ => return Some((std::borrow::Cow::Borrowed(command), false)),
     };
     frame.server_command(sender, (address, answer), command)
 }
@@ -875,7 +878,10 @@ pub fn finish_player_command(
             .player_mut(id)
             .and_then(|player| command_spam(player, global, uuid));
     }
-    let source = player_source(&level.entities, global, frame, id, world)?;
+    let mut source = player_source(&level.entities, global, frame, id, world)?;
+    source.sandboxed = level
+        .hooks()
+        .is_some_and(|hooks| hooks.sent_by_sandboxed(uuid, &ready.command));
     let commands = global.systems.commands();
     let replaced = decision.text.map(|t| match t {
         soulshale_plugin_host::NewText::Plain(s) | soulshale_plugin_host::NewText::Json(s) => s,
@@ -883,7 +889,10 @@ pub fn finish_player_command(
     // A plugin's replacement runs instead of the original (parsed anew, without the
     // original's signatures), so what is logged is what runs.
     let (command, signed_arguments) = match replaced {
-        Some(text) if text != ready.command => (text, SignedArguments::new()),
+        Some(text) if text != ready.command => {
+            source.sandboxed |= decision.sandboxed;
+            (text, SignedArguments::new())
+        }
         _ => (ready.command, ready.signed),
     };
     let parse = commands.parse(&command, &source);
@@ -1249,7 +1258,7 @@ fn run_server_command_at(
     }
     let mut fired = None;
     world.idle(&mut |frame| fired = Some(server_command_event(frame, &kind, command)));
-    let Some(command) = fired.flatten() else {
+    let Some((command, replaced)) = fired.flatten() else {
         return;
     };
     let command = command.as_ref();
@@ -1267,7 +1276,7 @@ fn run_server_command_at(
         None,
     );
     source.attended = by.attended;
-    source.sandboxed = by.sandboxed;
+    source.sandboxed = by.sandboxed || replaced;
     source.feedback = feedback;
     if let Some(out) = &source.feedback {
         source.callback = engine::Callback::Record(Arc::clone(out));

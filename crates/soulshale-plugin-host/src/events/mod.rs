@@ -65,6 +65,8 @@ pub struct SpawnPoint {
     pub notify: bool,
     /// Out: the text a handler put in place of the server's.
     pub message: Option<NewText>,
+    /// The point is cleared, `location` is the old one; changeable.
+    pub cleared: bool,
 }
 
 fn uuid(v: Option<u128>) -> abi::Uuid {
@@ -404,6 +406,7 @@ impl PluginHost {
                 );
             },
         );
+        let sandboxed = slot.sandboxed();
         let (text, line) = slot.take_line();
         let recipients = receives.contains(&0).then(|| {
             recipients
@@ -416,6 +419,7 @@ impl PluginHost {
         TextDecision {
             cancelled,
             text,
+            sandboxed,
             line,
             recipients,
             renderer: renderer.take(),
@@ -641,6 +645,7 @@ impl PluginHost {
                         spawn_notify: 0,
                         spawn: NO_PLACE,
                         spawn_message_out: std::ptr::null(),
+                        spawn_cleared: 0,
                     }
                 );
             },
@@ -722,6 +727,8 @@ struct SlotText {
     fresh: Cell<bool>,
     /// Only shown (a message), no change of the simulation.
     display: bool,
+    /// A child plugin set the text, or one that a later handler changed.
+    sandboxed: bool,
 }
 
 /// Collects the last text set through a text out record.
@@ -772,6 +779,11 @@ impl TextSlot {
         Some((text, self.text.line))
     }
 
+    /// Whether the text comes from a child plugin, wholly or in part.
+    pub(crate) fn sandboxed(&self) -> bool {
+        self.text.sandboxed
+    }
+
     /// The text and whether it is a whole chat line.
     fn take_line(self) -> (Option<NewText>, bool) {
         let TextSlot { text, .. } = self;
@@ -805,6 +817,7 @@ unsafe extern "C" fn set_text(state: *mut c_void, text: abi::Str, format: u32) {
             bus::note_out_write();
         }
         slot.text = Some(text);
+        slot.sandboxed |= crate::crash::in_sandbox();
         slot.line = format == ev::chat_format::CHAT_LINE;
         slot.fresh.set(true);
     }));
@@ -817,6 +830,8 @@ pub struct TextDecision {
     pub cancelled: bool,
     /// The text a plugin put in its place; `None` keeps it.
     pub text: Option<NewText>,
+    /// `text` comes from a sandboxed plugin: as a command it has that plugin's rights only.
+    pub sandboxed: bool,
     /// Chat only: `text` is the whole chat line
     /// ([`chat_format::CHAT_LINE`](ev::chat_format::CHAT_LINE)).
     pub line: bool,

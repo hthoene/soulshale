@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use crate::world_setup::GeneratorSlot;
 use soulshale_datapack::LoadedPacks;
 
 mod level_setup;
@@ -288,7 +289,6 @@ impl ServerBuilder {
     /// Loads the configuration, starts the threads and creates the worlds.
     pub fn start(self) -> Result<Server, StartError> {
         setup::install_hook();
-        let started = soulshale_platform::time::now();
         let memory = self.memory_hooks();
         let events = self.events;
         let mut phases = crate::startup::StartupPhases::new(events.clone());
@@ -303,10 +303,8 @@ impl ServerBuilder {
         // Plugins load first: they register commands, events and slot providers. The Vanilla
         // data pack (downloaded and unpacked on the first start) is prepared meanwhile, once
         // the Open Bukkit Layer and its Java runtime are installed.
-        let (plugins, net_hooks, vanilla) =
-            crate::plugins::load(&dir, &config, self.vanilla_pack.server_jar(), || {
-                crate::net::VanillaRoot::start(&self.vanilla_pack, &dir)
-            });
+        let (limits, (plugins, net_hooks, vanilla)) =
+            setup::load_plugins(&dir, &config, phases.started, &self.vanilla_pack);
         #[cfg(test)]
         setup::load_linked(&plugins, self.linked)?;
         phases.lap("plugins");
@@ -388,6 +386,7 @@ impl ServerBuilder {
             host: &self.host,
             level_setup: &level_setup,
             spawn_table: spawn_table.as_ref(),
+            attribute_limits: limits,
         };
         let (global, frame, clock, random_sequences) = new_global(env, &mut phases, global_parts)?;
         let (watch, heartbeat) = watch_state(&config);
@@ -444,7 +443,7 @@ impl ServerBuilder {
             events,
             configure: self.configure,
         };
-        let server = Server::assemble(parts, &mut phases, started)?;
+        let server = Server::assemble(parts, &mut phases)?;
         starting.0 = None;
         Ok(server)
     }
@@ -678,7 +677,7 @@ fn built_in_generators(
     created: crate::world_setup::GeneratorsByDimension,
     extra: crate::world_setup::ExtraWorldGens,
     templates: Arc<soulshale_worldgen::template::StructureTemplateManager>,
-) -> impl FnOnce() -> Box<dyn ChunkGeneratorProvider> + Clone {
+) -> impl FnOnce() -> Arc<crate::world_setup::BuiltInGenerators> + Clone {
     let config = Arc::new(env.config.clone());
     let dense_chunks = env.budget.memory_plan().dense_chunks;
     let worldgen_cache_shift = env.budget.memory_plan().worldgen_cache_shift;
@@ -689,13 +688,14 @@ fn built_in_generators(
         .flatten()
         .and_then(|java| soulshale_base::jmath::JavaMath::new(&java))
         .map(|t| Arc::new(t) as Arc<dyn soulshale_base::jmath::MathOracle>);
-    move || -> Box<dyn ChunkGeneratorProvider> {
-        Box::new(crate::world_setup::BuiltInGenerators {
+    let parts = Arc::new(soulshale_worldgen::parts::SharedParts::new(templates));
+    move || {
+        Arc::new(crate::world_setup::BuiltInGenerators {
             packs,
             world_gen,
             created,
             extra: Arc::clone(&extra),
-            templates: Arc::clone(&templates),
+            parts,
             config: Arc::clone(&config),
             dense_chunks,
             worldgen_cache_shift,
@@ -709,13 +709,16 @@ fn chunk_generator(
     slot: Slot<dyn ChunkGeneratorProvider>,
     wrap_generator: Option<GeneratorWrap>,
     plugins: &soulshale_plugin_host::PluginHost,
-    built_in_generators: impl FnOnce() -> Box<dyn ChunkGeneratorProvider> + Clone,
-) -> Result<Box<dyn ChunkGeneratorProvider>, StartError> {
-    let (generator_provider, origin): (Box<dyn ChunkGeneratorProvider>, Origin) = match slot.take()
-    {
+    built_in_generators: impl FnOnce() -> Arc<crate::world_setup::BuiltInGenerators> + Clone,
+) -> Result<GeneratorSlot, StartError> {
+    let for_plugin = {
+        let built_in = built_in_generators.clone();
+        move || -> Box<dyn ChunkGeneratorProvider> { Box::new(GeneratorSlot::BuiltIn(built_in())) }
+    };
+    let (generator_provider, origin) = match slot.take() {
         Some((embedded, origin)) => {
             if let Some((id, _)) =
-                crate::plugins::chunk_generator::slot_generator(plugins, built_in_generators)
+                crate::plugins::chunk_generator::slot_generator(plugins, for_plugin)
             {
                 return Err(StartError::Slot(SlotError {
                     slot: "chunk-generator",
@@ -723,18 +726,18 @@ fn chunk_generator(
                     rejected: Origin::Plugin(id),
                 }));
             }
-            (embedded, origin)
+            (GeneratorSlot::Other(embedded), origin)
         }
-        None => match crate::plugins::chunk_generator::slot_generator(
-            plugins,
-            built_in_generators.clone(),
-        ) {
-            Some((id, provider)) => (Box::new(provider), Origin::Plugin(id)),
-            None => (built_in_generators(), Origin::BuiltIn),
+        None => match crate::plugins::chunk_generator::slot_generator(plugins, for_plugin) {
+            Some((id, provider)) => (GeneratorSlot::Other(Box::new(provider)), Origin::Plugin(id)),
+            None => (
+                GeneratorSlot::BuiltIn(built_in_generators()),
+                Origin::BuiltIn,
+            ),
         },
     };
     let generator_provider = match wrap_generator {
-        Some(GeneratorWrap(wrap)) => wrap(generator_provider),
+        Some(GeneratorWrap(wrap)) => GeneratorSlot::Other(wrap(Box::new(generator_provider))),
         None => generator_provider,
     };
     // They run after the steps of every world's generator (`generator_choice::create`).
@@ -783,7 +786,7 @@ struct Slots {
     storage: StorageSlot,
     terrains: crate::world_setup::GeneratorsByDimension,
     extra_gens: crate::world_setup::ExtraWorldGens,
-    generator: Box<dyn ChunkGeneratorProvider>,
+    generator: GeneratorSlot,
     light: Box<dyn LightEngineProvider>,
     executors: Executors,
 }
@@ -864,6 +867,7 @@ struct GlobalParts<'a> {
     host: &'a crate::Host,
     level_setup: &'a crate::level::LevelSetup,
     spawn_table: Option<&'a Arc<soulshale_game::mob::SpawnTable>>,
+    attribute_limits: soulshale_game::effect::limits::AttributeLimits,
 }
 
 /// The shared random sequences of the worlds and `/random`.
@@ -953,6 +957,7 @@ fn new_global(
             templates: parts.templates,
             spawn_protection: config.properties.spawn_protection.into(),
             allow_flight: config.properties.allow_flight,
+            attribute_limits: parts.attribute_limits,
         },
         systems: crate::global::Systems {
             game: game_systems,
@@ -965,7 +970,7 @@ fn new_global(
         },
         ticking: crate::global::Ticking::new(clock),
         diagnostics: crate::global::ServerDiagnostics {
-            stats: crate::diagnostics::Diagnostics::new(),
+            stats: crate::diagnostics::Diagnostics::new(phases.started),
             session: crate::session_recording::Recorder::new(
                 config
                     .server
@@ -989,7 +994,7 @@ fn new_global(
             bedrock: std::sync::OnceLock::new(),
             connections: std::sync::OnceLock::new(),
             version: parts.version.to_owned(),
-            motd: crate::global::Motd::new(&config.properties.motd),
+            motd: crate::global::Motd::new(&config.properties.motd, server_icon.as_deref()),
             server_data: std::sync::RwLock::new(crate::admin::server_data(
                 soulshale_protocol::text::Component::text(config.properties.motd.clone()),
                 server_icon.clone(),
@@ -1236,6 +1241,7 @@ fn create_worlds(
             name: level_name,
             generator,
             keep_without_generator: spawn_known && !dimension.starts_with("minecraft:"),
+            ahead: None,
         };
         worlds.push(factory.build(
             global,
@@ -1328,7 +1334,6 @@ impl Server {
     fn assemble(
         parts: ServerParts,
         phases: &mut crate::startup::StartupPhases,
-        started: Instant,
     ) -> Result<Server, StartError> {
         let parallel = parts.config.server.tick.parallel_dimensions;
         let (compute, budget, global, frame) =
@@ -1406,7 +1411,7 @@ impl Server {
             preparing: soulshale_base::hash::FxHashMap::default(),
             converting: soulshale_base::hash::FxHashMap::default(),
             preparations: world_prep::Preparations::default(),
-            closing: VecDeque::new(),
+            unloads: super::lent::Unloads::default(),
             world_gen: parts.world_gen,
             backup: None,
             io: parts.io,
@@ -1417,7 +1422,7 @@ impl Server {
         };
         server.finish_start(phases);
         phases.log();
-        crate::startup::log_done(started);
+        crate::startup::log_done(phases.started);
         server.events.emit(|| crate::ServerEvent::Ready);
         // Loading the data packs and worlds peaks well above what stays.
         server.release_memory_soon();

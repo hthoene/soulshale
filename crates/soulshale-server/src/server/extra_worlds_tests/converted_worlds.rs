@@ -240,3 +240,36 @@ fn plugins_learn_why_worlds_do_not_load_or_unload() {
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A plugin's `createWorld` gets its world at once also while a thread makes the generator for an
+/// earlier `create`, and that thread changes nothing about it afterwards.
+#[test]
+fn a_world_opens_at_once_while_its_generator_is_made() {
+    let (dir, mut server) = start("generator-ahead", "");
+    let dims = server.global.world.dimensions.clone();
+    for (round, name) in ["Early", "Late"].into_iter().enumerate() {
+        let mut spec =
+            crate::worlds::WorldSpec::from_config(&soulshale_config::ExtraWorld::new(name))
+                .unwrap();
+        spec.seed = Some(5);
+        let key = crate::worlds::dimension_key(name).unwrap();
+        let id = server.open_world_in_background(&spec, true).unwrap();
+        assert!(!dims.is_loaded(id) && server.converting.contains_key(&key));
+        assert!(!server.factory.terrains.lock().unwrap().contains_key(&key));
+        if round == 1 {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert_eq!(server.open_world(&spec, false).unwrap(), id);
+        assert!(dims.is_loaded(id));
+        let generation = dims.generation(id);
+        let deadline = Instant::now() + WAIT;
+        while server.preparations.counts() != (0, 0) {
+            assert!(Instant::now() < deadline, "the thread ends");
+            server.step_once();
+        }
+        assert!(server.converting.is_empty() && server.preparing.is_empty());
+        assert!(dims.is_loaded(id) && dims.generation(id) == generation);
+    }
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

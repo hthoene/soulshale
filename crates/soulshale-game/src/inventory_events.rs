@@ -590,7 +590,15 @@ pub fn villager_trade(
         ..Event::new(kind)
     };
     hooks.event(world, &mut ev);
-    (!ev.cancelled).then(|| ev.text_out.map(|t| t.as_str().to_owned()))
+    let sandboxed = ev.text_sandboxed;
+    let offer = |text: &str| match soulshale_nbt::snbt::parse_compound(text) {
+        Ok(mut offer) if sandboxed => {
+            crate::command_marks::mark_commands(&mut offer);
+            soulshale_nbt::snbt::to_string(&soulshale_nbt::Tag::Compound(offer))
+        }
+        _ => text.to_owned(),
+    };
+    (!ev.cancelled).then(|| ev.text_out.map(|t| offer(t.as_str())))
 }
 
 /// The hooks and the UUID of the player a hook point fires for, and the world its handlers read

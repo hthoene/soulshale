@@ -9,8 +9,13 @@ use soulshale_base::hash::FxHashMap;
 use soulshale_command_exec::NotSaved;
 use soulshale_plugin_host::api::{Error, Result as ApiResult};
 
+use super::super::world_thread::WorldThread;
 use super::{LentWorlds, WorldId, Worlds};
 use crate::server::{Route, Routes};
+use crate::world::ServerWorld;
+
+mod leaving;
+pub(in crate::server) use leaving::Unloads;
 
 fn denied(why: &'static str) -> Error {
     Error::new(status::DENIED, why)
@@ -143,6 +148,14 @@ impl LentWorlds<'_> {
         self.run_held_commands();
         let loaded = self.server.loaded_worlds();
         self.unload_hidden(loaded.into_iter().filter(|id| include(*id)));
+        self.cut_worlds(include)
+    }
+
+    /// The cut of [`LentWorlds::begin_group`] itself: no plugin runs in it.
+    fn cut_worlds(
+        &mut self,
+        include: impl Fn(WorldId) -> bool,
+    ) -> (Vec<WorldId>, Result<(), NotSaved>) {
         let ids = match self.group_worlds() {
             Ok(ids) => ids,
             Err(why) => return (Vec::new(), Err(why)),
@@ -187,11 +200,13 @@ impl LentWorlds<'_> {
 
     /// The joint cut of the worlds `include` picks, safe from a kill when this returns. With
     /// `only` the files of that dimension are written then, those of the others follow from the
-    /// journal. The calling thread helps to encode it.
+    /// journal. If that world also `leaves`, nothing writes into its folder any more.
+    /// The calling thread helps to encode it.
     fn publish_group_now(
         &mut self,
         include: impl Fn(WorldId) -> bool,
         only: Option<String>,
+        leaves: bool,
     ) -> Result<(), NotSaved> {
         if !self.lent_all || !self.server.crashed.is_empty() {
             return Err(NotSaved::Failed);
@@ -210,11 +225,12 @@ impl LentWorlds<'_> {
         }
         let (send, wait) = std::sync::mpsc::channel();
         let told = send.clone();
-        let first = only.map(|dimension| -> soulshale_storage::journal::First {
-            let done = move |ok| {
+        let first = only.map(|dimension| soulshale_storage::journal::First {
+            dimension,
+            leaves,
+            done: Box::new(move |ok| {
                 let _ = told.send(ok);
-            };
-            (dimension, Box::new(done))
+            }),
         });
         self.publish_group(&begun, first, move |ok| {
             let _ = send.send(ok);
@@ -291,6 +307,17 @@ impl LentWorlds<'_> {
         Err(denied(why))
     }
 
+    /// Whether the joint cut of [`LentWorlds::save_checked`] took everything of the closing world
+    /// `id` with it. Then nothing writes into its folder any more, and nobody has to wait until the
+    /// writer is done with the other worlds and the players.
+    fn left_with_cut(&mut self, id: WorldId) -> bool {
+        let joint = self.global.world.level.writer().journal().is_some();
+        joint
+            && self.world(id.index()).is_some_and(|world| {
+                world.level_mut().chunks.settle_cut() && !world.data.writes.pending()
+            })
+    }
+
     /// Ends every write of the closing world `id`, so that nothing touches its folder once it
     /// is unloaded: its owner may delete the folder at once. Writes under way are finished,
     /// with a save a plugin asked for before; changes no save took yet are dropped. A write
@@ -307,7 +334,7 @@ impl LentWorlds<'_> {
         // Its records belong to one cut with those of the other worlds or stay where they are: an
         // item can have changed worlds on ways the journal knows nothing of.
         if writer.holds_world(&name) {
-            match self.publish_group_now(|other| other != id, None) {
+            match self.publish_group_now(|other| other != id, None, false) {
                 Err(NotSaved::Failed) if self.server.crashed.is_empty() => {}
                 Err(_) => {
                     if let Some(j) = writer.journal() {
@@ -352,12 +379,6 @@ impl LentWorlds<'_> {
         Ok(())
     }
 
-    /// Whether a joint save written ahead helps the unload of the world `handle`: it can go now
-    /// and its save uses the journal.
-    pub(crate) fn can_write_ahead(&mut self, handle: WorldHandle) -> bool {
-        self.global.world.level.writer().journal().is_some() && self.removable(handle).is_ok()
-    }
-
     pub(super) fn save_checked(
         &mut self,
         handle: WorldHandle,
@@ -369,7 +390,7 @@ impl LentWorlds<'_> {
             self.check_joint()?;
         }
         // The other worlds answer the listeners' reads meanwhile.
-        self.visit_world(id.index(), crate::world::ServerWorld::fire_save)
+        self.visit_world(id.index(), ServerWorld::fire_save)
             .ok_or_else(not_loaded)?;
         self.unload_hidden([id]);
         if unloading {
@@ -405,16 +426,9 @@ impl LentWorlds<'_> {
             // Always every world: an item can have come from another one on ways the journal
             // knows nothing of (a command, block entity data).
             if flush {
-                ok = if unloading {
-                    self.capture_group()
-                        && level.writer().publish_now()
-                        && self.world(id.index()).is_some_and(|world| {
-                            world.level_mut().chunks.wait_for_commit();
-                            world.level().chunks.unconfirmed_commit().is_none()
-                        })
-                } else {
-                    self.publish_group_now(|_| true, Some(name.clone())).is_ok()
-                };
+                ok = self
+                    .publish_group_now(|_| true, Some(name.clone()), unloading)
+                    .is_ok();
                 if ok {
                     self.server.pending_world_saves.clear();
                 }
@@ -445,6 +459,38 @@ impl LentWorlds<'_> {
         let queue = self.global.plugin.plugins.close_world_queue(handle.index);
         let _queue = queue.map_err(|_| denied("tasks of plugins wait for the world"))?;
         let mut closing = Closing::begin(&self.server.routes, id)?;
+        let (key, name) = self.fire_unload(id, save)?;
+        self.removable(handle)?;
+        if save {
+            self.save_checked(handle, true, true)?;
+        }
+        if !save || !self.left_with_cut(id) {
+            self.settle_writes(id)?;
+        }
+        self.removable(handle)?;
+        // The world goes: the worlds this callback opened are its alone from now on.
+        soulshale_handover::withdraw();
+        let (world, thread) = self.take_out(id)?;
+        closing.route = None;
+        self.global.world.dimensions.set_loaded(id, false);
+        self.server.forget_world(id, &key);
+        let cleaned = catch_unwind(AssertUnwindSafe(|| {
+            let joined = thread.is_none_or(|t| t.handle.join().is_ok());
+            drop(world);
+            joined
+        }));
+        if matches!(cleaned, Ok(true)) {
+            self.server.extra_locks.remove(&key);
+            log::info!("Unloaded world {name} ({key})");
+        } else {
+            log::error!("World {name} unloaded but cleanup failed, keeping the folder locked");
+        }
+        Ok(())
+    }
+
+    /// Fires `WORLD_UNLOAD` of the world `id`, which a plugin may refuse; its dimension key and
+    /// folder.
+    fn fire_unload(&mut self, id: WorldId, save: bool) -> ApiResult<(String, String)> {
         let dims = &self.global.world.dimensions;
         let key = dims.name_or_overworld(id).to_owned();
         let name = dims
@@ -464,15 +510,12 @@ impl LentWorlds<'_> {
         if ev.cancelled {
             return Err(denied("a plugin cancelled it"));
         }
-        self.removable(handle)?;
-        if save {
-            self.save_checked(handle, true, true)?;
-        }
-        self.settle_writes(id)?;
-        self.removable(handle)?;
-        // The world goes: the worlds this callback opened are its alone from now on.
-        soulshale_handover::withdraw();
-        let (world, thread) = match &mut self.server.worlds {
+        Ok((key, name))
+    }
+
+    /// Takes the world `id` out of the server, with its thread, which ends without it.
+    fn take_out(&mut self, id: WorldId) -> ApiResult<(Box<ServerWorld>, Option<WorldThread>)> {
+        Ok(match &mut self.server.worlds {
             Worlds::Sequential(worlds) => {
                 let world = worlds
                     .get_mut(id.index())
@@ -494,34 +537,7 @@ impl LentWorlds<'_> {
                 drop(lent);
                 (world, slot.take())
             }
-        };
-        closing.route = None;
-        self.server.frame.operator.trim.close(id);
-        self.global.world.dimensions.set_loaded(id, false);
-        let cleaned = catch_unwind(AssertUnwindSafe(|| {
-            let joined = thread.is_none_or(|t| t.handle.join().is_ok());
-            drop(world);
-            self.server
-                .factory
-                .extra_gens
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&key);
-            self.server
-                .factory
-                .terrains
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&key);
-            joined
-        }));
-        if matches!(cleaned, Ok(true)) {
-            self.server.extra_locks.remove(&key);
-            log::info!("Unloaded world {name} ({key})");
-        } else {
-            log::error!("World {name} unloaded but cleanup failed, keeping the folder locked");
-        }
-        Ok(())
+        })
     }
 
     pub(super) fn save_sessions(&mut self) -> Result<(), Status> {

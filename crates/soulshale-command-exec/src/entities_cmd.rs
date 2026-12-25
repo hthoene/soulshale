@@ -141,7 +141,7 @@ pub fn run(
         }
         CommandId::RideDismount => {
             let target = select::single(env, source, selector(args, "target")?)?;
-            ride_dismount(source, env, &target)
+            env.at_target(&target, |env, target| ride_dismount(source, env, target))
         }
         CommandId::Rotate => rotate(args, source, env),
         CommandId::Damage => damage(args, source, env),
@@ -474,6 +474,22 @@ fn ride_mount(
     target: &Target,
     vehicle: &Target,
 ) -> Result<i32, CommandError> {
+    if target.entity.is_none() && target.world == vehicle.world {
+        // Both in another world: mounted there when it is at hand.
+        let mounted = env.at_target(target, |env, target| {
+            let id = select::find_uuid(&env.level.entities, vehicle.uuid);
+            (target.entity.is_some() && id.is_some()).then(|| {
+                let vehicle = Target {
+                    entity: id,
+                    ..vehicle.clone()
+                };
+                ride_mount(source, env, target, &vehicle)
+            })
+        });
+        if let Some(mounted) = mounted {
+            return mounted;
+        }
+    }
     let (Some(t), Some(v)) = (target.entity, vehicle.entity) else {
         // Entities of another world: checked and mounted on their world's thread.
         if vehicle.is_player() {

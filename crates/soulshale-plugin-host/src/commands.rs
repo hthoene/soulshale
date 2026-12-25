@@ -581,6 +581,19 @@ impl PluginHost {
         out
     }
 
+    /// Whether plugin command `command` belongs to a plugin that runs others in a sandbox: with
+    /// it an operator manages them, so none of them may run it.
+    pub fn manages_sandbox(&self, command: u64) -> bool {
+        let Some((owner, ..)) = self.inner.commands.code(&self.inner, command >> 16) else {
+            return false;
+        };
+        let plugins = self.inner.plugins.read();
+        plugins
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|p| p.parent.as_ref().is_some_and(|q| q.local == owner.local))
+    }
+
     /// Runs plugin command `command` (the number given to the key mapping). `world` is the
     /// sender's world when the caller owns it. Returns the command's result, `None` when the
     /// plugin failed or is disabled. It may nest into a call of the plugin on this thread (the
@@ -610,11 +623,18 @@ impl PluginHost {
         };
         let execute = callbacks.execute;
         let running = refusals::Running::start(&ctx, line);
+        // The holder of the plugin's lock may run the call on its thread.
+        let sandboxed = crate::api::runs_sandboxed();
+        if sandboxed && plugin.parent.is_none() {
+            plugin.tag.served.store(true, Ordering::Relaxed);
+        }
         let s = plugin.call_command(&mut ctx, |ctx| {
             crate::context::open_call(ctx, |raw| {
-                // SAFETY: the plugin's callback and user data live as long as its library; the
-                // records, strings and context are valid for the call.
-                unsafe { execute(user.0, raw, &raw const invocation, &raw mut result) }
+                crate::api::run_sandboxed(sandboxed, || {
+                    // SAFETY: the plugin's callback and user data live as long as its library;
+                    // the records, strings and context are valid for the call.
+                    unsafe { execute(user.0, raw, &raw const invocation, &raw mut result) }
+                })
             })
         });
         drop(running);

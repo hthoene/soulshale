@@ -65,8 +65,8 @@ struct Dimension {
     /// Whether its built-in generator is the flat one, once it was built.
     flat: AtomicBool,
     loaded: AtomicBool,
-    /// Whether its changes are being written before it unloads.
-    closing: AtomicBool,
+    /// Whether it is about to unload ([`Dimensions::begin_closing`]): 0 no, else a [`Closing`].
+    closing: AtomicU8,
     /// Its view and simulation distance (`World.getViewDistance`): the configured ones or
     /// the last a plugin set, 0 before the world was first loaded.
     view_distance: AtomicU8,
@@ -231,6 +231,31 @@ impl Drop for Deleting {
 /// others, then the extra worlds. Cheap to clone; clones share the registry.
 #[derive(Clone, Debug)]
 pub struct Dimensions(Arc<Registry>);
+
+/// How a world that was asked to unload goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Closing {
+    /// What no save took is dropped.
+    Discard = 1,
+    /// Its changes are written first.
+    Save = 2,
+}
+
+impl Closing {
+    fn of(state: u8) -> Option<Closing> {
+        match state {
+            1 => Some(Closing::Discard),
+            2 => Some(Closing::Save),
+            _ => None,
+        }
+    }
+
+    /// Whether its changes are written first.
+    pub fn saves(self) -> bool {
+        self == Closing::Save
+    }
+}
 
 /// The environment of an extra world: which of Vanilla's dimension types it has (Bukkit's
 /// `World.Environment`).
@@ -459,7 +484,7 @@ impl Dimensions {
             uid: Mutex::new(0),
             flat: AtomicBool::new(false),
             loaded: AtomicBool::new(folder.is_none()),
-            closing: AtomicBool::new(false),
+            closing: AtomicU8::new(0),
             view_distance: AtomicU8::new(0),
             simulation_distance: AtomicU8::new(0),
             players: PlayersAt::default(),
@@ -484,7 +509,7 @@ impl Dimensions {
             return Err(format!("world {} is loaded", loaded.id));
         }
         if let Some(opening) = changes.reserved.keys().find(|k| within(k, key)) {
-            return Err(format!("world {opening} is being opened"));
+            return Err(format!("world {opening} is being opened or closed"));
         }
         if let Some(other) = changes
             .deleting
@@ -556,25 +581,68 @@ impl Dimensions {
             && d.loaded.swap(loaded, Ordering::AcqRel)
             && !loaded
         {
-            d.closing.store(false, Ordering::Release);
+            d.closing.store(0, Ordering::Release);
             slot.generation.fetch_add(1, Ordering::AcqRel);
             changes.since.insert(world.index(), now());
             *d.players.at.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
     }
 
-    /// Marks a loaded world whose changes are written before it unloads; unloading it, or
-    /// `false` when it stays after all, ends that.
-    pub fn set_closing(&self, world: WorldId, closing: bool) {
+    /// The world goes: it is not loaded any more, but its files are still written, so its handles
+    /// stay valid and [`Dimensions::closing`] goes on until [`Dimensions::end_leaving`]. Its key is
+    /// reserved meanwhile ([`Dimensions::reserve`]).
+    pub fn begin_leaving(&self, world: WorldId) {
+        let changes = self.0.changes();
         if let Some(d) = self.get(world) {
-            d.closing.store(closing, Ordering::Release);
+            d.loaded.store(false, Ordering::Release);
+            *d.players.at.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
+        drop(changes);
     }
 
-    /// Whether the loaded world `world` unloads once its changes are written.
-    pub fn is_closing(&self, world: WorldId) -> bool {
-        self.get(world)
-            .is_some_and(|d| d.closing.load(Ordering::Acquire))
+    /// The world is `gone`, with all its files written, or stays loaded after all.
+    pub fn end_leaving(&self, world: WorldId, gone: bool) {
+        let mut changes = self.0.changes();
+        let (Some(d), Some(slot)) = (self.get(world), self.0.slots.get(world.index())) else {
+            return;
+        };
+        if gone {
+            slot.generation.fetch_add(1, Ordering::AcqRel);
+            changes.since.insert(world.index(), now());
+        } else {
+            d.loaded.store(true, Ordering::Release);
+        }
+        d.closing.store(0, Ordering::Release);
+    }
+
+    /// The world of a dimension key that is loaded or on its way out
+    /// ([`Dimensions::begin_leaving`]).
+    pub fn world_or_leaving(&self, dimension: &str) -> Option<WorldId> {
+        self.all()
+            .find(|&w| self.name(w) == Some(dimension))
+            .filter(|&w| self.is_loaded(w) || self.closing(w).is_some())
+    }
+
+    /// Marks a loaded world that was asked to unload: whoever opens it from now on gets it opened
+    /// again. `false` if it is not loaded or was asked before; the first request counts.
+    /// Unloading it, or [`Dimensions::end_closing`] when it stays after all, ends that.
+    pub fn begin_closing(&self, world: WorldId, how: Closing) -> bool {
+        self.get(world).is_some_and(|d| {
+            d.loaded.load(Ordering::Acquire)
+                && d.closing
+                    .compare_exchange(0, how as u8, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+        })
+    }
+
+    /// Ends [`Dimensions::begin_closing`]; how the world was to unload, `None` if it was not.
+    pub fn end_closing(&self, world: WorldId) -> Option<Closing> {
+        Closing::of(self.get(world)?.closing.swap(0, Ordering::AcqRel))
+    }
+
+    /// Whether the world `world` is about to unload or on its way out, and how.
+    pub fn closing(&self, world: WorldId) -> Option<Closing> {
+        Closing::of(self.get(world)?.closing.load(Ordering::Acquire))
     }
 
     /// Whether world `world` publishes its players for [`Dimensions::players`].
@@ -834,19 +902,6 @@ impl Dimensions {
     /// The loaded worlds in tick order.
     pub fn worlds(&self) -> impl Iterator<Item = WorldId> + '_ {
         self.all().filter(|&w| self.is_loaded(w))
-    }
-
-    /// The extra worlds that were loaded before and are not now, also those whose slot another
-    /// world has: the folders of their chunks and of all their files, which may be gone.
-    pub fn unloaded(&self) -> Vec<(Arc<PathBuf>, Arc<PathBuf>)> {
-        let mut known: Vec<u32> = self.0.changes().known.values().copied().collect();
-        known.sort_unstable();
-        known
-            .into_iter()
-            .filter_map(|n| self.0.dimension(n))
-            .filter(|d| !d.loaded.load(Ordering::Acquire))
-            .filter_map(|d| Some((d.dir.load_full()?, d.root.load_full()?)))
-            .collect()
     }
 
     /// The dimension keys of the loaded worlds in tick order.

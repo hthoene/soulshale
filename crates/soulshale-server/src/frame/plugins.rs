@@ -18,6 +18,7 @@ use soulshale_storage::saved_data::SavedDataStore;
 use soulshale_world::entity::EntityId;
 
 use super::Frame;
+use crate::dimensions::Closing;
 use crate::mobs::WorldMobs;
 use crate::players::PlayerWalk;
 use crate::server::Server;
@@ -50,7 +51,16 @@ impl PluginFrame for Frame {
     }
 
     fn queue_global(&self, task: GlobalTask) -> bool {
-        self.on_server(move |server| task(&**server.frame()))
+        self.on_server(move |server| {
+            let frame = Arc::clone(server.frame());
+            let mut task = Some(task);
+            // The events it fires: their handlers may read every world.
+            server.holding_worlds(|| {
+                if let Some(task) = task.take() {
+                    task(&*frame);
+                }
+            });
+        })
     }
 
     fn break_as_player(
@@ -87,8 +97,8 @@ impl PluginFrame for Frame {
         self.global.edge.motd.json()
     }
 
-    fn set_motd(&self, motd: Component) {
-        self.global.edge.motd.set(motd);
+    fn set_motd(&self, motd: Component) -> bool {
+        self.global.edge.motd.set(motd)
     }
 
     fn utc_offset(&self, unix_ms: i64) -> Option<i32> {
@@ -106,13 +116,26 @@ impl PluginFrame for Frame {
     }
 
     fn unload_world(&self, world: WorldId, save: bool) -> bool {
-        let generation = self.global.world.dimensions.generation(world);
-        self.on_server(move |server| {
-            if server.global().world.dimensions.generation(world) != generation {
-                return;
+        let dims = &self.global.world.dimensions;
+        let generation = dims.generation(world);
+        let how = if save {
+            Closing::Save
+        } else {
+            Closing::Discard
+        };
+        // From here on whoever opens it, also in this callback, gets it opened again.
+        if !dims.begin_closing(world, how) {
+            return true;
+        }
+        let queued = self.on_server(move |server| {
+            if server.global().world.dimensions.generation(world) == generation {
+                server.unload_closing(world);
             }
-            server.unload_world_later(world, save);
-        })
+        });
+        if !queued {
+            dims.end_closing(world);
+        }
+        queued
     }
 
     fn open_world(
@@ -129,8 +152,8 @@ impl PluginFrame for Frame {
             log::warn!("Cannot load the world {}: {e}", spec.name);
             Error::invalid(e.to_string())
         };
-        if let Some(world) = global.world.dimensions.world(&key) {
-            if global.world.dimensions.is_closing(world) {
+        if let Some(world) = global.world.dimensions.world_or_leaving(&key) {
+            if global.world.dimensions.closing(world).is_some() {
                 self.on_server(move |server| server.open_requested(&spec, create, &key));
             }
             return Ok(u32::from(world.0));
@@ -141,9 +164,8 @@ impl PluginFrame for Frame {
             .dimensions
             .reserve(&key)
             .map_err(|e| refused(&e))?;
-        crate::worlds::adopt_old_plugin_world(dir, &dir.join(level_name), &key)
-            .map_err(|e| refused(&e))?;
-        let mut folder = crate::worlds::world_folder(dir, level_name, &spec.name, &key)
+        let dims = &global.world.dimensions;
+        let mut folder = crate::worlds::settled_folder(dims, dir, level_name, &spec.name, &key)
             .map_err(|e| refused(&e))?;
         let saved = crate::worlds::saved_world(&folder.path, &key, spec.environment)
             .map_err(|e| refused(&e))?;
@@ -274,7 +296,7 @@ impl PluginFrame for Frame {
 
     fn schedule_restart(&self, seconds: u64, reason: String) -> bool {
         self.on_server(move |server| {
-            crate::operator::restart::schedule(server.global(), server.frame(), seconds, &reason);
+            crate::operator::restart::schedule(server, seconds, &reason);
         })
     }
 
@@ -284,7 +306,7 @@ impl PluginFrame for Frame {
 
     fn cancel_restart(&self) -> bool {
         self.on_server(|server| {
-            crate::operator::restart::cancel(server.global(), server.frame());
+            crate::operator::restart::cancel(server);
         })
     }
 

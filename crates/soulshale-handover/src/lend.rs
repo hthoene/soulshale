@@ -102,6 +102,12 @@
 //!    So does plugin code inside a host call or a hold ([`nested`]: a handler of an event the
 //!    host call fires). It has a gate of its own: the one around the host call stays shut, and
 //!    the world it opens is the one the host call lent it, borrowed until the handler returns.
+//!    The other worlds of the gate around it, which nobody uses during the host call, are open
+//!    through its own: the outer gate leads to it ([`Gate::inner`]), and a taker of a world
+//!    opened there follows. Where the thread had the handler's world open around the host call
+//!    as well, that entry stays in the slot, and the handler's gate names the address of its
+//!    borrow instead ([`Gate::own`]), written before the gate opens (Release) and read by a taker
+//!    after its CAS (Acquire). So such a handler touches no slot at all.
 //!    A host call that waits for a taker names the call that uses the world ([`Gate::taker`]).
 //!    When that call waits for a plugin's lock the holder has, it hands its own call over
 //!    (help, above); while it runs, the holder uses the taken world only through the frames
@@ -120,6 +126,7 @@
 //! The protocol is model-checked with loom (`RUSTFLAGS="--cfg loom" cargo test -p
 //! soulshale-handover --release`) and the thread tests run under Miri.
 
+use std::any::TypeId;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::marker::PhantomData;
@@ -140,13 +147,16 @@ mod handler;
 mod help;
 #[path = "open.rs"]
 mod open;
+#[path = "owned.rs"]
+mod owned;
 #[path = "turn.rs"]
 mod turn;
 
 use handler::Kept;
 pub(crate) use open::Gate;
-use open::OpenWorld;
-pub use open::{Back, away, back, nested, opens_worlds, withdraw};
+pub use open::{Back, away, back, nested, open_inside, opens_worlds, withdraw};
+use open::{OpenWorld, Opened};
+pub use owned::Owned;
 use turn::{Point, Rests, TURN};
 
 /// The state of a world's slot shared by its owner and its callers.
@@ -154,6 +164,9 @@ use turn::{Point, Rests, TURN};
 pub(crate) struct Core {
     /// The world's name, for the wait chains.
     pub(crate) name: String,
+    /// What finds it among the worlds a thread has open ([`open_inside`]): the family of its
+    /// world's type and the key of its slot.
+    key: Option<(TypeId, u64)>,
     /// Whether requests wait: the owner's one relaxed load at a safe point.
     pending: AtomicBool,
     /// When a step of the owner's tick may find a request it can serve ([`Core::is_due`]).
@@ -173,6 +186,8 @@ struct State {
     loading: Vec<Arc<Doorbell>>,
     /// The doorbells of the threads owning the world outside of holds ([`Slot::own`]).
     owners: Vec<Arc<Doorbell>>,
+    /// Whether it had such an owner.
+    owned: bool,
     /// Wakes the owner when no hold has the world (a world thread between ticks).
     waker: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     /// Whether the waker ran and the owner did not serve between its ticks since
@@ -223,6 +238,9 @@ impl Core {
         let mut state = lock(&self.state);
         if state.closed {
             return Err(Refused::Closed);
+        }
+        if request.generator && state.is_unattended() {
+            return Err(Refused::Generator);
         }
         state.queue.push_back(Arc::clone(request));
         self.pending.store(true, Ordering::Relaxed);
@@ -548,8 +566,10 @@ struct Local {
     part: Cell<bool>,
     /// The gate of the worlds this thread opens ([`Slot::open`]), made at the first.
     gate: RefCell<Option<Arc<Gate>>>,
-    /// The slots of the worlds this thread has open now.
-    opened: RefCell<Vec<Arc<Core>>>,
+    /// The worlds this thread has open now.
+    opened: RefCell<Vec<Opened>>,
+    /// How many of `opened`, from the first on, are off their slots ([`withdraw`]).
+    withdrawn: Cell<usize>,
     /// Whether this thread runs plugin code with its worlds open ([`away`]).
     away: Cell<bool>,
     /// How many host calls this thread is in ([`back`]).
@@ -957,7 +977,9 @@ impl Drop for Registered<'_> {
             // the owner's next wake-up, as if nobody had held the world.
             // (A hold for generator threads kept no request from it.)
             let left = !self.0.generators && state.holders.is_empty() && !state.queue.is_empty();
-            left.then(|| state.waker()).flatten()
+            let waker = left.then(|| state.waker()).flatten();
+            self.0.core.left(state);
+            waker
         };
         if let Some(waker) = waker {
             waker();
@@ -1003,9 +1025,20 @@ impl<L: Lend> std::fmt::Debug for Slot<L> {
 impl<L: Lend> Slot<L> {
     /// The slot of the world named `name` (for the wait chains).
     pub fn new(name: impl Into<String>) -> Slot<L> {
+        Slot::of(name.into(), None)
+    }
+
+    /// [`Slot::new`] for a world that [`open_inside`] finds by `key`, which no other world of
+    /// this type has while this one is loaded.
+    pub fn with_key(name: impl Into<String>, key: u64) -> Slot<L> {
+        Slot::of(name.into(), Some((TypeId::of::<L>(), key)))
+    }
+
+    fn of(name: String, key: Option<(TypeId, u64)>) -> Slot<L> {
         Slot {
             core: Arc::new(Core {
-                name: name.into(),
+                name,
+                key,
                 pending: AtomicBool::new(false),
                 look_at: AtomicU64::new(0),
                 born: now(),
@@ -1133,7 +1166,10 @@ impl<L: Lend> Slot<L> {
     pub fn own(&self) -> Owned {
         local(|l| l.owned.borrow_mut().push(Arc::clone(&self.core)));
         let bell = bell::bell();
-        lock(&self.core.state).owners.push(Arc::clone(&bell));
+        let mut state = lock(&self.core.state);
+        state.owners.push(Arc::clone(&bell));
+        state.owned = true;
+        drop(state);
         Owned {
             core: Arc::clone(&self.core),
             bell,
@@ -1210,6 +1246,9 @@ impl<L: Lend> Slot<L> {
         }
         loop {
             let request = self.request(whole);
+            // Before a chunk job can see this wait: what it refuses from then on ends it.
+            let me = bell::bell();
+            me.take_refused();
             // In the wait chains before the owner sees the request: it looks whether the
             // holder of a lock it waits for waits for it (module docs, help).
             let watch = bell::Watch::new(
@@ -1222,13 +1261,19 @@ impl<L: Lend> Slot<L> {
             let previous = local(|l| l.waiting.replace(Some(Arc::clone(&request)))).flatten();
             let mut took = None;
             let mut kept = Kept::default();
-            let me = bell::bell();
-            me.take_refused();
             let phase = bell::wait_watched(watch, || match request.phase.load(Ordering::Acquire) {
                 // Its own world, back from the thread it handed a call to ([`reclaim`]).
                 WAITING if self.is_here() && self.core.take_back(&request) => Check::Done(HERE),
                 // The world waits for a chunk job that needed a call only this thread could make.
                 WAITING if me.take_refused() && self.core.take_back(&request) => {
+                    Check::Done(DECLINED_CYCLE)
+                }
+                // Nobody has the world, and who would give it an owner may wait for this thread.
+                WAITING
+                    if me.awaited.load(Ordering::Relaxed) > 0
+                        && self.core.is_unattended()
+                        && self.core.take_back(&request) =>
+                {
                     Check::Done(DECLINED_CYCLE)
                 }
                 // A world its holder opened while it runs plugin code: taken at once.
@@ -1340,36 +1385,6 @@ fn run<L: Lend, R>(lease: &Request, f: impl for<'x> FnOnce(&'x mut L::World<'x>,
     // gate this thread holds TAKEN since its Acquire CAS, or one this thread opened itself
     // while its gate is shut (point 6); `L` is the slot's family (point 3).
     f(unsafe { world_of::<L>(world) }, whole)
-}
-
-/// A thread's ownership of a world outside of holds ([`Slot::own`]); it stays on the thread.
-#[derive(Debug)]
-#[must_use = "the thread owns the world only while the guard lives"]
-pub struct Owned {
-    core: Arc<Core>,
-    bell: Arc<Doorbell>,
-    thread: PhantomData<*const ()>,
-}
-
-impl Drop for Owned {
-    fn drop(&mut self) {
-        {
-            let mut state = lock(&self.core.state);
-            if let Some(at) = state
-                .owners
-                .iter()
-                .rposition(|b| Arc::ptr_eq(b, &self.bell))
-            {
-                state.owners.remove(at);
-            }
-        }
-        local(|l| {
-            let mut owned = l.owned.borrow_mut();
-            if let Some(at) = owned.iter().rposition(|c| Arc::ptr_eq(c, &self.core)) {
-                owned.remove(at);
-            }
-        });
-    }
 }
 
 /// Hands back every lease of this thread that is between calls: its callback ended, so the

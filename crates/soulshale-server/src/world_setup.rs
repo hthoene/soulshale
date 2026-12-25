@@ -333,6 +333,14 @@ impl WorldGen {
             .map(|s| s.kind.as_str())
     }
 
+    /// The key of the dimension, if there is exactly one.
+    pub(crate) fn only_dimension(&self) -> Option<&str> {
+        match &*self.stems {
+            [only] => Some(&only.id),
+            _ => None,
+        }
+    }
+
     /// The saved dimension `from` under the key `to` (an extra world whose files another
     /// server wrote under Vanilla's key).
     pub(crate) fn renamed(mut self, from: &str, to: &str) -> Self {
@@ -501,8 +509,8 @@ pub(crate) struct BuiltInGenerators {
     pub(crate) created: GeneratorsByDimension,
     /// The settings of the extra worlds, by dimension key.
     pub(crate) extra: ExtraWorldGens,
-    /// The server's structure template cache.
-    pub(crate) templates: Arc<soulshale_worldgen::template::StructureTemplateManager>,
+    /// What the generators have in common, with the server's structure template cache.
+    pub(crate) parts: Arc<soulshale_worldgen::parts::SharedParts>,
     /// The configuration, for each world's `generation.feature-seed`.
     pub(crate) config: Arc<soulshale_config::Config>,
     /// Most chunks per world with dense blocks ([`crate::budget::MemoryPlan::dense_chunks`]).
@@ -550,19 +558,19 @@ impl BuiltInGenerators {
     }
 }
 
-impl ChunkGeneratorProvider for BuiltInGenerators {
-    fn create(&self, world: &WorldInfo) -> Result<Arc<dyn ChunkGenerator>, String> {
-        self.create_with(world, &BuiltInChanges::default())
-    }
+/// What is slow to make of a world's generator. It needs neither the world nor the server's thread.
+enum Made {
+    Terrain {
+        terrain: soulshale_worldgen::SharedTerrain,
+        structures: bool,
+    },
+    /// Another generator, which is quick to make.
+    Other(Arc<dyn ChunkGenerator>),
+}
 
-    /// The noise generator samples a plugin's density functions instead of the named density
-    /// functions they replace; other generators take none. The noise and flat generators
-    /// place features by the plugin's feature rules.
-    fn create_with(
-        &self,
-        world: &WorldInfo,
-        changes: &BuiltInChanges,
-    ) -> Result<Arc<dyn ChunkGenerator>, String> {
+impl BuiltInGenerators {
+    /// The slow part of [`ChunkGeneratorProvider::create_with`].
+    fn make(&self, world: &WorldInfo, changes: &BuiltInChanges) -> Result<Made, String> {
         let extra = self
             .extra
             .lock()
@@ -577,13 +585,13 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
         self.check_changes(world, kind, changes)?;
         match kind {
             Some(names::worldgen::chunk_generator::FLAT) if self.packs.is_none() => {
-                return Ok(Arc::new(flat_generator(
+                return Ok(Made::Other(Arc::new(flat_generator(
                     world,
                     generator.and_then(|g| g.get("settings")),
-                )));
+                ))));
             }
             Some(names::worldgen::chunk_generator::DEBUG) => {
-                return Ok(Arc::new(DebugGenerator::new(world)));
+                return Ok(Made::Other(Arc::new(DebugGenerator::new(world))));
             }
             _ => {}
         }
@@ -610,7 +618,7 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
                     world.dimension
                 );
             }
-            return Ok(Arc::new(FlatGenerator::classic(world)));
+            return Ok(Made::Other(Arc::new(FlatGenerator::classic(world))));
         };
         // A `worldgen/noise_settings` id or inline settings (`RegistryFileCodec`).
         let (noise_settings, biome_source) = if flat.is_some() {
@@ -631,7 +639,7 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
         let terrain = {
             let (packs, biome_source) = (Arc::clone(packs), biome_source.clone());
             let (seed, dimension) = (world_gen.seed_of(&world.dimension), world.dimension.clone());
-            let templates = Arc::clone(&self.templates);
+            let parts = Arc::clone(&self.parts);
             let feature_seed = self.config.world_rules(&dimension).generation.feature_seed;
             let dense_chunks = self.dense_chunks;
             let cache_shift = self.worldgen_cache_shift;
@@ -647,25 +655,19 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
                     has_sky_light,
                 };
                 let mut terrain = match &flat {
-                    Some(flat) => TerrainGenerator::flat_with_templates(
+                    Some(flat) => TerrainGenerator::flat_with_parts(
                         &packs,
                         flat,
                         min_y,
                         height,
                         has_sky_light,
                         seed,
-                        Arc::clone(&templates),
+                        &parts,
                     ),
                     None => NoiseGeneratorSettings::from_holder(&packs, &noise_settings).and_then(
                         |mut settings| {
                             settings.replace_densities(&packs, &changes.densities)?;
-                            TerrainGenerator::with_settings(
-                                &packs,
-                                spec,
-                                settings,
-                                seed,
-                                Arc::clone(&templates),
-                            )
+                            TerrainGenerator::with_settings(&packs, spec, settings, seed, &parts)
                         },
                     ),
                 };
@@ -703,8 +705,23 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
         if let Some(key) = key {
             terrain.persist_memo(world.dir.join("data").join("soulshale-memo.bin"), key);
         }
-        let generator = VanillaChunkGenerator::new(terrain, world.clone())
-            .with_structures(world_gen.generate_structures);
+        Ok(Made::Terrain {
+            terrain,
+            structures: world_gen.generate_structures,
+        })
+    }
+
+    /// The generator of `world` from what [`BuiltInGenerators::make`] made.
+    fn finish(&self, world: &WorldInfo, made: Made) -> Arc<dyn ChunkGenerator> {
+        let (terrain, structures) = match made {
+            Made::Terrain {
+                terrain,
+                structures,
+            } => (terrain, structures),
+            Made::Other(generator) => return generator,
+        };
+        let generator =
+            VanillaChunkGenerator::new(terrain, world.clone()).with_structures(structures);
         self.created
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -716,7 +733,99 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
                     structures: generator.generates_structures(),
                 },
             );
-        Ok(Arc::new(generator))
+        Arc::new(generator)
+    }
+}
+
+impl ChunkGeneratorProvider for BuiltInGenerators {
+    fn create(&self, world: &WorldInfo) -> Result<Arc<dyn ChunkGenerator>, String> {
+        self.create_with(world, &BuiltInChanges::default())
+    }
+
+    /// The noise generator samples a plugin's density functions instead of the named density
+    /// functions they replace; other generators take none. The noise and flat generators
+    /// place features by the plugin's feature rules.
+    fn create_with(
+        &self,
+        world: &WorldInfo,
+        changes: &BuiltInChanges,
+    ) -> Result<Arc<dyn ChunkGenerator>, String> {
+        Ok(self.finish(world, self.make(world, changes)?))
+    }
+}
+
+/// What fills the `chunk-generator` slot.
+pub(crate) enum GeneratorSlot {
+    /// The built-in generators, which can be made ahead ([`MadeAhead`]).
+    BuiltIn(Arc<BuiltInGenerators>),
+    Other(Box<dyn ChunkGeneratorProvider>),
+}
+
+impl GeneratorSlot {
+    fn provider(&self) -> &dyn ChunkGeneratorProvider {
+        match self {
+            Self::BuiltIn(built_in) => &**built_in,
+            Self::Other(other) => &**other,
+        }
+    }
+}
+
+impl ChunkGeneratorProvider for GeneratorSlot {
+    fn create(&self, world: &WorldInfo) -> Result<Arc<dyn ChunkGenerator>, String> {
+        self.provider().create(world)
+    }
+
+    fn create_with(
+        &self,
+        world: &WorldInfo,
+        changes: &BuiltInChanges,
+    ) -> Result<Arc<dyn ChunkGenerator>, String> {
+        self.provider().create_with(world, changes)
+    }
+}
+
+/// What a thread made for a world that opens: the server's thread builds the world with it.
+pub(crate) struct MadeAhead {
+    built_in: Arc<BuiltInGenerators>,
+    dimension: String,
+    generator: std::sync::Mutex<Option<Result<Made, String>>>,
+    /// The tree features of its seed, unless it is the default world's.
+    pub(crate) trees: Option<Arc<soulshale_game::block::TreeFeatures>>,
+}
+
+impl MadeAhead {
+    /// Makes the built-in generator of `world`.
+    pub(crate) fn new(built_in: Arc<BuiltInGenerators>, world: &WorldInfo) -> Self {
+        let made = built_in.make(world, &BuiltInChanges::default());
+        Self {
+            built_in,
+            dimension: world.dimension.clone(),
+            generator: std::sync::Mutex::new(Some(made)),
+            trees: None,
+        }
+    }
+}
+
+impl ChunkGeneratorProvider for MadeAhead {
+    fn create(&self, world: &WorldInfo) -> Result<Arc<dyn ChunkGenerator>, String> {
+        let made = self
+            .generator
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+            .filter(|_| self.dimension == world.dimension);
+        match made {
+            Some(made) => Ok(self.built_in.finish(world, made?)),
+            None => self.built_in.create(world),
+        }
+    }
+
+    fn create_with(
+        &self,
+        world: &WorldInfo,
+        changes: &BuiltInChanges,
+    ) -> Result<Arc<dyn ChunkGenerator>, String> {
+        self.built_in.create_with(world, changes)
     }
 }
 
@@ -1034,6 +1143,21 @@ pub(crate) fn climate(
         ),
         sea_level,
     })
+}
+
+/// The trees of a world of `seed` from those of the default world.
+pub(crate) fn trees_with_seed(
+    trees: &soulshale_game::block::TreeFeatures,
+    packs: Option<&LoadedPacks>,
+    seed: i64,
+) -> Option<Arc<soulshale_game::block::TreeFeatures>> {
+    match trees.with_seed(packs?, seed) {
+        Ok(trees) => Some(Arc::new(trees)),
+        Err(e) => {
+            log::warn!("tree features: {e}");
+            None
+        }
+    }
 }
 
 /// The trees saplings grow into, from the data packs; `None` without them.

@@ -46,6 +46,8 @@ pub struct GameEvent<'a> {
     pub from: Location,
     /// Where to.
     pub to: Location,
+    /// A third place of the kind.
+    pub place: Location,
     /// An item or a list of items as SNBT.
     pub item: &'a str,
     /// The stack of the kinds that hand one over as it is, in place of its text in `item`. The
@@ -69,6 +71,8 @@ pub struct GameEvent<'a> {
     pub stack_out: Option<soulshale_abi::ItemStack>,
     /// Out: the text a handler put in place of `text`.
     pub text_out: Option<NewText>,
+    /// Out: `text_out` comes from a sandboxed plugin.
+    pub text_sandboxed: bool,
     /// A list of entities (UUIDs), for the kinds about many.
     pub entities: &'a [u128],
     /// The blocks about to change, for `GROWTH_BLOCKS`; the handlers' changes come back in it.
@@ -152,6 +156,7 @@ impl PluginHost {
             },
         );
         event.cancelled = cancelled;
+        event.text_sandboxed = text.sandboxed();
         event.text_out = text.take();
         true
     }

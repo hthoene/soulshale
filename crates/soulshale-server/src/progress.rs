@@ -1029,6 +1029,8 @@ pub(crate) fn grant_rewards(global: &Global, env: &mut Env<'_>, id: EntityId) {
                 // `withSuppressedOutput().withPermission(GAMEMASTER)`.
                 source.silent = true;
                 source.level = soulshale_command_exec::syntax::level::GAMEMASTERS;
+                source.sandboxed =
+                    rewards.sandboxed || soulshale_plugin_host::api::calling_sandboxed();
                 crate::commands::functions::run_function(f, &source, env);
             }
         }

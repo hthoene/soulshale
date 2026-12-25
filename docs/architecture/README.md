@@ -199,6 +199,7 @@ never split between owning threads.
 | Players without a client (bot plugins' players, `soulshale.fakeplayers`) | Their world's owner, for joining and quitting too | `MemoryConnection` (`soulshale-server/src/players/memory_connection.rs`), a `PacketSink` that drops what is sent and confirms teleports; `ServerWorld::place_fake` and `remove_fake` (`world/fake_players.rs`); the player list entry's `fake` flag marks them | The whole world places and removes them (the normal join and quit paths without login checks): at once for callbacks that hold it, handed over (H) to other threads, as a write queued to the next phase boundary (W) for an event inside its step. The player list entry reserves the UUID (one atomic check and insert) before the saved data is read, so no second player or copy of its data can exist. Their input is client packets through `network.receive`, validated like a client's. |
 | Sockets and connection state | The network runtime | `soulshale-net` | Decoded packets are queued for the player's world; the world writes encoded packets to the connection's sink. |
 | Game data: typed tags, loot tables, enchantments, recipes, trades, mob variants | The server; replaced as a whole on a data pack reload | `GameSlot` in `WorldState::game_data` (`soulshale-server-state`), an `Arc<GameData>` (`soulshale_gamedata::GameData`) | Each world's owner copies the current `Arc` into its level before it handles a world message (`Level::game_data`); code outside a level gets `&GameData` as an argument or in its context (`Env`, `PlayContext`). Tags are resolved once at load into typed handles and bit sets (`GameData::tags`). |
+| The highest attribute values (`AttributeLimits`): Vanilla's, then `[attributes.max]`, then what plugins set | The server, `WorldState::attribute_limits`; `set_max` is the only way to change it | One table behind an `Arc`, each maximum an atomic of its own | Every level has a handle (`LevelSettings::attribute_limits`), and every player and mob gets one in its `Modifiers` before its values are computed: when it is loaded, spawned, respawned or enters a world. Base values are never cut, only results. |
 | Entity, sound and parity seeds | The world's owner | `Level::seeds` (`soulshale_game::seeds::Seeds`) | Through the level and the contexts. Unique seeds come from a lock-free counter; the parity stream of recorded runs is one shared instance the harness hands to all levels of a world. |
 | Configuration | The server | `Config` (`soulshale-config`) | World rules are an `Arc` swapped between ticks on a reload. |
 | Plugin state | Each plugin | `soulshale-plugin-host` | Callbacks run on the owner of their subject with a context ([plugin concepts](../plugins-concepts.md)). |
@@ -341,14 +342,22 @@ On a machine with fewer than two cores, background work and disk writers run bet
    older versions and Bedrock clients get it through their translation layer.
 4. Changed chunks are saved in save rounds after the world tick and on unload, and written by
    the disk I/O threads.
-5. A plugin's `unload` with a save writes the world ahead (`Server::unload_world_later`): its
-   changes are captured and written while the server ticks on, one world after the other, then a
-   later global phase fires `WORLD_UNLOAD`, saves what changed since and detaches the world. A
-   stop or a crash in between finds a loaded world with an ordinary save under way.
-6. An extra world whose files `storage.convert-world` may convert is settled on a preparation thread
-   (`server/world_convert.rs`) before the server thread builds it. That thread owns the folder's
-   lock meanwhile and needs nothing from the server thread, so a plugin's `worlds.open` may wait
-   for it. A conversion and the copying of a backup never run at the same time.
+5. A plugin's `unload` with a save never waits for the disk (`server/persistence/leaving.rs`). One
+   global phase asks the plugins, takes a joint cut of every world and player and detaches the
+   world. Once the cut is on the disk, a "Close world" thread writes what it left out (light, chunks
+   that were not finished) into the world's own files. Until these are free, nobody opens or deletes
+   the folder. A write that fails attaches the world again. A stop, a synchronous load and a backup
+   wait for that thread, which needs nothing from the server thread. Bukkit's `unloadWorld`
+   (`worlds.unload_now`) has to be done when it returns: it takes the same cut, waits until the
+   journal and the files of its own world are on the disk, and leaves the other files to the writer.
+6. What is slow before an extra world is built happens on a preparation thread
+   (`server/world_convert.rs`): its files, if `storage.convert-world` may convert them, then the
+   built-in generator (`MadeAhead`). That thread owns the folder's lock meanwhile and needs
+   nothing from the server thread, so a plugin's `worlds.open` may wait for it. A conversion and the
+   copying of a backup never run at the same time.
+7. The generators of worlds with the same data packs share their parsed features and structures and
+   their biome sources (`soulshale_worldgen::parts::SharedParts`): nothing in them depends on the
+   seed. They live as long as a generator uses them.
 
 ## Extension points
 

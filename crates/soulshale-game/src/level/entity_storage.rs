@@ -140,6 +140,7 @@ impl Level {
         self.load_poi(chunk);
         self.load_entities(chunk);
         self.chunks.set_entities_loaded(chunk, true);
+        self.note_returned(chunk);
         Game::spawn_generation_animals_of(self, chunk);
         true
     }
@@ -167,6 +168,7 @@ impl Level {
             }
             self.load_entities(pos);
             self.chunks.set_entities_loaded(pos, true);
+            self.note_returned(pos);
             self.entities_load_event(pos);
             false
         });
@@ -1012,6 +1014,7 @@ impl Level {
                 i += 1;
             }
         }
+        self.note_unloaded(chunk, &ids);
         // Passengers before their vehicles: none of them gets off on the way out.
         for &id in ids.iter().rev() {
             self.with_lent_entities(|level, ents| ents.despawn_kept(Some(level), id));
@@ -1268,7 +1271,7 @@ fn create_entity_in(
     next: Option<i64>,
     raw: &mut Option<Compound>,
 ) -> Option<Option<EntityId>> {
-    if let Some(loaded) = Game::load_mob(&nbt, seed) {
+    if let Some(loaded) = Game::load_mob(&nbt, seed, &ents.limits) {
         let id = Game::make_mob(
             ents,
             network_ids,

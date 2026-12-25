@@ -100,15 +100,21 @@ impl Conv<'_> {
     /// The four lines of a sign from a JSON array of texts.
     pub(super) fn set_lines(
         &mut self,
-        at: &mut Items<Str>,
+        (at, json): (&mut Items<Str>, &mut Items<Str>),
         lines: &mut SignLines,
         slot: &TextSlot,
     ) {
         if let Some((text, _)) = slot.fresh()
             && lines.update(text.as_str())
         {
-            *at = self.keep_texts(lines.lines.iter().map(plain).collect());
+            (*at, *json) = self.sign_lines(lines);
         }
+    }
+
+    /// The lines of a sign as plain text and as JSON text components.
+    pub(super) fn sign_lines(&mut self, lines: &SignLines) -> (Items<Str>, Items<Str>) {
+        let texts = self.keep_texts(lines.lines.iter().map(plain).collect());
+        (texts, self.keep_texts(lines.styled()))
     }
 
     /// The suggestions of a JSON array of strings or of `{"text": .., "tooltip": ..}`.
@@ -215,16 +221,34 @@ fn plain(component: &Value) -> String {
 /// gives back as it read it keeps the formatting an earlier one set.
 pub(super) struct SignLines {
     lines: Vec<Value>,
+    /// The lines the player wrote, in the style the sign has: that of a line set as a string.
+    styles: Vec<Value>,
     /// A handler of several set them.
     set: bool,
 }
 
 impl SignLines {
-    pub(super) fn new(lines: &[String]) -> SignLines {
+    /// The lines of a JSON array of text components.
+    pub(super) fn new(json: &str) -> SignLines {
+        let styles: Vec<Value> = serde_json::from_str(json).unwrap_or_default();
         SignLines {
-            lines: lines.iter().cloned().map(Value::String).collect(),
+            lines: styles.iter().map(|l| Value::String(plain(l))).collect(),
+            styles,
             set: false,
         }
+    }
+
+    /// The lines as JSON text components with their formatting.
+    fn styled(&self) -> Vec<String> {
+        let line = |(line, style): (&Value, &Value)| match (line, style) {
+            (Value::String(_), Value::Object(style)) => {
+                let mut styled = style.clone();
+                styled.insert("text".to_owned(), line.clone());
+                Value::Object(styled).to_string()
+            }
+            _ => line.to_string(),
+        };
+        self.lines.iter().zip(&self.styles).map(line).collect()
     }
 
     /// Takes over the lines a handler set; whether they are up to four texts.
@@ -358,11 +382,19 @@ mod tests {
 
     #[test]
     fn a_sign_line_given_back_as_read_keeps_its_formatting() {
-        let mut lines = SignLines::new(&["a", "b", "", ""].map(str::to_owned));
+        // As values: the order of the fields depends on the features of `serde_json`.
+        let line = |lines: &SignLines| -> serde_json::Value {
+            serde_json::from_str(&lines.styled()[1]).expect("JSON")
+        };
+        let mut lines = SignLines::new(r#"["a",{"text":"b","color":"blue"},"",""]"#);
+        let blue = |text| serde_json::json!({"text": text, "color": "blue"});
+        assert_eq!(line(&lines), blue("b"));
         assert!(lines.update(r#"[{"text":"a","color":"red"},{"text":"b","bold":true}]"#));
         // The next handler read "a" and "b" and changes the second line.
         assert!(lines.update(r#"["a","c","",""]"#));
         assert!(!lines.update("no lines"));
+        // The string takes the style of the sign.
+        assert_eq!(line(&lines), blue("c"));
         let json = lines.json().unwrap_or_default();
         let lines: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
         let expected = serde_json::json!([{"text": "a", "color": "red"}, "c", "", ""]);

@@ -15,7 +15,7 @@ use soulshale_plugin::prelude::*;
 use soulshale_plugin::{
     BlockState, Color, Concurrent, DataVersion, ErrorCode, GeneratorType, Key, abi,
     block_state_count, block_type, item_type, light_opacities, map_colors, raw, server,
-    server_rule, upgrade_chunk,
+    server_rule, set_attribute_max, upgrade_chunk,
 };
 use soulshale_plugin_bridge::VanillaJar;
 
@@ -23,6 +23,7 @@ use soulshale_plugin_bridge::VanillaJar;
 type Read = (
     server::ServerVersion,
     server::Resources,
+    std::time::Duration,
     String,
     u32,
     String,
@@ -34,12 +35,27 @@ static PLACED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 struct Reader;
 
+/// A plugin raises the highest value of an attribute; what is no maximum is refused.
+fn attribute_maximum() -> Result<()> {
+    let health = Key::of("minecraft:max_health")?;
+    let max = || raw::data::attribute(health.raw()).map(|info| info.max);
+    assert_eq!(max()?, 1024.0);
+    set_attribute_max(health, 5000.0)?;
+    assert_eq!(max()?, 5000.0);
+    for refused in [0.5, f64::NAN, f64::INFINITY] {
+        let refused = set_attribute_max(health, refused).map_err(|e| e.code());
+        assert_eq!(refused, Err(ErrorCode::InvalidArgument));
+    }
+    assert_eq!(max()?, 5000.0);
+    Ok(())
+}
+
 impl ConcurrentPlugin for Reader {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
         let log = BlockState::parse("oak_log[axis=x]")?;
         raw::data::block_state_info(log.0)?;
         raw::data::entity_type(Key::of("minecraft:pig")?.raw())?;
-        raw::data::attribute(Key::of("minecraft:max_health")?.raw())?;
+        attribute_maximum()?;
         block_type(log.kind()?)?;
         upgrade_old_data()?;
         light_and_colours()?;
@@ -51,6 +67,7 @@ impl ConcurrentPlugin for Reader {
         let read = (
             server::version()?,
             server::resources()?,
+            server::uptime()?,
             log.text()?,
             item_type(Key::of("minecraft:ender_pearl")?)?.max_stack_size,
             server_rule("plugins.enabled")?,
@@ -101,8 +118,12 @@ fn upgrade_old_data() -> Result<()> {
     assert_eq!(item(wool.clone().with("Count", 3i8))?, record(red_wool));
 
     let code = |result: Result<Vec<u8>>| result.map_err(|e| e.code()).expect_err("refused");
-    for version in [DataVersion(1138), DataVersion(current.0 + 1)] {
+    let oldest = record(nothing().with("id", "Pig"));
+    assert_eq!(DataVersion(165).entity(&oldest)?, pig);
+    for version in [DataVersion(164), DataVersion(current.0 + 1)] {
         assert_eq!(code(version.entity(&pig)), ErrorCode::Unsupported);
+    }
+    for version in [DataVersion(1138), DataVersion(current.0 + 1)] {
         assert!(version.block_state("stone").is_err() && version.biome("hell").is_err());
     }
     assert_eq!(
@@ -213,14 +234,25 @@ fn plugins_and_events_read_constants() {
     let dir = std::env::temp_dir().join(format!("soulshale-constants-{}", std::process::id()));
     let mut config = soulshale_config::Config::peek(&dir).expect("the defaults");
     config.server.plugins.enabled = false;
-    let (host, ..) = soulshale_plugin_bridge::load(&dir, &config, VanillaJar::None, || ());
+    let (host, ..) = soulshale_plugin_bridge::load(
+        &dir,
+        &config,
+        soulshale_platform::time::now()
+            .checked_sub(std::time::Duration::from_secs(90))
+            .expect("the machine runs longer"),
+        soulshale_game::effect::limits::AttributeLimits::default(),
+        VanillaJar::None,
+        || (),
+    );
     let manifest = "id = \"reader\"\nname = \"reader\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"reader\"\nthreading = \"concurrent\"\n";
     host.load_linked(manifest, entry).expect("load reads them");
-    let (version, _, log, pearls, enabled) = READ
+    let (version, _, uptime, log, pearls, enabled) = READ
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .take()
         .expect("the plugin loaded");
+    // Since the start of the server, not of the plugin.
+    assert!((90..120).contains(&uptime.as_secs()), "{uptime:?}");
     assert_eq!(version.game, soulshale_data::version::VERSION_ID);
     assert_eq!(version.protocol, soulshale_data::version::PROTOCOL_VERSION);
     assert_eq!(version.software_version, env!("CARGO_PKG_VERSION"));

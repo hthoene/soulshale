@@ -158,10 +158,14 @@ pub(super) fn actor(data: Option<&soulshale_gamedata::GameData>, game_mode: Game
         leads_mobs: false,
         ranges: crate::player::play::interaction_ranges(
             data,
+            &crate::effect::attribute::Modifiers::default(),
             &PlayerInventory::default(),
             game_mode,
         ),
         own_mining: None,
+        mining_limits: crate::player::play::mining_limits(
+            &crate::effect::attribute::Modifiers::default(),
+        ),
         luck: 0.0,
         dead: false,
     }

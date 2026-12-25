@@ -197,7 +197,11 @@ fn player_moved_while_quitting_is_saved_once_where_it_ends() {
         .unwrap()
         .leave_start(&global, 1, Leave::Kick(reason))
         .unwrap();
-    // The quit handler moves it (every world is lent, no player borrowed).
+    // The quit handler moves it (every world is lent, no player borrowed), its connection is
+    // closed already, as after a kick in a teleport event.
+    let left = worlds.world(0).unwrap().entities();
+    let id = left.player_by_uuid(1).unwrap();
+    left.player(id).unwrap().connection.sink.close();
     let to = Location {
         world: nether,
         pos: Vec3 {

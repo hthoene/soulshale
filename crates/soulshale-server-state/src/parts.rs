@@ -58,6 +58,9 @@ pub struct WorldState {
     pub spawn_protection: std::sync::atomic::AtomicI32,
     /// `allow-flight`: nobody is kicked for floating too long.
     pub allow_flight: bool,
+    /// The highest value of every attribute: Vanilla's, then those of `[attributes.max]`, then
+    /// what plugins set. The one table of the server; each world and its entities hold handles.
+    pub attribute_limits: soulshale_game::effect::limits::AttributeLimits,
 }
 
 /// The server clock and the tick rate. Owner: the tick loop.

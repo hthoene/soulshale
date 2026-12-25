@@ -278,7 +278,7 @@ backup runs. Each world ticks on its own thread with `performance.tick.parallel-
 every dimension.
 
 **Deleting a world:** `World::delete` removes the folder of a world that is not loaded, with what
-trims kept of it for undoing, for good. It refuses loaded worlds, the default world, the worlds of
+trims kept of it for undoing (not of an earlier world of its name), for good. It refuses loaded worlds, the default world, the worlds of
 `[extra-worlds]` (they would be created again at the next start), folders with symbolic links or
 another world in them, and every world while a backup runs. The folder first moves as a whole to
 `.deleted-worlds/` (in the server folder or the default world) and its files are removed there, so a
@@ -429,7 +429,8 @@ at the start) stops the start.
 - With both built-in stores, the server saves inventories, chunks, block entities and
   loose items together for both formats. After a crash it can roll back to the last complete
   group. Keep `<level>/soulshale/transfer.redo` with the world and all its dimensions until
-  recovery finishes. Startup and offline export replay this file under the session lock.
+  recovery finishes, and `transfer.done` next to it if there is one. Startup and offline export
+  replay this file under the session lock.
   If recovery reports an error, keep the journal, correct the disk problem or restore a
   consistent backup. Use the server backup command for a running world.
   Each group holds every item exactly as it was at its point in time. Positions and timers of
@@ -597,6 +598,9 @@ removed chunks the same way again.
 - `/trim undo` puts the chunks of the newest trim back where no chunk was generated meanwhile, each
   chunk once.
   The undo store is kept for `keep-days` days (14) or until `/trim purge`.
+- An undo store belongs to the world it was made in, by the world's UUID. When another world gets
+  the name, or folders were exchanged by hand, the trims of the old one are not offered there; the
+  console names them when the world opens, and they work again when the old world is back.
 - The trim refuses to start when the disk has too little free space for the undo store. Before
   the first trim of a world a named backup `pre-trim` is made when backups are set up
   (`backup.interval`, the plugin's `backup-first`).
@@ -614,6 +618,20 @@ while the server runs: the server saves, then a background thread reads the file
 never wait. Region files are read while no chunk is written into them, so every chunk in a
 backup is complete. `/soulshale backup [<name>]` makes one at once; a backup with a name is
 never deleted by `backup.keep`, which limits the number of the others (the oldest go first).
+
+**Which worlds are in it:** the default world with everything in its folder, and every
+[extra world](#extra-worlds) with a folder of its own directly in the server folder. It does not
+matter whether a world is loaded or was ever loaded since the start; the server knows such a world by
+its `level.dat` or world settings. These folders stay out, and the console names each of them once
+after a start:
+
+- the original of an upgraded world, `<level>-before-upgrade-<data version>/`;
+- a world whose folder name the server cannot load, for example with a space in it;
+- a folder that holds another world of the backup besides its own.
+
+Other folders of the server (plugins, the settings, `world-format-backup/`, the undo data of trims) are
+not in it. While a backup copies the worlds, no world is deleted or converted, and a world of an older
+version whose files have to be moved first is not loaded; load it again when the backup is finished.
 
 The interval counts from the newest backup without a name, also while the server is off or asleep;
 before the first one it counts from the first start with an interval (kept in

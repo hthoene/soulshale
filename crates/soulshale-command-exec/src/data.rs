@@ -6,6 +6,8 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use std::borrow::Cow;
+
 use soulshale_base::BlockPos;
 use soulshale_command::coords::Coordinates;
 use soulshale_command::error::CommandError;
@@ -37,6 +39,15 @@ pub enum DataTarget<'a> {
 }
 
 impl DataTarget<'_> {
+    /// The world it is in, a block's being `here`; none for a storage, which all worlds share.
+    pub fn world(&self, here: WorldId) -> Option<WorldId> {
+        match self {
+            DataTarget::Entity { world, .. } => Some(*world),
+            DataTarget::Block(_) => Some(here),
+            DataTarget::Storage(_) => None,
+        }
+    }
+
     /// The target with an owned storage id, to keep beyond the command.
     pub fn into_owned(self) -> DataTarget<'static> {
         match self {
@@ -254,8 +265,36 @@ fn metadata_last(mut c: Compound) -> Compound {
     c
 }
 
+/// The data a command puts into the world, its commands marked when a sandboxed plugin runs it.
+pub fn marked<'a>(source: &CommandSource, data: &'a Compound) -> Cow<'a, Compound> {
+    if !source.sandboxed {
+        return Cow::Borrowed(data);
+    }
+    let mut data = data.clone();
+    soulshale_game::command_marks::mark_commands(&mut data);
+    Cow::Owned(data)
+}
+
+/// [`marked`] of data the running command copies.
+pub fn written(mut data: Compound) -> Compound {
+    if soulshale_plugin_host::api::runs_sandboxed() {
+        soulshale_game::command_marks::mark_commands(&mut data);
+    }
+    data
+}
+
 /// `DataAccessor.setData`.
-fn write(target: &DataTarget<'_>, env: &mut Env<'_>, data: Compound) -> Result<(), CommandError> {
+fn write(
+    target: &DataTarget<'_>,
+    env: &mut Env<'_>,
+    mut data: Compound,
+) -> Result<(), CommandError> {
+    if !matches!(target, DataTarget::Storage(_)) {
+        let sandboxed = soulshale_plugin_host::api::runs_sandboxed();
+        if sandboxed || soulshale_game::command_marks::is_marked(&data) {
+            soulshale_game::command_marks::mark_changed(&read(target, env)?, &mut data, sandboxed);
+        }
+    }
     let level_data = env.level.game_data_arc().cloned();
     match target {
         DataTarget::Storage(id) => {

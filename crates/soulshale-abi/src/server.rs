@@ -143,10 +143,13 @@ output_by_pointer!(ServerResources);
 
 interface! {
     /// The server as a whole.
-    pub interface Server = "soulshale.server" (1, 14), export soulshale_server {
+    pub interface Server = "soulshale.server" (1, 15), export soulshale_server {
         /// Tick statistics and player counts.
         fn stats(plugin: PluginId) -> ServerStats [global];
-        /// Replaces the server list's message of the day.
+        /// Replaces the server list's message of the day. [`status::INVALID_ARGUMENT`], and the
+        /// old one stays, when it is too long: clients read at most 32,767 characters (UTF-16
+        /// units) of the whole answer as JSON, of which the server icon as Base64 and 2,048 for
+        /// the version and the players are taken off.
         fn set_motd(plugin: PluginId, motd: Text) [global];
         /// Sends a system message to every player and the log.
         fn broadcast(plugin: PluginId, message: Text) [global];
@@ -191,16 +194,19 @@ interface! {
         /// Since 1.2. Schedules a restart in `seconds` with a countdown for the players, as
         /// `/soulshale restart`: the server saves and exits with `restart.exit-code`. Replaces
         /// a scheduled one. Applies with the next tick (after `SERVER_RESTART_SCHEDULE`).
+        /// [`status::DENIED`] while `commands.blocked` has that command.
         fn schedule_restart(plugin: PluginId, seconds: u32, reason: Str) [global];
         /// Since 1.2. Cancels a scheduled restart; whether one was scheduled.
         fn cancel_restart(plugin: PluginId) -> Bool [global];
         /// Since 1.2. Starts a backup of the worlds (`backup.*`), as `/soulshale backup now`;
         /// `SERVER_BACKUP_FINISH` tells when it is written. Does nothing while one runs.
+        /// [`status::DENIED`] while `commands.blocked` has that command.
         fn start_backup(plugin: PluginId) [global];
         /// Since 1.2. Starts generating every chunk of the square of `2 * radius + 1` chunks
         /// around chunk `center_x`, `center_z` of a world, as `/soulshale pregen`, in the
         /// background without lag. [`status::INVALID_ARGUMENT`] for a radius below 1 or above
-        /// 1875000, [`status::LIMIT`] when the world has one running.
+        /// 1875000, [`status::LIMIT`] when the world has one running, [`status::DENIED`] while
+        /// `commands.blocked` has that command.
         fn start_pregen(plugin: PluginId, world: WorldHandle, center_x: i32, center_z: i32, radius: i32) [global];
         /// Since 1.2. Cancels the chunk pregeneration of a world; whether one ran.
         fn cancel_pregen(plugin: PluginId, world: WorldHandle) -> Bool [global];
@@ -276,6 +282,10 @@ interface! {
         /// for another moment. [`status::INVALID_ARGUMENT`] for a time beyond the years -9999
         /// to 9999.
         fn utc_offset(plugin: PluginId, unix_ms: i64) -> i32 [global];
+        /// Since 1.15. How long the server has been running, in milliseconds since its start
+        /// began, on a clock that a change of the system time does not touch. It does not depend
+        /// on when the plugin was loaded. Also in `load`.
+        fn uptime(plugin: PluginId) -> u64 [global];
     }
 }
 

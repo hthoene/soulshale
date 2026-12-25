@@ -99,7 +99,7 @@ pub use goals::PluginGoal;
 pub use list::PluginEntry;
 pub use loader::{Manifest, Threading};
 pub use packets::{
-    Around, PacketInterest, PacketProtocol, PacketStage, Peer, Protocol, Verdict, packet_id,
+    Around, PacketInterest, PacketProtocol, PacketStage, Peer, Protocol, Sent, Verdict, packet_id,
 };
 pub use permissions::{EndedGrant, Nodes};
 pub use player_data::{PlayerDataProvider, PlayerRecord};
@@ -417,13 +417,13 @@ impl Plugin {
 
     /// [`Plugin::call`] also for a disabled plugin (cleanup: `disable`, dropping user data).
     pub(crate) fn call_always(&self, what: &str, f: impl FnOnce() -> Status) -> Status {
-        self.enter_always(what, None, f)
+        self.enter_always(what, None, (), |()| f())
     }
 
     /// [`Plugin::call_always`] of the plugin's `drop` for its user data, also nested into a call
     /// of the plugin on this thread that removed what held the data (a refused drop would leak).
     pub(crate) fn call_drop(&self, what: &str, f: impl FnOnce() -> Status) -> Status {
-        self.enter_always(what, Some((u32::MAX, true)), f)
+        self.enter_always(what, Some((u32::MAX, true)), (), |()| f())
     }
 
     /// Whether this thread runs a call into the plugin right now.

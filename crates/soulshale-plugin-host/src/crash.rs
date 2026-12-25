@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::ptr;
-use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
 use std::sync::{OnceLock, PoisonError};
 
 /// The crash file in the plugin folder.
@@ -29,6 +29,11 @@ pub(crate) struct Tag {
     line: Box<[u8]>,
     /// How often this build stopped ([`Tag::stop`]).
     stops: AtomicU32,
+    /// It is a child plugin ([`in_sandbox`]).
+    pub(crate) sandboxed: AtomicBool,
+    /// It ran a command for a child plugin: what its own threads ask for since may belong to
+    /// that command ([`crate::api::passes_limits_on`]).
+    pub(crate) served: AtomicBool,
 }
 
 impl Tag {
@@ -38,6 +43,8 @@ impl Tag {
             id: id.to_owned(),
             line: format!("{id}\t{sha256}\n").into_bytes().into_boxed_slice(),
             stops: AtomicU32::new(0),
+            sandboxed: AtomicBool::new(false),
+            served: AtomicBool::new(false),
         }))
     }
 
@@ -65,6 +72,14 @@ struct Slot {
     chain: [AtomicPtr<Tag>; abi::limits::MAX_CALL_DEPTH as usize],
     /// Ticks (or world tasks) the thread runs right now; written by the thread only.
     ticking: AtomicU32,
+}
+
+impl Slot {
+    /// The tag of the plugin the thread is in.
+    fn plugin(&self) -> Option<&'static Tag> {
+        // SAFETY: tags are leaked and never freed.
+        unsafe { self.plugin.load(Ordering::Acquire).as_ref() }
+    }
 }
 
 static SLOTS: CheckedMutex<Vec<&'static Slot>> = CheckedMutex::new("crash.slots", Vec::new());
@@ -145,6 +160,15 @@ pub(crate) fn in_plugin_call() -> bool {
     ENTERED.with_borrow(|tags| !tags.is_empty())
 }
 
+/// Whether the plugin whose callback this thread is in is a child plugin.
+pub(crate) fn in_sandbox() -> bool {
+    let Some(slot) = SLOT.with(Cell::get) else {
+        return false;
+    };
+    slot.plugin()
+        .is_some_and(|tag| tag.sandboxed.load(Ordering::Relaxed))
+}
+
 /// Whether this thread runs a call into the plugin of `tag` right now.
 pub(crate) fn inside(tag: &'static Tag) -> bool {
     ENTERED.with_borrow(|tags| tags.contains(&ptr::from_ref(tag).addr()))
@@ -204,8 +228,7 @@ pub(crate) fn enter(tag: &'static Tag, nested: bool) -> Result<Entered, Refused>
 #[cfg(test)]
 pub(crate) fn current_plugin() -> Option<String> {
     let slot = SLOT.with(Cell::get)?;
-    // SAFETY: tags are leaked and never freed.
-    unsafe { slot.plugin.load(Ordering::Acquire).as_ref() }.map(|t| t.id.clone())
+    slot.plugin().map(|t| t.id.clone())
 }
 
 /// Threads that are inside a plugin right now: `(thread name, plugin id)`. For watchdog and
@@ -216,8 +239,7 @@ pub fn active_plugins() -> Vec<(String, String)> {
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
         .filter_map(|slot| {
-            // SAFETY: tags are leaked and never freed.
-            let tag = unsafe { slot.plugin.load(Ordering::Acquire).as_ref() }?;
+            let tag = slot.plugin()?;
             Some((slot.thread.clone(), tag.id.clone()))
         })
         .collect()
@@ -271,8 +293,7 @@ pub fn log_fatal_to(log_file: &Path) {
 /// the fault handler: no heap, no locks.
 fn report(what: &[u8], secs: u64) {
     let slot = SLOT.try_with(Cell::get).ok().flatten();
-    // SAFETY: tags are leaked and never freed.
-    let tag = slot.and_then(|slot| unsafe { slot.plugin.load(Ordering::Acquire).as_ref() });
+    let tag = slot.and_then(Slot::plugin);
     let thread = slot.map_or(&b"unknown"[..], |slot| slot.thread.as_bytes());
     let line = FatalLine::new(secs, what, thread, tag);
     fault::write_stderr(b"\n");
@@ -374,8 +395,7 @@ pub fn record_crash() -> Vec<String> {
         .iter()
         .filter(|s| s.ticking.load(Ordering::Relaxed) > 0)
     {
-        // SAFETY: tags are leaked and never freed.
-        if let Some(tag) = unsafe { slot.plugin.load(Ordering::Acquire).as_ref() } {
+        if let Some(tag) = slot.plugin() {
             text.push_str(&String::from_utf8_lossy(&tag.line));
             ids.push(tag.id.clone());
         }

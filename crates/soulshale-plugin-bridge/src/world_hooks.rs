@@ -118,6 +118,10 @@ impl GameHooks for WorldHooks {
         self.host.removal_watched(uuid)
     }
 
+    fn sent_by_sandboxed(&self, uuid: u128, command: &str) -> bool {
+        self.host.sent_by_sandboxed(uuid, command)
+    }
+
     fn plugin_writes(&self) -> Option<&dyn std::any::Any> {
         Some(&self.slot.writes)
     }

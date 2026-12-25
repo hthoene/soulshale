@@ -420,6 +420,14 @@ pub fn place(
     )
 }
 
+/// Puts what was generated into the world, with its commands marked for a sandboxed plugin.
+fn apply(mut area: soulshale_game::level::PlaceArea, source: &CommandSource, env: &mut Env<'_>) {
+    if source.sandboxed {
+        area.mark_commands();
+    }
+    area.apply(env.level);
+}
+
 fn place_in(
     op: PlaceOp,
     args: &Args,
@@ -479,7 +487,7 @@ fn place_in(
                 feature.place(region, &mut random, pos)
             });
             return_random(env, random);
-            area.apply(env.level);
+            apply(area, source, env);
             if !placed {
                 return Err(failed());
             }
@@ -525,7 +533,7 @@ fn place_in(
                 wgp::place_jigsaw(&generator, &pieces, region, &mut random, pos, false);
             });
             return_random(env, random);
-            area.apply(env.level);
+            apply(area, source, env);
             source.send_success(
                 env.global,
                 Component::translatable_args("commands.place.jigsaw.success", coords()),
@@ -560,7 +568,7 @@ fn place_in(
                 wgp::place_structure(&generator, &start, region, &mut random, (min, max));
             });
             return_random(env, random);
-            area.apply(env.level);
+            apply(area, source, env);
             let mut a = vec![Arg::String(id.clone())];
             a.extend(coords());
             source.send_success(
@@ -763,7 +771,10 @@ fn place_template(
         )
     };
     // `getStructureTemplateManager().get(id)`: the world's `generated/` templates first.
-    let template = env.level.structure_template(id).ok_or_else(invalid)?;
+    let mut template = env.level.structure_template(id).ok_or_else(invalid)?;
+    if source.sandboxed {
+        template = soulshale_game::command_marks::marked_template(&template);
+    }
     let rotation = args
         .string("rotation")
         .and_then(|r| Rotation::from_name(r).ok())

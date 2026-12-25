@@ -1167,7 +1167,7 @@ output_by_pointer!(AttributeValue);
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (1, 34), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (1, 35), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.
@@ -1401,6 +1401,18 @@ interface! {
         /// living entity without effects the same ones again, the hidden ones too.
         /// [`status::INVALID_ARGUMENT`] for an entity that is not living.
         fn effects(ctx: Ctx, entity: Uuid) -> Each<ActiveEffect> [read(entity)];
+        /// Since 1.35. Whether `entity` left the world with its chunk while its removal was
+        /// watched (`watch_removal`) and is still the same entity: the chunk stayed in memory
+        /// since. Either it is stored there, where `remove_unloaded` removes it, or the chunk
+        /// loaded again and it is back in the world. The chunk of an entity a plugin made stays
+        /// in memory for at least 10 seconds and as long as it is within 11 chunks of a loaded
+        /// one; `chunks.unload` ends that.
+        fn is_unloaded(ctx: Ctx, world: WorldHandle, entity: Uuid) -> Bool [read(world)];
+        /// Since 1.35. Removes an entity of `is_unloaded` from its chunk's saved entities without
+        /// loading the chunk: it does not come back with it. Its passengers stay, what it holds
+        /// drops. No event is fired. Writes 0 when there is no such entity (any more), also when
+        /// it is loaded again: it is another one then.
+        fn remove_unloaded(ctx: Ctx, world: WorldHandle, entity: Uuid) -> Bool [write(world)];
     }
 }
 

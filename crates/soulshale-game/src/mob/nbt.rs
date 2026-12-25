@@ -17,6 +17,7 @@ use soulshale_nbt::{Compound, List, Tag};
 use soulshale_world::entity::{EntityFlags, EntityRef, Rotation};
 
 use super::{Kind, MobData, entity_nbt};
+use crate::effect::limits::AttributeLimits;
 use crate::state::block::loot::Loot;
 use crate::state::experience_orb::ExperienceOrbData;
 
@@ -152,6 +153,7 @@ pub fn save_mob(
     core: &EntityRef<'_>,
     m: &MobData,
 ) -> Compound {
+    m.effects.modifiers.debug_assert_limits();
     let mut out = Compound::new();
     save_entity(core, &mut out);
     out.insert("fall_distance", m.fall_distance);
@@ -398,8 +400,9 @@ fn variant_name(v: i32) -> &'static str {
 
 pub use crate::state::mob::entity_nbt::LoadedMob;
 
-/// `Entity.load` of a mob of a kind with behaviour; `None` for other types or broken data.
-pub fn load_mob(tag: &Compound, seed: i64) -> Option<LoadedMob> {
+/// `Entity.load` of a mob of a kind with behaviour, with the server's highest attribute values;
+/// `None` for other types or broken data.
+pub fn load_mob(tag: &Compound, seed: i64, limits: &AttributeLimits) -> Option<LoadedMob> {
     let kind = Kind::of(type_of(tag)?)?;
     let pos = entity_nbt::position(tag)?;
     let velocity = entity_nbt::motion(tag.get("Motion")).unwrap_or(Vec3::ZERO);
@@ -409,6 +412,7 @@ pub fn load_mob(tag: &Compound, seed: i64) -> Option<LoadedMob> {
         crate::seeds::random_uuid(&mut r)
     });
     let mut m = MobData::new(kind, seed);
+    crate::effect::living::enter_world(&mut m, limits);
     read_mob(&mut m, tag);
     super::fam::undead::zombies::loaded_cure_effects(&mut m);
     // `setYBodyRot(getYRot())`: an armor stand's override (`snapToYRot`) turns its body too.
@@ -448,9 +452,9 @@ fn read_mob(m: &mut MobData, tag: &Compound) {
     } else {
         entity_nbt::load_attributes(m, tag.get("attributes"));
     }
-    entity_nbt::load_effects(m, tag);
+    let effects = entity_nbt::load_effects(m, tag);
     load_steering(m, tag);
-    if !m.effects.is_empty() {
+    if effects {
         let dirty = m.effects.modifiers.take_dirty();
         crate::effect::living::apply_mob_modifiers(m, &dirty);
         m.absorption = float(tag, "AbsorptionAmount").unwrap_or(0.0).max(0.0);

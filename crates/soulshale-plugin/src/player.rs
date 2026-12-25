@@ -11,15 +11,97 @@ use soulshale_abi::{self as abi, Location, Uuid, Vec3};
 use crate::ctx::Ctx;
 use crate::entity::EntityMut;
 use crate::entity_view::EntityView;
-use crate::error::Result;
+use crate::error::{ErrorCode, Result};
 use crate::event::ResourcePack;
 use crate::item::ItemStack;
 use crate::key::Key;
 use crate::props::Props;
 use crate::raw;
 use crate::slots::Permission;
-use crate::text::Text;
+use crate::text::{Text, string};
 use crate::world::spawn_spec;
+
+/// What the server knows about an online player's client ([`Player::client_details`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ClientDetails {
+    /// One of [`client_edition`](abi::players::client_edition).
+    pub edition: u32,
+    /// The Java protocol version the client speaks; for Bedrock clients the server's own.
+    pub protocol: i32,
+    /// [`client_flag`](abi::players::client_flag) bits.
+    pub flags: u32,
+    /// One of [`input_mode`](abi::players::input_mode) (Bedrock clients only).
+    pub input_mode: u32,
+    /// The Bedrock client's `DeviceOS` number, 0 for Java clients.
+    pub device_os: i32,
+    /// Its game version's name, e.g. `1.20.4` or a Bedrock version such as `1.26.60`.
+    pub version: String,
+    /// The brand it sent, e.g. `vanilla`; empty when it sent none.
+    pub brand: String,
+    /// Its address (`ip:port`, an IPv6 address in brackets; behind a forwarding proxy the
+    /// forwarded one). Personal data: show it only to those who may see it.
+    pub address: String,
+    /// The host and port the client connected to (`mc.example.org:25565`); empty when unknown.
+    pub virtual_host: String,
+    /// `virtual_host` with the host exactly as the client sent it; empty when unknown.
+    pub handshake_host: String,
+}
+
+impl ClientDetails {
+    /// Copies the record during the host's push.
+    fn read(info: &ClientInfo) -> ClientDetails {
+        // An older server's record ends before the later fields.
+        let later = |offset: usize, field: fn(&ClientInfo) -> abi::Str| {
+            if info.size as usize >= offset + size_of::<abi::Str>() {
+                string(field(info))
+            } else {
+                String::new()
+            }
+        };
+        ClientDetails {
+            edition: info.edition,
+            protocol: info.protocol,
+            flags: info.flags,
+            input_mode: info.input_mode,
+            device_os: info.device_os,
+            version: string(info.version),
+            brand: string(info.brand),
+            address: string(info.address),
+            virtual_host: later(std::mem::offset_of!(ClientInfo, virtual_host), |i| {
+                i.virtual_host
+            }),
+            handshake_host: later(std::mem::offset_of!(ClientInfo, handshake_host), |i| {
+                i.handshake_host
+            }),
+        }
+    }
+}
+
+/// A mod a client says it has ([`Player::client_mod_details`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ModDetails {
+    /// Its id, `namespace:path`.
+    pub name: String,
+    /// What the client told of it, as key and value.
+    pub properties: Vec<(String, String)>,
+}
+
+impl ModDetails {
+    /// Copies the record during the host's push.
+    fn read(m: &ClientMod) -> ModDetails {
+        // SAFETY: the host's list is valid during the push.
+        let properties = unsafe { m.properties.as_slice() };
+        ModDetails {
+            name: string(m.name),
+            properties: properties
+                .iter()
+                .map(|p| (string(p.key), string(p.value)))
+                .collect(),
+        }
+    }
+}
 
 /// An online player by UUID: messages, titles, sounds, kicks; usable from any thread and
 /// cheap to keep. What it does on the player's owner is on [`PlayerMut`].
@@ -80,12 +162,23 @@ impl Player {
     }
 
     /// The mods its client says it has (`minecraft:mod_list`), by id with their properties (each
-    /// copied out by `f`); `NOT_FOUND` when it sent no list.
+    /// copied out by `f`); `NOT_FOUND` when it sent no list. [`Player::client_mod_details`] has
+    /// the same with texts that need no `unsafe`.
     pub fn client_mods(&self, mut f: impl FnMut(&ClientMod)) -> Result<()> {
         raw::players::client_mods(self.0, &mut |m| f(m))
     }
 
-    /// Its client: edition, protocol, version, brand, address (copied out).
+    /// The mods its client says it has (`minecraft:mod_list`), as [`Player::client_mods`] gives
+    /// them; `NOT_FOUND` when it sent no list.
+    pub fn client_mod_details(&self) -> Result<Vec<ModDetails>> {
+        let mut mods = Vec::new();
+        self.client_mods(|m| mods.push(ModDetails::read(m)))?;
+        Ok(mods)
+    }
+
+    /// Its client: edition, protocol, version, brand, address, as the record of the plugin ABI,
+    /// valid for the call of `f`. Its texts need `unsafe` to read: [`Player::client_details`] has
+    /// them as `String`s.
     pub fn client(&self, f: impl FnOnce(&ClientInfo)) -> Result<()> {
         let mut f = Some(f);
         raw::players::client(self.0, &mut |info| {
@@ -93,6 +186,21 @@ impl Player {
                 f(info);
             }
         })
+    }
+
+    /// Its client: edition, protocol, version, brand and address. From any thread.
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::{Player, Result};
+    /// # fn f(player: Player) -> Result<()> {
+    /// let client = player.client_details()?;
+    /// println!("{} {} from {}", client.brand, client.version, client.address);
+    /// # Ok(()) }
+    /// ```
+    pub fn client_details(&self) -> Result<ClientDetails> {
+        let mut details = None;
+        self.client(|info| details = Some(ClientDetails::read(info)))?;
+        details.ok_or_else(|| ErrorCode::NotFound.into())
     }
 
     /// Sends a chat message.
@@ -316,12 +424,26 @@ impl Player {
     /// nodes never count as set). An error when the permission plugin fails: do not take it as
     /// undefined.
     pub fn permission_state(&self, node: &str) -> Result<Permission> {
-        use soulshale_abi::commands::permission;
-        Ok(match raw::commands::permission_state(self.0, node)? {
-            permission::ALLOW => Permission::Allow,
-            permission::DENY => Permission::Deny,
-            _ => Permission::Undefined,
-        })
+        raw::commands::permission_state(self.0, node).map(Permission::from_state)
+    }
+
+    /// [`Player::permission_state`] of 1 to 4096 nodes at once, in their order. With
+    /// [`WITHOUT_OWN_GRANTS`](soulshale_abi::commands::permission_flag::WITHOUT_OWN_GRANTS) in
+    /// `flags` the grants of this plugin do not count, those of others do: a plugin that grants
+    /// what nobody has set sees whether somebody has set it since.
+    ///
+    /// # Errors
+    /// There is no answer at all then: when the permission plugin fails for one node (do not take
+    /// it as undefined), [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for an
+    /// empty or too long list, for a node that is empty or longer than 256 bytes and for unknown
+    /// flags, [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before
+    /// commands 1.15.
+    pub fn permission_states(&self, nodes: &[&str], flags: u32) -> Result<Vec<Permission>> {
+        let nodes: Vec<abi::Str> = nodes.iter().map(|n| abi::Str::new(n)).collect();
+        let mut states = vec![0; nodes.len()];
+        // SAFETY: every string of the list is borrowed for the call.
+        unsafe { raw::commands::permission_states(self.0, &nodes, flags, &mut states) }?;
+        Ok(states.into_iter().map(Permission::from_state).collect())
     }
 
     /// Sends it a message on a plugin channel.
@@ -541,5 +663,36 @@ impl<'c> PlayerMut<'c> {
     /// Its open menu: cursor, title, data slots, anvil and merchant.
     pub fn menu(&self) -> crate::menu::OpenMenu<'c> {
         crate::menu::OpenMenu::new(self.ctx, self.uuid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_details_copy_the_texts_the_record_has() {
+        let mut info = ClientInfo {
+            size: abi::size_of::<ClientInfo>(),
+            edition: 0,
+            protocol: 780,
+            flags: 0,
+            input_mode: 0,
+            device_os: 0,
+            version: abi::Str::new("26.4.1"),
+            brand: abi::Str::new("vanilla"),
+            address: abi::Str::new("[::1]:5000"),
+            virtual_host: abi::Str::new("mc.example.org:25565"),
+            handshake_host: abi::Str::new("MC.example.org:25565"),
+        };
+        let details = ClientDetails::read(&info);
+        assert_eq!(details.brand, "vanilla");
+        assert_eq!(details.address, "[::1]:5000");
+        assert_eq!(details.handshake_host, "MC.example.org:25565");
+        // A server before `handshake_host` was added.
+        info.size = u32::try_from(std::mem::offset_of!(ClientInfo, handshake_host)).unwrap();
+        let details = ClientDetails::read(&info);
+        assert_eq!(details.virtual_host, "mc.example.org:25565");
+        assert_eq!(details.handshake_host, "");
     }
 }

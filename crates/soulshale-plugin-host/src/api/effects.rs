@@ -21,7 +21,10 @@ pub(crate) const CHANGES: &[(&str, &[&str])] = &[
             "set_storage",
         ],
     ),
-    ("Data", &["modify_registry", "defer_data_pack"]),
+    (
+        "Data",
+        &["modify_registry", "defer_data_pack", "set_attribute_max"],
+    ),
     ("FakePlayers", &["place", "remove"]),
     (
         "Maps",
@@ -272,6 +275,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "hold_answer",
             "release_answer",
             "permission_state",
+            "permission_states",
             "taken_commands",
             "permissions_changed",
         ],
@@ -537,6 +541,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "frozen_ticks_to_run",
             "ban_entries",
             "utc_offset",
+            "uptime",
             "idle_timeout",
             "default_game_mode",
         ],

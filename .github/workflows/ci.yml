@@ -225,12 +225,20 @@ jobs:
         with:
           # Dev (and manual runs, to measure a branch warm) write the cache; others read it.
           save-if: ${{ github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch' }}
+      # Clippy's results of the workspace crates through sccache (GitHub cache): crates a change does
+      # not touch are not linted again. Only set at the step, since rust-cache has it in its key.
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.19.0
       # The tools the steps below rely on (scripts/ci-tools.sh): one that an install step
       # above did not really install fails here, by name.
       - name: Tools present
-        run: bash scripts/ci-tools.sh cargo-clippy
+        run: bash scripts/ci-tools.sh cargo-clippy sccache
       # Clippy with the clean-code rules: no warning (#502).
       - run: cargo xtask lints
+        env:
+          SCCACHE_GHA_ENABLED: "true"
+          RUSTC_WRAPPER: ${{ github.workspace }}/scripts/sccache-clippy.sh
 
   # The tests run in parallel jobs: the world generation goldens and the game and world crates
   # (menu fuzz and chunk level tests) in two parts each, the test harness (parity scenarios) in
@@ -597,11 +605,19 @@ jobs:
             ~/.cache/wasi-sdk
             ~/.cache/cargo-xwin
           key: portability-sdks-${{ env.WASI_SDK }}-xwin-v1
+      # Clippy's results of the workspace crates through sccache (GitHub cache): crates a change does
+      # not touch are not linted again. Only set at the step, since rust-cache has it in its key.
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.19.0
       # The tools the steps below rely on (scripts/ci-tools.sh): one that an install step
       # above did not really install fails here, by name.
       - name: Tools present
-        run: bash scripts/ci-tools.sh llvm-ar cargo-xwin "$HOME/.cache/wasi-sdk/$WASI_SDK/bin/clang" "$HOME/.cache/wasi-sdk/$WASI_SDK/bin/llvm-ar"
+        run: bash scripts/ci-tools.sh sccache llvm-ar cargo-xwin "$HOME/.cache/wasi-sdk/$WASI_SDK/bin/clang" "$HOME/.cache/wasi-sdk/$WASI_SDK/bin/llvm-ar"
       - name: wasm32-wasip1-threads
+        env:
+          SCCACHE_GHA_ENABLED: "true"
+          RUSTC_WRAPPER: ${{ github.workspace }}/scripts/sccache-clippy.sh
         run: bash scripts/portability-check.sh wasm32-wasip1-threads
       - name: Windows (x86_64-pc-windows-msvc)
         run: bash scripts/portability-check.sh windows

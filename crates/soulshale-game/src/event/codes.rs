@@ -61,6 +61,8 @@ codes! {
         RESPAWN_ANCHOR = 2,
         /// `/spawnpoint`.
         COMMAND = 3,
+        /// Its bed or anchor is missing at a respawn: the point is cleared.
+        RESPAWN = 4,
     }
 
     /// Which Vanilla goals `clear_goals` removes.

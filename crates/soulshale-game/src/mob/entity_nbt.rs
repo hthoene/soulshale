@@ -76,8 +76,8 @@ fn gives(effect: MobEffect, x: &Modifier) -> bool {
         .any(|t| t.attribute == x.attribute && t.id == &*x.id)
 }
 
-/// Whether a mob effect gives this modifier: it comes and goes with the entity's active effects
-/// ([`crate::effect::ActiveEffects::save_modifiers`]), so a saved one is not kept by itself.
+/// Whether a mob effect gives this modifier: it goes with the effect, so it is kept with the
+/// entity's effects ([`crate::effect::ActiveEffects::save_modifiers`]) and not by itself.
 fn of_effect(x: &Modifier) -> bool {
     crate::effect::all().any(|e| gives(e, x))
 }
@@ -128,7 +128,8 @@ fn set_on_load(kind: Kind, id: &str) -> bool {
 /// Base values of attributes without an `Attrs` field go to the modifiers' own base values.
 pub fn load_attributes(m: &mut MobData, tag: Option<&Tag>) {
     for a in read_attributes(m.kind.type_id(), tag) {
-        let base = a.attribute.sanitize(a.base);
+        // `AttributeInstance.apply` keeps the base as it was saved, only its value is clamped.
+        let base = a.finite_base(&m.effects.modifiers);
         if !crate::effect::living::set_mob_attribute_base(m, a.attribute, base)
             && base != a.attribute.base_of(m.kind.type_id())
         {
@@ -150,22 +151,23 @@ pub fn load_attributes(m: &mut MobData, tag: Option<&Tag>) {
     }
 }
 
-/// The `active_effects` of a saved mob. An effect has the modifiers that were saved with it and
-/// no others: Vanilla does not add them on load, so an effect given by NBT changes no attribute.
-pub fn load_effects(m: &mut MobData, tag: &Compound) {
+/// The `active_effects` of a saved mob and the saved modifiers of effects. Vanilla adds none for the
+/// effects it loads and takes none away for those the NBT lacks: an effect given by NBT changes no
+/// attribute, and one removed by NBT leaves its change. Whether there were any of either.
+pub fn load_effects(m: &mut MobData, tag: &Compound) -> bool {
     m.effects.load_list(tag.get("active_effects"));
-    if m.effects.is_empty() {
-        return;
-    }
+    let mut any = !m.effects.is_empty();
     for a in read_all_attributes(m.kind.type_id(), tag.get("attributes")) {
         for x in a.modifiers {
-            if m.effects.iter().any(|e| gives(e.effect, &x)) {
+            if of_effect(&x) {
+                any = true;
                 m.effects
                     .modifiers
                     .set(x.attribute, &x.id, x.amount, x.operation);
             }
         }
     }
+    any
 }
 
 impl NbtAttributes {

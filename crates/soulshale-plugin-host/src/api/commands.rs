@@ -138,6 +138,34 @@ impl CommandsHost for HostCall<'_> {
         })
     }
 
+    fn permission_states(
+        &self,
+        player: Uuid,
+        nodes: &[Str],
+        flags: u32,
+        out: &mut [u32],
+    ) -> Result<()> {
+        use crate::permissions::{check_count, check_names, permission_states};
+        self.inner.server().ok_or_else(Error::wrong_phase)?;
+        if flags & !permission_flag::WITHOUT_OWN_GRANTS != 0 {
+            return Err(Error::invalid("unknown permission flags"));
+        }
+        check_count(nodes.len())?;
+        if out.len() != nodes.len() {
+            return Err(Error::invalid("one state per permission node is needed"));
+        }
+        let nodes = nodes
+            .iter()
+            // SAFETY: the strings of the list the plugin passed, valid for the call.
+            .map(|node| unsafe { crate::api::record_str(*node) })
+            .collect::<Result<Vec<_>>>()?;
+        check_names(&nodes)?;
+        let without = (flags & permission_flag::WITHOUT_OWN_GRANTS != 0).then(|| self.plugin.id());
+        let states = permission_states(self.inner, player.to_u128(), &nodes, without)?;
+        out.copy_from_slice(&states);
+        Ok(())
+    }
+
     fn permissions_changed(&self, player: Option<&Uuid>, commands: bool) -> Result<()> {
         self.inner
             .announce_permissions(self.plugin.local, player.map(|p| p.to_u128()), commands)

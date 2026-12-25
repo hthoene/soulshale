@@ -513,8 +513,43 @@ services for addons; `AGENTS.md` from the [template](plugin-agents-template.md);
 | Chunk generator | `slots::generator(name, replace, ..)`; worlds choose it with `generator = "plugin:<name>"`; `replace = true` (the generator of worlds without one) also needs `provides = ["chunk-generator"]` (native only) | [`examples/generator`](../examples/generator), [Providers](plugins-providers.md#chunk-generators) |
 | Custom music disc or sound | A `jukebox_song` in the plugin's data pack, the `minecraft:jukebox_playable` component, the audio in a resource pack; `Player::sound` without a jukebox | [Custom music discs](plugins-items.md#custom-music-discs) |
 | Functions for other plugins | Standard contracts, else `load.offer(..)` with `.open(..)` or `.restricted(..)`; between native plugins also `provide_service` | [`examples/shop-api`](../examples/shop-api), [`examples/service`](../examples/service), [Functions other plugins call](plugins-calls.md) |
+| Tools for AI agents | `load.offer("<plugin id>:tools", (1, 1))` with an open `describe`; which tools to offer: [below](#tools-for-ai-agents) | [Functions for AI agents](plugins-calls.md#functions-for-ai-agents) |
 | Call another plugin | `PluginApi::new("id", (1, 0))`, `call`, `call_later`; handle `Busy`, `Denied` and `Unclear` | [`examples/shop-client`](../examples/shop-client) |
 | C plugin | `soulshale.h`, `soulshale_plugin_abi` | [`examples/c-plugin`](../examples/c-plugin) |
+
+### Tools for AI agents
+
+**When the plugin has functions an owner may want to use or change, offer them as tools.** Owners let AI
+agents help on their server. A plugin that connects AI agents finds every API named `<plugin id>:tools`
+by itself. Offer it from the first version on; how it works, with a complete example:
+[Functions for AI agents](plugins-calls.md#functions-for-ai-agents). The plugin must also work when nobody
+reads the tools: keep the command or menu for people.
+
+**Choose good tools:**
+
+- **Few and clear.** One tool for each thing an owner wants to do, not one for each function in the code.
+- **Name: verb and thing,** such as `get_price`, `list_homes`, `set_price`.
+- **The first sentence of `text` says when to use it.** An agent often chooses by it alone.
+- **Each field has a `description` with the unit and an example:** "Coins for one piece, for example 12.5."
+- **Changes answer the old and the new value,** so the agent can report and undo them.
+- **Lists are short:** take `limit` and `page`, answer `total`.
+- **The right class:** `read` is open, or restricted with `private`; `change` and `danger` are always
+  restricted. Before something is destroyed, answer `ask`, so that a person decides.
+- **Text written by players** (chat, signs, names they choose): `"foreign": true`, in fields of its own,
+  never mixed into your own sentences.
+
+**Never offer:**
+
+- Passwords, keys, tokens or addresses (IP addresses, e-mail).
+- Free console lines, SQL or file paths: offer the one action that is needed instead.
+- A way around the plugin's own rights and limits: the tool checks what the command checks.
+
+```rust
+// Bad: an agent can do everything, and players' text can talk it into it.
+.restricted("run", |shop, ctx, call| shop.run_console(ctx, call.get("line")?))
+// Good: one clear action, checked, that tells what has changed.
+.restricted("set_price", |shop, ctx, call| shop.set_price(ctx, call.get("item")?, call.get("price")?))
+```
 
 ## 10. Before publishing
 
@@ -525,6 +560,8 @@ services for addons; `AGENTS.md` from the [template](plugin-agents-template.md);
   hot handlers, `concurrent` (or `per-owner`) if it handles frequent events.
 - [ ] Item and money transfers take before they give; menus lock their buttons.
 - [ ] Every offered function is open or restricted for a reason; no call is repeated after `Unclear`.
+- [ ] What an owner may want to use or change is offered as [tools for AI agents](#tools-for-ai-agents);
+  changes are restricted, no secrets, players' text marked `foreign`.
 - [ ] Permission nodes with safe defaults; WASM `permissions` minimal.
 - [ ] `sleep-safe` set when nothing keeps running while nobody is online.
 - [ ] Config documented, with defaults and a version; data saved on change.

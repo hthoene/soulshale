@@ -188,7 +188,7 @@ decl! {
             pub default_value: f64,
             /// The lowest value (`RangedAttribute.minValue`).
             pub min: f64,
-            /// The highest value (`RangedAttribute.maxValue`).
+            /// The highest value in force (`RangedAttribute.maxValue`; `set_attribute_max`).
             pub max: f64,
         }
         /// Static facts of a block type (`block_type`).
@@ -317,7 +317,7 @@ output_by_pointer!(
 
 interface! {
     /// Configuration, rules, registries, tags, keys and data packs.
-    pub interface Data = "soulshale.data" (1, 11), export soulshale_data {
+    pub interface Data = "soulshale.data" (1, 13), export soulshale_data {
         /// Loads `config.toml` from the data folder; writes `defaults` there first when the
         /// file does not exist. Keys are read with the `config_*` functions.
         fn config_load(plugin: PluginId, defaults: Str) [host];
@@ -416,10 +416,13 @@ interface! {
         /// data out: nothing enters a world, and UUIDs stay.
         ///
         /// OK means that every fix the server knows was applied, not that it knows the content:
-        /// unknown ids and fields, e.g. of mods, come back unchanged.
+        /// unknown ids and fields, e.g. of mods, come back unchanged. Below 704 (block entities)
+        /// and 705 (entities) that includes everything in a record whose `id` is of a later
+        /// version (`minecraft:chest`, then `Chest`): pass the version that saved it.
         ///
-        /// [`status::UNSUPPORTED`]: an unknown kind, or a data version below 1139 (Minecraft
-        /// 1.12) or above the server's. [`status::INVALID_ARGUMENT`]: no NBT, no `id`, or an
+        /// [`status::UNSUPPORTED`]: an unknown kind, or a data version below 165 (Minecraft 1.9
+        /// has 169; before 1.12 of this interface 1139, Minecraft 1.12) or above the server's.
+        /// [`status::INVALID_ARGUMENT`]: no NBT, no `id`, or an
         /// item stack from before 1.20.5 without `Count`. [`status::LIMIT`]: more than
         /// [`upgrade_limits::MAX_NBT`] bytes, more than 32 MiB in memory (estimated as Vanilla
         /// does), or nested deeper than 512 levels; also for the result's depth, and when the
@@ -436,7 +439,8 @@ interface! {
         /// Since 1.9. The name a biome of an older data version has now, always with its
         /// namespace (`plains` is `minecraft:plains`). A name no version renamed stays, also
         /// one the server does not know. [`status::INVALID_ARGUMENT`] for text that is no valid
-        /// name, [`status::UNSUPPORTED`] as for `upgrade_nbt`. Any thread; also in `load`.
+        /// name, [`status::UNSUPPORTED`] for a data version below 1139 (Minecraft 1.12) or above
+        /// the server's. Any thread; also in `load`.
         fn upgrade_biome(plugin: PluginId, data_version: i32, biome: Str) -> Str [global];
         /// Since 1.10. This start does not look for `name` in the world's `datapacks` folder, in
         /// `load` only: a pack put there after a server like Paper would have read the folder.
@@ -484,6 +488,14 @@ interface! {
         /// once add up. Call it in a background task only, one at a time unless the chunks are
         /// known to be small. Any thread; also in `load`.
         fn upgrade_chunk(plugin: PluginId, dimension: Str, generator: u32, nbt: Bytes) -> Bytes [global];
+        /// Since 1.13. Sets the highest value of an attribute (`RangedAttribute.maxValue`) for the
+        /// whole server until it stops; `soulshale.toml` keeps its own (`[attributes.max]`). Base
+        /// values and modifiers stay as they are, only the value computed from them is limited.
+        /// The value of a player follows at once, that of a mob when something changes one of its
+        /// attributes. `attribute` answers the new maximum. [`status::NOT_FOUND`] for an unknown
+        /// attribute, [`status::INVALID_ARGUMENT`] for a maximum that is not finite or below the
+        /// lowest value, which never changes. Any thread; also in `load`.
+        fn set_attribute_max(plugin: PluginId, attribute: Key, max: f64) [global];
     }
 }
 

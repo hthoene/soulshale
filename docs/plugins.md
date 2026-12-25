@@ -26,7 +26,7 @@ Paper and Spigot plugins run too: see [Paper and Spigot plugins](#paper-and-spig
 | [Scheduler](plugins-scheduler.md) | Tasks on owners, periodic and background tasks. |
 | [Packets](plugins-packets.md) | Packet listeners, sending packets, plugin channels, services off the tick (voice, web), transactions, anti-cheat checks. |
 | [Providers and services](plugins-providers.md) | Chunk generators, populators, the permission provider, the standard contracts (placeholders, economy, groups, protection), services between plugins. |
-| [Functions other plugins call](plugins-calls.md) | Offering functions to plugins of every kind and calling theirs, open or restricted; what server owners allow. |
+| [Functions other plugins call](plugins-calls.md) | Offering functions to plugins of every kind and calling theirs, open or restricted; functions for AI agents; what server owners allow. |
 | [C and C++ plugins](plugins-c.md) | Writing a plugin in C or C++ (or any language with a C interface). |
 | [Coming from Paper](plugins-paper.md) | Paper's API and its counterparts here. |
 | [Moving to SDK 2.0](plugins-sdk-2.md) | What to change when a Rust plugin is rebuilt with version 2.0 of the SDK. |
@@ -241,6 +241,8 @@ until you enable it.
 - At the start the console names the native and WebAssembly plugins that are off and the command that
   turns them on.
 - `/wasm disable` only pauses a WebAssembly plugin until the next start.
+- WebAssembly plugins cannot manage plugins, whatever they are allowed to run: no
+  `/soulshale plugins enable|disable`, no `/wasm`, no settings under `[plugins]`.
 - `enable` also starts a plugin that crashed or failed to start.
 - If a [required plugin](#required-plugins) is off, only operators can join; the answer says so.
 - The data pack of a native plugin stays on when the plugin is turned off (`/datapack disable`), and

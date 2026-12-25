@@ -33,11 +33,11 @@ pub(crate) struct Diagnostics {
 }
 
 impl Diagnostics {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(started: Instant) -> Self {
         Diagnostics {
             profiler: Profiler::default(),
             lag: Mutex::new(None),
-            started: soulshale_platform::time::now(),
+            started,
             cpu: Mutex::new(None),
         }
     }
@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn cpu_percent_covers_the_time_since_the_last_call() {
-        let d = Diagnostics::new();
+        let d = Diagnostics::new(soulshale_platform::time::now());
         let (_, first) = d.cpu_percent(0.0);
         let (percent, second) = d.cpu_percent(0.0);
         assert!(second <= first + Duration::from_secs(1));

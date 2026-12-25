@@ -18,6 +18,7 @@ mod fake_players;
 pub(in crate::server) mod input;
 mod joint_input;
 mod persistence;
+pub(in crate::server) use persistence::Unloads;
 
 use super::{Route, Server, ServerMsg, WorldMsg, Worlds};
 use crate::global::Global;
@@ -235,9 +236,14 @@ impl<'a> LentWorlds<'a> {
     fn open_now(&mut self, creator: &WorldCreator<'_>, create: bool) -> ApiResult<u32> {
         let spec = crate::worlds::WorldSpec::from_creator(creator)?;
         let key = crate::worlds::dimension_key(&spec.name).map_err(Error::invalid)?;
+        if let Some(id) = self.global.world.dimensions.world_or_leaving(&key) {
+            // Before its folder is read: its thread still writes there.
+            self.server.settle_leaving(id);
+        }
         if !create {
             let dir = &self.server.dir;
-            let saved = crate::worlds::world_folder(
+            let saved = crate::worlds::settled_folder(
+                &self.global.world.dimensions,
                 dir,
                 &self.server.config.properties.level_name,
                 &spec.name,
@@ -253,12 +259,11 @@ impl<'a> LentWorlds<'a> {
             }
         }
         if let Some(id) = self.global.world.dimensions.world(&key)
-            && self.global.world.dimensions.is_closing(id)
             && let Some(handle) = self.handle(u32::from(id.0))
+            && let Some(how) = self.global.world.dimensions.end_closing(id)
         {
-            // Its changes are still written before it unloads: it opens again from its files.
-            self.global.world.dimensions.set_closing(id, false);
-            if let Err(e) = self.unload_checked(handle, true) {
+            // It still unloads as it was asked to, then it opens again from its files.
+            if let Err(e) = self.unload_checked(handle, how.saves()) {
                 self.server.unload_failed(id, &e);
             }
         }
@@ -321,11 +326,18 @@ impl Server {
         }
     }
 
-    /// Runs `fire`, an event of no world, while this thread holds the worlds it has: the handlers
-    /// reach them at once, where this thread would else wait for itself.
-    pub(crate) fn fire_global(&mut self, fire: impl Fn(&PluginHost)) {
+    /// Runs `fire`, an event of no world, while this thread holds the worlds it has
+    /// ([`Server::holding_worlds`]).
+    pub(crate) fn fire_global(&mut self, mut fire: impl FnMut(&PluginHost)) {
         let global = Arc::clone(&self.global);
-        LentWorlds::new(self).hold(&mut || fire(&global.plugin.plugins));
+        self.holding_worlds(|| fire(&global.plugin.plugins));
+    }
+
+    /// Runs `f`, which calls plugins, once while this thread holds the worlds it has: the
+    /// plugins reach them at once, where this thread would else wait for itself. The worlds
+    /// other threads have are idle meanwhile and serve the calls.
+    pub(crate) fn holding_worlds(&mut self, mut f: impl FnMut()) {
+        LentWorlds::new(self).hold(&mut f);
     }
 }
 
@@ -426,6 +438,17 @@ impl GlobalWorlds for LentWorlds<'_> {
     }
 
     fn unload_now(&mut self, world: soulshale_abi::WorldHandle, save: bool) -> ApiResult<()> {
+        let id = u16::try_from(world.index).map(WorldId);
+        if let Ok(id) = id
+            && self.global.world.dimensions.generation(id) == Some(world.generation)
+            && !self.global.world.dimensions.is_loaded(id)
+        {
+            // It was asked to go before: the caller finds its files written.
+            self.server.settle_leaving(id);
+            if !self.global.world.dimensions.is_loaded(id) {
+                return Ok(());
+            }
+        }
         self.unload_checked(world, save)
     }
 

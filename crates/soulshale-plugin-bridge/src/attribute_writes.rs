@@ -25,7 +25,7 @@ pub(super) fn set_attribute_base(
     let value = if value.is_finite() {
         value
     } else {
-        a.sanitize(value)
+        entities.limits.sanitize(a, value)
     };
     soulshale_game::effect::attribute_map::set_base(entities, id, a, value, None)
         .map_err(|_| status::INVALID_ARGUMENT)
@@ -151,7 +151,7 @@ fn write_attribute(
             let value = if value.is_finite() {
                 value
             } else {
-                attribute.sanitize(value)
+                survival.effects.modifiers.sanitize(attribute, value)
             };
             map::lent_base(survival, kind, attribute, value);
             Ok(())

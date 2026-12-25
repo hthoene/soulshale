@@ -310,6 +310,9 @@ struct Holder {
     poi_dirty: bool,
     /// Tick from which an unneeded chunk may be unloaded.
     unload_at: Option<u64>,
+    /// Tick before which the chunk does not unload, whatever [`Holder::unload_at`] says
+    /// ([`Chunks::hold_unload`]); 0 for none. Its unload is told when it would be without this.
+    unload_held: u64,
     /// The game was told that the chunk unloads ([`Chunks::note_unload_told`]); cleared when it
     /// is accessible again.
     unload_told: bool,
@@ -631,6 +634,9 @@ pub struct Chunks {
     generated: Vec<ChunkPos>,
     /// Chunks that became live since the last [`Chunks::take_promoted`].
     promoted: Vec<ChunkPos>,
+    /// Chunks accessible again after their unload was told ([`Chunks::note_unload_told`]) and
+    /// before they left memory, since the last [`Chunks::take_reloaded`].
+    reloaded: Vec<ChunkPos>,
     /// Live chunks that got blocks with a block entity from the generation next to them since
     /// the last [`Chunks::take_patched`].
     patched: Vec<ChunkPos>,
@@ -848,6 +854,7 @@ impl Chunks {
             defer_ticking: false,
             generated: Vec::new(),
             promoted: Vec::new(),
+            reloaded: Vec::new(),
             patched: Vec::new(),
             ready: ready::ReadyLog::default(),
             generated_full: Vec::new(),
@@ -1194,7 +1201,7 @@ impl Chunks {
         if let Some(Some((save_allowed, mut ready))) = batch {
             let changed = !ready.is_empty() && before_unload(level, &ready);
             chunks(level).with_system(|system, world| {
-                if changed {
+                if changed || world.any_held(&ready) {
                     ready.retain(|&pos| world.may_unload(system, save_allowed, pos));
                 }
                 world.unload(system, save_allowed, ready);
@@ -1244,7 +1251,9 @@ impl Chunks {
             .unwrap_or(Visibility::Hidden);
             if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
                 holder.accessible = new != Visibility::Hidden;
-                holder.unload_told &= !holder.accessible;
+                if holder.accessible && std::mem::take(&mut holder.unload_told) {
+                    self.reloaded.push(pos);
+                }
             }
             if old != new {
                 self.visibility_changes.push(VisibilityChange {

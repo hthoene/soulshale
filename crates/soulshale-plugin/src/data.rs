@@ -175,8 +175,9 @@ pub fn item_type(item: Key) -> Result<abi::data::ItemTypeInfo> {
 }
 
 /// The data version a plugin's data was saved with (`DataVersion` in Vanilla's files), to
-/// upgrade blocks, biomes, block entities, entities and items of older Minecraft versions, back
-/// to 1.12 (1139). Save [`DataVersion::current`] next to such data.
+/// upgrade data of older Minecraft versions: blocks and biomes back to 1.12 (1139), block entities,
+/// entities and items back to 1.9 (169, at the lowest 165; a server older than `soulshale.data`
+/// 1.12 refuses them below 1139). Save [`DataVersion::current`] next to such data.
 ///
 /// ```no_run
 /// # use soulshale_plugin::{BlockState, DataVersion, Result};
@@ -288,6 +289,15 @@ pub enum GeneratorType {
 /// know that the chunks are small.
 pub fn upgrade_chunk(dimension: &str, generator: GeneratorType, nbt: &[u8]) -> Result<Vec<u8>> {
     raw::data::upgrade_chunk(dimension, generator as u32, nbt)
+}
+
+/// Sets the highest value of an attribute (`minecraft:max_health`) for the whole server until it
+/// stops, like `[attributes.max]` of `soulshale.toml` does from the start. Base values and modifiers
+/// stay as they are, only the value computed from them is limited: that of a player follows at
+/// once, that of a mob when something changes one of its attributes. `InvalidArgument` for a
+/// maximum that is not finite or below the attribute's lowest value.
+pub fn set_attribute_max(attribute: Key, max: f64) -> Result<()> {
+    raw::data::set_attribute_max(attribute.raw(), max)
 }
 
 /// The loaded plugins: (id, version).

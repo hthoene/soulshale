@@ -926,13 +926,23 @@ fn plugin_command(
     parsed: &Parsed<CommandId>,
     command: u64,
 ) -> Result<i32, CommandError> {
+    if source.sandboxed && env.frame.manages_sandbox(command) {
+        return Err(CommandError::new(
+            "%s",
+            vec![soulshale_command::Arg::Component(Box::new(
+                crate::soulshale_help::t(
+                    "sandboxed",
+                    "A WebAssembly plugin cannot run this command.",
+                    vec![],
+                ),
+            ))],
+        ));
+    }
     let args = plugin_args(Some(env), source, &parsed.args, &parsed.input)?;
     let sender = source.plugin_sender();
-    soulshale_plugin_host::api::run_sandboxed(source.sandboxed, || {
-        env.frame
-            .plugin_command(env.level, env.world, command, &sender, &parsed.input, &args)
-    })
-    .ok_or_else(|| CommandError::new("command.failed", vec![]))
+    env.frame
+        .plugin_command(env.level, env.world, command, &sender, &parsed.input, &args)
+        .ok_or_else(|| CommandError::new("command.failed", vec![]))
 }
 
 /// The result of a command `execute` already dispatched: never reached, kept for an exhaustive

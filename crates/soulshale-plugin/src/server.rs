@@ -1,10 +1,12 @@
 //! Server-wide calls: broadcasts, statistics, the server list text, access lists.
 
+use std::time::Duration;
+
 use soulshale_abi::server::{ServerResources, ServerStats};
 
 use crate::error::{ErrorCode, Result};
 use crate::raw;
-use crate::text::Text;
+use crate::text::{Text, string};
 
 /// Sends a chat message to every player.
 pub fn broadcast(message: impl Into<Text>) -> Result<()> {
@@ -74,16 +76,21 @@ pub struct ServerVersion {
 pub fn version() -> Result<ServerVersion> {
     let mut found = None;
     raw::server::version(&mut |v| {
-        // SAFETY: the host's strings are valid during the call.
-        let text = |s| unsafe { crate::text::str(s) }.to_owned();
         found = Some(ServerVersion {
-            game: text(v.game),
+            game: string(v.game),
             protocol: v.protocol,
-            software: text(v.software),
-            software_version: text(v.software_version),
+            software: string(v.software),
+            software_version: string(v.software_version),
         });
     })?;
     found.ok_or_else(|| ErrorCode::NotFound.into())
+}
+
+/// How long the server has been running, since its start began: the same for every plugin, also
+/// one that was reloaded or added later, and not touched by a change of the system time. From any
+/// thread, also in `load`. For the time of the start subtract it from the current time.
+pub fn uptime() -> Result<Duration> {
+    raw::server::uptime().map(Duration::from_millis)
 }
 
 /// The text of the server list as it is now: what a plugin last set with [`set_motd`], else the
@@ -101,6 +108,9 @@ pub fn utc_offset(unix_ms: i64) -> Result<i32> {
 }
 
 /// Sets the text of the server list until the server stops; [`motd`] returns it at once.
+/// An error (`INVALID_ARGUMENT`), and the old one stays, when it is too long: clients read at most
+/// 32,767 characters of the whole answer as JSON, of which the server icon as Base64 and 2,048 for
+/// the version and the players are taken off.
 pub fn set_motd(motd: &Text) -> Result<()> {
     raw::server::set_motd(motd)
 }

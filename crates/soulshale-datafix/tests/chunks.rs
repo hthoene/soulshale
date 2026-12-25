@@ -306,7 +306,10 @@ fn what_is_no_chunk_is_refused() {
     for version in [1138, 0, -1, DATA_VERSION + 1] {
         assert_eq!(
             refused(&bytes(&chunk(version, c()))),
-            RecordError::Version(version)
+            RecordError::Version {
+                version,
+                oldest: 1139
+            }
         );
     }
     let mut no_version = chunk(DATA_VERSION, c());

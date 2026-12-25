@@ -53,8 +53,10 @@ upgraded, and the log names the file, because items and entities in it may be mi
 
 Records plugins keep in files of their own take them too (`record.rs`: `upgrade_record`,
 `upgrade_biome`; `soulshale-storage/src/upgrade.rs`: `upgrade_state`; in the plugin API
-`data.upgrade_nbt`, `data.upgrade_biome`, `blocks.upgrade_state`). They go through the same walkers
-as the records of a chunk, but may come from a player, so more is checked:
+`data.upgrade_nbt`, `data.upgrade_biome`, `blocks.upgrade_state`). Entities, block entities and
+items are taken from data version 165 on, like structure files; block states and biomes from 1139
+on. They go through the same walkers as the records of a chunk, but may come from a player, so more
+is checked:
 
 - Size (2 MiB), memory (32 MiB) and depth (512) on the way in, depth on the way out, alike for every
   data version.
@@ -75,6 +77,11 @@ here too, with 4 MiB and 64 MiB, and one more, which a world's chunks also have 
   bytes and becomes a compound of 600, a data array of 16 KiB asked for a palette of a billion entries.
   **A fix that makes more of a chunk than was there takes the memory from `Room` first**, which
   refuses the chunk when it is used up (32 MiB for a plugin's chunk, 256 MiB for a world's).
+
+`tests/before-1.12.txt` holds records Minecraft 1.9, 1.10 and 1.11 saved, each with what the pinned
+Vanilla server makes of it. Two kinds of such records are not in it, since Vanilla's own fixers throw on
+them and cannot upgrade a chunk with one: a thrown potion from before 1.11 with its item, and a spawn
+egg whose entity has a `CustomName`. Here both are upgraded like every other record.
 
 `tests/records.rs` and `tests/chunks.rs` hold a hostile record for each of these, the fuzz targets
 `record_upgrade` and `chunk_upgrade` look for more, and the benchmark `upgrade` of the crate measures

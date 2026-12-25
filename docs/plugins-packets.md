@@ -29,6 +29,23 @@ network::listen(true, packet_state::PLAY, id).handle(|packet| {
 `network::send` sends a packet to a player, `network::receive` handles one as if the player had
 sent it.
 
+A sandboxed plugin (WebAssembly) also needs the right for what a packet does; native plugins need
+none. Without it a listener is not called with the packet, and sending, `set_body` and `insert`
+answer `DENIED`:
+
+| Packet | Right |
+|---|---|
+| Seeing private messages (`/msg`, `/teammsg`) in `player_chat` and `disguised_chat` | `commands.watch` |
+| Sending `disconnect` | `players.kick` |
+| Sending `transfer` | `players.transfer` |
+| Sending cookie packets, seeing `store_cookie` and `cookie_response` | `players.cookies` |
+| Sending `custom_payload` on a channel of BungeeCord or Velocity | `network.proxy` |
+| Sending `login_finished`, `finish_configuration` or `start_configuration` | `network.login` |
+
+`system_chat` packets carry `/tellraw` and the private messages of plugins with commands of their
+own. Nothing in the packet tells them from other messages, so listeners get them without
+`commands.watch`.
+
 ## Packet values
 
 `network::decode` turns a body into a value and `network::encode` a value into a body, with the
@@ -111,7 +128,7 @@ Messages go both ways in the play state; a configuration-state exchange uses the
 listeners and `raw::network::send_connection`, `hold_configuration` and
 `release_configuration`.
 
-Modded clients can tell which mods they have. `Player::client_mods` gives each mod with its
+Modded clients can tell which mods they have. `Player::client_mod_details` gives each mod with its
 properties, `raw::network::connection_mods` does so for a connection in configuration. The list is
 what the client claims: do not rely on it against cheats.
 
@@ -124,7 +141,7 @@ web page. Start their threads in `enable` and stop them in `disable`. From those
   rotation, alive, spectator) without waiting for any world: what each world published at the
   end of its last tick. Cheap enough to call per received packet; prefer one `positions()` per
   batch of work.
-- `Player::has_permission`, `Player::name`, `Player::info`, `Player::client` (its address),
+- `Player::has_permission`, `Player::name`, `Player::info`, `Player::client_details` (its address),
   `Player::plugin_message` and the other `Player` calls work from any thread.
 - Changing game state goes through a task on its owner (see [Scheduler](plugins-scheduler.md)).
 
@@ -149,8 +166,10 @@ a `REQUEST` event; without a handler the port does not look at the first bytes a
 - Bytes after the head, a request body and further keep-alive requests come as `DATA`; `CLOSED`
   is the last event. A connection is closed after 30 seconds without reading or writing.
 - Handlers run on network threads and may block; like a `CONCURRENT` packet listener they run
-  without a `serialized` plugin's lock, so they and what they touch must be thread-safe. Taken connections count against the server's
-  connection limit and at most 8 per address; they stay open when the handler is removed (without
+  without a `serialized` plugin's lock, so they and what they touch must be thread-safe. At most 512
+  connections are taken at once, apart from the server's own connection limit, and at most 8 per
+  address; this machine and the addresses in `proxy.trusted-proxies` are exempt from the limit per
+  address. They stay open when the handler is removed (without
   further events) and close when the plugin is unloaded.
 
 ## Anti-cheat checks
@@ -165,7 +184,7 @@ while no plugin uses it.
 - **Collisions**: `raw::worlds::collision_boxes`, `box_check` and `collide_move` use the server's
   own collision code (blocks, world border, stepping up).
 - **Reach and sight**: `ctx.world(world).raytrace(..)`.
-- **Client**: `Player::client` tells Java or Bedrock, the protocol and game version the client
+- **Client**: `Player::client_details` tells Java or Bedrock, the protocol and game version the client
   really speaks, its brand and, for Bedrock, the input mode.
 - **Transactions**: a transaction is a ping the client answers once it has handled every packet
   before it. `network::on_transaction` receives the answers with their round trip;

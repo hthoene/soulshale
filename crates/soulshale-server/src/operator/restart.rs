@@ -176,29 +176,23 @@ fn broadcast(global: &Global, line: Component) {
 
 /// Schedules a restart in `seconds` (replacing one); `false` when a plugin cancelled it
 /// (`SERVER_RESTART_SCHEDULE`). Runs on the server.
-pub(crate) fn schedule(
-    global: &Global,
-    frame: &std::sync::Arc<crate::frame::Frame>,
-    seconds: u64,
-    reason: &str,
-) -> bool {
-    schedule_with(global, frame, seconds, reason, None, None)
+pub(crate) fn schedule(server: &mut Server, seconds: u64, reason: &str) -> bool {
+    schedule_with(server, seconds, reason, None, None)
 }
 
 /// [`schedule`] with the seconds left it speaks at (`None`: the default ones) and the
 /// scheduled task that starts it.
 pub(crate) fn schedule_with(
-    global: &Global,
-    frame: &std::sync::Arc<crate::frame::Frame>,
+    server: &mut Server,
     seconds: u64,
     reason: &str,
     marks: Option<std::sync::Arc<[u32]>>,
     task: Option<String>,
 ) -> bool {
-    if !super::events::restart(global, true, seconds, reason) {
+    if !super::events::restart(server, true, seconds, reason) {
         return false;
     }
-    let restarts = &frame.operator.restart;
+    let restarts = &server.frame().operator.restart;
     *lock(&restarts.plan) = Some(Plan {
         at: soulshale_platform::time::now() + Duration::from_secs(seconds),
         reason: reason.to_owned(),
@@ -208,19 +202,19 @@ pub(crate) fn schedule_with(
     });
     restarts.pending.store(true, Ordering::Relaxed);
     if seconds > 0 {
-        announce(global, seconds, reason);
+        announce(server.global(), seconds, reason);
     }
     true
 }
 
 /// Cancels the scheduled restart; the plan it had. Runs on the server.
-pub(crate) fn cancel(global: &Global, frame: &std::sync::Arc<crate::frame::Frame>) -> Option<Plan> {
-    let restarts = &frame.operator.restart;
+pub(crate) fn cancel(server: &mut Server) -> Option<Plan> {
+    let restarts = &server.frame().operator.restart;
     let plan = lock(&restarts.plan).take()?;
     restarts.pending.store(false, Ordering::Relaxed);
-    super::events::restart(global, false, plan.seconds_left(), &plan.reason);
+    super::events::restart(server, false, plan.seconds_left(), &plan.reason);
     broadcast(
-        global,
+        server.global(),
         style::text(
             Component::translatable_args("soulshale.restart.cancelled", vec![])
                 .fallback("The restart was cancelled."),
@@ -256,7 +250,7 @@ pub(crate) fn tick(server: &mut Server, tick: u64) {
     let frame = std::sync::Arc::clone(server.frame());
     let global = std::sync::Arc::clone(server.global_arc());
     if tick.is_multiple_of(20) && !server.config().server.restart.schedule.is_empty() {
-        check_schedule(server, &global, server.frame());
+        check_schedule(server);
     }
     let restarts = &frame.operator.restart;
     if !restarts.pending.load(Ordering::Relaxed) {
@@ -308,8 +302,9 @@ pub(crate) fn tick(server: &mut Server, tick: u64) {
 
 /// Starts the countdown of a `restart.schedule` time once it is `restart.countdown` seconds
 /// away.
-fn check_schedule(server: &Server, global: &Global, frame: &std::sync::Arc<crate::frame::Frame>) {
-    let restart = &server.config().server.restart;
+fn check_schedule(server: &mut Server) {
+    let frame = std::sync::Arc::clone(server.frame());
+    let restart = server.config().server.restart.clone();
     let now = i64::try_from(
         soulshale_platform::time::wall()
             .duration_since(UNIX_EPOCH)
@@ -336,12 +331,8 @@ fn check_schedule(server: &Server, global: &Global, frame: &std::sync::Arc<crate
         drop(last);
         let reason = Component::translatable_args("soulshale.restart.scheduled", vec![])
             .fallback("Scheduled restart");
-        schedule(
-            global,
-            frame,
-            u64::try_from(until).unwrap_or(0),
-            &global.edge.console_text(&reason),
-        );
+        let reason = server.global().edge.console_text(&reason);
+        schedule(server, u64::try_from(until).unwrap_or(0), &reason);
     }
 }
 

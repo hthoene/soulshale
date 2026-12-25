@@ -588,3 +588,21 @@ pub struct EntityInfo {
     /// The numeric id of its type.
     pub kind: u32,
 }
+
+/// Spawns an entity in the level a rule of the running tick lends.
+pub(super) fn spawn_in_play(
+    level: &mut Level,
+    kind: EntityTypeId,
+    [x, y, z]: [f64; 3],
+    nbt: &Compound,
+) -> std::result::Result<u128, Error> {
+    let pos = soulshale_base::Vec3::new(x, y, z);
+    if !level.is_loaded(soulshale_base::BlockPos::containing(x, y, z)) {
+        return Err(Error::new(
+            status::NOT_LOADED,
+            "the spawn chunk is not loaded",
+        ));
+    }
+    soulshale_command_exec::execute::summon_in_level(level, kind, pos, nbt)
+        .map_err(|e| spawn_error(&e, "the spawn was refused"))
+}

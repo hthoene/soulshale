@@ -1,4 +1,4 @@
-abi 1.86
+abi 1.87
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -310,6 +310,7 @@ const spawn_change_cause::OTHER: u32 = 0
 const spawn_change_cause::BED: u32 = 1
 const spawn_change_cause::RESPAWN_ANCHOR: u32 = 2
 const spawn_change_cause::COMMAND: u32 = 3
+const spawn_change_cause::RESPAWN: u32 = 4
 const item_frame_action::PLACE: u32 = 0
 const item_frame_action::REMOVE: u32 = 1
 const item_frame_action::ROTATE: u32 = 2
@@ -863,7 +864,7 @@ struct FishEvent size=88 align=8
   hand: u32 @72
   experience: i32 @76
   item: ItemStack @80
-struct PlayerBlockEvent size=152 align=8
+struct PlayerBlockEvent size=160 align=8
   header: EventHeader @0
   world: WorldHandle @12
   player: Uuid @24
@@ -879,6 +880,7 @@ struct PlayerBlockEvent size=152 align=8
   spawn_notify: Bool @96
   spawn: Location @104
   spawn_message_out: *constTextOut @144
+  spawn_cleared: Bool @152
 struct PlayerDeathEvent size=208 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -1407,7 +1409,7 @@ struct PistonEvent size=80 align=8
   facing: u32 @40
   moved: Items<BlockPos> @48
   broken: Items<BlockPos> @64
-struct SignChangeEvent size=80 align=8
+struct SignChangeEvent size=96 align=8
   header: EventHeader @0
   world: WorldHandle @12
   player: Uuid @24
@@ -1415,6 +1417,7 @@ struct SignChangeEvent size=80 align=8
   front: Bool @52
   lines: Items<Str> @56
   lines_out: *constTextOut @72
+  lines_json: Items<Str> @80
 struct DispenseEvent size=72 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -1888,13 +1891,15 @@ struct VehicleMoveEvent size=112 align=8
   vehicle: Uuid @16
   from: Location @32
   to: Location @72
-struct VehicleSteerEvent size=136 align=8
+struct VehicleSteerEvent size=176 align=8
   header: EventHeader @0
   player: Uuid @16
   vehicle: Uuid @32
   from: Location @48
   to: Location @88
   flags: u32 @128
+  teleport: i32 @132
+  placed: Location @136
 struct VehicleBlockEvent size=72 align=8
   header: EventHeader @0
   vehicle: Uuid @16

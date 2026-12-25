@@ -2,7 +2,9 @@
 //! global phases, autosave, config reload and shutdown.
 use soulshale_platform::fs::{self, File};
 use soulshale_platform::thread::mailbox::{Receiver, Sender};
-use soulshale_platform::time::{Duration, Instant};
+use soulshale_platform::time::Duration;
+#[cfg(test)]
+use soulshale_platform::time::Instant;
 use std::collections::VecDeque;
 use std::io::Write as _;
 use std::panic::{self, AssertUnwindSafe};
@@ -299,8 +301,8 @@ pub struct Server {
     converting: soulshale_base::hash::FxHashMap<String, world_convert::Converting>,
     /// How many of them run and which wait for their turn.
     preparations: world_prep::Preparations,
-    /// [`Server::unload_world_later`]: the first one is being written.
-    closing: VecDeque<(WorldId, u32)>,
+    /// [`Server::unload_closing`]: the worlds on their way out.
+    unloads: lent::Unloads,
     /// The default world's generator settings (extra worlds may take a dimension's generator).
     world_gen: crate::world_setup::WorldGen,
     /// When the next automatic backup is due.
@@ -556,17 +558,7 @@ impl Server {
         if pause_seconds > 0 && self.global.ticking.tick_rate().pause_allowed() {
             let threshold = pause_seconds * 20;
             if self.empty_ticks >= threshold {
-                if self.empty_ticks == threshold {
-                    log::info!("Server empty for {pause_seconds} seconds, pausing");
-                    // Vanilla's `autoSave`: the held ticks take the save round, so the server
-                    // thread does not wait for the disk.
-                    self.ticks_until_autosave = self.autosave_interval();
-                    self.save_everything(false, false, None);
-                }
-                self.global
-                    .plugin
-                    .paused
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                self.begin_pause(pause_seconds);
                 self.sleep_when_paused(threshold);
                 // The console stays responsive while paused, like Vanilla.
                 return self.held_tick(started, true);
@@ -870,12 +862,13 @@ impl Server {
         arrival.stats = records.stats;
         arrival.advancements = records.advancements;
         let name = arrival.profile.name.clone();
-        if let Some((dimension, pos, rot)) = crate::plugins::spawn_location(
-            &*self.frame,
-            arrival.uuid,
-            &name,
-            arrival.saved.as_mut(),
-        ) {
+        let frame = Arc::clone(&self.frame);
+        let mut place = None;
+        self.holding_worlds(|| {
+            let saved = arrival.saved.as_mut();
+            place = crate::plugins::spawn_location(&*frame, arrival.uuid, &name, saved);
+        });
+        if let Some((dimension, pos, rot)) = place {
             arrival.spawn_at = Some(crate::players::SpawnAt {
                 dimension,
                 pos,
@@ -1309,6 +1302,9 @@ impl Server {
                 }
             }
         }
+        if self.config.attribute_maxima != new.attribute_maxima {
+            report.restart.push("attributes.max".to_owned());
+        }
         for key in &report.restart {
             log::warn!("{key} changed; the new value takes effect after a restart");
         }
@@ -1461,14 +1457,7 @@ use settings::{changed_rules, chat_settings, command_limits};
 
 #[path = "server/startup.rs"]
 mod startup;
-pub(crate) use startup::{WorldLock, lock_world};
-
-pub(crate) fn recover_world(
-    dir: &std::path::Path,
-    level: &std::path::Path,
-) -> Result<(), StartError> {
-    soulshale_storage::journal::recover(dir, level).map_err(|e| StartError::io(level, &e))
-}
+pub(crate) use startup::{WorldLock, lock_world, recover_world};
 use startup::{open_tick_log, prepare_levels};
 
 #[path = "server/plugin_reload.rs"]

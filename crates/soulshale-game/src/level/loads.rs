@@ -61,7 +61,8 @@ impl Level {
         self.prepared_chunks = prepared;
     }
 
-    /// Fires `CHUNK_LOAD` for chunks that became live (`flags` 1: generated now), each with its
+    /// Fires `CHUNK_LOAD` for chunks that became live (`flags` 1: generated now) or are needed
+    /// again after their unload was told ([`Chunks::take_reloaded`]), each with its
     /// entities in the world ([`Level::load_promoted_entities`]) and followed by its
     /// `ENTITIES_LOAD`, as on Paper; without a listener the entities wait for the entity
     /// manager. The handlers' writes within `writes` apply at once, as on Paper. The chunk
@@ -73,11 +74,14 @@ impl Level {
             std::mem::swap(chunks, &mut self.prepared_chunks);
         }
         self.activate_promoted(chunks);
+        let mut reloaded = Vec::new();
+        self.chunks.take_reloaded(&mut reloaded);
         if self.hooks_for(EventKind::ChunkLoad).is_none() {
             return;
         }
         let first = self.load_events.len();
-        self.load_events.extend(chunks.iter().copied().map(Some));
+        let loaded = chunks.iter().chain(&reloaded);
+        self.load_events.extend(loaded.copied().map(Some));
         for i in first..self.load_events.len() {
             // `None`: a handler before it loaded the chunk ([`Level::load_chunk_for_plugin`]).
             if let Some(chunk) = self.load_events[i].take() {

@@ -110,9 +110,23 @@ impl Server {
         );
     }
 
+    /// A plugin's `unload` of the world `id`.
+    fn unload_later(&mut self, id: WorldId, save: bool) {
+        use crate::dimensions::Closing;
+        let how = if save {
+            Closing::Save
+        } else {
+            Closing::Discard
+        };
+        if self.global.world.dimensions.begin_closing(id, how) {
+            self.unload_closing(id);
+        }
+    }
+
     fn step_until_unloaded(&mut self, id: WorldId) {
         let deadline = Instant::now() + WAIT;
-        while self.global.world.dimensions.is_loaded(id) {
+        // Until its files are free, not only until it has left.
+        while self.global.world.dimensions.is_open(id) {
             assert!(Instant::now() < deadline, "world {id:?} unloads");
             self.step_once();
         }
@@ -372,7 +386,7 @@ fn extra_worlds_load_move_players_and_unload() {
         open(&services, "lobby", world_create_flag::EXISTING).map(|h| h.index),
         Ok(u32::from(lobby.0))
     );
-    server.step_once();
+    server.step_until_loaded(lobby);
     assert_eq!(dims.world("minecraft:lobby"), Some(lobby));
     assert_eq!(dims.seed(lobby), Some(42));
 
@@ -382,8 +396,9 @@ fn extra_worlds_load_move_players_and_unload() {
 
 #[test]
 fn invalid_density_rejects_world_before_saving_generator() {
-    use crate::world_setup::{BuiltInGenerators, WorldGen};
+    use crate::world_setup::{BuiltInGenerators, GeneratorSlot, WorldGen};
     use soulshale_storage::level_dat::{LevelData, Spawn};
+    use soulshale_worldgen::parts::SharedParts;
     use soulshale_worldgen::template::StructureTemplateManager;
 
     let (dir, mut server) = start("invalid-density", "");
@@ -417,8 +432,10 @@ fn invalid_density_rejects_world_before_saving_generator() {
     let before = fs::read(&file).unwrap();
 
     let packs = soulshale_datapack::load(&[]).unwrap();
-    server.factory.generator = Box::new(BuiltInGenerators {
-        templates: Arc::new(StructureTemplateManager::new(&packs)),
+    server.factory.generator = GeneratorSlot::BuiltIn(Arc::new(BuiltInGenerators {
+        parts: Arc::new(SharedParts::new(Arc::new(StructureTemplateManager::new(
+            &packs,
+        )))),
         packs: Some(Arc::new(packs)),
         world_gen: WorldGen::empty(),
         created: Arc::clone(&server.factory.terrains),
@@ -427,7 +444,7 @@ fn invalid_density_rejects_world_before_saving_generator() {
         dense_chunks: 0,
         worldgen_cache_shift: 0,
         java_math: None,
-    });
+    }));
     let spec = crate::worlds::WorldSpec::from_config(&soulshale_config::ExtraWorld::new("Broken"))
         .unwrap();
     let error = server.open_world(&spec, false).unwrap_err().to_string();
@@ -865,7 +882,7 @@ fn new_worlds_prepare_off_the_server_thread() {
     );
 
     // #700: a spawn its creator gives (Bukkit's getFixedSpawnLocation) is taken as it is: the
-    // world opens at once and loads no chunk.
+    // world opens once its generator is made and loads no chunk.
     let fixed = crate::worlds::WorldSpec {
         name: "Fixed".to_owned(),
         spawn: Some(([0.5, 96.0, 0.5], 90.0)),
@@ -873,10 +890,7 @@ fn new_worlds_prepare_off_the_server_thread() {
         ..spec
     };
     let fixed = server.open_world_in_background(&fixed, true).unwrap();
-    assert!(
-        server.global.world.dimensions.is_loaded(fixed),
-        "nothing to prepare"
-    );
+    server.step_until_loaded(fixed);
     assert_eq!(server.sync_loads_to_report(fixed).0, 0, "no spawn search");
     assert!(
         dir.join("world/dimensions/minecraft/fixed/level.dat")
@@ -1207,8 +1221,12 @@ mod respawn_points;
 #[path = "extra_worlds_tests/world_init.rs"]
 mod world_init;
 
+#[path = "extra_worlds_tests/leaving_worlds.rs"]
+pub(super) mod leaving_worlds;
 #[path = "extra_worlds_tests/remote_menus.rs"]
 mod remote_menus;
+#[path = "extra_worlds_tests/reopened_worlds.rs"]
+mod reopened_worlds;
 
 #[path = "extra_worlds_tests/shoot_bow.rs"]
 mod shoot_bow;
@@ -1283,13 +1301,17 @@ mod permission_provider;
 #[path = "extra_worlds_tests/operator_changes.rs"]
 mod operator_changes;
 
+#[path = "extra_worlds_tests/global_events.rs"]
+mod global_events;
+#[path = "extra_worlds_tests/late_plugins.rs"]
+mod late_plugins;
 #[path = "extra_worlds_tests/permission_lists.rs"]
 mod permission_lists;
 #[path = "extra_worlds_tests/whitelist_changes.rs"]
 mod whitelist_changes;
 
-#[path = "extra_worlds_tests/late_plugins.rs"]
-mod late_plugins;
+#[path = "extra_worlds_tests/plugin_limits.rs"]
+mod plugin_limits;
 
 #[path = "extra_worlds_tests/player_commands.rs"]
 mod player_commands;

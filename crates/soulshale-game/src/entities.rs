@@ -363,8 +363,11 @@ impl Entities {
         uuid: u128,
         pos: Vec3,
         rot: Rotation,
-        data: PlayerData,
+        mut data: PlayerData,
     ) -> EntityId {
+        let survival = &mut data.survival;
+        survival.effects.modifiers.set_limits(&self.limits);
+        survival.health = survival.health.min(survival.max_health());
         let mut new = NewEntity::new(ids::PLAYER, network_id, uuid, pos);
         new.rot = rot;
         new.flags.set(
@@ -720,6 +723,14 @@ impl Entities {
             kinds.tags.remove(&id);
         }
         removed
+    }
+
+    /// Why and where an entity was added, when known.
+    pub fn spawn_info(&self, id: EntityId) -> Option<crate::state::plugin_state::extra::SpawnInfo> {
+        if self.kinds.spawn_info.is_empty() {
+            return None;
+        }
+        self.kinds_of(id)?.spawn_info.get(&id).copied()
     }
 
     /// The experience orb data of an entity.

@@ -734,4 +734,42 @@ mod tests {
         effects.force_add(effect);
         assert_eq!(saved(&level).matches("minecraft:effect.speed").count(), 1);
     }
+
+    /// `/data` that takes the effects of a living mob away ends them, but Vanilla leaves what they
+    /// changed: the modifier stays and is saved, until the effect is given again and ends.
+    #[test]
+    fn an_effect_removed_by_nbt_leaves_its_modifier() {
+        use crate::effect::{EffectInstance, MobEffect};
+        use crate::status::attribute::Attribute;
+        let given = r#"{id:"minecraft:zombie",UUID:[I;0,0,0,7],Pos:[2.5d,1.0d,0.5d]}"#;
+        let mut level = crate::level::tests::flat_level();
+        assert!(level.load_entity(soulshale_nbt::snbt::parse_compound(given).unwrap()));
+        let id = level.entities.store.by_uuid(7).unwrap();
+        let speed = |level: &crate::state::Level| {
+            let m = level.entities.mob(id).unwrap();
+            m.effects.modifiers.value(Attribute::MOVEMENT_SPEED, 1.0)
+        };
+        let effect = EffectInstance::new(MobEffect::SPEED, 999, 0);
+        let mob = level.entities.mob_mut(id).unwrap();
+        mob.effects.force_add(effect.clone());
+        let mut tag = level.save_entity(id).unwrap();
+        tag.remove("active_effects");
+        let fast = speed(&level);
+        assert!(fast > 1.1);
+        crate::mob::apply_mob(level.entities.mob_mut(id).unwrap(), &tag, 0, 0);
+        assert!(level.entities.mob(id).unwrap().effects.is_empty());
+        assert!((speed(&level) - fast).abs() < 1.0e-9);
+
+        // Saved and loaded it is still there.
+        let saved = level.save_entity(id).unwrap();
+        assert!(saved.get("active_effects").is_none());
+        let mut level = crate::level::tests::flat_level();
+        assert!(level.load_entity(saved));
+        let id = level.entities.store.by_uuid(7).unwrap();
+        let effects = &mut level.entities.mob_mut(id).unwrap().effects;
+        assert!(effects.modifiers.value(Attribute::MOVEMENT_SPEED, 1.0) > 1.1);
+        effects.force_add(effect);
+        effects.remove(MobEffect::SPEED);
+        assert!(effects.modifiers.value(Attribute::MOVEMENT_SPEED, 1.0) < 1.05);
+    }
 }

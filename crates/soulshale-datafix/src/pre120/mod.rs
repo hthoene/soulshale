@@ -11,8 +11,8 @@
 //! `legacy`.
 //!
 //! What cannot be converted safely is refused ([`Refusal`]) instead of guessed: worlds of a
-//! version before 1139 (single records of players and structure files reach back to
-//! [`OLDEST_RECORD`]), records without the form of their version, block ids Vanilla does not
+//! version before 1139 (single records of players, structure files and plugins reach
+//! back to [`OLDEST_RECORD`]), records without the form of their version, block ids Vanilla does not
 //! know (modded worlds), customized worlds.
 
 mod block;
@@ -40,7 +40,8 @@ use super::{Ctx, data_version};
 /// Oldest data version upgraded: 1.12 (1139).
 pub const OLDEST: i32 = 1139;
 /// Oldest data version from which on every fix of entities, block entities, item stacks and block
-/// states is here, before 1.9: player data and structure files can be older than [`OLDEST`].
+/// states is here, before 1.9 (169): player data, structure files and the records plugins keep
+/// can be older than [`OLDEST`].
 pub const OLDEST_RECORD: i32 = 165;
 /// The data version the records leave this stage with: 1.20 (3463).
 pub const TARGET: i32 = super::OLDEST_DATA_VERSION;

@@ -55,7 +55,9 @@ impl WorldPlayers {
         let mut survival = arrival
             .saved
             .as_ref()
-            .map_or_else(Survival::default, |saved| Survival::load(&saved.other));
+            .map_or_else(Survival::default, |saved| {
+                Survival::load(&saved.other, &entities.limits)
+            });
         // `loadGameTypes` → `updatePlayerAbilities`: creative keeps the saved flying state.
         survival.update_abilities(arrival.game_mode);
         let (pos, rot, on_ground) = match &arrival.saved {
@@ -287,14 +289,9 @@ impl WorldPlayers {
                 .plugins
                 .wants(soulshale_abi::events::event::PLAYER_JOIN)
         {
-            global.roster.players.broadcast_system(
-                player::joined_message(crate::scoreboard::display_name(
-                    &global.parts(),
-                    info.name,
-                    info.uuid,
-                )),
-                false,
-                None,
+            global.roster.players.broadcast_join(
+                Uuid(info.uuid),
+                super::joined_message(global, info.name, info.uuid),
             );
         }
         let connection = &mut player.connection;

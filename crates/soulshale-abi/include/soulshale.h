@@ -1832,7 +1832,7 @@ struct SoulAttributeInfo {
      */
     double min;
     /**
-     * The highest value (`RangedAttribute.maxValue`).
+     * The highest value in force (`RangedAttribute.maxValue`; `set_attribute_max`).
      */
     double max;
 };
@@ -2911,6 +2911,11 @@ struct SoulPlayerBlockEvent {
      * the other kinds.
      */
     const SoulTextOut *spawn_message_out;
+    /**
+     * Since 1.87. `PLAYER_SPAWN_CHANGE`: the point is cleared and `spawn` is the old one;
+     * changeable. A handler that sets a point instead sets it to 0.
+     */
+    SoulBool spawn_cleared;
 };
 
 /**
@@ -5299,6 +5304,11 @@ struct SoulSignChangeEvent {
      * earlier handler set when it is the text read here.
      */
     const SoulTextOut *lines_out;
+    /**
+     * Since 1.87. The four lines as JSON text components with the formatting they get.
+     * Later handlers read what earlier ones set.
+     */
+    SoulItems_Str lines_json;
 };
 
 /**
@@ -7428,6 +7438,17 @@ struct SoulVehicleSteerEvent {
      * What the client's packet claims (`worlds::move_flag`: `ON_GROUND`).
      */
     uint32_t flags;
+    /**
+     * Since 1.87. The number of the last teleport the server sent the player, as in its
+     * packet: another one than at the last step tells that the player got on or was
+     * teleported since.
+     */
+    int32_t teleport;
+    /**
+     * Since 1.87. Where that teleport put the player and how it looked then: its seat
+     * after getting on.
+     */
+    SoulLocation placed;
 };
 
 /**
@@ -8476,7 +8497,10 @@ struct SoulPregenEvent {
 };
 
 /**
- * `SERVER_LIST_PING`. Since 1.30.
+ * `SERVER_LIST_PING`. Since 1.30. Clients read at most 32,767 characters (UTF-16
+ * units) of the whole answer as JSON: when it gets longer, the longest replaced texts
+ * are dropped until it fits (the message of the day, icon and version go back to the
+ * server's own, the players shown to none), with one warning in the log.
  */
 struct SoulServerListPingEvent {
     /**
@@ -14453,7 +14477,7 @@ struct SoulLifecycle {
 /* Tier: core. */
 #define SOUL_DATA_NAME "soulshale.data"
 #define SOUL_DATA_MAJOR 1
-#define SOUL_DATA_MINOR 11
+#define SOUL_DATA_MINOR 13
 struct SoulData {
     uint32_t size;
     uint16_t major;
@@ -14606,10 +14630,13 @@ struct SoulData {
      * data out: nothing enters a world, and UUIDs stay.
      *
      * OK means that every fix the server knows was applied, not that it knows the content:
-     * unknown ids and fields, e.g. of mods, come back unchanged.
+     * unknown ids and fields, e.g. of mods, come back unchanged. Below 704 (block entities)
+     * and 705 (entities) that includes everything in a record whose `id` is of a later
+     * version (`minecraft:chest`, then `Chest`): pass the version that saved it.
      *
-     * `status::UNSUPPORTED`: an unknown kind, or a data version below 1139 (Minecraft
-     * 1.12) or above the server's. `status::INVALID_ARGUMENT`: no NBT, no `id`, or an
+     * `status::UNSUPPORTED`: an unknown kind, or a data version below 165 (Minecraft 1.9
+     * has 169; before 1.12 of this interface 1139, Minecraft 1.12) or above the server's.
+     * `status::INVALID_ARGUMENT`: no NBT, no `id`, or an
      * item stack from before 1.20.5 without `Count`. `status::LIMIT`: more than
      * `upgrade_limits::MAX_NBT` bytes, more than 32 MiB in memory (estimated as Vanilla
      * does), or nested deeper than 512 levels; also for the result's depth, and when the
@@ -14628,7 +14655,8 @@ struct SoulData {
      * Since 1.9. The name a biome of an older data version has now, always with its
      * namespace (`plains` is `minecraft:plains`). A name no version renamed stays, also
      * one the server does not know. `status::INVALID_ARGUMENT` for text that is no valid
-     * name, `status::UNSUPPORTED` as for `upgrade_nbt`. Any thread; also in `load`.
+     * name, `status::UNSUPPORTED` for a data version below 1139 (Minecraft 1.12) or above
+     * the server's. Any thread; also in `load`.
      */
     SoulStatus (*upgrade_biome)(SoulPluginId plugin, int32_t data_version, SoulStr biome, SoulStrBuf *out);
     /**
@@ -14683,6 +14711,16 @@ struct SoulData {
      * known to be small. Any thread; also in `load`.
      */
     SoulStatus (*upgrade_chunk)(SoulPluginId plugin, SoulStr dimension, uint32_t generator, SoulBytes nbt, const SoulByteSink *out);
+    /**
+     * Since 1.13. Sets the highest value of an attribute (`RangedAttribute.maxValue`) for the
+     * whole server until it stops; `soulshale.toml` keeps its own (`[attributes.max]`). Base
+     * values and modifiers stay as they are, only the value computed from them is limited.
+     * The value of a player follows at once, that of a mob when something changes one of its
+     * attributes. `attribute` answers the new maximum. `status::NOT_FOUND` for an unknown
+     * attribute, `status::INVALID_ARGUMENT` for a maximum that is not finite or below the
+     * lowest value, which never changes. Any thread; also in `load`.
+     */
+    SoulStatus (*set_attribute_max)(SoulPluginId plugin, SoulKey attribute, double max);
 };
 
 /**
@@ -14691,7 +14729,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 86
+#define SOUL_EVENTS_MINOR 87
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -14788,7 +14826,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 14
+#define SOUL_COMMANDS_MINOR 15
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -14961,6 +14999,19 @@ struct SoulCommands {
      * `status::LIMIT` when it would have more than 4096 granted nodes.
      */
     SoulStatus (*grant_many)(SoulPluginId plugin, SoulUuid player, SoulItems_Str nodes, SoulBool value, uint32_t ticks, uint64_t *out);
+    /**
+     * Since 1.15. `Commands::permission_state` for 1 to 4096 nodes at once, on the same
+     * threads: writes the answer of `nodes[i]` to `out[i]`. With
+     * `permission_flag::WITHOUT_OWN_GRANTS` in `flags` the calling plugin's own grants are
+     * left out: the newest grant of another plugin answers, else the permission provider.
+     * Own are the grants of the plugin that calls, also when another plugin hosts it in a
+     * sandbox; those of its host are not. All or nothing, `out` is written only when the call
+     * succeeds: `status::ERROR` when the provider fails for one node (do not take that as
+     * `UNDEFINED`), `status::INVALID_ARGUMENT` for an empty list, one that is too long, a
+     * node that is empty, longer than 256 bytes or not UTF-8, an `out` of another length and
+     * unknown flags. The provider is asked once for each node no grant answers.
+     */
+    SoulStatus (*permission_states)(SoulPluginId plugin, SoulUuid player, SoulItems_Str nodes, uint32_t flags, SoulItemsMut_u32 out);
 };
 
 /**
@@ -15635,7 +15686,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 14
+#define SOUL_SERVER_MINOR 15
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -15645,7 +15696,10 @@ struct SoulServer {
      */
     SoulStatus (*stats)(SoulPluginId plugin, SoulServerStats *out);
     /**
-     * Replaces the server list's message of the day.
+     * Replaces the server list's message of the day. `status::INVALID_ARGUMENT`, and the
+     * old one stays, when it is too long: clients read at most 32,767 characters (UTF-16
+     * units) of the whole answer as JSON, of which the server icon as Base64 and 2,048 for
+     * the version and the players are taken off.
      */
     SoulStatus (*set_motd)(SoulPluginId plugin, SoulText motd);
     /**
@@ -15722,6 +15776,7 @@ struct SoulServer {
      * Since 1.2. Schedules a restart in `seconds` with a countdown for the players, as
      * `/soulshale restart`: the server saves and exits with `restart.exit-code`. Replaces
      * a scheduled one. Applies with the next tick (after `SERVER_RESTART_SCHEDULE`).
+     * `status::DENIED` while `commands.blocked` has that command.
      */
     /* Tier: extension. */
     SoulStatus (*schedule_restart)(SoulPluginId plugin, uint32_t seconds, SoulStr reason);
@@ -15733,6 +15788,7 @@ struct SoulServer {
     /**
      * Since 1.2. Starts a backup of the worlds (`backup.*`), as `/soulshale backup now`;
      * `SERVER_BACKUP_FINISH` tells when it is written. Does nothing while one runs.
+     * `status::DENIED` while `commands.blocked` has that command.
      */
     /* Tier: extension. */
     SoulStatus (*start_backup)(SoulPluginId plugin);
@@ -15740,7 +15796,8 @@ struct SoulServer {
      * Since 1.2. Starts generating every chunk of the square of `2 * radius + 1` chunks
      * around chunk `center_x`, `center_z` of a world, as `/soulshale pregen`, in the
      * background without lag. `status::INVALID_ARGUMENT` for a radius below 1 or above
-     * 1875000, `status::LIMIT` when the world has one running.
+     * 1875000, `status::LIMIT` when the world has one running, `status::DENIED` while
+     * `commands.blocked` has that command.
      */
     /* Tier: extension. */
     SoulStatus (*start_pregen)(SoulPluginId plugin, SoulWorldHandle world, int32_t center_x, int32_t center_z, int32_t radius);
@@ -15861,6 +15918,12 @@ struct SoulServer {
      * to 9999.
      */
     SoulStatus (*utc_offset)(SoulPluginId plugin, int64_t unix_ms, int32_t *out);
+    /**
+     * Since 1.15. How long the server has been running, in milliseconds since its start
+     * began, on a clock that a change of the system time does not touch. It does not depend
+     * on when the plugin was loaded. Also in `load`.
+     */
+    SoulStatus (*uptime)(SoulPluginId plugin, uint64_t *out);
 };
 
 /**
@@ -15869,7 +15932,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 34
+#define SOUL_ENTITIES_MINOR 35
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -16237,6 +16300,22 @@ struct SoulEntities {
      * `status::INVALID_ARGUMENT` for an entity that is not living.
      */
     SoulStatus (*effects)(SoulContext *ctx, SoulUuid entity, const SoulListSink_ActiveEffect *out);
+    /**
+     * Since 1.35. Whether `entity` left the world with its chunk while its removal was
+     * watched (`watch_removal`) and is still the same entity: the chunk stayed in memory
+     * since. Either it is stored there, where `remove_unloaded` removes it, or the chunk
+     * loaded again and it is back in the world. The chunk of an entity a plugin made stays
+     * in memory for at least 10 seconds and as long as it is within 11 chunks of a loaded
+     * one; `chunks.unload` ends that.
+     */
+    SoulStatus (*is_unloaded)(SoulContext *ctx, SoulWorldHandle world, SoulUuid entity, SoulBool *out);
+    /**
+     * Since 1.35. Removes an entity of `is_unloaded` from its chunk's saved entities without
+     * loading the chunk: it does not come back with it. Its passengers stay, what it holds
+     * drops. No event is fired. Writes 0 when there is no such entity (any more), also when
+     * it is loaded again: it is another one then.
+     */
+    SoulStatus (*remove_unloaded)(SoulContext *ctx, SoulWorldHandle world, SoulUuid entity, SoulBool *out);
 };
 
 /**
@@ -16412,11 +16491,11 @@ struct SoulWorlds {
      */
     SoulStatus (*open)(SoulContext *ctx, const SoulWorldCreate *spec, SoulWorldHandle *out);
     /**
-     * Unloads an extra world in the next global phase. With `save` non-zero its changes are
-     * written first while the server ticks on, and it unloads some ticks later: until its event
-     * `WORLD_UNLOAD` it stays loaded, and what changes in it is saved too. To open it again or
-     * to use its files, wait until `find` no longer knows it. When it has to stay, the
-     * event `WORLD_UNLOAD_FAILED` tells why (events 1.80). `status::DENIED` for the default
+     * Unloads an extra world in one of the next global phases: until its event `WORLD_UNLOAD`
+     * it stays loaded. With `save` non-zero all changes up to then are saved, and written
+     * while the server ticks on. To use its files, wait until `find` no longer knows it. When
+     * it has to stay, also because its files cannot be written, the event
+     * `WORLD_UNLOAD_FAILED` tells why (events 1.80). `status::DENIED` for the default
      * world's dimensions, `status::INVALID_ARGUMENT` while players are in it.
      */
     SoulStatus (*unload)(SoulPluginId plugin, SoulWorldHandle world, SoulBool save);
@@ -16706,7 +16785,8 @@ struct SoulWorlds {
     SoulStatus (*save_now)(SoulContext *ctx, SoulWorldHandle world, SoulBool flush);
     /**
      * Since 1.19. Removes this extra world during an exclusive global callback.
-     * With save, all writes must succeed first. Failure leaves the world loaded.
+     * With save, all writes of this world must succeed first. Failure leaves the world loaded.
+     * Its folder is free then: nothing writes into it any more, also not after a crash.
      */
     SoulStatus (*unload_now)(SoulContext *ctx, SoulWorldHandle world, SoulBool save);
     /**
@@ -17037,7 +17117,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 12
+#define SOUL_CHUNKS_MINOR 13
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -17323,6 +17403,14 @@ struct SoulChunks {
      * the world's coordinate limits.
      */
     SoulStatus (*entities_loaded)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulBool *out);
+    /**
+     * Since 1.13. Keeps a chunk loaded for `ticks` ticks of the world from now on (Paper's
+     * `World.loadChunk` does so for 600), its blocks ticking but not its entities. It counts
+     * for all plugins together: another call sets the time anew, 0 ends it, and so does
+     * `unload`, after which the chunk unloads when nothing else keeps it. It is not saved. To
+     * have the chunk at once, `load` it first.
+     */
+    SoulStatus (*keep_loaded)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, uint32_t ticks);
 };
 
 /**
@@ -19312,7 +19400,8 @@ struct SoulInterop {
      * `call_flag::NO_WAIT`. For a thread a callback of the calling plugin waits for. It
      * ends with `interop_status::BUSY` instead, and the other plugin did nothing:
      * - every `call`, `events.publish` and `events.fire`;
-     * - `commands.has_permission` and `commands.permission_state`;
+     * - `commands.has_permission`, `commands.permission_state` and
+     *   `commands.permission_states`;
      * - the calls of `soulshale.services` and `soulshale.audio` that ask a provider, when the
      *   provider answers so: one in a sandbox does by itself, any other one asks
      *   `must_not_wait` before it waits for something. A transfer that ends so moved
@@ -19889,6 +19978,7 @@ struct SoulInterop {
 #define SOUL_SPAWN_CHANGE_CAUSE_BED 1u
 #define SOUL_SPAWN_CHANGE_CAUSE_RESPAWN_ANCHOR 2u
 #define SOUL_SPAWN_CHANGE_CAUSE_COMMAND 3u
+#define SOUL_SPAWN_CHANGE_CAUSE_RESPAWN 4u
 
 /**
  * What a player does with an item frame (`ItemFrameChangeEvent::action`). Since 1.30.
@@ -20578,6 +20668,11 @@ struct SoulInterop {
 #define SOUL_PERMISSION_UNDEFINED 2u
 #define SOUL_PERMISSION_ALLOW_BY_DEFAULT 3u
 #define SOUL_PERMISSION_DENY_BY_DEFAULT 4u
+
+/**
+ * Flags of `Commands::permission_states`. Since 1.15.
+ */
+#define SOUL_PERMISSION_FLAG_WITHOUT_OWN_GRANTS 1u
 
 /**
  * Flags of `CommandSpec::flags`. Since 1.4.

@@ -581,6 +581,16 @@ macro_rules! shim {
             })
         })
     };
+    (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident effects ($entity:ident) $ret:tt $types:tt) => {
+        $crate::api::generate::each($out, |sink| {
+            $crate::api::read($first, $crate::api::Subject::Entity($entity), |world| {
+                match $crate::api::write_behind::overlay::entity_effects(world, $entity, sink) {
+                    Some(result) => result,
+                    None => <dyn $crate::api::WorldRead as EntitiesRead>::effects(world, $entity, sink),
+                }
+            })
+        })
+    };
     (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident get_many ($entity:ident,$props:ident,$values:ident) [] $types:tt) => {
         $crate::api::read($first, $crate::api::Subject::Entity($entity), |world| {
             <dyn $crate::api::WorldRead as EntitiesRead>::get_many(world, $entity, $props, &mut *$values)?;

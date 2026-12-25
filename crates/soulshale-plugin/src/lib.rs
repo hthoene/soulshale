@@ -110,8 +110,8 @@ pub use ctx::{Ctx, Owner};
 pub use data::{
     Config, DataVersion, GeneratorType, block_state_count, block_type, data_dir, find_service,
     in_tag, item_type, keep_awake, light_opacities, map_colors, plugin_id, plugins,
-    provide_service, registry_entries, registry_entry, registry_tags, server_rule, tag_entries,
-    upgrade_chunk, withdraw_service,
+    provide_service, registry_entries, registry_entry, registry_tags, server_rule,
+    set_attribute_max, tag_entries, upgrade_chunk, withdraw_service,
 };
 pub use data_holder::{BlockEntityMut, DataHolder, DataType, PluginData};
 pub use effects::{Particles, Sound};
@@ -136,7 +136,7 @@ pub use new_world::NewWorld;
 pub use npc::{FakePlayer, Npc};
 pub use offline::{OfflinePlayer, PlayTimes};
 pub use owner_local::OwnerLocal;
-pub use player::{Player, PlayerMut, ServerLink};
+pub use player::{ClientDetails, ModDetails, Player, PlayerMut, ServerLink};
 pub use props::{Action, BlockAction, PropValue};
 pub use recipe::{Ingredient, Recipe};
 pub use soulshale_abi as abi;

@@ -12,21 +12,25 @@ use super::*;
 use crate::api::hosting::HostingHost as _;
 
 /// A running host with the plugin `layer`, whose children run in a sandbox.
-pub(super) struct Sandbox {
-    pub(super) host: PluginHost,
-    pub(super) layer: Arc<Plugin>,
+pub(crate) struct Sandbox {
+    pub(crate) host: PluginHost,
+    pub(crate) layer: Arc<Plugin>,
     dir: PathBuf,
 }
 
 impl Sandbox {
     pub(super) fn new(name: &str) -> Sandbox {
+        Self::of(name, running())
+    }
+
+    /// One in `host`, which runs.
+    pub(crate) fn of(name: &str, host: PluginHost) -> Sandbox {
         let dir = soulshale_platform::env::temp_dir().join(format!(
             "soulshale-interop-{name}-{}",
             soulshale_platform::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
         assert!(fs::create_dir_all(&dir).is_ok());
-        let host = running();
         let mut layer = plugin_named(&host, "layer", None);
         let mut plugins = host.inner.plugins.write().expect("the plugins");
         plugins.clear();
@@ -38,7 +42,7 @@ impl Sandbox {
     }
 
     /// Adds an enabled child.
-    pub(super) fn child(&self, id: &'static str) -> Arc<Plugin> {
+    pub(crate) fn child(&self, id: &'static str) -> Arc<Plugin> {
         let child = self.loading(id);
         self.state(&child, child_state::ENABLED);
         child
@@ -68,7 +72,7 @@ impl Sandbox {
         self.host.inner.plugin(child & 0xffff).expect("the child")
     }
 
-    fn rights(&self, child: &Plugin, rights: &[&str]) {
+    pub(crate) fn rights(&self, child: &Plugin, rights: &[&str]) {
         let rights: Vec<Str> = rights.iter().map(|r| Str::new(r)).collect();
         let rights = ChildRights {
             size: size_of::<ChildRights>(),
@@ -302,4 +306,28 @@ fn a_child_calls_others_while_it_is_enabled() {
     assert!(!host.inner.may_register(&gui));
     sandbox.state(&gui, child_state::DISABLED);
     assert_ne!(find(host, "gui", "run").err(), None);
+}
+
+#[test]
+fn a_missing_right_is_named_with_the_command_that_gives_it() {
+    let sandbox = Sandbox::new("require");
+    let child = sandbox.child("my-gui");
+    let ask = |plugin: &Plugin| {
+        let inner = &sandbox.host.inner;
+        let answer = inner.require_right(plugin, "network.login", "sending login packets");
+        answer.map_err(|e| (e.code, e.message().to_owned()))
+    };
+    sandbox.rights(&child, &["network.packets"]);
+    let Err((code, text)) = ask(&child) else {
+        panic!("the child does not have the right");
+    };
+    assert_eq!(code, status::DENIED);
+    assert!(text.contains("needs the right `network.login`"), "{text}");
+    assert!(
+        text.ends_with("run `/wasm grant my-gui network.login`"),
+        "{text}"
+    );
+    sandbox.rights(&child, &["network.packets", "network.login"]);
+    assert_eq!(ask(&child), Ok(()));
+    assert_eq!(ask(&sandbox.layer), Ok(()), "a native plugin");
 }

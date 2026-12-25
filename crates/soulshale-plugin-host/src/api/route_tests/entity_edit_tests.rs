@@ -1,7 +1,9 @@
 //! What a plugin reads of an entity right after it wrote to it, while the writes still wait: its
-//! name, data, attributes, modifiers and the keys of its persistent data.
+//! name, data, attributes, modifiers, effects and the keys of its persistent data.
 
-use soulshale_abi::entities::{AttributeModifier, AttributeValue, attribute_op, prop};
+use soulshale_abi::entities::{
+    ActiveEffect, AttributeModifier, AttributeValue, EffectSpec, attribute_op, effect_flag, prop,
+};
 use soulshale_abi::{Key, Str, Uuid};
 use soulshale_nbt::{Compound, Tag};
 
@@ -19,8 +21,8 @@ pub(super) fn helmet() -> Vec<u8> {
     out
 }
 
-/// A view that has a mob named "Old", of 20 health, with a modifier `t:old` of 1 and the data
-/// `t:kept` and `t:gone`, and makes no write.
+/// A view that has a mob named "Old", of 20 health, with a modifier `t:old` of 1, Speed II with
+/// an endless Speed I hidden behind it and the data `t:kept` and `t:gone`, and makes no write.
 struct Mob<'a>(&'a WriteBehind);
 
 impl Owned for Mob<'_> {
@@ -63,6 +65,11 @@ impl EntitiesRead for Mob<'_> {
         Ok(())
     }
 
+    fn effects(&self, _: Uuid, out: &mut dyn FnMut(&ActiveEffect)) -> Result<()> {
+        speed().iter().for_each(out);
+        Ok(())
+    }
+
     fn data(&self, _: Uuid, _: &str, out: &mut dyn FnMut(&abi::DataValue)) -> Result<()> {
         out(&abi::DataValue {
             kind: abi::data_type::BYTE,
@@ -86,6 +93,25 @@ fn modifier(id: &str, amount: f64) -> AttributeModifier {
         amount,
         operation: attribute_op::ADD_VALUE,
     }
+}
+
+fn effect(name: &str, duration: i32, amplifier: i32, flags: u32, hidden: u32) -> ActiveEffect {
+    ActiveEffect {
+        size: abi::size_of::<ActiveEffect>(),
+        effect: keys::intern(name).expect("key"),
+        duration_ticks: duration,
+        amplifier,
+        flags,
+        hidden,
+    }
+}
+
+fn speed() -> [ActiveEffect; 2] {
+    let hide = effect_flag::HIDE_PARTICLES | effect_flag::HIDE_ICON;
+    [
+        effect("minecraft:speed", 100, 1, effect_flag::AMBIENT, 0),
+        effect("minecraft:speed", -1, 0, hide, 1),
+    ]
 }
 
 /// Runs `body` on the mob as a plugin's call.
@@ -196,6 +222,35 @@ fn attributes_read_back_and_a_modifier_is_added_once() {
         wait(mob, gone).expect("queued");
         assert_eq!(read(), (30.0, 34.0));
         assert_eq!(add("t:old"), Ok(()));
+    });
+}
+
+#[test]
+fn effects_read_back_before_they_apply() {
+    in_a_call(|mob| {
+        let read = || {
+            let mut found = Vec::new();
+            edits::entity_effects(mob, MOB, &mut |e| found.push(format!("{e:?}")))
+                .map(|read| read.map(|()| found).expect("effects"))
+        };
+        let shown = |all: &[ActiveEffect]| Some(all.iter().map(|e| format!("{e:?}")).collect());
+        let edit = |edit| wait(mob, edits::seen_of_edit(MOB, edit)).expect("queued");
+        edit(edits::EntityEdit::Name(None));
+        assert_eq!(read(), None, "no queued write changes the effects");
+        let luck = effect("minecraft:luck", 40, 200, effect_flag::HIDE_ICON, 0);
+        edit(edits::EntityEdit::AddEffect(EffectSpec {
+            size: abi::size_of::<EffectSpec>(),
+            effect: luck.effect,
+            duration_ticks: luck.duration_ticks,
+            amplifier: luck.amplifier,
+            flags: luck.flags,
+        }));
+        let [active, hidden] = speed();
+        assert_eq!(read(), shown(&[active, hidden, luck]));
+        edit(edits::EntityEdit::RemoveEffect(active.effect));
+        assert_eq!(read(), shown(&[luck]));
+        edit(edits::EntityEdit::RemoveEffect(abi::key::NONE));
+        assert_eq!(read(), shown(&[]));
     });
 }
 

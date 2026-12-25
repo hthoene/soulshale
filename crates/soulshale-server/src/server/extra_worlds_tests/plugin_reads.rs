@@ -31,6 +31,23 @@ fn plugins_read_the_current_motd() {
     assert_eq!(motd(), json!({"text": "Event", "color": "gold"}));
 }
 
+/// A message that would make the status answer longer than clients read is refused, and the
+/// server list keeps the old one.
+#[test]
+fn a_too_long_motd_is_refused() {
+    let (_dir, server) = start("plugin-motd-long", "");
+    let services = server.services();
+    let caller = Caller::server();
+    let set = |len| ServerGlobal::set_motd(&services, &caller, Text::Plain(&"x".repeat(len)));
+    let refused = set(32_000).unwrap_err().code;
+    assert_eq!(refused, soulshale_abi::status::INVALID_ARGUMENT);
+    let now = parsed(ServerGlobal::motd(&services, &caller));
+    assert_eq!(now, plain("A Minecraft Server"));
+    assert!(server.global.edge.motd.take_new().is_none());
+    set(30_000).unwrap();
+    assert!(server.global.edge.motd.take_new().is_some());
+}
+
 /// The offset from UTC follows `schedule.timezone` and its daylight saving time.
 #[test]
 fn plugins_read_the_offset_of_the_time_zone() {

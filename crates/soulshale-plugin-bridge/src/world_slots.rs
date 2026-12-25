@@ -48,10 +48,15 @@ pub struct PublishedTerrain {
     pub heights: (i32, i32),
 }
 
+/// The key of the handover slot of world `index` loaded with `generation`.
+pub(crate) fn key(index: u32, generation: u32) -> u64 {
+    u64::from(index) << 32 | u64::from(generation)
+}
+
 impl WorldSlot {
-    fn new(name: &str, generation: u32) -> WorldSlot {
+    fn new(world: WorldId, name: &str, generation: u32) -> WorldSlot {
         let due = Arc::new(AtomicBool::new(false));
-        let handover = Slot::new(name);
+        let handover = Slot::with_key(name, key(u32::from(world.0), generation));
         handover.raise(Arc::clone(&due));
         WorldSlot {
             generation,
@@ -138,7 +143,7 @@ impl WorldSlots {
     /// The slot of the world `name` that is being loaded with this generation; its hooks own
     /// it.
     pub fn open(&self, world: WorldId, name: &str, generation: u32) -> Arc<WorldSlot> {
-        let slot = Arc::new(WorldSlot::new(name, generation));
+        let slot = Arc::new(WorldSlot::new(world, name, generation));
         let mut slots = self.0.write().unwrap_or_else(PoisonError::into_inner);
         let index = usize::from(world.0);
         if slots.len() <= index {

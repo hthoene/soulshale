@@ -208,15 +208,15 @@ fn cookie_response(
         return;
     };
     handle.run_global(move |server| {
-        let global = server.global();
-        if global
-            .plugin
-            .plugins
-            .cookie_response(uuid, &key, value.as_deref())
-        {
+        let mut asked = false;
+        server.fire_global(|plugins| {
+            asked = plugins.cookie_response(uuid, &key, value.as_deref());
+        });
+        if asked {
             return;
         }
-        if let Some((sink, _)) = global
+        if let Some((sink, _)) = server
+            .global()
             .roster
             .players
             .connection(crate::player_list::Uuid(uuid))

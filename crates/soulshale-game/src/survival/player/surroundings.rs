@@ -754,8 +754,13 @@ fn ignite_for_ticks(
     player: &mut PlayerData,
     ticks: i32,
 ) {
-    let burning =
-        Game::equipment_attribute(data, &player.inventory, names::attribute::BURNING_TIME, 1.0);
+    let burning = Game::equipment_attribute(
+        data,
+        &player.survival.effects.modifiers,
+        &player.inventory,
+        names::attribute::BURNING_TIME,
+        1.0,
+    );
     let ticks = Game::burning_ticks(ticks, burning);
     let s = &mut player.survival;
     if s.fire_ticks < ticks {

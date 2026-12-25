@@ -184,7 +184,7 @@ const INPUT_EVENTS: [u32; 13] = [
 
 /// The packets whose handling can fire the event `kind`. An event that is not listed counts as
 /// one that any input fires, so its listeners always get the joint input phase: list one only
-/// where the handlers of all other packets cannot fire it.
+/// where the handlers of all other packets cannot fire it, else add it to the test's `ANY_INPUT`.
 fn sources(kind: u32) -> InputClass {
     match kind {
         // Not fired by the handling of a packet: joins and quits wait for the phase
@@ -211,7 +211,16 @@ fn sources(kind: u32) -> InputClass {
         | event::PLUGIN_ENABLE
         | event::PLUGIN_DISABLE
         | event::RESOURCES_RELOADED
-        | event::PLAYERS_CARRIED => 0,
+        | event::PLAYERS_CARRIED
+        // Of the global owner, between the worlds' ticks.
+        | event::PERMISSIONS_CHANGED
+        | event::HANDLERS_CHANGED
+        // Of a plugin's own call, as a plugin event below.
+        | event::PLUGIN_API_ADDED
+        | event::PLUGIN_API_REMOVED => 0,
+        // Only a plugin's code fires a plugin event. Where that runs in the players' input, it
+        // is a handler of another event, which counts here itself.
+        event::FIRST_CUSTOM.. => 0,
         event::VEHICLE_STEER => input_class::VEHICLE,
         event::PLAYER_TOGGLE_SNEAK | event::PLAYER_INPUT => input_class::KEYS,
         event::PLAYER_TOGGLE_SPRINT => input_class::SPRINT,
@@ -345,5 +354,176 @@ fn acted(kind: u32) -> bool {
             | event::MENU_SELECT
             | event::MENU_LOCK
             | event::SIGN_CHANGE
+            | event::PLAYER_RECIPE_BOOK_CLICK
+            | event::PLAYER_RECIPE_BOOK_SETTINGS
+            | event::ANVIL_DAMAGE
+            | event::BEACON_EFFECT
+            | event::BUNDLE_SELECT
+            | event::LECTERN_INSERT
+            | event::LECTERN_PAGE
+            | event::LECTERN_TAKE
+            | event::TRADE_SELECT
+            | event::BREW
+            | event::BREWING_FUEL
+            | event::BREWING_START
+            | event::CAMPFIRE_COOK
+            | event::CAMPFIRE_START
+            | event::CRAFTER_CRAFT
+            | event::FURNACE_START_SMELT
+            | event::BORDER_CENTER_CHANGE
+            | event::BORDER_SIZE_CHANGE
+            | event::BORDER_SIZE_FINISH
+            | event::DIFFICULTY_CHANGE
+            | event::GAME_RULE_CHANGE
+            | event::SPAWN_CHANGE
+            | event::TIME_SKIP
+            | event::CHUNKS_SAVED
+            | event::WORLD_SAVE
+            | event::WORLD_OVERLOAD
+            | event::WORLD_PREGEN_START
+            | event::WORLD_PREGEN_FINISH
+            | event::SERVER_BACKUP_START
+            | event::SERVER_BACKUP_FINISH
+            | event::SERVER_RESTART_SCHEDULE
+            | event::SERVER_RESTART_CANCEL
+            | event::WHITELIST_CHANGE
+            | event::WHITELIST_TOGGLE
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The events that count as fired by any input: a step, the end of a client tick or the
+    /// input of a player without a packet can fire them (moves, statistics, what the inventory
+    /// check notices, chunks a step loads or unloads), or nobody has shown yet that none can.
+    /// While a plugin listens to one, all players' input runs on one thread.
+    const ANY_INPUT: &[u32] = &[
+        event::PLAYERS_MOVED,
+        event::PLAYER_MOVE,
+        event::PLAYER_STATISTIC,
+        event::PLAYER_ADVANCEMENT_DONE,
+        event::PLAYER_ADVANCEMENT_CRITERION_REVOKE,
+        event::PLAYER_ADVANCEMENT_REVOKE,
+        event::PLAYER_TRACK_ENTITY,
+        event::PLAYER_UNTRACK_ENTITY,
+        event::BLOCK_COMMAND,
+        event::COMMAND_MESSAGE,
+        event::PLAYER_ADVANCEMENT_CRITERION,
+        event::PLAYER_CLIENT_LOADED,
+        event::PLAYER_USE_UNKNOWN_ENTITY,
+        event::UNKNOWN_COMMAND,
+        event::VOICE_CONNECTED,
+        event::VOICE_DISCONNECTED,
+        event::VOICE_SPEAK,
+        event::ENTITY_TRANSFORM,
+        event::SHEEP_DYE_WOOL,
+        event::ENTITY_DROP_ITEM,
+        event::ENTITY_ATTRIBUTE_CHANGE,
+        event::ENTITY_PORTAL_ENTER,
+        event::ENTITY_PORTAL_READY,
+        event::ENTITY_PORTAL_EXIT,
+        event::EQUIPMENT_CHANGE,
+        event::ENTITY_EXHAUSTION,
+        event::ENTITY_TOGGLE,
+        event::ENTITY_MERGE,
+        event::PRE_CREATURE_SPAWN,
+        event::GAMEPLAY_ACTION,
+        event::ENTITY_AIR_CHANGE,
+        event::CLIENT_TICK_END,
+        event::ENTITY_MOVE,
+        event::PLAYER_CHUNK_SEND,
+        event::ENTITY_COLLIDE,
+        event::ENTITY_EFFECT_TICK,
+        event::ENTITY_JUMP,
+        event::ENTITY_PATHFIND,
+        event::ENDERMAN_ATTACK_PLAYER,
+        event::ENTITY_INSIDE_BLOCK,
+        event::SLIME_PATHFIND,
+        event::PLAYER_NATURAL_SPAWN,
+        event::ENTITY_LOAD_CROSSBOW,
+        event::EXPLOSION_BLOCKS,
+        event::AREA_EFFECT_CLOUD_APPLY,
+        event::POTION_WATER_SPLASH,
+        event::VEHICLE_EXIT,
+        event::VEHICLE_MOVE,
+        event::VEHICLE_UPDATE,
+        event::VEHICLE_BLOCK_COLLISION,
+        event::VEHICLE_ENTITY_COLLISION,
+        event::BLOCK_RECEIVE_GAME_EVENT,
+        event::NOTE_PLAY,
+        event::BELL_RING,
+        event::BELL_RESONATE,
+        event::MOISTURE_CHANGE,
+        event::FLUID_LEVEL_CHANGE,
+        event::BLOCK_DISPENSE_ARMOR,
+        event::BLOCK_SHEAR_ENTITY,
+        event::BLOCK_DISPENSE_LOOT,
+        event::SCULK_BLOOM,
+        event::VAULT_DISPLAY_ITEM,
+        event::VAULT_CHANGE_STATE,
+        event::BEACON_ACTIVATE,
+        event::BEACON_DEACTIVATE,
+        event::BEACON_APPLY_EFFECT,
+        event::BLOCK_BREAK_BLOCK,
+        event::BLOCK_BREAK_PROGRESS,
+        event::BLOCK_FAILED_DISPENSE,
+        event::BLOCK_PRE_DISPENSE,
+        event::DRAGON_EGG_FORM,
+        event::TARGET_HIT,
+        event::BLOCK_DESTROY,
+        event::COMPOST_ITEM,
+        event::BLOCK_PHYSICS_BATCH,
+        event::GROWTH_BLOCKS,
+        event::HOPPER_SEARCH,
+        event::VILLAGER_ACQUIRE_TRADE,
+        event::VILLAGER_REPLENISH_TRADE,
+        event::INVENTORY_SLOT_CHANGE,
+        event::ARMOR_CHANGE,
+        event::RECIPE_DISCOVER,
+        event::TRADE_RESULT_UPDATE,
+        event::GENERIC_GAME_EVENT,
+        event::LOOT_GENERATE,
+        event::STRUCTURE_GENERATE,
+        event::STRUCTURES_LOCATE,
+        event::RAID_TRIGGER,
+        event::RAID_SPAWN_WAVE,
+        event::RAID_FINISH,
+        event::RAID_STOP,
+        event::BEDROCK_FORM_RESPONSE,
+        event::SERVER_MAINTENANCE,
+        event::PLAYER_ITEM_FRAME_CHANGE,
+        event::ENTITIES_LOAD,
+        event::ENTITIES_UNLOAD,
+    ];
+
+    /// Every event has its place on purpose: a new kind fails here until it is in `sources` or,
+    /// where any input may fire it, in `ANY_INPUT`.
+    #[test]
+    fn every_event_kind_is_placed() {
+        let kinds = soulshale_abi::meta::EVENT_RECORDS.iter().map(|r| r.kind);
+        let any: Vec<u32> = kinds.filter(|&k| sources(k) == input_class::ANY).collect();
+        let new: Vec<_> = any.iter().filter(|k| !ANY_INPUT.contains(k)).collect();
+        assert!(new.is_empty(), "events without a place: {new:#x?}");
+        let placed: Vec<_> = ANY_INPUT.iter().filter(|k| !any.contains(k)).collect();
+        assert!(placed.is_empty(), "events with two places: {placed:#x?}");
+    }
+
+    /// What handling a step fires itself never counts as harmless.
+    #[test]
+    fn events_of_a_step_keep_the_joint_phase() {
+        for kind in [
+            event::PLAYER_MOVE,
+            event::PLAYERS_MOVED,
+            event::CLIENT_TICK_END,
+            event::GAMEPLAY_ACTION,
+            event::INVENTORY_SLOT_CHANGE,
+            event::ENTITIES_UNLOAD,
+        ] {
+            let heard = [event::PLAYER_JOIN, kind];
+            let classes = listened_classes(|k| heard.contains(&k), || heard.into_iter());
+            assert_ne!(classes & input_class::MOVE, 0, "{kind:#x}");
+        }
+    }
 }

@@ -328,6 +328,8 @@ impl ServerWorld {
                 keep_all: false, ..
             } => survival.is_dead_or_dying(),
             Route::Command { .. } => true,
+            // Kicked in its teleport event, it still arrives, as on Paper.
+            Route::Pearl(_) => !survival.is_dead_or_dying() && !survival.portal.won_game,
             _ => {
                 !survival.is_dead_or_dying()
                     && !survival.portal.won_game

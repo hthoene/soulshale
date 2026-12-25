@@ -9,7 +9,7 @@ use soulshale_data::names;
 use soulshale_game::level::update;
 use soulshale_game::survival::RespawnConfig;
 
-const UUID: u128 = 0x2053;
+pub(super) const UUID: u128 = 0x2053;
 
 /// Answers every respawn with the place in `to.txt` (world index, generation, x, y, z; none
 /// keeps it) and notes what it was asked in `asked.txt`.
@@ -102,7 +102,11 @@ pub(super) fn install(dir: &Path, code: &str) -> bool {
 
 /// The player dies in the world `from` and a plugin asks for its respawn: where it is alive
 /// again, and what the plugin was asked.
-fn die(server: &mut Server, dir: &Path, from: WorldId) -> (WorldId, soulshale_base::Vec3, String) {
+pub(super) fn die(
+    server: &mut Server,
+    dir: &Path,
+    from: WorldId,
+) -> (WorldId, soulshale_base::Vec3, String) {
     let asked = dir.join("asked.txt");
     let _ = fs::remove_file(&asked);
     on(server, from, |w| {

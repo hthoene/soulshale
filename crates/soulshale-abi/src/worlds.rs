@@ -582,11 +582,11 @@ interface! {
         /// once. Its `WORLD_LOAD` follows in the next global phase. Elsewhere (a world's
         /// callback) it is `create`.
         fn open(ctx: Ctx, spec: In<WorldCreate>) -> WorldHandle [host];
-        /// Unloads an extra world in the next global phase. With `save` non-zero its changes are
-        /// written first while the server ticks on, and it unloads some ticks later: until its event
-        /// `WORLD_UNLOAD` it stays loaded, and what changes in it is saved too. To open it again or
-        /// to use its files, wait until `find` no longer knows it. When it has to stay, the
-        /// event `WORLD_UNLOAD_FAILED` tells why (events 1.80). [`status::DENIED`] for the default
+        /// Unloads an extra world in one of the next global phases: until its event `WORLD_UNLOAD`
+        /// it stays loaded. With `save` non-zero all changes up to then are saved, and written
+        /// while the server ticks on. To use its files, wait until `find` no longer knows it. When
+        /// it has to stay, also because its files cannot be written, the event
+        /// `WORLD_UNLOAD_FAILED` tells why (events 1.80). [`status::DENIED`] for the default
         /// world's dimensions, [`status::INVALID_ARGUMENT`] while players are in it.
         fn unload(plugin: PluginId, world: WorldHandle, save: Bool) [global];
         /// The time of day in ticks (`/time query daytime` without the modulo).
@@ -776,7 +776,8 @@ interface! {
         /// Without flush, success confirms acceptance. With flush, it confirms the writes.
         fn save_now(ctx: Ctx, world: WorldHandle, flush: Bool) [host];
         /// Since 1.19. Removes this extra world during an exclusive global callback.
-        /// With save, all writes must succeed first. Failure leaves the world loaded.
+        /// With save, all writes of this world must succeed first. Failure leaves the world loaded.
+        /// Its folder is free then: nothing writes into it any more, also not after a crash.
         fn unload_now(ctx: Ctx, world: WorldHandle, save: Bool) [host];
         /// Since 1.22. The nanoseconds this callback should use at most from now on, so that the
         /// tick of `world` does not get too long: a plugin that slices long work asks before each

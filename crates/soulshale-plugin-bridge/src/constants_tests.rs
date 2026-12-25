@@ -4,8 +4,12 @@
 fn plugins_read_the_memory_and_cpu_use() {
     use soulshale_plugin_host::api::{Caller, ServerGlobal as _};
     let dir = std::env::temp_dir().join("soulshale-no-server-folder");
-    let constants =
-        super::Constants::new(&soulshale_config::Config::peek(&dir).expect("the defaults"));
+    let config = soulshale_config::Config::peek(&dir).expect("the defaults");
+    let constants = super::Constants::new(
+        &config,
+        soulshale_platform::time::now(),
+        soulshale_game::effect::limits::AttributeLimits::default(),
+    );
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     let read = loop {
         let read = constants.resources(&Caller::server()).unwrap();

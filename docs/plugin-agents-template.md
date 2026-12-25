@@ -43,6 +43,11 @@ with examples.
   Open only for what gives the caller no power (ask for a price); restricted for everything else (give
   money), and when in doubt. After `Unclear` never call again. See
   [Functions other plugins call](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-calls.md).
+- **Tools for AI agents.** Offer what an owner may want to use or change as an API `<plugin id>:tools`
+  with an open function `describe`: few clear tools, reading open, changes restricted, players' text
+  marked `foreign`. Never secrets, free console lines, SQL or file paths. The plugin also works when
+  nobody reads them. See
+  [Tools for AI agents](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-agents.md#tools-for-ai-agents).
 - **Clean and extensible.** One job per module, config in a typed struct with defaults and a
   `config-version`, pure logic without SDK calls (unit-tested), extension points as plugin events
   and services (standard contracts first).

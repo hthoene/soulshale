@@ -55,6 +55,9 @@ pub use crate::random_sequences::RandomSequences;
 mod block_changes;
 mod block_level;
 mod travelled;
+mod unloaded;
+#[cfg(test)]
+mod unloaded_tests;
 mod upgrade_data;
 
 /// The loot random sequences the levels of a server share.
@@ -422,6 +425,7 @@ impl Level {
         let min_y = info.min_y;
         let max_y = info.min_y + info.height.cast_signed() - 1;
         let mut entities = Entities::new();
+        entities.limits = settings.attribute_limits.clone();
         entities.item_obfuscation = settings.item_obfuscation;
         entities.dimension = info.dimension.as_str().into();
         let mut level = Level {
@@ -462,6 +466,7 @@ impl Level {
             entity_loads_next_tick: Vec::new(),
             entity_nbt: FxHashMap::default(),
             parked_entities: FxHashMap::default(),
+            unloaded_watched: crate::state::level::unloaded::UnloadedWatched::default(),
             record_cut: crate::state::cut::RecordCut::default(),
             entity_chunks: FxHashSet::default(),
             block_events: Vec::new(),
@@ -718,6 +723,7 @@ impl Level {
     pub fn set_settings(&mut self, settings: LevelSettings) {
         self.updater
             .set_max_chained(settings.max_chained_neighbor_updates);
+        self.entities.limits = settings.attribute_limits.clone();
         self.entities.item_obfuscation = settings.item_obfuscation;
         self.settings = settings;
     }

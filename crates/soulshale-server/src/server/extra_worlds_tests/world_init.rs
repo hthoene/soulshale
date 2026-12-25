@@ -80,6 +80,8 @@ fn a_plugin_sets_up_a_world_before_its_first_chunk() {
         return;
     }
     let mut server = start_in(&dir, "[worlds]\nseparate-values = true\n");
+    // The ticks until a world is loaded can be so many that it rains in the main world.
+    server.run_console_command("gamerule advance_weather false");
     let services = server.services();
     let seen = || fs::read_to_string(dir.join("seen.txt")).unwrap_or_default();
     for (flags, times) in [

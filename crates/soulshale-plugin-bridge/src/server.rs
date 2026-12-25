@@ -174,8 +174,14 @@ impl ServerGlobal for Services {
     }
 
     fn set_motd(&self, _caller: &Caller<'_>, motd: Text<'_>) -> Result<()> {
-        self.live()?.set_motd(component(motd));
-        Ok(())
+        if self.live()?.set_motd(component(motd)) {
+            Ok(())
+        } else {
+            Err(Error::invalid(
+                "the message of the day is too long: clients read at most 32767 characters of \
+                 the server list answer, the icon included",
+            ))
+        }
     }
 
     fn broadcast(&self, _caller: &Caller<'_>, message: Text<'_>) -> Result<()> {
@@ -403,7 +409,8 @@ impl ServerGlobal for Services {
         Err(Error::unsupported())
     }
 
-    fn schedule_restart(&self, _caller: &Caller<'_>, seconds: u32, reason: &str) -> Result<()> {
+    fn schedule_restart(&self, caller: &Caller<'_>, seconds: u32, reason: &str) -> Result<()> {
+        self.not_blocked(*caller, "soulshale restart")?;
         running(
             self.live()?
                 .schedule_restart(u64::from(seconds), reason.to_owned()),
@@ -417,18 +424,20 @@ impl ServerGlobal for Services {
         Ok(scheduled)
     }
 
-    fn start_backup(&self, _caller: &Caller<'_>) -> Result<()> {
+    fn start_backup(&self, caller: &Caller<'_>) -> Result<()> {
+        self.not_blocked(*caller, "soulshale backup now")?;
         running(self.live()?.start_backup())
     }
 
     fn start_pregen(
         &self,
-        _caller: &Caller<'_>,
+        caller: &Caller<'_>,
         world: WorldHandle,
         center_x: i32,
         center_z: i32,
         radius: i32,
     ) -> Result<()> {
+        self.not_blocked(*caller, "soulshale pregen start")?;
         let global = self.live()?;
         let world = super::owners::world_of(&*global, world)
             .ok_or_else(|| Error::not_found("the world is not loaded"))?;
@@ -573,6 +582,27 @@ impl ServerGlobal for Services {
             .tick_rate()
             .frozen_ticks_to_run();
         Ok(i32::try_from(steps).unwrap_or(i32::MAX))
+    }
+}
+
+impl Services {
+    /// `DENIED` when `commands.blocked` has `command`, which does the same as the call.
+    fn not_blocked(&self, caller: Caller<'_>, command: &str) -> Result<()> {
+        let frame = self.live()?;
+        let systems = frame.parts().systems;
+        let commands = systems.commands();
+        let blocked = soulshale_command_exec::blocked_by(&commands, command, &systems.blocked);
+        let Some(entry) = blocked else {
+            return Ok(());
+        };
+        log::warn!(
+            "[{}] may not do what /{command} does: commands.blocked has {entry:?}",
+            caller.id()
+        );
+        Err(Error::new(
+            status::DENIED,
+            format!("/{command} is blocked on this server (commands.blocked: {entry:?})"),
+        ))
     }
 }
 

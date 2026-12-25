@@ -61,3 +61,60 @@ fn a_new_world_never_waits_for_the_disk() {
     assert!(fs::metadata(&settings).unwrap().len() > 0);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A new world gets its id table beside the ticks, the same as every other world's, and complete
+/// before its first chunk; a server killed while it wrote these files goes on with them.
+#[test]
+fn a_new_world_gets_its_id_table_off_the_server_thread() {
+    let version = soulshale_data::version::DATA_VERSION;
+    let table =
+        |level: &Path| fs::read(soulshale_storage::upgrade::id_table_path(level, version)).unwrap();
+    let (dir, mut server) = start("new-world-ids", "");
+    let expected = table(&dir.join("world"));
+    let mut spec = crate::worlds::WorldSpec::from_creator(&CREATOR).unwrap();
+    let folder = |name: &str| dir.join("world/dimensions/minecraft").join(name);
+    let chunks = |folder: &Path| {
+        fs::read_dir(folder.join("region")).is_ok_and(|mut files| files.next().is_some())
+    };
+    for name in ["first", "second"] {
+        name.clone_into(&mut spec.name);
+        let id = server.open_world_in_background(&spec, true).unwrap();
+        let folder = folder(name);
+        // Its level.dat follows the table, and comes from this thread.
+        assert!(!folder.join("level.dat").exists() && !chunks(&folder));
+        let key = crate::worlds::dimension_key(name).unwrap();
+        let deadline = Instant::now() + WAIT;
+        while !folder.join("level.dat").exists() {
+            assert!(server.converting.contains_key(&key) && Instant::now() < deadline);
+            assert!(!chunks(&folder), "no chunk before the table");
+            server.step_once();
+        }
+        assert!(table(&folder) == expected && !chunks(&folder));
+        server.step_until_loaded(id);
+    }
+    server.shutdown();
+
+    // What a kill leaves: the files up to one of these.
+    let folder = folder("second");
+    let files = [
+        soulshale_storage::upgrade::id_table_path(&folder, version),
+        soulshale_storage::format::marker_path(&folder),
+        folder.join("level.dat"),
+    ];
+    for written in 0..files.len() {
+        for stream in ["region", "entities", "poi"] {
+            let _ = fs::remove_dir_all(folder.join(stream));
+        }
+        for file in &files[written..] {
+            fs::remove_file(file).unwrap();
+        }
+        fs::write(folder.join("soulshale-unfinished-world"), "").unwrap();
+        let mut server = start_in(&dir, "");
+        let id = server.open_world_in_background(&spec, true).unwrap();
+        server.step_until_loaded(id);
+        assert!(table(&folder) == expected, "{written} files written");
+        server.shutdown();
+        assert!(files.iter().all(|f| f.is_file()), "{written} files written");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

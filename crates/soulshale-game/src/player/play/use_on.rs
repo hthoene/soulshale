@@ -392,6 +392,7 @@ impl Digging {
             ),
             permission_level: ctx.actor.permission_level,
             sink,
+            hooks: None,
         };
         if hand == Hand::MainHand
             && let Some(level) = ctx.level.level_mut()

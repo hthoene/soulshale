@@ -116,6 +116,26 @@ pub(crate) fn apply_pending_restore(dir: &Path, config: &Config) -> Result<(), S
     }
 }
 
+/// Adds the worlds with a folder of their own in the server folder `base` that are not loaded to
+/// the `sources` of a backup, and tells once which folders with a world stay out.
+fn add_own_folders(
+    frame: &crate::frame::Frame,
+    base: &Path,
+    level_name: &str,
+    settings: &BackupSettings,
+    sources: &mut Vec<PathBuf>,
+) -> std::io::Result<()> {
+    let own = crate::worlds::own_folder_worlds(base, level_name, sources, &settings.directory)?;
+    sources.extend(own.worlds);
+    for (folder, why) in own.left_out {
+        let shown = folder.strip_prefix(base).unwrap_or(&folder).display();
+        if frame.operator.backups.leave_out(&folder) {
+            log::warn!("Backups leave out the folder {shown}: {why}");
+        }
+    }
+    Ok(())
+}
+
 /// Uploads the backup folder `dir` to `remote` and records the result.
 fn upload(
     frame: &std::sync::Arc<crate::frame::Frame>,
@@ -174,9 +194,9 @@ impl Server {
         self.ticks_until_autosave
     }
 
-    /// Whether a backup or its upload runs.
+    /// Whether a backup or its upload runs, or one waits for worlds that are being unloaded.
     pub(crate) fn backup_running(&self) -> bool {
-        self.backup.as_ref().is_some_and(|b| !b.is_finished())
+        self.backup.as_ref().is_some_and(|b| !b.is_finished()) || self.unloads.holds_backup()
     }
 
     /// Saves everything and archives the world on a background thread once the saves are
@@ -203,12 +223,15 @@ impl Server {
             log::warn!("Skipping a backup: the previous one is still running");
             return refuse(then, "the previous backup is still running");
         }
+        let Some((label, then)) = self.backup_after_leaving((label, then)) else {
+            return true;
+        };
         if let Some(key) = self.converting.keys().next() {
             // Its files change place meanwhile: the backup would miss some.
             log::warn!("Skipping a backup: the files of the world {key} are being converted");
             return refuse(then, "the files of a world are being converted");
         }
-        if !crate::operator::events::backup_start(&self.global) {
+        if !crate::operator::events::backup_start(self) {
             log::info!("A plugin cancelled the backup");
             return refuse(then, "a plugin cancelled the backup");
         }
@@ -241,15 +264,6 @@ impl Server {
                 sources.push(dir);
             }
         }
-        // Worlds unloaded since the start keep their own folders; nothing writes into them.
-        for (chunks, root) in dims.unloaded() {
-            if !chunks.starts_with(&level_dir)
-                && root.join("level.dat").is_file()
-                && !sources.iter().any(|s| root.starts_with(s))
-            {
-                sources.push(root.to_path_buf());
-            }
-        }
         let (saved, wait) = mpsc::channel();
         self.save_everything(
             false,
@@ -266,13 +280,15 @@ impl Server {
         }
         let thread = soulshale_platform::thread::named("Backup".to_owned()).spawn(move || {
             let copying = copying;
+            let mut sources = sources;
             let saved = wait.recv().unwrap_or(Err(NotSaved::Failed));
             let started = soulshale_platform::time::now();
             let archive = if let Err(why) = saved {
                 Err(why.to_string())
             } else {
                 log::info!("Backing up level '{level_name}'");
-                let create = || {
+                let mut create = || {
+                    add_own_folders(&frame, &base, &level_name, &settings, &mut sources)?;
                     soulshale_storage::backup::create_backup(
                         &level_name,
                         label.as_deref(),

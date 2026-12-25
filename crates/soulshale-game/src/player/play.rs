@@ -16,6 +16,8 @@ use soulshale_protocol::packets::play::serverbound::Hand;
 use super::sink::PacketSink;
 use crate::advancements::trigger::{Event, TriggerKind};
 use crate::block::place::BlockReader;
+use crate::effect::Operation;
+use crate::effect::attribute::{Attribute, Modifiers};
 use crate::inventory::{Drop, PlayerInventory};
 use crate::item::{self, ItemStack};
 use crate::level::update;
@@ -85,6 +87,8 @@ pub struct Actor {
     pub ranges: (f64, f64),
     /// The player's own mining attribute base values and modifiers, if any ([`own_mining`]).
     pub own_mining: Option<OwnMining>,
+    /// The lowest and highest value of each mining attribute ([`mining_limits`]).
+    pub mining_limits: [(f64, f64); 3],
     /// `Player.getLuck()` (the `luck` attribute).
     pub luck: f32,
     /// `isDeadOrDying`: health 0 (on the death screen).
@@ -103,10 +107,19 @@ pub(super) const MINING_ATTRIBUTES: [&str; 3] = [
 /// add multiplied base, the product of the multiplied totals).
 pub type OwnMining = [(Option<f64>, f64, f64, f64); 3];
 
+/// The range of each mining attribute, in the order of [`OwnMining`].
+pub fn mining_limits(own: &Modifiers) -> [(f64, f64); 3] {
+    [
+        Attribute::MINING_EFFICIENCY,
+        Attribute::BLOCK_BREAK_SPEED,
+        Attribute::SUBMERGED_MINING_SPEED,
+    ]
+    .map(|attribute| own.range(attribute))
+}
+
 /// The [`OwnMining`] of a player's own attribute modifiers (`AttributeMap` without the
 /// equipment), `None` when none of the mining attributes has a base value or modifier.
-pub fn own_mining(own: &crate::effect::attribute::Modifiers) -> Option<OwnMining> {
-    use crate::effect::Operation;
+pub fn own_mining(own: &Modifiers) -> Option<OwnMining> {
     if own.is_empty() {
         return None;
     }
@@ -115,7 +128,7 @@ pub fn own_mining(own: &crate::effect::attribute::Modifiers) -> Option<OwnMining
     for (slot, name) in out.iter_mut().zip(MINING_ATTRIBUTES) {
         let Some(attribute) = item::attribute_id(name)
             .and_then(|id| u8::try_from(id).ok())
-            .map(crate::effect::attribute::Attribute)
+            .map(Attribute)
         else {
             continue;
         };
@@ -134,27 +147,41 @@ pub fn own_mining(own: &crate::effect::attribute::Modifiers) -> Option<OwnMining
 }
 
 /// The `block_interaction_range` (base 4.5) and `entity_interaction_range` (base 3) of a
-/// player: its equipment's modifiers and the creative mode ones (+0.5 / +2,
-/// `Player.updatePlayerAttributes`).
+/// player: its own base values and modifiers, its equipment's and the creative mode ones
+/// (+0.5 / +2, `Player.updatePlayerAttributes`).
 pub fn interaction_ranges(
     data: Option<&soulshale_gamedata::GameData>,
+    own: &Modifiers,
     inventory: &PlayerInventory,
     game_mode: GameMode,
 ) -> (f64, f64) {
     let creative = game_mode == GameMode::Creative;
-    let range = |name: &str, base: f64, bonus: f64| {
-        let mut modifiers = Vec::new();
+    let range = |attribute: Attribute, base: f64, bonus: f64| {
+        let base = own.base(attribute).unwrap_or(base);
+        let name = attribute.name();
+        let mut modifiers: Vec<(u8, f64)> = own
+            .of(attribute)
+            .map(|m| {
+                let operation = match m.operation {
+                    Operation::AddValue => 0,
+                    Operation::AddMultipliedBase => 1,
+                    Operation::AddMultipliedTotal => 2,
+                };
+                (operation, m.amount)
+            })
+            .collect();
         for slot in super::encode::EQUIPMENT_SLOTS {
             item::attribute_modifiers(data, inventory.equipment(slot), slot, name, &mut modifiers);
         }
         if creative {
             modifiers.push((0, bonus));
         }
-        item::attribute_value(base, &modifiers, 0.0, 64.0)
+        let (min, max) = own.range(attribute);
+        item::attribute_value(base, &modifiers, min, max)
     };
     (
-        range(names::attribute::BLOCK_INTERACTION_RANGE, 4.5, 0.5),
-        range(names::attribute::ENTITY_INTERACTION_RANGE, 3.0, 2.0),
+        range(Attribute::BLOCK_INTERACTION_RANGE, 4.5, 0.5),
+        range(Attribute::ENTITY_INTERACTION_RANGE, 3.0, 2.0),
     )
 }
 
@@ -871,9 +898,11 @@ fn destroy_progress(ctx: &PlayContext<'_>, state: BlockState) -> f32 {
 }
 
 /// `getAttributeValue(name)` of a player whose attribute `name` has the base value `base`:
-/// the modifiers of its equipment and of their enchantments (`minecraft:attributes`).
+/// the modifiers of its equipment and of their enchantments (`minecraft:attributes`), clamped
+/// to the range the player's own modifiers have.
 pub fn equipment_attribute(
     data: Option<&soulshale_gamedata::GameData>,
+    limits: &Modifiers,
     inventory: &PlayerInventory,
     name: &str,
     base: f64,
@@ -884,9 +913,9 @@ pub fn equipment_attribute(
     }
     let attribute = item::attribute_id(name)
         .and_then(|id| u8::try_from(id).ok())
-        .map(crate::effect::attribute::Attribute);
+        .map(Attribute);
     let value = item::attribute_value(base, &modifiers, f64::MIN, f64::MAX);
-    attribute.map_or(value, |a| a.sanitize(value))
+    attribute.map_or(value, |a| limits.sanitize(a, value))
 }
 
 /// A player's dig between two ticks, relative to its game ticks: the target of the last start,

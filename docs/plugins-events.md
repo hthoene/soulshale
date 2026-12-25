@@ -42,6 +42,10 @@ load.on::<event::BlockBreak>()
 - **Watched removals**: `entities.watch_removal` (`soulshale.entities` 1.22) makes the server
   fire `REMOVE_FROM_WORLD` of one entity also while every `ENTITY_WORLD_CHANGE` handler rests;
   a layer keeps the last state of the entities it handed out without hearing every removal.
+  When such an entity leaves with its chunk, `entities.remove_unloaded` (1.35) still removes it
+  while the chunk is in memory. For an entity a plugin made that is at least 10 seconds after a
+  player left, and longer within 11 chunks of a loaded chunk: a plugin that takes its hologram away just
+  after the last player left does not find it again when the chunk loads.
 
 The smaller actions of entities share one record (`ActionEvent`, the kind `GAMEPLAY_ACTION`
 and a few own kinds for frequent ones); `event::action` has one kind per action
@@ -63,7 +67,8 @@ they can also be used through `soulshale.server` 1.2) and the [voice chat plugin
 (`event::VoiceConnected`, `event::VoiceDisconnected`, `event::VoiceSpeak`, events 1.13; the plugin
 fires them with `events.fire_voice`, 1.33). Events 1.30
 add the server list ping (`event::ServerListPing`: MOTD, player counts and sample, icon,
-version; or no answer at all; while its plugin is reloaded or crashed, and once the server stops,
+version; or no answer at all; texts that make the answer longer than the 32,767 characters a client
+reads are left out; while its plugin is reloaded or crashed, and once the server stops,
 the answer names no players), whole-line suggestions (`event::TabComplete`), the tick's start
 and end (`event::TickStart`, `event::TickEnd`, with the tick's time), other plugins being
 enabled or disabled, reloaded data packs (`event::ResourcesReloaded`), the entities of a chunk
@@ -414,6 +419,10 @@ comes for `/spawnpoint`, once per player, and says more:
 - `e.spawn_forced()`: the player respawns there also without a bed or anchor (`/spawnpoint`).
 - `e.spawn_notify()`: the player is told "Respawn point set". `/spawnpoint` tells nobody. A handler
   changes it, and the text.
+
+- `e.spawn_cleared()` (events 1.87): the player respawns, but the bed or anchor of its point is
+  missing (`spawn_change_cause::RESPAWN`). The point is about to be cleared and `e.spawn()` is the old
+  one. Call `e.set_spawn_cleared(false)` with `e.set_spawn(..)` to set another point instead.
 
 A cancelled event keeps the old point. The command counts only the players whose point was set.
 A plugin that sets the point itself gets no event for it.
