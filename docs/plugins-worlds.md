@@ -119,6 +119,11 @@ owner while the chunk is held loaded (`chunk_state` tells whether it could be lo
 A chunk that is requested again before the world let it go was never unloaded: its entities are still
 there, and `ChunkLoad` and `EntitiesLoad` do not come again.
 
+**Entities can come later than the blocks**, up to a few ticks: a plugin that reads them in `f` may
+find none although the chunk has some. `are_entities_loaded(x, z)` (since `soulshale.chunks` 1.12)
+tells whether they are there. While it is `false`, wait for `EntitiesLoad` of the chunk or ask again
+in the next tick, and keep the chunk loaded meanwhile. It is `false` for a chunk that is not loaded.
+
 ### Keeping a chunk loaded
 
 A chunk that no player is near unloads soon after `request_chunk` called `f`. An edit that reads a
@@ -516,11 +521,29 @@ stay for codes the SDK does not know yet. Entity actions take an `Action` named 
 action, with what it takes: `ctx.entity(goat).act(&Action::goat_ram().target(victim))`.
 `damage(amount, &Damage::of(kind).by(attacker))` hurts an entity as any damage does. `ctx.world(world).spawn(kind, pos, yaw, pitch, nbt)` spawns one;
 `entities_near` and `entities_in` find them.
+`leash_holder()` (`soulshale.entities` 1.34) tells what leads a mob or boat: a player, another entity
+or the knot on a fence, `None` when nothing does; `Action::leash()` ties and unties.
 
 Since `soulshale.entities` 1.17 `get_many` reads several properties in one call, and
 `nbt_bytes` and `merge_nbt_bytes` read and merge an entity's data as binary NBT. Since 1.25
 `load_nbt_bytes` replaces the data as Vanilla's `Entity.load` does: what the NBT leaves out gets
 its default, only the UUID and the passengers stay.
+
+Since 1.34 `effects()` lists the effects of a living entity: level, ticks left (-1 without an end) and
+flags. A stronger effect hides a weaker one of the same kind that lasts longer; the weaker one follows
+it in the list with `hidden` above 0. To take effects away for a while and give them back:
+
+```rust
+let kept = ctx.entity(uuid).effects()?;
+for e in &kept {
+    ctx.entity(uuid).remove_effect(Key::from_raw(e.effect))?;
+}
+// Later, the last one first, so that the hidden ones are hidden again:
+for e in kept.iter().rev() {
+    let effect = Key::from_raw(e.effect);
+    ctx.entity(uuid).add_effect(effect, e.duration_ticks, e.amplifier, e.flags)?;
+}
+```
 
 ### Many entities at once
 

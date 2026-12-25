@@ -162,6 +162,26 @@ version shows its section.
   moves buildings knows then when it can delete its own copy. More in
   [Knowing that chunks are on disk](docs/plugins-worlds.md#knowing-that-chunks-are-on-disk).
   WebAssembly plugins get this with a later version of their layer.
+- **No more warning when a plugin causes an event it listens to.** With `skip_own()` (plugin ABI
+  `soulshale.events` 1.84) a handler says that it does not want the events of its plugin's own
+  actions. Before, the log said "was called again while in a call", which only the plugin's author
+  could do something about.
+- **The two crafting events tell in which menu somebody crafts:** a crafting table, a crafter or the
+  small grid of the inventory (`menu_type` of `CRAFT_PREPARE` and `CRAFT_ITEM`, plugin ABI
+  `soulshale.events` 1.84).
+- **Plugins can ask who leads an animal.** Mobs and boats have the entity property `LEASH_HOLDER`
+  (`leash_holder`, plugin ABI `soulshale.entities` 1.34): the player, the entity or the knot on the
+  fence that holds the leash.
+- **Plugins can read the effects of players and mobs** with level, time left and flags, also the
+  weaker ones hidden behind a stronger one (`effects`, plugin ABI `soulshale.entities` 1.34). So a
+  plugin can take an effect away for a while and give it back as it was.
+- **Plugins can ask whether the entities of a chunk are loaded** (`are_entities_loaded`, plugin ABI
+  `soulshale.chunks` 1.12). They come a moment after the blocks, and a plugin could not tell a chunk
+  without entities from one whose entities were still on their way.
+- **Plugins can ask for their own id** (`plugin_id`, plugin ABI `soulshale.lifecycle` 1.2), so a
+  library that names things after the plugin using it needs no second copy of the id.
+- **Plugins can show a title without changing its times** (`title_keeping_times`, plugin ABI
+  `soulshale.players` 1.32), so the times an operator set with `/title times` stay.
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing

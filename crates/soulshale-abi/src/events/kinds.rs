@@ -1000,7 +1000,8 @@ decl! {
             /// The handler may run while its plugin is already in a call on the same thread: an
             /// event its own action fires (spawning, an explosion, damage) reaches it at once,
             /// nested. It gets its own context; the outer call's context is refused until the
-            /// handler returns. Without it such a call is dropped.
+            /// handler returns. Without it such a call is dropped, and the first one of a kind is
+            /// logged; with [`SKIP_OWN`] none is.
             NESTED = 2,
             /// Since 1.10. For a `serialized` plugin: the handler of an event that runs on no
             /// owner ([`event::PLAYER_PRE_LOGIN`]; since 1.13 also [`event::VOICE_CONNECTED`],
@@ -1054,6 +1055,12 @@ decl! {
             /// handler delivers that entry it writes 1 to `own`: a change made there then runs its
             /// updates at once, as in the single event.
             BATCH_OWN = 1024,
+            /// Since 1.84. The handler wants no event of its plugin's own calls: what fires on a
+            /// thread while the plugin is in a call there (the spawn event of an entity it
+            /// spawns) skips it without a word in the log. The other handlers get the event as
+            /// always. An event the call causes later, for example by a queued write, is not
+            /// nested and reaches the handler. Not with [`NESTED`].
+            SKIP_OWN = 2048,
         }
     }
     structs {

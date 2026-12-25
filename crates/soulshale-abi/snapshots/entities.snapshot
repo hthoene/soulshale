@@ -1,4 +1,4 @@
-abi 1.33
+abi 1.34
 const prop::HEALTH: u32 = 1
 const prop::MAX_HEALTH: u32 = 2
 const prop::ABSORPTION: u32 = 3
@@ -244,6 +244,7 @@ const prop::VEX_LIFE_TICKS: u32 = 295
 const prop::VILLAGER_CURE_TICKS: u32 = 296
 const prop::BULLET_TARGET: u32 = 297
 const prop::OWNER: u32 = 298
+const prop::LEASH_HOLDER: u32 = 299
 const xp_orb_reason::UNKNOWN: u32 = 0
 const xp_orb_reason::PLAYER_DEATH: u32 = 1
 const xp_orb_reason::ENTITY_DEATH: u32 = 2
@@ -384,6 +385,13 @@ struct EffectSpec size=20 align=4
   duration_ticks: i32 @8
   amplifier: i32 @12
   flags: u32 @16
+struct ActiveEffect size=24 align=4
+  size: u32 @0
+  effect: Key @4
+  duration_ticks: i32 @8
+  amplifier: i32 @12
+  flags: u32 @16
+  hidden: u32 @20
 struct ActionSpec size=64 align=8
   size: u32 @0
   action: u32 @4
@@ -391,7 +399,7 @@ struct ActionSpec size=64 align=8
   target: Uuid @16
   pos: BlockPos @32
   data: Str @48
-struct Entities size=520 align=8
+struct Entities size=528 align=8
   location(ctx:Ctx,entity:Uuid)->Location [read(entity)] @8
   kind(ctx:Ctx,entity:Uuid)->Key [read(entity)] @16
   teleport(ctx:Ctx,entity:Uuid,to:In<Location>) [write(entity)] @24
@@ -456,3 +464,4 @@ struct Entities size=520 align=8
   prepared_modifiers(plugin:PluginId,draft:u64,attribute:Key)->Each<AttributeModifier> [global] @496
   add_prepared_modifier(plugin:PluginId,draft:u64,attribute:Key,modifier:In<AttributeModifier>,saved:Bool) [global] @504
   remove_prepared_modifier(plugin:PluginId,draft:u64,attribute:Key,id:Str) [global] @512
+  effects(ctx:Ctx,entity:Uuid)->Each<ActiveEffect> [read(entity)] @520

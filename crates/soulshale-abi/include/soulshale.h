@@ -296,6 +296,7 @@ typedef struct SoulSpawnedEntity SoulSpawnedEntity;
 typedef struct SoulAttributeValue SoulAttributeValue;
 typedef struct SoulAttributeModifier SoulAttributeModifier;
 typedef struct SoulEffectSpec SoulEffectSpec;
+typedef struct SoulActiveEffect SoulActiveEffect;
 typedef struct SoulActionSpec SoulActionSpec;
 typedef struct SoulGoalMob SoulGoalMob;
 typedef struct SoulGoalAction SoulGoalAction;
@@ -657,6 +658,9 @@ typedef struct SoulItemsMut_u8 { uint8_t *ptr; size_t len; } SoulItemsMut_u8;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_Aabb { uint32_t size; void *state; void (*push)(void *state, const SoulAabb *item); } SoulListSink_Aabb;
+
+/** Receives a list one element after another. */
+typedef struct SoulListSink_ActiveEffect { uint32_t size; void *state; void (*push)(void *state, const SoulActiveEffect *item); } SoulListSink_ActiveEffect;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_AdvancementInfo { uint32_t size; void *state; void (*push)(void *state, const SoulAdvancementInfo *item); } SoulListSink_AdvancementInfo;
@@ -6471,6 +6475,12 @@ struct SoulCraftPrepareEvent {
      * Since 1.43. Bits of `craft_prepare`.
      */
     uint32_t flags;
+    /**
+     * Since 1.84. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
+     * own inventory, `minecraft:crafting` for a crafting table, `minecraft:crafter_3x3`
+     * for a crafter.
+     */
+    SoulStr menu_type;
 };
 
 /**
@@ -6505,6 +6515,11 @@ struct SoulCraftEvent {
      * Since 1.65. One of `click_action`, see `ClickEvent::action`.
      */
     uint32_t action;
+    /**
+     * Since 1.84. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
+     * own inventory, `minecraft:crafting` for a crafting table.
+     */
+    SoulStr menu_type;
 };
 
 /**
@@ -9023,7 +9038,9 @@ struct SoulTitleSpec {
      */
     SoulText subtitle;
     /**
-     * Ticks to fade in.
+     * Ticks to fade in. Since 1.32: when this, `stay_ticks` and `fade_out_ticks` are all
+     * negative, no times are sent and the client keeps those it has, from an earlier
+     * title of any plugin or `/title times`, else 10, 70 and 20.
      */
     int32_t fade_in_ticks;
     /**
@@ -10047,6 +10064,37 @@ struct SoulEffectSpec {
      * Bits of `effect_flag`.
      */
     uint32_t flags;
+};
+
+/**
+ * Since 1.34. An effect an entity has (`effects`).
+ */
+struct SoulActiveEffect {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The effect, e.g. the key of `minecraft:speed`.
+     */
+    SoulKey effect;
+    /**
+     * The ticks left (-1: infinite).
+     */
+    int32_t duration_ticks;
+    /**
+     * Amplifier (0 is level I).
+     */
+    int32_t amplifier;
+    /**
+     * Bits of `effect_flag`.
+     */
+    uint32_t flags;
+    /**
+     * 0 for the effect that works now. A weaker one of the same effect that lasts longer
+     * is hidden behind it and takes over when it ends: 1, and 2 for the one behind that.
+     */
+    uint32_t hidden;
 };
 
 /**
@@ -14312,7 +14360,7 @@ struct SoulApiInfo {
 /* Tier: core. */
 #define SOUL_LIFECYCLE_NAME "soulshale.lifecycle"
 #define SOUL_LIFECYCLE_MAJOR 1
-#define SOUL_LIFECYCLE_MINOR 1
+#define SOUL_LIFECYCLE_MINOR 2
 struct SoulLifecycle {
     uint32_t size;
     uint16_t major;
@@ -14345,6 +14393,12 @@ struct SoulLifecycle {
      * that is otherwise `sleep-safe`. A disabled plugin holds nothing.
      */
     SoulStatus (*keep_awake)(SoulPluginId plugin, SoulBool awake);
+    /**
+     * Since 1.2. The id of the plugin that calls, as its `plugin.toml` has it. For a library
+     * that names things after the plugin it is built into (`<plugin id>:<name>`). Stays the
+     * same while the server runs, and works in `load` too.
+     */
+    SoulStatus (*plugin_id)(SoulPluginId plugin, SoulStrBuf *out);
 };
 
 /**
@@ -14591,7 +14645,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 83
+#define SOUL_EVENTS_MINOR 84
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -14869,7 +14923,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 31
+#define SOUL_PLAYERS_MINOR 32
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -15750,7 +15804,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 33
+#define SOUL_ENTITIES_MINOR 34
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -16111,6 +16165,13 @@ struct SoulEntities {
      * Since 1.32. `remove_modifier` of a prepared mob.
      */
     SoulStatus (*remove_prepared_modifier)(SoulPluginId plugin, uint64_t draft, SoulKey attribute, SoulStr id);
+    /**
+     * Since 1.34. The effects a living entity has (`activeEffects`), each followed by the
+     * weaker ones hidden behind it. `add_effect` for each from the last to the first gives a
+     * living entity without effects the same ones again, the hidden ones too.
+     * `status::INVALID_ARGUMENT` for an entity that is not living.
+     */
+    SoulStatus (*effects)(SoulContext *ctx, SoulUuid entity, const SoulListSink_ActiveEffect *out);
 };
 
 /**
@@ -16895,7 +16956,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 11
+#define SOUL_CHUNKS_MINOR 12
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -17172,6 +17233,15 @@ struct SoulChunks {
      * `status::NOT_LOADED` for a chunk that is not loaded.
      */
     SoulStatus (*set_persistent)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulBool persistent, SoulBool *out);
+    /**
+     * Since 1.12. Whether the entities of a chunk are in the world
+     * (`ServerLevel.areEntitiesLoaded`), also when it has none. They can come up to a few
+     * ticks after its blocks, for example in `run` of a `request`: whoever reads or counts
+     * entities before that finds none. 0 also for a chunk that is not loaded.
+     * The event `ENTITIES_LOAD` tells when they come. `status::INVALID_ARGUMENT` outside
+     * the world's coordinate limits.
+     */
+    SoulStatus (*entities_loaded)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulBool *out);
 };
 
 /**
@@ -19694,6 +19764,7 @@ struct SoulInterop {
 #define SOUL_SUBSCRIBE_FLAG_GENUINE 256u
 #define SOUL_SUBSCRIBE_FLAG_RESTED 512u
 #define SOUL_SUBSCRIBE_FLAG_BATCH_OWN 1024u
+#define SOUL_SUBSCRIBE_FLAG_SKIP_OWN 2048u
 
 /**
  * Since 1.74. Why a player is kicked (`KickEvent::cause`).
@@ -20852,6 +20923,7 @@ struct SoulInterop {
 #define SOUL_PROP_VILLAGER_CURE_TICKS 296u
 #define SOUL_PROP_BULLET_TARGET 297u
 #define SOUL_PROP_OWNER 298u
+#define SOUL_PROP_LEASH_HOLDER 299u
 
 /**
  * Since 1.13. Why an experience orb was added (`prop::XP_ORB_REASON`; Paper's

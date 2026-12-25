@@ -249,6 +249,14 @@ impl DataVersion {
     }
 }
 
+/// This plugin's id, as its `plugin.toml` has it: for a library that names things after the plugin
+/// it is built into (`<plugin id>:<name>`). Works in `load` too and never changes while the plugin
+/// runs. A server older than `soulshale.lifecycle` 1.2 answers
+/// [`ErrorCode::Unsupported`](crate::ErrorCode).
+pub fn plugin_id() -> Result<String> {
+    raw::lifecycle::plugin_id()
+}
+
 /// The generator of the dimension a saved chunk is of ([`upgrade_chunk`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]

@@ -689,6 +689,12 @@ decl! {
             /// projectile (`owner`), a [`value_tag::UUID`]; nil: nobody, or not known. The one it
             /// names can be gone. Read only.
             OWNER = 298,
+            /// Since 1.34. What holds a mob or boat on a leash (`getLeashHolder`: a player, another
+            /// entity or the knot on a fence), a [`value_tag::UUID`]; nil: nothing. Just after a
+            /// chunk loaded, before the entity's first tick finds its holder again, it is the UUID
+            /// that was saved, and nil for a knot. Read only: [`entity_action::LEASH`] ties and
+            /// unties.
+            LEASH_HOLDER = 299,
         }
         /// Since 1.13. Why an experience orb was added ([`prop::XP_ORB_REASON`]; Paper's
         /// `ExperienceOrb.SpawnReason`).
@@ -1122,6 +1128,22 @@ decl! {
             /// Bits of [`effect_flag`].
             pub flags: u32,
         }
+        /// Since 1.34. An effect an entity has (`effects`).
+        pub struct ActiveEffect {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The effect, e.g. the key of `minecraft:speed`.
+            pub effect: Key,
+            /// The ticks left (-1: infinite).
+            pub duration_ticks: i32,
+            /// Amplifier (0 is level I).
+            pub amplifier: i32,
+            /// Bits of [`effect_flag`].
+            pub flags: u32,
+            /// 0 for the effect that works now. A weaker one of the same effect that lasts longer
+            /// is hidden behind it and takes over when it ends: 1, and 2 for the one behind that.
+            pub hidden: u32,
+        }
         /// Since 1.2. An action of an entity ([`Entities::act`]).
         pub struct ActionSpec {
             /// Size of this record in bytes.
@@ -1145,7 +1167,7 @@ output_by_pointer!(AttributeValue);
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (1, 33), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (1, 34), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.
@@ -1374,6 +1396,11 @@ interface! {
         fn add_prepared_modifier(plugin: PluginId, draft: u64, attribute: Key, modifier: In<AttributeModifier>, saved: Bool) [global];
         /// Since 1.32. `remove_modifier` of a prepared mob.
         fn remove_prepared_modifier(plugin: PluginId, draft: u64, attribute: Key, id: Str) [global];
+        /// Since 1.34. The effects a living entity has (`activeEffects`), each followed by the
+        /// weaker ones hidden behind it. `add_effect` for each from the last to the first gives a
+        /// living entity without effects the same ones again, the hidden ones too.
+        /// [`status::INVALID_ARGUMENT`] for an entity that is not living.
+        fn effects(ctx: Ctx, entity: Uuid) -> Each<ActiveEffect> [read(entity)];
     }
 }
 

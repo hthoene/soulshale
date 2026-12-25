@@ -7,8 +7,8 @@ use soulshale_data::names;
 use std::sync::OnceLock;
 
 use soulshale_abi::entities::{
-    ActionSpec, AttributeModifier, AttributeValue, DamageSpec, EffectSpec, EntityInfo, SpawnSpec,
-    SpawnedEntity, entity_limits, prop,
+    ActionSpec, ActiveEffect, AttributeModifier, AttributeValue, DamageSpec, EffectSpec,
+    EntityInfo, SpawnSpec, SpawnedEntity, entity_limits, prop,
 };
 use soulshale_abi::{
     Aabb, BlockPos, DataValue, Key, Location, Str, Uuid, Value, Vec3, WorldHandle, data_limits,
@@ -24,8 +24,8 @@ use soulshale_plugin_host::{Location as HostLocation, Text};
 
 use super::attribute_writes::{self, AttributeWrite, ModifierChange};
 use super::{
-    LevelView, PluginWorld, ReadWorld, entity_actions, entity_lists, entity_objects, entity_ops,
-    entity_props, player_props,
+    LevelView, PluginWorld, ReadWorld, entity_actions, entity_effects, entity_lists,
+    entity_objects, entity_ops, entity_props, player_props,
 };
 use soulshale_game::entities::Entities;
 
@@ -604,6 +604,10 @@ macro_rules! entities_read {
                 modifiers(self, entity, attribute, out)
             }
 
+            fn effects(&self, entity: Uuid, out: &mut dyn FnMut(&ActiveEffect)) -> Result<()> {
+                entity_effects::effects(self, entity.to_u128(), out)
+            }
+
             fn nbt(&self, entity: Uuid) -> Result<String> {
                 let c = entity_ops::entity_nbt(self, entity.to_u128()).map_err(err)?;
                 Ok(soulshale_nbt::snbt::to_string(&Tag::Compound(c)))
@@ -685,19 +689,6 @@ fn drop_data(spec: &SpawnSpec) -> Result<([f64; 3], Compound)> {
         return Err(Error::invalid("a drop must be a single item entity"));
     }
     Ok((pos, nbt))
-}
-
-fn effect_instance(effect: &EffectSpec) -> Result<soulshale_game::effect::EffectInstance> {
-    if (effect.size as usize) < size_of::<EffectSpec>()
-        || effect.duration_ticks < -1
-        || !(0..=255).contains(&effect.amplifier)
-        || effect.flags > 7
-    {
-        return Err(Error::invalid("the effect spec is out of range"));
-    }
-    let name = keys::require(effect.effect)?;
-    entity_ops::effect_instance(name, effect.duration_ticks, effect.amplifier, effect.flags)
-        .map_err(err)
 }
 
 /// A plugin's velocity, at most [`MAX_VELOCITY`] per axis.
@@ -968,10 +959,10 @@ impl EntitiesWrite for PluginWorld<'_> {
     }
 
     fn add_effect(&mut self, entity: Uuid, effect: &EffectSpec) -> Result<()> {
-        let instance = effect_instance(effect)?;
+        let instance = entity_effects::effect_instance(effect)?;
         let data = crate::game_data_of(self);
         let level = self.0.level_mut();
-        let id = entity_ops::effect_target(
+        let id = entity_effects::effect_target(
             &level.entities,
             data.as_deref(),
             entity.to_u128(),
@@ -989,7 +980,7 @@ impl EntitiesWrite for PluginWorld<'_> {
         let effects = entities
             .effects_mut(id)
             .ok_or_else(|| err(soulshale_abi::status::INVALID_ARGUMENT))?;
-        entity_ops::remove_effect(effects, opt_name(effect)?).map_err(err)
+        entity_effects::remove_effect(effects, opt_name(effect)?).map_err(err)
     }
 
     fn merge_nbt(&mut self, entity: Uuid, snbt: &str) -> Result<()> {
@@ -1154,7 +1145,7 @@ impl EntitiesWrite for LevelView<'_> {
                 .effects_mut(id)
                 .ok_or_else(|| err(soulshale_abi::status::INVALID_ARGUMENT))?
         };
-        entity_ops::remove_effect(effects, opt_name(effect)?).map_err(err)
+        entity_effects::remove_effect(effects, opt_name(effect)?).map_err(err)
     }
 
     fn touch_attribute(&mut self, entity: Uuid, attribute: Key) -> Result<()> {
@@ -1455,13 +1446,17 @@ impl EntitiesWrite for LevelView<'_> {
     }
 
     fn add_effect(&mut self, entity: Uuid, effect: &EffectSpec) -> Result<()> {
-        let instance = effect_instance(effect)?;
+        let instance = entity_effects::effect_instance(effect)?;
         let data = crate::game_data_of(self);
         let uuid = entity.to_u128();
         if self.lent_play(uuid).is_none() {
-            let id =
-                entity_ops::effect_target(self.event_entities()?, data.as_deref(), uuid, &instance)
-                    .map_err(err)?;
+            let id = entity_effects::effect_target(
+                self.event_entities()?,
+                data.as_deref(),
+                uuid,
+                &instance,
+            )
+            .map_err(err)?;
             return self
                 .with_event_entities(|level, entities| {
                     soulshale_game::effect::add_queued_by_plugin(
