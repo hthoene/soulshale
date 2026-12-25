@@ -94,6 +94,15 @@ impl Chunks {
         self.holders.contains_key(&pos)
     }
 
+    /// Whether memory holds the chunk generated to the end, loaded or not: a chunk that unloaded
+    /// is in no holder and, until its save is encoded, not in the store either; one that is lit
+    /// again after loading was full before.
+    pub fn is_full_in_memory(&self, pos: ChunkPos) -> bool {
+        self.is_loaded_full(pos)
+            || self.save.is_encoding_full(pos)
+            || self.system.as_ref().is_some_and(|s| s.was_full(pos))
+    }
+
     /// Whether a full chunk can go to clients. Vanilla sends a chunk once it ticks
     /// (`ChunkMap.prepareTickingChunk` -> `onChunkReadyToSend`): its 3 x 3 area is full and
     /// its post-processing ran, so the light its neighbours' light steps bring into it and the

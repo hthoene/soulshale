@@ -85,8 +85,8 @@ pub use entity_views::EntityView;
 pub use events::{
     BatchTaker, ChatLine, ChatRenderer, ConfiguringPlayer, DamageReductions, DamagedBy, DeathSound,
     EntityDying, EventWorlds, GameEvent, InteractTarget, LoginOutcome, NewText, OfferedPack,
-    PingStatus, PlaceFacts, PlannedBlocks, PlayerDeath, RespawnPlace, TextDecision, Victim,
-    check_resource_pack,
+    PingStatus, PlaceFacts, PlannedBlocks, PlayerDeath, RespawnPlace, SpawnPoint, TextDecision,
+    Victim, check_resource_pack,
 };
 pub use generator::{
     GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, Marks,
@@ -273,6 +273,9 @@ pub(crate) struct Plugin {
     /// It loads while the server runs (a child plugin in
     /// [`abi::hosting::child_state::LOADING`], a native one that is turned on): it may register.
     pub(crate) loading: AtomicBool,
+    /// A child in its `enable` (`child_state::ENABLING`): still `loading`, but it may call the
+    /// functions of other plugins.
+    pub(crate) enabling: AtomicBool,
     /// What it asked for in such a `load` that only a server start gives.
     pub(crate) needs_start: OnceLock<String>,
     /// A removed plugin (a child, or one that was turned off): its id is refused and nothing
@@ -331,6 +334,7 @@ impl Plugin {
             parent: None,
             group: None,
             loading: AtomicBool::new(false),
+            enabling: AtomicBool::new(false),
             needs_start: OnceLock::new(),
             removed: AtomicBool::new(false),
             threads: AtomicBool::new(false),

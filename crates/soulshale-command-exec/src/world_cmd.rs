@@ -16,9 +16,10 @@ use soulshale_command::error::CommandError;
 use soulshale_command::{Arg as ErrArg, Args};
 use soulshale_data::block::BlockState;
 use soulshale_data::names;
+use soulshale_game::hooks::codes::spawn_change_cause;
 use soulshale_game::level::Level;
 use soulshale_game::player::display_name;
-use soulshale_game::survival::{Difficulty, RespawnConfig};
+use soulshale_game::survival::{Difficulty, RespawnConfig, apply_spawn_change, spawn_change};
 use soulshale_protocol::packets::play::clientbound::SetDefaultSpawnPosition;
 use soulshale_protocol::text::{Arg, Component};
 use soulshale_protocol::types::{GlobalPos, Identifier};
@@ -388,25 +389,46 @@ pub fn spawn_point(
         pitch: pitch.clamp(-90.0, 90.0),
         forced: true,
     };
+    let state = env
+        .frame
+        .wants_event(soulshale_abi::events::event::PLAYER_SPAWN_CHANGE)
+        .then(|| env.level_ref(source.world)?.loaded_block(pos))
+        .flatten();
+    let mut set = Vec::with_capacity(targets.len());
     for target in targets {
+        let mut change = spawn_change(spawn_change_cause::COMMAND, state, config.clone(), false);
+        let (uuid, world) = (target.uuid, target.world);
+        // `None`: the player's world is not at hand (worlds that tick in parallel). It asks when
+        // it sets the point, and the player counts already.
+        let asked = env
+            .level_ref(world)
+            .map(|level| env.frame.spawn_change((world, &level), uuid, &mut change));
+        if asked == Some(false) {
+            continue;
+        }
+        set.push(target);
         let local = target
             .entity
             .and_then(|id| env.level.entities.player_mut(id));
         if let Some(player) = local {
-            player.survival.respawn = Some(config.clone());
+            apply_spawn_change(player, change);
         } else {
-            let (uuid, config) = (target.uuid, config.clone());
-            env.frame.run_in_world(target.world, move |w| {
-                let entities = w.entities_mut();
-                if let Some(id) = exec::find_player(entities, uuid)
-                    && let Some(player) = entities.player_mut(id)
-                {
-                    player.survival.respawn = Some(config);
+            env.frame.run_in_world(world, move |w| {
+                let Some(id) = exec::find_player(w.entities(), uuid) else {
+                    return;
+                };
+                let frame = w.frame().arc();
+                if asked.is_none() && !frame.spawn_change((world, w.level()), uuid, &mut change) {
+                    return;
+                }
+                if let Some(player) = w.entities_mut().player_mut(id) {
+                    apply_spawn_change(player, change);
                 }
             });
         }
     }
-    let count = i32::try_from(targets.len()).unwrap_or(i32::MAX);
+    // As on Paper: only the players whose point was set count, also none.
+    let count = i32::try_from(set.len()).unwrap_or(i32::MAX);
     let mut args = vec![
         Arg::Int(pos.x),
         Arg::Int(pos.y),
@@ -415,7 +437,7 @@ pub fn spawn_point(
         Arg::Float(config.pitch),
         text(config.dimension.clone()),
     ];
-    let key = if let [one] = targets {
+    let key = if let [one] = &*set {
         args.push(Arg::from(display_name(&one.name, one.uuid)));
         "commands.spawnpoint.success.single"
     } else {

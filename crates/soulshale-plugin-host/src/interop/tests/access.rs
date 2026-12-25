@@ -39,6 +39,18 @@ impl Sandbox {
 
     /// Adds an enabled child.
     pub(super) fn child(&self, id: &'static str) -> Arc<Plugin> {
+        let child = self.loading(id);
+        self.state(&child, child_state::ENABLED);
+        child
+    }
+
+    fn state(&self, child: &Plugin, state: u32) {
+        let set = on(&self.host, &self.layer).set_child_state(child.abi_id, state);
+        assert!(set.is_ok());
+    }
+
+    /// Adds a child that loads.
+    fn loading(&self, id: &'static str) -> Arc<Plugin> {
         let spec = ChildPlugin {
             size: size_of::<ChildPlugin>(),
             id: Str::new(id),
@@ -53,8 +65,6 @@ impl Sandbox {
         };
         let layer = on(&self.host, &self.layer);
         let child = layer.add_child(&spec).expect("the child is added");
-        let enabled = layer.set_child_state(child, child_state::ENABLED);
-        assert!(enabled.is_ok());
         self.host.inner.plugin(child & 0xffff).expect("the child")
     }
 
@@ -207,4 +217,89 @@ fn unknown_rights_are_refused() {
     assert!(text.ends_with("the right plugins.call.shop"), "{text}");
     sandbox.rights(&shop, &[]);
     assert_eq!(sandbox.ask(&gui, "shop", "run"), Ok(Vec::new()));
+}
+
+/// The right for one API of a plugin opens only that one; the right for the plugin opens all.
+#[test]
+fn a_right_for_one_api_opens_no_other() {
+    let sandbox = Sandbox::new("api");
+    let host = &sandbox.host;
+    let (shop, gui) = (plugin_named(host, "shop", None), sandbox.child("gui"));
+    sandbox.rights(&gui, &[]);
+    let functions = [function("run", function_access::RESTRICTED, 0)];
+    for api in ["shop", "shop:read", "shop:delete"] {
+        offer_as(host, (&shop, 0), api, &functions, |_, _| ok(b"yes")).expect("offered");
+    }
+    let may = |api: &str| sandbox.ask(&gui, api, "run").is_ok();
+    let text = sandbox.ask(&gui, "shop:read", "run").expect_err("no right");
+    let named = "/wasm grant gui plugins.call.shop:read";
+    assert!(text.ends_with(named), "{text}");
+    for (right, opened) in [
+        ("plugins.call.shop:read", [false, true, false]),
+        ("plugins.call.shop:rea", [false; 3]),
+        ("plugins.call.shop:", [false; 3]),
+        ("plugins.call.shop", [true; 3]),
+    ] {
+        sandbox.rights(&gui, &[right]);
+        let got = ["shop", "shop:read", "shop:delete"].map(may);
+        assert_eq!(got, opened, "{right}");
+    }
+
+    // Lent through a sandboxed plugin: the wide right includes the narrow one, not the other way.
+    let near = sandbox.child("near");
+    offer(host, &near, &[open("run")], |_, _| ok(b""));
+    let (narrow, wide) = ("plugins.call.shop:read", "plugins.call.shop");
+    for (theirs, mine, allowed) in [(narrow, wide, true), (wide, narrow, false)] {
+        sandbox.rights(&near, &[theirs]);
+        sandbox.rights(&gui, &[mine]);
+        assert_eq!(may("near"), allowed, "{mine} calls one with {theirs}");
+    }
+
+    // The longest name an API can have.
+    let id: &'static str = "l".repeat(64).leak();
+    let long = format!("{id}:{}", "n".repeat(64));
+    offer_as(
+        host,
+        (&plugin_named(host, id, None), 0),
+        &long,
+        &functions,
+        |_, _| ok(b"yes"),
+    )
+    .expect("offered");
+    sandbox.rights(&gui, &[&format!("plugins.call.{long}")]);
+    assert!(may(&long));
+}
+
+/// A child calls others from its `enable` on (`ENABLING`), with the rights it has; nobody calls
+/// it before it is enabled, and what it may register in `load` it may still register.
+#[test]
+fn a_child_calls_others_while_it_is_enabled() {
+    let sandbox = Sandbox::new("enabling");
+    let host = &sandbox.host;
+    let (shop, native) = (
+        plugin_named(host, "shop", None),
+        plugin_named(host, "native", None),
+    );
+    let functions = [
+        open("price"),
+        function("buy", function_access::RESTRICTED, 0),
+    ];
+    offer(host, &shop, &functions, |_, _| ok(b"yes"));
+    let price = find(host, "shop", "price").expect("it is there");
+    let gui = sandbox.loading("gui");
+    sandbox.rights(&gui, &[]);
+    offer(host, &gui, &[open("run")], |_, _| ok(b""));
+    assert_eq!(call(host, &gui, NO_CTX, price), Err(status::WRONG_PHASE));
+
+    sandbox.state(&gui, child_state::ENABLING);
+    assert_eq!(call(host, &gui, NO_CTX, price), Ok(b"yes".to_vec()));
+    assert!(sandbox.ask(&gui, "shop", "buy").is_err(), "no new right");
+    assert_eq!(find(host, "gui", "run"), Err(status::DISABLED));
+    assert!(host.inner.may_register(&gui));
+
+    sandbox.state(&gui, child_state::ENABLED);
+    assert_eq!(sandbox.ask(&native, "gui", "run"), Ok(Vec::new()));
+    assert!(!host.inner.may_register(&gui));
+    sandbox.state(&gui, child_state::DISABLED);
+    assert_ne!(find(host, "gui", "run").err(), None);
 }

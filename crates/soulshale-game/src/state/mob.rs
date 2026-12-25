@@ -173,7 +173,8 @@ pub struct MobData {
     pub order_to_sit: bool,
     pub in_sitting_pose: bool,
     /// `loveCause`: the player who fed it.
-    pub love_cause: Option<u128>,
+    #[cut(state = "a player id, no items")]
+    pub love_cause: Option<Box<u128>>,
     /// `forcedAge` and `forcedAgeTimer` (babies fed to grow).
     pub forced_age: i32,
     pub forced_age_timer: i32,
@@ -221,6 +222,8 @@ pub struct MobData {
     pub boarding_cooldown: i32,
     /// `FollowOwnerGoal` runs: its `start` set the water path cost to 0 (`stop` restores it).
     pub follow_water_free: bool,
+    /// More than `max_entity_cramming` entities were in its box at its last push. Not saved.
+    pub crammed: bool,
 }
 
 /// Performance knobs of the entity tick (rules of `performance.*`). The default is Vanilla.

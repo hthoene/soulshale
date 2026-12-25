@@ -7,7 +7,7 @@ are in the [configuration reference](configuration.md).
 
 | Format | Files | Used for |
 |---|---|---|
-| Own format (`soulshale`) | `region/r.<x>.<z>.vwr` (also for `entities/` and `poi/`), marker `<level>/soulshale/format` | New worlds (`storage.world-format = "soulshale"`, the default). |
+| Own format (`soulshale`) | `region/r.<x>.<z>.swr` (also for `entities/` and `poi/`), marker `<level>/soulshale/format` | New worlds (`storage.world-format = "soulshale"`, the default). |
 | Anvil (`anvil`) | `region/r.<x>.<z>.mca`, as Vanilla | Existing Vanilla, Paper and Spigot worlds; new worlds with `storage.world-format = "anvil"`. |
 
 `level.dat`, player data (`players/`) and the saved data in `data/` are Vanilla files in both
@@ -36,6 +36,26 @@ records are zstd-compressed (`storage.compression-level`), and every record carr
 checksum that is checked on every read. Each file has two copies of its index: a save writes
 new records next to the old ones and then the older index copy, so a crash at any point leaves
 the file as of its last completed save.
+
+#### Worlds with `.vwr` files
+
+Up to 0.1.0-beta.39 the files of the own format ended in `.vwr`. When a newer server opens such a
+world, it renames them to `.swr` by itself, before anything loads. Only the names change, so this
+is quick in large worlds too. If the start is interrupted, the next one goes on, and nothing is
+lost.
+
+- **There is no way back to 0.1.0-beta.39 or older.** Those versions refuse a renamed world at
+  startup ("unknown world format") and change nothing in it. To go back, restore a backup you made
+  before the update.
+- **Old backups keep working.** The world is renamed when it starts after the restore.
+- **A single old file** that you copy into a world is taken over at the next start. If the world
+  has a `.swr` file for the same region, the server uses neither of the two and that part of the
+  world stays locked: stop the server, move the one you do not want out of the world folder, and
+  start again. The message at startup names both files.
+- An extra world that a plugin loads for the first time after the update while a backup is running
+  is not loaded; load it again when the backup is finished.
+- A renamed world has a small file `<level>/vanillite/format`. It makes versions before
+  0.1.0-beta.6 refuse the world; please leave it there.
 
 ### Converting and exporting
 
@@ -80,14 +100,14 @@ like an extra world in a folder beside the default world.
 
 When you copy a Paper, Spigot or Vanilla world into a world folder in which Soulshale has already
 created its own world, the folder holds both kinds of files: `.mca` from the other server and
-`.vwr` from Soulshale. The best way out is to start clean: stop the server, move the world folder
+`.swr` from Soulshale. The best way out is to start clean: stop the server, move the world folder
 away, and copy your world again into an empty one. If you want to keep the folder:
 
-- **`.mca` files whose region has no `.vwr` file** are used as they are. `soulshale convert` and
+- **`.mca` files whose region has no `.swr` file** are used as they are. `soulshale convert` and
   `storage.convert-world = true` convert them like any other world: terrain, entities and points
   of interest, in all dimensions. The originals go to `world-format-backup/`. If the conversion is
   interrupted, the next one goes on.
-- **Regions that exist as `.mca` and as `.vwr`** stay locked: the server uses neither, changes
+- **Regions that exist as `.mca` and as `.swr`** stay locked: the server uses neither, changes
   neither and converts neither, because it cannot know which one you want. These parts of the
   world stay empty. The message at startup names the files. Stop the server, move the files you
   do not want out of the world folder (all files of that region in `region/`, `entities/` and
@@ -395,7 +415,7 @@ at the start) stops the start.
   compression on the shared worker pool. `storage.max-pending-writes` bounds the memory of
   saves waiting for a slow disk.
 - With both built-in stores, the server saves inventories, chunks, block entities and
-  loose items together for Anvil and VWR. After a crash it can roll back to the last complete
+  loose items together for both formats. After a crash it can roll back to the last complete
   group. Keep `<level>/soulshale/transfer.redo` with the world and all its dimensions until
   recovery finishes. Startup and offline export replay this file under the session lock.
   If recovery reports an error, keep the journal, correct the disk problem or restore a

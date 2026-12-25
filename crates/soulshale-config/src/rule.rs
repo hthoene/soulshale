@@ -531,7 +531,7 @@ impl RuleValue for PluginRuntime {
 /// The format of the chunk, entity and POI files of a world (`storage.world-format`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum WorldFormat {
-    /// Soulshale's own format (`.vwr`): smaller and faster; `soulshale export` writes Anvil.
+    /// Soulshale's own format (`.swr`): smaller and faster; `soulshale export` writes Anvil.
     #[default]
     Soulshale,
     /// Vanilla's Anvil region files (`.mca`).

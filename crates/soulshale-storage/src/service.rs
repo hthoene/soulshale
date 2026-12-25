@@ -4,7 +4,7 @@
 //! - [`IoPool`] is the disk IO thread group of the server (`storage.io-threads`, default 2). Its
 //!   threads only make system calls; codec work runs on the compute pool.
 //! - [`RegionStore`] is the built-in `chunk-storage` slot for region files of either world
-//!   format ([`WorldFormat`]): Anvil (`.mca`) or the own format (`.vwr`, [`crate::vwr`]). It
+//!   format ([`WorldFormat`]): Anvil (`.mca`) or the own format (`.swr`, [`crate::swr`]). It
 //!   is owner-agnostic: any thread may submit, results go to the requester's inbox by token.
 //!
 //! Open files live in a table sharded by region file. Each file has one owner at a time: the IO
@@ -42,7 +42,7 @@ use soulshale_chunk::store::{
 use crate::format::WorldFormat;
 use crate::health::{Backoff, StorageHealth};
 use crate::region::{self, RegionFile};
-use crate::vwr::VwrFile;
+use crate::swr::SwrFile;
 use read_cache::ReadCache;
 
 mod blocked;
@@ -355,7 +355,7 @@ fn worker_loop(pool: &PoolInner) {
 /// An open region file of either format.
 pub(crate) enum OpenFile {
     Anvil(Box<RegionFile>),
-    Own(VwrFile),
+    Own(SwrFile),
 }
 
 impl OpenFile {
@@ -368,7 +368,7 @@ impl OpenFile {
             WorldFormat::Anvil => {
                 RegionFile::open(path, create)?.map(|f| OpenFile::Anvil(Box::new(f)))
             }
-            WorldFormat::Soulshale => VwrFile::open(path, create)?.map(OpenFile::Own),
+            WorldFormat::Soulshale => SwrFile::open(path, create)?.map(OpenFile::Own),
         })
     }
 

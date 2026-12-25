@@ -109,6 +109,7 @@ pub(crate) fn plan_in(
     }
     let found = format::detect(&level_dir, dimension_dirs).map_err(error)?;
     if found == Some(WorldFormat::Soulshale) {
+        format::adopt_names(&level_dir, dimension_dirs).map_err(error)?;
         // An own-format world of an older version: records are upgraded as they are saved.
         format::stamp_current(&level_dir).map_err(error)?;
     }

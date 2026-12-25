@@ -169,7 +169,7 @@ impl Run {
         if !chunks.is_empty() {
             self.statuses
                 .get_or_insert_with(|| StoredStatuses::new(world.chunks(), Priority::Background))
-                .look_up(chunks);
+                .look_up(world.chunks(), chunks);
         }
     }
 

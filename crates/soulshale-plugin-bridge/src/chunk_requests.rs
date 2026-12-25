@@ -214,7 +214,7 @@ impl ChunkRequests {
         self.waiting += 1;
     }
 
-    /// Asks the world's store whether a chunk is finished.
+    /// Asks whether a chunk is finished: in the world's store, or saved right now.
     fn look_up(&mut self, chunks: &Chunks, pos: ChunkPos) {
         // The answers wake the world, so the found chunks are admitted between ticks.
         let lookups = self.lookups.get_or_insert_with(|| Lookups {
@@ -225,7 +225,7 @@ impl ChunkRequests {
         let number = lookups.next_number;
         lookups.next_number = lookups.next_number.wrapping_add(1);
         lookups.by_number.insert(number, pos);
-        lookups.statuses.look_up(vec![(number, pos)]);
+        lookups.statuses.look_up(chunks, vec![(number, pos)]);
     }
 
     /// The world's waker for its other inboxes.
@@ -749,6 +749,47 @@ mod tests {
         );
         assert!(requests.is_empty());
         assert!(chunks.is_full(pos), "the plugin finds the chunk loaded");
+    }
+
+    /// A new chunk that unloaded is neither loaded nor in the store until its first save is
+    /// encoded: a request without generation finds it there and loads that version.
+    #[test]
+    fn requests_without_generation_find_chunks_being_saved() {
+        use soulshale_chunk::store::MemoryStore;
+        let pool = Arc::new(Held::default());
+        let store = Arc::new(MemoryStore::default());
+        let mut chunks = crate::test_level::flat_chunks_in(pool.clone(), store);
+        let chunks = &mut chunks;
+        let pos = ChunkPos::new(3, 4);
+        let mut requests = ChunkRequests::default();
+        requests.request(chunks, request(pos, true, 1));
+        finish(&mut requests, chunks, &pool);
+        assert!(chunks.is_full(pos));
+        chunks.tick();
+        chunks.request_unload(pos, true);
+        // The encode job of its save waits in the pool from here on.
+        for _ in 0..4 {
+            chunks.tick();
+        }
+        assert!(!chunks.is_loaded_full(pos) && !chunks.is_only_stored(pos));
+
+        let hold = ChunkRequest {
+            hold: true,
+            ..request(pos, false, 2)
+        };
+        requests.request(chunks, hold);
+        for _ in 0..4 {
+            requests.admit(chunks);
+            chunks.tick();
+            requests.collect(chunks);
+        }
+        let ended: Vec<_> = requests
+            .take_finished()
+            .iter()
+            .map(|f| (f.token, f.held))
+            .collect();
+        assert_eq!(ended, [(2, true)]);
+        assert!(chunks.is_full(pos));
     }
 
     /// A request without generation loads finished chunks only: one saved during its

@@ -40,6 +40,12 @@ fn start_in(dir: &Path, toml: &str) -> Server {
 
 /// [`start_in`]; `at_once`: a chunk ticket loads its chunks before the tick goes on.
 fn start_loading(dir: &Path, toml: &str, at_once: bool) -> Server {
+    write_config(dir, toml);
+    start_with(dir, at_once, |_| {}).expect("server starts")
+}
+
+/// Writes the configuration of a test server into its folder `dir`.
+fn write_config(dir: &Path, toml: &str) {
     fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
     // The watchdog's limit above `WAIT`: a synchronous world open under heavy parallel test
     // load can take longer than the default 60 s tick, and the watchdog would end the whole
@@ -57,7 +63,6 @@ fn start_loading(dir: &Path, toml: &str, at_once: bool) -> Server {
         format!("profile = \"vanilla\"\n{toml}"),
     )
     .unwrap();
-    start_with(dir, at_once, |_| {}).expect("server starts")
 }
 
 /// Starts the server of the prepared folder `dir`, its builder changed by `change`.
@@ -1187,6 +1192,8 @@ mod tracking;
 
 #[path = "extra_worlds_tests/respawn.rs"]
 mod respawn;
+#[path = "extra_worlds_tests/respawn_points.rs"]
+mod respawn_points;
 
 #[path = "extra_worlds_tests/world_init.rs"]
 mod world_init;
@@ -1208,6 +1215,9 @@ mod travel;
 
 #[path = "extra_worlds_tests/refused_portals.rs"]
 mod refused_portals;
+
+#[path = "extra_worlds_tests/portal_values.rs"]
+mod portal_values;
 
 #[path = "extra_worlds_tests/player_ping.rs"]
 mod player_ping;
@@ -1292,6 +1302,9 @@ mod deleted_worlds;
 
 #[path = "extra_worlds_tests/unsaved_chunks.rs"]
 mod unsaved_chunks;
+
+#[path = "extra_worlds_tests/trim_own_generator_tests.rs"]
+mod trim_own_generator_tests;
 
 /// With the worlds ticking in parallel, another world can get to its tick before the overworld
 /// advanced the shared game time: it still runs on the advanced time, like after the overworld in
