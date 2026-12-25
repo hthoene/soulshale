@@ -601,13 +601,14 @@ impl<'a> FurnaceExtractEvent<'a> {
 #[derive(Debug)]
 pub struct ItemMoveEvent<'a> {
     raw: &'a mut abi::events::ItemMoveEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for ItemMoveEvent<'a> {
     type Raw = abi::events::ItemMoveEvent;
 
-    fn wrap(raw: &'a mut abi::events::ItemMoveEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::ItemMoveEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -648,6 +649,7 @@ impl<'a> ItemMoveEvent<'a> {
     ///  The stack moved. Since 1.53 changeable: write another stack, which the host
     ///  copies and puts into the target. A hopper gives one item for it; a dropper keeps
     ///  its item then. Not changeable for a copper golem.
+    ///  Later handlers read what earlier ones set.
     pub fn item(&self) -> crate::event::ItemRef<'a> {
         crate::event::ItemRef::new(self.raw.item)
     }
@@ -674,6 +676,12 @@ impl<'a> ItemMoveEvent<'a> {
     ///  for a hopper minecart that takes an item the same as `minecart`.
     pub fn to_entity(&self) -> abi::Uuid {
         self.raw.to_entity
+    }
+
+    ///  Since 1.85. Replaces `item`: a list of one stack, which the host copies during the
+    ///  call, or an empty one for no item. The effect is that of another stack in `item`.
+    pub fn set_item(&mut self, items: &[abi::ItemStack]) {
+        self.lent.set_items(self.raw.item_out, items);
     }
 }
 

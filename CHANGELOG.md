@@ -175,6 +175,9 @@ version shows its section.
 - **The two crafting events tell in which menu somebody crafts:** a crafting table, a crafter or the
   small grid of the inventory (`menu_type` of `CRAFT_PREPARE` and `CRAFT_ITEM`, plugin ABI
   `soulshale.events` 1.84).
+- **Rust plugins can change the item a hopper, dropper or crafter moves, and the result of a
+  crafter:** `set_item` of `InventoryMoveItem` and `set_result` of `CrafterCraft` put another stack
+  in its place or none, and later handlers see it (plugin ABI `soulshale.events` 1.85).
 - **Plugins can ask who leads an animal.** Mobs and boats have the entity property `LEASH_HOLDER`
   (`leash_holder`, plugin ABI `soulshale.entities` 1.34): the player, the entity or the knot on the
   fence that holds the leash.

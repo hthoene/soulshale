@@ -6699,6 +6699,7 @@ struct SoulItemMoveEvent {
      * The stack moved. Since 1.53 changeable: write another stack, which the host
      * copies and puts into the target. A hopper gives one item for it; a dropper keeps
      * its item then. Not changeable for a copper golem.
+     * Later handlers read what earlier ones set.
      */
     SoulItemStack item;
     /**
@@ -6721,6 +6722,11 @@ struct SoulItemMoveEvent {
      * for a hopper minecart that takes an item the same as `minecart`.
      */
     SoulUuid to_entity;
+    /**
+     * Since 1.85. Replaces `item`: a list of one stack, which the host copies during the
+     * call, or an empty one for no item. The effect is that of another stack in `item`.
+     */
+    const SoulItemsOut *item_out;
 };
 
 /**
@@ -7007,8 +7013,15 @@ struct SoulCrafterCraftEvent {
     SoulStr recipe;
     /**
      * The result; changeable.
+     * Later handlers read what earlier ones set.
      */
     SoulItemStack result;
+    /**
+     * Since 1.85. Replaces `result`: a list of one stack, which the host copies during
+     * the call, or an empty one for no result: the crafter then fails and keeps its
+     * ingredients.
+     */
+    const SoulItemsOut *result_out;
 };
 
 /**
@@ -14647,7 +14660,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 84
+#define SOUL_EVENTS_MINOR 85
 struct SoulEvents {
     uint32_t size;
     uint16_t major;

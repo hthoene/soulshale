@@ -1273,14 +1273,14 @@ fn furnace(
             e.value = i64::from(r.experience);
         }
         k::INVENTORY_MOVE_ITEM => {
-            let item = e.stack;
+            let (item, slot) = (e.stack, conv.items_slot());
             // `source`: the entity of the container that does not act (`value`: the source acts).
             let (from_entity, to_entity) = if e.value != 0 {
                 (0, e.source)
             } else {
                 (e.source, e.entity)
             };
-            let r = record!(
+            let mut r = record!(
                 h,
                 c,
                 event::INVENTORY_MOVE_ITEM,
@@ -1293,9 +1293,16 @@ fn furnace(
                     pushed: u32::from(e.value != 0),
                     entity: u(e.other),
                     from_entity: u(from_entity),
-                    to_entity: u(to_entity)
+                    to_entity: u(to_entity),
+                    item_out: slot.record()
+                },
+                later | r,
+                _ | {
+                    conv.set_item(&mut r.item, &slot);
                 }
             );
+            // What the last handler set.
+            conv.set_item(&mut r.item, &slot);
             // Only another stack counts: hoppers fire this too often to compare stacks.
             if r.item != item {
                 e.stack_out = conv.copy(r.item);
