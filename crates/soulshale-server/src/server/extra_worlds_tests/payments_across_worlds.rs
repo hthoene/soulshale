@@ -155,14 +155,17 @@ fn payments(name: &str, parallel: bool) {
     );
 
     // A player pays the other world's player, then the tick function runs in the same tick.
-    round(
-        &mut server,
-        &["scoreboard players set on gate 0", "tag @a add pay"],
-    );
-    let command = "function t:typed".to_owned();
-    let packet = ServerboundPlay::ChatCommand(ChatCommand { command });
-    assert!(inbound.try_send(Inbound { seq: 0, packet }));
-    round(&mut server, &[]);
+    let typed = |server: &mut Server| {
+        round(
+            server,
+            &["scoreboard players set on gate 0", "tag @a add pay"],
+        );
+        let command = "function t:typed".to_owned();
+        let packet = ServerboundPlay::ChatCommand(ChatCommand { command });
+        assert!(inbound.try_send(Inbound { seq: 0, packet }));
+        round(server, &[]);
+    };
+    typed(&mut server);
     assert_eq!(
         holdings(&mut server),
         [
@@ -171,6 +174,38 @@ fn payments(name: &str, parallel: bool) {
         ],
         "{name}: typed"
     );
+
+    // The same from the overworld, whose tick runs the functions.
+    round(
+        &mut server,
+        &[
+            "execute in minecraft:the_nether run tp Visitor 12 120 12",
+            "execute in minecraft:overworld run tp Neighbour 12 120 12",
+        ],
+    );
+    step_until_there(&mut server, FAR);
+    until_neighbour(&mut server, HOME);
+    typed(&mut server);
+    assert_eq!(
+        holdings(&mut server),
+        [
+            "Visitor far, 5 coins, 4 bought, 0: 3 apple, 1: 4 emerald, 4: 3 diamond",
+            "Neighbour home, 5 coins, 4 bought, 0: 7 stick, 1: 4 emerald, 4: 3 diamond",
+        ],
+        "{name}: typed in the overworld"
+    );
+
+    // However many commands wait, all of them run before the functions.
+    let frame = Arc::clone(&server.frame);
+    {
+        let mut worlds = lent::LentWorlds::new(&mut server);
+        worlds.lend();
+        for _ in 0..3000 {
+            assert!(frame.run_held(FAR, |_| {}));
+        }
+        worlds.run_held_commands();
+    }
+    assert!(!server.global.held_commands.waiting(), "{name}: all ran");
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
