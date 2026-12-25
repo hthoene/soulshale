@@ -372,6 +372,7 @@ impl<'a, W: LoadWait> Running<'a, W> {
         let mut others = 0;
         let mut given_up = None;
         system.given_up = false;
+        system.given_up_once.clear();
         soulshale_handover::refused();
         loop {
             let chunks = waiter.chunks();
@@ -380,8 +381,9 @@ impl<'a, W: LoadWait> Running<'a, W> {
             if done(chunks, system) {
                 return true;
             }
-            // A step needed a plugin that cannot be asked while it waits. If it waits here, or
-            // stays in its call, the step would be given up again and again.
+            // A step needed a plugin that cannot be asked while it waits, twice: the first time
+            // may be left over from a load the plugin's call before this one waited for. If it
+            // waits here, or stays in its call, the step would be given up again and again.
             if std::mem::take(&mut system.given_up) {
                 let since = *given_up.get_or_insert_with(soulshale_platform::time::now);
                 if soulshale_handover::refused() || since.elapsed() > GIVEN_UP_AFTER {
