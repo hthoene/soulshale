@@ -98,7 +98,7 @@ pub use loader::{Manifest, Threading};
 pub use packets::{
     Around, PacketInterest, PacketProtocol, PacketStage, Peer, Protocol, Verdict, packet_id,
 };
-pub use permissions::EndedGrant;
+pub use permissions::{EndedGrant, Nodes};
 pub use player_data::{PlayerDataProvider, PlayerRecord};
 pub use required::{Admission, MissingPlugin};
 pub use restart::{MANAGER_SERVICE, ManagerRequest, ManagerTable, RestartDone, manager_op};

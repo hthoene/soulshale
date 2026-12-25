@@ -1113,6 +1113,26 @@ pub fn permissions_changed(player: Option<Uuid>) -> Result<()> {
     raw::commands::permissions_changed(player.as_ref(), true)
 }
 
+/// Grants (`value`) or denies an online player 1 to 4096 permission nodes at once for `ticks`
+/// server ticks (0: until revoked, the player leaves or this plugin is disabled). It answers one
+/// handle for all of them, which [`revoke`](crate::raw::commands::revoke) ends together. The grant
+/// and its end each send the player one command tree and fire one
+/// [`PermissionsChanged`](crate::event::PermissionsChanged), with an empty node and the names in
+/// `nodes`. See [`grant`](crate::raw::commands::grant) for a single node.
+///
+/// # Errors
+/// Nothing is granted then: [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for
+/// an empty or too long list and for a node that is empty or longer than 256 bytes,
+/// [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) for a player who is offline,
+/// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before commands 1.14. In
+/// a sandbox also [`ErrorCode::Denied`](crate::ErrorCode::Denied) for a node of somebody else and
+/// [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 4096 granted nodes at once.
+pub fn grant_many(player: Uuid, nodes: &[&str], value: bool, ticks: u32) -> Result<u64> {
+    let nodes: Vec<abi::Str> = nodes.iter().map(|n| abi::Str::new(n)).collect();
+    // SAFETY: every string of the list is borrowed for the call.
+    unsafe { raw::commands::grant_many(player, &nodes, value, ticks) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

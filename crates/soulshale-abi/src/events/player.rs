@@ -90,7 +90,8 @@ decl! {
             /// Since 1.69. The permission provider announced a change
             /// (`commands.permissions_changed`) or, since 1.72, the player's operator level
             /// changed: any node of the player may have changed, [`PermissionsEvent::node`] is
-            /// empty.
+            /// empty. Also when a plugin granted several nodes at once (`commands.grant_many`) or
+            /// such a grant ended: only [`PermissionsEvent::nodes`] changed then.
             ANNOUNCED = 3,
         }
         /// What a player does with a bucket ([`BucketEvent::action`]). Since 1.3.
@@ -1000,6 +1001,9 @@ decl! {
             pub node: Str,
             /// One of [`permission_change`].
             pub change: u32,
+            /// Since 1.83. The nodes that changed, each once: the one of `node`, or all of a grant
+            /// of several (`commands.grant_many`). Empty when any node may have changed.
+            pub nodes: Items<Str>,
         }
         /// `PLAYER_TRACK_ENTITY` and `PLAYER_UNTRACK_ENTITY`. Since 1.37.
         pub struct TrackEntityEvent {

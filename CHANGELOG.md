@@ -164,6 +164,9 @@ version shows its section.
   again, and they can be put back as usual. Other plugins and `/trim` still leave such worlds alone.
 - **Plugins can give a mob back a Vanilla goal they took away.** `add_vanilla_goal` (`soulshale.ai`
   1.3) adds a removed goal back with a new priority, and `take_vanilla_goal` removes exactly one.
+- **Plugins can grant many permissions at once.** `grant_many` (`soulshale.commands` 1.14) gives a
+  player up to 4096 nodes with one command tree and one event, and one `revoke` takes them back
+  together. `PERMISSIONS_CHANGED` names them in `nodes` (`soulshale.events` 1.83).
 - **Plugins can ask how much light a block takes and which colour it has on maps**, for all block
   states at once and already while they load (`light_opacities`, `map_colors`, plugin ABI
   `soulshale.data` 1.11). More in

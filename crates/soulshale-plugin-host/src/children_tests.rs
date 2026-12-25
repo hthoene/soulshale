@@ -12,12 +12,12 @@ use soulshale_abi::slots::{self, GeneratorSpec};
 use soulshale_abi::{Items, PluginId, Str, size_of, status};
 use soulshale_platform::fs;
 
-use crate::api::HostCall;
 use crate::api::commands::CommandsHost as _;
 use crate::api::data::DataHost as _;
 use crate::api::hosting::HostingHost as _;
 use crate::api::route::tests::plugin_named;
-use crate::{Plugin, PluginHost, Settings, permissions};
+use crate::api::{Caller, HostCall};
+use crate::{Nodes, Plugin, PluginHost, Settings, permissions};
 
 fn spec(id: &'static str) -> ChildPlugin {
     ChildPlugin {
@@ -213,6 +213,47 @@ fn a_child_sets_defaults_only_of_nodes_nobody_else_has() {
     );
     assert!(!hosted.everyone_has("my-shop.use"));
     assert_eq!(hosted.register(&other, "shop.buy", everyone), status::OK);
+}
+
+#[test]
+fn a_child_grants_a_list_only_with_its_own_nodes_and_within_its_limit() {
+    let hosted = Hosted::new("grants");
+    let guest = hosted.child("my-shop");
+    let _other = hosted.child("warps");
+    let native = plugin_named(&hosted.host, "claims", None);
+    let host = &hosted.host;
+    let grant = |plugin: &Plugin, list: &[&str]| {
+        let nodes = Nodes::new(list).map_err(|e| e.code)?;
+        host.grant_permissions(&Caller::new(plugin), 1, nodes, true, None)
+            .map_err(|e| e.code)
+    };
+    // The foreign node is first, in the middle or last of the sorted list.
+    for foreign in [
+        "*",
+        "bukkit.command.op",
+        "claims.admin",
+        "minecraft.command.op",
+        "warps.set",
+        "my-shop*.use",
+    ] {
+        let list = ["my-shop.use", foreign, "my-shop.sell"];
+        assert_eq!(grant(&guest, &list), Err(status::DENIED), "{foreign}");
+        assert!(!hosted.everyone_has("my-shop.use") && !hosted.everyone_has(foreign));
+    }
+    assert!(grant(&native, &["claims.admin", "minecraft.command.op"]).is_ok());
+
+    let names: Vec<String> = (0..4096).map(|n| format!("my-shop.n{n}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let most = grant(&guest, &names[..4094]).expect("4094 nodes");
+    assert_eq!(grant(&guest, &names[4093..]), Err(status::LIMIT));
+    assert!(!hosted.everyone_has("my-shop.n4094"));
+    // A node listed twice counts once.
+    let two = grant(&guest, &["my-shop.a", "my-shop.b", "my-shop.a"]);
+    assert!(two.is_ok());
+    assert_eq!(grant(&guest, &["my-shop.c"]), Err(status::LIMIT));
+    assert!(grant(&native, &names).is_ok(), "no limit without a sandbox");
+    assert!(host.revoke_permission("my-shop", most).is_some());
+    assert!(grant(&guest, &names[..4094]).is_ok());
 }
 
 #[test]
