@@ -6,7 +6,9 @@ use soulshale_base::{BlockPos, ChunkPos, Vec3};
 
 use super::Level;
 use super::tests::{flat_level, tick};
-use crate::hooks::GameHooks;
+use crate::gameplay_actions::action;
+use crate::hooks::{Event, EventKind, GameHooks, HookWorld};
+use soulshale_world::chunks::Visibility;
 
 /// What a plugin removes stays removed when the entity's chunk is no longer loaded: until the
 /// chunk leaves memory it goes out of the stored entities, once, with its passengers and
@@ -365,4 +367,59 @@ fn a_held_chunk_lingers_and_tells_its_unload_and_load() {
     }
     assert_eq!(kinds(), [EventKind::ChunkUnload]);
     assert!(level.unloaded_in(uuid).is_some(), "still in memory");
+}
+
+/// Hears which entities arrive.
+#[derive(Default)]
+struct Arrivals(std::sync::Mutex<Vec<u128>>);
+impl GameHooks for Arrivals {
+    fn wants(&self, kind: EventKind) -> bool {
+        kind == EventKind::EntityWorldChange
+    }
+
+    fn watches_removal(&self, _: u128) -> bool {
+        true
+    }
+
+    fn event(&self, _: HookWorld<'_>, event: &mut Event) {
+        if event.flags >> 24 == action::ADD_TO_WORLD {
+            self.0.lock().unwrap().push(event.entity);
+        }
+    }
+}
+
+/// A plugin changes an entity while a player arrives next to it: the chunk is visible, its
+/// entities still come. The change stays, and the entity arrives once, with its event.
+#[test]
+fn an_entity_changed_before_its_chunk_brings_it_back_arrives_once() {
+    let (mut level, far) = hidden_carts();
+    let heard = Arc::new(Arrivals::default());
+    level.set_hooks(Arc::<Arrivals>::clone(&heard));
+    let simulation = level.chunks.player_simulation_level();
+    level.chunks.add_ticket(far, 31);
+    level.chunks.add_simulation_ticket(far, simulation);
+    for _ in 0..8 {
+        level.tick_chunk_runtime();
+    }
+    assert_ne!(level.chunks.visibility(far), Visibility::Hidden);
+    assert_eq!(level.unloaded_in(uuid(1)), Some(far), "still to come");
+
+    assert!(level.open_unloaded(uuid(1)));
+    let id = level.entities.store.by_uuid(uuid(1)).expect("open");
+    let up = Vec3::new(640.5, -50.0, 4.5);
+    level.entities.store.get_mut(id).expect("open").set_pos(up);
+    level.close_unloaded(uuid(1));
+    assert_eq!(copies(&level, uuid(1), &[far]), (0, 1));
+    assert!(heard.0.lock().unwrap().is_empty());
+
+    level.tick_entity_manager();
+    for n in [1, 2, 3, 4] {
+        assert_eq!(copies(&level, uuid(n), &[]).0, 1, "{n} loaded");
+        assert!(level.is_back(uuid(n)), "{n} is the same one");
+    }
+    let id = level.entities.store.by_uuid(uuid(1)).expect("loaded");
+    assert_eq!(level.entities.store.get(id).expect("loaded").pos(), up);
+    let mut arrived = std::mem::take(&mut *heard.0.lock().unwrap());
+    arrived.sort_unstable();
+    assert_eq!(arrived, [1, 2, 3, 4].map(uuid));
 }
