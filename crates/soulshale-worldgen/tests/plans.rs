@@ -344,6 +344,7 @@ fn check_placed(dimension: &Dimension) {
     let (mut worked, mut ores) = (0, 0);
     for name in names("minecraft:worldgen/placed_feature") {
         let id = env
+            .parsed
             .registry
             .placed_id(&name)
             .expect("parsed with the generator");

@@ -806,6 +806,12 @@ pub trait ChunkGenerator: Send + Sync {
         false
     }
 
+    /// Whether no chunk of the generator reaches into another one, so that each can be made again
+    /// alone at any time: unfinished chunks are then not saved. Asked once per world.
+    fn chunks_stand_alone(&self) -> bool {
+        false
+    }
+
     /// Whether the steps call plugin code (a plugin's generator): the world's chunk work then
     /// runs on threads at the normal OS priority, below which the compute workers may run.
     /// A plugin's threads, started from a step, inherit the priority, and steps of the world

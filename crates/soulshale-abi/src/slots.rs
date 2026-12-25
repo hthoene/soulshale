@@ -240,6 +240,15 @@ decl! {
             /// an area ends that area and, when it is `biomes`, `feature_factors` or a density
             /// function, the others of the world that use the same answers. The world goes on.
             AREAS = 4,
+            /// Since 1.18. No chunk of the generator reaches into another one: each step writes
+            /// only its own chunk and makes the same of it whenever it runs, whatever the chunks
+            /// around it hold. The server then does not save the unfinished chunks at the edge of
+            /// the generated area, which are made again when they are needed; finished ones are
+            /// saved as always. What such a generator still writes into a finished chunk beside its own
+            /// is dropped: a tree across the border is cut there.
+            /// Without effect where the built-in `DECORATIONS` or `STRUCTURES` run, and in a world
+            /// with a populator ([`Slots::populator`]). Older servers save these chunks.
+            STANDALONE_CHUNKS = 8,
         }
         /// Since 1.8. The axes a density function's value depends on
         /// ([`DensityInstance::axes`]).
@@ -571,7 +580,7 @@ decl! {
 
 interface! {
     /// Providers of replaceable systems.
-    pub interface Slots = "soulshale.slots" (1, 17), export soulshale_slots {
+    pub interface Slots = "soulshale.slots" (1, 18), export soulshale_slots {
         /// Adds a chunk generator (`load` only); [`status::ERROR`] when the name or the slot is
         /// taken.
         fn generator(plugin: PluginId, spec: In<GeneratorSpec>) [host];

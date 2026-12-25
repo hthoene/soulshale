@@ -10,6 +10,8 @@ use super::*;
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::ChunksRead;
 
+mod standalone_chunks_tests;
+
 /// Generated and marked by the plugin, far from the spawn.
 const PLOT: ChunkPos = ChunkPos::new(20, 20);
 /// Generated beside it and saved.

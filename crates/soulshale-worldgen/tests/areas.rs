@@ -18,6 +18,7 @@ use soulshale_chunk::slots::{
 };
 use soulshale_world::area::ChunkArea;
 use soulshale_world::chunks::{ChunkSettings, ChunkSlots, Chunks, InlineExecutor};
+use soulshale_worldgen::parts::SharedParts;
 use soulshale_worldgen::template::StructureTemplateManager;
 use soulshale_worldgen::{
     DimensionSpec, FlatSettings, SharedTerrain, TerrainGenerator, VanillaChunkGenerator,
@@ -75,8 +76,8 @@ fn flat(features: bool) -> TerrainGenerator {
         ..FlatSettings::classic()
     };
     let packs = common::packs();
-    let templates = Arc::new(StructureTemplateManager::new(packs));
-    TerrainGenerator::flat_with_templates(packs, &settings, -64, 384, true, SEED, templates)
+    let parts = SharedParts::new(Arc::new(StructureTemplateManager::new(packs)));
+    TerrainGenerator::flat_with_parts(packs, &settings, -64, 384, true, SEED, &parts)
         .expect("generator")
 }
 

@@ -42,6 +42,14 @@ answers through default methods; each is made only when chosen:
   a chunk. The server asks before it copies the 3×3 area, which is most of the cost of an empty
   populate step, so a generator that decorates few chunks pays only for those
   (`soulshale.slots` 1.16; older servers run the step for all chunks).
+- `.standalone_chunks()`: no chunk of the generator reaches into another one: each step writes only
+  its own chunk and makes the same of it whenever it runs, whatever the chunks around it hold. The
+  server then does not save the unfinished chunks at the edge of the generated area, which take a good
+  part of the space in worlds with few visited places; they are made again when somebody comes near.
+  Finished chunks are saved as always. What a step still writes into a finished chunk beside its own is
+  dropped, so that it never comes back over what players built there. It has no effect with the built-in decorations or structures
+  and in a world with a populator, as those reach over chunk borders (`soulshale.slots` 1.18; older
+  servers save the unfinished chunks).
 - `.spawn()`: `spawn` names the column where the spawn search of a new world starts (Vanilla's
   generator origin, the role of Bukkit's `getFixedSpawnLocation`), for example dry land the
   generator knows of. The server searches that chunk first, then the chunks around it, for a

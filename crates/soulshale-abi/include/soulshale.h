@@ -18653,7 +18653,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 17
+#define SOUL_SLOTS_MINOR 18
 struct SoulSlots {
     uint32_t size;
     uint16_t major;
@@ -22356,6 +22356,7 @@ struct SoulInterop {
 #define SOUL_GENERATOR_FLAG_REPLACE 1u
 #define SOUL_GENERATOR_FLAG_BLOCK_ENTITIES 2u
 #define SOUL_GENERATOR_FLAG_AREAS 4u
+#define SOUL_GENERATOR_FLAG_STANDALONE_CHUNKS 8u
 
 /**
  * Since 1.8. The axes a density function's value depends on

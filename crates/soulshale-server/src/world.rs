@@ -55,6 +55,7 @@ mod entity_phase;
 mod entry;
 mod fake_players;
 pub(crate) mod idle;
+pub(crate) use idle::LentOthers;
 mod initial_spawn;
 mod joining;
 mod joint_input;
@@ -1469,30 +1470,6 @@ impl<'a> TickContext<'a> {
         if let Some(op) = op {
             self.outbox.push((target, Box::new(op)));
         }
-    }
-}
-
-/// The other worlds' levels as commands, command blocks and the console reach them: each lent
-/// for one access at a time, on the overworld's time.
-pub(crate) struct LentOthers<'i, 'a>(pub(crate) &'i idle::IdleWorlds<'a>, pub(crate) &'i Global);
-
-impl soulshale_command_exec::LevelSource for LentOthers<'_, '_> {
-    fn with_levels(&self, f: &mut dyn FnMut(soulshale_command_exec::OtherLevels<'_>)) {
-        f(soulshale_command_exec::OtherLevels::new(self));
-    }
-}
-
-impl soulshale_command_exec::LevelSlots for LentOthers<'_, '_> {
-    fn has(&self, index: usize) -> bool {
-        self.0.has(index)
-    }
-
-    fn level(&self, index: usize) -> Option<std::cell::RefMut<'_, Level>> {
-        self.0.level(index, self.1.world.level.game_time())
-    }
-
-    fn world_count(&self) -> usize {
-        self.0.len()
     }
 }
 

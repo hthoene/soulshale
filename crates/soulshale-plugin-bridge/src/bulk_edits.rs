@@ -47,7 +47,6 @@ impl ReportsEdits for LevelView<'_> {
         let world = HookWorld {
             player: outside.player.or(level.player),
             attributes: outside.attributes.or(level.attributes),
-            held: outside.held,
             ..level
         };
         hooks.blocks_edited(world, source, chunks);

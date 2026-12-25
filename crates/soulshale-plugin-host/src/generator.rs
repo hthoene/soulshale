@@ -426,6 +426,11 @@ impl GeneratorInstance {
         self.spec.flags & slots::generator_flag::AREAS != 0
     }
 
+    /// Whether the plugin says that no chunk of it reaches into another.
+    pub fn chunks_stand_alone(&self) -> bool {
+        self.spec.flags & slots::generator_flag::STANDALONE_CHUNKS != 0
+    }
+
     /// Whether this generator opted into tagged block entity records in its population sink.
     pub fn population_blocks(&self) -> bool {
         self.spec.flags & slots::generator_flag::BLOCK_ENTITIES != 0

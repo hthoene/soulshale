@@ -244,6 +244,32 @@ impl Owned for PluginWorld<'_> {
     }
 }
 
+impl ReadWorld for PluginWorld<'_> {
+    fn world_id(&self) -> u32 {
+        u32::from(self.0.id().0)
+    }
+
+    fn entities(&self) -> Result<&Entities, i32> {
+        Ok(self.0.entities())
+    }
+
+    fn level(&self) -> Result<&Level, i32> {
+        Ok(self.0.level())
+    }
+
+    fn lent_attributes(&self, player: u128) -> Option<soulshale_game::hooks::LentAttributes<'_>> {
+        self.0.entities().acting_attributes(player)
+    }
+
+    fn lent_inventory(&self, player: u128) -> Option<&soulshale_game::inventory::PlayerInventory> {
+        self.0.entities().acting_inventory(player)
+    }
+
+    fn global(&self) -> Option<&dyn PluginFrame> {
+        Some(self.1)
+    }
+}
+
 impl ReadWorld for LevelView<'_> {
     fn open_menu(&self, player: u128) -> Option<&soulshale_game::menu::ContainerMenu> {
         match self.lent_ref(player) {

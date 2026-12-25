@@ -119,6 +119,11 @@ impl ChunkGenerator for Populating {
         self.inner.generates_groups() && !self.runs_at(gen_stage::AFTER_FEATURES)
     }
 
+    /// A populator may write into the chunks around its own.
+    fn chunks_stand_alone(&self) -> bool {
+        false
+    }
+
     /// The inner generator's: populators are filled in for every world (Vanilla's too), whose
     /// work keeps the workers' priority.
     fn runs_plugin_code(&self) -> bool {

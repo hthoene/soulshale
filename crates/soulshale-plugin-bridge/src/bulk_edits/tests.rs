@@ -288,6 +288,7 @@ impl api::RecipesRead for Whole<'_> {}
 impl api::RecipesWrite for Whole<'_> {}
 impl api::StructuresRead for Whole<'_> {}
 impl api::StructuresWrite for Whole<'_> {}
+impl api::WorldgenRead for Whole<'_> {}
 impl api::WorldsRead for Whole<'_> {}
 impl api::WorldsWrite for Whole<'_> {}
 

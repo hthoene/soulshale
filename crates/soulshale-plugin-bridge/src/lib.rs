@@ -576,32 +576,6 @@ pub(crate) fn seeds_of<W: ReadWorld + ?Sized>(w: &W) -> soulshale_game::seeds::S
     w.level().map(|l| l.seeds.clone()).unwrap_or_default()
 }
 
-impl ReadWorld for PluginWorld<'_> {
-    fn world_id(&self) -> u32 {
-        u32::from(self.0.id().0)
-    }
-
-    fn entities(&self) -> Result<&Entities, i32> {
-        Ok(self.0.entities())
-    }
-
-    fn level(&self) -> Result<&Level, i32> {
-        Ok(self.0.level())
-    }
-
-    fn lent_attributes(&self, player: u128) -> Option<soulshale_game::hooks::LentAttributes<'_>> {
-        self.0.entities().acting_attributes(player)
-    }
-
-    fn lent_inventory(&self, player: u128) -> Option<&soulshale_game::inventory::PlayerInventory> {
-        self.0.entities().acting_inventory(player)
-    }
-
-    fn global(&self) -> Option<&dyn PluginFrame> {
-        Some(self.1)
-    }
-}
-
 /// A world as plugins see it during a hook of its level (an event fired inside the tick):
 /// only what the hook site lends ([`HookWorld`]). Writes are `WRONG_OWNER` (plugins write
 /// through their tasks) except where the site lends its level writable ([`LentLevel`],
