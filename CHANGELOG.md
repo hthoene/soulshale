@@ -158,6 +158,20 @@ version shows its section.
 - **WebAssembly plugins can call other plugins while they are enabled.** Before, such a call in
   `enable` failed with `WrongPhase`, although it was documented and worked for native plugins. This
   needs a later version of the WebAssembly layer (plugin ABI `soulshale.hosting` 1.6).
+- **WebAssembly plugins get the new functions of native plugins.** This needs the next version of the
+  WebAssembly layer. Plugins that are already built keep running.
+  - Without your approval: neighbour updates without a block change (`update_neighbors`,
+    `neighbor_changed`), leaving a chunk out of the saves (`set_persistent`), whether the entities of a
+    chunk are there (`entities_loaded`), a mob's effects (`effects`), the compass target, facts of all
+    block states (`block_state_facts`), and several own permissions at once (`grant_many`). In events:
+    the new stack of an item move or a crafter, the respawn point a player is about to get, the search
+    distances of a portal, the menu type of a craft and the list of changed permissions.
+  - With your approval: `data.upgrade` for `upgrade_chunk`, which can take up to 10 seconds and
+    350 MiB for one chunk of an old Minecraft version, and `commands.permissions` for nodes of other
+    plugins in `grant_many`.
+  - `separate-values = true` in `wasm-plugin.toml` asks for separate game rules, weather, time and
+    difficulty per world, as in the `plugin.toml` of a native plugin (plugin ABI `soulshale.hosting`
+    1.7).
 - **World editors can let blocks react after an edit.** `WorldMut::update_blocks` (plugin ABI
   `soulshale.chunks` 1.9) runs the game's updates for blocks that are already there: fences, walls
   and chests connect also across chunk borders, water and sand start to move, redstone reacts. More
