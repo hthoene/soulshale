@@ -83,8 +83,7 @@ fn a_plugin_refuses_or_moves_the_point_of_the_spawnpoint_command() {
 }
 
 fn ask(name: &str, toml: &str) {
-    let dir = std::env::temp_dir().join(format!("soulshale-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let dir = new_dir(name);
     if !install(&dir, PLUGIN) {
         return;
     }

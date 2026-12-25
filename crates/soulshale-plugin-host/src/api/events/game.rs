@@ -759,30 +759,6 @@ fn block(
                 }
             );
         }
-        k::BLOCK_FERTILIZE => {
-            let state = conv.state_or(e.block_state, e.state);
-            record!(
-                h,
-                c,
-                event::BLOCK_FERTILIZE,
-                ev::PlayerBlockEvent {
-                    world,
-                    player: u(e.player),
-                    pos: at,
-                    state,
-                    against: at,
-                    hand: 0,
-                    experience: 0,
-                    drop_items: 1,
-                    item: soulshale_abi::item_stack::EMPTY,
-                    spawn_cause: 0,
-                    spawn_forced: 0,
-                    spawn_notify: 0,
-                    spawn: NO_PLACE,
-                    spawn_message_out: std::ptr::null(),
-                }
-            );
-        }
         k::STRUCTURE_GROW => {
             let state = conv.state_or(e.key_state, e.key);
             record!(
@@ -823,6 +799,30 @@ fn block_more(
     use soulshale_abi::events::event as k;
     let (world, at) = (conv.world(e.world), pos(e.pos));
     match e.kind {
+        k::BLOCK_FERTILIZE => {
+            let state = conv.state_or(e.block_state, e.state);
+            record!(
+                h,
+                c,
+                event::BLOCK_FERTILIZE,
+                ev::PlayerBlockEvent {
+                    world,
+                    player: u(e.player),
+                    pos: at,
+                    state,
+                    against: at,
+                    hand: 0,
+                    experience: 0,
+                    drop_items: 1,
+                    item: soulshale_abi::item_stack::EMPTY,
+                    spawn_cause: 0,
+                    spawn_forced: 0,
+                    spawn_notify: 0,
+                    spawn: NO_PLACE,
+                    spawn_message_out: std::ptr::null(),
+                }
+            );
+        }
         k::BLOCK_PISTON => {
             let (state, all) = (conv.state_or(e.block_state, e.state), positions(e.text));
             // The game lists the moved blocks first, `extra` of them, then the broken ones.
