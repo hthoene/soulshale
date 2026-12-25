@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use soulshale_base::hash::FxHashMap;
 
 use super::{
-    DamagedRecord, PlayerData, PlayerRecordStore, ReloadPoint, ReloadPoints, Unsaved,
-    UnsavedRecord, read_previous, save_record, uuid_string,
+    DamagedRecord, PlayerData, PlayerFiles, PlayerRecordStore, ReloadPoint, ReloadPoints, Unsaved,
+    UnsavedRecord, read_previous, save_record, uuid_string, write_record,
 };
 use crate::writer::FileWriter;
 
@@ -191,6 +191,36 @@ impl Merger {
         saved.unwrap_or_default()
     }
 
+    /// Writes the records the store did not take, and the complete states that still wait for one
+    /// it did not read, into `files`; the players.
+    pub(super) fn keep_aside(&self, files: &PlayerFiles) -> Vec<String> {
+        let mut kept = std::collections::BTreeSet::new();
+        let mut keep = |uuid: u128, written: io::Result<()>| match written {
+            Ok(()) => {
+                kept.insert(uuid_string(uuid));
+            }
+            Err(e) => log::error!(
+                "The last state of player {} cannot be kept in a file: {e}",
+                uuid_string(uuid)
+            ),
+        };
+        let unsaved = (self.unsaved.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        for (id, record) in unsaved {
+            keep(id.0, write_record(files, id, &record));
+        }
+        let waiting: Vec<u128> = self.lock().keys().copied().collect();
+        for uuid in waiting {
+            let changes = self.take(uuid);
+            if changes.iter().any(|c| c.covers != Covers::Part) {
+                let data = self.apply(uuid, None, changes);
+                keep(uuid, files.write_data(uuid, &data.to_nbt()));
+            }
+        }
+        kept.into_iter().collect()
+    }
+
     /// The last try of a stop: a complete state that still waits is written in place of the
     /// record that cannot be read, which the store keeps aside.
     pub(super) fn replace_unreadable(&self) {
@@ -244,7 +274,7 @@ mod tests {
 
     use soulshale_nbt::{Compound, List, Tag};
 
-    use super::super::{JsonFile, MenuReturn, PlayerDataStore, PlayerFiles};
+    use super::super::{JsonFile, MenuReturn, PlayerDataStore};
     use super::*;
 
     /// The files of a world whose data records cannot be read while `blocked`.

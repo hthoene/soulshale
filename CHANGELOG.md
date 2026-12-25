@@ -500,6 +500,13 @@ version shows its section.
   most plugins the worlds were not even saved then. Now the server waits up to 10 seconds for such a
   plugin, saves everything, waits up to 10 seconds for tasks that still run, and ends. The console
   names the plugin. [What plugin developers should know](docs/plugins-scheduler.md#background-tasks).
+- **The server also saves and stops when a plugin hangs while it is being disabled.** This is so for
+  native plugins and for the `onDisable` of Paper plugins, where Paper waits for ever and saves
+  nothing. The console names the plugin after 10 seconds, worlds and players are saved every
+  30 seconds meanwhile, and after 2 minutes the server ends without the plugin. A plugin that keeps
+  the players in its own database and no longer answers does not stop the worlds from being saved
+  either: the players' last state is then kept in files, and the console says where.
+  [What happens at a stop](docs/plugins-concepts.md#when-the-server-stops).
 - **A player's last changes survive when the player file cannot be read for a while.** If the disk or
   the file rights kept the server from reading the file while the player left, everything since the
   last save was lost, although the console said that every kept record is saved. Now items, position

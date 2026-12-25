@@ -51,6 +51,8 @@ What happens when the server stops:
 1. Each plugin's `disable` runs. Background tasks that have not started by then no longer run, so
    save in `disable` itself, not in a task it starts. If a task keeps a `serialized` plugin busy, the
    server waits up to 10 seconds for it, then goes on without calling `disable`.
+   For a `disable` that does not return, see
+   [When the server stops](plugins-concepts.md#when-the-server-stops).
 2. The server saves the players and worlds.
 3. It waits up to 10 seconds for the background tasks that still run. Then the process ends, also in
    the middle of a task. The console names the plugin:

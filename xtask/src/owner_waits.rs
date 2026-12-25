@@ -176,6 +176,22 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "the stop, after the worlds stopped",
     ),
     (
+        "crates/soulshale-server/src/server/shutdown/held.rs",
+        "told.recv",
+        "the stop's watch thread owns no world",
+    ),
+    (
+        "crates/soulshale-server/src/server/extra_worlds_tests/held_stops.rs",
+        "ended.recv_timeout(WAIT)",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
+        "crates/soulshale-plugin-host/src/stop.rs",
+        "Condvar",
+        "the stop's watch thread owns no world, and the server thread waits here only once the \
+         server ends without it, with its worlds open to the thread that saves them",
+    ),
+    (
         "crates/soulshale-server/src/watchdog.rs",
         ".recv_timeout(",
         "the watchdog owns no world",

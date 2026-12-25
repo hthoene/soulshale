@@ -8,6 +8,9 @@ use soulshale_base::jcast;
 use soulshale_config::VanillaOr;
 use soulshale_platform::time::{Duration, Instant};
 use soulshale_plugin_host::GlobalWorlds;
+use soulshale_world::chunks::SaveFence;
+
+use crate::global::Global;
 
 /// Vanilla's autosave period in seconds of game time.
 const AUTOSAVE_SECONDS: f32 = 300.0;
@@ -272,12 +275,7 @@ impl Server {
     /// Tells the owner what is not saved: the chunks left out of the saves, and again at
     /// growing intervals everything that still is not.
     pub(super) fn tell_unsaved(&self) {
-        let health = self.global.world.level.writer().health();
-        for (world, chunks, reason) in self.factory.save_fence.take_left_out() {
-            let reason = std::io::Error::new(std::io::ErrorKind::InvalidData, reason);
-            health.report(&format!("chunks of {world}"), chunks, Some(&reason));
-        }
-        health.remind();
+        tell_unsaved(&self.global, &self.factory.save_fence);
     }
 
     pub(super) fn commit_transfers(&mut self, advanced: bool) {
@@ -352,6 +350,16 @@ fn pre_round_due(tick: u64, interval: u64) -> bool {
         PRE_ROUND_TICKS
     };
     left < interval && left <= interval / 2 && left.is_multiple_of(step)
+}
+
+/// Tells the storage health which chunks the saves left out, and the owner what is unsaved.
+pub(super) fn tell_unsaved(global: &Global, fence: &SaveFence) {
+    let health = global.world.level.writer().health();
+    for (world, chunks, reason) in fence.take_left_out() {
+        let reason = std::io::Error::new(std::io::ErrorKind::InvalidData, reason);
+        health.report(&format!("chunks of {world}"), chunks, Some(&reason));
+    }
+    health.remind();
 }
 
 #[cfg(test)]

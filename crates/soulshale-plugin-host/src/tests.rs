@@ -68,6 +68,10 @@ fn hosted_plugins_are_replaced_cleared_and_forgotten() {
     );
     inner.set_hosted(1, copy(&[record("C", "")]).unwrap_or_default());
     assert_eq!(names(&host), ["A", "B", "C"]);
+    // Their host disables them from the last on: a stop names the one it waits for.
+    let at = |local| inner.being_disabled(local, "layer");
+    assert_eq!(at(0), ("Plugin B (run by layer)".to_owned(), 2));
+    assert_eq!(at(2), ("Plugin layer".to_owned(), 0));
     // Without an enabled host plugin they count as disabled.
     assert!(host.list().iter().all(|e| !e.enabled));
     inner.set_hosted(0, copy(&[record("D", "")]).unwrap_or_default());

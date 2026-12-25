@@ -253,6 +253,12 @@ statistics and advancements (UTF-8 JSON).
   nothing is written over its record. A join waits for `read`, so answer fast or from a cache.
 - At shutdown the plugins' `disable` comes first, then the players are saved; the store keeps
   answering until `close`, which comes once after the last write.
+- While the server stops it waits up to 20 seconds for one call, then it goes on and tries the write
+  again for 30 seconds. A record the store never confirmed does not count as saved: the console says
+  so, the exit code is 1, and the player's last state is kept in
+  `<world>/soulshale/unconfirmed-players-<time>/players/`, in Vanilla's file layout. The server never
+  reads these files itself, as the store may have taken the record after all. `close` is left out
+  while a call still runs.
 
 ## Standard contracts
 
