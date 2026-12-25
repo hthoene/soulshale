@@ -447,6 +447,29 @@ fn stopped(api: &Api) -> Error {
 }
 
 impl Inner {
+    /// Refuses `what` to a child plugin without the right `right`, and tells the operator once
+    /// how to give it.
+    pub(crate) fn require_right(&self, plugin: &Plugin, right: &str, what: &str) -> Result<()> {
+        if plugin.parent.is_none() {
+            return Ok(());
+        }
+        let rights = self.interop.rights.load();
+        let mine = rights.get(&plugin.local);
+        if mine.is_some_and(|r| r.include(right)) {
+            return Ok(());
+        }
+        let id = plugin.id();
+        let allow = match mine.map(|r| r.grant.as_str()).filter(|g| !g.is_empty()) {
+            Some(grant) => format!(". If you trust the plugin with it, run `{grant} {id} {right}`"),
+            None => String::new(),
+        };
+        let text = format!("{id}: {what} needs the right `{right}`, which it does not have{allow}");
+        if self.interop.first_refusal(plugin.local, right) {
+            log::warn!("{text}");
+        }
+        Err(Error::new(status::DENIED, text))
+    }
+
     /// `interop.offer`.
     pub(crate) fn offer_api(&self, plugin: &Arc<Plugin>, spec: &ApiSpec) -> Result<u64> {
         let running = self.is_running() && plugin.enabled.load(Ordering::Acquire);

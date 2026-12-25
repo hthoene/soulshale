@@ -127,6 +127,7 @@ fn structure_block_data_round_trips() {
         show_bounding_box: false,
         integrity: 0.25,
         seed: -7,
+        sandboxed: true,
     };
     let mut nbt = Compound::new();
     block.save(&mut nbt);

@@ -34,6 +34,8 @@ pub struct Rewards {
     pub recipes: Vec<String>,
     /// The function id.
     pub function: Option<String>,
+    /// A sandboxed plugin added the advancement: the function runs with that plugin's limits.
+    pub sandboxed: bool,
 }
 
 /// A named criterion.

@@ -97,7 +97,8 @@ pub(super) fn open_merchant(
     if offers.len() > MAX_OFFERS_TEXT {
         return Err(Error::invalid("the offers are too long"));
     }
-    let Ok(Tag::List(list)) = soulshale_nbt::snbt::parse(offers) else {
+    let Ok(Tag::List(list)) = soulshale_nbt::snbt::parse(offers).map(super::items::own_value)
+    else {
         return Err(Error::invalid("the offers are no SNBT list"));
     };
     if list.0.len() > MAX_OFFERS {

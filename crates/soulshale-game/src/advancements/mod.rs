@@ -203,6 +203,7 @@ fn parse_rewards(v: Option<&Value>) -> Res<Rewards> {
             .map(string)
             .transpose()?
             .map(|s| qualify(s).into_owned()),
+        sandboxed: o.get(crate::command_marks::SANDBOXED) == Some(&Value::Bool(true)),
     })
 }
 
