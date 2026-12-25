@@ -71,7 +71,7 @@ of Paper's API:
 | `PlayerTrackEntityEvent`, `PlayerUntrackEntityEvent` | `event::PlayerTrackEntity`, `event::PlayerUntrackEntity` |
 | `PermissionAttachment` | `raw::commands::grant`, `grant_many`, `revoke`; `event::PermissionsChanged` |
 | `Player.retrieveCookie` | `raw::client::request_cookie`, `event::CookieResponse` |
-| `Audience.sendMessage(message, ChatType.Bound)`, `deleteMessage` | `Player::send_chat`, `raw::players::delete_chat` |
+| `Audience.sendMessage(message, ChatType.Bound)`, `deleteMessage` | `Player::send_chat`, `raw::players::delete_chat` with `PlayerTextEvent::signature` |
 | `Toast` (Adventure), `UnsafeValues` toasts | `Player::toast` |
 | `DatapackRegistrar` (a data pack shipped in the plugin) | `pack.mcmeta` and `data/` in the plugin package ([Plugin data packs](plugins.md#plugin-data-packs)) |
 

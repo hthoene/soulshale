@@ -395,7 +395,12 @@ interface! {
         /// empty name).
         fn merge_entity_nbt_bytes(ctx: Ctx, world: WorldHandle, pos: BlockPos, nbt: Bytes) [write(world, pos)];
         /// Since 1.12. Commit state and block entity together before physics. False for
-        /// a type or identity mismatch. A later physics change does not undo success.
+        /// a type or identity mismatch and outside the world's height. A later physics change does not
+        /// undo success. `id`, `x`, `y` and `z` in the data are ignored, so data that were read
+        /// can be written back. [`status::INVALID_ARGUMENT`] with a message that names the entry,
+        /// and nothing set, for data the block would not keep as given; what an entry leaves out
+        /// gets its default (a sign with only its lines). Servers before `soulshale.events` 1.93
+        /// answer false for both.
         fn update_state(ctx: Ctx, world: WorldHandle, pos: BlockPos, spec: In<BlockUpdate>) -> Bool [write(world, pos)];
         /// Since 1.14. The outline (selection) boxes of a state at `pos` without an entity
         /// (`getShape`, Bukkit's `Block.getBoundingBox`), relative to the block's corner: the

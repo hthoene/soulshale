@@ -356,6 +356,18 @@ decl! {
             /// it renders goes to that viewer like [`chat_format::CHAT_LINE`] (the message
             /// stays signed). `user` must stay valid until the plugin is disabled.
             pub renderer_out: *const ChatRendererOut,
+            /// Since 1.93. `PLAYER_CHAT`: the message's 256-byte signature, for
+            /// [`Players::delete_chat`](crate::players::Players) once the message was sent;
+            /// empty for an unsigned message and for commands. It signs what the player wrote
+            /// and stays with the message when a handler replaces `text`. Nobody gets a
+            /// cancelled message, so there is nothing to delete then.
+            pub signature: Bytes,
+            /// Since 1.93. When the client signed the message, in milliseconds since 1970;
+            /// 0 when `signature` is empty. Part of what `signature` signs, like `salt`.
+            pub timestamp: i64,
+            /// Since 1.93. The client's random number in the signature, may be negative; 0 when
+            /// `signature` is empty.
+            pub salt: i64,
         }
         /// Since 1.36. Where a `PLAYER_CHAT` handler sets the message's renderer.
         pub struct ChatRendererOut {

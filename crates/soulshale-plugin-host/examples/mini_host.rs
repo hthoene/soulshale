@@ -211,6 +211,7 @@ fn main() {
         PLAYER,
         NAME,
         "hello",
+        soulshale_plugin_host::ChatSignature::default(),
         &[PLAYER],
     );
     println!("chat: {chat:?}");

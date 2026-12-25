@@ -5,24 +5,32 @@
 
 use soulshale_plugin::Concurrent;
 use soulshale_plugin::prelude::*;
-use soulshale_plugin_host::{EventWorlds, NewText, NoWorlds, PluginHost};
+use soulshale_plugin_host::{ChatSignature, EventWorlds, NewText, NoWorlds, PluginHost};
 
 struct Format;
 
 impl ConcurrentPlugin for Format {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
         load.on::<event::PlayerChat>().handle(|_, _, e| {
+            assert_eq!(e.signature().is_empty(), e.text() != "signed");
             match e.text() {
                 "json" => e.set_line(&Text::json(r#"{"text":"Alex: json"}"#)),
                 "message" => {
                     e.set_line(&Text::plain("Alex: message"));
                     e.set_text(&Text::plain("message"));
                 }
+                "signed" => {
+                    // Another text keeps the message's own signature.
+                    e.set_text(&Text::plain("other"));
+                    assert_eq!(e.signature(), [7; 256]);
+                    assert_eq!((e.timestamp(), e.salt()), (5, -3));
+                }
                 text => e.set_line(&Text::plain(format!("Alex: {text}"))),
             }
             Ok(())
         })?;
         load.on::<event::PlayerCommand>().handle(|_, _, e| {
+            assert!(e.signature().is_empty());
             e.set_line(&Text::plain("no line"));
             Ok(())
         })?;
@@ -41,7 +49,16 @@ fn a_handler_replaces_the_whole_line_of_chat_only() {
     host.load_linked(manifest, entry).expect("it loads");
     host.enable_all(&mut NoWorlds);
     let chat = |text| {
-        let said = host.player_chat(EventWorlds::Own(None), 1, "Alex", text, &[1]);
+        let signature = if text == "signed" {
+            ChatSignature {
+                bytes: &[7; 256],
+                timestamp: 5,
+                salt: -3,
+            }
+        } else {
+            ChatSignature::default()
+        };
+        let said = host.player_chat(EventWorlds::Own(None), 1, "Alex", text, signature, &[1]);
         (said.text, said.line)
     };
     let line = |text: &str| {
@@ -54,6 +71,8 @@ fn a_handler_replaces_the_whole_line_of_chat_only() {
     // The last one set wins.
     let message = Some(NewText::Plain("message".to_owned()));
     assert_eq!(chat("message"), (message, false));
+    let other = Some(NewText::Plain("other".to_owned()));
+    assert_eq!(chat("signed"), (other, false));
 
     let run = host.player_command(EventWorlds::Own(None), 1, "Alex", "spawn");
     assert_eq!((run.text, run.line), (None, false));

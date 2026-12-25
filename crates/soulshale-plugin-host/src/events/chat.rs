@@ -44,6 +44,17 @@ pub struct ChatLine<'a> {
     pub message: &'a str,
 }
 
+/// The signature of a chat message; the default (no bytes) for an unsigned one.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ChatSignature<'a> {
+    /// The 256 bytes, empty for an unsigned message.
+    pub bytes: &'a [u8],
+    /// When the client signed the message, epoch milliseconds.
+    pub timestamp: i64,
+    /// The client's salt.
+    pub salt: i64,
+}
+
 /// The renderer set during one dispatch.
 pub(super) struct RendererSlot {
     record: ev::ChatRendererOut,
