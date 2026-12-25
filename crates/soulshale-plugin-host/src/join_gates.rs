@@ -5,9 +5,11 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 
+use soulshale_abi::events::event;
 use soulshale_abi::hosting::JoinGateFn;
 use soulshale_abi::status;
 
+use crate::events::bus::Slot;
 use crate::lockcheck::CheckedMutex;
 use crate::user::UserData;
 use crate::{Plugin, PluginHost};
@@ -84,15 +86,27 @@ impl JoinGates {
 impl PluginHost {
     /// Whether every plugin with a join gate can take a join event now. All of them are asked,
     /// also after a "no": each keeps itself free from its question on, so they get free together.
-    /// A child that is disabled or fails to answer holds nobody up.
+    /// A child that is disabled or fails to answer holds nobody up, nor does one that no longer
+    /// hears of joins, itself or through its hosting plugin.
     pub fn joins_ready(&self) -> bool {
-        let gates = self
+        let Some(handlers) =
+            Slot::of(event::PLAYER_JOIN).and_then(|slot| self.inner.events.list(slot))
+        else {
+            return true;
+        };
+        let mut gates = self
             .inner
             .join_gates
             .0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
+        gates.retain(|gate| {
+            let host = gate.child.parent.as_ref().map(|p| p.local);
+            handlers
+                .iter()
+                .any(|h| h.plugin == gate.child.local || Some(h.plugin) == host)
+        });
         let mut all = true;
         for gate in &gates {
             let mut ready = true;
