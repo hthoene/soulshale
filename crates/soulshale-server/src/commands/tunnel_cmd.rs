@@ -179,7 +179,7 @@ fn status(server: &Server) -> Vec<Component> {
             lines.push(field(
                 "tunnel.relay",
                 "Relay",
-                style::joined([relay, style::value(via.to_string())]),
+                style::joined([relay, style::value(via.clone())]),
             ));
             lines.push(field(
                 "tunnel.details",
