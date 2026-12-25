@@ -7,6 +7,8 @@ use soulshale_command::Args;
 use soulshale_command::error::{Arg as ErrArg, CommandError};
 use soulshale_command::game_values::{GameValue, InlineOrId};
 use soulshale_command::nbt_path::NbtPath;
+use soulshale_game::entities::Entities;
+use soulshale_game::inventory::PlayerInventory;
 use soulshale_game::item::ItemStack;
 use soulshale_game::loot::{BlockLootContext, EntityLootContext, LootContext, LootRandom};
 use soulshale_nbt::Tag;
@@ -15,6 +17,7 @@ use soulshale_world::entity::EntityId;
 
 use super::Env;
 use super::exec::resolve_position;
+use super::handover::Read;
 use super::items::{self, ItemInput};
 use super::select;
 use super::source::CommandSource;
@@ -383,14 +386,20 @@ fn hand_item(
             vec![ErrArg::Component(Box::new(own.display(env.global)))],
         ));
     }
-    let player = own.entity.and_then(|id| env.level.entities.player(id));
-    Ok(player.map_or(ItemStack::EMPTY, |p| {
-        if offhand {
-            p.inventory.offhand.clone()
-        } else {
-            p.inventory.selected_item().clone()
-        }
+    if let Some(Read::Items(read)) = source.read.as_deref() {
+        return Ok(read.clone()?.pop().unwrap_or_default());
+    }
+    Ok(env.level_ref(own.world).map_or(ItemStack::EMPTY, |level| {
+        let id = select::find_uuid(&level.entities, own.uuid);
+        id.map_or(ItemStack::EMPTY, |id| held(&level.entities, id, offhand))
     }))
+}
+
+/// The stack in a hand of an entity.
+pub fn held(entities: &Entities, id: EntityId, offhand: bool) -> ItemStack {
+    items::entity_slot(entities, id, if offhand { 99 } else { 98 })
+        .map(|slot| items::slot_get(entities, id, slot))
+        .unwrap_or_default()
 }
 
 fn tool(
@@ -480,7 +489,15 @@ fn drops(
             Ok((roll_arg(args, env, params)?, None))
         }
         LootSource::Mine(t) => mine_drops(t, args, source, env, this),
-        LootSource::Kill => kill_drops(args, source, env, this),
+        LootSource::Kill => {
+            let selector = args.selector("target").ok_or_else(|| missing("target"))?;
+            let target = select::single(env, source, selector)?;
+            if let Some(Read::Items(read)) = source.read.as_deref() {
+                return Ok((read.clone()?, Some(kill_table(&target))));
+            }
+            // The drops of an entity of another world are rolled there.
+            env.at_target(&target, |env, target| kill_drops(target, source, env))
+        }
     }
 }
 
@@ -555,21 +572,20 @@ fn mine_drops(
     Ok((out, Some(table)))
 }
 
+/// The loot table of an entity's type.
+fn kill_table(target: &select::Target) -> String {
+    let (ns, path) = soulshale_data::registry::split_identifier(target.kind.name());
+    format!("{ns}:entities/{path}")
+}
+
 /// The drops of `loot ... kill`, with the entity table id.
-fn kill_drops(
-    args: &Args,
+pub(crate) fn kill_drops(
+    target: &select::Target,
     source: &CommandSource,
     env: &mut Env<'_>,
-    this: Option<EntityId>,
 ) -> Result<(Vec<ItemStack>, Option<String>), CommandError> {
-    let target = select::single(
-        env,
-        source,
-        args.selector("target").ok_or_else(|| missing("target"))?,
-    )?;
-    let name = target.kind.name();
-    let (ns, path) = soulshale_data::registry::split_identifier(name);
-    let table = format!("{ns}:entities/{path}");
+    let this = own_local(source, env);
+    let table = kill_table(target);
     let data = env.global.world.game();
     let Some(id) = target.entity.filter(|_| data.loot.contains(&table)) else {
         return Err(CommandError::new(
@@ -797,34 +813,73 @@ fn output(
             }
         }
         LootTarget::ReplaceEntity => {
-            let targets = select::many(
-                env,
-                source,
-                args.selector("entities")
-                    .ok_or_else(|| missing("entities"))?,
-            )?;
-            let start = slot_arg(args)?;
-            let count = args
-                .int("count")
-                .copied()
-                .map_or(drops.len(), |n| usize::try_from(n).unwrap_or(0));
-            for t in &targets {
-                let _ = env.in_target(t, |level, id| {
-                    for i in 0..count {
-                        let add = drops.get(i).cloned().unwrap_or_default();
-                        let index = start.saturating_add(i32::try_from(i).unwrap_or(i32::MAX));
-                        if let Some(slot) = items::entity_slot(&level.entities, id, index)
-                            && items::slot_set(level, id, slot, add.clone())
-                        {
-                            used.track(&add, 1);
-                        }
-                    }
-                    items::sync_inventory(level, id);
-                });
-            }
+            replace_entities(drops, args, source, env, used)?;
         }
     }
     Ok(())
+}
+
+/// `loot replace entity`.
+fn replace_entities(
+    drops: &[ItemStack],
+    args: &Args,
+    source: &CommandSource,
+    env: &mut Env<'_>,
+    used: &mut Tracker<ItemStack>,
+) -> Result<(), CommandError> {
+    let targets = select::many(
+        env,
+        source,
+        args.selector("entities")
+            .ok_or_else(|| missing("entities"))?,
+    )?;
+    let start = slot_arg(args)?;
+    let count = args
+        .int("count")
+        .copied()
+        .map_or(drops.len(), |n| usize::try_from(n).unwrap_or(0));
+    let adds: Vec<(i32, ItemStack)> = (0..count)
+        .map(|i| {
+            let index = start.saturating_add(i32::try_from(i).unwrap_or(i32::MAX));
+            (index, drops.get(i).cloned().unwrap_or_default())
+        })
+        .collect();
+    for t in &targets {
+        let now = env.in_target(t, |level, id| replace_slots(level, id, &adds, used));
+        if now.is_none() {
+            // A player of a world not at hand takes them there as an empty inventory does.
+            let mut inventory = PlayerInventory::default();
+            for (index, add) in &adds {
+                if let Some(slot) = items::player_slot(&inventory, *index)
+                    && items::player_slot_set(&mut inventory, slot, add.clone(), true)
+                {
+                    used.track(add, 1);
+                }
+            }
+            let adds = adds.clone();
+            items::on_player(env, t, move |level, id| {
+                replace_slots(level, id, &adds, &mut Tracker::default());
+            });
+        }
+    }
+    Ok(())
+}
+
+/// `loot replace entity`: sets the slots an entity has; tracks the drops it took.
+fn replace_slots(
+    level: &mut soulshale_game::level::Level,
+    id: EntityId,
+    adds: &[(i32, ItemStack)],
+    used: &mut Tracker<ItemStack>,
+) {
+    for (index, add) in adds {
+        if let Some(slot) = items::entity_slot(&level.entities, id, *index)
+            && items::slot_set(level, id, slot, add.clone())
+        {
+            used.track(add, 1);
+        }
+    }
+    items::sync_inventory(level, id);
 }
 
 /// The `slot` argument (`SlotArgument`: one slot).

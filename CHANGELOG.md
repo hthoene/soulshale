@@ -31,6 +31,13 @@ version shows its section.
   command running in another world at that moment could find it empty: `/function ... with storage`
   did nothing there for that tick. When both changed it, one of the changes or other data in it could
   be lost. Now each change is one step.
+- **Commands find the entity they copy from in every world, as in Vanilla.** `execute in
+  minecraft:the_nether run item replace block 0 64 0 container.0 from entity Steve hotbar.0` found
+  no slot when Steve was in another world, and a function that emptied the slot afterwards lost the
+  item. The same goes for `/data modify ... from entity`, the tool in the hand for `/loot`, `/loot
+  ... kill`, `/ride`, `/execute if items`, and `/item` and `/loot replace` on a player in another
+  world. `/execute store` writes to the block or entity of the world it was given in, and `/clone`
+  between two worlds refuses areas that are not loaded.
 - **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
   plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
   afterwards. It was only written once it unloaded.
@@ -133,6 +140,10 @@ version shows its section.
 - **The server no longer hangs while it makes new worlds if a plugin looks at the world in
   `StructureGenerate`.** At the first start, the Nether and the End are prepared at the same time. If
   a `serialized` plugin read one of them just when it was done, the start could stop there forever.
+- **A plugin that handles `StructureGenerate` is no longer turned off by chance at the start.** If its
+  handler read a world at the moment the server turned the plugin on, its `enable` failed, and the
+  plugin and its commands were missing until the next start. When the server stopped, its `disable`
+  could be left out in the same way.
 - **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
   (with the next Open Bukkit Layer release). When a plugin removed a hologram, an armour stand or
   another entity shortly after the last player had left, nothing happened, and it stood there again
@@ -773,6 +784,10 @@ version shows its section.
 - **Web pages of plugins on the game port work for many visitors behind a proxy.** All visitors that
   came through an address in `proxy.trusted-proxies` shared 8 connections. Now that limit no longer
   applies to these addresses, as the setting promises.
+- **A stop signal in the moment the server falls asleep or wakes up is no longer lost.** With
+  `performance.sleep`, a SIGTERM (systemd, `docker stop`) or Ctrl-C at exactly that time was
+  forgotten, and the process ran on until it was killed. The worlds were saved already, so nothing
+  was lost. A restart with `restart.keep-players` had the same gap.
 
 ## 0.1.0-beta.39
 

@@ -745,6 +745,27 @@ fn current(
         let t = matching_local(selector, &ctx, source.world, id)?;
         return Some(if names { named(t, &ctx, id) } else { t });
     }
+    // Of another world at hand (`execute in` moved the source): tested there.
+    if own.world != env.world
+        && let Some(level) = env.level_ref(own.world)
+        && let Some(id) = find_uuid(&level.entities, own.uuid)
+    {
+        if selector.world_limited {
+            return None;
+        }
+        let ctx = Ctx {
+            entities: &level.entities,
+            level: &level,
+            checks: Checks::default(),
+            ..ctx
+        };
+        let found = matching_local(selector, &ctx, own.world, id)?;
+        return Some(Target {
+            entity: None,
+            place: None,
+            ..named(found, &ctx, id)
+        });
+    }
     online_players(ctx.entities, ctx.global, source.world)
         .into_iter()
         .find(|p| p.uuid == own.uuid)

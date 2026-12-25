@@ -5,7 +5,9 @@
 # A crate not named here has none and forbids it (`#![forbid(unsafe_code)]`).
 # 33: the allocators with their settings read before `main` (`alloc.rs`), the Windows console
 # (`terminal.rs`) and taking over an inherited process (`main.rs`).
-"crates/soulshale" = 33
+# 38: + the stop signals across `exec` (`stop_signal.rs`): two handlers installed, `_exit` and
+# the thread's mask in them, a signal to one thread. None has a safe wrapper in nix or `ctrlc`.
+"crates/soulshale" = 38
 # 51: + the function pointer type of hosting 1.2's hang report (`HangReportFn`), a C ABI
 # callback the host calls; like every callback type of the ABI it cannot be a safe `fn`.
 # 56: + the five function pointer types of slots 1.2's player data store (`PlayerData*Fn`).
