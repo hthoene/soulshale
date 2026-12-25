@@ -515,7 +515,7 @@ services for addons; `AGENTS.md` from the [template](plugin-agents-template.md);
 | Chunk generator | `slots::generator(name, replace, ..)`; worlds choose it with `generator = "plugin:<name>"`; `replace = true` (the generator of worlds without one) also needs `provides = ["chunk-generator"]` (native only) | [`examples/generator`](../examples/generator), [Providers](plugins-providers.md#chunk-generators) |
 | Custom music disc or sound | A `jukebox_song` in the plugin's data pack, the `minecraft:jukebox_playable` component, the audio in a resource pack; `Player::sound` without a jukebox | [Custom music discs](plugins-items.md#custom-music-discs) |
 | Functions for other plugins | Standard contracts, else `load.offer(..)` with `.open(..)` or `.restricted(..)`; between native plugins also `provide_service` | [`examples/shop-api`](../examples/shop-api), [`examples/service`](../examples/service), [Functions other plugins call](plugins-calls.md) |
-| Tools for AI agents | `load.offer("<plugin id>:tools", (1, 1))` with an open `describe`; which tools to offer: [below](#tools-for-ai-agents) | [Functions for AI agents](plugins-calls.md#functions-for-ai-agents) |
+| Tools for AI agents | `load.offer_tools()` with `Tool::read`, `Tool::change` or `Tool::danger` (0.1.0-beta.41, SDK 2.2.0; before: `load.offer("<plugin id>:tools", (1, 1))` with an open `describe`); which tools to offer: [below](#tools-for-ai-agents) | [`examples/shop-api`](../examples/shop-api), [Functions for AI agents](plugins-calls.md#functions-for-ai-agents) |
 | Call another plugin | `PluginApi::new("id", (1, 0))`, `call`, `call_later`; handle `Busy`, `Denied` and `Unclear` | [`examples/shop-client`](../examples/shop-client) |
 | Control panel, plugin manager | `plugins::all()`, `plugins::set_enabled(..)`, `plugins::load(..)`; the end comes to `done` after your call; not for WebAssembly plugins | [Managing other plugins](plugins-concepts.md#managing-other-plugins) |
 | C plugin | `soulshale.h`, `soulshale_plugin_abi` | [`examples/c-plugin`](../examples/c-plugin) |
@@ -544,6 +544,10 @@ by itself. Offer it from the first version on; how it works, with a complete exa
 [Functions for AI agents](plugins-calls.md#functions-for-ai-agents). The plugin must also work when nobody
 reads the tools: keep the command or menu for people.
 
+In Rust use `load.offer_tools()` (0.1.0-beta.41, SDK 2.2.0, native and WebAssembly): it writes `describe`,
+makes each tool open or restricted by its class, and ends `load` with an error for a broken description.
+It does not check requests against `input`: do that in the tool.
+
 **Choose good tools:**
 
 - **Few and clear.** One tool for each thing an owner wants to do, not one for each function in the code.
@@ -565,9 +569,11 @@ reads the tools: keep the command or menu for people.
 
 ```rust
 // Bad: an agent can do everything, and players' text can talk it into it.
-.restricted("run", |shop, ctx, call| shop.run_console(ctx, call.get("line")?))
+.tool(Tool::danger("run", ".."), |shop, ctx, call| shop.run_console(ctx, call.get("line")?))
 // Good: one clear action, checked, that tells what has changed.
-.restricted("set_price", |shop, ctx, call| shop.set_price(ctx, call.get("item")?, call.get("price")?))
+.tool(Tool::change("set_price", ".."), |shop, ctx, call| {
+    shop.set_price(ctx, call.get("item")?, call.get("price")?)
+})
 ```
 
 ## 10. Before publishing

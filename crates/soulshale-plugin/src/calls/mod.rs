@@ -70,10 +70,15 @@
 //! order, which the other plugin remembers: then you can ask what became of it.
 //!
 //! A refusal that belongs to the matter ("not enough money") is no error: put it in the answer.
+//!
+//! # AI agents
+//!
+//! [`tools`] offers functions so that an AI agent on the server understands them.
 
 mod cbor;
 mod data;
 mod offer;
+pub mod tools;
 
 use std::borrow::Cow;
 use std::collections::HashMap;

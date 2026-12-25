@@ -47,10 +47,10 @@ with examples.
   player or place as an argument and answer with text, not only a menu. Check the program's own rights
   there, it is not the console (native plugins). See
   [Commands for programs](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-agents.md#commands-for-programs).
-- **Tools for AI agents.** Offer what an owner may want to use or change as an API `<plugin id>:tools`
-  with an open function `describe`: few clear tools, reading open, changes restricted, players' text
-  marked `foreign`. Never secrets, free console lines, SQL or file paths. The plugin also works when
-  nobody reads them. See
+- **Tools for AI agents.** Offer what an owner may want to use or change with `load.offer_tools()` (Rust
+  SDK 2.2.0), or as an API `<plugin id>:tools` with an open function `describe`: few clear tools, reading
+  open, changes restricted, players' text marked `foreign`. Never secrets, free console lines, SQL or
+  file paths. The plugin also works when nobody reads them. See
   [Tools for AI agents](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-agents.md#tools-for-ai-agents).
 - **Clean and extensible.** One job per module, config in a typed struct with defaults and a
   `config-version`, pure logic without SDK calls (unit-tested), extension points as plugin events
