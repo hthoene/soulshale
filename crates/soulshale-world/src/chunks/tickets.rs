@@ -394,7 +394,6 @@ impl Chunks {
         if old == new {
             return;
         }
-        self.ticking_changed = true;
         if visibility_of_level(old) != visibility_of_level(new) {
             self.visibility_check.push(pos);
         }
@@ -416,6 +415,9 @@ impl Chunks {
             // At least one tick later: the game writes back what the chunk holds first.
             holder.unload_at = Some(unload_at);
             self.unload_candidates.insert(pos);
+        }
+        if new <= BLOCK_TICKING_LEVEL && old > BLOCK_TICKING_LEVEL {
+            self.check_ticking(std::iter::once(pos));
         }
         system.level_moved(pos, old, new, self);
     }

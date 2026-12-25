@@ -15,7 +15,7 @@ impl ChunkSystem {
     pub(super) fn run_step(
         &mut self,
         pos: ChunkPos,
-        next: ChunkStatus,
+        (next, required): (ChunkStatus, ChunkStatus),
         radius: i32,
         write: i32,
         port: &mut impl LivePort,
@@ -140,6 +140,9 @@ impl ChunkSystem {
             _ => self.spawn_generation(
                 GenerationJob {
                     next,
+                    // The biomes need nothing the references do not need.
+                    biomes_too: next == ChunkStatus::StructureReferences
+                        && required >= ChunkStatus::Biomes,
                     targets: vec![target],
                     neighbours,
                     written,
@@ -404,6 +407,9 @@ impl Area {
 /// A queued generation step of one chunk or of a group ([`super::group`]).
 pub(super) struct GenerationJob {
     pub(super) next: ChunkStatus,
+    /// The job of the structure references goes on with the biomes, which read the same chunks:
+    /// one job, one look at the 288 chunks around instead of two.
+    pub(super) biomes_too: bool,
     /// The chunks the step runs for, in order.
     pub(super) targets: Vec<ProtoChunk>,
     pub(super) neighbours: Vec<Arc<ProtoChunk>>,
@@ -422,7 +428,8 @@ pub(super) struct GenerationJob {
 impl GenerationJob {
     fn run(self, generator: &dyn ChunkGenerator, light: &dyn LightEngine, tx: &DoneSender) {
         let GenerationJob {
-            next,
+            mut next,
+            biomes_too,
             mut targets,
             mut neighbours,
             mut written,
@@ -465,6 +472,13 @@ impl GenerationJob {
             .cloned()
             .collect();
         guard::generate(generator, first, next, &mut targets, &mut neighbours);
+        if biomes_too && !generator.failed() {
+            for target in &mut targets {
+                target.reach(next);
+            }
+            next = ChunkStatus::Biomes;
+            guard::generate(generator, first, next, &mut targets, &mut neighbours);
+        }
         if generator.failed() {
             let targets = positions(&targets);
             tx.send(SystemDone::Skipped {

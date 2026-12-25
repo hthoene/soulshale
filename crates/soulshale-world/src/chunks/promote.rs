@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use soulshale_base::ChunkPos;
+use soulshale_base::hash::FxHashSet;
 
 use super::{Chunks, FULL_LEVEL};
 
@@ -31,11 +32,11 @@ impl Chunks {
         let blocks = std::mem::take(&mut chunk.block_ticks);
         let fluids = std::mem::take(&mut chunk.fluid_ticks);
         if !chunk.post_processing.is_empty() || chunk.upgrade_pending {
-            self.post_process.push((pos, 0));
+            self.post_process.push(pos);
+            self.post_check.push(pos);
         }
         self.promoted.push(pos);
         self.waste.made_full += 1;
-        self.ticking_changed = true;
         // Stored ticks hold delays relative to the save and stay pending until the chunk ticks;
         // the next save writes them anew, even if nothing else changes (the new `LevelChunk` is
         // unsaved).
@@ -44,7 +45,19 @@ impl Chunks {
         self.fluid_ticks.add_container(pos, fluids);
         if ticks {
             self.unpack_ticks.push(pos);
+            self.unpack_check.push(pos);
             self.mark_dirty(pos);
+        }
+    }
+
+    /// `chunks` may tick from now on (their level or a chunk of their 3 x 3 area changed): those
+    /// that wait for it are checked.
+    pub(super) fn check_ticking(&mut self, chunks: impl Iterator<Item = ChunkPos> + Clone) {
+        if !self.post_process.is_empty() {
+            self.post_check.extend(chunks.clone());
+        }
+        if !self.unpack_ticks.is_empty() {
+            self.unpack_check.extend(chunks);
         }
     }
 
@@ -52,14 +65,15 @@ impl Chunks {
     /// started ticking join the world's queues at the current game time, in the order the
     /// chunks became full.
     pub(super) fn start_ticking(&mut self) {
-        if self.defer_ticking
-            || !std::mem::take(&mut self.ticking_changed)
-            || self.unpack_ticks.is_empty()
-        {
+        if self.defer_ticking || self.unpack_check.is_empty() {
             return;
         }
+        let check: FxHashSet<ChunkPos> = self.unpack_check.drain(..).collect();
         let mut waiting = std::mem::take(&mut self.unpack_ticks);
         waiting.retain(|&pos| {
+            if !check.contains(&pos) {
+                return true;
+            }
             if !self.block_ticks.has_pending(pos) && !self.fluid_ticks.has_pending(pos) {
                 return false;
             }
@@ -127,7 +141,6 @@ impl Chunks {
     /// (`ChunkMap.prepareTickingChunk`), in an order that follows its loading threads.
     pub fn set_defer_ticking(&mut self, defer: bool) {
         self.defer_ticking = defer;
-        self.ticking_changed = true;
     }
 
     /// The chunks that tick and wait for their post-processing or the unpacking of their
@@ -136,8 +149,8 @@ impl Chunks {
         let mut out: Vec<ChunkPos> = self
             .post_process
             .iter()
-            .map(|&(pos, _)| pos)
-            .chain(self.unpack_ticks.iter().copied())
+            .chain(&self.unpack_ticks)
+            .copied()
             .filter(|&pos| self.is_ticking_chunk(pos))
             .collect();
         out.sort_unstable_by_key(|pos| (pos.x, pos.z));

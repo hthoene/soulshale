@@ -16,6 +16,7 @@ mod completion;
 mod group;
 mod light;
 mod order;
+mod reached;
 mod step;
 
 use std::collections::BTreeSet;
@@ -318,6 +319,8 @@ pub(super) struct ChunkSystem {
     slots: ChunkSlots,
     /// The chunks below full.
     pub(super) protos: FxHashMap<ChunkPos, ProtoHolder>,
+    /// The status of every chunk, for the checks of the steps around them.
+    reached: reached::Reached,
     /// Chunks to check, ordered by [`CheckKey`]; full chunks of the world too (their
     /// generation ticket goes, and they go live once their level asks for it).
     check: BTreeSet<CheckKey>,
@@ -407,6 +410,7 @@ impl ChunkSystem {
             settings,
             slots,
             protos: FxHashMap::default(),
+            reached: reached::Reached::default(),
             check: BTreeSet::new(),
             queued: FxHashMap::default(),
             focus: Vec::new(),
@@ -705,6 +709,11 @@ impl ChunkSystem {
 
     /// Re-checks the chunks parked on `pos`, and `pos`.
     pub(super) fn wake(&mut self, pos: ChunkPos, port: &impl LivePort) {
+        let reached = match self.protos.get(&pos) {
+            Some(holder) => holder.status().filter(|_| !holder.refused),
+            None => port.full(pos).map(|_| ChunkStatus::Full),
+        };
+        self.reached.set(pos, reached);
         if let Some(waiters) = self.waiters.remove(&pos) {
             for waiter in waiters {
                 self.enqueue(waiter, port);
@@ -755,6 +764,7 @@ impl ChunkSystem {
                 continue;
             };
             unloaded += 1;
+            self.reached.set(pos, None);
             self.recent_unloads.unloaded(now, pos);
             if let Some(chunk) = holder.chunk.as_ref() {
                 self.waste.unloaded_unfinished += 1;
@@ -1001,6 +1011,7 @@ impl ChunkSystem {
     /// Frees spare room of the system's tables.
     pub(super) fn shrink_to_fit(&mut self) {
         self.protos.shrink_to_fit();
+        self.reached.shrink_to_fit();
         self.waiters.shrink_to_fit();
         self.loads.shrink_to_fit();
         self.queued.shrink_to_fit();
@@ -1019,6 +1030,7 @@ impl ChunkSystem {
 
     /// A full chunk of the world unloaded at `tick`: a load of it soon counts as a reload.
     pub(super) fn note_unloaded(&mut self, tick: u64, pos: ChunkPos) {
+        self.reached.set(pos, None);
         self.recent_unloads.unloaded(tick, pos);
     }
 

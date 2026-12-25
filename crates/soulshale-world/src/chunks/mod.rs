@@ -611,14 +611,16 @@ pub struct Chunks {
     game_time: i64,
     /// The level's sub-tick counter (`nextSubTickCount`).
     sub_tick: i64,
-    /// Live chunks with post-processing marks not handled yet, with the neighbour (index in
-    /// the 3 x 3 area) that was not full at their last check: it is checked first, so a chunk
-    /// still waiting costs one lookup.
-    post_process: Vec<(ChunkPos, u8)>,
+    /// Live chunks with post-processing marks not handled yet.
+    post_process: Vec<ChunkPos>,
+    /// Those of them that may have become ready since the last [`Chunks::take_post_processing`]:
+    /// their level reached block ticking, or they or a neighbour became full. May hold other
+    /// chunks and repeats.
+    post_check: Vec<ChunkPos>,
     /// Live chunks whose stored ticks wait for the chunk to tick (`startTickingChunk`).
     unpack_ticks: Vec<ChunkPos>,
-    /// Whether a chunk became full or a level changed since [`Self::unpack_ticks`] was checked.
-    ticking_changed: bool,
+    /// Like [`Self::post_check`], for [`Self::unpack_ticks`].
+    unpack_check: Vec<ChunkPos>,
     /// Moves on with every change that can change [`Chunks::is_block_ticking`] of a chunk
     /// ([`Chunks::ticking_epoch`]).
     ticking_epoch: u64,
@@ -839,8 +841,9 @@ impl Chunks {
             game_time: 0,
             sub_tick: 0,
             post_process: Vec::new(),
+            post_check: Vec::new(),
             unpack_ticks: Vec::new(),
-            ticking_changed: false,
+            unpack_check: Vec::new(),
             ticking_epoch: 0,
             defer_ticking: false,
             generated: Vec::new(),
@@ -1268,7 +1271,7 @@ impl Chunks {
     pub fn is_idle(&self) -> bool {
         self.system.as_ref().is_none_or(|s| s.is_idle())
             && self.save.is_idle()
-            && (self.defer_ticking || !self.ticking_changed || self.unpack_ticks.is_empty())
+            && (self.defer_ticking || self.unpack_check.is_empty() || self.unpack_ticks.is_empty())
             && self.unload_candidates.is_empty()
             && self.visibility_changes.is_empty()
     }

@@ -79,6 +79,7 @@ impl LivePort for Chunks {
             self.unload_candidates.insert(pos);
         }
         self.ready.became_full(pos);
+        self.check_ticking(super::access::around(pos));
         self.promote(pos);
         if level > super::FULL_LEVEL {
             // Not accessible: no visibility change notes it.

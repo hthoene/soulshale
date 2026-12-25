@@ -272,7 +272,7 @@ impl ChunkSystem {
         let write = next.write_radius().cast_signed();
         match group.targets.as_slice() {
             [] => {}
-            [pos] => self.run_step(*pos, next, radius, write, port),
+            [pos] => self.run_step(*pos, (next, next), radius, write, port),
             _ => self.run_group(group.targets, next, radius, write, port),
         }
     }
@@ -321,6 +321,7 @@ impl ChunkSystem {
         let queued = self.spawn_generation(
             GenerationJob {
                 next,
+                biomes_too: false,
                 targets: chunks,
                 neighbours,
                 written,

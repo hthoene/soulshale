@@ -298,6 +298,7 @@ impl Chunks {
     ) {
         let now = self.tick;
         let mut save = Vec::new();
+        let mut unloaded = FxHashSet::default();
         for pos in ready {
             self.unload_candidates.remove(&pos);
             let Some(mut holder) = self.holders.remove(pos) else {
@@ -324,7 +325,7 @@ impl Chunks {
                     }
                     chunk.last_update = self.game_time;
                 }
-                self.post_process.retain(|&(p, _)| p != pos);
+                unloaded.insert(pos);
                 self.visibility_check.push(pos);
             }
             system.wake_waiters(pos, self);
@@ -346,6 +347,10 @@ impl Chunks {
             if let Slot::Live(chunk) = std::mem::take(&mut holder.chunk) {
                 self.dead.chunk(chunk);
             }
+        }
+        if !unloaded.is_empty() {
+            self.post_process.retain(|pos| !unloaded.contains(pos));
+            self.unpack_ticks.retain(|pos| !unloaded.contains(pos));
         }
         self.idle.unloaded += system.unload(save_allowed, &mut save, self);
         // A pregeneration (or plugins' chunk requests) without players unloads chunks as fast

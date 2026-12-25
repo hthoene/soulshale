@@ -6,6 +6,7 @@ use soulshale_base::{ChunkPos, jcast};
 use soulshale_chunk::ChunkStatus;
 use soulshale_chunk::slots::{Priority, RecordKey, StoreOp};
 
+use super::reached::mark;
 use super::{ChunkSystem, LivePort, PendingLoad, ProtoHolder};
 use crate::chunks::MAX_LEVEL;
 use crate::chunks::guard;
@@ -119,6 +120,15 @@ impl ChunkSystem {
         }
     }
 
+    /// Whether the chunk at `pos` is at `status` or later and may be read.
+    fn has_reached(&self, pos: ChunkPos, status: ChunkStatus, port: &impl LivePort) -> bool {
+        match self.neighbour(pos, port) {
+            Neighbour::Full => true,
+            Neighbour::Proto(holder) => !holder.refused && holder.status() >= Some(status),
+            Neighbour::Missing => false,
+        }
+    }
+
     /// A full chunk of the world in the queue: its generation ticket goes, and it goes live
     /// once its level asks for a full chunk.
     fn check_full(&mut self, pos: ChunkPos, port: &mut impl LivePort) -> Check {
@@ -204,6 +214,7 @@ impl ChunkSystem {
         } else {
             usize::from(holder.scan_from).min(cells)
         };
+        let reached = self.reached.around(pos, radius);
         let mut needs = [None; 16];
         for (distance, need) in needs.iter_mut().enumerate().take(jcast::index(radius) + 1) {
             *need = next.direct_requirement_at(distance as u32);
@@ -219,6 +230,13 @@ impl ChunkSystem {
                 continue;
             };
             let other = ChunkPos::new(pos.x + dx, pos.z + dz);
+            if reached[i] >= mark(needed) {
+                debug_assert!(
+                    self.has_reached(other, needed, port),
+                    "{other:?}: {needed:?}"
+                );
+                continue;
+            }
             match self.neighbour(other, port) {
                 // A full chunk has every status.
                 Neighbour::Full => continue,
@@ -292,7 +310,7 @@ impl ChunkSystem {
         if grouped {
             self.join_group(pos, next, port);
         } else {
-            self.run_step(pos, next, radius, write, port);
+            self.run_step(pos, (next, required), radius, write, port);
         }
         Check::Progress
     }
