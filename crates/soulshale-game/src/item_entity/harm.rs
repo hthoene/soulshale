@@ -66,14 +66,15 @@ impl<'a> Lent<'a> {
         item: Moving<'_>,
         event: impl FnOnce(&crate::state::Level, &mut crate::state::Entities) -> R,
     ) -> Option<R> {
+        let Moving { data, pos, v } = item;
         let entities = &mut **self.entities.borrow_mut();
         let mut entity = entities.store.get_mut(self.id)?;
-        entity.set_pos(item.pos);
-        entity.set_velocity(*item.v);
-        std::mem::swap(entities.item_mut(self.id)?, item.data);
+        entity.set_pos(pos);
+        entity.set_velocity(*v);
+        std::mem::swap(entities.item_mut(self.id)?, data);
         let result = event(self.level, entities);
-        std::mem::swap(entities.item_mut(self.id)?, item.data);
-        *item.v = entities.store.get(self.id)?.velocity();
+        std::mem::swap(entities.item_mut(self.id)?, data);
+        *v = entities.store.get(self.id)?.velocity();
         Some(result)
     }
 
