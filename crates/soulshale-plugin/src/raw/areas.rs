@@ -734,12 +734,14 @@ pub mod maps {
 pub mod worldgen {
     //! `soulshale.worldgen` ([`soulshale_abi::worldgen`]).
 
+    use soulshale_abi::chunks::ChunkData;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
     use soulshale_abi::worldgen::*;
+    use soulshale_abi::worlds::FeatureBlock;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,

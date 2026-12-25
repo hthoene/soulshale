@@ -5,6 +5,7 @@ use std::process::Command;
 
 use soulshale_abi::WorldHandle;
 use soulshale_abi::chunks::{ChunkData, SectionMask as MaskRecord};
+use soulshale_abi::worldgen::AreaSpec;
 use soulshale_data::block::BlockId;
 use soulshale_game::level::Level;
 use soulshale_plugin::chunk::{
@@ -15,12 +16,12 @@ use soulshale_plugin::nbt::{Compound, Nbt};
 use soulshale_plugin::prelude::{ConcurrentPlugin, Load, Owner, Result};
 use soulshale_plugin::{BlockState, Concurrent, Ctx, ErrorCode, World, scheduler};
 use soulshale_plugin_host::api::{self, Owned, Subject, chunks as host_chunks};
-use soulshale_plugin_host::{NoWorlds, PluginHost};
+use soulshale_plugin_host::{NoWorlds, PluginHost, areas};
 
 use super::{chunk, read_sections, update_marked, write_sections};
 use crate::test_level::flat_level;
 
-const WORLD: WorldHandle = WorldHandle {
+pub(crate) const WORLD: WorldHandle = WorldHandle {
     index: 0,
     generation: 1,
 };
@@ -28,7 +29,7 @@ const WORLD: WorldHandle = WorldHandle {
 const CHEST: (i32, i32, i32) = (1, -56, 2);
 
 /// A level lent whole to the plugin's task; it answers the chunk calls.
-struct Whole(Level);
+pub(crate) struct Whole(pub(crate) Level);
 
 impl Owned for Whole {
     fn handle(&self) -> WorldHandle {
@@ -96,6 +97,11 @@ impl api::RecipesRead for Whole {}
 impl api::RecipesWrite for Whole {}
 impl api::StructuresRead for Whole {}
 impl api::StructuresWrite for Whole {}
+impl api::WorldgenRead for Whole {
+    fn area_copy(&self, world: WorldHandle, spec: &AreaSpec) -> api::Result<u64> {
+        areas::add_copy(world, spec, || crate::areas::copy(&self.0, spec))
+    }
+}
 impl api::WorldsRead for Whole {}
 impl api::WorldsWrite for Whole {}
 
@@ -346,23 +352,16 @@ extern "C" fn entry() -> *const soulshale_abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsConcurrent<Editor>>()
 }
 
-/// Set in the child process of the test.
-const CHILD: &str = "SOULSHALE_CHUNK_SDK_TEST";
 /// Printed once every check passed.
 const DONE: &str = "every chunk check passed";
 
-/// The SDK keeps one host per process and the populators' tests link a plugin too: the plugin
-/// runs in a process of its own.
-#[test]
-fn a_plugin_edits_chunks_through_the_sdk() {
+/// Runs `child` in a process of its own, as the test `name` again, and expects it to print `done`:
+/// the SDK keeps one host per process, and other tests link a plugin too.
+pub(crate) fn in_own_process(name: &str, done: &str, child: impl FnOnce()) {
+    const CHILD: &str = "SOULSHALE_CHUNK_SDK_TEST";
     if std::env::var_os(CHILD).is_some() {
-        let host = PluginHost::empty();
-        host.load_linked(MANIFEST, entry).expect("the plugin loads");
-        host.enable_all(&mut NoWorlds);
-        host.run_world_tasks(&mut Whole(flat_level()), 1);
-        return;
+        return child();
     }
-    let name = "chunk_batch::sdk_tests::a_plugin_edits_chunks_through_the_sdk";
     let output = Command::new(std::env::current_exe().expect("this test"))
         .args(["--exact", name, "--nocapture"])
         .env(CHILD, "1")
@@ -370,8 +369,19 @@ fn a_plugin_edits_chunks_through_the_sdk() {
         .expect("the test runs again");
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(
-        output.status.success() && text.contains(DONE),
+        output.status.success() && text.contains(done),
         "{text}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn a_plugin_edits_chunks_through_the_sdk() {
+    let name = "chunk_batch::sdk_tests::a_plugin_edits_chunks_through_the_sdk";
+    in_own_process(name, DONE, || {
+        let host = PluginHost::empty();
+        host.load_linked(MANIFEST, entry).expect("the plugin loads");
+        host.enable_all(&mut NoWorlds);
+        host.run_world_tasks(&mut Whole(flat_level()), 1);
+    });
 }

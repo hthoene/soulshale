@@ -482,7 +482,7 @@ impl ChunkSections {
 
     /// Makes room for `sections`, each once however often it is named, and lets `call` fill it;
     /// empty when that fails.
-    fn read(
+    pub(crate) fn read(
         &mut self,
         (x, z): (i32, i32),
         sections: impl IntoIterator<Item = i32>,

@@ -137,6 +137,7 @@ impl api::RecipesRead for MiniWorld {}
 impl api::RecipesWrite for MiniWorld {}
 impl api::StructuresRead for MiniWorld {}
 impl api::StructuresWrite for MiniWorld {}
+impl api::WorldgenRead for MiniWorld {}
 impl api::WorldsRead for MiniWorld {}
 impl api::WorldsWrite for MiniWorld {}
 

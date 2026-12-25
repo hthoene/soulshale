@@ -1027,7 +1027,7 @@ fn new_global(
             .set_tags(crate::packs::registry_tags(packs));
     }
     let services = crate::plugins::services(&frame, env.compute, config, dir, env.player_store);
-    global.plugin.plugins.set_server(Arc::new(services));
+    crate::plugins::connect(&global, services, env.compute);
     phases.lap("registry tags");
     global.systems.game.set_spawn(parts.level_setup.spawn.0);
     if let Some(table) = parts.spawn_table {

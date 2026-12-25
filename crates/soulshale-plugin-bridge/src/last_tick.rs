@@ -345,6 +345,7 @@ impl api::RecipesRead for LastTick {}
 impl api::RecipesWrite for LastTick {}
 impl api::StructuresRead for LastTick {}
 impl api::StructuresWrite for LastTick {}
+impl api::WorldgenRead for LastTick {}
 impl api::WorldsRead for LastTick {}
 impl api::WorldsWrite for LastTick {}
 
@@ -375,6 +376,7 @@ impl api::RecipesRead for Published {}
 impl api::RecipesWrite for Published {}
 impl api::StructuresRead for Published {}
 impl api::StructuresWrite for Published {}
+impl api::WorldgenRead for Published {}
 impl api::WorldsWrite for Published {}
 
 #[cfg(test)]

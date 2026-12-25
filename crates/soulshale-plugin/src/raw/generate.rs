@@ -231,6 +231,7 @@ plain_types! {
         In services::ProtectionAreaQuery,
         In services::ProtectionQuery,
         In structures::PlaceSpec,
+        In worldgen::AreaSpec,
         In worlds::BorderInfo,
         In worlds::Broadcast,
         In worlds::ClockInfo,

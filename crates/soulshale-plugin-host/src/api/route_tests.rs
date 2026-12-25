@@ -24,7 +24,7 @@ use crate::{Handover, Plugin, PluginHost, ServerHost, WorldTask, entry};
 #[path = "route_generator_tests.rs"]
 mod generators;
 
-const WORLD: WorldHandle = WorldHandle {
+pub(crate) const WORLD: WorldHandle = WorldHandle {
     index: 1,
     generation: 1,
 };
@@ -99,6 +99,7 @@ macro_rules! no_functions_but_entity_reads {
         impl api::RecipesWrite for $t {}
         impl api::StructuresRead for $t {}
         impl api::StructuresWrite for $t {}
+        impl api::WorldgenRead for $t {}
         impl api::WorldsRead for $t {}
         impl api::WorldsWrite for $t {}
     };
@@ -324,7 +325,7 @@ impl api::StructuresGlobal for Server {}
 impl api::TrimGlobal for Server {}
 
 /// A host with one plugin (a child entry: nothing to load) and the test server.
-fn host() -> (PluginHost, Arc<Plugin>, Arc<Server>) {
+pub(crate) fn host() -> (PluginHost, Arc<Plugin>, Arc<Server>) {
     host_with(Server::default())
 }
 

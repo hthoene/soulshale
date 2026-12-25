@@ -1195,6 +1195,14 @@ impl ServerWorld {
     /// Frees what this world can build again (`release-when-empty`), the generator unless kept.
     pub(crate) fn release_memory(&mut self, keep_generator: bool) {
         self.level.chunks.release_memory(keep_generator);
+        if let Some(planner) = self
+            .level
+            .feature_planner
+            .as_ref()
+            .filter(|_| !keep_generator)
+        {
+            planner.release();
+        }
         self.packets.release_memory();
         self.level.entities.shrink_to_fit();
         self.survival.tracker.release_memory();

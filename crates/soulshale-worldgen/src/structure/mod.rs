@@ -285,7 +285,7 @@ pub struct StructureSet {
 
 /// Every structure and structure set of the data packs. No seed goes into them, so every world with
 /// the same data packs reads the same ones ([`crate::parts::SharedParts`]).
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct ParsedStructures {
     structures: Vec<Structure>,
     structure_ids: FxHashMap<String, StructureId>,
@@ -298,7 +298,7 @@ pub struct ParsedStructures {
 
 /// The structures a dimension generates (`ChunkGeneratorStructureState`): those of the data packs
 /// and the sets the dimension's biome source can place.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct StructureRegistry {
     parsed: Arc<ParsedStructures>,
     /// The sets with the ring positions of this world.

@@ -580,6 +580,18 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "Worldgen",
+        &[
+            "area_open",
+            "area_generate",
+            "area_read",
+            "area_updates",
+            "area_entities",
+            "area_release",
+            "area_feature",
+        ],
+    ),
+    (
         "Worlds",
         &[
             "list",

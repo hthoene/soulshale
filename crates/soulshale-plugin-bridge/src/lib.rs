@@ -36,6 +36,7 @@ pub use frame::{
 
 mod advancements;
 mod ai;
+pub mod areas;
 mod attribute_writes;
 mod bedrock;
 mod bedrock_forms;

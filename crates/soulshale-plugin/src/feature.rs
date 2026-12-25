@@ -92,7 +92,8 @@ impl WorldMut<'_> {
     }
 
     /// The blocks [`WorldMut::place_feature`] would set, without changing the world. Give the
-    /// feature a [`Feature::seed`] to place the same afterwards.
+    /// feature a [`Feature::seed`] to place the same afterwards. For other features than trees, or
+    /// many at once on another thread, see [`Area::feature`](crate::area::Area::feature).
     pub fn capture_feature(
         &self,
         feature: &Feature<'_>,

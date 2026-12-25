@@ -30,6 +30,14 @@ pub(crate) fn services(
     )
 }
 
+/// Connects the plugins with the server: from here on they reach `services`. Areas they generate
+/// on threads of their own take at most half as many cores as `compute` has workers.
+pub(crate) fn connect(global: &Global, services: Services, compute: &crate::compute::Compute) {
+    let plugins = &global.plugin.plugins;
+    plugins.set_area_places(compute.scheduler().workers() / 2);
+    plugins.set_server(Arc::new(services));
+}
+
 /// The game hooks of the world with this dimension key.
 pub(crate) fn hooks<'a>(global: &'a Global, dimension: &str) -> Hooks<'a> {
     Hooks::of(&global.plugin, &global.world, dimension)

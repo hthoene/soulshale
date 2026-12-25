@@ -19,6 +19,7 @@
 //! and a contained panic disables the plugin, except in an event handler: that cancels the event.
 
 pub mod api;
+pub mod areas;
 mod audio;
 mod blocks;
 mod children;
@@ -91,7 +92,7 @@ pub use events::{
     SpawnPoint, TextDecision, Victim, check_resource_pack,
 };
 pub use generator::{
-    GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, Marks,
+    ForArea, GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, Marks,
     MissingGeneratorGuard, PluginPopulator,
 };
 pub use global_worlds::GlobalWorlds;
@@ -241,6 +242,8 @@ pub(crate) struct Plugin {
     pub(crate) tag: &'static crash::Tag,
     serialized: Option<SerialLock>,
     pub(crate) enabled: AtomicBool,
+    /// Its `disable` runs or ran since it was enabled ([`Self::call_for_area`]).
+    pub(crate) disabling: AtomicBool,
     /// Why it does not run, when the host knows; for a crashed child whose handlers still run
     /// also while it is enabled.
     stopped: CheckedMutex<Option<String>>,
@@ -312,6 +315,7 @@ impl Plugin {
             info,
             serialized: info.serialized(&manifest).then(|| SerialLock::of(tag)),
             enabled: AtomicBool::new(true),
+            disabling: AtomicBool::new(false),
             stopped: CheckedMutex::new("host.stopped", None),
             panics: CheckedMutex::new("host.panics", Vec::new()),
             config: CheckedMutex::new("host.config", None),
@@ -600,6 +604,8 @@ pub(crate) struct Inner {
         CheckedMutex<Vec<(String, u32, Shared<abi::slots::GeneratorSpec>)>>,
     /// Density function types (`density_function`): `<plugin>:<name>`, plugin, spec.
     pub(crate) density_functions: CheckedMutex<Vec<density::DensityType>>,
+    /// Chunks generated apart from their worlds (`soulshale.worldgen`, `area_*`).
+    pub(crate) areas: areas::Areas,
     /// Generators that failed while their worlds are loaded (#714).
     pub(crate) generator_failures: CheckedMutex<Vec<generator::GeneratorFailure>>,
     /// Chunk populators in registration order.
@@ -787,6 +793,7 @@ impl PluginHost {
             generator: CheckedMutex::new("host.generator", None),
             named_generators: CheckedMutex::new("host.named_generators", Vec::new()),
             density_functions: CheckedMutex::new("host.density_functions", Vec::new()),
+            areas: areas::Areas::default(),
             generator_failures: CheckedMutex::new("host.generator_failures", Vec::new()),
             populators: CheckedMutex::new("host.populators", Vec::new()),
             player_data: CheckedMutex::new("host.player_data", None),
@@ -1036,6 +1043,7 @@ impl PluginHost {
             let sha256 = package.sha256.clone();
             plugins.push(Arc::new(Plugin {
                 enabled: AtomicBool::new(!late),
+                disabling: AtomicBool::new(false),
                 loading: AtomicBool::new(late),
                 ..Plugin::new(manifest.clone(), (local, abi_id), data_dir, sha256, info)
             }));
@@ -1196,6 +1204,7 @@ impl PluginHost {
         }
         self.inner.withhold_names(old);
         if old.enabled.load(Ordering::Acquire) {
+            self.inner.begin_disable(old);
             old.call_disable(worlds);
         }
         old.enabled.store(false, Ordering::Release);

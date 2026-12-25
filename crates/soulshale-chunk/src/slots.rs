@@ -707,6 +707,29 @@ impl TerrainChunk for ProtoChunk {
     }
 }
 
+/// What a generator apart from its world does differently ([`ChunkGenerator::detached`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Apart<'a> {
+    /// The seed instead of the world's.
+    pub seed: Option<i64>,
+    /// Whether structures are generated, if the world does.
+    pub structures: bool,
+    /// The plugin it works for, named in the log when another plugin's step fails.
+    pub plugin: &'a str,
+    /// Tables of its own instead of the world's ([`ChunkGenerator::own_tables_apart`]).
+    pub own: Option<&'a OwnTables>,
+}
+
+/// What the tables of a generator [`Apart`] from its world ask a plugin for, when they are not
+/// the world's: the same plugin, whose failure then says nothing about the world.
+#[derive(Clone, Debug, Default)]
+pub struct OwnTables {
+    /// As the world's ([`ChunkGeneratorProvider::create_with`]).
+    pub changes: BuiltInChanges,
+    /// As the world's ([`ChunkGenerator::set_custom_biomes`]).
+    pub biomes: Option<Arc<dyn CustomBiomes>>,
+}
+
 /// The `chunk-generator` slot: produces the generation statuses up to `Features`. A wrapper around
 /// another generator denies `clippy::missing_trait_methods` on its `impl`, so a method it does not
 /// pass on fails the lints instead of answering with its default.
@@ -789,6 +812,27 @@ pub trait ChunkGenerator: Send + Sync {
     /// that ran at the workers' priority would wait behind them.
     fn runs_plugin_code(&self) -> bool {
         false
+    }
+
+    /// Whether a step can call a plugin at all: also where [`Self::runs_plugin_code`] says no
+    /// because the calls are too short to change the threads' priority (chunk populators).
+    fn calls_plugins(&self) -> bool {
+        self.runs_plugin_code()
+    }
+
+    /// Whether one [apart](Self::detached) from the world with the world's seed has tables of its
+    /// own, because a plugin's answers go into them: they take memory like those of another seed.
+    fn own_tables_apart(&self) -> bool {
+        false
+    }
+
+    /// A generator that makes the chunks of this one apart from the world, for an area a plugin
+    /// opens (`soulshale.worldgen`, `area_open`): it shares the tables, but nothing it does
+    /// changes what the world's generator keeps (its structure starts, its dense chunks, whether
+    /// it [failed](Self::failed)). Must be cheap: what another seed needs is built by the first
+    /// step. It is dropped before the world [stops](Self::stop). The default has none.
+    fn detached(&self, _apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
+        Err("this world's generator cannot run apart from it")
     }
 
     /// Whether plugins write blocks in the steps (a plugin's generator, chunk populators).
@@ -1138,6 +1182,14 @@ impl ChunkGenerator for FlatGenerator {
 
     fn spawns_original_mobs(&self) -> bool {
         false
+    }
+
+    /// The same layers whatever the seed.
+    fn detached(&self, _apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
+        Ok(Arc::new(FlatGenerator {
+            world: self.world.clone(),
+            template: self.template.clone(),
+        }))
     }
 }
 

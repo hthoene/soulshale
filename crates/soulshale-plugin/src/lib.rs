@@ -50,6 +50,7 @@
 //! - **Other plugins**: [`calls`], functions and events plugins of every kind offer each other.
 //! - **Everything else**: [`raw`] has one function per function of the ABI.
 
+pub mod area;
 pub mod audio;
 mod block_entity;
 pub mod bossbar;

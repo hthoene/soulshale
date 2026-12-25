@@ -156,6 +156,27 @@ fn a_background_task_that_keeps_the_serial_lock_is_told() {
 }
 
 #[test]
+fn a_call_that_is_given_up_leaves_the_held_lock() {
+    let lock = SerialLock::default();
+    let given_up = AtomicBool::new(false);
+    let held = lock.lock_now().expect("free");
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| {
+            lock.lock_unless(|| given_up.load(Ordering::SeqCst))
+                .is_some()
+        });
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(!waiting.is_finished(), "it waits");
+        given_up.store(true, Ordering::SeqCst);
+        assert!(!waiting.join().expect("no panic"), "the lock is still held");
+        given_up.store(false, Ordering::SeqCst);
+        let waiting = scope.spawn(|| lock.lock_unless(|| false).is_some());
+        drop(held);
+        assert!(waiting.join().expect("no panic"));
+    });
+}
+
+#[test]
 fn the_serial_lock_reenters_only_on_its_thread() {
     let lock = Arc::new(SerialLock::default());
     let outer = lock.lock(&mut ());

@@ -90,7 +90,9 @@ pub use scoreboard::ScoreboardGlobal;
 pub use server::ServerGlobal;
 pub use structures::{StructuresGlobal, StructuresRead, StructuresWrite};
 pub use trim::TrimGlobal;
-pub use worldgen::{StructureDecision, StructureHook, StructurePart, StructureTransformers};
+pub use worldgen::{
+    StructureDecision, StructureHook, StructurePart, StructureTransformers, WorldgenRead,
+};
 pub use worlds::{WorldsGlobal, WorldsRead, WorldsWrite};
 
 /// Why a host function failed: a status code and a message for `last_error`.
@@ -512,7 +514,7 @@ super_traits! {
     /// The `[read]` functions of every interface, answered by a world (or a read-only view of
     /// it while it ticks).
     WorldRead: Owned, AdvancementsRead, AiRead, BlocksRead, BossBarsRead, ChunksRead, EntitiesRead, InventoriesRead, MenuTargetsRead,
-        LootRead, PlayersRead, RaidsRead, RecipesRead, StructuresRead, WorldsRead
+        LootRead, PlayersRead, RaidsRead, RecipesRead, StructuresRead, WorldgenRead, WorldsRead
 }
 
 super_traits! {

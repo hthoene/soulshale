@@ -47,6 +47,14 @@ answers through default methods; each is made only when chosen:
   generator knows of. The server searches that chunk first, then the chunks around it, for a
   column a player can spawn on. Without it, or when `spawn` returns `None`, the search starts
   at chunk 0, 0.
+- `.areas()`: plugins may generate chunks of its worlds
+  [apart from them](plugins-worlds.md#generating-chunks-apart-from-a-world). The world's instance is
+  then also called for chunks that never enter the world, on threads of other plugins, and again for
+  chunks the world has. So what it makes may depend only on the seed and the position, and it must
+  not count, note or announce the chunks it is called for. An error for such a chunk ends that area
+  and the world goes on. One in `biomes_at`, `feature_factors` or a density function also ends the
+  other areas of that world, because they share its answers.
+  Without `.areas()` such requests are refused (`soulshale.slots` 1.17).
 
 In the populate step, `GenChunkView::structures()` lists the boxes (lowest and highest block) of
 the structure pieces that reach the area, also in its chunks whose structures the server
@@ -207,6 +215,10 @@ that stage (its populate step too), also when the generator uses none of the ser
 Bukkit `BlockPopulator` does. Which of the server's steps run stays the generator's choice.
 Populators run in the order they were registered, on many threads at once and also while a handler of
 your plugin runs, even in a `serialized` plugin: the handler may be waiting for that very chunk.
+They also run for chunks a plugin generates
+[apart from a world](plugins-worlds.md#generating-chunks-apart-from-a-world), so a populator can be
+called for a chunk that never enters the world, and again for one that is there already. For those
+chunks a `serialized` plugin's populator does wait until no other code of the plugin runs.
 Declare `provides = ["chunk-generator"]` in `plugin.toml`.
 
 A chest, a sign or another block with a block entity that a generator or populator writes gets a new,

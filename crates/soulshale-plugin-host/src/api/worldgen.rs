@@ -7,12 +7,14 @@
 //! waiting for generation. The transformers are kept per thread for the dispatch running on
 //! it ([`PLACING`]).
 
+use soulshale_abi::chunks::ChunkData;
 #[allow(
     unused_imports,
     clippy::wildcard_imports,
     reason = "the generated code names the types of the definition"
 )]
 use soulshale_abi::worldgen::*;
+use soulshale_abi::worlds::FeatureBlock;
 #[allow(
     unused_imports,
     clippy::wildcard_imports,
@@ -37,6 +39,7 @@ use soulshale_abi::status;
 
 use crate::api::events::convert::Conv;
 use crate::api::{Error, HostCall, Result};
+use crate::areas::FeatureRequest;
 use crate::events::bus::{self, record};
 use crate::lockcheck::CheckedMutex;
 use crate::user::UserData;
@@ -120,6 +123,100 @@ impl WorldgenHost for HostCall<'_> {
             )),
         })
     }
+
+    fn area_open(&self, world: WorldHandle, spec: &AreaSpec) -> Result<u64> {
+        self.inner.areas.open(self.inner, self.plugin, world, spec)
+    }
+
+    fn area_generate(&self, area: u64, max_ms: u32) -> Result<AreaProgress> {
+        self.inner.areas.generate(self.plugin.abi_id, area, max_ms)
+    }
+
+    fn area_read(&self, area: u64, data: &mut ChunkData) -> Result<()> {
+        if data.flags != 0 {
+            return Err(Error::invalid("an area is read without flags"));
+        }
+        let area = self.inner.areas.finished(self.plugin.abi_id, area)?;
+        // SAFETY: `data` comes from the plugin's call.
+        unsafe { crate::api::chunks::read_batch(data, |read| area.read(read)) }
+    }
+
+    fn area_updates(
+        &self,
+        area: u64,
+        x: i32,
+        z: i32,
+        out: &mut dyn FnMut(&AreaUpdate),
+    ) -> Result<()> {
+        let area = self.inner.areas.finished(self.plugin.abi_id, area)?;
+        let updates = crate::areas::records(area.updates(x, z)?);
+        updates.iter().for_each(out);
+        Ok(())
+    }
+
+    fn area_entities(&self, area: u64, x: i32, z: i32) -> Result<Vec<u8>> {
+        let area = self.inner.areas.finished(self.plugin.abi_id, area)?;
+        area.entities(x, z)
+    }
+
+    fn area_release(&self, area: u64) -> Result<()> {
+        self.inner.areas.release(self.plugin.abi_id, area)
+    }
+
+    fn area_feature(
+        &self,
+        area: u64,
+        spec: &AreaFeature,
+        out: &mut dyn FnMut(&FeatureBlock),
+    ) -> Result<()> {
+        let result = (self.inner.areas).feature(self.plugin.abi_id, area, &feature(spec)?)?;
+        if !spec.block_entities_out.is_null() {
+            crate::api::chunks::deliver_block_entities(
+                result.block_entities,
+                spec.block_entities_out,
+            )?;
+        }
+        if !spec.entities_out.is_null() {
+            crate::api::generate::Deliver::deliver(result.entities, spec.entities_out)?;
+        }
+        for (pos, state) in result.blocks {
+            out(&FeatureBlock {
+                size: soulshale_abi::size_of::<FeatureBlock>(),
+                pos,
+                state,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// The feature a plugin's record asks for.
+fn feature(spec: &AreaFeature) -> Result<FeatureRequest<'_>> {
+    use area_feature_flag::{ANY_BIOME, DISCARD, PLACED};
+    if (spec.size as usize) < size_of::<AreaFeature>() {
+        return Err(Error::invalid("the feature spec is too small"));
+    }
+    let has = |flag| spec.flags & flag != 0;
+    if has(!(PLACED | ANY_BIOME | DISCARD)) {
+        return Err(Error::invalid("unknown feature flags"));
+    }
+    if has(ANY_BIOME) && !has(PLACED) {
+        return Err(Error::invalid("only a placed feature has a biome rule"));
+    }
+    if has(PLACED) && (spec.origin.x | spec.origin.z) & 15 != 0 {
+        return Err(Error::invalid(
+            "a placed feature starts at the lowest X and Z of a chunk",
+        ));
+    }
+    Ok(FeatureRequest {
+        // SAFETY: a field of the record of the plugin's call, valid for the call.
+        feature: unsafe { crate::api::record_str(spec.feature) }?,
+        placed: has(PLACED),
+        any_biome: has(ANY_BIOME),
+        discard: has(DISCARD),
+        origin: spec.origin,
+        seed: spec.seed,
+    })
 }
 
 /// A structure's part about to be placed in a generating chunk.

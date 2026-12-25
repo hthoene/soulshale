@@ -653,6 +653,135 @@ if ctx.world(world).chunks_on_disk_since(mark, &chunks)?.iter().all(|on_disk| *o
   that are [left out of the saves](#chunks-that-are-not-saved). Until a plugin takes the first mark
   of a world, its saves do nothing for them.
 
+### Generating chunks apart from a world
+
+`World::open_area` lets a plugin have chunks made by the generator of a world without the world:
+to restore terrain (`//regen`), to preview another seed, to compare a build with what was there.
+Nothing is loaded, stored, lit or ticked for it, and no event fires (`soulshale.worldgen` 1.1).
+
+```rust
+use soulshale_plugin::area::{AreaChunks, AreaOptions};
+
+// On a thread of the plugin. `buf` is a ChunkSections.
+let chunks = AreaChunks { x: 10, z: -4, width: 4, depth: 4 };
+let mut area = world.open_area(chunks, AreaOptions::new())?; // or .seed(42), .without_structures()
+while !area.generate(Duration::from_millis(50))?.finished() {
+    // Report progress, stop when nobody wants it any more.
+}
+for (x, z) in chunks.iter() {
+    area.read_chunk(x, z, -4..=19, ChunkRead::new().block_entities(), &mut buf)?;
+    world.write_chunk_queued(x, z, &mut buf, ChunkWrite::new().load())?;
+}
+```
+
+`generate` works on the calling thread for about the time it is given (at most a second), so an
+area belongs on a thread of the plugin or in `scheduler::run_async`. It ends between two steps and
+can take up to one step longer: mostly a few milliseconds, but the first call for another seed
+builds that seed's generator and the first search for strongholds is one step, each up to about a
+second. An area also generates the chunks around it that its structures and decorations need, so
+one area of 8×8 chunks costs much less than 64 of one chunk. Until it is finished it holds those
+chunks too: about 7 MB for one chunk, 10 MB for 5×5 and 23 MB for 16×16; finished, 9 MB for 16×16.
+So finish one area before you start the next. Dropped, an area is freed.
+
+If your plugin has a chunk populator itself, no callback may wait for the thread that generates
+(`join`, a channel): the populator needs your plugin, which waits. In `disable` it is allowed: your
+areas have ended before it runs, and `generate` answers `NotFound`.
+
+| Where | `Area::generate` |
+|---|---|
+| The plugin's own thread | works |
+| `scheduler::run_async`, a command, an event | works, but not when the world's generation calls plugins (a plugin's generator or a [populator](plugins-providers.md#chunk-generators)): `WrongOwner` |
+
+- **Limits:** 32 chunks on a side; per plugin 64 open areas with 2048 chunks together; on the whole
+  server 4096 chunks and 2 other seeds (a world whose generator is a plugin's with `biomes_at`,
+  density functions or `feature_factors` counts as one). At most half as many `generate` calls work
+  at once as the server has chunk workers; others wait within their time and then return the
+  progress unchanged, so keep calling.
+- **Errors** mean the same in every function of an area, so a plugin can tell people what to do:
+
+  | Code | Meaning | What helps |
+  |---|---|---|
+  | `Unsupported` | The server is too old. | Update the server. |
+  | `WorldUnsupported` | Not in this world: a debug world, a plugin's generator that does not allow it ([`.areas()`](plugins-providers.md#chunk-generators)) or gets another seed, a world without data packs. | Another world, or its own seed. |
+  | `NotFound` | The world or the area is gone. | Open a new area once the world is loaded. |
+  | `UnknownKey` | The data packs have no such feature. | Another key. |
+  | `Limit` | Too much for one call: more than 32 chunks on a side, a copy of more than 400 chunks or 4096 block entities. It never works. | Ask for less. |
+  | `Busy` | Too many areas, chunks or other seeds are open now, or another call works on the area. | Drop areas you no longer need, try again later. |
+  | `NotLoaded` | A chunk is not loaded, or the area does not have the chunk or the contents the call needs. | Load the chunks, or copy more. |
+  | `WrongPhase` | The area is not finished. | `generate` until it is. |
+  | `Other` | It failed. | After `generate`: a new area. After `feature` the area is as before. |
+
+- **Failures:** a step that fails ends its area, not the world: `generate` and the readers then
+  answer `Other`. When the world unloads, its areas end first and every call answers `NotFound`.
+- **What an area is not:** the same area always comes out the same, but not always block for block
+  as the world. Where decorations of neighbouring chunks meet, the order in which the world's chunks
+  were generated decides, and nothing records it. In plains and deserts a few blocks differ; in a
+  dense forest or jungle one tree that did not fit moves the next ones, so whole trees stand
+  elsewhere. Two worlds with the same seed differ in the same way. `STRUCTURE_GENERATE` does not fire: a structure
+  that a plugin cancelled or changed in the world is whole and unchanged in an area.
+- **Containers** hold their loot table, not items. Every write of them gives new loot, so restoring
+  terrain refills its chests. Pots and suspicious sand are the same. What a container held before
+  the write is lost, and an undo that puts it back doubles what players took meanwhile.
+- **Entities:** `area.entities(x, z)` gives those that belong to structures (villagers, shulkers, item
+  frames) as NBT with `id` and `Pos` and without a UUID. Spawn them once per write, after removing
+  the ones that are there: item frames (the elytra of an End ship) and minecarts with chests carry
+  items or loot, so each one spawned a second time doubles them. The animals a new chunk gets are
+  not among them.
+- **Updates:** `area.updates(x, z)` lists what the world does when a new chunk becomes live. Tick
+  the `fluid_ticks` and `block_ticks` with `raw::blocks::tick_block` (`tick_kind::FLUID`,
+  `tick_kind::SCHEDULED`) once the blocks around are written, or springs stay still. `marks` are
+  fluids and blocks to be worked out from their neighbours: tick the fluids among them the same way,
+  and give the blocks (some fences, walls and vines) to
+  [`update_blocks`](#updates-for-blocks-that-are-already-there) with `BlockUpdates::Shapes`.
+
+WebAssembly plugins can use all of this once their layer offers the functions; they have no threads
+of their own, so worlds whose generation calls plugins will stay out of reach for them.
+
+### Planning features
+
+An area can also be a copy of loaded chunks, and any configured or placed feature of the data packs
+can run on an area of either kind: a geode, an ore, a dungeon, a tree. The plugin gets what the
+feature placed as data and decides what of it goes into the world (`soulshale.worldgen` 1.2). To
+let a tree grow in the world at once, `place_feature` stays the short way.
+
+```rust
+use soulshale_plugin::area::{AreaChunks, AreaCopy, Feature};
+
+// In a callback on the world: the 3×3 chunks around the block `at`.
+let chunks = AreaChunks { x: (at.x >> 4) - 1, z: (at.z >> 4) - 1, width: 3, depth: 3 };
+let mut area = ctx.world(world).copy_area(chunks, AreaCopy::new())?;
+scheduler::run_async(move || {
+    // Any thread. The same seed gives the same feature.
+    let plan = area.feature(&Feature::configured("minecraft:amethyst_geode"), at, seed)?;
+    // plan.blocks, plan.block_entities, plan.entities; all empty when it found no place.
+})?;
+```
+
+- **Copy once, plan often.** Features on the same area see each other; `.discard()` leaves the area
+  as it was. Plans on copies made one after the other cost the world's owner a copy each.
+- **What a copy has:** blocks and biomes as they were at that moment, at most 400 chunks, all of them
+  loaded (else `NotLoaded`). It shares the chunks' memory with the world, so making one is quick. It
+  counts against the limits of open areas. Live entities and scheduled ticks are not copied:
+  `area.entities` and `area.updates` have only what features added.
+- **Contents of containers** are not copied, since no feature needs them and each costs the world's
+  owner time. `read_chunk` with `ChunkRead::block_entities` then answers `NotLoaded`, so an
+  unknown container is never taken for an empty one. `AreaCopy::block_entities()` copies them, at
+  most 4096 per copy (else `Limit`): that takes the world's owner about 1.5 ms. For more, copy fewer
+  chunks at a time and spread the copies over several ticks; `capture_chunk` takes a single chunk with
+  any number. They are the real contents: written to another place, or back after players took them,
+  they double the items.
+- **Reach:** a feature writes into the 3×3 chunks around its origin, which the area must have. What
+  it would write beyond them is dropped, as in generation. It reads up to 8 chunks away; if it needs
+  a chunk the area does not have, the call answers `NotLoaded` and the area is unchanged. A larger copy
+  helps then.
+- **Placed features** (`Feature::placed`) run their placement rules from the lowest X and Z of a chunk;
+  another origin is `InvalidArgument`. Their biome rule holds unless `.any_biome()` is set.
+- **Place a plan once.** Every write of it gives new chests with new loot and new entities. The
+  entities have no UUID, so that a second one does not clash with the first, and mobs have their start
+  values (equipment, variant) already: do not finalize them again.
+- **The world goes on meanwhile.** Compare its blocks with the copy before writing, or a chest that a
+  player placed since is overwritten unseen.
+
 ## Entities
 
 `ctx.entity(uuid)` on the entity's owner: `location`, `kind`, `teleport`, `set_velocity`,

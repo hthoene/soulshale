@@ -521,5 +521,6 @@ impl api::RecipesRead for Probe<'_> {}
 impl api::RecipesWrite for Probe<'_> {}
 impl api::StructuresRead for Probe<'_> {}
 impl api::StructuresWrite for Probe<'_> {}
+impl api::WorldgenRead for Probe<'_> {}
 impl api::WorldsRead for Probe<'_> {}
 impl api::WorldsWrite for Probe<'_> {}

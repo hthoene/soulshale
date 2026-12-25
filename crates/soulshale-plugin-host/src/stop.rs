@@ -304,6 +304,7 @@ impl PluginHost {
             }
             self.inner.plugin_state(plugin, false, worlds);
             log::info!("Disabling plugin {}", plugin.id());
+            self.inner.begin_disable(plugin);
             if !plugin.call_last_disable(worlds, wait, watch) {
                 // The worlds are not saved yet: the next one that hangs costs less time.
                 wait = LOCK_WAIT_NEXT;
@@ -311,6 +312,7 @@ impl PluginHost {
             plugin.enabled.store(false, Ordering::Release);
             hang_report::remove_plugin(plugin.abi_id);
             api::chunks::drop_captures(plugin.abi_id);
+            self.inner.areas.drop_plugin(plugin.abi_id);
         }
         // What is dropped now is called without waiting for ever, too.
         for plugin in &plugins {

@@ -122,7 +122,10 @@
 # 401: + `Player::permission_states` passes its nodes as strings that borrow them.
 # 403: + the source of a bulk edit in `edit.rs`: the call of `blocks.set_box_as`, whose record borrows
 # its label, and the sections of a chunk in the lent record of `BLOCKS_EDITED`.
-"crates/soulshale-plugin" = 403
+# 404: + the call of `worldgen.area_read` in `Area::read_chunk` (`area.rs`), as for a capture.
+# 405: + the call of `worldgen.area_feature` in `Area::feature` (`area.rs`), whose record points to
+# the sinks of its lists.
+"crates/soulshale-plugin" = 405
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
@@ -190,7 +193,10 @@
 # event handler of the test of worlds lent to plugin events, which reads its slot.
 # 322: + `WorldCreator::of_record` is one unsafe function for every field of a plugin's world record
 # (its strings are read in one place now), and its test.
-"crates/soulshale-plugin-host" = 322
+# 323: + the read of an area's chunk into the records of the plugin's call (`api/worldgen.rs`), as
+# for a capture.
+# 324: + the read of the feature's key in the record of `area_feature` (`api/worldgen.rs`).
+"crates/soulshale-plugin-host" = 324
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an

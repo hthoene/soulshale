@@ -82,6 +82,13 @@ impl Level {
         )
     }
 
+    /// How many block entities [`Self::capture_for_reader`] would copy of a chunk, about: those
+    /// stored but not live are counted only where they are more.
+    pub fn block_entities_to_capture(&self, chunk: ChunkPos) -> usize {
+        let stored = self.chunks.stored_block_entities(chunk);
+        (self.block_entities.len_in_chunk(chunk)).max(stored.map_or(0, <[_]>::len))
+    }
+
     /// [`Chunks::capture_for_reader`] with the block entities a live chunk has now: copied
     /// here, saved where the capture is completed. Nothing is written back, so the chunk's
     /// save state stays as it is.

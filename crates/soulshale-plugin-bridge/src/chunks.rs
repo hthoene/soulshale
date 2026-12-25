@@ -2,16 +2,19 @@
 //! them, snapshots for other threads and whole-section batches.
 
 use soulshale_abi::chunks::{ChunkData, SectionMask, StructureRef, chunk_limits};
+use soulshale_abi::worldgen::AreaSpec;
 use soulshale_abi::{BlockPos as AbiPos, Bool, WorldHandle, status};
 use soulshale_chunk::LightNibbles;
 use soulshale_plugin_host::EditSource;
 use soulshale_plugin_host::api::{
-    Caller, ChunksGlobal, ChunksRead, ChunksWrite, Error, Owned, Result, chunks as host_chunks,
-    write_behind::WriteBehind,
+    Caller, ChunksGlobal, ChunksRead, ChunksWrite, Error, Owned, Result, WorldgenRead,
+    chunks as host_chunks, write_behind::WriteBehind,
 };
 
 use super::bounds::valid_chunk;
-use super::{LevelView, PluginWorld, ReadWorld, Services, chunk_batch, chunk_state, entity_lists};
+use super::{
+    LevelView, PluginWorld, ReadWorld, Services, areas, chunk_batch, chunk_state, entity_lists,
+};
 
 /// A loaded chunk of a level; [`status::NOT_LOADED`] otherwise.
 fn loaded_chunk(
@@ -411,6 +414,20 @@ macro_rules! chunks_read {
 
 chunks_read!(PluginWorld<'_>);
 chunks_read!(LevelView<'_>);
+
+macro_rules! worldgen_read {
+    ($ty:ty) => {
+        impl WorldgenRead for $ty {
+            fn area_copy(&self, world: WorldHandle, spec: &AreaSpec) -> Result<u64> {
+                let level = self.level()?;
+                soulshale_plugin_host::areas::add_copy(world, spec, || areas::copy(level, spec))
+            }
+        }
+    };
+}
+
+worldgen_read!(PluginWorld<'_>);
+worldgen_read!(LevelView<'_>);
 
 impl ChunksWrite for PluginWorld<'_> {
     fn load(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<()> {

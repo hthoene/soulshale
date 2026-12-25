@@ -788,7 +788,8 @@ interface! {
         /// The feature's `origin` must lie in the middle chunk of the area; outside it, or for
         /// an invalid area, the call answers [`status::INVALID_ARGUMENT`]. Beyond the area the
         /// feature finds air and sets nothing. [`status::NOT_FOUND`] for another feature than
-        /// those of `place_feature`.
+        /// those of `place_feature`. Any feature, on chunks of a world and with its block
+        /// entities and entities: `area_feature` of `soulshale.worldgen`.
         fn plan_feature(plugin: PluginId, spec: In<FeatureSpec>, min: BlockPos, states: Items<u32>) -> Each<FeatureBlock> [global];
         /// Since 1.19. Exclusive global callbacks only. Saves this generation. What changed in
         /// the other worlds and the players' data is written with it, so that a crash leaves no
