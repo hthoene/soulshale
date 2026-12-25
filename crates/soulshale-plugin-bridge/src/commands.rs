@@ -99,7 +99,7 @@ impl CommandsGlobal for Services {
         let mut data =
             soulshale_nbt::read::read_named(&mut nbt, &mut soulshale_nbt::read::Budget::file())
                 .map_err(|_| Error::invalid("the data is no NBT compound"))?;
-        // A command storage never holds a `-0.0` (see `soulshale_command_exec::data::take`).
+        // A command storage never holds a `-0.0` (see `soulshale_command_exec::data::change`).
         data.positive_zeros();
         let global = self.frame.upgrade().ok_or_else(Error::wrong_phase)?;
         log::debug!("[{}] sets the command storage {id}", caller.id());

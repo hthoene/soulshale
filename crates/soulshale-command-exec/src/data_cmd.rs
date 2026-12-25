@@ -20,6 +20,11 @@ use super::source::CommandSource;
 use super::tracker::Tracker;
 use super::{Env, execute, nbt_ops, select};
 
+/// `ERROR_MERGE_UNCHANGED`.
+fn nothing_changed() -> CommandError {
+    error("commands.data.merge.failed", vec![])
+}
+
 fn missing(name: &str) -> CommandError {
     CommandError::new(
         "command.exception",
@@ -81,20 +86,13 @@ impl<'a> Accessor<'a> {
         data::read(&self.target, env)
     }
 
-    fn write(&self, env: &mut Env<'_>, data: Compound) -> Result<(), CommandError> {
-        data::write(&self.target, env, data)
-    }
-
-    /// [`data::take`]: the data to change (a storage's is taken out).
-    fn take(&self, env: &Env<'_>) -> Result<Compound, CommandError> {
-        data::take(&self.target, env)
-    }
-
-    /// Puts back what [`Self::take`] took when nothing is written (a storage's data).
-    fn restore(&self, env: &Env<'_>, data: Compound) {
-        if let DataTarget::Storage(id) = &self.target {
-            env.global.systems.game.storage().set(id, data);
-        }
+    /// [`data::change`].
+    fn change<R>(
+        &self,
+        env: &mut Env<'_>,
+        f: impl FnOnce(&mut Tag) -> Result<R, CommandError>,
+    ) -> Result<R, CommandError> {
+        data::change(&self.target, env, f)
     }
 
     /// `getModifiedSuccess`: an entity is named as it is after the change (its new custom
@@ -146,18 +144,21 @@ pub fn run_data(
     match op {
         DataOp::Merge => {
             let nbt = args.compound("nbt").ok_or_else(|| missing("nbt"))?;
-            let old = accessor.read(env)?;
-            if nbt_ops::depth_of(&Tag::Compound(nbt.clone()), 0) {
-                return Err(error("arguments.nbtpath.too_deep", vec![]));
-            }
-            let mut nbt = nbt.clone();
-            nbt.positive_zeros();
-            let mut result = old.clone();
-            result.merge(&nbt);
-            if result == old {
-                return Err(error("commands.data.merge.failed", vec![]));
-            }
-            accessor.write(env, result)?;
+            accessor.change(env, |root| {
+                if nbt_ops::depth_of(&Tag::Compound(nbt.clone()), 0) {
+                    return Err(error("arguments.nbtpath.too_deep", vec![]));
+                }
+                let mut nbt = nbt.clone();
+                nbt.positive_zeros();
+                let old = root.clone();
+                if let Tag::Compound(data) = root {
+                    data.merge(&nbt);
+                }
+                if *root == old {
+                    return Err(nothing_changed());
+                }
+                Ok(())
+            })?;
             if !source.silent {
                 source.send_success(env.global, accessor.modified(env), true);
             }
@@ -201,16 +202,10 @@ pub fn run_data(
         }
         DataOp::Remove => {
             let path = path_arg(args, "path")?;
-            let mut root = Tag::Compound(accessor.take(env)?);
-            let count = nbt_ops::remove(path, &mut root);
-            let Tag::Compound(c) = root else {
-                return Err(error("commands.data.merge.failed", vec![]));
-            };
-            if count == 0 {
-                accessor.restore(env, c);
-                return Err(error("commands.data.merge.failed", vec![]));
-            }
-            accessor.write(env, c)?;
+            let count = accessor.change(env, |root| match nbt_ops::remove(path, root) {
+                0 => Err(nothing_changed()),
+                count => Ok(count),
+            })?;
             if !source.silent {
                 source.send_success(env.global, accessor.modified(env), true);
             }
@@ -220,47 +215,35 @@ pub fn run_data(
             let mut values = modify_source(from, args, source, env)?;
             values.iter_mut().for_each(Tag::positive_zeros);
             let path = path_arg(args, "targetPath")?;
-            let mut root = Tag::Compound(accessor.take(env)?);
-            if let Some(limit) = data_limit(env, &values, &root) {
-                let Tag::Compound(c) = root else {
-                    return Err(error("commands.data.merge.failed", vec![]));
-                };
-                accessor.restore(env, c);
-                return Err(CommandError::new(
-                    "%s",
-                    vec![ErrArg::Component(Box::new(Component::text(format!(
-                        "The target would hold more than {limit} bytes (commands.max-data-bytes)"
-                    ))))],
-                ));
-            }
-            let result = (|| -> Result<usize, CommandError> {
-                Ok(match op {
+            let limit = env.global.roster.chat.max_data_bytes;
+            let result = accessor.change(env, |root| {
+                if exceeds(limit, &values, root) {
+                    return Err(CommandError::new(
+                        "%s",
+                        vec![ErrArg::Component(Box::new(Component::text(format!(
+                            "The target would hold more than {limit} bytes \
+                             (commands.max-data-bytes)"
+                        ))))],
+                    ));
+                }
+                let changed = match op {
                     ModifyOp::Insert => {
                         let index = *args.int("index").ok_or_else(|| missing("index"))?;
-                        insert(path, index, &mut root, &values)?
+                        insert(path, index, root, &values)?
                     }
-                    ModifyOp::Prepend => insert(path, 0, &mut root, &values)?,
-                    ModifyOp::Append => insert(path, -1, &mut root, &values)?,
+                    ModifyOp::Prepend => insert(path, 0, root, &values)?,
+                    ModifyOp::Append => insert(path, -1, root, &values)?,
                     ModifyOp::Set => match values.last() {
-                        Some(value) => nbt_ops::set(path, &mut root, value)?,
+                        Some(value) => nbt_ops::set(path, root, value)?,
                         None => 0,
                     },
-                    ModifyOp::Merge => merge_at(path, &mut root, &values)?,
-                })
-            })();
-            let Tag::Compound(c) = root else {
-                return Err(error("commands.data.merge.failed", vec![]));
-            };
-            let result = match result {
-                Ok(n) if n > 0 => n,
-                other => {
-                    accessor.restore(env, c);
-                    return Err(other
-                        .err()
-                        .unwrap_or_else(|| error("commands.data.merge.failed", vec![])));
+                    ModifyOp::Merge => merge_at(path, root, &values)?,
+                };
+                if changed == 0 {
+                    return Err(nothing_changed());
                 }
-            };
-            accessor.write(env, c)?;
+                Ok(changed)
+            })?;
             if !source.silent {
                 source.send_success(env.global, accessor.modified(env), true);
             }
@@ -273,18 +256,17 @@ pub fn run_data(
 /// into itself) can make a target grow fast.
 const CHECKED_VALUE_BYTES: usize = 1024;
 
-/// `commands.max-data-bytes`: the limit, when adding `values` to `root` would exceed it.
-fn data_limit(env: &Env<'_>, values: &[Tag], root: &Tag) -> Option<usize> {
-    let limit = env.global.roster.chat.max_data_bytes;
+/// Whether adding `values` to `root` would exceed the `limit` of `commands.max-data-bytes` (0:
+/// none).
+fn exceeds(limit: usize, values: &[Tag], root: &Tag) -> bool {
     if limit == 0 {
-        return None;
+        return false;
     }
     let added = values
         .iter()
         .map(nbt_ops::approx_bytes)
         .fold(0usize, usize::saturating_add);
-    (added >= CHECKED_VALUE_BYTES && nbt_ops::approx_bytes(root).saturating_add(added) > limit)
-        .then_some(limit)
+    added >= CHECKED_VALUE_BYTES && nbt_ops::approx_bytes(root).saturating_add(added) > limit
 }
 
 fn len_int(n: usize) -> i32 {

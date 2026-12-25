@@ -221,14 +221,25 @@ pub fn with_single_path<R>(
     })
 }
 
-/// [`read`] for a change: a command storage's data is taken out (put it back with [`write`]),
-/// the others are copied. A storage never holds a `-0.0` (every value is turned positive on
-/// its way in), so it is taken as it is.
-pub fn take(target: &DataTarget<'_>, env: &Env<'_>) -> Result<Compound, CommandError> {
-    match target {
-        DataTarget::Storage(id) => Ok(env.global.systems.game.storage().take(id)),
-        _ => read(target, env),
+/// Changes the data of `target`: `f` gets it and fails when nothing is to be written. A command
+/// storage's is changed in place, with the storage locked (`f` must not use it), as other worlds
+/// read and change it at the same time; the others are copied and written back. A storage never
+/// holds a `-0.0` (every value is turned positive on its way in), so it is taken as it is.
+pub fn change<R>(
+    target: &DataTarget<'_>,
+    env: &mut Env<'_>,
+    f: impl FnOnce(&mut Tag) -> Result<R, CommandError>,
+) -> Result<R, CommandError> {
+    if let DataTarget::Storage(id) = target {
+        return env.global.systems.game.storage().change(id, f);
     }
+    let mut root = Tag::Compound(read(target, env)?);
+    let result = f(&mut root)?;
+    let Tag::Compound(data) = root else {
+        return Err(CommandError::new("commands.data.merge.failed", vec![]));
+    };
+    write(target, env, data)?;
+    Ok(result)
 }
 
 /// The keys in the order `BlockEntity.saveWithFullMetadata` puts them into its `HashMap`
@@ -244,11 +255,7 @@ fn metadata_last(mut c: Compound) -> Compound {
 }
 
 /// `DataAccessor.setData`.
-pub fn write(
-    target: &DataTarget<'_>,
-    env: &mut Env<'_>,
-    data: Compound,
-) -> Result<(), CommandError> {
+fn write(target: &DataTarget<'_>, env: &mut Env<'_>, data: Compound) -> Result<(), CommandError> {
     let level_data = env.level.game_data_arc().cloned();
     match target {
         DataTarget::Storage(id) => {
@@ -499,15 +506,7 @@ pub fn store_number(
     env: &mut Env<'_>,
 ) -> Result<(), CommandError> {
     tag.positive_zeros();
-    let mut root = Tag::Compound(take(target, env)?);
-    let result = nbt_ops::set(path, &mut root, &tag);
-    // A storage's data was taken out: it goes back also when the path fails.
-    if let Tag::Compound(c) = root
-        && (result.is_ok() || matches!(target, DataTarget::Storage(_)))
-    {
-        write(target, env, c)?;
-    }
-    result.map(|_| ())
+    change(target, env, |root| nbt_ops::set(path, root, &tag)).map(|_| ())
 }
 
 /// The error of a value that is no number (`commands.data.get.invalid`).
