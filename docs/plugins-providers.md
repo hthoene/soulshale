@@ -299,7 +299,7 @@ answers `NotFound` when no plugin provides the contract.
 | Contract | Provide | Use |
 |---|---|---|
 | Placeholders | `register_placeholders(namespace, priority, \|player, params\| ...)` | `resolve_placeholders(player, text)`, `placeholder(namespace, params, player)` |
-| Economy | `register_economy(priority, impl EconomyProvider)`, with numbered payments `register_numbered_economy(priority, impl NumberedEconomyProvider)` | `Economy::balance`, `deposit`, `withdraw`, `transfer`, `format`, `currency_name`, `has_account`, `create_account`; with a number `withdraw_once`, `deposit_once`, `transfer_once`, `payment` |
+| Economy | `register_economy(priority, impl EconomyProvider)`, with numbered payments `register_numbered_economy(priority, impl NumberedEconomyProvider)` | `Economy::balance`, `deposit`, `withdraw`, `transfer`, `format`, `currency_name`, `has_account`, `create_account`; with a number `plugin`, `withdraw_once`, `deposit_once`, `transfer_once`, `payment` |
 | Groups | `register_groups(priority, impl GroupsProvider)`, `groups_changed(holder)` | `Groups::of`, `all`, `primary`, `prefix`, `suffix`, `meta`, `value`; `on_groups_changed` |
 | Protection | `register_protection(priority, impl ProtectionProvider)`, with answers for boxes `register_area_protection(priority, impl AreaProtectionProvider)` | `may(player, action, world, pos)`, with the block or kind of entity `may_subject(player, action, subject, world, pos)`, for a box `may_area(player, action, world, area, denied)` |
 
@@ -371,13 +371,15 @@ and you can ask later what became of it:
 ```rust
 use soulshale_plugin::services::{Economy, PaymentState, Refusal};
 
-let outcome = Economy::withdraw_once(id, player, "", 250.0)?;
+// The plugin that keeps the money, such as "bank". Write it down with the number.
+let economy = Economy::plugin()?;
+let outcome = Economy::withdraw_once(&economy, id, player, "", 250.0)?;
 if outcome.is_done() { /* hand over the goods and store `id` with them */ }
 // The same number again pays nothing:
-let again = Economy::withdraw_once(id, player, "", 250.0)?;
+let again = Economy::withdraw_once(&economy, id, player, "", 250.0)?;
 assert_eq!(again.refused, Some(Refusal::AlreadyDone));
 
-match Economy::payment(id)? {
+match Economy::payment(&economy, id)? {
     PaymentState::Saved => { /* made, and still made after a kill */ }
     PaymentState::Pending => { /* made, but not on disk yet: keep your note */ }
     PaymentState::No => { /* not made, for certain */ }
@@ -385,8 +387,9 @@ match Economy::payment(id)? {
 }
 ```
 
-The number is any UUID you choose for this one payment, a random one for example. It counts for the
-whole server.
+The number is any UUID you choose for this one payment, a random one for example. `economy` is the id of
+the plugin whose economy pays. Only this one is asked, also when another economy answers by now: another
+one does not know the number, so it would say `No` and pay a second time.
 
 - **A refused payment** (too little money, no account) leaves its number free, so you can try again
   with it.
@@ -396,18 +399,21 @@ whole server.
   and `payment` answers `Unknown`. The server never makes a payment without the number instead, because
   a second try would then charge twice, and never splits a transfer in two. Vault economies (with the
   Open Bukkit Layer) are among them.
-- **`NotFound`, `Busy`, `Disabled`:** nothing was paid.
-- **Any other error:** the economy failed, perhaps after it had paid. Ask `payment`.
+- **`NotFound`:** the plugin has no economy now. Nothing was paid, and `payment` answers `Unknown`.
+- **`Busy`, `Disabled`:** nothing was paid.
+- **`Unclear`:** the economy failed, perhaps after it had paid. Ask `payment`, or pay again with the same
+  number.
 
 **A purchase that survives a crash:**
 
-1. Write a note with the number to your own file, outside the tick.
+1. Write a note with the number and the economy to your own file, outside the tick.
 2. In one callback: `withdraw_once`, hand over the goods, and store the number with them: in the
    player's persistent data, or in your own record of what was sold.
 3. Delete the note when the goods are on disk (`OfflinePlayer::data_on_disk` for a player's data) and
    the payment is `Saved`.
 
-After a crash, look at every note that is left. "Made" is `Saved` or `Pending`:
+After a crash, look at every note that is left, once the server has started: before that the economy may
+not be there yet. "Made" is `Saved` or `Pending`:
 
 | Payment | Number with the goods | What to do |
 |---|---|---|
@@ -420,11 +426,9 @@ After a crash, look at every note that is left. "Made" is `Saved` or `Pending`:
 For a sale it is the other way round: take the goods and store the number, wait until that is on disk,
 and only then call `deposit_once`.
 
-**Before the economy plugin is changed, settle open payments.** Only the economy that answers (the one
-of the highest priority) is asked, and a new one says `No` to what the old one paid. So note the plugin
-beside the number (`services::providers(Contract::Economy)` names it first) and take the answer of
-another plugin as `Unknown`. Economies keep numbers for at least 30 days: settle notes before that, and
-do not ask for older numbers.
+**Before the economy plugin is removed, settle open payments.** Without it they stay `Unknown`. While it
+is installed it still answers for them, also when another economy has taken over. Economies keep numbers
+for at least 30 days: settle notes before that, and do not ask for older numbers.
 
 **An economy** offers this with `register_numbered_economy` and the two functions of
 `NumberedEconomyProvider`:
@@ -465,6 +469,10 @@ The server keeps no numbers. What it tells other plugins is what the economy pro
   least 30 days** after the payment.
 - **A transfer is one step.** An economy that cannot do that answers `Unsupported` before it changes
   anything.
+- **`Unsupported`, `InvalidArgument` and `Busy` only when nothing changed.** The payer reads them as "not
+  paid". Every other error reaches it as `Unclear`.
+- **Registering again keeps the books.** Payments may still run in the old provider, so give the new one
+  the same balances, numbers and lock.
 
 On a server without `soulshale.services` 1.4 `register_numbered_economy` fails with `Unsupported`;
 `register_economy` works there.

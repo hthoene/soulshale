@@ -540,6 +540,7 @@ static void conf_fill_ContextGoalSpec(ConfCall *c, SoulContextGoalSpec *r);
 static void conf_fill_DamageSpec(ConfCall *c, SoulDamageSpec *r);
 static void conf_fill_DataValue(ConfCall *c, SoulDataValue *r);
 static void conf_fill_DensityFunctionSpec(ConfCall *c, SoulDensityFunctionSpec *r);
+static void conf_fill_EconomyPayment(ConfCall *c, SoulEconomyPayment *r);
 static void conf_fill_EconomyPaymentsSpec(ConfCall *c, SoulEconomyPaymentsSpec *r);
 static void conf_fill_EconomySpec(ConfCall *c, SoulEconomySpec *r);
 static void conf_fill_EditSource(ConfCall *c, SoulEditSource *r);
@@ -981,6 +982,16 @@ static void conf_fill_DensityFunctionSpec(ConfCall *c, SoulDensityFunctionSpec *
     r->create = conf_cb_DensityCreateFn;
     r->destroy = conf_cb_DensityDestroyFn;
     r->sample = conf_cb_DensitySampleFn;
+}
+static void conf_fill_EconomyPayment(ConfCall *c, SoulEconomyPayment *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->kind = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    r->id = conf_uuid(c);
+    r->account = conf_uuid(c);
+    r->other = conf_uuid(c);
+    r->currency = conf_str(c);
+    r->amount = (double)conf_float(c);
 }
 static void conf_fill_EconomyPaymentsSpec(ConfCall *c, SoulEconomyPaymentsSpec *r) {
     memset(r, 0, sizeof *r);
@@ -9516,32 +9527,28 @@ static SoulStatus conf_call_Services_economy_payments_register(ConfCall *c, cons
 
 static SoulStatus conf_call_Services_economy_change_once(ConfCall *c, const void *table) {
     const SoulServices *t = (const SoulServices *)table;
-    SoulUuid a1;
-    a1 = conf_uuid(c);
-    uint32_t a2;
-    a2 = (uint32_t)conf_uint(c, sizeof(uint32_t));
-    SoulUuid a3;
-    a3 = conf_uuid(c);
-    SoulUuid a4;
-    a4 = conf_uuid(c);
-    SoulStr a5;
-    a5 = conf_str(c);
-    double a6;
-    a6 = (double)conf_float(c);
+    SoulStr a1;
+    a1 = conf_str(c);
+    const SoulEconomyPayment *a2;
+    { SoulEconomyPayment *p3 = (SoulEconomyPayment *)conf_alloc(c, sizeof *p3);
+    conf_fill_EconomyPayment(c, &(*p3));
+    a2 = p3; }
     struct { SoulEconomyResult v; uint8_t canary[CONF_CANARY]; } o;
     SoulEconomyResult *out = &o.v;
     conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_SIZED);
-    return conf_done(c, t->economy_change_once(c->plugin, a1, a2, a3, a4, a5, a6, out));
+    return conf_done(c, t->economy_change_once(c->plugin, a1, a2, out));
 }
 
 static SoulStatus conf_call_Services_economy_payment(ConfCall *c, const void *table) {
     const SoulServices *t = (const SoulServices *)table;
-    SoulUuid a1;
-    a1 = conf_uuid(c);
+    SoulStr a1;
+    a1 = conf_str(c);
+    SoulUuid a2;
+    a2 = conf_uuid(c);
     struct { uint32_t v; uint8_t canary[CONF_CANARY]; } o;
     uint32_t *out = &o.v;
     conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
-    return conf_done(c, t->economy_payment(c->plugin, a1, out));
+    return conf_done(c, t->economy_payment(c->plugin, a1, a2, out));
 }
 
 static SoulStatus conf_call_Audio_provider_register(ConfCall *c, const void *table) {
@@ -10620,7 +10627,7 @@ static const ConfFunction conf_functions[] = {
     {31, "may_area", offsetof(SoulServices, may_area), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_may_area},
     {31, "economy_payments_register", offsetof(SoulServices, economy_payments_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_payments_register},
     {31, "economy_change_once", offsetof(SoulServices, economy_change_once), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_economy_change_once},
-    {31, "economy_payment", offsetof(SoulServices, economy_payment), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_payment},
+    {31, "economy_payment", offsetof(SoulServices, economy_payment), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_economy_payment},
     {32, "provider_register", offsetof(SoulAudio, provider_register), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_provider_register},
     {32, "provider_unregister", offsetof(SoulAudio, provider_unregister), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_provider_unregister},
     {32, "distance", offsetof(SoulAudio, distance), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_distance},

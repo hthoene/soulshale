@@ -1,7 +1,5 @@
-//! Payments with a number (`services.economy_change_once`): passed to the provider that answers,
-//! which keeps the numbers. The host never pays another way instead.
-
-use std::sync::Arc;
+//! Payments with a number (`services.economy_change_once`): passed to the economy the payer
+//! names, which keeps the numbers. The host never pays another way instead.
 
 use soulshale_abi::interop::interop_status;
 use soulshale_abi::services::{
@@ -10,7 +8,8 @@ use soulshale_abi::services::{
 };
 use soulshale_abi::{Uuid, size_of, status};
 
-use super::{full, invalid_amount, no_economy, refused};
+use super::{full, invalid_amount, refused};
+use crate::api::generate::str_arg;
 use crate::api::{Error, HostCall, Result};
 use crate::services::{Called, check};
 
@@ -31,43 +30,66 @@ impl HostCall<'_> {
         }
     }
 
-    /// The payments with a number of the economy that answers; `None` when it has none.
-    fn payments(&self) -> Result<Option<Called<EconomyPaymentsSpec>>> {
-        let found = self.inner.contracts.economy.first(self.inner, None);
-        let economy = found.ok_or_else(no_economy)?;
-        Ok(economy.spec.payments.map(|payments| Called {
-            plugin: Arc::clone(&economy.plugin),
+    /// The payments with a number of the economy of this plugin; `None` when it has none.
+    fn payments(&self, economy: &str) -> Result<Option<Called<EconomyPaymentsSpec>>> {
+        let found = self.inner.contracts.economy.of_plugin(self.inner, economy);
+        let found = found.ok_or_else(|| Error::not_found("the plugin provides no economy"))?;
+        Ok(found.spec.payments.map(|payments| Called {
+            plugin: found.plugin,
             spec: payments.spec,
             user: payments.user,
         }))
     }
 
-    pub(super) fn pay(&self, payment: &EconomyPayment) -> Result<EconomyResult> {
+    pub(super) fn pay(&self, economy: &str, payment: &EconomyPayment) -> Result<EconomyResult> {
+        full::<EconomyPayment>(payment.size, "the economy payment is too small")?;
         if !(economy_change::DEPOSIT..=economy_change::TRANSFER).contains(&payment.kind) {
             return Err(Error::invalid("the kind is not one of economy_change"));
         }
-        let unsupported = |why| Error::new(status::UNSUPPORTED, why);
-        let payments = self
-            .payments()?
-            .ok_or_else(|| unsupported("the economy takes no payments with a number"))?;
+        // SAFETY: the plugin's string is valid for the call.
+        unsafe { str_arg(payment.currency) }?;
+        let payments = self.payments(economy)?.ok_or_else(|| {
+            Error::new(
+                status::UNSUPPORTED,
+                "the economy takes no payments with a number",
+            )
+        })?;
         if invalid_amount(payment.amount) {
             return Ok(refused(economy_reason::INVALID_AMOUNT));
         }
+        let mut payment = EconomyPayment {
+            size: size_of::<EconomyPayment>(),
+            ..*payment
+        };
+        if payment.kind != economy_change::TRANSFER {
+            payment.other = Uuid::from_u128(0);
+        }
         let mut result = refused(economy_reason::FAILED);
+        let mut asked = false;
         let s = payments.call(|spec, user| {
+            asked = true;
             // SAFETY: the provider's function with its data; the arguments are valid for the
             // call.
-            unsafe { (spec.pay)(user, std::ptr::from_ref(payment), &raw mut result) }
+            unsafe { (spec.pay)(user, &raw const payment, &raw mut result) }
         });
         match s {
             status::UNSUPPORTED => {
-                return Err(unsupported(
+                return Err(Error::new(
+                    s,
                     "the economy cannot make this kind of payment with a number",
                 ));
             }
             status::INVALID_ARGUMENT => {
                 return Err(Error::invalid(
                     "another payment with this number is made already",
+                ));
+            }
+            // What failed inside the provider says nothing about the payment, and its status must
+            // not read as one of the host's, which say that nothing was paid.
+            s if asked && s != status::OK && s != interop_status::BUSY => {
+                return Err(Error::new(
+                    interop_status::UNCLEAR,
+                    format!("the economy answered {s}: the payment may be made"),
                 ));
             }
             s => check(s, "economy")?,
@@ -80,8 +102,8 @@ impl HostCall<'_> {
     }
 
     /// What became of a payment; without a certain answer [`payment_state::UNKNOWN`].
-    pub(super) fn payment(&self, id: Uuid) -> Result<u32> {
-        let Ok(Some(payments)) = self.payments() else {
+    pub(super) fn payment(&self, economy: &str, id: Uuid) -> Result<u32> {
+        let Ok(Some(payments)) = self.payments(economy) else {
             return Ok(payment_state::UNKNOWN);
         };
         let mut state = payment_state::UNKNOWN;

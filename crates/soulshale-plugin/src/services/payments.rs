@@ -10,11 +10,11 @@ use soulshale_abi::services::{
 use soulshale_abi::{self as abi, Status, Uuid, status};
 
 use super::{
-    Economy, EconomyProvider, Outcome, ServicePriority, drop_box, register_economy,
-    unregister_economy,
+    Contract, Economy, EconomyProvider, Outcome, ServicePriority, drop_box, providers,
+    register_economy, unregister_economy,
 };
 use crate::entry::guard;
-use crate::error::{ErrorCode, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::raw;
 use crate::text::str;
 
@@ -28,8 +28,8 @@ pub enum PaymentState {
     Pending,
     /// Not made, for certain: it can be made with this number.
     No,
-    /// Nobody can say: no economy, one without numbers, or one that cannot read its data. The
-    /// payment may be made or not, so do not repeat it.
+    /// Nobody can say: the economy is not there, has no numbers or cannot read its data. The
+    /// payment may be made or not, so do not repeat it another way.
     Unknown,
 }
 
@@ -54,8 +54,9 @@ impl PaymentState {
 }
 
 /// Payments with a number, which are made at most once. `id` is any UUID the plugin chose for this
-/// one payment, such as a random one; it counts for the whole server. Write it down before the
-/// payment, and ask [`Economy::payment`] after a crash.
+/// one payment, such as a random one. `economy` is the id of the plugin that keeps the money
+/// ([`Economy::plugin`]): only its economy is asked, as another one does not know the number and
+/// would pay again. Write both down before the payment, and ask [`Economy::payment`] after a crash.
 ///
 /// The same number again changes nothing and is refused with
 /// [`Refusal::AlreadyDone`](super::Refusal::AlreadyDone). A refused payment leaves its number free,
@@ -65,55 +66,64 @@ impl PaymentState {
 ///   of this kind. Nothing was paid; it is never paid without the number instead.
 /// - [`ErrorCode::InvalidArgument`]: a payment with this number is made and has another kind,
 ///   account, currency or amount. Nothing was paid.
-/// - [`ErrorCode::NotFound`], [`ErrorCode::Busy`], [`ErrorCode::Disabled`]: nothing was paid.
-/// - Any other: the economy failed, so ask [`Economy::payment`].
+/// - [`ErrorCode::NotFound`]: the plugin has no economy now. Nothing was paid.
+/// - [`ErrorCode::Busy`], [`ErrorCode::Disabled`]: nothing was paid.
+/// - [`ErrorCode::Unclear`]: the economy failed, maybe after it had paid. Ask
+///   [`Economy::payment`], or pay again with the same number.
 impl Economy {
+    /// The id of the plugin whose economy answers now, for payments with a number. An error with
+    /// [`ErrorCode::NotFound`] when there is none.
+    pub fn plugin() -> Result<String> {
+        let first = providers(Contract::Economy)?.into_iter().next();
+        first
+            .map(|p| p.plugin)
+            .ok_or_else(|| Error::new(ErrorCode::NotFound, "no plugin provides an economy"))
+    }
+
     /// [`Economy::deposit`] with a number.
-    pub fn deposit_once(id: Uuid, account: Uuid, currency: &str, amount: f64) -> Result<Outcome> {
-        Economy::change_once(
-            id,
-            economy_change::DEPOSIT,
-            account,
-            account,
-            currency,
-            amount,
-        )
+    pub fn deposit_once(
+        economy: &str,
+        id: Uuid,
+        account: Uuid,
+        currency: &str,
+        amount: f64,
+    ) -> Result<Outcome> {
+        let kind = PaymentKind::Deposit(account);
+        Economy::pay_once(economy, id, kind, currency, amount)
     }
 
     /// [`Economy::withdraw`] with a number.
-    pub fn withdraw_once(id: Uuid, account: Uuid, currency: &str, amount: f64) -> Result<Outcome> {
-        Economy::change_once(
-            id,
-            economy_change::WITHDRAW,
-            account,
-            account,
-            currency,
-            amount,
-        )
+    pub fn withdraw_once(
+        economy: &str,
+        id: Uuid,
+        account: Uuid,
+        currency: &str,
+        amount: f64,
+    ) -> Result<Outcome> {
+        let kind = PaymentKind::Withdraw(account);
+        Economy::pay_once(economy, id, kind, currency, amount)
     }
 
     /// [`Economy::transfer`] with a number, always in one step: an economy that cannot do that
     /// answers [`ErrorCode::Unsupported`].
     pub fn transfer_once(
+        economy: &str,
         id: Uuid,
         from: Uuid,
         to: Uuid,
         currency: &str,
         amount: f64,
     ) -> Result<Outcome> {
-        Economy::change_once(id, economy_change::TRANSFER, from, to, currency, amount)
+        let kind = PaymentKind::Transfer { from, to };
+        Economy::pay_once(economy, id, kind, currency, amount)
     }
 
-    /// What became of the payment with the number `id`. Economies keep numbers for at least 30
-    /// days: do not ask for older ones. The only error to expect is [`ErrorCode::Busy`] inside
-    /// [`calls::no_wait`](crate::calls::no_wait).
-    ///
-    /// Only the economy of the highest priority is asked. After a change of the economy plugin the
-    /// new one says [`PaymentState::No`] to payments of the old one, so note the plugin
-    /// ([`providers`](super::providers) names it) with the number, and take the answer of another
-    /// one as [`PaymentState::Unknown`].
-    pub fn payment(id: Uuid) -> Result<PaymentState> {
-        match raw::services::economy_payment(id) {
+    /// What became of the payment with the number `id` in the economy of the plugin `economy`;
+    /// [`PaymentState::Unknown`] when that plugin has no economy now. Economies keep numbers for at
+    /// least 30 days: do not ask for older ones. The only error to expect is [`ErrorCode::Busy`]
+    /// inside [`calls::no_wait`](crate::calls::no_wait).
+    pub fn payment(economy: &str, id: Uuid) -> Result<PaymentState> {
+        match raw::services::economy_payment(economy, id) {
             Ok(state) => Ok(PaymentState::from_raw(state)),
             // A server without `soulshale.services` 1.4.
             Err(e) if e.code() == ErrorCode::Unsupported => Ok(PaymentState::Unknown),
@@ -121,16 +131,30 @@ impl Economy {
         }
     }
 
-    fn change_once(
+    fn pay_once(
+        economy: &str,
         id: Uuid,
-        kind: u32,
-        account: Uuid,
-        other: Uuid,
+        kind: PaymentKind,
         currency: &str,
         amount: f64,
     ) -> Result<Outcome> {
-        raw::services::economy_change_once(id, kind, account, other, currency, amount)
-            .map(|r| Outcome::from_raw(&r))
+        let (kind, account, other) = match kind {
+            PaymentKind::Deposit(account) => (economy_change::DEPOSIT, account, account),
+            PaymentKind::Withdraw(account) => (economy_change::WITHDRAW, account, account),
+            PaymentKind::Transfer { from, to } => (economy_change::TRANSFER, from, to),
+        };
+        let payment = EconomyPayment {
+            size: abi::size_of::<EconomyPayment>(),
+            kind,
+            id,
+            account,
+            other,
+            currency: abi::Str::new(currency),
+            amount,
+        };
+        // SAFETY: the record's string borrows `currency`, which outlives the call.
+        let result = unsafe { raw::services::economy_change_once(economy, &payment) };
+        result.map(|r| Outcome::from_raw(&r))
     }
 }
 
@@ -170,6 +194,9 @@ pub struct NumberedPayment<'a> {
 ///   or neither is.
 /// - **The whole payment is kept with the number,** for at least 30 days.
 /// - **A refused payment keeps no number.**
+///
+/// A plugin that registers again gives the new provider the same books: payments may still run in
+/// the old one.
 pub trait NumberedEconomyProvider: EconomyProvider {
     /// Makes the payment `id`. If it is made already, nothing changes: the answer is refused with
     /// [`Refusal::AlreadyDone`](super::Refusal::AlreadyDone) when the payment is the same, and an
@@ -177,7 +204,8 @@ pub trait NumberedEconomyProvider: EconomyProvider {
     ///
     /// A transfer is one step: when the deposit cannot be made, nothing was withdrawn. An error
     /// with [`ErrorCode::Unsupported`], before anything changed, for a kind the economy cannot make
-    /// this way.
+    /// this way. Any other error tells the payer that the payment may be made
+    /// ([`ErrorCode::Unclear`]).
     fn pay(&self, id: Uuid, payment: &NumberedPayment<'_>) -> Result<Outcome>;
     /// What became of the payment `id`. [`PaymentState::Saved`] only once it is on disk (after an
     /// `fsync`, or a commit of the database that waits for one). [`PaymentState::No`] only for

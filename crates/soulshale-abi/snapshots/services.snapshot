@@ -168,5 +168,5 @@ struct Services size=224 align=8
   protection_area_register(plugin:PluginId,spec:In<ProtectionAreaSpec>) [host] @184
   may_area(plugin:PluginId,query:In<ProtectionAreaQuery>,denied:ItemsMut<u64>)->u32 [host] @192
   economy_payments_register(plugin:PluginId,spec:In<EconomyPaymentsSpec>) [host] @200
-  economy_change_once(plugin:PluginId,id:Uuid,kind:u32,account:Uuid,other:Uuid,currency:Str,amount:f64)->EconomyResult [host] @208
-  economy_payment(plugin:PluginId,id:Uuid)->u32 [host] @216
+  economy_change_once(plugin:PluginId,economy:Str,payment:In<EconomyPayment>)->EconomyResult [host] @208
+  economy_payment(plugin:PluginId,economy:Str,id:Uuid)->u32 [host] @216

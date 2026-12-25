@@ -139,6 +139,19 @@ impl<S: Clone> List<S> {
             })
     }
 
+    /// The provider of the plugin with this id.
+    pub(crate) fn of_plugin(&self, inner: &Inner, id: &str) -> Option<Called<S>> {
+        let list = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        list.iter().find_map(|p| {
+            let plugin = inner.plugin(p.plugin)?;
+            (plugin.id() == id).then(|| Called {
+                plugin,
+                spec: p.spec.0.clone(),
+                user: Arc::clone(&p.user),
+            })
+        })
+    }
+
     /// The provider of registration `seq`, while it is registered and its plugin exists.
     pub(crate) fn by_seq(&self, inner: &Inner, seq: u64) -> Option<Called<S>> {
         let list = self.0.read().unwrap_or_else(PoisonError::into_inner);

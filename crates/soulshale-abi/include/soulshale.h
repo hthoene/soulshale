@@ -1256,7 +1256,9 @@ typedef SoulStatus (*SoulEconomyChangeFn)(void *user, uint32_t kind, SoulUuid ac
  * already, and writes the outcome to `result` (see `EconomyPaymentsSpec`).
  * `status::OK` also for a refused payment; `status::INVALID_ARGUMENT` when a payment
  * with this number is made and differs, `status::UNSUPPORTED` for a kind the provider
- * cannot make under a number. Both without having changed anything.
+ * cannot make under a number, `BUSY` when it must
+ * not wait. These three only when nothing changed. Any other status tells the caller that
+ * the payment may be made.
  */
 typedef SoulStatus (*SoulEconomyPayFn)(void *user, const SoulEconomyPayment *payment, SoulEconomyResult *result);
 
@@ -14514,7 +14516,7 @@ struct SoulEconomyResult {
 };
 
 /**
- * Since 1.4. A payment with a number, as the provider gets it.
+ * Since 1.4. A payment with a number.
  */
 struct SoulEconomyPayment {
     /**
@@ -14526,7 +14528,7 @@ struct SoulEconomyPayment {
      */
     uint32_t kind;
     /**
-     * The number, which the payer chose; the same for the whole server.
+     * The number, which the payer chose. It counts for one economy, whoever pays there.
      */
     SoulUuid id;
     /**
@@ -14534,7 +14536,8 @@ struct SoulEconomyPayment {
      */
     SoulUuid account;
     /**
-     * Who receives a transfer; all zero for the other kinds, whatever the caller gave.
+     * Who receives a transfer. For the other kinds the provider gets all zero, whatever
+     * the caller gave.
      */
     SoulUuid other;
     /**
@@ -14542,7 +14545,7 @@ struct SoulEconomyPayment {
      */
     SoulStr currency;
     /**
-     * The amount: finite, not negative.
+     * The amount. The provider gets only finite ones that are not negative.
      */
     double amount;
 };
@@ -14560,6 +14563,8 @@ struct SoulEconomyPayment {
  *   The same number with others is refused.
  * - A refused payment keeps no number, so it can be tried again.
  * - A transfer is one step, or `status::UNSUPPORTED`.
+ * - A registration that is replaced or removed finishes the payments that run in it: a new
+ *   one of the same plugin works on the same books.
  */
 struct SoulEconomyPaymentsSpec {
     /**
@@ -20505,23 +20510,28 @@ struct SoulServices {
     /**
      * Since 1.4. `economy_change` with a number the caller chose, which makes the payment at
      * most once: again with the same number it changes nothing and is refused with
-     * `economy_reason::ALREADY_DONE`. A number counts for the whole server; a refused
-     * payment leaves it free. Only the provider that answers is asked, for one step:
+     * `economy_reason::ALREADY_DONE`. A refused payment leaves its number free.
      *
+     * `economy` is the id of the plugin whose economy pays, usually the first of `providers`.
+     * Only this one is asked, for one step, also when another one answers `economy_change` by
+     * now: another economy does not know the number and would pay again.
+     *
+     * - `status::NOT_FOUND`: the plugin has no economy now. Nothing changed.
      * - `status::UNSUPPORTED`: it has no numbers, or not for this kind. Nothing changed; the
      *   host never makes a payment without a number instead, nor a transfer in two steps.
      * - `status::INVALID_ARGUMENT`: a payment with this number is made and has another
      *   kind, account, currency or amount. Nothing changed.
-     * - Another failure of the provider: ask `economy_payment` whether it is made.
+     * - `UNCLEAR`: the economy failed, maybe after
+     *   the payment. Ask `economy_payment`, or pay again with the same number.
      */
-    SoulStatus (*economy_change_once)(SoulPluginId plugin, SoulUuid id, uint32_t kind, SoulUuid account, SoulUuid other, SoulStr currency, double amount, SoulEconomyResult *out);
+    SoulStatus (*economy_change_once)(SoulPluginId plugin, SoulStr economy, const SoulEconomyPayment *payment, SoulEconomyResult *out);
     /**
-     * Since 1.4. What became of the payment with the number `id` (one of
-     * `payment_state`), as the provider that answers knows it.
-     * `payment_state::UNKNOWN` also without a provider, for one without numbers and for one
-     * that fails. Providers keep numbers for at least 30 days: do not ask for older ones.
+     * Since 1.4. What became of the payment with the number `id` in the economy of the plugin
+     * `economy` (one of `payment_state`). `payment_state::UNKNOWN` also when that plugin
+     * has no economy now, has no numbers or fails. Providers keep numbers for at least 30
+     * days: do not ask for older ones.
      */
-    SoulStatus (*economy_payment)(SoulPluginId plugin, SoulUuid id, uint32_t *out);
+    SoulStatus (*economy_payment)(SoulPluginId plugin, SoulStr economy, SoulUuid id, uint32_t *out);
 };
 
 /**

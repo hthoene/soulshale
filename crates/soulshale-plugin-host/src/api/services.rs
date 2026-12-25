@@ -83,10 +83,6 @@ fn player_ptr(player: Option<&Uuid>) -> *const Uuid {
     player.map_or(std::ptr::null(), std::ptr::from_ref)
 }
 
-fn no_economy() -> Error {
-    Error::not_found("no plugin provides an economy")
-}
-
 /// An amount no provider is asked for.
 fn invalid_amount(amount: f64) -> bool {
     !amount.is_finite() || amount < 0.0
@@ -104,7 +100,8 @@ fn refused(reason: u32) -> EconomyResult {
 impl HostCall<'_> {
     fn economy(&self) -> Result<Called<EconomySpec>> {
         let found = self.inner.contracts.economy.first(self.inner, None);
-        let Called { plugin, spec, user } = found.ok_or_else(no_economy)?;
+        let Called { plugin, spec, user } =
+            found.ok_or_else(|| Error::not_found("no plugin provides an economy"))?;
         let spec = spec.spec;
         Ok(Called { plugin, spec, user })
     }
@@ -396,31 +393,14 @@ impl ServicesHost for HostCall<'_> {
 
     fn economy_change_once(
         &self,
-        id: Uuid,
-        kind: u32,
-        account: Uuid,
-        other: Uuid,
-        currency: &str,
-        amount: f64,
+        economy: &str,
+        payment: &EconomyPayment,
     ) -> Result<EconomyResult> {
-        let other = if kind == economy_change::TRANSFER {
-            other
-        } else {
-            Uuid::from_u128(0)
-        };
-        self.pay(&EconomyPayment {
-            size: size_of::<EconomyPayment>(),
-            kind,
-            id,
-            account,
-            other,
-            currency: Str::new(currency),
-            amount,
-        })
+        self.pay(economy, payment)
     }
 
-    fn economy_payment(&self, id: Uuid) -> Result<u32> {
-        self.payment(id)
+    fn economy_payment(&self, economy: &str, id: Uuid) -> Result<u32> {
+        self.payment(economy, id)
     }
 
     fn economy_text(&self, kind: u32, currency: &str, amount: f64) -> Result<String> {

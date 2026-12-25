@@ -9,7 +9,6 @@ use soulshale_abi::Str;
 use soulshale_abi::services::economy_reason;
 
 use super::*;
-use crate::error::Error;
 use crate::services::Refusal;
 
 const ANNA: Uuid = Uuid::from_u128(1);

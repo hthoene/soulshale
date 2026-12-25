@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use soulshale_abi::services::economy_change::{DEPOSIT, TRANSFER, WITHDRAW};
@@ -242,15 +243,39 @@ fn have(anna: f64, ben: f64) -> [u64; 2] {
     [anna.to_bits(), ben.to_bits()]
 }
 
-/// A payment between Anna and Ben, or of Anna alone: the reason or the error.
-fn once(on: &HostCall<'_>, id: u128, kind: u32, amount: f64) -> std::result::Result<u32, Status> {
-    on.economy_change_once(Uuid::from_u128(id), kind, ANNA, BEN, "", amount)
+fn payment(
+    id: u128,
+    kind: u32,
+    accounts: [Uuid; 2],
+    currency: &str,
+    amount: f64,
+) -> EconomyPayment {
+    EconomyPayment {
+        size: size_of::<EconomyPayment>(),
+        kind,
+        id: Uuid::from_u128(id),
+        account: accounts[0],
+        other: accounts[1],
+        currency: Str::new(currency),
+        amount,
+    }
+}
+
+/// The reason or the error of a payment by the plugin `bank`.
+fn pay_at_bank(on: &HostCall<'_>, payment: &EconomyPayment) -> std::result::Result<u32, Status> {
+    on.economy_change_once("bank", payment)
         .map(|r| r.reason)
         .map_err(|e| e.code)
 }
 
+/// A payment between Anna and Ben, or of Anna alone.
+fn once(on: &HostCall<'_>, id: u128, kind: u32, amount: f64) -> std::result::Result<u32, Status> {
+    pay_at_bank(on, &payment(id, kind, [ANNA, BEN], "", amount))
+}
+
 fn state_of(on: &HostCall<'_>, id: u128) -> std::result::Result<u32, Status> {
-    on.economy_payment(Uuid::from_u128(id)).map_err(|e| e.code)
+    on.economy_payment("bank", Uuid::from_u128(id))
+        .map_err(|e| e.code)
 }
 
 /// Each kind is paid once, whatever comes later under its number, and its state follows the
@@ -278,12 +303,8 @@ fn the_same_number_is_paid_once() {
 
     // Another payment under a used number.
     let refused = |kind, account, other, currency: &str, amount| {
-        let id = Uuid::from_u128(3);
-        let result = on.economy_change_once(id, kind, account, other, currency, amount);
-        assert_eq!(
-            result.map(|r| r.reason).map_err(|e| e.code),
-            Err(status::INVALID_ARGUMENT)
-        );
+        let payment = payment(3, kind, [account, other], currency, amount);
+        assert_eq!(pay_at_bank(&on, &payment), Err(status::INVALID_ARGUMENT));
     };
     refused(WITHDRAW, ANNA, BEN, "", 4.0);
     refused(TRANSFER, BEN, BEN, "", 4.0);
@@ -291,11 +312,8 @@ fn the_same_number_is_paid_once() {
     refused(TRANSFER, ANNA, BEN, "gems", 4.0);
     refused(TRANSFER, ANNA, BEN, "", 5.0);
     // Nobody receives a withdrawal, so whom the caller names there does not count.
-    let named = on.economy_change_once(Uuid::from_u128(1), WITHDRAW, ANNA, CLEO, "", 4.0);
-    assert_eq!(
-        named.map(|r| r.reason).map_err(|e| e.code),
-        Ok(economy_reason::ALREADY_DONE)
-    );
+    let named = payment(1, WITHDRAW, [ANNA, CLEO], "", 4.0);
+    assert_eq!(pay_at_bank(&on, &named), Ok(economy_reason::ALREADY_DONE));
     assert_eq!(bank.balances(), have(6.0, 14.0));
     assert_eq!(bank.plain.load(Ordering::SeqCst), 0);
 }
@@ -343,10 +361,8 @@ fn a_refused_payment_leaves_its_number_free() {
         assert_eq!(once(&on, 1, WITHDRAW, amount), invalid);
     }
     // Anna's part is possible, but Cleo has no account.
-    let half = on
-        .economy_change_once(Uuid::from_u128(1), TRANSFER, ANNA, CLEO, "", 4.0)
-        .unwrap();
-    assert_eq!(half.reason, economy_reason::NO_ACCOUNT);
+    let half = payment(1, TRANSFER, [ANNA, CLEO], "", 4.0);
+    assert_eq!(pay_at_bank(&on, &half), Ok(economy_reason::NO_ACCOUNT));
     assert_eq!(state_of(&on, 1), Ok(NO));
     assert_eq!(bank.balances(), have(10.0, 10.0));
     assert_eq!(once(&on, 1, TRANSFER, 4.0), Ok(economy_reason::SUCCESS));
@@ -432,18 +448,55 @@ fn a_payment_survives_a_provider_that_goes_away() {
     let again = Ok(economy_reason::ALREADY_DONE);
     assert_eq!(once(&on, 1, WITHDRAW, 4.0), again);
 
-    // It fails after the payment.
-    *bank.during.lock().unwrap() = Some(Box::new(|| status::PANICKED));
-    assert_eq!(once(&on, 2, WITHDRAW, 4.0), Err(status::PANICKED));
-    assert_eq!(state_of(&on, 2), Ok(PENDING));
-    assert_eq!(once(&on, 2, WITHDRAW, 4.0), again);
-    assert_eq!(bank.balances(), have(2.0, 10.0));
+    // It fails after the payment, also with a status that would mean "nothing paid" from the host.
+    for (id, failure) in [
+        (2, status::PANICKED),
+        (3, status::NOT_FOUND),
+        (4, status::DISABLED),
+    ] {
+        *bank.during.lock().unwrap() = Some(Box::new(move || failure));
+        assert_eq!(once(&on, id, WITHDRAW, 1.0), Err(interop_status::UNCLEAR));
+        assert_eq!(state_of(&on, id), Ok(PENDING));
+        assert_eq!(once(&on, id, WITHDRAW, 1.0), again);
+    }
+    assert_eq!(bank.balances(), have(3.0, 10.0));
 
     // A new registration of the economy takes the payments of the old one with it.
     on.economy_register(&bank.economy(service_priority::NORMAL))
         .unwrap();
     assert_eq!(bank.freed.load(Ordering::SeqCst), 2);
     assert_eq!(state_of(&on, 1), Ok(UNKNOWN));
+}
+
+/// Another economy, whether it answers first or alone, neither pays nor denies what was paid in the
+/// one the payer named.
+#[test]
+fn another_economy_never_answers_for_the_named_one() {
+    let host = PluginHost::empty();
+    let (bank, other) = (Bank::new(), Bank::new());
+    let (plugin, second) = (
+        plugin_named(&host, "bank", None),
+        plugin_named(&host, "other", None),
+    );
+    let (on, second) = (on(&host, &plugin), on(&host, &second));
+    bank.open(&on);
+    assert_eq!(once(&on, 1, WITHDRAW, 4.0), Ok(economy_reason::SUCCESS));
+
+    second
+        .economy_register(&other.economy(service_priority::HIGHEST))
+        .unwrap();
+    second.economy_payments_register(&other.payments()).unwrap();
+    assert_eq!(state_of(&on, 1), Ok(PENDING));
+    assert_eq!(
+        once(&on, 1, WITHDRAW, 4.0),
+        Ok(economy_reason::ALREADY_DONE)
+    );
+
+    on.economy_unregister().unwrap();
+    assert_eq!(state_of(&on, 1), Ok(UNKNOWN));
+    assert_eq!(once(&on, 1, WITHDRAW, 4.0), Err(status::NOT_FOUND));
+    assert_eq!(bank.balances(), have(6.0, 10.0));
+    assert_eq!(other.balances(), have(10.0, 10.0));
 }
 
 /// Only a sure answer of the provider counts.
