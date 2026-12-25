@@ -16491,7 +16491,9 @@ struct SoulWorlds {
      */
     SoulStatus (*plan_feature)(SoulPluginId plugin, const SoulFeatureSpec *spec, SoulBlockPos min, SoulItems_u32 states, const SoulListSink_FeatureBlock *out);
     /**
-     * Since 1.19. Exclusive global callbacks only. Saves this generation without players.
+     * Since 1.19. Exclusive global callbacks only. Saves this generation. What changed in
+     * the other worlds and the players' data is written with it, so that a crash leaves no
+     * moved item twice; without flush all saves of a tick share that one write.
      * Without flush, success confirms acceptance. With flush, it confirms the writes.
      */
     SoulStatus (*save_now)(SoulContext *ctx, SoulWorldHandle world, SoulBool flush);

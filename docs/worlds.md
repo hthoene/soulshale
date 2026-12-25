@@ -426,6 +426,10 @@ at the start) stops the start.
 - **Small files** (`level.dat`, player data, `data/`) are written to a temporary file, synced
   and renamed over the old one; `level.dat_old` and `<uuid>.dat_old` keep the previous version
   as in Vanilla.
+- **A plugin that saves one world** (Bukkit's `World.save()`) saves what changed in all worlds and the
+  players with it, so that after a crash no item is in two worlds or in none. All worlds saved in one
+  tick share one save. `World.save(true)` returns when that world's files are written and the changes
+  of the others are safe in the journal.
 - `save-all` and backups wait up to 10 seconds while a player or an entity is on its way between two
   worlds, so that both worlds are saved together. If that is not enough, the answer names the
   reason.
