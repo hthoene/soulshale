@@ -633,7 +633,7 @@ pub fn player_knockback(
         .from(velocity, 0.0, 0.0)
         .to(v - velocity, 0.0, 0.0)
         .fire(hooks, world);
-    (!f.cancelled).then(|| velocity + f.to)
+    (!f.cancelled).then(|| crate::physics::plugin_motion(velocity + f.to))
 }
 
 /// Bukkit's `PlayerLeashEntityEvent`: `player` is about to leash `id` to `holder` with `hand`
@@ -1115,5 +1115,5 @@ pub fn player_velocity(
     let f = Action::new(action::PLAYER_VELOCITY, uuid, names::entity_type::PLAYER)
         .to(velocity, 0.0, 0.0)
         .fire(hooks, world);
-    (!f.cancelled).then_some(f.to)
+    (!f.cancelled).then(|| crate::physics::plugin_motion(f.to))
 }

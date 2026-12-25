@@ -754,7 +754,7 @@ impl MobContext {
     }
 }
 
-pub use crate::physics::DEG_TO_RAD;
+pub use crate::physics::{DEG_TO_RAD, plugin_motion};
 
 /// `Entity.calculateViewVector(xRot, yRot)` with Vanilla's table sine.
 pub fn view_vector(x_rot: f32, y_rot: f32) -> Vec3 {

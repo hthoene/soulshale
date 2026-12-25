@@ -1074,7 +1074,8 @@ decl! {
             pub yaw: f32,
             /// Pitch in degrees.
             pub pitch: f32,
-            /// Data as `/summon` takes it (SNBT); empty for none.
+            /// Data as `/summon` takes it (SNBT); empty for none. A `Motion` above 10 is kept
+            /// as `set_velocity` takes it.
             pub nbt: Str,
         }
         /// An entity as `in_box` reports it.
@@ -1175,7 +1176,7 @@ interface! {
         /// Teleports the entity (`teleport_with` without flags); players may go to another
         /// world, other entities only within theirs (`move_now` takes them to another).
         fn teleport(ctx: Ctx, entity: Uuid, to: In<Location>) [write(entity)];
-        /// Sets the entity's motion in blocks per tick (at most 10 per axis).
+        /// Sets the entity's motion in blocks per tick; above 1024 per axis it counts as 1024.
         fn set_velocity(ctx: Ctx, entity: Uuid, velocity: Vec3) [write(entity)];
         /// Spawns an entity as `/summon` does; writes its UUID.
         fn spawn(ctx: Ctx, world: WorldHandle, spec: In<SpawnSpec>) -> Uuid [write(world)];

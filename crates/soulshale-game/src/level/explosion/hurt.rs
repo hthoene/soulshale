@@ -523,7 +523,7 @@ impl Level {
         if fired.cancelled {
             Vec3::ZERO
         } else {
-            fired.to
+            crate::physics::plugin_motion(fired.to)
         }
     }
 }

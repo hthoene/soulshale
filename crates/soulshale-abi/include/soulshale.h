@@ -10009,7 +10009,8 @@ struct SoulSpawnSpec {
      */
     float pitch;
     /**
-     * Data as `/summon` takes it (SNBT); empty for none.
+     * Data as `/summon` takes it (SNBT); empty for none. A `Motion` above 10 is kept
+     * as `set_velocity` takes it.
      */
     SoulStr nbt;
 };
@@ -15951,7 +15952,7 @@ struct SoulEntities {
      */
     SoulStatus (*teleport)(SoulContext *ctx, SoulUuid entity, const SoulLocation *to);
     /**
-     * Sets the entity's motion in blocks per tick (at most 10 per axis).
+     * Sets the entity's motion in blocks per tick; above 1024 per axis it counts as 1024.
      */
     SoulStatus (*set_velocity)(SoulContext *ctx, SoulUuid entity, SoulVec3 velocity);
     /**

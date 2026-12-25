@@ -724,3 +724,39 @@ fn flags_of_a_lent_entity_read_back_at_once() {
     let name = view.name(pig).expect("a name");
     assert!(name.contains("Named"), "{name}");
 }
+
+/// A plugin's motion above 10 blocks per tick is taken as on Paper, also as the `Motion` of what
+/// it spawns; an extreme one is bounded instead of refused.
+#[test]
+fn plugins_set_motions_above_ten() {
+    let mut level = crate::test_level::flat_level();
+    let stand = |uuid: u128, motion: &str| {
+        parse_snbt(&format!("{{Motion:{motion}}}"))
+            .expect("data")
+            .with("UUID", Tag::uuid(uuid))
+    };
+    let kind = soulshale_data::entity::ids::ARMOR_STAND;
+    let at = [0.5, -59.0, 0.5];
+    let nbt = stand(7, "[25.0d,0.5d,-1.0e9d]");
+    crate::entity_ops::spawn_in_play(&mut level, kind, at, &nbt).expect("spawn");
+    let velocity = |level: &soulshale_game::level::Level| {
+        let id = level.entities.store.by_uuid(7).expect("stand");
+        let v = level.entities.store.get(id).expect("stand").velocity();
+        [v.x, v.y, v.z]
+    };
+    assert_eq!(velocity(&level), [25.0, 0.5, -1024.0]);
+    let stacks = crate::items::Stacks::default();
+    for (x, taken) in [
+        (-40.0, Some(-40.0)),
+        (1.0e9, Some(1024.0)),
+        (f64::NAN, None),
+    ] {
+        let mut view = LevelView::new(HookWorld::NONE, 0, 0, &stacks);
+        view.lent_entities = Some(&mut level.entities);
+        let set = view.set_velocity(Uuid::from_u128(7), Vec3 { x, y: 0.0, z: 0.0 });
+        assert_eq!(set.is_ok(), taken.is_some());
+        if let Some(x) = taken {
+            assert_eq!(velocity(&level), [x, 0.0, 0.0]);
+        }
+    }
+}
