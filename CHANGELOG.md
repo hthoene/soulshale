@@ -113,6 +113,11 @@ version shows its section.
   a burning arrow without a shooter. Turtles, frogs and sniffers that mate fire the breed event.
 - **Plugins can give a mob back a Vanilla goal they took away.** `add_vanilla_goal` (`soulshale.ai`
   1.3) adds a removed goal back with a new priority, and `take_vanilla_goal` removes exactly one.
+- **Protection plugins can tell chests from doors and animals from monsters when another plugin asks.**
+  The question whether a player may do something somewhere now names the block and the type of the
+  entity it is about (`services::may_subject`, `check_subject`, plugin ABI `soulshale.services` 1.3).
+  Plugins built before keep working and are asked as before. More in
+  [The block and the kind of entity](docs/plugins-providers.md#the-block-and-the-kind-of-entity).
 - **Plugins learn who is put on the whitelist or taken off**, and may refuse it:
   `WHITELIST_CHANGE` (`soulshale.events` 1.78). A kick for floating in a vehicle has its own cause.
 - **Hoppers cost less while a plugin watches item movements**, as most protection plugins do. A
