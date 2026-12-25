@@ -5,6 +5,9 @@ use super::*;
 use soulshale_abi::Uuid;
 use soulshale_abi::chunks::{chunk_limits, chunk_state};
 use soulshale_base::{ChunkPos, Vec3};
+use soulshale_game::hooks::{
+    DamageReductions, DamageWorld, DamagedBy, Event, EventKind, GameHooks, HookWorld,
+};
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::{BlocksRead, BlocksWrite, ChunksRead, ChunksWrite, Result, World};
 
@@ -218,6 +221,130 @@ fn each_chunk_gets_its_answer_within_the_limits() {
     let outside = ChunkPos::new(i32::MAX, 0).as_long();
     assert_eq!(refused(&[outside], 1), status::INVALID_ARGUMENT);
     server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Listens to every event and lets it go on; takes one item off a stack that gets hurt.
+struct TakesOne;
+
+impl GameHooks for TakesOne {
+    fn wants(&self, _: EventKind) -> bool {
+        true
+    }
+
+    fn event(&self, _: HookWorld<'_>, _: &mut Event) {}
+
+    fn entity_damage(
+        &self,
+        world: DamageWorld<'_>,
+        entity: u128,
+        _: &str,
+        _: &str,
+        amount: f32,
+        _: &DamageReductions,
+        _: &DamagedBy,
+    ) -> Option<f32> {
+        let DamageWorld::Split(_, entities) = world else {
+            panic!("the item's tick lends the entities");
+        };
+        let id = entities.store.by_uuid(entity).unwrap();
+        entities.item_mut(id).unwrap().stack.count -= 1;
+        Some(amount)
+    }
+}
+
+/// What lies still changes nothing, also where its tick works on a copy: an item while plugins
+/// listen to its events, a trident and an arrow in a block. What a tick, a handler or anybody
+/// else changes of the stack does.
+#[test]
+fn a_chunk_with_resting_items_stays_on_the_disk() {
+    const ITEM: u128 = 0xA1;
+    let (dir, mut server) = start("on-disk-resting", LOBBY);
+    server.set_pause_when_empty(0);
+    hold(&mut server, PLOT, true);
+    set_glass(&mut server, PLOT);
+    let lobby = lobby(&server);
+    let at = block_of(PLOT);
+    on(&mut server, lobby, |w| {
+        let level = w.level_mut();
+        level.set_hooks(Arc::new(TakesOne));
+        for (uuid, y, data) in [
+            (
+                ITEM,
+                101.0,
+                r#"id:"minecraft:item",Age:-32768s,Item:{id:"minecraft:diamond",count:10}"#,
+            ),
+            (
+                0xA2,
+                100.9,
+                r#"id:"minecraft:trident",life:-32768s,inGround:1b"#,
+            ),
+            (
+                0xA3,
+                100.9,
+                r#"id:"minecraft:arrow",life:-32768s,inGround:1b"#,
+            ),
+        ] {
+            let nbt = format!("{{{data},Pos:[{}.5d,{y}d,{}.5d]}}", at.x, at.z);
+            let nbt = soulshale_nbt::snbt::parse_compound(&nbt).unwrap();
+            assert!(level.load_entity(nbt.with("UUID", soulshale_nbt::Tag::uuid(uuid))));
+        }
+    });
+    let item = |server: &mut Server, f: &dyn Fn(&mut soulshale_game::item_entity::ItemData)| {
+        on(server, lobby, |w| {
+            let entities = w.entities_mut();
+            let id = entities.store.by_uuid(ITEM).unwrap();
+            let item = entities.item_mut(id).unwrap();
+            f(item);
+            (item.stack.count, item.tick_count)
+        })
+    };
+    let rests = |server: &mut Server, count: i32| {
+        // In few ticks: the entities do not live for ever.
+        let deadline = Instant::now() + WAIT;
+        while !on_disk(server, PLOT) {
+            assert!(Instant::now() < deadline, "it gets on the disk");
+            server.save_everything(false, true, None);
+            for _ in 0..5 {
+                server.step_once();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        let before = item(server, &|_| {});
+        for _ in 0..30 {
+            server.step_once();
+            assert!(on_disk(server, PLOT), "nothing changed");
+            let cut = on(server, lobby, |w| w.entities().cut_chunks());
+            assert!(cut.is_empty(), "{cut:?}");
+        }
+        let after = item(server, &|_| {});
+        assert_eq!((before.0, after.0), (count, count));
+        assert!(after.1 >= before.1 + 30, "it ticks");
+        assert_eq!(on(server, lobby, |w| w.entities().store.ids().count()), 3);
+    };
+    rests(&mut server, 10);
+
+    item(&mut server, &|item| item.stack.count = 7);
+    for _ in 0..3 {
+        server.step_once();
+        assert!(!on_disk(&mut server, PLOT), "changed before the tick");
+    }
+    // Every cut is compared with a full one in tests.
+    rests(&mut server, 7);
+
+    item(&mut server, &|item| item.fire_ticks = 20);
+    assert!(on_disk(&mut server, PLOT), "no item changed yet");
+    server.step_once();
+    assert_eq!(item(&mut server, &|_| {}).0, 6);
+    assert!(!on_disk(&mut server, PLOT), "a handler changed it");
+    rests(&mut server, 6);
+    server.shutdown();
+
+    let mut after = start_in(&dir, LOBBY);
+    after.set_pause_when_empty(0);
+    hold(&mut after, PLOT, true);
+    assert_eq!(item(&mut after, &|_| {}).0, 6);
+    after.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
 

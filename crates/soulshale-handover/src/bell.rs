@@ -9,6 +9,11 @@ use crate::sync::{
 };
 use crate::{HANG_AFTER, LOG_AFTER, REPORT_AFTER, Wait};
 
+#[path = "jobs.rs"]
+mod jobs;
+
+pub use jobs::refused;
+
 /// What wakes a thread from its waits: a request for a world it holds, a lender that hands a
 /// world over, a caller that hands one back or goes idle.
 #[derive(Debug)]
@@ -24,6 +29,8 @@ pub(crate) struct Doorbell {
     /// When this thread was refused last in a cycle of waits ([`owner_wait_or_refuse`]), as a
     /// number that grows with every refusal; 0 for never.
     refused: AtomicU64,
+    /// Whether a chunk job was refused a call of this thread ([`Waker::refuse`]).
+    refused_job: AtomicBool,
     /// Whether calls of lock waiters wait in [`Doorbell::helps`]: the one relaxed load of a
     /// wait for them.
     pub(crate) asked: AtomicBool,
@@ -90,6 +97,7 @@ impl Doorbell {
                 NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
             },
             refused: AtomicU64::new(0),
+            refused_job: AtomicBool::new(false),
             asked: AtomicBool::new(false),
             checks: AtomicU32::new(0),
             helps: Mutex::new(Vec::new()),
@@ -241,7 +249,8 @@ pub enum LockWait<R> {
     /// `ready` gave a value.
     Ready(R),
     /// The lock's holder waits for this thread, directly or through other threads' waits, and
-    /// this thread cannot serve what it holds: hand the call to the holder ([`offer_help`]).
+    /// this thread cannot serve what it holds, or it waits for the chunk job this thread runs:
+    /// hand the call to the holder ([`offer_help`]).
     Help,
 }
 
@@ -269,7 +278,8 @@ pub fn owner_wait_or_help<R>(
 /// holder's requests this thread cannot serve are declined. `None` when the lock can never
 /// come free while this thread waits: its holder waits for this thread to go on (it lent this
 /// thread the world of the call, or waits for a lock this thread holds) and no thread on the
-/// way can hand its call over. Of the waits like this one in such a cycle one ends, that of the
+/// way can hand its call over. Also when the holder waits for the chunk job this thread runs. Of
+/// the waits like this one in such a cycle one ends, that of the
 /// thread whose last refusal is the longest ago, and the others go on.
 pub fn owner_wait_or_refuse<R>(
     wait: Wait,
@@ -429,6 +439,7 @@ fn wait_loop<R>(
     let waiting_for = watch.holder;
     let mut cycle: Option<Cycle> = None;
     let mut again = LOOK_FIRST;
+    let mut job = jobs::JobWait::default();
     loop {
         // A ring after `listen` ends the sleep below; whatever rang before it (a request, a
         // changed condition) the check and the serving after it see.
@@ -457,8 +468,14 @@ fn wait_loop<R>(
             Lock::None => {}
             Lock::Help(holder) => {
                 // A call handed to this thread meanwhile runs first: it may end the cycle.
-                if lend::needs_help(holder) && !bell.asked.load(Ordering::Relaxed) {
+                let asked = bell.asked.load(Ordering::Relaxed);
+                if lend::needs_help(holder) && !asked {
                     return None;
+                }
+                match job.look(holder) {
+                    Some(true) if !asked => return None,
+                    Some(false) => {}
+                    _ => timeout = look_again(timeout, &mut again),
                 }
             }
             Lock::Refuse(holder) => match way_to(holder, bell.rank) {
@@ -479,7 +496,14 @@ fn wait_loop<R>(
                     cycle = None;
                     way.helpers.iter().for_each(|bell| bell.ring());
                 }
-                _ => cycle = None,
+                _ => {
+                    cycle = None;
+                    match job.look(holder) {
+                        Some(true) => return None,
+                        Some(false) => {}
+                        None => timeout = look_again(timeout, &mut again),
+                    }
+                }
             },
         }
         bell.sleeps();

@@ -10,7 +10,7 @@ use soulshale_plugin_host::api::ServerGlobal;
 use super::*;
 
 /// What the plugin heard since the last look, for a kick its cause and whether the handler could read
-/// the player's place. Every kick is refused.
+/// the player's place and look for the entities around it. Every kick is refused.
 static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Whether the plugin refuses changes of who is on the whitelist.
@@ -49,7 +49,13 @@ impl Plugin for Hears {
         load.on::<event::PlayerKick>()
             .nested()
             .handle(|_, ctx, e| {
-                let place = ctx.entity(e.player()).location().is_ok();
+                let place = match ctx.entity(e.player()).location() {
+                    Ok(at) => {
+                        let any = soulshale_plugin::Key::NONE;
+                        ctx.world(at.world).entities_near(at.pos, 8.0, any).is_ok()
+                    }
+                    Err(_) => false,
+                };
                 heard(format!("kick {} {place}", e.cause()));
                 e.cancel();
                 Ok(())

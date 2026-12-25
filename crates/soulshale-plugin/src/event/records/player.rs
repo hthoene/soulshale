@@ -1386,6 +1386,12 @@ impl<'a> PlayerDeathEvent<'a> {
     pub fn set_screen_message(&mut self, text: &crate::Text) {
         self.lent.set_text(self.raw.screen_message_out, text);
     }
+
+    ///  Since 1.86. The text an earlier handler set for the death screen, as a JSON text
+    ///  component; empty when none did: the screen shows `full_message` then.
+    pub fn screen_message(&self) -> &'a str {
+        self.lent.str(self.raw.screen_message)
+    }
 }
 
 ///  `PLAYER_RESPAWN` and `PLAYER_CHANGE_WORLD`.

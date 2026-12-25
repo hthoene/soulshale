@@ -25,6 +25,7 @@ pub const NEVER_PICK_UP: i16 = 32767;
 /// `INFINITE_LIFETIME`.
 pub const UNLIMITED_LIFETIME: i16 = -32768;
 
+pub use crate::state::cut::lent_copy;
 pub use crate::state::item_entity::ItemData;
 pub use harm::{DamageVeto, Lent, Moving, hurt_by};
 

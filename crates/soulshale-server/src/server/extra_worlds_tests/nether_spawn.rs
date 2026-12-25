@@ -35,6 +35,7 @@ fn a_new_nether_searches_its_spawn_below_the_roof() {
         generator: "normal".to_owned(),
         seed: Some(7),
         generate_structures: true,
+        bonus_chest: false,
         dimension_type: None,
         spawn: None,
         base: String::new(),

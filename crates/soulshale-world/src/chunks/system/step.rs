@@ -67,6 +67,7 @@ impl ChunkSystem {
                     targets: vec![pos],
                     written,
                     weight: 1,
+                    given_up: false,
                 });
             }
             skip
@@ -439,6 +440,7 @@ impl GenerationJob {
                 targets,
                 written,
                 weight,
+                given_up: false,
             });
             return;
         }
@@ -464,13 +466,17 @@ impl GenerationJob {
             .filter(|n| n.status >= ChunkStatus::InitializeLight && is_written(n.pos))
             .cloned()
             .collect();
-        guard::generate(generator, first, next, &mut targets, &mut neighbours);
-        if generator.failed() {
+        // `generate` catches a panic of the step.
+        let given_up = soulshale_chunk::slots::run_step(|| {
+            guard::generate(generator, first, next, &mut targets, &mut neighbours);
+        });
+        if given_up || generator.failed() {
             let targets = positions(&targets);
             tx.send(SystemDone::Skipped {
                 targets,
                 written,
                 weight,
+                given_up,
             });
             return;
         }

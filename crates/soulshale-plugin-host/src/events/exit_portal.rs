@@ -76,8 +76,8 @@ mod tests {
             assert!(crate::api::root::find(&plugin, Events::NAME, 1, minor).is_ok());
             plugin
         };
-        // Built before it, one that takes any version (the Java layer), and a hosted plugin,
-        // which never asks itself (a WASM guest).
+        // Built before it, one that takes any version (the Java layer), and a hosted plugin
+        // its layer did not ask for (a WASM guest asks through its layer, with its own id).
         let old = [ask("old", SINCE - 1), ask("any", 0), test.child("guest")];
         for (at, plugin) in old.iter().enumerate() {
             listen(&test, plugin, at);

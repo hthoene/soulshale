@@ -25,6 +25,7 @@ world's changes first while the server ticks on, so the world is gone some ticks
   error says why it was refused; see [Extra worlds](worlds.md#extra-worlds).
 - `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use
   `dimension`.
+- `NewWorld::bonus_chest` gives a new world a bonus chest near its spawn (`soulshale.worlds` 1.25).
 - A world of `[extra-worlds]` in `soulshale.toml` has `world_flag::CONFIGURED` in `info`.
 - Worlds share their game rules, weather, time and difficulty, or each has its own
   ([`worlds.separate-values`](worlds.md#game-rules-weather-time-and-difficulty)). Since

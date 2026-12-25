@@ -101,7 +101,7 @@ fn a_paper_folder_brings_its_uuids() {
     set_paper_uid(&dir, "overworld", PAPER);
     let own = dir.join("Old");
     let key = "minecraft:overworld";
-    crate::world_setup::WorldGen::create_single(&own, (key, key), None, 5, true).unwrap();
+    crate::world_setup::WorldGen::create_single(&own, (key, key), None, 5, (true, false)).unwrap();
     soulshale_storage::level_dat::LevelData::new("Old")
         .write(&own)
         .unwrap();

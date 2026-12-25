@@ -531,6 +531,14 @@ flowchart TD
   the plugin there (the holder cannot go on before it has its world back). A call is refused only
   once every thread of the cycle has checked its wait again and still waits, so a thread that is
   about to go on never costs another one its call.
+  A wait for chunks names no thread, so a chunk job that needs a lock looks whether the waits of the
+  lock's holder end at such a wait (`jobs.rs`), of whatever world: that world's jobs may be queued
+  behind this one. The holder then runs the job's `STRUCTURE_GENERATE` handler nested in its call.
+  Populators and generators need no lock, and the other world events do not run in chunk jobs.
+  If the handler cannot run nested either, the job gives up its step (`slots::give_up_step`): the
+  chunks stay as they were before it and the step runs again later, so no structure is placed
+  without asking the plugin. The holder is told (`Waker::refuse`): its synchronous load ends without
+  the chunk, its wait for the loading world is declined.
   A serialized plugin of the Rust SDK has its state borrowed by the call that waits, so it cannot
   run nested; its event is cancelled then (`events::failure::UNDECIDED`), never let through.
 - **Locks of hosting plugins.** A plugin that hosts plugins has locks of its own around their

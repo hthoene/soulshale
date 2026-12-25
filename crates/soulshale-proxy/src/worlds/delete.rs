@@ -9,7 +9,7 @@ use soulshale_protocol::text::Component;
 use soulshale_protocol::types::Uuid;
 
 use super::command::{Me, Outcome, no_world};
-use super::text::{self, bad, err, good, note};
+use super::text::{self, err, err_hint, note, ok, refusal, told};
 use super::{Worlds, server_name};
 use crate::ondemand::State;
 use crate::{Control, Shared};
@@ -37,13 +37,13 @@ impl Worlds {
             .confirm
             .retain(|_, t| now.saturating_duration_since(*t) < CONFIRM_FOR);
         state.confirm.insert(me.id, now);
-        text::reply(text::delete_question(CONFIRM_FOR.as_secs()))
+        text::delete_question(CONFIRM_FOR.as_secs())
     }
 
     /// `/world delete cancel`.
     pub(super) fn cancel_delete(&self, me: Me<'_>) -> Outcome {
         self.lock().confirm.remove(&me.id);
-        text::reply(note(&["Your world stays."]))
+        ok(&["Your world stays."])
     }
 
     /// The checks of `/world delete confirm` at `now`; marks the world as being deleted and
@@ -57,13 +57,17 @@ impl Worlds {
         match state.confirm.remove(&me.id) {
             Some(t) if now.saturating_duration_since(t) < CONFIRM_FOR => {}
             Some(_) => {
-                return Err(err(&[
-                    "The confirmation has expired: type ",
-                    "/world delete",
-                    " again.",
-                ]));
+                return Err(err_hint(
+                    &["The confirmation has expired."],
+                    &["Type ", "/world delete", " again."],
+                ));
             }
-            None => return Err(err(&["Type ", "/world delete", " first."])),
+            None => {
+                return Err(err_hint(
+                    &["There is nothing to confirm."],
+                    &["Type ", "/world delete", " first."],
+                ));
+            }
         }
         if !state.worlds.iter().any(|w| w.owner == me.id) {
             return Err(no_world());
@@ -93,11 +97,9 @@ impl Worlds {
         };
         log::info!("{} deletes their world", me.name);
         tokio::spawn(Arc::clone(self).delete(Arc::clone(shared), me.id, me.name.to_owned()));
-        let mut out = note(&["Deleting your world..."]);
-        if let Some(n) = notice {
-            out = out.append(Component::text("\n")).append(n);
-        }
-        text::reply(out)
+        let mut lines = vec![note(&["Deleting your world."])];
+        lines.extend(notice);
+        Outcome::Reply(lines)
     }
 
     async fn delete(self: Arc<Self>, shared: Arc<Shared>, owner: Uuid, name: String) {
@@ -121,9 +123,10 @@ impl Worlds {
             log::warn!("Could not delete the world of {name}: its server did not stop");
             shared.control_by_name(
                 name,
-                Control::Chat(bad(&[
-                    "Your world could not be stopped, so it was not deleted. Please try again later.",
-                ])),
+                told(text::hinted(
+                    refusal(&["Your world could not be stopped, so it was not deleted."]),
+                    note(&["Try again later."]),
+                )),
             );
             return;
         }
@@ -135,9 +138,10 @@ impl Worlds {
             self.lock().deleting.remove(&owner);
             shared.control_by_name(
                 name,
-                Control::Chat(bad(&[
-                    "Your world's folder could not be deleted. Please try again later.",
-                ])),
+                told(text::hinted(
+                    refusal(&["Your world's folder could not be deleted."]),
+                    note(&["Try again later."]),
+                )),
             );
             return;
         }
@@ -152,7 +156,7 @@ impl Worlds {
         log::info!("Deleted the world of {name}");
         shared.control_by_name(
             name,
-            Control::Chat(good(&[
+            told(note(&[
                 "Your world has been deleted. ",
                 "/world",
                 " creates a new one.",
@@ -195,7 +199,7 @@ impl Worlds {
         if let Some(lobby) = self.lobby(shared) {
             let lobby: Arc<str> = Arc::from(lobby.as_str());
             shared.control_all(on_it, || {
-                Control::Chat(note(&["This world is being deleted by its owner."]))
+                told(note(&["This world is being deleted by its owner."]))
             });
             shared.control_all(on_it, || Control::Send(Arc::clone(&lobby)));
         }

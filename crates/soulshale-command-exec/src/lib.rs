@@ -634,10 +634,12 @@ pub fn resolve_book(
 
 /// Vanilla's two error lines: the message and, for syntax errors, the context with a click
 /// that suggests the command again (`Commands.performCommand`). With
-/// `commands.joined-parse-error` both go out as one message.
+/// `commands.joined-parse-error` both go out as one message. A line of `soulshale` gets its error
+/// in Soulshale's own look, with the usage.
 pub fn send_error(source: &CommandSource, global: &Parts<'_>, error: &CommandError, command: &str) {
-    send_vanilla_error(source, global, error, command);
-    soulshale_help::send_usage_hint(source, global, command);
+    if !soulshale_help::send_usage(source, global, error, command) {
+        send_vanilla_error(source, global, error, command);
+    }
 }
 
 fn send_vanilla_error(
