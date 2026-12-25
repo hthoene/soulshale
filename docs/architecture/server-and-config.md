@@ -146,7 +146,7 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   the world's tasks between ticks. `in_world` is queued and runs after the world phase,
   before the target's next tick. The data pack functions of the tick run before, on the server
   thread with every world lent (`server/functions_ahead.rs`). A panicking world thread stops the
-  server.
+  server once the other worlds have ended their tick (`world_thread::Ticking`).
 - `ServerHandle` (any thread): `stop`, `console`, `run_global`, `run_in_world`.
 
 ## Autosave, shutdown, watchdog

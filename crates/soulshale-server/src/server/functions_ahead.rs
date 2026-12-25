@@ -56,6 +56,10 @@ impl Server {
         }
         let mut worlds = lent::LentWorlds::new(self);
         worlds.lend();
+        // A world crashed in its input: a function would find it missing, and the server stops.
+        if !worlds.has_all() {
+            return;
+        }
         worlds.run_held_commands();
         if let Some((overworld, others)) = worlds.overworld_and_others() {
             let ctx = times.context(WorldId(0), shared, outbox);

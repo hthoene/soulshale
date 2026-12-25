@@ -384,6 +384,13 @@ impl LentWorlds<'_> {
         Some((overworld, others))
     }
 
+    /// Whether this thread has every loaded world, once the threads lent them: one that crashed
+    /// is missing, also before the server knows of it.
+    pub(super) fn has_all(&mut self) -> bool {
+        let loaded = self.server.loaded_worlds();
+        loaded.iter().all(|id| self.world(id.index()).is_some())
+    }
+
     /// Runs `f` with the world of `entity` and the one `to` names, another one.
     fn move_to_world(
         &mut self,

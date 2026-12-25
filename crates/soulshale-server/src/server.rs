@@ -36,7 +36,7 @@ use crate::player_list::{PlayerList, Uuid};
 use crate::slot::{Origin, Slot, SlotError};
 use crate::tick_rate::{NANOS_PER_SECOND, TickRateManager};
 use crate::watchdog::{Heartbeat, ServerPhase, WatchState, Watchdog};
-use crate::world::{ServerWorld, TickContext, WorldId, WorldTask};
+use crate::world::{ServerWorld, WorldId, WorldTask};
 use crate::{budget::Budget, clock::Clock};
 use soulshale_net::VirtualOpener;
 
@@ -1015,12 +1015,13 @@ impl Server {
                 }
             }
             Worlds::Parallel(threads) => {
-                let mut remaining = world_thread::start_ticks(
+                let mut ticking = world_thread::start_ticks(
                     threads,
+                    &self.crashed,
                     times,
                     (&self.compute, &self.global, &self.frame),
                 );
-                while remaining > 0 {
+                while ticking.any() {
                     let Ok(msg) = self.receiver.recv() else {
                         break;
                     };
@@ -1033,11 +1034,11 @@ impl Server {
                                     slot.extend(outbox);
                                 }
                             }
-                            remaining -= 1;
+                            ticking.ended(id);
                         }
                         ServerMsg::WorldCrashed(id) => {
                             self.world_crashed(id);
-                            remaining -= 1;
+                            ticking.ended(id);
                         }
                         other => self.global_queue.push_back(other),
                     }
