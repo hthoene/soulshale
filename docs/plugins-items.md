@@ -271,7 +271,11 @@ In the Rust SDK these are methods of `PlayerView` ([Client views](plugins-packet
   its entry goes out (in the join event). Every plugin has its own say, Bukkit plugins included: a
   player stays hidden while any plugin hides it, and what a plugin said ends when it is turned off
   or reloaded. `told_by_others` tells what the other plugins said (both since `soulshale.players`
-  1.30).
+  1.30). A hide also stays when another plugin changes `VISIBLE_BY_DEFAULT`; what the changing
+  plugin said itself ends then, and so does every show. To end your own hide, for example when a
+  player leaves an area, call `clear_entity_hidden` (`PlayerView::clear_entity` in the Rust SDK;
+  both since `soulshale.players` 1.33). `set_entity_hidden` with `false` is a show: the viewer then
+  also sees a player whom another plugin hides by default.
 - `can_see` tells whether a player may see another player or an entity, as Bukkit's
   `Player.canSee`, and `hidden_from` lists everything hidden from a player in one call (since
   `soulshale.players` 1.27; `Player::can_see` and `Player::hidden` in the Rust SDK). Both work
@@ -318,6 +322,7 @@ fn version_placeholder() -> Result<String> {
 | Display name: chat messages (`Player.displayName`) | `Player::display_name` | `Player::set_display_name` | The player's name as plain text |
 | Player list name (`Player.playerListName`) | `Player::list_name` | `Player::set_list_name` | The player's name as plain text |
 | Server list text | `server::motd` | `server::set_motd` | The configured `motd` |
+| Time zone: offset from UTC at a time | `server::utc_offset` | | The system's time zone |
 | Minecraft version, protocol number, software name and version | `server::version` | | |
 
 - The two names are independent: setting one does not change the other. Neither contains the
@@ -326,6 +331,8 @@ fn version_placeholder() -> Result<String> {
   who is not online the answer is `NotFound`.
 - `server::motd` returns a text a plugin set at once; the server list shows it from the next tick
   on. What a plugin changes for a single request in `event::ServerListPing` is not included.
+- `server::utc_offset` follows `schedule.timezone` of `soulshale.toml` (`soulshale.server` 1.14), so a
+  plugin can start a new log file at local midnight. It answers once the server runs, not in `load`.
 - `server::version` describes the server; the version of a player's client is in `Player::client`.
 
 They need `soulshale.server` 1.11 and `soulshale.players` 1.24; an older server refuses a plugin

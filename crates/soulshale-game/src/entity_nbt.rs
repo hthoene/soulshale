@@ -709,4 +709,29 @@ mod tests {
         let text = saved(&level);
         assert!(!text.contains("minecraft:effect.slowness") && text.contains("p:kept"));
     }
+
+    /// Vanilla does not add the modifiers of the effects it loads: a mob whose effect came by NBT
+    /// keeps its speed and is saved without a modifier until the effect is given again.
+    #[test]
+    fn an_effect_loaded_without_its_modifier_changes_no_attribute() {
+        let given = r#"{id:"minecraft:zombie",UUID:[I;0,0,0,7],Pos:[2.5d,1.0d,0.5d],
+            active_effects:[{id:"minecraft:speed",duration:999999,amplifier:0b}],
+            attributes:[{id:"minecraft:movement_speed",base:0.23d}]}"#;
+        let mut level = crate::level::tests::flat_level();
+        assert!(level.load_entity(soulshale_nbt::snbt::parse_compound(given).unwrap()));
+        let zombie = level.entities.store.by_uuid(7).unwrap();
+        let saved = |level: &crate::state::Level| {
+            let saved = level.save_entity(zombie).unwrap();
+            assert!(saved.get("active_effects").is_some());
+            soulshale_nbt::snbt::to_string(saved.get("attributes").unwrap())
+        };
+        let speed =
+            |level: &crate::state::Level| level.entities.mob(zombie).unwrap().attrs.movement_speed;
+        assert!((speed(&level) - 0.23).abs() < 1.0e-9);
+        assert!(!saved(&level).contains("minecraft:effect.speed"));
+        let effects = &mut level.entities.mob_mut(zombie).unwrap().effects;
+        let effect = effects.iter().next().unwrap().clone();
+        effects.force_add(effect);
+        assert_eq!(saved(&level).matches("minecraft:effect.speed").count(), 1);
+    }
 }

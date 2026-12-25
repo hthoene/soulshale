@@ -27,6 +27,7 @@ fn worlds_created_in_a_row_prepare_a_few_at_a_time() {
                     generator: "void".to_owned(),
                     seed: Some(7),
                     generate_structures: false,
+                    bonus_chest: false,
                     dimension_type: None,
                     spawn: None,
                     base: String::new(),

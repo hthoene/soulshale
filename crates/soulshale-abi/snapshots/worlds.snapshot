@@ -1,4 +1,4 @@
-abi 1.24
+abi 1.25
 const world_prop::VOID_DAMAGE: u32 = 1
 const world_prop::VOID_DAMAGE_AMOUNT: u32 = 2
 const world_prop::VOID_DAMAGE_OFFSET: u32 = 3
@@ -43,6 +43,7 @@ const world_create_flag::SPAWN: u32 = 8
 const world_create_flag::FLAT_BASE: u32 = 16
 const world_create_flag::AMPLIFIED_BASE: u32 = 32
 const world_create_flag::LARGE_BIOMES_BASE: u32 = 64
+const world_create_flag::BONUS_CHEST: u32 = 128
 const world_flag::LOADED: u32 = 1
 const world_flag::EXTRA: u32 = 2
 const world_flag::FLAT: u32 = 4

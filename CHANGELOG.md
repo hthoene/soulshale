@@ -21,6 +21,11 @@ version shows its section.
   locked, and nothing in them is changed until you move one of the two copies away; the message
   at startup names the files. It also tells you when the seed, `level.dat` or old folders of the
   copied world are not used.
+- **Mobs that get a potion effect through NBT keep their normal speed and strength, as in
+  Vanilla.** After `/summon zombie ~ ~ ~ {active_effects:[{id:"minecraft:speed",duration:600}]}` the
+  zombie was faster than in Vanilla, and this was saved with it. Effects from `/effect`, potions and
+  beacons work as before. If a mob from a world of 0.1.0-beta.38 or older still has such an effect,
+  the change of speed or strength is gone until it gets the effect again; players keep theirs.
 - **Data packs that work in several worlds at once no longer lose command storage data or skip a
   world.** While one world changed a command storage (`/data modify storage`, `/execute store`), a
   command running in another world at that moment could find it empty: `/function ... with storage`
@@ -69,6 +74,13 @@ version shows its section.
 
 ### Plugins
 
+- **A plugin that handles structure generation can load chunks in its own code without freezing the
+  server.** If a `serialized` plugin loaded a chunk in a handler and also listened to
+  `StructureGenerate`, both could wait for each other: the server stood still for 20 seconds, and the
+  chunk was missing afterwards. Now the plugin gets the event while it waits. A handler written with
+  the Rust SDK cannot take it at that moment: its load then fails at once with `NotLoaded`, and the
+  chunk is generated later with the plugin's say. No structure is placed without asking the plugin.
+  More in [Structures in your own chunk loads](docs/plugins-events.md#structures-in-your-own-chunk-loads).
 - **A plugin's own thread can also ask the economy or for a permission without ever waiting**
   (`calls::no_wait` in the Rust SDK, plugin ABI `soulshale.interop` 1.2). When a handler of the plugin
   waits for that thread, the call answers `Busy` instead of hanging the server, and nothing was paid.
@@ -83,6 +95,12 @@ version shows its section.
   see what a native plugin hides. Now every plugin has its own say, and what it hid is seen again
   when it is turned off or reloaded (`soulshale.players` 1.30; Java plugins need the next Open Bukkit
   Layer for `canSee`).
+- **Hidden players stay hidden when another plugin changes who can be seen.** One plugin hid a player
+  from somebody, for example inside a protected area, and a vanish plugin switched that player's
+  `VISIBLE_BY_DEFAULT` off and on again: then the player could be seen although the first plugin
+  still hid it. Plugins can now also take back what they said without showing anybody another plugin
+  hides (`PlayerView::clear_entity`, `soulshale.players` 1.33). Java plugins need the next Open
+  Bukkit Layer for it.
 - **Plugins can delete worlds.** `World::delete` (`soulshale.worlds` 1.23) removes a world that is not
   loaded as a whole, also when the server crashes meanwhile. It refuses the main world, the worlds of
   `[extra-worlds]` and every world while a backup runs. `world_flag::CONFIGURED` marks the worlds of
@@ -201,6 +219,14 @@ version shows its section.
 - **Rust plugins can change the item a hopper, dropper or crafter moves, and the result of a
   crafter:** `set_item` of `InventoryMoveItem` and `set_result` of `CrafterCraft` put another stack
   in its place or none, and later handlers see it (plugin ABI `soulshale.events` 1.85).
+- **Plugins can read the text another plugin set for the death screen** (`screen_message` of
+  `PlayerDeath`, plugin ABI `soulshale.events` 1.86) instead of replacing it unseen.
+- **Plugins can ask for the server's time zone** (`server::utc_offset`, plugin ABI `soulshale.server`
+  1.14): the offset from UTC at a given time, after `schedule.timezone`. Daily log files can change
+  at local midnight.
+- **New worlds can have a bonus chest**, as in Vanilla: start with `soulshale run --bonusChest` when
+  the world is created. Plugins set it with `NewWorld::bonus_chest` (plugin ABI `soulshale.worlds`
+  1.25). Before, the server never placed one.
 - **Plugins can ask who leads an animal.** Mobs and boats have the entity property `LEASH_HOLDER`
   (`leash_holder`, plugin ABI `soulshale.entities` 1.34): the player, the entity or the knot on the
   fence that holds the leash.
@@ -261,7 +287,8 @@ version shows its section.
   dragon fight places it: when the End is first entered, when the dragon dies, and when its respawn
   starts or is broken off. The new field `kind` tells it from a nether portal. Only plugins built
   for `soulshale.events` 1.77 or newer are asked, so one that refuses nether portals does not take
-  the way out of the End away by mistake.
+  the way out of the End away by mistake. WebAssembly plugins are asked from the next version of
+  their layer on.
 - **Plugins in Rust set the whole chat line with `set_line`** (`PlayerChat`), name and all. Before,
   that took unsafe code. The message stays signed.
 - TNT that another explosion would light stays where it is when a plugin cancels its event. Before,
@@ -283,6 +310,11 @@ version shows its section.
   worlds in every tick. Now that happens only in ticks where somebody joins, leaves, clicks or does
   something else a plugin listens to. Players who only walk are handled by their world's own
   thread, at the same time as the other worlds. The order of the events stays the same.
+- **Plugins can change a player and its world while `/kick`, `/ban`, `/ban-ip` or `/whitelist` kicks
+  it.** Before, handlers of the kick could only read there: a Java plugin that looked for nearby
+  entities or read the inventory in `PlayerKickEvent` got an error. Handlers of game events
+  (`GenericGameEvent`) can now also read the player who puts on armour, uses a spawn egg on water or
+  a spawner, or scrapes or waxes a double copper chest.
 - **Java plugins that change server settings no longer kick players.** With `enforce-whitelist = true`,
   `Server.setWhitelist(true)`, `setWhitelistEnforced`, `reloadWhitelist`, taking a player off the
   whitelist and the ban lists only change the setting or the list, as on Paper; the commands kick as
@@ -497,6 +529,13 @@ version shows its section.
   `every_concurrent` (Rust SDK 2.1.0, `CONCURRENT` in plugin ABI `soulshale.scheduler` 1.3) run beside
   them. `run_async` stays as it was, because existing plugins may rely on it. More in
   [Background tasks](docs/plugins-scheduler.md#background-tasks).
+- **A WebAssembly plugin that waits in a background task holds up only itself.** While such a task
+  slept or waited for the network, other WebAssembly plugins and the world waited with it, up to
+  several seconds. Now they go on. The plugin's own events wait for its task a quarter of a second at
+  most within 5 seconds. After that, an event that can be cancelled is cancelled, so that a
+  protection is never skipped, commands answer with an error, and the console names the plugin once.
+  Events that cannot be cancelled, such as join and death, still wait for the task. Plugins need no
+  change. This needs the next version of the WebAssembly layer.
 - **The console names plugins that hold up the server or other plugins' tasks.** It does so when the
   server has waited 5 seconds for a call of a `serialized` plugin, and when a background task has
   waited 10 seconds for a thread because tasks of other plugins do not return.
@@ -530,9 +569,22 @@ version shows its section.
   block), near a player, or that are hurt, fed, leashed, ridden or have a target tick normally, and
   so do villagers. Once the crowd breaks up, all are normal again. `1` turns it off; the `vanilla`
   profile stays exact.
+- **Flying costs the server a little less per chunk.** The main thread looks less often at the
+  chunks that are still being made around fast players.
 
 ### Fixes
 
+- **Hits on running players push them the right way.** The knockback and the direction the screen tilts
+  followed the place the player reached after the hit, up to one tick of movement further on. Now
+  the place where the hit found them counts, as in Vanilla.
+- **`function … with storage` in another world gets the values of the moment it is called** when worlds
+  tick in parallel. Before, it could read what the caller wrote next.
+- **Trees that one `/place` puts into each other** get the same leaf distances as in Vanilla.
+- **After a respawn a player stands at the end of the player list, as in Vanilla.** `@a` and
+  everything else that goes through all players keeps that order, also after leaving the End.
+- **Experience orbs slide down honey blocks and get caught at the corner of a cobweb, as in Vanilla.**
+  Boats and falling blocks now also touch the same blocks as in Vanilla when they move diagonally
+  past a corner. Villagers without a bed no longer walk to mud when they look for a place inside.
 - **The server always stops, also when a plugin's background task never returns.** A task that waited
   on a dead connection, for example, kept the process running after `stop` until it was killed. With
   most plugins the worlds were not even saved then. Now the server waits up to 10 seconds for such a
@@ -1357,6 +1409,10 @@ The complete list follows.
 
 ### Updates and settings
 
+- **Everything Soulshale says in the chat has one look now**: the `/soulshale` commands, the restart
+  notices, the proxy's commands and the Soulshale plugins. `Soulshale » ` stands in front, gold is what
+  you can click or type, red is what went wrong. A click that changes something only fills the command
+  in. The name and the colours are settings (`chat.design` in `soulshale.toml`).
 - **Errors about a configuration no longer show what the file holds.** Before, a typo in a line with a
   password or key (missing quotes, for example) wrote that whole line into the log. Now the message
   names the file, the line, the column and the reason. An error about a value names the setting and

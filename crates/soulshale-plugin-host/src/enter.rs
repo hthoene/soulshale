@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::sync::atomic::Ordering;
 
+use soulshale_abi::events::event::STRUCTURE_GENERATE;
 use soulshale_abi::{Status, status};
 
 use crate::serial_lock::{self, SerialLock};
@@ -177,7 +178,7 @@ impl Plugin {
                 let Some((held, f)) = call.take() else {
                     return false;
                 };
-                ran = Some(self.run_helped(what, event, held, f, state));
+                ran = Some(self.run_helped(what, event, held, f, state.clone()));
                 true
             });
             match helped {
@@ -188,6 +189,9 @@ impl Plugin {
                     state.resume();
                     if result == status::WRONG_PHASE && event.is_some_and(|(k, _)| k != u32::MAX) {
                         self.refuse(crash::Refused::InUse, what, event);
+                        if event.is_some_and(|(k, _)| k == STRUCTURE_GENERATE) {
+                            holder.refuse();
+                        }
                         return Err(events::failure::UNDECIDED);
                     }
                     return Err(self.panicked(result, what, event));

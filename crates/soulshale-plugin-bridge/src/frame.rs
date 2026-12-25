@@ -169,6 +169,10 @@ pub trait PluginFrame: CommandFrame {
     /// Sets the message of the day the server list shows (a plugin's).
     fn set_motd(&self, motd: Component);
 
+    /// The offset from UTC in seconds at a Unix time in milliseconds, in the time zone of
+    /// `schedule.timezone`; `None` for a time out of range.
+    fn utc_offset(&self, unix_ms: i64) -> Option<i32>;
+
     /// A plugin's chat message of `uuid` (`name`) as the player's own: the chat event with
     /// `world` readable, then the broadcast.
     fn plugin_chat(

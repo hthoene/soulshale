@@ -72,7 +72,7 @@ impl StoreInner {
         file.busy = false;
         let (region_file, outcome) = match result {
             Ok((region_file, before, after)) => {
-                // Everything the old file held is durable in the new one.
+                // Everything the old file held is durable, in the new one or in it.
                 file.dirty = false;
                 (region_file, Ok((before, after)))
             }
@@ -118,7 +118,7 @@ fn rewrite(
     held: Option<OpenFile>,
     keep_empty: bool,
 ) -> Result<Rewritten, (Option<OpenFile>, io::Error)> {
-    let old = match held {
+    let mut old = match held {
         Some(old) => old,
         None => match OpenFile::open(format, path, false) {
             Ok(Some(old)) => old,
@@ -130,7 +130,12 @@ fn rewrite(
     let records = match read_all(&old, region) {
         Ok(Some(records)) => records,
         // An oversized record: the file stays as it is.
-        Ok(None) => return Ok((Some(old), before, before)),
+        Ok(None) => {
+            return match old.commit(sync) {
+                Ok(()) => Ok((Some(old), before, before)),
+                Err(e) => Err((Some(old), e)),
+            };
+        }
         Err(e) => return Err((Some(old), e)),
     };
     let tmp = crate::files::with_suffix(path, ".compact.tmp");

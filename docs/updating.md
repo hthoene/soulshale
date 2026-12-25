@@ -91,14 +91,14 @@ only stops the automatic check, the command asks when you run it.
 
 The answers:
 
-- `Soulshale <version> is the newest version for Minecraft <mc>`: nothing to do.
-- `Soulshale <new> is downloaded and verified: <path>`, then the countdown with whether the
+- `Version <version> is the newest for Minecraft <mc>.`: nothing to do.
+- `Version <new> is downloaded and verified.` (hover shows the path), then the countdown with whether the
   players stay connected. It names the plugin layers that follow: at its first start the new
   version updates an installed Open Bukkit Layer (and WebAssembly plugin layer) to the
   release made for it, as at every start (`plugins.openbukkit.auto-update`).
-- A newer release for a newer Minecraft version is only named (`Soulshale <x> for Minecraft
+- A newer release for a newer Minecraft version is only named (`Version <x> for Minecraft
   <mc> is out too`): moving to another Minecraft version is your step.
-- `Cannot update to <new>: <why>.` with a button to the download page, for example: the
+- `The server was not updated to <new>: <why>.` with a link to the download page, for example: the
   program was built from source (not the release's binary: build the new version yourself or
   download it and replace the program), the server runs in a container whose image holds the
   program (pull the new image and recreate the container), the download failed or did not

@@ -53,6 +53,7 @@ Options of run, health, convert, export, backup and upgrade-world:
 Options of run:
   --safeMode     Load the world with the Vanilla data pack only (when a data pack with
                  errors stops the start)
+  --bonusChest   Place a bonus chest near the spawn if this start creates the world
 
 Options of convert:
   --to <format>  soulshale or anvil (default: storage.world-format of soulshale.toml).
@@ -174,23 +175,34 @@ fn warn_if_root() {
 }
 
 /// A builder of the server in `dir` with this program's version and host.
-fn new_builder(dir: &Path, host: &soulshale_server::Host, safe_mode: bool) -> ServerBuilder {
+fn new_builder(dir: &Path, host: &soulshale_server::Host, options: RunOptions) -> ServerBuilder {
     let mut builder = ServerBuilder::new(dir);
     builder
         .version(version())
         .host(host.clone())
-        .safe_mode(safe_mode);
+        .safe_mode(options.safe_mode)
+        .bonus_chest(options.bonus_chest);
     builder
 }
 
-/// The server folder of `run` (`--dir`) and whether `--safeMode` is given; `None` after an
-/// invalid option.
-fn run_dir(mut args: impl Iterator<Item = String>) -> Option<(PathBuf, bool)> {
+/// The switches of `run`.
+#[derive(Clone, Copy, Default)]
+struct RunOptions {
+    /// `--safeMode`.
+    safe_mode: bool,
+    /// `--bonusChest`.
+    bonus_chest: bool,
+}
+
+/// The server folder of `run` (`--dir`) and its switches; `None` after an invalid option.
+fn run_dir(mut args: impl Iterator<Item = String>) -> Option<(PathBuf, RunOptions)> {
     let mut dir = PathBuf::from(".");
-    let mut safe_mode = false;
+    let mut options = RunOptions::default();
     while let Some(arg) = args.next() {
         if arg == "--safeMode" {
-            safe_mode = true;
+            options.safe_mode = true;
+        } else if arg == "--bonusChest" {
+            options.bonus_chest = true;
         } else if let ("--dir", Some(path)) = (arg.as_str(), args.next()) {
             dir = PathBuf::from(path);
         } else {
@@ -198,14 +210,14 @@ fn run_dir(mut args: impl Iterator<Item = String>) -> Option<(PathBuf, bool)> {
             return None;
         }
     }
-    Some((dir, safe_mode))
+    Some((dir, options))
 }
 
 fn run(
     args: impl Iterator<Item = String>,
     #[cfg(unix)] inheritance: soulshale_platform::process::inherit::Inheritance,
 ) -> ExitCode {
-    let Some((dir, safe_mode)) = run_dir(args) else {
+    let Some((dir, options)) = run_dir(args) else {
         return ExitCode::FAILURE;
     };
     // A waiting update (`<program>.new`) replaces the program before anything else.
@@ -281,7 +293,7 @@ fn run(
             let _over = Over(over.clone());
             let signals = server_signals;
             let server = loop {
-                let mut builder = new_builder(&dir, &host, safe_mode);
+                let mut builder = new_builder(&dir, &host, options);
                 if !plugins {
                     builder.plugins(false);
                 }

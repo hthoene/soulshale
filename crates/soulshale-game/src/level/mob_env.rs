@@ -46,7 +46,7 @@ pub fn with_mob_env<R>(
     let r = {
         let level_ref: &Level = level;
         let blocks = Blocks(level_ref);
-        let raining = |_| false;
+        let raining = |pos| level_ref.is_raining_at(pos);
         let mut no_gateway = |_| false;
         let names = |name: &str, _| soulshale_protocol::text::Component::text(name);
         let hooks = level_ref.hooks().cloned();

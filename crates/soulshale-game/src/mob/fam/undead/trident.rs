@@ -225,7 +225,7 @@ fn flight_rotation(movement: Vec3, returning: bool) -> (f32, f32) {
 /// pitch of the hit ground sound; everything else draws from the level random.
 pub fn tick(t: &mut MissileTick<'_, '_>) {
     let id = t.id;
-    let Some(mut d) = t.ents.missile(id).cloned() else {
+    let Some(mut d) = t.ents.missile(id).map(crate::state::cut::lent_copy) else {
         return;
     };
     if d.kind != MissileKind::Trident {
@@ -551,7 +551,7 @@ pub(crate) fn forced_hit(t: &mut MissileTick<'_, '_>, target: EntityId, at: Vec3
         .ents
         .missile(t.id)
         .filter(|d| d.kind == MissileKind::Trident)
-        .cloned()
+        .map(crate::state::cut::lent_copy)
     else {
         return false;
     };

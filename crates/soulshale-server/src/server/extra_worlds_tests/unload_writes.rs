@@ -8,6 +8,7 @@ pub(super) fn creator(name: &str) -> WorldCreator<'_> {
         generator: "flat",
         seed: Some(7),
         structures: false,
+        bonus_chest: false,
         dimension_type: "",
         spawn: Some(([0.0, 80.0, 0.0], 0.0)),
         base: "",

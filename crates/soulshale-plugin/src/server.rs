@@ -92,6 +92,14 @@ pub fn motd() -> Result<Text> {
     raw::server::motd().map(Text::json)
 }
 
+/// The offset from UTC in seconds (east is positive) at `unix_ms` milliseconds since the Unix
+/// epoch, in the server's time zone (`schedule.timezone` of `soulshale.toml`, else the
+/// system's): add it to a UTC time for the local one. Ask again for another moment, as daylight
+/// saving time changes it. From any thread, once the server runs (not in `load`).
+pub fn utc_offset(unix_ms: i64) -> Result<i32> {
+    raw::server::utc_offset(unix_ms)
+}
+
 /// Sets the text of the server list until the server stops; [`motd`] returns it at once.
 pub fn set_motd(motd: &Text) -> Result<()> {
     raw::server::set_motd(motd)

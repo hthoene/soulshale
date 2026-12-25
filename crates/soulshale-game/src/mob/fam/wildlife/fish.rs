@@ -262,7 +262,7 @@ pub(super) fn flop(t: &mut Tick<'_, '_>) {
 pub(super) fn move_control(t: &mut Tick<'_, '_>) {
     if t.mob_ref().fluids.eye_in_water {
         let v = t.velocity();
-        t.set_velocity(Vec3::new(v.x, v.y + 0.005, v.z));
+        t.set_velocity(v + Vec3::new(0.0, 0.005, 0.0));
     }
     let ctl = t.mob_ref().move_ctl;
     if ctl.operation == Operation::MoveTo && !t.nav_ref().is_done() {

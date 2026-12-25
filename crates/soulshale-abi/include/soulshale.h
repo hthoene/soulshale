@@ -3018,6 +3018,11 @@ struct SoulPlayerDeathEvent {
      * otherwise.
      */
     const SoulTextOut *screen_message_out;
+    /**
+     * Since 1.86. The text an earlier handler set for the death screen, as a JSON text
+     * component; empty when none did: the screen shows `full_message` then.
+     */
+    SoulStr screen_message;
 };
 
 /**
@@ -14686,7 +14691,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 85
+#define SOUL_EVENTS_MINOR 86
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -14964,7 +14969,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 32
+#define SOUL_PLAYERS_MINOR 33
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -15079,7 +15084,10 @@ struct SoulPlayers {
      * as in Bukkit: the entity stays hidden while any plugin hides it, so showing it ends
      * only the caller's hide, and one hidden by default is seen while any plugin shows it.
      * (Servers with a minor below 30 keep only the last call of all plugins.) What a plugin
-     * said ends when it is turned off or reloaded. Kept with the player while it
+     * said ends when it is turned off or reloaded, or with `clear_entity_hidden`. When a
+     * plugin changes `VISIBLE_BY_DEFAULT`, what it said itself about the entity ends and so
+     * does every show; the hides of the other plugins stay, also those said while the entity
+     * was hidden by default. (Before 1.33 all of them ended.) Kept with the player while it
      * is online, and since 1.25 no longer than the entity: it ends when a hidden player
      * quits and when another entity leaves its world (unloaded and moved to another world
      * included). Hidden, the entity leaves the player's view at once (before 1.25 with the
@@ -15440,6 +15448,14 @@ struct SoulPlayers {
      * `status::NOT_FOUND` for a player that is not online.
      */
     SoulStatus (*reset_compass_target)(SoulPluginId plugin, SoulUuid player);
+    /**
+     * Since 1.33. Takes back what the caller told the player about `entity` with
+     * `set_entity_hidden`; nothing to take back is fine. The player then sees it as the
+     * other plugins and its default say. For a plugin that only ends its own hide, such as
+     * an area protection when somebody leaves the area: `set_entity_hidden` with 0 would
+     * show the player also somebody whom another plugin hides by default.
+     */
+    SoulStatus (*clear_entity_hidden)(SoulContext *ctx, SoulUuid player, SoulUuid entity);
 };
 
 /**
@@ -15619,7 +15635,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 13
+#define SOUL_SERVER_MINOR 14
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -15837,6 +15853,14 @@ struct SoulServer {
      * tells no operator and leaves `ops.json` alone.
      */
     SoulStatus (*reload_whitelist)(SoulPluginId plugin);
+    /**
+     * Since 1.14. The offset from UTC in seconds (east is positive) at `unix_ms`
+     * milliseconds since the Unix epoch, in the server's time zone: `schedule.timezone` of
+     * `soulshale.toml`, else the system's. Daylight saving time is part of it, so ask again
+     * for another moment. `status::INVALID_ARGUMENT` for a time beyond the years -9999
+     * to 9999.
+     */
+    SoulStatus (*utc_offset)(SoulPluginId plugin, int64_t unix_ms, int32_t *out);
 };
 
 /**
@@ -16356,7 +16380,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 24
+#define SOUL_WORLDS_MINOR 25
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -21274,6 +21298,7 @@ struct SoulInterop {
 #define SOUL_WORLD_CREATE_FLAG_FLAT_BASE 16u
 #define SOUL_WORLD_CREATE_FLAG_AMPLIFIED_BASE 32u
 #define SOUL_WORLD_CREATE_FLAG_LARGE_BIOMES_BASE 64u
+#define SOUL_WORLD_CREATE_FLAG_BONUS_CHEST 128u
 
 /**
  * Flags of `WorldInfo`.

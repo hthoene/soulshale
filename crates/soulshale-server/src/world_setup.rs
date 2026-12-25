@@ -93,7 +93,8 @@ pub(crate) struct WorldGen {
     pub(crate) seed: i64,
     /// `generate_structures`.
     pub(crate) generate_structures: bool,
-    /// `bonus_chest` (Bukkit's `hasBonusChest`; this server places none).
+    /// `bonus_chest` (`--bonusChest`, Bukkit's `hasBonusChest`): the spawn search of the new
+    /// world places one.
     pub(crate) bonus_chest: bool,
     /// The dimensions in Vanilla's order (`WorldDimensions.keysInOrder`).
     stems: Vec<Stem>,
@@ -206,6 +207,7 @@ impl WorldGen {
         level_dir: &Path,
         properties: &soulshale_config::ServerProperties,
         packs: Option<&LoadedPacks>,
+        bonus_chest: bool,
     ) -> Result<Self, StartError> {
         let generator_settings =
             flat_settings::parse(&properties.generator_settings).map_err(|message| {
@@ -234,7 +236,7 @@ impl WorldGen {
             return Ok(Self {
                 seed,
                 generate_structures: properties.generate_structures,
-                bonus_chest: false,
+                bonus_chest,
                 stems: Vec::new(),
             }
             .bake(packs));
@@ -257,7 +259,7 @@ impl WorldGen {
         }
         let data = soulshale_nbt::Compound::new()
             .with("generate_structures", properties.generate_structures)
-            .with("bonus_chest", false)
+            .with("bonus_chest", bonus_chest)
             .with("seed", seed)
             .with("dimensions", stems);
         soulshale_storage::write_saved_data(level_dir, WORLD_GEN_SETTINGS, data.clone())
@@ -305,7 +307,7 @@ impl WorldGen {
         (id, kind): (&str, &str),
         generator: Option<&serde_json::Value>,
         seed: i64,
-        generate_structures: bool,
+        (generate_structures, bonus_chest): (bool, bool),
     ) -> Result<Self, StartError> {
         let mut stem = soulshale_nbt::Compound::new().with("type", kind);
         if let Some(generator) = &generator
@@ -315,7 +317,7 @@ impl WorldGen {
         }
         let data = soulshale_nbt::Compound::new()
             .with("generate_structures", generate_structures)
-            .with("bonus_chest", false)
+            .with("bonus_chest", bonus_chest)
             .with("seed", seed)
             .with("dimensions", soulshale_nbt::Compound::new().with(id, stem));
         soulshale_storage::write_saved_data(level_dir, WORLD_GEN_SETTINGS, data.clone())

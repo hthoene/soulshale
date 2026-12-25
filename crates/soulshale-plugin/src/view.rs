@@ -214,17 +214,26 @@ impl<'a> PlayerView<'a> {
 
     /// Hides an entity from the viewers (`hideEntity`), kept while they are online and until the
     /// entity leaves its world (a player: the server); a hidden player also leaves their player
-    /// list. It stays hidden while any plugin hides it; a plugin's hides end when it is turned
-    /// off or reloaded. `ctx` must own each viewer.
+    /// list. It stays hidden while any plugin hides it, also when another plugin changes its
+    /// [`crate::prop::VISIBLE_BY_DEFAULT`]; a plugin's hides end when it changes that itself, is
+    /// turned off or reloaded. `ctx` must own each viewer.
     pub fn hide_entity(&self, ctx: &Ctx<'_>, entity: Uuid) -> Result<()> {
         self.each(|viewer| raw::players::set_entity_hidden(ctx, viewer, entity, true))
     }
 
     /// Shows an entity hidden with [`PlayerView::hide_entity`] or hidden by default again
-    /// (`showEntity`). One that another plugin hides too stays hidden. `ctx` must own each
-    /// viewer.
+    /// (`showEntity`). One that another plugin hides too stays hidden. To end only this
+    /// plugin's hide, use [`PlayerView::clear_entity`]. `ctx` must own each viewer.
     pub fn show_entity(&self, ctx: &Ctx<'_>, entity: Uuid) -> Result<()> {
         self.each(|viewer| raw::players::set_entity_hidden(ctx, viewer, entity, false))
+    }
+
+    /// Takes back what this plugin said with [`PlayerView::hide_entity`] or
+    /// [`PlayerView::show_entity`]: the viewers see the entity as the other plugins and its
+    /// [`crate::prop::VISIBLE_BY_DEFAULT`] say, so nobody whom another plugin hides appears.
+    /// `ctx` must own each viewer.
+    pub fn clear_entity(&self, ctx: &Ctx<'_>, entity: Uuid) -> Result<()> {
+        self.each(|viewer| raw::players::clear_entity_hidden(ctx, viewer, entity))
     }
 
     /// Shows the viewers a world border of their own (`setWorldBorder`), kept over world

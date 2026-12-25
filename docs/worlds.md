@@ -202,6 +202,12 @@ found in the other layout is moved into the configured one once at startup, so a
 between Soulshale and Paper or Spigot without manual moving (Anvil format, or after
 `soulshale export`).
 
+## Bonus chest
+
+To start with a chest of basic tools, food and wood near the spawn, create the world with
+`soulshale run --bonusChest`, as in Vanilla. It is placed once, when the world is created; for an
+existing world the option does nothing.
+
 ## Extra worlds
 
 Besides the default world (`level-name` with its Overworld, Nether and End) a server can run
@@ -578,8 +584,8 @@ removed chunks the same way again.
 ```
 
 - `start` only looks: it shows the chunks to remove, their area and the disk space freed, how
-  many chunks stay and why, and the regions with the most chunks to remove (a click teleports
-  there). `inhabited <seconds>` uses another limit for this trim. Nothing changes before
+  many chunks stay and why, and the regions with the most chunks to remove (a click fills in the
+  teleport there). `inhabited <seconds>` uses another limit for this trim. Nothing changes before
   `confirm` (within 30 minutes).
 - The trim works region by region in the background and waits while ticks get slow. For each
   region the server reads the chunks again, judges them again, writes them into the undo

@@ -2,7 +2,10 @@
 //! world's generator.
 
 use soulshale_abi::BlockPos;
-use soulshale_chunk::slots::{StructureDecision, StructureHook, StructurePart, StructureTransform};
+use soulshale_chunk::slots::{
+    StructureDecision, StructureHook, StructurePart, StructureTransform, give_up_step,
+    step_given_up,
+};
 use soulshale_data::block::BlockState;
 use soulshale_plugin_host::api;
 
@@ -16,6 +19,9 @@ impl StructureHook for Hook {
     }
 
     fn placing(&self, part: &StructurePart<'_>) -> StructureDecision {
+        if step_given_up() {
+            return StructureDecision::Skip;
+        }
         let (min, max) = part.bounds;
         let pos = |p: soulshale_base::BlockPos| BlockPos {
             x: p.x,
@@ -30,6 +36,10 @@ impl StructureHook for Hook {
         match self.0.placing(&part) {
             api::StructureDecision::Place => StructureDecision::Place,
             api::StructureDecision::Skip => StructureDecision::Skip,
+            api::StructureDecision::GiveUp => {
+                give_up_step();
+                StructureDecision::Skip
+            }
             api::StructureDecision::Transform(t) => {
                 StructureDecision::Transform(Box::new(Transformers(t)))
             }

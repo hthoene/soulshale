@@ -143,7 +143,7 @@ output_by_pointer!(ServerResources);
 
 interface! {
     /// The server as a whole.
-    pub interface Server = "soulshale.server" (1, 13), export soulshale_server {
+    pub interface Server = "soulshale.server" (1, 14), export soulshale_server {
         /// Tick statistics and player counts.
         fn stats(plugin: PluginId) -> ServerStats [global];
         /// Replaces the server list's message of the day.
@@ -270,6 +270,12 @@ interface! {
         /// Since 1.13. Reads `whitelist.json` again. Unlike `/whitelist reload` it kicks nobody,
         /// tells no operator and leaves `ops.json` alone.
         fn reload_whitelist(plugin: PluginId) [global];
+        /// Since 1.14. The offset from UTC in seconds (east is positive) at `unix_ms`
+        /// milliseconds since the Unix epoch, in the server's time zone: `schedule.timezone` of
+        /// `soulshale.toml`, else the system's. Daylight saving time is part of it, so ask again
+        /// for another moment. [`status::INVALID_ARGUMENT`] for a time beyond the years -9999
+        /// to 9999.
+        fn utc_offset(plugin: PluginId, unix_ms: i64) -> i32 [global];
     }
 }
 
