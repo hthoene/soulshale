@@ -257,7 +257,7 @@ pub(crate) struct Plugin {
     stopped: CheckedMutex<Option<String>>,
     /// Its event handlers that panicked.
     pub(crate) panics: CheckedMutex<events::failure::Panics>,
-    pub(crate) config: CheckedMutex<Option<toml::Table>>,
+    pub(crate) config: CheckedMutex<Option<api::data::Config>>,
     /// Refused calls already logged: (why, event kind or `u32::MAX`).
     refused: CheckedMutex<std::collections::HashSet<(crash::Refused, u32)>>,
     /// The time of its calls while the server measures.

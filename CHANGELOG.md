@@ -312,6 +312,9 @@ version shows its section.
   moment that plugin is reloaded or crashes until it runs again, and from the beginning of a stop.
   The number of players stays visible. Before, the list named everybody for a moment, also hidden
   players. Servers without such a plugin answer as before.
+- **Saving a plugin's settings keeps the comments in its `config.toml`.** `Config::set` and `save`
+  change only the values that were set. Comments, order and formatting stay, and so does what the
+  owner changed in the file while the server ran. Before, every comment was lost.
 
 ### Bedrock
 
