@@ -13,6 +13,9 @@ use soulshale_storage::player_data::{PlayerFiles, PlayerRecordStore as _};
 
 use super::*;
 
+#[path = "joined_workers.rs"]
+mod joined_workers;
+
 const PLAYER: u128 = 0x2578;
 const GLASS_AT: soulshale_base::BlockPos = soulshale_base::BlockPos::new(24, 100, 8);
 

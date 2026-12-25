@@ -9,7 +9,6 @@ use soulshale_block::StateExt;
 use soulshale_data::block::ids::{AIR, GLASS, STONE};
 use soulshale_plugin::chunk::{ChunkRead, ChunkSection, ChunkSections, ChunkWrite};
 use soulshale_plugin::{BlockState, Concurrent, ConcurrentPlugin, Ctx, Load, Result, World, abi};
-use soulshale_plugin_host::GlobalWorlds as _;
 
 use super::*;
 
@@ -126,7 +125,7 @@ fn check(name: &str, toml: &str, stop: bool) {
 
     // Its call waits: the owner runs nothing until the plugin is disabled.
     lock(&START).take().expect("enabled").send(()).unwrap();
-    std::thread::sleep(Duration::from_millis(100));
+    soulshale_platform::thread::sleep(Duration::from_millis(100));
     let (ended, end) = mpsc::channel();
     let watch = soulshale_platform::thread::named("watch".to_owned());
     let watching = watch.spawn(move || {
