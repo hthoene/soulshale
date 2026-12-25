@@ -174,10 +174,11 @@ impl PluginFrame for Frame {
             None if !create => {
                 return Err(Error::not_found(format!("there is no world {}", spec.name)));
             }
-            None => spec
-                .kind(global.systems.packs.loaded().map(|p| &**p))
-                .map_err(|e| refused(&e))?
-                .to_owned(),
+            None => {
+                let packs = global.systems.packs.loaded().map(|p| &**p);
+                spec.own_settings(packs).map_err(|e| refused(&e))?;
+                spec.kind(packs).map_err(|e| refused(&e))?.to_owned()
+            }
         };
         let seed = saved.as_ref().map_or(0, |s| s.world_gen.seed);
         let world = global

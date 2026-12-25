@@ -23,7 +23,7 @@ use soulshale_worldgen::{DimensionSpec, TerrainGenerator, VanillaChunkGenerator}
 
 mod debug_generator;
 mod executor;
-mod flat_settings;
+pub(crate) mod flat_settings;
 mod spawn_table;
 use crate::server::StartError;
 use debug_generator::DebugGenerator;
@@ -267,7 +267,7 @@ impl WorldGen {
         };
         let mut dimensions = dimensions;
         if preset == names::worldgen::world_preset::FLAT
-            && let Some(generator) = flat_settings::flat_generator(&generator_settings, &|r, id| {
+            && let Some(generator) = flat_settings::lenient(&generator_settings, &|r, id| {
                 flat_settings::registry_has(packs, r, id)
             })
             && let Some(serde_json::Value::Object(overworld)) =

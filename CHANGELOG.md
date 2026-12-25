@@ -325,6 +325,12 @@ version shows its section.
 - **New worlds can have a bonus chest**, as in Vanilla: start with `soulshale run --bonusChest` when
   the world is created. Plugins set it with `NewWorld::bonus_chest` (plugin ABI `soulshale.worlds`
   1.25). Before, the server never placed one.
+- **Plugins can create flat worlds with their own layers, and worlds of a single biome**
+  (`NewWorld::generator_settings`, plugin ABI `soulshale.worlds` 1.28). The settings have the form of
+  Vanilla's `generator-settings` and are stored with the world, so it stays the same without the
+  plugin. A mistake in them is reported to the plugin, and no world is created. The log now also
+  names an unknown biome or structure set in `generator-settings` of `server.properties`; the server
+  still starts without it.
 - **Plugins can ask who leads an animal.** Mobs and boats have the entity property `LEASH_HOLDER`
   (`leash_holder`, plugin ABI `soulshale.entities` 1.34): the player, the entity or the knot on the
   fence that holds the leash.

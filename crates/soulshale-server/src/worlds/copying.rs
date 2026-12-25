@@ -75,7 +75,8 @@ impl Source {
             (environment.map_or(&target.key, |e| e.kind()), &self.kind),
             self.generator_json.as_ref(),
             self.seed,
-            self.generate_structures,
+            // The chest is among its blocks: a spawn it searches gets no second one.
+            (self.generate_structures, false),
         )?;
         let saved = if self.extra {
             LevelData::read(&self.root).map_err(error)?

@@ -134,8 +134,8 @@ pub(super) fn link_vanilla_pack(dir: &Path) {
     std::os::unix::fs::symlink(cache, dir.join("cache")).unwrap();
 }
 
-/// A server of a flat world with the Vanilla data pack and the plugin.
-fn start_with_packs(dir: &Path) -> Server {
+/// A server of a flat world with the Vanilla data pack.
+pub(super) fn start_vanilla(dir: &Path) -> Server {
     link_vanilla_pack(dir);
     fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
     let properties = format!(
@@ -147,7 +147,12 @@ fn start_with_packs(dir: &Path) -> Server {
     let packs = |builder: &mut ServerBuilder| {
         builder.vanilla_pack(VanillaPack::Download);
     };
-    let mut server = start_with(dir, true, packs).expect("server starts");
+    start_with(dir, true, packs).expect("server starts")
+}
+
+/// [`start_vanilla`] with the plugin.
+fn start_with_packs(dir: &Path) -> Server {
+    let mut server = start_vanilla(dir);
     let host = server.global.plugin.plugins.clone();
     let manifest = "id = \"reader\"\nname = \"reader\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"reader\"\n";
     host.load_linked(manifest, entry).expect("the plugin loads");

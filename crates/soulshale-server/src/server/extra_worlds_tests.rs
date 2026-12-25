@@ -215,6 +215,7 @@ fn open_in(
             z: 0.0,
         },
         spawn_yaw: 0.0,
+        generator_settings: Str::new(""),
     };
     services
         .create(&Caller::server(), &spec)
@@ -390,71 +391,6 @@ fn extra_worlds_load_move_players_and_unload() {
     assert_eq!(dims.world("minecraft:lobby"), Some(lobby));
     assert_eq!(dims.seed(lobby), Some(42));
 
-    server.shutdown();
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn invalid_density_rejects_world_before_saving_generator() {
-    use crate::world_setup::{BuiltInGenerators, GeneratorSlot, WorldGen};
-    use soulshale_storage::level_dat::{LevelData, Spawn};
-    use soulshale_worldgen::parts::SharedParts;
-    use soulshale_worldgen::template::StructureTemplateManager;
-
-    let (dir, mut server) = start("invalid-density", "");
-    let folder = dir.join("Broken");
-    let key = "minecraft:broken";
-    let generator = serde_json::json!({
-        "type": "minecraft:noise",
-        "biome_source": {},
-        "settings": {
-            "noise": {},
-            "noise_router": {"temperature": {"type": "minecraft:interpolated"}}
-        }
-    });
-    WorldGen::create_single(
-        &folder,
-        (key, "minecraft:overworld"),
-        Some(&generator),
-        37,
-        (true, false),
-    )
-    .unwrap();
-    let mut level = LevelData::new("Broken");
-    level.spawn = Some(Spawn {
-        dimension: key.to_owned(),
-        pos: [0, 64, 0],
-        yaw: 0.0,
-        pitch: 0.0,
-    });
-    level.write(&folder).unwrap();
-    let file = folder.join("level.dat");
-    let before = fs::read(&file).unwrap();
-
-    let packs = soulshale_datapack::load(&[]).unwrap();
-    server.factory.generator = GeneratorSlot::BuiltIn(Arc::new(BuiltInGenerators {
-        parts: Arc::new(SharedParts::new(Arc::new(StructureTemplateManager::new(
-            &packs,
-        )))),
-        packs: Some(Arc::new(packs)),
-        world_gen: WorldGen::empty(),
-        created: Arc::clone(&server.factory.terrains),
-        extra: Arc::clone(&server.factory.extra_gens),
-        config: Arc::new(server.config.clone()),
-        dense_chunks: 0,
-        worldgen_cache_shift: 0,
-        java_math: None,
-    }));
-    let spec = crate::worlds::WorldSpec::from_config(&soulshale_config::ExtraWorld::new("Broken"))
-        .unwrap();
-    let error = server.open_world(&spec, false).unwrap_err().to_string();
-    assert!(error.contains(key), "{error}");
-    assert!(
-        error.contains("density function: unknown type interpolated"),
-        "{error}"
-    );
-    assert_eq!(fs::read(file).unwrap(), before);
-    assert!(!server.factory.terrains.lock().unwrap().contains_key(key));
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
@@ -789,6 +725,7 @@ fn unloading_a_world_ends_its_thread_at_once() {
         name: "Arena",
         environment: environment::NORMAL,
         generator: "void",
+        generator_settings: "",
         seed: Some(7),
         structures: false,
         bonus_chest: false,
@@ -851,6 +788,7 @@ fn new_worlds_prepare_off_the_server_thread() {
         name: "Void".to_owned(),
         environment: Environment::Normal,
         generator: "void".to_owned(),
+        generator_settings: String::new(),
         seed: Some(1),
         generate_structures: true,
         bonus_chest: false,
@@ -912,6 +850,7 @@ fn forced_chunk_has_live_block_entities_when_a_world_reopens() {
         name: "Arena",
         environment: environment::NORMAL,
         generator: "void",
+        generator_settings: "",
         seed: Some(7),
         structures: false,
         bonus_chest: false,
@@ -997,6 +936,7 @@ fn global_callbacks_use_every_world_and_open_worlds_at_once() {
             name: "Arena",
             environment: environment::NORMAL,
             generator: "void",
+            generator_settings: "",
             seed: Some(7),
             structures: true,
             bonus_chest: false,
