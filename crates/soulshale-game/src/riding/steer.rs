@@ -93,7 +93,7 @@ impl SteeredStep {
             entity_type: v.kind().name().to_owned(),
             player: p.uuid(),
             from: Place::looking(old, rot.y_rot, rot.x_rot),
-            to: to.clone(),
+            to,
             flags: if on_ground { move_flag::ON_GROUND } else { 0 },
             ..Event::new(EventKind::VehicleSteer)
         };
@@ -249,7 +249,7 @@ pub fn move_vehicle(
     let to = Place::looking(target, y_rot, x_rot);
     let steered = (player, vehicle);
     if ents.hooks_for(EventKind::VehicleSteer).is_some()
-        && let Some(step) = SteeredStep::new(ents, steered, old, to.clone(), on_ground, way)
+        && let Some(step) = SteeredStep::new(ents, steered, old, to, on_ground, way)
     {
         return Some(step);
     }
