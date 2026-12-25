@@ -223,6 +223,7 @@ fn sources(kind: u32) -> InputClass {
         | event::PERMISSIONS_CHANGED
         | event::HANDLERS_CHANGED
         // Of a plugin's own call, as a plugin event below.
+        | event::BLOCKS_EDITED
         | event::PLUGIN_API_ADDED
         | event::PLUGIN_API_REMOVED => 0,
         // Only a plugin's code fires a plugin event. Where that runs in the players' input, it
