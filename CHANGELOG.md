@@ -569,8 +569,8 @@ version shows its section.
   block), near a player, or that are hurt, fed, leashed, ridden or have a target tick normally, and
   so do villagers. Once the crowd breaks up, all are normal again. `1` turns it off; the `vanilla`
   profile stays exact.
-- **Flying costs the server a little less per chunk.** The main thread looks less often at the
-  chunks that are still being made around fast players.
+- **The main thread looks less often at the chunks around flying players.** Chunks that wait for
+  their neighbours are checked again only when something changed for them.
 
 ### Fixes
 
