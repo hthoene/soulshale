@@ -492,6 +492,7 @@ impl SectionIndex {
         kinds: &KindSet,
         mut f: impl FnMut(EntityId),
     ) {
+        const RUN: usize = 16;
         self.for_each_section_near(aabb, |section| {
             if !kinds.meets(&section.present) {
                 return;
@@ -499,11 +500,10 @@ impl SectionIndex {
             // The types first: they are one small column, and most entities of a crowded
             // section are of other types. Runs of one other type (a heap of items or of
             // clouds) are skipped at once.
-            const RUN: usize = 16;
             for (run, group) in section.kinds.chunks(RUN).enumerate() {
                 let first = group[0];
-                if !kinds.contains(first) && group.iter().fold(true, |same, &k| same & (k == first))
-                {
+                let differ = |bits, kind: &EntityTypeId| bits | (kind.0 ^ first.0);
+                if !kinds.contains(first) && group.iter().fold(0, differ) == 0 {
                     continue;
                 }
                 for (i, &kind) in (run * RUN..).zip(group) {
