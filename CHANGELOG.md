@@ -533,6 +533,9 @@ version shows its section.
 
 ### Fixes
 
+- **Experience orbs slide down honey blocks and get caught at the corner of a cobweb, as in Vanilla.**
+  Boats and falling blocks now also touch the same blocks as in Vanilla when they move diagonally
+  past a corner. Villagers without a bed no longer walk to mud when they look for a place inside.
 - **The server always stops, also when a plugin's background task never returns.** A task that waited
   on a dead connection, for example, kept the process running after `stop` until it was killed. With
   most plugins the worlds were not even saved then. Now the server waits up to 10 seconds for such a
