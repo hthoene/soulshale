@@ -105,7 +105,7 @@ fn hit_on_move(
         .aabb()
         .expand_towards(v.x, v.y, v.z)
         .inflate(1.0, 1.0, 1.0);
-    let m = margin(d.life);
+    let m = margin(d.tick_count);
     let mut best: Option<(EntityId, f64, Vec3)> = None;
     ents.store.for_each_in(&area, false, |other| {
         if !can_hit(ents, d, me, other) {
@@ -945,7 +945,7 @@ fn splash(t: &mut MissileTick<'_, '_>, d: &MissileData, p: Potion, at: Vec3) {
         bb.max_z + off.z,
     );
     let area = potion_aabb.inflate(4.0, 2.0, 4.0);
-    let m = margin(d.life);
+    let m = margin(d.tick_count);
     let mut ids = std::mem::take(&mut t.cx.ids);
     ids.clear();
     t.ents.store.for_each_in(&area, false, |id| ids.push(id));

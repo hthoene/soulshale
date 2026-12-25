@@ -174,7 +174,7 @@ pub(crate) fn entity_data(
             });
         }
     }
-    let name = custom_name(entities, entity);
+    let name = crate::entity_fields::custom_name(entities, entity.id());
     if all || name.is_some() {
         item(
             &mut out,
@@ -197,12 +197,7 @@ pub(crate) fn entity_data(
             o.push(u8::from(name_visible));
         });
     }
-    let silent = entities
-        .decor(entity.id())
-        .map(|d| d.silent)
-        .or_else(|| entities.mob(entity.id()).map(|m| m.silent))
-        .or_else(|| entities.player(entity.id()).map(|p| p.survival.silent))
-        .unwrap_or(false);
+    let silent = crate::entity_fields::silent(entities, entity.id());
     if all || silent {
         item(&mut out, 4, serializer::BOOLEAN, |o| {
             o.push(u8::from(silent));
@@ -222,10 +217,7 @@ pub(crate) fn entity_data(
             write_varint(o, pose_id(pose));
         });
     }
-    let frozen = match player {
-        Some(p) => p.survival.ticks_frozen,
-        None => entities.mob(entity.id()).map_or(0, |m| m.ticks_frozen),
-    };
+    let frozen = crate::entity_fields::ticks_frozen(entities, entity.id());
     if all || frozen != 0 {
         item(&mut out, data_id::TICKS_FROZEN, serializer::INT, |o| {
             write_varint(o, frozen);
@@ -288,35 +280,6 @@ pub(crate) fn entity_data(
     }
     out.push(0xFF);
     Some(out)
-}
-
-/// The custom name of an entity for [`entity_data`].
-#[inline]
-fn custom_name<'a>(entities: &'a Entities, entity: &EntityRef<'_>) -> Option<&'a [u8]> {
-    entities
-        .mob(entity.id())
-        .and_then(|m| m.custom_name.as_deref())
-        .or_else(|| {
-            entities
-                .boat(entity.id())
-                .and_then(|b| b.custom_name.as_deref())
-        })
-        .or_else(|| {
-            entities
-                .minecart(entity.id())
-                .and_then(|m| m.custom_name.as_deref())
-        })
-        .or_else(|| crate::decoration::custom_name(entities, entity.id()))
-        .or_else(|| {
-            entities
-                .cloud(entity.id())
-                .and_then(|c| c.custom_name.as_deref())
-        })
-        .or_else(|| {
-            entities
-                .item(entity.id())
-                .and_then(|i| i.custom_name.as_deref())
-        })
 }
 
 /// The mob items of [`entity_data`].

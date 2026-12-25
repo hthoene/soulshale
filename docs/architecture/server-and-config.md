@@ -200,6 +200,17 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   owner thread, joins the world threads, drains the compute pool (code of a plugin that does not
   return is left behind after 10 s and ends with the process), releases `session.lock`
   (held with an OS file lock so a second server cannot open the same world).
+- The plugins' `disable` comes before that save, on the server thread. `PluginHost::disable_all_watched`
+  watches it (`stop.rs`): while one lasts, a thread of `server/shutdown/held.rs` takes every world
+  through its slot, one inside the other, and saves them as one point in time, every 30 s. The worlds
+  the server thread has are open while the plugin runs its own code. After 2 min in one plugin
+  (the plugins of a hosting plugin count each) that thread makes the last save, keeps the worlds and
+  ends the process (`Server::end_with`), as the server thread never returns. If the plugin is in a
+  host call that does not return, the worlds stay with it and keep the last save.
+- A plugin's player data store is called by the storage writer on a thread of its own
+  (`player_data/bounded.rs`). At a stop a call that takes more than 20 s counts as failed, and no
+  other goes to the store until it returned. What it never confirmed is unsaved, and written to files
+  aside (`PlayerDataStore::keep_aside`).
 - After a panic the crashed world is not saved, after one of the server thread none is: the unwind
   may have dropped what a phase had taken out of a world. With the journal all worlds and players
   keep the last common save; without it (a plugin's store) the other worlds are saved.

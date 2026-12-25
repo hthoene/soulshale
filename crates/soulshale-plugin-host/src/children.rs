@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 
-use soulshale_abi::hosting::{ChildPlugin, child_state, hosting_limits};
+use soulshale_abi::hosting::{ChildPlugin, child_flag, child_state, hosting_limits};
 use soulshale_abi::{self as abi, status};
 
 use crate::api::generate::str_arg;
@@ -70,7 +70,7 @@ fn manifest(spec: &ChildPlugin) -> Result<Manifest> {
         website: text(spec.website, MAX_SHORT, "website")?,
         id,
         sleep_safe: false,
-        separate_values: false,
+        separate_values: spec.flags & child_flag::SEPARATE_VALUES != 0,
     })
 }
 

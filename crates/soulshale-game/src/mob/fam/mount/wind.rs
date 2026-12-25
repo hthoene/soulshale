@@ -240,12 +240,12 @@ fn hit_entity(
     _kind: MissileKind,
     owner: Option<EntityId>,
 ) -> Option<(EntityId, Vec3)> {
-    let (life, left) = t
+    let (ticks, left) = t
         .ents
         .missile(t.id)
-        .map_or((0, true), |d| (d.life, d.left_owner));
+        .map_or((0, true), |d| (d.tick_count, d.left_owner));
     // `computeMargin`: grows from 0 to 0.3 over the first ticks.
-    let margin = ((life - 2) as f32 / 20.0).clamp(0.0, 0.3);
+    let margin = ((ticks - 2) as f32 / 20.0).clamp(0.0, 0.3);
     let swept = Aabb::new(
         from.x.min(to.x),
         from.y.min(to.y),

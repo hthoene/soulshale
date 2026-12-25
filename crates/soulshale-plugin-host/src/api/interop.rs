@@ -62,6 +62,20 @@ impl InteropHost for HostCall<'_> {
         self.inner.interop.list(out);
         Ok(())
     }
+
+    fn no_wait(&self, call: &NoWaitCall) -> Result<()> {
+        if (call.size as usize) < size_of::<NoWaitCall>() {
+            return Err(crate::api::Error::invalid("the call record is too small"));
+        }
+        let _no_wait = crate::no_wait::set(true);
+        // SAFETY: the plugin's function with its data, both valid for the call.
+        unsafe { (call.run)(call.user) };
+        Ok(())
+    }
+
+    fn must_not_wait(&self) -> Result<bool> {
+        Ok(crate::no_wait::active())
+    }
 }
 
 impl HostCall<'_> {

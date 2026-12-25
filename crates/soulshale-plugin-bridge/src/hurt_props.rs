@@ -10,8 +10,8 @@ use soulshale_abi::status;
 use soulshale_game::entities::Entities;
 use soulshale_world::entity::{EntityFlags, EntityId};
 
-use super::PluginWorld;
 use super::player_props::{float, whole};
+use super::{PluginWorld, ReadWorld};
 
 type Result<T> = std::result::Result<T, i32>;
 
@@ -44,7 +44,12 @@ fn food_rate(prop: u32) -> bool {
 }
 
 /// One of this module's properties, `None` for the others.
-pub(super) fn get(entities: &Entities, id: EntityId, p: u32) -> Option<Result<f64>> {
+pub(super) fn get(
+    w: &impl ReadWorld,
+    entities: &Entities,
+    (id, uuid): (EntityId, u128),
+    p: u32,
+) -> Option<Result<f64>> {
     if !ours(p) {
         return None;
     }
@@ -53,27 +58,27 @@ pub(super) fn get(entities: &Entities, id: EntityId, p: u32) -> Option<Result<f6
         let hidden = e.flags().contains(EntityFlags::HIDDEN_BY_DEFAULT);
         return Some(Ok(if hidden { 0.0 } else { 1.0 }));
     }
+    let survival = super::entity_props::survival(w, entities, (id, uuid));
     if p == prop::HURT_DIRECTION {
         // Only a player's camera tilts on the server; the other living entities' stays 0.
-        return Some(match (entities.player(id), entities.mob(id)) {
-            (Some(player), _) => Ok(f64::from(player.survival.hurt_dir)),
+        return Some(match (survival, entities.mob(id)) {
+            (Some(s), _) => Ok(f64::from(s.hurt_dir)),
             (None, Some(_)) => Ok(0.0),
             (None, None) => Err(status::INVALID_ARGUMENT),
         });
     }
     if food_rate(p) {
-        let Some(player) = entities.player(id) else {
+        let Some(s) = survival else {
             return Some(Err(status::INVALID_ARGUMENT));
         };
-        let rates = player.survival.food.rates;
+        let rates = s.food.rates;
         return Some(Ok(f64::from(match p {
             prop::PLAYER_SATURATED_REGEN_RATE => rates.saturated,
             prop::PLAYER_UNSATURATED_REGEN_RATE => rates.unsaturated,
             _ => rates.starvation,
         })));
     }
-    let (cooldown, last, max) = if let Some(player) = entities.player(id) {
-        let s = &player.survival;
+    let (cooldown, last, max) = if let Some(s) = survival {
         (s.damage_cooldown, s.last_hurt, s.max_damage_cooldown)
     } else if let Some(m) = entities.mob(id) {
         let max = entities

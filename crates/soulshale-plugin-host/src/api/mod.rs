@@ -351,6 +351,12 @@ pub trait Owned {
     fn unreadable(&self) -> Option<&'static str> {
         None
     }
+    /// Saves the whole world and its players as they are now, for a stop that a plugin holds up
+    /// ([`crate::HeldUp`]); fires no event. `last`: nothing ticks or changes it after this, so
+    /// what waits for its chunks is placed first. Whether everything of it is in the save.
+    fn save_held(&mut self, _last: bool) -> bool {
+        false
+    }
     /// The answer of a `[write]` function this world does not implement: `UNSUPPORTED`; a
     /// view that cannot write (a read-only view of a ticking world) answers `WRONG_OWNER`.
     fn missing_write(&self) -> Error {

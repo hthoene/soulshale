@@ -296,6 +296,9 @@ static SoulStatus conf_cb_HttpFn(void *user, SoulContext *ctx, const SoulHttpEve
     conf_callback(user, "HttpFn");
     return SOUL_STATUS_OK;
 }
+static void conf_cb_NoWaitFn(void *user) {
+    conf_callback(user, "NoWaitFn");
+}
 static SoulStatus conf_cb_PacketFn(void *user, SoulContext *ctx, SoulPacketEvent *event) {
     (void)ctx;
     (void)event;
@@ -528,6 +531,7 @@ static void conf_fill_MenuSpec(ConfCall *c, SoulMenuSpec *r);
 static void conf_fill_MenuTarget(ConfCall *c, SoulMenuTarget *r);
 static void conf_fill_MerchantOffer(ConfCall *c, SoulMerchantOffer *r);
 static void conf_fill_MoveQuery(ConfCall *c, SoulMoveQuery *r);
+static void conf_fill_NoWaitCall(ConfCall *c, SoulNoWaitCall *r);
 static void conf_fill_NpcSpec(ConfCall *c, SoulNpcSpec *r);
 static void conf_fill_ObjectiveSpec(ConfCall *c, SoulObjectiveSpec *r);
 static void conf_fill_Owner(ConfCall *c, SoulOwner *r);
@@ -1204,6 +1208,12 @@ static void conf_fill_MoveQuery(ConfCall *c, SoulMoveQuery *r) {
     conf_fill_Aabb(c, &r->bounds);
     r->movement = conf_vec3(c);
     r->step_height = (float)conf_float(c);
+}
+static void conf_fill_NoWaitCall(ConfCall *c, SoulNoWaitCall *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->run = conf_cb_NoWaitFn;
+    r->user = conf_user(c);
 }
 static void conf_fill_NpcSpec(ConfCall *c, SoulNpcSpec *r) {
     memset(r, 0, sizeof *r);
@@ -9166,6 +9176,23 @@ static SoulStatus conf_call_Interop_apis(ConfCall *c, const void *table) {
     return conf_done(c, t->apis(c->plugin, out));
 }
 
+static SoulStatus conf_call_Interop_no_wait(ConfCall *c, const void *table) {
+    const SoulInterop *t = (const SoulInterop *)table;
+    const SoulNoWaitCall *a1;
+    { SoulNoWaitCall *p1 = (SoulNoWaitCall *)conf_alloc(c, sizeof *p1);
+    conf_fill_NoWaitCall(c, &(*p1));
+    a1 = p1; }
+    return conf_done(c, t->no_wait(c->plugin, a1));
+}
+
+static SoulStatus conf_call_Interop_must_not_wait(ConfCall *c, const void *table) {
+    const SoulInterop *t = (const SoulInterop *)table;
+    struct { SoulBool v; uint8_t canary[CONF_CANARY]; } o;
+    SoulBool *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->must_not_wait(c->plugin, out));
+}
+
 static const ConfInterface conf_interfaces[] = {
     {"soulshale.lifecycle", SOUL_LIFECYCLE_MAJOR, SOUL_LIFECYCLE_MINOR, sizeof(SoulLifecycle), CONF_TIER_CORE},
     {"soulshale.data", SOUL_DATA_MAJOR, SOUL_DATA_MINOR, sizeof(SoulData), CONF_TIER_CORE},
@@ -9921,5 +9948,7 @@ static const ConfFunction conf_functions[] = {
     {35, "call_later", offsetof(SoulInterop, call_later), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_call_later},
     {35, "answer", offsetof(SoulInterop, answer), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_answer},
     {35, "apis", offsetof(SoulInterop, apis), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_LIST_OUT, conf_call_Interop_apis},
+    {35, "no_wait", offsetof(SoulInterop, no_wait), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_no_wait},
+    {35, "must_not_wait", offsetof(SoulInterop, must_not_wait), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_must_not_wait},
 };
 #define CONF_FUNCTIONS ((int)(sizeof conf_functions / sizeof conf_functions[0]))

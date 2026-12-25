@@ -8,7 +8,7 @@
 use super::*;
 use soulshale_base::SectionPos;
 use soulshale_chunk::SectionWrite;
-use soulshale_chunk::light::unkept_layers;
+use soulshale_chunk::light::{borrowed_layers, unkept_layers};
 use soulshale_chunk::packet::SectionMask;
 
 /// The 3 x 3 chunks around `pos`.
@@ -472,6 +472,20 @@ impl Chunks {
             chunk.chunk.light(),
             area.map(|at| self.chunk(at).map(|c| &c.chunk)),
         )
+    }
+
+    /// The light layers a chunk packet of a full chunk leaves out while light is still to come:
+    /// the [`Self::stale_layers`] and those only blocks of the chunks around keep
+    /// ([`borrowed_layers`]). The client may not have those chunks yet; if the blocks are gone
+    /// by the time it gets them, nothing tells it to drop the levels it stored.
+    pub fn packet_leaves_out(&self, pos: ChunkPos) -> SectionMask {
+        if !self.relight_reaches(pos) {
+            return SectionMask::default();
+        }
+        let Some(chunk) = self.chunk(pos) else {
+            return SectionMask::default();
+        };
+        borrowed_layers(chunk.chunk.light(), &chunk.chunk).or(&self.stale_layers(pos))
     }
 
     /// Recomputes the light around changed chunks now and applies the results that are done:

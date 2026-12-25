@@ -520,7 +520,8 @@ decl! {
             pub function: Str,
         }
         /// A chunk populator: runs on generated chunks after a stage of the built-in
-        /// generation, from many threads at once.
+        /// generation, from many threads at once, also while the plugin is in another call (the
+        /// lock of a `serialized` plugin is not taken: its holder may wait for the chunk).
         pub struct PopulatorSpec {
             /// Size of this record in bytes.
             pub size: u32,

@@ -69,6 +69,15 @@ version shows its section.
 
 ### Plugins
 
+- **A plugin's own thread can also ask the economy or for a permission without ever waiting**
+  (`calls::no_wait` in the Rust SDK, plugin ABI `soulshale.interop` 1.2). When a handler of the plugin
+  waits for that thread, the call answers `Busy` instead of hanging the server, and nothing was paid.
+  The same holds for groups, placeholders, protection and audio. More in
+  [When a provider is at work](docs/plugins-providers.md#when-a-provider-is-at-work).
+- **The server no longer hangs when a plugin loads a new chunk that its own chunk populator fills.**
+  This hit native plugins that are `serialized`, which is the default.
+- A transfer between two accounts no longer loses the money when the economy plugin is busy between
+  its two steps. It is paid back as soon as the plugin is free.
 - **A vanished player stays hidden while any plugin hides it.** When a Java and a native plugin both
   hid players, the last call won: one showed whom the other still hid, and `canSee` in Java did not
   see what a native plugin hides. Now every plugin has its own say, and what it hid is seen again
@@ -158,6 +167,20 @@ version shows its section.
 - **WebAssembly plugins can call other plugins while they are enabled.** Before, such a call in
   `enable` failed with `WrongPhase`, although it was documented and worked for native plugins. This
   needs a later version of the WebAssembly layer (plugin ABI `soulshale.hosting` 1.6).
+- **WebAssembly plugins get the new functions of native plugins.** This needs the next version of the
+  WebAssembly layer. Plugins that are already built keep running.
+  - Without your approval: neighbour updates without a block change (`update_neighbors`,
+    `neighbor_changed`), leaving a chunk out of the saves (`set_persistent`), whether the entities of a
+    chunk are there (`entities_loaded`), a mob's effects (`effects`), the compass target, facts of all
+    block states (`block_state_facts`), and several own permissions at once (`grant_many`). In events:
+    the new stack of an item move or a crafter, the respawn point a player is about to get, the search
+    distances of a portal, the menu type of a craft and the list of changed permissions.
+  - With your approval: `data.upgrade` for `upgrade_chunk`, which can take up to 10 seconds and
+    350 MiB for one chunk of an old Minecraft version, and `commands.permissions` for nodes of other
+    plugins in `grant_many`.
+  - `separate-values = true` in `wasm-plugin.toml` asks for separate game rules, weather, time and
+    difficulty per world, as in the `plugin.toml` of a native plugin (plugin ABI `soulshale.hosting`
+    1.7).
 - **World editors can let blocks react after an edit.** `WorldMut::update_blocks` (plugin ABI
   `soulshale.chunks` 1.9) runs the game's updates for blocks that are already there: fences, walls
   and chests connect also across chunk borders, water and sand start to move, redstone reacts. More
@@ -468,6 +491,15 @@ version shows its section.
 - Rust SDK 2.1.0: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
   passes as the console. No server has such a sender yet. A plugin that decides by the sender should
   refuse the kinds it does not know.
+- **A plugin's slow background task no longer has to stop the world.** While a Rust plugin with the
+  default threading (`serialized`) waited for a database or a file in `run_async`, its events and
+  commands waited too, and the server with them. The new `scheduler::run_concurrent` and
+  `every_concurrent` (Rust SDK 2.1.0, `CONCURRENT` in plugin ABI `soulshale.scheduler` 1.3) run beside
+  them. `run_async` stays as it was, because existing plugins may rely on it. More in
+  [Background tasks](docs/plugins-scheduler.md#background-tasks).
+- **The console names plugins that hold up the server or other plugins' tasks.** It does so when the
+  server has waited 5 seconds for a call of a `serialized` plugin, and when a background task has
+  waited 10 seconds for a thread because tasks of other plugins do not return.
 - **Neighbour updates work for Java plugins that use Minecraft's own code.** `updateNeighborsAt` and
   `neighborChanged` of a level, which WorldEdit calls for example, failed with an error. Now redstone,
   pistons and rails react as on Paper (needs the next Open Bukkit Layer). Native plugins have the same
@@ -506,6 +538,13 @@ version shows its section.
   most plugins the worlds were not even saved then. Now the server waits up to 10 seconds for such a
   plugin, saves everything, waits up to 10 seconds for tasks that still run, and ends. The console
   names the plugin. [What plugin developers should know](docs/plugins-scheduler.md#background-tasks).
+- **The server also saves and stops when a plugin hangs while it is being disabled.** This is so for
+  native plugins and for the `onDisable` of Paper plugins, where Paper waits for ever and saves
+  nothing. The console names the plugin after 10 seconds, worlds and players are saved every
+  30 seconds meanwhile, and after 2 minutes the server ends without the plugin. A plugin that keeps
+  the players in its own database and no longer answers does not stop the worlds from being saved
+  either: the players' last state is then kept in files, and the console says where.
+  [What happens at a stop](docs/plugins-concepts.md#when-the-server-stops).
 - **A player's last changes survive when the player file cannot be read for a while.** If the disk or
   the file rights kept the server from reading the file while the player left, everything since the
   last save was lost, although the console said that every kept record is saved. Now items, position

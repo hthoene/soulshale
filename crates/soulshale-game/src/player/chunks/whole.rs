@@ -32,6 +32,10 @@ const UNLIT_TICKS: u8 = 40;
 /// a tick makes, whose further light the client computes itself.
 const UNLIT_LATE: u8 = 4;
 
+/// How often light that went out beside changes it lacks is followed by theirs
+/// ([`PlayerChunks::note_lit_beside`]).
+const LIT_BESIDE: u8 = 10;
+
 impl PlayerChunks {
     /// Whether a tick's `bytes` of block changes and block entity data of `pos` go out with the whole chunk instead,
     /// for a connection that has `queued` of at most `limit` bytes waiting. Small changes stay
@@ -85,6 +89,19 @@ impl PlayerChunks {
         let unlit = self.unlit.entry(pos).or_default();
         unlit.blocks |= blocks;
         unlit.until = unlit.until.max(Some(until));
+    }
+
+    /// The client gets light of `pos` inside its view in the tick `until` in which it also gets
+    /// block changes in or around the chunk. It lights those, then puts the light it got over
+    /// that if it draws both in one frame (`LightEngine.runLightUpdates`): it needs their light
+    /// as well. Only a few times, or next to a redstone clock the light would never end.
+    pub fn note_lit_beside(&mut self, pos: ChunkPos, until: u64) {
+        let unlit = self.unlit.entry(pos).or_default();
+        if unlit.beside < LIT_BESIDE {
+            unlit.beside = unlit.beside.saturating_add(1);
+            unlit.until = unlit.until.max(Some(until));
+            unlit.waited = 0;
+        }
     }
 
     /// Whether the client lacks the light of changes in or around `pos` it did not get as

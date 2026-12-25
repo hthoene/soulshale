@@ -1,8 +1,9 @@
-abi 1.6
+abi 1.7
 type HangReportFn = unsafeextern"C"fn(user:*mutc_void,sink:*constByteSink)
 type HostedLockFn = unsafeextern"C"fn(user:*mutc_void)->Bool
 const hosting_limits::MAX_HOSTED_PLUGINS: u32 = 4096
 const hosting_limits::MAX_CHILD_RIGHTS: u32 = 1024
+const child_flag::SEPARATE_VALUES: u32 = 65536
 const child_state::LOADING: u32 = 0
 const child_state::ENABLED: u32 = 1
 const child_state::DISABLED: u32 = 2

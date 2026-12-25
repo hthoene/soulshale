@@ -938,11 +938,9 @@ fn pick_up_items(
         use soulshale_game::hooks::EventKind;
         h.wants(EventKind::EntityPickupItem) || h.wants(EventKind::PlayerPickupAttempt)
     });
-    if let Some(player) = players.get_mut(row) {
-        // `AbstractArrow.playerTouch`: arrows and tridents in the ground.
-        let taken_arrows = &mut lists.taken_projectiles;
-        soulshale_game::mob::arrow_pickup_take(level, reach, player, id, taken_arrows);
-    }
+    // `AbstractArrow.playerTouch`: arrows and tridents in the ground.
+    let taken_arrows = &mut lists.taken_projectiles;
+    soulshale_game::mob::arrow_pickup_take(level, reach, (players, row), id, taken_arrows);
     for item_id in near {
         if level.entities.item_waits(item_id) {
             continue;

@@ -389,6 +389,10 @@ impl PluginPorts for ServerWorld {
         &self.data
     }
 
+    fn save_held(&mut self, last: bool) -> bool {
+        ServerWorld::save_held(self, last)
+    }
+
     fn hardcore(&self) -> bool {
         self.players.level.hardcore
     }

@@ -293,7 +293,7 @@ players join.
 ## Game rules, weather, time and difficulty
 
 In Vanilla all worlds share these. On Paper each world has its own, and Java plugins expect that.
-Some native plugins, such as world managers, need it too and say so.
+Some native and WebAssembly plugins, such as world managers, need it too and say so.
 Soulshale can do both, with one option in `soulshale.toml`:
 
 ```toml
@@ -304,12 +304,13 @@ separate-time = "auto"     # false: own rules, weather and difficulty, but the t
 
 | `separate-values` | What happens |
 |---|---|
-| `"auto"` (default) | All worlds share the values, as in Vanilla. As soon as there are Java plugins (Paper or Spigot plugins in `plugins/`) or a native plugin that asks for it, each world has its own. |
+| `"auto"` (default) | All worlds share the values, as in Vanilla. As soon as there are Java plugins (Paper or Spigot plugins in `plugins/`) or a native or WebAssembly plugin that asks for it, each world has its own. |
 | `true` | Each world has its own, with or without plugins. |
 | `false` | All worlds share the values, whatever the plugins ask for. |
 
 A native plugin asks with `separate-values = true` in its
-[`plugin.toml`](plugins.md#packages-and-plugintoml). A plugin added while the server runs counts
+[`plugin.toml`](plugins.md#packages-and-plugintoml), a WebAssembly plugin with the same line in its
+`wasm-plugin.toml`. A plugin added while the server runs counts
 from the next start.
 
 **When each world has its own values**, a command changes the world it runs in: for a player the

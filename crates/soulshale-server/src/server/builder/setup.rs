@@ -140,6 +140,10 @@ pub(super) fn log_slot(name: &str, origin: &Origin) {
     log::log!(level, "Slot {name}: {origin}");
 }
 
+/// How long a stop waits for one call of a plugin's player data store.
+const STORE_WAIT: soulshale_platform::time::Duration =
+    soulshale_platform::time::Duration::from_secs(if cfg!(test) { 1 } else { 20 });
+
 /// Fills the `player-data` slot (embedded, a plugin's or the built-in files) and opens the
 /// store of the server's players.
 pub(super) fn player_data(
@@ -190,7 +194,25 @@ pub(super) fn player_data(
             .open(&world)
             .map_err(|e| StartError::Io(format!("cannot open the player data ({origin}): {e}")))?
     };
-    let players = PlayerDataStore::new(records)
+    let plugin = match &origin {
+        Origin::Plugin(id) => Some(format!("plugin {id}")),
+        _ => None,
+    };
+    // A plugin's store may never answer: a stop goes on without it, and keeps what it lacks.
+    let mut players = match plugin {
+        Some(owner) => {
+            let health = writer.health().clone();
+            let records =
+                soulshale_storage::player_data::Bounded::new(records, owner, health, STORE_WAIT);
+            let secs = soulshale_platform::time::wall()
+                .duration_since(soulshale_platform::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let aside = level_dir.join(format!("soulshale/unconfirmed-players-{secs}"));
+            PlayerDataStore::new(std::sync::Arc::new(records)).with_aside(&aside)
+        }
+        None => PlayerDataStore::new(records),
+    };
+    players = players
         .with_writer(writer.clone())
         .with_play_time_keys(crate::world_format::play_time_keys(config));
     Ok((writer, players))

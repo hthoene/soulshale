@@ -160,6 +160,18 @@ This also holds for the calls the function makes itself, and for events it publi
 waits for something else, such as the main thread, look at `call.must_not_wait()` first and return an
 error when it is `true`. Paper plugins always call this way outside the main thread.
 
+For everything else that asks another plugin, such as the economy or a permission, use `calls::no_wait`
+(`soulshale.interop` 1.2). What runs in it answers `Busy` instead of waiting:
+
+```rust
+match calls::no_wait(|| Economy::withdraw(player, "", 5.0))? {
+    Err(e) if e.code() == ErrorCode::Busy => { /* nothing was paid: try again in a later tick */ }
+    paid => { /* the answer, as always */ }
+}
+```
+
+Commands you run in it and handlers of the game's events (a block you break) still wait.
+
 **Money and items must never arrive twice.** The server never repeats a call, and after `Unclear` you
 must not repeat it either. Send a number of your own with each order (`"order": "my-menu-1734"`). The
 other plugin remembers it and ignores a number it already knows. Then you can ask what became of an

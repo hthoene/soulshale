@@ -968,6 +968,7 @@ pub fn tick_leashes(
                 continue;
             }
             k.since_check += 1;
+            k.tick_count = k.tick_count.wrapping_add(1);
             if k.since_check > 100 {
                 k.since_check = 0;
                 if level.is_loaded(k.pos) && !is_knot_block(env.data, level.block(k.pos)) {

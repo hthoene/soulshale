@@ -26,9 +26,11 @@ use soulshale_nbt::{Compound, List, Tag};
 
 use crate::writer::FileWriter;
 
+mod bounded;
 mod files;
 mod waiting;
 
+pub use bounded::Bounded;
 pub use files::{PlayerFiles, PlayerFilesProvider};
 use waiting::{Change, Covers, Merger};
 
@@ -203,6 +205,8 @@ pub struct PlayerDataStore {
     /// nothing is written for them until a join reads them or they leave, so what the store
     /// still holds is never replaced by the state of a player that started without it.
     unreadable: Arc<Mutex<FxHashSet<u128>>>,
+    /// Where a stop keeps what the store did not take ([`keep_aside`](Self::keep_aside)).
+    aside: Option<Arc<Path>>,
 }
 
 /// The online sessions' last player saves before recovery-only writes, including absence.
@@ -325,6 +329,7 @@ impl PlayerDataStore {
             online: Arc::default(),
             keys: PlayTimeKeys::default(),
             unreadable: Arc::default(),
+            aside: None,
         }
     }
 
@@ -344,6 +349,13 @@ impl PlayerDataStore {
     #[must_use]
     pub fn with_writer(mut self, writer: FileWriter) -> PlayerDataStore {
         self.merger.writer = Some(writer);
+        self
+    }
+
+    /// Keeps the records the store does not take until the end of a stop in files in `folder`.
+    #[must_use]
+    pub fn with_aside(mut self, folder: &Path) -> PlayerDataStore {
+        self.aside = Some(folder.into());
         self
     }
 
@@ -588,6 +600,25 @@ impl PlayerDataStore {
         writer.submit(move || merger.replace_unreadable());
         writer.retry_kept();
         writer.flush();
+    }
+
+    /// The end of a stop: writes the last state of every player the store did not confirm into
+    /// files ([`with_aside`](Self::with_aside)) and names them. They still count as unsaved: the
+    /// store may have an older state or this one, so only the owner can tell what to do with them.
+    pub fn keep_aside(&self) {
+        let Some(folder) = &self.aside else {
+            return;
+        };
+        let players = self.merger.keep_aside(&PlayerFiles::new(folder));
+        if !players.is_empty() {
+            log::error!(
+                "The player data store did not confirm the last state of {} players. It is kept \
+                 in {}, as Vanilla's player files: {}",
+                players.len(),
+                folder.join("players").display(),
+                players.join(", ")
+            );
+        }
     }
 
     /// Commit a staged player snapshot and the receipt of its saved deposit together.

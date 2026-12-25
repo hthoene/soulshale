@@ -251,3 +251,57 @@ fn light_of_blocks_that_are_gone_is_left_out() {
     assert!(settle(&mut level, &mut packets, false));
     assert!(!settle(&mut level, &mut packets, false));
 }
+
+/// A chunk packet between an edit and its light also lacks the old light that only blocks of a
+/// chunk around keep: the client may get that chunk once they are gone. It follows with the light
+/// of the edit, also where later changes keep more light coming.
+#[test]
+fn light_only_chunks_around_keep_follows_the_chunk() {
+    let chunks = crate::anti_xray::tests::flat_chunks_with(|info| {
+        Arc::new(soulshale_light::BfsLightEngine::new(info))
+    });
+    let mut level = level_of(chunks);
+    let stone = Some(state("minecraft:stone").0);
+    let beside = ChunkPos::new(1, 0);
+    let mut packets = ChunkPackets::default();
+    let mut updates = WorldUpdates::default();
+    let mut tick = |level: &mut Level, packets: &mut ChunkPackets| {
+        updates.owe_light(packets.left_out());
+        updates.light.clear();
+        level.chunks.take_light_changes(&mut updates.light);
+        packets.invalidate(&mut level.chunks, &updates.light, &mut Changes::default());
+        // Only what is owed.
+        updates.light.clear();
+        updates.per_chunk.clear();
+        updates.encode_chunks(level, &mut LevelOutput::default(), |_| true);
+        let chunk = updates.per_chunk.get(&CHUNK);
+        chunk.is_some_and(|chunk| chunk.light.is_some())
+    };
+    for chunk in [CHUNK, beside] {
+        assert!(level.set_section_blocks(chunk, 0, |_| stone).is_some());
+    }
+    level.chunks.flush_light();
+    assert!(!tick(&mut level, &mut packets));
+    assert!(level.chunks.packet_leaves_out(CHUNK).is_empty());
+
+    write(&mut level, 0, 4096, |_| Some(BlockState::AIR));
+    assert!(level.chunks.stale_layers(CHUNK).is_empty());
+    let left_out = level.chunks.packet_leaves_out(CHUNK);
+    assert!(left_out.contains(5), "the dark of the blocks that are gone");
+    let source = packets.source(&level.chunks, &level.block_entities);
+    let packet = soulshale_game::player::ChunkSource::chunk_packet(&source, CHUNK).unwrap();
+    let light = level.chunks.chunk(CHUNK).unwrap().chunk.light();
+    let mut expected = Vec::new();
+    soulshale_chunk::packet::encode_light_data(&mut expected, &light.without_layers(&left_out));
+    assert!(packet.body().ends_with(&expected));
+
+    assert!(
+        !tick(&mut level, &mut packets),
+        "the light is still to come"
+    );
+    level.chunks.flush_light();
+    single(&mut level, 20, 1, 1, "minecraft:air");
+    assert!(level.chunks.relight_reaches(CHUNK));
+    assert!(tick(&mut level, &mut packets));
+    assert!(!tick(&mut level, &mut packets));
+}

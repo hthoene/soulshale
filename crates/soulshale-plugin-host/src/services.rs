@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 
 use soulshale_abi::audio::AudioSpec;
+use soulshale_abi::interop::interop_status;
 use soulshale_abi::services::{
     EconomySpec, GroupsListener, GroupsSpec, PlaceholderSpec, ProtectionAreaSpec, ProtectionSpec,
     service_priority,
@@ -38,7 +39,7 @@ pub(crate) struct Called<S> {
 impl<S> Called<S> {
     /// Calls the provider as a call of its plugin (providers are thread-safe by contract).
     pub(crate) fn call(&self, f: impl FnOnce(&S, *mut std::ffi::c_void) -> i32) -> i32 {
-        self.plugin.call_provider(|| f(&self.spec, self.user.ptr()))
+        crate::no_wait::provider(|| self.plugin.call_provider(|| f(&self.spec, self.user.ptr())))
     }
 }
 
@@ -436,14 +437,12 @@ pub(crate) fn text_of(f: impl FnOnce(*const soulshale_abi::ByteSink) -> i32) -> 
 
 /// A provider status as a host error, `OK` as success.
 pub(crate) fn check(s: i32, what: &str) -> crate::api::Result<()> {
-    if s == status::OK {
-        Ok(())
-    } else {
-        Err(crate::api::Error::new(
-            s,
-            format!("the {what} provider answered {s}"),
-        ))
-    }
+    let why = match s {
+        status::OK => return Ok(()),
+        interop_status::BUSY => format!("the {what} provider is at work, so it did nothing"),
+        _ => format!("the {what} provider answered {s}"),
+    };
+    Err(crate::api::Error::new(s, why))
 }
 
 #[cfg(test)]

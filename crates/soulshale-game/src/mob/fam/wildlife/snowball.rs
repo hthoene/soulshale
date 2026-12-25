@@ -69,6 +69,7 @@ pub(super) fn fly(t: &mut MissileTick<'_, '_>) -> Flight {
         return Flight::Gone;
     };
     let (owner, mut left, life) = (d.owner, d.left_owner, d.life);
+    let ticks = d.tick_count;
     let kind = d.kind;
     let in_water = d.fluids.in_water;
     let Some(core) = t.core() else {
@@ -107,7 +108,7 @@ pub(super) fn fly(t: &mut MissileTick<'_, '_>) -> Flight {
         to = at;
     }
     let search = expand_towards(aabb, v).inflate(1.0, 1.0, 1.0);
-    let m = crate::mob::missile::margin(life);
+    let m = crate::mob::missile::margin(ticks);
     let mut found = std::mem::take(&mut t.cx.ids);
     found.clear();
     t.ents
