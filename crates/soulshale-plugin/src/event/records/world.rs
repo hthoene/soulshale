@@ -542,6 +542,13 @@ impl<'a> DifficultyEvent<'a> {
     pub fn player(&self) -> abi::Uuid {
         self.raw.player
     }
+
+    ///  Since 1.92. The program (`sender::PROGRAM`) who ran the
+    ///  command, by its sender's id, 0 for anybody else. Its line runs during the event, so
+    ///  `commands.sender_name` tells its name.
+    pub fn program(&self) -> u64 {
+        self.raw.program
+    }
 }
 
 ///  `GAME_RULE_CHANGE`.
@@ -599,6 +606,12 @@ impl<'a> GameRuleEvent<'a> {
     ///  Replaces the value (plain text).
     pub fn set_value(&mut self, text: &crate::Text) {
         self.lent.set_text(self.raw.value_out, text);
+    }
+
+    ///  Since 1.92. The program that changed it, as
+    ///  `DifficultyEvent::program`.
+    pub fn program(&self) -> u64 {
+        self.raw.program
     }
 }
 

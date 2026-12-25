@@ -176,7 +176,11 @@ impl Own {
 
     /// Adventure's `TranslationRegistry.translate`: the locale, its language, the default
     /// locale, `en_us`.
-    fn lookup<'a>(&'a self, locale: &'a str, key: &str) -> Option<(&'a str, &'a Pattern)> {
+    fn lookup<'s: 'l, 'l>(
+        &'s self,
+        locale: &'l str,
+        key: &str,
+    ) -> Option<(&'l str, &'s Pattern)> {
         let language = locale.split_once('_').map(|(l, _)| l);
         [
             Some(locale),
@@ -218,11 +222,11 @@ impl Catalog {
     }
 
     /// [`Self::pattern`] with the locale it is registered for.
-    pub(crate) fn find<'a>(
-        &'a self,
+    pub(crate) fn find<'s: 'l, 'l>(
+        &'s self,
         key: &str,
-        locale: &'a str,
-    ) -> Option<(&'a str, &'a Pattern)> {
+        locale: &'l str,
+    ) -> Option<(&'l str, &'s Pattern)> {
         if !self.keys.contains(key.as_bytes()) {
             return None;
         }

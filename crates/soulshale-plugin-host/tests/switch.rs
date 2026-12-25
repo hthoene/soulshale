@@ -265,7 +265,7 @@ fn events_of_a_found_plugin(test: &mut Test) {
     assert_eq!(test.calls(), NOTHING);
 
     // The other plugin is reloaded, and turned off and on: its event is still heard once.
-    test.host.reload("shop-api").unwrap();
+    test.host.reload("shop-api", &mut NoWorlds).unwrap();
     assert_eq!(sells(test, "dirt", 3.0), ["heard dirt 3", "1 held"]);
     let off = test.off("shop-api").unwrap();
     test.tick();
