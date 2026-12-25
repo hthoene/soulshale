@@ -1,22 +1,22 @@
 //! Trims refuse the worlds the plugin in the `chunk-generator` slot makes, except for that plugin.
 
-use std::ffi::c_void;
+use std::sync::Arc;
 
-use soulshale_abi::slots::{
-    GenChunk, GenStepMask, GenWorld, GeneratorSpec, gen_step, generator_flag,
-};
 use soulshale_abi::trim::trim_keep;
-use soulshale_abi::{Items, Status, Str};
 use soulshale_base::ChunkPos;
+use soulshale_chunk::slots::{ChunkGenerator, ChunkGeneratorProvider, FlatGenerator, WorldInfo};
 use soulshale_plugin::Concurrent;
 use soulshale_plugin::prelude::{ConcurrentPlugin, Load};
+use soulshale_plugin::slots::Generator;
 use soulshale_plugin_bridge::TrimPorts;
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::ChunksWrite;
 use soulshale_storage::trim::trash::RunDir;
 
 use super::chosen_chunks::aside;
+use super::trim_own_generator_tests::Floor;
 use super::*;
+use crate::server::builder::GeneratorWrap;
 
 const FILLER: &str = "filler";
 const CHOSEN: ChunkPos = ChunkPos::new(40, 40);
@@ -24,55 +24,26 @@ const REFUSED: std::result::Result<(), i32> = Err(status::UNSUPPORTED);
 /// The world the plugin leaves to the server's own generator.
 const LEFT: &str = "minecraft:left";
 
-/// No generator for [`LEFT`], for the others one without state.
-extern "C" fn create(_: *mut c_void, world: *const GenWorld, out: *mut *mut c_void) -> Status {
-    // SAFETY: the host passes a valid record and output.
-    unsafe {
-        if (*world).dimension.to_str() != Some(LEFT) {
-            *out = std::ptr::dangling_mut();
-        }
-    }
-    status::OK
-}
-
-extern "C" fn destroy(_: *mut c_void) {}
-
-extern "C" fn steps(_: *mut c_void, out: *mut GenStepMask) -> Status {
-    // SAFETY: the host passes a valid record.
-    unsafe { (*out).plugin = gen_step::NOISE };
-    status::OK
-}
-
-extern "C" fn run_step(_: *mut c_void, _: u32, _: Items<GenChunk>) -> Status {
-    status::OK
-}
-
 struct Filler;
 
 impl ConcurrentPlugin for Filler {
     fn load(_: &mut Load<Self, Concurrent>) -> soulshale_plugin::Result<Self> {
-        let spec = GeneratorSpec {
-            size: soulshale_abi::size_of::<GeneratorSpec>(),
-            name: Str::new(""),
-            flags: generator_flag::REPLACE,
-            user: std::ptr::null_mut(),
-            create,
-            destroy,
-            steps,
-            run_step,
-            biomes: None,
-            populate: None,
-            populate_with_data: None,
-            densities: None,
-            features: None,
-            spawn: None,
-            feature_factors: None,
-            carvers: None,
-            populates: None,
-        };
-        // SAFETY: the functions live as long as the process and use no user data.
-        unsafe { soulshale_plugin::raw::slots::generator(&spec) }?;
+        Generator::named(FILLER)
+            .replace()
+            .register(|_| Ok(Box::new(Floor)))?;
         Ok(Self)
+    }
+}
+
+/// The plugin's provider when the plugin makes no generator for [`LEFT`], which the SDK cannot say.
+struct Leaves(Box<dyn ChunkGeneratorProvider>);
+
+impl ChunkGeneratorProvider for Leaves {
+    fn create(&self, world: &WorldInfo) -> std::result::Result<Arc<dyn ChunkGenerator>, String> {
+        if world.dimension == LEFT {
+            return Ok(Arc::new(FlatGenerator::classic(world)));
+        }
+        self.0.create(world)
     }
 }
 
@@ -92,7 +63,11 @@ fn trims_leave_the_worlds_of_the_plugin_in_the_generator_slot_alone() {
         "[extra-worlds.lands]\ngenerator = \"void\"\n\n[extra-worlds.left]\ngenerator = \"void\"\n",
     );
     let manifest = "id = \"filler\"\nname = \"filler\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"filler\"\nthreading = \"concurrent\"\nprovides = [\"chunk-generator\"]\n";
-    let mut server = start_with(&dir, true, |b| b.linked = Some((manifest, entry))).unwrap();
+    let mut server = start_with(&dir, true, |b| {
+        b.linked = Some((manifest, entry));
+        b.wrap_generator = Some(GeneratorWrap(Box::new(|slot| Box::new(Leaves(slot)))));
+    })
+    .unwrap();
     drop(std::panic::take_hook());
     server.set_pause_when_empty(0);
     let dims = server.global.world.dimensions.clone();
