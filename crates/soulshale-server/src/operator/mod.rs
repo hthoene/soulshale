@@ -33,6 +33,8 @@ pub(crate) struct OperatorState {
     pub(crate) pregen: pregen::Jobs,
     /// The scheduled tasks (`[schedule]`, #716).
     pub(crate) schedule: schedule::Scheduler,
+    /// The time zone of `schedule.timezone`, for the plugins.
+    pub(crate) zone: schedule::clock::ServerZone,
     /// What the players were told about failed plugin world generators.
     pub(crate) generator_notices: generator_notices::Notices,
     /// The world storage of trims (`soulshale.trim`).
@@ -42,14 +44,16 @@ pub(crate) struct OperatorState {
 }
 
 impl OperatorState {
-    /// The state of the server folder `dir`, whose configured extra worlds are `extra_worlds`.
-    pub(crate) fn load(dir: &Path, extra_worlds: &[&str]) -> OperatorState {
+    /// The state of the server folder `dir`, whose configured extra worlds are `extra_worlds`, in
+    /// the time zone `timezone` (`schedule.timezone`).
+    pub(crate) fn load(dir: &Path, extra_worlds: &[&str], timezone: &str) -> OperatorState {
         OperatorState {
             dir: dir.to_owned(),
             restart: restart::Restarts::default(),
             backups: Backups::default(),
             pregen: pregen::Jobs::default(),
             schedule: schedule::Scheduler::default(),
+            zone: schedule::clock::ServerZone::new(timezone),
             generator_notices: generator_notices::Notices::default(),
             trim: trim::Trims::default(),
             retired: retired::Retired::load(dir, extra_worlds),

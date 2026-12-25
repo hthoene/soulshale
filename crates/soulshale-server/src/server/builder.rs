@@ -47,8 +47,8 @@ pub struct ServerBuilder {
     events: crate::events::Events,
     /// [`ServerBuilder::configure`].
     configure: Option<fn(&mut Config)>,
-    /// [`ServerBuilder::safe_mode`].
-    safe_mode: bool,
+    /// [`ServerBuilder::safe_mode`] and [`ServerBuilder::bonus_chest`].
+    world_flags: crate::net::WorldFlags,
     /// A plugin linked into the test, loaded with the others: what only counts at the start
     /// (generators) needs it.
     #[cfg(test)]
@@ -93,7 +93,7 @@ impl ServerBuilder {
             host: crate::Host::default(),
             events: crate::events::Events::default(),
             configure: None,
-            safe_mode: false,
+            world_flags: crate::net::WorldFlags::default(),
             #[cfg(test)]
             linked: None,
             version: format!(
@@ -180,7 +180,13 @@ impl ServerBuilder {
     /// Loads the world with the Vanilla data pack only (`--safeMode`): the way to start a world
     /// whose data packs have registry loading errors, which otherwise stop the start.
     pub fn safe_mode(&mut self, on: bool) -> &mut Self {
-        self.safe_mode = on;
+        self.world_flags.safe_mode = on;
+        self
+    }
+
+    /// Places a bonus chest near the spawn if the start creates the world (`--bonusChest`).
+    pub fn bonus_chest(&mut self, on: bool) -> &mut Self {
+        self.world_flags.bonus_chest = on;
         self
     }
 
@@ -327,8 +333,8 @@ impl ServerBuilder {
             layout,
             compute: &compute,
         };
-        let vanilla = (&self.vanilla_pack, vanilla, &plugins, self.safe_mode);
-        let (prepared, services_keys) = prepare(env, vanilla, self.network, &mut phases)?;
+        let vanilla = (&self.vanilla_pack, vanilla, &plugins, self.world_flags);
+        let (prepared, services_keys) = setup::prepare(env, vanilla, self.network, &mut phases)?;
         // The dimensions come from the data packs and `world_gen_settings.dat`; the layout and
         // the format are settled for all of them before a chunk is read.
         let dimensions = prepared.world_gen.dimensions(prepared.packs.as_ref());
@@ -476,41 +482,6 @@ fn entity_tracker(slot: Slot<dyn EntityTrackerProvider>) -> Box<dyn EntityTracke
         .unwrap_or_else(|| (Box::new(ChunkTrackerProvider), Origin::BuiltIn));
     log_slot("entity-tracker", &origin);
     tracker_provider
-}
-
-/// Mojang's profile key signers (fetched while the data packs load).
-type ServicesKeys = Option<std::thread::JoinHandle<Result<Vec<Vec<u8>>, String>>>;
-
-/// Loads the data packs, the world's settings and its players; meanwhile fetches Mojang's
-/// profile key signers.
-fn prepare(
-    env: StartEnv<'_>,
-    vanilla: (
-        &VanillaPack,
-        crate::net::VanillaRoot,
-        &soulshale_plugin_host::PluginHost,
-        bool,
-    ),
-    network: bool,
-    phases: &mut crate::startup::StartupPhases,
-) -> Result<(crate::net::Prepared, ServicesKeys), StartError> {
-    // Mojang's profile key signers are fetched while the data packs load.
-    let services_keys = (env.config.properties.online_mode && network)
-        .then(|| {
-            soulshale_platform::thread::named("Profile keys".to_owned())
-                .spawn(|| soulshale_net::services::fetch_profile_keys(Duration::from_secs(10)))
-                .ok()
-        })
-        .flatten();
-    let prepared = crate::net::prepare(
-        env.config,
-        env.dir,
-        env.level_dir,
-        vanilla,
-        env.player_store,
-        phases,
-    )?;
-    Ok((prepared, services_keys))
 }
 
 /// Moves the world's dimension folders to the configured layout, settles their UUIDs and plans
@@ -945,7 +916,8 @@ fn new_global(
     ));
     let server_icon = crate::admin::server_icon_png(dir, &config.properties.level_name);
     let extra_worlds: Vec<_> = config.extra_worlds.iter().map(|w| &*w.name).collect();
-    let operator = crate::operator::OperatorState::load(dir, &extra_worlds);
+    let operator =
+        crate::operator::OperatorState::load(dir, &extra_worlds, &config.schedule.timezone);
     let journal = level.writer().journal().cloned();
     let game_systems = crate::systems::GameSystems::new(
         level_dir.to_path_buf(),

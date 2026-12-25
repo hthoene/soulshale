@@ -144,6 +144,8 @@ pub struct WorldCreator<'a> {
     pub seed: Option<i64>,
     /// Whether structures are generated.
     pub structures: bool,
+    /// Whether a new world gets a bonus chest near its searched spawn.
+    pub bonus_chest: bool,
     /// The dimension type key of a new world (a data pack's); empty for the environment's.
     pub dimension_type: &'a str,
     /// The spawn of a new world instead of the search (position, yaw).

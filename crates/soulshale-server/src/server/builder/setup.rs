@@ -16,6 +16,41 @@ pub(super) struct MemoryHooks {
     pub(super) worker_heap: Option<fn()>,
 }
 
+/// Mojang's profile key signers (fetched while the data packs load).
+pub(super) type ServicesKeys = Option<std::thread::JoinHandle<Result<Vec<Vec<u8>>, String>>>;
+
+/// Loads the data packs, the world's settings and its players; meanwhile fetches Mojang's
+/// profile key signers.
+pub(super) fn prepare(
+    env: StartEnv<'_>,
+    vanilla: (
+        &VanillaPack,
+        crate::net::VanillaRoot,
+        &soulshale_plugin_host::PluginHost,
+        crate::net::WorldFlags,
+    ),
+    network: bool,
+    phases: &mut crate::startup::StartupPhases,
+) -> Result<(crate::net::Prepared, ServicesKeys), StartError> {
+    // Mojang's profile key signers are fetched while the data packs load.
+    let services_keys = (env.config.properties.online_mode && network)
+        .then(|| {
+            soulshale_platform::thread::named("Profile keys".to_owned())
+                .spawn(|| soulshale_net::services::fetch_profile_keys(Duration::from_secs(10)))
+                .ok()
+        })
+        .flatten();
+    let prepared = crate::net::prepare(
+        env.config,
+        env.dir,
+        env.level_dir,
+        vanilla,
+        env.player_store,
+        phases,
+    )?;
+    Ok((prepared, services_keys))
+}
+
 /// Loads the configuration and the hardware budget, and checks the EULA.
 pub(super) fn load_config(
     dir: &std::path::Path,

@@ -73,6 +73,16 @@ pub struct Movement {
     pub floating: crate::state::player::floating::Floating,
 }
 
+impl Movement {
+    /// The body as the packet that arrived at `at` found it, if later moves of the tick have
+    /// changed it since: attacks run after all of the tick's packets.
+    pub(crate) fn body_found_by(&self, at: Option<u64>) -> Option<&Body> {
+        let at = at?;
+        let mut moves = self.before_moves.iter();
+        moves.find(|(arrived, _)| *arrived > at).map(|(_, b)| b)
+    }
+}
+
 /// The movement-related state of the player's entity as the handlers see it. The caller copies
 /// it from the entity store before handling packets and writes changed values back.
 #[derive(Clone, Copy, Debug, PartialEq)]

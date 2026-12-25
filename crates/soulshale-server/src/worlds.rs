@@ -104,6 +104,8 @@ pub(crate) struct WorldSpec {
     /// `None`: a random one.
     pub(crate) seed: Option<i64>,
     pub(crate) generate_structures: bool,
+    /// Whether a new world gets a bonus chest near its searched spawn.
+    pub(crate) bonus_chest: bool,
     /// A data pack's dimension type for a new world; `None`: the environment's.
     pub(crate) dimension_type: Option<String>,
     /// The spawn of a new world (position, yaw) instead of the search; `None`: searched.
@@ -135,6 +137,7 @@ impl WorldSpec {
             generator: generator.to_owned(),
             seed: world.seed,
             generate_structures: world.structures,
+            bonus_chest: world.bonus_chest,
             dimension_type: (!world.dimension_type.is_empty())
                 .then(|| world.dimension_type.to_owned()),
             // a position inside the world's limits, else searched
@@ -154,6 +157,7 @@ impl WorldSpec {
             generator: world.generator.clone(),
             seed: crate::world_setup::parse_seed(&world.seed),
             generate_structures: world.generate_structures,
+            bonus_chest: false,
             dimension_type: None,
             spawn: None,
             base: String::new(),

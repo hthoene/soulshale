@@ -156,12 +156,14 @@ impl PluginHost {
                         revive_health: d.revive_health,
                         full_message: abi::Str::new(full),
                         screen_message_out: screen.out(),
+                        screen_message: abi::Str::EMPTY,
                     },
                     later | r,
                     _ | {
                         if conv.set_component(&mut r.message, &slot) {
                             r.full_message = r.message;
                         }
+                        conv.set_component(&mut r.screen_message, &screen);
                         let fresh = conv.set_items(&mut r.drops, &items);
                         let keep = r.keep_inventory != 0;
                         if fresh {

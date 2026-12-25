@@ -51,9 +51,110 @@ fn new_world(profile: &str, name: &str) -> PathBuf {
 }
 
 fn start(dir: &Path) -> Server {
+    start_with(dir, false)
+}
+
+fn start_with(dir: &Path, bonus_chest: bool) -> Server {
     let mut builder = ServerBuilder::new(dir);
-    builder.vanilla_pack(VanillaPack::Download).network(false);
+    builder
+        .vanilla_pack(VanillaPack::Download)
+        .network(false)
+        .bonus_chest(bonus_chest);
     builder.start().unwrap()
+}
+
+/// Writes the data pack `name` with the function `run` in the function tag `tag`, and the
+/// function `other` beside it.
+fn write_pack(dir: &Path, name: &str, tag: &str, run: &str, other: &str) {
+    let pack = dir.join("world/datapacks").join(name);
+    let functions = pack.join("data").join(name).join("function");
+    std::fs::create_dir_all(pack.join("data/minecraft/tags/function")).unwrap();
+    std::fs::create_dir_all(&functions).unwrap();
+    std::fs::write(
+        pack.join("pack.mcmeta"),
+        r#"{"pack": {"description": "test", "min_format": 121, "max_format": 121}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        pack.join(format!("data/minecraft/tags/function/{tag}.json")),
+        format!(r#"{{"values": ["{name}:run"]}}"#),
+    )
+    .unwrap();
+    std::fs::write(functions.join("run.mcfunction"), run).unwrap();
+    std::fs::write(functions.join("other.mcfunction"), other).unwrap();
+}
+
+/// The score of `holder` in the objective `o`, 0 without one.
+fn score(server: &Server, holder: &str) -> i32 {
+    let (scores, _) = server.scores_and_storage();
+    let mut scores = scores.iter();
+    scores
+        .find(|(objective, h, _, _)| objective == "o" && h == holder)
+        .map_or(0, |line| line.2)
+}
+
+/// `--bonusChest`: one chest in the chunk of the searched spawn of a new world, and no second
+/// one at the next start. The pack counts the chests it turns into gold, then the gold.
+#[test]
+fn a_new_world_gets_one_bonus_chest() {
+    let dir = new_world("balanced", "bonus-chest");
+    let [x, _, z] = VANILLA_SEED_1;
+    let area = format!("{x} 60 {z} {} 100 {}", x + 15, z + 15);
+    let turn = |from: &str, to: &str| {
+        format!(
+            "execute store result score now o run fill {area} {to} replace {from}\n\
+             scoreboard players operation {from} o += now o\n"
+        )
+    };
+    let run = format!(
+        "scoreboard objectives add o dummy\nforceload add {x} {z}\n{}{}",
+        turn("gold_block", "diamond_block"),
+        turn("chest", "gold_block")
+    );
+    write_pack(&dir, "bonus", "tick", &run, "");
+    for counted in ["chest", "gold_block"] {
+        let mut server = start_with(&dir, true);
+        for _ in 0..2000 {
+            server.step();
+            if score(&server, counted) > 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(score(&server, "chest"), 1);
+        assert_eq!(score(&server, counted), 1);
+        server.stop();
+        server.run();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `function … with storage` in a world that ticks on its own thread gets the values of the
+/// moment it is called, not what the caller writes next.
+#[test]
+fn functions_in_other_worlds_get_the_storage_of_their_call() {
+    let dir = new_world("balanced", "storage-values");
+    let toml = "profile = \"balanced\"\n[performance.tick]\nparallel-dimensions = true\n";
+    std::fs::write(dir.join("soulshale.toml"), toml).unwrap();
+    write_pack(
+        &dir,
+        "values",
+        "tick",
+        "scoreboard objectives add o dummy\n\
+         data modify storage values:s v set value 1\n\
+         execute in minecraft:the_nether run function values:other with storage values:s\n\
+         data modify storage values:s v set value 2\n",
+        "$scoreboard players add got$(v) o 1\n",
+    );
+    let mut server = start(&dir);
+    for _ in 0..20 {
+        server.step();
+    }
+    let got = (score(&server, "got1"), score(&server, "got2"));
+    server.stop();
+    server.run();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(got.0 > 0 && got.1 == 0, "{got:?}");
 }
 
 /// Starts a server on a new world with `level-seed=1` in `profile`, stops it and reads the

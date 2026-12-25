@@ -1278,12 +1278,25 @@ fn forward_remote(
     line: &Line,
     stage: usize,
     mods: Mods,
-    env: &Env<'_>,
+    env: &mut Env<'_>,
 ) -> Vec<CommandSource> {
     if sources.iter().all(|s| env.has(s.world)) {
         return sources;
     }
     let (local, remote): (Vec<_>, Vec<_>) = sources.into_iter().partition(|s| env.has(s.world));
+    let line = match remote.first().map(|s| with_storage_read(line, s, env)) {
+        None | Some(Ok(None)) => line.clone(),
+        Some(Ok(Some(read))) => read,
+        // The command itself comes next: it fails here as it would there.
+        Some(Err(e)) if stage >= line.parsed.stages.len() => {
+            for source in remote {
+                handle_error(&source, env, &e, mods.forked);
+                source.callback.fire(env, false, 0);
+            }
+            return local;
+        }
+        Some(Err(_)) => line.clone(),
+    };
     for source in remote {
         let line = line.clone();
         let world = source.world;
@@ -1318,6 +1331,38 @@ fn forward_remote(
         });
     }
     local
+}
+
+/// The line of a `function … with storage` that goes on in another world with the values the
+/// storage has now, as Vanilla reads them when the command runs: that world may get to it a tick
+/// later. `None` for any other line.
+fn with_storage_read(
+    line: &Line,
+    source: &CommandSource,
+    env: &mut Env<'_>,
+) -> Result<Option<Line>, CommandError> {
+    use soulshale_command::argument::ArgValue;
+    let parsed = &line.parsed;
+    if !matches!(
+        parsed.command,
+        CommandId::FunctionWith | CommandId::FunctionWithPath
+    ) || !matches!(parsed.args.get("source"), Some(ArgValue::Identifier(_)))
+    {
+        return Ok(None);
+    }
+    // An unknown function is an error of the command, before it reads the storage.
+    let Ok(found) = functions::resolve(env.global, &parsed.args, "name") else {
+        return Ok(None);
+    };
+    let values = functions::arguments(parsed.command, &parsed.args, source, env, &found)?;
+    let mut parsed = Parsed::clone(parsed);
+    parsed.command = CommandId::FunctionWithArguments;
+    let values = ArgValue::Compound(values.unwrap_or_default());
+    parsed.args.replace("source", "arguments", values);
+    Ok(Some(Line {
+        parsed: Arc::new(parsed),
+        ..line.clone()
+    }))
 }
 
 /// Whether neither a modifier of the line nor its command works on the queue other than by

@@ -721,6 +721,9 @@ decl! {
             /// Since 1.50. Replaces the text of the death screen, which is the death message
             /// otherwise.
             pub screen_message_out: *const TextOut,
+            /// Since 1.86. The text an earlier handler set for the death screen, as a JSON text
+            /// component; empty when none did: the screen shows `full_message` then.
+            pub screen_message: Str,
         }
         /// `PLAYER_RESPAWN` and `PLAYER_CHANGE_WORLD`.
         pub struct PlayerWorldEvent {

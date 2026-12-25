@@ -16,6 +16,7 @@ const ARENA: WorldCreator<'static> = WorldCreator {
     generator: "void",
     seed: Some(7),
     structures: false,
+    bonus_chest: false,
     dimension_type: "",
     spawn: None,
     base: "",

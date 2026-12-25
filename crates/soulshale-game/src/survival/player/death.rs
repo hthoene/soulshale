@@ -25,6 +25,41 @@ pub(super) fn combat_packets(env: &mut Env<'_>, player: EntityId, change: combat
     }
 }
 
+/// Where the attack packet `env.packet_at` found the player: here the attacks run after all of
+/// the tick's packets, so the moves that arrived after it have already moved the player.
+pub(super) fn body_at_hit(entity: &EntityMut<'_>, player: &PlayerData, env: &Env<'_>) -> HitBody {
+    let e = entity.as_ref();
+    let now = HitBody {
+        pos: e.pos(),
+        y_rot: e.rot().y_rot,
+        on_ground: e.flags().contains(EntityFlags::ON_GROUND),
+    };
+    let movement = &player.connection.movement;
+    let Some(found) = movement.body_found_by(env.packet_at) else {
+        return now;
+    };
+    if movement.passenger {
+        // Its vehicle places it: its moves only turn it.
+        return HitBody {
+            y_rot: found.y_rot,
+            ..now
+        };
+    }
+    HitBody {
+        pos: found.pos,
+        y_rot: found.y_rot,
+        on_ground: found.on_ground,
+    }
+}
+
+/// What the direction of a hit depends on ([`body_at_hit`]).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct HitBody {
+    pub pos: Vec3,
+    pub y_rot: f32,
+    pub on_ground: bool,
+}
+
 /// Takes back the moves of the tick that arrived after the killing packet `at`: Vanilla
 /// handles that packet first and ignores the moves of the dead (`isImmobile`), while here the
 /// attacks run after the tick's packets. Returns the body those moves had led to.
@@ -33,8 +68,7 @@ pub(super) fn take_back_moves(
     player: &mut PlayerData,
     at: u64,
 ) -> Option<Body> {
-    let moves = &player.connection.movement.before_moves;
-    let found = moves.iter().find(|(arrived, _)| *arrived > at)?.1;
+    let found = *player.connection.movement.body_found_by(Some(at))?;
     let e = entity.as_ref();
     let rot = e.rot();
     let later = Body {

@@ -64,6 +64,7 @@ impl WorldsHost for HostCall<'_> {
             generator,
             seed: (spec.flags & world_create_flag::SEED != 0).then_some(spec.seed),
             structures: spec.flags & world_create_flag::NO_STRUCTURES == 0,
+            bonus_chest: spec.flags & world_create_flag::BONUS_CHEST != 0,
             dimension_type: "",
             spawn: None,
             base: crate::WorldCreator::base_of(spec.flags),

@@ -140,6 +140,7 @@ pub(super) fn initial_spawn(
     // Nobody else can lend the world yet: its generator threads' calls on it are declined.
     let _owned = crate::plugins::own_worlds(global, std::iter::once(&*world));
     let spawn = world.search_initial_spawn(flat_height, plugin_generator);
+    world.place_bonus_chest(global, spawn);
     log::info!(
         "Spawn of the new world: {}, {}, {}",
         spawn.x,

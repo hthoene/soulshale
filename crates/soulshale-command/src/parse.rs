@@ -91,6 +91,14 @@ impl Args {
         self.list.iter()
     }
 
+    /// Gives the argument `old` the name `name` and the value `value`.
+    pub fn replace(&mut self, old: &str, name: &str, value: ArgValue) {
+        if let Some(arg) = self.list.iter_mut().find(|a| a.name == old) {
+            name.clone_into(&mut arg.name);
+            arg.value = value;
+        }
+    }
+
     fn put(&mut self, arg: ParsedArgument) {
         self.list.retain(|a| a.name != arg.name);
         self.list.push(arg);
