@@ -6,6 +6,7 @@ use soulshale_abi::events::{self as ev, event};
 use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Uuid, Vec3, item_stack};
 
 use super::convert::{Conv, ItemsSlot, from_location};
+use super::later::BlockDrops;
 use super::text::{json_numbers, json_strings, positions, positions_text};
 use crate::events::bus::{Handlers, record};
 use crate::events::{GameEvent, NewText, PlannedBlocks, TextSlot};
@@ -224,6 +225,10 @@ fn player_more(
                     reason: e2_str(e.text),
                     reason_out: text.out(),
                     cause: e.cause
+                },
+                later | r,
+                _ | {
+                    conv.set_component(&mut r.reason, text);
                 }
             );
         }
@@ -357,6 +362,10 @@ fn entity(
                     drops: Items::new(&drops),
                     drops_out: slot.record(),
                     experience: int(e.value),
+                },
+                later | r,
+                _ | {
+                    conv.set_items(&mut r.drops, &slot);
                 }
             );
             e.value = i64::from(r.experience);
@@ -671,6 +680,11 @@ fn block(
             let slot = conv.items_slot();
             let entities: Vec<Uuid> = e.entities.iter().map(|&id| u(id)).collect();
             let mut add = vec![1u8; entities.len()];
+            let add_raw = ItemsMut {
+                ptr: add.as_mut_ptr(),
+                len: add.len(),
+            };
+            let mut now = BlockDrops::new(e.world, &entities, &drops);
             let r = record!(
                 h,
                 c,
@@ -685,10 +699,13 @@ fn block(
                     drops_out: slot.record(),
                     experience: int(e.value),
                     entities: Items::new(&entities),
-                    add: ItemsMut {
-                        ptr: add.as_mut_ptr(),
-                        len: add.len()
-                    },
+                    add: add_raw,
+                },
+                later | r,
+                scope | {
+                    // SAFETY: the dispatch's own flags, which no handler writes now.
+                    let add = unsafe { add_raw.as_mut_slice() };
+                    r.drops = now.update((conv, scope), &slot, add);
                 }
             );
             e.value = i64::from(r.experience);
@@ -696,7 +713,10 @@ fn block(
                 let add = add.iter().map(|&a| if a == 0 { '0' } else { '1' });
                 text.set(NewText::Plain(add.collect()));
             }
-            take_items(e, slot);
+            match now.list(conv, r.drops) {
+                Some(list) => e.item_out = Some(list),
+                None => take_items(e, slot),
+            }
         }
         k::BLOCK_GROW
         | k::BLOCK_FORM
@@ -848,6 +868,10 @@ fn block_more(
                     front: e.flags & 1,
                     lines: Items::new(&strs),
                     lines_out: text.out(),
+                },
+                later | r,
+                _ | {
+                    conv.set_lines(&mut r.lines, text);
                 }
             );
         }
@@ -1262,6 +1286,10 @@ fn furnace(
                     enchantments: e2_str(e.text),
                     button: int(e.extra),
                     enchantments_out: text.out(),
+                },
+                later | r,
+                _ | {
+                    conv.set_text(&mut r.enchantments, text);
                 }
             );
             e.value = i64::from(r.cost);
@@ -1279,6 +1307,10 @@ fn furnace(
                     pos: at,
                     results: Items::new(&results),
                     results_out: slot.record()
+                },
+                later | r,
+                _ | {
+                    conv.set_slots(&mut r.results, &slot);
                 }
             );
             take_items(e, slot);
@@ -1314,7 +1346,7 @@ fn take_item(
     }
 }
 
-fn parse_uuid(s: &str) -> Option<u128> {
+pub(super) fn parse_uuid(s: &str) -> Option<u128> {
     let hex: String = s.chars().filter(|&c| c != '-').collect();
     (hex.len() == 32)
         .then(|| u128::from_str_radix(&hex, 16).ok())

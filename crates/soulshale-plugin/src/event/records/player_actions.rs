@@ -50,6 +50,7 @@ impl<'a> AdvancementEvent<'a> {
 
     ///  Since 1.18. `PLAYER_ADVANCEMENT_DONE`: the chat announcement as a JSON text
     ///  component; empty when none is shown.
+    ///  Later handlers read what earlier ones set.
     pub fn message(&self) -> &'a str {
         self.lent.str(self.raw.message)
     }
@@ -969,6 +970,7 @@ impl<'a> ServerCommandEvent<'a> {
     }
 
     ///  The command line without `/`.
+    ///  Later handlers read what earlier ones set.
     pub fn command(&self) -> &'a str {
         self.lent.str(self.raw.command)
     }
@@ -1034,6 +1036,7 @@ impl<'a> UnknownCommandEvent<'a> {
     }
 
     ///  The error message as a JSON text component.
+    ///  Later handlers read what earlier ones set.
     pub fn message(&self) -> &'a str {
         self.lent.str(self.raw.message)
     }

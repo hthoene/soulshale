@@ -48,11 +48,21 @@ fn block_command(
             command_out: text.out(),
             location: conv.location(e.to),
             entity: Uuid::from_u128(e.entity)
+        },
+        later | r,
+        _ | {
+            conv.set_text(&mut r.command, text);
         }
     );
 }
 
-fn command_message(e: &GameEvent<'_>, text: &mut TextSlot, c: &mut bool, h: Handlers<'_>) {
+fn command_message(
+    e: &GameEvent<'_>,
+    text: &mut TextSlot,
+    c: &mut bool,
+    conv: &mut Conv,
+    h: Handlers<'_>,
+) {
     record!(
         h,
         c,
@@ -61,6 +71,10 @@ fn command_message(e: &GameEvent<'_>, text: &mut TextSlot, c: &mut bool, h: Hand
             player: Uuid::from_u128(e.entity),
             message: Str::new(e.text),
             message_out: text.out()
+        },
+        later | r,
+        _ | {
+            conv.set_component(&mut r.message, text);
         }
     );
 }
@@ -199,11 +213,15 @@ pub(crate) fn fire(
                     command_out: text.out(),
                     address: Str::new(e.key),
                     answer: e.value.cast_unsigned()
+                },
+                later | r,
+                _ | {
+                    conv.set_text(&mut r.command, text);
                 }
             );
         }
         event::BLOCK_COMMAND => block_command(e, text, c, conv, h),
-        event::COMMAND_MESSAGE => command_message(e, text, c, h),
+        event::COMMAND_MESSAGE => command_message(e, text, c, conv, h),
         event::UNKNOWN_COMMAND => {
             record!(
                 h,
@@ -215,6 +233,10 @@ pub(crate) fn fire(
                     message: Str::new(e.text),
                     message_out: text.out(),
                     answer: e.value.cast_unsigned()
+                },
+                later | r,
+                _ | {
+                    conv.set_component(&mut r.message, text);
                 }
             );
         }

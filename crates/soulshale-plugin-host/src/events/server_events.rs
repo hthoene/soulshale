@@ -49,8 +49,8 @@ fn text_of(text: NewText) -> String {
     }
 }
 
-/// A message of the day a handler set: plain text becomes a text component.
-fn motd_of(text: NewText) -> String {
+/// A text a handler set as a text component: plain text becomes one.
+pub(crate) fn component_of(text: NewText) -> String {
     match text {
         NewText::Json(s) => s,
         NewText::Plain(s) => {
@@ -96,7 +96,7 @@ impl PluginHost {
             kind,
             None,
             false,
-            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
                 let r = record!(
                     h,
                     c,
@@ -118,6 +118,13 @@ impl PluginHost {
                         version_out: version.out(),
                         protocol: out.3,
                         handshake_host: abi::Str::new(&status.handshake_host),
+                    },
+                    later | r,
+                    _ | {
+                        conv.set_component(&mut r.motd, &motd);
+                        conv.set_text(&mut r.sample, &sample);
+                        conv.set_text(&mut r.favicon, &favicon);
+                        conv.set_text(&mut r.version, &version);
                     }
                 );
                 out = (r.online, r.max, r.hide_players != 0, r.protocol);
@@ -130,7 +137,7 @@ impl PluginHost {
             status.protocol,
         ) = out;
         if let Some(t) = motd.take() {
-            status.motd = motd_of(t);
+            status.motd = component_of(t);
         }
         if let Some(t) = sample.take() {
             status.sample = text_of(t);
@@ -166,7 +173,7 @@ impl PluginHost {
             kind,
             None,
             false,
-            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
                 let r = record!(
                     h,
                     c,
@@ -177,6 +184,10 @@ impl PluginHost {
                         start: at,
                         suggestions: abi::Items::new(&texts),
                         suggestions_out: slot.out(),
+                    },
+                    later | r,
+                    _ | {
+                        conv.set_suggestions(&mut r.suggestions, &slot);
                     }
                 );
                 at = r.start;

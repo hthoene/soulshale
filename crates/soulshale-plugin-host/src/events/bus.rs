@@ -511,8 +511,13 @@ fn runs_here(flags: u32, may_take: bool) -> bool {
     }
 }
 
-/// The handlers of one run: called with the run's record.
-pub(crate) type Handlers<'a> = &'a mut dyn FnMut(*mut abi::EventHeader);
+/// The handlers of one run: called with the run's record and with what puts the values earlier
+/// handlers set through its out records into its inputs.
+pub(crate) type Handlers<'a> = &'a mut dyn FnMut(*mut abi::EventHeader, Option<Later<'_>>);
+
+/// Runs between two handlers of a dispatch, and once more after the last of several: never for
+/// a single one.
+pub(crate) type Later<'a> = &'a mut dyn FnMut(&mut Scope<'_>);
 
 /// An event: builds its record, runs the handlers on it and takes back what they changed
 /// (`cancelled` too); `conv` converts names, states, worlds and items.
@@ -531,37 +536,60 @@ impl<F: FnMut(&mut bool, &mut Conv, Handlers<'_>)> Fire for F {
 ///
 /// The record is laid out field by field in zeroed memory: its padding stays zero, so a change
 /// of its bytes by the handlers counts as a change ([`note_out_write`], [`Inner::fire`]).
+///
+/// `later |r, scope| { .. }` puts what the handlers before set through an out record into the
+/// inputs of the record `r`, for the next one ([`Later`]). Handlers may keep pointers into what
+/// `r` held until the dispatch ends, so `Conv` keeps every value.
 macro_rules! record {
-    ($handlers:expr, $cancelled:expr, $kind:expr, $($ty:ident)::+ { $($field:ident $(: $value:expr)?),* $(,)? }) => {{
-        let init = $($ty)::+ {
+    ($handlers:expr, $cancelled:expr, $kind:expr, $module:ident::$ty:ident $fields:tt) => {
+        $crate::events::bus::record!(@run $handlers, $cancelled, $kind, $module::$ty $fields,
+            |_ptr, _before| None)
+    };
+    ($handlers:expr, $cancelled:expr, $kind:expr, $module:ident::$ty:ident $fields:tt,
+        later |$r:ident, $scope:pat_param| $body:block $(,)?) => {
+        $crate::events::bus::record!(@run $handlers, $cancelled, $kind, $module::$ty $fields,
+            |ptr, before| Some(&mut |$scope: &mut $crate::events::bus::Scope<'_>| {
+                // SAFETY: no handler runs now, so nothing else refers to the record; both
+                // records are initialised, padding included.
+                unsafe { $crate::events::bus::note_change(ptr, before) };
+                {
+                    // SAFETY: as above.
+                    let $r = unsafe { &mut *ptr };
+                    $body
+                }
+                // SAFETY: as above. The new inputs are no change of a handler.
+                unsafe { std::ptr::copy_nonoverlapping(ptr.cast_const(), before, 1) };
+            }))
+    };
+    (@run $handlers:expr, $cancelled:expr, $kind:expr, $module:ident::$ty:ident { $($field:ident $(: $value:expr)?),* $(,)? }, |$ptr:ident, $before:ident| $later:expr) => {{
+        let init = $module::$ty {
             header: soulshale_abi::EventHeader {
                 #[allow(clippy::cast_possible_truncation, reason = "event records are small")]
-                size: size_of::<$($ty)::+>() as u32,
+                size: size_of::<$module::$ty>() as u32,
                 kind: $kind,
                 cancelled: u32::from(*$cancelled),
             },
             $($field $(: $value)?),*
         };
-        let mut slot = std::mem::MaybeUninit::<$($ty)::+>::uninit();
+        let mut slot = std::mem::MaybeUninit::<$module::$ty>::uninit();
+        let mut before = std::mem::MaybeUninit::<$module::$ty>::uninit();
         let ptr = slot.as_mut_ptr();
+        let ($ptr, $before) = (ptr, before.as_mut_ptr());
         // SAFETY: `ptr` points to the slot, zeroed where it lies (`MaybeUninit::zeroed` returns
         // it by value, which loses the padding); every field is written before the bytes are
         // read or the handlers run and no field type has padding of its own, so all bytes are
         // initialised, and the record is plain data: its bitwise copy `before` is initialised
-        // as well. The byte views do not outlive the comparison.
-        let record = unsafe {
+        // as well.
+        unsafe {
             ptr.write_bytes(0, 1);
             (&raw mut (*ptr).header).write(init.header);
             $((&raw mut (*ptr).$field).write(init.$field);)*
-            let mut before = std::mem::MaybeUninit::<$($ty)::+>::uninit();
-            std::ptr::copy_nonoverlapping(ptr.cast_const(), before.as_mut_ptr(), 1);
-            ($handlers)(ptr.cast());
-            let size = size_of::<$($ty)::+>();
-            if std::slice::from_raw_parts(ptr.cast::<u8>(), size)
-                != std::slice::from_raw_parts(before.as_ptr().cast::<u8>(), size)
-            {
-                $crate::events::bus::note_out_write();
-            }
+            std::ptr::copy_nonoverlapping(ptr.cast_const(), $before, 1);
+        }
+        ($handlers)(ptr.cast(), $later);
+        // SAFETY: as above, and no handler runs any more.
+        let record = unsafe {
+            $crate::events::bus::note_change(ptr, $before);
             slot.assume_init()
         };
         *$cancelled = record.header.cancelled != 0;
@@ -571,9 +599,44 @@ macro_rules! record {
 
 pub(crate) use record;
 
-pub(super) enum Scope<'a> {
+/// Notes a change of the record `now` since `before` ([`note_out_write`]).
+///
+/// # Safety
+/// Both are initialised, padding included, and nothing writes them meanwhile.
+pub(crate) unsafe fn note_change<T>(now: *const T, before: *const T) {
+    let size = size_of::<T>();
+    // SAFETY: guaranteed by the caller.
+    let (now, before) = unsafe {
+        (
+            std::slice::from_raw_parts(now.cast::<u8>(), size),
+            std::slice::from_raw_parts(before.cast::<u8>(), size),
+        )
+    };
+    if now != before {
+        note_out_write();
+    }
+}
+
+/// The worlds the handlers of a dispatch may use.
+pub(crate) enum Scope<'a> {
     Local(Option<&'a mut dyn crate::api::World>),
     Global(&'a mut dyn crate::GlobalWorlds),
+}
+
+impl Scope<'_> {
+    /// Runs `f` with the world `index` when the dispatch has it.
+    pub(crate) fn with_world(&mut self, index: u32, f: &mut dyn FnMut(&mut dyn crate::api::World)) {
+        match self {
+            Scope::Local(Some(world)) if world.handle().index == index => f(&mut **world),
+            Scope::Local(_) => {}
+            Scope::Global(worlds) => {
+                worlds.with_world(index, &mut |world| {
+                    f(world);
+                    abi::status::OK
+                });
+            }
+        }
+    }
 }
 
 impl Inner {
@@ -634,15 +697,22 @@ impl Inner {
         #[cfg(debug_assertions)]
         assert_readable(self, kind, &scope);
         let mut conv = Conv::new(self, first.plugin, here);
-        let mut handlers = |header: *mut abi::EventHeader| {
+        let mut handlers = |header: *mut abi::EventHeader, mut later: Option<Later<'_>>| {
             // A handler of a nested dispatch must not see or end the outer one's take.
             let outer = TAKE.replace(Take::Closed);
             let sole = sole_from(list, except);
+            let mut ran = 0u32;
             for (i, subscriber) in list.iter().enumerate() {
                 let may_take = i >= sole;
                 if Some(subscriber.plugin) == except || !runs_here(subscriber.flags, may_take) {
                     continue;
                 }
+                if ran != 0
+                    && let Some(later) = &mut later
+                {
+                    later(&mut scope);
+                }
+                ran += 1;
                 let took = self.with_plugin(subscriber.plugin, |plugin| {
                     call_handler(
                         self,
@@ -656,6 +726,11 @@ impl Inner {
                 if took == Some(true) || subscriber.flags & ev::subscribe_flag::SOLE != 0 {
                     break;
                 }
+            }
+            if ran > 1
+                && let Some(later) = &mut later
+            {
+                later(&mut scope);
             }
             TAKE.set(outer);
         };

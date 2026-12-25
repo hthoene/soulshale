@@ -161,6 +161,7 @@ decl! {
             /// Who runs it, one of [`command_sender`].
             pub sender: u32,
             /// The command line without `/`.
+            /// Later handlers read what earlier ones set.
             pub command: Str,
             /// Replaces the command line that runs (plain).
             pub command_out: *const TextOut,
@@ -177,6 +178,7 @@ decl! {
             /// Header; cancellable: the command does not run.
             pub header: EventHeader,
             /// The command line without `/`.
+            /// Later handlers read what earlier ones set.
             pub command: Str,
             /// Replaces the command line that runs (plain).
             pub command_out: *const TextOut,
@@ -192,6 +194,7 @@ decl! {
             /// The player the command runs as; nil for anything else.
             pub player: Uuid,
             /// The message with its selectors resolved, as a JSON text component.
+            /// Later handlers read what earlier ones set.
             pub message: Str,
             /// Replaces the message.
             pub message_out: *const TextOut,
@@ -205,6 +208,7 @@ decl! {
             /// The command line without `/`.
             pub command: Str,
             /// The error message as a JSON text component.
+            /// Later handlers read what earlier ones set.
             pub message: Str,
             /// Replaces the error message; an empty text sends none.
             pub message_out: *const TextOut,

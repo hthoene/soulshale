@@ -50,6 +50,10 @@ pub(crate) fn fire(
                     book,
                     signing: e.flags & 1,
                     book_out: slot.record()
+                },
+                later | r,
+                _ | {
+                    conv.set_item(&mut r.book, &slot);
                 }
             );
             e.flags = (e.flags & !1) | u32::from(r.signing != 0);
@@ -71,6 +75,10 @@ pub(crate) fn fire(
                     hand: e.cause,
                     drops: Items::new(&drops),
                     drops_out: slot.record()
+                },
+                later | r,
+                _ | {
+                    conv.set_items(&mut r.drops, &slot);
                 }
             );
             if let Some(list) = slot.take() {
@@ -89,6 +97,12 @@ pub(crate) fn fire(
                     action: e.cause,
                     item,
                     item_out: slot.record()
+                },
+                later | r,
+                _ | {
+                    if r.action == ev::item_frame_action::PLACE {
+                        conv.set_item(&mut r.item, &slot);
+                    }
                 }
             );
             if let Some(list) = slot.take() {

@@ -25,6 +25,9 @@ load.on::<event::BlockBreak>()
 - **Changing**: fields a handler may change have setters (`e.set_amount(..)` of a damage,
   `e.set_to(..)` of a move, `e.set_message(..)` of a join message, `e.set_drops(..)`). Item
   stacks of an event are lent for the call (`ItemRef`); copy one with `to_owned()` to keep it.
+- **Several handlers**: a handler reads what the ones before it set, also when they took everything
+  (an empty list, no message), whether they are native, WebAssembly or Bukkit plugins. So read,
+  change and set again: `e.drops()` holds only what still drops.
 - **Context**: the handler runs on the owner of the event's subject; `ctx` owns it.
 - **Nested events**: by default a handler does not run for an event the plugin's own call
   caused on the same thread; `nested()` lets it.

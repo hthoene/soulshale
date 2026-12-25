@@ -97,6 +97,7 @@ decl! {
             /// Where the search starts.
             pub origin: BlockPos,
             /// The structures searched, e.g. `minecraft:stronghold`.
+            /// Later handlers read what earlier ones set.
             pub structures: Items<Key>,
             /// Replaces the structures searched: their names separated by spaces (plain text;
             /// names of no structure of the world are left out).
@@ -250,6 +251,7 @@ decl! {
             /// The rule, e.g. `minecraft:keep_inventory`.
             pub rule: Str,
             /// The new value as text.
+            /// Later handlers read what earlier ones set.
             pub value: Str,
             /// Replaces the value (plain text).
             pub value_out: *const TextOut,

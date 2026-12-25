@@ -2071,6 +2071,7 @@ struct SoulPlayerJoinEvent {
     SoulWorldHandle world;
     /**
      * The join or leave message as a JSON text component (empty for none).
+     * Later handlers read what earlier ones set.
      */
     SoulStr message;
     /**
@@ -2105,6 +2106,7 @@ struct SoulLoginEvent {
     uint32_t reason;
     /**
      * The refusal message as a JSON text component; empty when not refused.
+     * Later handlers read what earlier ones set.
      */
     SoulStr message;
     /**
@@ -2120,6 +2122,7 @@ struct SoulLoginEvent {
      * Since 1.35. `PLAYER_PRE_LOGIN`: the properties of the profile the player logs in
      * with (its skin and cape), as the session server's JSON array
      * (`[{"name":…,"value":…,"signature":…}]`). Empty on `PLAYER_LOGIN`.
+     * Later handlers read what earlier ones set.
      */
     SoulStr properties;
     /**
@@ -2228,6 +2231,7 @@ struct SoulPlayerTextEvent {
     SoulStr name;
     /**
      * The message, or the command line without `/`.
+     * Later handlers read what earlier ones set.
      */
     SoulStr text;
     /**
@@ -2620,6 +2624,7 @@ struct SoulKickEvent {
     SoulUuid player;
     /**
      * The reason as a JSON text component.
+     * Later handlers read what earlier ones set.
      */
     SoulStr reason;
     /**
@@ -2855,6 +2860,7 @@ struct SoulPlayerDeathEvent {
     SoulUuid killer;
     /**
      * The death message as a JSON text component; empty when none is shown.
+     * Later handlers read what earlier ones set.
      */
     SoulStr message;
     /**
@@ -2871,7 +2877,8 @@ struct SoulPlayerDeathEvent {
     uint32_t level_fate;
     /**
      * Since 1.50. The stacks that drop: the inventory without what vanishes, none when
-     * the player keeps it.
+     * the player keeps it. Later handlers read what earlier ones set; one that lets
+     * the player keep the inventory empties it.
      */
     SoulItems_ItemStack drops;
     /**
@@ -3037,6 +3044,7 @@ struct SoulAdvancementEvent {
     /**
      * Since 1.18. `PLAYER_ADVANCEMENT_DONE`: the chat announcement as a JSON text
      * component; empty when none is shown.
+     * Later handlers read what earlier ones set.
      */
     SoulStr message;
     /**
@@ -3307,6 +3315,7 @@ struct SoulTabCompleteEvent {
     /**
      * The suggestions of the server's command tree (with those of the plugins'
      * providers), as plain text.
+     * Later handlers read what earlier ones set.
      */
     SoulItems_Str suggestions;
     /**
@@ -3338,6 +3347,7 @@ struct SoulEditBookEvent {
     SoulItemStack previous;
     /**
      * The book as it will be (a written book when signing).
+     * Later handlers read what earlier ones set.
      */
     SoulItemStack book;
     /**
@@ -3378,6 +3388,7 @@ struct SoulHarvestBlockEvent {
     uint32_t hand;
     /**
      * What the player harvests.
+     * Later handlers read what earlier ones set.
      */
     SoulItems_ItemStack drops;
     /**
@@ -3408,6 +3419,7 @@ struct SoulItemFrameChangeEvent {
     uint32_t action;
     /**
      * The item put in, taken out or turned.
+     * Later handlers read what earlier ones set.
      */
     SoulItemStack item;
     /**
@@ -3702,6 +3714,7 @@ struct SoulEntityDyingEvent {
     SoulKey damage_type;
     /**
      * What it drops.
+     * Later handlers read what earlier ones set.
      */
     SoulItems_ItemStack drops;
     /**
@@ -3802,6 +3815,7 @@ struct SoulEntityDropsEvent {
     SoulKey damage_type;
     /**
      * The drops (a player's: its inventory).
+     * Later handlers read what earlier ones set.
      */
     SoulItems_ItemStack drops;
     /**
@@ -4942,11 +4956,14 @@ struct SoulBlockDropEvent {
      */
     SoulBlockState state;
     /**
-     * The drops.
+     * What drops, as the handlers before left it: without those one of them took out
+     * of `add`, removed or left out of the list it set. At the start one per entry of
+     * `entities`.
      */
     SoulItems_ItemStack drops;
     /**
-     * Replaces the drops.
+     * Replaces the drops: the item entities left in `add` get the stacks in order,
+     * those without one leave `add`.
      */
     const SoulItemsOut *drops_out;
     /**
@@ -4958,7 +4975,7 @@ struct SoulBlockDropEvent {
      */
     SoulStr block_entity;
     /**
-     * Since 1.48. The item entity of each entry of `drops`, made but not yet in the
+     * Since 1.48. The item entity of each entry `drops` had at the start, made but not yet in the
      * world: a handler reads and changes them (their stacks too) with the entity
      * functions, and one it removes does not drop. Entity queries leave them out. What
      * is left joins the world after the event.
@@ -5166,6 +5183,7 @@ struct SoulSignChangeEvent {
     SoulBool front;
     /**
      * The four lines as plain text.
+     * Later handlers read what earlier ones set.
      */
     SoulItems_Str lines;
     /**
@@ -5634,6 +5652,7 @@ struct SoulDispenseEntityEvent {
     SoulUuid entity;
     /**
      * What shearing drops.
+     * Later handlers read what earlier ones set.
      */
     SoulItems_ItemStack drops;
     /**
@@ -5672,6 +5691,7 @@ struct SoulLootEvent {
     SoulStr loot_table;
     /**
      * The loot.
+     * Later handlers read what earlier ones set.
      */
     SoulItems_ItemStack drops;
     /**
@@ -5886,6 +5906,7 @@ struct SoulBlockBreakBlockEvent {
     SoulBlockPos source;
     /**
      * The drops.
+     * Later handlers read what earlier ones set.
      */
     SoulItems_ItemStack drops;
     /**
@@ -5984,6 +6005,7 @@ struct SoulShearBlockEvent {
     uint32_t hand;
     /**
      * The drops.
+     * Later handlers read what earlier ones set.
      */
     SoulItems_ItemStack drops;
     /**
@@ -6621,6 +6643,7 @@ struct SoulEnchantEvent {
     int32_t cost;
     /**
      * The enchantments as SNBT.
+     * Later handlers read what earlier ones set.
      */
     SoulStr enchantments;
     /**
@@ -6653,6 +6676,7 @@ struct SoulBrewEvent {
     SoulBlockPos pos;
     /**
      * The results.
+     * Later handlers read what earlier ones set.
      */
     SoulItems_ItemStack results;
     /**
@@ -6980,6 +7004,7 @@ struct SoulTradeEvent {
     int32_t index;
     /**
      * The trade as Vanilla's offer SNBT (`PlayerTradeEvent::trade`).
+     * Later handlers read what earlier ones set.
      */
     SoulStr trade;
     /**
@@ -7062,6 +7087,7 @@ struct SoulMenuSelectEvent {
     int32_t index;
     /**
      * The recipe or banner pattern selected.
+     * Later handlers read what earlier ones set.
      */
     SoulStr key;
     /**
@@ -7389,6 +7415,7 @@ struct SoulStructuresLocateEvent {
     SoulBlockPos origin;
     /**
      * The structures searched, e.g. `minecraft:stronghold`.
+     * Later handlers read what earlier ones set.
      */
     SoulItems_Key structures;
     /**
@@ -7680,6 +7707,7 @@ struct SoulGameRuleEvent {
     SoulStr rule;
     /**
      * The new value as text.
+     * Later handlers read what earlier ones set.
      */
     SoulStr value;
     /**
@@ -8105,6 +8133,7 @@ struct SoulServerCommandEvent {
     uint32_t sender;
     /**
      * The command line without `/`.
+     * Later handlers read what earlier ones set.
      */
     SoulStr command;
     /**
@@ -8134,6 +8163,7 @@ struct SoulBlockCommandEvent {
     SoulEventHeader header;
     /**
      * The command line without `/`.
+     * Later handlers read what earlier ones set.
      */
     SoulStr command;
     /**
@@ -8164,6 +8194,7 @@ struct SoulCommandMessageEvent {
     SoulUuid player;
     /**
      * The message with its selectors resolved, as a JSON text component.
+     * Later handlers read what earlier ones set.
      */
     SoulStr message;
     /**
@@ -8190,6 +8221,7 @@ struct SoulUnknownCommandEvent {
     SoulStr command;
     /**
      * The error message as a JSON text component.
+     * Later handlers read what earlier ones set.
      */
     SoulStr message;
     /**
@@ -8314,6 +8346,7 @@ struct SoulServerListPingEvent {
     int32_t client_protocol;
     /**
      * The message of the day as a JSON text component.
+     * Later handlers read what earlier ones set.
      */
     SoulStr motd;
     /**
@@ -8334,6 +8367,7 @@ struct SoulServerListPingEvent {
     SoulBool hide_players;
     /**
      * The players shown when hovering, as a JSON array of `{"name": ..., "id": ...}`.
+     * Later handlers read what earlier ones set.
      */
     SoulStr sample;
     /**
@@ -8342,6 +8376,7 @@ struct SoulServerListPingEvent {
     const SoulTextOut *sample_out;
     /**
      * The icon as a `data:image/png;base64,` URL; empty for none.
+     * Later handlers read what earlier ones set.
      */
     SoulStr favicon;
     /**
@@ -8350,6 +8385,7 @@ struct SoulServerListPingEvent {
     const SoulTextOut *favicon_out;
     /**
      * The version name shown.
+     * Later handlers read what earlier ones set.
      */
     SoulStr version;
     /**
