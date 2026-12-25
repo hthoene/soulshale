@@ -182,16 +182,16 @@ impl WorldPrep {
         let _owned = crate::plugins::own_worlds(global, std::iter::once(&*world));
         let mut saved = self.saved_spawn;
         if let Some(new) = self.spawn {
-            let (pos, yaw) = match new.fixed {
-                Some(([x, y, z], yaw)) => (soulshale_base::BlockPos::containing(x, y, z), yaw),
-                None => (
-                    world.search_dimension_spawn(
-                        new.has_ceiling,
-                        new.flat_height,
-                        new.plugin_generator,
-                    ),
-                    0.0,
-                ),
+            let (pos, yaw) = if let Some(([x, y, z], yaw)) = new.fixed {
+                (soulshale_base::BlockPos::containing(x, y, z), yaw)
+            } else {
+                let pos = world.search_dimension_spawn(
+                    new.has_ceiling,
+                    new.flat_height,
+                    new.plugin_generator,
+                );
+                world.place_bonus_chest(global, pos);
+                (pos, 0.0)
             };
             world.players.level.spawn = (
                 soulshale_base::Vec3::new(

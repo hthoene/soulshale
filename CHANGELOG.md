@@ -201,6 +201,14 @@ version shows its section.
 - **Rust plugins can change the item a hopper, dropper or crafter moves, and the result of a
   crafter:** `set_item` of `InventoryMoveItem` and `set_result` of `CrafterCraft` put another stack
   in its place or none, and later handlers see it (plugin ABI `soulshale.events` 1.85).
+- **Plugins can read the text another plugin set for the death screen** (`screen_message` of
+  `PlayerDeath`, plugin ABI `soulshale.events` 1.86) instead of replacing it unseen.
+- **Plugins can ask for the server's time zone** (`server::utc_offset`, plugin ABI `soulshale.server`
+  1.14): the offset from UTC at a given time, after `schedule.timezone`. Daily log files can change
+  at local midnight.
+- **New worlds can have a bonus chest**, as in Vanilla: start with `soulshale run --bonusChest` when
+  the world is created. Plugins set it with `NewWorld::bonus_chest` (plugin ABI `soulshale.worlds`
+  1.25). Before, the server never placed one.
 - **Plugins can ask who leads an animal.** Mobs and boats have the entity property `LEASH_HOLDER`
   (`leash_holder`, plugin ABI `soulshale.entities` 1.34): the player, the entity or the knot on the
   fence that holds the leash.
@@ -533,6 +541,12 @@ version shows its section.
 
 ### Fixes
 
+- **Hits on running players push them the right way.** The knockback and the direction the screen tilts
+  followed the place the player reached after the hit, up to one tick of movement further on. Now
+  the place where the hit found them counts, as in Vanilla.
+- **`function … with storage` in another world gets the values of the moment it is called** when worlds
+  tick in parallel. Before, it could read what the caller wrote next.
+- **Trees that one `/place` puts into each other** get the same leaf distances as in Vanilla.
 - **The server always stops, also when a plugin's background task never returns.** A task that waited
   on a dead connection, for example, kept the process running after `stop` until it was killed. With
   most plugins the worlds were not even saved then. Now the server waits up to 10 seconds for such a

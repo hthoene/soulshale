@@ -99,7 +99,8 @@ pub use hurt::{
 };
 mod death;
 use death::{
-    DeathDrops, combat_packets, die_drops, die_end, die_start, place, revive, take_back_moves,
+    DeathDrops, HitBody, body_at_hit, combat_packets, die_drops, die_end, die_start, place, revive,
+    take_back_moves,
 };
 mod tick;
 pub use tick::{

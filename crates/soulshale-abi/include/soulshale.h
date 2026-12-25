@@ -3018,6 +3018,11 @@ struct SoulPlayerDeathEvent {
      * otherwise.
      */
     const SoulTextOut *screen_message_out;
+    /**
+     * Since 1.86. The text an earlier handler set for the death screen, as a JSON text
+     * component; empty when none did: the screen shows `full_message` then.
+     */
+    SoulStr screen_message;
 };
 
 /**
@@ -14686,7 +14691,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 85
+#define SOUL_EVENTS_MINOR 86
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -15619,7 +15624,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 13
+#define SOUL_SERVER_MINOR 14
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -15837,6 +15842,14 @@ struct SoulServer {
      * tells no operator and leaves `ops.json` alone.
      */
     SoulStatus (*reload_whitelist)(SoulPluginId plugin);
+    /**
+     * Since 1.14. The offset from UTC in seconds (east is positive) at `unix_ms`
+     * milliseconds since the Unix epoch, in the server's time zone: `schedule.timezone` of
+     * `soulshale.toml`, else the system's. Daylight saving time is part of it, so ask again
+     * for another moment. `status::INVALID_ARGUMENT` for a time beyond the years -9999
+     * to 9999.
+     */
+    SoulStatus (*utc_offset)(SoulPluginId plugin, int64_t unix_ms, int32_t *out);
 };
 
 /**
@@ -16356,7 +16369,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 24
+#define SOUL_WORLDS_MINOR 25
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -21274,6 +21287,7 @@ struct SoulInterop {
 #define SOUL_WORLD_CREATE_FLAG_FLAT_BASE 16u
 #define SOUL_WORLD_CREATE_FLAG_AMPLIFIED_BASE 32u
 #define SOUL_WORLD_CREATE_FLAG_LARGE_BIOMES_BASE 64u
+#define SOUL_WORLD_CREATE_FLAG_BONUS_CHEST 128u
 
 /**
  * Flags of `WorldInfo`.

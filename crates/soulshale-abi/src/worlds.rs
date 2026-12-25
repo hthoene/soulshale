@@ -155,6 +155,9 @@ decl! {
             AMPLIFIED_BASE = 32,
             /// Since 1.14. [`FLAT_BASE`] for the large biomes world type.
             LARGE_BIOMES_BASE = 64,
+            /// Since 1.25. A new world gets a bonus chest near its spawn, as Bukkit's
+            /// `WorldCreator.bonusChest`; none with `SPAWN`.
+            BONUS_CHEST = 128,
         }
         /// Flags of [`WorldInfo`].
         pub mod world_flag: u32 {
@@ -562,7 +565,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 24), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 25), export soulshale_worlds {
         /// The worlds, loaded or not, in index order.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
         /// What a world is (one element).

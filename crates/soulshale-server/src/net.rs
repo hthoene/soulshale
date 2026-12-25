@@ -218,17 +218,26 @@ fn load_packs(
     Ok(packs)
 }
 
+/// How this start loads the world.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct WorldFlags {
+    /// Only the Vanilla data pack.
+    pub(crate) safe_mode: bool,
+    /// A world this start creates gets a bonus chest.
+    pub(crate) bonus_chest: bool,
+}
+
 /// Selects and loads the data packs (only the Vanilla pack in safe mode) and prepares each
 /// world's players' side.
 pub(crate) fn prepare(
     config: &Config,
     dir: &Path,
     level_dir: &Path,
-    (pack, vanilla, plugins, safe_mode): (
+    (pack, vanilla, plugins, flags): (
         &VanillaPack,
         VanillaRoot,
         &soulshale_plugin_host::PluginHost,
-        bool,
+        WorldFlags,
     ),
     player_store: &PlayerDataStore,
     phases: &mut crate::startup::StartupPhases,
@@ -252,7 +261,7 @@ pub(crate) fn prepare(
             &properties.initial_disabled_packs,
         ),
         (plugins.data_packs(), plugins.deferred_packs()),
-        safe_mode,
+        flags.safe_mode,
     );
     phases.lap("select packs");
     let packs = if loads_registries {
@@ -292,6 +301,7 @@ pub(crate) fn prepare(
         level_dir,
         &config.properties,
         packs.as_ref(),
+        flags.bonus_chest,
     )?;
     let is_flat = world_gen.is_flat();
     let (spawn, spawn_known) = world_spawn(level_dir, is_flat);

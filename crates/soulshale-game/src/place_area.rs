@@ -1,15 +1,17 @@
 //! `/place` on the live world: the live chunks around a placement are copied into generation
 //! chunks, the generation runs there with its block writes recorded, and the record is
-//! replayed on the level (every write in call order with its flags), followed by the block
-//! entity data, the entities and the scheduled ticks the generation left. Chunks of the area
-//! that are not loaded take part as empty chunks and keep nothing.
+//! replayed on the level (every write in call order with its flags, the scheduled ticks among
+//! them), followed by the block entity data and the entities. Chunks of the area that are not
+//! loaded take part as empty chunks and keep nothing.
 
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_nbt::{Compound, Tag};
 use soulshale_worldgen::feature::WorldGenRegion;
-use soulshale_worldgen::feature::region::{FarBlocks, NewEntity, Write};
+use soulshale_worldgen::feature::region::{
+    FarBlocks, NewEntity, Write, WrittenTick, WrittenTickKind,
+};
 use soulshale_worldgen::generator::TerrainGenerator;
 use soulshale_worldgen::proto::ProtoChunk;
 
@@ -64,6 +66,8 @@ pub struct PlaceArea {
     /// How many of the writes placed a template's own blocks (the first ones).
     template_writes: usize,
     entities: Vec<NewEntity>,
+    /// The scheduled ticks in call order, among the writes.
+    ticks: Vec<WrittenTick>,
 }
 
 impl PlaceArea {
@@ -132,6 +136,7 @@ impl PlaceArea {
             writes: Vec::new(),
             template_writes: 0,
             entities: Vec::new(),
+            ticks: Vec::new(),
         }
     }
 
@@ -165,6 +170,12 @@ impl PlaceArea {
         region.set_far_blocks(beyond);
         region.record_writes();
         let result = f(&mut region);
+        let before = self.writes.len();
+        self.ticks
+            .extend(region.take_ticks().into_iter().map(|t| WrittenTick {
+                after: before + t.after,
+                ..t
+            }));
         self.writes.extend(region.take_writes());
         self.entities.extend(region.take_entities());
         result
@@ -255,7 +266,30 @@ impl PlaceArea {
         let mut filled: FxHashSet<BlockPos> = FxHashSet::default();
         // The updates of a template's blocks may have broken blocks the copy still has.
         let mut settled = false;
-        for write in self.writes {
+        // Vanilla places on the level itself: a tick comes before those that the updates of
+        // later writes schedule.
+        let schedule = |level: &mut Level, tick: &WrittenTick| {
+            if !live.contains(&tick.pos.chunk()) {
+                return;
+            }
+            match tick.kind {
+                WrittenTickKind::Block(kind) => {
+                    level.schedule_block_tick(tick.pos, kind, tick.delay);
+                }
+                WrittenTickKind::Fluid(kind) if tick.delay == 0 => {
+                    level.schedule_fluid_tick(tick.pos, kind, 0);
+                }
+                // With the fluid's delay in this level.
+                WrittenTickKind::Fluid(kind) => {
+                    soulshale_block::BlockLevel::schedule_fluid_tick(level, tick.pos, kind);
+                }
+            }
+        };
+        let mut ticks = self.ticks.iter().peekable();
+        for (index, write) in self.writes.into_iter().enumerate() {
+            while let Some(tick) = ticks.next_if(|t| t.after <= index) {
+                schedule(level, tick);
+            }
             let (pos, state) = (write.pos, write.state);
             if !live.contains(&pos.chunk()) {
                 continue;
@@ -295,13 +329,8 @@ impl PlaceArea {
                 level.load_block_entity_nbt(pos, nbt);
             }
         }
-        for (chunk, _) in self.chunks.iter().zip(&self.live).filter(|(_, l)| **l) {
-            for tick in chunk.block_ticks().ticks() {
-                level.schedule_block_tick(tick.pos, tick.kind, 0);
-            }
-            for tick in chunk.fluid_ticks().ticks() {
-                level.schedule_fluid_tick(tick.pos, tick.kind, 0);
-            }
+        for tick in ticks {
+            schedule(level, tick);
         }
         for entity in self.entities {
             level.place_entity(entity.nbt, entity.finalize);

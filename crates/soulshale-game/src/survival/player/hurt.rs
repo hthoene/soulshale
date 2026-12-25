@@ -432,16 +432,16 @@ fn deal_default_knockback(
     env: &mut Env<'_>,
     source: DamageSource,
     cause_uuid: Option<u128>,
-    (id, pos, blocked): (EntityId, Vec3, bool),
+    (id, blocked): (EntityId, bool),
 ) {
     // `dealDefaultKnockback`: away from the source position.
-    let (xd, zd) = source.knockback_direction(pos);
-    let on_ground = entity.as_ref().flags().contains(EntityFlags::ON_GROUND);
+    let found = body_at_hit(entity, player, env);
+    let (xd, zd) = source.knockback_direction(found.pos);
     let resistance = knockback_resistance(player);
     let velocity = entity.as_ref().velocity();
     let v = Game::knockback(
         velocity,
-        on_ground,
+        found.on_ground,
         f64::from(0.4_f32),
         xd,
         zd,
@@ -467,7 +467,13 @@ fn deal_default_knockback(
         entity.set_flags(EntityFlags::HAS_IMPULSE, true);
     }
     if !blocked {
-        body::indicate_damage(entity, &mut player.survival, env, id, (xd, zd));
+        body::indicate_damage(
+            entity,
+            &mut player.survival,
+            env,
+            (id, found.y_rot),
+            (xd, zd),
+        );
     }
 }
 
@@ -604,7 +610,7 @@ fn hurt_apply(
         }
         let fully_blocked = blocked && damage <= 0.0;
         if !types.is(kind, tag::NO_KNOCKBACK) && !fully_blocked {
-            deal_default_knockback(entity, player, env, source, cause_uuid, (id, pos, blocked));
+            deal_default_knockback(entity, player, env, source, cause_uuid, (id, blocked));
         }
         velocity::hurt_marked(entity, player, env, before);
     }
@@ -850,7 +856,7 @@ fn apply_item_blocking(
     {
         return (0.0, None);
     }
-    let pos = entity.as_ref().pos();
+    let HitBody { pos, on_ground, .. } = body_at_hit(entity, player, env);
     let angle = match source.position {
         Some(at) => {
             // `calculateViewVector(0, yHeadRot)`; `Math.acos` gives NaN past ±1, as in Vanilla.
@@ -903,7 +909,6 @@ fn apply_item_blocking(
             && let Some(at) = source.position
         {
             // `blockedByItem`: a hit that was not fully blocked pushes the defender back.
-            let on_ground = entity.as_ref().flags().contains(EntityFlags::ON_GROUND);
             let resistance = knockback_resistance(player);
             let v = Game::knockback(
                 entity.as_ref().velocity(),
