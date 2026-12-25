@@ -16,7 +16,7 @@ use soulshale_game::menu::remote::park;
 use soulshale_world::chunks::{FULL_LEVEL, TicketId};
 use soulshale_world::entity::EntityId;
 
-use super::landing::{Landing, respawn_dimension};
+use super::landing::{Asked, Landing, respawn_dimension};
 use super::{Route, arrival_area, placement};
 use crate::global::Global;
 use crate::player_list::Uuid;
@@ -72,10 +72,14 @@ pub(crate) struct Departure {
     still: bool,
     /// The bed or anchor in another world is gone: `target` is the world of the default spawn.
     missing: bool,
-    /// The plugins were asked where the player respawns ([`ServerWorld::respawn_place`]).
+    /// The plugins were asked where the player respawns ([`ServerWorld::respawn_place`]), or
+    /// whether the vehicle may go.
     asked: bool,
     /// Where they send it, once `target` is the world of it.
     chosen: Option<Landing>,
+    /// The cause of the teleport events when `route` does not tell it any more: a handler sent
+    /// the vehicle elsewhere.
+    cause: Option<u32>,
     _pending: Pending,
 }
 
@@ -83,6 +87,25 @@ impl Departure {
     /// The world it goes to.
     pub(crate) fn target(&self) -> WorldId {
         self.target
+    }
+
+    /// The vehicle's own teleport event with `cause` sent it to `landing`.
+    pub(super) fn answered(mut self, landing: Landing, cause: u32) -> Self {
+        self.asked = true;
+        self.chosen = Some(landing);
+        self.cause = Some(cause);
+        self
+    }
+
+    /// The cause of the teleport events of the vehicle's riders.
+    fn cause(&self) -> u32 {
+        use soulshale_abi::events::teleport_cause;
+        self.cause.unwrap_or(match self.route {
+            Route::Passenger(_) => teleport_cause::PLUGIN,
+            Route::NetherPortal { .. } => teleport_cause::NETHER_PORTAL,
+            // A handler moved an End portal's exit: [`Route::Command`].
+            _ => teleport_cause::END_PORTAL,
+        })
     }
 
     /// The motion is dropped on arrival.
@@ -184,6 +207,7 @@ impl ServerWorld {
             missing: false,
             asked: false,
             chosen: None,
+            cause: None,
             _pending: Pending::new(&self.frame.global.departures),
         }
     }
@@ -628,8 +652,7 @@ fn step_vehicle(
     if !pair.target().prepared(&mut departure.route, from, uuid) {
         return Some(departure);
     }
-    let route = departure.route;
-    let sent = matches!(route, Route::Passenger(_));
+    let sent = matches!(departure.route, Route::Passenger(_));
     // Before an exit portal is built for it.
     if let Some(uuid) = uuid_in_use(&mut pair, id) {
         if !sent {
@@ -637,9 +660,22 @@ fn step_vehicle(
         }
         return None;
     }
-    let landing: Landing = pair.in_target(global, |t| {
-        t.entity_landing(global, &route, uuid, width, height)
-    })?;
+    let mut landing = match departure.chosen {
+        Some(landing) => landing,
+        None => pair.in_target(global, |t| {
+            t.entity_landing(global, &departure.route, uuid, width, height)
+        })?,
+    };
+    if !sent && !departure.asked {
+        departure = ask_vehicle(global, &mut pair, departure, &mut landing)?;
+        if departure.target != pair.target().id
+            || !pair.target().prepared(&mut departure.route, from, uuid)
+        {
+            return Some(departure);
+        }
+    }
+    let cause = departure.cause();
+    let route = departure.route;
     let mut asked = Vec::new();
     if sent {
         // What cannot be stored cannot go (an NPC, a fishing hook).
@@ -664,8 +700,50 @@ fn step_vehicle(
         }
         pair.in_source(global, |s| s.get_off(id));
     }
-    move_stack(global, &mut pair, id, route, landing, &asked);
+    move_stack(global, &mut pair, id, route, landing, cause, &asked);
     None
+}
+
+/// Paper's `EntityTeleportEvent` of a vehicle about to go through a portal to `landing`: `None`
+/// when it stays (cancelled, gone, or sent elsewhere by a handler's own teleport), else its
+/// departure, which leads to another place or world when a handler chose one.
+fn ask_vehicle(
+    global: &Global,
+    pair: &mut Pair<'_>,
+    departure: Departure,
+    landing: &mut Landing,
+) -> Option<Departure> {
+    let target = pair.target().id;
+    let Departure { id, uuid, .. } = departure;
+    let answer = pair.in_source(global, |s| {
+        let answer = s.ask_entity(id, target, landing);
+        if !matches!(answer, Asked::Nobody) {
+            s.apply_waiting_writes(global);
+        }
+        answer
+    });
+    let mut departure = departure;
+    departure.asked = true;
+    let sent = match answer {
+        Asked::Nobody => return Some(departure),
+        Asked::Stays => return None,
+        Asked::Goes => None,
+        Asked::Sent(world, to) => Some((world, to)),
+    };
+    let source = pair.source();
+    if !source.is_here(id, uuid) || source.departures.iter().any(|d| d.uuid == uuid) {
+        return None;
+    }
+    source.get_off(id);
+    if let Some((world, to)) = sent {
+        let cause = departure.cause();
+        *landing = to;
+        departure.route = to.route();
+        departure.target = world;
+        departure.generation = global.world.dimensions.generation(world);
+        departure = departure.answered(to, cause);
+    }
+    Some(departure)
 }
 
 /// The UUID of `id` or of what travels with it that an entity of the target has: Vanilla loses
@@ -707,12 +785,13 @@ fn move_stack(
     id: EntityId,
     route: Route,
     landing: Landing,
+    cause: u32,
     asked: &[EntityId],
 ) -> Option<()> {
     let target = pair.target().id;
     let uuid = pair.source().level.entities.store.get(id)?.uuid();
     let mut riders = pair.in_source(global, |s| {
-        s.unseat(global, id, target, &route, &landing, asked)
+        s.unseat(global, id, target, cause, &landing, asked)
     });
     if !can_arrive(pair, (id, uuid), &riders) {
         return None;
@@ -768,6 +847,7 @@ impl ServerWorld {
         source.load_destination(global, target, &route)?;
         pair.in_source(global, |s| s.get_off(id));
         // The handlers of the exit events may have removed it.
-        move_stack(global, &mut pair, id, route, landing, &[]).ok_or(status::DENIED)
+        let cause = soulshale_abi::events::teleport_cause::PLUGIN;
+        move_stack(global, &mut pair, id, route, landing, cause, &[]).ok_or(status::DENIED)
     }
 }

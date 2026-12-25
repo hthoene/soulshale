@@ -573,6 +573,27 @@ pub fn teleport(
     (!f.cancelled).then_some(f.to)
 }
 
+/// [`teleport`] of the entity `id` of `level` that may go to another world: `None` while no
+/// plugin listens, else where the handlers send it (`Some(None)`: nowhere, cancelled).
+#[allow(clippy::option_option, reason = "not asked, cancelled or answered")]
+pub fn teleport_to(
+    level: &crate::state::Level,
+    id: soulshale_world::entity::EntityId,
+    to: Place,
+) -> Option<Option<Place>> {
+    let hooks = level.hooks_for(kind_of(action::ENTITY_TELEPORT))?;
+    let e = level.entities.store.get(id)?;
+    let rot = e.rot();
+    let mut a = Action::new(action::ENTITY_TELEPORT, e.uuid(), e.kind().name()).from(
+        e.pos(),
+        rot.y_rot,
+        rot.x_rot,
+    );
+    a.ev.to = to;
+    hooks.event(HookWorld::of(level), &mut a.ev);
+    Some((!a.ev.cancelled).then_some(a.ev.to))
+}
+
 /// Bukkit's `EntityAirChangeEvent` of the entity `id` whose air goes from `old` to `new`
 /// (only on a change): the air it gets.
 pub fn air<'a>(

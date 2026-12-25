@@ -206,7 +206,13 @@ impl Level {
 
     /// [`Entities::despawn_for`](crate::state::Entities::despawn_for) of this level.
     pub fn despawn_for(&mut self, id: soulshale_world::entity::EntityId, cause: u32) {
-        if self.entities.riding_is_empty() && self.entities.removal_hooks(id).is_none() {
+        if self.entities.riding_is_empty()
+            && self.entities.removal_hooks(id).is_none()
+            && self
+                .entities
+                .effects(id)
+                .is_none_or(crate::effect::ActiveEffects::is_empty)
+        {
             self.entities.despawn_in(None, id, cause);
         } else {
             self.with_lent_entities(|level, ents| ents.despawn_in(Some(level), id, cause));

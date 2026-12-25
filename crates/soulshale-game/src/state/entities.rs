@@ -238,6 +238,9 @@ pub struct Entities {
     /// The entities whose removal began and whose own exit event runs now: removing one of them
     /// again does nothing.
     pub(crate) removing: Vec<EntityId>,
+    /// The entities removed now whose effects' events run: a handler that removes one of them
+    /// again takes it out at once.
+    pub(crate) ending_effects: Vec<EntityId>,
     /// What waits for [`crate::level::Level::post_dismounts`].
     pub(crate) left_behind: Vec<LeftBehind>,
     /// The source of the game event being posted when it may be gone, with its UUID.

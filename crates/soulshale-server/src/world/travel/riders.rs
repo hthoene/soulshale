@@ -9,8 +9,8 @@ use soulshale_game::entities::Entities;
 use soulshale_world::entity::EntityId;
 
 use super::departure::passenger_landing;
-use super::landing::{Landing, usable};
-use super::placement::{containing, size};
+use super::landing::{Asked, Landing};
+use super::placement::size;
 use super::{EntityTraveller, Route};
 use crate::global::Global;
 use crate::player_list::Uuid;
@@ -22,8 +22,16 @@ pub(super) struct Rider {
     pub(super) uuid: u128,
     /// What it rides (by UUID), again after the arrival.
     mount: u128,
-    /// Where a handler sent it.
+    /// Where a handler sent it, or what it rides.
     landing: Option<Landing>,
+}
+
+/// How the riders of a vehicle are asked.
+struct Ask<'a> {
+    cause: u32,
+    target: WorldId,
+    /// The players that agreed already.
+    asked: &'a [EntityId],
 }
 
 /// What travels with `vehicle`, each with what it rides, the innermost first. What rides a
@@ -147,148 +155,195 @@ impl ServerWorld {
     }
 
     /// The first half of `teleportCrossDimension` of the entity `id` to `landing` in `target`:
-    /// it and its passengers eject what rides them and it drops its lead. In the portal they
-    /// stay where they are (`dismountVehicle`), a player by a teleport its client still sees in
-    /// this world; their offset to the vehicle from there carries over. Every player among them
-    /// but those in `asked` gets its teleport event, as on Paper: who may not go stays, who is
-    /// sent to a third world goes there alone, who died in the events stays too. Returns who
-    /// comes along.
+    /// it ejects what rides it and drops its lead. In the portal they stay where they are
+    /// (`dismountVehicle`), a player by a teleport its client still sees in this world; their
+    /// offset to the vehicle from there carries over. Every player among them but those in
+    /// `asked`, and through a portal every other rider too, gets its teleport event, as on
+    /// Paper: who may not go stays with what rides it, who is sent to a third world goes there
+    /// alone, who died in the events stays too. Returns who comes along.
     pub(super) fn unseat(
         &mut self,
         global: &Global,
         id: EntityId,
         target: WorldId,
-        route: &Route,
+        cause: u32,
         landing: &Landing,
         asked: &[EntityId],
     ) -> Vec<Rider> {
-        let entities = &self.level.entities;
-        let uuid = |e| entities.store.get(e).map(|e| e.uuid());
-        let mut riders: Vec<Rider> = travelling_with(entities, id)
+        let all: Vec<EntityId> = travelling_with(&self.level.entities, id)
             .into_iter()
-            .filter_map(|(rider, mount)| {
-                Some(Rider {
-                    id: rider,
-                    uuid: uuid(rider)?,
-                    mount: uuid(mount)?,
-                    landing: None,
-                })
-            })
+            .map(|(rider, _)| rider)
             .collect();
-        if !riders.is_empty() || entities.is_leashed(id) {
-            let mounts: Vec<EntityId> = std::iter::once(id)
-                .chain(riders.iter().rev().map(|r| r.id))
-                .filter(|&e| entities.player(e).is_none())
-                .collect();
-            let dimension = self.dimension.clone();
-            let frame = Arc::clone(&self.frame);
-            crate::survival::WorldSurvival::with_entities(
-                &mut self.level,
-                global,
-                &frame,
-                &dimension,
-                |_, ents, env, _| {
-                    for &mount in &mounts {
-                        soulshale_game::riding::eject_travellers(ents, env, mount);
-                    }
-                    // `Leashable.dropLeash`: the lead stays in this world.
-                    soulshale_game::mob::drop_leash(ents, env, id, true);
-                },
-            );
+        if self.level.entities.is_leashed(id) {
+            self.with_ents(global, |ents, env| {
+                // `Leashable.dropLeash`: the lead stays in this world.
+                soulshale_game::mob::drop_leash(ents, env, id, true);
+            });
         }
-        let cause = match route {
-            Route::Passenger(_) => teleport_cause::PLUGIN,
-            Route::NetherPortal { .. } => teleport_cause::NETHER_PORTAL,
-            // A handler moved an End portal's exit: [`Route::Command`].
-            _ => teleport_cause::END_PORTAL,
+        let mut riders = Vec::new();
+        let ask = Ask {
+            cause,
+            target,
+            asked,
         };
-        self.close_menus(&riders);
-        riders.retain_mut(|rider| {
-            self.level.entities.player(rider.id).is_none()
-                || asked.contains(&rider.id)
-                || self.rider_goes(global, id, rider, cause, target, landing)
-        });
+        self.close_menus(&all);
+        self.unseat_riders(global, id, (landing, false), &ask, &mut riders);
         // What plugins opened and changed in the events so far closes and applies before anything
         // of the stack is copied: nothing moves out of a copy later.
-        self.close_menus(&riders);
+        self.close_menus(&all);
         self.apply_waiting_writes(global);
         riders.retain(|rider| self.is_alive(rider.id));
         riders
     }
 
+    /// Gets the riders of `vehicle`, which goes to `landing` (`sent` there by a handler), off and
+    /// adds those that come along to `riders`, each after what rides it.
+    fn unseat_riders(
+        &mut self,
+        global: &Global,
+        vehicle: EntityId,
+        (landing, sent): (&Landing, bool),
+        ask: &Ask<'_>,
+        riders: &mut Vec<Rider>,
+    ) {
+        let entities = &self.level.entities;
+        let uuid = |e| entities.store.get(e).map(|e| e.uuid());
+        let Some(mount) = uuid(vehicle) else {
+            return;
+        };
+        let on: Vec<(EntityId, u128)> = entities
+            .passengers_of(vehicle)
+            .iter()
+            .filter_map(|&p| Some((p, uuid(p)?)))
+            .collect();
+        if on.is_empty() || entities.player(vehicle).is_some() {
+            return;
+        }
+        self.with_ents(global, |ents, env| {
+            soulshale_game::riding::eject_travellers(ents, env, vehicle);
+        });
+        for (id, uuid) in on {
+            let Some(mut at) = self.rider_landing(vehicle, id, landing) else {
+                continue;
+            };
+            let player = self.level.entities.player(id).is_some();
+            let answer = if ask.asked.contains(&id) {
+                Asked::Nobody
+            } else if player {
+                self.ask_player(id, ask.cause, ask.target, &at)
+            } else if ask.cause == teleport_cause::PLUGIN {
+                Asked::Nobody
+            } else {
+                self.ask_entity(id, ask.target, &at)
+            };
+            let mut sent = sent;
+            match answer {
+                Asked::Nobody | Asked::Goes => {}
+                Asked::Stays => continue,
+                Asked::Sent(world, to) if world == ask.target => {
+                    at = to;
+                    sent = true;
+                }
+                Asked::Sent(world, to) => {
+                    self.send_alone(global, id, world, to, ask.cause);
+                    continue;
+                }
+            }
+            self.unseat_riders(global, id, (&at, sent), ask, riders);
+            riders.push(Rider {
+                id,
+                uuid,
+                mount,
+                landing: sent.then_some(at),
+            });
+        }
+    }
+
+    /// The entity `id`, whose teleport event with `cause` sent it to `landing` in `world`, goes
+    /// there by itself, with what rides it.
+    pub(super) fn send_alone(
+        &mut self,
+        global: &Global,
+        id: EntityId,
+        world: WorldId,
+        landing: Landing,
+        cause: u32,
+    ) {
+        let departure = if self.level.entities.player(id).is_some() {
+            self.departure(id, world, landing.route()).drop_motion()
+        } else {
+            self.vehicle_departure(id, world, landing.route())
+                .answered(landing, cause)
+        };
+        self.depart(global, departure);
+    }
+
+    /// Runs `f` on the entities of this world, lent out next to it.
+    fn with_ents(
+        &mut self,
+        global: &Global,
+        f: impl FnOnce(&mut Entities, &mut soulshale_game::survival::Env<'_>),
+    ) {
+        let dimension = self.dimension.clone();
+        let frame = Arc::clone(&self.frame);
+        crate::survival::WorldSurvival::with_entities(
+            &mut self.level,
+            global,
+            &frame,
+            &dimension,
+            |_, ents, env, _| f(ents, env),
+        );
+    }
+
+    /// Asks for what rides `vehicle` within this world, which goes to `landing` through a
+    /// gateway (`teleportSameDimension`): the riders keep their seats whatever the handlers say,
+    /// but one sent to another world goes there.
+    pub(super) fn ask_seated(&mut self, global: &Global, vehicle: EntityId, landing: &Landing) {
+        let on = self.level.entities.passengers_of(vehicle).to_vec();
+        let cause = teleport_cause::END_GATEWAY;
+        for rider in on {
+            let Some(at) = self.rider_landing(vehicle, rider, landing) else {
+                continue;
+            };
+            let answer = if self.level.entities.player(rider).is_some() {
+                self.ask_player(rider, cause, self.id, &at)
+            } else {
+                self.ask_entity(rider, self.id, &at)
+            };
+            match answer {
+                Asked::Stays => {}
+                Asked::Sent(world, to) if world != self.id => {
+                    self.get_off(rider);
+                    self.send_alone(global, rider, world, to, cause);
+                }
+                Asked::Sent(_, to) => self.ask_seated(global, rider, &to),
+                Asked::Nobody | Asked::Goes => self.ask_seated(global, rider, &at),
+            }
+        }
+    }
+
     /// Tells the plugins that the players among `riders` leave this world. What they change then
     /// applies here before anything of the stack is copied; who died of it stays.
     pub(super) fn riders_leave(&mut self, global: &Global, riders: &mut Vec<Rider>) {
-        for rider in riders.iter() {
-            if self.level.entities.player(rider.id).is_some() {
-                soulshale_game::gameplay_actions::player_leaves_world(&mut self.level, rider.id);
+        let on: Vec<EntityId> = riders.iter().map(|rider| rider.id).collect();
+        for &rider in &on {
+            if self.level.entities.player(rider).is_some() {
+                soulshale_game::gameplay_actions::player_leaves_world(&mut self.level, rider);
             }
         }
-        self.close_menus(riders);
+        self.close_menus(&on);
         self.apply_waiting_writes(global);
         riders.retain(|rider| self.is_alive(rider.id));
     }
 
     /// Closes the menus of the players among `riders`.
-    fn close_menus(&mut self, riders: &[Rider]) {
-        for rider in riders {
-            if self.level.entities.player(rider.id).is_some() {
+    fn close_menus(&mut self, riders: &[EntityId]) {
+        for &rider in riders {
+            if self.level.entities.player(rider).is_some() {
                 let why = soulshale_game::hooks::codes::menu_flag::WORLD_LEFT;
-                soulshale_game::menu::close_for_as(&mut self.level, rider.id, why);
+                soulshale_game::menu::close_for_as(&mut self.level, rider, why);
             }
         }
-    }
-
-    /// The teleport event of the player `rider`, which just got off `vehicle`: whether it comes
-    /// along, at the place a handler chose in the same world.
-    fn rider_goes(
-        &mut self,
-        global: &Global,
-        vehicle: EntityId,
-        rider: &mut Rider,
-        cause: u32,
-        target: WorldId,
-        landing: &Landing,
-    ) -> bool {
-        let (Some(at), Some(leaver)) = (
-            self.rider_landing(vehicle, rider.id, landing),
-            self.leaver(rider.id),
-        ) else {
-            return false;
-        };
-        let Some((to, answer)) = self.ask_teleport(cause, &leaver, target, &at) else {
-            return true;
-        };
-        let Some(answer) = answer else {
-            return false;
-        };
-        if answer == to || !usable(&answer) {
-            return true;
-        }
-        let world = self.answered_world(&answer);
-        if world == target {
-            rider.landing = Some(Landing {
-                pos: answer.vec(),
-                y_rot: answer.yaw,
-                x_rot: answer.pitch,
-                relatives: 0,
-                ticket: at.ticket.map(|_| containing(answer.vec())),
-                ..at
-            });
-            return true;
-        }
-        if !global.world.dimensions.is_loaded(world) {
-            return true;
-        }
-        let route = Route::Command {
-            pos: answer.vec(),
-            y_rot: answer.yaw,
-            x_rot: answer.pitch,
-            relatives: 0,
-        };
-        let departure = self.departure(rider.id, world, route).drop_motion();
-        self.depart(global, departure);
-        false
     }
 
     /// The second half: the entity `id` leaves this world with its stored data, and `riders`
@@ -321,7 +376,7 @@ impl ServerWorld {
                 tag.remove("Passengers");
                 self.level
                     .with_lent_entities(|level, ents| ents.despawn_moved(Some(level), rider.id));
-                passengers.push((tag, Some(rider.mount)));
+                passengers.push((tag, Some(rider.mount), rider.landing));
             }
         }
         self.level
