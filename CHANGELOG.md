@@ -21,8 +21,9 @@ version shows its section.
 - **Many worlds no longer freeze the server.** When a plugin creates hundreds of worlds in a row,
   only a few are prepared at a time. Worlds without players, loaded chunks and waiting work cost
   almost no computing time.
-- **Unloading a world with a save no longer saves all other worlds too.** When a plugin asks for it
-  with `unload(true)`, the world is written while the server ticks on and is gone some ticks later.
+- **Unloading a world with a save no longer holds up the other worlds.** When a plugin asks for it
+  with `unload(true)`, the changes are written while the server ticks on and the world is gone some
+  ticks later.
 - When you change the generator of an extra world, `/soulshale config` and
   `/soulshale reload config` say that it applies when the world is loaded the next time. Before,
   they asked for a restart or answered "Nothing changed".
@@ -41,6 +42,13 @@ version shows its section.
   creeper names the player. A transformation by lightning names the bolt and who threw the trident
   (`soulshale.events` 1.75). The event of a painting, item frame or cushion that breaks names the arrow or
   the TNT itself in `holder`, beside who is behind it.
+- **World editors can let blocks react after an edit.** `WorldMut::update_blocks` (plugin ABI
+  `soulshale.chunks` 1.9) runs the game's updates for blocks that are already there: fences, walls
+  and chests connect also across chunk borders, water and sand start to move, redstone reacts. More
+  in [Updates for blocks that are already there](docs/plugins-worlds.md#updates-for-blocks-that-are-already-there).
+  WebAssembly plugins get this with a later version of their layer.
+- **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
+  or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
   and breaking a cushion, each item a copper golem moves, honeycomb from a dispenser, and TNT hit by
   a burning arrow without a shooter. Turtles, frogs and sniffers that mate fire the breed event.
@@ -262,6 +270,9 @@ version shows its section.
 
 ### Fixes
 
+- **Many lingering potions at one spot no longer slow the server down so much.** Every potion cloud
+  looked at every other cloud it touched, so a few thousand of them cost most of a tick. Now a cloud
+  looks only for players and mobs. What the clouds do has not changed.
 - **Dispensers follow the item component `minecraft:dispense_behavior`, as in Vanilla.** An item with
   it can be placed as a block, shot with its own speed and sound, dropped or kept, also with the
   entries of a data pack. Before, the dispenser looked only at the kind of the item. A spawn egg that

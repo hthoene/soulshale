@@ -575,7 +575,8 @@ impl Server {
         }
     }
 
-    /// Writes the first world of [`Self::closing`] ahead; those that cannot be unload as they are.
+    /// Writes the first world of [`Self::closing`] ahead, in one save with all the others (an
+    /// item can have changed worlds); those that cannot be unload as they are.
     fn write_next_closing(&mut self) {
         while let Some(&(id, generation)) = self.closing.front() {
             let handle = soulshale_abi::WorldHandle {
@@ -588,12 +589,11 @@ impl Server {
             let ahead = !left && {
                 let mut worlds = lent::LentWorlds::new(self);
                 soulshale_plugin_host::GlobalWorlds::lend(&mut worlds);
-                worlds.write_ahead(handle)
+                worlds.can_write_ahead(handle)
             };
             if ahead {
                 let server = self.handle();
-                // Behind the world's records in the writer's queue.
-                self.global.world.level.writer().submit(move || {
+                self.publish_after_cut(Box::new(move |_| {
                     server.run_global(move |server| {
                         if server.global.world.dimensions.generation(id) == Some(generation) {
                             server.finish_unload(id);
@@ -601,7 +601,7 @@ impl Server {
                         server.closing.pop_front();
                         server.write_next_closing();
                     });
-                });
+                }));
                 return;
             }
             if !left {

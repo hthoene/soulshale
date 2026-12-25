@@ -729,6 +729,8 @@ mod large_records;
 
 #[path = "extra_worlds_tests/new_world_files.rs"]
 mod new_world_files;
+#[path = "extra_worlds_tests/unload_transfers.rs"]
+mod unload_transfers;
 #[path = "extra_worlds_tests/unload_writes.rs"]
 mod unload_writes;
 #[path = "extra_worlds_tests/world_uids.rs"]
