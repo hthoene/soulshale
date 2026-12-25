@@ -543,7 +543,9 @@ pub fn float_or(json: &Value, name: &str, default: f32) -> f32 {
 
 /// An optional boolean field with a default.
 pub fn bool_or(json: &Value, name: &str, default: bool) -> bool {
-    json.get(name).and_then(Value::as_bool).unwrap_or(default)
+    json.get(name)
+        .and_then(soulshale_nbt::json::as_bool)
+        .unwrap_or(default)
 }
 
 /// The features the data packs define. No seed goes into them, so every world with the same data

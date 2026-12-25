@@ -16,6 +16,7 @@ use soulshale_data::names;
 use soulshale_data::registry::{HolderSetRef, is_identifier};
 
 use soulshale_item::damage::{DamageKind, DamageTypes, tag};
+use soulshale_nbt::json::as_bool;
 
 /// A set of entity types: a tag (resolved against the loaded tags) or a list of types.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,7 +177,7 @@ pub struct EntityPredicate {
 
 /// The `flags` of an entity predicate.
 fn parse_flags(p: &mut EntityPredicate, v: &Value) {
-    let flag = |name: &str| v.get(name).and_then(Value::as_bool);
+    let flag = |name: &str| v.get(name).and_then(as_bool);
     p.on_fire = flag("is_on_fire");
     p.baby = flag("is_baby");
     p.sneaking = flag("is_sneaking");
@@ -197,9 +198,10 @@ fn parse_flags(p: &mut EntityPredicate, v: &Value) {
         "is_fall_flying",
         "is_in_water",
     ];
-    p.unsupported |= v
-        .as_object()
-        .is_some_and(|f| f.keys().any(|k| !known.contains(&k.as_str())));
+    p.unsupported |= v.as_object().is_some_and(|f| {
+        f.iter()
+            .any(|(k, b)| !known.contains(&k.as_str()) || as_bool(b).is_none())
+    });
 }
 
 /// The `components` of an entity predicate: the variants of sheep, mooshrooms and farm animals.
@@ -286,10 +288,10 @@ impl EntityPredicate {
                     p.unsupported |= !only || p.cube_size.is_none();
                 }
                 "type_specific/raider" => {
-                    let flag = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
+                    let flag = |k: &str| v.get(k).and_then(as_bool).unwrap_or(false);
                     let known = v.as_object().is_some_and(|o| {
                         o.iter().all(|(k, f)| {
-                            matches!(k.as_str(), "has_raid" | "is_captain") && f.is_boolean()
+                            matches!(k.as_str(), "has_raid" | "is_captain") && as_bool(f).is_some()
                         })
                     });
                     p.raider = Some((flag("has_raid"), flag("is_captain")));
@@ -314,10 +316,13 @@ impl EntityPredicate {
                     p.unsupported |= p.distance.is_none();
                 }
                 "type_specific/fishing_hook" => {
-                    p.fishing_hook = Some(v.get("in_open_water").and_then(Value::as_bool));
+                    let open_water = v.get("in_open_water");
+                    p.fishing_hook = Some(open_water.and_then(as_bool));
+                    p.unsupported |= open_water.is_some_and(|b| as_bool(b).is_none());
                 }
                 "type_specific/sheep" => {
-                    p.sheared = v.get("sheared").and_then(Value::as_bool);
+                    p.sheared = v.get("sheared").and_then(as_bool);
+                    p.unsupported |= v.get("sheared").is_some() && p.sheared.is_none();
                 }
                 "predicates" => {
                     // Only the villager type of the villager trades.
@@ -692,14 +697,17 @@ impl DamageSourcePredicate {
                             .and_then(Value::as_str)
                             .unwrap_or_default()
                             .trim_start_matches('#');
-                        let expected = t.get("expected").and_then(Value::as_bool).unwrap_or(true);
+                        let expected = t.get("expected").and_then(as_bool).unwrap_or(true);
                         match tag::NAMES.iter().find(|(n, _)| is_identifier(n, id)) {
                             Some(&(_, bit)) => p.tags.push((bit, expected)),
                             None => p.unsupported = true,
                         }
                     }
                 }
-                "is_direct" => p.is_direct = v.as_bool(),
+                "is_direct" => {
+                    p.is_direct = as_bool(v);
+                    p.unsupported |= p.is_direct.is_none();
+                }
                 "direct_entity" => p.direct_entity = Some(EntityPredicate::parse(v)),
                 "source_entity" => p.source_entity = Some(EntityPredicate::parse(v)),
                 _ => p.unsupported = true,

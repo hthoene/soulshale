@@ -30,7 +30,6 @@ pub mod handover;
 pub mod items;
 pub mod locate;
 pub mod loot_cmd;
-pub mod nbt_json;
 pub mod nbt_ops;
 mod others;
 pub mod pack_cmd;

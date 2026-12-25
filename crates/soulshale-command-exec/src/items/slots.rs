@@ -368,11 +368,11 @@ pub fn slots_arg(args: &Args, name: &str, env: &Env<'_>) -> Result<SlotsArg, Com
                     (Some(id.clone()), serde_json::Value::String(id.clone()))
                 }
                 soulshale_command::game_values::InlineOrId::Inline(tag) => {
-                    (None, crate::nbt_json::nbt_to_json(tag))
+                    (None, soulshale_nbt::json::inline(tag))
                 }
             };
             let data = env.global.world.game();
-            let src = slot_source::parse(&json, &data.loot)
+            let src = soulshale_nbt::json::reading_nbt(|| slot_source::parse(&json, &data.loot))
                 .map_err(|e| CommandError::new("command.exception", vec![ErrArg::Str(e)]))?;
             Ok(SlotsArg::Source(id, src))
         }
