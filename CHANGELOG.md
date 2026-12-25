@@ -55,6 +55,11 @@ version shows its section.
 - **Chests, signs and other such blocks always work, also when a world generator or an editor wrote
   only the block.** Before, such a chest could not be opened and such a sign held no text. In chunks
   saved that way they work as soon as the chunk loads. Vanilla does the same on the first click.
+- **Flat worlds with decorations or lakes get them in new chunks again, as in Vanilla.** The world
+  settings `features` and `lakes` were ignored once the world was saved, also in flat worlds taken
+  over from Vanilla or Paper, so new chunks had no trees, ores or lakes. Now chunks generated from
+  here on have them; chunks that exist already stay as they are. Custom noise settings written into
+  a world's own settings are accepted as well.
 - **Many worlds no longer freeze the server.** When a plugin creates hundreds of worlds in a row,
   only a few are prepared at a time. Worlds without players, loaded chunks and waiting work cost
   almost no computing time.

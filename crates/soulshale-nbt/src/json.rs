@@ -115,13 +115,19 @@ pub fn inline(tag: &Tag) -> Value {
 
 /// Runs `parse`, during which [`as_bool`] reads booleans as `NbtOps` does.
 pub fn reading_nbt<R>(parse: impl FnOnce() -> R) -> R {
+    reading(true, parse)
+}
+
+/// Runs `parse`, during which [`as_bool`] reads booleans as `NbtOps` (`nbt`) or `JsonOps` does:
+/// a data pack entry that a value from NBT refers to is JSON again.
+pub fn reading<R>(nbt: bool, parse: impl FnOnce() -> R) -> R {
     struct Restore(bool);
     impl Drop for Restore {
         fn drop(&mut self) {
             READING_NBT.set(self.0);
         }
     }
-    let _restore = Restore(READING_NBT.replace(true));
+    let _restore = Restore(READING_NBT.replace(nbt));
     parse()
 }
 

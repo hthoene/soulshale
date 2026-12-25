@@ -2,6 +2,7 @@
 
 use soulshale_base::jcast;
 use soulshale_data::names;
+use soulshale_nbt::json::as_bool;
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
@@ -73,7 +74,7 @@ impl FlatSettings {
             }
             layers.extend(std::iter::repeat_n(block.default_state(), height as usize));
         }
-        let flag = |name: &str| json.get(name).and_then(Value::as_bool).unwrap_or(false);
+        let flag = |name: &str| json.get(name).and_then(as_bool).unwrap_or(false);
         let structure_overrides = match json.get("structure_overrides") {
             None => None,
             Some(Value::String(name)) => Some(vec![name.clone()]),
