@@ -50,6 +50,12 @@ impl PluginFrame for Frame {
         self.run_in_world(world, move |w: &mut ServerWorld| task(w))
     }
 
+    fn queue_passing_task(&self, world: WorldId, task: PluginTask) -> bool {
+        self.handle
+            .get()
+            .is_some_and(|handle| handle.pass_to_world(world, Box::new(move |w| task(w))))
+    }
+
     fn queue_global(&self, task: GlobalTask) -> bool {
         self.on_server(move |server| {
             let frame = Arc::clone(server.frame());

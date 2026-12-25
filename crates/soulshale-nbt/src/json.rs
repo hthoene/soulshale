@@ -13,7 +13,9 @@
 //!
 //! Both read `null` as an empty compound and booleans as bytes.
 
-use serde_json::{Number, Value};
+use std::cell::Cell;
+
+use serde_json::{Map, Number, Value};
 
 use crate::{Compound, List, Tag};
 
@@ -69,6 +71,80 @@ pub fn from_nbt(tag: &Tag) -> Value {
             Value::Object(entries.collect())
         }
     }
+}
+
+thread_local! {
+    /// Whether the JSON being parsed on this thread was NBT ([`reading_nbt`]).
+    static READING_NBT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Fields that hold a compound as it is (`TagParser.LENIENT_CODEC`,
+/// `CustomData.COMPOUND_TAG_CODEC`): `set_custom_data`, NBT predicates and the pass-through
+/// components.
+const RAW_NBT: [&str; 6] = [
+    "tag",
+    "nbt",
+    "custom_data",
+    "entity_data",
+    "block_entity_data",
+    "bucket_entity_data",
+];
+
+/// A value written as NBT in a command or an item, as JSON for the data pack parsers; parse it
+/// inside [`reading_nbt`]. Compounds that are passed on as NBT become SNBT text, which their
+/// codecs also read: as JSON they would lose their number types.
+pub fn inline(tag: &Tag) -> Value {
+    match tag {
+        Tag::List(l) => l.0.iter().map(inline).collect(),
+        Tag::Compound(c) => {
+            let entries = c.iter().map(|(k, v)| {
+                let raw = RAW_NBT.contains(&k.strip_prefix("minecraft:").unwrap_or(k));
+                let value = match v {
+                    Tag::Compound(inner) if raw && !inner.is_empty() => {
+                        Value::String(crate::snbt::to_string(v))
+                    }
+                    _ => inline(v),
+                };
+                (k.to_string(), value)
+            });
+            Value::Object(entries.collect())
+        }
+        other => from_nbt(other),
+    }
+}
+
+/// Runs `parse`, during which [`as_bool`] reads booleans as `NbtOps` does.
+pub fn reading_nbt<R>(parse: impl FnOnce() -> R) -> R {
+    reading(true, parse)
+}
+
+/// Runs `parse`, during which [`as_bool`] reads booleans as `NbtOps` (`nbt`) or `JsonOps` does:
+/// a data pack entry that a value from NBT refers to is JSON again.
+pub fn reading<R>(nbt: bool, parse: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            READING_NBT.set(self.0);
+        }
+    }
+    let _restore = Restore(READING_NBT.replace(nbt));
+    parse()
+}
+
+/// `Codec.BOOL`: only a boolean in JSON (`JsonOps`); within [`reading_nbt`] also a number, true
+/// unless zero (`NbtOps`).
+pub fn as_bool(v: &Value) -> Option<bool> {
+    v.as_bool().or_else(|| {
+        let n = v.as_f64().filter(|_| READING_NBT.get())?;
+        Some(n != 0.0)
+    })
+}
+
+/// `Codec.BOOL.optionalFieldOf(key)`: a value that is no boolean ([`as_bool`]) is an error.
+pub fn flag(o: &Map<String, Value>, key: &str) -> Result<Option<bool>, String> {
+    o.get(key)
+        .map(|v| as_bool(v).ok_or_else(|| format!("`{key}` is not a boolean: {v}")))
+        .transpose()
 }
 
 /// `BigDecimal.longValueExact()` narrowed to byte, short, int or long; a number with a

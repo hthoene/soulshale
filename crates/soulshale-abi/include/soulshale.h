@@ -10009,7 +10009,8 @@ struct SoulSpawnSpec {
      */
     float pitch;
     /**
-     * Data as `/summon` takes it (SNBT); empty for none.
+     * Data as `/summon` takes it (SNBT); empty for none. A `Motion` above 10 is kept
+     * as `set_velocity` takes it.
      */
     SoulStr nbt;
 };
@@ -15952,7 +15953,7 @@ struct SoulEntities {
      */
     SoulStatus (*teleport)(SoulContext *ctx, SoulUuid entity, const SoulLocation *to);
     /**
-     * Sets the entity's motion in blocks per tick (at most 10 per axis).
+     * Sets the entity's motion in blocks per tick; above 1024 per axis it counts as 1024.
      */
     SoulStatus (*set_velocity)(SoulContext *ctx, SoulUuid entity, SoulVec3 velocity);
     /**
@@ -16489,7 +16490,8 @@ struct SoulWorlds {
     uint16_t major;
     uint16_t minor;
     /**
-     * The worlds, loaded or not, in index order.
+     * The worlds, loaded or not, in index order: the `flags` of `WorldInfo` (`info`) have
+     * `world_flag::LOADED` for the loaded ones.
      */
     SoulStatus (*list)(SoulPluginId plugin, const SoulListSink_WorldHandle *out);
     /**
@@ -17219,7 +17221,8 @@ struct SoulChunks {
      * Loads a chunk without waiting, from any thread (1.1): the world loads it, or
      * generates it with `chunk_request_flag::GENERATE`, in its parallel chunk pipeline
      * like the chunks of its players, and `spec.run` runs on the chunk's owner once the
-     * request ended. Writes the request's id. `status::INVALID_ARGUMENT` outside the
+     * request ended. When the world unloads first, the request ends without the chunk and
+     * `spec.run` runs on the global owner. Writes the request's id. `status::INVALID_ARGUMENT` outside the
      * world's coordinate limits, `status::LIMIT` for a hold beyond
      * `chunk_limits::MAX_HOLDS`; when refused, `spec.drop` does not run. A chunk that is
      * requested again before the world let it go was never unloaded: its entities are still

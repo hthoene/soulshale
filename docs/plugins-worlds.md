@@ -123,6 +123,12 @@ world's parallel chunk pipeline loads it (with `generate` also generates and lat
 never was, as Vanilla does) after the chunks its players need, and `f` runs once on the chunk's
 owner while the chunk is held loaded (`chunk_state` tells whether it could be loaded).
 
+**Open requests do not keep a world from unloading.** They end with it, without their chunks: `f`
+still runs exactly once, on the global owner after the world is gone, and calls on the world fail
+there. If the unload is refused, for example because a player is about to arrive, the requests go on.
+A `World::unload` that saves waits until the chunks being generated right now are done with their
+current step.
+
 A chunk that is requested again before the world let it go was never unloaded: its entities are still
 there, and `ChunkLoad` and `EntitiesLoad` do not come again.
 

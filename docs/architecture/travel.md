@@ -57,8 +57,9 @@ world) reaches the world it is in, like any other player's.
      listening costs one mask check.
    - *`PlayerTeleportEvent`* of portals fires against the source (the player is there), the
      target held. Cancelled: aborted as above.
-   - *Take and place:* `take_player` in the source (menu close, bed, untrack events while it is
-     still there), then `place` in the target at once. No plugin event runs between the two.
+   - *Take and place:* `take_player` in the source (menu close, bed, untrack events and the
+     removal event while it is still there, then the plugin writes that wait; for a rider before
+     its vehicle is copied, so nothing moves out of a copy), then `place` in the target at once. No plugin event runs between the two.
      Events after placement run in the target, the source held: `PlayerChangedWorldEvent`
      first, then the rest of a portal's player tick (its portal events in the target). A
      command tree held back for plugins goes out in the next server tick, as on Paper.

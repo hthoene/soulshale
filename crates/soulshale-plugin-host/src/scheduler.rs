@@ -332,15 +332,16 @@ pub(crate) struct Tasks {
     /// Tasks cancelled while they ran (they are not put back), with a count for the fast path.
     cancelled: CheckedMutex<std::collections::HashSet<u64>>,
     cancelled_count: AtomicUsize,
-    /// Tasks that run once their chunk request ended, by task id ([`Tasks::request_chunk`]).
-    chunk_requests: CheckedMutex<HashMap<u64, Task>>,
+    /// Tasks that run once their chunk request ended, by task id, with the index of its world
+    /// ([`Tasks::request_chunk`]).
+    chunk_requests: CheckedMutex<HashMap<u64, (u32, Task)>>,
     /// The chunk holds by plugin and request id, with their world: from the request on until it
     /// ends without the chunk or the plugin releases it. Those of an unloaded world stay until
     /// the plugin releases them or meets its limit.
     chunk_holds: CheckedMutex<HashMap<u32, HashMap<u64, abi::WorldHandle>>>,
     /// The chunk requests threads wait for, by token ([`Tasks::await_chunk`]): set and woken
     /// once the request ended.
-    chunk_waits: CheckedMutex<HashMap<u64, (Arc<AtomicBool>, soulshale_handover::Waker)>>,
+    chunk_waits: CheckedMutex<HashMap<u64, ChunkWait>>,
     /// Slow stop-the-world tasks per plugin id since its last log line ([`SLOW_REPORT`]).
     slow: CheckedMutex<HashMap<String, SlowTasks>>,
     /// Tasks wait on the queues between ticks and the server was woken for them.
@@ -349,6 +350,22 @@ pub(crate) struct Tasks {
     between_waker: OnceLock<BetweenWaker>,
     /// The background tasks on the threads all plugins share.
     background: background::Background,
+}
+
+/// A thread that waits for a chunk request.
+#[derive(Debug)]
+struct ChunkWait {
+    /// The index of the request's world.
+    world: u32,
+    ended: Arc<AtomicBool>,
+    waker: soulshale_handover::Waker,
+}
+
+impl ChunkWait {
+    fn end(&self) {
+        self.ended.store(true, Ordering::Release);
+        self.waker.wake();
+    }
 }
 
 /// Wakes the server thread for the tasks between ticks.
@@ -889,7 +906,7 @@ impl Tasks {
         self.chunk_requests
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(id, task);
+            .insert(id, (world.index, task));
         let request = ChunkRequest {
             world: world.index,
             plugin: plugin.id(),
@@ -1011,10 +1028,15 @@ impl Tasks {
         };
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         let done = Arc::new(AtomicBool::new(false));
+        let wait = ChunkWait {
+            world: world.index,
+            ended: Arc::clone(&done),
+            waker: soulshale_handover::waker(),
+        };
         self.chunk_waits
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(id, (Arc::clone(&done), soulshale_handover::waker()));
+            .insert(id, wait);
         let request = ChunkRequest {
             world: world.index,
             plugin: plugin.id(),
@@ -1055,9 +1077,8 @@ impl Tasks {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .remove(&d.token);
-            if let Some((ended, waker)) = waiting {
-                ended.store(true, Ordering::Release);
-                waker.wake();
+            if let Some(wait) = waiting {
+                wait.end();
                 continue;
             }
             let task = self
@@ -1065,13 +1086,39 @@ impl Tasks {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .remove(&d.token);
-            if let Some(task) = task {
+            if let Some((_, task)) = task {
                 if !d.held {
                     self.end_hold(task.plugin, d.token);
                 }
                 run_with(inner, &task, task.run, Some(&mut *world));
                 drop_task(inner, &task);
             }
+        }
+    }
+
+    /// Ends the open chunk requests of a world that goes, without their chunks. Their tasks run
+    /// on the global owner: the world has been saved, so nothing may change it any more.
+    pub(crate) fn end_world_requests(&self, world: u32) {
+        let ended: Vec<Task> = self
+            .chunk_requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extract_if(|_, (w, _)| *w == world)
+            .map(|(_, (_, task))| task)
+            .collect();
+        for task in ended {
+            self.end_hold(task.plugin, task.id);
+            self.push(Queue::Global, 0, task);
+        }
+        let waits: Vec<ChunkWait> = self
+            .chunk_waits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extract_if(|_, wait| wait.world == world)
+            .map(|(_, wait)| wait)
+            .collect();
+        for wait in waits {
+            wait.end();
         }
     }
 
@@ -1082,8 +1129,8 @@ impl Tasks {
             .chunk_requests
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .extract_if(|_, t| t.plugin == plugin)
-            .map(|(_, t)| t)
+            .extract_if(|_, (_, t)| t.plugin == plugin)
+            .map(|(_, (_, t))| t)
             .collect();
         removed.extend(self.all().into_iter().flat_map(|q| {
             q.lock()
@@ -1106,7 +1153,7 @@ impl Tasks {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .drain()
-            .map(|(_, t)| t)
+            .map(|(_, (_, t))| t)
             .collect();
         removed.extend(self.all().into_iter().flat_map(|q| {
             q.lock()

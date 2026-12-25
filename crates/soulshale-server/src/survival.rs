@@ -718,6 +718,39 @@ impl WorldSurvival {
             &mut soulshale_game::mob::MobContext,
         ) -> R,
     ) -> R {
+        let (mut f, mut result) = (Some(f), None);
+        Self::with_entities_dyn(
+            level,
+            global,
+            frame,
+            dimension,
+            &mut |level, ents, env, cx| {
+                if let Some(f) = f.take() {
+                    result = Some(f(level, ents, env, cx));
+                }
+            },
+        );
+        #[allow(
+            clippy::expect_used,
+            reason = "with_entities_dyn has no way around its callback"
+        )]
+        let result = result.expect("with_entities_dyn runs its callback once");
+        result
+    }
+
+    /// [`Self::with_entities`], compiled once for all its callers; runs `f` exactly once.
+    fn with_entities_dyn(
+        level: &mut soulshale_game::level::Level,
+        global: &Global,
+        frame: &std::sync::Arc<crate::frame::Frame>,
+        dimension: &str,
+        f: &mut dyn FnMut(
+            &soulshale_game::level::Level,
+            &mut Entities,
+            &mut Env<'_>,
+            &mut soulshale_game::mob::MobContext,
+        ),
+    ) {
         let state = &global.world.level;
         let values = std::sync::Arc::clone(&level.values);
         // The level random, as in the world's tick (`level.random` of Vanilla).
@@ -726,7 +759,7 @@ impl WorldSurvival {
         let mut session = level.lend_session();
         let soulshale_game::level::EntitySession { cx, out } = &mut *session;
         let mut ents = level.lend_entities();
-        let r = {
+        {
             let level: &soulshale_game::level::Level = level;
             let blocks = WorldBlocks(&level.chunks);
             let raining = |pos| level.is_raining_at(pos);
@@ -779,8 +812,8 @@ impl WorldSurvival {
                 packet_at: None,
                 lend: None,
             };
-            f(level, &mut ents, &mut env, cx)
-        };
+            f(level, &mut ents, &mut env, cx);
+        }
         level.return_entities(ents);
         level.restore_random(random);
         for action in cx.actions.drain(..) {
@@ -848,7 +881,6 @@ impl WorldSurvival {
         }
         level.post_dismounts();
         level.return_session(session);
-        r
     }
 
     /// Hurts a player outside the tick. Lend the level alongside the entities so damage

@@ -25,10 +25,20 @@ pub struct World(pub WorldHandle);
 impl World {
     /// Every loaded world.
     pub fn all() -> Result<Vec<World>> {
-        Ok(raw::values(raw::worlds::list)?
+        let mut worlds: Vec<World> = raw::values(raw::worlds::list)?
             .into_iter()
             .map(World)
-            .collect())
+            .collect();
+        worlds.retain(|world| world.is_loaded());
+        Ok(worlds)
+    }
+
+    /// [`raw::worlds::list`] names the unloaded worlds too.
+    fn is_loaded(self) -> bool {
+        let mut loaded = false;
+        self.info(|info| loaded = info.flags & abi::worlds::world_flag::LOADED != 0)
+            .is_ok()
+            && loaded
     }
 
     /// The loaded world with a dimension key (`minecraft:the_nether`) or a folder name (`world`,
@@ -709,7 +719,8 @@ impl World {
     /// generates (and later saves) it when it never was, as Vanilla does. `f` runs once on the
     /// chunk's owner when the request ended, while the chunk is held loaded; it is not loaded
     /// then when it was never generated to the end (without `generate`) or could not be read.
-    /// Dropped unrun with the plugin.
+    /// An open request does not keep the world from unloading: once the world is gone, `f` runs on
+    /// the global owner, where every call on the world fails. Dropped unrun with the plugin.
     pub fn request_chunk(
         &self,
         x: i32,

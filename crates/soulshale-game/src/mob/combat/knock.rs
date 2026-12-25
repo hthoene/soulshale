@@ -63,7 +63,7 @@ pub(super) fn knockback_event(
     }) else {
         return Some(v);
     };
-    (!f.cancelled).then(|| velocity + f.to)
+    (!f.cancelled).then(|| crate::physics::plugin_motion(velocity + f.to))
 }
 
 /// `knockback(power, xd, zd)` of a mob, by the attacker `by`.

@@ -103,6 +103,12 @@ pub(super) fn dispense(
         behaviour,
         Behaviour::Projectile | Behaviour::Tnt | Behaviour::Boat | Behaviour::Minecart
     );
+    // Only a drop's is a motion; the others are a direction or a place.
+    let asked = if drops {
+        crate::physics::plugin_motion(asked)
+    } else {
+        asked
+    };
     source.velocity = (drops || aims && asked != velocity).then_some(asked);
     let Some(item) = item else {
         if depth == 0 {

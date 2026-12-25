@@ -137,6 +137,10 @@ pub trait PluginFrame: CommandFrame {
     /// Queues `task` on the owner of `world`; false when the server or the world is gone.
     fn queue_plugin_task(&self, world: WorldId, task: PluginTask) -> bool;
 
+    /// [`PluginFrame::queue_plugin_task`] for a task that does not keep the world from
+    /// unloading: it is dropped when the world goes first.
+    fn queue_passing_task(&self, world: WorldId, task: PluginTask) -> bool;
+
     /// Queues `task` on the server thread for its next global phase; false when the server
     /// does not run.
     fn queue_global(&self, task: GlobalTask) -> bool;

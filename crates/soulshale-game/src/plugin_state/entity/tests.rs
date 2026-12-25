@@ -8,6 +8,8 @@ use crate::level::tests::{flat_level, tick};
 use crate::mob::brain::tests::with_tick;
 use crate::mob::{Kind, MobData};
 
+mod fast_motion;
+
 fn load(level: &mut Level, snbt: &str) -> EntityId {
     let before: Vec<EntityId> = level.entities.store.ids().collect();
     let nbt = soulshale_nbt::snbt::parse_compound(snbt).expect("snbt");

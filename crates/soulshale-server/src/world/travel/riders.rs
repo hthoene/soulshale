@@ -341,8 +341,24 @@ impl ServerWorld {
         id: EntityId,
         target: WorldId,
         route: Route,
-        riders: Vec<Rider>,
+        mut riders: Vec<Rider>,
     ) -> Option<EntityTraveller> {
+        // The players leave this world; what the handlers change of the stack comes before its
+        // copy, and what dies there stays.
+        let players: Vec<EntityId> = (riders.iter().map(|r| r.id))
+            .filter(|&r| self.level.entities.player(r).is_some())
+            .collect();
+        if !players.is_empty() {
+            for &player in &players {
+                soulshale_game::gameplay_actions::player_leaves_world(&mut self.level, player);
+            }
+            self.close_menus(&players);
+            self.apply_waiting_writes(global);
+            riders.retain(|rider| self.is_alive(rider.id));
+            if !self.may_move(id) {
+                return None;
+            }
+        }
         let entity = self.level.entities.store.get(id)?;
         let (width, height) = size(&entity.aabb());
         let mut nbt = self.level.save_entity(id)?;

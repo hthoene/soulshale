@@ -15,6 +15,7 @@ use soulshale_data::registry::{self, HolderSetRef, is_identifier, qualify};
 
 use crate::stats::StatsCounter;
 use soulshale_item::item::ItemStack;
+use soulshale_nbt::json::flag;
 
 mod entity;
 mod location;
@@ -694,8 +695,8 @@ impl ExplosionTest {
         let o = object(v)?;
         Ok(ExplosionTest {
             shape: o.get("shape").map(string).transpose()?.map(str::to_owned),
-            twinkle: o.get("has_twinkle").and_then(Value::as_bool),
-            trail: o.get("has_trail").and_then(Value::as_bool),
+            twinkle: flag(o, "has_twinkle")?,
+            trail: flag(o, "has_trail")?,
         })
     }
 
@@ -790,10 +791,7 @@ impl MobEffectsPredicate {
                     Bounds::field(p, "amplifier")?,
                     Bounds::field(p, "duration")?,
                 ],
-                [
-                    p.get("ambient").and_then(Value::as_bool),
-                    p.get("visible").and_then(Value::as_bool),
-                ],
+                [flag(p, "ambient")?, flag(p, "visible")?],
             ));
         }
         Ok(MobEffectsPredicate(out))
@@ -869,10 +867,7 @@ impl DamageSourcePredicate {
         {
             let t = object(t)?;
             let id = string(t.get("id").ok_or("tag without id")?)?;
-            let expected = t
-                .get("expected")
-                .and_then(Value::as_bool)
-                .ok_or("tag without expected")?;
+            let expected = flag(t, "expected")?.ok_or("tag without expected")?;
             tags.push((qualify(id.trim_start_matches('#')).into_owned(), expected));
         }
         Ok(DamageSourcePredicate {
@@ -885,7 +880,7 @@ impl DamageSourcePredicate {
                 .get("source_entity")
                 .map(EntityPredicate::parse)
                 .transpose()?,
-            is_direct: o.get("is_direct").and_then(Value::as_bool),
+            is_direct: flag(o, "is_direct")?,
         })
     }
 
@@ -949,7 +944,7 @@ impl DamagePredicate {
                 .get("source_entity")
                 .map(EntityPredicate::parse)
                 .transpose()?,
-            blocked: o.get("blocked").and_then(Value::as_bool),
+            blocked: flag(o, "blocked")?,
             kind: o
                 .get("type")
                 .map(DamageSourcePredicate::parse)

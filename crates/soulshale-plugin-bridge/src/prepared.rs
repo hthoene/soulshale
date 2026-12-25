@@ -228,6 +228,9 @@ pub(super) fn spawn(
     soulshale_command_exec::spawn_prepared(&mut env(w, &parts), &source, draft.mob, pos, &nbt)
         .map(|target| Uuid::from_u128(target.uuid))
         .map_err(|e| super::entity_ops::spawn_error(&e, "could not spawn prepared mob"))
+        .inspect(|uuid| {
+            super::entity_ops::keep_fast_motion(w.0.entities_mut(), uuid.to_u128(), &nbt);
+        })
 }
 
 fn slot(index: u32) -> Result<EquipmentSlot> {

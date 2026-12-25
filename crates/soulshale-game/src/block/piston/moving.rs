@@ -760,20 +760,18 @@ pub(crate) fn collide_with_entities(
     solid: &[Aabb],
     boxes: &mut Vec<crate::physics::Collider>,
 ) -> Vec3 {
-    use crate::physics;
-    boxes.clear();
-    boxes.extend(solid.iter().map(|&b| physics::Collider::from(b)));
-    let area = aabb.expand_towards(wanted.x, wanted.y, wanted.z);
-    physics::border_boxes(&level.border, &aabb, &area, boxes);
-    physics::colliders_for(
+    crate::physics::collide_with_entities(
         &level.view(),
-        &area,
+        aabb,
+        wanted,
+        0.0,
+        false,
         boxes,
-        None,
-        physics::SnowCollision::None,
-        Some(aabb.min_y),
-    );
-    physics::collide_with_shapes(wanted, aabb, boxes)
+        false,
+        crate::physics::SnowCollision::None,
+        true,
+        solid,
+    )
 }
 
 pub(crate) fn entity_collisions(

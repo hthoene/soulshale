@@ -474,13 +474,15 @@ fn place_in(
                 (None, Some(json)) => json,
                 (None, None) => return Err(missing("feature")),
             };
-            let feature =
-                wgp::CommandFeature::load(&generator, &packs, &definition).map_err(|e| {
-                    CommandError::new(
-                        "argument.resource_or_id.failed_to_parse",
-                        vec![ErrArg::Str(e.to_string())],
-                    )
-                })?;
+            let feature = soulshale_nbt::json::reading_nbt(|| {
+                wgp::CommandFeature::load(&generator, &packs, &definition)
+            })
+            .map_err(|e| {
+                CommandError::new(
+                    "argument.resource_or_id.failed_to_parse",
+                    vec![ErrArg::Str(e.to_string())],
+                )
+            })?;
             let mut random = placement_random(env);
             let mut area = PlaceArea::copy_pieces(env.level, &generator, chunk, chunk);
             let placed = area.run_pieces(env.level, &generator, |region| {

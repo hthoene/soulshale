@@ -55,6 +55,11 @@ version shows its section.
 - **Chests, signs and other such blocks always work, also when a world generator or an editor wrote
   only the block.** Before, such a chest could not be opened and such a sign held no text. In chunks
   saved that way they work as soon as the chunk loads. Vanilla does the same on the first click.
+- **Flat worlds with decorations or lakes get them in new chunks again, as in Vanilla.** The world
+  settings `features` and `lakes` were ignored once the world was saved, also in flat worlds taken
+  over from Vanilla or Paper, so new chunks had no trees, ores or lakes. Now chunks generated from
+  here on have them; chunks that exist already stay as they are. Custom noise settings written into
+  a world's own settings are accepted as well.
 - **Many worlds no longer freeze the server.** When a plugin creates hundreds of worlds in a row,
   only a few are prepared at a time. Worlds without players, loaded chunks and waiting work cost
   almost no computing time.
@@ -109,6 +114,16 @@ version shows its section.
 - **Plugins hear about the potion effects of a mob that is removed, as on Paper.** Each effect ends
   with an event before the mob is gone. A weaker, longer effect also comes back again after a stronger,
   shorter one when a plugin listens to potion effects, as in Vanilla. Before, it was lost then.
+- **A world unloads although a plugin still waits for its chunks.** Before, one open
+  `World::request_chunk` or `World::hold_chunk` refused the unload until its chunk was generated.
+  Now the open requests end with the world: their function still runs exactly once, and the chunk
+  is not loaded then. Players and entities that are about to arrive still keep the world loaded.
+- **`World::all()` lists loaded worlds only**, as its documentation says. It also returned extra
+  worlds that had been unloaded. Rebuild a plugin with the new SDK to get this.
+- **Plugins can launch players, mobs and projectiles faster than 10 blocks per tick, as on Paper.**
+  `Entity.setVelocity` with a higher value failed with an error, and a projectile launched that fast
+  did not move in that direction. Values above 1024 blocks per tick count as 1024, so that a mistake
+  in a plugin cannot stop the server. Native and WebAssembly plugins get the same.
 - **Java plugins can ask protection plugins before they change blocks** (with the next Open Bukkit
   Layer). A tree cutter or an area mining tool learns with one question whether a player may build at
   a place, or which blocks of a box are refused, whether the protection plugin is a Java, a native or
@@ -160,6 +175,10 @@ version shows its section.
   handler read a world at the moment the server turned the plugin on, its `enable` failed, and the
   plugin and its commands were missing until the next start. When the server stopped, its `disable`
   could be left out in the same way.
+- **Plugins are told when a player leaves a world for another one or respawns.** Java plugins now get
+  `EntityRemoveFromWorldEvent` for it, once per change as on Paper, and native plugins the same event
+  (`REMOVE_FROM_WORLD`). It never came for such players before. What a plugin changes of the player in
+  it, such as food or items, goes along to the new world.
 - **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
   (with the next Open Bukkit Layer release). When a plugin removed a hologram, an armour stand or
   another entity shortly after the last player had left, nothing happened, and it stood there again
@@ -716,6 +735,11 @@ version shows its section.
 - **An animal or item no longer gets lost in a portal when its UUID is already in use on the other
   side.** This can happen after a world was copied or restored in part. In Vanilla it disappears. Now
   it stays on this side, together with its vehicle and riders, and the console says why.
+- **`true` and `false` in predicates and item modifiers written directly in a command count now.**
+  `/execute if predicate {type:"minecraft:weather_check",raining:true}` always passed, whatever the
+  weather, and `add:true` in an item modifier did nothing. Numbers in `custom_data` written this way
+  also keep their type. As in Vanilla, a data pack file with a number in place of `true` or `false`
+  is now reported as broken.
 - **Backups hold every extra world with a folder of its own, also when it was not loaded since the
   start.** Before, a world such as `hub/` beside the default world was missing without a message until
   a plugin or `[extra-worlds]` loaded it. The first backup after the update can therefore be larger. The
