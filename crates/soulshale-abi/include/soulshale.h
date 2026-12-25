@@ -18024,7 +18024,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 16
+#define SOUL_SLOTS_MINOR 17
 struct SoulSlots {
     uint32_t size;
     uint16_t major;
@@ -18312,6 +18312,21 @@ struct SoulMaps {
  *
  * Since 1.2 an area can also be a copy of loaded chunks (`area_copy`), and features can be
  * planned on either kind (`area_feature`).
+ *
+ * The answers of the `area_` functions mean the same in each of them, so that a plugin can
+ * tell people what to do:
+ *
+ * - `status::UNSUPPORTED`: the server is too old for the function. Nothing else.
+ * - `area_status::WORLD_UNSUPPORTED`: the server has the function, but not for this
+ *   world.
+ * - `status::NOT_FOUND`: the world or the area is not there (any more).
+ * - `area_status::UNKNOWN_KEY`: the world is there, the data packs have no such key.
+ * - `status::LIMIT`: too much for one call; it never succeeds as it is.
+ * - `area_status::BUSY`: too much together with what is open or working now; try later.
+ * - `status::NOT_LOADED`: chunks or contents the call needs are missing: those of the world
+ *   (`area_copy`) or of the area.
+ * - `status::WRONG_PHASE`: the area is not finished yet.
+ * - `status::ERROR`: it failed.
  */
 /* Tier: common. */
 #define SOUL_WORLDGEN_NAME "soulshale.worldgen"
@@ -18331,10 +18346,12 @@ struct SoulWorldgen {
     /**
      * Since 1.1. Opens an area for the generator of `world` and writes its handle; cheap,
      * generates nothing yet. `status::INVALID_ARGUMENT` for a side of 0, an unknown flag
-     * or chunks outside the world's coordinate limits, `status::LIMIT` beyond one of
-     * `area_limits`, `status::NOT_FOUND` for an unknown world. `status::UNSUPPORTED`
-     * when the generator cannot run apart from its world: a debug world's, a plugin's
-     * without `crate::slots::generator_flag::AREAS`, and a plugin's with another seed.
+     * or chunks outside the world's coordinate limits, `status::LIMIT` for more than
+     * `area_limits::MAX_SIDE` chunks on a side, `area_status::BUSY` beyond one of the
+     * other `area_limits` with the areas there are, `status::NOT_FOUND` for an unknown
+     * world. `area_status::WORLD_UNSUPPORTED` when the generator cannot run apart from its
+     * world: a debug world's, a plugin's without `crate::slots::generator_flag::AREAS`, and
+     * a plugin's with another seed (its own seed may work).
      */
     /* Tier: extension. */
     SoulStatus (*area_open)(SoulPluginId plugin, SoulWorldHandle world, const SoulAreaSpec *spec, uint64_t *out);
@@ -18351,7 +18368,7 @@ struct SoulWorldgen {
      * many calls work as may (`area_limits`), it waits for a place within `max_ms`; its
      * progress is then unchanged if none got free.
      *
-     * `status::WRONG_PHASE` while another thread works on the area.
+     * `area_status::BUSY` while another thread works on the area.
      * `status::WRONG_OWNER` in a plugin callback, background tasks included, when the
      * world's generation calls plugins (a plugin's generator, chunk populators): use a
      * thread of the plugin's own there. `status::ERROR` once a step failed: the area has
@@ -18365,8 +18382,9 @@ struct SoulWorldgen {
      * loaded one; `data.flags` is 0. The chunk has no light, and its block entities are
      * those a new chunk has (containers carry a loot table, not items); those of a copy are
      * at `area_copy`.
-     * `status::WRONG_PHASE` before the area is finished, `status::INVALID_ARGUMENT`
-     * for a chunk or section outside it.
+     * `status::WRONG_PHASE` before the area is finished, `area_status::BUSY` while
+     * `area_generate` or `area_feature` works on it, `status::INVALID_ARGUMENT` for a chunk
+     * or section outside it.
      */
     /* Tier: extension. */
     SoulStatus (*area_read)(SoulPluginId plugin, uint64_t area, SoulChunkData *data);
@@ -18399,13 +18417,14 @@ struct SoulWorldgen {
      * written, so it costs the world's owner little. Later changes of the world do not reach
      * it. Scheduled ticks and entities are not copied, and block entities only with
      * `area_flag::BLOCK_ENTITIES`, the one flag allowed here; without it `area_read` refuses
-     * `block_entities_out` with `status::UNSUPPORTED`, so that a container whose contents
+     * `block_entities_out` with `status::NOT_LOADED`, so that a container whose contents
      * were not copied is never taken for an empty one. With it they are the containers' real
      * contents, as `chunks.read` gives them; chunks with more than
      * `area_limits::MAX_COPY_BLOCK_ENTITIES` need several copies, best in different ticks.
      *
-     * `status::NOT_LOADED` when one of the chunks is not loaded, `status::LIMIT` beyond
-     * `area_limits`, `status::INVALID_ARGUMENT` as `area_open`.
+     * `status::NOT_LOADED` when one of the chunks is not loaded, `status::LIMIT` for more
+     * chunks or block entities than one copy takes, `area_status::BUSY` and
+     * `status::INVALID_ARGUMENT` as `area_open`.
      */
     /* Tier: extension. */
     SoulStatus (*area_copy)(SoulContext *ctx, SoulWorldHandle world, const SoulAreaSpec *spec, uint64_t *out);
@@ -18419,14 +18438,16 @@ struct SoulWorldgen {
      * beyond them are dropped, as in generation. It reads the area's other chunks up to 8
      * chunks away. Mobs have their start values already: do not finalize them again.
      *
-     * `status::NOT_FOUND` for a feature the data packs do not have,
+     * `area_status::UNKNOWN_KEY` for a feature the data packs do not have,
+     * `status::NOT_FOUND` when the area was released or its world unloaded,
      * `status::INVALID_ARGUMENT` for an unknown flag,
      * `area_feature_flag::ANY_BIOME` without `area_feature_flag::PLACED`, an origin
      * outside the world's height or whose 3 × 3 chunks are not in the area, and with
      * `area_feature_flag::PLACED` one whose X or Z is not a multiple of 16.
-     * `status::WRONG_PHASE` before the area is finished and while another call uses it.
-     * `status::ERROR` when the feature reads beyond the area.
-     * `status::UNSUPPORTED` in a server without data packs.
+     * `status::WRONG_PHASE` before the area is finished, `area_status::BUSY` while another
+     * call uses it. `status::NOT_LOADED` when the feature reads a chunk the area does not
+     * have: a larger area helps. `area_status::WORLD_UNSUPPORTED` in a world without data
+     * packs. `status::ERROR` when the feature's definition cannot be read or it failed.
      */
     /* Tier: extension. */
     SoulStatus (*area_feature)(SoulPluginId plugin, uint64_t area, const SoulAreaFeature *spec, const SoulListSink_FeatureBlock *out);
@@ -21724,8 +21745,16 @@ struct SoulInterop {
 #define SOUL_AREA_FEATURE_FLAG_DISCARD 4u
 
 /**
- * Since 1.1. The limits of areas; beyond one, `area_open` answers
- * `crate::status::LIMIT`. How many of the server's `area_generate` calls work at the
+ * Since 1.1. Answers of the `area_` functions beside those of `crate::status`.
+ */
+#define SOUL_AREA_STATUS_BUSY 13
+#define SOUL_AREA_STATUS_WORLD_UNSUPPORTED 16
+#define SOUL_AREA_STATUS_UNKNOWN_KEY 17
+
+/**
+ * Since 1.1. The limits of areas. An area that is beyond one by itself is never possible
+ * (`crate::status::LIMIT`); one that is beyond it with the areas there are is possible
+ * once some are released (`area_status::BUSY`). How many of the server's `area_generate` calls work at the
  * same time is limited too: at most half as many as it has chunk workers, at least one.
  */
 #define SOUL_AREA_LIMITS_MAX_SIDE 32u

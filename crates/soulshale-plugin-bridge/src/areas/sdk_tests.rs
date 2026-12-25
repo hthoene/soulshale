@@ -67,7 +67,7 @@ fn contents(ctx: &Ctx<'_>) -> Result<()> {
     let area = world.copy_area(AROUND, AreaCopy::new())?;
     let refused = area.read_chunk(0, 0, [-4], read, &mut buf);
     let refused = refused.expect_err("not copied").code();
-    assert_eq!(refused, ErrorCode::Unsupported);
+    assert_eq!(refused, ErrorCode::NotLoaded);
     area.read_chunk(0, 0, [-4], ChunkRead::new(), &mut buf)?;
     let index = ChunkSection::index(8, 4, 8);
     assert_eq!(buf.section(-4).block(index), Some(state(ids::CHEST)));
@@ -236,7 +236,7 @@ fn refusals(ctx: &Ctx<'_>) -> Result<()> {
         Feature::configured("a:b"),
         Feature::placed("minecraft:oak_2"),
     ] {
-        assert_eq!(run(&unknown, origin(0, 0, 0)), ErrorCode::NotFound);
+        assert_eq!(run(&unknown, origin(0, 0, 0)), ErrorCode::UnknownKey);
     }
     area.feature(&ore.any_biome(), origin(0, -64, 0), 0)?;
     Ok(())

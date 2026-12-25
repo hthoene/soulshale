@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
-use soulshale_abi::worldgen::{AreaSpec, area_flag, area_limits};
+use soulshale_abi::worldgen::{AreaSpec, area_flag, area_limits, area_status};
 use soulshale_abi::{self as abi, WorldHandle, status};
 
 use super::*;
@@ -63,7 +63,10 @@ impl AreaSource for Mock {
 
     fn open(&self, request: &AreaRequest<'_>) -> Result<Box<dyn Area>> {
         if !request.structures {
-            return Err(Error::new(status::UNSUPPORTED, "no areas like this"));
+            return Err(Error::new(
+                area_status::WORLD_UNSUPPORTED,
+                "no areas like this",
+            ));
         }
         self.alive.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(MockArea {
@@ -298,7 +301,7 @@ fn a_spec_is_checked_before_the_generator_sees_it() {
                 flags: area_flag::NO_STRUCTURES,
                 ..chunks(1, 1)
             },
-            status::UNSUPPORTED,
+            area_status::WORLD_UNSUPPORTED,
         ),
     ];
     for (spec, expected) in &bad {
@@ -332,7 +335,7 @@ fn the_limits_count_per_plugin_and_for_the_server() {
     let handles: Vec<u64> = (0..area_limits::MAX_OPEN)
         .map(|_| test.open(&chunks(1, 1)).expect("an area"))
         .collect();
-    assert_eq!(test.open(&chunks(1, 1)), Err(status::LIMIT));
+    assert_eq!(test.open(&chunks(1, 1)), Err(area_status::BUSY));
     for handle in handles {
         test.areas()
             .release(test.plugin.abi_id, handle)
@@ -342,12 +345,16 @@ fn the_limits_count_per_plugin_and_for_the_server() {
     let whole = chunks(32, 32);
     let first = test.open(&whole).expect("1024 chunks");
     test.open(&whole).expect("2048 chunks");
-    assert_eq!(test.open(&chunks(1, 1)), Err(status::LIMIT));
+    assert_eq!(test.open(&chunks(1, 1)), Err(area_status::BUSY));
     for _ in 0..2 {
         test.open_as(&other, &whole).expect("a limit of its own");
     }
     let more = test.open_as(&third, &chunks(1, 1));
-    assert_eq!(more.map_err(|e| e.code), Err(status::LIMIT), "the server's");
+    assert_eq!(
+        more.map_err(|e| e.code),
+        Err(area_status::BUSY),
+        "the server's"
+    );
     test.areas()
         .release(test.plugin.abi_id, first)
         .expect("released");
@@ -364,9 +371,13 @@ fn the_server_builds_at_most_two_other_seeds() {
     for shared in [1, 2, SEED] {
         test.open(&seeded(shared)).expect("a seed there is");
     }
-    assert_eq!(test.open(&seeded(3)), Err(status::LIMIT));
+    assert_eq!(test.open(&seeded(3)), Err(area_status::BUSY));
     let _ = test.areas().release(test.plugin.abi_id, first);
-    assert_eq!(test.open(&seeded(3)), Err(status::LIMIT), "1 is still used");
+    assert_eq!(
+        test.open(&seeded(3)),
+        Err(area_status::BUSY),
+        "1 is still used"
+    );
 
     let own = Mock {
         own_tables: true,
@@ -376,7 +387,7 @@ fn the_server_builds_at_most_two_other_seeds() {
     for seed in [SEED, 1, SEED] {
         test.open(&seeded(seed)).expect("own tables and a seed");
     }
-    assert_eq!(test.open(&seeded(2)), Err(status::LIMIT));
+    assert_eq!(test.open(&seeded(2)), Err(area_status::BUSY));
 }
 
 #[test]
@@ -422,7 +433,7 @@ fn calls_beyond_the_places_wait_their_time() {
     thread::scope(|scope| {
         let first = scope.spawn(|| test.generate(area, 1000));
         gate.began.recv().expect("it works");
-        assert_eq!(test.generate(area, 1), Err(status::WRONG_PHASE));
+        assert_eq!(test.generate(area, 1), Err(area_status::BUSY));
         assert_eq!(test.generate(next, 5), Ok(0), "no place got free");
         let waiting = scope.spawn(|| test.generate(next, 1000));
         while test.areas().lock().places.waiting.is_empty() {
@@ -556,7 +567,7 @@ fn a_copy_is_finished_and_counts_as_an_area() {
     test.open(&chunks(32, 32)).expect("1424 chunks");
     let more = || test.copy(&chunks(20, 20));
     more().expect("1824 chunks");
-    assert_eq!(more(), Err(status::LIMIT), "the plugin's 2048");
+    assert_eq!(more(), Err(area_status::BUSY), "the plugin's 2048");
     test.host.close_areas(WORLD.index);
     assert_eq!(test.alive(), 0);
     assert_eq!(test.feature(area), Err(status::NOT_FOUND));
@@ -570,7 +581,7 @@ fn a_feature_needs_a_finished_area_to_itself() {
     assert_eq!(test.feature(area), Err(status::WRONG_PHASE));
     assert_eq!(test.generate(area, 1000), Ok(STEPS));
     let reading = (test.areas().finished(test.plugin.abi_id, area)).expect("finished");
-    assert_eq!(test.feature(area), Err(status::WRONG_PHASE));
+    assert_eq!(test.feature(area), Err(area_status::BUSY));
     drop(reading);
     assert_eq!(test.feature(area), Ok(1));
     let other = plugin_named(&test.host, "other", None).abi_id;
@@ -596,7 +607,7 @@ fn what_ends_an_area_ends_its_feature() {
     thread::scope(|scope| {
         let working = scope.spawn(|| test.feature(area));
         gate.began.recv().expect("it works");
-        assert_eq!(test.feature(area), Err(status::WRONG_PHASE));
+        assert_eq!(test.feature(area), Err(area_status::BUSY));
         let ending = scope.spawn(|| test.host.close_areas(WORLD.index));
         while test.areas().lock().open.contains_key(&area) {
             thread::yield_now();

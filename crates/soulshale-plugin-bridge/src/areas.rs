@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Weak};
 
-use soulshale_abi::worldgen::{AreaSpec, area_flag, area_limits};
+use soulshale_abi::worldgen::{AreaSpec, area_flag, area_limits, area_status};
 use soulshale_abi::{BlockPos, status};
 use soulshale_base::ChunkPos;
 use soulshale_chunk::slots::{
@@ -90,7 +90,7 @@ impl AreaSource for WorldAreas {
         let generator = self
             .generator
             .detached(&apart)
-            .map_err(|why| Error::new(status::UNSUPPORTED, why))?;
+            .map_err(|why| Error::new(area_status::WORLD_UNSUPPORTED, why))?;
         let [x, z] = request.min;
         let [width, depth] = request.size;
         Ok(Box::new(Work {
@@ -294,7 +294,7 @@ impl Area for Work {
             }) = self.chunks
         {
             return Err(Error::new(
-                status::UNSUPPORTED,
+                status::NOT_LOADED,
                 "the area was copied without its block entities",
             ));
         }
@@ -334,10 +334,12 @@ impl Area for Work {
     }
 
     fn feature(&mut self, request: &FeatureRequest<'_>) -> Result<FeatureResult> {
-        let planner = self
-            .planner
-            .as_ref()
-            .ok_or_else(|| Error::new(status::UNSUPPORTED, "the server has no data packs"))?;
+        let planner = self.planner.as_ref().ok_or_else(|| {
+            Error::new(
+                area_status::WORLD_UNSUPPORTED,
+                "the world has no data packs",
+            )
+        })?;
         let planner = (planner.upgrade()).ok_or_else(|| Error::not_found("the world unloads"))?;
         let origin = request.origin;
         let origin = soulshale_base::BlockPos::new(origin.x, origin.y, origin.z);
@@ -391,12 +393,17 @@ impl Area for Work {
 /// Why a feature is not planned, for the plugin.
 fn refused(feature: &str, why: &PlanError) -> Error {
     match why {
-        PlanError::Unknown => Error::not_found("the data packs have no such feature"),
+        PlanError::Unknown => Error::new(
+            area_status::UNKNOWN_KEY,
+            "the data packs have no such feature",
+        ),
         PlanError::Invalid(e) => {
             log::warn!("A plugin's feature {feature} cannot be read: {e}");
             Error::new(status::ERROR, "the feature's definition cannot be read")
         }
-        PlanError::OutOfReach => Error::new(status::ERROR, "the feature reads beyond the area"),
+        PlanError::OutOfReach => {
+            Error::new(status::NOT_LOADED, "the feature reads beyond the area")
+        }
     }
 }
 

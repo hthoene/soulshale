@@ -50,7 +50,7 @@ answers through default methods; each is made only when chosen:
   not count, note or announce the chunks it is called for. An error for such a chunk ends that area
   and the world goes on. One in `biomes_at`, `feature_factors` or a density function also ends the
   other areas of that world, because they share its answers.
-  Without `.areas()` such requests are refused (`soulshale.slots` 1.16).
+  Without `.areas()` such requests are refused (`soulshale.slots` 1.17).
 
 In the populate step, `GenChunkView::structures()` lists the boxes (lowest and highest block) of
 the structure pieces that reach the area, also in its chunks whose structures the server

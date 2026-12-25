@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use rustc_hash::FxHashMap;
 use soulshale_abi::worldgen::{
-    AreaProgress, AreaSpec, AreaUpdate, area_flag, area_limits, area_update,
+    AreaProgress, AreaSpec, AreaUpdate, area_flag, area_limits, area_status, area_update,
 };
 use soulshale_abi::{self as abi, BlockPos, PluginId, WorldHandle, status};
 use soulshale_handover::{Wait, owner_wait};
@@ -60,8 +60,8 @@ pub trait AreaSource: Send + Sync {
     fn own_tables(&self) -> bool {
         false
     }
-    /// A new area, nothing generated yet; must be cheap. `UNSUPPORTED` when the generator cannot
-    /// run apart from the world this way.
+    /// A new area, nothing generated yet; must be cheap. `WORLD_UNSUPPORTED` when the generator
+    /// cannot run apart from the world this way.
     fn open(&self, request: &AreaRequest<'_>) -> Result<Box<dyn Area>>;
     /// The world has no open area any more, and one was just freed; a call that still ends one
     /// says it again.
@@ -262,11 +262,18 @@ impl Areas {
         if chunks > area_limits::MAX_COPY {
             return Err(limit("a copy has at most 400 chunks"));
         }
-        let source = self.lock().sources.get(&world.index).map(Arc::clone);
+        let source = {
+            let table = self.lock();
+            let source = table.sources.get(&world.index).map(Arc::clone);
+            let source = source.ok_or_else(|| Error::not_found("the world is not loaded"))?;
+            // Before the world's owner copies anything: a refused copy is tried again.
+            table.check_limits(plugin.abi_id, chunks, None)?;
+            source
+        };
         let entry = Entry {
             plugin: plugin.abi_id,
             world: world.index,
-            source: source.ok_or_else(|| Error::not_found("the world is not loaded"))?,
+            source,
             chunks,
             tables: None,
             state: State::Finished(Arc::from(copy()?)),
@@ -288,7 +295,8 @@ impl Areas {
         if !loaded.is_some_and(|now| Arc::ptr_eq(now, &entry.source)) {
             return Err(Error::not_found("the world was unloaded"));
         }
-        table.check_limits(&entry)?;
+        let tables = entry.tables.map(|seed| (entry.world, seed));
+        table.check_limits(entry.plugin, entry.chunks, tables)?;
         table.last += 1;
         let handle = table.last;
         table.open.insert(handle, entry);
@@ -583,23 +591,33 @@ impl Table {
         entries.map(|(_, entry)| entry).collect()
     }
 
-    /// Whether `new` may open besides the areas there are ([`area_limits`]).
-    fn check_limits(&self, new: &Entry) -> Result<()> {
-        let own = || self.open.values().filter(|e| e.plugin == new.plugin);
+    /// Whether `plugin` may open an area of `chunks` besides those there are ([`area_limits`]),
+    /// `tables`: the world and seed of the tables it needs besides the world's.
+    fn check_limits(
+        &self,
+        plugin: PluginId,
+        chunks: u32,
+        tables: Option<(u32, i64)>,
+    ) -> Result<()> {
+        let own = || self.open.values().filter(|e| e.plugin == plugin);
         if own().count() >= area_limits::MAX_OPEN as usize {
-            return Err(limit("a plugin has at most 64 open areas"));
+            return Err(full("a plugin has at most 64 open areas: release some"));
         }
-        if own().map(|e| e.chunks).sum::<u32>() + new.chunks > area_limits::MAX_CHUNKS {
-            return Err(limit("a plugin's areas have at most 2048 chunks"));
+        if own().map(|e| e.chunks).sum::<u32>() + chunks > area_limits::MAX_CHUNKS {
+            return Err(full(
+                "a plugin's areas have at most 2048 chunks: release some",
+            ));
         }
         let all = self.open.values().map(|e| e.chunks).sum::<u32>();
-        if all + new.chunks > area_limits::MAX_SERVER_CHUNKS {
-            return Err(limit("the server's areas have at most 4096 chunks"));
+        if all + chunks > area_limits::MAX_SERVER_CHUNKS {
+            return Err(full(
+                "the server's areas have at most 4096 chunks: try again later",
+            ));
         }
-        let Some(seed) = new.tables else {
+        let Some(tables) = tables else {
             return Ok(());
         };
-        let mut seeds: Vec<(u32, i64)> = vec![(new.world, seed)];
+        let mut seeds: Vec<(u32, i64)> = vec![tables];
         for entry in self.open.values() {
             if let Some(seed) = entry.tables
                 && !seeds.contains(&(entry.world, seed))
@@ -608,7 +626,9 @@ impl Table {
             }
         }
         if seeds.len() > area_limits::MAX_SERVER_SEEDS as usize {
-            return Err(limit("the server's areas have at most 2 other seeds"));
+            return Err(full(
+                "the server's areas have at most 2 other seeds: try again later",
+            ));
         }
         Ok(())
     }
@@ -687,12 +707,18 @@ fn progress((done, total): (u32, u32)) -> AreaProgress {
     }
 }
 
+/// Never possible.
 fn limit(what: &'static str) -> Error {
     Error::new(status::LIMIT, what)
 }
 
+/// Possible once areas are released.
+fn full(what: &'static str) -> Error {
+    Error::new(area_status::BUSY, what)
+}
+
 fn busy() -> Error {
-    Error::new(status::WRONG_PHASE, "another thread works on the area")
+    Error::new(area_status::BUSY, "another thread works on the area")
 }
 
 fn failed() -> Error {

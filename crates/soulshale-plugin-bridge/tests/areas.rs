@@ -295,6 +295,7 @@ impl api::WorldHandles for Server {
 }
 
 impl api::AdvancementsGlobal for Server {}
+impl api::AiGlobal for Server {}
 impl api::BedrockGlobal for Server {}
 impl api::BlocksGlobal for Server {}
 impl api::BossBarsGlobal for Server {}
@@ -447,7 +448,7 @@ fn an_area_has_what_the_plugins_generator_makes() {
         }
     }
     let seed = world.open_area(chunks(3), AreaOptions::new().seed(2));
-    assert_eq!(seed.unwrap_err().code(), ErrorCode::Unsupported);
+    assert_eq!(seed.unwrap_err().code(), ErrorCode::WorldUnsupported);
     assert!(finished(world, 3, AreaOptions::new().seed(1)).is_ok());
 }
 
@@ -455,7 +456,7 @@ fn an_area_has_what_the_plugins_generator_makes() {
 fn a_generator_that_did_not_allow_it_makes_no_areas() {
     let world = load(&named("closed"), false);
     let refused = world.open_area(chunks(0), AreaOptions::new());
-    assert_eq!(refused.unwrap_err().code(), ErrorCode::Unsupported);
+    assert_eq!(refused.unwrap_err().code(), ErrorCode::WorldUnsupported);
 }
 
 #[test]

@@ -69,6 +69,22 @@
 //! an area refills its chests; what a container held before is lost, and an undo that puts it
 //! back doubles what players took meanwhile. Spawn the [entities](Area::entities) once per write,
 //! after removing those that are there: item frames and minecarts with chests carry items or loot.
+//!
+//! # Errors
+//!
+//! A code means the same in every function here, so that a plugin can tell people what to do:
+//!
+//! | Code | Meaning |
+//! |---|---|
+//! | [`Unsupported`](crate::ErrorCode::Unsupported) | the server is too old: update it |
+//! | [`WorldUnsupported`](crate::ErrorCode::WorldUnsupported) | not in this world |
+//! | [`NotFound`](crate::ErrorCode::NotFound) | the world or the area is gone |
+//! | [`UnknownKey`](crate::ErrorCode::UnknownKey) | the data packs have no such feature |
+//! | [`Limit`](crate::ErrorCode::Limit) | too much for one call, never possible: ask for less |
+//! | [`Busy`](crate::ErrorCode::Busy) | too many areas are open now, or another call works on this one: try again later |
+//! | [`NotLoaded`](crate::ErrorCode::NotLoaded) | chunks or contents the call needs are not loaded or not in the area |
+//! | [`WrongPhase`](crate::ErrorCode::WrongPhase) | the area is not finished |
+//! | [`Other`](crate::ErrorCode::Other) | it failed |
 
 use std::time::Duration;
 
@@ -269,11 +285,13 @@ impl World {
     ///
     /// # Errors
     ///
-    /// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) when the generator cannot run
-    /// apart from its world: a debug world's, a plugin's that does not allow it
+    /// [`ErrorCode::WorldUnsupported`](crate::ErrorCode::WorldUnsupported) when the generator
+    /// cannot run apart from its world: a debug world's, a plugin's that does not allow it
     /// ([`Generator::areas`](crate::slots::Generator::areas)), and any plugin's with another
-    /// seed. [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 32 chunks on a side or
-    /// more areas, chunks or other seeds than the server allows at once ([`area_limits`]).
+    /// seed. [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 32 chunks on a side.
+    /// [`ErrorCode::Busy`](crate::ErrorCode::Busy) for more areas, chunks or other seeds than the
+    /// server allows at once ([`area_limits`]): possible again once areas are dropped.
+    /// [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) when the world is not loaded.
     /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for no chunks or chunks
     /// outside the world.
     pub fn open_area(&self, chunks: AreaChunks, options: AreaOptions) -> Result<Area> {
@@ -303,7 +321,8 @@ impl WorldMut<'_> {
     ///
     /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) when one of the chunks is not
     /// loaded. [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 400 chunks, for more than
-    /// 4096 block entities with [`AreaCopy::block_entities`], and as [`World::open_area`].
+    /// 4096 block entities with [`AreaCopy::block_entities`]: copy fewer chunks at once.
+    /// [`ErrorCode::Busy`](crate::ErrorCode::Busy) as [`World::open_area`].
     pub fn copy_area(&self, chunks: AreaChunks, copy: AreaCopy) -> Result<Area> {
         let flags = if copy.block_entities {
             area_flag::BLOCK_ENTITIES
@@ -351,7 +370,7 @@ impl Area {
     /// [`ErrorCode::WrongPhase`](crate::ErrorCode::WrongPhase) before the area is finished,
     /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for a chunk outside the
     /// area, a section outside the world's height or [`ChunkRead::load`], which has no meaning
-    /// here. [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) for
+    /// here. [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) for
     /// [`ChunkRead::block_entities`] of a copy made without [`AreaCopy::block_entities`]: no
     /// container there is known to be empty. `out` is empty after an error.
     pub fn read_chunk(
@@ -397,13 +416,18 @@ impl Area {
     ///
     /// # Errors
     ///
-    /// The area is unchanged after each. [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) for a
-    /// feature the data packs do not have, or when the world was unloaded.
+    /// The area is unchanged after each. [`ErrorCode::UnknownKey`](crate::ErrorCode::UnknownKey)
+    /// for a feature the data packs do not have,
+    /// [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) when the world was unloaded.
     /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for an origin without its
     /// chunks or outside the world's height, for a [placed](Feature::placed) feature also when X
     /// or Z is not a multiple of 16, and for [`Feature::any_biome`] of a configured one.
     /// [`ErrorCode::WrongPhase`](crate::ErrorCode::WrongPhase) before the area is finished.
-    /// [`ErrorCode::Other`](crate::ErrorCode::Other) when the feature reads beyond the area.
+    /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) when the feature reads a chunk the
+    /// area does not have: a larger one helps.
+    /// [`ErrorCode::WorldUnsupported`](crate::ErrorCode::WorldUnsupported) in a world without data
+    /// packs. [`ErrorCode::Other`](crate::ErrorCode::Other) when its definition cannot be read or
+    /// it failed.
     pub fn feature(
         &mut self,
         feature: &Feature<'_>,
