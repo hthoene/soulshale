@@ -601,6 +601,8 @@ impl ServerWorld {
             }
             // PlayerList.respawn constructs a new ServerPlayer even after the credits.
             data.connection.presence.respawned();
+            let uuid = crate::player_list::Uuid(traveller.uuid);
+            global.roster.players.move_to_end(uuid);
             // Its UUID comes from the profile and LivingEntity draws the initial yaw.
             let seed = self.level.seeds.entity_seed();
             let _ = self.level.seeds.parity_uuid();

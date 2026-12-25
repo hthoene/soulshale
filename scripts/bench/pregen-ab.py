@@ -32,9 +32,9 @@ GENERATOR = os.environ.get("PREGEN_AB_GENERATOR")
 ASKED = re.compile(r"pregen confirm within")
 READY = re.compile(r"Done \(|[Rr]eady|Listening|listening")
 TRACE = os.environ.get("PREGEN_AB_TRACE") == "1"
-PART = re.compile(r"• ([A-Za-z ]+): ([\d.]+) (B|KiB|MiB|GiB)$")
+PART = re.compile(r"(?:•|:| ) ([A-Za-z ]+): ([\d.]+) (B|KiB|MiB|GiB)$")
 UNIT = {"B": 1 / 2**20, "KiB": 1 / 1024, "MiB": 1, "GiB": 1024}
-WORLD = re.compile(r"• overworld: ([\d,]+) chunks, ([\d,]+) entities")
+WORLD = re.compile(r"overworld(?::| ·) ([\d,]+) chunks(?:,| ·) ([\d,]+) entities")
 WORK = re.compile(r"Chunk work since start: ([\d,]+) made full, .* ([\d,]+) unloaded before full, "
                   r"([\d,]+) full unload")
 GC = re.compile(r"(\d+)M->(\d+)M\((\d+)M\)")

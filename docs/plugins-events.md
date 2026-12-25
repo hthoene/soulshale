@@ -207,6 +207,21 @@ A panic anywhere else (a command, a task, a packet listener, `load` or `enable`)
 WebAssembly plugins stop at every panic; `cancel-on-crash` in their manifest names the events that
 stay cancelled until they run again.
 
+## Structures in your own chunk loads
+
+`StructureGenerate` comes from a world generation thread. A `serialized` plugin that loads a chunk
+in a handler, a command or a task gets the event of that chunk while its own call waits, so your
+handler may run in the middle of that call.
+
+A `serialized` plugin written with the Rust SDK cannot do that in an event handler or a command:
+its `&mut self` is in use there. `load_chunk` then fails with `ErrorCode::NotLoaded`, and the
+console says why. No structure is placed without your handler: the chunk is generated the next time
+it is needed, and your handler is asked then. To load such a chunk, choose one of these:
+
+- `World::request_chunk`, which loads it without waiting and calls you when it is there,
+- `load_chunk` in a task of `scheduler::run_on`,
+- `threading = "concurrent"`.
+
 ## Resource packs before the join
 
 `event::PlayerConfigure` (events 1.44, like Paper's `AsyncPlayerConnectionConfigureEvent`) fires
@@ -400,7 +415,7 @@ comes for `/spawnpoint`, once per player, and says more:
 - `e.spawn_notify()`: the player is told "Respawn point set". `/spawnpoint` tells nobody. A handler
   changes it, and the text.
 
-- `e.spawn_cleared()` (events 1.86): the player respawns, but the bed or anchor of its point is
+- `e.spawn_cleared()` (events 1.87): the player respawns, but the bed or anchor of its point is
   missing (`spawn_change_cause::RESPAWN`). The point is about to be cleared and `e.spawn()` is the old
   one. Call `e.set_spawn_cleared(false)` with `e.set_spawn(..)` to set another point instead.
 

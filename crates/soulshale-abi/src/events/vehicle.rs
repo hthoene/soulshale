@@ -57,11 +57,11 @@ decl! {
             pub to: Location,
             /// What the client's packet claims ([`worlds::move_flag`]: `ON_GROUND`).
             pub flags: u32,
-            /// Since 1.86. The number of the last teleport the server sent the player, as in its
+            /// Since 1.87. The number of the last teleport the server sent the player, as in its
             /// packet: another one than at the last step tells that the player got on or was
             /// teleported since.
             pub teleport: i32,
-            /// Since 1.86. Where that teleport put the player and how it looked then: its seat
+            /// Since 1.87. Where that teleport put the player and how it looked then: its seat
             /// after getting on.
             pub placed: Location,
         }

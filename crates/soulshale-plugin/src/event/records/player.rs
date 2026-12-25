@@ -1177,7 +1177,7 @@ impl<'a> PlayerBlockEvent<'a> {
         self.lent.set_text(self.raw.spawn_message_out, text);
     }
 
-    ///  Since 1.86. `PLAYER_SPAWN_CHANGE`: the point is cleared and `spawn` is the old one;
+    ///  Since 1.87. `PLAYER_SPAWN_CHANGE`: the point is cleared and `spawn` is the old one;
     ///  changeable. A handler that sets a point instead sets it to 0.
     pub fn spawn_cleared(&self) -> bool {
         self.raw.spawn_cleared != 0
@@ -1396,6 +1396,12 @@ impl<'a> PlayerDeathEvent<'a> {
     ///  otherwise.
     pub fn set_screen_message(&mut self, text: &crate::Text) {
         self.lent.set_text(self.raw.screen_message_out, text);
+    }
+
+    ///  Since 1.86. The text an earlier handler set for the death screen, as a JSON text
+    ///  component; empty when none did: the screen shows `full_message` then.
+    pub fn screen_message(&self) -> &'a str {
+        self.lent.str(self.raw.screen_message)
     }
 }
 

@@ -296,3 +296,25 @@ fn a_call_that_must_not_wait_is_refused() {
     lock.unlock();
     assert_eq!(lock.run(&layer, &ran, true), lock_wait::TAKEN);
 }
+
+/// A chunk job needs a hosted plugin that cannot run nested, while the holder of its lock waits
+/// for the chunk: the call is refused instead of both waiting for each other.
+#[test]
+fn a_chunk_job_is_refused_by_a_hosted_plugin_that_waits_for_the_chunk() {
+    use soulshale_handover::{Wait, as_job, owner_wait};
+    let (_host, _, hosting) = two_plugins(None);
+    let (lock, ran) = (Hosted::default(), AtomicU32::new(0));
+    let (send, done) = std::sync::mpsc::channel();
+    let ended = std::thread::scope(|scope| {
+        hosting.call("a hosted handler", || {
+            lock.0.store(token(), Ordering::SeqCst);
+            scope.spawn(|| send.send(as_job(1, || lock.run(&hosting, &ran, false))));
+            let ended = owner_wait(Wait::ChunkLoad, || done.try_recv().ok());
+            lock.unlock();
+            assert_eq!(ended, lock_wait::REFUSED);
+            status::OK
+        })
+    });
+    assert_eq!(ended, status::OK);
+    assert_eq!(ran.load(Ordering::Relaxed), 0);
+}

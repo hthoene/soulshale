@@ -280,7 +280,7 @@ fn menus_over_a_player_that_respawns_stay_open() {
     const FAR: u128 = 0xd1ee;
     const OWNER: u128 = 0xd1ef;
     let (dir, mut server) = start("respawn-menus", "");
-    let _players = [("Near", NEAR), ("Far", FAR), ("Owner", OWNER)].map(|(name, uuid)| {
+    let _players = [("Owner", OWNER), ("Near", NEAR), ("Far", FAR)].map(|(name, uuid)| {
         let sender = server.join_unread(name, uuid, None, 2);
         server.step_until_held(WorldId(0), uuid);
         sender
@@ -403,6 +403,12 @@ fn menus_over_a_player_that_respawns_stay_open() {
     server.step_once();
     server.step_once();
     assert_eq!(golds(&mut server), [0, 0, 5]);
+    // The respawned player joined first and is the last of the list now.
+    let players = server.global.roster.players.uuids();
+    assert_eq!(
+        players.iter().map(|p| p.0).collect::<Vec<_>>(),
+        [NEAR, FAR, OWNER]
+    );
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

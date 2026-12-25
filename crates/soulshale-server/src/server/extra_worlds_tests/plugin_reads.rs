@@ -31,6 +31,19 @@ fn plugins_read_the_current_motd() {
     assert_eq!(motd(), json!({"text": "Event", "color": "gold"}));
 }
 
+/// The offset from UTC follows `schedule.timezone` and its daylight saving time.
+#[test]
+fn plugins_read_the_offset_of_the_time_zone() {
+    let (_dir, server) = start("plugin-zone", "[schedule]\ntimezone = \"Europe/Berlin\"\n");
+    let services = server.services();
+    let offset = |ms| ServerGlobal::utc_offset(&services, &Caller::server(), ms);
+    // 2026-01-01 and 2026-07-01, 00:00 UTC.
+    assert_eq!(offset(1_767_225_600_000).unwrap(), 3600);
+    assert_eq!(offset(1_782_864_000_000).unwrap(), 7200);
+    let beyond = offset(i64::MAX).unwrap_err().code;
+    assert_eq!(beyond, soulshale_abi::status::INVALID_ARGUMENT);
+}
+
 /// Display and player list name are two values: each its own, the plain name when unset.
 #[test]
 fn plugins_read_display_and_list_names() {

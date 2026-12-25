@@ -8,6 +8,7 @@ use soulshale_plugin_host::{Switched, Target, TargetKind, manager_op};
 use soulshale_protocol::text::{Arg, Component, style};
 
 use super::plugin_manager::{err, manage, started, t, value};
+use super::soulshale_cmd::err_hint;
 use super::source::CommandSource;
 use crate::global::Global;
 use crate::server::Server;
@@ -22,7 +23,7 @@ pub(super) fn run(
     if source.sandboxed {
         return Err(err(
             "sandboxed",
-            "A WebAssembly plugin cannot turn plugins on or off",
+            "A WebAssembly plugin cannot turn plugins on or off.",
             vec![],
         ));
     }
@@ -35,10 +36,17 @@ pub(super) fn run(
     };
     let mut found = plugins.find_targets(name);
     if found.len() > 1 {
-        return Err(err(
-            "ambiguous",
-            "Several plugins are called %s. Say which one: %s",
-            vec![value(name), value(keys(&found))],
+        return Err(err_hint(
+            t(
+                "ambiguous",
+                "Several plugins are called %s.",
+                vec![faulty(name)],
+            ),
+            t(
+                "ambiguous.hint",
+                "Say which one: %s",
+                vec![value(keys(&found))],
+            ),
         ));
     }
     let Some(target) = found.pop() else {
@@ -46,23 +54,30 @@ pub(super) fn run(
         if plugins.plugin_manager().is_some() {
             return manage(code, name.to_owned(), source, frame);
         }
-        return Err(err(
-            "unknown",
-            "There is no plugin %s; /soulshale plugins lists them",
-            vec![value(name)],
+        return Err(err_hint(
+            t("unknown", "There is no plugin %s.", vec![faulty(name)]),
+            t(
+                "unknown.hint",
+                "%s lists them.",
+                vec![Arg::Component(Box::new(style::run(
+                    Component::text("/soulshale plugins"),
+                    "/soulshale plugins",
+                    Component::text("Click to show the plugins"),
+                )))],
+            ),
         ));
     };
     let warning = (!on && plugins.is_required(&target)).then(|| {
-        style::warning(t(
+        style::text(t(
             "required",
-            "%s is a required plugin (plugins.required): only operators can join until it runs again",
+            "%s is in plugins.required, only operators can join until it runs again.",
             vec![value(target.name.clone())],
         ))
     });
     if target.kind == TargetKind::Hosted {
         let done = manage(code, target.id, source, frame)?;
         if let Some(warning) = warning {
-            source.send_system(&global.parts(), warning);
+            source.answer(&global.parts(), [warning]);
         }
         return Ok(done);
     }
@@ -75,8 +90,8 @@ pub(super) fn run(
     let handle = frame
         .handle
         .get()
-        .ok_or_else(|| err("not_running", "The server is not running", vec![]))?;
-    source.send_system(&global.parts(), started(code, &target.name));
+        .ok_or_else(|| err("not_running", "The server is not running.", vec![]))?;
+    source.answer(&global.parts(), [started(code, &target.name)]);
     let source = source.clone();
     handle.run_global(move |server: &mut Server| {
         let plugins = server.global().plugin.plugins.clone();
@@ -85,9 +100,7 @@ pub(super) fn run(
         } else {
             let (to, name) = (source.clone(), target.name.clone());
             let reply = Box::new(move |end| {
-                for line in ended(&name, end) {
-                    to.send_system(&to.global(), line);
-                }
+                to.answer(&to.global(), ended(&name, end));
             });
             if on {
                 plugins.turn_on(&target.id, reply)
@@ -98,10 +111,10 @@ pub(super) fn run(
         match result {
             Ok(unsaved) => {
                 for line in unsaved.map(|e| not_saved(on, e)).into_iter().chain(warning) {
-                    source.send_system(&source.global(), line);
+                    source.answer(&source.global(), [line]);
                 }
             }
-            Err(why) => source.send_failure(&source.global(), refusal(on, &target, why)),
+            Err(why) => source.refuse(&source.global(), refusal(on, &target, why)),
         }
     });
     Ok(1)
@@ -133,15 +146,15 @@ fn not_saved(on: bool, e: String) -> Component {
     let (key, fallback) = if on {
         (
             "not_saved.on",
-            "The list of disabled plugins could not be changed, so it is off again after a restart: %s",
+            "The list of disabled plugins was not changed, it is off again after a restart: %s",
         )
     } else {
         (
             "not_saved.off",
-            "The list of disabled plugins could not be changed, so it is on again after a restart: %s",
+            "The list of disabled plugins was not changed, it is on again after a restart: %s",
         )
     };
-    style::warning(t(key, fallback, vec![Arg::String(e)]))
+    style::error(t(key, fallback, vec![Arg::String(e)]))
 }
 
 /// The answers when a native plugin was turned on or off.
@@ -149,39 +162,42 @@ fn ended(name: &str, end: Switched) -> Vec<Component> {
     let name = || value(name);
     match end {
         Switched::Off { pack } => {
-            let mut lines = vec![style::success(t(
+            let mut lines = vec![style::text(t(
                 "off",
-                "%s is disabled. It stays off, also after a restart, until you enable it",
+                "%s is disabled and stays off, also after a restart, until you enable it.",
                 vec![name()],
             ))];
             if pack {
                 lines.push(style::text(t(
                     "off.pack",
-                    "Its data pack is still on; /datapack disable turns it off",
-                    vec![],
+                    "Its data pack is still on, %s turns it off.",
+                    vec![Arg::Component(Box::new(style::usage(
+                        "/datapack disable",
+                        "<name>",
+                    )))],
                 )));
             }
             lines
         }
-        Switched::StillRuns(threads) => vec![style::warning(t(
+        Switched::StillRuns(threads) => vec![style::text(t(
             "still_runs",
-            "%s is disabled, but some of its work has not ended yet (%s). You can enable it once that is done",
+            "%s is disabled, you can enable it again once its work has ended: %s",
             vec![name(), Arg::String(threads.join(", "))],
         ))],
         Switched::On { pack } => {
-            let mut lines = vec![style::success(t("on", "%s is enabled", vec![name()]))];
+            let mut lines = vec![style::text(t("on", "%s is enabled.", vec![name()]))];
             if pack {
                 lines.push(style::text(t(
                     "on.pack",
-                    "Its data pack loads when the server starts next",
+                    "Its data pack loads when the server starts next.",
                     vec![],
                 )));
             }
             lines
         }
-        Switched::NextStart(what) => vec![style::warning(t(
+        Switched::NextStart(what) => vec![style::text(t(
             "next_start",
-            "%s starts when the server starts next: it brings a %s, which is only read then",
+            "%s starts when the server starts next, its %s is only read then.",
             vec![name(), Arg::String(what)],
         ))],
         Switched::Failed(why) => vec![style::error(t(
@@ -190,6 +206,11 @@ fn ended(name: &str, end: Switched) -> Vec<Component> {
             vec![name(), Arg::String(why)],
         ))],
     }
+}
+
+/// The name that is wrong.
+fn faulty(name: &str) -> Arg {
+    Arg::Component(Box::new(style::faulty(name)))
 }
 
 fn keys(targets: &[Target]) -> String {

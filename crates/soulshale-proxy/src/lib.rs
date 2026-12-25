@@ -17,6 +17,7 @@
 mod admin;
 mod backend;
 mod bungee;
+mod chat;
 mod client;
 pub mod config;
 mod handover;

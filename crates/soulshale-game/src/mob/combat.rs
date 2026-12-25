@@ -1290,7 +1290,11 @@ pub fn knock_living(
     let Some((e, p)) = ents.player_entity_mut(target) else {
         return;
     };
-    let on_ground = e.as_ref().flags().contains(EntityFlags::ON_GROUND);
+    let movement = &p.connection.movement;
+    let on_ground = match movement.body_found_by(env.packet_at) {
+        Some(found) if !movement.passenger => found.on_ground,
+        _ => e.as_ref().flags().contains(EntityFlags::ON_GROUND),
+    };
     let velocity = e.as_ref().velocity();
     // `this.random`: the player's own.
     let Some(v) = knockback(

@@ -91,6 +91,10 @@ impl PluginFrame for Frame {
         self.global.edge.motd.set(motd);
     }
 
+    fn utc_offset(&self, unix_ms: i64) -> Option<i32> {
+        self.operator.zone.utc_offset(unix_ms)
+    }
+
     fn plugin_chat(
         &self,
         world: &mut dyn soulshale_plugin_host::api::World,

@@ -473,7 +473,7 @@ impl<'a> SignChangeEvent<'a> {
         self.lent.set_text(self.raw.lines_out, text);
     }
 
-    ///  Since 1.86. The four lines as JSON text components with the formatting they get.
+    ///  Since 1.87. The four lines as JSON text components with the formatting they get.
     ///  Later handlers read what earlier ones set.
     pub fn lines_json(&self) -> Vec<&'a str> {
         self.lent.strs(self.raw.lines_json)

@@ -62,7 +62,7 @@ pub use resource_packs::{CLIENT_VERSION_CHANNEL, FILE as RESOURCE_PACKS_FILE, Re
 pub use soulshale_protocol::{Inbound, SharedPacket};
 pub use status::{StatusCache, StatusInfo};
 
-use soulshale_protocol::text::{Component, style};
+use soulshale_protocol::text::{Component, NamedColor, style};
 use soulshale_protocol::types::{GameProfile, Uuid};
 use std::net::SocketAddr;
 
@@ -563,7 +563,10 @@ impl Network {
         let accept = runtime
             .spawn(accept_loop(listener, Arc::clone(&shared)))
             .abort_handle();
-        log::info!("Listening on {}", style::console(style::VALUE, local_addr));
+        log::info!(
+            "Listening on {}",
+            style::console(NamedColor::White, local_addr)
+        );
         Ok((
             Self {
                 runtime,

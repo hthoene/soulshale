@@ -9,8 +9,7 @@ use soulshale_command::Parsed;
 use soulshale_command::error::CommandError;
 use soulshale_command_exec::syntax::{CommandId, SoulshaleOp};
 use soulshale_plugin_host::{PluginEntry, RestartDone, manager_op};
-use soulshale_protocol::text::style;
-use soulshale_protocol::text::{Arg, ClickEvent, Component, HoverEvent};
+use soulshale_protocol::text::{Arg, Component, style};
 
 use super::source::CommandSource;
 use crate::global::Global;
@@ -74,7 +73,7 @@ pub(crate) fn run(
     if code == manager_op::LOAD && native_library(&target) {
         return Err(err(
             "native",
-            "Native plugins load when the server starts: restart it to load %s",
+            "Native plugins load when the server starts, restart it to load %s.",
             vec![value(target)],
         ));
     }
@@ -95,7 +94,7 @@ pub(super) fn manage(
             vec![ErrArg::Component(Box::new(no_manager()))],
         ));
     }
-    source.send_system(&global.parts(), started(code, &target));
+    source.answer(&global.parts(), [started(code, &target)]);
     if code == manager_op::DISABLE {
         global
             .plugin
@@ -108,7 +107,7 @@ pub(super) fn manage(
     let handle = frame
         .handle
         .get()
-        .ok_or_else(|| err("not_running", "The server is not running", vec![]))?;
+        .ok_or_else(|| err("not_running", "The server is not running.", vec![]))?;
     let source = source.clone();
     handle.run_global(move |server: &mut Server| {
         let managed = server.hosted_jars_pinned().and_then(|()| {
@@ -119,7 +118,7 @@ pub(super) fn manage(
                 .manage(code, &target, &source.plugin_sender())
         });
         if let Err(e) = managed {
-            source.send_failure(
+            source.refuse(
                 &source.global(),
                 t("unavailable", UNAVAILABLE, vec![Arg::String(e)]),
             );
@@ -142,10 +141,17 @@ fn native_library(file: &str) -> bool {
 /// Why nothing can load or reload a plugin while the server runs: no installed
 /// plugin hosts plugins.
 fn no_manager() -> Component {
-    t(
-        "no_manager",
-        "No installed plugin manages plugins while the server runs; Java plugins need the Open Bukkit Layer. Other plugins load when the server starts",
-        vec![],
+    super::soulshale_cmd::hinted(
+        t(
+            "no_manager",
+            "No installed plugin manages plugins while the server runs.",
+            vec![],
+        ),
+        t(
+            "no_manager.hint",
+            "Java plugins need the Open Bukkit Layer, other plugins load when the server starts.",
+            vec![],
+        ),
     )
 }
 
@@ -153,48 +159,57 @@ fn no_manager() -> Component {
 /// with the result itself.
 pub(super) fn started(code: u32, target: &str) -> Component {
     let (key, fallback) = match code {
-        manager_op::LOAD => ("loading", "Loading plugins/%s..."),
-        manager_op::ENABLE => ("enabling", "Enabling %s..."),
-        manager_op::DISABLE => ("disabling", "Disabling %s..."),
-        _ => ("reloading_one", "Reloading %s..."),
+        manager_op::LOAD => ("loading", "Loading plugins/%s."),
+        manager_op::ENABLE => ("enabling", "Enabling %s."),
+        manager_op::DISABLE => ("disabling", "Disabling %s."),
+        _ => ("reloading_one", "Reloading %s."),
     };
     style::text(t(key, fallback, vec![value(target)]))
 }
 
 /// `soulshale plugins load` without a file: the jars of the plugins folder to choose from,
-/// each loads on click.
+/// a click fills in the command.
 fn load_choices(source: &CommandSource, global: &Global) -> i32 {
     let files = files(global);
-    for line in load_choices_lines(&files, global.plugin.plugins.plugin_manager().is_some()) {
-        source.send_system(&global.parts(), line);
-    }
+    source.answer(
+        &global.parts(),
+        load_choices_lines(&files, global.plugin.plugins.plugin_manager().is_some()),
+    );
     i32::try_from(files.len()).unwrap_or(i32::MAX)
 }
 
 fn load_choices_lines(files: &[String], managed: bool) -> Vec<Component> {
     if !managed {
-        return vec![style::error(no_manager())];
+        return vec![no_manager()];
     }
     if files.is_empty() {
-        return vec![style::warning(t(
-            "load.none",
-            "There is no plugin jar in the plugins folder: put one there, then /soulshale plugins load <file>",
-            vec![],
-        ))];
+        return vec![super::soulshale_cmd::hinted(
+            t(
+                "load.none",
+                "There is no plugin jar in the plugins folder.",
+                vec![],
+            ),
+            t(
+                "load.none.hint",
+                "Put one there, then type %s.",
+                vec![Arg::Component(Box::new(style::usage(
+                    "/soulshale plugins load",
+                    "<file>",
+                )))],
+            ),
+        )];
     }
-    let mut lines = vec![style::header(t(
+    let mut lines = vec![style::title(t(
         "load.choose",
         "Plugin jars: %s",
         vec![Arg::String(files.len().to_string())],
     ))];
     lines.extend(files.iter().map(|file| {
-        style::item(style::run(
-            style::name(file.clone()),
+        style::fill(
+            Component::text(file.clone()),
             &format!("/soulshale plugins load {file}"),
-            Component::text(format!(
-                "/soulshale plugins load {file}\nLoads and enables it (a loaded one says so)"
-            )),
-        ))
+            Component::text("Click to fill in the command that loads and enables it"),
+        )
     }));
     lines
 }
@@ -206,13 +221,8 @@ const PER_PAGE: usize = 10;
 /// ones by group, each with version and state.
 fn list(source: &CommandSource, global: &Global, page: usize) -> i32 {
     let entries = global.plugin.plugins.list();
-    for line in list_lines(
-        &entries,
-        global.plugin.plugins.plugin_manager().is_some(),
-        page,
-    ) {
-        source.send_system(&global.parts(), line);
-    }
+    let managed = global.plugin.plugins.plugin_manager().is_some();
+    source.answer(&global.parts(), list_lines(&entries, managed, page));
     i32::try_from(entries.len()).unwrap_or(i32::MAX)
 }
 
@@ -220,7 +230,7 @@ fn list_lines(entries: &[PluginEntry], managed: bool, page: usize) -> Vec<Compon
     let mut sorted: Vec<&PluginEntry> = entries.iter().collect();
     sorted.sort_by_key(|e| (e.group.clone(), e.name.to_lowercase()));
     let (shown, page, pages) = style::page(&sorted, page, PER_PAGE);
-    let mut lines = vec![style::header_page(
+    let mut lines = vec![style::title_page(
         t(
             "list",
             "Plugins: %s",
@@ -232,7 +242,7 @@ fn list_lines(entries: &[PluginEntry], managed: bool, page: usize) -> Vec<Compon
     if entries.is_empty() {
         lines.push(style::text(t(
             "list.none",
-            "No plugins are installed",
+            "No plugins are installed.",
             vec![],
         )));
     }
@@ -240,7 +250,7 @@ fn list_lines(entries: &[PluginEntry], managed: bool, page: usize) -> Vec<Compon
         let state = if entry.enabled && !entry.reason.is_empty() {
             style::error(t("failing", "enabled, failing", vec![]))
         } else if entry.enabled {
-            style::success(t("enabled", "enabled", vec![]))
+            style::text(t("enabled", "enabled", vec![]))
         } else {
             style::error(t("disabled", "disabled", vec![]))
         };
@@ -261,63 +271,63 @@ fn list_lines(entries: &[PluginEntry], managed: bool, page: usize) -> Vec<Compon
             });
             hover.push_str(&entry.reason);
         }
-        lines.push(
-            style::item(
-                style::name(entry.name.clone())
-                    .append(Component::text(" "))
-                    .append(style::value(entry.version.clone()))
-                    .append(style::separator())
-                    .append(state)
-                    .append(style::separator())
-                    .append(style::colored(
-                        entry.group.as_deref().unwrap_or("Soulshale"),
-                        style::TEXT,
-                    )),
-            )
-            .hover(HoverEvent::ShowText(Component::text(hover))),
-        );
+        lines.push(style::hover(
+            style::joined([
+                named(entry),
+                state,
+                style::text(Component::text(
+                    entry.group.as_deref().unwrap_or("Soulshale").to_owned(),
+                )),
+            ]),
+            Component::text(hover),
+        ));
     }
     lines.extend(style::pager("/soulshale plugins list", page, pages));
-    let button = |label: &str, command: &str, what: &str| {
-        style::button(
+    let click = |label: &str, command: &str, what: &str| {
+        style::fill(
             Component::text(label),
-            Component::text(format!("{command}\n{what}")),
-            ClickEvent::SuggestCommand(format!("{command} ")),
+            command,
+            Component::text(format!("{what}\nClick to put it into the chat field")),
         )
-        .append(Component::text(" "))
     };
-    let mut buttons = Component::empty();
+    let mut clicks = Vec::new();
     if managed {
-        buttons = buttons.append(button(
-            "Reload all",
+        clicks.push(click(
+            "reload all",
             "/soulshale plugins reload",
             "Loads all Java plugins anew",
         ));
     }
     if !entries.is_empty() {
-        buttons = buttons
-            .append(button(
-                "Enable",
-                "/soulshale plugins enable",
-                "Turns a plugin on",
-            ))
-            .append(button(
-                "Disable",
-                "/soulshale plugins disable",
-                "Turns a plugin off until you enable it again",
-            ));
+        clicks.push(click(
+            "enable",
+            "/soulshale plugins enable ",
+            "Turns a plugin on",
+        ));
+        clicks.push(click(
+            "disable",
+            "/soulshale plugins disable ",
+            "Turns a plugin off until you enable it again",
+        ));
     }
     if managed {
-        buttons = buttons.append(button(
-            "Load",
-            "/soulshale plugins load",
+        clicks.push(click(
+            "load",
+            "/soulshale plugins load ",
             "Loads a new jar from plugins/",
         ));
     }
-    if managed || !entries.is_empty() {
-        lines.push(buttons);
+    if !clicks.is_empty() {
+        lines.push(style::joined(clicks));
     }
     lines
+}
+
+/// `Name 1.0`.
+fn named(entry: &PluginEntry) -> Component {
+    Component::empty()
+        .append(style::value(entry.name.clone()))
+        .append(style::colored(format!(" {}", entry.version), style::TEXT))
 }
 
 /// `soulshale plugins reload`: restarts the hosting plugin on the server thread; the summary
@@ -327,32 +337,34 @@ fn reload_all(source: &CommandSource, frame: &crate::frame::Frame) -> Result<i32
     if global.plugin.plugins.plugin_manager().is_none() {
         return Err(err(
             "none",
-            "No installed plugin hosts plugins that can be reloaded",
+            "No installed plugin hosts plugins that can be reloaded.",
             vec![],
         ));
     }
     let handle = frame
         .handle
         .get()
-        .ok_or_else(|| err("not_running", "The server is not running", vec![]))?;
+        .ok_or_else(|| err("not_running", "The server is not running.", vec![]))?;
     let source = source.clone();
     handle.run_global(move |server: &mut Server| {
-        source.send_system(
+        source.answer(
             &source.global(),
-            style::text(t("reloading", "Reloading all Java plugins...", vec![])),
+            [style::text(t(
+                "reloading",
+                "Reloading all Java plugins.",
+                vec![],
+            ))],
         );
         let to = source.clone();
         let reply: Reply = Box::new(move |global, lines| {
-            for line in lines {
-                to.send_system(&global.parts(), line);
-            }
+            to.answer(&global.parts(), lines);
         });
         if let Err(e) = server.reload_hosted_plugins(reply, source.uuid().is_some()) {
-            source.send_failure(
+            source.refuse(
                 &source.global(),
                 t(
                     "reload_failed",
-                    "Reloading the plugins failed: %s",
+                    "The plugins were not reloaded: %s",
                     vec![Arg::String(e)],
                 ),
             );
@@ -371,13 +383,13 @@ pub(crate) fn reload_summary(done: &RestartDone, entries: &[PluginEntry]) -> Vec
         return vec![
             style::error(t(
                 "reload_broken",
-                "Reloading the Java plugins failed after %s s:",
+                "Reloading the Java plugins failed after %s s.",
                 vec![value(seconds)],
             )),
-            style::item(style::value(e.clone())),
+            style::text(Component::text(e.clone())),
             style::text(t(
                 "reload_broken.hint",
-                "They stay off until the next reload or restart",
+                "They stay off until the next reload or restart.",
                 vec![],
             )),
         ];
@@ -388,9 +400,9 @@ pub(crate) fn reload_summary(done: &RestartDone, entries: &[PluginEntry]) -> Vec
         .filter(|e| !e.enabled)
         .map(|e| e.name.as_str())
         .collect();
-    let mut lines = vec![style::success(t(
+    let mut lines = vec![style::text(t(
         "reloaded",
-        "Reloaded %s Java plugins in %s s",
+        "Reloaded %s Java plugins in %s s.",
         vec![
             value((hosted.len() - off.len()).to_string()),
             value(seconds),
@@ -398,20 +410,16 @@ pub(crate) fn reload_summary(done: &RestartDone, entries: &[PluginEntry]) -> Vec
     ))];
     let running: Vec<&&PluginEntry> = hosted.iter().filter(|e| e.enabled).collect();
     if running.len() <= SUMMARY_NAMES {
-        lines.extend(running.iter().map(|e| {
-            style::item(
-                style::name(e.name.clone())
-                    .append(Component::text(" "))
-                    .append(style::value(e.version.clone())),
-            )
-        }));
+        lines.extend(running.iter().map(|e| named(e)));
     }
     if !off.is_empty() {
         lines.push(style::hover(
-            style::error(t("reloaded_off", "Not running:", vec![])),
-            Component::text("Disabled or failed; see the server log"),
+            style::field(
+                t("reloaded_off", "Not running", vec![]),
+                style::measured(off.join(", "), true),
+            ),
+            Component::text("Disabled or failed, see the server log"),
         ));
-        lines.extend(off.iter().map(|name| style::item(style::name(*name))));
     }
     lines
 }
@@ -476,10 +484,9 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "Reloaded 1 Java plugins in 2.3 s",
-                " • LuckPerms 1.0",
-                "Not running:",
-                " • Broken",
+                "Reloaded 1 Java plugins in 2.3 s.",
+                "LuckPerms 1.0",
+                "Not running: Broken",
             ]
         );
     }
@@ -495,7 +502,7 @@ mod tests {
         };
         assert_eq!(
             lines(&["Chunky-1.5.66.jar"], true),
-            ["--- Plugin jars: 1 ---", " • Chunky-1.5.66.jar"]
+            ["Plugin jars: 1", "Chunky-1.5.66.jar"]
         );
         let json = load_choices_lines(&["Chunky.jar".to_owned()], true)
             .get(1)
@@ -508,22 +515,22 @@ mod tests {
         assert_eq!(
             lines(&[], true),
             [
-                "There is no plugin jar in the plugins folder: put one there, then /soulshale plugins load <file>"
+                "There is no plugin jar in the plugins folder. Put one there, then type /soulshale plugins load <file>."
             ]
         );
         assert_eq!(
             lines(&["Chunky.jar"], false),
             [
-                "No installed plugin manages plugins while the server runs; Java plugins need the Open Bukkit Layer. Other plugins load when the server starts"
+                "No installed plugin manages plugins while the server runs. Java plugins need the Open Bukkit Layer, other plugins load when the server starts."
             ]
         );
         assert_eq!(
             english(&started(manager_op::LOAD, "Chunky.jar")),
-            "Loading plugins/Chunky.jar..."
+            "Loading plugins/Chunky.jar."
         );
         assert_eq!(
             english(&started(manager_op::DISABLE, "Chunky")),
-            "Disabling Chunky..."
+            "Disabling Chunky."
         );
         assert!(native_library("hello.DLL") && native_library("libhello.so"));
         assert!(!native_library("Chunky.jar"));

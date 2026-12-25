@@ -251,6 +251,12 @@ impl ServerGlobal for Services {
         Ok(())
     }
 
+    fn utc_offset(&self, _caller: &Caller<'_>, unix_ms: i64) -> Result<i32> {
+        self.live()?
+            .utc_offset(unix_ms)
+            .ok_or_else(|| Error::invalid("the time is out of range"))
+    }
+
     fn idle_timeout(&self, _caller: &Caller<'_>) -> Result<i32> {
         Ok(self.live()?.parts().roster.access.idle_timeout())
     }

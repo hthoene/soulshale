@@ -15,8 +15,8 @@ use soulshale_data::registry::qualify;
 use soulshale_nbt::{Compound, List, Tag};
 
 use super::{Kind, MobData};
-use crate::effect::Operation;
 use crate::effect::attribute::{Attribute, Modifier};
+use crate::effect::{MobEffect, Operation};
 pub use crate::entity_nbt::*;
 
 pub use crate::state::mob::entity_nbt::{NbtAttribute, NbtAttributes};
@@ -68,20 +68,31 @@ fn read_modifier(attribute: Attribute, tag: &Tag) -> Option<Modifier> {
     })
 }
 
+/// Whether `effect` gives this modifier.
+fn gives(effect: MobEffect, x: &Modifier) -> bool {
+    let given = effect.info().modifiers;
+    given
+        .iter()
+        .any(|t| t.attribute == x.attribute && t.id == &*x.id)
+}
+
 /// Whether a mob effect gives this modifier: it comes and goes with the entity's active effects
 /// ([`crate::effect::ActiveEffects::save_modifiers`]), so a saved one is not kept by itself.
 fn of_effect(x: &Modifier) -> bool {
-    crate::effect::all().any(|e| {
-        let given = e.info().modifiers;
-        given
-            .iter()
-            .any(|t| t.attribute == x.attribute && t.id == &*x.id)
-    })
+    crate::effect::all().any(|e| gives(e, x))
 }
 
 /// The entries of the `attributes` list for the attributes an entity of `kind` has, without the
 /// modifiers of its effects.
 pub fn read_attributes(kind: EntityTypeId, tag: Option<&Tag>) -> Vec<NbtAttribute> {
+    let mut list = read_all_attributes(kind, tag);
+    for a in &mut list {
+        a.modifiers.retain(|x| !of_effect(x));
+    }
+    list
+}
+
+fn read_all_attributes(kind: EntityTypeId, tag: Option<&Tag>) -> Vec<NbtAttribute> {
     let Some(Tag::List(List(list))) = tag else {
         return Vec::new();
     };
@@ -95,7 +106,6 @@ pub fn read_attributes(kind: EntityTypeId, tag: Option<&Tag>) -> Vec<NbtAttribut
                 Some(Tag::List(List(l))) => l
                     .iter()
                     .filter_map(|t| read_modifier(attribute, t))
-                    .filter(|x| !of_effect(x))
                     .collect(),
                 _ => Vec::new(),
             };
@@ -136,6 +146,24 @@ pub fn load_attributes(m: &mut MobData, tag: Option<&Tag>) {
         // The next effect sync tells the trackers.
         for a in dirty {
             m.effects.modifiers.touch(a);
+        }
+    }
+}
+
+/// The `active_effects` of a saved mob. An effect has the modifiers that were saved with it and
+/// no others: Vanilla does not add them on load, so an effect given by NBT changes no attribute.
+pub fn load_effects(m: &mut MobData, tag: &Compound) {
+    m.effects.load_list(tag.get("active_effects"));
+    if m.effects.is_empty() {
+        return;
+    }
+    for a in read_all_attributes(m.kind.type_id(), tag.get("attributes")) {
+        for x in a.modifiers {
+            if m.effects.iter().any(|e| gives(e.effect, &x)) {
+                m.effects
+                    .modifiers
+                    .set(x.attribute, &x.id, x.amount, x.operation);
+            }
         }
     }
 }

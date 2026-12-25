@@ -132,7 +132,7 @@ use crate::sync::{
 };
 use crate::{IDLE_LEASE, Lend, Refused, Wait};
 
-pub(crate) use help::{Handed, Help, needs_help, offer, reclaim, run_helps};
+pub(crate) use help::{Handed, Help, holds_up_jobs, needs_help, offer, reclaim, run_helps};
 
 #[path = "handler.rs"]
 mod handler;
@@ -1222,9 +1222,15 @@ impl<L: Lend> Slot<L> {
             let previous = local(|l| l.waiting.replace(Some(Arc::clone(&request)))).flatten();
             let mut took = None;
             let mut kept = Kept::default();
+            let me = bell::bell();
+            me.take_refused();
             let phase = bell::wait_watched(watch, || match request.phase.load(Ordering::Acquire) {
                 // Its own world, back from the thread it handed a call to ([`reclaim`]).
                 WAITING if self.is_here() && self.core.take_back(&request) => Check::Done(HERE),
+                // The world waits for a chunk job that needed a call only this thread could make.
+                WAITING if me.take_refused() && self.core.take_back(&request) => {
+                    Check::Done(DECLINED_CYCLE)
+                }
                 // A world its holder opened while it runs plugin code: taken at once.
                 WAITING => match self.take_open(whole, Some(&request)) {
                     Some(t) => {

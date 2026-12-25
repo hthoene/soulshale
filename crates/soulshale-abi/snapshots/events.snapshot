@@ -1,4 +1,4 @@
-abi 1.86
+abi 1.87
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -881,7 +881,7 @@ struct PlayerBlockEvent size=160 align=8
   spawn: Location @104
   spawn_message_out: *constTextOut @144
   spawn_cleared: Bool @152
-struct PlayerDeathEvent size=192 align=8
+struct PlayerDeathEvent size=208 align=8
   header: EventHeader @0
   world: WorldHandle @12
   player: Uuid @24
@@ -905,6 +905,7 @@ struct PlayerDeathEvent size=192 align=8
   revive_health: f64 @160
   full_message: Str @168
   screen_message_out: *constTextOut @184
+  screen_message: Str @192
 struct PlayerWorldEvent size=80 align=8
   header: EventHeader @0
   player: Uuid @16

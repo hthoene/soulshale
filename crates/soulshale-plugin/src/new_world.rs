@@ -89,6 +89,14 @@ impl<'a> NewWorld<'a> {
         self
     }
 
+    /// A new world gets a bonus chest near the spawn it searches (none with [`Self::spawn`]).
+    /// Since `soulshale.worlds` 1.25; older servers ignore it.
+    #[must_use]
+    pub const fn bonus_chest(mut self) -> NewWorld<'a> {
+        self.flags |= world_create_flag::BONUS_CHEST;
+        self
+    }
+
     /// Further flags of [`abi::worlds::world_create_flag`] (`NO_STRUCTURES`, `EXISTING`, …).
     #[must_use]
     pub const fn flags(mut self, flags: u32) -> NewWorld<'a> {

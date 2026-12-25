@@ -785,7 +785,11 @@ fn call_handler(
     } else {
         Take::Closed
     });
-    let nested = subscriber.flags & ev::subscribe_flag::NESTED != 0;
+    // No call of the plugin causes a structure event, it only waits for the chunk: so the event
+    // nests in it. What a hosted plugin can do only its host knows.
+    let generates = kind == event::STRUCTURE_GENERATE;
+    let nested =
+        generates && plugin.parent.is_none() || subscriber.flags & ev::subscribe_flag::NESTED != 0;
     // Events on no owner may run without a serialized plugin's lock when it asks for it.
     let ownerless = matches!(
         kind,
@@ -805,6 +809,12 @@ fn call_handler(
             unsafe { (subscriber.callback)(subscriber.user.ptr(), raw, header) }
         })
     });
+    if generates
+        && (result == crate::events::failure::UNDECIDED
+            || result == abi::status::WRONG_PHASE && plugin.runs_here())
+    {
+        crate::api::worldgen::give_up();
+    }
     let outcome = if subscriber.priority >= abi::priority::MONITOR {
         // Monitors observe the outcome; they cannot change it.
         Some(cancelled)
@@ -943,10 +953,14 @@ thread_local! {
 
 /// A handler's event state on its thread ([`take_stages`], the changes it made), which a call
 /// handed to the holder of the plugin's lock takes along (`Plugin::enter`).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct CallState {
     take: Take,
     writes: u64,
+    /// Whether it is a call of world generation ([`soulshale_handover::as_generator`]).
+    generates: bool,
+    /// The dispatch of a structure event it belongs to.
+    placing: Option<Arc<crate::api::worldgen::Placing>>,
 }
 
 impl CallState {
@@ -955,6 +969,8 @@ impl CallState {
         CallState {
             take: TAKE.get(),
             writes: 0,
+            generates: soulshale_handover::generating(),
+            placing: crate::api::worldgen::placing_now(),
         }
     }
 
@@ -970,10 +986,17 @@ impl CallState {
 pub(crate) fn with_call_state<R>(state: CallState, f: impl FnOnce() -> R) -> (R, CallState) {
     let take = TAKE.replace(state.take);
     let writes = OUT_WRITES.get();
-    let result = f();
+    let result = crate::api::worldgen::in_placing(state.placing.clone(), || {
+        if state.generates {
+            soulshale_handover::as_generator(f)
+        } else {
+            f()
+        }
+    });
     let after = CallState {
         take: TAKE.replace(take),
         writes: OUT_WRITES.get().wrapping_sub(writes),
+        ..state
     };
     OUT_WRITES.set(writes);
     (result, after)

@@ -29,8 +29,9 @@ impl Server {
         }
     }
 
-    /// Tells the registry which worlds `[extra-worlds]` names.
+    /// Tells the registry which worlds `[extra-worlds]` names, and the plugins' clock the zone.
     pub(super) fn record_configured(&self) {
+        self.frame.operator.zone.set(&self.config.schedule.timezone);
         let names = self.config.extra_worlds.iter().map(|w| &*w.name);
         let keys = names.filter_map(|n| crate::worlds::dimension_key(n).ok());
         self.global.world.dimensions.set_configured(keys);
@@ -359,7 +360,7 @@ impl Server {
                     (stem, kind),
                     generator.as_ref(),
                     seed,
-                    spec.generate_structures,
+                    (spec.generate_structures, spec.bonus_chest),
                 )
             })?
             .renamed(stem, key);

@@ -122,7 +122,14 @@ pub(crate) unsafe fn wait(plugin: &Plugin, lock: &HostedLock) -> Result<u32> {
                     LockWait::Help => Ended::Help(by),
                 },
                 Some(by) => {
-                    owner_wait_or_refuse(Wait::PluginLock, &by, ready).unwrap_or(Ended::Refused)
+                    owner_wait_or_refuse(Wait::PluginLock, &by, ready).unwrap_or_else(|| {
+                        if crate::api::worldgen::placing_now().is_some() {
+                            // A structure event of a chunk its holder waits for.
+                            by.refuse();
+                            crate::api::worldgen::give_up();
+                        }
+                        Ended::Refused
+                    })
                 }
                 None => owner_wait_for(Wait::PluginLock, ThreadToken::from_raw(at), ready),
             };
@@ -152,7 +159,7 @@ pub(crate) unsafe fn wait(plugin: &Plugin, lock: &HostedLock) -> Result<u32> {
             let (Some(call), Ok(_entered)) = (call, crash::enter(tag, true)) else {
                 return false;
             };
-            let (ran, left) = with_call_state(state, || {
+            let (ran, left) = with_call_state(state.clone(), || {
                 context::live_here(lock.ctx, world, || {
                     // SAFETY: the plugin's function with its data; this thread holds the lock,
                     // and the waiting one uses neither its data nor its context meanwhile.
