@@ -157,7 +157,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 13), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 14), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -381,6 +381,30 @@ interface! {
         /// `unload`, after which the chunk unloads when nothing else keeps it. It is not saved. To
         /// have the chunk at once, `load` it first.
         fn keep_loaded(ctx: Ctx, world: WorldHandle, x: i32, z: i32, ticks: u32) [write(world)];
+        /// Since 1.14. A mark of this moment for [`Chunks::on_disk_since`]: everything that
+        /// changed in the world up to this call counts, also what a plugin wrote before it in
+        /// the same task. The mark is for this world alone and ends when it unloads, so also
+        /// with the server; it needs no release. Marks can be equal. The first one of a world
+        /// makes its saves note their chunks, until then they do not.
+        fn save_mark(ctx: Ctx, world: WorldHandle) -> u64 [read(world)];
+        /// Since 1.14. Whether each of `chunks` is on disk as it was at `mark`
+        /// ([`Chunks::save_mark`]) or later, so that a server killed now starts with it. For
+        /// chunks that change all the time (a redstone clock, a hopper), for which
+        /// [`Chunks::on_disk`] is hardly ever non-zero: here changes after the mark do not matter.
+        /// Take a mark after the change that must not get lost, then ask every few seconds until
+        /// all are non-zero.
+        ///
+        /// Non-zero also when [`Chunks::on_disk`] is, so for a chunk without any change. What
+        /// counts as in the chunk, what "on disk" means, the packing, the limits and the errors are
+        /// those of [`Chunks::on_disk`]. 0 until a save that began after the mark is on disk: a
+        /// save under way at the mark may have taken the chunk before it. 0 for a chunk that is
+        /// left out of the saves ([`Chunks::set_persistent`]), and for one that cannot be saved
+        /// until a later save has it; the others do not wait for it. What was non-zero for a mark
+        /// stays true, but the answer can be 0 again for a moment while the chunk unloads.
+        ///
+        /// [`status::INVALID_ARGUMENT`] also for a mark that is not of this world, or of before it
+        /// loaded: the marks of an earlier run tell nothing.
+        fn on_disk_since(ctx: Ctx, world: WorldHandle, mark: u64, chunks: Items<i64>, out: ItemsMut<Bool>) [read(world)];
     }
 }
 

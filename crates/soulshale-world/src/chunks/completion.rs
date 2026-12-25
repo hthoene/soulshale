@@ -64,7 +64,13 @@ impl Chunks {
                 mut failed,
             } => {
                 self.drop_unsaveable(&mut errors, &mut failed);
-                self.save.encoded(round, chunks, errors, &mut self.dead);
+                let (marks, holders, store) = (&mut self.marks, &self.holders, &*self.slots.store);
+                let whole = |pos, batch, moment| {
+                    if holders.contains_key(&pos) {
+                        marks.submitted(pos, batch, moment, store);
+                    }
+                };
+                (self.save).encoded(round, chunks, errors, &mut self.dead, whole);
                 self.keep_failed(failed, system);
             }
             Done::Packed { chunk, packing } => self.apply_packed(chunk, packing),

@@ -781,6 +781,7 @@ impl ChunkSystem {
                         && (holder.saved.entities_stored || !chunk.entities.is_empty()),
                     poi: holder.saved.poi_dirty,
                     blocks: holder.saved.dirty,
+                    moment: 0,
                     chunk,
                 });
             }
@@ -872,6 +873,7 @@ impl ChunkSystem {
             blocks,
             entities,
             poi,
+            moment: 0,
         })
     }
 

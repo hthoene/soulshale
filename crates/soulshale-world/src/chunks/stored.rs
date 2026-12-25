@@ -319,6 +319,7 @@ impl Chunks {
             let Some(mut holder) = self.holders.remove(pos) else {
                 continue;
             };
+            self.marks.forget(pos);
             self.ticking_epoch += 1;
             self.idle.unloaded += 1;
             system.note_unloaded(now, pos);
@@ -356,6 +357,7 @@ impl Chunks {
                         && (holder.entities_stored || !chunk.entities.is_empty()),
                     poi: holder.poi_dirty,
                     blocks: holder.dirty,
+                    moment: 0,
                     chunk,
                 });
             }

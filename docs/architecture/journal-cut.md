@@ -54,6 +54,14 @@ drops them.
 the cut, the next record round writes them; until then their chunk does not count as on disk. While
 a step has the entities out of the level, no chunk does.
 
+`chunks.on_disk_since` (`Level::chunks_on_disk_since`) answers for chunks that change all the time.
+A mark names the next time the game writes its records back into the chunks
+(`Chunks::written_back`, once per cut and full write). A chunk captured after that has everything
+from before the mark. Its save counts once all its records are encoded and the store no longer owes
+the batch (`ChunkStore::unsaved_since`), so not before the group of the journal is published and
+installed. While somebody holds a mark in a world, its cut also writes the entities in
+`CutMarks::touched`.
+
 ## The cut
 
 `Level::save_cut`, between the ticks:

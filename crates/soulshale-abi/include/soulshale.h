@@ -17088,7 +17088,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 13
+#define SOUL_CHUNKS_MINOR 14
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -17382,6 +17382,34 @@ struct SoulChunks {
      * have the chunk at once, `load` it first.
      */
     SoulStatus (*keep_loaded)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, uint32_t ticks);
+    /**
+     * Since 1.14. A mark of this moment for `Chunks::on_disk_since`: everything that
+     * changed in the world up to this call counts, also what a plugin wrote before it in
+     * the same task. The mark is for this world alone and ends when it unloads, so also
+     * with the server; it needs no release. Marks can be equal. The first one of a world
+     * makes its saves note their chunks, until then they do not.
+     */
+    SoulStatus (*save_mark)(SoulContext *ctx, SoulWorldHandle world, uint64_t *out);
+    /**
+     * Since 1.14. Whether each of `chunks` is on disk as it was at `mark`
+     * (`Chunks::save_mark`) or later, so that a server killed now starts with it. For
+     * chunks that change all the time (a redstone clock, a hopper), for which
+     * `Chunks::on_disk` is hardly ever non-zero: here changes after the mark do not matter.
+     * Take a mark after the change that must not get lost, then ask every few seconds until
+     * all are non-zero.
+     *
+     * Non-zero also when `Chunks::on_disk` is, so for a chunk without any change. What
+     * counts as in the chunk, what "on disk" means, the packing, the limits and the errors are
+     * those of `Chunks::on_disk`. 0 until a save that began after the mark is on disk: a
+     * save under way at the mark may have taken the chunk before it. 0 for a chunk that is
+     * left out of the saves (`Chunks::set_persistent`), and for one that cannot be saved
+     * until a later save has it; the others do not wait for it. What was non-zero for a mark
+     * stays true, but the answer can be 0 again for a moment while the chunk unloads.
+     *
+     * `status::INVALID_ARGUMENT` also for a mark that is not of this world, or of before it
+     * loaded: the marks of an earlier run tell nothing.
+     */
+    SoulStatus (*on_disk_since)(SoulContext *ctx, SoulWorldHandle world, uint64_t mark, SoulItems_i64 chunks, SoulItemsMut_Bool out);
 };
 
 /**

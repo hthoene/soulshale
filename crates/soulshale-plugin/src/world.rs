@@ -657,6 +657,30 @@ impl<'c> WorldMut<'c> {
         Ok(out.into_iter().map(|on_disk| on_disk != 0).collect())
     }
 
+    /// A mark of this moment for [`chunks_on_disk_since`](Self::chunks_on_disk_since), for this
+    /// world until it unloads (`soulshale.chunks` 1.14).
+    pub fn save_mark(&self) -> Result<SaveMark> {
+        raw::chunks::save_mark(self.ctx, self.world).map(SaveMark)
+    }
+
+    /// Whether each of `chunks` (x and z, loaded or not) is on disk as it was at `mark` or later,
+    /// so it survives a kill of the server. Unlike [`chunks_on_disk`](Self::chunks_on_disk) it also
+    /// gets `true` for a chunk that changes all the time, such as one with a redstone clock. A
+    /// plugin takes the mark after its own change and asks every few seconds until all are `true`.
+    /// Answers at once and saves nothing. At most
+    /// [`abi::chunks::chunk_limits::MAX_ON_DISK_BATCH`] chunks per call.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for a mark of another world
+    /// or from before this one loaded.
+    pub fn chunks_on_disk_since(&self, mark: SaveMark, chunks: &[(i32, i32)]) -> Result<Vec<bool>> {
+        let mut out = vec![0; chunks.len()];
+        let packed = pack_chunks(chunks);
+        raw::chunks::on_disk_since(self.ctx, self.world, mark.0, &packed, &mut out)?;
+        Ok(out.into_iter().map(|on_disk| on_disk != 0).collect())
+    }
+
     /// Whether a loaded chunk is saved (`soulshale.chunks` 1.11): with `false` nothing writes it any
     /// more, neither autosave, `/save-all`, its unload, the world's unload nor the server's stop,
     /// for terrain that its generator makes again at any time. It ends when the chunk unloads, not
@@ -775,6 +799,11 @@ impl Drop for ChunkHold {
         let _ = raw::chunks::release(self.0, false);
     }
 }
+
+/// A moment of a world ([`World::save_mark`]) for [`World::chunks_on_disk_since`]. It is worth
+/// nothing after the world unloaded or the server stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SaveMark(u64);
 
 /// A captured chunk ([`WorldMut::capture_chunk`], [`World::capture_chunks`]): read its sections
 /// on any thread, as often as needed, with [`ChunkCapture::read`], or complete it with

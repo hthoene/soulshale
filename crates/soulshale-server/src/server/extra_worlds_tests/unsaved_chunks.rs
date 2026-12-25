@@ -156,16 +156,21 @@ fn chunks_a_plugin_leaves_out_are_in_no_file() {
         });
     };
     hold(&mut server, true);
+    let mark = on(&mut server, |w| {
+        ChunksRead::save_mark(w, w.handle()).unwrap()
+    });
     let deadline = Instant::now() + WAIT;
     loop {
-        let [road, plot] = on(&mut server, |w| {
-            let mut out = [0; 2];
+        let ([road, plot], since) = on(&mut server, |w| {
+            let (mut out, mut since) = ([0; 2], [0; 2]);
             let chunks = [ROAD.as_long(), PLOT.as_long()];
             ChunksRead::on_disk(w, w.handle(), &chunks, &mut out).unwrap();
-            out
+            ChunksRead::on_disk_since(w, w.handle(), mark, &chunks, &mut since).unwrap();
+            (out, since)
         });
-        assert_eq!(plot, 0);
+        assert_eq!((plot, since[1]), (0, 0));
         if road == 1 {
+            assert_eq!(since[0], 1);
             break;
         }
         assert!(

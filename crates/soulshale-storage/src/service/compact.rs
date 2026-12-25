@@ -73,7 +73,7 @@ impl StoreInner {
         let (region_file, outcome) = match result {
             Ok((region_file, before, after)) => {
                 // Everything the old file held is durable, in the new one or in it.
-                file.dirty = false;
+                file.synced(true);
                 (region_file, Ok((before, after)))
             }
             Err((region_file, e)) => (region_file, Err(e)),

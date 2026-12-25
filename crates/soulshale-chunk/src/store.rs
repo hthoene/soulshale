@@ -299,12 +299,19 @@ pub trait ChunkStore: Send + Sync {
         0
     }
 
-    /// Whether every `Put` and `Delete` of the chunk's records submitted so far is on the disk,
-    /// so a kill of the process keeps it: not while one waits, failed or is not committed. Asked
-    /// on a tick: answers at once, never waits for IO. Default: `false`, the provider does not
-    /// tell.
-    fn on_disk(&self, _pos: ChunkPos) -> bool {
-        false
+    /// The oldest batch with a `Put` or `Delete` of the chunk's records that is not on the disk:
+    /// it waits, failed or is not committed. A kill of the process keeps what every batch with a
+    /// lower token wrote of the chunk, or something newer; `None`: all submitted so far. A
+    /// submitter's tokens grow with the versions of a record. Asked on a tick: answers at once,
+    /// never waits for IO. Default: token 0, the provider does not tell.
+    fn unsaved_since(&self, _pos: ChunkPos) -> Option<Token> {
+        Some(Token(0))
+    }
+
+    /// Whether every `Put` and `Delete` of the chunk's records submitted so far is on the disk
+    /// ([`Self::unsaved_since`]).
+    fn on_disk(&self, pos: ChunkPos) -> bool {
+        self.unsaved_since(pos).is_none()
     }
 
     /// Gives back what the store keeps for speed (open files, records read ahead); nobody

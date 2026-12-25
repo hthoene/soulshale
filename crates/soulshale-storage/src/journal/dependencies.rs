@@ -118,7 +118,7 @@ impl Journal {
         let mut group = Group::default();
         for key in &own {
             let b = log.entries.get(key).ok_or_else(invalid)?;
-            local.put(key.clone(), b.meta, &b.read()?)?;
+            local.put(key.clone(), b.meta, &b.read()?, b.token)?;
             match key {
                 Key::Player(id) => {
                     if let Some(owner) = open.owners.get(id) {

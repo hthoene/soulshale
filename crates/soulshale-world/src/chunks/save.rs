@@ -181,6 +181,7 @@ impl Chunks {
             blocks,
             entities,
             poi,
+            moment: self.marks.moment(pos),
         })
     }
 }

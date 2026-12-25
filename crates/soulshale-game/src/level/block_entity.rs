@@ -1316,6 +1316,7 @@ impl Level {
         }
         self.write_all_entities(fork);
         self.write_all_poi();
+        self.note_written_back();
     }
 
     /// The full ones of `chunks` as they are now, with their live block entities, entities and
