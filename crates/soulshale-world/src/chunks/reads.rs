@@ -262,6 +262,11 @@ impl Chunks {
     }
 }
 
+/// How long a synchronous load tries steps again that were given up because a plugin on another
+/// thread could not be asked ([`soulshale_chunk::slots::give_up_step`]).
+const GIVEN_UP_AFTER: soulshale_platform::time::Duration =
+    soulshale_platform::time::Duration::from_secs(1);
+
 #[cold]
 fn load_blocking(waiter: &mut impl LoadWait, pos: ChunkPos) {
     let chunks = waiter.chunks();
@@ -365,12 +370,31 @@ impl<'a, W: LoadWait> Running<'a, W> {
         let mut waiting = None;
         let mut first = true;
         let mut others = 0;
+        let mut given_up = None;
+        system.given_up = false;
+        soulshale_handover::refused();
         loop {
             let chunks = waiter.chunks();
             let mut progress = chunks.drain_done(system);
             chunks.apply_level_changes(system);
             if done(chunks, system) {
                 return true;
+            }
+            // A step needed a plugin that cannot be asked while it waits. If it waits here, or
+            // stays in its call, the step would be given up again and again.
+            if std::mem::take(&mut system.given_up) {
+                let since = *given_up.get_or_insert_with(soulshale_platform::time::now);
+                if soulshale_handover::refused() || since.elapsed() > GIVEN_UP_AFTER {
+                    log::error!(
+                        "A synchronous chunk load in {} ends without its chunk: a plugin that \
+                         handles structure generation has to be asked for it, and cannot run \
+                         while its own call waits. The chunk stays ungenerated and is made when \
+                         it is needed again. The plugin should load it outside of its handlers \
+                         or be `concurrent`",
+                        chunks.info.dimension
+                    );
+                    return false;
+                }
             }
             if std::mem::take(&mut first) {
                 for &pos in wanted {

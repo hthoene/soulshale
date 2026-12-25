@@ -51,12 +51,15 @@ pub(in crate::chunks) enum SystemDone {
         targets: Vec<ProtoChunk>,
         neighbours: Vec<Arc<ProtoChunk>>,
     },
-    /// A generation step that was not needed any more when it started: nothing changed.
+    /// A generation step that was not needed any more when it started, or was dropped: nothing
+    /// changed.
     Skipped {
         targets: Vec<ChunkPos>,
         written: Vec<ChunkPos>,
         /// What the job counted against the job budget.
         weight: usize,
+        /// Whether a plugin could not be asked ([`soulshale_chunk::slots::give_up_step`]).
+        given_up: bool,
     },
     /// A light update: the changed blocks per chunk, the chunks it read and the new light.
     Relit {
@@ -433,10 +436,14 @@ impl ChunkSystem {
                 targets,
                 written,
                 weight,
+                given_up,
             } => {
                 self.in_flight -= weight;
                 self.step_jobs -= 1;
                 self.waste.steps_skipped += 1;
+                self.given_up |= given_up
+                    && (self.wanted.is_empty()
+                        || targets.iter().any(|pos| self.wanted.contains_key(pos)));
                 for &pos in &targets {
                     if let Some(holder) = self.protos.get_mut(&pos) {
                         holder.job_done();

@@ -1262,6 +1262,9 @@ mod event_write_tests;
 #[path = "extra_worlds_tests/background_task_tests.rs"]
 mod background_task_tests;
 
+#[path = "extra_worlds_tests/structure_event_tests.rs"]
+mod structure_event_tests;
+
 #[path = "extra_worlds_tests/used_items.rs"]
 mod used_items;
 

@@ -330,6 +330,9 @@ pub(super) struct ChunkSystem {
     /// The chunks a waiting tick needs, with their distance from the chunk it waits for: a
     /// step is needed if it reaches that far ([`ChunkSystem::want`]).
     wanted: FxHashMap<ChunkPos, u8>,
+    /// Whether a step a waiting tick may need was given up since it was last asked
+    /// ([`soulshale_chunk::slots::give_up_step`]).
+    pub(super) given_up: bool,
     /// Chunks parked on a neighbour.
     waiters: FxHashMap<ChunkPos, Vec<ChunkPos>>,
     /// The job budget in use ([`ChunkSettings::max_jobs`]): one per job, a group of steps
@@ -412,6 +415,7 @@ impl ChunkSystem {
             focus: Vec::new(),
             urgent: Vec::new(),
             wanted: FxHashMap::default(),
+            given_up: false,
             waiters: FxHashMap::default(),
             in_flight: 0,
             step_jobs: 0,
