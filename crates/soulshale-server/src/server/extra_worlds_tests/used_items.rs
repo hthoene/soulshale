@@ -650,3 +650,56 @@ fn an_item_a_plugin_takes_while_it_is_used_exists_once() {
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Riptide works in rain on land, and not in dry weather, while a plugin listens to the events
+/// of a use.
+#[test]
+fn riptide_launches_in_rain_while_a_plugin_listens() {
+    use soulshale_gamedata::GameData;
+    use soulshale_gamedata::enchant::{Enchantment, Enchantments};
+    if !own_process::is_own(
+        module_path!(),
+        "riptide_launches_in_rain_while_a_plugin_listens",
+    ) {
+        return;
+    }
+    let (dir, mut server, inbound) = joined("used-items-riptide");
+    // The test server has no data packs, so no enchantments: Riptide III (id 0) as Vanilla has it.
+    let effects = serde_json::json!({"slots": ["hand"], "effects": {
+        "minecraft:trident_spin_attack_strength": {"type": "minecraft:add",
+            "value": {"type": "minecraft:linear", "base": 1.5, "per_level_above_first": 0.75}}}});
+    let riptide = Enchantment::parse("minecraft:riptide", &effects, &|_| None);
+    let data = GameData {
+        enchants: Enchantments::new(vec![riptide]),
+        ..GameData::default()
+    };
+    on(&mut server, WorldId(0), |w| {
+        w.level_mut().set_game_data(Some(Arc::new(data)));
+        let entities = w.entities_mut();
+        let p = entities.player_by_uuid(PLAYER).unwrap();
+        let p = entities.player_mut(p).unwrap();
+        p.game_mode = soulshale_config::GameMode::Survival;
+        let mut trident = Item::new(soulshale_data::item::ids::TRIDENT.0, 1);
+        soulshale_gamedata::enchant::set_crafting_enchantments(&mut trident, &[(0, 3)]);
+        p.inventory.set(p.inventory.selected, trident);
+    });
+    let mut seen = Vec::new();
+    for weather in ["weather clear", "weather rain"] {
+        server.run_console_command(weather);
+        // The rain level rises by 0.01 a tick; it rains above 0.2.
+        for _ in 0..30 {
+            server.step_once();
+        }
+        use_item(&mut server, &inbound, Use::Release);
+        seen.push(on(&mut server, WorldId(0), |w| {
+            let entities = w.entities();
+            let p = entities.player_by_uuid(PLAYER).unwrap();
+            let p = entities.player(p).unwrap();
+            let wear = soulshale_game::item::damage(p.inventory.selected_item());
+            (wear, p.survival.spin_attack.is_some())
+        }));
+    }
+    assert_eq!(seen, [(0, false), (1, true)]);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
