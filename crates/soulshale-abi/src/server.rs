@@ -145,6 +145,15 @@ decl! {
             pub name: Str,
             /// The reason of a ban; empty for none.
             pub reason: Str,
+            /// Since 1.17 (a smaller record has none). When a ban ends, in milliseconds since the
+            /// Unix epoch, rounded up to a whole second; 0: never. The player or address may join
+            /// again from then on without anybody lifting the ban. A ban that is over already is
+            /// written, but kicks nobody. [`status::INVALID_ARGUMENT`] when negative or after
+            /// the year 9999.
+            pub expires: i64,
+            /// Since 1.17 (a smaller record has none). Who banned, as `/banlist` shows it; empty:
+            /// `Server`.
+            pub source: Str,
         }
     }
 }
@@ -155,7 +164,7 @@ output_by_pointer!(ServerResources);
 
 interface! {
     /// The server as a whole.
-    pub interface Server = "soulshale.server" (1, 16), export soulshale_server {
+    pub interface Server = "soulshale.server" (1, 17), export soulshale_server {
         /// Tick statistics and player counts.
         fn stats(plugin: PluginId) -> ServerStats [global];
         /// Replaces the server list's message of the day.
@@ -166,9 +175,11 @@ interface! {
         /// banned players are kicked, with `enforce-whitelist` also those who are not
         /// whitelisted any more.
         fn access_set(plugin: PluginId, entry: In<AccessEntry>, add: Bool) [global];
-        /// Whether a player (or address) is on an access list (0 or 1).
+        /// Whether a player (or address) is on an access list (0 or 1). Since 1.17 a ban that is
+        /// over does not count.
         fn access_get(plugin: PluginId, list: u32, player: Uuid, name: Str) -> Bool [global];
-        /// The players on an access list (not `IP_BAN` and `WHITELIST_ON`).
+        /// The players on an access list (not `IP_BAN` and `WHITELIST_ON`), since 1.17 without
+        /// bans that are over.
         fn access_list(plugin: PluginId, list: u32) -> Each<Uuid> [global];
         /// Since 1.1. The state of `/tick`: [`tick_flag`] bits.
         fn tick_state(plugin: PluginId) -> u32 [global];

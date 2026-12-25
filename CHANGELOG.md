@@ -596,6 +596,14 @@ version shows its section.
   `pause_when_empty` gives the seconds without players until the pause, so that a plugin that changes
   them can put them back (both `soulshale.server` 1.16). `/soulshale restart cancel` no longer says
   that the restart was cancelled when the server already stops for it.
+- **Plugins can ban for a time and say who banned** (`expires` and `source`, plugin ABI
+  `soulshale.server` 1.17), players and IP addresses. When the time is over, the player can join again
+  without anybody lifting the ban. The Rust SDK has `server::ban`, `ban_ip`, `pardon_ip`,
+  `set_whitelist_on` and functions that take the name of a player who was never here. A plugin that
+  asks whether somebody is banned gets "no" once the ban is over. More in
+  [Bans, whitelist and operators](docs/plugins-items.md#bans-whitelist-and-operators).
+- An IP address a plugin bans in another spelling, such as `2001:DB8::1`, now also kicks the players who
+  are online with it.
 - Rust SDK 2.1.0: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
   passes as the console. No server has such a sender yet. A plugin that decides by the sender should
   refuse the kinds it does not know.

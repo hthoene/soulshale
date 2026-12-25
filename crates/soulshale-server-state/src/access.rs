@@ -75,8 +75,19 @@ impl Ban {
         }
     }
 
+    /// `expires` for a ban that ends `millis` milliseconds after the Unix epoch, rounded up to
+    /// the whole seconds the file keeps; `None` for a time it cannot keep (before 1970, after
+    /// the year 9999).
+    pub fn expiry(millis: i64) -> Option<String> {
+        /// The last second of the year 9999 (UTC).
+        const LAST: u64 = 253_402_300_799;
+        let secs = u64::try_from(millis).ok()?.div_ceil(1000);
+        let text = (secs <= LAST).then(|| soulshale_base::date::format_date(secs))?;
+        (parse_date(&text) == Some(secs)).then_some(text)
+    }
+
     /// `hasExpired`.
-    fn expired(&self) -> bool {
+    pub fn expired(&self) -> bool {
         self.expires
             .as_deref()
             .and_then(parse_date)
@@ -1013,6 +1024,17 @@ mod tests {
         assert!(!reloaded.pardon(7));
         assert!(reloaded.pardon_ip("10.0.0.1"));
         soulshale_platform::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_ban_ends_at_the_second_the_file_keeps() {
+        let ends = |millis| Ban::expiry(millis).as_deref().and_then(parse_date);
+        assert_eq!(ends(1_800_000_000_000), Some(1_800_000_000));
+        assert_eq!(ends(1_800_000_000_001), Some(1_800_000_001));
+        assert_eq!(ends(-1), None);
+        // Read back it would last forever.
+        assert_eq!(ends(253_402_400_000_000), None);
+        assert_eq!(ends(i64::MAX), None);
     }
 
     /// A hand-written ops entry never gets more than it says: no `level` is 0 like Vanilla.

@@ -75,7 +75,100 @@ fn entry_of(list: u32, player: u128, name: &str) -> AccessEntry {
         player: Uuid::from_u128(player),
         name: soulshale_abi::Str::new(name),
         reason: soulshale_abi::Str::new(""),
+        expires: 0,
+        source: soulshale_abi::Str::new(""),
     }
+}
+
+#[test]
+fn bans_end_by_themselves_and_read_back_after_a_restart() {
+    const ADDRESS: &str = "2001:DB8::1";
+    let (dir, mut server) = start("ban-ends", "");
+    let (services, caller) = (server.services(), Caller::server());
+    let now = soulshale_platform::time::wall()
+        .duration_since(soulshale_platform::time::UNIX_EPOCH)
+        .unwrap();
+    let now = i64::try_from(now.as_millis()).unwrap();
+    let until = |list, player, name, expires| AccessEntry {
+        expires,
+        source: soulshale_abi::Str::new("Alex"),
+        reason: soulshale_abi::Str::new("griefing"),
+        ..entry_of(list, player, name)
+    };
+    let banned = |services: &crate::plugins::Services, list, player, name| {
+        ServerGlobal::access_get(services, &caller, list, Uuid::from_u128(player), name).unwrap()
+    };
+    let entries = |services: &crate::plugins::Services| {
+        [access_list::BAN, access_list::IP_BAN].map(|list| {
+            let mut found = Vec::new();
+            services
+                .ban_entries(&caller, list, &mut |e| {
+                    found.push(
+                        soulshale_plugin_bridge::field_str(e, *e)
+                            .unwrap()
+                            .to_owned(),
+                    );
+                })
+                .unwrap();
+            found
+        })
+    };
+
+    // A ban that is over kicks nobody, one that runs does.
+    let line: Arc<dyn soulshale_game::player::PacketSink> = Arc::<join_input::Line>::default();
+    let _inbound = server.join_unread("Bob", 2, Some(Arc::clone(&line)), 2);
+    server.step_until_held(WorldId(0), 2);
+    for (expires, stays) in [(now - 5000, true), (now + 3_600_000, false)] {
+        let bob = until(access_list::BAN, 2, "Bob", expires);
+        ServerGlobal::access_set(&services, &caller, &bob, true).unwrap();
+        assert_eq!(line.is_closed(), !stays);
+        assert_eq!(banned(&services, access_list::BAN, 2, ""), !stays);
+    }
+
+    let write = |entry: &AccessEntry| ServerGlobal::access_write(&services, &caller, entry, true);
+    write(&until(access_list::BAN, 3, "Over", now - 5000)).unwrap();
+    write(&until(access_list::IP_BAN, 0, ADDRESS, now + 3_600_000)).unwrap();
+    // The record before 1.17 ends in front of the new fields.
+    let mut older = until(access_list::BAN, 4, "Older", now - 5000);
+    older.size = u32::try_from(std::mem::offset_of!(AccessEntry, expires)).unwrap();
+    write(&older).unwrap();
+    for never in [-1, i64::MAX] {
+        let refused = write(&until(access_list::BAN, 5, "Never", never)).unwrap_err();
+        assert_eq!(refused.code, status::INVALID_ARGUMENT);
+    }
+
+    let mut before = entries(&services);
+    let [bans, addresses] = &before;
+    let kept = |of: &[String], name: &str| {
+        let all: Vec<serde_json::Value> = of
+            .iter()
+            .map(|e| serde_json::from_str(e).unwrap())
+            .collect();
+        let entry = all
+            .into_iter()
+            .find(|e| e["name"] == name || e["ip"] == name);
+        let entry = entry.unwrap();
+        ["source", "reason", "expires"].map(|key| entry[key].as_str().unwrap().to_owned())
+    };
+    let end = crate::access::Ban::expiry(now + 3_600_000).unwrap();
+    let expected = ["Alex", "griefing", &end];
+    assert_eq!(kept(bans, "Bob"), expected);
+    assert_eq!(kept(addresses, "2001:db8::1"), expected);
+    assert_eq!(kept(bans, "Older"), ["Server", "griefing", "forever"]);
+    assert_eq!(bans.len(), 3, "{bans:?}");
+    server.shutdown();
+
+    let server = start_in(&dir, "");
+    let services = server.services();
+    let mut after = entries(&services);
+    before.iter_mut().chain(&mut after).for_each(|e| e.sort());
+    assert_eq!(after, before);
+    let access = &server.global.roster.access;
+    let refused = |player, ip| crate::commands::ban_reason(access, player, ip).is_some();
+    assert!(refused(2, None) && refused(4, None) && refused(9, Some("2001:db8::1")));
+    assert!(!refused(3, None), "a ban that is over lets the player in");
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -182,6 +275,36 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
         server.run_console_command(line);
         check(&mut server, line, &[&format!("kick {cause} true")]);
     }
+
+    // The SDK's functions, with the names of players who were never here.
+    server.fire_global(|_| {
+        use soulshale_plugin::OfflinePlayer;
+        use soulshale_plugin::server::{self as sdk, Ban};
+        let (carl, end) = (Uuid::from_u128(9), 4_000_000_000_000);
+        sdk::ban(carl, "Carl", &Ban::new("spam").until(end).by("Alex")).unwrap();
+        assert!(OfflinePlayer::of(carl).is_banned().unwrap());
+        sdk::add_to_whitelist(Uuid::from_u128(10), "Dora").unwrap();
+        sdk::add_operator(Uuid::from_u128(11), "Emil").unwrap();
+        sdk::ban_ip("10.0.0.9", &Ban::default()).unwrap();
+        assert!(sdk::is_ip_banned("10.0.0.9").unwrap());
+        sdk::pardon_ip("10.0.0.9").unwrap();
+        assert!(!sdk::is_ip_banned("10.0.0.9").unwrap());
+        assert!(sdk::ban_ip("nowhere", &Ban::default()).is_err());
+        for on in [false, true] {
+            sdk::set_whitelist_on(on).unwrap();
+            assert_eq!(sdk::whitelist_on().unwrap(), on);
+        }
+    });
+    let access = &server.global.roster.access;
+    let carl = access.ban_of(9).unwrap();
+    assert_eq!((&*carl.name, &*carl.ban.source), ("Carl", "Alex"));
+    assert_eq!(carl.ban.reason.as_deref(), Some("spam"));
+    assert_eq!(
+        carl.ban.expires,
+        crate::access::Ban::expiry(4_000_000_000_000)
+    );
+    assert!(access.whitelisted_names().contains(&"Dora".to_owned()));
+    assert!(access.ops().iter().any(|o| o.name == "Emil"));
 
     set(server_setting::MAX_PLAYERS, 7).unwrap();
     set(server_setting::IDLE_TIMEOUT, -5).unwrap();

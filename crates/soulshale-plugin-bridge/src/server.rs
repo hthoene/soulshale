@@ -13,7 +13,7 @@ use soulshale_protocol::text::Component;
 
 use super::{Services, component};
 use crate::PluginFrame;
-use crate::access::{Ban, IpBan, UserBan};
+use crate::access::{Ban, IpBan, UserBan, canonical_ip};
 use crate::player_list::Uuid;
 
 /// Whether a player (or address) is on an access list.
@@ -27,26 +27,44 @@ pub(super) fn access_get(
     match list {
         access_list::OPERATOR => Ok(access.op_level(player).is_some()),
         access_list::WHITELIST => Ok(access.is_whitelisted(player)),
-        access_list::BAN => Ok(access.is_banned(player)),
-        access_list::IP_BAN => Ok(access.is_ip_banned(name)),
+        access_list::BAN => Ok(access.ban_of(player).is_some()),
+        access_list::IP_BAN => Ok(access.ip_ban_of(name).is_some()),
         access_list::WHITELIST_ON => Ok(access.whitelist_enabled()),
         _ => Err(Error::invalid("unknown access list")),
     }
+}
+
+/// The ban an entry of a ban list asks for.
+fn ban_from(entry: &AccessEntry) -> Result<Ban> {
+    let reason = super::field_str(entry, entry.reason)?;
+    let reason = (!reason.is_empty()).then(|| reason.to_owned());
+    // The record of server 1.16 and older ends before `expires`.
+    if (entry.size as usize) < size_of::<AccessEntry>() {
+        return Ok(Ban::now("Server", reason));
+    }
+    let source = match super::field_str(entry, entry.source)? {
+        "" => "Server",
+        source => source,
+    };
+    let mut ban = Ban::now(source, reason);
+    if entry.expires != 0 {
+        let expires = Ban::expiry(entry.expires);
+        ban.expires = Some(expires.ok_or_else(|| Error::invalid("no time a ban can end"))?);
+    }
+    Ok(ban)
 }
 
 /// Adds an entry to an access list or removes it; whether the list changed. `quiet`: nobody is
 /// kicked and no event is fired.
 fn access_set(
     global: &std::sync::Arc<dyn PluginFrame>,
-    list: u32,
-    player: u128,
-    name: &str,
+    entry: &AccessEntry,
     add: bool,
-    reason: &str,
     quiet: bool,
 ) -> Result<bool> {
     let access = &global.parts().roster.access;
-    let reason = (!reason.is_empty()).then(|| reason.to_owned());
+    let (list, player) = (entry.list, entry.player.to_u128());
+    let name = super::field_str(entry, entry.name)?;
     let changed = match (list, add) {
         (access_list::OPERATOR, true) => access.op(player, name),
         (access_list::OPERATOR, false) => access.deop(player),
@@ -57,13 +75,14 @@ fn access_set(
             exec::change_whitelist(&global.parts(), &**global, place, (player, name), add)
         }
         (access_list::BAN, true) => {
+            let ban = ban_from(entry)?;
+            let kicks = !quiet && !ban.expired();
             access.ban(UserBan {
                 uuid: Uuid(player),
                 name: name.to_owned(),
-                ban: Ban::now("Server", reason),
+                ban,
             });
-            if !quiet
-                && let Some((sink, _)) = global.parts().roster.players.connection(Uuid(player))
+            if kicks && let Some((sink, _)) = global.parts().roster.players.connection(Uuid(player))
             {
                 sink.kick(Component::translatable(
                     "multiplayer.disconnect.banned",
@@ -74,12 +93,15 @@ fn access_set(
         }
         (access_list::BAN, false) => access.pardon(player),
         (access_list::IP_BAN, true) => {
-            if name.parse::<std::net::IpAddr>().is_err() {
+            let ip = canonical_ip(name);
+            if ip.parse::<std::net::IpAddr>().is_err() {
                 return Err(Error::invalid("not an IP address"));
             }
+            let ban = ban_from(entry)?;
+            let kicks = !quiet && !ban.expired();
             access.ban_ip(IpBan {
-                ip: name.to_owned(),
-                ban: Ban::now("Server", reason),
+                ip: ip.clone(),
+                ban,
             });
             for p in global
                 .parts()
@@ -87,7 +109,7 @@ fn access_set(
                 .players
                 .snapshot()
                 .iter()
-                .filter(|p| !quiet && p.ip == name)
+                .filter(|p| kicks && canonical_ip(&p.ip) == ip)
             {
                 p.sink.kick(Component::translatable(
                     "multiplayer.disconnect.ip_banned",
@@ -125,13 +147,7 @@ fn access_set(
 
 impl Services {
     fn change_access(&self, entry: &AccessEntry, add: bool, quiet: bool) -> Result<()> {
-        let (name, reason) = (
-            super::field_str(entry, entry.name)?,
-            super::field_str(entry, entry.reason)?,
-        );
-        let global = self.live()?;
-        let player = entry.player.to_u128();
-        access_set(&global, entry.list, player, name, add, reason, quiet).map(drop)
+        access_set(&self.live()?, entry, add, quiet).map(drop)
     }
 }
 
@@ -220,7 +236,11 @@ impl ServerGlobal for Services {
         let players: Vec<u128> = match list {
             access_list::OPERATOR => access.ops().iter().map(|o| o.uuid.0).collect(),
             access_list::WHITELIST => access.whitelisted(),
-            access_list::BAN => access.bans().iter().map(|b| b.uuid.0).collect(),
+            access_list::BAN => {
+                let bans = access.bans();
+                let running = bans.iter().filter(|b| !b.ban.expired());
+                running.map(|b| b.uuid.0).collect()
+            }
             _ => {
                 return Err(Error::new(
                     status::INVALID_ARGUMENT,

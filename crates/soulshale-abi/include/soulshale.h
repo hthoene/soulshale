@@ -9976,6 +9976,19 @@ struct SoulAccessEntry {
      * The reason of a ban; empty for none.
      */
     SoulStr reason;
+    /**
+     * Since 1.17 (a smaller record has none). When a ban ends, in milliseconds since the
+     * Unix epoch, rounded up to a whole second; 0: never. The player or address may join
+     * again from then on without anybody lifting the ban. A ban that is over already is
+     * written, but kicks nobody. `status::INVALID_ARGUMENT` when negative or after
+     * the year 9999.
+     */
+    int64_t expires;
+    /**
+     * Since 1.17 (a smaller record has none). Who banned, as `/banlist` shows it; empty:
+     * `Server`.
+     */
+    SoulStr source;
 };
 
 /**
@@ -15710,7 +15723,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 16
+#define SOUL_SERVER_MINOR 17
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -15734,11 +15747,13 @@ struct SoulServer {
      */
     SoulStatus (*access_set)(SoulPluginId plugin, const SoulAccessEntry *entry, SoulBool add);
     /**
-     * Whether a player (or address) is on an access list (0 or 1).
+     * Whether a player (or address) is on an access list (0 or 1). Since 1.17 a ban that is
+     * over does not count.
      */
     SoulStatus (*access_get)(SoulPluginId plugin, uint32_t list, SoulUuid player, SoulStr name, SoulBool *out);
     /**
-     * The players on an access list (not `IP_BAN` and `WHITELIST_ON`).
+     * The players on an access list (not `IP_BAN` and `WHITELIST_ON`), since 1.17 without
+     * bans that are over.
      */
     SoulStatus (*access_list)(SoulPluginId plugin, uint32_t list, const SoulListSink_Uuid *out);
     /**
