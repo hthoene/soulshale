@@ -114,6 +114,7 @@ pub fn region_files(dir: &Path, folder: &str) -> Vec<(i32, i32)> {
             let name = name.to_str()?;
             let rest = name
                 .strip_suffix(".mca")
+                .or_else(|| name.strip_suffix(".swr"))
                 .or_else(|| name.strip_suffix(".vwr"))?
                 .strip_prefix("r.")?;
             let (x, z) = rest.split_once('.')?;

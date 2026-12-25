@@ -165,7 +165,7 @@ fn a_failed_write_is_never_on_the_disk() {
         hold(&mut server, FULL_DISK, true);
         until_on_disk(&mut server, FULL_DISK);
         let (x, z) = FULL_DISK.region();
-        let extension = if format == "anvil" { "mca" } else { "vwr" };
+        let extension = if format == "anvil" { "mca" } else { "swr" };
         let blocked = dir.join(format!(
             "world/dimensions/minecraft/lobby/entities/r.{x}.{z}.{extension}"
         ));
