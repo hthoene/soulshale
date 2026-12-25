@@ -43,6 +43,7 @@ pub(crate) use respawned::Respawns;
 mod arrival;
 mod departure;
 mod refused;
+mod riders;
 pub(crate) mod step;
 pub(crate) use refused::Returning;
 pub(crate) use step::{Departure, Departures, TravelArea};
@@ -128,6 +129,8 @@ pub(crate) struct Traveller {
     /// The vehicle (by UUID) it rides again on arrival: it came along with it through a portal
     /// (`teleportCrossDimension`, `startRiding(newEntity, true, false)`).
     mount: Option<u128>,
+    /// Where a handler of its teleport event sent it, on its way with a vehicle.
+    landing: Option<landing::Landing>,
     /// Network ids the player tracked in `from` (`removePlayerImmediately` → `ChunkMap.removeEntity`
     /// runs after `ClientboundRespawnPacket` on cross-dimension travel).
     removed_entities: Vec<i32>,
@@ -171,7 +174,7 @@ enum Route {
         relatives: i32,
     },
     /// As a passenger of a vehicle that went through a portal (`calculatePassengerTransition`):
-    /// its own landing next to the vehicle's.
+    /// its own landing next to the vehicle's. Also the way of a vehicle a plugin moves.
     Passenger(landing::Landing),
 }
 

@@ -339,7 +339,7 @@ impl ServerWorld {
     }
 
     /// What the landing search and the teleport event read of the leaving player `id`.
-    fn leaver(&self, id: EntityId) -> Option<Leaver> {
+    pub(super) fn leaver(&self, id: EntityId) -> Option<Leaver> {
         let entity = self.level.entities.store.get(id)?;
         let player = self.level.entities.player(id)?;
         let (width, height) = placement::size(&entity.aabb());
@@ -611,7 +611,8 @@ fn ask_respawn(
 
 /// The step of an entity besides players: its landing, then the vehicle, its
 /// other passengers and its players leave together and arrive together
-/// (`teleportCrossDimension`).
+/// (`teleportCrossDimension`). One that a plugin sends (`entities.move_to`) moves with every
+/// player on it or not at all: their teleport events come before anything changes.
 fn step_vehicle(
     global: &Global,
     mut pair: Pair<'_>,
@@ -619,40 +620,84 @@ fn step_vehicle(
 ) -> Option<Departure> {
     let source = pair.source();
     let from = source.id;
-    let entity = source
-        .level
-        .entities
-        .store
-        .get(departure.id)
-        .filter(|e| e.uuid() == departure.uuid)?;
-    let (width, height) = placement::size(&entity.aabb());
-    if !pair
-        .target()
-        .prepared(&mut departure.route, from, departure.uuid)
-    {
+    let Departure { uuid, id, .. } = departure;
+    if !source.is_here(id, uuid) {
+        return None;
+    }
+    let (width, height) = placement::size(&source.level.entities.store.get(id)?.aabb());
+    if !pair.target().prepared(&mut departure.route, from, uuid) {
         return Some(departure);
     }
-    let Departure {
-        uuid, id, route, ..
-    } = departure;
+    let route = departure.route;
+    let sent = matches!(route, Route::Passenger(_));
+    // Before an exit portal is built for it.
+    if let Some(uuid) = uuid_in_use(&mut pair, id) {
+        if !sent {
+            log::warn!("Entity {uuid:032x} stays in its world: its UUID is in use in the other");
+        }
+        return None;
+    }
     let landing: Landing = pair.in_target(global, |t| {
         t.entity_landing(global, &route, uuid, width, height)
     })?;
-    move_stack(global, &mut pair, id, route, landing);
+    let mut asked = Vec::new();
+    if sent {
+        // What cannot be stored cannot go (an NPC, a fishing hook).
+        pair.source().level.save_entity(id)?;
+        let target = pair.target().id;
+        let agreed = pair.in_source(global, |s| s.riders_agree(id, target, &landing, &mut asked));
+        let source = pair.source();
+        // The handlers may have removed it, or sent it elsewhere.
+        if !agreed || !source.is_here(id, uuid) || source.departures.iter().any(|d| d.uuid == uuid)
+        {
+            return None;
+        }
+        if uuid_in_use(&mut pair, id).is_some() {
+            return None;
+        }
+        pair.in_source(global, |s| s.get_off(id));
+    }
+    move_stack(global, &mut pair, id, route, landing, &asked);
     None
 }
 
-/// Moves the entity `id` with what rides it from the source to `landing` in the target.
+/// The UUID of `id` or of what travels with it that an entity of the target has: Vanilla loses
+/// an entity that arrives where its UUID is in use (`addEntityUuid`).
+fn uuid_in_use(pair: &mut Pair<'_>, id: EntityId) -> Option<u128> {
+    let Pair::Two { source, target } = pair else {
+        return None;
+    };
+    let entities = &source.level.entities;
+    let riders = super::riders::travelling_with(entities, id);
+    std::iter::once(id)
+        .chain(riders.into_iter().map(|(rider, _)| rider))
+        .filter_map(|e| Some(entities.store.get(e)?.uuid()))
+        .find(|&uuid| target.uuid_taken(uuid))
+}
+
+/// Moves the entity `id` with what rides it from the source to `landing` in the target. The
+/// players on it but those in `asked` get their teleport event first; who may not go stays.
 fn move_stack(
     global: &Global,
     pair: &mut Pair<'_>,
     id: EntityId,
     route: Route,
     landing: Landing,
+    asked: &[EntityId],
 ) -> Option<()> {
-    pair.link(global);
     let target = pair.target().id;
-    let traveller = pair.in_source(global, |s| s.take_vehicle(global, id, target, route))?;
+    let riders = pair.in_source(global, |s| {
+        s.unseat(global, id, target, &route, &landing, asked)
+    });
+    // The handlers may have brought an entity with one of the UUIDs into the target.
+    if let Pair::Two { source, target } = pair {
+        let own = source.level.entities.store.get(id)?.uuid();
+        if target.uuid_taken(own) || riders.iter().any(|r| target.uuid_taken(r.uuid)) {
+            return None;
+        }
+    }
+    pair.link(global);
+    let traveller = pair.in_source(global, |s| s.copy_stack(global, id, target, route, riders))?;
     pair.in_target(global, |t| {
         let frame = Arc::clone(&t.frame);
         t.place_entity_at(global, &frame, traveller, landing);
@@ -675,48 +720,29 @@ impl ServerWorld {
         use soulshale_abi::status;
         let entities = &self.level.entities;
         let id = crate::commands::find_uuid(entities, uuid).ok_or(status::NOT_FOUND)?;
-        let taken = |id| {
-            let uuid = entities.store.get(id).map(|e| e.uuid());
-            uuid.is_some_and(|u| crate::commands::find_uuid(&target.level.entities, u).is_some())
+        let mut pair = Pair::Two {
+            source: self,
+            target,
         };
-        if entities.store.detached(id) || stack(entities, id).into_iter().any(taken) {
+        let source = pair.source();
+        if !source.may_move(id)
+            || source.level.save_entity(id).is_none()
+            || uuid_in_use(&mut pair, id).is_some()
+        {
             return Err(status::DENIED);
         }
         let pos = Vec3::new(to.pos.x, to.pos.y, to.pos.z);
         if !placement::valid_destination(pos) || !to.yaw.is_finite() || !to.pitch.is_finite() {
             return Err(status::INVALID_ARGUMENT);
         }
-        let landing = Landing {
-            pos,
-            y_rot: soulshale_base::math::wrap_degrees_f(to.yaw),
-            x_rot: soulshale_base::math::wrap_degrees_f(to.pitch),
-            relatives: relatives & super::KEEP_MOTION,
-            sound: false,
-            ticket: None,
-            missing: false,
-        };
+        let landing = Landing::of_plugin(pos, (to.yaw, to.pitch), relatives);
         let route = Route::Passenger(landing);
-        self.load_destination(global, target, &route)?;
-        // `stopRiding`.
-        if self.level.entities.vehicle_of(id).is_some() {
-            soulshale_game::riding::stop_riding_in_level(&mut self.level, id);
-        }
-        let mut pair = Pair::Two {
-            source: self,
-            target,
+        let Pair::Two { source, target } = &mut pair else {
+            return Err(status::ERROR);
         };
+        source.load_destination(global, target, &route)?;
+        pair.in_source(global, |s| s.get_off(id));
         // The handlers of the exit events may have removed it.
-        move_stack(global, &mut pair, id, route, landing).ok_or(status::DENIED)
+        move_stack(global, &mut pair, id, route, landing, &[]).ok_or(status::DENIED)
     }
-}
-
-/// `id` and everything that rides it.
-fn stack(entities: &soulshale_game::entities::Entities, id: EntityId) -> Vec<EntityId> {
-    let mut all = vec![id];
-    let mut i = 0;
-    while let Some(&vehicle) = all.get(i) {
-        all.extend_from_slice(entities.passengers_of(vehicle));
-        i += 1;
-    }
-    all
 }

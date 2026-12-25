@@ -60,10 +60,18 @@ impl<'c> EntityMut<'c> {
         raw::entities::kind(self.ctx, self.uuid).map(Key::from_raw)
     }
 
-    /// Teleports it (within its owner's worlds; across them with
-    /// [`Player::move_to`](crate::Player::move_to)).
+    /// Teleports it (within its owner's worlds; across them with [`move_to_world`](Self::move_to_world)
+    /// and [`Player::move_to`](crate::Player::move_to)).
     pub fn teleport(&self, to: &Location) -> Result<()> {
         raw::entities::teleport(self.ctx, self.uuid, to)
+    }
+
+    /// Sends it (not a player) and what rides it, players too, to another loaded world. The move
+    /// is queued: all stay until the chunks there are loaded, then all move in one step or
+    /// nobody. `flags`: the motion it keeps ([`abi::entities::teleport_flag`]). The rules are at
+    /// `soulshale.entities` `move_to`.
+    pub fn move_to_world(&self, to: &Location, flags: u32) -> Result<()> {
+        raw::entities::move_to(self.ctx, self.uuid, to, flags)
     }
 
     /// Sets its velocity in blocks per tick.

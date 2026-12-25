@@ -93,6 +93,14 @@ version shows its section.
 
 ### Plugins
 
+- **Plugins can send a vehicle with everyone on it to another world without stopping all worlds.** The
+  riders stay where they are until the other side is loaded, then all of them move together, or nobody
+  does. New in the plugin interface: `entities.move_to` (`soulshale.entities` 1.37), in the Rust SDK
+  `move_to_world`.
+- **Plugins are asked about players who ride along into another world, as on Paper.** A player on a
+  boat or horse that went through a portal, or that a plugin moved to another world, caused no
+  teleport event, so a protection plugin could not stop them. Now each riding player does. If the
+  event is cancelled, that player stays and the vehicle goes on.
 - **Java plugins can ask protection plugins before they change blocks** (with the next Open Bukkit
   Layer). A tree cutter or an area mining tool learns with one question whether a player may build at
   a place, or which blocks of a box are refused, whether the protection plugin is a Java, a native or
@@ -697,6 +705,9 @@ version shows its section.
 
 ### Fixes
 
+- **An animal or item no longer gets lost in a portal when its UUID is already in use on the other
+  side.** This can happen after a world was copied or restored in part. In Vanilla it disappears. Now
+  it stays on this side, together with its vehicle and riders, and the console says why.
 - **Backups hold every extra world with a folder of its own, also when it was not loaded since the
   start.** Before, a world such as `hub/` beside the default world was missing without a message until
   a plugin or `[extra-worlds]` loaded it. The first backup after the update can therefore be larger. The

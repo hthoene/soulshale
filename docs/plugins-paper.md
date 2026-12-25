@@ -20,6 +20,7 @@ of Paper's API:
 | The main thread | Owners: a world, a region, an entity; `Exclusive` for every world |
 | `Player.sendMessage`, titles, action bar, tab list, sounds, particles | `Player::send`, `title`, `action_bar`, `tab_list`, `sound`, `particles` |
 | `Player.teleport` across worlds | `Player::move_to` |
+| `Entity.teleport` across worlds | `EntityMut::move_to_world`, with its riders |
 | `OfflinePlayer`, `getOfflinePlayers`, `isOp`, `isWhitelisted`, `BanList` of players | `OfflinePlayer` (`all`, `find`, `profile`, `name`, `play_times`, `saved_data`, `data_on_disk`, `set_op`, `ban`) |
 | `Entity` and its subtypes | `ctx.entity(uuid)` with properties, attributes, effects, data |
 | `Metadatable` (`setMetadata`, `getMetadata`) | `EntityMeta<T>`, `BlockMeta<T>`: values while the server runs, cleared when an entity is gone for good or a world unloads |

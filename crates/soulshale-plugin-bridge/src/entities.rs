@@ -749,6 +749,10 @@ impl EntitiesWrite for PluginWorld<'_> {
         entity_ops::teleport(self, entity.to_u128(), to, bits).map_err(err)
     }
 
+    fn move_to(&mut self, entity: Uuid, to: &Location, flags: u32) -> Result<()> {
+        entity_ops::move_to(self, entity.to_u128(), to, teleport_relatives(flags)?)
+    }
+
     fn set_velocity(&mut self, entity: Uuid, velocity: Vec3) -> Result<()> {
         let v = checked_velocity(velocity)?;
         entity_ops::set_velocity(self, entity.to_u128(), v).map_err(err)

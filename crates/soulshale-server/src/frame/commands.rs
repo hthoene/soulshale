@@ -527,4 +527,15 @@ impl WorldPorts for ServerWorld {
             cause,
         );
     }
+
+    fn send_stack(
+        &mut self,
+        uuid: u128,
+        world: WorldId,
+        pos: Vec3,
+        rotation: (f32, f32),
+        relatives: i32,
+    ) -> bool {
+        ServerWorld::send_stack(self, uuid, world, pos, rotation, relatives)
+    }
 }
