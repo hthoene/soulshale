@@ -115,6 +115,9 @@ version shows its section.
   Java plugins also get `AsyncStructureSpawnEvent` and `AsyncStructureGenerateEvent` for chunks they
   load themselves now, and can read the world there.
   More in [Structures in your own chunk loads](docs/plugins-events.md#structures-in-your-own-chunk-loads).
+- **The server no longer hangs while it makes new worlds if a plugin looks at the world in
+  `StructureGenerate`.** At the first start, the Nether and the End are prepared at the same time. If
+  a `serialized` plugin read one of them just when it was done, the start could stop there forever.
 - **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
   (with the next Open Bukkit Layer release). When a plugin removed a hologram, an armour stand or
   another entity shortly after the last player had left, nothing happened, and it stood there again
