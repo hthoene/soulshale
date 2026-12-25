@@ -123,6 +123,11 @@ impl SignText {
 
 impl Sign {
     /// One side.
+    pub fn text(&self, front: bool) -> &SignText {
+        if front { &self.front } else { &self.back }
+    }
+
+    /// One side, to change it.
     pub fn text_mut(&mut self, front: bool) -> &mut SignText {
         if front {
             &mut self.front
@@ -536,12 +541,19 @@ fn write_text(level: &mut Level, pos: BlockPos, player: u128, front: bool, lines
     }
     let mut set = None;
     if let Some(hooks) = level.hooks_for(crate::hooks::EventKind::SignChange) {
+        // The lines as they get in, with the style of the ones they replace.
+        let styled: Vec<serde_json::Value> = match level.block_entity(pos) {
+            Some(BlockEntity::Sign(sign)) => (sign.text(front).messages.iter().zip(&plain))
+                .map(|(slot, line)| restyled(slot, line.clone()).to_json())
+                .collect(),
+            _ => return,
+        };
         let mut ev = crate::hooks::Event {
             player,
             pos,
             state: Some(level.block(pos)),
             flags: u32::from(front),
-            text: serde_json::to_string(&plain).unwrap_or_default(),
+            text: serde_json::Value::Array(styled).to_string(),
             ..crate::hooks::Event::new(crate::hooks::EventKind::SignChange)
         };
         hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
@@ -564,12 +576,7 @@ fn write_text(level: &mut Level, pos: BlockPos, player: u128, front: bool, lines
     let lines = set.unwrap_or_else(|| plain.map(serde_json::Value::String));
     for (slot, line) in text.messages.iter_mut().zip(lines) {
         *slot = match line {
-            // Keeping the line's style.
-            serde_json::Value::String(plain) => Component {
-                content: soulshale_protocol::text::Content::Text(plain),
-                style: slot.style.clone(),
-                extra: Vec::new(),
-            },
+            serde_json::Value::String(plain) => restyled(slot, plain),
             component => Component::from_json(&component),
         };
     }
@@ -577,6 +584,15 @@ fn write_text(level: &mut Level, pos: BlockPos, player: u128, front: bool, lines
     text.filtered = None;
     sign.editor = None;
     level.block_entity_changed(pos);
+}
+
+/// `line` in the style of the sign line `old`.
+fn restyled(old: &Component, line: String) -> Component {
+    Component {
+        content: soulshale_protocol::text::Content::Text(line),
+        style: old.style.clone(),
+        extra: Vec::new(),
+    }
 }
 
 /// The longest JSON of the lines a plugin sets: every text in it fits an NBT string.

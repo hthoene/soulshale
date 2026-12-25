@@ -88,12 +88,15 @@ impl SteeredStep {
         if to.vec() == old && to.yaw == wrap_degrees_f(rot.y_rot) && to.pitch == rot.x_rot {
             return None;
         }
+        let (teleport, place) = ents.player(player)?.connection.movement.last_placed();
         let event = Event {
             entity: v.uuid(),
             entity_type: v.kind().name().to_owned(),
             player: p.uuid(),
             from: Place::looking(old, rot.y_rot, rot.x_rot),
             to,
+            value: i64::from(teleport),
+            place,
             flags: if on_ground { move_flag::ON_GROUND } else { 0 },
             ..Event::new(EventKind::VehicleSteer)
         };

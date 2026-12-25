@@ -1,7 +1,7 @@
-//! `PLAYER_SPAWN_CHANGE` of `/spawnpoint`: plugins hear why the point changes, and refuse or
-//! move it.
+//! `PLAYER_SPAWN_CHANGE` of `/spawnpoint` and of a respawn without the bed: plugins hear why the
+//! point changes, and refuse or move it.
 
-use super::respawn::install;
+use super::respawn::{UUID as DIES, die, install};
 use super::travel::on;
 use super::*;
 use soulshale_base::BlockPos;
@@ -25,9 +25,10 @@ static SoulStr str(const char *s) {
 static SoulStatus on_change(void *user, SoulContext *ctx, SoulEventHeader *header) {
     SoulPlayerBlockEvent *e = (SoulPlayerBlockEvent *)header;
     FILE *asked = fopen(FOLDER "/asked.txt", "a");
-    fprintf(asked, "%u %u%u %u:%d,%d,%d %u:%g,%g,%g %g %g\n", e->spawn_cause, e->spawn_forced,
+    fprintf(asked, "%u %u%u %u:%d,%d,%d %u:%g,%g,%g %g %g%s\n", e->spawn_cause, e->spawn_forced,
         e->spawn_notify, e->world.index, e->pos.x, e->pos.y, e->pos.z, e->spawn.world.index,
-        e->spawn.pos.x, e->spawn.pos.y, e->spawn.pos.z, e->spawn.yaw, e->spawn.pitch);
+        e->spawn.pos.x, e->spawn.pos.y, e->spawn.pos.z, e->spawn.yaw, e->spawn.pitch,
+        e->spawn_cleared ? " cleared" : "");
     fclose(asked);
     FILE *to = fopen(FOLDER "/to.txt", "r");
     if (to != NULL) {
@@ -37,6 +38,7 @@ static SoulStatus on_change(void *user, SoulContext *ctx, SoulEventHeader *heade
             return SOUL_STATUS_INVALID_ARGUMENT;
         }
         fclose(to);
+        e->spawn_cleared = 0;
     }
     return SOUL_STATUS_OK;
 }
@@ -146,6 +148,54 @@ fn ask(name: &str, toml: &str) {
             "3 10 1:5,100,5 1:5,100,5 0 0\n".to_owned()
         )
     );
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The bed of the point is gone at the respawn: the point is cleared, which a plugin hears of and
+/// refuses, or it sets another one.
+#[test]
+fn a_plugin_keeps_or_moves_the_point_whose_bed_is_gone() {
+    let dir = new_dir("spawnpoint-gone");
+    if !install(&dir, PLUGIN) {
+        return;
+    }
+    let mut server = start_in(&dir, "");
+    let _inbound = server.join_unread("Pointed", DIES, None, 2);
+    server.step_until_held(WorldId(0), DIES);
+    let generation = handle(&server.services(), WorldId(0)).generation;
+    let point = |x: i32, forced: bool| RespawnConfig {
+        dimension: OVERWORLD.to_owned(),
+        pos: BlockPos::new(x, 100, -2),
+        yaw: 45.0,
+        pitch: 10.0,
+        forced,
+    };
+    let mut respawn = |answer: Option<(u32, i32)>| {
+        let to = dir.join("to.txt");
+        let _ = fs::remove_file(&to);
+        if let Some((cancelled, x)) = answer {
+            fs::write(&to, format!("{cancelled} 1 0 {generation} {x} 100 -2")).unwrap();
+        }
+        let survival = |server: &mut Server, set: Option<RespawnConfig>| {
+            on(server, WorldId(0), |w| {
+                let entities = w.entities_mut();
+                let id = entities.player_by_uuid(DIES).unwrap();
+                let point = &mut entities.player_mut(id).unwrap().survival.respawn;
+                if set.is_some() {
+                    *point = set;
+                }
+                point.clone()
+            })
+        };
+        survival(&mut server, Some(point(1, false)));
+        let (_, _, asked) = die(&mut server, &dir, WorldId(0));
+        assert_eq!(asked, "4 00 0:1,100,-2 0:1,100,-2 45 10 cleared\n");
+        survival(&mut server, None)
+    };
+    assert_eq!(respawn(None), None);
+    assert_eq!(respawn(Some((1, 7))), Some(point(1, false)), "cancelled");
+    assert_eq!(respawn(Some((0, 7))), Some(point(7, true)), "moved");
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

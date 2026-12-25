@@ -958,6 +958,7 @@ impl Hooks<'_> {
             block_state: event.state.map(|s| u32::from(s.0)),
             from: place(self.world, event.from),
             to: place(self.world, event.to),
+            place: place(self.world, event.place),
             item: &event.item,
             stack,
             other_item: &event.other_item,

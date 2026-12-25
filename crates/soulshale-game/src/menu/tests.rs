@@ -1214,7 +1214,10 @@ impl crate::hooks::GameHooks for SetSignLines {
     }
 
     fn event(&self, _: crate::hooks::HookWorld<'_>, event: &mut crate::hooks::Event) {
-        assert_eq!(event.text, r#"["{\"text\":\"x\"}","b","",""]"#);
+        // The lines come in the style of the ones they replace.
+        let lines: serde_json::Value = serde_json::from_str(&event.text).unwrap();
+        let blue = serde_json::json!({"text": "b", "color": "blue"});
+        assert_eq!(lines, serde_json::json!([r#"{"text":"x"}"#, blue, "", ""]));
         event.text_out = Some(crate::hooks::NewText::Json(
             r#"["{\"text\":\"x\"}",{"text":"b","color":"red","bold":true},"\u00a7ac"]"#.to_owned(),
         ));
@@ -1229,6 +1232,8 @@ fn sign_lines_of_a_plugin_keep_their_formatting() {
     let mut level = level_with(pos, blocks::OAK_SIGN.default_state());
     level.set_hooks(std::sync::Arc::new(SetSignLines));
     if let Some(BlockEntity::Sign(s)) = level.block_entity_mut(pos) {
+        s.front.messages[1] =
+            Component::from_json(&serde_json::json!({"text": "old", "color": "blue"}));
         s.editor = Some(7);
     }
     // A component a player writes stays text.

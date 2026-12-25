@@ -254,6 +254,7 @@ fn vehicle(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>
         }
         event::VEHICLE_STEER => {
             let (from, to): (Location, Location) = (conv.location(e.from), conv.location(e.to));
+            let placed: Location = conv.location(e.place);
             record!(
                 h,
                 c,
@@ -263,7 +264,9 @@ fn vehicle(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>
                     vehicle,
                     from,
                     to,
-                    flags: e.flags
+                    flags: e.flags,
+                    teleport: int(e.value),
+                    placed
                 }
             );
         }

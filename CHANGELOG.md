@@ -98,6 +98,16 @@ version shows its section.
   [When a provider is at work](docs/plugins-providers.md#when-a-provider-is-at-work).
 - **The server no longer hangs when a plugin loads a new chunk that its own chunk populator fills.**
   This hit native plugins that are `serialized`, which is the default.
+- **Plugins hear when a player loses its respawn point.** When the bed or respawn anchor is missing at
+  a respawn, `PLAYER_SPAWN_CHANGE` now comes with the cause `RESPAWN`, and a plugin can keep the point
+  or set another one (`soulshale.events` 1.87). More in
+  [Setting a respawn point](docs/plugins-events.md#setting-a-respawn-point).
+- **Plugins see the colours of a sign whose text is changed.** The event of a changed sign has the four
+  lines with their formatting as well (`lines_json`, `soulshale.events` 1.87).
+- The event of a steered vehicle tells where the last teleport put the rider, which is its seat right
+  after getting on (`placed` and `teleport`, `soulshale.events` 1.87).
+- A player whom a plugin kicks while it is being teleported to another world is saved in that world, as
+  on Paper. Before, it stayed in the old one.
 - A transfer between two accounts no longer loses the money when the economy plugin is busy between
   its two steps. It is paid back as soon as the plugin is free.
 - **A vanished player stays hidden while any plugin hides it.** When a Java and a native plugin both

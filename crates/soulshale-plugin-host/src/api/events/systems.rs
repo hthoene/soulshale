@@ -863,6 +863,7 @@ fn block_more(
                     spawn_notify: 0,
                     spawn: NO_PLACE,
                     spawn_message_out: std::ptr::null(),
+                    spawn_cleared: 0,
                 }
             );
         }
