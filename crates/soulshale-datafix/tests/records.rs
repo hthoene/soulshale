@@ -978,6 +978,17 @@ fn the_largest_records_take_bounded_memory() {
             ),
         ),
         (
+            "potions of 1.9 that get a tag",
+            BlockEntity,
+            V1_9,
+            full(
+                "Chest",
+                "Items",
+                r#"{id:"potion",Count:1b}"#,
+                80_000 / share,
+            ),
+        ),
+        (
             "stacks",
             BlockEntity,
             V1_12_2,

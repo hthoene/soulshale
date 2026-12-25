@@ -53,9 +53,10 @@ upgraded, and the log names the file, because items and entities in it may be mi
 
 Records plugins keep in files of their own take them too (`record.rs`: `upgrade_record`,
 `upgrade_biome`; `soulshale-storage/src/upgrade.rs`: `upgrade_state`; in the plugin API
-`data.upgrade_nbt`, `data.upgrade_biome`, `blocks.upgrade_state`). Entities, block entities and items
-are taken from data version 165 on, like structure files, block states and biomes from 1139 on. They go through the same walkers
-as the records of a chunk, but may come from a player, so more is checked:
+`data.upgrade_nbt`, `data.upgrade_biome`, `blocks.upgrade_state`). Entities, block entities and
+items are taken from data version 165 on, like structure files; block states and biomes from 1139
+on. They go through the same walkers as the records of a chunk, but may come from a player, so more
+is checked:
 
 - Size (2 MiB), memory (32 MiB) and depth (512) on the way in, depth on the way out, alike for every
   data version.

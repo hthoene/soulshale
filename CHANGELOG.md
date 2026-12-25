@@ -115,7 +115,6 @@ version shows its section.
   row, they share one save. `World.save(true)` also no longer fails after a player or an item changed
   worlds. The same holds for a plugin's `execute in <world> run ...`, for `Player.saveData()` and for
   `unloadWorld(world, false)`.
-  worlds.
 - **Native plugins can ask for separate game rules, weather, time and difficulty per world.** With
   `separate-values = true` in its `plugin.toml` a plugin counts like a Java plugin for
   `worlds.separate-values = "auto"`; `true` or `false` in `soulshale.toml` still decides alone. When
