@@ -395,6 +395,11 @@ let changed = ctx.world(world).update_blocks(x >> 4, z >> 4, &[mask], BlockUpdat
 
 It may be called where `write_chunk` may be.
 
+Two single updates without a marked block are only in the C interface so far (`soulshale.blocks`
+1.19): `blocks.update_neighbors` updates the six blocks around a position as if the given block had
+changed there, and `blocks.neighbor_changed` updates one block. They are Vanilla's
+`updateNeighborsAt` and `neighborChanged`.
+
 ### Reading chunks on other threads
 
 Work that reads many chunks (rendering, indexing, exports) belongs on the plugin's own threads,
