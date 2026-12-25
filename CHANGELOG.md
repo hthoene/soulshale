@@ -179,6 +179,10 @@ version shows its section.
   `EntityRemoveFromWorldEvent` for it, once per change as on Paper, and native plugins the same event
   (`REMOVE_FROM_WORLD`). It never came for such players before. What a plugin changes of the player in
   it, such as food or items, goes along to the new world.
+- **Plugins are told when a player arrives in a world.** Java plugins now get `EntityAddToWorldEvent`
+  for players too, as on Paper: once when a player joins, changes worlds or respawns, before
+  `PlayerJoinEvent`, `PlayerChangedWorldEvent` and `PlayerPostRespawnEvent`. Native plugins get the
+  same event (`ADD_TO_WORLD`). It only came for other entities before.
 - **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
   (with the next Open Bukkit Layer release). When a plugin removed a hologram, an armour stand or
   another entity shortly after the last player had left, nothing happened, and it stood there again

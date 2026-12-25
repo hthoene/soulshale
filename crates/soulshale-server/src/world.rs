@@ -655,11 +655,7 @@ impl ServerWorld {
         };
         self.spawn_waiting.push((ticket, chunk, arrival));
         self.update_urgent_spawns();
-        if !global
-            .plugin
-            .plugins
-            .wants(soulshale_abi::events::event::PLAYER_JOIN)
-        {
+        if !joint_input::joins_in_joint_phase(global) {
             self.place_ready_spawns(global, frame);
         }
     }
@@ -909,12 +905,7 @@ impl ServerWorld {
         self.check_tracked();
         // Joins whose spawn chunks became full this tick are placed now (Vanilla: between ticks).
         self.expire_prepared_spawns(ctx.tick);
-        if !ctx
-            .global
-            .plugin
-            .plugins
-            .wants(soulshale_abi::events::event::PLAYER_JOIN)
-        {
+        if !joint_input::joins_in_joint_phase(ctx.global) {
             self.place_ready_spawns(ctx.global, ctx.frame);
         }
         self.publish_player_values(ctx);

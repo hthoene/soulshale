@@ -529,7 +529,7 @@ fn entities_move_to_another_world_with_their_passengers() {
         let height = |uuid| entities.store.get(id(uuid).unwrap()).unwrap().pos().y;
         assert!(height(3) > height(2) && height(2) > height(1));
         let added = hooks.0.swap(0, std::sync::atomic::Ordering::Relaxed);
-        assert_eq!(added, 3, "cart, pig and chicken");
+        assert_eq!(added, 4, "cart, pig, chicken and rider");
     }
     // A passenger alone gets off first; what rides it comes along, its lead stays.
     let entities = worlds.world(0).unwrap().entities_mut();

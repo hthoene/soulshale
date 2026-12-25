@@ -363,6 +363,8 @@ impl ServerWorld {
         }
         self.players
             .add_dirty_attributes(&mut self.level.entities, id, attributes);
+        // `addDuringTeleport` and `addRespawnedPlayer`: before the level info and the inventory.
+        soulshale_game::gameplay_actions::player_enters_world(&mut self.level, id);
         let anchor = self.send_placed(
             global,
             frame,
