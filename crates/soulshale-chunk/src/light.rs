@@ -421,6 +421,24 @@ pub fn unkept_layers<'c>(
     left
 }
 
+/// The layers `light` has data for that only blocks around its `chunk` can keep, and whose levels
+/// are not those an absent layer reads as: a client that lacks the chunks around does not keep
+/// them, and stores the data for later.
+pub fn borrowed_layers(light: &ChunkLight, chunk: &crate::Chunk) -> SectionMask {
+    let own = kept_layers([chunk]);
+    let mut borrowed = SectionMask::default();
+    let layers = light.sky().iter().zip(light.block()).take(MASK_BITS);
+    for (index, (sky, block)) in layers.enumerate().filter(|(i, _)| !own.contains(*i)) {
+        let above = light.sky().get(index + 1..).unwrap_or_default();
+        if !block.same_levels(&LightNibbles::Absent)
+            || (*sky != LightNibbles::Absent && !sky.same_levels(&LightNibbles::sky_below(above)))
+        {
+            borrowed.set(index);
+        }
+    }
+    borrowed
+}
+
 /// What a chunk's light keeps when a neighbour unloads (`ThreadedLevelLightEngine
 /// .updateChunkStatus`): Vanilla keeps light data for a section while a section within one
 /// section of it, also in the neighbouring chunks, holds blocks; a section that only the

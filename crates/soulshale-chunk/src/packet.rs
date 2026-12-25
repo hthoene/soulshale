@@ -32,6 +32,13 @@ impl SectionMask {
         SectionMask(std::array::from_fn(|i| self.0[i] & other.0[i]))
     }
 
+    /// The bits in either mask.
+    #[inline]
+    #[must_use]
+    pub fn or(&self, other: &SectionMask) -> SectionMask {
+        SectionMask(std::array::from_fn(|i| self.0[i] | other.0[i]))
+    }
+
     /// Sets bit `index`.
     #[inline]
     pub fn set(&mut self, index: usize) {
