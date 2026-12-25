@@ -323,6 +323,7 @@ fn version_placeholder() -> Result<String> {
 | Player list name (`Player.playerListName`) | `Player::list_name` | `Player::set_list_name` | The player's name as plain text |
 | Server list text | `server::motd` | `server::set_motd` | The configured `motd` |
 | Time zone: offset from UTC at a time | `server::utc_offset` | | The system's time zone |
+| How long the server has been running | `server::uptime` | | |
 | Minecraft version, protocol number, software name and version | `server::version` | | |
 
 - The two names are independent: setting one does not change the other. Neither contains the
@@ -333,7 +334,10 @@ fn version_placeholder() -> Result<String> {
   on. What a plugin changes for a single request in `event::ServerListPing` is not included.
 - `server::utc_offset` follows `schedule.timezone` of `soulshale.toml` (`soulshale.server` 1.14), so a
   plugin can start a new log file at local midnight. It answers once the server runs, not in `load`.
-- `server::version` describes the server; the version of a player's client is in `Player::client`.
+- `server::uptime` counts from the start of the server, not of the plugin, and does not jump when the
+  system time is changed (`soulshale.server` 1.15). It also answers in `load`.
+- `server::version` describes the server; the version of a player's client is in
+  `Player::client_details`.
 
 They need `soulshale.server` 1.11 and `soulshale.players` 1.24; an older server refuses a plugin
 built with them and names the version it lacks.

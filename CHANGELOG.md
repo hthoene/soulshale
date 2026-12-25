@@ -520,6 +520,10 @@ version shows its section.
 - **The Rust SDK is version 2.1.0.** It adds functions; plugins written for 2.0 build with it
   without changes, except where they fill in records of `soulshale_plugin::raw` themselves: some have
   new fields. What is new is named in the other entries of this section.
+- **Plugins can read how long the server has been running, and a player's client without `unsafe`.**
+  `server::uptime` (`soulshale.server` 1.15) counts from the start of the server, also for a plugin
+  that was reloaded or added later. `Player::client_details` and `Player::client_mod_details` give
+  version, brand, address and mods as normal texts, `World::dimension_type` the type of a world.
 - Rust SDK 2.1.0: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
   passes as the console. No server has such a sender yet. A plugin that decides by the sender should
   refuse the kinds it does not know.

@@ -64,6 +64,11 @@ impl World {
         self.text(|info| info.folder)
     }
 
+    /// Its dimension type key, e.g. `minecraft:overworld`.
+    pub fn dimension_type(&self) -> Result<String> {
+        self.text(|info| info.dimension_type)
+    }
+
     /// The folder of its chunks (`region/`, `entities/`, `poi/`, `data/`), relative to the server
     /// folder: `world/dimensions/minecraft/overworld`. Empty before the world was first loaded and
     /// on a server before `soulshale.worlds` 1.16.
@@ -85,7 +90,8 @@ impl World {
         Ok(text)
     }
 
-    /// Its dimension, folder, seed and height.
+    /// Its dimension, folder, seed and height. For the texts use [`World::dimension`],
+    /// [`World::folder`], [`World::dimension_type`] and [`World::dimension_dir`].
     pub fn info(&self, f: impl FnOnce(&WorldInfo)) -> Result<()> {
         let mut f = Some(f);
         raw::worlds::info(self.0, &mut |info| {

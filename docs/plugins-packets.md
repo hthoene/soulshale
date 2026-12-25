@@ -111,7 +111,7 @@ Messages go both ways in the play state; a configuration-state exchange uses the
 listeners and `raw::network::send_connection`, `hold_configuration` and
 `release_configuration`.
 
-Modded clients can tell which mods they have. `Player::client_mods` gives each mod with its
+Modded clients can tell which mods they have. `Player::client_mod_details` gives each mod with its
 properties, `raw::network::connection_mods` does so for a connection in configuration. The list is
 what the client claims: do not rely on it against cheats.
 
@@ -124,7 +124,7 @@ web page. Start their threads in `enable` and stop them in `disable`. From those
   rotation, alive, spectator) without waiting for any world: what each world published at the
   end of its last tick. Cheap enough to call per received packet; prefer one `positions()` per
   batch of work.
-- `Player::has_permission`, `Player::name`, `Player::info`, `Player::client` (its address),
+- `Player::has_permission`, `Player::name`, `Player::info`, `Player::client_details` (its address),
   `Player::plugin_message` and the other `Player` calls work from any thread.
 - Changing game state goes through a task on its owner (see [Scheduler](plugins-scheduler.md)).
 
@@ -165,7 +165,7 @@ while no plugin uses it.
 - **Collisions**: `raw::worlds::collision_boxes`, `box_check` and `collide_move` use the server's
   own collision code (blocks, world border, stepping up).
 - **Reach and sight**: `ctx.world(world).raytrace(..)`.
-- **Client**: `Player::client` tells Java or Bedrock, the protocol and game version the client
+- **Client**: `Player::client_details` tells Java or Bedrock, the protocol and game version the client
   really speaks, its brand and, for Bedrock, the input mode.
 - **Transactions**: a transaction is a ping the client answers once it has handled every packet
   before it. `network::on_transaction` receives the answers with their round trip;

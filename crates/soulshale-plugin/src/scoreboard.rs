@@ -13,7 +13,7 @@ use soulshale_abi::{self as abi, Uuid};
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::raw;
-use crate::text::Text;
+use crate::text::{Text, string};
 
 /// Where an objective shows.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -265,12 +265,6 @@ fn json(text: &Text) -> String {
     }
     out.push('"');
     out
-}
-
-/// A borrowed host string, copied.
-fn string(s: abi::Str) -> String {
-    // SAFETY: the host's strings are valid during the push that hands them over.
-    unsafe { crate::text::str(s) }.to_owned()
 }
 
 fn not_found(what: &str) -> Error {

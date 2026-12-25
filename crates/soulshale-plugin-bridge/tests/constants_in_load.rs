@@ -23,6 +23,7 @@ use soulshale_plugin_bridge::VanillaJar;
 type Read = (
     server::ServerVersion,
     server::Resources,
+    std::time::Duration,
     String,
     u32,
     String,
@@ -51,6 +52,7 @@ impl ConcurrentPlugin for Reader {
         let read = (
             server::version()?,
             server::resources()?,
+            server::uptime()?,
             log.text()?,
             item_type(Key::of("minecraft:ender_pearl")?)?.max_stack_size,
             server_rule("plugins.enabled")?,
@@ -213,14 +215,24 @@ fn plugins_and_events_read_constants() {
     let dir = std::env::temp_dir().join(format!("soulshale-constants-{}", std::process::id()));
     let mut config = soulshale_config::Config::peek(&dir).expect("the defaults");
     config.server.plugins.enabled = false;
-    let (host, ..) = soulshale_plugin_bridge::load(&dir, &config, VanillaJar::None, || ());
+    let (host, ..) = soulshale_plugin_bridge::load(
+        &dir,
+        &config,
+        soulshale_platform::time::now()
+            .checked_sub(std::time::Duration::from_secs(90))
+            .expect("the machine runs longer"),
+        VanillaJar::None,
+        || (),
+    );
     let manifest = "id = \"reader\"\nname = \"reader\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"reader\"\nthreading = \"concurrent\"\n";
     host.load_linked(manifest, entry).expect("load reads them");
-    let (version, _, log, pearls, enabled) = READ
+    let (version, _, uptime, log, pearls, enabled) = READ
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .take()
         .expect("the plugin loaded");
+    // Since the start of the server, not of the plugin.
+    assert!((90..120).contains(&uptime.as_secs()), "{uptime:?}");
     assert_eq!(version.game, soulshale_data::version::VERSION_ID);
     assert_eq!(version.protocol, soulshale_data::version::PROTOCOL_VERSION);
     assert_eq!(version.software_version, env!("CARGO_PKG_VERSION"));

@@ -1,13 +1,14 @@
 //! What plugins read before the server runs, in their `load`
-//! ([`soulshale_plugin_host::Settings::constants`]): the version, the memory and CPU use, the
-//! rules of `soulshale.toml`, and the static facts of blocks (`blocks.rs`), items, entity types
-//! and attributes (`data.rs`). Nothing here needs a world, a player or the data packs.
+//! ([`soulshale_plugin_host::Settings::constants`]): the version, the uptime, the memory and CPU
+//! use, the rules of `soulshale.toml`, and the static facts of blocks (`blocks.rs`), items, entity
+//! types and attributes (`data.rs`). Nothing here needs a world, a player or the data packs.
 
 use std::collections::HashMap;
 
 use soulshale_abi::server::{ServerResources, ServerVersion};
 use soulshale_abi::{Str, WorldHandle};
 use soulshale_config::{Config, RuleSet as _};
+use soulshale_platform::time::{Instant, now};
 use soulshale_plugin_host::api::{self, Caller, Result, ServerGlobal};
 
 /// The answers that need no running server.
@@ -17,11 +18,13 @@ pub struct Constants {
     pub(crate) rules: HashMap<String, String>,
     /// The memory and CPU use of the process, read once a plugin asks.
     resources: crate::resources::ResourceUse,
+    /// When the server's start began.
+    started: Instant,
 }
 
 impl Constants {
-    /// The answers of a server with this configuration.
-    pub fn new(config: &Config) -> Self {
+    /// The answers of a server with this configuration whose start began at `started`.
+    pub fn new(config: &Config, started: Instant) -> Self {
         let mut rules = HashMap::new();
         let server = &config.server;
         for info in soulshale_config::ServerRules::RULES {
@@ -38,6 +41,7 @@ impl Constants {
         Self {
             rules,
             resources: crate::resources::ResourceUse::default(),
+            started,
         }
     }
 }
@@ -56,6 +60,11 @@ impl ServerGlobal for Constants {
 
     fn resources(&self, _caller: &Caller<'_>) -> Result<ServerResources> {
         Ok(self.resources.latest().record())
+    }
+
+    fn uptime(&self, _caller: &Caller<'_>) -> Result<u64> {
+        let up = now().saturating_duration_since(self.started);
+        Ok(u64::try_from(up.as_millis()).unwrap_or(u64::MAX))
     }
 }
 

@@ -3566,6 +3566,14 @@ static SoulStatus conf_call_Server_utc_offset(ConfCall *c, const void *table) {
     return conf_done(c, t->utc_offset(c->plugin, a1, out));
 }
 
+static SoulStatus conf_call_Server_uptime(ConfCall *c, const void *table) {
+    const SoulServer *t = (const SoulServer *)table;
+    struct { uint64_t v; uint8_t canary[CONF_CANARY]; } o;
+    uint64_t *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->uptime(c->plugin, out));
+}
+
 static SoulStatus conf_call_Entities_location(ConfCall *c, const void *table) {
     const SoulEntities *t = (const SoulEntities *)table;
     SoulUuid a1;
@@ -9466,6 +9474,7 @@ static const ConfFunction conf_functions[] = {
     {7, "access_write", offsetof(SoulServer, access_write), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_access_write},
     {7, "reload_whitelist", offsetof(SoulServer, reload_whitelist), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_reload_whitelist},
     {7, "utc_offset", offsetof(SoulServer, utc_offset), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_utc_offset},
+    {7, "uptime", offsetof(SoulServer, uptime), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_uptime},
     {8, "location", offsetof(SoulEntities, location), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_location},
     {8, "kind", offsetof(SoulEntities, kind), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_kind},
     {8, "teleport", offsetof(SoulEntities, teleport), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Entities_teleport},

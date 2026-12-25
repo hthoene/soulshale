@@ -15635,7 +15635,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 14
+#define SOUL_SERVER_MINOR 15
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -15861,6 +15861,12 @@ struct SoulServer {
      * to 9999.
      */
     SoulStatus (*utc_offset)(SoulPluginId plugin, int64_t unix_ms, int32_t *out);
+    /**
+     * Since 1.15. How long the server has been running, in milliseconds since its start
+     * began, on a clock that a change of the system time does not touch. It does not depend
+     * on when the plugin was loaded. Also in `load`.
+     */
+    SoulStatus (*uptime)(SoulPluginId plugin, uint64_t *out);
 };
 
 /**
