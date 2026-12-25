@@ -1,11 +1,14 @@
 //! `chunks.read` and `chunks.write` on a loaded level.
 
+use std::sync::Arc;
+
 use soulshale_abi::status;
+use soulshale_chunk::{Chunk, ChunkLight, DensePool, Section};
 use soulshale_data::block::BlockId;
 use soulshale_game::hooks::HookWorld;
 use soulshale_plugin_host::api::chunks::{ChunkRead, ChunkWrite, SectionRead, SectionWrite};
 
-use super::{read_loaded, read_sections, write_loaded, write_sections};
+use super::{read_blocks, read_loaded, read_sections, write_loaded, write_sections};
 use crate::LevelView;
 use crate::items::Stacks;
 use crate::test_level::flat_level;
@@ -288,4 +291,73 @@ fn block_entity_data_is_merged_or_replaced() {
         0,
         "replaced contents never drop"
     );
+}
+
+/// Every form a section's blocks can have reads as palette and indices of its states, whatever
+/// the buffers held before: one state everywhere (also dense air, and one state written block by
+/// block), and mixed ones.
+#[test]
+fn uniform_and_mixed_sections_read_alike() {
+    soulshale_chunk::facts::install_vanilla(&[], &[], 1);
+    let state = |name| BlockId::by_name(name).expect(name).default_state().0;
+    let (stone, glass) = (state("minecraft:stone"), state("minecraft:glass"));
+    let entry = |i: u16| {
+        let (x, z) = (u32::from(i & 15), u32::from((i >> 4) & 15));
+        (x, i32::from(i >> 8), z)
+    };
+    let mut paletted = Chunk::new(0, 64, 1, 0);
+    let dense = DensePool::new(1)
+        .from_columns(&vec![0; 256 * 64], 64, |_| true)
+        .expect("dense blocks");
+    let light = ChunkLight::new(4);
+    let mut dense = Chunk::from_dense(
+        0,
+        paletted.biome_sections().to_vec(),
+        dense,
+        light,
+        Default::default(),
+    );
+    for chunk in [&mut paletted, &mut dense] {
+        // Section 0 stays air, 1 is all stone, 2 begins with glass, 3 holds one block.
+        for i in 0..4096 {
+            let (x, y, z) = entry(i);
+            chunk.set_block(x, 16 + y, z, stone);
+            chunk.set_block(x, 32 + y, z, if i % 3 == 0 { glass } else { stone });
+        }
+        chunk.set_block(15, 63, 15, glass);
+    }
+    let shared = Arc::new(Section::new(stone, 1));
+    let light = ChunkLight::new(4);
+    let shared = Chunk::from_sections(0, vec![shared; 4], light);
+    assert!(dense.is_dense() && shared.section_blocks(1).single() == Some(stone));
+    for (form, chunk) in [("paletted", &paletted), ("dense", &dense), ("one", &shared)] {
+        for y in 0..4 {
+            let (mut palette, mut indices) = (vec![9u32; 4096], vec![9u16; 4096]);
+            let mut biomes = vec![9u32; 64];
+            let mut read = [SectionRead {
+                y,
+                palette: &mut palette,
+                palette_len: 9,
+                indices: &mut indices,
+                biomes: Some(&mut biomes),
+            }];
+            read_blocks(chunk, &mut read).expect("inside the height");
+            let len = read[0].palette_len as usize;
+            let mut expected = Vec::new();
+            for i in 0..4096 {
+                let (x, by, z) = entry(i);
+                let block = u32::from(chunk.block(x, y * 16 + by, z).expect("inside"));
+                assert_eq!(
+                    palette[usize::from(indices[usize::from(i)])],
+                    block,
+                    "{form} {y} {i}"
+                );
+                if !expected.contains(&block) {
+                    expected.push(block);
+                }
+            }
+            assert_eq!(palette[..len], expected, "{form} {y}: in order, each once");
+            assert_eq!(biomes, [1; 64], "{form} {y}");
+        }
+    }
 }

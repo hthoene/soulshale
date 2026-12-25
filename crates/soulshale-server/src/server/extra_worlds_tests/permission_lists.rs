@@ -1,9 +1,11 @@
 //! `commands.grant_many`: a list of nodes is one grant with one command tree and one event, and
 //! nothing is granted when one of them is invalid.
 
+use soulshale_abi::commands::permission_flag::WITHOUT_OWN_GRANTS;
 use soulshale_abi::events::permission_change::{ANNOUNCED, EXPIRED, GRANTED, REVOKED};
 use soulshale_plugin::raw::commands::{grant, has_permission, revoke};
-use soulshale_plugin::{ErrorCode, Load, Plugin, event, grant_many};
+use soulshale_plugin::slots::Permission;
+use soulshale_plugin::{ErrorCode, Load, Player, Plugin, event, grant_many};
 
 use super::permission_provider::Trees;
 use super::*;
@@ -70,6 +72,9 @@ fn a_list_of_nodes_is_granted_with_one_tree_and_one_event() {
     let list = grant_many(alice, &nodes, true, 0).unwrap();
     assert!(nodes.iter().all(|n| has(n)));
     assert_eq!(look(&mut server), all(), "granted");
+    let states = |flags| Player::new(alice).permission_states(&nodes, flags).unwrap();
+    assert_eq!(states(0), vec![Permission::Allow; 170]);
+    assert_eq!(states(WITHOUT_OWN_GRANTS), [Permission::Undefined; 170]);
     revoke(list).unwrap();
     assert!(!nodes.iter().any(|n| has(n)));
     assert_eq!(look(&mut server), all(), "revoked");

@@ -14813,7 +14813,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 14
+#define SOUL_COMMANDS_MINOR 15
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -14986,6 +14986,19 @@ struct SoulCommands {
      * `status::LIMIT` when it would have more than 4096 granted nodes.
      */
     SoulStatus (*grant_many)(SoulPluginId plugin, SoulUuid player, SoulItems_Str nodes, SoulBool value, uint32_t ticks, uint64_t *out);
+    /**
+     * Since 1.15. `Commands::permission_state` for 1 to 4096 nodes at once, on the same
+     * threads: writes the answer of `nodes[i]` to `out[i]`. With
+     * `permission_flag::WITHOUT_OWN_GRANTS` in `flags` the calling plugin's own grants are
+     * left out: the newest grant of another plugin answers, else the permission provider.
+     * Own are the grants of the plugin that calls, also when another plugin hosts it in a
+     * sandbox; those of its host are not. All or nothing, `out` is written only when the call
+     * succeeds: `status::ERROR` when the provider fails for one node (do not take that as
+     * `UNDEFINED`), `status::INVALID_ARGUMENT` for an empty list, one that is too long, a
+     * node that is empty, longer than 256 bytes or not UTF-8, an `out` of another length and
+     * unknown flags. The provider is asked once for each node no grant answers.
+     */
+    SoulStatus (*permission_states)(SoulPluginId plugin, SoulUuid player, SoulItems_Str nodes, uint32_t flags, SoulItemsMut_u32 out);
 };
 
 /**
@@ -19392,7 +19405,8 @@ struct SoulInterop {
      * `call_flag::NO_WAIT`. For a thread a callback of the calling plugin waits for. It
      * ends with `interop_status::BUSY` instead, and the other plugin did nothing:
      * - every `call`, `events.publish` and `events.fire`;
-     * - `commands.has_permission` and `commands.permission_state`;
+     * - `commands.has_permission`, `commands.permission_state` and
+     *   `commands.permission_states`;
      * - the calls of `soulshale.services` and `soulshale.audio` that ask a provider, when the
      *   provider answers so: one in a sandbox does by itself, any other one asks
      *   `must_not_wait` before it waits for something. A transfer that ends so moved
@@ -20659,6 +20673,11 @@ struct SoulInterop {
 #define SOUL_PERMISSION_UNDEFINED 2u
 #define SOUL_PERMISSION_ALLOW_BY_DEFAULT 3u
 #define SOUL_PERMISSION_DENY_BY_DEFAULT 4u
+
+/**
+ * Flags of `Commands::permission_states`. Since 1.15.
+ */
+#define SOUL_PERMISSION_FLAG_WITHOUT_OWN_GRANTS 1u
 
 /**
  * Flags of `CommandSpec::flags`. Since 1.4.
