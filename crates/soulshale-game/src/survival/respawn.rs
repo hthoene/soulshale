@@ -84,10 +84,10 @@ const RESPAWN_RADIUS: i32 = 2;
 /// Whether the chunks [`find_respawn`] reads around `pos` are loaded: then it reads them as
 /// [`find_respawn_and_use_spawn_block`] does without loading any.
 pub fn respawn_chunks_loaded(level: &Level, pos: BlockPos) -> bool {
-    ((pos.x - RESPAWN_RADIUS) >> 4..=(pos.x + RESPAWN_RADIUS) >> 4).all(|cx| {
-        ((pos.z - RESPAWN_RADIUS) >> 4..=(pos.z + RESPAWN_RADIUS) >> 4)
-            .all(|cz| level.chunks.is_accessible(ChunkPos::new(cx, cz)))
-    })
+    let around =
+        |at: i32| at.saturating_sub(RESPAWN_RADIUS) >> 4..=at.saturating_add(RESPAWN_RADIUS) >> 4;
+    around(pos.x)
+        .all(|cx| around(pos.z).all(|cz| level.chunks.is_accessible(ChunkPos::new(cx, cz))))
 }
 
 /// [`find_respawn_and_use_spawn_block`] without using a charge, on the loaded chunks.

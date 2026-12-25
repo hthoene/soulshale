@@ -704,6 +704,15 @@ macro_rules! world_reads {
         fn bonus_chest(&self, _world: WorldHandle) -> Result<bool> {
             world_extras::bonus_chest(self)
         }
+
+        fn respawn_position_loaded(
+            &self,
+            world: WorldHandle,
+            at: &Location,
+            forced: bool,
+        ) -> Result<Location> {
+            super::world_props::respawn_position_loaded(self.level()?, world, at, forced)
+        }
     };
 }
 
@@ -1000,7 +1009,14 @@ impl WorldsWrite for LevelView<'_> {
             return super::world_props::respawn_position(level, world, at, forced);
         }
         let level = self.level().map_err(Error::code)?;
-        super::world_props::respawn_position_loaded(level, world, at, forced)
+        super::world_props::respawn_position_loaded(level, world, at, forced).map_err(|e| {
+            // Loading them needs the world.
+            if e.code == status::NOT_LOADED {
+                Error::wrong_owner()
+            } else {
+                e
+            }
+        })
     }
 
     /// The rod search reads the level; the search around (without `rod_only`) may draw from

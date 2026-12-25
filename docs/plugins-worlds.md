@@ -137,6 +137,12 @@ find none although the chunk has some. `are_entities_loaded(x, z)` (since `souls
 tells whether they are there. While it is `false`, wait for `EntitiesLoad` of the chunk or ask again
 in the next tick, and keep the chunk loaded meanwhile. It is `false` for a chunk that is not loaded.
 
+**Where a player respawns, without waiting for chunks:** `respawn_position_loaded(&at, forced)` (since
+`soulshale.worlds` 1.29) finds the place beside a bed or respawn anchor, or the forced point itself. It
+loads nothing: request the chunks within 2 blocks (x and z) of the point first, up to four, and hold
+them until all are there. While one is missing the answer is `NotLoaded`. The older
+`raw::worlds::respawn_position` loads them itself, and the tick waits for that.
+
 ### Keeping a chunk loaded
 
 A chunk that no player is near unloads soon after `request_chunk` called `f`. An edit that reads a

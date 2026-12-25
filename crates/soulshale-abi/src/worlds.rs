@@ -565,7 +565,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 25), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 29), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
@@ -812,6 +812,11 @@ interface! {
         /// dimensions, for a world of the server's configuration ([`world_flag::CONFIGURED`]) and
         /// for a folder with links or another world in it.
         fn delete_world(plugin: PluginId, name: Str) [global];
+        /// Since 1.29. `respawn_position` without loading a chunk, so it never waits: the same
+        /// answers while the chunks within 2 blocks (x and z) of the block of `at` are
+        /// loaded, [`status::NOT_LOADED`] while one of them is not. Request those first
+        /// (`chunks.request`).
+        fn respawn_position_loaded(ctx: Ctx, world: WorldHandle, at: In<Location>, forced: Bool) -> Location [read(world)];
     }
 }
 

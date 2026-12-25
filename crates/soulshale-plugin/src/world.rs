@@ -592,6 +592,16 @@ impl<'c> WorldMut<'c> {
         raw::worlds::set_spawn(self.ctx, self.world, to)
     }
 
+    /// Where a player with the respawn point `at` (its block, yaw and pitch) respawns: beside
+    /// its bed or charged respawn anchor, or there if the point is `forced`, as `/spawnpoint`
+    /// sets it. [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) when nobody can respawn
+    /// there. Loads no chunk: [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) while one
+    /// within 2 blocks (x and z) is missing, so ask in the task of [`World::request_chunk`].
+    /// `raw::worlds::respawn_position` loads them and waits for it.
+    pub fn respawn_position_loaded(&self, at: &Location, forced: bool) -> Result<Location> {
+        raw::worlds::respawn_position_loaded(self.ctx, self.world, at, forced)
+    }
+
     /// Its border.
     pub fn border(&self) -> Result<BorderInfo> {
         raw::worlds::border(self.ctx, self.world)

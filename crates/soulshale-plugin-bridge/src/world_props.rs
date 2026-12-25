@@ -244,8 +244,7 @@ pub(super) fn respawn_position(
     respawn_location(world, found)
 }
 
-/// [`respawn_position`] on a level lent read-only: it reads the loaded chunks as the search
-/// would, and needs the world (`WRONG_OWNER`) when it would load one.
+/// [`respawn_position`] on the loaded chunks: `NOT_LOADED` where it would load one.
 pub(super) fn respawn_position_loaded(
     level: &Level,
     world: soulshale_abi::WorldHandle,
@@ -254,7 +253,10 @@ pub(super) fn respawn_position_loaded(
 ) -> Result<soulshale_abi::Location> {
     let config = respawn_config(at, forced)?;
     if !soulshale_game::survival::respawn_chunks_loaded(level, config.pos) {
-        return Err(Error::wrong_owner());
+        return Err(Error::new(
+            soulshale_abi::status::NOT_LOADED,
+            "a chunk around the respawn point is not loaded",
+        ));
     }
     respawn_location(
         world,
@@ -458,5 +460,94 @@ mod tests {
         );
         assert!(parse_tnt_limit(&int(-1)).is_err());
         assert!(parse_tnt_limit(&float(1.5)).is_err());
+    }
+
+    const WORLD: soulshale_abi::WorldHandle = soulshale_abi::WorldHandle {
+        index: 0,
+        generation: 0,
+    };
+
+    fn point(x: f64, z: f64) -> soulshale_abi::Location {
+        soulshale_abi::Location {
+            world: WORLD,
+            pos: soulshale_abi::Vec3 { x, y: -60.0, z },
+            yaw: 30.0,
+            pitch: 0.0,
+        }
+    }
+
+    /// What a respawn search answers, comparable.
+    fn answer(
+        found: Result<soulshale_abi::Location>,
+    ) -> std::result::Result<([f64; 3], f32, f32), soulshale_abi::Status> {
+        found
+            .map(|at| ([at.pos.x, at.pos.y, at.pos.z], at.yaw, at.pitch))
+            .map_err(|e| e.code)
+    }
+
+    /// In loaded chunks both searches answer the same: beside a bed and an anchor, on a forced
+    /// place, and without any of them.
+    #[test]
+    fn respawn_in_loaded_chunks_answers_as_the_loading_search() {
+        use soulshale_data::block::ids;
+        use soulshale_data::block::property::{CHARGES, PART};
+        use soulshale_data::block::values::BedPart;
+        let mut level = crate::test_level::flat_level();
+        level.settings.respawn_anchor_works = true;
+        let bed = ids::RED_BED.default_state();
+        let anchor = ids::RESPAWN_ANCHOR.default_state();
+        for (x, z, state) in [
+            (4, 5, bed.set(PART, BedPart::Foot)),
+            (4, 4, bed.set(PART, BedPart::Head)),
+            (10, 4, anchor.set(CHARGES, 1)),
+            (10, 10, anchor),
+            (4, 12, ids::STONE.default_state()),
+        ] {
+            level.set_block(soulshale_base::BlockPos::new(x, -60, z), state, 18);
+        }
+        for (what, x, z, forced, is_found) in [
+            ("bed", 4.0, 4.0, false, true),
+            ("charged anchor", 10.0, 4.0, false, true),
+            ("empty anchor", 10.0, 10.0, false, false),
+            ("forced empty anchor", 10.0, 10.0, true, true),
+            ("forced place", 7.5, 7.5, true, true),
+            ("place without a bed", 7.5, 7.5, false, false),
+            ("blocked forced place", 4.0, 12.0, true, false),
+        ] {
+            let at = point(x, z);
+            let loaded = answer(respawn_position_loaded(&level, WORLD, &at, forced));
+            assert_eq!(loaded.is_ok(), is_found, "{what}: {loaded:?}");
+            let loading = answer(respawn_position(&mut level, WORLD, &at, forced));
+            assert_eq!(loaded, loading, "{what}");
+        }
+    }
+
+    /// One missing chunk within 2 blocks is `NOT_LOADED`, and stays missing.
+    #[test]
+    fn respawn_beside_a_missing_chunk_loads_nothing() {
+        use soulshale_abi::status;
+        let mut level = crate::test_level::flat_level();
+        let missing = (1..64)
+            .find(|&x| !level.chunks.is_accessible(ChunkPos::new(x, 0)))
+            .expect("the edge of the loaded chunks");
+        let edge = f64::from(missing * 16);
+        let waits = level.chunks.sync_loads();
+        let near = point(edge - 2.0, 8.0);
+        let search = |level: &Level, at: soulshale_abi::Location| {
+            answer(respawn_position_loaded(level, WORLD, &at, true))
+        };
+        assert_eq!(search(&level, near), Err(status::NOT_LOADED));
+        assert_eq!(
+            search(&level, point(edge + 8.0, 8.0)),
+            Err(status::NOT_LOADED)
+        );
+        assert_eq!(search(&level, point(-3e9, 8.0)), Err(status::NOT_LOADED));
+        assert!(search(&level, point(edge - 3.0, 8.0)).is_ok());
+        assert!(!level.chunks.is_accessible(ChunkPos::new(missing, 0)));
+        assert_eq!(level.chunks.sync_loads(), waits);
+
+        let loading = answer(respawn_position(&mut level, WORLD, &near, true));
+        assert!(level.chunks.is_accessible(ChunkPos::new(missing, 0)));
+        assert_eq!(search(&level, near), loading);
     }
 }
