@@ -31,6 +31,12 @@ version shows its section.
   command running in another world at that moment could find it empty: `/function ... with storage`
   did nothing there for that tick. When both changed it, one of the changes or other data in it could
   be lost. Now each change is one step.
+- **Functions that work in several worlds go line by line, as in Vanilla.** With
+  `parallel-dimensions = true` (the default) a line for another world ran after the lines behind it,
+  so the next line still saw the old blocks and items. Now the function waits at that line and goes
+  on with it at the end of the same tick, and `return`, `execute if function` and `execute store`
+  get the real result. `/loot ... kill` and `/damage ... by` also find attackers and victims in
+  other worlds.
 - **Commands find the entity they copy from in every world, as in Vanilla.** `execute in
   minecraft:the_nether run item replace block 0 64 0 container.0 from entity Steve hotbar.0` found
   no slot when Steve was in another world, and a function that emptied the slot afterwards lost the

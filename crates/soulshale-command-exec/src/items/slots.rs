@@ -6,7 +6,6 @@ use super::super::tracker::Tracker;
 use super::super::{execute, select};
 use super::super::{loot_cmd, slot_source};
 use super::{ItemInput, error, missing, modify_feedback, replace_feedback, targets, unsupported};
-use crate::handover::Read;
 use crate::syntax::ItemOp;
 use select::Target;
 use soulshale_command::error::CommandError;
@@ -542,9 +541,7 @@ pub fn source_items(
         };
         return Ok((vec![stack], Some(known)));
     }
-    let items = if let Some(Read::Items(read)) = source.read.as_deref() {
-        read.clone()?
-    } else if is_block(args, "source") {
+    let items = if is_block(args, "source") {
         block_stacks(args, "source", "sourceSlots", source, env)?
     } else {
         let mut items = Vec::new();

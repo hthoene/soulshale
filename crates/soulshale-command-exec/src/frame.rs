@@ -97,6 +97,13 @@ pub trait CommandFrame: Send + Sync + 'static {
     /// Queues `task` on the owner of `world`; false when the server or the world is gone.
     fn queue_in_world(&self, world: WorldId, task: WorldTask) -> bool;
 
+    /// Keeps an execution whose next line needs a world not at hand: the server goes on with it
+    /// ([`crate::go_on`]) after the worlds ticked, in the order they came, or before a save.
+    fn set_aside(&self, execution: crate::engine::Engine);
+
+    /// Whether an execution of the game loop waits ([`crate::engine::Engine::in_order`]).
+    fn waits_in_order(&self) -> bool;
+
     /// Saves every world (`/save-all`) over the next ticks, with `flush` also the light of the
     /// blocks changed so far, then passes the result to `then`. Returns false when the request
     /// could not be queued.

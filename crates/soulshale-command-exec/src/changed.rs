@@ -67,7 +67,7 @@ impl Changing {
     }
 }
 
-fn publish(env: &Env<'_>, player: Option<u128>) {
+pub(crate) fn publish(env: &Env<'_>, player: Option<u128>) {
     env.frame.player_changed(env.level, env.world, player);
     for (world, level) in env.other_levels() {
         env.frame.player_changed(&level, world, player);

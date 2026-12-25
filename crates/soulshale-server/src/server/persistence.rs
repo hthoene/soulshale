@@ -6,13 +6,16 @@ use std::sync::{Arc, PoisonError};
 use soulshale_abi::{Status, WorldHandle, status};
 use soulshale_base::hash::FxHashMap;
 
-use soulshale_command_exec::NotSaved;
+use soulshale_command_exec::engine::Engine;
+use soulshale_command_exec::{NotSaved, OtherLevels};
+use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::{Error, Result as ApiResult};
 
 use super::super::world_thread::WorldThread;
 use super::{LentWorlds, WorldId, Worlds};
 use crate::server::{Route, Routes};
-use crate::world::ServerWorld;
+use crate::world::idle::{IdleWorlds, with_registered};
+use crate::world::{LentOthers, ServerWorld};
 
 mod leaving;
 pub(in crate::server) use leaving::Unloads;
@@ -80,16 +83,52 @@ impl LentWorlds<'_> {
     }
 
     /// Runs the commands that wait for their turn in another world, in their order: a save point
-    /// that cannot wait for them has what they change too, like what their callers changed.
-    fn run_held_commands(&mut self) {
+    /// that cannot wait for them has what they change too, like what their callers changed. Then the
+    /// executions that wait for all worlds: a function is on disk whole or not at all.
+    pub(in crate::server) fn run_held_commands(&mut self) {
         if !self.lent_all || !self.server.crashed.is_empty() {
             return;
         }
-        for _ in 0..MAX_COMMANDS {
-            let Some((world, command)) = self.global.held_commands.take_first() else {
+        for _ in 0..MAX_COMMANDS.max(self.global.held_commands.executions()) {
+            if let Some((world, command)) = self.global.held_commands.take_first() {
+                self.visit_world(world.index(), command);
+            } else if let Some(execution) = self.global.held_commands.take_execution() {
+                self.go_on(execution);
+            } else {
+                return;
+            }
+        }
+    }
+
+    /// Goes on with an execution set aside, in the overworld with the others at hand.
+    fn go_on(&mut self, execution: Engine) {
+        let global = Arc::clone(&self.global);
+        let mut worlds = self.worlds_by_index();
+        let Some(overworld) = worlds.first_mut().and_then(Option::take) else {
+            return;
+        };
+        let others = IdleWorlds::of(worlds.into_iter());
+        with_registered(&others, || {
+            let levels = LentOthers(&others, &global);
+            let others = OtherLevels::new(&levels);
+            soulshale_command_exec::go_on(overworld, others, &global.parts(), execution);
+        });
+    }
+
+    /// The executions set aside until now, in their order, once the worlds have ticked. What they
+    /// set aside themselves (a plugin's event) has its turn after the next tick.
+    pub(in crate::server) fn go_on_after_worlds(&mut self) {
+        let waiting = self.global.held_commands.executions();
+        if waiting == 0 || !self.server.crashed.is_empty() {
+            return;
+        }
+        // The world threads have run the commands sent to them before.
+        self.lend();
+        for _ in 0..waiting {
+            let Some(execution) = self.global.held_commands.take_execution() else {
                 return;
             };
-            self.visit_world(world.index(), command);
+            self.go_on(execution);
         }
     }
 

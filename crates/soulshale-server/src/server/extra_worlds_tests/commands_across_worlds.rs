@@ -13,8 +13,8 @@ const TABLE: &str = r#"{"type":"minecraft:generic","pools":[{"rolls":1,"entries"
     {"type":"minecraft:item","name":"minecraft:apple"}]}]}"#;
 /// An apple only for a diamond in the hand.
 const MINED: &str = r#"{"type":"minecraft:block","pools":[{"rolls":1,"entries":[
-    {"type":"minecraft:item","name":"minecraft:apple"}],"conditions":[
-    {"condition":"minecraft:match_tool","predicate":{"items":"minecraft:diamond"}}]}]}"#;
+    {"type":"minecraft:item","name":"minecraft:apple"}],"condition":
+    {"type":"minecraft:match_tool","predicate":{"items":"minecraft:diamond"}}}]}"#;
 const KILLED: &str = r#"{"type":"minecraft:entity","pools":[{"rolls":1,"entries":[
     {"type":"minecraft:item","name":"minecraft:apple"}]}]}"#;
 const TWO: &str = r#"{"type":"minecraft:set_count","count":2}"#;
@@ -285,13 +285,18 @@ fn run_alone(worlds: &mut lent::LentWorlds<'_>, global: &Arc<Global>, line: &str
     feedback
 }
 
+/// Whether a command or an execution waits for its turn.
+fn waits(global: &Global) -> bool {
+    global.held_commands.waiting() || global.held_commands.executions() > 0
+}
+
 type Feedback = Arc<Mutex<Vec<String>>>;
 
 /// Ticks until no command waits for its turn in another world.
 fn settle(server: &mut Server) {
     for _ in 0..200 {
         server.step_once();
-        if !server.global.held_commands.waiting() {
+        if !waits(&server.global) {
             // Each world has handled its last one.
             return state(server).clear();
         }
@@ -304,6 +309,34 @@ fn expected(gone: &[&str], more: &[&str]) -> Vec<String> {
     let mut all: Vec<String> = kept.chain(more).map(|s| (*s).to_owned()).collect();
     all.sort();
     all
+}
+
+/// Loads the loot tables and item modifiers of the test's data pack, then the functions until
+/// `function`, which names one, is there.
+fn load_loot(dir: &std::path::Path, server: &mut Server, function: &str) {
+    // A server without Vanilla's data pack loads no loot data: the test's, then the functions
+    // that name it.
+    let loot = soulshale_gamedata::loot::LootTables::load(&[dir.join("world/datapacks/t")]);
+    server
+        .global
+        .world
+        .set_game(Arc::new(soulshale_gamedata::GameData {
+            loot: Arc::new(loot),
+            ..Default::default()
+        }));
+    console(server, "reload");
+    let deadline = Instant::now() + WAIT;
+    while server
+        .global
+        .systems
+        .game
+        .functions()
+        .get(function)
+        .is_none()
+    {
+        assert!(Instant::now() < deadline, "the functions load");
+        server.step_once();
+    }
 }
 
 fn start_cases(name: &str, parallel: bool) -> (PathBuf, Server, soulshale_protocol::InboundSender) {
@@ -319,29 +352,7 @@ fn start_cases(name: &str, parallel: bool) -> (PathBuf, Server, soulshale_protoc
         ("data/minecraft/loot_table/entities/player.json", KILLED),
     ]);
     let (dir, mut server, inbound) = start_across(name, parallel, &files);
-    // A server without Vanilla's data pack loads no loot data: the test's, then the functions
-    // that name it.
-    let loot = soulshale_gamedata::loot::LootTables::load(&[dir.join("world/datapacks/t")]);
-    server
-        .global
-        .world
-        .set_game(Arc::new(soulshale_gamedata::GameData {
-            loot: Arc::new(loot),
-            ..Default::default()
-        }));
-    console(&mut server, "reload");
-    let deadline = Instant::now() + WAIT;
-    while server
-        .global
-        .systems
-        .game
-        .functions()
-        .get("t:loot-give")
-        .is_none()
-    {
-        assert!(Instant::now() < deadline, "the functions load");
-        server.step_once();
-    }
+    load_loot(&dir, &mut server, "t:loot-give");
     // Away from the chests: it picks up nothing.
     console(&mut server, "gamemode creative Visitor");
     console(&mut server, "tp Visitor 12 120 12");
@@ -470,7 +481,7 @@ fn late(
         let mut worlds = lent::LentWorlds::new(server);
         worlds.lend();
         run_alone(&mut worlds, &global, line);
-        assert!(global.held_commands.waiting(), "{line} waits");
+        assert!(waits(&global), "{line} waits");
         between(&mut worlds, &global);
     }
     settle(server);
@@ -518,11 +529,11 @@ fn gone_before(name: &str, parallel: bool) {
         );
     }
 
-    // The waiting line goes with its world: what it took out comes back.
+    // The waiting line goes with the server: it took nothing out.
     reset(&mut server);
     let clone = "clone from minecraft:overworld 4 101 0 5 101 0 to minecraft:the_nether 4 101 0 replace move";
     late(&mut server, clone, |_, global| {
-        drop(global.held_commands.take_first());
+        drop(global.held_commands.take_execution());
     });
     assert_eq!(
         state(&mut server),
@@ -630,3 +641,6 @@ fn what_goes_before_a_waiting_command_side_by_side_is_there_once() {
     gone_before("late-parallel", true);
     left_before("left-parallel", true);
 }
+
+#[path = "functions_across_worlds.rs"]
+mod functions_across_worlds;

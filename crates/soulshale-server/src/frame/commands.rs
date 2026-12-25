@@ -48,6 +48,14 @@ impl CommandFrame for Frame {
         self.run_held(world, move |w: &mut ServerWorld| task(w))
     }
 
+    fn set_aside(&self, execution: soulshale_command_exec::engine::Engine) {
+        self.global.held_commands.set_aside(execution);
+    }
+
+    fn waits_in_order(&self) -> bool {
+        self.global.held_commands.waits_in_order()
+    }
+
     fn save_all(&self, flush: bool, then: AfterSave) -> bool {
         let Some(handle) = self.handle.get() else {
             return false;

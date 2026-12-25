@@ -949,11 +949,11 @@ fn damage(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32,
         None => types.generic,
     };
     let entity = match args.selector("entity") {
-        Some(s) => Some(select::single(env, source, s)?),
+        Some(s) => Some(select::single_anywhere(env, source, s)?),
         None => None,
     };
     let cause = match args.selector("cause") {
-        Some(s) => Some(select::single(env, source, s)?),
+        Some(s) => Some(select::single_anywhere(env, source, s)?),
         None => None,
     };
     let local = |t: &Option<Target>| t.as_ref().and_then(|t| t.entity);

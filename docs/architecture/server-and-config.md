@@ -145,6 +145,11 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   `performance` profiles): every world has a thread that owns it, ticks on command and runs
   the world's tasks between ticks. `in_world` is queued and runs after the world phase,
   before the target's next tick. A panicking world thread stops the server.
+  A command execution that needs a world it does not have at hand is set aside whole before that
+  line (`Engine`, `waits.rs`, `HeldCommands`): the server goes on with it after the world phase,
+  in order and with every world lent, as with a console command. Later `#tick` and scheduled
+  functions wait behind one of theirs, a save point finishes all of them first, and a line whose
+  world is still missing then fails.
 - `ServerHandle` (any thread): `stop`, `console`, `run_global`, `run_in_world`.
 
 ## Autosave, shutdown, watchdog

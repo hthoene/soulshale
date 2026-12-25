@@ -3,6 +3,10 @@
 //! follow-ups to the front of the queue, so they run before the entries queued earlier.
 //! `return` discards the rest of its frame. The quota (`maxCommandSequenceLength`) and the fork
 //! limit (`maxCommandForks`) bound one execution (SEC: recursion and fork bombs).
+//!
+//! Before a line that needs a world not at hand ([`waits`]) the whole execution, its queue, its
+//! counters and its callbacks, is set aside ([`crate::CommandFrame::set_aside`]). The server goes
+//! on with it once the worlds have ticked ([`Engine::go_on`]).
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -17,7 +21,7 @@ use soulshale_protocol::text::Component;
 use super::functions::Instantiated;
 use super::prepared::Prepared;
 use super::source::CommandSource;
-use super::{Env, SignedArguments, dispatch, execute, functions, handover};
+use super::{Env, SignedArguments, dispatch, execute, functions, waits};
 
 /// Vanilla's `MAX_QUEUE_DEPTH`.
 const MAX_QUEUE: usize = 10_000_000;
@@ -327,6 +331,12 @@ pub struct Engine {
     queue: VecDeque<Entry>,
     new_top: Vec<Entry>,
     depth: u32,
+    /// The next entry needs a world not at hand.
+    waits: bool,
+    /// It waited already: every world there is is at hand, and no line waits again.
+    waited: bool,
+    /// The executions of the game loop (`#tick`, scheduled functions) keep their order.
+    in_order: bool,
 }
 
 impl Engine {
@@ -340,7 +350,22 @@ impl Engine {
             queue: VecDeque::new(),
             new_top: Vec::new(),
             depth: 0,
+            waits: false,
+            waited: false,
+            in_order: false,
         }
+    }
+
+    /// An execution of the game loop: it runs behind those of the game loop that wait.
+    #[must_use]
+    pub fn in_order(mut self) -> Engine {
+        self.in_order = true;
+        self
+    }
+
+    /// Whether it keeps its order ([`Self::in_order`]).
+    pub fn is_in_order(&self) -> bool {
+        self.in_order
     }
 
     fn top_frame(&self, ret: Callback) -> Frame {
@@ -438,6 +463,9 @@ impl Engine {
     /// `runCommandQueue`.
     pub fn run(&mut self, env: &mut Env<'_>) {
         self.push_new();
+        if self.in_order && !self.waited && env.frame.waits_in_order() {
+            return self.set_aside(env);
+        }
         loop {
             if self.quota <= 0 {
                 log::info!(
@@ -458,8 +486,41 @@ impl Engine {
                 break;
             }
             self.push_new();
+            if self.waits {
+                return self.set_aside(env);
+            }
         }
         self.depth = 0;
+    }
+
+    /// Leaves the rest of the execution to the server; this one is empty then.
+    fn set_aside(&mut self, env: &Env<'_>) {
+        self.waits = false;
+        let empty = Engine::new(self.command_limit, 0);
+        env.frame.set_aside(std::mem::replace(self, empty));
+    }
+
+    /// Goes on after the wait, with every world at hand.
+    pub(crate) fn go_on(mut self, env: &mut Env<'_>) {
+        self.waited = true;
+        self.run(env);
+    }
+
+    /// After a wait: the sources with their entities as they are now, without those whose world
+    /// is not there any more, for which the line fails.
+    fn settle(&self, sources: &mut Vec<CommandSource>, mods: Mods, env: &mut Env<'_>) {
+        if !self.waited {
+            return;
+        }
+        sources.retain_mut(|source| {
+            waits::find_again(source, env);
+            if env.has(source.world) {
+                return true;
+            }
+            handle_error(source, env, &super::blocks_cmd::not_loaded(), mods.forked);
+            source.callback.fire(env, false, 0);
+            false
+        });
     }
 
     fn execute(&mut self, entry: Entry, env: &mut Env<'_>) {
@@ -503,8 +564,11 @@ impl Engine {
             Action::Lines {
                 function,
                 mut index,
-                source,
+                mut source,
             } => {
+                if self.waited {
+                    waits::find_again(&mut source, env);
+                }
                 // A local line whose only queue work is function calls runs here: its Build
                 // and Execute entries would run next, with no other work in between, and the
                 // quota ends both the same way. Calls it queues run before the rest of the
@@ -516,7 +580,10 @@ impl Engine {
                     {
                         break;
                     }
-                    if line.parsed.stages.is_empty() && !is_custom_command(line.parsed.command) {
+                    if line.parsed.stages.is_empty()
+                        && !is_custom_command(line.parsed.command)
+                        && (self.waited || !waits::before(&line.parsed, 0, &source, env))
+                    {
                         self.cost();
                         run_command(line, &source, Mods::default(), env);
                     } else if !self.tests_inline(line, &source, &frame, env)
@@ -594,27 +661,36 @@ impl Engine {
                 functions,
                 source,
                 output,
-            } => {
-                let depth = frame.depth.saturating_add(1);
-                let inner = Frame {
-                    depth,
-                    ret: output,
-                    control: Control::DiscardFrom(depth),
-                };
-                for function in functions.iter() {
-                    self.queue(
-                        &inner,
-                        Action::Call {
-                            function: Arc::clone(function),
-                            callback: inner.ret.clone(),
-                            return_parent: true,
-                            source: source.clone(),
-                        },
-                    );
-                }
-                self.queue(&inner, Action::Fallthrough);
-            }
+            } => self.isolated(&functions, &source, output, frame.depth),
         }
+    }
+
+    /// `IsolatedCall.execute`.
+    fn isolated(
+        &mut self,
+        functions: &[Arc<Instantiated>],
+        source: &CommandSource,
+        output: Callback,
+        depth: u32,
+    ) {
+        let depth = depth.saturating_add(1);
+        let inner = Frame {
+            depth,
+            ret: output,
+            control: Control::DiscardFrom(depth),
+        };
+        for function in functions {
+            self.queue(
+                &inner,
+                Action::Call {
+                    function: Arc::clone(function),
+                    callback: inner.ret.clone(),
+                    return_parent: true,
+                    source: Box::new(source.clone()),
+                },
+            );
+        }
+        self.queue(&inner, Action::Fallthrough);
     }
 
     /// `BuildContexts.execute`.
@@ -659,7 +735,22 @@ impl Engine {
     ) -> Option<(Vec<CommandSource>, Mods)> {
         let parsed = &line.parsed;
         loop {
-            sources = handover::forward_remote(sources, line, stage, mods, env);
+            self.settle(&mut sources, mods, env);
+            if !self.waited && sources.iter().any(|s| waits::before(parsed, stage, s, env)) {
+                self.waits = true;
+                self.queue(
+                    frame,
+                    Action::Build(Build {
+                        line: line.clone(),
+                        stage,
+                        original: Box::new(original.clone()),
+                        sources,
+                        later: None,
+                        mods,
+                    }),
+                );
+                return None;
+            }
             let Some(st) = parsed.stages.get(stage) else {
                 break;
             };
@@ -808,6 +899,7 @@ impl Engine {
                 st.modifier
                     .is_none_or(|m| matches!(m, CommandId::Execute(ExecuteOp::Test { .. })))
             })
+            || !self.waited && waits::anywhere(parsed, source, env)
         {
             return false;
         }
@@ -1268,35 +1360,6 @@ impl Engine {
     }
 }
 
-/// Goes on with `line` from `stage` for `source` in an execution of its own, in the world of
-/// `env`, which is the source's.
-pub(crate) fn go_on(
-    line: Line,
-    stage: usize,
-    mods: Mods,
-    source: CommandSource,
-    env: &mut Env<'_>,
-) {
-    let changing = crate::Changing::of(&line, &source, env);
-    let mut engine = functions::new_engine(env.global, env.world);
-    let frame = engine.top_frame(Callback::Empty);
-    engine.queue_next(Entry {
-        frame,
-        action: Action::Build(Build {
-            line,
-            stage,
-            original: Box::new(source.clone()),
-            sources: vec![source],
-            later: None,
-            mods,
-        }),
-    });
-    engine.run(env);
-    if let Some(changing) = changing {
-        changing.publish(env);
-    }
-}
-
 /// Whether neither a modifier of the line nor its command works on the queue other than by
 /// queueing function calls: then its Build only queues the Execute entry or those calls,
 /// and nothing it does depends on the entries after it (`return` discards them).
@@ -1342,9 +1405,6 @@ fn is_own(command: CommandId) -> bool {
 
 /// `ExecuteCommand.execute`: runs the command for one source; the result goes to its callback.
 fn run_command(line: &Line, source: &CommandSource, mods: Mods, env: &mut Env<'_>) {
-    if handover::read_away(line, source, mods, env) {
-        return;
-    }
     let empty = SignedArguments::new();
     let signed = line.signed.as_deref().unwrap_or(&empty);
     let result = env.at(source.world, |env| {

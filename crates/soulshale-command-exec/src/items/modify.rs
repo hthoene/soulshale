@@ -7,12 +7,10 @@ use super::super::source::CommandSource;
 use super::super::tracker::Tracker;
 use super::{
     EntitySlot, Known, Provider, SlotsArg, block_container, count_int, entity_slot, error,
-    hover_name, is_block, item_block, item_entities, item_with_source, missing, moved_on,
-    on_player, player_slot, player_slot_set, settle_awards, slot_get, slot_range, slot_set,
-    slots_arg, source_items, sync_inventory,
+    hover_name, is_block, item_block, item_entities, item_with_source, missing, on_player,
+    player_slot, player_slot_set, settle_awards, slot_get, slot_range, slot_set, slots_arg,
+    source_items, sync_inventory,
 };
-use crate::engine::handle_error;
-use crate::handover::in_world;
 use crate::syntax::ItemOp;
 use select::Target;
 use soulshale_command::error::CommandError;
@@ -46,7 +44,7 @@ pub fn item(
     };
     if !block_target {
         let targets = item_entities(args, "target", source, env)?;
-        return item_entity(op, put, targets, args, source, env);
+        return item_entity(op, put, &targets, args, source, env);
     }
     if let SlotsArg::Source(name, src) = slots_arg(args, "slots", env)? {
         return item_with_source(op, put, &[], (name.as_deref(), &src), args, source, env);
@@ -68,61 +66,27 @@ pub fn item(
 /// The stacks `/item replace|fill|override` puts, with their name.
 type Put = (Vec<ItemStack>, Option<Known>);
 
-/// `/item ... entity`. The players of a world not at hand are changed there without waiting. What
-/// `modify` and a slot source find in their slots is only known there: that part answers from
-/// there, and counts one change per player here.
+/// `/item ... entity`.
 fn item_entity(
     op: ItemOp,
     put: Option<Put>,
-    mut targets: Vec<Target>,
+    targets: &[Target],
     args: &Args,
     source: &CommandSource,
     env: &mut Env<'_>,
 ) -> Result<i32, CommandError> {
     let slots = slots_arg(args, "slots", env)?;
-    let mut sent = 0i32;
-    if op == ItemOp::Modify || matches!(slots, SlotsArg::Source(..)) {
-        let (here, mut away): (Vec<_>, Vec<_>) = targets
-            .into_iter()
-            .partition(|t| t.entity.is_some() || env.level_ref(t.world).is_some());
-        targets = here;
-        while let Some(world) = away.first().map(|t| t.world) {
-            let (there, rest): (Vec<_>, Vec<_>) = away.into_iter().partition(|t| t.world == world);
-            away = rest;
-            sent = sent.saturating_add(count_int(there.len()));
-            let (put, args, source) = (put.clone(), args.clone(), source.clone());
-            in_world(env.frame, world, move |env| {
-                let there = there
-                    .into_iter()
-                    .filter_map(|mut t| {
-                        t.entity = select::find_uuid(&env.level.entities, t.uuid);
-                        if t.entity.is_none() {
-                            t.world = moved_on(env.global, env.world, t.uuid)?;
-                        }
-                        Some(t)
-                    })
-                    .collect();
-                if let Err(e) = item_entity(op, put, there, &args, &source, env) {
-                    handle_error(&source, env, &e, false);
-                }
-            });
-        }
-        if targets.is_empty() && sent > 0 {
-            return Ok(sent);
-        }
-    }
-    let changed = match (slots, put) {
+    match (slots, put) {
         (SlotsArg::Source(name, src), put) => {
             let name = name.as_deref();
-            item_with_source(op, put, &targets, (name, &src), args, source, env)
+            item_with_source(op, put, targets, (name, &src), args, source, env)
         }
-        (SlotsArg::Range, Some(put)) => replace_items(op, put, &targets, args, source, env),
+        (SlotsArg::Range, Some(put)) => replace_items(op, put, targets, args, source, env),
         (SlotsArg::Range, None) => {
             let (slots_name, slots) = slot_range(args, "slots")?;
-            modify_items(&targets, &slots_name, &slots, args, source, env)
+            modify_items(targets, &slots_name, &slots, args, source, env)
         }
-    };
-    changed.map(|n| n.saturating_add(sent))
+    }
 }
 
 /// `ItemCommands.setItems` on a slot range of entities.

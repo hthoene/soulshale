@@ -16,7 +16,6 @@ use std::fmt::Write as _;
 
 use super::data::{self, DataTarget};
 use super::exec::format_list;
-use super::handover::Read;
 use super::source::CommandSource;
 use super::tracker::Tracker;
 use super::{Env, execute, nbt_ops, select};
@@ -307,9 +306,6 @@ fn modify_source(
     env: &mut Env<'_>,
 ) -> Result<Vec<Tag>, CommandError> {
     let read_source = || -> Result<Vec<Tag>, CommandError> {
-        if let Some(Read::Tags(values)) = source.read.as_deref() {
-            return values.clone();
-        }
         let accessor = Accessor::of(args, "source", source, env, false)?;
         source_values(&accessor.target, args, env)
     };

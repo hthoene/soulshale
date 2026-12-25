@@ -96,10 +96,11 @@ pub fn storage_store(args: &Args, ty: NumType, result: bool) -> Option<Callback>
 /// `onResult` of a store callback.
 pub fn store(store: &Arc<Store>, env: &mut Env<'_>, success: bool, result: i32) {
     if let Some(world) = store.world.filter(|&w| w != env.world) {
-        let store = Arc::clone(store);
-        return super::handover::at_or_in(env, world, move |env| {
-            self::store(&store, env, success, result);
-        });
+        // The world is gone: so is what it would write to.
+        if env.has(world) {
+            env.at(world, |env| self::store(store, env, success, result));
+        }
+        return;
     }
     let value = if store.result {
         result

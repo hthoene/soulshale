@@ -120,12 +120,12 @@ pub fn tick(env: &mut Env<'_>) {
         match &event.callback {
             TimerCallback::Function(id) => {
                 if let Some(f) = library.get(id) {
-                    functions::run_function(f, &sender, env);
+                    functions::run_in_order(f, &sender, env);
                 }
             }
             TimerCallback::FunctionTag(id) => {
                 for f in library.tag(id).into_iter().flatten() {
-                    functions::run_function(f, &sender, env);
+                    functions::run_in_order(f, &sender, env);
                 }
             }
         }

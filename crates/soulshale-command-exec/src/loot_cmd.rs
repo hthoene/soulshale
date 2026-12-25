@@ -17,7 +17,6 @@ use soulshale_world::entity::EntityId;
 
 use super::Env;
 use super::exec::resolve_position;
-use super::handover::Read;
 use super::items::{self, ItemInput};
 use super::select;
 use super::source::CommandSource;
@@ -386,9 +385,6 @@ fn hand_item(
             vec![ErrArg::Component(Box::new(own.display(env.global)))],
         ));
     }
-    if let Some(Read::Items(read)) = source.read.as_deref() {
-        return Ok(read.clone()?.pop().unwrap_or_default());
-    }
     Ok(env.level_ref(own.world).map_or(ItemStack::EMPTY, |level| {
         let id = select::find_uuid(&level.entities, own.uuid);
         id.map_or(ItemStack::EMPTY, |id| held(&level.entities, id, offhand))
@@ -491,10 +487,7 @@ fn drops(
         LootSource::Mine(t) => mine_drops(t, args, source, env, this),
         LootSource::Kill => {
             let selector = args.selector("target").ok_or_else(|| missing("target"))?;
-            let target = select::single(env, source, selector)?;
-            if let Some(Read::Items(read)) = source.read.as_deref() {
-                return Ok((read.clone()?, Some(kill_table(&target))));
-            }
+            let target = select::single_anywhere(env, source, selector)?;
             // The drops of an entity of another world are rolled there.
             env.at_target(&target, |env, target| kill_drops(target, source, env))
         }
@@ -601,16 +594,26 @@ pub(crate) fn kill_drops(
             vec![ErrArg::Component(Box::new(target.display(env.global)))],
         ));
     };
-    let killer =
-        this.and_then(|k| soulshale_game::mob::attack_facts(env.level.game_data(), ents, k));
-    let player = this
-        .filter(|&k| ents.player(k).is_some())
-        .and_then(|k| soulshale_game::mob::attack_facts(env.level.game_data(), ents, k));
+    // The command's entity attacks from whichever world it is in.
+    let own = source.entity.as_ref();
+    let own_level = own.and_then(|e| env.level_ref(e.world));
+    let attacker = own.zip(own_level.as_deref()).and_then(|(e, level)| {
+        let ents: &Entities = &level.entities;
+        Some((ents, select::find_uuid(ents, e.uuid)?))
+    });
+    let facts = |(ents, k): (&Entities, EntityId)| {
+        soulshale_game::mob::attack_facts(env.level.game_data(), ents, k)
+    };
+    let killer = attacker.and_then(facts);
+    let player = attacker
+        .filter(|(ents, k)| ents.player(*k).is_some())
+        .and_then(facts);
     let types = &env.global.world.level.damage_types;
     // `ATTACKING_ENTITY` is the command's entity: its Looting counts.
-    let killer_equipment = this
-        .map(|k| soulshale_game::mob::attack_equipment(ents, k))
+    let killer_equipment = attacker
+        .map(|(ents, k)| soulshale_game::mob::attack_equipment(ents, k))
         .unwrap_or_default();
+    drop(own_level);
     let killer_level = |name: &str| data.equipment_enchantment_level(&killer_equipment, name);
     let entity = EntityLootContext {
         this: this_facts,

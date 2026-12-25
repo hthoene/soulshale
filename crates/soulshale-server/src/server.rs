@@ -1046,6 +1046,7 @@ impl Server {
         let outboxes = outboxes.into_iter().flatten();
         outboxes.for_each(|(target, op)| self.run_in_world(target, op));
         self.travel_step();
+        lent::LentWorlds::new(self).go_on_after_worlds();
     }
 
     /// G2: console commands, player list and autosave.

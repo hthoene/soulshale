@@ -14,7 +14,6 @@ pub mod border_cmd;
 pub mod bossbar_cmd;
 mod changed;
 pub mod chat_cmd;
-mod clone_away;
 pub mod compute_cmd;
 pub mod data;
 pub mod data_cmd;
@@ -26,7 +25,6 @@ pub mod execute;
 pub mod functions;
 pub mod game_mode;
 pub mod gametest;
-pub mod handover;
 pub mod items;
 pub mod locate;
 pub mod loot_cmd;
@@ -52,6 +50,7 @@ pub mod system_cmd;
 pub mod teams;
 pub mod text;
 pub mod tracker;
+mod waits;
 pub mod world_cmd;
 
 pub mod bossbars;
@@ -106,6 +105,7 @@ pub use permissions::{
 };
 pub use soulshale_server_state::WorldId;
 use soulshale_server_state::{access, player_list, tick_rate};
+pub use waits::go_on;
 
 /// The data-driven game systems and the command tree. Owner: command execution
 /// (this crate); data pack reloads swap its contents through its methods.

@@ -913,6 +913,50 @@ pub fn select_unnamed(
     found
 }
 
+/// Whether a player of a world not at hand may be among what `selector` finds; a predicate counts
+/// as passed, since testing it may draw.
+pub(crate) fn may_match_away(
+    selector: &EntitySelector,
+    source: &CommandSource,
+    env: &Env<'_>,
+) -> bool {
+    let ctx = context(selector, source, env);
+    let draws = selector
+        .filters
+        .iter()
+        .any(|f| matches!(f, Filter::Predicate { .. }));
+    online_players(ctx.entities, ctx.global, source.world)
+        .iter()
+        .filter(|p| !env.has(p.world))
+        .any(|p| draws || matches(env.level.game_data(), selector, p, &ctx))
+}
+
+/// [`single`] that also looks in the other worlds at hand when the source's has none.
+pub(crate) fn single_anywhere(
+    env: &mut Env<'_>,
+    source: &CommandSource,
+    selector: &EntitySelector,
+) -> Result<Target, CommandError> {
+    let here = single(env, source, selector);
+    if here.is_ok() || selector.world_limited || !selector.includes_entities {
+        return here;
+    }
+    let worlds: Vec<WorldId> = env.other_levels().map(|(world, _)| world).collect();
+    for world in worlds {
+        let mut there = source.clone();
+        there.world = world;
+        let found = env.at(world, |env| single(env, &there, selector));
+        if let Ok(found) = found {
+            return Ok(Target {
+                entity: None,
+                place: None,
+                ..found
+            });
+        }
+    }
+    here
+}
+
 /// An entity of another world at hand: known like a player there, without entity and place.
 fn remote_target(entities: &Entities, world: WorldId, id: EntityId) -> Option<Target> {
     local(entities, world, id)

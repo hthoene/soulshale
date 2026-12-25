@@ -2,7 +2,7 @@
 //! (`CloneCommands`) and `fillbiome` (`FillBiomeCommand`).
 //!
 //! They work on the world the command runs on: an execution moves to its source's world first
-//! (`execute in`). `clone` between two worlds continues on the other world's thread.
+//! (`execute in`). `clone` between two worlds has both at hand.
 
 use soulshale_data::names;
 use std::borrow::Cow;
@@ -22,7 +22,7 @@ use soulshale_protocol::text::{Arg, Component};
 
 use super::execute::{block_matches, dimension, loaded_block_pos};
 use super::source::CommandSource;
-use super::{Env, clone_away, data};
+use super::{Env, data};
 
 pub fn missing(name: &str) -> CommandError {
     CommandError::new(
@@ -488,9 +488,7 @@ fn clone_blocks(level: &mut Level, blocks: CloneBlocks, strict: bool, same_world
     count
 }
 
-/// `CloneCommands.clone`. With a world not at hand it goes on without waiting ([`clone_away`]):
-/// the feedback follows from there, and the command counts the blocks of the area. Scheduled
-/// block ticks are copied within one world only.
+/// `CloneCommands.clone`. Scheduled block ticks are copied within one world only.
 pub fn clone(
     (filter, mode, strict): (CloneFilter, CloneMode, bool),
     args: &Args,
@@ -541,7 +539,7 @@ pub fn clone(
     }
     let missing = |world, a, b| {
         env.level_ref(world)
-            .is_some_and(|l| !has_chunks_at(&l, a, b))
+            .is_none_or(|l| !has_chunks_at(&l, a, b))
     };
     if missing(from_world, begin, end) || missing(to_world, destination, dest_end) {
         return Err(not_loaded());
@@ -559,16 +557,6 @@ pub fn clone(
         mode,
         strict,
     };
-    if env.level_ref(from_world).is_none() || env.level_ref(to_world).is_none() {
-        let trip = clone_away::CloneTrip {
-            from: (from_world, [begin, end]),
-            to: (to_world, [destination, dest_end]),
-            plan,
-            source: source.clone(),
-        };
-        trip.start(env);
-        return Ok(i32::try_from(area).unwrap_or(i32::MAX));
-    }
     clone_now(env, &plan, (from_world, to_world), source)
 }
 

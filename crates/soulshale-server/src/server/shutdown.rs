@@ -51,6 +51,13 @@ impl Server {
             held::LIMITS,
             held_up,
         );
+        // What a plugin or function began is saved whole.
+        {
+            use soulshale_plugin_host::GlobalWorlds as _;
+            let mut worlds = super::lent::LentWorlds::new(&mut self);
+            worlds.lend();
+            worlds.run_held_commands();
+        }
         let message = crate::operator::restart::kick_message(&self.frame).unwrap_or_else(|| {
             soulshale_protocol::text::Component::translatable(
                 "multiplayer.disconnect.server_shutdown",

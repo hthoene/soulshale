@@ -741,12 +741,12 @@ pub fn tick(env: &mut Env<'_>) {
     };
     if load && let Some(functions) = library.tag("minecraft:load") {
         for f in functions {
-            run_function(f, &sender, env);
+            run_in_order(f, &sender, env);
         }
     }
     if let Some(functions) = library.tag(names::enchantment_effect_component_type::TICK) {
         for f in functions {
-            run_function(f, &sender, env);
+            run_in_order(f, &sender, env);
         }
     }
 }
@@ -757,6 +757,17 @@ pub fn run_function(function: &Function, sender: &CommandSource, env: &mut Env<'
         return;
     };
     let mut engine = new_engine(env.global, sender.world);
+    engine.queue_function(instantiated, sender.clone(), Callback::Empty);
+    engine.run(env);
+}
+
+/// [`run_function`] for the functions of the game loop: behind one that waits for a world, the
+/// later ones wait too.
+pub(crate) fn run_in_order(function: &Function, sender: &CommandSource, env: &mut Env<'_>) {
+    let Ok(instantiated) = function.instantiate(None, env.global, env.frame) else {
+        return;
+    };
+    let mut engine = new_engine(env.global, sender.world).in_order();
     engine.queue_function(instantiated, sender.clone(), Callback::Empty);
     engine.run(env);
 }

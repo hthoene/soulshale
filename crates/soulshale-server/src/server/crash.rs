@@ -180,6 +180,7 @@ pub(super) fn emergency_save(
                 || !unsaved.is_empty()
                 || j.in_transit()
                 || global.held_commands.waiting()
+                || global.held_commands.executions() > 0
                 || !writer.publish_now())
         {
             log::error!("Incomplete emergency save, keeping the previous common recovery point");
