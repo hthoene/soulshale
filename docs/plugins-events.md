@@ -253,10 +253,10 @@ Without a handler a join takes no extra step and no extra time.
 `event::PlayerChat` (events 1.36) carries the online players the message may go to
 (`e.recipients()`, Bukkit's recipients and Paper's viewers) and one flag per player
 (`e.receives()`): clear a flag to hide the message from that player. `e.set_text(..)` replaces
-what players see, `chat_format::CHAT_LINE` the whole line. `e.set_renderer(ctx, render)` sets a
-renderer like Paper's `ChatRenderer`: after the handlers the server calls it once per player who
-sees the message and once for the console, and each line it returns goes to that viewer as the
-whole line. The message stays signed in every case.
+what players see, `e.set_line(..)` the whole line with the name in it. The last one set wins.
+`e.set_renderer(ctx, render)` sets a renderer like Paper's `ChatRenderer`: after the handlers the
+server calls it once per player who sees the message and once for the console, and each line it
+returns goes to that viewer as the whole line. The message stays signed in every case.
 
 ```rust
 fn line(_ctx: &Ctx<'_>, msg: &ChatRender<'_>) -> Option<Text> {
@@ -326,6 +326,29 @@ fungus it is, for example `minecraft:fancy_oak`:
   dispenser it is the block or water in front of it.
 - The list is made only while a plugin listens. Neighbour updates that follow, as after any change of
   a block, are not in it.
+
+## Block updates in batches
+
+`event::BlockPhysics` is very frequent: one changed block asks for each of its neighbours. With
+`.batched()` (events 1.69) the server hands those events over in one call, which saves most of what a
+handler costs that does little. The handler stays the same and runs once per event:
+
+```rust
+load.on::<event::BlockPhysics>().batched().handle(|this, _ctx, e| {
+    if this.frozen(e.pos()) {
+        e.cancel();
+    }
+    Ok(())
+})?;
+```
+
+- The server batches only while this is the only handler of the event. With another one, of your
+  plugin or of a different one, the events come one by one, and nothing changes for the handler. A
+  plugin with several rules checks them in one handler. A WebAssembly plugin always gets single
+  events.
+- The handler may change the world. The batch ends after that event, and the server asks again for
+  the rest.
+- Set the priority and `ignore_cancelled` before `.batched()`.
 
 ## Where players appear
 
@@ -407,6 +430,16 @@ let cancelled = ctx.fire(kind, &payload)?;
 ```
 
 Handlers of a plugin event run on the firing context, so they may touch what it owns.
+
+Any plugin can fire any name this way. When it matters who did, the plugin `economy` publishes its
+event, and the others listen to genuine ones only. What another plugin fires under the name does not
+reach them:
+
+```rust
+load.on_custom("economy:payment")?.genuine().handle(|me, _ctx, e| me.paid(e.data()))?;
+// later, in the plugin `economy`:
+let cancelled = ctx.publish_raw("economy:payment", &payload)?;
+```
 
 `ctx.publish("economy:paid", data!({ "amount": 5 }))` and `load.on_plugin_event("economy:paid", ..)`
 do the same with named fields, for plugins of every kind, and only the plugin `economy` can publish

@@ -329,6 +329,7 @@ impl ChunkSystem {
             if let Some(holder) = self.protos.get_mut(&pos) {
                 holder.light_read = encoding.status >= ChunkStatus::InitializeLight;
                 holder.retrogen = encoding.biome_retrogen;
+                holder.saved.full_stored = encoding.highest_generated() == ChunkStatus::Full;
                 if ProtoHolder::lights_again(&encoding) {
                     holder.light_again(Arc::make_mut(&mut encoding));
                     full = false;

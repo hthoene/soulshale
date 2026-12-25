@@ -38,10 +38,13 @@ fn explicit_world_saves_preserve_player_reloads_with_auto_save_off() {
         set(world, 1);
         assert!(world.save_player_data(&global, uuid).unwrap());
         set(world, 6);
+        // Every world and player goes with it, so that a kill doubles no item.
         worlds.save_now(lobby, true).unwrap();
-        assert_eq!(on_disk(), 1);
-        worlds.save_now(main, true).unwrap();
+        assert!(level.writer().barrier());
         assert_eq!(on_disk(), 6);
+        set(worlds.world(0).unwrap(), 5);
+        worlds.save_now(main, true).unwrap();
+        assert_eq!(on_disk(), 5);
         set(worlds.world(0).unwrap(), 4);
         worlds.save_now(main, false).unwrap();
     }
@@ -53,16 +56,13 @@ fn explicit_world_saves_preserve_player_reloads_with_auto_save_off() {
         worlds.lend();
         set(worlds.world(0).unwrap(), 2);
         worlds.save_now(main, false).unwrap();
+        // Shared unsaved changes: the save takes the other worlds with it.
         journal.link(0);
-        assert_eq!(
-            worlds.save_now(main, true).map_err(|e| e.code),
-            Err(status::DENIED)
-        );
+        worlds.save_now(main, true).unwrap();
+        assert_eq!(on_disk(), 2);
     }
-    server.commit_transfers(false);
     assert!(level.writer().barrier());
     assert!(journal.independent(0).is_ok());
-    assert_eq!(on_disk(), 2);
     {
         let mut worlds = lent::LentWorlds::new(&mut server);
         worlds.lend();

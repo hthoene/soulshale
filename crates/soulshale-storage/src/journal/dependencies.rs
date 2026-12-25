@@ -88,7 +88,7 @@ impl Journal {
         let _guard = lock(&self.publishing);
         let mut sealed = lock(&self.sealed);
         if sealed.as_ref().is_some_and(|group| group.any(player))
-            && let Published::Waiting(e) = self.install(&path(&self.level), &mut sealed)?
+            && let Published::Waiting(e) = self.install(&path(&self.level), &mut sealed, None)?
             && sealed.as_ref().is_some_and(|group| group.any(player))
         {
             return Err(e);
@@ -154,7 +154,7 @@ impl Journal {
         open.forget(&own);
         *sealed = Some(group);
         drop(open);
-        let published = self.install(&p, &mut sealed)?;
+        let published = self.install(&p, &mut sealed, None)?;
         let mut open = lock(&self.open);
         if open.log.as_ref().is_some_and(|log| log.entries.is_empty())
             && fs::remove_file(p.with_extension("tmp")).is_ok()

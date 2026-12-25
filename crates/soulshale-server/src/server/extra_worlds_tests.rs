@@ -1302,6 +1302,9 @@ mod trim_generators;
 #[path = "extra_worlds_tests/deleted_worlds.rs"]
 mod deleted_worlds;
 
+#[path = "extra_worlds_tests/unsaved_chunks.rs"]
+mod unsaved_chunks;
+
 #[path = "extra_worlds_tests/trim_own_generator_tests.rs"]
 mod trim_own_generator_tests;
 

@@ -169,6 +169,13 @@ decl! {
             /// Since 1.23. The server's configuration names it (`[extra-worlds]` in
             /// `soulshale.toml`): it loads at every start and `delete_world` refuses it.
             CONFIGURED = 8,
+            /// Since 1.24. Each world has its own game rules, weather, time and difficulty
+            /// (`worlds.separate-values`): all worlds have the flag or none. Without it they
+            /// share those of the main world, and a change in one world changes all. The mode
+            /// stays the same while the server runs. A plugin asks for separate values with
+            /// `separate-values = true` in its `plugin.toml`; the server's owner has the last
+            /// word.
+            SEPARATE_VALUES = 16,
         }
         /// Flags of an explosion (`explode`, the event `ENTITY_EXPLODE`).
         pub mod explode_flag: u32 {
@@ -555,7 +562,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 23), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 24), export soulshale_worlds {
         /// The worlds, loaded or not, in index order.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
         /// What a world is (one element).
@@ -760,7 +767,9 @@ interface! {
         /// feature finds air and sets nothing. [`status::NOT_FOUND`] for another feature than
         /// those of `place_feature`.
         fn plan_feature(plugin: PluginId, spec: In<FeatureSpec>, min: BlockPos, states: Items<u32>) -> Each<FeatureBlock> [global];
-        /// Since 1.19. Exclusive global callbacks only. Saves this generation without players.
+        /// Since 1.19. Exclusive global callbacks only. Saves this generation. What changed in
+        /// the other worlds and the players' data is written with it, so that a crash leaves no
+        /// moved item twice; without flush all saves of a tick share that one write.
         /// Without flush, success confirms acceptance. With flush, it confirms the writes.
         fn save_now(ctx: Ctx, world: WorldHandle, flush: Bool) [host];
         /// Since 1.19. Removes this extra world during an exclusive global callback.

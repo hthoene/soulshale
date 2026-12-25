@@ -75,11 +75,11 @@ mod cbor;
 mod data;
 mod offer;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, PoisonError};
 
-use soulshale_abi::events::subscribe_flag;
 use soulshale_abi::interop::{
     CallReply, CallRequest, ReplySpec, call_flag, function_access, plugin_kind,
 };
@@ -123,7 +123,7 @@ impl PluginKind {
 /// from `enable` on.
 #[derive(Debug)]
 pub struct PluginApi {
-    name: &'static str,
+    name: Cow<'static, str>,
     version: (u32, u32),
     /// The numbers of the functions found so far.
     found: Mutex<Option<HashMap<String, u64>>>,
@@ -134,7 +134,17 @@ impl PluginApi {
     /// this minor one.
     pub const fn new(name: &'static str, version: (u32, u32)) -> PluginApi {
         PluginApi {
-            name,
+            name: Cow::Borrowed(name),
+            version,
+            found: Mutex::new(None),
+        }
+    }
+
+    /// [`PluginApi::new`] with a name the plugin learns while it runs, for example from [`apis`]
+    /// or [`PluginApiAdded`](crate::event::PluginApiAdded).
+    pub fn named(name: impl Into<Cow<'static, str>>, version: (u32, u32)) -> PluginApi {
+        PluginApi {
+            name: name.into(),
             version,
             found: Mutex::new(None),
         }
@@ -244,7 +254,7 @@ impl PluginApi {
 
     fn find(&self, function: &str) -> Result<u64> {
         let (major, minor) = self.version;
-        let number = raw::interop::find(self.name, major, minor, function)?;
+        let number = raw::interop::find(&self.name, major, minor, function)?;
         let mut found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
         let found = found.get_or_insert_default();
         found.insert(function.to_owned(), number);
@@ -416,8 +426,18 @@ impl Ctx<'_> {
     /// [`ErrorCode::Denied`] for a name that does not begin with the plugin's id,
     /// [`ErrorCode::Limit`] for more than 1 MiB.
     pub fn publish(&self, name: &str, data: impl Into<Data>) -> Result<bool> {
+        self.publish_raw(name, &data.into().encode()?)
+    }
+
+    /// [`Ctx::publish`] with bytes in a format of your own. Plugins listen to it with
+    /// [`Load::on_custom`] and [`On::genuine`](crate::On::genuine), and nobody else can fire it for
+    /// them: `load.on_custom("shop:sold")?.genuine().handle(|me, _ctx, e| me.read(e.data()))`.
+    ///
+    /// # Errors
+    /// As [`Ctx::publish`].
+    pub fn publish_raw(&self, name: &str, data: &[u8]) -> Result<bool> {
         let kind = raw::events::kind_of(name)?;
-        raw::events::publish(self, 0, kind, &data.into().encode()?)
+        raw::events::publish(self, 0, kind, data)
     }
 }
 
@@ -437,7 +457,7 @@ impl<P: Send + 'static, M: Mode<P>> Load<P, M> {
             + 'static,
     {
         self.on_custom(name)?
-            .with_flags(subscribe_flag::GENUINE)
+            .genuine()
             .handle(move |this, ctx, event| {
                 let data = Data::decode(event.data())?;
                 handler(this, ctx, &mut PluginEvent { event, data })

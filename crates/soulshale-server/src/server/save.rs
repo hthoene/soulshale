@@ -196,7 +196,6 @@ impl Server {
 
     fn publish_for(&mut self, waiting: Vec<WaitingSave>) {
         let writer = self.global.world.level.writer().clone();
-        let fence = Arc::clone(&self.factory.save_fence);
         let mut worlds = LentWorlds::new(self);
         worlds.lend();
         // Rare: the previous cut is still being written (a save right after it).
@@ -212,18 +211,13 @@ impl Server {
             self.wait_for_cut(waiting, why);
             return;
         }
-        fence.hold();
-        let (drained, complete) = (Arc::clone(&fence), Arc::clone(&fence));
-        writer.publish_when(
-            move || drained.drained(),
-            move || complete.release(),
-            move |ok| {
-                for save in waiting {
-                    (save.done)(written(ok));
-                }
-            },
-        );
-        worlds.finish_group(&begun);
+        worlds.publish_group(&begun, None, move |ok| {
+            for save in waiting {
+                (save.done)(written(ok));
+            }
+        });
+        drop(worlds);
+        self.pending_world_saves.clear();
     }
 
     /// No joint cut was possible for `waiting`: they try again until their time is over. After
@@ -265,16 +259,12 @@ impl Server {
             return;
         }
         self.retry_waiting_saves();
-        if !self.pending_world_saves.is_empty() {
-            let mut worlds = LentWorlds::new(self);
-            worlds.lend();
-            worlds.publish_pending();
-        }
         let level = &self.global.world.level;
         let Some(j) = level.writer().journal() else {
             return;
         };
-        if j.take_explicit() {
+        // A save that still waits for its moment is tried again by itself.
+        if self.waiting_saves.saves.is_empty() && j.take_explicit() {
             let journal = Arc::clone(j);
             self.publish_worlds(Some(Box::new(move |ok| {
                 if ok.is_err() {

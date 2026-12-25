@@ -639,7 +639,9 @@ fn separate(
     (remembered, last_writer): (Option<bool>, LastWriter),
 ) -> bool {
     let before = remembered == Some(true);
-    let separate = setup.separate.unwrap_or(before || setup.java_plugins);
+    let separate = setup
+        .separate
+        .unwrap_or(before || setup.java_plugins || setup.wanted);
     if separate && !before && in_force && last_writer != LastWriter::Paper {
         let overrides = Overrides {
             game_time: level.game_time,

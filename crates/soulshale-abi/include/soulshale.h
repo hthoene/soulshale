@@ -16209,7 +16209,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 23
+#define SOUL_WORLDS_MINOR 24
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -16527,7 +16527,9 @@ struct SoulWorlds {
      */
     SoulStatus (*plan_feature)(SoulPluginId plugin, const SoulFeatureSpec *spec, SoulBlockPos min, SoulItems_u32 states, const SoulListSink_FeatureBlock *out);
     /**
-     * Since 1.19. Exclusive global callbacks only. Saves this generation without players.
+     * Since 1.19. Exclusive global callbacks only. Saves this generation. What changed in
+     * the other worlds and the players' data is written with it, so that a crash leaves no
+     * moved item twice; without flush all saves of a tick share that one write.
      * Without flush, success confirms acceptance. With flush, it confirms the writes.
      */
     SoulStatus (*save_now)(SoulContext *ctx, SoulWorldHandle world, SoulBool flush);
@@ -16848,7 +16850,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 10
+#define SOUL_CHUNKS_MINOR 11
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -17078,7 +17080,8 @@ struct SoulChunks {
      * every few seconds until it is non-zero.
      *
      * 0 while something of the chunk is unsaved or waits for its write, also while a full
-     * disk refuses it and for a chunk that cannot be saved. Each call answers for the
+     * disk refuses it and for a chunk that cannot be saved or is left out of the saves
+     * (`Chunks::set_persistent`). Each call answers for the
      * chunk as it is then: what changes afterwards takes no answer back, but the next call
      * is 0 again until that is saved too. The call saves nothing (the autosave, a commit,
      * `/save-all` and unloading do; after `/save-off` the answer can stay 0) and never
@@ -17106,6 +17109,24 @@ struct SoulChunks {
      * `out` of another length.
      */
     SoulStatus (*on_disk)(SoulContext *ctx, SoulWorldHandle world, SoulItems_i64 chunks, SoulItemsMut_Bool out);
+    /**
+     * Since 1.11. Whether a loaded chunk is saved: with 0 nothing writes it any more, neither
+     * autosave, `/save-all`, its unload, a world's unload nor the server's stop, for terrain
+     * that its generator makes again at any time. The mark ends when the chunk unloads, not
+     * when the plugin is disabled; the last call wins. **Everything in the chunk is lost when
+     * it unloads or the server stops**: blocks, containers and the items in them, also those
+     * players carried in, items on the ground, pets, vehicles, and what other plugins
+     * changed. It is generated again when it loads, with new loot. Non-zero saves the chunk
+     * again, with everything in it. `Chunks::on_disk` is 0 for the chunk meanwhile.
+     *
+     * Answers 1 when the chunk is as asked. Answers 0, and changes nothing, for a chunk that
+     * was saved before, finished or with entities, or may be while an earlier save of it is
+     * written: its old record would bring back what players took from it since. So mark a
+     * chunk in the `CHUNK_LOAD` that generated it. Chunks at the edge of the generated
+     * area that are not finished are saved as always; finished later, they can be marked.
+     * `status::NOT_LOADED` for a chunk that is not loaded.
+     */
+    SoulStatus (*set_persistent)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulBool persistent, SoulBool *out);
 };
 
 /**
@@ -21063,6 +21084,7 @@ struct SoulInterop {
 #define SOUL_WORLD_FLAG_EXTRA 2u
 #define SOUL_WORLD_FLAG_FLAT 4u
 #define SOUL_WORLD_FLAG_CONFIGURED 8u
+#define SOUL_WORLD_FLAG_SEPARATE_VALUES 16u
 
 /**
  * Flags of an explosion (`explode`, the event `ENTITY_EXPLODE`).
