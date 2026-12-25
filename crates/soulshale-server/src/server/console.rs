@@ -66,6 +66,10 @@ impl Server {
         if let Some(id) = command.strip_prefix("soulshale plugin reload ")
             && !blocked
         {
+            if by.sandboxed {
+                log::warn!("A WebAssembly plugin cannot reload plugin {}", id.trim());
+                return;
+            }
             // The new build of a plugin that failed at the start may be the first that runs.
             if self.config.server.plugins.development {
                 let mut worlds = lent::LentWorlds::new(self);

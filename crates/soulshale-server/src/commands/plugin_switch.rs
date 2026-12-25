@@ -20,13 +20,6 @@ pub(super) fn run(
     source: &CommandSource,
     frame: &crate::frame::Frame,
 ) -> Result<i32, CommandError> {
-    if source.sandboxed {
-        return Err(err(
-            "sandboxed",
-            "A WebAssembly plugin cannot turn plugins on or off.",
-            vec![],
-        ));
-    }
     let global = &*frame.global;
     let plugins = &global.plugin.plugins;
     let code = if on {

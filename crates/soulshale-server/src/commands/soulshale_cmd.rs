@@ -90,6 +90,25 @@ pub(super) fn hinted(refusal: Component, hint: Component) -> Component {
         .append(style::text(hint))
 }
 
+/// Refuses a sandboxed plugin the subcommands that decide which plugins and which server program
+/// run: with them it could start code that has no sandbox.
+fn may_run_sandboxed(op: SoulshaleOp) -> Result<(), CommandError> {
+    match op {
+        SoulshaleOp::PluginsReload
+        | SoulshaleOp::PluginsEnable
+        | SoulshaleOp::PluginsDisable
+        | SoulshaleOp::PluginsLoad => Err(err(
+            "plugins.sandboxed",
+            "A WebAssembly plugin cannot load, reload, enable or disable plugins.",
+        )),
+        SoulshaleOp::RestartUpdate | SoulshaleOp::Update | SoulshaleOp::UpdateDownload => Err(err(
+            "update.sandboxed",
+            "A WebAssembly plugin cannot update the server.",
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Runs a `soulshale` subcommand.
 pub(crate) fn run(
     op: SoulshaleOp,
@@ -98,6 +117,9 @@ pub(crate) fn run(
     env: &mut Env<'_>,
     server: &crate::frame::Frame,
 ) -> Result<i32, CommandError> {
+    if source.sandboxed {
+        may_run_sandboxed(op)?;
+    }
     let global = &*server.global;
     let frame = &server.shared();
     match op {
