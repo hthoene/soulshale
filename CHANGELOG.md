@@ -646,6 +646,8 @@ version shows its section.
 - Explorer maps use the tags of the data packs after `/reload` to find their structure. Before, they
   kept those of the server's start.
 - Animals no longer turn their head to the player that rides them, as in Vanilla.
+- Of two players that join in the same tick, the second no longer sees the join message of the first,
+  as in Vanilla.
 - One in twenty baby rabbits gets the colour of its biome, such as white in the snow or gold in the
   desert. Before, it always got a colour of the plains.
 - The experience from breeding turtles, frogs and sniffers comes as one orb, as in Vanilla, and spawn

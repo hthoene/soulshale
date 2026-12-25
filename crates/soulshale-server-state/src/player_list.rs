@@ -734,6 +734,25 @@ impl PlayerList {
         }
     }
 
+    /// The join message of `uuid`, sent before its tab list entry: a system message to it and the
+    /// [listed](PlayerEntry::listed) players. The others are still joining: Vanilla puts a player
+    /// on the list only after its own join message.
+    pub fn broadcast_join(&self, uuid: Uuid, content: Component) {
+        let shared = SharedPacket::of(&SystemChat {
+            content,
+            overlay: false,
+        });
+        let receivers: Vec<Receiver> = (self.lock().iter())
+            .filter(|p| p.listed || p.uuid == uuid)
+            .map(|p| (Arc::clone(&p.sink), Arc::clone(&p.inbox)))
+            .collect();
+        for (sink, inbox) in receivers {
+            if lock_inbox(&inbox).accepts_system(false) {
+                sink.send_shared(&shared);
+            }
+        }
+    }
+
     /// A system message to the players whose name passes `to` (`broadcastSystemToTeam`,
     /// `broadcastSystemToAllExceptTeam`), encoded once.
     pub fn broadcast_system_to(&self, content: Component, to: impl Fn(&str) -> bool) {
