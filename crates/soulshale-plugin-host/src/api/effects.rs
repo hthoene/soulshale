@@ -553,6 +553,8 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "ban_entries",
             "utc_offset",
             "uptime",
+            "pause_when_empty",
+            "planned_restart",
             "idle_timeout",
             "default_game_mode",
         ],

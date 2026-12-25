@@ -331,6 +331,8 @@ fn version_placeholder() -> Result<String> {
 | Server list text | `server::motd` | `server::set_motd` | The configured `motd` |
 | Time zone: offset from UTC at a time | `server::utc_offset` | | The system's time zone |
 | How long the server has been running | `server::uptime` | | |
+| Seconds without players until the server pauses | `raw::server::pause_when_empty` | `raw::server::set_pause_when_empty` | `pause-when-empty-seconds` |
+| The planned restart: time left and reason | `server::planned_restart` | `raw::server::schedule_restart`, `raw::server::cancel_restart` | |
 | Minecraft version, protocol number, software name and version | `server::version` | | |
 
 - The two names are independent: setting one does not change the other. Neither contains the
@@ -343,6 +345,12 @@ fn version_placeholder() -> Result<String> {
   plugin can start a new log file at local midnight. It answers once the server runs, not in `load`.
 - `server::uptime` counts from the start of the server, not of the plugin, and does not jump when the
   system time is changed (`soulshale.server` 1.15). It also answers in `load`.
+- `raw::server::pause_when_empty` is the value in force, also when another plugin set it: read it
+  before you change it to put it back later (`soulshale.server` 1.16). 0 or less means never.
+- `server::planned_restart` tells a restart by whoever planned it: a plugin, `/soulshale restart`,
+  `restart.schedule` or a scheduled task (`soulshale.server` 1.16). It is `None` when none is planned
+  and after one was cancelled. While the server stops for the restart it stays there with `running`,
+  and nothing cancels it any more. A restart you schedule or cancel shows with the next tick.
 - `server::version` describes the server; the version of a player's client is in
   `Player::client_details`.
 
@@ -407,6 +415,37 @@ for an online one, else its last login the user cache keeps (a month), 0 when un
 `find_known` finds one player by name the same way (Bukkit's `getOfflinePlayerIfCached`):
 online players first, then the user cache, operator, whitelist and ban lists, without a request
 to Mojang. The Rust SDK has both as `OfflinePlayer::all` and `OfflinePlayer::find`.
+
+## Bans, whitelist and operators
+
+```rust
+use soulshale_plugin::server::{self, Ban};
+use soulshale_plugin::{Result, Uuid};
+
+/// Bans a player for an hour; `now` in milliseconds since the Unix epoch.
+fn ban_for_an_hour(player: Uuid, name: &str, now: i64) -> Result<()> {
+    server::ban(player, name, &Ban::new("griefing").until(now + 3_600_000).by("Alex"))
+}
+```
+
+| What | Players | IP addresses |
+|---|---|---|
+| Ban | `server::ban`, `OfflinePlayer::ban` | `server::ban_ip` |
+| Lift a ban | `OfflinePlayer::pardon` | `server::pardon_ip` |
+| Is banned now | `OfflinePlayer::is_banned` | `server::is_ip_banned` |
+| Whitelist: add, remove | `server::add_to_whitelist`, `OfflinePlayer::set_whitelisted` | |
+| Whitelist: switch on or off | `server::set_whitelist_on`, `server::whitelist_on` | |
+| Operators: add, remove | `server::add_operator`, `OfflinePlayer::set_op` | |
+
+- A ban ends by itself: from its end on the player can join without anybody lifting it. The server
+  keeps the end in whole seconds, rounded up, in `banned-players.json` and `banned-ips.json`, as
+  Vanilla does. The entry stays in the file until the list is written the next time.
+- The functions in `server` take the name for a player who was never here, as the server cannot know
+  it. An empty name means the one the server knows.
+- They do what the commands do: a banned player is kicked, and with `enforce-whitelist` also who is not
+  whitelisted any more. `access_write` in `raw::server` changes only the list and kicks nobody.
+- In C and other languages: `expires` and `source` of `AccessEntry`, `soulshale.server` 1.17. A smaller
+  record is a ban for good by `Server`. `created` (1.18) is the date of the ban; 0 means now.
 
 ## Profiles and skins
 

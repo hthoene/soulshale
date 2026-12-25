@@ -72,6 +72,9 @@ pub struct Ticking {
     pub tick_rate: std::sync::Mutex<crate::tick_rate::TickRateManager>,
     /// The durations of the last ticks (`/tick query`, `/soulshale tps`).
     pub tick_times: std::sync::Mutex<crate::tick_rate::TickTimes>,
+    /// The seconds without players after which the server pauses (`pause-when-empty-seconds`, or
+    /// what a plugin set since the start); 0 or less: never.
+    pub pause_when_empty: std::sync::atomic::AtomicI32,
     /// How far the running tick is, for the time plugins have left in it.
     pub tick_left: crate::tick_left::TickClock,
 }
@@ -109,12 +112,14 @@ impl WorldState {
 }
 
 impl Ticking {
-    /// Vanilla's tick rate and no ticks yet.
-    pub fn new(clock: Clock) -> Self {
+    /// Vanilla's tick rate and no ticks yet; the empty server pauses after `pause_when_empty`
+    /// seconds.
+    pub fn new(clock: Clock, pause_when_empty: i32) -> Self {
         Ticking {
             clock,
             tick_rate: std::sync::Mutex::default(),
             tick_times: std::sync::Mutex::default(),
+            pause_when_empty: pause_when_empty.into(),
             tick_left: crate::tick_left::TickClock::default(),
         }
     }

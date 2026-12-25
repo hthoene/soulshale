@@ -3,13 +3,14 @@
 //! lists. Everything here works from any thread; reading saved data reads files on the
 //! calling thread, so do it off the game ([`scheduler::run_async`](crate::scheduler::run_async)).
 
+use soulshale_abi::Uuid;
 use soulshale_abi::players::KnownPlayer;
-use soulshale_abi::server::{AccessEntry, access_list};
-use soulshale_abi::{self as abi, Uuid};
+use soulshale_abi::server::access_list;
 
 use crate::error::{ErrorCode, Result};
 use crate::player::Player;
 use crate::raw;
+use crate::server::{self, Ban};
 
 /// When a player played, in milliseconds since the Unix epoch.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -92,9 +93,9 @@ impl OfflinePlayer {
 
     /// Its profile completed (`soulshale.players` `lookup_profile` by UUID): the session
     /// server's JSON object `{"id", "name", "properties"}`. With
-    /// [`profile_flag::TEXTURES`](abi::players::profile_flag::TEXTURES) it carries the skin.
+    /// [`profile_flag::TEXTURES`](soulshale_abi::players::profile_flag::TEXTURES) it carries the skin.
     /// Waits for Mojang's services: call it from a background task or an own thread, or pass
-    /// [`profile_flag::CACHED`](abi::players::profile_flag::CACHED).
+    /// [`profile_flag::CACHED`](soulshale_abi::players::profile_flag::CACHED).
     pub fn profile(&self, flags: u32) -> Result<String> {
         raw::players::lookup_profile("", self.uuid, flags)
     }
@@ -173,16 +174,7 @@ impl OfflinePlayer {
     }
 
     fn set_on(self, list: u32, on: bool, reason: &str) -> Result<()> {
-        let name = self.name()?.unwrap_or_default();
-        let entry = AccessEntry {
-            size: abi::size_of::<AccessEntry>(),
-            list,
-            player: self.uuid,
-            name: abi::Str::new(&name),
-            reason: abi::Str::new(reason),
-        };
-        // SAFETY: every pointer in the record is borrowed for the call.
-        unsafe { raw::server::access_set(&entry, on) }
+        server::set_access(list, (self.uuid, ""), on, &Ban::new(reason))
     }
 
     /// Whether it is an operator.
@@ -205,12 +197,14 @@ impl OfflinePlayer {
         self.set_on(access_list::WHITELIST, on, "")
     }
 
-    /// Whether it is banned.
+    /// Whether it is banned now; a ban that is over does not count.
     pub fn is_banned(self) -> Result<bool> {
         self.on(access_list::BAN)
     }
 
-    /// Bans it with a reason (empty: none). An online player stays until kicked.
+    /// Bans it for good with a reason (empty: none). An online player is kicked. A ban with an
+    /// end or by somebody: [`server::ban`]; one that kicks nobody: `access_write` of
+    /// [`raw::server`].
     pub fn ban(self, reason: &str) -> Result<()> {
         self.set_on(access_list::BAN, true, reason)
     }

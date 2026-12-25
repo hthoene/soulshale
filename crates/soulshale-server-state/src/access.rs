@@ -75,12 +75,27 @@ impl Ban {
         }
     }
 
-    /// `hasExpired`.
-    fn expired(&self) -> bool {
+    /// `expires` for a ban that ends `millis` milliseconds after the Unix epoch, rounded up to
+    /// the whole seconds the file keeps; `None` before 1970 and after the year 9999 (UTC).
+    pub fn expiry(millis: i64) -> Option<String> {
+        const LAST: u64 = 253_402_300_799;
+        let secs = u64::try_from(millis).ok()?.div_ceil(1000);
+        // Not the first day: west of Greenwich its local date is before 1970.
+        (secs <= LAST).then(|| soulshale_base::date::format_date(secs.max(86_400)))
+    }
+
+    /// `BanListEntry.equals`: all but the date it was made.
+    fn same(&self, other: &Ban) -> bool {
+        (&self.source, &self.expires, &self.reason)
+            == (&other.source, &other.expires, &other.reason)
+    }
+
+    /// `hasExpired`: over from the second it names on.
+    pub fn expired(&self) -> bool {
         self.expires
             .as_deref()
             .and_then(parse_date)
-            .is_some_and(|t| t < unix_now())
+            .is_some_and(|t| t <= unix_now())
     }
 
     /// The expiry in `PlayerList.BAN_DATE_FORMAT` (`yyyy-MM-dd 'at' HH:mm:ss z`, local time), if
@@ -445,15 +460,15 @@ impl Access {
         lists.ip_bans.iter().find(|b| b.ip == ip).cloned()
     }
 
-    /// `UserBanList.isBanned`.
+    /// `UserBanList.isBanned`, but a ban that is over does not count: Vanilla answers yes until
+    /// the next login drops it, and `/ban` would refuse to ban the player again.
     pub fn is_banned(&self, uuid: u128) -> bool {
-        self.lock().bans.iter().any(|b| b.uuid.0 == uuid)
+        self.ban_of(uuid).is_some()
     }
 
-    /// `IpBanList.isBanned`.
+    /// `IpBanList.isBanned`; bans that are over as in [`Access::is_banned`].
     pub fn is_ip_banned(&self, ip: &str) -> bool {
-        let ip = canonical_ip(ip);
-        self.lock().ip_bans.iter().any(|b| b.ip == ip)
+        self.ip_ban_of(ip).is_some()
     }
 
     /// A snapshot of the live ban list in its list file format.
@@ -476,10 +491,14 @@ impl Access {
         self.lock().ip_bans.clone()
     }
 
-    /// `UserBanList.add`: replaces an existing ban of the player.
+    /// `UserBanList.add`: replaces an existing ban of the player; one that says the same stays
+    /// with its date.
     pub fn ban(&self, entry: UserBan) {
         let mut lists = self.lock();
         match lists.bans.iter_mut().find(|b| b.uuid == entry.uuid) {
+            Some(existing) if existing.name == entry.name && existing.ban.same(&entry.ban) => {
+                return;
+            }
             Some(existing) => *existing = entry,
             None => lists.bans.push(entry),
         }
@@ -503,6 +522,7 @@ impl Access {
         entry.ip = canonical_ip(&entry.ip);
         let mut lists = self.lock();
         match lists.ip_bans.iter_mut().find(|b| b.ip == entry.ip) {
+            Some(existing) if existing.ban.same(&entry.ban) => return,
             Some(existing) => *existing = entry,
             None => lists.ip_bans.push(entry),
         }
@@ -1013,6 +1033,31 @@ mod tests {
         assert!(!reloaded.pardon(7));
         assert!(reloaded.pardon_ip("10.0.0.1"));
         soulshale_platform::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_ban_ends_at_the_second_the_file_keeps() {
+        let ends = |millis| Ban::expiry(millis).as_deref().and_then(parse_date);
+        assert_eq!(ends(1_800_000_000_000), Some(1_800_000_000));
+        assert_eq!(ends(1_800_000_000_001), Some(1_800_000_001));
+        assert_eq!(ends(1), Some(86_400));
+        assert_eq!(ends(253_402_300_799_000), Some(253_402_300_799));
+        assert_eq!(ends(-1), None);
+        assert_eq!(ends(253_402_400_000_000), None);
+        assert_eq!(ends(i64::MAX), None);
+    }
+
+    /// An end no plugin call accepts, but which the files of other servers can hold.
+    #[test]
+    fn a_ban_of_an_old_file_keeps_its_end() {
+        let read = |expires: &str| {
+            let ban = Ban::from_json(&serde_json::json!({ "expires": expires }));
+            assert_eq!(ban.expires.as_deref(), Some(expires));
+            ban.expired()
+        };
+        assert!(read("1969-12-31 12:00:00 +0000"));
+        assert!(!read("12000-01-01 00:00:00 +0100"));
+        assert!(!read("292278994-08-17 07:12:55 +0000"));
     }
 
     /// A hand-written ops entry never gets more than it says: no `level` is 0 like Vanilla.
