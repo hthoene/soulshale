@@ -21,6 +21,11 @@ version shows its section.
   locked, and nothing in them is changed until you move one of the two copies away; the message
   at startup names the files. It also tells you when the seed, `level.dat` or old folders of the
   copied world are not used.
+- **Mobs that get a potion effect through NBT keep their normal speed and strength, as in
+  Vanilla.** After `/summon zombie ~ ~ ~ {active_effects:[{id:"minecraft:speed",duration:600}]}` the
+  zombie was faster than in Vanilla, and this was saved with it. Effects from `/effect`, potions and
+  beacons work as before. If a mob from a world of 0.1.0-beta.38 or older still has such an effect,
+  the change of speed or strength is gone until it gets the effect again; players keep theirs.
 - **Data packs that work in several worlds at once no longer lose command storage data or skip a
   world.** While one world changed a command storage (`/data modify storage`, `/execute store`), a
   command running in another world at that moment could find it empty: `/function ... with storage`
