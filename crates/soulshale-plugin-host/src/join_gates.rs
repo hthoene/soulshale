@@ -14,6 +14,10 @@ use crate::lockcheck::CheckedMutex;
 use crate::user::UserData;
 use crate::{Plugin, PluginHost};
 
+/// The events a plugin gets while a world places a joining player: the join itself, and that the
+/// player arrives in the world.
+const JOIN_EVENTS: [u32; 2] = [event::PLAYER_JOIN, event::ENTITY_WORLD_CHANGE];
+
 /// The gate of a child.
 struct Gate {
     child: Arc<Plugin>,
@@ -84,16 +88,21 @@ impl JoinGates {
 }
 
 impl PluginHost {
-    /// Whether every plugin with a join gate can take a join event now. All of them are asked,
-    /// also after a "no": each keeps itself free from its question on, so they get free together.
+    /// Whether plugins hear when a player joins ([`JOIN_EVENTS`]).
+    pub fn hears_joins(&self) -> bool {
+        JOIN_EVENTS.iter().any(|kind| self.wants(*kind))
+    }
+
+    /// Whether every plugin with a join gate can take the events of a join now. All of them are
+    /// asked, also after a "no": each keeps itself free from its question on, so they get free
+    /// together.
     /// A child that is disabled or fails to answer holds nobody up, nor does one that no longer
     /// hears of joins, itself or through its hosting plugin.
     pub fn joins_ready(&self) -> bool {
-        let Some(handlers) =
-            Slot::of(event::PLAYER_JOIN).and_then(|slot| self.inner.events.list(slot))
-        else {
+        let lists = JOIN_EVENTS.map(|kind| self.inner.events.list(Slot::of(kind)?));
+        if lists.iter().all(Option::is_none) {
             return true;
-        };
+        }
         let mut gates = self
             .inner
             .join_gates
@@ -103,9 +112,8 @@ impl PluginHost {
             .clone();
         gates.retain(|gate| {
             let host = gate.child.parent.as_ref().map(|p| p.local);
-            handlers
-                .iter()
-                .any(|h| h.plugin == gate.child.local || Some(h.plugin) == host)
+            let mut handlers = lists.iter().flatten().flat_map(|list| list.iter());
+            handlers.any(|h| h.plugin == gate.child.local || Some(h.plugin) == host)
         });
         let mut all = true;
         for gate in &gates {

@@ -579,10 +579,10 @@ fn a_join_gate_ends_with_its_child() {
     assert!(on.set_join_gate(child, Some(&gate)).is_ok());
     // Only while it hears of joins.
     assert!(hosted.host.joins_ready());
-    let hears = |plugin| {
+    let hears = |plugin, kind| {
         let added = hosted.call(plugin).subscribe(&SubscribeSpec {
             size: size_of::<SubscribeSpec>(),
-            kind: event::PLAYER_JOIN,
+            kind,
             priority: 0,
             flags: 0,
             run: ignore,
@@ -591,12 +591,15 @@ fn a_join_gate_ends_with_its_child() {
         });
         added.expect("the handler is added")
     };
-    let handler = hears(&guest);
-    assert!(!hosted.host.joins_ready());
-    assert!(hosted.call(&guest).unsubscribe(handler).is_ok());
-    assert!(hosted.host.joins_ready());
+    // Of the join, or that the player arrives in the world.
+    for kind in [event::PLAYER_JOIN, event::ENTITY_WORLD_CHANGE] {
+        let handler = hears(&guest, kind);
+        assert!(!hosted.host.joins_ready());
+        assert!(hosted.call(&guest).unsubscribe(handler).is_ok());
+        assert!(hosted.host.joins_ready());
+    }
     // Its hosting plugin may pass the event on.
-    hears(&hosted.layer);
+    hears(&hosted.layer, event::PLAYER_JOIN);
     assert!(!hosted.host.joins_ready());
     // A new one replaces it.
     assert!(on.set_join_gate(child, Some(&gate)).is_ok());

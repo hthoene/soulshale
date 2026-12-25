@@ -144,9 +144,10 @@ version shows its section.
   More in
   [Tell other plugins that something happened](docs/plugins-calls.md#tell-other-plugins-that-something-happened).
 - **A joining player no longer stops the world while a WebAssembly plugin is busy.** When a plugin
-  that listens to joins ran a background task at that moment, everybody waited for it, for up to 30
-  seconds. Now only the joining player waits, on the loading screen and for 10 seconds at most. This
-  needs a later version of the WebAssembly layer (plugin ABI `soulshale.hosting` 1.8).
+  that listens to joins, or to players arriving in a world, ran a background task at that moment,
+  everybody waited for it, for up to 30 seconds. Now only the joining player waits, on the loading
+  screen and for 10 seconds at most. This needs a later version of the WebAssembly layer (plugin ABI
+  `soulshale.hosting` 1.8).
 - **Plugins can read, set and clear a player's respawn point** (`respawn_point`,
   `set_respawn_point`, `clear_respawn_point`, plugin ABI `soulshale.players` 1.34): world, block,
   direction and whether it works without a bed or respawn anchor. No chunk is loaded for it. Other

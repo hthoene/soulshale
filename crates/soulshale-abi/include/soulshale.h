@@ -19324,11 +19324,12 @@ struct SoulHosting {
     SoulStatus (*set_child_rights)(SoulPluginId plugin, SoulPluginId child, const SoulChildRights *rights);
     /**
      * Since 1.8. Sets the join gate of a child, which replaces its earlier one (whose `drop`
-     * runs); null clears it. From any thread. For a child that listens to `PLAYER_JOIN` and
-     * can be busy outside the ticks.
+     * runs); null clears it. From any thread. For a child that listens to `PLAYER_JOIN` or
+     * `ENTITY_WORLD_CHANGE`, which tells of a joining player too, and can be busy outside the
+     * ticks.
      *
      * Before a world places a joining player, it asks the gate of every enabled child that
-     * has a handler of `PLAYER_JOIN` then, or whose hosting plugin has one. While one says 0,
+     * has a handler of one of the two then, or whose hosting plugin has one. While one says 0,
      * that player waits and the gates are asked again in the next tick; the world goes on.
      * The wait ends 10 seconds after the player arrived: then it is placed as without a gate,
      * and the event waits for the child. A waiting player is in no world: it cannot be hit,

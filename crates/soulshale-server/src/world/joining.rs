@@ -237,9 +237,8 @@ impl ServerWorld {
         if !global.systems.game.advancements_ready() {
             return;
         }
-        // Join gates are for the join event alone.
         let plugins = &global.plugin.plugins;
-        let heard = plugins.wants(soulshale_abi::events::event::PLAYER_JOIN);
+        let heard = plugins.hears_joins();
         let radius = i32::from(PREPARE_CHUNK_RADIUS);
         let chunks = &self.level.chunks;
         let mut finished = Vec::new();
