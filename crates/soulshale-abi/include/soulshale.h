@@ -8581,6 +8581,14 @@ struct SoulBackupEvent {
      * Whether the archive was written (`SERVER_BACKUP_FINISH`).
      */
     SoulBool ok;
+    /**
+     * Since 1.89. Why it failed, in English (`SERVER_BACKUP_FINISH`); empty when it
+     * worked. Paths are relative to the server folder; others and the access data of
+     * `backup.remote` are left out, the log has the whole error. A backup that was
+     * cancelled or skipped fires no such event. Read it only when the header's size
+     * covers it.
+     */
+    SoulStr reason;
 };
 
 /**
@@ -14851,7 +14859,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 88
+#define SOUL_EVENTS_MINOR 89
 struct SoulEvents {
     uint32_t size;
     uint16_t major;

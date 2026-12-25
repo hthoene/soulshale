@@ -41,6 +41,12 @@ decl! {
             pub path: Str,
             /// Whether the archive was written (`SERVER_BACKUP_FINISH`).
             pub ok: Bool,
+            /// Since 1.89. Why it failed, in English (`SERVER_BACKUP_FINISH`); empty when it
+            /// worked. Paths are relative to the server folder; others and the access data of
+            /// `backup.remote` are left out, the log has the whole error. A backup that was
+            /// cancelled or skipped fires no such event. Read it only when the header's size
+            /// covers it.
+            pub reason: Str,
         }
         /// Since 1.9. `WORLD_PREGEN_START` and `WORLD_PREGEN_FINISH`.
         pub struct PregenEvent {

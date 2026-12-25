@@ -250,6 +250,15 @@ impl<'a> BackupEvent<'a> {
     pub fn ok(&self) -> bool {
         self.raw.ok != 0
     }
+
+    ///  Since 1.89. Why it failed, in English (`SERVER_BACKUP_FINISH`); empty when it
+    ///  worked. Paths are relative to the server folder; others and the access data of
+    ///  `backup.remote` are left out, the log has the whole error. A backup that was
+    ///  cancelled or skipped fires no such event. Read it only when the header's size
+    ///  covers it.
+    pub fn reason(&self) -> &'a str {
+        self.lent.str(self.raw.reason)
+    }
 }
 
 ///  `SERVER_LIST_PING`. Since 1.30. Clients read at most 32,767 characters (UTF-16

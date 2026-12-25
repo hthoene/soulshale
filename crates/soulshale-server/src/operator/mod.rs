@@ -4,6 +4,7 @@
 
 pub(crate) mod dump;
 pub(crate) mod events;
+mod failure;
 pub(crate) mod generator_notices;
 pub(crate) mod pregen;
 pub(crate) mod restart;
@@ -188,7 +189,10 @@ pub(crate) fn backup_finished(
     archive: Result<PathBuf, String>,
     took: Duration,
 ) {
-    let path = archive.as_ref().ok().map(|p| p.display().to_string());
+    let told = archive
+        .as_ref()
+        .map(|path| path.display().to_string())
+        .map_err(Clone::clone);
     frame.operator.backups.finished(&BackupResult {
         at: soulshale_platform::time::wall(),
         archive,
@@ -196,7 +200,7 @@ pub(crate) fn backup_finished(
     });
     if let Some(handle) = frame.handle.get() {
         handle.run_global(move |server| {
-            events::backup_finish(server, path.as_deref());
+            events::backup_finish(server, told.as_deref().map_err(String::as_str));
         });
     }
 }

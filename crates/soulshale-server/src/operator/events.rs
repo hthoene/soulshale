@@ -52,19 +52,25 @@ pub(crate) fn backup_start(server: &mut Server) -> bool {
         )
 }
 
-/// `SERVER_BACKUP_FINISH` with the archive (`None`: it failed).
-pub(crate) fn backup_finish(server: &mut Server, archive: Option<&str>) {
-    if wants(server, slot::SERVER_BACKUP_FINISH) {
-        fire(
-            server,
-            GameEvent {
-                kind: slot::SERVER_BACKUP_FINISH,
-                value: i64::from(archive.is_some()),
-                text: archive.unwrap_or(""),
-                ..GameEvent::default()
-            },
-        );
+/// `SERVER_BACKUP_FINISH` with the archive, or why it failed.
+pub(crate) fn backup_finish(server: &mut Server, archive: Result<&str, &str>) {
+    if !wants(server, slot::SERVER_BACKUP_FINISH) {
+        return;
     }
+    let reason = archive.err().map_or_else(String::new, |why| {
+        let remote = crate::server::backup::remote(server.config());
+        super::failure::for_plugins(why, server.frame().operator.dir(), remote.as_ref())
+    });
+    fire(
+        server,
+        GameEvent {
+            kind: slot::SERVER_BACKUP_FINISH,
+            value: i64::from(archive.is_ok()),
+            text: archive.unwrap_or(""),
+            key: &reason,
+            ..GameEvent::default()
+        },
+    );
 }
 
 /// `WORLD_LOAD_FAILED` or `WORLD_UNLOAD_FAILED` (`kind`) of the world `key`.
