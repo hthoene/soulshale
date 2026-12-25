@@ -7,18 +7,26 @@ use super::super::source::CommandSource;
 use super::super::tracker::Tracker;
 use super::{
     EntitySlot, Known, Provider, SlotsArg, block_container, count_int, entity_slot, error,
-    hover_name, is_block, item_block, item_entities, item_with_source, missing, settle_awards,
-    slot_get, slot_range, slot_set, slots_arg, source_items, sync_inventory,
+    hover_name, is_block, item_block, item_entities, item_with_source, missing, moved_on,
+    on_player, player_slot, player_slot_set, settle_awards, slot_get, slot_range, slot_set,
+    slots_arg, source_items, sync_inventory,
 };
+use crate::engine::handle_error;
+use crate::handover::in_world;
 use crate::syntax::ItemOp;
 use select::Target;
 use soulshale_command::error::CommandError;
 use soulshale_command::{Arg as ErrArg, Args};
 use soulshale_data::names;
 use soulshale_data::registry::{DATA_COMPONENT_TYPE, ITEM};
+use soulshale_game::inventory::PlayerInventory;
+use soulshale_game::item::ItemStack;
+use soulshale_game::level::Level;
 use soulshale_protocol::codec::{Reader, write_varint};
 use soulshale_protocol::components::ids as component_ids;
 use soulshale_protocol::text::{Arg, Color, Component, NamedColor};
+use soulshale_world::entity::EntityId;
+use std::sync::Arc;
 
 /// `/item (replace|fill|override|modify) ...`.
 pub fn item(
@@ -27,62 +35,144 @@ pub fn item(
     source: &CommandSource,
     env: &mut Env<'_>,
 ) -> Result<i32, CommandError> {
-    if let SlotsArg::Source(name, src) = slots_arg(args, "slots", env)? {
-        return item_with_source(op, name.as_deref(), &src, args, source, env);
-    }
     let block_target = is_block(args, "target");
-    if op == ItemOp::Modify && block_target {
-        return item_block(op, None, None, args, source, env);
-    }
-    if op == ItemOp::Modify {
-        let targets = item_entities(args, "target", source, env)?;
-        let (slots_name, slots) = slot_range(args, "slots")?;
-        return modify_items(&targets, &slots_name, &slots, args, source, env);
-    }
     if block_target {
         // The target must be a container before the source is read.
         block_container(args, "target", source, env, true)?;
     }
-    let (items, known) = source_items(args, source, env)?;
-    let mut provider = Provider {
+    let put = match op {
+        ItemOp::Modify => None,
+        _ => Some(source_items(args, source, env)?),
+    };
+    if !block_target {
+        let targets = item_entities(args, "target", source, env)?;
+        return item_entity(op, put, targets, args, source, env);
+    }
+    if let SlotsArg::Source(name, src) = slots_arg(args, "slots", env)? {
+        return item_with_source(op, put, &[], (name.as_deref(), &src), args, source, env);
+    }
+    let (provider, known) = match put {
+        Some((items, known)) => (
+            Some(Provider {
+                items,
+                index: 0,
+                op,
+            }),
+            known,
+        ),
+        None => (None, None),
+    };
+    item_block(op, provider, known, args, source, env)
+}
+
+/// The stacks `/item replace|fill|override` puts, with their name.
+type Put = (Vec<ItemStack>, Option<Known>);
+
+/// `/item ... entity`. The players of a world not at hand are changed there without waiting. What
+/// `modify` and a slot source find in their slots is only known there: that part answers from
+/// there, and counts one change per player here.
+fn item_entity(
+    op: ItemOp,
+    put: Option<Put>,
+    mut targets: Vec<Target>,
+    args: &Args,
+    source: &CommandSource,
+    env: &mut Env<'_>,
+) -> Result<i32, CommandError> {
+    let slots = slots_arg(args, "slots", env)?;
+    let mut sent = 0i32;
+    if op == ItemOp::Modify || matches!(slots, SlotsArg::Source(..)) {
+        let (here, mut away): (Vec<_>, Vec<_>) = targets
+            .into_iter()
+            .partition(|t| t.entity.is_some() || env.level_ref(t.world).is_some());
+        targets = here;
+        while let Some(world) = away.first().map(|t| t.world) {
+            let (there, rest): (Vec<_>, Vec<_>) = away.into_iter().partition(|t| t.world == world);
+            away = rest;
+            sent = sent.saturating_add(count_int(there.len()));
+            let (put, args, source) = (put.clone(), args.clone(), source.clone());
+            in_world(env.frame, world, move |env| {
+                let there = there
+                    .into_iter()
+                    .filter_map(|mut t| {
+                        t.entity = select::find_uuid(&env.level.entities, t.uuid);
+                        if t.entity.is_none() {
+                            t.world = moved_on(env.global, env.world, t.uuid)?;
+                        }
+                        Some(t)
+                    })
+                    .collect();
+                if let Err(e) = item_entity(op, put, there, &args, &source, env) {
+                    handle_error(&source, env, &e, false);
+                }
+            });
+        }
+        if targets.is_empty() && sent > 0 {
+            return Ok(sent);
+        }
+    }
+    let changed = match (slots, put) {
+        (SlotsArg::Source(name, src), put) => {
+            let name = name.as_deref();
+            item_with_source(op, put, &targets, (name, &src), args, source, env)
+        }
+        (SlotsArg::Range, Some(put)) => replace_items(op, put, &targets, args, source, env),
+        (SlotsArg::Range, None) => {
+            let (slots_name, slots) = slot_range(args, "slots")?;
+            modify_items(&targets, &slots_name, &slots, args, source, env)
+        }
+    };
+    changed.map(|n| n.saturating_add(sent))
+}
+
+/// `ItemCommands.setItems` on a slot range of entities.
+fn replace_items(
+    op: ItemOp,
+    (items, known): Put,
+    targets: &[Target],
+    args: &Args,
+    source: &CommandSource,
+    env: &mut Env<'_>,
+) -> Result<i32, CommandError> {
+    let provider = Provider {
         items,
         index: 0,
         op,
     };
-    if block_target {
-        return item_block(op, Some(provider), known, args, source, env);
-    }
-    let targets = item_entities(args, "target", source, env)?;
     let (slots_name, slots) = slot_range(args, "slots")?;
+    let slots: Arc<[i32]> = slots.into();
     let mut selected = 0usize;
     let mut tracker = Tracker::<Component>::default();
-    for target in &targets {
-        let display = target.display(env.global);
-        let changed = env.in_target(target, |level, id| {
-            provider.index = 0;
-            let here: Vec<EntitySlot> = slots
+    for target in targets {
+        let now = env.in_target(target, |level, id| {
+            put_stacks(level, id, &slots, provider.clone())
+        });
+        let (found, changed) = now.unwrap_or_else(|| {
+            // A player of a world not at hand: its inventory takes the stacks there as an empty one
+            // does here.
+            let mut inventory = PlayerInventory::default();
+            let mut stacks = provider.clone();
+            let (mut found, mut changed) = (0usize, 0i32);
+            for slot in slots
                 .iter()
-                .filter_map(|&i| entity_slot(&level.entities, id, i))
-                .collect();
-            let mut changed = 0i32;
-            for slot in here {
-                if !provider.has_next() {
+                .filter_map(|&i| player_slot(&inventory, i))
+                .collect::<Vec<_>>()
+            {
+                if !stacks.has_next() {
                     break;
                 }
-                selected = selected.saturating_add(1);
-                if slot_set(level, id, slot, provider.next()) {
-                    changed = changed.saturating_add(1);
-                }
+                found = found.saturating_add(1);
+                let took = player_slot_set(&mut inventory, slot, stacks.next(), true);
+                changed = changed.saturating_add(i32::from(took));
             }
-            if changed > 0 {
-                sync_inventory(level, id);
-            }
-            changed
+            let (slots, stacks) = (Arc::clone(&slots), provider.clone());
+            on_player(env, target, move |level, id| {
+                put_stacks(level, id, &slots, stacks);
+            });
+            (found, changed)
         });
-        let Some(changed) = changed else {
-            continue;
-        };
-        tracker.track(&display, changed);
+        selected = selected.saturating_add(found);
+        tracker.track(&target.display(env.global), changed);
     }
     if selected == 0 {
         return Err(error(
@@ -90,8 +180,35 @@ pub fn item(
             vec![ErrArg::Str(slots_name)],
         ));
     }
-    settle_awards(env, &targets);
+    settle_awards(env, targets);
     replace_feedback(&tracker, known, source, env)
+}
+
+/// Puts the stacks into the slots an entity has: how many it was given and how many it took.
+fn put_stacks(
+    level: &mut Level,
+    id: EntityId,
+    slots: &[i32],
+    mut stacks: Provider,
+) -> (usize, i32) {
+    let here: Vec<EntitySlot> = slots
+        .iter()
+        .filter_map(|&i| entity_slot(&level.entities, id, i))
+        .collect();
+    let (mut found, mut changed) = (0usize, 0i32);
+    for slot in here {
+        if !stacks.has_next() {
+            break;
+        }
+        found = found.saturating_add(1);
+        if slot_set(level, id, slot, stacks.next()) {
+            changed = changed.saturating_add(1);
+        }
+    }
+    if changed > 0 {
+        sync_inventory(level, id);
+    }
+    (found, changed)
 }
 
 /// The feedback of `/item replace|fill|override` on entities.
@@ -194,6 +311,15 @@ fn modify_items(
             vec![ErrArg::Str(slots_name.to_owned())],
         ));
     }
+    modify_feedback(&tracker, source, env)
+}
+
+/// The feedback of `/item modify` on entities.
+pub fn modify_feedback(
+    tracker: &Tracker<Component>,
+    source: &CommandSource,
+    env: &Env<'_>,
+) -> Result<i32, CommandError> {
     tracker.feedback(
         source,
         env,
