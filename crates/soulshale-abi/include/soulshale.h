@@ -16664,7 +16664,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 9
+#define SOUL_CHUNKS_MINOR 10
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -16885,6 +16885,43 @@ struct SoulChunks {
      * height. Nothing runs when it fails. Events answer as for `write`.
      */
     SoulStatus (*update_blocks)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulItems_SectionMask sections, uint32_t flags, uint64_t *out);
+    /**
+     * Since 1.10. Whether each of `chunks` (packed as `Chunks::force_loaded` packs them)
+     * is on disk with everything that changed in it up to this call, its blocks, block
+     * entities and entities, so it survives a kill of the server; loaded or not, also when
+     * only entities changed. Writes non-zero or 0 for each to `out`, which has the same
+     * length. For a plugin that keeps data of its own until the world has a change: ask
+     * every few seconds until it is non-zero.
+     *
+     * 0 while something of the chunk is unsaved or waits for its write, also while a full
+     * disk refuses it and for a chunk that cannot be saved. Each call answers for the
+     * chunk as it is then: what changes afterwards takes no answer back, but the next call
+     * is 0 again until that is saved too. The call saves nothing (the autosave, a commit,
+     * `/save-all` and unloading do; after `/save-off` the answer can stay 0) and never
+     * waits for the disk. A chunk nobody changed, or that was never generated, has
+     * nothing to save: non-zero.
+     *
+     * Of an entity counts that it is there, in this chunk, its stacks, its riders, and all
+     * that plugins, players' interactions and `/data` set. What the game changes on its own
+     * or by other commands and holds no item (where it stands within the chunk, its motion,
+     * health, age and timers) may be on disk as of a moment before; so may the timers of a
+     * block entity. Not in the answer: players and a vehicle with exactly one player aboard,
+     * which are in the player's data (`players.data_on_disk`), and light, which is computed
+     * again.
+     *
+     * Ask in a task. Inside an event all answers can be 0: while a step has the world's
+     * entities or a write of a plugin waits for its end, nobody can tell.
+     *
+     * On disk means written to the world's files. That survives a crash or a kill of the
+     * server; a power loss or a crash of the operating system only with
+     * `sync-chunk-writes`. 0 in a world that is never saved, and with a chunk store of an
+     * embedder that does not tell.
+     *
+     * At most `chunk_limits::MAX_ON_DISK_BATCH` chunks (`status::LIMIT`);
+     * `status::INVALID_ARGUMENT` for a chunk outside the world's coordinate limits or
+     * `out` of another length.
+     */
+    SoulStatus (*on_disk)(SoulContext *ctx, SoulWorldHandle world, SoulItems_i64 chunks, SoulItemsMut_Bool out);
 };
 
 /**
@@ -20974,6 +21011,7 @@ struct SoulInterop {
 #define SOUL_CHUNK_LIMITS_MAX_CAPTURE_BATCH 4096u
 #define SOUL_CHUNK_LIMITS_MAX_HOLDS 512u
 #define SOUL_CHUNK_LIMITS_MAX_UPDATE_BLOCKS 65536u
+#define SOUL_CHUNK_LIMITS_MAX_ON_DISK_BATCH 1024u
 
 /**
  * Since 1.9. What `update_blocks` runs.

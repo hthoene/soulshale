@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use soulshale_base::ChunkPos;
-use soulshale_chunk::store::{DimensionId, RecordKey};
+use soulshale_chunk::store::{ChunkStore, DimensionId, RecordKey};
 use soulshale_platform::fs::faults::fail_writes;
 use soulshale_storage::blocking;
 use soulshale_storage::player_data::{JsonFile, PlayerDataStore, PlayerFiles};
@@ -68,7 +68,9 @@ fn full_disk_loses_nothing_and_recovers() {
             pool.clone(),
         );
         blocking::put(&store, vec![(key(old), record(1))]);
+        assert!(!store.on_disk(old), "{format:?}: not committed");
         blocking::commit(&store).unwrap();
+        assert!(store.on_disk(old) && store.on_disk(new), "{format:?}");
 
         fail_writes(Some(io::ErrorKind::StorageFull));
         let results = blocking::put(&store, vec![(key(old), record(2)), (key(new), record(3))]);
@@ -83,6 +85,7 @@ fn full_disk_loses_nothing_and_recovers() {
         assert_eq!(get(&store, old), Some(record(2)), "{format:?}");
         assert_eq!(get(&store, new), Some(record(3)), "{format:?}");
         assert!(blocking::commit(&store).is_err());
+        assert!(!store.on_disk(old) && !store.on_disk(new), "{format:?}");
         assert_eq!(players.load(uuid).unwrap().unwrap().game_mode, 3);
         assert_eq!(
             players.load_json(JsonFile::Stats, uuid).unwrap().as_deref(),
@@ -116,6 +119,7 @@ fn full_disk_loses_nothing_and_recovers() {
             0,
             "{format:?}"
         );
+        assert!(store.on_disk(old) && store.on_disk(new), "{format:?}");
         assert_eq!(
             events.lock().unwrap().last(),
             Some(&StorageEvent::Recovered)
