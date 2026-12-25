@@ -270,6 +270,18 @@ fn plugins_read_the_pause_and_the_planned_restart() {
     let ticks = server.tick_count;
     server.pause_test_step();
     assert_eq!(server.tick_count, ticks + 1, "the server does not pause");
+    // Empty for longer than the new time already: it pauses at once, and saves before.
+    services.set_pause_when_empty(&caller, 1).unwrap();
+    let until_save = server.ticks_until_autosave;
+    server.pause_test_step();
+    assert_eq!(server.tick_count, ticks + 1, "the server pauses");
+    assert!(server.ticks_until_autosave > until_save, "the pause saves");
+    let until_save = server.ticks_until_autosave;
+    server.pause_test_step();
+    assert_eq!(server.ticks_until_autosave, until_save);
+    services.set_pause_when_empty(&caller, 0).unwrap();
+    server.pause_test_step();
+    assert_eq!(server.tick_count, ticks + 2, "the server goes on");
 
     assert_eq!(planned(), []);
     services.schedule_restart(&caller, 3600, "update").unwrap();

@@ -605,6 +605,9 @@ version shows its section.
   `pause_when_empty` gives the seconds without players until the pause, so that a plugin that changes
   them can put them back (both `soulshale.server` 1.16). `/soulshale restart cancel` no longer says
   that the restart was cancelled when the server already stops for it.
+- **The empty server saves before every pause.** It did not when a plugin shortened
+  `pause-when-empty-seconds` below the time the server was already empty, or allowed the pause again
+  later: what had changed since the last autosave was only in memory until the next one or the stop.
 - Rust SDK 2.1.0: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
   passes as the console. No server has such a sender yet. A plugin that decides by the sender should
   refuse the kinds it does not know.
