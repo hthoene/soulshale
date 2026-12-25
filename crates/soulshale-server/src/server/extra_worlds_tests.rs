@@ -1316,6 +1316,9 @@ mod unsaved_chunks;
 #[path = "extra_worlds_tests/trim_own_generator_tests.rs"]
 mod trim_own_generator_tests;
 
+#[path = "extra_worlds_tests/trim_slot_generator_tests.rs"]
+mod trim_slot_generator_tests;
+
 /// With the worlds ticking in parallel, another world can get to its tick before the overworld
 /// advanced the shared game time: it still runs on the advanced time, like after the overworld in
 /// Vanilla. Otherwise the stored ticks it unpacks start one tick early and a fluid tick stored

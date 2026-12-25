@@ -6,7 +6,7 @@
 //!    worlds exist ([`PluginHost::load`]), so plugins can register commands, events and slot
 //!    providers;
 //! 2. hands the plugins' command trees to the server ([`PluginHost::command_trees`]) and
-//!    hands their generators to the server ([`PluginHost::take_chunk_generator`]);
+//!    hands their generators to the server ([`PluginHost::chunk_generator`]);
 //! 3. enables them once the server runs ([`PluginHost::enable_all`]), fires events at the
 //!    server's hook points, runs scheduled tasks on their owners, and disables them at
 //!    shutdown.

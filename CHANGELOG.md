@@ -48,7 +48,9 @@ version shows its section.
   almost no computing time.
 - **Trims leave extra worlds made by a plugin's generator alone.** Only the main world was
   protected. In an extra world such chunks could be removed, and the plugin may not make them the
-  same way again.
+  same way again. The same now holds for all worlds, the main world too, when a plugin replaces the
+  server's own generator. Such a plugin can also no longer be turned off while the server runs: its
+  worlds would have got no new chunks.
 - **Plugins can load any number of different worlds one after the other.** Before, the server refused
   new worlds after 1,024 different ones until a restart, even if only a few were loaded. Now only the
   worlds loaded at the same time count. The name of an unloaded world can also come back with another

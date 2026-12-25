@@ -769,7 +769,8 @@ impl Dimensions {
         }
     }
 
-    /// The generator a world runs with; `None` before it was first built.
+    /// The generator a world runs with, `chunk-generator:<plugin>` when a plugin makes its chunks
+    /// from that slot; `None` before it was first built.
     pub fn generator(&self, world: WorldId) -> Option<Arc<GeneratorRecord>> {
         self.get(world)?.generator.load_full()
     }
