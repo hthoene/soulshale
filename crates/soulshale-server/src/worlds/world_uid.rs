@@ -342,6 +342,79 @@ fn extra_dimensions(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) 
     }
 }
 
+/// Where the UUID of the extra world in `folder` is, whose chunks are in `dimension`.
+fn extra_place(folder: &super::WorldFolder, dimension: &Path) -> UidPlace {
+    if folder.direct {
+        return in_dimension_folder(&folder.path);
+    }
+    UidPlace {
+        dimension: dimension.to_path_buf(),
+        world: folder.path.clone(),
+        paper: false,
+    }
+}
+
+/// [`of_extra_world`] of the world `from`, which exists and gets the key `to`: the UUID plugins
+/// know it by, and the one in its file, which moves with its folder. Fails when it would have
+/// another UUID as `to`.
+pub(super) fn before_move(
+    level_dir: &Path,
+    (from, to): (&str, &str),
+    folder: &super::WorldFolder,
+    dimension: &Path,
+) -> Result<(u128, u128), StartError> {
+    let path = folder.path.as_path();
+    let uid = of_extra_world(level_dir, from, folder, dimension, false)?;
+    let stored = extra_place(folder, dimension)
+        .read()
+        .map_err(|e| StartError::io(path, &e))?;
+    let Some((paper, true)) = stored else {
+        return Err(StartError::Io(format!(
+            "cannot save the UUID of the world in {}",
+            path.display()
+        )));
+    };
+    let noted = if folder.direct { level_dir } else { path };
+    for (notes, counts) in [(level_dir, noted == level_dir), (path, noted == path)] {
+        let kept = read_kept(notes).map_err(|e| StartError::io(notes, &e))?;
+        let kept = kept.unwrap_or_default();
+        if counts && kept_or(&kept, from, paper) != uid {
+            return Err(StartError::Io(format!(
+                "cannot read the UUID of the world in {}",
+                path.display()
+            )));
+        }
+        let own = kept.get(from).filter(|k| k.paper == paper);
+        let fits = kept.get(to).is_none_or(|other| match own {
+            Some(own) => own == other,
+            None => other.paper != paper,
+        });
+        if !fits {
+            return Err(StartError::Io(format!(
+                "{} keeps the UUID of an earlier world {to}: remove it there if that world is gone",
+                notes.join(FILE).display()
+            )));
+        }
+    }
+    Ok((uid, paper))
+}
+
+/// Gives the UUID that the world folder `folder` notes for the world `from`, whose file has
+/// `paper`, to `to`; nothing without one.
+pub(super) fn rename_kept(folder: &Path, from: &str, to: &str, paper: u128) -> io::Result<()> {
+    let Some(mut kept) = read_kept(folder)? else {
+        return Ok(());
+    };
+    if kept.get(from).is_none_or(|k| k.paper != paper) {
+        return Ok(());
+    }
+    if let Some(entry) = kept.remove(from) {
+        kept.insert(to.to_owned(), entry);
+    }
+    write_kept(folder, &kept)?;
+    files::sync_parent(&folder.join(FILE))
+}
+
 /// The UUID of the extra world `key` in `folder`, whose chunks are in `dimension`; `new` for one
 /// that is created now. Asked before the world is saved.
 pub(crate) fn of_extra_world(
@@ -353,15 +426,11 @@ pub(crate) fn of_extra_world(
 ) -> Result<u128, StartError> {
     let path = folder.path.as_path();
     let error = |e: &io::Error| StartError::io(path, e);
+    let place = extra_place(folder, dimension);
     let (place, kept) = if folder.direct {
         let kept = read_kept(level_dir).map_err(|e| StartError::io(level_dir, &e))?;
-        (in_dimension_folder(path), kept.unwrap_or_default())
+        (place, kept.unwrap_or_default())
     } else {
-        let place = UidPlace {
-            dimension: dimension.to_path_buf(),
-            world: path.to_path_buf(),
-            paper: false,
-        };
         let world = (key.to_owned(), place.clone(), path.to_path_buf());
         let kept = settle(path, [world]).map_err(|e| error(&e))?;
         // Paper moves the world into the default world and drops the rest of its folder.

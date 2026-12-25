@@ -8,6 +8,9 @@ use soulshale_storage::player_data::PlayerData;
 use super::travel::on;
 use super::*;
 
+#[path = "moved_worlds.rs"]
+mod moved_worlds;
+
 fn delete(services: &crate::plugins::Services, name: &str) -> Result<(), i32> {
     let deleted = services.delete_world(&Caller::server(), name);
     deleted.map_err(|e| e.code)

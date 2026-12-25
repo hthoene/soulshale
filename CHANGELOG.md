@@ -159,6 +159,10 @@ version shows its section.
   loaded as a whole, also when the server crashes meanwhile. It refuses the main world, the worlds of
   `[extra-worlds]` and every world while a backup runs. `world_flag::CONFIGURED` marks the worlds of
   `[extra-worlds]`.
+- **Plugins can give a world another name**, for example to keep a deleted world for some days and
+  bring it back. `World::move_to` (`soulshale.worlds` 1.27) moves a world that is not loaded with its
+  UUID, its generator and its trims, which `/trim undo` still puts back. If the server crashes
+  meanwhile, the next start finishes the move, so the world is always whole under one name.
 - **No doubled or lost items when the server is killed after a plugin saved one world.** Items that
   a plugin or a command had moved between two worlds could be in both of them or in neither after the
   restart. Now `World.save()` always saves all worlds together. When a plugin saves many worlds in a

@@ -118,6 +118,19 @@ impl World {
         raw::worlds::delete_world(name)
     }
 
+    /// Gives an extra world that is not loaded another name, for example to keep it instead of
+    /// deleting it: `World::move_to("arena", "arena-kept")`, and back with the names swapped. Both
+    /// are names as for [`World::create`], which also opens it under the new one. Its UUID, its
+    /// generator and what `/trim undo` can put back stay. The places of players, maps, lodestone
+    /// compasses and the server's configuration keep the old name.
+    ///
+    /// `Denied`, with the reason, where [`World::delete`] refuses one of the names and when there
+    /// is something called `to` already. It waits for the disk a few times: call it in
+    /// [`scheduler::run_async`](crate::scheduler::run_async). Since `soulshale.worlds` 1.27.
+    pub fn move_to(name: &str, to: &str) -> Result<()> {
+        raw::worlds::move_world(name, to)
+    }
+
     /// Its time of day in ticks.
     pub fn time(&self) -> Result<i64> {
         raw::worlds::time(self.0)

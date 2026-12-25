@@ -16430,7 +16430,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 25
+#define SOUL_WORLDS_MINOR 27
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -16796,6 +16796,27 @@ struct SoulWorlds {
      * for a folder with links or another world in it.
      */
     SoulStatus (*delete_world)(SoulPluginId plugin, SoulStr name);
+    /**
+     * Since 1.27. Gives an extra world that is not loaded the name `to`; both are names as
+     * `create` takes them. It stays an ordinary world, which `create` opens under the new
+     * name; the way back is the same call with the names swapped. It keeps its folder's
+     * place (one of its own, or in the default world), its UUID, its generator and the undo
+     * stores of its trims. Handles of the world are refused afterwards and the name `name`
+     * is free. After an error it is there as before; after a crash the next start finishes
+     * the move, so that it is whole under exactly one of the names.
+     *
+     * What names the world elsewhere keeps the old name: rules of the server's
+     * configuration, the places and respawn points of players, maps, lodestone compasses.
+     *
+     * It waits for the disk a few times: call it from a background task.
+     *
+     * `status::NOT_FOUND` when no folder holds the world `name`. `status::DENIED`, with
+     * the reason in the error, where `delete_world` refuses one of the two names, when there
+     * is something at `to` in either place a world can lie, for a world in a folder of its
+     * own and a `to` with a namespace, and for a world that could not be opened either.
+     * `status::INVALID_ARGUMENT` when both names are the same world.
+     */
+    SoulStatus (*move_world)(SoulPluginId plugin, SoulStr name, SoulStr to);
 };
 
 /**

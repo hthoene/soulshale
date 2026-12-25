@@ -217,6 +217,16 @@ impl PluginFrame for Frame {
         crate::worlds::delete(&self.global, dir, level_name, name, plugin)
     }
 
+    fn move_world(
+        &self,
+        names: (&str, &str),
+        plugin: &str,
+        dir: &Path,
+        level_name: &str,
+    ) -> ApiResult<()> {
+        crate::worlds::move_world(&self.global, dir, level_name, names, plugin)
+    }
+
     fn plugin_key_dir(&self, level_dir: &Path, key: &str) -> Option<PathBuf> {
         crate::worlds::plugin_key_dir(level_dir, key)
     }
