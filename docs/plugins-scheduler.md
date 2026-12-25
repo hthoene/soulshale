@@ -30,4 +30,31 @@ scheduler::run_async(move || save_to_database(&stats))?;
   a callback, not as one of the plugin's own threads: `World::read_chunk_queued`,
   `write_chunk_queued` and `capture_chunks` answer `WRONG_OWNER` in it
   ([Large edits](plugins-worlds.md#large-edits)).
+- A background task has to return ([Background tasks](#background-tasks)).
 - Tasks get no plugin state; they capture what they need (an `Arc`, a UUID).
+
+## Background tasks
+
+**A background task has to return.** Give everything it waits for a time limit: connections,
+database queries, answers of other plugins. For work that goes on for the whole run, use `every` with
+`Owner::Background` instead of a loop that never ends.
+
+- **All plugins share the threads.** There are as many as the server has compute threads, so only a
+  few on a small server. Tasks that hang keep their threads, and once all are taken, no background
+  task of any plugin runs any more.
+- **A `serialized` plugin runs one callback at a time**, and a background task is one. While it runs,
+  the plugin's events and commands wait, and the world with them. Plugins with slow tasks should be
+  `concurrent` ([Threading](plugins-concepts.md#threading)).
+
+What happens when the server stops:
+
+1. Each plugin's `disable` runs. Background tasks that have not started by then no longer run, so
+   save in `disable` itself, not in a task it starts. If a task keeps a `serialized` plugin busy, the
+   server waits up to 10 seconds for it, then goes on without calling `disable`.
+2. The server saves the players and worlds.
+3. It waits up to 10 seconds for the background tasks that still run. Then the process ends, also in
+   the middle of a task. The console names the plugin:
+
+```text
+Plugin my-plugin: a background task still runs after 10 s, the server ends without waiting for it
+```

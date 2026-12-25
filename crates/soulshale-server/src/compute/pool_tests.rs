@@ -140,3 +140,116 @@ fn shutdown_does_not_wait_for_a_starved_worker() {
     runs.try_recv().expect("the queued job ran");
     stopping.join().expect("join");
 }
+
+/// A pool as a server with a budget has it (plugin threads), and one whose workers run the
+/// plugin jobs, each with one thread for them.
+fn pools() -> [ComputePool; 2] {
+    let limits = crate::budget::Limits {
+        cpu: 4.0,
+        cpu_source: "test",
+        allowed_cpus: 4.0,
+        memory: None,
+        memory_source: "test",
+    };
+    let budget = Arc::new(Budget::new(limits, 0, true));
+    [
+        ComputePool::with_budget(1, 1, budget).expect("pool"),
+        ComputePool::new(1).expect("pool"),
+    ]
+}
+
+/// A plugin's task that never returns does not keep the shutdown; the server's own job queued
+/// behind it still runs, a further plugin job does not.
+#[test]
+fn shutdown_leaves_a_plugin_task_that_never_returns() {
+    for pool in pools() {
+        let (started, starts) = mpsc::channel();
+        let (gate, gated) = mpsc::channel::<()>();
+        pool.spawn_plugin(
+            0,
+            Box::new(move || {
+                let _ = started.send(());
+                let _ = gated.recv();
+            }),
+        );
+        starts
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the task started");
+        let (ran, runs) = mpsc::channel();
+        let also = ran.clone();
+        pool.spawn_plugin(
+            1,
+            Box::new(move || {
+                let _ = also.send("plugin");
+            }),
+        );
+        pool.spawn_beside_plugins(
+            2,
+            Box::new(move || {
+                let _ = ran.send("server");
+            }),
+        );
+        let (done, finished) = mpsc::channel();
+        let stopping = soulshale_platform::thread::named("stop".to_owned())
+            .spawn(move || {
+                let _ = done.send(pool.stop_threads(Duration::from_millis(100)));
+            })
+            .expect("thread");
+        let left = finished.recv_timeout(Duration::from_secs(30));
+        drop(gate);
+        assert_eq!(left.expect("the shutdown waited for the task").len(), 1);
+        assert_eq!(runs.iter().collect::<Vec<_>>(), ["server"]);
+        stopping.join().expect("join");
+    }
+}
+
+/// The server's own job is waited for to its end, on a plugin thread and on a worker, however
+/// long after the wait for plugins it ends.
+#[test]
+fn shutdown_waits_for_the_servers_own_jobs() {
+    for pool in pools() {
+        let (started, starts) = mpsc::channel();
+        let (gate, gated) = mpsc::channel::<()>();
+        let (ran, runs) = mpsc::channel();
+        pool.spawn_beside_plugins(
+            0,
+            Box::new(move || {
+                let _ = started.send(());
+                let _ = gated.recv();
+                let _ = ran.send(());
+            }),
+        );
+        starts
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the job started");
+        let (done, finished) = mpsc::channel();
+        let stopping = soulshale_platform::thread::named("stop".to_owned())
+            .spawn(move || {
+                let _ = done.send(pool.stop_threads(Duration::ZERO));
+            })
+            .expect("thread");
+        assert!(
+            finished.recv_timeout(Duration::from_millis(300)).is_err(),
+            "the shutdown cut the server's own job off"
+        );
+        drop(gate);
+        let left = finished.recv_timeout(Duration::from_secs(30));
+        assert_eq!(left.expect("the shutdown ended"), Vec::<String>::new());
+        runs.try_recv().expect("the job ran to its end");
+        stopping.join().expect("join");
+    }
+}
+
+#[test]
+fn the_line_names_the_plugins_left_behind() {
+    let active = [("a", "x"), ("b", "y"), ("c", "z"), ("d", "x")]
+        .map(|(thread, plugin)| (thread.to_owned(), plugin.to_owned()));
+    let line = |left: &[&str]| {
+        let left: Vec<String> = left.iter().map(|&t| t.to_owned()).collect();
+        left_behind(&left, &active)
+    };
+    assert_eq!(line(&[]), None);
+    assert!(line(&["a"]).is_some_and(|l| l.starts_with("Plugin x: ")));
+    assert!(line(&["d", "b", "a"]).is_some_and(|l| l.starts_with("Plugins x, y: ")));
+    assert!(line(&["gone"]).is_some_and(|l| l.starts_with("A plugin: ")));
+}

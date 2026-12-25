@@ -390,7 +390,7 @@ fn lend_prompt(compute: &Compute, open: &Arc<Mutex<OpenJobs>>, prompt: &Arc<Prom
 /// its next turn behind the plugin jobs queued meanwhile, until no awaited job waits.
 fn prompt_turn(compute: Compute, open: Arc<Mutex<OpenJobs>>, prompt: Arc<Prompt>) {
     let scheduler = compute.clone();
-    scheduler.spawn_plugin(0, move || {
+    scheduler.spawn_beside_plugins(0, move || {
         if prompt.open.load(AtomicOrdering::Acquire) > 0 && run_open(&open, Jobs::Any) {
             prompt_turn(compute, open, prompt);
             return;

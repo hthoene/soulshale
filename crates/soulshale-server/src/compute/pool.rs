@@ -40,8 +40,16 @@ pub struct ComputePool {
 /// The pool's threads, for the shutdown, and the last worker generation started.
 #[derive(Default)]
 struct Threads {
-    handles: Vec<(Role, JoinHandle<()>)>,
+    handles: Vec<PoolThread>,
     last_generation: u64,
+}
+
+/// A thread of the pool.
+struct PoolThread {
+    role: Role,
+    handle: JoinHandle<()>,
+    /// Whether the job it runs is plugin code, which may never return ([`Shared::run`]).
+    in_plugin: Arc<AtomicBool>,
 }
 
 /// What a pool thread runs.
@@ -75,8 +83,8 @@ impl ComputePool {
         for index in 0..self.shared.plugin_threads {
             // They outlive the worker generations of `release_memory`.
             match spawn_thread(&self.shared, Role::Plugin, index, 0) {
-                Ok(handle) => {
-                    threads.handles.push((Role::Plugin, handle));
+                Ok(thread) => {
+                    threads.handles.push(thread);
                     started += 1;
                 }
                 Err(e) => {
@@ -93,6 +101,118 @@ impl ComputePool {
         self.shared.plugin_state.store(state, Ordering::Release);
         started > 0
     }
+
+    /// Queues a job for the plugin threads, or for the workers without them.
+    fn spawn_normal(&self, priority: u32, plugin: bool, job: Job) {
+        let own_threads = self.shared.plugin_threads > 0 && self.start_plugin_threads();
+        let job = self.shared.background_job(priority, plugin, job);
+        if own_threads {
+            self.shared.plugin.push(job);
+        } else {
+            self.shared.background.push(job);
+        }
+    }
+
+    /// Stops the threads after the queued jobs. A thread that is in plugin code after
+    /// `plugin_wait` is left behind, and the plugin jobs still queued then are dropped; the
+    /// server's own jobs all run to their end, but for those of workers at the lowered priority
+    /// ([`WORKER_WAIT`]). Returns the names of the threads left behind.
+    fn stop_threads(&self, plugin_wait: Duration) -> Vec<String> {
+        let shared = &self.shared;
+        shared.stopping.store(true, Ordering::SeqCst);
+        shared.wake_all();
+        let threads = std::mem::take(
+            &mut self
+                .threads
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .handles,
+        );
+        // Workers at the lowered priority may not get a core for minutes on a busy host: where
+        // the system lets them, they leave the idle class. Else this thread runs what is
+        // queued, and does not wait for ever for what they run. By now the worlds are saved;
+        // such a job ends with the process.
+        let lowered = (shared.budget.as_ref()).is_some_and(|budget| budget.lowers_workers());
+        for worker in threads
+            .iter()
+            .filter(|thread| lowered && thread.role == Role::Worker)
+        {
+            soulshale_platform::thread::leave_idle(&worker.handle);
+        }
+        let started = now();
+        let (deadline, plugin_deadline) = (started + WORKER_WAIT, started + plugin_wait);
+        while lowered && now() < deadline {
+            match shared.background.try_next_own() {
+                Some(Next::Job { job, .. }) => run_job(job),
+                Some(Next::Empty) => break,
+                Some(Next::Wait(_)) | None => {
+                    soulshale_platform::thread::sleep(Duration::from_millis(1));
+                }
+            }
+        }
+        let mut left = Vec::new();
+        for thread in threads {
+            loop {
+                if thread.handle.is_finished() {
+                    let _ = thread.handle.join();
+                    break;
+                }
+                let late = now() >= plugin_deadline;
+                if late {
+                    // It takes no further plugin job.
+                    shared.closed_to_plugins.store(true, Ordering::SeqCst);
+                }
+                let in_plugin = thread.in_plugin.load(Ordering::SeqCst);
+                if late && in_plugin {
+                    let name = thread.handle.thread().name().unwrap_or_default();
+                    left.push(name.to_owned());
+                    break;
+                }
+                if lowered && thread.role == Role::Worker && !in_plugin && now() >= deadline {
+                    break;
+                }
+                soulshale_platform::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        if shared.closed_to_plugins.load(Ordering::SeqCst) {
+            // The server's own jobs that waited behind the plugins'. Not from the queue whose
+            // lock a worker at the lowered priority may hold.
+            let queues = [
+                Some(&shared.plugin),
+                (!lowered).then_some(&shared.background),
+            ];
+            for queue in queues.into_iter().flatten() {
+                while let Next::Job { job, .. } = queue.next(shared, None) {
+                    run_job(job);
+                }
+            }
+        }
+        left
+    }
+}
+
+/// The console's line about the threads a shutdown `left` in plugin code, with the plugins they
+/// are in (`active`: thread, plugin).
+fn left_behind(left: &[String], active: &[(String, String)]) -> Option<String> {
+    if left.is_empty() {
+        return None;
+    }
+    let mut plugins: Vec<&str> = active
+        .iter()
+        .filter(|(thread, _)| left.contains(thread))
+        .map(|(_, plugin)| plugin.as_str())
+        .collect();
+    plugins.sort_unstable();
+    plugins.dedup();
+    let who = match plugins.as_slice() {
+        [] => "A plugin".to_owned(),
+        [one] => format!("Plugin {one}"),
+        many => format!("Plugins {}", many.join(", ")),
+    };
+    Some(format!(
+        "{who}: a background task still runs after {} s, the server ends without waiting for it",
+        PLUGIN_WAIT.as_secs()
+    ))
 }
 
 impl fmt::Debug for ComputePool {
@@ -116,6 +236,8 @@ struct Shared {
     /// Submission order of background and plugin jobs (equal priorities run in this order).
     next_seq: AtomicU64,
     stopping: AtomicBool,
+    /// The shutdown waits for plugins no longer: their queued jobs are dropped.
+    closed_to_plugins: AtomicBool,
     /// Workers of an older generation end after their job ([`Scheduler::release_memory`]).
     generation: AtomicU64,
     /// The last generation whose start failed: those of its workers that did start end at once.
@@ -159,7 +281,11 @@ struct Queue {
 
 /// What a consumer of a [`Queue`] gets.
 enum Next {
-    Job(Job),
+    Job {
+        job: Job,
+        /// Whether it is plugin code.
+        plugin: bool,
+    },
     /// Jobs wait, but the budget holds them back this long at most.
     Wait(Duration),
     Empty,
@@ -172,18 +298,30 @@ impl Queue {
         self.ready.notify_one();
     }
 
-    fn next(&self, budget: Option<&Budget>) -> Next {
-        let sorted = self.sorted.lock().unwrap_or_else(PoisonError::into_inner);
+    fn next(&self, shared: &Shared, budget: Option<&Budget>) -> Next {
+        let mut sorted = self.sorted.lock().unwrap_or_else(PoisonError::into_inner);
+        self.inbox.drain(|job| sorted.push(job));
+        if shared.closed_to_plugins.load(Ordering::SeqCst) {
+            let queued = sorted.len();
+            sorted.retain(|job| !job.plugin);
+            let dropped = queued - sorted.len();
+            self.waiting.fetch_sub(dropped, Ordering::Relaxed);
+        }
         self.next_of(sorted, budget)
     }
 
-    /// The next job, whatever the budget; `None` while another thread holds the queue.
-    fn try_next(&self) -> Option<Next> {
-        let sorted = match self.sorted.try_lock() {
+    /// The next job, whatever the budget, for a thread that must not run plugin code: it waits
+    /// while a plugin job is next. `None` while another thread holds the queue.
+    fn try_next_own(&self) -> Option<Next> {
+        let mut sorted = match self.sorted.try_lock() {
             Ok(sorted) => sorted,
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return None,
         };
+        self.inbox.drain(|job| sorted.push(job));
+        if sorted.peek().is_some_and(|job| job.plugin) {
+            return Some(Next::Wait(Duration::ZERO));
+        }
         Some(self.next_of(sorted, None))
     }
 
@@ -192,7 +330,6 @@ impl Queue {
         mut sorted: MutexGuard<'_, BinaryHeap<BackgroundJob>>,
         budget: Option<&Budget>,
     ) -> Next {
-        self.inbox.drain(|job| sorted.push(job));
         if sorted.is_empty() {
             return Next::Empty;
         }
@@ -201,7 +338,10 @@ impl Queue {
         }
         sorted.pop().map_or(Next::Empty, |job| {
             self.waiting.fetch_sub(1, Ordering::Relaxed);
-            Next::Job(job.job)
+            Next::Job {
+                job: job.job,
+                plugin: job.plugin,
+            }
         })
     }
 }
@@ -209,6 +349,8 @@ impl Queue {
 struct BackgroundJob {
     priority: u32,
     seq: u64,
+    /// Whether it is plugin code, which may never return.
+    plugin: bool,
     job: Job,
 }
 
@@ -245,9 +387,26 @@ impl Shared {
         self.urgent.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn background_job(&self, priority: u32, job: Job) -> BackgroundJob {
+    fn background_job(&self, priority: u32, plugin: bool, job: Job) -> BackgroundJob {
         let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
-        BackgroundJob { priority, seq, job }
+        BackgroundJob {
+            priority,
+            seq,
+            plugin,
+            job,
+        }
+    }
+
+    /// Runs a job a thread took; `in_plugin` is set while it is plugin code.
+    fn run(&self, job: Job, plugin: bool, in_plugin: &AtomicBool) {
+        self.jobs_taken.fetch_add(1, Ordering::Relaxed);
+        if plugin {
+            in_plugin.store(true, Ordering::SeqCst);
+        }
+        run_job(job);
+        if plugin {
+            in_plugin.store(false, Ordering::SeqCst);
+        }
     }
 
     /// Whether a worker of `generation` should end.
@@ -313,6 +472,7 @@ impl ComputePool {
             plugin: Queue::default(),
             next_seq: AtomicU64::new(0),
             stopping: AtomicBool::new(false),
+            closed_to_plugins: AtomicBool::new(false),
             generation: AtomicU64::new(0),
             failed_generation: AtomicU64::new(0),
             jobs_taken: AtomicU64::new(0),
@@ -354,6 +514,9 @@ impl ComputePool {
 /// How long a shutdown waits for the jobs that workers at the lowered priority run.
 const WORKER_WAIT: Duration = Duration::from_secs(1);
 
+/// How long a shutdown waits for plugin code, which may never return.
+const PLUGIN_WAIT: Duration = Duration::from_secs(10);
+
 /// No plugin job came yet: the plugin threads are not started.
 const PLUGIN_THREADS_IDLE: u8 = 0;
 /// The plugin threads run.
@@ -384,12 +547,12 @@ fn spawn_threads(
     shared: &Arc<Shared>,
     workers: usize,
     generation: u64,
-) -> io::Result<Vec<(Role, JoinHandle<()>)>> {
+) -> io::Result<Vec<PoolThread>> {
     let roles = (0..workers)
         .map(|index| (Role::Worker, index))
         .chain((0..shared.helpers).map(|index| (Role::Helper, index)));
     roles
-        .map(|(role, index)| Ok((role, spawn_thread(shared, role, index, generation)?)))
+        .map(|(role, index)| spawn_thread(shared, role, index, generation))
         .collect()
 }
 
@@ -399,26 +562,33 @@ fn spawn_thread(
     role: Role,
     index: usize,
     generation: u64,
-) -> io::Result<JoinHandle<()>> {
+) -> io::Result<PoolThread> {
     let shared = Arc::clone(shared);
+    let in_plugin = Arc::new(AtomicBool::new(false));
+    let busy = Arc::clone(&in_plugin);
     let name = match role {
         Role::Worker => format!("Compute #{index}"),
         Role::Helper => format!("Tick helper #{index}"),
         Role::Plugin => format!("Plugin compute #{index}"),
     };
-    soulshale_platform::thread::named(name).spawn(move || match role {
+    let handle = soulshale_platform::thread::named(name).spawn(move || match role {
         Role::Worker => {
             if let Some(budget) = &shared.budget {
                 budget.worker_started();
                 LOWERED.set(budget.lowers_workers());
             }
-            worker(&shared, generation);
+            worker(&shared, generation, &busy);
         }
         Role::Helper => {
             TICK_HELPER.set(true);
             helper(&shared, generation);
         }
-        Role::Plugin => plugin_worker(&shared),
+        Role::Plugin => plugin_worker(&shared, &busy),
+    })?;
+    Ok(PoolThread {
+        role,
+        handle,
+        in_plugin,
     })
 }
 
@@ -461,7 +631,7 @@ fn helper(shared: &Shared, generation: u64) {
 }
 
 /// A worker: background jobs by priority (and urgent jobs first in a pool without helpers).
-fn worker(shared: &Shared, generation: u64) {
+fn worker(shared: &Shared, generation: u64, in_plugin: &AtomicBool) {
     let mut listening = None;
     loop {
         if shared.retired(generation) {
@@ -474,10 +644,11 @@ fn worker(shared: &Shared, generation: u64) {
             None
         };
         let next = match urgent {
-            Some(job) => Next::Job(job),
-            None => shared.background.next(shared.budget.as_deref()),
+            Some(job) => Next::Job { job, plugin: false },
+            None => shared.background.next(shared, shared.budget.as_deref()),
         };
-        if !take(shared, next, &shared.background.ready, &mut listening) {
+        let ready = &shared.background.ready;
+        if !take(shared, next, in_plugin, ready, &mut listening) {
             return;
         }
     }
@@ -485,11 +656,12 @@ fn worker(shared: &Shared, generation: u64) {
 
 /// A plugin thread: runs the jobs of [`Scheduler::spawn_plugin`] when the budget lets
 /// background jobs start, like a worker but at the normal priority.
-fn plugin_worker(shared: &Shared) {
+fn plugin_worker(shared: &Shared, in_plugin: &AtomicBool) {
     let mut listening = None;
     loop {
-        let next = shared.plugin.next(shared.budget.as_deref());
-        if !take(shared, next, &shared.plugin.ready, &mut listening) {
+        let next = shared.plugin.next(shared, shared.budget.as_deref());
+        let ready = &shared.plugin.ready;
+        if !take(shared, next, in_plugin, ready, &mut listening) {
             return;
         }
     }
@@ -501,14 +673,14 @@ fn plugin_worker(shared: &Shared) {
 fn take<'a>(
     shared: &Shared,
     next: Next,
+    in_plugin: &AtomicBool,
     ready: &'a Event,
     listening: &mut Option<Listener<'a>>,
 ) -> bool {
     let sleep = match next {
-        Next::Job(job) => {
+        Next::Job { job, plugin } => {
             drop(listening.take());
-            shared.jobs_taken.fetch_add(1, Ordering::Relaxed);
-            run_job(job);
+            shared.run(job, plugin, in_plugin);
             return true;
         }
         Next::Wait(wait) => Some(wait),
@@ -583,7 +755,7 @@ impl Scheduler for ComputePool {
     }
 
     fn spawn_background(&self, priority: u32, job: Job) {
-        let job = self.shared.background_job(priority, job);
+        let job = self.shared.background_job(priority, false, job);
         self.shared.background.push(job);
     }
 
@@ -592,12 +764,11 @@ impl Scheduler for ComputePool {
     }
 
     fn spawn_plugin(&self, priority: u32, job: Job) {
-        if self.shared.plugin_threads == 0 || !self.start_plugin_threads() {
-            self.spawn_background(priority, job);
-            return;
-        }
-        let job = self.shared.background_job(priority, job);
-        self.shared.plugin.push(job);
+        self.spawn_normal(priority, true, job);
+    }
+
+    fn spawn_beside_plugins(&self, priority: u32, job: Job) {
+        self.spawn_normal(priority, false, job);
     }
 
     fn reserve_gang(&self, want: usize) -> usize {
@@ -665,7 +836,9 @@ impl Scheduler for ComputePool {
             Ok(fresh) => {
                 shared.jobs_taken.store(0, Ordering::Relaxed);
                 shared.generation.store(generation, Ordering::SeqCst);
-                threads.handles.retain(|(_, thread)| !thread.is_finished());
+                threads
+                    .handles
+                    .retain(|thread| !thread.handle.is_finished());
                 threads.handles.extend(fresh);
             }
             Err(e) => {
@@ -679,41 +852,9 @@ impl Scheduler for ComputePool {
     }
 
     fn shutdown(&self) {
-        self.shared.stopping.store(true, Ordering::SeqCst);
-        self.shared.wake_all();
-        let handles = std::mem::take(
-            &mut self
-                .threads
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .handles,
-        );
-        // Workers at the lowered priority may not get a core for minutes on a busy host: where
-        // the system lets them, they leave the idle class. Else this thread runs what is
-        // queued, and does not wait for ever for what they run. By now the worlds are saved;
-        // such a job ends with the process.
-        let lowered = (self.shared.budget.as_ref()).is_some_and(|budget| budget.lowers_workers());
-        for (_, worker) in handles
-            .iter()
-            .filter(|(role, _)| lowered && *role == Role::Worker)
-        {
-            soulshale_platform::thread::leave_idle(worker);
-        }
-        let deadline = now() + WORKER_WAIT;
-        while lowered && now() < deadline {
-            match self.shared.background.try_next() {
-                Some(Next::Job(job)) => run_job(job),
-                Some(_) => break,
-                None => soulshale_platform::thread::sleep(Duration::from_millis(1)),
-            }
-        }
-        for (role, handle) in handles {
-            while lowered && role == Role::Worker && !handle.is_finished() && now() < deadline {
-                soulshale_platform::thread::sleep(Duration::from_millis(1));
-            }
-            if !lowered || role != Role::Worker || handle.is_finished() {
-                let _ = handle.join();
-            }
+        let left = self.stop_threads(PLUGIN_WAIT);
+        if let Some(line) = left_behind(&left, &soulshale_plugin_host::crash::active_plugins()) {
+            log::warn!("{line}");
         }
     }
 }

@@ -1197,16 +1197,24 @@ impl PluginHost {
         {
             worlds.lend();
         }
+        let mut wait = switch::STOP_WAIT;
         for plugin in plugins.iter().rev() {
             if !enabled(plugin) {
                 continue;
             }
             self.inner.plugin_state(plugin, false);
             log::info!("Disabling plugin {}", plugin.id());
-            plugin.call_disable(worlds);
+            if !plugin.call_last_disable(worlds, wait) {
+                // The worlds are not saved yet: the next one that hangs costs less time.
+                wait = switch::STOP_WAIT_NEXT;
+            }
             plugin.enabled.store(false, Ordering::Release);
             hang_report::remove_plugin(plugin.abi_id);
             api::chunks::drop_captures(plugin.abi_id);
+        }
+        // What is dropped now is called without waiting for ever, too.
+        for plugin in &plugins {
+            plugin.give_up_after(wait);
         }
         self.inner.tasks.report_slow(true);
         self.inner.clear_later_calls();
