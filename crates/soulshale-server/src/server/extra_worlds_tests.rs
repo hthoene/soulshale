@@ -1292,6 +1292,9 @@ mod command_ports;
 #[path = "extra_worlds_tests/later_handlers.rs"]
 mod later_handlers;
 
+#[path = "extra_worlds_tests/moved_items.rs"]
+mod moved_items;
+
 #[path = "extra_worlds_tests/joint_input.rs"]
 mod joint_input;
 #[path = "extra_worlds_tests/joint_saves.rs"]

@@ -23,8 +23,8 @@ load.on::<event::BlockBreak>()
 - **Cancelling**: `e.cancel()` and `e.set_cancelled(false)` on cancellable kinds;
   `ignore_cancelled()` skips events a handler before cancelled.
 - **Changing**: fields a handler may change have setters (`e.set_amount(..)` of a damage,
-  `e.set_to(..)` of a move, `e.set_message(..)` of a join message, `e.set_drops(..)`). Item
-  stacks of an event are lent for the call (`ItemRef`); copy one with `to_owned()` to keep it.
+  `e.set_to(..)` of a move, `e.set_message(..)` of a join message, `e.set_drops(..)`,
+  `e.set_item(..)` of a hopper's move). Item stacks of an event are lent for the call (`ItemRef`); copy one with `to_owned()` to keep it.
 - **Several handlers**: a handler reads what the ones before it set, also when they took everything
   (an empty list, no message), whether they are native, WebAssembly or Bukkit plugins. So read,
   change and set again: `e.drops()` holds only what still drops.

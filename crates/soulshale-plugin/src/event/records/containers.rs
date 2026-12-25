@@ -409,8 +409,16 @@ impl<'a> CrafterCraftEvent<'a> {
     }
 
     ///  The result; changeable.
+    ///  Later handlers read what earlier ones set.
     pub fn result(&self) -> crate::event::ItemRef<'a> {
         crate::event::ItemRef::new(self.raw.result)
+    }
+
+    ///  Since 1.85. Replaces `result`: a list of one stack, which the host copies during
+    ///  the call, or an empty one for no result: the crafter then fails and keeps its
+    ///  ingredients.
+    pub fn set_result(&mut self, items: &[abi::ItemStack]) {
+        self.lent.set_items(self.raw.result_out, items);
     }
 }
 

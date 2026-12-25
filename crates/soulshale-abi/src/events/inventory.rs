@@ -348,6 +348,7 @@ decl! {
             /// The stack moved. Since 1.53 changeable: write another stack, which the host
             /// copies and puts into the target. A hopper gives one item for it; a dropper keeps
             /// its item then. Not changeable for a copper golem.
+            /// Later handlers read what earlier ones set.
             pub item: ItemStack,
             /// Since 1.72. Whether the source moves it (a hopper, dropper or crafter that puts it
             /// into the target), not a hopper that takes it out of the source. For a copper golem:
@@ -361,6 +362,9 @@ decl! {
             /// Since 1.76. The entity the target container belongs to ([`Uuid::NIL`] for a block);
             /// for a hopper minecart that takes an item the same as `minecart`.
             pub to_entity: Uuid,
+            /// Since 1.85. Replaces `item`: a list of one stack, which the host copies during the
+            /// call, or an empty one for no item. The effect is that of another stack in `item`.
+            pub item_out: *const ItemsOut,
         }
         /// `ENCHANT_ITEM`.
         pub struct EnchantEvent {
@@ -508,7 +512,12 @@ decl! {
             /// The recipe.
             pub recipe: Str,
             /// The result; changeable.
+            /// Later handlers read what earlier ones set.
             pub result: ItemStack,
+            /// Since 1.85. Replaces `result`: a list of one stack, which the host copies during
+            /// the call, or an empty one for no result: the crafter then fails and keeps its
+            /// ingredients.
+            pub result_out: *const ItemsOut,
         }
         /// Since 1.5. `INVENTORY_CREATIVE`.
         pub struct CreativeSlotEvent {

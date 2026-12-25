@@ -357,8 +357,8 @@ fn containers(
         }
         event::CRAFTER_CRAFT => {
             let (world, result) = (conv.world(e.world), conv.item(e.item));
-            let before = conv.snbt(result);
-            let r = record!(
+            let (before, slot) = (conv.snbt(result), conv.items_slot());
+            let mut r = record!(
                 h,
                 c,
                 event::CRAFTER_CRAFT,
@@ -366,9 +366,16 @@ fn containers(
                     world,
                     pos: pos(e.pos),
                     recipe: s(e.key),
-                    result
+                    result,
+                    result_out: slot.record()
+                },
+                later | r,
+                _ | {
+                    conv.set_item(&mut r.result, &slot);
                 }
             );
+            // What the last handler set.
+            conv.set_item(&mut r.result, &slot);
             take_item(e, conv, before.as_deref(), r.result);
         }
         event::INVENTORY_CREATIVE => {
