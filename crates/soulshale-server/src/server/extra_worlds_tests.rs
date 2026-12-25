@@ -49,11 +49,13 @@ fn write_config(dir: &Path, toml: &str) {
     fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
     // The watchdog's limit above `WAIT`: a synchronous world open under heavy parallel test
     // load can take longer than the default 60 s tick, and the watchdog would end the whole
-    // test process without a failure message.
+    // test process without a failure message. No pause without players: the ticks here follow
+    // each other at once, so the default would stop the worlds before slow saves are done.
     fs::write(
         dir.join("server.properties"),
         format!(
-            "view-distance=2\nsimulation-distance=2\nmax-tick-time={}\n",
+            "view-distance=2\nsimulation-distance=2\npause-when-empty-seconds=0\n\
+             max-tick-time={}\n",
             2 * WAIT.as_millis()
         ),
     )
