@@ -6,16 +6,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use soulshale_abi::commands::{self as cmd, permission_default};
+use soulshale_abi::commands::{self as cmd, permission, permission_default, permission_flag};
 use soulshale_abi::hosting::{ChildPlugin, HostedPlugin, child_flag};
 use soulshale_abi::slots::{self, GeneratorSpec};
-use soulshale_abi::{Items, PluginId, Str, size_of, status};
+use soulshale_abi::{Items, PluginId, Str, Uuid, size_of, status};
 use soulshale_platform::fs;
 
 use crate::api::commands::CommandsHost as _;
 use crate::api::data::DataHost as _;
 use crate::api::hosting::HostingHost as _;
-use crate::api::route::tests::plugin_named;
+use crate::api::route::tests::{Server, plugin_named};
 use crate::api::{Caller, HostCall};
 use crate::{Nodes, Plugin, PluginHost, Settings, permissions};
 
@@ -268,6 +268,65 @@ fn a_child_grants_a_list_only_with_its_own_nodes_and_within_its_limit() {
     assert!(grant(&native, &names).is_ok(), "no limit without a sandbox");
     assert!(host.revoke_permission("my-shop", most).is_some());
     assert!(grant(&guest, &names[..4094]).is_ok());
+}
+
+#[test]
+fn only_a_childs_own_grants_are_left_out_of_its_answers() {
+    use permission::{ALLOW, UNDEFINED};
+    let hosted = Hosted::new("own-grants");
+    let (guest, other) = (hosted.child("my-shop"), hosted.child("warps"));
+    let layer = &hosted.layer;
+    let ask = |plugin: &Arc<Plugin>, nodes: &[&str], flags, room| {
+        let nodes: Vec<Str> = nodes.iter().map(|n| Str::new(n)).collect();
+        let mut out = vec![9; room];
+        let asked =
+            hosted
+                .call(plugin)
+                .permission_states(Uuid::from_u128(1), &nodes, flags, &mut out);
+        asked.map(|()| out.clone()).map_err(|e| {
+            assert_eq!(out, vec![9; room], "nothing is written");
+            e.code
+        })
+    };
+    let list = ["my-shop.use", "warps.use", "layer.use"];
+    let own = permission_flag::WITHOUT_OWN_GRANTS;
+    assert_eq!(ask(&guest, &list, own, 3), Err(status::WRONG_PHASE));
+    hosted.host.set_server(Arc::new(Server::default()));
+    for (plugin, node) in [&guest, &other, layer].into_iter().zip(list) {
+        let nodes = Nodes::new(&[node]).expect("a valid node");
+        let caller = Caller::new(plugin);
+        let granted = hosted.host.grant_permissions(&caller, 1, nodes, true, None);
+        assert!(granted.is_ok(), "{node}");
+    }
+    for (plugin, states) in [
+        (&guest, [UNDEFINED, ALLOW, ALLOW]),
+        (&other, [ALLOW, UNDEFINED, ALLOW]),
+        (layer, [ALLOW, ALLOW, UNDEFINED]),
+    ] {
+        assert_eq!(ask(plugin, &list, own, 3), Ok(states.to_vec()));
+        assert_eq!(ask(plugin, &list, 0, 3), Ok(vec![ALLOW; 3]));
+    }
+
+    // Refused as a whole: a bad list, room for more or fewer answers, an unknown flag.
+    let (long, many) = ("n".repeat(257), vec!["a.b"; 4097]);
+    assert_eq!(
+        ask(&guest, &many[1..], own, 4096),
+        Ok(vec![UNDEFINED; 4096])
+    );
+    for (nodes, flags, room) in [
+        (&[][..], own, 0),
+        (&many, own, 4097),
+        (&["a.b", ""], own, 2),
+        (&["a.b", &long], own, 2),
+        (&list, own, 2),
+        (&list, own, 4),
+        (&list, 2, 3),
+    ] {
+        assert_eq!(
+            ask(&guest, nodes, flags, room),
+            Err(status::INVALID_ARGUMENT)
+        );
+    }
 }
 
 #[test]
