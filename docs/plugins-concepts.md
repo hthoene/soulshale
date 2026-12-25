@@ -68,7 +68,8 @@ runtime; `save_state` and `restore_state` carry the plugin's state across.
 `threading` in `plugin.toml` says how the server calls the plugin:
 
 - `serialized` (default): never on two threads at once. The plugin type implements `Plugin` and
-  its handlers get `&mut Self`.
+  its handlers get `&mut Self`. Only tasks of `run_concurrent` and `every_concurrent` run beside
+  them ([Background tasks](plugins-scheduler.md#background-tasks)).
 - `concurrent`: from every owner at once. The plugin type implements `ConcurrentPlugin`
   (`export_plugin!(concurrent MyPlugin)`) and its handlers get `&Self`; mutable state lives in
   atomics, locks or `OwnerLocal<T>`, a value per owner without contention between owners.

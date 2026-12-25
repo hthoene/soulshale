@@ -124,7 +124,13 @@ pub fn every(
     f: impl Fn(&Ctx<'_>) -> Result<()> + Send + Sync + 'static,
 ) -> Result<TaskId> {
     let task: Repeat = Box::new(f);
-    schedule(owner, delay_ticks, period_ticks.max(1), (run_repeat, 0), task)
+    schedule(
+        owner,
+        delay_ticks,
+        period_ticks.max(1),
+        (run_repeat, 0),
+        task,
+    )
 }
 
 /// Runs `f` on a background thread. It may not touch the game; it schedules on owners for that.
@@ -165,7 +171,13 @@ pub fn every_concurrent(
         Ok(())
     });
     let run = (run_repeat as abi::scheduler::TaskFn, CONCURRENT);
-    schedule(Owner::Background, delay_ticks, period_ticks.max(1), run, task)
+    schedule(
+        Owner::Background,
+        delay_ticks,
+        period_ticks.max(1),
+        run,
+        task,
+    )
 }
 
 /// The owner of an entity ([`Owner::Entity`]): a task on it follows the entity.

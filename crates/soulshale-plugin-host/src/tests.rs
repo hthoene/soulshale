@@ -131,6 +131,26 @@ fn the_serial_lock_is_given_up_while_the_server_stops() {
     assert!(other.lock(&mut ()).is_some());
 }
 
+/// A background task that keeps the lock for long is told once, and a later one again.
+#[test]
+fn a_background_task_that_keeps_the_serial_lock_is_told() {
+    let lock = Arc::new(SerialLock::default());
+    let held = lock.lock(&mut ());
+    let marked = lock.mark_background();
+    let other = Arc::clone(&lock);
+    #[allow(clippy::disallowed_methods, reason = "a test thread")]
+    let thread = std::thread::spawn(move || other.lock(&mut ()).is_some());
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !lock.told() {
+        assert!(std::time::Instant::now() < end, "the console is told");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    drop(marked);
+    drop(held);
+    assert!(thread.join().expect("the wait ended"));
+    assert!(!lock.told());
+}
+
 #[test]
 fn the_serial_lock_reenters_only_on_its_thread() {
     let lock = Arc::new(SerialLock::default());

@@ -1152,16 +1152,18 @@ fn call_task(
 /// Hands a background task that is due to the threads all plugins share.
 fn spawn_background(server: &dyn crate::ServerHost, host: Arc<Inner>, task: Task) {
     let entry = background::Entry::waits(host, task.id, task.plugin);
-    server.spawn_background(Box::new(move || run_background(&entry, task)));
+    server.spawn_background(Box::new(move || run_background(entry, task)));
 }
 
 /// Runs a background task; a periodic one waits on the global queue for its next run.
-fn run_background(entry: &background::Entry, task: Task) {
-    let inner = &*entry.host;
+fn run_background(entry: background::Entry, task: Task) {
+    let inner = &*Arc::clone(&entry.host);
     entry.runs();
     IN_BACKGROUND.set(true);
     let ran = run_with(inner, &task, task.run, None);
     IN_BACKGROUND.set(false);
+    // Before the next run of a periodic task lists itself under the same id.
+    drop(entry);
     let turn = inner.tasks.now(inner, Queue::Global);
     inner.tasks.finish(inner, task, Queue::Global, turn, ran);
 }

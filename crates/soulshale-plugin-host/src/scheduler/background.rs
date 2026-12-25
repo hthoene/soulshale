@@ -101,7 +101,11 @@ impl Background {
             .by
             .iter()
             .map(|(&plugin, (count, longest))| {
-                format!("{} ({count}, the longest for {} s)", name(plugin), longest.as_secs())
+                format!(
+                    "{} ({count}, the longest for {} s)",
+                    name(plugin),
+                    longest.as_secs()
+                )
             })
             .collect();
         log::warn!(
@@ -160,7 +164,14 @@ mod tests {
         let (tasks, start) = (Background::default(), now());
         let list = |id, plugin, runs, after| {
             let since = start + Duration::from_secs(after);
-            tasks.set(id, Some(Listed { plugin, runs, since }));
+            tasks.set(
+                id,
+                Some(Listed {
+                    plugin,
+                    runs,
+                    since,
+                }),
+            );
         };
         let at = |secs| tasks.blocked(start + Duration::from_secs(secs));
         list(1, 7, true, 0);

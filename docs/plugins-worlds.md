@@ -281,7 +281,7 @@ the same as `read_chunk` and `write_chunk`: the call waits until the world's own
 between two ticks.
 
 - They work only on such a thread. A callback gets `WRONG_OWNER`, and a task of
-  `scheduler::run_async` counts as a callback.
+  `scheduler` counts as a callback, also a background one.
 - The owner runs queued calls in slices of 20 ms: after that it starts no further one until the
   world's next tick has run. The 20 ms are fixed and come on top of the tick, so many queued calls
   can make the ticks of a busy server too long. For large edits use a task with your own budget, as
@@ -415,7 +415,7 @@ completed into Vanilla's chunk NBT (blocks, biomes, block entities, heightmaps, 
 thread:
 
 ```rust
-// On a thread the plugin started itself, not in a callback or a `run_async` task:
+// On a thread the plugin started itself, not in a callback or a background task:
 let captures = world.capture_chunks(&[(0, 0), (0, 1), (1, 0)])?; // one hop to the owner
 for capture in captures {
     let nbt = capture.nbt()?; // reads storage when needed; may run in parallel
@@ -752,7 +752,7 @@ In other languages: `blocks.upgrade_state` (`soulshale.blocks` 1.18), `data.upgr
 - **Time and memory**: tens of microseconds for a common record, but one to two seconds and 200 MiB of memory
   for the worst one within the limits, several seconds on a slow or busy machine. A few small
   records are fine in a callback; whatever comes from players or in bulk belongs into
-  `scheduler::run_async`. A WebAssembly plugin's record and result count towards its memory limit
+  `scheduler::run_concurrent`. A WebAssembly plugin's record and result count towards its memory limit
   (64 MiB by default); the time inside the server does not count towards its deadline, but a
   callback on a world thread ends after 10 seconds in all, and a plugin that holds up ticks for too
   long is stopped.
@@ -765,7 +765,7 @@ of a 1.12 schematic, put into a chunk record). It does not convert worlds: the s
 [does that itself](worlds.md), and this function neither reads nor writes files.
 
 ```rust
-scheduler::run_async(move || {
+scheduler::run_concurrent(move || {
     let chunk = upgrade_chunk("minecraft:overworld", GeneratorType::Noise, &nbt);
     // ...
 })?;
@@ -795,7 +795,7 @@ scheduler::run_async(move || {
   masks become. If a chunk has too many entities, take them out and upgrade them one by one.
 - **Time and memory**: the worst chunks within the limits take about 10 seconds and 350 MiB of
   memory, longer on a slow or busy machine, and several at once add up. Call it only in
-  `scheduler::run_async`, one at a time unless you know that the chunks are small.
+  `scheduler::run_concurrent`, one at a time (a `Mutex` around the call) unless you know that the chunks are small.
 - **The result can be larger than the chunk**, up to 35 MiB from 4 MiB in our measurements. A
   WebAssembly plugin has 64 MiB of memory by default, and the chunk and the result both count.
 

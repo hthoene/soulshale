@@ -184,7 +184,8 @@ ProtocolLib reach.
   server can run every owner on its main thread.
 - Threading of a plugin: `threading = "concurrent"` in `plugin.toml`, or the `CONCURRENT` flag
   in its `PluginInfo` (ABI 1.2). Without either, the plugin is *serialized*: the host never
-  calls it on two threads at once *(crate: one lock per plugin)*.
+  calls it on two threads at once *(crate: one lock per plugin)*. The exception are background tasks
+  with `task_flag::CONCURRENT` (`soulshale.scheduler` 1.3): they run beside its other calls.
 - Calls into the host from a callback may call plugins again (an event fired by a plugin call).
   The host refuses nesting deeper than `MAX_CALL_DEPTH` (8) *(crate)*.
 

@@ -468,6 +468,15 @@ version shows its section.
 - Rust SDK 2.1.0: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
   passes as the console. No server has such a sender yet. A plugin that decides by the sender should
   refuse the kinds it does not know.
+- **A plugin's slow background task no longer has to stop the world.** While a Rust plugin with the
+  default threading (`serialized`) waited for a database or a file in `run_async`, its events and
+  commands waited too, and the server with them. The new `scheduler::run_concurrent` and
+  `every_concurrent` (Rust SDK 2.1.0, `CONCURRENT` in plugin ABI `soulshale.scheduler` 1.3) run beside
+  them. `run_async` stays as it was, because existing plugins may rely on it. More in
+  [Background tasks](docs/plugins-scheduler.md#background-tasks).
+- **The console names plugins that hold up the server or other plugins' tasks.** It does so when the
+  server has waited 5 seconds for a call of a `serialized` plugin, and when a background task has
+  waited 10 seconds for a thread because tasks of other plugins do not return.
 - **Neighbour updates work for Java plugins that use Minecraft's own code.** `updateNeighborsAt` and
   `neighborChanged` of a level, which WorldEdit calls for example, failed with an error. Now redstone,
   pistons and rails react as on Paper (needs the next Open Bukkit Layer). Native plugins have the same
