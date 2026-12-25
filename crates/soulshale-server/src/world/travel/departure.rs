@@ -329,6 +329,7 @@ impl ServerWorld {
         for rider in self.players_on(&old_passengers) {
             let why = soulshale_game::hooks::codes::menu_flag::WORLD_LEFT;
             soulshale_game::menu::close_for_as(&mut self.level, rider, why);
+            soulshale_game::gameplay_actions::player_leaves_world(&mut self.level, rider);
         }
         self.apply_waiting_writes(global);
         let mut nbt = self.level.save_entity(id)?;
@@ -936,8 +937,8 @@ impl ServerWorld {
     }
 
     /// `removePlayerImmediately`: the player entity leaves; its data travels. With `global` the
-    /// plugin writes that wait here apply first; not for a rider, whose vehicle is copied already
-    /// ([`Self::take_vehicle`]).
+    /// plugins are told that it leaves and their writes that wait here apply first; not for a rider,
+    /// whose vehicle is copied already ([`Self::take_vehicle`] did both before).
     pub(super) fn take_player(
         &mut self,
         global: Option<&Global>,
@@ -970,6 +971,8 @@ impl ServerWorld {
             seen.into_iter().map(|n| n.0).collect()
         };
         if let Some(global) = global {
+            // Before anything of the player is copied or saved.
+            soulshale_game::gameplay_actions::player_leaves_world(&mut self.level, id);
             self.apply_waiting_writes(global);
             // A menu one of the writes opened stays behind too.
             soulshale_game::menu::close_for_as(&mut self.level, id, why);

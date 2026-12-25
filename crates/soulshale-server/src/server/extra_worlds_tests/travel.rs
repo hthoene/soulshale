@@ -581,3 +581,113 @@ fn queued_writes_go_with_a_player_that_leaves() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// What a handler does as the player leaves a world: it takes the logs of the chest boat there
+/// into the player's inventory at once, and sets the food by a write that waits.
+struct Leaving {
+    slot: Arc<soulshale_plugin_bridge::world_slots::WorldSlot>,
+    /// Whether the player was in the event's world, for each event.
+    seen: Mutex<Vec<bool>>,
+}
+
+impl GameHooks for Leaving {
+    fn wants(&self, kind: EventKind) -> bool {
+        kind == EventKind::EntityWorldChange
+    }
+
+    fn event(&self, _: HookWorld<'_>, _: &mut Event) {}
+
+    fn event_level(&self, lent: &mut soulshale_game::hooks::LentLevel<'_>, event: &mut Event) {
+        use soulshale_game::hooks::codes::gameplay_action::REMOVE_FROM_WORLD;
+        if event.entity != UUID || event.flags >> 24 != REMOVE_FROM_WORLD {
+            return;
+        }
+        let entities = &mut lent.level.entities;
+        let player = entities.player_by_uuid(UUID);
+        self.seen.lock().unwrap().push(player.is_some());
+        let boat = chest_boat(entities);
+        let items = boat.and_then(|id| entities.container_items_mut(id));
+        let taken = items.map_or(ItemStack::EMPTY, |items| std::mem::take(&mut items[0]));
+        let player = player.and_then(|id| entities.player_mut(id)).unwrap();
+        player.inventory.items[1] = taken;
+        queue_food(&self.slot, 7);
+    }
+}
+
+fn chest_boat(
+    entities: &soulshale_game::entities::Entities,
+) -> Option<soulshale_world::entity::EntityId> {
+    let kind = soulshale_data::entity::ids::OAK_CHEST_BOAT;
+    let mut ids = entities.store.ids();
+    ids.find(|&id| entities.store.get(id).is_some_and(|e| e.kind() == kind))
+}
+
+/// Paper's `EntityRemoveFromWorldEvent` of a player that changes worlds, alone or with the boat
+/// it rides: once, while it is in the old world. What a handler gives it there it has in the new
+/// world and in its file, once: an item from the boat's chest is not in the boat that arrives.
+#[test]
+fn what_a_player_gets_as_it_leaves_a_world_is_there_once() {
+    for riding in [false, true] {
+        let (dir, mut server) = start(&format!("travel-leaving-{riding}"), "");
+        let global = server.global.clone();
+        let (_inbound, end, at) = ready(&mut server, &Arc::new(Teleports::default()));
+        // Keeps the worlds' slots.
+        let _kept = [WorldId(0), end].map(|id| crate::plugins::world_hooks(&global, id));
+        let (x, y, z) = (
+            f64::from(at.x) + 0.5,
+            f64::from(at.y),
+            f64::from(at.z) + 0.5,
+        );
+        server.run_console_command(&format!(
+            "summon minecraft:oak_chest_boat {x} {y} {z} {{Items:[{{Slot:0b,id:\"minecraft:oak_log\",count:3}}]}}"
+        ));
+        if riding {
+            server.run_console_command(
+                "ride Traveller mount @e[type=minecraft:oak_chest_boat,limit=1]",
+            );
+        }
+        server.step_once();
+        let hooks = Arc::new(Leaving {
+            slot: crate::plugins::world_slot(&global, WorldId(0)).expect("a slot"),
+            seen: Mutex::default(),
+        });
+        on(&mut server, WorldId(0), |w| {
+            w.level_mut().set_hooks(hooks.clone());
+        });
+        if riding {
+            end_portal(&mut server, at);
+        } else {
+            server
+                .run_console_command("execute in minecraft:the_end run tp Traveller 100.5 60 0.5");
+        }
+        server.step_until_held(end, UUID);
+        assert_eq!(*hooks.seen.lock().unwrap(), [true], "riding: {riding}");
+        assert_eq!(logs(&mut server, end), Some(8), "riding: {riding}");
+        assert_eq!(logs(&mut server, WorldId(0)), None);
+        for world in [WorldId(0), end] {
+            let boat = on(&mut server, world, |w| {
+                let entities = w.entities();
+                let items = entities.container_items(chest_boat(entities)?)?;
+                Some(items.iter().all(ItemStack::is_empty))
+            });
+            let here = riding == (world == end);
+            assert_eq!(boat, here.then_some(true), "riding: {riding}");
+        }
+        server.shutdown();
+        let disk = PlayerDataStore::files(global.world.level.data.dir());
+        let saved = disk.load(UUID).unwrap().unwrap();
+        let items = soulshale_game::inventory::PlayerInventory::load(&saved.other).items;
+        let count: i32 = items
+            .iter()
+            .filter(|s| s.item == OAK_LOG.0)
+            .map(|s| s.count)
+            .sum();
+        assert_eq!((saved.dimension.as_str(), count), ("minecraft:the_end", 8));
+        let food = saved
+            .other
+            .get("foodLevel")
+            .and_then(soulshale_nbt::Tag::as_f64);
+        assert_eq!(food, Some(7.0), "riding: {riding}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

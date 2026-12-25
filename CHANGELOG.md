@@ -159,6 +159,10 @@ version shows its section.
   handler read a world at the moment the server turned the plugin on, its `enable` failed, and the
   plugin and its commands were missing until the next start. When the server stopped, its `disable`
   could be left out in the same way.
+- **Plugins are told when a player leaves a world for another one or respawns.** Java plugins now get
+  `EntityRemoveFromWorldEvent` for it, once per change as on Paper, and native plugins the same event
+  (`REMOVE_FROM_WORLD`). It never came for such players before. What a plugin changes of the player in
+  it, such as food or items, goes along to the new world.
 - **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
   (with the next Open Bukkit Layer release). When a plugin removed a hologram, an armour stand or
   another entity shortly after the last player had left, nothing happened, and it stood there again
