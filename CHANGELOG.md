@@ -497,6 +497,13 @@ version shows its section.
   `every_concurrent` (Rust SDK 2.1.0, `CONCURRENT` in plugin ABI `soulshale.scheduler` 1.3) run beside
   them. `run_async` stays as it was, because existing plugins may rely on it. More in
   [Background tasks](docs/plugins-scheduler.md#background-tasks).
+- **A WebAssembly plugin that waits in a background task holds up only itself.** While such a task
+  slept or waited for the network, other WebAssembly plugins and the world waited with it, up to
+  several seconds. Now they go on. The plugin's own events wait for its task a quarter of a second at
+  most within 5 seconds. After that, an event that can be cancelled is cancelled, so that a
+  protection is never skipped, commands answer with an error, and the console names the plugin once.
+  Events that cannot be cancelled, such as join and death, still wait for the task. Plugins need no
+  change. This needs the next version of the WebAssembly layer.
 - **The console names plugins that hold up the server or other plugins' tasks.** It does so when the
   server has waited 5 seconds for a call of a `serialized` plugin, and when a background task has
   waited 10 seconds for a thread because tasks of other plugins do not return.
