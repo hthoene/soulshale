@@ -210,6 +210,11 @@ impl ChunkSystem {
     #[inline]
     fn finish_step(&mut self, pos: ChunkPos, next: ChunkStatus, port: &mut impl LivePort) {
         let mut full = false;
+        // One that stands alone may have marks and still be in no queue until it is full.
+        let queued = self
+            .protos
+            .get(&pos)
+            .is_some_and(super::ProtoHolder::unsaved);
         if let Some(holder) = self.protos.get_mut(&pos)
             && let Some(chunk) = holder.chunk.as_mut()
         {
@@ -237,7 +242,10 @@ impl ChunkSystem {
                 holder.retrogen = false;
                 full = true;
             }
-            holder.touch(pos, port);
+            holder.saved.dirty = true;
+            if !queued && holder.unsaved() {
+                port.note_changed(pos);
+            }
             if next == ChunkStatus::Spawn
                 && !stored
                 && !upgrading

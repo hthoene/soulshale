@@ -1,7 +1,7 @@
 //! `generator_flag::STANDALONE_CHUNKS`: only the finished chunks of such a generator are in the
 //! files, and the others are made again.
 
-use soulshale_base::ChunkPos;
+use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_plugin::Concurrent;
 use soulshale_plugin::prelude::{ConcurrentPlugin, Load};
 use soulshale_plugin::slots::Generator;
@@ -9,6 +9,7 @@ use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::{BlocksRead, ChunksWrite};
 use soulshale_storage::region::RegionFile;
 
+use super::super::travel::on;
 use super::super::trim_own_generator_tests::Floor;
 use super::super::unload_writes::creator;
 use super::super::*;
@@ -101,6 +102,12 @@ fn only_finished_chunks_of_a_generator_whose_chunks_stand_alone_are_saved() {
         let alone = name == "alone";
         let (world, floor) = open(&mut server, name, true, PLOT);
         assert_eq!(floor, stone, "{name}");
+        // Near [`BESIDE`], but its updates do not load that chunk.
+        let lamp = BlockPos::new(PLOT.x * 16 + 14, 100, PLOT.z * 16 + 8);
+        server.run_console_command(&format!(
+            "execute in minecraft:{name} run setblock {} {} {} glowstone",
+            lamp.x, lamp.y, lamp.z
+        ));
         save_flushed(&mut server);
         assert_eq!(stored(&dir, name) == [PLOT], alone, "{name}");
         let mut worlds = lent::LentWorlds::new(&mut server);
@@ -112,6 +119,11 @@ fn only_finished_chunks_of_a_generator_whose_chunks_stand_alone_are_saved() {
 
         // One of the chunks that were unfinished then.
         assert_eq!(open(&mut server, name, false, BESIDE).1, stone, "{name}");
+        let dimensions = &server.global.world.dimensions;
+        let id = dimensions.world(&format!("minecraft:{name}")).unwrap();
+        let lit = BlockPos::new(lamp.x + 2, lamp.y, lamp.z);
+        let light = on(&mut server, id, |w| w.level_mut().light(lit).1);
+        assert_eq!(light, 13, "{name}: the light of the saved lamp comes over");
         save_flushed(&mut server);
         assert_eq!(stored(&dir, name) == [PLOT, BESIDE], alone, "{name}: again");
         assert!(stored(&dir, name).contains(&BESIDE), "{name}: again");

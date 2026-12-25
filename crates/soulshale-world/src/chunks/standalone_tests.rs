@@ -4,9 +4,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use soulshale_base::ChunkPos;
-use soulshale_chunk::ProtoChunk;
+use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{ChunkGenerator, ChunkStatus, MemoryStore, Neighbours, WorldInfo};
+use soulshale_chunk::{BlockStateId, ProtoChunk};
 use soulshale_storage::{AnvilCodec, Compression};
 
 use super::refused_tests::{blank_world, generated_world};
@@ -19,12 +19,29 @@ const BESIDE: ChunkPos = ChunkPos::new(1, 0);
 
 struct Alone(WorldInfo, bool);
 
+/// Written by the features of [`BESIDE`] into [`PLOT`].
+const ACROSS: BlockPos = BlockPos::new(15, 0, 8);
+const TREE: BlockStateId = 1;
+const TAKEN: BlockStateId = 0;
+
 impl ChunkGenerator for Alone {
     fn new_chunk(&self, pos: ChunkPos) -> ProtoChunk {
         ProtoChunk::empty(pos, &self.0)
     }
 
-    fn generate(&self, _: ChunkStatus, _: &mut [ProtoChunk], _: &mut Neighbours<'_>) {}
+    fn generate(
+        &self,
+        status: ChunkStatus,
+        targets: &mut [ProtoChunk],
+        neighbours: &mut Neighbours<'_>,
+    ) {
+        if status == ChunkStatus::Features
+            && targets.iter().any(|target| target.pos == BESIDE)
+            && let Some(plot) = neighbours.get_mut(PLOT)
+        {
+            plot.chunk.set_block(15, ACROSS.y, 8, TREE);
+        }
+    }
 
     fn chunks_stand_alone(&self) -> bool {
         self.1
@@ -92,9 +109,53 @@ fn unfinished_chunks_that_stand_alone_are_not_saved() {
     }
 }
 
+/// A chunk made again beside a finished one writes nothing into it, whatever its generator said:
+/// what a player took there would be back.
+#[test]
+fn a_chunk_made_again_leaves_the_finished_ones_alone() {
+    soulshale_chunk::facts::install_vanilla(&[], &[], 1);
+    let info = blank_world(&std::env::temp_dir());
+    let codec = Arc::new(AnvilCodec::new(&info, Compression::Deflate));
+    let store = Arc::new(MemoryStore::default());
+    let generator = Arc::new(Alone(info.clone(), true));
+    let mut chunks = generated_world(info, codec, store, generator);
+    let plot = load(&mut chunks, PLOT);
+    assert_eq!(chunks.block(ACROSS), Some(TREE), "the first time");
+    chunks.set_block(ACROSS, TAKEN);
+    chunks.finish_updates();
+    autosave(&mut chunks);
+    chunks.remove_ticket(plot);
+    for _ in 0..1000 {
+        // The reads above hold the chunk until then.
+        chunks.purge_stale_tickets();
+        chunks.tick();
+    }
+    assert_eq!(chunks.system.as_ref().expect("the system").protos.len(), 0);
+    load(&mut chunks, BESIDE);
+    load(&mut chunks, PLOT);
+    assert_eq!(chunks.block(ACROSS), Some(TAKEN));
+}
+
+/// A chunk is queued once, also when it is full with its first change or already loaded full.
+#[test]
+fn a_finished_chunk_is_queued_once() {
+    soulshale_chunk::facts::install_vanilla(&[], &[], 1);
+    let info = blank_world(&std::env::temp_dir());
+    let codec = Arc::new(AnvilCodec::new(&info, Compression::Deflate));
+    let store = Arc::new(MemoryStore::default());
+    let generator = Arc::new(Alone(info.clone(), true));
+    let mut chunks = generated_world(info, codec, store, generator);
+    for pos in [PLOT, BESIDE] {
+        load(&mut chunks, pos);
+    }
+    chunks.changed.sort_unstable();
+    assert_eq!(chunks.changed, [PLOT, BESIDE]);
+}
+
 /// What could hold more than generation is saved also there.
 #[test]
 fn a_chunk_that_was_finished_once_is_saved_while_it_is_lit_again() {
+    soulshale_chunk::facts::install_vanilla(&[], &[], 1);
     let mut chunk = ProtoChunk::empty(PLOT, &blank_world(&std::env::temp_dir()));
     chunk.status = ChunkStatus::Features;
     let mut holder = ProtoHolder {

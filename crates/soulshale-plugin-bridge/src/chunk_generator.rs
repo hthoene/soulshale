@@ -239,6 +239,12 @@ fn feature_steps(built_in: u32) -> Option<FeatureSteps> {
     })
 }
 
+/// Whether some of the built-in steps `built_in` write over chunk borders (trees, geodes) or place
+/// what starts in another chunk.
+fn reaches_over(built_in: u32) -> bool {
+    built_in & (gen_step::DECORATIONS | gen_step::STRUCTURES) != 0
+}
+
 /// The generator of one world, created by a plugin.
 struct PluginGenerator {
     inner: Arc<GeneratorInstance>,
@@ -942,10 +948,8 @@ impl ChunkGenerator for PluginGenerator {
         true
     }
 
-    /// Trees, structures and geodes of the built-in parts reach over chunk borders.
     fn chunks_stand_alone(&self) -> bool {
-        let reaching = gen_step::DECORATIONS | gen_step::STRUCTURES;
-        self.inner.chunks_stand_alone() && self.built_in_steps() & reaching == 0
+        self.inner.chunks_stand_alone() && !reaches_over(self.built_in_steps())
     }
 
     fn spawn_origin(&self) -> Option<BlockPos> {
@@ -1089,6 +1093,16 @@ mod tests {
     use super::*;
     use soulshale_chunk::chunk::Chunk;
     use soulshale_nbt::Compound;
+
+    /// A generator with these parts has no chunks that stand alone, whatever it says.
+    #[test]
+    fn built_in_decorations_and_structures_reach_over_chunk_borders() {
+        use gen_step::{BIOMES, CAVES, DECORATIONS, MOBS, NOISE, STRUCTURES, SURFACE};
+        for step in [DECORATIONS, STRUCTURES] {
+            assert!(reaches_over(step) && reaches_over(step | NOISE), "{step}");
+        }
+        assert!(!reaches_over(NOISE | SURFACE | CAVES | MOBS | BIOMES));
+    }
 
     #[test]
     fn populate_calls_take_targets_whose_areas_do_not_overlap() {

@@ -418,7 +418,7 @@ impl<'a> Generator<'a> {
 
     /// No chunk of it reaches into another one: each step writes only its own chunk, and always the
     /// same. The server then does not save the unfinished chunks at the edge of the generated
-    /// area (`soulshale.slots` 1.17; older servers save them). Without effect with the built-in
+    /// area (`soulshale.slots` 1.18; older servers save them). Without effect with the built-in
     /// decorations or structures and in a world with a populator.
     pub fn standalone_chunks(mut self) -> Self {
         self.flags |= generator_flag::STANDALONE_CHUNKS;

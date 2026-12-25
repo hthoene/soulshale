@@ -46,8 +46,9 @@ answers through default methods; each is made only when chosen:
   its own chunk and makes the same of it whenever it runs, whatever the chunks around it hold. The
   server then does not save the unfinished chunks at the edge of the generated area, which take a good
   part of the space in worlds with few visited places; they are made again when somebody comes near.
-  Finished chunks are saved as always. It has no effect with the built-in decorations or structures
-  and in a world with a populator, as those reach over chunk borders (`soulshale.slots` 1.17; older
+  Finished chunks are saved as always. What a step still writes into a finished chunk beside its own is
+  dropped, so that it never comes back over what players built there. It has no effect with the built-in decorations or structures
+  and in a world with a populator, as those reach over chunk borders (`soulshale.slots` 1.18; older
   servers save the unfinished chunks).
 - `.spawn()`: `spawn` names the column where the spawn search of a new world starts (Vanilla's
   generator origin, the role of Bukkit's `getFixedSpawnLocation`), for example dry land the

@@ -504,10 +504,6 @@ impl ChunkSystem {
         debug_assert_eq!(chunk.status, ChunkStatus::Full);
         debug_assert!(!holder.busy, "a job works on chunk {pos:?} handed over");
         self.unload_candidates.remove(&pos);
-        if holder.stands_alone && holder.saved.changed() {
-            // It was made again until now, so nothing queued it for the save rounds.
-            port.note_changed(pos);
-        }
         port.adopt(
             pos,
             Adopted {

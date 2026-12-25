@@ -216,7 +216,8 @@ ctx.world(world).set_chunk_persistent(x, z, true)?;
   could empty a saved chest, and it would be full again after the next load. A chunk that was
   generated just now is refused too if entities of it were saved before it was finished. For chunks
   that are given up later there is [`remove_chosen`](#removing-chosen-chunks).
-- **Unfinished chunks at the edge of the generated area** are saved as always. When they are finished
+- **Unfinished chunks at the edge of the generated area** are saved as always, except those of a generator with
+  [`standalone_chunks`](plugins-providers.md#chunk-generators). When they are finished
   later, their `ChunkLoad` comes and they can be marked.
 - **In a few `ChunkLoad` events the call fails with `ErrorCode::WrongOwner`:** when the game loads the
   chunk in the middle of an action, it lends the world for reading only. Mark the chunk in a task
