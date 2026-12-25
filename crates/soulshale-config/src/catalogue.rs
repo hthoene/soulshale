@@ -24,9 +24,7 @@ rules! {
             /// Dimensions tick in parallel, each on its own thread (decision D2). Cross-dimension
             /// effects then apply at the end of the tick instead of immediately: an entity
             /// entering a portal from the overworld arrives one tick later, `execute in` other
-            /// dimensions runs at the end of the tick, and so does a line of a function for its
-            /// targets in other dimensions (`execute as @a at @s`). A following line that reads
-            /// such a target at once still sees its old state. `false` (the `vanilla` profile)
+            /// dimensions runs at the end of the tick. `false` (the `vanilla` profile)
             /// ticks the dimensions one after another in Vanilla's exact order.
             parallel_dimensions: bool = "parallel-dimensions", Performance, restart = true,
                 vanilla = false, balanced = true, spigot = true, performance = true;

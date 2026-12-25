@@ -425,7 +425,6 @@ impl Engine {
         }
     }
 
-    #[inline]
     fn push_new(&mut self) {
         for entry in self.new_top.drain(..).rev() {
             self.queue.push_front(entry);
@@ -725,7 +724,48 @@ impl Engine {
                     stage = stage.saturating_add(1);
                     continue;
                 }
-                sources = self.modify_all(modifier, line, stage, original, &sources, mods, env)?;
+                let mut next = Vec::new();
+                for source in &sources {
+                    let modified = env.at(source.world, |env| {
+                        match line
+                            .prepared
+                            .as_deref()
+                            .and_then(|p| p.store(stage, source, env))
+                        {
+                            Some(stored) => Ok(vec![stored]),
+                            None => execute::modify(modifier, &st.args, source, env),
+                        }
+                    });
+                    match modified {
+                        Ok(new) => {
+                            if next.len().saturating_add(new.len()) >= self.fork_limit {
+                                let limit = i32::try_from(self.fork_limit).unwrap_or(i32::MAX);
+                                handle_error(
+                                    original,
+                                    env,
+                                    &CommandError::new(
+                                        "command.forkLimit",
+                                        vec![ErrArg::Int(limit)],
+                                    ),
+                                    mods.forked,
+                                );
+                                return None;
+                            }
+                            if next.is_empty() {
+                                next = new;
+                            } else {
+                                next.extend(new);
+                            }
+                        }
+                        Err(e) => {
+                            handle_error(source, env, &e, mods.forked);
+                            if !mods.forked {
+                                return None;
+                            }
+                        }
+                    }
+                }
+                sources = next;
             }
             stage = stage.saturating_add(1);
         }
@@ -749,71 +789,6 @@ impl Engine {
             sources = vec![returning];
         }
         Some((sources, mods))
-    }
-
-    /// The sources a redirect modifier makes of `sources`; `None` when the command ends. Those
-    /// that need an entity of a world not at hand go on there.
-    #[allow(clippy::too_many_arguments, reason = "the parts of a `Build`")]
-    fn modify_all(
-        &self,
-        modifier: CommandId,
-        line: &Line,
-        stage: usize,
-        original: &CommandSource,
-        sources: &[CommandSource],
-        mods: Mods,
-        env: &mut Env<'_>,
-    ) -> Option<Vec<CommandSource>> {
-        let args = &line.parsed.stages.get(stage)?.args;
-        let mut next = Vec::new();
-        let mut remote = Vec::new();
-        for source in sources {
-            let mut away = Vec::new();
-            let modified = env.at(source.world, |env| {
-                match line
-                    .prepared
-                    .as_deref()
-                    .and_then(|p| p.store(stage, source, env))
-                {
-                    Some(stored) => Ok(vec![stored]),
-                    None => execute::modify(modifier, args, source, env, &mut away),
-                }
-            });
-            match modified {
-                Ok(new) => {
-                    let made = next.len().saturating_add(remote.len());
-                    let more = new.len().saturating_add(away.len());
-                    if made.saturating_add(more) >= self.fork_limit {
-                        let limit = i32::try_from(self.fork_limit).unwrap_or(i32::MAX);
-                        handle_error(
-                            original,
-                            env,
-                            &CommandError::new("command.forkLimit", vec![ErrArg::Int(limit)]),
-                            mods.forked,
-                        );
-                        return None;
-                    }
-                    if next.is_empty() {
-                        next = new;
-                    } else {
-                        next.extend(new);
-                    }
-                    if !away.is_empty() {
-                        remote.extend(away.into_iter().map(|entity| (source.clone(), entity)));
-                    }
-                }
-                Err(e) => {
-                    handle_error(source, env, &e, mods.forked);
-                    if !mods.forked {
-                        return None;
-                    }
-                }
-            }
-        }
-        if !remote.is_empty() {
-            handover::look_there(remote, line, stage, mods, env);
-        }
-        Some(next)
     }
 
     /// A line whose modifiers are all `execute if|unless` tests, for the one source of a
