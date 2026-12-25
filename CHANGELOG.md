@@ -21,8 +21,9 @@ version shows its section.
 - **Many worlds no longer freeze the server.** When a plugin creates hundreds of worlds in a row,
   only a few are prepared at a time. Worlds without players, loaded chunks and waiting work cost
   almost no computing time.
-- **Unloading a world with a save no longer saves all other worlds too.** When a plugin asks for it
-  with `unload(true)`, the world is written while the server ticks on and is gone some ticks later.
+- **Unloading a world with a save no longer holds up the other worlds.** When a plugin asks for it
+  with `unload(true)`, the changes are written while the server ticks on and the world is gone some
+  ticks later.
 - When you change the generator of an extra world, `/soulshale config` and
   `/soulshale reload config` say that it applies when the world is loaded the next time. Before,
   they asked for a restart or answered "Nothing changed".
