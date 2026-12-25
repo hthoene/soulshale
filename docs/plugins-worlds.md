@@ -515,6 +515,10 @@ What it does not cover:
 `remove`, properties, names, passengers, attributes and modifiers, effects, persistent data,
 equipment slots, and SNBT for import and export.
 
+The highest value of an attribute (`max_health` 1024) is the server's, `[attributes.max]` in
+`soulshale.toml`; `set_attribute_max` (`soulshale.data` 1.13, also in `load`) changes it until the
+server stops.
+
 An attribute modifier of `add_modifier` is saved with the entity. For one that your plugin gives anew
 each time, for example at every join, use `add_transient_modifier` (plugin ABI `soulshale.entities`
 1.32): it counts the same and is never saved. It ends when a player leaves, when a mob's chunk unloads

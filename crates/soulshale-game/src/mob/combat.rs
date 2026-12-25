@@ -19,6 +19,7 @@ use soulshale_world::entity::{EntityFlags, EntityId};
 use super::{Kind, MobContext, kinds};
 use crate::advancements::trigger::{Event, TriggerKind};
 use crate::advancements::view;
+use crate::effect::attribute::Attribute;
 use crate::rules::Rule;
 use crate::state::Entities;
 use crate::state::Level;
@@ -893,16 +894,21 @@ fn mob_armor_values(data: Option<&soulshale_gamedata::GameData>, m: &super::MobD
             &mut toughness,
         );
     }
-    let value = |base: f64, mods: &[_], max: f64| {
+    let value = |base: f64, mods: &[_], attribute: Attribute| {
         if mods.is_empty() {
             base
         } else {
-            crate::item::attribute_value(base, mods, 0.0, max)
+            let (min, max) = m.effects.modifiers.range(attribute);
+            crate::item::attribute_value(base, mods, min, max)
         }
     };
     (
-        value(m.attrs.armor, &armor, 30.0) as f32,
-        value(m.attrs.armor_toughness, &toughness, 20.0) as f32,
+        value(m.attrs.armor, &armor, Attribute::ARMOR) as f32,
+        value(
+            m.attrs.armor_toughness,
+            &toughness,
+            Attribute::ARMOR_TOUGHNESS,
+        ) as f32,
     )
 }
 
@@ -1184,7 +1190,8 @@ pub fn attack_damage(data: Option<&soulshale_gamedata::GameData>, m: &super::Mob
     let value = if mods.is_empty() {
         m.attrs.attack_damage
     } else {
-        crate::item::attribute_value(m.attrs.attack_damage, &mods, 0.0, 2048.0)
+        let (min, max) = m.effects.modifiers.range(Attribute::ATTACK_DAMAGE);
+        crate::item::attribute_value(m.attrs.attack_damage, &mods, min, max)
     };
 
     value as f32

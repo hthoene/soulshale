@@ -927,7 +927,8 @@ fn load_decor(
         return Err(CommandError::new("commands.summon.failed.uuid", vec![]));
     }
     full.insert("UUID", Tag::uuid(uuid));
-    let loaded = soulshale_game::mob::load_mob(&full, seed).ok_or_else(failed)?;
+    let loaded = soulshale_game::mob::load_mob(&full, seed, &level.settings.attribute_limits)
+        .ok_or_else(failed)?;
     let network_ids = Arc::clone(level.network_ids_arc());
     let id = soulshale_game::mob::make(
         &mut level.entities,

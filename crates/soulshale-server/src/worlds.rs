@@ -282,6 +282,7 @@ fn level_settings(
     };
     soulshale_game::level::LevelSettings {
         uid: global.world.dimensions.uid(world),
+        attribute_limits: global.world.attribute_limits.clone(),
         ..crate::world_setup::level_settings(packs, info, (kind, stem), rules, &config.properties)
     }
 }

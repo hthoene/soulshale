@@ -21,7 +21,10 @@ pub(crate) const CHANGES: &[(&str, &[&str])] = &[
             "set_storage",
         ],
     ),
-    ("Data", &["modify_registry", "defer_data_pack"]),
+    (
+        "Data",
+        &["modify_registry", "defer_data_pack", "set_attribute_max"],
+    ),
     ("FakePlayers", &["place", "remove"]),
     (
         "Maps",

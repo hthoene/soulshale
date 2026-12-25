@@ -551,7 +551,13 @@ fn entity_range(
     player: EntityId,
 ) -> f64 {
     ents.player(player).map_or(3.0, |p| {
-        soulshale_game::player::interaction_ranges(data, &p.inventory, p.game_mode).1
+        soulshale_game::player::interaction_ranges(
+            data,
+            &p.survival.effects.modifiers,
+            &p.inventory,
+            p.game_mode,
+        )
+        .1
     })
 }
 

@@ -37,7 +37,9 @@ use crate::survival::player::{self, Env};
 use crate::survival::{Effect, play_sound};
 mod add;
 mod equipment;
+mod limited;
 mod state_modifiers;
+
 pub use add::add_detached;
 pub use add::add_detached_by;
 pub use add::add_in_level;
@@ -50,6 +52,7 @@ pub use add::add_to_entity_by;
 pub use add::add_to_player;
 pub use add::{remove_detached_by, remove_queued};
 pub use equipment::{player_equipment_modifiers, player_equipment_update};
+pub(crate) use limited::enter_world;
 pub use state_modifiers::player_range_update;
 pub(super) use state_modifiers::state_modifier;
 
@@ -421,6 +424,7 @@ impl EffectHost for MobHost<'_, '_, '_> {
 
 /// `tickEffects` of a player, with the client sync.
 pub fn tick_player(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>) {
+    player.survival.effects.modifiers.debug_assert_limits();
     let env_data = env.data;
     if player.survival.effects.is_empty() {
         sync_player(entity, player, env);
@@ -440,6 +444,7 @@ pub fn tick_player(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mu
 
 /// `tickEffects` of the ticking mob, with the sync of its data.
 pub fn tick_mob(t: &mut Tick<'_, '_>) {
+    t.mob_ref().effects.modifiers.debug_assert_limits();
     if !t.mob_ref().effects.is_empty() {
         active::tick(t.level.game_data(), &mut MobHost { t });
     }
@@ -961,13 +966,17 @@ pub fn apply_mob_modifiers(m: &mut crate::state::MobData, dirty: &[Attribute]) -
         };
         *field = m.effects.attribute(a, b);
     }
-    let max = m.attrs.max_health as f32;
-    m.health = m.health.min(max);
     if m.effects.modifiers.is_empty()
         && let Some(b) = m.base_attrs.take()
     {
-        m.attrs = *b;
+        m.attrs = limited::clamped(&b, &m.effects.modifiers);
+        // A base beyond the attribute's range stays as it was set.
+        if m.attrs != *b {
+            m.base_attrs = Some(b);
+        }
     }
+    let max = m.attrs.max_health as f32;
+    m.health = m.health.min(max);
     if dirty
         .iter()
         .any(|&a| a == Attribute::FOLLOW_RANGE || a == Attribute::TEMPT_RANGE)

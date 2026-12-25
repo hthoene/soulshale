@@ -324,7 +324,7 @@ impl EntitiesGlobal for Services {
         self.stacks.drafts.with(caller.id(), draft, |d| {
             d.attribute(a)?;
             let m = &mut d.mob.data;
-            let base = a.sanitize(base);
+            let base = m.effects.modifiers.sanitize(a, base);
             if !effect::set_mob_attribute_base(m, a, base) {
                 m.effects.modifiers.set_base(a, base);
             }

@@ -188,7 +188,7 @@ decl! {
             pub default_value: f64,
             /// The lowest value (`RangedAttribute.minValue`).
             pub min: f64,
-            /// The highest value (`RangedAttribute.maxValue`).
+            /// The highest value in force (`RangedAttribute.maxValue`; `set_attribute_max`).
             pub max: f64,
         }
         /// Static facts of a block type (`block_type`).
@@ -317,7 +317,7 @@ output_by_pointer!(
 
 interface! {
     /// Configuration, rules, registries, tags, keys and data packs.
-    pub interface Data = "soulshale.data" (1, 12), export soulshale_data {
+    pub interface Data = "soulshale.data" (1, 13), export soulshale_data {
         /// Loads `config.toml` from the data folder; writes `defaults` there first when the
         /// file does not exist. Keys are read with the `config_*` functions.
         fn config_load(plugin: PluginId, defaults: Str) [host];
@@ -488,6 +488,14 @@ interface! {
         /// once add up. Call it in a background task only, one at a time unless the chunks are
         /// known to be small. Any thread; also in `load`.
         fn upgrade_chunk(plugin: PluginId, dimension: Str, generator: u32, nbt: Bytes) -> Bytes [global];
+        /// Since 1.13. Sets the highest value of an attribute (`RangedAttribute.maxValue`) for the
+        /// whole server until it stops; `soulshale.toml` keeps its own (`[attributes.max]`). Base
+        /// values and modifiers stay as they are, only the value computed from them is limited.
+        /// The value of a player follows at once, that of a mob when something changes one of its
+        /// attributes. `attribute` answers the new maximum. [`status::NOT_FOUND`] for an unknown
+        /// attribute, [`status::INVALID_ARGUMENT`] for a maximum that is not finite or below the
+        /// lowest value, which never changes. Any thread; also in `load`.
+        fn set_attribute_max(plugin: PluginId, attribute: Key, max: f64) [global];
     }
 }
 

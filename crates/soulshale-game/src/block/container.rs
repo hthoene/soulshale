@@ -905,7 +905,15 @@ fn recheck_open(level: &mut Level, state: BlockState, pos: BlockPos) {
                 .flatten()
                 .any(|v| v == pos)
         });
-        let range = || Game::interaction_ranges(level.game_data(), &p.inventory, p.game_mode).0;
+        let range = || {
+            Game::interaction_ranges(
+                level.game_data(),
+                &p.survival.effects.modifiers,
+                &p.inventory,
+                p.game_mode,
+            )
+            .0
+        };
         if viewing && near(level, id, range()) {
             count += 1;
         }

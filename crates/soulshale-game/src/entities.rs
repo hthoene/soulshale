@@ -363,8 +363,11 @@ impl Entities {
         uuid: u128,
         pos: Vec3,
         rot: Rotation,
-        data: PlayerData,
+        mut data: PlayerData,
     ) -> EntityId {
+        let survival = &mut data.survival;
+        survival.effects.modifiers.set_limits(&self.limits);
+        survival.health = survival.health.min(survival.max_health());
         let mut new = NewEntity::new(ids::PLAYER, network_id, uuid, pos);
         new.rot = rot;
         new.flags.set(

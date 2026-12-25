@@ -113,6 +113,8 @@ pub struct LevelSettings {
     pub end_stem: bool,
     /// Exploit switches (D1).
     pub exploits: ExploitSettings,
+    /// The highest values of attributes, the server's one table (`[attributes.max]`).
+    pub attribute_limits: soulshale_item::effect::limits::AttributeLimits,
     /// What the world hides of the items other players see (`anticheat.obfuscation.items`).
     pub item_obfuscation: crate::item_obfuscation::ItemObfuscation,
     /// Anti-Xray hides covered blocks below this height from clients

@@ -1907,6 +1907,15 @@ static SoulStatus conf_call_Data_upgrade_chunk(ConfCall *c, const void *table) {
     return conf_done(c, t->upgrade_chunk(c->plugin, a1, a2, a3, out));
 }
 
+static SoulStatus conf_call_Data_set_attribute_max(ConfCall *c, const void *table) {
+    const SoulData *t = (const SoulData *)table;
+    SoulKey a1;
+    a1 = conf_key(c);
+    double a2;
+    a2 = (double)conf_float(c);
+    return conf_done(c, t->set_attribute_max(c->plugin, a1, a2));
+}
+
 static SoulStatus conf_call_Events_subscribe(ConfCall *c, const void *table) {
     const SoulEvents *t = (const SoulEvents *)table;
     const SoulSubscribeSpec *a1;
@@ -9350,6 +9359,7 @@ static const ConfFunction conf_functions[] = {
     {1, "defer_data_pack", offsetof(SoulData, defer_data_pack), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Data_defer_data_pack},
     {1, "block_state_facts", offsetof(SoulData, block_state_facts), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Data_block_state_facts},
     {1, "upgrade_chunk", offsetof(SoulData, upgrade_chunk), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_BYTES_OUT, conf_call_Data_upgrade_chunk},
+    {1, "set_attribute_max", offsetof(SoulData, set_attribute_max), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Data_set_attribute_max},
     {2, "subscribe", offsetof(SoulEvents, subscribe), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Events_subscribe},
     {2, "unsubscribe", offsetof(SoulEvents, unsubscribe), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Events_unsubscribe},
     {2, "kind_of", offsetof(SoulEvents, kind_of), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Events_kind_of},

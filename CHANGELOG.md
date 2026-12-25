@@ -629,6 +629,16 @@ version shows its section.
 - A chest or menu that a Bedrock client does not show, because the chat was open, no longer stays open
   on the server.
 
+### Settings
+
+- **You can raise the highest value of attributes, for example more than 1,024 health.** Write it
+  into `[attributes.max]` of `soulshale.toml`, such as `max_health = 100000`; it counts after a
+  restart. It works for every attribute, for players and for mobs. The first start in a Paper or
+  Spigot folder takes over the limits of `spigot.yml`. Plugins that raise a limit themselves, such
+  as EliteMobs, work now too, and native plugins can use `set_attribute_max`. Without the setting
+  nothing changes. The game itself still shows at most 1,024 health in the health bar. More in
+  [Attribute limits](docs/configuration.md#attribute-limits).
+
 ### Performance
 
 - **More plugins leave the handling of walking players on several threads.** A plugin that listened to

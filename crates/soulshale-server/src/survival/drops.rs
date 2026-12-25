@@ -74,7 +74,7 @@ pub(super) fn spawn_drops(
             // `EntityType.create(tag, LOAD)`, `setOwner`, `setPos`, `addWithUUID`.
             let seed =
                 soulshale_game::experience_orb::with_entity_random(seeds, RandomSource::next_long);
-            if let Some(mut loaded) = soulshale_game::mob::load_mob(tag, seed) {
+            if let Some(mut loaded) = soulshale_game::mob::load_mob(tag, seed, &entities.limits) {
                 loaded.data.owner = Some(*owner);
                 let id = soulshale_game::mob::spawn(
                     level,

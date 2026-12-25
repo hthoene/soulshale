@@ -1832,7 +1832,7 @@ struct SoulAttributeInfo {
      */
     double min;
     /**
-     * The highest value (`RangedAttribute.maxValue`).
+     * The highest value in force (`RangedAttribute.maxValue`; `set_attribute_max`).
      */
     double max;
 };
@@ -14474,7 +14474,7 @@ struct SoulLifecycle {
 /* Tier: core. */
 #define SOUL_DATA_NAME "soulshale.data"
 #define SOUL_DATA_MAJOR 1
-#define SOUL_DATA_MINOR 12
+#define SOUL_DATA_MINOR 13
 struct SoulData {
     uint32_t size;
     uint16_t major;
@@ -14708,6 +14708,16 @@ struct SoulData {
      * known to be small. Any thread; also in `load`.
      */
     SoulStatus (*upgrade_chunk)(SoulPluginId plugin, SoulStr dimension, uint32_t generator, SoulBytes nbt, const SoulByteSink *out);
+    /**
+     * Since 1.13. Sets the highest value of an attribute (`RangedAttribute.maxValue`) for the
+     * whole server until it stops; `soulshale.toml` keeps its own (`[attributes.max]`). Base
+     * values and modifiers stay as they are, only the value computed from them is limited.
+     * The value of a player follows at once, that of a mob when something changes one of its
+     * attributes. `attribute` answers the new maximum. `status::NOT_FOUND` for an unknown
+     * attribute, `status::INVALID_ARGUMENT` for a maximum that is not finite or below the
+     * lowest value, which never changes. Any thread; also in `load`.
+     */
+    SoulStatus (*set_attribute_max)(SoulPluginId plugin, SoulKey attribute, double max);
 };
 
 /**

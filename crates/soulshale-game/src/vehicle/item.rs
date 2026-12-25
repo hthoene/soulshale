@@ -28,7 +28,13 @@ pub fn use_boat_item(
     };
     // `blockInteractionRange()` with the creative mode modifier.
     let reach = ents.player(player).map_or(4.5, |p| {
-        Game::interaction_ranges(env.data, &p.inventory, p.game_mode).0
+        Game::interaction_ranges(
+            env.data,
+            &p.survival.effects.modifiers,
+            &p.inventory,
+            p.game_mode,
+        )
+        .0
     });
     // `getEyePosition()`: the eye height of the player's pose and scale (0.4 while swimming).
     let eye_height = crate::player_size::player_eye_height(ents, player);

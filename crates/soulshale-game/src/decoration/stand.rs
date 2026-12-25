@@ -407,7 +407,7 @@ pub fn apply_nbt(ents: &mut Entities, id: EntityId, tag: &Compound) -> bool {
         );
     }
     full.insert("UUID", Tag::uuid(e.uuid()));
-    let Some(mut loaded) = crate::mob::nbt::load_mob(&full, 0) else {
+    let Some(mut loaded) = crate::mob::nbt::load_mob(&full, 0, &ents.limits) else {
         return false;
     };
     let (pos, rot, velocity) = (loaded.pos, loaded.rot, loaded.velocity);

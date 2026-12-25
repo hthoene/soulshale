@@ -149,6 +149,7 @@ impl Default for LevelSettings {
             portal_dimension: true,
             end_stem: false,
             exploits: ExploitSettings::default(),
+            attribute_limits: soulshale_item::effect::limits::AttributeLimits::default(),
             item_obfuscation: crate::item_obfuscation::ItemObfuscation::default(),
             writing: WritingSettings::default(),
             structure_searches: StructureSearchSettings::default(),

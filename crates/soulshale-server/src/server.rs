@@ -1311,6 +1311,9 @@ impl Server {
                 }
             }
         }
+        if self.config.attribute_maxima != new.attribute_maxima {
+            report.restart.push("attributes.max".to_owned());
+        }
         for key in &report.restart {
             log::warn!("{key} changed; the new value takes effect after a restart");
         }
