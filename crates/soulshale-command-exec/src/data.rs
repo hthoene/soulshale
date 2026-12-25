@@ -39,6 +39,15 @@ pub enum DataTarget<'a> {
 }
 
 impl DataTarget<'_> {
+    /// The world it is in, a block's being `here`; none for a storage, which all worlds share.
+    pub fn world(&self, here: WorldId) -> Option<WorldId> {
+        match self {
+            DataTarget::Entity { world, .. } => Some(*world),
+            DataTarget::Block(_) => Some(here),
+            DataTarget::Storage(_) => None,
+        }
+    }
+
     /// The target with an owned storage id, to keep beyond the command.
     pub fn into_owned(self) -> DataTarget<'static> {
         match self {

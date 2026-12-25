@@ -333,6 +333,9 @@ pub(super) struct ChunkSystem {
     /// Whether a step a waiting tick may need was given up since it was last asked
     /// ([`soulshale_chunk::slots::give_up_step`]).
     pub(super) given_up: bool,
+    /// The chunks a step was given up for since the synchronous load that runs started: a step
+    /// given up once may have been refused by a call that ended before this load.
+    pub(super) given_up_once: FxHashSet<ChunkPos>,
     /// Chunks parked on a neighbour.
     waiters: FxHashMap<ChunkPos, Vec<ChunkPos>>,
     /// The job budget in use ([`ChunkSettings::max_jobs`]): one per job, a group of steps
@@ -418,6 +421,7 @@ impl ChunkSystem {
             urgent: Vec::new(),
             wanted: FxHashMap::default(),
             given_up: false,
+            given_up_once: FxHashSet::default(),
             waiters: FxHashMap::default(),
             in_flight: 0,
             winding_down: false,

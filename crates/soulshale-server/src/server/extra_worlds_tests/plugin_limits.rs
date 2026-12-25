@@ -10,7 +10,9 @@ use soulshale_base::BlockPos;
 use soulshale_plugin::{Command, Load, Owner, Plugin, World, raw, run_console, scheduler};
 use soulshale_plugin_host::api::AdvancementsGlobal as _;
 use soulshale_plugin_host::api::{NetworkGlobal, ServerGlobal, run_sandboxed};
-use soulshale_plugin_host::{GlobalWorlds as _, Switched};
+use soulshale_plugin_host::{
+    GlobalWorlds as _, MANAGER_SERVICE, ManagerRequest, ManagerTable, Switched,
+};
 use soulshale_protocol::packets::play::serverbound::{
     AcceptTeleportation, ChatCommand, Hand, PlayerLoaded, SetCommandBlock, SetCreativeModeSlot,
     SetStructureBlock, TestInstanceBlockAction, TestInstanceData, UseItemOn,
@@ -40,6 +42,10 @@ impl Plugin for Layer {
     fn load(load: &mut Load<Self>) -> soulshale_plugin::Result<Self> {
         load.command(Command::literal("sandboxes").executes(|_, _, _| {
             MANAGED.fetch_add(1, Ordering::Relaxed);
+            Ok(1)
+        }))?;
+        load.command(Command::literal("manager").executes(|_, _, _| {
+            soulshale_plugin::provide_service(MANAGER_SERVICE, 1, &MANAGER)?;
             Ok(1)
         }))?;
         load.command(Command::literal("later").executes(|_, _, _| {
@@ -166,6 +172,66 @@ fn a_sandboxed_plugin_leaves_nothing_behind_that_may_do_more() {
     assert_eq!(required(&server), 1);
     run(&mut server, false, "sandboxes");
     assert_eq!(MANAGED.load(Ordering::Relaxed), 1);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Takes every request to manage the plugins of another one.
+static MANAGER: ManagerTable = ManagerTable {
+    size: size_of::<ManagerTable>(),
+    run: take_request,
+};
+
+extern "C" fn take_request(_: *const ManagerRequest) -> soulshale_abi::Status {
+    status::OK
+}
+
+#[test]
+fn a_sandboxed_plugin_switches_no_plugins_and_installs_no_update() {
+    if !own_process::is_own(
+        module_path!(),
+        "a_sandboxed_plugin_switches_no_plugins_and_installs_no_update",
+    ) {
+        return;
+    }
+    let dir = new_dir("plugin-switching");
+    write_config(&dir, "");
+    let mut server = start_with_layer(&dir, VanillaPack::None);
+    run(&mut server, false, "manager");
+    assert!(server.global.plugin.plugins.plugin_manager().is_some());
+    // The last one starts the managing plugin anew.
+    for line in [
+        "plugins load Other.jar",
+        "plugins enable Other",
+        "plugins disable Other",
+        "plugins reload Other",
+        "restart update",
+        "update",
+        "update 5 Now",
+        "update download",
+        "config set updates.auto-update true",
+        "config reset updates.channel",
+        "plugins reload",
+    ] {
+        // The plugin first: what an operator may do is the same afterwards.
+        for sandboxed in [true, false] {
+            for label in ["soulshale", "soul", "soulshale:soul"] {
+                if !sandboxed && label != "soul" {
+                    continue;
+                }
+                let stored = "execute store success storage trial:done ok byte 1 run";
+                run(&mut server, sandboxed, &format!("{stored} {label} {line}"));
+                let storage = server.global.systems.game.storage();
+                let done = storage
+                    .get("trial:done")
+                    .and_then(|data| data.get("ok"))
+                    .and_then(soulshale_nbt::Tag::as_i64);
+                drop(storage);
+                let expected = Some(i64::from(!sandboxed));
+                assert_eq!(done, expected, "{label} {line}, sandboxed: {sandboxed}");
+            }
+        }
+    }
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
@@ -306,7 +372,16 @@ fn limits_hold_for_packets_later_calls_and_command_blocks() {
                 server.step_once();
             }
             APART.store(0, Ordering::Relaxed);
-            server.step_once();
+            for _ in 0..4 {
+                server.step_once();
+            }
+            // The line of an operator's command takes effect some ticks after its thread ended.
+            while !sandboxed
+                && server.config().server.plugins.required.is_empty()
+                && Instant::now() < deadline
+            {
+                server.step_once();
+            }
             assert_eq!(
                 managed(&mut server),
                 !sandboxed,
@@ -319,6 +394,31 @@ fn limits_hold_for_packets_later_calls_and_command_blocks() {
         managed(&mut server),
         "a task of the operator's command afterwards"
     );
+
+    // The messages a plugin needs `commands.watch` for.
+    let types = server.global.roster.chat_types;
+    for (chat_type, private) in [
+        (types.chat, false),
+        (types.say_command, false),
+        (types.emote_command, false),
+        (types.msg_incoming, true),
+        (types.msg_outgoing, true),
+        (types.team_msg_incoming, true),
+        (types.team_msg_outgoing, true),
+        (999, true),
+    ] {
+        let message = soulshale_protocol::packets::play::clientbound::DisguisedChat {
+            message: "hi".into(),
+            chat_type: soulshale_protocol::chat::ChatTypeBound {
+                chat_type,
+                name: "Alex".into(),
+                target_name: None,
+            },
+        };
+        let message = soulshale_protocol::SharedPacket::of(&message);
+        let found = soulshale_plugin_bridge::is_private_message(message.body());
+        assert_eq!(found, private, "chat type {chat_type}");
+    }
 
     // Packets with a command, and the player's own afterwards.
     let command = |line: &str| {

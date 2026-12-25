@@ -31,6 +31,13 @@ version shows its section.
   command running in another world at that moment could find it empty: `/function ... with storage`
   did nothing there for that tick. When both changed it, one of the changes or other data in it could
   be lost. Now each change is one step.
+- **Commands find the entity they copy from in every world, as in Vanilla.** `execute in
+  minecraft:the_nether run item replace block 0 64 0 container.0 from entity Steve hotbar.0` found
+  no slot when Steve was in another world, and a function that emptied the slot afterwards lost the
+  item. The same goes for `/data modify ... from entity`, the tool in the hand for `/loot`, `/loot
+  ... kill`, `/ride`, `/execute if items`, and `/item` and `/loot replace` on a player in another
+  world. `/execute store` writes to the block or entity of the world it was given in, and `/clone`
+  between two worlds refuses areas that are not loaded.
 - **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
   plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
   afterwards. It was only written once it unloaded.
@@ -107,6 +114,11 @@ version shows its section.
   goes for structure, jigsaw and test blocks it sets off. Feeding packets into a connection before
   the player is in the game now needs the right `network.login` too. Items, structures and commands
   of operators work as before.
+- **WebAssembly plugins with raw packets need the right for what a packet does.** With
+  `network.packets` alone, a plugin no longer gets private messages (`/msg`, `/teammsg`: now also
+  `commands.watch`) or cookies, and it can no longer send packets that kick or transfer a player, use
+  cookies, go to the proxy or start and end the configuration. The console names the missing right and
+  the command that gives it. Native and Java plugins work as before.
 - **`/test run` finds the tests of data packs.** Before, it answered "No matches for selector" for
   every test.
 - **`commands.blocked` now also stops plugins.** With `soulshale restart`, `soulshale backup` or
@@ -128,6 +140,10 @@ version shows its section.
 - **The server no longer hangs while it makes new worlds if a plugin looks at the world in
   `StructureGenerate`.** At the first start, the Nether and the End are prepared at the same time. If
   a `serialized` plugin read one of them just when it was done, the start could stop there forever.
+- **A plugin that handles `StructureGenerate` is no longer turned off by chance at the start.** If its
+  handler read a world at the moment the server turned the plugin on, its `enable` failed, and the
+  plugin and its commands were missing until the next start. When the server stopped, its `disable`
+  could be left out in the same way.
 - **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
   (with the next Open Bukkit Layer release). When a plugin removed a hologram, an armour stand or
   another entity shortly after the last player had left, nothing happened, and it stood there again
@@ -657,6 +673,12 @@ version shows its section.
 
 ### Performance
 
+- **Potion effects of Java plugins cost much less time** (with the next Open Bukkit Layer). Giving a
+  mob an effect and taking it away again takes about 2 µs instead of 41 µs. Healing and teleporting
+  take about a fifth to a quarter less time. Plugins also see the weaker effect that is hidden behind
+  a stronger one, as on Paper.
+- **Plugins see effects they give or take in an event at once** when they list an entity's effects,
+  also while the change still waits for the end of the event.
 - **More plugins leave the handling of walking players on several threads.** A plugin that listened to
   joins and also to world borders, permissions, saves, backups, furnaces, brewing or another
   plugin's API made one thread handle every step of every player. These events never come of a
@@ -683,6 +705,9 @@ version shows its section.
   a plugin or `[extra-worlds]` loaded it. The first backup after the update can therefore be larger. The
   console names folders with a world that stay out, such as the original of an upgraded world.
   [Which worlds are in a backup](docs/worlds.md#backups).
+- **The empty server saves before every pause.** It did not when a plugin shortened
+  `pause-when-empty-seconds` below the time the server was already empty, or allowed the pause again
+  later: what had changed since the last autosave was only in memory until the next one or the stop.
 - **The server no longer hangs when a plugin uses a world as it hears of a backup, a planned
   restart, a pre-generation, a login or changed permissions.** This happened only where the worlds
   tick one after the other: with the `vanilla` profile or `parallel-dimensions = false`. The same
@@ -753,6 +778,13 @@ version shows its section.
   desert. Before, it always got a colour of the plains.
 - The experience from breeding turtles, frogs and sniffers comes as one orb, as in Vanilla, and spawn
   eggs used on parrots, frogs, camel husks and zombie nautiluses no longer make babies.
+- **Web pages of plugins on the game port work for many visitors behind a proxy.** All visitors that
+  came through an address in `proxy.trusted-proxies` shared 8 connections. Now that limit no longer
+  applies to these addresses, as the setting promises.
+- **A stop signal in the moment the server falls asleep or wakes up is no longer lost.** With
+  `performance.sleep`, a SIGTERM (systemd, `docker stop`) or Ctrl-C at exactly that time was
+  forgotten, and the process ran on until it was killed. The worlds were saved already, so nothing
+  was lost. A restart with `restart.keep-players` had the same gap.
 
 ## 0.1.0-beta.39
 

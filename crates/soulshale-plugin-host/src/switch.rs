@@ -147,13 +147,15 @@ impl Plugin {
         worlds: &mut dyn GlobalWorlds,
         run: impl Fn(&dyn Fn() -> Status) -> Status,
     ) {
-        context::CallCtx::lifecycle(worlds, self, &mut |ctx| {
-            self.call_always("disable", || {
-                context::open_call(ctx, |raw| {
+        self.enter_always("disable", None, worlds, |worlds| {
+            let mut result = status::NOT_FOUND;
+            context::CallCtx::lifecycle(worlds, self, &mut |ctx| {
+                result = context::open_call(ctx, |raw| {
                     // SAFETY: validated entry; the context lives for the call.
                     run(&|| unsafe { (self.info.disable)(raw) })
-                })
+                });
             });
+            result
         });
     }
 }
@@ -162,14 +164,15 @@ impl Inner {
     /// The plugin's `enable` on the global owner; tells the console and the other plugins when
     /// it succeeded.
     pub(crate) fn call_enable(&self, plugin: &Plugin, worlds: &mut dyn GlobalWorlds) -> Status {
-        let mut result = status::NOT_FOUND;
-        context::CallCtx::lifecycle(worlds, plugin, &mut |ctx| {
-            result = plugin.call("enable", || {
-                context::open_call(ctx, |raw| {
+        let result = plugin.enter("enable", None, true, worlds, |worlds| {
+            let mut result = status::NOT_FOUND;
+            context::CallCtx::lifecycle(worlds, plugin, &mut |ctx| {
+                result = context::open_call(ctx, |raw| {
                     // SAFETY: validated entry; the context lives for the call.
                     unsafe { (plugin.info.enable)(raw) }
-                })
+                });
             });
+            result
         });
         if result == status::OK {
             log::info!(

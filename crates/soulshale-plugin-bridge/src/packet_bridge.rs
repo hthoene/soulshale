@@ -23,7 +23,7 @@ fn state_of(state: u32) -> Option<State> {
     STATES.get(usize::try_from(state).ok()?).copied()
 }
 
-fn abi_state(state: State) -> u32 {
+pub(crate) fn abi_state(state: State) -> u32 {
     match state {
         State::Handshake => net::packet_state::HANDSHAKE,
         State::Status => net::packet_state::STATUS,
@@ -84,6 +84,32 @@ fn value_error(e: soulshale_protocol::Error) -> (Status, String) {
         }
         e => (status::INVALID_ARGUMENT, e.to_string()),
     }
+}
+
+/// Whether the clientbound play packet `body` is a message to some players only (`/msg`, `/w`,
+/// `/tell`, `/teammsg`), or no chat message that can be read.
+pub fn is_private_message(body: &[u8]) -> bool {
+    use soulshale_data::names::{chat_type, registry};
+    use soulshale_protocol::components_nbt::RegistryNames as _;
+    use soulshale_protocol::sets::ClientboundPlay as Packet;
+    let bound = match Packet::decode(body) {
+        Ok(Packet::PlayerChat(p)) => p.chat_type,
+        Ok(Packet::DisguisedChat(p)) => p.chat_type,
+        _ => return true,
+    };
+    let names = &soulshale_protocol::item::InstalledRegistries;
+    usize::try_from(bound.chat_type)
+        .ok()
+        .and_then(|id| names.entry_name(registry::CHAT_TYPE, id))
+        .is_none_or(|name| {
+            [
+                chat_type::MSG_COMMAND_INCOMING,
+                chat_type::MSG_COMMAND_OUTGOING,
+                chat_type::TEAM_MSG_COMMAND_INCOMING,
+                chat_type::TEAM_MSG_COMMAND_OUTGOING,
+            ]
+            .contains(&name.as_ref())
+        })
 }
 
 /// The protocol of this server, publishing the packets with listeners to its packet tap.
@@ -154,6 +180,10 @@ impl PacketProtocol for TapProtocol {
             }
             _ => return Sent::Nothing,
         })
+    }
+
+    fn is_private(&self, body: &[u8]) -> bool {
+        is_private_message(body)
     }
 
     fn encode_value(

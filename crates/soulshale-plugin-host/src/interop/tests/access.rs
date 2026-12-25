@@ -12,21 +12,25 @@ use super::*;
 use crate::api::hosting::HostingHost as _;
 
 /// A running host with the plugin `layer`, whose children run in a sandbox.
-pub(super) struct Sandbox {
-    pub(super) host: PluginHost,
-    pub(super) layer: Arc<Plugin>,
+pub(crate) struct Sandbox {
+    pub(crate) host: PluginHost,
+    pub(crate) layer: Arc<Plugin>,
     dir: PathBuf,
 }
 
 impl Sandbox {
     pub(super) fn new(name: &str) -> Sandbox {
+        Self::of(name, running())
+    }
+
+    /// One in `host`, which runs.
+    pub(crate) fn of(name: &str, host: PluginHost) -> Sandbox {
         let dir = soulshale_platform::env::temp_dir().join(format!(
             "soulshale-interop-{name}-{}",
             soulshale_platform::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
         assert!(fs::create_dir_all(&dir).is_ok());
-        let host = running();
         let mut layer = plugin_named(&host, "layer", None);
         let mut plugins = host.inner.plugins.write().expect("the plugins");
         plugins.clear();
@@ -38,7 +42,7 @@ impl Sandbox {
     }
 
     /// Adds an enabled child.
-    pub(super) fn child(&self, id: &'static str) -> Arc<Plugin> {
+    pub(crate) fn child(&self, id: &'static str) -> Arc<Plugin> {
         let child = self.loading(id);
         self.state(&child, child_state::ENABLED);
         child
@@ -68,7 +72,7 @@ impl Sandbox {
         self.host.inner.plugin(child & 0xffff).expect("the child")
     }
 
-    fn rights(&self, child: &Plugin, rights: &[&str]) {
+    pub(crate) fn rights(&self, child: &Plugin, rights: &[&str]) {
         let rights: Vec<Str> = rights.iter().map(|r| Str::new(r)).collect();
         let rights = ChildRights {
             size: size_of::<ChildRights>(),

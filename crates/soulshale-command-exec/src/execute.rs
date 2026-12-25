@@ -59,6 +59,8 @@ pub struct Store {
     kind: StoreKind,
     /// `result` (else `success`).
     result: bool,
+    /// The world of the block or entity it writes; none for what all worlds share.
+    world: Option<WorldId>,
 }
 
 /// The callback of `execute store result|success score` for one holder by name.
@@ -69,6 +71,7 @@ pub fn score_store(holder: &str, objective: &str, result: bool) -> Callback {
             objective: objective.to_owned(),
         },
         result,
+        world: None,
     }))
 }
 
@@ -86,11 +89,18 @@ pub fn storage_store(args: &Args, ty: NumType, result: bool) -> Option<Callback>
             scale: args.double("scale").copied().unwrap_or(1.0),
         },
         result,
+        world: None,
     })))
 }
 
 /// `onResult` of a store callback.
-pub fn store(store: &Store, env: &mut Env<'_>, success: bool, result: i32) {
+pub fn store(store: &Arc<Store>, env: &mut Env<'_>, success: bool, result: i32) {
+    if let Some(world) = store.world.filter(|&w| w != env.world) {
+        let store = Arc::clone(store);
+        return super::handover::at_or_in(env, world, move |env| {
+            self::store(&store, env, success, result);
+        });
+    }
     let value = if store.result {
         result
     } else {
@@ -559,7 +569,16 @@ fn store_modifier(
             scale: args.double("scale").copied().unwrap_or(1.0),
         },
     };
-    let store = Callback::Store(Arc::new(Store { kind, result }));
+    let world = match &kind {
+        StoreKind::Data { target, .. } => target.world(env.world),
+        _ => None,
+    };
+    let store = Store {
+        kind,
+        result,
+        world,
+    };
+    let store = Callback::Store(Arc::new(store));
     Ok(vec![
         source.with_callback(Callback::chain(&source.callback, &store)),
     ])
