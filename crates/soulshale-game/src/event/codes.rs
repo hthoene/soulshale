@@ -550,6 +550,13 @@ codes! {
         /// (changeable, not negative): one fell out, or an arrow hit it. Cancellable: the
         /// count stays (a falling-out starts its countdown again).
         ARROW_BODY_COUNT = 58,
+        /// Since 1.79. The player `entity` is about to jab with `item` in its main hand, a
+        /// spear or another `piercing_weapon`. Comes once, before the targets are looked for;
+        /// each target then has its own `PLAYER_ATTACK_ENTITY`. Cancellable: no hit, no Lunge,
+        /// no sound or swing for others, no durability or exhaustion, and the server's attack
+        /// strength stays (the player's client shows its own swing, sound and cooldown).
+        /// Not for a spear's charge.
+        PIERCING_ATTACK = 59,
     }
 
     /// Since 1.10. Why a hanging entity breaks (`gameplay_action::HANGING_BREAK`),

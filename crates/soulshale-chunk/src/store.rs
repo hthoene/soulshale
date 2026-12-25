@@ -44,6 +44,11 @@ pub enum Stream {
     Poi = 2,
 }
 
+impl Stream {
+    /// Every stream.
+    pub const ALL: [Stream; 3] = [Stream::Chunk, Stream::Entities, Stream::Poi];
+}
+
 /// The key of a record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RecordKey {
@@ -292,6 +297,14 @@ pub trait ChunkStore: Send + Sync {
     /// limit, so RAM stays bounded.
     fn backlog(&self) -> usize {
         0
+    }
+
+    /// Whether every `Put` and `Delete` of the chunk's records submitted so far is on the disk,
+    /// so a kill of the process keeps it: not while one waits, failed or is not committed. Asked
+    /// on a tick: answers at once, never waits for IO. Default: `false`, the provider does not
+    /// tell.
+    fn on_disk(&self, _pos: ChunkPos) -> bool {
+        false
     }
 
     /// Gives back what the store keeps for speed (open files, records read ahead); nobody

@@ -68,8 +68,8 @@ impl MinecartActions for Game {
         crate::minecart::interact(ents, env, cx, player, target, hand, sneaking)
     }
     #[inline(always)]
-    fn push_by(ents: &mut Entities, cart: EntityId, other: EntityId) {
-        crate::minecart::push_by(ents, cart, other);
+    fn push_by(level: &Level, ents: &mut Entities, cart: EntityId, other: EntityId) {
+        crate::minecart::push_by(level, ents, cart, other);
     }
     #[inline(always)]
     fn open_container(
@@ -86,7 +86,7 @@ impl MinecartActions for Game {
         crate::minecart::passenger_height(ents, passenger)
     }
     #[inline(always)]
-    fn minecart_spawn(
+    fn make_minecart(
         ents: &mut Entities,
         network_ids: &NetworkIds,
         uuid: u128,
@@ -94,6 +94,6 @@ impl MinecartActions for Game {
         rot: Rotation,
         data: MinecartData,
     ) -> EntityId {
-        crate::minecart::spawn(ents, network_ids, uuid, pos, rot, data)
+        crate::minecart::make(ents, network_ids, uuid, pos, rot, data)
     }
 }

@@ -199,7 +199,7 @@ impl ContainerView<'_> {
                     m.persistent = true;
                 }
                 self.level.entities.equipment_updates.push(id);
-                equipped.emit(self.level, id);
+                self.lend_level(|level| equipped.emit(level, id));
             }
             None => {
                 if let Some(target) = self
@@ -223,7 +223,7 @@ impl ContainerView<'_> {
         old: &ItemStack,
     ) {
         if let Some(slot) = equipment_slot(i) {
-            on_equip(self.level, id, slot, old, new);
+            self.lend_level(|level| on_equip(level, id, slot, old, new));
         }
     }
 

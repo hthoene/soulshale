@@ -252,6 +252,7 @@ plain_types! {
         Items u32,
         Items u64,
         ItemsMut BlockState,
+        ItemsMut Bool,
         ItemsMut EntityInfo,
         ItemsMut ItemStack,
         ItemsMut SlotContent,

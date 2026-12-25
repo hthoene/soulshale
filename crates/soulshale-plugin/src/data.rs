@@ -67,7 +67,9 @@ impl Config {
         raw::data::config_set(key, toml)
     }
 
-    /// Writes the config back to `config.toml`.
+    /// Writes the values that were [`set`](Self::set) to `config.toml`. The rest of the file
+    /// stays as it is: comments, order and formatting, also what the owner changed since
+    /// `load`.
     pub fn save(&self) -> Result<()> {
         raw::data::config_save()
     }

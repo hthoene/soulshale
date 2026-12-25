@@ -29,7 +29,7 @@ impl Entities {
         if self.removing.contains(&id) {
             if let Some(e) = self.store.get(id) {
                 let (uuid, kind) = (e.uuid(), e.kind().name());
-                crate::gameplay_actions::removed_again(self, uuid, kind, cause);
+                crate::gameplay_actions::removed_again(level, self, uuid, kind, cause);
             }
             crate::riding::leave_removed(self, level, id);
             return;
@@ -96,7 +96,7 @@ impl Entities {
             }
             self.note_gone(id);
             let cause = crate::gameplay_actions::remove_cause::PLAYER_QUIT;
-            crate::gameplay_actions::removed_from_world(self, Some(level), id, cause);
+            crate::gameplay_actions::removed_from_world(level, self, id, cause);
             self.removing.push(id);
             crate::riding::eject_from_removed(self, Some(level), id, false);
         }

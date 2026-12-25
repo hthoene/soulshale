@@ -12,7 +12,7 @@ use soulshale_abi::services::{
     protection_answer::{ABSTAIN, ALLOW, DENY, MIXED},
     service_priority,
 };
-use soulshale_abi::{BlockBox, BlockPos, Status, Uuid, WorldHandle, size_of, status};
+use soulshale_abi::{BlockBox, BlockPos, Status, Uuid, WorldHandle, block_state, size_of, status};
 
 use crate::api::HostCall;
 use crate::api::route::tests::plugin_named;
@@ -103,6 +103,7 @@ unsafe extern "C" fn check(
     let (rules, query, out) = unsafe { (&*user.cast::<Rules>(), &*query, &mut *out) };
     rules.asked.fetch_add(1, Ordering::Relaxed);
     assert!(query.action == PLACE || query.action == BREAK);
+    assert_eq!((query.state, query.entity_type), (block_state::NONE, 0));
     if rules.fault == Fault::Status {
         return status::ERROR;
     }
@@ -258,6 +259,8 @@ impl Providers {
                 world: WORLD,
                 pos,
                 target: Uuid::from_u128(0),
+                state: block_state::NONE,
+                entity_type: 0,
             })
             .unwrap()
     }
@@ -505,6 +508,8 @@ fn a_malformed_question_is_refused() {
         world: WORLD,
         pos: section.min,
         target: Uuid::from_u128(0),
+        state: block_state::NONE,
+        entity_type: 0,
     });
     assert_eq!(refused.map_err(|e| e.code), Err(status::INVALID_ARGUMENT));
 }

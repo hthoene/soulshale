@@ -235,8 +235,8 @@ impl WorldPlayers {
         self.mark_dirty_attributes(entities);
         for (id, packet) in equipment {
             let packet = SharedPacket::of(&packet);
-            for viewer in super::trackers_of(entities, id) {
-                if let Some(p) = entities.player(*viewer) {
+            for viewer in super::trackers_of(level, id) {
+                if let Some(p) = level.entities.player(*viewer) {
                     p.connection.sink.send_shared(&packet);
                 }
             }
@@ -244,7 +244,7 @@ impl WorldPlayers {
         let mut orb_takers: Vec<EntityId> = taken_orbs.iter().map(|&(_, p)| p).collect();
         orb_takers.dedup();
         for (orb, taker) in taken_orbs {
-            let entities = &mut level.entities;
+            let entities = &level.entities;
             // `Player.take(orb, 1)`; the orb goes when its last merged orb was taken.
             let Some(orb_net) = entities.store.get(orb).map(|e| e.network_id().0) else {
                 continue;
@@ -257,12 +257,12 @@ impl WorldPlayers {
                 player_id: player_net,
                 amount: 1,
             });
-            for viewer in super::trackers_of(entities, orb) {
-                if let Some(p) = entities.player(*viewer) {
+            for viewer in super::trackers_of(level, orb) {
+                if let Some(p) = level.entities.player(*viewer) {
                     p.connection.sink.send_shared(&packet);
                 }
             }
-            if entities.experience_orb(orb).is_some_and(|d| d.count <= 0) {
+            if (level.entities.experience_orb(orb)).is_some_and(|d| d.count <= 0) {
                 level.despawn_for(orb, PICKED_UP);
             }
         }
@@ -282,8 +282,8 @@ impl WorldPlayers {
                 player_id: player_net,
                 amount: 1,
             });
-            for viewer in super::trackers_of(entities, projectile) {
-                if let Some(p) = entities.player(*viewer) {
+            for viewer in super::trackers_of(level, projectile) {
+                if let Some(p) = level.entities.player(*viewer) {
                     p.connection.sink.send_shared(&packet);
                 }
             }
@@ -292,7 +292,7 @@ impl WorldPlayers {
         let mut pickers: Vec<EntityId> = taken.iter().map(|take| take.picker).collect();
         pickers.dedup();
         for (item, picker, amount) in shown_pickups {
-            show_pickup(&level.entities, item, picker, amount);
+            show_pickup(level, item, picker, amount);
         }
         for take in taken {
             take.deliver(level);
@@ -508,7 +508,7 @@ impl WorldPlayers {
         self.store
             .save_json(JsonFile::Advancements, uuid, player.advancements.to_json());
         if let Some((uuid, change)) = self.data_change(level, global, id) {
-            self.store.update(uuid, change);
+            self.store.save_live(uuid, global.is_some(), change);
         }
     }
 
@@ -629,20 +629,20 @@ struct TakenItem {
 
 impl TakenItem {
     fn deliver(self, level: &mut Level) {
-        let entities = &mut level.entities;
         if self.shown {
-            show_pickup(entities, self.item, self.picker, self.amount);
+            show_pickup(level, self.item, self.picker, self.amount);
         }
         if self.emptied {
             level.despawn_for(self.item, PICKED_UP);
-        } else if let Some(mut e) = entities.store.get_mut(self.item) {
+        } else if let Some(mut e) = level.entities.store.get_mut(self.item) {
             e.mark_data_dirty();
         }
     }
 }
 
 /// `Player.take(item, amount)`: the item's viewers see it fly to the picker.
-fn show_pickup(entities: &Entities, item: EntityId, picker: EntityId, amount: i32) {
+fn show_pickup(level: &Level, item: EntityId, picker: EntityId, amount: i32) {
+    let entities = &level.entities;
     let (Some(taken), Some(player)) = (entities.store.get(item), entities.store.get(picker)) else {
         return;
     };
@@ -651,8 +651,8 @@ fn show_pickup(entities: &Entities, item: EntityId, picker: EntityId, amount: i3
         player_id: player.network_id().0,
         amount,
     });
-    for viewer in super::trackers_of(entities, item) {
-        if let Some(p) = entities.player(*viewer) {
+    for viewer in super::trackers_of(level, item) {
+        if let Some(p) = level.entities.player(*viewer) {
             p.connection.sink.send_shared(&packet);
         }
     }
@@ -1011,6 +1011,7 @@ fn pick_up_items(
         // Paper's `playerTouch` discards the emptied item again: one more `EntityRemoveEvent`.
         if let Some(uuid) = detached.filter(|_| emptied) {
             soulshale_game::gameplay_actions::removed_again(
+                &*level,
                 &level.entities,
                 uuid,
                 names::entity_type::ITEM,

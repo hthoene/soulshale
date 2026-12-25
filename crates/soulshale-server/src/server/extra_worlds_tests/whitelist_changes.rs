@@ -33,7 +33,12 @@ impl Plugin for Hears {
             })?;
         load.on::<event::WhitelistChange>()
             .nested()
-            .handle(|_, _, e| {
+            .handle(|_, ctx, e| {
+                let spawn = soulshale_abi::BlockPos { x: 0, y: 64, z: 0 };
+                let world = soulshale_plugin::World::find("overworld")?;
+                if let Err(e) = ctx.world(world.0).block(spawn) {
+                    heard(format!("no block: {e}"));
+                }
                 let listed = raw::server::access_get(access_list::WHITELIST, e.player(), "")?;
                 heard(format!("{} {} was {listed}", e.name(), e.add()));
                 if REFUSE.load(std::sync::atomic::Ordering::Relaxed) {
@@ -79,7 +84,8 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
     let host = server.global.plugin.plugins.clone();
     let manifest = "id = \"hears\"\nname = \"hears\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"hears\"\n";
     host.load_linked(manifest, entry).expect("the plugin loads");
-    host.reload_linked("hears", entry).expect("the plugin runs");
+    let on = host.enable_linked("hears", &mut lent::LentWorlds::new(&mut server));
+    assert_eq!(on, soulshale_plugin_host::Switched::On { pack: false });
     // The SDK's hook logs panics in the plugin's name: this test's own would not be seen.
     drop(std::panic::take_hook());
     let _inbound = server.join_unread("Bob", 2, None, 2);
@@ -115,18 +121,21 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
     check(&mut server, "the lists alone", &[]);
 
     let listed = |server: &Server| server.global.roster.access.is_whitelisted(2);
-    let write = |add| {
-        let bob = entry_of(access_list::WHITELIST, 2, "Bob");
-        ServerGlobal::access_set(&services, &caller, &bob, add).unwrap();
+    // As a plugin's call between the ticks.
+    let set_access = |server: &mut Server, entry: &AccessEntry| {
+        server.fire_global(|_| {
+            ServerGlobal::access_set(&services, &caller, entry, true).unwrap();
+        });
     };
+    let bob = entry_of(access_list::WHITELIST, 2, "Bob");
     REFUSE.store(true, std::sync::atomic::Ordering::Relaxed);
     server.run_console_command("whitelist add Bob");
     check(&mut server, "/whitelist add", &["Bob true was false"]);
-    write(true);
+    set_access(&mut server, &bob);
     check(&mut server, "access_set refused", &["Bob true was false"]);
     assert!(!listed(&server), "refused");
     REFUSE.store(false, std::sync::atomic::Ordering::Relaxed);
-    write(true);
+    set_access(&mut server, &bob);
     check(&mut server, "access_set", &["Bob true was false"]);
     assert!(listed(&server));
     server.run_console_command("whitelist add Bob");
@@ -153,17 +162,11 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
         "/whitelist on",
         &["toggle true was false", &kicked],
     );
-    ServerGlobal::access_set(
-        &services,
-        &caller,
-        &entry_of(access_list::WHITELIST_ON, 0, ""),
-        true,
-    )
-    .unwrap();
+    set_access(&mut server, &entry_of(access_list::WHITELIST_ON, 0, ""));
     check(
         &mut server,
         "access_set",
-        &["toggle true was true", &kicked.replace("true", "false")],
+        &["toggle true was true", &kicked],
     );
 
     for (line, cause) in [

@@ -294,7 +294,7 @@ fn broadcast_changes(w: &mut PluginWorld<'_>, uuid: u128) -> Result<()> {
     let global = w.1;
     let parts = global.parts();
     let mut env = super::player_props::env(w, &parts);
-    items::sync_inventory(&mut env.level.entities, id);
+    items::sync_inventory(env.level, id);
     let dimension = global.parts().world.dimensions.name_or_overworld(env.world);
     global.settle_advancements(&mut env, dimension);
     Ok(())
@@ -1244,6 +1244,14 @@ impl LevelView<'_> {
             self.stacks.link_inventory(self.id);
             let slots = lent.slots_mut();
             slots.container_set_item(None, i, stack);
+            return Ok(());
+        }
+        if let Some((entities, id)) = self.waiting_item(holder) {
+            let there = entity_slot(entities, id, slot)?;
+            let item = entities
+                .item_mut(id)
+                .filter(|_| there == EntitySlot::ItemEntity);
+            *item.ok_or_else(Error::wrong_owner)?.stack = stack;
             return Ok(());
         }
         let uuid = holder.to_u128();

@@ -169,6 +169,7 @@ impl Inner {
                 crate::console::name(plugin.id()),
                 plugin.manifest.version
             );
+            self.release_names(&plugin.key());
             self.plugin_state(plugin, true);
             self.tell_apis(plugin.local, true);
         }
@@ -563,6 +564,7 @@ impl PluginHost {
                 return Err("it is off already".to_owned());
             }
             let unsaved = inner.off.set(&key, true).err();
+            inner.release_names(&key);
             if let Some(package) = self.package(id) {
                 inner.list_off(&package.manifest, None, TURNED_OFF);
             }
@@ -583,6 +585,7 @@ impl PluginHost {
             reply: Some(reply),
         });
         log::info!("Disabling plugin {id}");
+        inner.withhold_names(&plugin);
         if plugin.enabled.load(Ordering::Acquire) {
             worlds.lend();
             inner.plugin_state(&plugin, false);
@@ -745,6 +748,7 @@ impl PluginHost {
                     }
                     return;
                 }
+                self.inner.release_names(&plugin.key());
                 Switched::Off {
                     pack: self.has_loaded_pack(id),
                 }

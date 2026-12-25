@@ -188,14 +188,10 @@ impl Frame {
         self.trim_target(world)
     }
 
+    /// The plugin generator that makes the world's chunks; empty for the server's own.
     fn trim_generator(&self, world: WorldId) -> String {
-        let dimension = self.global.world.dimensions.name_or_overworld(world);
-        self.global
-            .world
-            .level
-            .generator(dimension)
-            .map(|r| r.generator)
-            .unwrap_or_default()
+        let generator = self.global.world.dimensions.generator(world);
+        generator.map_or_else(String::new, |g| g.generator.clone())
     }
 
     /// Trim `run` of a world, if `plugin` may use it.

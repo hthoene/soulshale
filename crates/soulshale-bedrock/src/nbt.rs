@@ -113,8 +113,14 @@ const MAX_DEPTH: u8 = 32;
 
 fn skip_payload(r: &mut Reader<'_>, kind: u8, depth: u8) -> Result<()> {
     let depth = depth.checked_sub(1).ok_or(Error::Invalid("nbt depth"))?;
-    let len =
-        |r: &mut Reader<'_>| usize::try_from(r.vari32()?).map_err(|_| Error::Invalid("nbt length"));
+    // Every element takes a byte at least.
+    let len = |r: &mut Reader<'_>| {
+        let n = usize::try_from(r.vari32()?).map_err(|_| Error::Invalid("nbt length"))?;
+        if n > r.remaining() {
+            return Err(Error::Eof);
+        }
+        Ok(n)
+    };
     match kind {
         1 => drop(r.u8()?),
         2 => drop(r.array::<2>()?),
@@ -130,9 +136,6 @@ fn skip_payload(r: &mut Reader<'_>, kind: u8, depth: u8) -> Result<()> {
         9 => {
             let elem = r.u8()?;
             let n = len(r)?;
-            if n > r.remaining() {
-                return Err(Error::Eof);
-            }
             for _ in 0..n {
                 skip_payload(r, elem, depth)?;
             }
@@ -147,13 +150,13 @@ fn skip_payload(r: &mut Reader<'_>, kind: u8, depth: u8) -> Result<()> {
         },
         11 => {
             let n = len(r)?;
-            for _ in 0..n.min(r.remaining()) {
+            for _ in 0..n {
                 r.vari32()?;
             }
         }
         12 => {
             let n = len(r)?;
-            for _ in 0..n.min(r.remaining()) {
+            for _ in 0..n {
                 r.vari64()?;
             }
         }
@@ -211,4 +214,25 @@ pub fn sign_texts(r: &mut Reader<'_>) -> Result<[Option<String>; 2]> {
         }
     }
     Ok(texts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cut_off_array_is_an_error() {
+        for (kind, element) in [(7, 1), (9, 1), (11, 3), (12, 4)] {
+            let mut tag = vec![kind];
+            io::write_str(&mut tag, "");
+            if kind == 9 {
+                tag.push(element);
+            }
+            io::write_vari32(&mut tag, 3);
+            tag.extend_from_slice(&[2, 2]);
+            assert_eq!(skip_root(&mut Reader::new(&tag)), Err(Error::Eof), "{kind}");
+            tag.push(2);
+            assert_eq!(skip_root(&mut Reader::new(&tag)), Ok(()), "{kind}");
+        }
+    }
 }

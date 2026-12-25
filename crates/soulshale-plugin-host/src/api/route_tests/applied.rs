@@ -18,7 +18,7 @@ impl Owned for Home {
         is_player_in(subject, OTHER.index)
     }
 
-    fn wrote(&self, _entity: Uuid) {
+    fn wrote(&mut self, _entity: Uuid) {
         self.0.set(self.0.get() + 1);
     }
 }

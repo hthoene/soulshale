@@ -1223,7 +1223,7 @@ pub fn on_mob_killed(t: &mut Tick<'_, '_>) {
                     let seed_yaw = Game::constructor_y_rot(seed);
                     slime.y_body_rot = seed_yaw;
                     let y_rot = t.env.random.next_float() * 360.0;
-                    let id = Game::spawn_mob(
+                    let id = Game::make_mob(
                         t.ents,
                         &network_ids,
                         crate::seeds::new_uuid(&t.level.seeds),
@@ -1235,6 +1235,7 @@ pub fn on_mob_killed(t: &mut Tick<'_, '_>) {
                         },
                         slime,
                     );
+                    crate::gameplay_actions::added_to_world(t.level, t.ents, id);
                     t.spawned(id, crate::hooks::codes::spawn_reason::TRIGGERED, 0);
                 }
             }

@@ -81,7 +81,7 @@ pub use animal::{
 };
 pub use arrow_pickup::take as arrow_pickup_take;
 pub use attack::{
-    PacketAttack, SavedPose, attack_strength_delay, attack_strength_scale,
+    PacketAttack, SavedPose, attack_allowed, attack_strength_delay, attack_strength_scale,
     equipment as attack_equipment, facts as attack_facts, hit_block_effects, player_attack,
     step_player_hurt, survival_attack_strength, with_attack_pose,
 };
@@ -103,6 +103,7 @@ pub use combat::{
     hurt as combat_hurt, mob_attack, own_type_name, source_names,
 };
 pub use common::{CommonGoal, target_anger_on_load, tell_neutral_mobs_player_died};
+pub use consume::start_hand;
 pub use entity_nbt::{
     get_float as nbt_get_float, get_int as nbt_get_int, last_hurt_by_mob_uuid, load_base,
     modifier_tag as nbt_modifier, motion as nbt_motion, rotation as nbt_rotation,
@@ -426,6 +427,7 @@ impl MobData {
             age_locked: false,
             age_lock_timer: 0,
             using_item: -1,
+            plugin_use: None,
             last_known_pos: None,
             known_speed: Vec3::ZERO,
             stabbed: Vec::new(),
@@ -818,7 +820,24 @@ fn unscaled_eye_height(mob: &MobData) -> f64 {
 }
 
 /// Adds a mob to the entities (`addFreshEntity` without `finalizeSpawn`).
-pub fn spawn(
+pub fn spawn<'a>(
+    level: impl Into<Option<&'a crate::state::Level>>,
+    entities: &mut Entities,
+    network_ids: &NetworkIds,
+    uuid: u128,
+    pos: Vec3,
+    rot: Rotation,
+    mob: MobData,
+) -> EntityId {
+    let level = level.into();
+    let id = make(entities, network_ids, uuid, pos, rot, mob);
+    crate::gameplay_actions::added_to_world(level, entities, id);
+    id
+}
+
+/// [`spawn`] before the mob is announced as added to the world
+/// ([`crate::state::Level::added`]).
+pub fn make(
     entities: &mut Entities,
     network_ids: &NetworkIds,
     uuid: u128,
@@ -841,7 +860,7 @@ pub fn spawn(
     new.rot = rot;
     let dims = kinds::mob_dimensions(&mob);
     let decor = mob.kind.family() == Family::Decor;
-    let id = entities.spawn_mob(new, mob);
+    let id = entities.make_mob(new, mob);
     if let Some(mut e) = entities.store.get_mut(id)
         && e.as_ref().dims() != dims
     {

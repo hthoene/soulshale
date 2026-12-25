@@ -158,8 +158,8 @@ impl GlobalWorlds for Worlds<'_> {
         }
     }
 
-    fn open_world(&mut self, _: &WorldCreator<'_>, _: bool) -> std::result::Result<u32, Status> {
-        Err(status::UNSUPPORTED)
+    fn open_world(&mut self, _: &WorldCreator<'_>, _: bool) -> api::Result<u32> {
+        Err(api::Error::unsupported())
     }
 
     fn entity_world(&mut self, entity: u128) -> Option<u32> {
