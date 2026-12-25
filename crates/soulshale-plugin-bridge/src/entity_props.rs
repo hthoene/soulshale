@@ -12,11 +12,11 @@
 
 use super::ReadWorld;
 use soulshale_abi::entities::prop as p;
-use soulshale_abi::entities::{attribute_op, item_use_end};
+use soulshale_abi::entities::{ActiveEffect, attribute_op, effect_flag, item_use_end};
 use soulshale_abi::{hand, status};
 use soulshale_data::entity::{ATTRIBUTES, ids};
 use soulshale_data::registry::qualify;
-use soulshale_game::effect::{MobEffect, Operation, attribute::Attribute};
+use soulshale_game::effect::{EffectInstance, MobEffect, Operation, attribute::Attribute};
 use soulshale_game::entities::Entities;
 use soulshale_game::player::using;
 use soulshale_plugin_host::Text;
@@ -1234,6 +1234,43 @@ pub(super) fn modifiers(
         out(&m.id, m.amount, operation_code(m.operation));
     }
     Ok(())
+}
+
+/// Calls `out` for each effect of a living entity, the hidden ones after the one that hides them.
+pub(super) fn effects(
+    w: &impl ReadWorld,
+    entity: u128,
+    out: &mut dyn FnMut(&ActiveEffect),
+) -> soulshale_plugin_host::api::Result<()> {
+    let entities = w.entities()?;
+    let id = any_entity(entities, entity)?;
+    let active = match lent_player(w, entities, id, entity) {
+        Some(lent) => &lent.survival.effects,
+        None => entities.effects(id).ok_or(status::INVALID_ARGUMENT)?,
+    };
+    for shown in active.iter() {
+        let effect = soulshale_plugin_host::api::keys::intern(&shown.effect.key())?;
+        let chain = std::iter::successors(Some(shown), |e| e.hidden.as_deref());
+        for (hidden, e) in (0..).zip(chain) {
+            out(&ActiveEffect {
+                size: soulshale_abi::size_of::<ActiveEffect>(),
+                effect,
+                duration_ticks: e.duration,
+                amplifier: e.amplifier(),
+                flags: effect_flags(e),
+                hidden,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The [`effect_flag`]s of an effect.
+fn effect_flags(e: &EffectInstance) -> u32 {
+    let bit = |on: bool, flag: u32| if on { flag } else { 0 };
+    bit(e.ambient, effect_flag::AMBIENT)
+        | bit(!e.visible, effect_flag::HIDE_PARTICLES)
+        | bit(!e.show_icon, effect_flag::HIDE_ICON)
 }
 
 /// The [`attribute_op`] of a modifier's operation.

@@ -294,6 +294,7 @@ typedef struct SoulSpawnedEntity SoulSpawnedEntity;
 typedef struct SoulAttributeValue SoulAttributeValue;
 typedef struct SoulAttributeModifier SoulAttributeModifier;
 typedef struct SoulEffectSpec SoulEffectSpec;
+typedef struct SoulActiveEffect SoulActiveEffect;
 typedef struct SoulActionSpec SoulActionSpec;
 typedef struct SoulGoalMob SoulGoalMob;
 typedef struct SoulGoalAction SoulGoalAction;
@@ -655,6 +656,9 @@ typedef struct SoulItemsMut_u8 { uint8_t *ptr; size_t len; } SoulItemsMut_u8;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_Aabb { uint32_t size; void *state; void (*push)(void *state, const SoulAabb *item); } SoulListSink_Aabb;
+
+/** Receives a list one element after another. */
+typedef struct SoulListSink_ActiveEffect { uint32_t size; void *state; void (*push)(void *state, const SoulActiveEffect *item); } SoulListSink_ActiveEffect;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_AdvancementInfo { uint32_t size; void *state; void (*push)(void *state, const SoulAdvancementInfo *item); } SoulListSink_AdvancementInfo;
@@ -9904,6 +9908,37 @@ struct SoulEffectSpec {
 };
 
 /**
+ * Since 1.34. An effect an entity has (`effects`).
+ */
+struct SoulActiveEffect {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The effect, e.g. the key of `minecraft:speed`.
+     */
+    SoulKey effect;
+    /**
+     * The ticks left (-1: infinite).
+     */
+    int32_t duration_ticks;
+    /**
+     * Amplifier (0 is level I).
+     */
+    int32_t amplifier;
+    /**
+     * Bits of `effect_flag`.
+     */
+    uint32_t flags;
+    /**
+     * 0 for the effect that works now. A weaker one of the same effect that lasts longer
+     * is hidden behind it and takes over when it ends: 1, and 2 for the one behind that.
+     */
+    uint32_t hidden;
+};
+
+/**
  * Since 1.2. An action of an entity (`Entities::act`).
  */
 struct SoulActionSpec {
@@ -15490,7 +15525,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 33
+#define SOUL_ENTITIES_MINOR 34
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -15848,6 +15883,13 @@ struct SoulEntities {
      * Since 1.32. `remove_modifier` of a prepared mob.
      */
     SoulStatus (*remove_prepared_modifier)(SoulPluginId plugin, uint64_t draft, SoulKey attribute, SoulStr id);
+    /**
+     * Since 1.34. The effects a living entity has (`activeEffects`), each followed by the
+     * weaker ones hidden behind it. `add_effect` for each from the last to the first gives a
+     * living entity without effects the same ones again, the hidden ones too.
+     * `status::INVALID_ARGUMENT` for an entity that is not living.
+     */
+    SoulStatus (*effects)(SoulContext *ctx, SoulUuid entity, const SoulListSink_ActiveEffect *out);
 };
 
 /**
