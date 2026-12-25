@@ -224,7 +224,7 @@ load.on::<event::PlayerJoin>().handle(|_, _ctx, e| db_load(e.player()))?;
 // Good: load off the tick, come back to the player's owner for the game part.
 load.on::<event::PlayerJoin>().handle(|_, _ctx, e| {
     let player = e.player();
-    scheduler::run_async(move || {
+    scheduler::run_concurrent(move || {
         let stats = db_load(player);
         let _ = scheduler::run_on(Owner::of_entity(player), 0, move |ctx| stats.apply(ctx, player));
     })?;
@@ -234,6 +234,8 @@ load.on::<event::PlayerJoin>().handle(|_, _ctx, e| {
 
 A background task may not touch the game; it schedules a task on an owner for that
 ([Scheduler](plugins-scheduler.md)). Tasks get no plugin state: capture an `Arc` or UUIDs.
+Use `run_concurrent` for all work that waits. A `run_async` task of a `serialized` plugin keeps the
+plugin's events and commands waiting, and the world with them, until it returns.
 
 **Never hold a lock of your own while you call into the server.** A call may wait for another
 world's thread, and that thread may be inside your handler waiting for the same lock: both wait
@@ -460,7 +462,7 @@ let radius = config.int("radius").unwrap_or(16).clamp(1, 256);
 (`put_data`, `get_data`, [Items](plugins-items.md)); they are saved with the world and travel with
 the item. Everything else goes into the plugin's folder (`soulshale_plugin::data_dir()`; for WASM
 `/data`): write to a temporary file and rename it, off the tick for native plugins
-(`scheduler::run_async`). Save on change or periodically and in `disable`, never only in
+(`scheduler::run_concurrent`, with a `Mutex` around the writing: two such tasks can run at once). Save on change or periodically and in `disable`, never only in
 `disable`. `save_state` and `restore_state` only carry state across development reloads.
 
 **Versions and compatibility.** Give the plugin a SemVer `version` and keep a changelog. The ABI

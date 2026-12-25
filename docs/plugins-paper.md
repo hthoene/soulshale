@@ -16,7 +16,7 @@ of Paper's API:
 | Brigadier commands (Paper command API) | `Command::literal`, `Command::argument`, `ArgType` |
 | `Permission`, `hasPermission` | `load.permission`, `Player::has_permission` |
 | `isPermissionSet`, `permissionValue` | `Player::permission_state` ([Permissions](plugins-commands.md#permissions)) |
-| `BukkitScheduler`, Folia's region and entity schedulers | `scheduler::run_on(Owner::..)`, `every`, `run_async` |
+| `BukkitScheduler`, Folia's region and entity schedulers | `scheduler::run_on(Owner::..)`, `every`, `run_concurrent` |
 | The main thread | Owners: a world, a region, an entity; `Exclusive` for every world |
 | `Player.sendMessage`, titles, action bar, tab list, sounds, particles | `Player::send`, `title`, `action_bar`, `tab_list`, `sound`, `particles` |
 | `Player.teleport` across worlds | `Player::move_to` |

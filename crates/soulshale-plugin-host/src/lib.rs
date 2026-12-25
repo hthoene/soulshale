@@ -296,14 +296,15 @@ impl Plugin {
         sha256: String,
         info: entry::Entry,
     ) -> Plugin {
+        let tag = crash::Tag::new(&manifest.id, &sha256);
         Plugin {
             local,
             abi_id,
             data_dir,
-            tag: crash::Tag::new(&manifest.id, &sha256),
+            tag,
             sha256,
             info,
-            serialized: info.serialized(&manifest).then(SerialLock::default),
+            serialized: info.serialized(&manifest).then(|| SerialLock::of(tag)),
             enabled: AtomicBool::new(true),
             stopped: CheckedMutex::new("host.stopped", None),
             panics: CheckedMutex::new("host.panics", Vec::new()),
@@ -428,6 +429,25 @@ impl Plugin {
             return status::DISABLED;
         }
         self.enter(what, None, true, ctx, f)
+    }
+
+    /// [`Plugin::call_in`] of a scheduled task. `background`: it may run long, which the console
+    /// tells of when others wait for the plugin's lock meanwhile; `locked`: it takes that lock.
+    pub(crate) fn call_task(
+        &self,
+        ctx: &mut context::CallCtx<'_, '_>,
+        background: bool,
+        locked: bool,
+        f: impl FnOnce(&mut context::CallCtx<'_, '_>) -> Status,
+    ) -> Status {
+        if !self.takes_calls() {
+            return status::DISABLED;
+        }
+        let serial = self.serialized.as_ref().filter(|_| background && locked);
+        self.enter("a scheduled task", None, locked, ctx, |ctx| {
+            let _marked = serial.map(SerialLock::mark_background);
+            f(ctx)
+        })
     }
 
     /// Drops a refused call, logged once per reason and event kind.
