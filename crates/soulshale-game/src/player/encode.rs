@@ -472,17 +472,11 @@ fn arrow_data(
 /// The area effect cloud items of [`entity_data`].
 #[inline]
 fn cloud_data(out: &mut Vec<u8>, cloud: &crate::effect::cloud::CloudData, all: bool) {
-    // Every cloud in sight encodes its particle in every tick: the ids are looked up once.
-    static IDS: std::sync::LazyLock<[i32; 2]> = std::sync::LazyLock::new(|| {
-        [
-            names::particle_type::DRAGON_BREATH,
-            names::particle_type::ENTITY_EFFECT,
-        ]
-        .map(|name| {
-            soulshale_data::registry::PARTICLE_TYPE
-                .id(name)
-                .map_or(0, i32::from)
-        })
+    // Every cloud in sight encodes its particle in every tick: the id is looked up once.
+    static ENTITY_EFFECT: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| {
+        soulshale_data::registry::PARTICLE_TYPE
+            .id(names::particle_type::ENTITY_EFFECT)
+            .map_or(0, i32::from)
     });
     if all || cloud.radius != 3.0 {
         item(out, 8, serializer::FLOAT, |o| {
@@ -494,18 +488,18 @@ fn cloud_data(out: &mut Vec<u8>, cloud: &crate::effect::cloud::CloudData, all: b
             o.push(u8::from(cloud.waiting));
         });
     }
-    let [dragon_breath, entity_effect] = *IDS;
-    // `PowerParticleOption` of `dragon_breath`, else `ColorParticleOption` of
-    // `entity_effect`; the default is white.
-    let color = cloud.particle_color();
-    if cloud.dragon_breath {
+    if let Some(particle) = &cloud.custom_particle {
         item(out, 10, serializer::PARTICLE, |o| {
-            write_varint(o, dragon_breath);
-            o.extend_from_slice(&1.0_f32.to_be_bytes());
+            write_varint(o, particle.kind);
+            o.extend_from_slice(&particle.options);
         });
-    } else if all || color != -1 {
+        return;
+    }
+    // `ColorParticleOption` of `entity_effect`; the default is white.
+    let color = cloud.particle_color();
+    if all || color != -1 {
         item(out, 10, serializer::PARTICLE, |o| {
-            write_varint(o, entity_effect);
+            write_varint(o, *ENTITY_EFFECT);
             o.extend_from_slice(&color.to_be_bytes());
         });
     }

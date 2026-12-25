@@ -27,6 +27,7 @@ use super::{EffectInstance, HurtKind, active};
 use crate::hook_events::{SplashSource, Splashed};
 use crate::hooks::codes::potion_water;
 use crate::item::ItemStack;
+use crate::level::particle_options;
 use crate::state::Entities;
 use crate::state::Level;
 use crate::state::context::Env;
@@ -58,7 +59,7 @@ impl Default for CloudData {
             owner_uuid: None,
             contents: PotionContents::default(),
             duration_scale: 1.0,
-            dragon_breath: false,
+            custom_particle: None,
             victims: Vec::new(),
             custom_name: None,
         }
@@ -66,7 +67,7 @@ impl Default for CloudData {
 }
 
 impl CloudData {
-    /// `DATA_PARTICLE`: `entity_effect` in the opaque potion colour.
+    /// `DATA_PARTICLE` without a custom particle: `entity_effect` in the opaque potion colour.
     pub fn particle_color(&self) -> i32 {
         self.contents.color() | -16_777_216
     }
@@ -88,11 +89,12 @@ impl CloudData {
         {
             out.insert("CustomName", tag);
         }
-        if self.dragon_breath {
-            let mut p = Compound::new();
-            p.insert("type", Tag::String(names::item::DRAGON_BREATH.into()));
-            p.insert("power", Tag::Float(1.0));
-            out.insert("custom_particle", Tag::Compound(p));
+        if let Some(p) = self
+            .custom_particle
+            .as_deref()
+            .and_then(particle_options::to_nbt)
+        {
+            out.insert("custom_particle", p);
         }
         if let Some(uuid) = self.owner_uuid {
             out.insert("Owner", Tag::uuid(uuid));
@@ -105,8 +107,8 @@ impl CloudData {
         }
     }
 
-    /// Reads the `area_effect_cloud` entity NBT (`readAdditionalSaveData`); custom particles
-    /// other than the dragon's breath fall back to the potion colour.
+    /// Reads the `area_effect_cloud` entity NBT (`readAdditionalSaveData`); a custom
+    /// particle that does not read falls back to the potion colour.
     pub fn load(tag: &Compound) -> CloudData {
         let int = |key: &str, default: i32| {
             tag.get(key)
@@ -118,11 +120,10 @@ impl CloudData {
             Some(Tag::Float(f)) if f.is_finite() => *f,
             _ => default,
         };
-        let dragon_breath = matches!(
-            tag.get("custom_particle"),
-            Some(Tag::Compound(p))
-                if matches!(p.get("type"), Some(Tag::String(s)) if s == names::particle_type::DRAGON_BREATH)
-        );
+        let custom_particle = tag
+            .get("custom_particle")
+            .and_then(|p| particle_options::from_nbt(p).ok())
+            .map(Box::new);
         let contents = match tag.get("potion_contents") {
             Some(Tag::Compound(c)) => PotionContents::from_nbt(c),
             _ => PotionContents::default(),
@@ -144,7 +145,7 @@ impl CloudData {
                 .and_then(crate::entity_nbt::tag_component),
             contents,
             duration_scale: float("potion_duration_scale", 1.0).max(0.0),
-            dragon_breath,
+            custom_particle,
             victims: Vec::new(),
         }
     }

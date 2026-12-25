@@ -65,7 +65,7 @@ fn breath_cloud(
         radius,
         duration,
         radius_per_tick,
-        dragon_breath: true,
+        custom_particle: Some(Box::new(crate::particles::dragon_breath(1.0))),
         duration_scale: 0.25,
         contents: PotionContents {
             custom_effects: vec![EffectInstance::new(MobEffect::INSTANT_DAMAGE, 1, harm)],

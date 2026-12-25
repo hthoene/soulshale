@@ -707,6 +707,13 @@ The complete list follows.
 
 ### Fixes
 
+- **Effect clouds show and keep their `custom_particle`**, as in Vanilla, with every particle and its
+  options. After `/summon area_effect_cloud ~ ~ ~ {custom_particle:{type:"minecraft:flame"}}` or a
+  plugin's `AreaEffectCloud.setParticle` they showed the colour of their potion, and the particle was
+  lost when the world was saved. Only the dragon's breath worked. Item particles, also from
+  `/particle`, now show the components of the item, such as its model.
+- **Players on Minecraft 1.21.2 to 26.1 see trail particles**, such as those between a creaking and
+  its heart. They were left out for these versions.
 - **Thrown splash and lingering potions show the colour of their effect** while they fly, as in
   Vanilla. They looked like water, for clients of every version. The items that ominous trial
   spawners hold in the air before they drop them are visible now, too.
