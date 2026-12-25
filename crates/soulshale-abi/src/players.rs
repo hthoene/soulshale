@@ -441,7 +441,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 30), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 31), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -502,7 +502,11 @@ interface! {
         fn set_advancement(ctx: Ctx, player: Uuid, advancement: Str, criterion: Str, granted: Bool) [write(player)];
         /// Since 1.1. Hides an entity from the player (non-zero) or shows it again
         /// (`Player.hideEntity` / `showEntity`), in any world, also one whose
-        /// [`super::entities::prop::VISIBLE_BY_DEFAULT`] is off. Kept with the player while it
+        /// [`super::entities::prop::VISIBLE_BY_DEFAULT`] is off. Every plugin has its own say,
+        /// as in Bukkit: the entity stays hidden while any plugin hides it, so showing it ends
+        /// only the caller's hide, and one hidden by default is seen while any plugin shows it.
+        /// (Servers with a minor below 30 keep only the last call of all plugins.) What a plugin
+        /// said ends when it is turned off or reloaded. Kept with the player while it
         /// is online, and since 1.25 no longer than the entity: it ends when a hidden player
         /// quits and when another entity leaves its world (unloaded and moved to another world
         /// included). Hidden, the entity leaves the player's view at once (before 1.25 with the
@@ -746,14 +750,20 @@ interface! {
         /// are saved on their own after `/save-off`. With a `player-data` store of a plugin, 1
         /// means that the store took the write.
         fn data_on_disk(plugin: PluginId, player: Uuid) -> Bool [global];
-        /// Since 1.30. Where the online player's compass points (Bukkit's
+        /// Since 1.30. What the plugins other than the caller told the online player `viewer`
+        /// about `entity` with `set_entity_hidden`: 0 when one of them hides it, 1 when they only
+        /// show it, -1 when none said anything. For a plugin that keeps its own say itself, also
+        /// while a `set_entity_hidden` of it waits for the player's world; `can_see` has the
+        /// outcome of all. [`status::NOT_FOUND`] when the viewer is not online.
+        fn told_by_others(plugin: PluginId, viewer: Uuid, entity: Uuid) -> i32 [global];
+        /// Since 1.31. Where the online player's compass points (Bukkit's
         /// `Player.getCompassTarget`): what its client was last told, the server's spawn or a
         /// plugin's `set_compass_target`. `pos` is a block position. A lodestone compass points
         /// to its lodestone instead. [`status::NOT_FOUND`] for a player that is not online or
         /// whose client was not told yet (before its join event), and when the target's world
         /// is not loaded any more.
         fn compass_target(plugin: PluginId, player: Uuid) -> Location [global];
-        /// Since 1.30. Points the online player's compass to the block of `to` at once
+        /// Since 1.31. Points the online player's compass to the block of `to` at once
         /// (Bukkit's `Player.setCompassTarget`); in another world than `to.world` the compass
         /// spins. Not saved. As on Paper it lasts until the client is told the spawn again: when
         /// the player respawns or changes its world, with `refresh`, and with
@@ -761,7 +771,7 @@ interface! {
         /// [`status::INVALID_ARGUMENT`] for a location that is not finite or whose world is not
         /// loaded, [`status::NOT_FOUND`] for a player that is not online.
         fn set_compass_target(plugin: PluginId, player: Uuid, to: In<Location>) [global];
-        /// Since 1.30. Points the online player's compass to the server's spawn again.
+        /// Since 1.31. Points the online player's compass to the server's spawn again.
         /// [`status::NOT_FOUND`] for a player that is not online.
         fn reset_compass_target(plugin: PluginId, player: Uuid) [global];
     }

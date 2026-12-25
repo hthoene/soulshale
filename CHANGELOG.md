@@ -64,6 +64,11 @@ version shows its section.
 
 ### Plugins
 
+- **A vanished player stays hidden while any plugin hides it.** When a Java and a native plugin both
+  hid players, the last call won: one showed whom the other still hid, and `canSee` in Java did not
+  see what a native plugin hides. Now every plugin has its own say, and what it hid is seen again
+  when it is turned off or reloaded (`soulshale.players` 1.30; Java plugins need the next Open Bukkit
+  Layer for `canSee`).
 - **Plugins can delete worlds.** `World::delete` (`soulshale.worlds` 1.23) removes a world that is not
   loaded as a whole, also when the server crashes meanwhile. It refuses the main world, the worlds of
   `[extra-worlds]` and every world while a backup runs. `world_flag::CONFIGURED` marks the worlds of
@@ -143,6 +148,10 @@ version shows its section.
   again, and they can be put back as usual. Other plugins and `/trim` still leave such worlds alone.
 - **Plugins can give a mob back a Vanilla goal they took away.** `add_vanilla_goal` (`soulshale.ai`
   1.3) adds a removed goal back with a new priority, and `take_vanilla_goal` removes exactly one.
+- **Plugins can ask how much light a block takes and which colour it has on maps**, for all block
+  states at once and already while they load (`light_opacities`, `map_colors`, plugin ABI
+  `soulshale.data` 1.11). More in
+  [Light and map colour](docs/plugins-worlds.md#light-and-map-colour-of-block-states).
 - **Protection plugins can tell chests from doors and animals from monsters when another plugin asks.**
   The question whether a player may do something somewhere now names the block and the type of the
   entity it is about (`services::may_subject`, `check_subject`, plugin ABI `soulshale.services` 1.3).
@@ -361,7 +370,7 @@ version shows its section.
 - **A plugin's compass target reaches the player.** With the Open Bukkit Layer, compasses now point
   to the target of `Player.setCompassTarget` at once; before, the player saw no change. Native plugins
   get the same with `set_compass_target`, `compass_target` and `reset_compass_target` (plugin ABI
-  `soulshale.players` 1.30). As on Paper, a target lasts until the player respawns or changes its
+  `soulshale.players` 1.31). As on Paper, a target lasts until the player respawns or changes its
   world, or until `/setworldspawn`. More in
   [What one player sees](docs/plugins-items.md#what-one-player-sees).
 - **Suggestions of plugins with a namespace are shown.** `minecraft:stone` appears for the typed

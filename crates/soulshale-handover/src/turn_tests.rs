@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{Rests, TURN, Window, lock};
 use crate::{Lend, Slot, away, back};
@@ -19,8 +19,7 @@ struct Readers {
     stop: Arc<AtomicBool>,
     /// The most lends of the owner that waited nested in each other.
     nested: Arc<AtomicU32>,
-    /// Whether one of them had the world.
-    read: Arc<AtomicBool>,
+    reads: Arc<AtomicU32>,
     threads: Vec<std::thread::JoinHandle<()>>,
 }
 
@@ -28,15 +27,15 @@ impl Readers {
     fn start(slot: &Arc<Slot<Reads>>, count: usize) -> std::io::Result<Readers> {
         let stop = Arc::new(AtomicBool::new(false));
         let nested = Arc::new(AtomicU32::new(0));
-        let had = Arc::new(AtomicBool::new(false));
+        let reads = Arc::new(AtomicU32::new(0));
         let read = |_| {
             let (slot, stop, nested) = (Arc::clone(slot), Arc::clone(&stop), Arc::clone(&nested));
-            let had = Arc::clone(&had);
+            let reads = Arc::clone(&reads);
             soulshale_platform::thread::named("endless reader".into()).spawn(move || {
                 while !stop.load(Ordering::Relaxed) {
                     let read = slot.call(false, |w, _| {
                         *w += 1;
-                        had.store(true, Ordering::Relaxed);
+                        reads.fetch_add(1, Ordering::Relaxed);
                         let lender = slot.lease().and_then(|lease| lease.lender());
                         let depth = lender.map_or(0, |l| l.lending.load(Ordering::SeqCst));
                         nested.fetch_max(depth, Ordering::Relaxed);
@@ -51,9 +50,19 @@ impl Readers {
         Ok(Readers {
             stop,
             nested,
-            read: had,
+            reads,
             threads,
         })
+    }
+
+    /// Waits until they read the world once more.
+    fn read_again(&self) {
+        let before = self.reads.load(Ordering::Relaxed);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while self.reads.load(Ordering::Relaxed) == before {
+            assert!(Instant::now() < deadline, "the readers get no turn");
+            std::thread::sleep(TURN);
+        }
     }
 
     /// Ends them; the slot must be closed or served no more.
@@ -173,17 +182,14 @@ fn a_host_call_gets_its_open_world_back_from_threads_that_read_without_a_pause()
     let mut world = 0;
     slot.open(&mut world, true, || {
         away(|| {
-            // On a busy machine the readers start late.
-            while !readers.read.load(Ordering::Relaxed) {
-                std::thread::yield_now();
-            }
+            readers.read_again();
             for _ in 0..200 {
                 let _host_call = back();
             }
-            std::thread::sleep(TURN);
+            readers.read_again();
             let _host_call = back();
         });
     });
     readers.end(&slot);
-    assert!(world > 0);
+    assert!(world > 1);
 }
