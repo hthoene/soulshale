@@ -252,13 +252,9 @@ impl PluginFrame for Frame {
         if self.operator.backups.status().0.is_some() {
             return Err(denied("a backup is running, try again later".into()));
         }
-        if dims.is_configured(&target.key) {
-            return Err(denied(format!(
-                "{name} is in [extra-worlds] of soulshale.toml"
-            )));
-        }
+        crate::worlds::refuse_fixed(dims, level_name, name, &target.key)?;
         let claim = dims.begin_copy(&target.key).map_err(denied)?;
-        target.check_free(dir).map_err(denied)?;
+        target.check_free(dir)?;
         let request = crate::server::backup::snapshot::Request {
             world,
             generation: dims.generation(world),
@@ -270,6 +266,16 @@ impl PluginFrame for Frame {
         } else {
             Err(Error::wrong_phase())
         }
+    }
+
+    fn move_world(
+        &self,
+        names: (&str, &str),
+        plugin: &str,
+        dir: &Path,
+        level_name: &str,
+    ) -> ApiResult<()> {
+        crate::worlds::move_world(&self.global, dir, level_name, names, plugin)
     }
 
     fn plugin_key_dir(&self, level_dir: &Path, key: &str) -> Option<PathBuf> {

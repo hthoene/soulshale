@@ -1,4 +1,4 @@
-abi 1.26
+abi 1.27
 const world_prop::VOID_DAMAGE: u32 = 1
 const world_prop::VOID_DAMAGE_AMOUNT: u32 = 2
 const world_prop::VOID_DAMAGE_OFFSET: u32 = 3
@@ -252,3 +252,4 @@ struct Worlds size=480 align=8
   tick_time_left(ctx:Ctx,world:WorldHandle)->u64 [host] @456
   delete_world(plugin:PluginId,name:Str) [global] @464
   snapshot(plugin:PluginId,world:WorldHandle,name:Str) [global] @472
+  move_world(plugin:PluginId,name:Str,to:Str) [global] @472

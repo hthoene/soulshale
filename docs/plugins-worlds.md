@@ -27,6 +27,11 @@ take the new one from `event::WorldLoad`.
   for it, and the server with it.
 - `World::delete("arena")` deletes a world that is not loaded, by the name it was created with. An
   error says why it was refused; see [Extra worlds](worlds.md#extra-worlds).
+- `World::move_to("arena", "arena-kept")` (`soulshale.worlds` 1.27) gives a world that is not loaded
+  another name, for example to keep it for a while instead of deleting it; the way back is the same
+  call with the names swapped. It is no full rename: what names the world elsewhere keeps the old
+  name; see [Extra worlds](worlds.md#extra-worlds). It waits for the disk a few times, so call it in
+  `scheduler::run_async`.
 - The copy of an extra world's folder opens under its new name with the dimension and the generator
   of the original.
 - `world.snapshot("arena_copy")` copies a loaded world to a new one while players are in it

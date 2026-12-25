@@ -290,6 +290,22 @@ worlds are saved together, then the files are copied in the background to `.dele
 default world, and at the end the finished copy moves to `dimensions/minecraft/<name>/` in one step.
 A crash or stop leaves no half world; the next start clears the rest away.
 
+**Moving a world to another name:** `World::move_to` gives a world that is not loaded another name,
+under which it can be loaded like any other. Its folder stays in the place it has, one of its own or in
+the default world. The world keeps its UUID, its chunks, its generator and its trims, which `/trim undo`
+still puts back. Nothing of it is left under the old name, so a new world can have it.
+
+- It refuses what deleting refuses, for both names, and a new name that has a folder already.
+- It also refuses a world that could not be loaded, for example because its settings are missing. A
+  world of an older version gets its files brought up to date first, as when it is loaded.
+- These keep the old name: the rules in `[worlds."<key>"]`, the generator in `bukkit.yml`, the places
+  and respawn points of players, maps, lodestone compasses, and the beds and workstations villagers
+  remember. They fit again once the world is back under its old name. Until then, players whose place is in it join as described below.
+- The server notes the move in `soulshale/world-move.json` in the default world's folder before it
+  changes anything. When it stops meanwhile, the next start finishes the move before it loads worlds. If
+  that is not possible, the start stops and says why. After an error the world is back under its old
+  name.
+
 **Joining when the last world is not loaded:** the player joins at the default world's spawn, as on
 Paper, with its items and the vehicle it rode. Plugins get the key of the missing world in
 `PlayerSpawnLocation` and can choose another place.

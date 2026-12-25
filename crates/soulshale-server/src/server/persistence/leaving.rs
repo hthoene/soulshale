@@ -17,6 +17,7 @@ use soulshale_world::chunks::Jobs;
 
 use super::super::super::world_thread::WorldThread;
 use super::super::super::{Server, attach_world, backup::BackupDone};
+use super::super::snapshot;
 use super::{
     ApiResult, Arc, Closing, Error, LentWorlds, NO_JOINT_SAVE, PoisonError, WorldHandle, WorldId,
     denied, status,
@@ -44,6 +45,8 @@ pub(in crate::server) struct Unloads {
     for_commands: u32,
     /// Backups that start when no world is leaving any more: they would miss its last records.
     backups: Vec<(Option<String>, Option<BackupDone>)>,
+    /// Copies of worlds that start then.
+    copies: Vec<snapshot::Request>,
     /// Told when the cut of the next leaving world is on the disk; the rest waits for the answer.
     #[cfg(test)]
     pub(in crate::server) before_rest: Option<(mpsc::Sender<()>, Receiver<()>)>,
@@ -150,6 +153,18 @@ impl Server {
         None
     }
 
+    /// Keeps the copy of a world until no world is leaving; gives it back if none is.
+    pub(in crate::server) fn snapshot_after_leaving(
+        &mut self,
+        copy: snapshot::Request,
+    ) -> Option<snapshot::Request> {
+        if self.unloads.leaving.is_empty() {
+            return Some(copy);
+        }
+        self.unloads.copies.push(copy);
+        None
+    }
+
     /// Lets the worlds asked to go leave, all those that can with one cut. Between ticks, while no
     /// earlier cut is being written.
     pub(in crate::server) fn unload_waiting(&mut self) {
@@ -250,6 +265,9 @@ impl Server {
                 self.handle().run_global(move |server| {
                     server.start_backup_then(label, then);
                 });
+            }
+            for copy in std::mem::take(&mut self.unloads.copies) {
+                (self.handle()).run_global(move |server| server.snapshot_world(copy));
             }
         }
     }

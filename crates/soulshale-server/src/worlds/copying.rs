@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use soulshale_nbt::Compound;
+use soulshale_plugin_host::api::Result;
 use soulshale_storage::level_dat::{GeneratorRecord, LevelData, Spawn};
 use soulshale_storage::world_copy;
 
-use super::{holds_world_settings, world_uid};
+use super::world_uid;
 use crate::dimensions::Environment;
-use crate::server::{StartError, VANILLA_DIMENSIONS};
+use crate::server::StartError;
 
 /// Where the copy goes.
 #[derive(Clone, Debug)]
@@ -28,26 +29,10 @@ impl Target {
         soulshale_storage::dimension_dir(&self.level_dir, &self.key)
     }
 
-    /// Refuses a name that belongs to a world or a folder with files.
-    pub(crate) fn check_free(&self, server_dir: &Path) -> Result<(), String> {
-        let taken = |what: &Path| Err(format!("{} is there already", what.display()));
-        if VANILLA_DIMENSIONS.contains(&self.key.as_str())
-            || super::deleting::is_default_name(&self.level_dir, &self.name)
-        {
-            return Err(format!("{} belongs to the default world", self.name));
-        }
-        let own = server_dir.join(&self.name);
-        if self.key.starts_with("minecraft:")
-            && (own.join("level.dat").is_file() || holds_world_settings(&own))
-        {
-            return taken(&own);
-        }
-        let folder = self.folder();
-        match soulshale_platform::fs::read_dir(&folder).map(Iterator::count) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Ok(0) => Ok(()),
-            _ => taken(&folder),
-        }
+    /// Refuses a name that belongs to a world or a folder in the server folder `server_dir`,
+    /// where a move to it would be refused too.
+    pub(crate) fn check_free(&self, server_dir: &Path) -> Result<()> {
+        super::moving::check_free(server_dir, &self.level_dir, (&self.name, &self.key), false)
     }
 }
 
@@ -79,7 +64,7 @@ impl Source {
         target: &Target,
         to: &Path,
         stop: &AtomicBool,
-    ) -> Result<(), StartError> {
+    ) -> std::result::Result<(), StartError> {
         let error = |e: std::io::Error| StartError::Io(e.to_string());
         world_copy::data(&self.dir, to, stop).map_err(error)?;
         soulshale_storage::format::copy_marker(&self.root, to).map_err(error)?;

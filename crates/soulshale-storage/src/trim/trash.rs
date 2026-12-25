@@ -236,6 +236,27 @@ impl RunDir {
         }
     }
 
+    /// Tells its `run.json` that its world has the key `dimension` now. A damaged one stays.
+    ///
+    /// # Errors
+    /// When the file cannot be read or written.
+    pub fn rename_dimension(&self, dimension: &str) -> io::Result<()> {
+        let mut meta = match self.read_meta() {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let Some(name) = meta.get_mut("dimension") else {
+            return Ok(());
+        };
+        if name.as_str() == Some(dimension) {
+            return Ok(());
+        }
+        *name = dimension.into();
+        self.write_meta(&meta)?;
+        crate::files::sync_parent(&self.path.join(RUN_FILE))
+    }
+
     /// Its id (the folder name).
     pub fn id(&self) -> String {
         self.path
@@ -351,7 +372,7 @@ impl RunDir {
 /// Removes the run folders of `dimension` that a crash left before their `run.json` was written:
 /// no list has them, so nobody else could. One that holds anything but the unfinished
 /// `run.json` stays.
-pub(crate) fn remove_unfinished(root: &Path, dimension: &str) {
+pub fn remove_unfinished(root: &Path, dimension: &str) {
     let Ok(entries) = fs::read_dir(dimension_dir(root, dimension)) else {
         return;
     };

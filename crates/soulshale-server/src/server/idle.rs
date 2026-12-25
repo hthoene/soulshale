@@ -279,8 +279,8 @@ impl Server {
         let Some(after) = self.sleep.after else {
             return;
         };
-        // Checked once a second from the due tick on: a running backup or pregeneration job
-        // holds the sleep back until it ended.
+        // Checked once a second from the due tick on: a running backup, copy of a world or
+        // pregeneration job holds the sleep back until it ended.
         if self.empty_ticks < pause_ticks.max(after) || !self.empty_ticks.is_multiple_of(20) {
             return;
         }
@@ -304,6 +304,7 @@ impl Server {
             .backup
             .as_ref()
             .is_some_and(|backup| !backup.is_finished())
+            || self.global.world.dimensions.copies_worlds()
             || self
                 .frame
                 .operator

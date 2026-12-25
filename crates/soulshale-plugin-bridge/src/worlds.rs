@@ -352,6 +352,11 @@ impl WorldsGlobal for Services {
         global.snapshot_world(id, name, &self.dir, &self.level_name)
     }
 
+    fn move_world(&self, caller: &Caller<'_>, name: &str, to: &str) -> Result<()> {
+        self.live()?
+            .move_world((name, to), caller.id(), &self.dir, &self.level_name)
+    }
+
     fn time(&self, _caller: &Caller<'_>, world: WorldHandle) -> Result<i64> {
         let global = global(self)?;
         let id = current(&*global, world)?;

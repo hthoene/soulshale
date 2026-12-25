@@ -75,6 +75,10 @@ pub(crate) struct Request {
 impl Server {
     /// Copies the world of `request`; `WORLD_SNAPSHOT_FINISH` tells how it ended.
     pub(crate) fn snapshot_world(&mut self, request: Request) {
+        // The rest of a leaving world would wait for the copy, and whoever opens that for both.
+        let Some(request) = self.snapshot_after_leaving(request) else {
+            return;
+        };
         let Request {
             world,
             generation,
@@ -103,7 +107,7 @@ impl Server {
             return tell(Err("the world is not loaded any more".into()));
         }
         // The backup reads the files the writer would wait for.
-        if self.frame.operator.backups.status().0.is_some() {
+        if self.backup_running() {
             return tell(Err("a backup is running".into()));
         }
         let writer = self.global.world.level.writer().clone();
