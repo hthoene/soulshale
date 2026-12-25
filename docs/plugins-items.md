@@ -106,6 +106,25 @@ also takes a data pack's recipe away until the server stops. `ctx.player(uuid).d
 true)` puts one into a player's recipe book. Recipes that never change are simpler in the
 [plugin's data pack](plugins.md#plugin-data-packs).
 
+`Recipe::get(key)` reads a loaded recipe, also one of a data pack or of another plugin, and
+`Recipe::all` lists the keys:
+
+```rust
+let recipe = Recipe::get("minecraft:lodestone")?;
+for (symbol, ingredient) in recipe.symbols() {
+    for choice in ingredient.choices() {
+        // Choice::Item("minecraft:chiseled_stone_bricks"), ...
+    }
+}
+```
+
+The recipe is a copy: `rows` and `symbols` of a shaped recipe, `ingredients` of the other kinds,
+`result`, `cooking_ticks` and `experience_given`. It is what the server loaded, so a tag reads as
+its items. Some recipes follow rules a `Recipe` cannot hold: special ones (fireworks, repairing, copying
+a book or a map) and brewing that asks for a certain potion. They fail with `ErrorCode::Unsupported`,
+a key without a recipe with `ErrorCode::NotFound`. So no part of a recipe that was read is missing. `with_key` gives a recipe another key, for example to change a
+copy and add it.
+
 ## Inventories
 
 On the owner of a player or entity (`ctx.player(uuid)`, `ctx.entity(uuid)`):

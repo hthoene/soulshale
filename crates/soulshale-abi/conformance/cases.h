@@ -1444,6 +1444,7 @@ static void conf_fill_Recipe(ConfCall *c, SoulRecipe *r) {
     r->cooking_time = (int32_t)conf_int(c, sizeof(int32_t));
     r->show_notification = conf_bool(c);
     r->trim_pattern = conf_str(c);
+    r->incomplete = conf_bool(c);
 }
 static void conf_fill_RecipeChoice(ConfCall *c, SoulRecipeChoice *r) {
     memset(r, 0, sizeof *r);

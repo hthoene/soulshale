@@ -132,7 +132,8 @@
 # box and text, the read of the strings of the plugin list and the two calls.
 # 411: + programs (`program.rs`): the two C functions, the reads of what the host lends them, the
 # box they share until `CLOSED` frees it, the call that opens a sender, and their test.
-"crates/soulshale-plugin" = 422
+# 403: + `Recipe::get` copies the lists of the record the host lends.
+"crates/soulshale-plugin" = 424
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.

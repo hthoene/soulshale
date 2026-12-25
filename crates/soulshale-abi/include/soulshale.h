@@ -12097,6 +12097,13 @@ struct SoulRecipe {
      * The trim pattern of a smithing trim recipe, e.g. `minecraft:coast`.
      */
     SoulStr trim_pattern;
+    /**
+     * Since 1.5. Set by `info` when the recipe has something this record does not hold,
+     * so that `add` would make another one: a transmute recipe with a material count or
+     * with components of its result, or one that keeps the input's item, and a smithing
+     * slot whose item tag is empty. `add` does not read it.
+     */
+    SoulBool incomplete;
 };
 
 /**
@@ -18762,7 +18769,7 @@ struct SoulMenuStorage {
 /* Tier: common. */
 #define SOUL_RECIPES_NAME "soulshale.recipes"
 #define SOUL_RECIPES_MAJOR 1
-#define SOUL_RECIPES_MINOR 4
+#define SOUL_RECIPES_MINOR 5
 struct SoulRecipes {
     uint32_t size;
     uint16_t major;
