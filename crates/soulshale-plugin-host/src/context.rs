@@ -459,6 +459,18 @@ pub(crate) unsafe fn ctx<'a>(raw: *mut abi::Context) -> Option<CtxRef<'a>> {
     Some(CtxRef { ctx, _back: back })
 }
 
+/// The plugin of the context `raw` of this thread that a host function holds, while the thread
+/// runs generator code: a chunk load in that function runs it (a structure event, a generator, a
+/// populator) in the middle of the plugin's own callback. A plugin that keeps its callback's
+/// context at hand, as generators get none, still calls with that one then. `None` for any other.
+pub(crate) fn held_by_a_load(raw: *mut abi::Context) -> Option<Arc<Plugin>> {
+    if raw.is_null() || !soulshale_handover::generating() {
+        return None;
+    }
+    let caller = IN_USE.with_borrow(|held| held.iter().find(|&&(a, _)| a == raw.addr())?.1)?;
+    crate::Inner::resolve(caller.plugin).map(|(_, plugin)| plugin)
+}
+
 /// Visits the contexts of the callbacks that run on this thread, the innermost first, for a
 /// read through the thread's own context: a plugin's callback asked another plugin through a
 /// host call without a context (a protection question in a damage event), and that one reads.
@@ -467,7 +479,9 @@ pub(crate) unsafe fn ctx<'a>(raw: *mut abi::Context) -> Option<CtxRef<'a>> {
 pub(crate) fn visit_enclosing(visitor: &mut dyn FnMut(&mut CallCtx<'_, '_>)) {
     let live = LIVE.with_borrow(|live| live.iter().rev().map(|&(raw, _)| raw).collect::<Vec<_>>());
     for raw in live {
-        // Refused for a context a host function holds: the next one is asked.
+        if IN_USE.with_borrow(|held| held.iter().any(|&(a, _)| a == raw.addr())) {
+            continue;
+        }
         let _ = crate::api::with_context(raw, |ctx| {
             let _calling = Calling::new(THREAD_CALLER.get());
             visitor(ctx);

@@ -744,7 +744,8 @@ pub(crate) fn write(
 }
 
 /// Runs `f` with the context `raw` names: a running callback's, or this thread's outside every
-/// callback (`thread_ctx`); `WRONG_PHASE` for any other.
+/// callback (`thread_ctx`); `WRONG_PHASE` for any other. Generator code that a chunk load of a
+/// callback runs may name that callback's context: its calls are made as through the thread's.
 pub(crate) fn with_context(
     raw: abi::Ctx,
     f: impl FnOnce(&mut CallCtx<'_, '_>) -> Result<()>,
@@ -759,7 +760,9 @@ pub(crate) fn with_context(
         }
         return result;
     }
-    let plugin = crate::context::thread_plugin(raw).ok_or_else(Error::wrong_phase)?;
+    let plugin = crate::context::thread_plugin(raw)
+        .or_else(|| crate::context::held_by_a_load(raw))
+        .ok_or_else(Error::wrong_phase)?;
     crate::context::calling_from_thread(&plugin, f)
 }
 
