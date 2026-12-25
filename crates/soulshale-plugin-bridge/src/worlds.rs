@@ -226,6 +226,9 @@ impl WorldsGlobal for Services {
         if dims.name(id).is_some_and(|key| dims.is_configured(key)) {
             flags |= world_flag::CONFIGURED;
         }
+        if global.parts().world.level.separate_values() {
+            flags |= world_flag::SEPARATE_VALUES;
+        }
         let (min_y, height) = bounds(&*global, kind);
         // A plugin's dimension (not `minecraft:`) lives in the default world's dimension folder,
         // also when it belongs to the default world: Paper's World.getWorldFolder (#763).

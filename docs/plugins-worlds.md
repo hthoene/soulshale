@@ -26,6 +26,12 @@ world's changes first while the server ticks on, so the world is gone some ticks
 - `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use
   `dimension`.
 - A world of `[extra-worlds]` in `soulshale.toml` has `world_flag::CONFIGURED` in `info`.
+- Worlds share their game rules, weather, time and difficulty, or each has its own
+  ([`worlds.separate-values`](worlds.md#game-rules-weather-time-and-difficulty)). Since
+  `soulshale.worlds` 1.24 `world_flag::SEPARATE_VALUES` in `info` tells which: without it
+  `set_game_rule`, `set_weather` and `set_time` change all worlds. A plugin that needs separate values
+  sets `separate-values = true` in its `plugin.toml`; the server's owner can still refuse it, so check
+  the flag.
 - A handle belongs to one load of a world. Old handles are refused, also when another world got the
   place of an unloaded one.
 

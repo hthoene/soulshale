@@ -16173,7 +16173,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 23
+#define SOUL_WORLDS_MINOR 24
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -21015,6 +21015,7 @@ struct SoulInterop {
 #define SOUL_WORLD_FLAG_EXTRA 2u
 #define SOUL_WORLD_FLAG_FLAT 4u
 #define SOUL_WORLD_FLAG_CONFIGURED 8u
+#define SOUL_WORLD_FLAG_SEPARATE_VALUES 16u
 
 /**
  * Flags of an explosion (`explode`, the event `ENTITY_EXPLODE`).
