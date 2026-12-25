@@ -86,6 +86,8 @@ pub enum Aspect {
     /// The edits of an entity's name, data, attributes and effects ([`super::edits`]): each
     /// queued one counts, not only the last.
     Edits(u128),
+    /// The stack of an item entity, which an edit of its data replaces: only a guard.
+    LyingStack(u128),
 }
 
 impl Aspect {
@@ -709,6 +711,7 @@ pub(crate) fn aspect_stamp(world: &dyn api::World, aspect: &Aspect) -> Option<u6
             let target = api::AiRead::target(read, Uuid::from_u128(*mob));
             Some(hash(target.map_or(0, Uuid::to_u128)))
         }
+        Aspect::LyingStack(entity) => super::edits::lying_stack(read, Uuid::from_u128(*entity)),
         Aspect::Data(..) | Aspect::BlockData(..) | Aspect::Edits(_) => None,
     }
 }
@@ -733,7 +736,7 @@ pub(crate) fn seen_stamp(world: &dyn api::World, seen: &Seen) -> Option<u64> {
     }
 }
 
-fn hash(value: impl std::hash::Hash) -> u64 {
+pub(super) fn hash(value: impl std::hash::Hash) -> u64 {
     use std::hash::BuildHasher;
     rustc_hash::FxBuildHasher.hash_one(value)
 }

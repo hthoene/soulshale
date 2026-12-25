@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use soulshale_abi as abi;
+use soulshale_abi::data::{BlockStateFacts, map_rgb};
 
+use crate::color::Color;
 use crate::error::{ErrorCode, Result};
 use crate::item::ItemStack;
 use crate::key::Key;
@@ -117,6 +119,56 @@ pub fn block_type(block: Key) -> Result<abi::data::BlockTypeInfo> {
     raw::data::block_type(block.raw())
 }
 
+/// Fills the arrays with the facts of the states from `first` on; the number of block states.
+pub(crate) fn block_state_facts(
+    first: BlockState,
+    light_opacity: &mut [u8],
+    map_rgb: &mut [u32],
+) -> Result<usize> {
+    let mut facts = BlockStateFacts {
+        size: abi::size_of::<BlockStateFacts>(),
+        first: first.0,
+        total: 0,
+        light_opacity: abi::ItemsMut {
+            ptr: light_opacity.as_mut_ptr(),
+            len: light_opacity.len(),
+        },
+        map_rgb: abi::ItemsMut {
+            ptr: map_rgb.as_mut_ptr(),
+            len: map_rgb.len(),
+        },
+    };
+    // SAFETY: both arrays are borrowed for the call, with their own lengths.
+    unsafe { raw::data::block_state_facts(&mut facts) }?;
+    Ok(facts.total as usize)
+}
+
+/// The colour of a [`BlockStateFacts::map_rgb`] entry.
+pub(crate) fn map_color(rgb: u32) -> Option<Color> {
+    (rgb != map_rgb::NONE).then(|| Color::rgb(rgb))
+}
+
+/// The number of block states: their ids ([`BlockState`]) are 0 to this number, without it.
+pub fn block_state_count() -> Result<usize> {
+    block_state_facts(BlockState(0), &mut [], &mut [])
+}
+
+/// [`BlockState::light_opacity`] of every block state, by its id. It never changes while the
+/// server runs: read it once, also in `load`.
+pub fn light_opacities() -> Result<Vec<u8>> {
+    let mut out = vec![0; block_state_count()?];
+    block_state_facts(BlockState(0), &mut out, &mut [])?;
+    Ok(out)
+}
+
+/// [`BlockState::map_color`] of every block state, by its id. It never changes while the server
+/// runs: read it once, also in `load`.
+pub fn map_colors() -> Result<Vec<Option<Color>>> {
+    let mut out = vec![0; block_state_count()?];
+    block_state_facts(BlockState(0), &mut [], &mut out)?;
+    Ok(out.into_iter().map(map_color).collect())
+}
+
 /// Facts about an item type.
 pub fn item_type(item: Key) -> Result<abi::data::ItemTypeInfo> {
     raw::data::item_type(item.raw())
@@ -195,6 +247,39 @@ impl DataVersion {
             nbt,
         )?)
     }
+}
+
+/// The generator of the dimension a saved chunk is of ([`upgrade_chunk`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u32)]
+pub enum GeneratorType {
+    /// Terrain from noise: the overworld, nether and end of a normal world.
+    Noise = abi::data::chunk_generator::NOISE,
+    /// A flat world.
+    Flat = abi::data::chunk_generator::FLAT,
+    /// The debug world of all block states.
+    Debug = abi::data::chunk_generator::DEBUG,
+}
+
+/// A chunk an older Minecraft version saved, back to 1.12, in the server's format: for chunk data
+/// the plugin already has, such as its own backups or schematics, not for converting worlds.
+///
+/// `nbt` is a chunk record as in `region/` files (binary NBT, uncompressed, at most 4 MiB) with
+/// its `DataVersion`; `dimension` (`minecraft:overworld`) and `generator` are those of the world
+/// it was saved in. The result can be several times as large.
+///
+/// Success means that every fix the server knows was applied: blocks and entities it does not
+/// know come back unchanged, and some things are not in a chunk record or depend on the chunks
+/// around it ([what is missing](https://docs.soulshale.org/plugins-worlds#chunks-of-older-versions)).
+/// On an error keep the original: `Unsupported` for a version the server cannot upgrade,
+/// `InvalidArgument` for data that is no chunk of its version, `Limit` for a chunk that is too
+/// large or nested too deep, `Other` when the system starts no thread for a deep one now.
+///
+/// The worst chunks take about 10 seconds and 350 MiB of memory, and several calls at once add up:
+/// call it only in [`scheduler::run_async`](crate::scheduler::run_async), one at a time unless you
+/// know that the chunks are small.
+pub fn upgrade_chunk(dimension: &str, generator: GeneratorType, nbt: &[u8]) -> Result<Vec<u8>> {
+    raw::data::upgrade_chunk(dimension, generator as u32, nbt)
 }
 
 /// The loaded plugins: (id, version).

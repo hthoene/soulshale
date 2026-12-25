@@ -13,8 +13,9 @@ use soulshale_plugin::abi::data::upgrade_kind;
 use soulshale_plugin::abi::structures::{mirror, rotation};
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{
-    BlockState, Concurrent, DataVersion, ErrorCode, Key, block_type, item_type, raw, server,
-    server_rule,
+    BlockState, Color, Concurrent, DataVersion, ErrorCode, GeneratorType, Key, abi,
+    block_state_count, block_type, item_type, light_opacities, map_colors, raw, server,
+    server_rule, upgrade_chunk,
 };
 use soulshale_plugin_bridge::VanillaJar;
 
@@ -41,6 +42,7 @@ impl ConcurrentPlugin for Reader {
         raw::data::attribute(Key::of("minecraft:max_health")?.raw())?;
         block_type(log.kind()?)?;
         upgrade_old_data()?;
+        light_and_colours()?;
         let stairs = BlockState::parse("oak_stairs[facing=north]")?;
         assert_eq!(
             stairs.transformed(rotation::CLOCKWISE_90, mirror::NONE)?,
@@ -116,6 +118,87 @@ fn upgrade_old_data() -> Result<()> {
         code(current.entity(&vec![0; largest + 1])),
         ErrorCode::Limit
     );
+
+    let chunk = |version: i32| {
+        let position = nothing().with("xPos", 3).with("zPos", -2);
+        record(position.with("DataVersion", version))
+    };
+    let upgrade = |nbt: &[u8]| upgrade_chunk("overworld", GeneratorType::Noise, nbt);
+    let now = chunk(current.0);
+    assert_eq!(upgrade(&now)?, now);
+    assert_ne!(upgrade(&chunk(3465))?, chunk(3465));
+    assert_eq!(code(upgrade(&chunk(1138))), ErrorCode::Unsupported);
+    assert_eq!(code(upgrade(&pig)), ErrorCode::Unsupported);
+    assert_eq!(
+        code(raw::data::upgrade_chunk("overworld", 3, &now)),
+        ErrorCode::Unsupported
+    );
+    assert_eq!(
+        code(upgrade(&record(nothing().with("DataVersion", current.0)))),
+        ErrorCode::InvalidArgument
+    );
+    let largest = usize::try_from(soulshale_plugin::abi::data::upgrade_chunk_limits::MAX_NBT)
+        .expect("a small number");
+    assert_eq!(largest, soulshale_storage::datafix::MAX_CHUNK_NBT);
+    assert_eq!(code(upgrade(&vec![0; largest + 1])), ErrorCode::Limit);
+    Ok(())
+}
+
+/// The light each state takes and its map colour, for one state and for all of them.
+fn light_and_colours() -> Result<()> {
+    let (opacities, colors) = (light_opacities()?, map_colors()?);
+    let total = block_state_count()?;
+    assert_eq!(total, soulshale_data::block::STATE_COUNT);
+    assert_eq!((opacities.len(), colors.len()), (total, total));
+    for (text, opacity, rgb) in [
+        ("air", 0, None),
+        ("glass", 0, None),
+        ("stone", 15, Some(0x70_7070)),
+        ("water", 1, Some(0x40_40FF)),
+        ("oak_leaves", 1, Some(0x00_7C00)),
+        ("stone_slab[type=bottom]", 0, Some(0x70_7070)),
+        ("stone_slab[type=double]", 15, Some(0x70_7070)),
+    ] {
+        let state = BlockState::parse(text)?;
+        let color = rgb.map(Color::rgb);
+        assert_eq!(state.light_opacity()?, opacity, "{text}");
+        assert_eq!(state.map_color()?, color, "{text}");
+        assert_eq!(opacities[state.0 as usize], opacity, "{text}");
+        assert_eq!(colors[state.0 as usize], color, "{text}");
+    }
+
+    let end = u32::try_from(total).expect("a small number");
+    for unknown in [BlockState(end), BlockState::NONE] {
+        let error = unknown.light_opacity().expect_err("no such state");
+        assert_eq!(error.code(), ErrorCode::InvalidArgument);
+    }
+    // One array inside the states, the other past the last one or longer than any array, and a
+    // record cut short: refused, and nothing is written.
+    let ask = |size, first, opacity: &mut [u8], (ptr, len): (*mut u32, usize)| {
+        let mut facts = abi::data::BlockStateFacts {
+            size,
+            first,
+            total: 77,
+            light_opacity: abi::ItemsMut {
+                ptr: opacity.as_mut_ptr(),
+                len: opacity.len(),
+            },
+            map_rgb: abi::ItemsMut { ptr, len },
+        };
+        // SAFETY: the arrays outlive the call; a length that is not theirs is refused unread.
+        let result = unsafe { raw::data::block_state_facts(&mut facts) };
+        (result.map_err(|error| error.code()), facts.total)
+    };
+    let size = abi::size_of::<abi::data::BlockStateFacts>();
+    for (size, first, len) in [(size, end - 1, 2), (size, 1, usize::MAX), (size - 1, 0, 2)] {
+        let (mut opacity, mut rgb) = ([77], [77; 2]);
+        let answer = ask(size, first, &mut opacity, (rgb.as_mut_ptr(), len));
+        assert_eq!(answer, (Err(ErrorCode::InvalidArgument), 77));
+        assert_eq!((opacity, rgb), ([77], [77; 2]));
+    }
+    // A null array is an empty one, also where no state is left.
+    let null = (std::ptr::null_mut(), 5);
+    assert_eq!(ask(size, end, &mut [], null), (Ok(()), end));
     Ok(())
 }
 

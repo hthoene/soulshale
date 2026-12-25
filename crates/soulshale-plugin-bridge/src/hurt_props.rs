@@ -145,7 +145,7 @@ fn set_visible_by_default(w: &mut PluginWorld<'_>, id: EntityId, value: f64) -> 
             presence.set_hidden_by_default(hidden);
         }
         for p in players {
-            p.presence.tell(uuid, None);
+            p.presence.forget_told(uuid);
         }
     });
     if hidden {

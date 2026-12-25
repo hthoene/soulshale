@@ -138,10 +138,11 @@ fn bow_event_has_the_draw_and_not_the_speed() {
         }
     }
 
-    for (skeleton, ticks, speed) in [
-        (false, 10, bow_power(10) * 3.0),
-        (false, 20, 3.0),
-        (true, 20, 1.6),
+    // With the uncertainty of the shot: 14 less 4 per difficulty of a skeleton (normal here).
+    for (skeleton, ticks, speed, uncertainty) in [
+        (false, 10, bow_power(10) * 3.0, 1.0),
+        (false, 20, 3.0, 1.0),
+        (true, 20, 1.6, 6.0),
     ] {
         let mut level = crate::level::tests::flat_level();
         let player =
@@ -197,7 +198,9 @@ fn bow_event_has_the_draw_and_not_the_speed() {
         let arrow = ents.store.ids().find(|&id| ents.arrow(id).is_some());
         let flown = arrow.and_then(|id| ents.store.get(id)).expect("arrow");
         let off = flown.velocity().length_sqr().sqrt() - f64::from(speed);
-        assert!(off.abs() < 0.15, "speed {speed}, off by {off}");
+        // `shoot` moves each axis of the direction by up to this before it scales it.
+        let spread = 0.017_227_5 * uncertainty * 3_f64.sqrt() * f64::from(speed);
+        assert!(off.abs() <= spread, "speed {speed}, off by {off}");
     }
 }
 

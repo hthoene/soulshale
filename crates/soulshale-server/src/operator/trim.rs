@@ -183,7 +183,8 @@ impl Frame {
     ) -> Result<(Target, work::Facts)> {
         let generator = self.trim_generator(world);
         if !generator.is_empty() {
-            if chooser.is_some_and(|plugin| self.generates_for(plugin, &generator)) {
+            let plugins = &self.global.plugin.plugins;
+            if chooser.is_some_and(|p| crate::generator_choice::provides(plugins, p, &generator)) {
                 return self.trim_target_generated(world, &generator);
             }
             return Err(Error::new(
@@ -194,18 +195,6 @@ impl Frame {
             ));
         }
         self.trim_target(world)
-    }
-
-    /// Whether `plugin` registered `generator`. Never for the Open Bukkit Layer's: it stands for
-    /// every Bukkit plugin, not for the one that chooses the chunks.
-    fn generates_for(&self, plugin: &str, generator: &str) -> bool {
-        match soulshale_config::plugin_generator(generator) {
-            Some(Ok((name, _))) if name != "bukkit" => {
-                let named = self.global.plugin.plugins.named_generator(name);
-                named.is_some_and(|g| g.plugin() == plugin)
-            }
-            _ => false,
-        }
     }
 
     /// [`Self::trim_target`] of a world of `generator`, unless that is missing or failed: the

@@ -197,7 +197,8 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   A save that must be on disk at once, and one that waited 5 ticks, runs the waiting commands
   itself, in their order.
 - Shutdown (Ctrl-C, SIGTERM, `stop`): stops ticking, saves every world with flush on its
-  owner thread, joins the world threads, drains the compute pool, releases `session.lock`
+  owner thread, joins the world threads, drains the compute pool (code of a plugin that does not
+  return is left behind after 10 s and ends with the process), releases `session.lock`
   (held with an OS file lock so a second server cannot open the same world).
 - After a panic the crashed world is not saved, after one of the server thread none is: the unwind
   may have dropped what a phase had taken out of a world. With the journal all worlds and players

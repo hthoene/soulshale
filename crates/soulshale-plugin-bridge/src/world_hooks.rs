@@ -255,6 +255,10 @@ impl GameHooks for WorldHooks {
         self.slot.writes.removal_waits(entity)
     }
 
+    fn item_waits(&self, entity: u128) -> bool {
+        self.slot.writes.item_waits(entity)
+    }
+
     fn slots_wait(&self, pos: soulshale_base::BlockPos) -> bool {
         self.slot.writes.block_slots_wait(pos.x, pos.y, pos.z)
     }

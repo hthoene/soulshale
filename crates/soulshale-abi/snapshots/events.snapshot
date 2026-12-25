@@ -1,4 +1,4 @@
-abi 1.82
+abi 1.83
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -1016,11 +1016,12 @@ struct CookieEvent size=72 align=8
   key: Str @32
   present: Bool @48
   value: Bytes @56
-struct PermissionsEvent size=56 align=8
+struct PermissionsEvent size=72 align=8
   header: EventHeader @0
   player: Uuid @16
   node: Str @32
   change: u32 @48
+  nodes: Items<Str> @56
 struct TrackEntityEvent size=104 align=8
   header: EventHeader @0
   player: Uuid @16

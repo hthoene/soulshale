@@ -76,19 +76,16 @@ impl std::fmt::Debug for GeneratorProvider {
 }
 
 impl PluginHost {
-    /// The generator of the plugin that fills the `chunk-generator` slot, if any (once).
-    pub fn take_chunk_generator(&self) -> Option<GeneratorProvider> {
-        let (local, spec) = self
+    /// The generator of the plugin that fills the `chunk-generator` slot, if any; none once that
+    /// plugin is removed, as for [`Self::named_generator`].
+    pub fn chunk_generator(&self) -> Option<GeneratorProvider> {
+        let slot = self
             .inner
             .generator
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()?;
-        Some(GeneratorProvider {
-            host: Arc::clone(&self.inner),
-            plugin: self.inner.plugin(local)?,
-            spec,
-        })
+            .unwrap_or_else(PoisonError::into_inner);
+        let (local, spec) = slot.as_ref()?;
+        self.provider(*local, *spec)
     }
 
     /// The generator a plugin registered as `name`, if any; none once that plugin is removed: it
@@ -100,14 +97,19 @@ impl PluginHost {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let (_, local, spec) = named.iter().find(|(n, _, _)| n == name)?;
-        let plugin = self.inner.plugin(*local)?;
+        self.provider(*local, *spec)
+    }
+
+    /// The provider of the plugin `local`, unless that is removed.
+    fn provider(&self, local: u32, spec: Shared<GeneratorSpec>) -> Option<GeneratorProvider> {
+        let plugin = self.inner.plugin(local)?;
         if plugin.removed.load(Ordering::Acquire) {
             return None;
         }
         Some(GeneratorProvider {
             host: Arc::clone(&self.inner),
             plugin,
-            spec: *spec,
+            spec,
         })
     }
 

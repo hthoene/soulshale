@@ -167,6 +167,15 @@ grants answer before the permission provider, the latest grant of a node wins.
 `revoke(grant)` ends one early. Each change sends the player its command tree again and fires
 `event::PermissionsChanged` (granted, revoked, expired).
 
+`soulshale_plugin::grant_many(player, nodes, value, ticks)` (commands 1.14) does the same for 1 to
+4096 nodes at once, for example a preset that brings a whole set of commands: one command tree and
+one event for all of them, instead of one of each per node. It returns one handle, and the list ends
+as a whole (`revoke`, time, the player leaves, the plugin is disabled), again with one tree and one
+event. All nodes are checked first: when one is invalid, none is granted. A list of one node is an
+ordinary grant. The event of several nodes has the change `ANNOUNCED` and an **empty node**, so that
+listeners which know only one node per event ask again for all; `e.nodes()` (events 1.83) names the
+nodes that changed.
+
 A permission plugin (the server's permission provider) calls
 `soulshale_plugin::permissions_changed(Some(player))` after it changed what it answers for a
 player, or `permissions_changed(None)` when it may concern everybody, for example after a group
@@ -183,14 +192,17 @@ The server announces a changed operator level itself, in the same way (events 1.
 again. A permission provider that keeps answers of its own per operator renews them in a handler of
 the event with the priority `LOWEST`, so that the plugins after it already get the new ones.
 
-A plugin that remembers answers of `has_permission` forgets those of the player when the node is
-empty, and else only the one of the node:
+A plugin that remembers answers of `has_permission` forgets those of the nodes the event names, and
+all of the player when it names none (any may have changed):
 
 ```rust
 load.on::<event::PermissionsChanged>().handle(|plugin, _, e| {
-    match e.node() {
-        "" => plugin.answers.forget_player(e.player()),
-        node => plugin.answers.forget(e.player(), node),
+    let nodes = e.nodes();
+    if nodes.is_empty() {
+        plugin.answers.forget_player(e.player());
+    }
+    for node in nodes {
+        plugin.answers.forget(e.player(), node);
     }
     Ok(())
 })?;
@@ -199,7 +211,7 @@ load.on::<event::PermissionsChanged>().handle(|plugin, _, e| {
 A plugin another plugin hosts in a sandbox (a WebAssembly plugin) registers and grants only nodes
 that do not belong to somebody else: the server's (`minecraft.…`, `bukkit.…`, `soulshale.…`),
 those of another loaded plugin and wildcards answer `DENIED`. It has at most 4096 nodes with a
-default, 4096 grants at once and 1024 commands at once.
+default, 4096 granted nodes at once and 1024 commands at once.
 
 The command storage (what `/data ... storage` reads and writes) is open to plugins too:
 `raw::commands::storage(id)` returns the compound of an id as NBT, `set_storage(id, nbt)`

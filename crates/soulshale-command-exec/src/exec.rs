@@ -443,7 +443,7 @@ fn apply_teleport(
     if matches!(how, Teleport::Command | Teleport::Plugin)
         && level.entities.vehicle_of(id).is_some()
     {
-        soulshale_game::riding::stop_riding_in_level(level, id);
+        soulshale_game::riding::remove_vehicle_in_level(level, id);
     }
     let known = soulshale_game::spear::known_movement(&level.entities, id);
     let entities = &mut level.entities;

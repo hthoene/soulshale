@@ -199,7 +199,6 @@ fn drop_event(
         entities: Some(entities),
         player: None,
         attributes: None,
-        held: None,
     };
     let item = soulshale_game::item::item_id(stack);
     let falls = soulshale_game::hook_events::entity_drop_item(&*hooks, world, dropper, uuid, item);

@@ -166,13 +166,16 @@ interface! {
     /// the plugin's `run.json` (written through [`Trim::run_write`]) and the records the
     /// server wrote. [`Trim::run_create`], [`Trim::remove`] and [`Trim::remove_chosen`] answer
     /// [`status::UNSUPPORTED`] for worlds whose chunks a plugin generator makes. Since 1.2 the
-    /// plugin that registered the generator may use the first and the last there, while the
-    /// generator is neither missing nor failed; `bukkit:` generators stay refused.
+    /// plugin that registered the generator, by name or in the `chunk-generator` slot, may use
+    /// the first and the last there, while the generator is neither missing nor failed;
+    /// `bukkit:` generators stay refused.
     pub interface Trim = "soulshale.trim" (1, 2), export soulshale_trim {
         /// Facts about a world for a trim.
         fn world(plugin: PluginId, world: WorldHandle) -> TrimWorld [global];
         /// The id of the plugin generator that makes the world's chunks; empty for the
-        /// server's own generation.
+        /// server's own generation. `chunk-generator:<plugin id>` for the plugin that fills the
+        /// `chunk-generator` slot, in the worlds it generates; servers up to 0.1.0-beta.39 answer
+        /// empty there.
         fn generator(plugin: PluginId, world: WorldHandle) -> Str [global];
         /// The world's dimension key, e.g. `minecraft:overworld` (it names the world's undo
         /// stores).

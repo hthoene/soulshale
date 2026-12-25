@@ -37,7 +37,7 @@ fn state(block: soulshale_data::block::BlockId) -> u32 {
 }
 
 /// Stone in the lowest layer.
-struct Floor;
+pub(super) struct Floor;
 
 impl ChunkGenerator for Floor {
     fn steps(&self) -> GenStepMask {

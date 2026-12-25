@@ -268,7 +268,10 @@ In the Rust SDK these are methods of `PlayerView` ([Client views](plugins-packet
 - `set_list_name` and `set_list_order` change the player's entry in everyone's player list,
   also for players that join later. A player hidden with `set_entity_hidden` also leaves the
   viewer's player list. The hide ends when that player quits: hide it again when it joins, before
-  its entry goes out (in the join event).
+  its entry goes out (in the join event). Every plugin has its own say, Bukkit plugins included: a
+  player stays hidden while any plugin hides it, and what a plugin said ends when it is turned off
+  or reloaded. `told_by_others` tells what the other plugins said (both since `soulshale.players`
+  1.30).
 - `can_see` tells whether a player may see another player or an entity, as Bukkit's
   `Player.canSee`, and `hidden_from` lists everything hidden from a player in one call (since
   `soulshale.players` 1.27; `Player::can_see` and `Player::hidden` in the Rust SDK). Both work
@@ -276,6 +279,12 @@ In the Rust SDK these are methods of `PlayerView` ([Client views](plugins-packet
   the player who looks at it. A map for everyone asks once per online player, and leaves out who
   is hidden from any of them. Of an entity other than a player that is only hidden by default,
   only its world knows it: read `VISIBLE_BY_DEFAULT` there.
+- `set_compass_target` points a player's compass to a block at once, `compass_target` reads where
+  it points and `reset_compass_target` points it to the server's spawn again (since
+  `soulshale.players` 1.31; the same names on `Player` in the Rust SDK). As on Paper, a target
+  lasts until the player respawns or changes its world, or until `/setworldspawn`. Set it again
+  after the player arrived (`PLAYER_RESPAWN`, `PLAYER_CHANGE_WORLD`). In another world than the
+  target's the compass spins.
 - `cooldown` and `set_cooldown` read and set item cooldowns by group (the `use_cooldown`
   group or the item id, e.g. `minecraft:ender_pearl`).
 - `open_book` opens a book's screen without touching the player's items; `open_sign` opens

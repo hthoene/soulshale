@@ -4,15 +4,16 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use soulshale_base::hash::FxHashMap;
-use soulshale_game::player::{ChatInbox, ChatMessage, InfoEntry, PacketSink};
+use soulshale_game::player::{ChatInbox, ChatMessage, InfoEntry, LevelInfo, PacketSink};
 use soulshale_game::presence::may_see;
 use soulshale_protocol::chat::ChatTypeBound;
 use soulshale_protocol::packets::play::clientbound::{
-    GameEvent, PlayerInfoUpdate, SetTime, SystemChat,
+    GameEvent, PlayerInfoUpdate, SetDefaultSpawnPosition, SetTime, SystemChat,
 };
 
 pub use soulshale_game::survival::PlayerTime;
 use soulshale_protocol::text::Component;
+use soulshale_protocol::types::BlockPos;
 use soulshale_protocol::{Packet, SharedPacket};
 
 use crate::WorldId;
@@ -72,6 +73,8 @@ pub struct PlayerEntry {
     pub own_time: Option<PlayerTime>,
     /// A plugin's own weather of the player (Bukkit's `setPlayerWeather`): downfall or clear.
     pub own_weather: Option<bool>,
+    /// Where its client's compass points; `None` until the client is told as it joins.
+    pub compass: Option<CompassTarget>,
     /// Its tab list entry went out, and it got those of the others: after the join listeners.
     /// Until then nobody gets the entry, so a plugin that hides the player as it joins leaks
     /// nothing.
@@ -81,6 +84,22 @@ pub struct PlayerEntry {
     /// A player a plugin placed without a client (`soulshale.fakeplayers`), not a client that
     /// logged in with its UUID.
     pub fake: bool,
+}
+
+/// Where a player's compass points: what its client was last told (Bukkit's
+/// `getCompassTarget`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CompassTarget {
+    /// The world the position is in; compasses spin in the others.
+    pub world: WorldId,
+    /// The block.
+    pub pos: BlockPos,
+    /// Yaw in degrees.
+    pub yaw: f32,
+    /// Pitch in degrees.
+    pub pitch: f32,
+    /// A plugin chose it for this player; else it is the server's spawn.
+    pub own: bool,
 }
 
 /// A player's connection with its chat inbox.
@@ -317,6 +336,50 @@ impl PlayerList {
         Some((Arc::clone(&p.sink), p.world))
     }
 
+    /// Notes where a player's compass points from now on; returns the connection to tell. A
+    /// plugin's target lasts until the client is told the spawn again, as on Paper.
+    pub fn set_compass(&self, uuid: Uuid, target: CompassTarget) -> Option<Arc<dyn PacketSink>> {
+        let mut players = self.lock();
+        let p = players.iter_mut().find(|p| p.uuid == uuid)?;
+        p.compass = Some(target);
+        Some(Arc::clone(&p.sink))
+    }
+
+    /// Notes that a player's client was told the spawn of `level`
+    /// ([`soulshale_game::player::send_spawn_position`]).
+    pub fn told_spawn(&self, uuid: Uuid, level: &LevelInfo) {
+        let target = CompassTarget {
+            world: WorldId(0),
+            pos: soulshale_game::player::spawn_block(level),
+            yaw: level.spawn.1,
+            pitch: 0.0,
+            own: false,
+        };
+        let _ = self.set_compass(uuid, target);
+    }
+
+    /// Tells the players in the worlds that pass `to` the new spawn `target`, which `packet`
+    /// holds. With `keep_own` those with a plugin's target keep it.
+    pub fn broadcast_spawn(
+        &self,
+        packet: &SetDefaultSpawnPosition,
+        target: CompassTarget,
+        keep_own: bool,
+        to: impl Fn(WorldId) -> bool,
+    ) {
+        let shared = SharedPacket::of(packet);
+        let mut sinks = Vec::new();
+        for p in self.lock().iter_mut() {
+            if to(p.world) && !(keep_own && p.compass.is_some_and(|c| c.own)) {
+                p.compass = Some(target);
+                sinks.push(Arc::clone(&p.sink));
+            }
+        }
+        for sink in sinks {
+            sink.send_shared(&shared);
+        }
+    }
+
     /// The players with their own weather, while any may have one.
     pub fn own_weather_players(&self) -> Option<Vec<Uuid>> {
         if !self.has_own_views() {
@@ -429,7 +492,7 @@ impl PlayerList {
         let index = players.iter().position(|p| p.uuid == uuid)?;
         let gone = players.remove(index);
         for p in players.iter() {
-            p.presence.tell(uuid.0, None);
+            p.presence.forget_told(uuid.0);
         }
         Some(gone)
     }
@@ -876,6 +939,38 @@ impl PlayerList {
             changed,
             info: entry.map(PlayerEntry::current_info),
         }
+    }
+
+    /// Takes back everything the plugin with this number told players about whom they see. The
+    /// tab list changes that come of it, and the players that see something else now.
+    pub fn withdraw_sight(&self, plugin: u32) -> (Vec<TabChanges>, Vec<Uuid>) {
+        let players = self.lock();
+        let mut tabs = Vec::new();
+        let mut viewers = Vec::new();
+        for p in players.iter().filter(|p| p.presence.has_told()) {
+            let before: FxHashMap<u128, bool> = p.presence.withdraw(plugin).into_iter().collect();
+            if before.is_empty() {
+                continue;
+            }
+            viewers.push(p.uuid);
+            for other in players
+                .iter()
+                .filter(|o| p.listed && o.listed && o.uuid != p.uuid)
+            {
+                let Some(&before) = before.get(&other.uuid.0) else {
+                    continue;
+                };
+                let after = p.sees(other);
+                if before != after {
+                    tabs.push(TabChanges {
+                        other: other.uuid.0,
+                        changed: vec![(Arc::clone(&p.sink), after)],
+                        info: Some(other.current_info()),
+                    });
+                }
+            }
+        }
+        (tabs, viewers)
     }
 
     /// Sends an encoded packet to every player except `except`.

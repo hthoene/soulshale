@@ -8,13 +8,11 @@ use soulshale_protocol::packets::play::clientbound::MoveVehicleBack;
 use soulshale_world::entity::{EntityId, Rotation};
 
 use crate::hooks::codes::move_flag::ON_GROUND;
-use crate::hooks::{Event, EventKind, GameHooks};
+use crate::hooks::{Event, EventKind, GameHooks, LentLevel};
 use crate::level::Level;
 use crate::level::tests::flat_level;
 use crate::mob::brain::tests::with_tick;
 use crate::player::PacketSink;
-use crate::state::Entities;
-use crate::state::entities::LeftBehind;
 
 const START: Vec3 = Vec3::new(4.5, -60.0, 4.5);
 const VEHICLE: u128 = 1;
@@ -44,11 +42,12 @@ impl GameHooks for Listener {
         kind == EventKind::VehicleSteer
     }
 
-    fn event_entities(&self, level: Option<&Level>, entities: &mut Entities, event: &mut Event) {
-        assert!(level.is_some(), "the handler reads blocks");
+    fn event_level(&self, lent: &mut LentLevel<'_>, event: &mut Event) {
+        let level = &mut *lent.level;
         self.asked.lock().unwrap().push(event.clone());
         let does = *self.does.lock().unwrap();
         event.cancelled = matches!(does, Does::Cancels | Does::Teleports(_));
+        let entities = &mut level.entities;
         let vehicle = entities.store.by_uuid(event.entity).unwrap();
         match does {
             Does::Teleports(to) => entities.store.get_mut(vehicle).unwrap().set_pos(to),
@@ -56,7 +55,7 @@ impl GameHooks for Listener {
                 let rider = entities.store.by_uuid(event.player).unwrap();
                 crate::riding::remove_silently(entities, rider);
             }
-            Does::Removes => assert!(entities.remove_by_plugin_in(level, vehicle)),
+            Does::Removes => assert!(level.remove_by_plugin(vehicle)),
             _ => {}
         }
     }
@@ -122,7 +121,7 @@ impl Ride {
     fn step(&mut self, does: Does, to: Vec3, yaw: f32) -> (Vec<Event>, usize) {
         *self.hooks.does.lock().unwrap() = does;
         let player = self.player;
-        with_tick(&mut self.level, self.vehicle, 0, |t| {
+        let step = with_tick(&mut self.level, self.vehicle, 0, |t| {
             super::move_vehicle(
                 t.level,
                 t.ents,
@@ -130,8 +129,14 @@ impl Ride {
                 t.cx,
                 player,
                 (to, yaw, 0.0, true, true),
-            );
+            )
         });
+        if let Some(mut step) = step {
+            step.ask(&mut self.level, &*Arc::clone(&self.hooks));
+            let mut entities = std::mem::take(&mut self.level.entities);
+            step.finish(&self.level, &mut entities);
+            self.level.entities = entities;
+        }
         (
             std::mem::take(&mut *self.hooks.asked.lock().unwrap()),
             std::mem::take(&mut *self.client.0.lock().unwrap()),
@@ -237,19 +242,13 @@ fn a_handler_sends_the_vehicle_elsewhere() {
 
     // A removed chest boat spills its contents once; its rider stays, on foot.
     let mut ride = Ride::new(CHEST_BOAT);
-    let count = ride.level.entities.store.ids().count();
     let (asked, back) = ride.step(Does::Removes, along(0.5), 0.0);
     assert_eq!((asked.len(), back), (1, 0));
     let entities = &ride.level.entities;
     assert!(entities.store.get(ride.vehicle).is_none());
-    let spilled = entities.left_behind.iter().filter_map(|left| match left {
-        LeftBehind::Contents { at, items, .. } => {
-            Some((*at, items.iter().map(|i| i.count).sum::<i32>()))
-        }
-        _ => None,
-    });
-    assert_eq!(spilled.collect::<Vec<_>>(), [(START, 3)]);
-    assert_eq!(entities.store.ids().count(), count - 1);
+    let items = (entities.store.ids()).filter_map(|id| entities.item(id));
+    assert_eq!(items.map(|i| i.stack.count).collect::<Vec<_>>(), [3]);
+    assert!(entities.left_behind.is_empty());
     assert_eq!(entities.vehicle_of(ride.player), None);
     assert_eq!(entities.store.get(ride.player).unwrap().pos(), START);
 }

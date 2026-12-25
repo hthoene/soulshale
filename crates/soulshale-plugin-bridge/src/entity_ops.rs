@@ -34,8 +34,7 @@ pub(super) fn entity_location(w: &impl ReadWorld, entity: u128) -> Result<Locati
         .store
         .get(any_entity(entities, entity)?)
         .ok_or(status::NOT_FOUND)?;
-    let pos = w.held(entity).map_or_else(|| e.pos(), |h| h.pos);
-    let rot = e.rot();
+    let (pos, rot) = (e.pos(), e.rot());
     Ok(Location {
         world: w.world_id(),
         pos: [pos.x, pos.y, pos.z],
@@ -50,7 +49,7 @@ pub(super) fn entity_velocity(w: &impl ReadWorld, entity: u128) -> Result<[f64; 
         .store
         .get(any_entity(entities, entity)?)
         .ok_or(status::NOT_FOUND)?;
-    let v = w.held(entity).map_or_else(|| e.velocity(), |h| h.velocity);
+    let v = e.velocity();
     Ok([v.x, v.y, v.z])
 }
 
@@ -103,6 +102,37 @@ pub(super) fn teleport(
         Some((to.yaw, to.pitch)),
         Some(soulshale_abi::events::teleport_cause::PLUGIN),
     );
+    Ok(())
+}
+
+/// [`teleport`] within the world of an event: a player, or with `released`
+/// ([`soulshale_game::hooks::LentWrites::Released`]) any entity.
+pub(super) fn teleport_in_event(
+    level: &mut Level,
+    entity: u128,
+    ([x, y, z], yaw, pitch): ([f64; 3], f32, f32),
+    (relatives, keep_vehicle): (i32, bool),
+    released: bool,
+) -> Result<()> {
+    let pos = soulshale_base::Vec3::new(x, y, z);
+    let moved = if let Some(id) = level.entities.player_by_uuid(entity) {
+        exec::teleport_local_player(level, id, pos, yaw, pitch, relatives, keep_vehicle)
+    } else if released {
+        let id = any_entity(&level.entities, entity)?;
+        exec::teleport_entity(level, id, pos, yaw, pitch, relatives, keep_vehicle)
+    } else {
+        return Err(status::WRONG_OWNER);
+    };
+    moved.then_some(()).ok_or(status::ERROR)
+}
+
+/// `Entity.stopRiding` in an event that released the level: `NOT_FOUND` when it rides nothing.
+pub(super) fn dismount_in_event(level: &mut Level, passenger: u128) -> Result<()> {
+    let id = any_entity(&level.entities, passenger)?;
+    if level.entities.vehicle_of(id).is_none() {
+        return Err(status::NOT_FOUND);
+    }
+    soulshale_game::riding::dismount_in_level(level, id);
     Ok(())
 }
 

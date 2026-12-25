@@ -34,6 +34,20 @@ pub enum EntityEdit {
     RemoveEffect(Key),
 }
 
+/// The stamp of the stack the item entity `entity` holds; `None` for another entity.
+pub(super) fn lying_stack(read: &dyn WorldRead, entity: Uuid) -> Option<u64> {
+    let kind = EntitiesRead::kind(read, entity).ok()?;
+    if keys::name(kind) != Some("minecraft:item") {
+        return None;
+    }
+    let data = read_nbt(&EntitiesRead::nbt_bytes(read, entity).ok()?).ok()?;
+    let item = data.get("Item").cloned();
+    let item = Compound::new().with("Item", item.unwrap_or_else(|| Compound::new().into()));
+    let mut stack = Vec::new();
+    soulshale_nbt::write::write_named("", &item, &mut stack).ok()?;
+    Some(super::overlay::hash(stack))
+}
+
 /// The queued edits of each entity in their order, with the order numbers of their writes.
 #[derive(Default)]
 pub(super) struct Edits(FxHashMap<u128, Vec<(EntityEdit, u64)>>);
@@ -322,6 +336,15 @@ fn set_property(data: &mut Compound, p: u32, value: &abi::Value) {
 }
 
 impl EntityEdit {
+    /// Whether it replaces the stack of an item entity.
+    pub(super) fn sets_item(&self) -> bool {
+        match self {
+            EntityEdit::Load(_) => true,
+            EntityEdit::Merge(nbt) => nbt.get("Item").is_some(),
+            _ => false,
+        }
+    }
+
     /// Makes the edit on the entity's data.
     fn make(&self, data: &mut Compound) {
         match self {

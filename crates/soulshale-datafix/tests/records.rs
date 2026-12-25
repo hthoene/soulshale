@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 use soulshale_base::peak_alloc::{Tracking, peak};
 use soulshale_data::version::DATA_VERSION;
 use soulshale_datafix::RecordKind::{BlockEntity, Entity, Item};
-use soulshale_datafix::{MAX_NBT, RecordError, RecordKind, upgrade_biome, upgrade_record};
+use soulshale_datafix::{
+    MAX_NBT, RecordError, RecordKind, upgrade_biome, upgrade_chunk_record, upgrade_record,
+};
 use soulshale_nbt::read::{MAX_DEPTH, read_named};
 use soulshale_nbt::write::write_named;
 use soulshale_nbt::{Budget, Compound, List, Tag, snbt};
@@ -263,9 +265,9 @@ fn records_equal_those_of_a_chunk() {
         let context = soulshale_datafix::pre120::ChunkContext {
             dimension: "minecraft:the_nether",
             generator: "minecraft:noise",
+            room: soulshale_datafix::pre120::WORLD_ROOM,
         };
-        soulshale_datafix::pre120::upgrade_chunk(&mut chunk, context).unwrap();
-        soulshale_datafix::upgrade_chunk(&mut chunk, context.dimension);
+        soulshale_datafix::upgrade_chunk_of_any_version(&mut chunk, context).unwrap();
         for (field, kind, records) in [
             ("block_entities", BlockEntity, &block_entities[..]),
             ("entities", Entity, &entities[..]),
@@ -658,15 +660,46 @@ const SMALL_STACK: usize = if cfg!(debug_assertions) {
     128 << 10
 };
 
-/// Upgrades a deep record on a small stack: it comes back, or is refused by a limit.
+/// A chunk of `version` with `record` in it, if a chunk has such records.
+fn in_chunk(kind: RecordKind, version: i32, record: Compound) -> Option<Vec<u8>> {
+    let field = match (kind, version < 2842) {
+        (Entity, true) => "Entities",
+        (Entity, false) => "entities",
+        (BlockEntity, true) => "TileEntities",
+        (BlockEntity, false) => "block_entities",
+        (Item, _) => return None,
+    };
+    let fields = c()
+        .with("xPos", 0)
+        .with("zPos", 0)
+        .with(field, list(Tag::Compound(record)));
+    let root = if version < 2842 {
+        c().with("Level", fields.with("Sections", List::new()))
+    } else {
+        fields
+    };
+    Some(bytes(&root.with("DataVersion", version)))
+}
+
+/// Upgrades a deep record on a small stack, alone and in a chunk: it comes back, or is refused by a
+/// limit.
 fn upgrade_deep(kind: RecordKind, version: i32, record: Tag) {
     let Tag::Compound(record) = record else {
         panic!("a compound")
     };
     let nbt = bytes(&record);
-    let call = move || match upgrade_record(kind, version, &nbt) {
-        Ok(result) => assert!(result.len() >= nbt.len() / 2),
-        Err(e) => assert!(matches!(e, RecordError::Limit(_)), "{version}: {e:?}"),
+    let chunk = in_chunk(kind, version, record);
+    let call = move || {
+        let check = |result: Result<usize, RecordError>, before: usize| match result {
+            Ok(after) => assert!(after >= before / 2),
+            Err(e) => assert!(matches!(e, RecordError::Limit(_)), "{version}: {e:?}"),
+        };
+        let upgraded = upgrade_record(kind, version, &nbt).map(|nbt| nbt.len());
+        check(upgraded, nbt.len());
+        if let Some(chunk) = chunk {
+            let upgraded = upgrade_chunk_record("overworld", "minecraft:noise", &chunk);
+            check(upgraded.map(|nbt| nbt.len()), chunk.len());
+        }
     };
     let thread = std::thread::Builder::new().stack_size(SMALL_STACK);
     thread.spawn(call).unwrap().join().unwrap();

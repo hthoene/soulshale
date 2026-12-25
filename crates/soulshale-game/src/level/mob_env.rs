@@ -81,7 +81,6 @@ pub fn with_mob_env<R>(
                 entities: None,
                 player: None,
                 attributes: None,
-                held: None,
             },
             display_name: &names,
             entity_team: &|_| None,

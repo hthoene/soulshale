@@ -49,11 +49,13 @@ fn write_config(dir: &Path, toml: &str) {
     fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
     // The watchdog's limit above `WAIT`: a synchronous world open under heavy parallel test
     // load can take longer than the default 60 s tick, and the watchdog would end the whole
-    // test process without a failure message.
+    // test process without a failure message. No pause without players: the ticks here follow
+    // each other at once, so the default would stop the worlds before slow saves are done.
     fs::write(
         dir.join("server.properties"),
         format!(
-            "view-distance=2\nsimulation-distance=2\nmax-tick-time={}\n",
+            "view-distance=2\nsimulation-distance=2\npause-when-empty-seconds=0\n\
+             max-tick-time={}\n",
             2 * WAIT.as_millis()
         ),
     )
@@ -1190,6 +1192,8 @@ mod own_values;
 #[path = "extra_worlds_tests/tracking.rs"]
 mod tracking;
 
+#[path = "extra_worlds_tests/compass_targets.rs"]
+mod compass_targets;
 #[path = "extra_worlds_tests/respawn.rs"]
 mod respawn;
 #[path = "extra_worlds_tests/respawn_points.rs"]
@@ -1224,6 +1228,9 @@ mod player_ping;
 
 #[path = "extra_worlds_tests/hidden_players.rs"]
 mod hidden_players;
+
+#[path = "extra_worlds_tests/item_tick_events.rs"]
+mod item_tick_events;
 
 #[path = "extra_worlds_tests/player_drops.rs"]
 mod player_drops;
@@ -1264,6 +1271,9 @@ mod permission_provider;
 
 #[path = "extra_worlds_tests/operator_changes.rs"]
 mod operator_changes;
+
+#[path = "extra_worlds_tests/permission_lists.rs"]
+mod permission_lists;
 #[path = "extra_worlds_tests/whitelist_changes.rs"]
 mod whitelist_changes;
 
@@ -1302,8 +1312,14 @@ mod trim_generators;
 #[path = "extra_worlds_tests/deleted_worlds.rs"]
 mod deleted_worlds;
 
+#[path = "extra_worlds_tests/unsaved_chunks.rs"]
+mod unsaved_chunks;
+
 #[path = "extra_worlds_tests/trim_own_generator_tests.rs"]
 mod trim_own_generator_tests;
+
+#[path = "extra_worlds_tests/trim_slot_generator_tests.rs"]
+mod trim_slot_generator_tests;
 
 /// With the worlds ticking in parallel, another world can get to its tick before the overworld
 /// advanced the shared game time: it still runs on the advanced time, like after the overworld in

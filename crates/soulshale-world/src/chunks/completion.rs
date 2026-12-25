@@ -60,9 +60,10 @@ impl Chunks {
             Done::Encoded {
                 round,
                 chunks,
-                errors,
-                failed,
+                mut errors,
+                mut failed,
             } => {
+                self.drop_unsaveable(&mut errors, &mut failed);
                 self.save.encoded(round, chunks, errors, &mut self.dead);
                 self.keep_failed(failed, system);
             }

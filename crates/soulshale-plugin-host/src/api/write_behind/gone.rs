@@ -308,6 +308,12 @@ impl WriteBehind {
         .unwrap_or(false)
     }
 
+    /// Whether a plugin's removal of the item entity or its new stack for it waits.
+    pub fn item_waits(&self, entity: u128) -> bool {
+        self.is_pending()
+            && (self.removal_waits(entity) || self.guards(&Aspect::LyingStack(entity)))
+    }
+
     /// Notes that the calling callback removed `entity`, which `carried` this, at once: what it
     /// hands out later is checked at the apply point against what the game took all the same.
     pub fn note_removed(&self, entity: Uuid, carried: Vec<Carried>) {

@@ -119,7 +119,7 @@ pub(crate) fn rewrite(w: &(impl ReadWorld + Owned), entity: Uuid) {
     let Some(id) = entities.player_by_uuid(uuid) else {
         return;
     };
-    if w.lent_attributes(uuid).is_some() || w.held(uuid).is_some() {
+    if w.lent_attributes(uuid).is_some() {
         return;
     }
     let Some(player) = entities.player(id) else {
