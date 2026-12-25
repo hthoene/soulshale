@@ -65,6 +65,11 @@ impl Plugin for Listener {
             log(format!("join {}", index(e.player())));
             Ok(())
         })?;
+        // Neither comes of a step: they leave the moves outside the phase.
+        load.on::<event::BorderSizeChange>()
+            .handle(|_, _, _| Ok(()))?;
+        load.on::<event::FurnaceStartSmelt>()
+            .handle(|_, _, _| Ok(()))?;
         load.on::<event::PlayerLeave>().handle(|_, ctx, e| {
             log(format!(
                 "leave {} sees {}",

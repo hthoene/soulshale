@@ -599,6 +599,12 @@ version shows its section.
 
 ### Performance
 
+- **More plugins leave the handling of walking players on several threads.** A plugin that listened to
+  joins and also to world borders, permissions, saves, backups, furnaces, brewing or another
+  plugin's API made one thread handle every step of every player. These events never come of a
+  step, so they no longer do that.
+- **Potion clouds that change cost a little less:** the server no longer sets up new memory for each
+  one to find out what its viewers have to hear.
 - **Events that a plugin's own call sets off cost less again.** Since 0.1.0-beta.39 the server
   opened every world anew for each such event, for example when a plugin damages a mob and another
   plugin listens. With many worlds this cost the most.
