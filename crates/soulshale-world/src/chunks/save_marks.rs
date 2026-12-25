@@ -9,7 +9,7 @@ use soulshale_base::ChunkPos;
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_chunk::slots::{ChunkStore, Token};
 
-use super::Chunks;
+use super::{Chunks, Saving};
 
 /// The moments saves are measured by. The game keeps entities and block entities outside the
 /// chunks and writes them back before a save; a chunk captured after the `n`th time has
@@ -145,7 +145,10 @@ impl Chunks {
         let Some(wanted) = self.marks.wanted(mark) else {
             return false;
         };
-        let saved = self.holders.get(&pos).is_some_and(|h| !h.unsaveable);
+        let saved = self
+            .holders
+            .get(&pos)
+            .is_some_and(|h| h.saving != Saving::Never);
         saved
             && self.marks.saves.get(&pos).is_some_and(|saves| {
                 saves.on_disk >= wanted

@@ -40,6 +40,19 @@ fn set_persistent(
         .ok_or_else(|| Error::new(status::NOT_LOADED, "the chunk is not loaded"))
 }
 
+/// Leaves a loaded chunk out of the saves until its first change; whether it is so now.
+fn save_from_first_change(
+    level: &mut soulshale_game::level::Level,
+    x: i32,
+    z: i32,
+) -> Result<bool> {
+    valid_chunk(x, z)?;
+    level
+        .chunks
+        .save_from_first_change(soulshale_base::ChunkPos::new(x, z))
+        .ok_or_else(|| Error::new(status::NOT_LOADED, "the chunk is not loaded"))
+}
+
 /// The structures reaching into a loaded chunk.
 fn structures(
     level: &soulshale_game::level::Level,
@@ -447,6 +460,10 @@ impl ChunksWrite for PluginWorld<'_> {
         set_persistent(self.0.level_mut(), x, z, persistent)
     }
 
+    fn save_from_first_change(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
+        save_from_first_change(self.0.level_mut(), x, z)
+    }
+
     fn refresh(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
         valid_chunk(x, z)?;
         let pos = soulshale_base::ChunkPos::new(x, z);
@@ -509,6 +526,10 @@ impl ChunksWrite for LevelView<'_> {
         persistent: bool,
     ) -> Result<bool> {
         set_persistent(super::LevelWrite::level_mut(self)?, x, z, persistent)
+    }
+
+    fn save_from_first_change(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
+        save_from_first_change(super::LevelWrite::level_mut(self)?, x, z)
     }
 
     fn read(&mut self, _world: WorldHandle, data: &mut ChunkData) -> Result<()> {
