@@ -32,8 +32,9 @@ const TELEPORT_PATIENCE: u32 = 40;
 
 /// Input flags that say what the client starts and stops: a start or stop that comes while a
 /// teleport is on its way still counts.
-const SWITCHES: [(u32, u32); 3] = [
+const SWITCHES: [(u32, u32); 4] = [
     (input::START_SPRINTING, input::STOP_SPRINTING),
+    (input::START_SWIMMING, input::STOP_SWIMMING),
     (input::START_SNEAKING, input::STOP_SNEAKING),
     (input::START_FLYING, input::STOP_FLYING),
 ];
@@ -394,30 +395,20 @@ impl Session {
         w.pitch = i.pitch;
         self.combat.motion = i.delta;
         self.combat.client_tick = i.tick;
-        let Some(w) = &mut self.world else {
-            return;
-        };
         // A step up collides with the ground while it moves up; so does a head with a ceiling.
         let on_ground = i.has(input::VERTICAL_COLLISION)
             && (i.delta[1] <= 0.0 || self.blocks.carries(feet, size.0));
         self.mining.on_ground = on_ground;
         let mut commands: Vec<psb::PlayerAction> = Vec::new();
+        commands.extend(self.sprint_input(i));
+        let Some(w) = &mut self.world else {
+            return;
+        };
         if i.has(input::START_SNEAKING) {
             w.sneaking = true;
         }
         if i.has(input::STOP_SNEAKING) {
             w.sneaking = false;
-        }
-        let resume = std::mem::take(&mut w.sprint_stopped) && w.sprinting;
-        // Sneaking on foot ends a sprint on Bedrock, also on its own server.
-        let swimming = w.me.flags & crate::entity::shared::SWIMMING != 0;
-        let sneaks = i.has(input::START_SNEAKING) && w.sprinting && !w.flying && !swimming;
-        if i.has(input::STOP_SPRINTING) || sneaks {
-            w.sprinting = false;
-            commands.push(psb::PlayerAction::StopSprinting);
-        } else if i.has(input::START_SPRINTING) || resume {
-            w.sprinting = true;
-            commands.push(psb::PlayerAction::StartSprinting);
         }
         let was_flying = w.flying;
         if i.has(input::START_FLYING) {

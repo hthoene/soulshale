@@ -21,6 +21,7 @@ mod play;
 mod predict;
 mod scoreboard;
 mod skins;
+mod sprint;
 mod trade;
 mod utility;
 mod vehicle;
@@ -254,6 +255,7 @@ struct World {
     /// The server ended the sprint (a sprint hit): one that goes on starts again with the next
     /// input, as the Java client does with the key held.
     sprint_stopped: bool,
+    swim: sprint::Swim,
     flying: bool,
     abilities: u8,
     walk_speed: f32,
@@ -1043,6 +1045,7 @@ impl Session {
             sneaking: false,
             sprinting: false,
             sprint_stopped: false,
+            swim: sprint::Swim::default(),
             flying: false,
             abilities: 0,
             walk_speed: 0.1,

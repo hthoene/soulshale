@@ -293,6 +293,7 @@ pub mod input {
     pub const UP_LEFT: u32 = 14;
     pub const UP_RIGHT: u32 = 15;
     pub const START_SWIMMING: u32 = 29;
+    pub const STOP_SWIMMING: u32 = 30;
     pub const START_JUMPING: u32 = 31;
     pub const START_GLIDING: u32 = 32;
     pub const STOP_GLIDING: u32 = 33;

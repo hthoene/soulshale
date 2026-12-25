@@ -149,7 +149,7 @@ impl Session {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::packets::{AuthInput, input};
     use crate::session::EYE;
@@ -166,7 +166,7 @@ mod tests {
     }
 
     /// A view of one air chunk at 0, 0 (y from 0) with `blocks`.
-    fn view(blocks: &[([i32; 3], &str)]) -> BlockView {
+    pub(in crate::session) fn view(blocks: &[([i32; 3], &str)]) -> BlockView {
         let mut v = BlockView::default();
         let air = || Some(crate::chunk::JavaBlocks::Single(0));
         v.insert(0, 0, 0, (0..20).map(|_| air()).collect());
@@ -226,7 +226,7 @@ mod tests {
         assert!(!v.carries([5.5, 301.0, 5.5], 0.6), "in the air");
     }
 
-    fn input(feet: [f64; 3], flags: u128, up: f32) -> AuthInput {
+    pub(in crate::session) fn input(feet: [f64; 3], flags: u128, up: f32) -> AuthInput {
         let eye = [feet[0], feet[1] + EYE, feet[2]].map(crate::num::f32_of);
         AuthInput {
             pitch: 0.0,

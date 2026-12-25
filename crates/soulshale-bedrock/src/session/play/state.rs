@@ -393,6 +393,7 @@ impl Session {
             // The new Java player stands; Java does not send the default pose.
             w.me.pose = 0;
             w.sprinting = false;
+            w.swim = super::super::sprint::Swim::default();
         }
         w.dead = false;
         w.breaking = None;

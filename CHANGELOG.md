@@ -296,6 +296,8 @@ version shows its section.
   stairs.** Rounding in the position a Bedrock client sends looked like a move into the ceiling.
 - **Air bubbles are right for Bedrock players.** They no longer show up on dry land, and under water
   they show the air that is left.
+- **Bedrock players swim whenever their client does.** The server now also hears of a swim that starts
+  or stops without a sprint, so they fit through low gaps under water.
 - A chest or menu that a Bedrock client does not show, because the chat was open, no longer stays open
   on the server.
 
