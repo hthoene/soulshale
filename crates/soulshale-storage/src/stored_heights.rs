@@ -2,9 +2,10 @@
 //!
 //! An Anvil chunk loads with any height, but its sections outside of it are dropped, as in
 //! Vanilla; a chunk of the own format loads only with the height it was stored with. Before a
-//! dimension gets another height, [`StoredHeights`] tells whether its chunks survive that.
+//! dimension gets another height, [`HeightCheck`] tells whether its chunks survive that.
 
 use soulshale_platform::fs;
+use soulshale_platform::time::UNIX_EPOCH;
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -43,8 +44,9 @@ pub struct StoredHeights {
 }
 
 impl StoredHeights {
-    /// Reads every chunk of the dimension folder `dir` (nothing is written). Chunks that cannot
-    /// be read are left out: they do not load with any height.
+    /// Reads every chunk of the dimension folder `dir` (nothing is written). Damaged chunks are
+    /// left out: they do not load with any height. A file that cannot be read now is an error,
+    /// it may load later.
     pub fn read(dir: &Path) -> io::Result<StoredHeights> {
         let folder = dir.join("region");
         let mut files = Vec::new();
@@ -56,25 +58,34 @@ impl StoredHeights {
             .map_or(1, usize::from)
             .min(files.len());
         let next = AtomicUsize::new(0);
-        let all = Mutex::new(StoredHeights::default());
+        let all = Mutex::new(Ok(StoredHeights::default()));
         std::thread::scope(|scope| {
             for _ in 0..threads {
                 scope.spawn(|| {
-                    let mut heights = StoredHeights::default();
-                    while let Some((format, path, at)) =
-                        files.get(next.fetch_add(1, Ordering::Relaxed))
+                    let mut heights = Ok(StoredHeights::default());
+                    while let Ok(read) = &mut heights
+                        && let Some((format, path, at)) =
+                            files.get(next.fetch_add(1, Ordering::Relaxed))
                     {
-                        if let Err(e) = heights.add_file(*format, path, *at) {
-                            log::warn!("{}: {e}", path.display());
+                        match read.add_file(*format, path, *at) {
+                            Err(e) if is_damage(&e) => log::warn!("{}: {e}", path.display()),
+                            Err(e) => {
+                                let e = format!("{}: {e}", path.display());
+                                heights = Err(io::Error::other(e));
+                            }
+                            Ok(()) => {}
                         }
                     }
-                    all.lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .merge(heights);
+                    let mut all = all.lock().unwrap_or_else(PoisonError::into_inner);
+                    match (&mut *all, heights) {
+                        (Ok(all), Ok(heights)) => all.merge(heights),
+                        (Ok(_), Err(e)) => *all = Err(e),
+                        (Err(_), _) => {}
+                    }
                 });
             }
         });
-        Ok(all.into_inner().unwrap_or_else(PoisonError::into_inner))
+        all.into_inner().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whether every chunk loads whole with these build limits.
@@ -116,8 +127,12 @@ impl StoredHeights {
             records.clear();
             file.read_many(at, row, &[], &mut records);
             for record in records.drain(..) {
-                let Ok(Some(record)) = record.record else {
-                    continue;
+                let record = match record.record {
+                    Ok(Some(record)) => record,
+                    Ok(None) => continue,
+                    // The file of an oversized chunk is missing.
+                    Err(e) if is_damage(&e) || e.kind() == io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(e),
                 };
                 match format {
                     WorldFormat::Anvil => {
@@ -137,7 +152,12 @@ impl StoredHeights {
     }
 
     fn add_anvil(&mut self, chunk: &Compound) {
-        let Some(Tag::List(sections)) = chunk.get("sections") else {
+        // Before 1.18 a chunk is in `Level`.
+        let sections = chunk.get("sections").or_else(|| {
+            let level = chunk.get("Level")?.as_compound()?;
+            level.get("Sections")
+        });
+        let Some(Tag::List(sections)) = sections else {
             return;
         };
         for section in sections.0.iter().filter_map(Tag::as_compound) {
@@ -157,18 +177,31 @@ fn anvil_chunk(record: &[u8]) -> Option<Compound> {
     soulshale_nbt::read::read_named(&mut nbt.as_slice(), &mut budget).ok()
 }
 
+/// Whether an error comes from the contents of a file, not from reading it.
+fn is_damage(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof | io::ErrorKind::Unsupported
+    )
+}
+
 /// Whether a section has a block other than air.
 fn has_blocks(section: &Compound) -> bool {
     let palette = section
         .get("block_states")
         .and_then(Tag::as_compound)
-        .and_then(|states| states.get("palette"));
+        .and_then(|states| states.get("palette"))
+        .or_else(|| section.get("Palette"));
     let Some(Tag::List(palette)) = palette else {
-        return false;
+        // The block ids of versions before 1.13.
+        return section.get("Blocks").is_some();
     };
     palette.0.iter().any(|state| {
         let name = match state {
-            Tag::Compound(state) => state.get("Name").and_then(Tag::as_str),
+            // As the codec reads them: the name alone in a mixed list, `Name` before 26.2.
+            Tag::Compound(state) => ["id", "", "Name"]
+                .into_iter()
+                .find_map(|key| state.get(key)?.as_str()),
             other => other.as_str(),
         };
         !matches!(
@@ -178,28 +211,115 @@ fn has_blocks(section: &Compound) -> bool {
     })
 }
 
-/// The file in a dimension folder that says which build limits its chunks were checked for.
-fn checked_path(dir: &Path) -> PathBuf {
+/// The file in a dimension folder with the result of its last [`HeightCheck`].
+fn note_path(dir: &Path) -> PathBuf {
     dir.join("data").join("soulshale-checked-height.txt")
 }
 
-fn checked_text(bounds: Bounds) -> String {
-    format!("{} {}\n", bounds.min_y, bounds.height)
-}
-
-/// Whether the chunks of `dir` were found to fit `bounds` before ([`set_checked`]): since then
-/// the dimension only ran with them.
-pub fn is_checked(dir: &Path, bounds: Bounds) -> bool {
-    fs::read_to_string(checked_path(dir)).is_ok_and(|text| text == checked_text(bounds))
-}
-
-/// Records that the chunks of `dir` fit `bounds`, so that a later start need not read them all.
-pub fn set_checked(dir: &Path, bounds: Bounds) -> io::Result<()> {
-    let path = checked_path(dir);
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
+/// The names, sizes and modification times of a dimension's chunk files, as one number; `None`
+/// without any. Another server, a crash, a copy and a restored file all change it.
+fn files_state(dir: &Path) -> io::Result<Option<u64>> {
+    let entries = match fs::read_dir(dir.join("region")) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let metadata = fs::metadata(entry.path())?;
+        let modified = metadata
+            .modified()?
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        files.push((entry.file_name(), metadata.len(), modified));
     }
-    crate::files::write_atomic(&path, checked_text(bounds).as_bytes(), false)
+    if files.is_empty() {
+        return Ok(None);
+    }
+    files.sort();
+    let mut bytes = Vec::new();
+    for (name, len, modified) in files {
+        let name = name.as_encoded_bytes();
+        bytes.extend_from_slice(&(name.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(name);
+        bytes.extend_from_slice(&len.to_le_bytes());
+        bytes.extend_from_slice(&modified.to_le_bytes());
+    }
+    Ok(Some(twox_hash::XxHash3_64::oneshot(&bytes)))
+}
+
+/// Which build limits the stored chunks of a dimension fit.
+///
+/// A note in the dimension folder keeps the result, so that the next start need not read every
+/// chunk. It holds only for the chunk files as they were then: a clean stop, after which every
+/// chunk was written with the limits in use, renews it ([`HeightCheck::renew`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeightCheck {
+    candidates: Vec<Bounds>,
+    used: Bounds,
+}
+
+impl HeightCheck {
+    /// The first of `candidates` with which every chunk in `dir` loads whole; `None` if some
+    /// chunks lose blocks with each of them.
+    pub fn run(dir: &Path, candidates: &[Bounds]) -> io::Result<Option<HeightCheck>> {
+        let state = files_state(dir)?;
+        let result = |used: Bounds| HeightCheck {
+            candidates: candidates.to_vec(),
+            used,
+        };
+        let Some(state) = state else {
+            return Ok(candidates.first().map(|&used| result(used)));
+        };
+        if let Ok(note) = fs::read_to_string(note_path(dir))
+            && let Some(known) = candidates
+                .iter()
+                .map(|&used| result(used))
+                .find(|check| check.note(state) == note)
+        {
+            return Ok(Some(known));
+        }
+        log::info!("Checking the height of the chunks in {}", dir.display());
+        let stored = StoredHeights::read(dir)?;
+        let Some(&used) = candidates.iter().find(|&&bounds| stored.fit(bounds)) else {
+            return Ok(None);
+        };
+        let check = result(used);
+        check.write(dir, state);
+        Ok(Some(check))
+    }
+
+    /// The build limits to use.
+    pub fn used(&self) -> Bounds {
+        self.used
+    }
+
+    /// Renews the note after the last save of a dimension that ran with [`HeightCheck::used`].
+    pub fn renew(&self, dir: &Path) {
+        match files_state(dir) {
+            Ok(Some(state)) => self.write(dir, state),
+            Ok(None) => {}
+            Err(e) => log::warn!("{}: {e}", dir.display()),
+        }
+    }
+
+    fn note(&self, state: u64) -> String {
+        let mut text = format!("{} {}", self.used.min_y, self.used.height);
+        for bounds in &self.candidates {
+            text.push_str(&format!(" / {} {}", bounds.min_y, bounds.height));
+        }
+        text.push_str(&format!(" / {state:016x}\n"));
+        text
+    }
+
+    /// Without the note the next start only reads the chunks again.
+    fn write(&self, dir: &Path, state: u64) {
+        let path = note_path(dir);
+        if let Err(e) = crate::files::write_atomic(&path, self.note(state).as_bytes(), false) {
+            log::warn!("{}: {e}", path.display());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -237,6 +357,9 @@ mod tests {
             min_y,
             height: taller
         }));
+        // The same with the old name, which a world has until it opens.
+        fs::rename(&path, path.with_extension("vwr")).unwrap();
+        assert_eq!(StoredHeights::read(&dir).unwrap(), stored);
         fs::remove_dir_all(dir).unwrap();
     }
 }

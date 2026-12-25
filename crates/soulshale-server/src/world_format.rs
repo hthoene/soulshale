@@ -36,6 +36,18 @@ pub(crate) fn layout(config: &Config) -> WorldLayout {
     }
 }
 
+/// Where a dimension of the world in the server folder `dir` is until its layout is settled.
+pub(crate) fn stored_dir(
+    config: &Config,
+    dir: &Path,
+) -> impl Fn(&str) -> Result<PathBuf, StartError> {
+    move |dimension| {
+        let level_name = &config.properties.level_name;
+        soulshale_storage::layout::stored_dir(dir, level_name, layout(config), dimension)
+            .map_err(|e| StartError::Io(format!("world layout of \"{level_name}\": {e}")))
+    }
+}
+
 /// The keys the play times are written in (`storage.extra-data`).
 pub(crate) fn play_time_keys(config: &Config) -> soulshale_storage::player_data::PlayTimeKeys {
     use soulshale_storage::player_data::PlayTimeKeys;
@@ -315,10 +327,8 @@ pub(crate) fn open_offline(dir: &Path) -> Result<Offline, StartError> {
     let mut world_gen = crate::world_setup::WorldGen::load(&level_dir)?
         .unwrap_or_else(crate::world_setup::WorldGen::empty)
         .bake(packs.as_ref());
+    world_gen.name_types(packs.as_mut(), stored_dir(&config, dir))?;
     let layout = layout(&config);
-    world_gen.name_types(packs.as_mut(), |d| {
-        layout.dimension_dir(dir, &level_name, d)
-    })?;
     let dimensions = world_gen.dimensions(packs.as_ref());
     let old_chunks = world_gen.old_chunks(&config, dimensions.names());
     let dimension_dirs: Vec<PathBuf> = dimensions

@@ -101,6 +101,8 @@ pub(crate) struct WorldGen {
     pub(crate) bonus_chest: bool,
     /// The dimensions in Vanilla's order (`WorldDimensions.keysInOrder`).
     stems: Vec<Stem>,
+    /// The heights checked against the stored chunks.
+    checked: Vec<inline_types::Checked>,
 }
 
 /// One dimension (`LevelStem`): its key, its dimension type and its generator JSON.
@@ -160,6 +162,7 @@ impl WorldGen {
             generate_structures: true,
             bonus_chest: false,
             stems: Vec::new(),
+            checked: Vec::new(),
         }
     }
 
@@ -249,6 +252,7 @@ impl WorldGen {
                 generate_structures: properties.generate_structures,
                 bonus_chest,
                 stems: Vec::new(),
+                checked: Vec::new(),
             }
             .bake(packs));
         };
@@ -397,6 +401,7 @@ impl WorldGen {
             generate_structures,
             bonus_chest: data.get_bool_or("bonus_chest", false),
             stems,
+            checked: Vec::new(),
         }
     }
 

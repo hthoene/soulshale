@@ -3,6 +3,12 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## Unreleased after 0.1.0-beta.40
+
+- Dimensions with their own type written into them get the right height, light and rules. If older
+  versions generated chunks with another height, no block is lost: the dimension then keeps its old
+  height, and the log says so. More in [Worlds](docs/worlds.md).
+
 ## Unreleased
 
 - Bundles the Open Bukkit Layer 0.1.55 and the WebAssembly plugin layer 0.1.5.

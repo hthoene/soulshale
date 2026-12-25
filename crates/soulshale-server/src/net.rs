@@ -277,9 +277,7 @@ pub(crate) fn prepare(
         flags.bonus_chest,
     )?;
     // Before anything reads the dimension types: this adds those of the dimensions themselves.
-    let layout = crate::world_format::layout(config);
-    let level_name = &config.properties.level_name;
-    world_gen.name_types(packs.as_mut(), |d| layout.dimension_dir(dir, level_name, d))?;
+    world_gen.name_types(packs.as_mut(), crate::world_format::stored_dir(config, dir))?;
     phases.lap("world gen settings");
     let features: Vec<&str> = selected.packs.features.iter().map(String::as_str).collect();
     // Paper's raw chat type, for chat lines plugins format; Vanilla has none.

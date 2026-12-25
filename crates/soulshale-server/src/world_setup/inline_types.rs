@@ -13,7 +13,7 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 use soulshale_data::names;
 use soulshale_datapack::LoadedPacks;
-use soulshale_storage::stored_heights::{Bounds, StoredHeights, is_checked, set_checked};
+use soulshale_storage::stored_heights::{Bounds, HeightCheck};
 
 use super::WorldGen;
 use crate::server::StartError;
@@ -69,53 +69,23 @@ fn same_entry(packs: &LoadedPacks, inline: &Value) -> Option<String> {
         .map(|e| e.id.clone())
 }
 
-/// Which build limits the stored chunks of a dimension fit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Fit {
-    Right,
-    /// Only those of the type older servers took.
-    Old,
-}
-
-/// Which of the two build limits the chunks in `dir` fit; an error if none does: with either
-/// some would lose blocks.
-fn fitting(dimension: &str, dir: &Path, right: Bounds, old: Bounds) -> Result<Fit, StartError> {
-    if right == old || is_checked(dir, right) {
-        return Ok(Fit::Right);
-    }
-    log::info!("Dimension {dimension}: checking the height of its stored chunks");
-    let stored = StoredHeights::read(dir).map_err(|e| StartError::io(dir, &e))?;
-    if stored.fit(right) {
-        if stored != StoredHeights::default()
-            && let Err(e) = set_checked(dir, right)
-        {
-            log::warn!("{}: {e}", dir.display());
-        }
-        return Ok(Fit::Right);
-    }
-    if stored.fit(old) {
-        return Ok(Fit::Old);
-    }
-    Err(StartError::Io(format!(
-        "{dimension}: its chunks in {} were stored with different world heights. Its own dimension \
-         type is {} blocks high from y {}, the type {dimension} that older versions took is {} \
-         from y {}, and with either some chunks would lose blocks. Nothing was changed. Write a \
-         type into the dimension that is high enough for all of them",
-        dir.display(),
-        right.height,
-        right.min_y,
-        old.height,
-        old.min_y,
-    )))
+/// The height check of a dimension whose type differs in height from the one older versions
+/// took, for [`WorldGen::renew_checks`].
+#[derive(Debug, Clone)]
+pub(super) struct Checked {
+    dimension: String,
+    /// The folder of an extra world's chunks.
+    extra: Option<PathBuf>,
+    check: HeightCheck,
 }
 
 impl WorldGen {
     /// Gives the types written into the dimensions their keys, the matching entry's or a new
-    /// one's in `packs`. `dir` is where a dimension's chunks are.
+    /// one's in `packs`. `stored_dir` is where a dimension's chunks are now.
     pub(crate) fn name_types(
         &mut self,
         packs: Option<&mut LoadedPacks>,
-        dir: impl Fn(&str) -> PathBuf,
+        stored_dir: impl Fn(&str) -> Result<PathBuf, StartError>,
     ) -> Result<(), StartError> {
         let Some(packs) = packs else {
             return Ok(());
@@ -125,26 +95,38 @@ impl WorldGen {
             let Some(inline) = stem.inline_type.take() else {
                 continue;
             };
-            if let Some(same) = same_entry(packs, &inline) {
-                stem.kind = same;
-                continue;
-            }
             let id = &stem.id;
             let error = |e: String| StartError::Io(format!("dimension {id}: its `type`: {e}"));
             let right = bounds(&inline).map_err(error)?;
             let old = entry(packs, id).and_then(|json| bounds(&json).ok());
             if let Some(old) = old
-                && fitting(id, &dir(id), right, old)? == Fit::Old
+                && old != right
             {
-                log::warn!(
-                    "Dimension {id}: older versions generated its chunks with the dimension type \
-                     {id} ({} blocks high from y {}) instead of its own ({} from y {}). It keeps \
-                     {id}, because its chunks would lose blocks or not load",
-                    old.height,
-                    old.min_y,
-                    right.height,
-                    right.min_y
-                );
+                let dir = stored_dir(id)?;
+                let check = HeightCheck::run(&dir, &[right, old])
+                    .map_err(|e| StartError::io(&dir, &e))?
+                    .ok_or_else(|| fits_neither(id, &dir, right, old))?;
+                let used = check.used();
+                self.checked.push(Checked {
+                    dimension: id.clone(),
+                    extra: None,
+                    check,
+                });
+                if used == old {
+                    log::warn!(
+                        "Dimension {id}: older versions generated its chunks with the dimension \
+                         type {id} ({} blocks high from y {}) instead of its own ({} from y {}). \
+                         It keeps {id}, because its chunks would lose blocks or not load",
+                        old.height,
+                        old.min_y,
+                        right.height,
+                        right.min_y
+                    );
+                    continue;
+                }
+            }
+            if let Some(same) = same_entry(packs, &inline) {
+                stem.kind = same;
                 continue;
             }
             let key = own_key(id);
@@ -160,23 +142,22 @@ impl WorldGen {
             .map_err(|e| StartError::Io(format!("dimension types: {e}")))
     }
 
-    /// The dimension type of the extra world `key`, whose chunks are in `dir`. Clients that are
-    /// online know no new types, so a type of its own needs a matching entry; without one the
-    /// world keeps the type older versions took, unless that would cut chunks.
+    /// The dimension type of the extra world `key`, whose settings are `saved` and whose chunks
+    /// are in `dir`. Clients that are online know no new types, so a type of its own needs a
+    /// matching entry; without one the world keeps the type older versions took, unless that
+    /// would cut chunks.
     pub(crate) fn extra_world_type(
-        &self,
+        &mut self,
         key: &str,
+        saved: &WorldGen,
         packs: Option<&LoadedPacks>,
         dir: &Path,
     ) -> Result<String, StartError> {
-        let stem = self.stems.iter().find(|s| s.id == key);
+        let stem = saved.stems.iter().find(|s| s.id == key);
         let old = stem.map(|s| s.kind.clone()).unwrap_or_default();
         let (Some(packs), Some(inline)) = (packs, stem.and_then(|s| s.inline_type.as_ref())) else {
             return Ok(old);
         };
-        if let Some(same) = same_entry(packs, inline) {
-            return Ok(same);
-        }
         let help = "Put the type into a data pack (data/<namespace>/dimension_type/<name>.json) \
                     and write its name into the world's world_gen_settings.dat";
         let refused = |e: &str| {
@@ -185,21 +166,84 @@ impl WorldGen {
                  the dimensions of the main world: {e}. {help}"
             ))
         };
+        let same = same_entry(packs, inline);
         let right = bounds(inline).map_err(|e| refused(&e))?;
-        let old_bounds = entry(packs, &old)
-            .and_then(|json| bounds(&json).ok())
-            .ok_or_else(|| refused(&format!("there is no type {old} to take instead")))?;
-        if right != old_bounds {
-            let stored = StoredHeights::read(dir).map_err(|e| StartError::io(dir, &e))?;
-            if !stored.fit(old_bounds) {
-                return Err(refused(&format!(
-                    "with {old} instead its chunks would lose blocks or not load"
-                )));
-            }
+        let old_bounds = entry(packs, &old).and_then(|json| bounds(&json).ok());
+        let mut used = right;
+        if let Some(old_bounds) = old_bounds
+            && old_bounds != right
+        {
+            let candidates = [right, old_bounds];
+            // Without an entry the right type cannot be used.
+            let candidates = &candidates[usize::from(same.is_none())..];
+            let check = HeightCheck::run(dir, candidates)
+                .map_err(|e| StartError::io(dir, &e))?
+                .ok_or_else(|| match &same {
+                    Some(_) => fits_neither(key, dir, right, old_bounds),
+                    None => refused(&format!(
+                        "with {old} instead its chunks would lose blocks or not load"
+                    )),
+                })?;
+            used = check.used();
+            self.checked.push(Checked {
+                dimension: key.to_owned(),
+                extra: Some(dir.to_owned()),
+                check,
+            });
         }
-        log::warn!("World {key}: its own dimension type is not used, it runs with {old}. {help}");
+        match same {
+            Some(same) if used == right => return Ok(same),
+            Some(same) => log::warn!(
+                "World {key}: older versions generated its chunks with the dimension type {old} \
+                 instead of {same}. It keeps {old}, because its chunks would lose blocks or not \
+                 load"
+            ),
+            None if old_bounds.is_none() => {
+                return Err(refused(&format!("there is no type {old} to take instead")));
+            }
+            None => log::warn!(
+                "World {key}: its own dimension type is not used, it runs with {old}. {help}"
+            ),
+        }
         Ok(old)
     }
+
+    /// Forgets the check of the extra world `key`, which is opened or created anew.
+    pub(crate) fn forget_check(&mut self, key: &str) {
+        self.checked.retain(|c| c.dimension != key);
+    }
+
+    /// Renews the notes of the height checks after everything is saved, so that the next start
+    /// need not read the chunks again. `dir` is where a dimension of the main world is,
+    /// `is_open` whether an extra world is still open.
+    pub(crate) fn renew_checks(
+        &self,
+        dir: impl Fn(&str) -> PathBuf,
+        is_open: impl Fn(&str) -> bool,
+    ) {
+        for checked in &self.checked {
+            match &checked.extra {
+                Some(extra) if is_open(&checked.dimension) => checked.check.renew(extra),
+                Some(_) => {}
+                None => checked.check.renew(&dir(&checked.dimension)),
+            }
+        }
+    }
+}
+
+/// With either type some chunks in `dir` would lose blocks.
+fn fits_neither(dimension: &str, dir: &Path, right: Bounds, old: Bounds) -> StartError {
+    StartError::Io(format!(
+        "{dimension}: its chunks in {} were stored with different world heights. Its own dimension \
+         type is {} blocks high from y {}, the type that older versions took is {} from y {}, and \
+         with either some chunks would lose blocks. Nothing was changed. Write a type into the \
+         dimension that is high enough for all of them",
+        dir.display(),
+        right.height,
+        right.min_y,
+        old.height,
+        old.min_y,
+    ))
 }
 
 #[cfg(test)]
