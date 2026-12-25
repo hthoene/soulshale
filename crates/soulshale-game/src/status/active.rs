@@ -397,7 +397,7 @@ impl ActiveEffects {
             return;
         }
         let mut given = NbtAttributes::default();
-        for e in crate::effect::all() {
+        for e in soulshale_item::effect::all() {
             for t in e.info().modifiers {
                 let mut own = self.modifiers.of(t.attribute);
                 if let Some(x) = own.find(|x| &*x.id == t.id)
