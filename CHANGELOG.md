@@ -94,6 +94,12 @@ version shows its section.
   Java plugins can also read events of other plugins that have no named fields (`PluginEvent.bytes()`),
   and a plugin that depends on a name another plugin provides (`provides` in `plugin.yml`) finds that
   plugin's libraries, as on Paper.
+- **A program can run commands with its own rights instead of the console's.** A native plugin for an
+  agent, a web panel or a chat bridge opens a sender for it, answers its permissions and gets its
+  output line by line (`commands.open_sender`, `soulshale.commands` 1.16; `NewProgram` in the SDK).
+  Commands of other plugins are open to it only when they allow it, and `commands.blocked` holds for
+  it too. The log names the plugin, the program and the line. More in
+  [Commands for programs](docs/plugins-commands.md#commands-for-programs).
 - **WebAssembly plugins can no longer manage plugins with commands.** `/wasm` and the settings under
   `[plugins]` are refused for them now, like `/soulshale plugins enable` and `disable` before. They
   can no longer add, change or run scheduled tasks that run a command. Other tasks work as before,

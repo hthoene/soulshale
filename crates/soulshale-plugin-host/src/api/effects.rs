@@ -275,6 +275,10 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "permission_states",
             "taken_commands",
             "permissions_changed",
+            "open_sender",
+            "close_sender",
+            "sender_name",
+            "sender_has_permission",
         ],
     ),
     (

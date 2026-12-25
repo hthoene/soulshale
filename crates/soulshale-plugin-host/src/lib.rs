@@ -50,6 +50,7 @@ mod packets;
 mod permissions;
 mod pins;
 mod player_data;
+mod programs;
 mod quota;
 mod registry;
 mod required;
@@ -103,6 +104,7 @@ pub use packets::{
 };
 pub use permissions::{EndedGrant, Nodes};
 pub use player_data::{PlayerDataProvider, PlayerRecord};
+pub use programs::{ProgramLine, is_program};
 pub use required::{Admission, MissingPlugin};
 pub use restart::{MANAGER_SERVICE, ManagerRequest, ManagerTable, RestartDone, manager_op};
 pub use scheduler::{ChunkRequest, ChunkRequestDone};
@@ -496,6 +498,14 @@ impl Plugin {
         status::WRONG_PHASE
     }
 
+    /// Calls a function of a program the plugin runs commands for ([`programs`]), as
+    /// [`Self::call_provider`]; `None` when it did not run.
+    pub(crate) fn call_program<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
+        lockcheck::assert_free(self.id(), "a program's function");
+        let _entered = crash::enter(self.tag, true).ok()?;
+        (!self.removed.load(Ordering::SeqCst)).then(f)
+    }
+
     /// Calls a provider of the plugin: attributed like any call, but without the plugin lock
     /// (providers are thread-safe by contract) and regardless of the enabled flag, unless the
     /// plugin was removed.
@@ -561,6 +571,8 @@ pub(crate) struct Inner {
     pub(crate) permission_defaults: CheckedRwLock<HashMap<String, permissions::NodeDefault>>,
     /// The plugins' grants (`commands.grant`), answered before the provider.
     pub(crate) grants: permissions::Grants,
+    /// The programs plugins run commands for (`commands.open_sender`).
+    pub(crate) programs: programs::Programs,
     /// What the permission provider announced since the last tick.
     pub(crate) announced_permissions: permissions::Announced,
     /// The loaded packages with a data pack ([`PluginHost::data_packs`]).
@@ -768,6 +780,7 @@ impl PluginHost {
             permission: CheckedRwLock::new("host.permission", None),
             permission_defaults: CheckedRwLock::new("host.permission_defaults", HashMap::new()),
             grants: permissions::Grants::default(),
+            programs: programs::Programs::default(),
             announced_permissions: permissions::Announced::default(),
             cookie_requests: CheckedMutex::new("host.cookie_requests", Vec::new()),
             data_packs: CheckedMutex::new("host.data_packs", Vec::new()),
@@ -1171,6 +1184,7 @@ impl PluginHost {
         }
         self.inner.withhold_names(old);
         if old.enabled.load(Ordering::Acquire) {
+            self.inner.programs.close_all(old);
             let mut ctx = context::CallCtx::new(None, old);
             // SAFETY: validated entry; the context lives for the call.
             old.call("disable", || unsafe { (old.info.disable)(ctx.as_raw()) });
@@ -1216,6 +1230,7 @@ impl PluginHost {
                 restore(abi::Bytes::new(&state))
             });
         }
+        self.inner.programs.admit(&new);
         let mut ctx = context::CallCtx::new(None, &new);
         // SAFETY: validated entry; the context lives for the call.
         let enabled = new.call("enable", || unsafe { (new.info.enable)(ctx.as_raw()) });

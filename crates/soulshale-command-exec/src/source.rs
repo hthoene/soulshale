@@ -7,9 +7,11 @@ use std::sync::Arc;
 use soulshale_base::Vec3;
 use soulshale_game::player::{PacketSink, display_name};
 use soulshale_game::survival::Rule;
+use soulshale_plugin_host::ProgramLine;
 use soulshale_protocol::packets::play::clientbound::SystemChat;
 use soulshale_protocol::text::{Color, Component, NamedColor, style};
 
+use soulshale_command::Programs;
 use soulshale_command::values::Anchor;
 use soulshale_data::entity::EntityTypeId;
 use soulshale_world::entity::EntityId;
@@ -37,6 +39,9 @@ pub enum SourceKind {
     /// A command block or command block minecart: `CloseableCommandBlockSource` while it
     /// tracks its output, else `CommandSource.NULL`.
     CommandBlock(Arc<BlockOutput>),
+    /// A program a plugin runs commands for (`soulshale.commands` 1.16), with the rights and the
+    /// output that plugin gives it.
+    Program(ProgramLine),
 }
 
 /// Takes the answer of an RCON command.
@@ -268,10 +273,11 @@ impl SourceEntity {
 /// a player's command stays the player's (its messages and errors go to the player, with its
 /// permissions) whoever it runs as; the console, a function or a plugin running a command as
 /// an entity (a player too) gives `ENTITY`, which the Open Bukkit Layer turns into a proxied sender
-/// whose messages go to the console.
+/// whose messages go to the console. A program stays one: `ENTITY` has the console's rights.
 fn plugin_sender_kind(kind: &SourceKind, entity: Option<&SourceEntity>) -> (u32, Option<u128>) {
     match (kind, entity) {
         (SourceKind::CommandBlock(_), _) => (soulshale_abi::commands::sender::COMMAND_BLOCK, None),
+        (SourceKind::Program(_), _) => (soulshale_abi::commands::sender::PROGRAM, None),
         (SourceKind::Player { uuid, .. }, _) => {
             (soulshale_abi::commands::sender::PLAYER, Some(*uuid))
         }
@@ -376,6 +382,18 @@ impl soulshale_command::Source for CommandSource {
             | SourceKind::Rcon(_)
             | SourceKind::Server
             | SourceKind::CommandBlock(_) => true,
+            SourceKind::Program(program) => program.has_permission(node),
+        }
+    }
+
+    fn reaches(&self, programs: Programs) -> bool {
+        let SourceKind::Program(program) = &self.kind else {
+            return true;
+        };
+        match programs {
+            Programs::Open => true,
+            Programs::Closed => false,
+            Programs::Granted(node) => program.is_granted(node),
         }
     }
 
@@ -390,6 +408,7 @@ impl soulshale_command::Source for CommandSource {
             | SourceKind::Rcon(_)
             | SourceKind::Server
             | SourceKind::CommandBlock(_) => None,
+            SourceKind::Program(program) => program.permission_answer(node),
         }
     }
 
@@ -722,6 +741,7 @@ impl CommandSource {
             pos: [self.pos.x, self.pos.y, self.pos.z],
             answer: match &self.kind {
                 SourceKind::Rcon(out) => out.id(),
+                SourceKind::Program(program) => program.sender(),
                 _ => 0,
             },
         }
@@ -811,7 +831,8 @@ impl CommandSource {
             SourceKind::Console
             | SourceKind::Rcon(_)
             | SourceKind::Server
-            | SourceKind::CommandBlock(_) => None,
+            | SourceKind::CommandBlock(_)
+            | SourceKind::Program(_) => None,
         }
     }
 
@@ -825,6 +846,7 @@ impl CommandSource {
             SourceKind::Console | SourceKind::Server => Component::text("Server"),
             SourceKind::Rcon(_) => Component::text("Rcon"),
             SourceKind::CommandBlock(out) => out.name.clone(),
+            SourceKind::Program(program) => Component::text(program.name()),
         }
     }
 
@@ -857,6 +879,7 @@ impl CommandSource {
             SourceKind::Console | SourceKind::Server => "Server",
             SourceKind::Rcon(_) => "Rcon",
             SourceKind::CommandBlock(out) => &out.text,
+            SourceKind::Program(program) => program.name(),
         }
     }
 
@@ -904,6 +927,7 @@ impl CommandSource {
             },
             SourceKind::Rcon(out) => out.push(&*self.frame, &message),
             SourceKind::Server => {}
+            SourceKind::Program(program) => program.send(message.to_json_string()),
             // `CloseableCommandBlockSource.sendSystemMessage`: the block's last output.
             SourceKind::CommandBlock(out) => {
                 if out.track {
@@ -920,7 +944,7 @@ impl CommandSource {
     pub fn answer(&self, global: &Parts<'_>, lines: impl IntoIterator<Item = Component>) {
         let colored = matches!(
             self.kind,
-            SourceKind::Player { .. } | SourceKind::CommandBlock(_)
+            SourceKind::Player { .. } | SourceKind::CommandBlock(_) | SourceKind::Program(_)
         );
         for line in global.roster.chat.look.answer(lines) {
             let line = if colored {
@@ -951,7 +975,7 @@ impl CommandSource {
         let feedback = || self.rules(global).bool(Rule::SEND_COMMAND_FEEDBACK);
         match &self.kind {
             SourceKind::Player { .. } => feedback(),
-            SourceKind::Console | SourceKind::Rcon(_) => true,
+            SourceKind::Console | SourceKind::Rcon(_) | SourceKind::Program(_) => true,
             SourceKind::Server => false,
             SourceKind::CommandBlock(out) => out.track && feedback(),
         }
@@ -961,7 +985,7 @@ impl CommandSource {
     fn informs_admins(&self, global: &Parts<'_>) -> bool {
         match &self.kind {
             SourceKind::Console | SourceKind::Rcon(_) => self.frame.broadcasts_to_ops(&self.kind),
-            SourceKind::Player { .. } => true,
+            SourceKind::Player { .. } | SourceKind::Program(_) => true,
             SourceKind::Server => false,
             SourceKind::CommandBlock(out) => {
                 out.track && self.rules(global).bool(Rule::COMMAND_BLOCK_OUTPUT)
@@ -1049,6 +1073,7 @@ impl std::fmt::Debug for SourceKind {
             Self::Rcon(out) => f.debug_tuple("Rcon").field(out).finish(),
             Self::Server => f.write_str("Server"),
             Self::CommandBlock(out) => f.debug_tuple("CommandBlock").field(out).finish(),
+            Self::Program(line) => f.debug_tuple("Program").field(line).finish(),
         }
     }
 }

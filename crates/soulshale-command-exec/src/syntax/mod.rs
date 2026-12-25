@@ -1177,6 +1177,7 @@ fn permission_nodes(d: &mut Dispatcher<CommandId>) {
             level: node.requirement.level,
             permission: Some(permission),
             node_decides: true,
+            programs: node.requirement.programs,
         };
         d.set_requirement(id, requirement);
     }

@@ -2,7 +2,9 @@
 //! Brigadier tree.
 
 use soulshale_abi::commands::arg;
-use soulshale_command::{ArgumentType, Builder, Dispatcher, StringKind, argument, literal};
+use soulshale_command::{
+    ArgumentType, Builder, Dispatcher, Programs, StringKind, argument, literal,
+};
 use soulshale_plugin_host::{CommandNode, CommandTree};
 
 /// The namespaces a built-in command whose name a plugin takes may move to, in this order.
@@ -40,7 +42,12 @@ pub fn register<C: Copy>(
             );
             continue;
         }
-        dispatcher.register(build(&tree.root, &key));
+        let programs = if tree.programs {
+            Programs::Granted(leak(&format!("soulshale.program.{name}")))
+        } else {
+            Programs::Closed
+        };
+        dispatcher.register(build(&tree.root, &key).programs(programs));
     }
 }
 
@@ -224,6 +231,7 @@ mod tests {
             plugin: "test".into(),
             hosted: false,
             root,
+            programs: false,
         }
     }
 

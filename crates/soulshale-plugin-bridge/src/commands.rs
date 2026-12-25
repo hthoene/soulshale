@@ -3,6 +3,7 @@
 use soulshale_abi::commands::{CommandResult, Sender, ServerCommand, sender};
 use soulshale_abi::{Str, Uuid, WorldHandle};
 use soulshale_plugin_host::api::{Caller, CommandsGlobal, CommandsWrite, Error, Result};
+use soulshale_plugin_host::{PluginHost, is_program};
 
 use soulshale_command_exec::source::AnswerError;
 use soulshale_server_state::WorldId;
@@ -137,19 +138,32 @@ impl CommandsGlobal for Services {
 
     fn answer(&self, _caller: &Caller<'_>, answer: u64, text: &str) -> Result<()> {
         let global = self.frame.upgrade().ok_or_else(Error::wrong_phase)?;
+        if is_program(answer) {
+            return global.plugin().plugins.answer_program(answer, text);
+        }
         let answers = &global.parts().systems.answers;
         answers.append(answer, text).map_err(answer_error)
     }
 
     fn hold_answer(&self, caller: &Caller<'_>, answer: u64) -> Result<u64> {
         let global = self.frame.upgrade().ok_or_else(Error::wrong_phase)?;
+        if is_program(answer) {
+            let plugins = &global.plugin().plugins;
+            return plugins.hold_program(answer, caller.id());
+        }
         let answers = &global.parts().systems.answers;
         answers.hold(answer, caller.id()).map_err(answer_error)
     }
 
     fn release_answer(&self, caller: &Caller<'_>, hold: u64) -> Result<()> {
         let global = self.frame.upgrade().ok_or_else(Error::wrong_phase)?;
-        if global.parts().systems.answers.release(hold, caller.id()) {
+        let released = if is_program(hold) {
+            let plugins = &global.plugin().plugins;
+            plugins.release_program(hold, caller.id())
+        } else {
+            global.parts().systems.answers.release(hold, caller.id())
+        };
+        if released {
             Ok(())
         } else {
             Err(Error::not_found("no such hold of the plugin"))
@@ -183,10 +197,11 @@ fn storage_id(id: &str) -> Result<String> {
 
 impl CommandsWrite for PluginWorld<'_> {
     fn run(&mut self, _world: WorldHandle, from: &Sender, line: &str) -> Result<CommandResult> {
-        let who = sender_of(from)?;
-        match plugin_run::run(self.0, self.1, who, line) {
+        let who = sender_of(&self.1.plugin().plugins, from)?;
+        match plugin_run::run(self.0, self.1, &who, line) {
             Ok(outcome) => Ok(result_of(outcome)),
             Err(Refused::NoSender) => Err(Error::not_found("the sender is not in the world")),
+            Err(Refused::Closed) => Err(Error::not_found("no such open sender")),
             Err(Refused::TooDeep) => Err(Error::new(
                 soulshale_abi::status::ERROR,
                 "commands run from commands nest too deep",
@@ -204,12 +219,15 @@ impl CommandsWrite for LevelView<'_> {
 }
 
 /// The sender `from` names.
-fn sender_of(from: &Sender) -> Result<plugin_run::Sender> {
+fn sender_of(plugins: &PluginHost, from: &Sender) -> Result<plugin_run::Sender> {
     if (from.size as usize) < SENDER_SIZE {
         return Err(Error::invalid("the sender record is too short"));
     }
     Ok(match from.kind {
         sender::CONSOLE => match sender_answer(from) {
+            Some(answer) if is_program(answer) => {
+                return Err(Error::invalid("a program is no console"));
+            }
             Some(answer) => plugin_run::Sender::Remote(answer),
             None => plugin_run::Sender::Console,
         },
@@ -218,6 +236,11 @@ fn sender_of(from: &Sender) -> Result<plugin_run::Sender> {
         sender::COMMAND_BLOCK => plugin_run::Sender::Block(soulshale_base::Vec3::new(
             from.pos.x, from.pos.y, from.pos.z,
         )),
+        // The host put the number of the line there.
+        sender::PROGRAM => sender_answer(from)
+            .and_then(|id| plugins.program_line(id, from.entity.to_u128()))
+            .map(plugin_run::Sender::Program)
+            .ok_or_else(|| Error::not_found("no such open sender"))?,
         _ => return Err(Error::invalid("unknown sender kind")),
     })
 }
@@ -237,6 +260,7 @@ impl LevelView<'_> {
     pub(super) fn parses(&self, from: &Sender, line: &str) -> Option<CommandResult> {
         let frame = self.stacks.frame.get().and_then(std::sync::Weak::upgrade)?;
         let world = WorldId(u16::try_from(self.id).ok()?);
-        plugin_run::parses(&*frame, world, sender_of(from).ok()?, line).map(result_of)
+        let who = sender_of(&frame.plugin().plugins, from).ok()?;
+        plugin_run::parses(&*frame, world, &who, line).map(result_of)
     }
 }

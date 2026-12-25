@@ -271,7 +271,7 @@ fn a_plugin_command_runs_at_once_with_its_result() {
         Worlds::Sequential(worlds) => worlds[0].as_mut().unwrap(),
         Worlds::Parallel(_) => panic!("sequential worlds"),
     };
-    let mut run = |line: &str| plugin_run::run(world, &*frame, Sender::Console, line).unwrap();
+    let mut run = |line: &str| plugin_run::run(world, &*frame, &Sender::Console, line).unwrap();
 
     let added = run("scoreboard objectives add t dummy");
     assert!(

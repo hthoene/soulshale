@@ -33,7 +33,8 @@
 # 96: + `ProtectionAreaFn` of services 1.2's area answers, a C ABI callback the host calls.
 # 97: + the type of a generator's question whether a chunk is populated (`GeneratorPopulatesFn`).
 # 98: + `NoWaitFn` of interop 1.2, the C ABI callback `no_wait` runs.
-"crates/soulshale-abi" = 98
+# 100: + the types of the two C functions of a program's sender (`commands.open_sender`).
+"crates/soulshale-abi" = 100
 # 17: the floating point environment, prefetching and the FMA kernels (CPU instructions without a
 # safe function) and the counting allocator of the memory tests.
 "crates/soulshale-base" = 17
@@ -118,7 +119,9 @@
 # 397: + `grant_many` passes its nodes as strings that borrow them.
 # 400: + `calls::no_wait`: the C function that runs the closure, its record, and the call.
 # 401: + `Player::permission_states` passes its nodes as strings that borrow them.
-"crates/soulshale-plugin" = 401
+# 411: + programs (`program.rs`): the two C functions, the reads of what the host lends them, the
+# box they share until `CLOSED` frees it, the call that opens a sender, and their test.
+"crates/soulshale-plugin" = 411
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
@@ -177,7 +180,9 @@
 # 314: - the reads of the plugin a thread is in go through `Slot::plugin` (`crash.rs`); + a test
 # handler that replaces a command line.
 # 315: + `commands.permission_states` reads the nodes of the list a plugin passed.
-"crates/soulshale-plugin-host" = 315
+# 325: + programs (`programs.rs`): the calls of a program's permission and output, its name, and in
+# the tests the C functions with what they are lent.
+"crates/soulshale-plugin-host" = 325
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an

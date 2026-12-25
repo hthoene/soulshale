@@ -140,6 +140,8 @@ struct Tree {
     user: SendPtr,
     /// Whether its suggestion providers may wait ([`cmd::command_flag::ASYNC_SUGGEST`]).
     async_suggest: bool,
+    /// Whether programs reach it ([`cmd::command_flag::PROGRAMS`]).
+    programs: bool,
 }
 
 impl Tree {
@@ -260,8 +262,15 @@ impl Commands {
         } else {
             0
         };
-        if flags & !cmd::command_flag::ASYNC_SUGGEST != 0 {
+        let programs = flags & cmd::command_flag::PROGRAMS != 0;
+        if flags & !(cmd::command_flag::ASYNC_SUGGEST | cmd::command_flag::PROGRAMS) != 0 {
             return Err(Error::invalid("unknown command flags"));
+        }
+        if programs && plugin.parent.is_some() {
+            return Err(Error::new(
+                status::DENIED,
+                "a plugin in a sandbox has no commands for programs",
+            ));
         }
         // The registries since 1.8.
         let has_registries = (spec.size as usize)
@@ -295,6 +304,7 @@ impl Commands {
             callbacks,
             user: Shared(spec.user),
             async_suggest: flags & cmd::command_flag::ASYNC_SUGGEST != 0,
+            programs,
         };
         self.add(inner, plugin, tree)
     }
@@ -341,7 +351,7 @@ impl Commands {
                         && !reload.trees.contains(&t.number)
                 })
             {
-                if old.nodes != tree.nodes {
+                if old.nodes != tree.nodes || old.programs != tree.programs {
                     self.request_rebuild();
                 }
                 tree.number = old.number;
@@ -415,6 +425,15 @@ impl Commands {
         self.request_rebuild();
     }
 
+    /// Whether programs reach tree `number`.
+    fn takes_programs(&self, number: u64) -> bool {
+        let trees = self.trees.read().unwrap_or_else(PoisonError::into_inner);
+        let at = trees.binary_search_by_key(&number, |t| t.number);
+        at.ok()
+            .and_then(|at| trees.get(at))
+            .is_some_and(|t| t.programs)
+    }
+
     /// The code behind tree `number`: nothing for one that was removed.
     fn code(&self, inner: &Inner, number: u64) -> Option<(Arc<Plugin>, Callbacks, SendPtr)> {
         let trees = self.trees.read().unwrap_or_else(PoisonError::into_inner);
@@ -436,6 +455,9 @@ pub struct CommandTree {
     /// server has itself). A built-in command of that name stays as `minecraft:<name>`. Trees
     /// whose name another plugin or the server keeps are left out.
     pub root: CommandNode,
+    /// Whether programs reach it, with `soulshale.program.<name>`
+    /// ([`cmd::command_flag::PROGRAMS`]).
+    pub programs: bool,
 }
 
 /// A node of a [`CommandTree`].
@@ -571,6 +593,7 @@ impl PluginHost {
                 plugin: id,
                 hosted,
                 root,
+                programs: tree.programs,
             });
         }
         let names = out
@@ -607,6 +630,11 @@ impl PluginHost {
         world: Option<&mut dyn crate::api::World>,
     ) -> Option<i32> {
         let number = u32::try_from(command & 0xffff).ok()?;
+        // The server's tree keeps them away; the lines of a function were parsed for nobody.
+        if sender.kind == cmd::sender::PROGRAM && !self.inner.commands.takes_programs(command >> 16)
+        {
+            return None;
+        }
         // Copied out: no lock is held while the plugin runs (it may register commands, and
         // another thread may wait for it).
         let (plugin, callbacks, user) = self.inner.commands.code(&self.inner, command >> 16)?;
@@ -946,6 +974,7 @@ mod tests {
             },
             user: Shared(std::ptr::null_mut()),
             async_suggest: name.starts_with("async"),
+            programs: false,
         };
         commands.change(|trees| trees.push(tree));
         if late {

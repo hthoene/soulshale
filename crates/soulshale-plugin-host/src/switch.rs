@@ -147,6 +147,11 @@ impl Plugin {
         worlds: &mut dyn GlobalWorlds,
         run: impl Fn(&dyn Fn() -> Status) -> Status,
     ) {
+        // Its programs end first, with their last calls. A line of theirs may need the worlds
+        // this thread has.
+        if let Some((inner, _)) = Inner::resolve_stopped(self.abi_id) {
+            worlds.hold(&mut || inner.programs.close_all(self));
+        }
         context::CallCtx::lifecycle(worlds, self, &mut |ctx| {
             self.call_always("disable", || {
                 context::open_call(ctx, |raw| {
@@ -162,6 +167,7 @@ impl Inner {
     /// The plugin's `enable` on the global owner; tells the console and the other plugins when
     /// it succeeded.
     pub(crate) fn call_enable(&self, plugin: &Plugin, worlds: &mut dyn GlobalWorlds) -> Status {
+        self.programs.admit(plugin);
         let mut result = status::NOT_FOUND;
         context::CallCtx::lifecycle(worlds, plugin, &mut |ctx| {
             result = plugin.call("enable", || {

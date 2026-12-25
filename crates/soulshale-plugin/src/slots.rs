@@ -1101,7 +1101,7 @@ pub enum Permission {
 }
 
 impl Permission {
-    fn raw(self) -> u32 {
+    pub(crate) fn raw(self) -> u32 {
         match self {
             Permission::Allow => abi::commands::permission::ALLOW,
             Permission::Deny => abi::commands::permission::DENY,

@@ -322,8 +322,8 @@ conditions! {
         ApiSpec AudioSpec ChunkRequestSpec ClickCallbackSpec CommandSpec ContextGoalSpec
         DensityFunctionSpec EconomySpec GeneratorSpec GoalSpec GroupsListener GroupsSpec HangReport
         HttpSpec PacketSpec PermissionFn PermissionWithLocationFn PlaceholderSpec PlayerDataSpec
-        PopulatorSpec ProtectionAreaSpec ProtectionSpec RegistryModifierSpec ReplySpec
-        StructureTransformer SubscribeSpec TaskSpec TransactionSpec
+        PopulatorSpec ProgramSender ProtectionAreaSpec ProtectionSpec RegistryModifierSpec
+        ReplySpec StructureTransformer SubscribeSpec TaskSpec TransactionSpec
     }
 }
 

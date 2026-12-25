@@ -360,6 +360,15 @@ static SoulStatus conf_cb_PopulateFn(void *user, const SoulGenWorld *world, Soul
     conf_callback(user, "PopulateFn");
     return SOUL_STATUS_OK;
 }
+static void conf_cb_ProgramOutputFn(void *user, const SoulProgramOutput *output) {
+    (void)output;
+    conf_callback(user, "ProgramOutputFn");
+}
+static uint32_t conf_cb_ProgramPermissionFn(void *user, SoulStr node) {
+    (void)node;
+    conf_callback(user, "ProgramPermissionFn");
+    return 0;
+}
 static SoulStatus conf_cb_ProtectionAreaFn(void *user, const SoulProtectionAreaQuery *query, SoulProtectionAreaAnswer *answer) {
     (void)query;
     (void)answer;
@@ -542,6 +551,7 @@ static void conf_fill_PlaceSpec(ConfCall *c, SoulPlaceSpec *r);
 static void conf_fill_PlaceholderSpec(ConfCall *c, SoulPlaceholderSpec *r);
 static void conf_fill_PlayerDataSpec(ConfCall *c, SoulPlayerDataSpec *r);
 static void conf_fill_PopulatorSpec(ConfCall *c, SoulPopulatorSpec *r);
+static void conf_fill_ProgramSender(ConfCall *c, SoulProgramSender *r);
 static void conf_fill_ProtectionAreaQuery(ConfCall *c, SoulProtectionAreaQuery *r);
 static void conf_fill_ProtectionAreaSpec(ConfCall *c, SoulProtectionAreaSpec *r);
 static void conf_fill_ProtectionQuery(ConfCall *c, SoulProtectionQuery *r);
@@ -1307,6 +1317,15 @@ static void conf_fill_PopulatorSpec(ConfCall *c, SoulPopulatorSpec *r) {
     r->stage = (uint32_t)conf_uint(c, sizeof(uint32_t));
     r->user = conf_user(c);
     r->populate = conf_cb_PopulateFn;
+}
+static void conf_fill_ProgramSender(ConfCall *c, SoulProgramSender *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->level = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    r->name = conf_str(c);
+    r->permission = conf_cb_ProgramPermissionFn;
+    r->output = conf_cb_ProgramOutputFn;
+    r->user = conf_user(c);
 }
 static void conf_fill_ProtectionAreaQuery(ConfCall *c, SoulProtectionAreaQuery *r) {
     memset(r, 0, sizeof *r);
@@ -2228,6 +2247,45 @@ static SoulStatus conf_call_Commands_permission_states(ConfCall *c, const void *
     { uint32_t *e9 = (uint32_t *)conf_alloc(c, 4 * sizeof *e9);
     a4.ptr = e9; a4.len = conf_count(c, 4); }
     return conf_done(c, t->permission_states(c->plugin, a1, a2, a3, a4));
+}
+
+static SoulStatus conf_call_Commands_open_sender(ConfCall *c, const void *table) {
+    const SoulCommands *t = (const SoulCommands *)table;
+    const SoulProgramSender *a1;
+    { SoulProgramSender *p1 = (SoulProgramSender *)conf_alloc(c, sizeof *p1);
+    conf_fill_ProgramSender(c, &(*p1));
+    a1 = p1; }
+    struct { uint64_t v; uint8_t canary[CONF_CANARY]; } o;
+    uint64_t *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->open_sender(c->plugin, a1, out));
+}
+
+static SoulStatus conf_call_Commands_close_sender(ConfCall *c, const void *table) {
+    const SoulCommands *t = (const SoulCommands *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    return conf_done(c, t->close_sender(c->plugin, a1));
+}
+
+static SoulStatus conf_call_Commands_sender_name(ConfCall *c, const void *table) {
+    const SoulCommands *t = (const SoulCommands *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    SoulStrBuf *out = conf_strbuf(c);
+    return conf_done(c, t->sender_name(c->plugin, a1, out));
+}
+
+static SoulStatus conf_call_Commands_sender_has_permission(ConfCall *c, const void *table) {
+    const SoulCommands *t = (const SoulCommands *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    SoulStr a2;
+    a2 = conf_str(c);
+    struct { SoulBool v; uint8_t canary[CONF_CANARY]; } o;
+    SoulBool *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->sender_has_permission(c->plugin, a1, a2, out));
 }
 
 static SoulStatus conf_call_Players_online(ConfCall *c, const void *table) {
@@ -9381,6 +9439,10 @@ static const ConfFunction conf_functions[] = {
     {3, "permissions_changed", offsetof(SoulCommands, permissions_changed), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Commands_permissions_changed},
     {3, "grant_many", offsetof(SoulCommands, grant_many), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Commands_grant_many},
     {3, "permission_states", offsetof(SoulCommands, permission_states), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Commands_permission_states},
+    {3, "open_sender", offsetof(SoulCommands, open_sender), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Commands_open_sender},
+    {3, "close_sender", offsetof(SoulCommands, close_sender), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Commands_close_sender},
+    {3, "sender_name", offsetof(SoulCommands, sender_name), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_OUT, conf_call_Commands_sender_name},
+    {3, "sender_has_permission", offsetof(SoulCommands, sender_has_permission), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Commands_sender_has_permission},
     {4, "online", offsetof(SoulPlayers, online), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Players_online},
     {4, "find", offsetof(SoulPlayers, find), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Players_find},
     {4, "name", offsetof(SoulPlayers, name), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_OUT, conf_call_Players_name},

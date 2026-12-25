@@ -40,8 +40,8 @@ load.command(
   best in a task of the world, which can save the world itself. For a dead player it answers `false`
   (no room) everywhere: the player would lose the stack at the respawn.
 - Arguments: `inv.string`, `int`, `float`, `bool`, `players`, `entities`, `block_pos`, `vec3`;
-  `inv.sender()` tells who runs it (console, player, command block, entity), `inv.player()`
-  fails for anything but a player. A kind of sender that is newer than the SDK is
+  `inv.sender()` tells who runs it (console, player, command block, entity,
+  [program](#commands-for-programs)), `inv.player()` fails for anything but a player. A kind of sender that is newer than the SDK is
   `Sender::Unknown` (SDK 2.1): it is not the console, so do not give it the console's rights.
 - Argument types follow Paper's and parse exactly like Vanilla's: besides words, strings,
   numbers, players, entities, positions, rotations, identifiers, block states, items, text,
@@ -61,6 +61,86 @@ load.command(
   break): what it gives or clears is there when the call returns. In events in the middle of the
   world's tick the line waits until the end of that step, and its result only tells whether the
   command exists and parses. A world the context does not own answers `WRONG_OWNER`.
+
+## Commands for programs
+
+A plugin that runs commands for an agent, a web panel or a chat bridge must not run them as the
+console, which may do everything. It opens a sender for the program (commands 1.16):
+
+```rust
+let panel = NewProgram::new("Panel")
+    .permission(|node| match node {
+        "minecraft.command.time" => Permission::Allow,
+        _ => Permission::Deny,
+    })
+    .output(move |output| match output {
+        ProgramOutput::Message { text, .. } => web.show(text),
+        ProgramOutput::Done { line, result, .. } => web.finish(line, result.successes),
+        _ => {}
+    })
+    .open()?;
+ctx.world(world).run_command(panel.sender(), "time set day")?;
+```
+
+Keep the `OpenProgram`: its sender closes when it is dropped.
+
+**Rights.** The program has what `permission` answers `Allow` for. `Undefined` leaves a node to its
+default and to `level` (0 to 4, 0 without a call): from 1 on the program counts as an operator, and
+entity selectors need 2. Besides that:
+
+- `execute as` changes nothing: the command still has the rights of the program.
+- It reaches a plugin's command only when that command allows it with `.programs()` on its first
+  literal, and only with `Allow` for `soulshale.program.<name of the command>`. For that node
+  `Undefined` is not enough. All other plugin commands do not exist for programs, those of Java
+  plugins neither.
+- The lines of a function are not checked again, as for players: they run at level 2 or higher.
+  Give `minecraft.command.function` only to programs that may do what your functions do. A plugin's
+  command without `.programs()` does not run there either.
+- `commands.blocked`, settings that only the console changes, and scheduled tasks that run a
+  command stay out of reach, whatever `permission` answers.
+- An answer that fails, and every answer after the sender closed, denies.
+
+`permission` runs on any thread, also inside your own `run_command`, and beside your other
+callbacks. Do not hold a lock it needs while you call `run_command`, and do not wait for a world in it.
+
+**Output.** `output` runs on a thread of the server that belongs to no world, in order. A slow one
+holds up no tick, only the plugin's other programs.
+
+- Each `run_command` that succeeds gives exactly one `Done`, also when the line did not parse. It may
+  come before `run_command` returns. Until then the next `run_command` answers `Limit`.
+- `Done` waits for answers that commands hold (`raw::commands::hold_answer`) and for what goes on in
+  other worlds, at most 5 seconds. Then it is `unfinished`, and messages after it are `late`.
+- `not_run`: the line waited for its turn and did not get it. It changed nothing.
+- `truncated`: the line had more than 1 MiB of messages.
+- A message is a text component as players get it, mostly with translation keys.
+  `translations::pattern(key, "en_us")` gives their words.
+
+**Closing** never waits. A line that still waits does not run, one that runs goes on without output
+and rights. `ProgramOutput::Closed` is the last call. The server closes all programs of a plugin
+before its `disable`, also at a reload and when the server stops.
+
+**In your own commands** the sender is `Sender::Program(program)`. Set `.programs()` only when the
+command treats it differently from the console:
+
+```rust
+Command::<Self>::literal("region").programs().executes(|this, _ctx, inv| {
+    if let Sender::Program(program) = inv.sender()
+        && !program.has_permission("myplugin.region")?
+    {
+        return Err(Error::msg("you may not do that"));
+    }
+    inv.reply(&Text::plain(this.summary()))?;
+    Ok(1)
+})
+```
+
+- `inv.reply` sends the program a message. `program.name()` is its name. These work while the line
+  runs; for work that goes on longer, hold the answer.
+- A server before commands 1.16 refuses a command with `.programs()` (`InvalidArgument`).
+- `requires("node")` asks the program's `permission` as it asks for a player.
+
+The log names the plugin, the program and the line. WebAssembly plugins can neither open a sender nor
+use `.programs()` (`Denied`).
 
 ## Commands while the plugin runs
 

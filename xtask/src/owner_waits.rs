@@ -206,6 +206,16 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "test code (`#[cfg(test)]`)",
     ),
     (
+        "crates/soulshale-plugin-host/src/programs.rs",
+        "events.recv()",
+        "the thread that hands programs their output owns no world and waits only here",
+    ),
+    (
+        "crates/soulshale-plugin-host/src/programs.rs",
+        "events.recv_timeout(left)",
+        "as above, bounded by the line whose time runs out next",
+    ),
+    (
         "crates/soulshale-plugin-host/src/stop.rs",
         "Condvar",
         "the stop's watch thread owns no world, and the server thread waits here only once the \

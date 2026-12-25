@@ -50,7 +50,7 @@ fn save_all(server: &mut Server) {
 fn dispatch(worlds: &mut lent::LentWorlds<'_>, line: &str) {
     let world = worlds.world(0).unwrap();
     let frame = Arc::clone(world.frame());
-    let ran = plugin_run::run(world, &*frame, Sender::Console, line).unwrap();
+    let ran = plugin_run::run(world, &*frame, &Sender::Console, line).unwrap();
     assert!(ran.parsed, "{line}");
 }
 

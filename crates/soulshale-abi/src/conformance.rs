@@ -225,7 +225,9 @@ impl Gen<'_> {
             Some(Ty::Named(r, None)) if r == "Status" => {
                 out.push_str("    return SOUL_STATUS_OK;\n");
             }
-            Some(Ty::Named(r, None)) if r == "Bool" => out.push_str("    return 0;\n"),
+            Some(Ty::Named(r, None)) if r == "Bool" || r == "u32" => {
+                out.push_str("    return 0;\n");
+            }
             Some(r) => return Err(format!("{name}: no stub result for {r:?}")),
         }
         out.push_str("}\n");
