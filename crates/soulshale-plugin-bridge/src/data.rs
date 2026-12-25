@@ -8,7 +8,7 @@ use soulshale_abi::data::{
     block_state_flag, block_type_flag, entity_type_flag, item_type_flag, map_rgb, mob_category,
     push_reaction, upgrade_kind,
 };
-use soulshale_abi::{BlockState, Key, Str, status};
+use soulshale_abi::{BlockState, ItemsMut, Key, Str, status};
 use soulshale_command_exec::systems::RegistryTags;
 use soulshale_config::{RuleSet as _, ServerRules, WorldRules};
 use soulshale_data::block::{BlockId, BlockKind, PushReaction, STATE_COUNT, flags, ids};
@@ -98,11 +98,13 @@ fn collides(info: &soulshale_data::block::BlockInfo) -> bool {
     })
 }
 
-/// The states `first` to `first + len - 1`; an error when not all of them exist.
-fn state_range(
+/// The states an array that begins with `first` is about; an error when not all of them exist.
+/// It looks only at the array's length, not into it.
+fn state_range<T>(
     first: BlockState,
-    len: usize,
-) -> Result<impl Iterator<Item = soulshale_data::block::BlockState>> {
+    array: ItemsMut<T>,
+) -> Result<impl Iterator<Item = soulshale_data::block::BlockState> + use<T>> {
+    let len = if array.ptr.is_null() { 0 } else { array.len };
     let first = usize::try_from(first).unwrap_or(usize::MAX);
     let end = first
         .checked_add(len)
@@ -376,6 +378,9 @@ impl DataGlobal for Constants {
         if facts.size < size_of_record::<BlockStateFacts>() {
             return Err(Error::invalid("the record is too short"));
         }
+        // Both ranges are checked before an array is touched.
+        let opacity_states = state_range(facts.first, facts.light_opacity)?;
+        let rgb_states = state_range(facts.first, facts.map_rgb)?;
         // SAFETY: the plugin's arrays are valid for the call and its own (the contract of the ABI).
         let (opacity, rgb) = unsafe {
             (
@@ -383,9 +388,6 @@ impl DataGlobal for Constants {
                 facts.map_rgb.as_mut_slice(),
             )
         };
-        // Both ranges are checked before anything is written.
-        let opacity_states = state_range(facts.first, opacity.len())?;
-        let rgb_states = state_range(facts.first, rgb.len())?;
         for (out, state) in opacity.iter_mut().zip(opacity_states) {
             *out = state.light_dampening();
         }

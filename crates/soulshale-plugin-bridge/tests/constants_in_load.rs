@@ -148,11 +148,9 @@ fn light_and_colours() -> Result<()> {
         let error = unknown.light_opacity().expect_err("no such state");
         assert_eq!(error.code(), ErrorCode::InvalidArgument);
     }
-    // One array inside the states, the other past the last one, and a record cut short: refused,
-    // and nothing is written.
-    let size = abi::size_of::<abi::data::BlockStateFacts>();
-    for (size, first) in [(size, end - 1), (size - 1, 0)] {
-        let (mut opacity, mut rgb) = ([77], [77; 2]);
+    // One array inside the states, the other past the last one or longer than any array, and a
+    // record cut short: refused, and nothing is written.
+    let ask = |size, first, opacity: &mut [u8], (ptr, len): (*mut u32, usize)| {
         let mut facts = abi::data::BlockStateFacts {
             size,
             first,
@@ -161,16 +159,22 @@ fn light_and_colours() -> Result<()> {
                 ptr: opacity.as_mut_ptr(),
                 len: opacity.len(),
             },
-            map_rgb: abi::ItemsMut {
-                ptr: rgb.as_mut_ptr(),
-                len: rgb.len(),
-            },
+            map_rgb: abi::ItemsMut { ptr, len },
         };
-        // SAFETY: both arrays outlive the call and have the lengths given.
-        let error = unsafe { raw::data::block_state_facts(&mut facts) }.expect_err("refused");
-        assert_eq!(error.code(), ErrorCode::InvalidArgument);
-        assert_eq!((facts.total, opacity, rgb), (77, [77], [77; 2]));
+        // SAFETY: the arrays outlive the call; a length that is not theirs is refused unread.
+        let result = unsafe { raw::data::block_state_facts(&mut facts) };
+        (result.map_err(|error| error.code()), facts.total)
+    };
+    let size = abi::size_of::<abi::data::BlockStateFacts>();
+    for (size, first, len) in [(size, end - 1, 2), (size, 1, usize::MAX), (size - 1, 0, 2)] {
+        let (mut opacity, mut rgb) = ([77], [77; 2]);
+        let answer = ask(size, first, &mut opacity, (rgb.as_mut_ptr(), len));
+        assert_eq!(answer, (Err(ErrorCode::InvalidArgument), 77));
+        assert_eq!((opacity, rgb), ([77], [77; 2]));
     }
+    // A null array is an empty one, also where no state is left.
+    let null = (std::ptr::null_mut(), 5);
+    assert_eq!(ask(size, end, &mut [], null), (Ok(()), end));
     Ok(())
 }
 
