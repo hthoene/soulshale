@@ -1306,6 +1306,9 @@ mod whitelist_changes;
 #[path = "extra_worlds_tests/late_plugins.rs"]
 mod late_plugins;
 
+#[path = "extra_worlds_tests/plugin_limits.rs"]
+mod plugin_limits;
+
 #[path = "extra_worlds_tests/player_commands.rs"]
 mod player_commands;
 

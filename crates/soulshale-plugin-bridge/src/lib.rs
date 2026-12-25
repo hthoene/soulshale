@@ -970,6 +970,7 @@ impl Hooks<'_> {
             item_out: None,
             stack_out: None,
             text_out: None,
+            text_sandboxed: false,
             entities: &event.entities,
             blocks: blocks.as_mut(),
         };

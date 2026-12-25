@@ -130,12 +130,14 @@ impl Inner {
             .map_err(|e| Error::new(status::ERROR, format!("{}: {e}", data_dir.display())))?;
         let abi_id = (u32::from(self.index) << 16) | local;
         let info = entry::Entry::child(spec.flags);
+        let child = Plugin::new(manifest, (local, abi_id), data_dir, sha256, info);
+        child.tag.sandboxed.store(true, Ordering::Relaxed);
         plugins.push(Arc::new(Plugin {
             parent: Some(Arc::clone(parent)),
             group,
             loading: AtomicBool::new(true),
             threads: AtomicBool::new(true),
-            ..Plugin::new(manifest, (local, abi_id), data_dir, sha256, info)
+            ..child
         }));
         drop(plugins);
         // As for the plugins of `set_hosted`.

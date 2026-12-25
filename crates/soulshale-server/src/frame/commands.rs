@@ -196,7 +196,7 @@ impl CommandFrame for Frame {
         sender: u32,
         from: (&str, u64),
         command: &'a str,
-    ) -> Option<Cow<'a, str>> {
+    ) -> Option<(Cow<'a, str>, bool)> {
         crate::plugins::server_command(self, sender, from, command)
     }
 
@@ -205,14 +205,14 @@ impl CommandFrame for Frame {
         (level, world): (&Level, WorldId),
         (pos, minecart): (soulshale_base::Vec3, u128),
         command: &'a str,
-    ) -> Option<Cow<'a, str>> {
+    ) -> Option<(Cow<'a, str>, bool)> {
         if !self
             .global
             .plugin
             .plugins
             .wants(soulshale_abi::events::event::BLOCK_COMMAND)
         {
-            return Some(Cow::Borrowed(command));
+            return Some((Cow::Borrowed(command), false));
         }
         let hooks = crate::plugins::hooks_of_world(&self.global, world);
         let mut view = hooks.view(soulshale_game::hooks::HookWorld::of(level));
@@ -247,6 +247,10 @@ impl CommandFrame for Frame {
             name,
             command,
         )
+    }
+
+    fn manages_sandbox(&self, command: u64) -> bool {
+        self.global.plugin.plugins.manages_sandbox(command)
     }
 
     fn plugin_command(
