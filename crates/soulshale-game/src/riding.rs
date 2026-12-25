@@ -482,24 +482,41 @@ fn riding_event(
 /// `stopRiding` of a player that lies down in a bed: the players near the vehicle see it get off.
 /// The exit event cannot be cancelled here.
 pub fn stop_riding_in_level(level: &mut crate::state::Level, passenger: EntityId) {
-    get_off_in(level, passenger, true);
+    get_off_in(level, passenger, |ents, level| {
+        stop_riding_lent(ents, level, passenger);
+        remove_silently(ents, passenger);
+    });
+}
+
+/// `ServerPlayer.removeVehicle` of a teleport: [`stop_riding_in_level`], but a player is not
+/// placed next to the vehicle, as it goes elsewhere.
+pub fn remove_vehicle_in_level(level: &mut crate::state::Level, passenger: EntityId) {
+    if level.entities.player(passenger).is_none() {
+        return stop_riding_in_level(level, passenger);
+    }
+    get_off_in(level, passenger, |ents, level| {
+        leave_lent(ents, level, passenger);
+        remove_silently(ents, passenger);
+    });
 }
 
 /// [`stop_riding`] with the whole level at hand. A plugin may cancel it.
 pub fn dismount_in_level(level: &mut crate::state::Level, passenger: EntityId) {
-    get_off_in(level, passenger, false);
+    get_off_in(level, passenger, |ents, level| {
+        stop_riding_lent(ents, level, passenger);
+    });
 }
 
-fn get_off_in(level: &mut crate::state::Level, passenger: EntityId, always: bool) {
+/// Runs `leave` and tells the viewers of the vehicle of `passenger`.
+fn get_off_in(
+    level: &mut crate::state::Level,
+    passenger: EntityId,
+    leave: impl FnOnce(&mut Entities, &crate::state::Level),
+) {
     let Some(vehicle) = level.entities.vehicle_of(passenger) else {
         return;
     };
-    level.with_lent_entities(|level, ents| {
-        stop_riding_lent(ents, level, passenger);
-        if always {
-            remove_silently(ents, passenger);
-        }
-    });
+    level.with_lent_entities(|level, ents| leave(ents, level));
     let Some(packet) = set_passengers(&level.entities, vehicle) else {
         return;
     };
@@ -662,25 +679,34 @@ fn leave_vehicle(ents: &mut Entities, level: Option<&crate::state::Level>, id: E
 /// event and the sounds wait for [`crate::level::Level::post_dismounts`], and the vehicle's
 /// viewers are not told.
 pub fn stop_riding_lent(ents: &mut Entities, level: &crate::state::Level, passenger: EntityId) {
-    let Some(vehicle) = ents.vehicle_of(passenger) else {
-        return;
-    };
-    let exit = crate::hooks::EventKind::VehicleExit;
-    let allowed = riding_event(ents, Some(level), exit, passenger, vehicle);
-    // The handler removed the vehicle or the passenger.
-    if ents.vehicle_of(passenger) != Some(vehicle) {
-        return;
-    }
-    if !allowed {
-        queue_dismount(ents, Some(level), passenger, vehicle);
-        return;
-    }
-    get_off(ents, Some(level), passenger, vehicle, false);
-    if is_living(ents, passenger)
+    if let Some(vehicle) = leave_lent(ents, level, passenger)
+        && is_living(ents, passenger)
         && let Some(target) = dismount_vehicle(ents, level, level.game_data(), vehicle, passenger)
     {
         place(ents, Some(level), passenger, target);
     }
+}
+
+/// [`stop_riding_lent`] without placing the passenger: the vehicle it left, `None` when it
+/// stays on it or a handler took it off.
+fn leave_lent(
+    ents: &mut Entities,
+    level: &crate::state::Level,
+    passenger: EntityId,
+) -> Option<EntityId> {
+    let vehicle = ents.vehicle_of(passenger)?;
+    let exit = crate::hooks::EventKind::VehicleExit;
+    let allowed = riding_event(ents, Some(level), exit, passenger, vehicle);
+    // The handler removed the vehicle or the passenger.
+    if ents.vehicle_of(passenger) != Some(vehicle) {
+        return None;
+    }
+    if !allowed {
+        queue_dismount(ents, Some(level), passenger, vehicle);
+        return None;
+    }
+    get_off(ents, Some(level), passenger, vehicle, false);
+    Some(vehicle)
 }
 
 /// [`eject_passengers`] like [`stop_riding_lent`].
