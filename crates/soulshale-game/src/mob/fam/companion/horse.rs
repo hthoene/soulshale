@@ -670,7 +670,7 @@ fn handle_eating(ix: &mut Interact<'_, '_>) -> bool {
     if love {
         used = true;
         m.in_love = 600;
-        m.love_cause = player_uuid;
+        m.love_cause = player_uuid.map(Box::new);
     }
     if m.health < m.max_health() && heal > 0.0 {
         super::heal(m, heal);

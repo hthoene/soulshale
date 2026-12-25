@@ -79,6 +79,10 @@ struct Client {
     again: usize,
     /// The light the client shows, for the clients of which it matters.
     light: Option<ClientLight>,
+    /// Whether it draws a frame before each block change. One that lags applies light it got
+    /// after it lit the block changes that came behind it, in Vanilla too, and the server only
+    /// makes up for that where the light was late.
+    prompt: bool,
     /// How long nothing comes once the client has everything.
     quiet: Duration,
 }
@@ -119,6 +123,7 @@ impl Client {
             bytes: 0,
             again: 0,
             light,
+            prompt: false,
             quiet: Duration::from_secs(1),
         }
     }
@@ -267,6 +272,9 @@ impl Client {
                 );
                 let section = usize::try_from((u.section << 44 >> 44) + 4).unwrap();
                 self.changed.insert(chunk, self.packets);
+                if let Some(light) = self.light.as_mut().filter(|_| self.prompt) {
+                    light.frame();
+                }
                 let blocks = &mut self.chunks.get_mut(&chunk).unwrap().blocks[section];
                 for v in u.changes {
                     let at = usize::try_from(v & 0xFFF).unwrap();
@@ -649,6 +657,8 @@ fn a_client_that_watches_a_stopped_edit_ends_with_the_right_light() {
     for (step, edge, sections) in [("built over", EDGE, (1, 2)), ("undone", EDGE + 1, (-2, 4))] {
         watched.dig(-2);
         watched.join(&step.replace(' ', ""));
+        // How far the light is when its chunks go out depends on how busy the machine is.
+        watched.clients.last_mut().unwrap().prompt = true;
         std::thread::sleep(Duration::from_millis(120));
         watched
             .server
