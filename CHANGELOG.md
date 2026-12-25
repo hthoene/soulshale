@@ -7,6 +7,13 @@ version shows its section.
 
 ### Worlds
 
+- **World files now end in `.swr` instead of `.vwr`. Make a backup before you update: older versions
+  refuse the world afterwards.** The old ending came from the project's first name. Your worlds are
+  renamed by themselves at the first start; you do not have to do anything, and the contents of the
+  files stay the same. If that start is interrupted, the next one goes on. 0.1.0-beta.39 and older
+  stop with "unknown world format" on a renamed world and leave it unchanged. Old backups still
+  work, and so do single old files copied into a world. Tools that look for `.vwr` files need the
+  new ending. More in [Worlds with `.vwr` files](docs/worlds.md#worlds-with-vwr-files).
 - **A world copied into a folder that Soulshale has already used can be converted now.** Before,
   `convert-world = true` did nothing there and `soulshale convert` said the world "is in the
   soulshale format already". Now both convert the copied `.mca` files in all dimensions and keep
