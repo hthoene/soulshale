@@ -69,6 +69,10 @@ version shows its section.
   and chests connect also across chunk borders, water and sand start to move, redstone reacts. More
   in [Updates for blocks that are already there](docs/plugins-worlds.md#updates-for-blocks-that-are-already-there).
   WebAssembly plugins get this with a later version of their layer.
+- **No more warning when a plugin causes an event it listens to.** With `skip_own()` (plugin ABI
+  `soulshale.events` 1.80) a handler says that it does not want the events of its plugin's own
+  actions. Before, the log said "was called again while in a call", which only the plugin's author
+  could do something about.
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing

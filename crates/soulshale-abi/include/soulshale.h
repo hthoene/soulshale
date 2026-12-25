@@ -14371,7 +14371,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 79
+#define SOUL_EVENTS_MINOR 80
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -19304,6 +19304,7 @@ struct SoulInterop {
 #define SOUL_SUBSCRIBE_FLAG_GENUINE 256u
 #define SOUL_SUBSCRIBE_FLAG_RESTED 512u
 #define SOUL_SUBSCRIBE_FLAG_BATCH_OWN 1024u
+#define SOUL_SUBSCRIBE_FLAG_SKIP_OWN 2048u
 
 /**
  * Since 1.74. Why a player is kicked (`KickEvent::cause`).

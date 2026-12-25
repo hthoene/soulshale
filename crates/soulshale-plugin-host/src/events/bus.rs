@@ -491,12 +491,15 @@ impl Table {
 fn valid_flags(flags: u32) -> bool {
     use ev::subscribe_flag::{
         BATCH, BATCH_ONCE, BATCH_OWN, BATCH_STOPS, CONCURRENT, GENUINE, IGNORE_CANCELLED, NESTED,
-        NOT_SOLE, RESTED, SOLE,
+        NOT_SOLE, RESTED, SKIP_OWN, SOLE,
     };
     let batch = BATCH | BATCH_ONCE | BATCH_STOPS | BATCH_OWN;
-    let known = IGNORE_CANCELLED | NESTED | CONCURRENT | batch | SOLE | NOT_SOLE | GENUINE | RESTED;
+    let calls = NESTED | SKIP_OWN;
+    let known = IGNORE_CANCELLED | calls | CONCURRENT | batch | SOLE | NOT_SOLE | GENUINE | RESTED;
     let sole_conflicts = IGNORE_CANCELLED | NOT_SOLE | BATCH;
-    flags & !known == 0 && (flags & SOLE == 0 || flags & sole_conflicts == 0)
+    flags & !known == 0
+        && (flags & SOLE == 0 || flags & sole_conflicts == 0)
+        && flags & calls != calls
 }
 
 /// Whether a handler with `flags` runs where it `may_take` the rest of its dispatch or not
@@ -682,6 +685,9 @@ fn call_handler(
     // SAFETY: `header` points to the live record of this dispatch.
     let cancelled = unsafe { (*header).cancelled };
     if cancelled != 0 && subscriber.flags & ev::subscribe_flag::IGNORE_CANCELLED != 0 {
+        return false;
+    }
+    if subscriber.flags & ev::subscribe_flag::SKIP_OWN != 0 && plugin.runs_here() {
         return false;
     }
     let mut ctx = match scope {
@@ -994,7 +1000,7 @@ mod tests {
     #[test]
     fn sole_and_not_sole_handlers_split_the_dispatches() {
         use soulshale_abi::events::subscribe_flag::{
-            BATCH, IGNORE_CANCELLED, NESTED, NOT_SOLE, SOLE,
+            BATCH, IGNORE_CANCELLED, NESTED, NOT_SOLE, SKIP_OWN, SOLE,
         };
         for may_take in [false, true] {
             assert_eq!(super::runs_here(NESTED | SOLE, may_take), may_take);
@@ -1005,6 +1011,7 @@ mod tests {
         for conflict in [IGNORE_CANCELLED, NOT_SOLE, BATCH] {
             assert!(!super::valid_flags(SOLE | conflict));
         }
+        assert!(super::valid_flags(SKIP_OWN) && !super::valid_flags(NESTED | SKIP_OWN));
     }
 
     #[test]
