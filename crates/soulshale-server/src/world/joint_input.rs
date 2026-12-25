@@ -242,6 +242,10 @@ fn sources(kind: u32) -> InputClass {
 
 /// Whether the event `kind` comes of what a player does ([`input_class::ACT`]), or of the world's
 /// own tick, but never of the handling of a move, a key, sprinting, flying or another slot.
+/// The events of chunks and their entities are here although a step can cause them: the tickets
+/// of a player that enters another chunk move right after its world handled the packets. Nearly
+/// all of them come from the world's own chunk tick, on the same thread, in the same order and
+/// with the same worlds in reach, so their listeners gain nothing from the phase.
 fn acted(kind: u32) -> bool {
     matches!(
         kind,
@@ -303,6 +307,8 @@ fn acted(kind: u32) -> bool {
             | event::TNT_PRIME
             | event::CHUNK_LOAD
             | event::CHUNK_UNLOAD
+            | event::ENTITIES_LOAD
+            | event::ENTITIES_UNLOAD
             | event::WEATHER_CHANGE
             | event::LIGHTNING_STRIKE
             | event::PORTAL_CREATE
@@ -397,7 +403,7 @@ mod tests {
 
     /// The events that count as fired by any input: a step, the end of a client tick or the
     /// input of a player without a packet can fire them (moves, statistics, what the inventory
-    /// check notices, chunks a step loads or unloads), or nobody has shown yet that none can.
+    /// check notices), or nobody has shown yet that none can.
     /// While a plugin listens to one, all players' input runs on one thread.
     const ANY_INPUT: &[u32] = &[
         event::PLAYERS_MOVED,
@@ -494,8 +500,6 @@ mod tests {
         event::BEDROCK_FORM_RESPONSE,
         event::SERVER_MAINTENANCE,
         event::PLAYER_ITEM_FRAME_CHANGE,
-        event::ENTITIES_LOAD,
-        event::ENTITIES_UNLOAD,
     ];
 
     /// Every event has its place on purpose: a new kind fails here until it is in `sources` or,
@@ -519,11 +523,23 @@ mod tests {
             event::CLIENT_TICK_END,
             event::GAMEPLAY_ACTION,
             event::INVENTORY_SLOT_CHANGE,
-            event::ENTITIES_UNLOAD,
         ] {
             let heard = [event::PLAYER_JOIN, kind];
             let classes = listened_classes(|k| heard.contains(&k), || heard.into_iter());
             assert_ne!(classes & input_class::MOVE, 0, "{kind:#x}");
+        }
+    }
+
+    /// The events of chunks and of their entities count alike, and steps stay parallel.
+    #[test]
+    fn chunk_events_leave_steps_to_their_worlds() {
+        for kind in [
+            event::CHUNK_LOAD,
+            event::CHUNK_UNLOAD,
+            event::ENTITIES_LOAD,
+            event::ENTITIES_UNLOAD,
+        ] {
+            assert_eq!(sources(kind), input_class::ACT, "{kind:#x}");
         }
     }
 }

@@ -277,7 +277,9 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    order; the others handle theirs as they tick, in parallel. A packet that needs the phase but
    came after that decision waits for the next tick, with the packets behind it. Damage without
    an attack (a fall, an explosion) is not looked for: it counts as the world's own, like the
-   damage of its entity phase, and other worlds are reached as from there.
+   damage of its entity phase, and other worlds are reached as from there. The same goes for the
+   chunk and entity load and unload events of a step that enters another chunk: they are those of
+   the chunk source.
 6. **Global post-phase**: console commands first (Vanilla's `handleConsoleInputs` after the
    levels ticked: a command's effects show from the next tick on), then player list and server
    list data, autosave countdown, backups, scheduled operator tasks. RCON and the control socket
