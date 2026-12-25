@@ -143,7 +143,7 @@ pub(super) fn move_control(t: &mut Tick<'_, '_>) {
     let in_water = t.mob_ref().fluids.in_water();
     if in_water {
         let v = t.velocity();
-        t.set_velocity(Vec3::new(v.x, v.y + 0.005, v.z));
+        t.set_velocity(v + Vec3::new(0.0, 0.005, 0.0));
         let home = st(t.mob_ref()).home_pos;
         if !closer_to_center(home, t.pos(), 16.0) {
             let m = t.mob();
@@ -181,7 +181,7 @@ pub(super) fn move_control(t: &mut Tick<'_, '_>) {
     set_speed(m, s);
     let speed = m.speed;
     let v = t.velocity();
-    t.set_velocity(Vec3::new(v.x, v.y + f64::from(speed) * yd * 0.1, v.z));
+    t.set_velocity(v + Vec3::new(0.0, f64::from(speed) * yd * 0.1, 0.0));
 }
 
 /// `Mob.setSpeed`: the speed is also the forward input.

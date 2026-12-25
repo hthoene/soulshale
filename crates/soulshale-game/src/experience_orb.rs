@@ -441,7 +441,8 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
         stuck,
         water_visited,
         snowflakes,
-    } = walk_inside(level, id, pos, new_pos);
+        honey,
+    } = walk_inside(level, id, pos, new_pos, delta);
     if v.x != 0.0 || v.z != 0.0 {
         Game::snow_particles(level, new_pos, &snowflakes);
     }
@@ -455,6 +456,13 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
         if top {
             crate::block::bubble::send_particles(level, at);
         } else {
+            fall_distance = 0.0;
+        }
+    }
+    // `HoneyBlock.entityInside`: the slide down its side (no slide effects).
+    for at in honey.into_iter().flatten() {
+        let width = dims.map_or(0.5, |d| d.width);
+        if crate::block::contact::honey_slide(at, new_pos, on_ground, width, &mut v) {
             fall_distance = 0.0;
         }
     }
@@ -732,12 +740,13 @@ struct InsideWalk {
     /// `visitedFluidDuringMovement` of water.
     water_visited: bool,
     snowflakes: Vec<i32>,
+    honey: [Option<BlockPos>; 4],
 }
 
 /// `applyEffectsFromBlocks`: the blocks on the way (one walk; bubble columns act at once,
 /// cacti, plates and tripwire after the move is stored).
 #[inline]
-fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3) -> InsideWalk {
+fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3, delta: Vec3) -> InsideWalk {
     let dims = level.entities.store.get(id).map(|e| e.dims());
     let mut snowflakes = Vec::new();
     let mut cacti = 0;
@@ -747,11 +756,16 @@ fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3) -> InsideW
     let mut extinguish = Extinguish::default();
     let mut reacting = Vec::new();
     let mut bubbles = [None; 4];
+    let mut honey = [None; 4];
     // `makeStuckInBlock` of cobweb and powder snow (the last one on the way).
     let mut stuck = None;
     let mut water_visited = false;
     if let Some(dims) = dims {
-        let way = [crate::survival::inside::Movement::plain(pos, new_pos)];
+        let way = [crate::survival::inside::Movement {
+            from: pos,
+            to: new_pos,
+            original: Some(delta),
+        }];
         let view = level.view();
         let walker = crate::survival::inside::Walker {
             blocks: &view,
@@ -803,6 +817,10 @@ fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3) -> InsideW
                         *slot = Some((cell.pos, cell.state));
                         count += 1;
                     }
+                } else if cell.state.block() == soulshale_data::block::ids::HONEY_BLOCK {
+                    if let Some(slot) = honey.iter_mut().find(|h| h.is_none()) {
+                        *slot = Some(cell.pos);
+                    }
                 } else if level.has_entity_inside(cell.state) {
                     reacting.push(cell.pos);
                 }
@@ -821,6 +839,7 @@ fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3) -> InsideW
         stuck,
         water_visited,
         snowflakes,
+        honey,
     }
 }
 

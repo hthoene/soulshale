@@ -547,7 +547,7 @@ pub fn move_control(t: &mut Tick<'_, '_>) -> bool {
     if wants_to_swim(t) && t.mob_ref().fluids.in_water() {
         if target_higher || zs(t.mob_ref()).is_some_and(|z| z.searching_for_land) {
             let v = t.velocity();
-            t.set_velocity(Vec3::new(v.x, v.y + 0.002, v.z));
+            t.set_velocity(v + Vec3::new(0.0, 0.002, 0.0));
         }
         let ctl = t.mob_ref().move_ctl;
         if ctl.operation != nav::Operation::MoveTo || t.nav_ref().is_done() {
@@ -581,7 +581,7 @@ pub fn move_control(t: &mut Tick<'_, '_>) -> bool {
     } else {
         if !t.on_ground() {
             let v = t.velocity();
-            t.set_velocity(Vec3::new(v.x, v.y - 0.008, v.z));
+            t.set_velocity(v + Vec3::new(0.0, -0.008, 0.0));
         }
         t.mob().move_ctl.kind = MoveKind::Default;
         nav::tick_move_control(t);

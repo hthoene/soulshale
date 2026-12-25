@@ -306,7 +306,8 @@ pub(super) fn iron_hurt_target(t: &mut Tick<'_, '_>, target: EntityId) -> bool {
 /// The iron golem's fling: up by 0.4 scaled by what the knockback resistance leaves.
 pub(crate) fn fling(v: Vec3, knockback_resistance: f64) -> Vec3 {
     let scale = (1.0 - knockback_resistance).max(0.0);
-    Vec3::new(v.x, v.y + f64::from(0.4_f32) * scale, v.z)
+    // Added as a vector: a -0.0 of x or z becomes 0.0 like in Java.
+    v + Vec3::new(0.0, f64::from(0.4_f32) * scale, 0.0)
 }
 
 /// `Crackiness.GOLEM.byFraction`: 0 none, 1 low, 2 medium, 3 high.

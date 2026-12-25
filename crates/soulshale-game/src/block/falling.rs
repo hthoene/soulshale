@@ -444,10 +444,11 @@ fn tick_move(level: &mut Level, id: EntityId) -> Option<Resume> {
         }
     }
     if let Some(dims) = level.entities.store.get(id).map(|e| e.dims()) {
-        let way = [crate::contact_inside::Movement::plain(
-            new_pos - moved,
-            new_pos,
-        )];
+        let way = [crate::contact_inside::Movement {
+            from: pos,
+            to: new_pos,
+            original: Some(delta),
+        }];
         velocity = inside_blocks(level, id, dims, &way, velocity);
         burn(level, id, &way);
         if !level.entities.store.contains(id) {
