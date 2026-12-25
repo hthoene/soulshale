@@ -30,7 +30,9 @@ load.on::<event::BlockBreak>()
   change and set again: `e.drops()` holds only what still drops.
 - **Context**: the handler runs on the owner of the event's subject; `ctx` owns it.
 - **Nested events**: by default a handler does not run for an event the plugin's own call
-  caused on the same thread; `nested()` lets it.
+  caused on the same thread; `nested()` lets it. The server logs the first such event of a kind, in
+  case the plugin expected it. A plugin that wants none of them says so with `skip_own()` (events
+  1.80), and nothing is logged.
 - **Later**: through the C ABI (`events.subscribe`, `soulshale.events` 1.14) a handler can also
   be added while the plugin is enabled, from any thread; the next event of its kind reaches it.
 - **Resting**: `Subscription::set_armed` (`events.set_armed`, `soulshale.events` 1.40) rests a

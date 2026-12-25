@@ -225,6 +225,15 @@ impl<P: Send + 'static, M: Mode<P>, E: EventKind> On<'_, P, M, E> {
         self
     }
 
+    /// Leaves out the events of the plugin's own calls without a warning in the log: for a
+    /// handler of `EntitySpawn` in a plugin that spawns entities itself. Without it such an event
+    /// does not reach the handler either, but the first of a kind is logged. Not with
+    /// [`On::nested`]. A server before events 1.80 refuses such a handler.
+    pub fn skip_own(mut self) -> Self {
+        self.flags |= abi::events::subscribe_flag::SKIP_OWN;
+        self
+    }
+
     /// Starts the handler at rest: the server builds no event for it until
     /// [`Subscription::set_armed`] arms it. A server before events 1.67 refuses such a handler.
     pub fn rested(mut self) -> Self {

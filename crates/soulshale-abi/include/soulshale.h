@@ -19453,6 +19453,7 @@ struct SoulInterop {
 #define SOUL_SUBSCRIBE_FLAG_GENUINE 256u
 #define SOUL_SUBSCRIBE_FLAG_RESTED 512u
 #define SOUL_SUBSCRIBE_FLAG_BATCH_OWN 1024u
+#define SOUL_SUBSCRIBE_FLAG_SKIP_OWN 2048u
 
 /**
  * Since 1.74. Why a player is kicked (`KickEvent::cause`).
