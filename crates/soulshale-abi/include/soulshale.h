@@ -12644,7 +12644,8 @@ struct SoulChildPlugin {
      */
     SoulStr group;
     /**
-     * Bits of `plugin_flag` for its calls (`REGION_SAFE`).
+     * Bits 0 to 15: `plugin_flag` for its calls (`REGION_SAFE`).
+     * Since 1.7 from bit 16 on: `child_flag`.
      */
     uint32_t flags;
     /**
@@ -18156,7 +18157,7 @@ struct SoulSlots {
 /* Tier: extension. */
 #define SOUL_HOSTING_NAME "soulshale.hosting"
 #define SOUL_HOSTING_MAJOR 1
-#define SOUL_HOSTING_MINOR 6
+#define SOUL_HOSTING_MINOR 7
 struct SoulHosting {
     uint32_t size;
     uint16_t major;
@@ -21634,6 +21635,12 @@ struct SoulInterop {
  */
 #define SOUL_HOSTING_LIMITS_MAX_HOSTED_PLUGINS 4096u
 #define SOUL_HOSTING_LIMITS_MAX_CHILD_RIGHTS 1024u
+
+/**
+ * Since 1.7. Bits of `ChildPlugin::flags` beside those of
+ * `plugin_flag`. An older host ignores them.
+ */
+#define SOUL_CHILD_FLAG_SEPARATE_VALUES 65536u
 
 /**
  * Since 1.1. States of a child plugin (`set_child_state`).

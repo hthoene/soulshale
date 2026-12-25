@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use soulshale_abi::commands::{self as cmd, permission_default};
-use soulshale_abi::hosting::{ChildPlugin, HostedPlugin};
+use soulshale_abi::hosting::{ChildPlugin, HostedPlugin, child_flag};
 use soulshale_abi::slots::{self, GeneratorSpec};
 use soulshale_abi::{Items, PluginId, Str, size_of, status};
 use soulshale_platform::fs;
@@ -130,6 +130,20 @@ impl Drop for Hosted {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.dir);
     }
+}
+
+#[test]
+fn a_child_asks_for_values_per_world() {
+    let hosted = Hosted::new("values");
+    assert!(hosted.add("plain").is_ok());
+    assert!(!hosted.host.wants_separate_values());
+    let asks = ChildPlugin {
+        flags: child_flag::SEPARATE_VALUES,
+        ..spec("worlds")
+    };
+    let added = hosted.host.inner.add_child(&hosted.layer, &asks);
+    assert!(added.is_ok());
+    assert!(hosted.host.wants_separate_values());
 }
 
 #[test]

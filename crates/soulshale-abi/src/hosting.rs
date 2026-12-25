@@ -21,6 +21,15 @@ decl! {
             /// bytes (128 before 1.6).
             MAX_CHILD_RIGHTS = 1024,
         }
+        /// Since 1.7. Bits of [`ChildPlugin::flags`] beside those of
+        /// [`plugin_flag`](crate::plugin_flag). An older host ignores them.
+        pub mod child_flag: u32 {
+            /// The child expects each world to have its own game rules, weather, time and
+            /// difficulty, as `separate-values = true` in a `plugin.toml` does
+            /// (`worlds.separate-values`). Read once when the server starts, after every plugin's
+            /// `load`: a child added later counts from the next start on.
+            SEPARATE_VALUES = 65536,
+        }
         /// Since 1.1. States of a child plugin (`set_child_state`).
         pub mod child_state: u32 {
             /// Added and loading: it may register commands, handlers, permissions and the
@@ -97,7 +106,8 @@ decl! {
             pub website: Str,
             /// The section `/plugins` lists it under (`WASM`); empty: with the native plugins.
             pub group: Str,
-            /// Bits of [`plugin_flag`](crate::plugin_flag) for its calls (`REGION_SAFE`).
+            /// Bits 0 to 15: [`plugin_flag`](crate::plugin_flag) for its calls (`REGION_SAFE`).
+            /// Since 1.7 from bit 16 on: [`child_flag`].
             pub flags: u32,
             /// The SHA-256 of its code as lowercase hex, for crash reports; may be empty.
             pub sha256: Str,
@@ -158,7 +168,7 @@ interface! {
     /// its id) and drops what it registered when it is removed. The hosting plugin calls into
     /// the host with the child's id and passes the contexts the host hands to the child's
     /// callbacks; it runs the child's lifecycle itself.
-    pub interface Hosting = "soulshale.hosting" (1, 6), export soulshale_hosting {
+    pub interface Hosting = "soulshale.hosting" (1, 7), export soulshale_hosting {
         /// Replaces the plugins this plugin hosts (at most
         /// [`hosting_limits::MAX_HOSTED_PLUGINS`]; none clears them), from any thread. On
         /// [`status::INVALID_ARGUMENT`] (bad UTF-8, too long, too many) the previous list stays.
