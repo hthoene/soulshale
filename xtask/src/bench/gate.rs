@@ -1,7 +1,7 @@
 //! The publish gate of the nightly series (#762): whether a finished run is normal enough to be
 //! published without anyone looking at it. Thresholds in `benchmarks/gate.toml`.
 
-use super::earlier::{Earlier, SpanLimits, keyed, method_change, step_value};
+use super::earlier::{CHUNK_RATE, Earlier, SpanLimits, keyed, method_change, step_value};
 use super::{
     BASE_RUNS, Better, RESULTS, SCENARIOS, baseline, comparison_base, judged, metrics_of,
     storm_invalid,
@@ -65,6 +65,10 @@ const EXCEPTED: &str = "known limit, excepted: ";
 
 /// The scenarios whose steps the chunk delivery gate checks ([`chunk_steps`]).
 const CHUNK_SCENARIOS: [&str; 2] = ["flight", "paths"];
+
+/// Chunk rates this share apart still count as similar ([`chunk_base`]): with unchanged code they
+/// moved by 4 to 12 % between nights.
+const SIMILAR_CHUNKS: f64 = 0.1;
 
 /// A threshold of the file: a float or a (small) integer.
 pub(super) fn number(v: &toml::Value) -> Option<f64> {
@@ -841,13 +845,41 @@ fn common_steps(
         .collect()
 }
 
+/// The base of the MSPT p95 of the last step of a chunk scenario, and which runs it is from. The
+/// tick grows with the chunks it delivers, so a run that delivered more is not slower: the base
+/// is the median of the last [`BASE_RUNS`] earlier runs, published or not, that delivered nearly
+/// as many ([`SIMILAR_CHUNKS`]). Without enough of them it is the median of the last
+/// [`BASE_RUNS`] runs, raised by the share of chunks this run delivered more; fewer chunks never
+/// lower it. `None` with too few earlier runs.
+fn chunk_base(earlier: &Earlier, at: (&str, &str), r: &Value, date: &str) -> Option<(f64, String)> {
+    let step = r["steps"].as_array()?.last()?;
+    let rate = step_value(step, CHUNK_RATE)?;
+    let past = earlier.chunk_steps(at, &r["limits"]["profile"], date, step);
+    let last = |runs: &mut dyn Iterator<Item = &(f64, f64)>| -> Option<(f64, f64)> {
+        let (p95, rates): (Vec<f64>, Vec<f64>) = runs.take(BASE_RUNS).copied().unzip();
+        (p95.len() == BASE_RUNS)
+            .then(|| Some((comparison_base(&p95)?, comparison_base(&rates)?)))
+            .flatten()
+    };
+    let similar = |&&(_, past): &&(f64, f64)| (past - rate).abs() <= rate * SIMILAR_CHUNKS;
+    if let Some((p95, _)) = last(&mut past.iter().rev().filter(similar)) {
+        let why = format!("{BASE_RUNS} runs with a similar chunk rate");
+        return Some((p95, why));
+    }
+    let (p95, usual) = last(&mut past.iter().rev())?;
+    let base = (p95 * (rate / usual).max(1.0) * 100.0).round() / 100.0;
+    let why = format!("{BASE_RUNS} runs, at {rate} instead of {usual} chunks/s per player");
+    Some((base, why))
+}
+
 /// Soulshale's own servers getting slower: their headline, MSPT metrics and the metrics with a
 /// limit of their own (`regression_percent_by_metric`) against the median
 /// of their last [`BASE_RUNS`] published runs on the same hardware (one outlying night does not
 /// move the base), one-sided, beyond `regression_percent` and the unit's noise floor. The band
 /// of [`result`] is two-sided against one run and wide enough for the reference servers'
 /// scatter; this catches a regression of Soulshale that stays inside it. Published runs of another
-/// measuring method do not count; when no other is left, the `earlier` runs are the base.
+/// measuring method do not count; when no other is left, the `earlier` runs are the base. The
+/// MSPT of the chunk scenarios has its own base ([`chunk_base`]).
 fn regressions(
     limits: &Limits,
     run: &Value,
@@ -928,6 +960,13 @@ fn regressions(
                         comparison_base(&past),
                         format!("{} published runs", past.len()),
                     )
+                };
+                let similar = (key == "last_mspt_p95" && CHUNK_SCENARIOS.contains(&name))
+                    .then(|| chunk_base(earlier, (name, server), r, date))
+                    .flatten();
+                let (base, runs) = match similar {
+                    Some((base, runs)) => (Some(base), runs),
+                    None => (base, runs),
                 };
                 let (Some(now), Some(base)) = (now, base) else {
                     continue;
@@ -1227,6 +1266,55 @@ fn reloads_are_judged_by_the_span_and_other_methods_are_not_compared() {
             .any(|f| f.contains("the measuring method changed on")),
         "{few:?}"
     );
+}
+
+#[test]
+fn flight_ticks_are_compared_at_a_similar_chunk_rate() {
+    use serde_json::json;
+
+    let limits = limits(&crate::repo_root()).unwrap();
+    let file = |date: &str, rate: f64, p95: f64| {
+        json!({"date": date, "scenarios": {"flight": {"results": {"soulshale": {
+            "status": "ok", "headline": 50.0, "limits": {"profile": "4c8g"},
+            "steps": [{"target": 100, "players": 100, "movement": "straight:boat",
+                "chunks_per_s_per_bot": rate, "mspt": {"p95": p95}}]
+        }}}}})
+    };
+    let findings = |past: &[(f64, f64)], rate: f64, p95: f64| {
+        let run = file("20261225T020000Z", rate, p95);
+        let history = [json!({"date": "20261210T020000Z", "headline": {},
+            "metrics": {"flight": {"soulshale": {"last_mspt_p95": 43.5}}}})];
+        let past = past
+            .iter()
+            .zip(10..)
+            .map(|(&(rate, p95), day)| file(&format!("202612{day}T030000Z"), rate, p95));
+        let earlier = Earlier::new(past.collect(), &run);
+        let mut findings = Vec::new();
+        regressions(&limits, &run, (&history, &earlier), None, &mut findings);
+        findings
+    };
+    // Nights of the benchmark machine: more chunks since the fourth.
+    let nights = [
+        (7.2, 43.5),
+        (7.8, 45.0),
+        (7.4, 44.0),
+        (10.5, 50.4),
+        (9.9, 50.3),
+        (10.4, 49.3),
+    ];
+    let normal = Vec::<String>::new();
+    assert_eq!(findings(&nights, 10.1, 47.2), normal);
+    assert_eq!(findings(&nights, 7.3, 45.0), normal);
+    // Slower at the same rate, also where the published run would allow it.
+    assert_eq!(findings(&nights, 10.1, 55.0).len(), 1);
+    assert!(findings(&nights, 7.3, 49.0)[0].contains("with a similar chunk rate"));
+    // No similar runs: more chunks raise the base, fewer do not lower it.
+    assert_eq!(findings(&nights[..3], 10.5, 50.4), normal);
+    assert_eq!(findings(&nights[..3], 7.9 * 1.3, 66.0).len(), 1);
+    assert_eq!(findings(&nights[3..], 6.0, 50.0), normal);
+    assert_eq!(findings(&nights[3..], 6.0, 56.0).len(), 1);
+    // Without earlier runs the published ones count.
+    assert_eq!(findings(&[], 10.1, 50.0).len(), 1);
 }
 
 #[test]

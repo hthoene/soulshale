@@ -4,7 +4,7 @@
 
 use super::gate::number;
 use super::{BASE_RUNS, Metric, comparison_base, median};
-use crate::Result;
+use crate::{Result, loadtest};
 use serde_json::Value;
 
 /// A change of how the benchmark machine measures. Values from before and after it are never
@@ -147,7 +147,31 @@ impl Earlier {
             })
             .collect()
     }
+
+    /// The ramp step with the players and movement of `step` in every earlier run that measured it
+    /// validly: (MSPT p95, [`CHUNK_RATE`]), oldest first.
+    pub(super) fn chunk_steps(
+        &self,
+        at: (&str, &str),
+        profile: &Value,
+        date: &str,
+        step: &Value,
+    ) -> Vec<(f64, f64)> {
+        self.results(at, profile, date)
+            .filter_map(|(_, r)| {
+                let same = r["steps"].as_array()?.iter().find(|s| {
+                    s["target"] == step["target"]
+                        && s["movement"] == step["movement"]
+                        && loadtest::step_invalid(s, None).is_none()
+                })?;
+                Some((step_value(same, "mspt.p95")?, step_value(same, CHUNK_RATE)?))
+            })
+            .collect()
+    }
 }
+
+/// The chunks a step delivered per second and player.
+pub(super) const CHUNK_RATE: &str = "chunks_per_s_per_bot";
 
 /// A metric of a ramp step: a path into it, dots between the keys.
 pub(super) fn step_value(step: &Value, path: &str) -> Option<f64> {
