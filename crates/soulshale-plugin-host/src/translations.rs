@@ -176,11 +176,7 @@ impl Own {
 
     /// Adventure's `TranslationRegistry.translate`: the locale, its language, the default
     /// locale, `en_us`.
-    fn lookup<'s: 'l, 'l>(
-        &'s self,
-        locale: &'l str,
-        key: &str,
-    ) -> Option<(&'l str, &'s Pattern)> {
+    fn lookup<'s: 'l, 'l>(&'s self, locale: &'l str, key: &str) -> Option<(&'l str, &'s Pattern)> {
         let language = locale.split_once('_').map(|(l, _)| l);
         [
             Some(locale),

@@ -108,7 +108,11 @@ fn locales_fall_back_like_adventure() {
         Some("de_de")
     );
 
-    let from = |locale| t.catalog().find("k", locale).map(|(from, _)| from.to_owned());
+    let from = |locale| {
+        t.catalog()
+            .find("k", locale)
+            .map(|(from, _)| from.to_owned())
+    };
     for (asked, found) in [("ru_ru", "ru"), ("de_de", "de_de"), ("fr_fr", "de_de")] {
         assert_eq!(from(asked).as_deref(), Some(found), "{asked}");
     }

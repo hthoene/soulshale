@@ -600,7 +600,8 @@ fn a_closed_program_gets_its_last_calls_before_disable() {
     // off, and when the server stops.
     open(4, &["*"]);
     drive(server, "hold").unwrap();
-    host.reload_linked("panel", entry).expect("it reloads");
+    host.reload_linked("panel", entry, &mut lent::LentWorlds::new(server))
+        .expect("it reloads");
     drop(std::panic::take_hook());
     assert_eq!(ended(), (true, false));
     drop(PROGRAM.lock().unwrap().take());

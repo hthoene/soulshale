@@ -237,8 +237,8 @@ impl PlayersGlobal for Services {
 
     fn locale(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<String> {
         self.entry(player)?;
-        let plugins = &self.live()?.plugin().plugins;
-        let locale = plugins.player_locale(player.to_u128());
+        let global = self.live()?;
+        let locale = global.plugin().plugins.player_locale(player.to_u128());
         Ok(locale.map(String::from).unwrap_or_default())
     }
 

@@ -861,6 +861,7 @@ mod tests {
                 cooking_time: 0,
                 show_notification: 1,
                 trim_pattern: Str::new("coast"),
+                incomplete: 0,
             };
             let sword = ITEM.id("minecraft:netherite_sword").expect("an item");
             recipe_json(&recipe, &ItemStack::new(sword, 1))
