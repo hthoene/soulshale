@@ -86,11 +86,11 @@ decl! {
             /// The hand ([`hand`]) whose item a living entity uses now, -1 while it uses none
             /// (read only).
             ITEM_USE_HAND = 34,
-            /// Ticks the item use still takes (0 while none goes on). Set (players): the use
+            /// Ticks the item use still takes (0 while none goes on). Set: the use
             /// going on ends that many ticks from now.
             ITEM_USE_REMAINING = 35,
             /// Setting it to a hand ([`hand`]) starts using the item in that hand as
-            /// `LivingEntity.startUsingItem` does (players; reads 0).
+            /// `LivingEntity.startUsingItem` does (reads 0).
             ITEM_USE_START = 36,
             /// Setting it ends the item use as one of [`item_use_end`] says; mobs take only
             /// `STOP` (reads 0).

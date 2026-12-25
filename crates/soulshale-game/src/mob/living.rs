@@ -100,6 +100,12 @@ fn mob_tick(t: &mut Tick<'_, '_>) {
     if t.mob_ref().removed {
         return;
     }
+    if t.mob_ref().plugin_use.is_some() {
+        super::consume::plugin_use_tick(t);
+        if !t.exists() || t.mob_ref().removed {
+            return;
+        }
+    }
     // `updatingUsingItem` of the zombies' spears.
     if matches!(
         t.mob_ref().kind,

@@ -1,11 +1,12 @@
 //! `soulshale.chunks` for plugins: how far chunks are loaded, loading and keeping
 //! them, snapshots for other threads and whole-section batches.
 
-use soulshale_abi::chunks::{ChunkData, SectionMask, StructureRef};
-use soulshale_abi::{BlockPos as AbiPos, WorldHandle, status};
+use soulshale_abi::chunks::{ChunkData, SectionMask, StructureRef, chunk_limits};
+use soulshale_abi::{BlockPos as AbiPos, Bool, WorldHandle, status};
 use soulshale_chunk::LightNibbles;
 use soulshale_plugin_host::api::{
-    Caller, ChunksGlobal, ChunksRead, ChunksWrite, Error, Result, chunks as host_chunks,
+    Caller, ChunksGlobal, ChunksRead, ChunksWrite, Error, Owned, Result, chunks as host_chunks,
+    write_behind::WriteBehind,
 };
 
 use super::bounds::valid_chunk;
@@ -103,6 +104,32 @@ fn packet_data(level: &soulshale_game::level::Level, x: i32, z: i32) -> Result<V
         0,
     );
     Ok(out)
+}
+
+/// Whether each of `chunks` is on the disk as it is now; none while a plugin's write to the world
+/// waits for the end of the step.
+fn on_disk<W: ReadWorld + Owned>(w: &W, chunks: &[i64], out: &mut [Bool]) -> Result<()> {
+    let level = w.level()?;
+    if chunks.len() > chunk_limits::MAX_ON_DISK_BATCH as usize {
+        return Err(Error::new(status::LIMIT, "too many chunks for one call"));
+    }
+    if out.len() != chunks.len() {
+        return Err(Error::invalid("the call needs one answer per chunk"));
+    }
+    let mut positions = Vec::with_capacity(chunks.len());
+    for &packed in chunks {
+        let pos = soulshale_base::ChunkPos::from_long(packed);
+        valid_chunk(pos.x, pos.z)?;
+        positions.push(pos);
+    }
+    if w.write_behind().is_some_and(WriteBehind::is_pending) {
+        out.fill(Bool::from(false));
+        return Ok(());
+    }
+    for (out, on_disk) in out.iter_mut().zip(level.chunks_on_disk(&positions)) {
+        *out = Bool::from(on_disk);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -232,6 +259,10 @@ macro_rules! chunks_read {
 
             fn packet_data(&self, _world: WorldHandle, x: i32, z: i32) -> Result<Vec<u8>> {
                 packet_data(self.level()?, x, z)
+            }
+
+            fn on_disk(&self, _world: WorldHandle, chunks: &[i64], out: &mut [Bool]) -> Result<()> {
+                on_disk(self, chunks, out)
             }
 
             fn loaded(&self, _world: WorldHandle, out: &mut dyn FnMut(&i64)) -> Result<()> {

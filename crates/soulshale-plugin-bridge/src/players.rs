@@ -905,6 +905,33 @@ fn stat(name: &str) -> Result<soulshale_game::stats::Stat> {
         .ok_or_else(|| Error::not_found("unknown statistic"))
 }
 
+/// The names the SDK and the ABI give as examples of a statistic are ones the server knows.
+#[cfg(test)]
+#[test]
+fn the_documented_statistics_exist() {
+    let docs = [
+        (include_str!("../../soulshale-plugin/src/player.rs"), 2),
+        (include_str!("../../soulshale-abi/src/players.rs"), 1),
+        (include_str!("../../soulshale-abi/src/events/player.rs"), 1),
+    ];
+    for (text, at_least) in docs {
+        let comments = text.lines().filter(|l| l.trim_start().starts_with("///"));
+        let names: Vec<&str> = comments
+            .flat_map(|l| l.split('`').skip(1).step_by(2))
+            .filter(|name| {
+                let kind = name.trim_start_matches("minecraft");
+                [".custom", ":custom", ".mined", ":mined"]
+                    .iter()
+                    .any(|k| kind.starts_with(k))
+            })
+            .collect();
+        assert!(names.len() >= at_least, "{names:?}");
+        for name in names {
+            assert!(stat(name).is_ok(), "{name}");
+        }
+    }
+}
+
 /// A statistic of a player of this world.
 pub(super) fn statistic(w: &impl ReadWorld, player: u128, name: &str) -> Result<i32> {
     let stat = stat(name)?;

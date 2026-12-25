@@ -1,6 +1,6 @@
 //! `SERVER_LIST_PING` for plugins: the network asks before it answers a status request
 //! (Paper's `PaperServerListPingEvent`); without a listener the cached status goes out after
-//! one mask test.
+//! one mask test. While a plugin that listens is away, the host takes the names out.
 
 use std::sync::{Arc, Weak};
 
@@ -22,11 +22,9 @@ pub fn hook(global: &Arc<dyn PluginFrame>) -> Arc<dyn StatusHook> {
 
 impl StatusHook for PingHook {
     fn wants(&self) -> bool {
-        self.0.upgrade().is_some_and(|g| {
-            g.plugin()
-                .plugins
-                .wants(soulshale_abi::events::event::SERVER_LIST_PING)
-        })
+        self.0
+            .upgrade()
+            .is_some_and(|g| g.plugin().plugins.wants_server_list_ping())
     }
 
     fn answer(&self, request: StatusRequest<'_>, json: &str) -> StatusAnswer {

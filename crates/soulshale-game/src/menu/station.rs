@@ -265,17 +265,29 @@ impl ContainerView<'_> {
         true
     }
 
+    /// `Slot.remove(1)` of a result slot's `onTake`: each input that loses an item changes the
+    /// container on its own, so the result is prepared (and its event fires) once per input.
+    pub(super) fn use_up_input(
+        &mut self,
+        game_data: Option<&soulshale_gamedata::GameData>,
+        i: usize,
+    ) {
+        let mut s = self.station_local(i);
+        if !s.is_empty() {
+            s.shrink(1);
+            self.station_set_local(i, s);
+            self.workstation_changed(game_data);
+        }
+    }
+
     /// The loom result slot's `onTake`.
     pub(super) fn loom_take(&mut self, game_data: Option<&soulshale_gamedata::GameData>) {
         for i in 0..2 {
-            let mut s = self.station_local(i);
-            s.shrink(1);
-            self.station_set_local(i, s);
+            self.use_up_input(game_data, i);
         }
         if self.station_local(0).is_empty() || self.station_local(1).is_empty() {
             self.set_selected(-1);
         }
-        self.loom_changed(game_data);
         self.take_sound("ui.loom.take_result");
     }
 
@@ -402,11 +414,8 @@ impl ContainerView<'_> {
         taken: &mut ItemStack,
     ) {
         for i in 0..2 {
-            let mut s = self.station_local(i);
-            s.shrink(1);
-            self.station_set_local(i, s);
+            self.use_up_input(game_data, i);
         }
-        self.cartography_changed(game_data);
         crate::map::on_crafted(self.level, taken);
         self.take_sound("ui.cartography_table.take_result");
     }

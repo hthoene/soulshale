@@ -47,6 +47,11 @@ vehicle with exactly one player aboard is saved with that player's data, and pla
 checkpointed whole at every cut. A player's own changes therefore mark no chunk, and the cut
 drops them.
 
+`chunks.on_disk` (`Level::chunks_on_disk`) answers plugins from the same marks. It also looks at
+`CutMarks::touched`: the entities a plugin set something of that holds no item. They are no work for
+the cut, the next record round writes them; until then their chunk does not count as on disk. While
+a step has the entities out of the level, no chunk does.
+
 ## The cut
 
 `Level::save_cut`, between the ticks:
