@@ -72,6 +72,8 @@ version shows its section.
   starts or is broken off. The new field `kind` tells it from a nether portal. Only plugins built
   for `soulshale.events` 1.77 or newer are asked, so one that refuses nether portals does not take
   the way out of the End away by mistake.
+- **Plugins in Rust set the whole chat line with `set_line`** (`PlayerChat`), name and all. Before,
+  that took unsafe code. The message stays signed.
 - TNT that another explosion would light stays where it is when a plugin cancels its event. Before,
   the block was gone without an explosion.
 - Plugin events name more: the stem of a melon or pumpkin that grows, the player who used a spawn
