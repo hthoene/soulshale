@@ -15687,7 +15687,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 15
+#define SOUL_SERVER_MINOR 16
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -15925,6 +15925,21 @@ struct SoulServer {
      * on when the plugin was loaded. Also in `load`.
      */
     SoulStatus (*uptime)(SoulPluginId plugin, uint64_t *out);
+    /**
+     * Since 1.16. A server performance report as a JSON object (`"schema": 1`, `"kind"`),
+     * selected by `report_kind`.
+     *
+     * `LAG` and `PROFILE` return the last finished `/soulshale lag` or
+     * `/soulshale profile` report from any thread, or `status::NOT_FOUND` before one has
+     * finished (or `status::WRONG_PHASE` while the server is not running). `MEMORY` gathers
+     * a live breakdown matching `/soulshale memory` across the server and its worlds and must
+     * be called from a plugin's own thread or a concurrent background task (`run_concurrent`
+     * / `every_concurrent`); it returns `status::WRONG_PHASE` inside a callback, inside a
+     * `serialized` plugin's locked background task, while the server is stopping or not
+     * running, or if the 5 s collection timeout expires. `status::INVALID_ARGUMENT` for an
+     * unknown kind.
+     */
+    SoulStatus (*report)(SoulPluginId plugin, uint32_t kind, SoulStrBuf *out);
 };
 
 /**
@@ -20872,6 +20887,13 @@ struct SoulInterop {
 #define SOUL_SERVER_SETTING_IDLE_TIMEOUT 2u
 #define SOUL_SERVER_SETTING_MAX_PLAYERS 3u
 #define SOUL_SERVER_SETTING_DEFAULT_GAME_MODE 4u
+
+/**
+ * Since 1.16. Performance reports returned as JSON by `Server::report`.
+ */
+#define SOUL_REPORT_KIND_LAG 0u
+#define SOUL_REPORT_KIND_PROFILE 1u
+#define SOUL_REPORT_KIND_MEMORY 2u
 
 /**
  * Properties of entities for `get` and `set` (players too; the `PLAYER_*` ones only

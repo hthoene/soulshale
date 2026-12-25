@@ -85,6 +85,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "refused inside callbacks: only threads without a world wait here",
     ),
     (
+        "crates/soulshale-server/src/frame/plugins.rs",
+        "rx.recv_timeout(",
+        "refused inside callbacks and while holding any plugin SerialLock (!may_wait_for_server); only plugin threads or concurrent background tasks without a world or SerialLock wait here, bounded to 5 s",
+    ),
+    (
         "crates/soulshale-plugin-host/src/hang_report.rs",
         "finished.recv_timeout(timeout)",
         "the hang report of a stuck plugin, bounded by its timeout",

@@ -164,3 +164,6 @@ fn plugins_read_the_folder_of_a_worlds_chunks() {
     let dir = nether.dimension_dir().unwrap();
     assert_eq!(dir, "world/dimensions/minecraft/the_nether");
 }
+
+#[path = "plugin_reports.rs"]
+mod plugin_reports;

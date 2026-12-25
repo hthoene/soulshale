@@ -48,6 +48,15 @@ decl! {
             /// the world and not in `server.properties`.
             DEFAULT_GAME_MODE = 4,
         }
+        /// Since 1.16. Performance reports returned as JSON by [`Server::report`].
+        pub mod report_kind: u32 {
+            /// The last finished `/soulshale lag` report.
+            LAG = 0,
+            /// The last finished `/soulshale profile` report.
+            PROFILE = 1,
+            /// A live breakdown matching `/soulshale memory`.
+            MEMORY = 2,
+        }
     }
     structs {
         /// What `stats` reports.
@@ -143,7 +152,7 @@ output_by_pointer!(ServerResources);
 
 interface! {
     /// The server as a whole.
-    pub interface Server = "soulshale.server" (1, 15), export soulshale_server {
+    pub interface Server = "soulshale.server" (1, 16), export soulshale_server {
         /// Tick statistics and player counts.
         fn stats(plugin: PluginId) -> ServerStats [global];
         /// Replaces the server list's message of the day. [`status::INVALID_ARGUMENT`], and the
@@ -286,6 +295,19 @@ interface! {
         /// began, on a clock that a change of the system time does not touch. It does not depend
         /// on when the plugin was loaded. Also in `load`.
         fn uptime(plugin: PluginId) -> u64 [global];
+        /// Since 1.16. A server performance report as a JSON object (`"schema": 1`, `"kind"`),
+        /// selected by [`report_kind`].
+        ///
+        /// `LAG` and `PROFILE` return the last finished `/soulshale lag` or
+        /// `/soulshale profile` report from any thread, or [`status::NOT_FOUND`] before one has
+        /// finished (or [`status::WRONG_PHASE`] while the server is not running). `MEMORY` gathers
+        /// a live breakdown matching `/soulshale memory` across the server and its worlds and must
+        /// be called from a plugin's own thread or a concurrent background task (`run_concurrent`
+        /// / `every_concurrent`); it returns [`status::WRONG_PHASE`] inside a callback, inside a
+        /// `serialized` plugin's locked background task, while the server is stopping or not
+        /// running, or if the 5 s collection timeout expires. [`status::INVALID_ARGUMENT`] for an
+        /// unknown kind.
+        fn report(plugin: PluginId, kind: u32) -> Str [global];
     }
 }
 

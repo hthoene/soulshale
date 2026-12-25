@@ -272,6 +272,13 @@ impl Caller<'_> {
     pub fn may_wait(&self) -> bool {
         !crate::crash::in_plugin_call() || crate::scheduler::in_background()
     }
+
+    /// Whether the calling thread may wait for the server thread and its worlds without risking a
+    /// callback or `SerialLock` wait cycle: [`Self::may_wait`] and holding no plugin's
+    /// `SerialLock` (excludes default `serialized` background tasks).
+    pub fn may_wait_for_server(&self) -> bool {
+        self.may_wait() && !crate::serial_lock::held_by_this_thread()
+    }
 }
 
 /// The subject of an owner-bound function: what the calling context must own.

@@ -2,7 +2,7 @@
 //! to everyone and the access lists, as `/op`, `/whitelist`, `/ban` and `/ban-ip` change them.
 
 use soulshale_abi::server::{
-    AccessEntry, ServerStats, TickWindowStats, access_list, server_setting, tick_flag,
+    AccessEntry, ServerStats, TickWindowStats, access_list, report_kind, server_setting, tick_flag,
 };
 use soulshale_abi::{Str, Uuid as AbiUuid, WorldHandle, status};
 use soulshale_command_exec::exec;
@@ -582,6 +582,15 @@ impl ServerGlobal for Services {
             .tick_rate()
             .frozen_ticks_to_run();
         Ok(i32::try_from(steps).unwrap_or(i32::MAX))
+    }
+
+    fn report(&self, caller: &Caller<'_>, kind: u32) -> Result<String> {
+        match kind {
+            report_kind::LAG | report_kind::PROFILE | report_kind::MEMORY => {
+                self.live()?.report(kind, caller.may_wait_for_server())
+            }
+            _ => Err(Error::invalid("unknown report kind")),
+        }
     }
 }
 
