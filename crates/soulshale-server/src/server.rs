@@ -553,8 +553,8 @@ impl Server {
             self.warm_up();
         }
         self.budget.release_thread_memory();
-        let pause_seconds =
-            u64::try_from(self.config.properties.pause_when_empty_seconds).unwrap_or(0);
+        let pause_seconds = &self.global.ticking.pause_when_empty;
+        let pause_seconds = u64::try_from(pause_seconds.load(Ordering::Relaxed)).unwrap_or(0);
         if pause_seconds > 0 && self.global.ticking.tick_rate().pause_allowed() {
             let threshold = pause_seconds * 20;
             if self.empty_ticks >= threshold {

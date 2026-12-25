@@ -2,7 +2,8 @@
 //! to everyone and the access lists, as `/op`, `/whitelist`, `/ban` and `/ban-ip` change them.
 
 use soulshale_abi::server::{
-    AccessEntry, ServerStats, TickWindowStats, access_list, server_setting, tick_flag,
+    AccessEntry, PlannedRestart, ServerStats, TickWindowStats, access_list, server_setting,
+    tick_flag,
 };
 use soulshale_abi::{Str, Uuid as AbiUuid, WorldHandle, status};
 use soulshale_command_exec::exec;
@@ -413,9 +414,25 @@ impl ServerGlobal for Services {
 
     fn cancel_restart(&self, _caller: &Caller<'_>) -> Result<bool> {
         let frame = self.live()?;
-        let scheduled = frame.restart_scheduled();
+        let scheduled = frame.planned_restart().is_some_and(|plan| !plan.running);
         running(frame.cancel_restart())?;
         Ok(scheduled)
+    }
+
+    fn planned_restart(
+        &self,
+        _caller: &Caller<'_>,
+        out: &mut dyn FnMut(&PlannedRestart),
+    ) -> Result<()> {
+        if let Some(plan) = self.live()?.planned_restart() {
+            out(&PlannedRestart {
+                size: soulshale_abi::size_of::<PlannedRestart>(),
+                seconds: u32::try_from(plan.seconds).unwrap_or(u32::MAX),
+                running: plan.running.into(),
+                reason: Str::new(&plan.reason),
+            });
+        }
+        Ok(())
     }
 
     fn start_backup(&self, caller: &Caller<'_>) -> Result<()> {
@@ -500,7 +517,21 @@ impl ServerGlobal for Services {
     }
 
     fn set_pause_when_empty(&self, _caller: &Caller<'_>, seconds: i32) -> Result<()> {
-        running(self.live()?.set_pause_when_empty(seconds))
+        self.live()?
+            .parts()
+            .ticking
+            .pause_when_empty
+            .store(seconds, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn pause_when_empty(&self, _caller: &Caller<'_>) -> Result<i32> {
+        Ok(self
+            .live()?
+            .parts()
+            .ticking
+            .pause_when_empty
+            .load(std::sync::atomic::Ordering::Relaxed))
     }
 
     fn set_respawn_world(&self, _caller: &Caller<'_>, world: WorldHandle) -> Result<()> {

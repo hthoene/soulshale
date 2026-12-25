@@ -93,6 +93,33 @@ pub fn uptime() -> Result<Duration> {
     raw::server::uptime().map(Duration::from_millis)
 }
 
+/// A restart the server has planned ([`planned_restart`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlannedRestart {
+    /// The time left in whole seconds, rounded up; zero when it is due with the next tick or
+    /// `running`.
+    pub left: Duration,
+    /// The countdown is over and the server stops for the restart: nothing cancels it any more.
+    pub running: bool,
+    /// The reason; empty for none.
+    pub reason: String,
+}
+
+/// The restart that is planned, by whomever: a plugin, a command, `restart.schedule` or a
+/// scheduled task. `None` when there is none, also after it was cancelled. From any thread, once
+/// the server runs (not in `load`).
+pub fn planned_restart() -> Result<Option<PlannedRestart>> {
+    let mut found = None;
+    raw::server::planned_restart(&mut |r| {
+        found = Some(PlannedRestart {
+            left: Duration::from_secs(r.seconds.into()),
+            running: r.running != 0,
+            reason: string(r.reason),
+        });
+    })?;
+    Ok(found)
+}
+
 /// The text of the server list as it is now: what a plugin last set with [`set_motd`], else the
 /// configured one. From any thread.
 pub fn motd() -> Result<Text> {

@@ -442,6 +442,7 @@ static void conf_push_KnownPlayer(void *state, const SoulKnownPlayer *item) { co
 static void conf_push_MerchantOffer(void *state, const SoulMerchantOffer *item) { conf_pushed(state, item); }
 static void conf_push_ObjectiveInfo(void *state, const SoulObjectiveInfo *item) { conf_pushed(state, item); }
 static void conf_push_PathPoint(void *state, const SoulPathPoint *item) { conf_pushed(state, item); }
+static void conf_push_PlannedRestart(void *state, const SoulPlannedRestart *item) { conf_pushed(state, item); }
 static void conf_push_PlayerPosition(void *state, const SoulPlayerPosition *item) { conf_pushed(state, item); }
 static void conf_push_PluginEntry(void *state, const SoulPluginEntry *item) { conf_pushed(state, item); }
 static void conf_push_PoiHit(void *state, const SoulPoiHit *item) { conf_pushed(state, item); }
@@ -3597,6 +3598,21 @@ static SoulStatus conf_call_Server_uptime(ConfCall *c, const void *table) {
     uint64_t *out = &o.v;
     conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
     return conf_done(c, t->uptime(c->plugin, out));
+}
+
+static SoulStatus conf_call_Server_pause_when_empty(ConfCall *c, const void *table) {
+    const SoulServer *t = (const SoulServer *)table;
+    struct { int32_t v; uint8_t canary[CONF_CANARY]; } o;
+    int32_t *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->pause_when_empty(c->plugin, out));
+}
+
+static SoulStatus conf_call_Server_planned_restart(ConfCall *c, const void *table) {
+    const SoulServer *t = (const SoulServer *)table;
+    SoulListSink_PlannedRestart sink = {(uint32_t)sizeof sink, c, conf_push_PlannedRestart};
+    const SoulListSink_PlannedRestart *out = &sink;
+    return conf_done(c, t->planned_restart(c->plugin, out));
 }
 
 static SoulStatus conf_call_Entities_location(ConfCall *c, const void *table) {
@@ -9539,6 +9555,8 @@ static const ConfFunction conf_functions[] = {
     {7, "reload_whitelist", offsetof(SoulServer, reload_whitelist), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_reload_whitelist},
     {7, "utc_offset", offsetof(SoulServer, utc_offset), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_utc_offset},
     {7, "uptime", offsetof(SoulServer, uptime), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_uptime},
+    {7, "pause_when_empty", offsetof(SoulServer, pause_when_empty), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_pause_when_empty},
+    {7, "planned_restart", offsetof(SoulServer, planned_restart), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Server_planned_restart},
     {8, "location", offsetof(SoulEntities, location), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_location},
     {8, "kind", offsetof(SoulEntities, kind), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_kind},
     {8, "teleport", offsetof(SoulEntities, teleport), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Entities_teleport},

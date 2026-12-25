@@ -292,8 +292,8 @@ impl PluginFrame for Frame {
         })
     }
 
-    fn restart_scheduled(&self) -> bool {
-        self.operator.restart.plan().is_some()
+    fn planned_restart(&self) -> Option<soulshale_plugin_bridge::RestartPlan> {
+        self.operator.restart.planned()
     }
 
     fn cancel_restart(&self) -> bool {
@@ -342,10 +342,6 @@ impl PluginFrame for Frame {
 
     fn cancel_pregen(&self, world: WorldId) -> bool {
         self.operator.pregen.cancel(Some(world)) > 0
-    }
-
-    fn set_pause_when_empty(&self, seconds: i32) -> bool {
-        self.on_server(move |server| server.set_pause_when_empty(seconds))
     }
 
     fn restore_saved_in_step(

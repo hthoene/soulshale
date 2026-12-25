@@ -121,6 +121,18 @@ decl! {
             /// it may run on; -1 when not available.
             pub cpu_cores: f64,
         }
+        /// Since 1.16. What `planned_restart` reports.
+        pub struct PlannedRestart {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The seconds left, rounded up; 0 when it is due with the next tick or `running`.
+            pub seconds: u32,
+            /// The countdown is over and the server stops for the restart: nothing cancels it
+            /// any more.
+            pub running: Bool,
+            /// The reason; empty for none.
+            pub reason: Str,
+        }
         /// An entry of an access list (`access_set`).
         pub struct AccessEntry {
             /// Size of this record in bytes.
@@ -143,7 +155,7 @@ output_by_pointer!(ServerResources);
 
 interface! {
     /// The server as a whole.
-    pub interface Server = "soulshale.server" (1, 15), export soulshale_server {
+    pub interface Server = "soulshale.server" (1, 16), export soulshale_server {
         /// Tick statistics and player counts.
         fn stats(plugin: PluginId) -> ServerStats [global];
         /// Replaces the server list's message of the day.
@@ -283,6 +295,17 @@ interface! {
         /// began, on a clock that a change of the system time does not touch. It does not depend
         /// on when the plugin was loaded. Also in `load`.
         fn uptime(plugin: PluginId) -> u64 [global];
+        /// Since 1.16. The seconds without players after which the server pauses, as they hold
+        /// now: what [`Server::set_pause_when_empty`] set last, at once, else
+        /// `pause-when-empty-seconds`; 0 or less: never. A plugin that forbids the pause
+        /// ([`Server::set_pause_allowed`]) does not change the number.
+        fn pause_when_empty(plugin: PluginId) -> i32 [global];
+        /// Since 1.16. The restart that is planned (one element), by whomever: a plugin, a
+        /// command, `restart.schedule` or a scheduled task. None: no restart is planned, also
+        /// after it was cancelled. One stays there with `running` while the server stops for it.
+        /// What [`Server::schedule_restart`] and [`Server::cancel_restart`] ask for shows once
+        /// it applies, with the next tick.
+        fn planned_restart(plugin: PluginId) -> Each<PlannedRestart> [global];
     }
 }
 

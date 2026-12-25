@@ -92,7 +92,18 @@ impl Restarts {
         lock(&self.plan).clone()
     }
 
-    /// The process's exit code: `restart.exit-code` after a restart, else 0.
+    /// The scheduled restart for the plugins. It stays there while the server stops for it.
+    pub(crate) fn planned(&self) -> Option<soulshale_plugin_bridge::RestartPlan> {
+        let plan = lock(&self.plan);
+        let plan = plan.as_ref()?;
+        let running = self.restarting();
+        Some(soulshale_plugin_bridge::RestartPlan {
+            seconds: if running { 0 } else { plan.seconds_left() },
+            running,
+            reason: plan.reason.clone(),
+        })
+    }
+
     /// Sets what ends the process where the server's thread cannot return
     /// ([`crate::Server::end_with`]).
     pub(crate) fn set_end(&self, end: Box<dyn FnOnce(u8) + Send>) {
@@ -109,6 +120,7 @@ impl Restarts {
         }
     }
 
+    /// The process's exit code: `restart.exit-code` after a restart, else 0.
     pub(crate) fn exit_code(&self) -> u8 {
         u8::try_from(self.exit_code.load(Ordering::Relaxed)).unwrap_or(0)
     }
@@ -213,9 +225,13 @@ pub(crate) fn schedule_with(
     true
 }
 
-/// Cancels the scheduled restart; the plan it had. Runs on the server.
+/// Cancels the scheduled restart; the plan it had, `None` also once the server stops for it.
+/// Runs on the server.
 pub(crate) fn cancel(global: &Global, frame: &std::sync::Arc<crate::frame::Frame>) -> Option<Plan> {
     let restarts = &frame.operator.restart;
+    if restarts.restarting() {
+        return None;
+    }
     let plan = lock(&restarts.plan).take()?;
     restarts.pending.store(false, Ordering::Relaxed);
     super::events::restart(global, false, plan.seconds_left(), &plan.reason);

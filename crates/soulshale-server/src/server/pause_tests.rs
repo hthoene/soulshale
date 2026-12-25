@@ -3,6 +3,7 @@
 
 use soulshale_base::ChunkPos;
 use soulshale_plugin_host::ServerHost;
+use soulshale_plugin_host::api::ServerGlobal;
 use std::sync::atomic::AtomicBool;
 
 use super::super::*;
@@ -220,6 +221,77 @@ fn a_restart_scheduled_while_paused_stops_the_server() {
     server.pause_test_step();
     assert!(!server.running, "the paused server stops for the restart");
     assert!(server.frame.operator.restart.restarting());
+    drop(server);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn plugins_read_the_pause_and_the_planned_restart() {
+    let dir = std::env::temp_dir().join(format!("soulshale-pause-read-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
+    fs::write(
+        dir.join("server.properties"),
+        "view-distance=2\nsimulation-distance=2\npause-when-empty-seconds=1\n",
+    )
+    .unwrap();
+    fs::write(dir.join(SOULSHALE_FILE), "profile = \"vanilla\"\n").unwrap();
+    let mut builder = ServerBuilder::new(&dir);
+    builder.vanilla_pack(VanillaPack::None).network(false);
+    builder.harness = true;
+    let mut server = builder.start().expect("server starts");
+    let services = crate::plugins::services(
+        &server.frame,
+        &server.compute,
+        &server.config,
+        &server.dir,
+        &server.player_store,
+    );
+    let caller = soulshale_plugin_host::api::Caller::server();
+    let planned = || {
+        let mut found = Vec::new();
+        services
+            .planned_restart(&caller, &mut |r| {
+                let reason = soulshale_plugin_bridge::field_str(r, r.reason).unwrap();
+                let reason = reason.to_owned();
+                found.push((r.seconds, r.running != 0, reason));
+            })
+            .unwrap();
+        found
+    };
+
+    assert_eq!(services.pause_when_empty(&caller).unwrap(), 1);
+    services.set_pause_when_empty(&caller, 0).unwrap();
+    assert_eq!(services.pause_when_empty(&caller).unwrap(), 0);
+    for _ in 0..30 {
+        server.pause_test_step();
+    }
+    let ticks = server.tick_count;
+    server.pause_test_step();
+    assert_eq!(server.tick_count, ticks + 1, "the server does not pause");
+
+    assert_eq!(planned(), []);
+    services.schedule_restart(&caller, 3600, "update").unwrap();
+    server.pause_test_step();
+    let [(seconds, false, reason)] = &planned()[..] else {
+        panic!("one planned restart: {:?}", planned());
+    };
+    assert!((3500..=3600).contains(seconds), "{seconds}");
+    assert_eq!(reason, "update");
+    assert!(services.cancel_restart(&caller).unwrap());
+    server.pause_test_step();
+    assert_eq!(planned(), [], "a cancelled restart is none");
+
+    services.schedule_restart(&caller, 0, "now").unwrap();
+    server.pause_test_step();
+    server.pause_test_step();
+    assert!(!server.running, "the server stops for the restart");
+    assert_eq!(planned(), [(0, true, "now".to_owned())]);
+    // Nothing takes it back any more.
+    assert!(!services.cancel_restart(&caller).unwrap());
+    server.pause_test_step();
+    assert_eq!(planned(), [(0, true, "now".to_owned())]);
     drop(server);
     let _ = fs::remove_dir_all(&dir);
 }

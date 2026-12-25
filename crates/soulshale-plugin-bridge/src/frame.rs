@@ -269,8 +269,8 @@ pub trait PluginFrame: CommandFrame {
     /// Schedules a restart in `seconds`; false when the server does not run.
     fn schedule_restart(&self, seconds: u64, reason: String) -> bool;
 
-    /// Whether a restart is scheduled.
-    fn restart_scheduled(&self) -> bool;
+    /// The scheduled restart, also while the server stops for it.
+    fn planned_restart(&self) -> Option<RestartPlan>;
 
     /// Cancels a scheduled restart; false when the server does not run.
     fn cancel_restart(&self) -> bool;
@@ -289,11 +289,19 @@ pub trait PluginFrame: CommandFrame {
     /// Cancels the pregeneration of `world`; whether one ran.
     fn cancel_pregen(&self, world: WorldId) -> bool;
 
-    /// Sets `pause-when-empty-seconds`; false when the server does not run.
-    fn set_pause_when_empty(&self, seconds: i32) -> bool;
-
     /// The world storage of trims (`soulshale.trim`).
     fn trim(&self) -> &dyn crate::TrimPorts;
+}
+
+/// A scheduled restart ([`PluginFrame::planned_restart`]).
+#[derive(Clone, Debug)]
+pub struct RestartPlan {
+    /// Whole seconds left (rounded up); 0 once it runs.
+    pub seconds: u64,
+    /// The server stops for it.
+    pub running: bool,
+    /// The reason (empty for none).
+    pub reason: String,
 }
 
 impl std::fmt::Debug for dyn PluginFrame {

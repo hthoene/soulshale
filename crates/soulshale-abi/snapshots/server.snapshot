@@ -1,4 +1,4 @@
-abi 1.15
+abi 1.16
 const tick_flag::FROZEN: u32 = 1
 const tick_flag::SPRINTING: u32 = 2
 const tick_flag::STEPPING: u32 = 4
@@ -44,13 +44,18 @@ struct ServerResources size=40 align=8
   memory_limit: i64 @16
   cpu_used: f64 @24
   cpu_cores: f64 @32
+struct PlannedRestart size=32 align=8
+  size: u32 @0
+  seconds: u32 @4
+  running: Bool @8
+  reason: Str @16
 struct AccessEntry size=56 align=8
   size: u32 @0
   list: u32 @4
   player: Uuid @8
   name: Str @24
   reason: Str @40
-struct Server size=344 align=8
+struct Server size=360 align=8
   stats(plugin:PluginId)->ServerStats [global] @8
   set_motd(plugin:PluginId,motd:Text) [global] @16
   broadcast(plugin:PluginId,message:Text) [global] @24
@@ -93,3 +98,5 @@ struct Server size=344 align=8
   reload_whitelist(plugin:PluginId) [global] @320
   utc_offset(plugin:PluginId,unix_ms:i64)->i32 [global] @328
   uptime(plugin:PluginId)->u64 [global] @336
+  pause_when_empty(plugin:PluginId)->i32 [global] @344
+  planned_restart(plugin:PluginId)->Each<PlannedRestart> [global] @352
