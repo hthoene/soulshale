@@ -627,7 +627,7 @@ fn the_player_is_in_the_level_while_an_arrow_is_picked_up() {
             event.cancelled = self.cancel;
         }
     }
-    use soulshale_nbt::{Compound, Tag};
+    use soulshale_nbt::{Compound, List, Tag};
     for cancel in [false, true] {
         let reads = Arc::new(Reads {
             cancel,
@@ -639,7 +639,10 @@ fn the_player_is_in_the_level_while_an_arrow_is_picked_up() {
         let arrow = Compound::new()
             .with("id", "minecraft:arrow")
             .with("UUID", Tag::uuid(50))
-            .with("Pos", vec![0.5, -60.0, 0.5])
+            .with(
+                "Pos",
+                Tag::List(List([0.5, -60.0, 0.5].map(Tag::Double).to_vec())),
+            )
             .with("inGround", true)
             .with("pickup", 1_i8);
         assert!(level.load_entity(arrow));

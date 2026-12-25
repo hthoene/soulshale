@@ -19,6 +19,7 @@ use soulshale_data::registry::qualify;
 use soulshale_game::effect::{MobEffect, Operation, attribute::Attribute};
 use soulshale_game::entities::Entities;
 use soulshale_game::player::using;
+use soulshale_game::survival::{MAX_AIR, Survival};
 use soulshale_plugin_host::Text;
 use soulshale_protocol::packets::play::serverbound::Hand;
 use soulshale_protocol::text::Component;
@@ -124,7 +125,7 @@ pub(super) fn survival<'a>(
     w: &'a impl ReadWorld,
     entities: &'a Entities,
     (id, uuid): (EntityId, u128),
-) -> Option<&'a soulshale_game::survival::Survival> {
+) -> Option<&'a Survival> {
     match entities.player(id) {
         Some(p) => Some(&p.survival),
         None => w.lent_attributes(uuid).map(|lent| lent.survival),
