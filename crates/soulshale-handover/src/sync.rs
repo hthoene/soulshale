@@ -28,6 +28,46 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// A value set once and then only read, without a lock.
+#[cfg(not(loom))]
+#[derive(Debug)]
+pub(crate) struct Once<T>(std::sync::OnceLock<T>);
+
+#[cfg(not(loom))]
+impl<T: Clone> Once<T> {
+    pub(crate) fn new() -> Once<T> {
+        Once(std::sync::OnceLock::new())
+    }
+
+    pub(crate) fn get(&self) -> Option<T> {
+        self.0.get().cloned()
+    }
+
+    pub(crate) fn get_or_init(&self, make: impl FnOnce() -> T) -> T {
+        self.0.get_or_init(make).clone()
+    }
+}
+
+/// The model checker's: loom has no such cell, so its reads take a lock.
+#[cfg(loom)]
+#[derive(Debug)]
+pub(crate) struct Once<T>(Mutex<Option<T>>);
+
+#[cfg(loom)]
+impl<T: Clone> Once<T> {
+    pub(crate) fn new() -> Once<T> {
+        Once(Mutex::new(None))
+    }
+
+    pub(crate) fn get(&self) -> Option<T> {
+        lock(&self.0).clone()
+    }
+
+    pub(crate) fn get_or_init(&self, make: impl FnOnce() -> T) -> T {
+        lock(&self.0).get_or_insert_with(make).clone()
+    }
+}
+
 /// Now on the monotonic clock.
 #[cfg(not(loom))]
 pub(crate) fn now() -> Instant {

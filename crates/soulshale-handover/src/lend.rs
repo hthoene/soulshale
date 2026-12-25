@@ -102,6 +102,9 @@
 //!    So does plugin code inside a host call or a hold ([`nested`]: a handler of an event the
 //!    host call fires). It has a gate of its own: the one around the host call stays shut, and
 //!    the world it opens is the one the host call lent it, borrowed until the handler returns.
+//!    The other worlds of the gate around it, which nobody uses during the host call, are open
+//!    through its own: the outer gate leads to it ([`Gate::inner`]), and a taker of a world
+//!    opened there follows. So a handler touches no slot but its own world's.
 //!    A host call that waits for a taker names the call that uses the world ([`Gate::taker`]).
 //!    When that call waits for a plugin's lock the holder has, it hands its own call over
 //!    (help, above); while it runs, the holder uses the taken world only through the frames

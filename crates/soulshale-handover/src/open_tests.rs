@@ -310,3 +310,64 @@ fn a_handler_inside_a_host_call_lends_the_other_worlds_too() {
     });
     assert_eq!(nether, ["caller", "host call"]);
 }
+
+#[test]
+fn handlers_inside_host_calls_lend_every_other_open_world() {
+    // One handler after another, with a handler of the Nether inside a host call of the second:
+    // each has the worlds open that the thread opened around it, and the calls of the thread
+    // between them have them alone.
+    let slots = ["overworld", "nether", "end"].map(|name| Arc::new(Slot::<Log>::new(name)));
+    let [overworld_slot, nether_slot, end_slot] = &slots;
+    let (mut overworld, mut nether, mut end) = (Vec::new(), Vec::new(), Vec::new());
+    let handler = || {
+        for slot in [nether_slot, end_slot] {
+            let done = Arc::new(AtomicBool::new(false));
+            let caller = note_what_is_lent(slot, &done);
+            let waited = crate::away(|| plugin_wait(&done, std::time::Duration::from_secs(20)));
+            assert!(waited, "the caller still waits");
+            assert_eq!(caller.join().expect("caller"), Ok((false, true)));
+        }
+    };
+    let inner_handler = || {
+        let done = Arc::new(AtomicBool::new(false));
+        let caller = note_what_is_lent(end_slot, &done);
+        let waited = crate::away(|| plugin_wait(&done, std::time::Duration::from_secs(20)));
+        assert!(waited, "the caller still waits");
+        assert_eq!(caller.join().expect("caller"), Ok((false, true)));
+    };
+    overworld_slot.open(&mut overworld, true, || {
+        nether_slot.open(&mut nether, true, || {
+            end_slot.open(&mut end, true, || {
+                crate::away(|| {
+                    let _host_call = crate::back();
+                    for _ in 0..2 {
+                        let handled = overworld_slot.call(false, |w, whole| {
+                            assert!(overworld_slot.others_open_too());
+                            overworld_slot.open(w, whole, || {
+                                handler();
+                                crate::away(|| {
+                                    let _host_call = crate::back();
+                                    let inner = nether_slot.call(false, |w, whole| {
+                                        assert!(!end_slot.others_open_too());
+                                        nether_slot.open(w, whole, inner_handler);
+                                    });
+                                    assert_eq!(inner, Ok(()));
+                                });
+                            });
+                            w.push("host call");
+                        });
+                        assert_eq!(handled, Ok(()));
+                        for slot in &slots {
+                            assert!(slot.is_free_here());
+                        }
+                    }
+                });
+            });
+        });
+    });
+    for slot in &slots {
+        assert!(!slot.opened_here(), "still open");
+    }
+    assert_eq!(overworld, ["host call", "host call"]);
+    assert_eq!((nether.len(), end.len()), (2, 4));
+}
