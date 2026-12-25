@@ -121,8 +121,8 @@ extern "C" fn entry() -> *const abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Reader>>()
 }
 
-/// A server of a flat world with the Vanilla data pack and the plugin.
-fn start_with_packs(dir: &Path) -> Server {
+/// Links the cache with the Vanilla data pack into the server folder `dir`.
+pub(super) fn link_vanilla_pack(dir: &Path) {
     let cache = std::env::var_os("SOULSHALE_CACHE").map_or_else(
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla-cache"),
         PathBuf::from,
@@ -132,6 +132,11 @@ fn start_with_packs(dir: &Path) -> Server {
         .expect("Vanilla data pack (set SOULSHALE_SERVER_JAR for an offline copy)");
     let cache = cache.canonicalize().unwrap();
     std::os::unix::fs::symlink(cache, dir.join("cache")).unwrap();
+}
+
+/// A server of a flat world with the Vanilla data pack and the plugin.
+fn start_with_packs(dir: &Path) -> Server {
+    link_vanilla_pack(dir);
     fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
     let properties = format!(
         "level-type=flat\nview-distance=2\nsimulation-distance=2\nmax-tick-time={}\n",

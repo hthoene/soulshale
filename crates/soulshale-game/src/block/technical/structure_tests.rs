@@ -46,6 +46,7 @@ fn editor(sink: &NullSink) -> Editor<'_> {
         allowed: true,
         permission_level: 2,
         sink,
+        hooks: None,
     }
 }
 

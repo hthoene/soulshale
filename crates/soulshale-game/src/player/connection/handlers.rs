@@ -84,6 +84,7 @@ impl Connection {
         f: impl FnOnce(&mut crate::state::Level, &technical::Editor<'_>),
     ) {
         let actor = &play.actor;
+        let hooks = play.level.level().and_then(|level| level.hooks().cloned());
         let editor = technical::Editor {
             player: actor.entity,
             uuid: actor.uuid,
@@ -93,6 +94,7 @@ impl Connection {
             ),
             permission_level: actor.permission_level,
             sink: self.sink.as_ref(),
+            hooks: hooks.as_deref(),
         };
         if let Some(level) = play.level.level_mut() {
             f(level, &editor);

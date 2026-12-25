@@ -111,7 +111,7 @@ impl soulshale_game::block::CommandRunner for BlockCommands {
         else {
             return soulshale_game::block::CommandOutcome::default();
         };
-        source.sandboxed = replaced;
+        source.sandboxed = replaced || run.sandboxed;
         let command = command.as_ref();
         // The other worlds are the command's while it runs: nothing else reaches them
         // meanwhile, and the lender waits for the command before it takes them back.

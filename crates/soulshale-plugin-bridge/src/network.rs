@@ -108,6 +108,24 @@ impl Services {
             .and_then(|g| g.connections().cloned())
             .ok_or_else(Error::wrong_phase)
     }
+
+    /// Notes the command in a packet a sandboxed plugin sends as `player` (0: not known): it
+    /// runs with the limits of that plugin.
+    fn note_command(&self, caller: Caller<'_>, player: u128, body: &[u8]) -> Result<()> {
+        if caller.limited()
+            && !self
+                .live()?
+                .plugin()
+                .plugins
+                .note_sent_command(player, body)
+        {
+            return Err(Error::new(
+                status::LIMIT,
+                "too many commands sent as packets within a minute",
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl NetworkGlobal for Services {
@@ -126,12 +144,13 @@ impl NetworkGlobal for Services {
 
     fn receive_connection(
         &self,
-        _caller: &Caller<'_>,
+        caller: &Caller<'_>,
         connection: u64,
         body: &[u8],
         flags: u32,
     ) -> Result<()> {
         skip_listeners(flags)?;
+        self.note_command(*caller, 0, body)?;
         self.connections()?
             .receive(connection, body.to_vec())
             .map_err(connection_error)
@@ -182,7 +201,7 @@ impl NetworkGlobal for Services {
         }
     }
 
-    fn receive(&self, _caller: &Caller<'_>, player: Uuid, body: &[u8], flags: u32) -> Result<()> {
+    fn receive(&self, caller: &Caller<'_>, player: Uuid, body: &[u8], flags: u32) -> Result<()> {
         let skip = skip_listeners(flags)?;
         if !super::packet_bridge::receivable(body) {
             return Err(Error::invalid("no serverbound play packet that decodes"));
@@ -193,6 +212,7 @@ impl NetworkGlobal for Services {
         if sink.is_closed() {
             return Err(Error::not_found("the player is offline"));
         }
+        self.note_command(*caller, player.to_u128(), body)?;
         if sink.inject(body.to_vec(), skip) {
             Ok(())
         } else {

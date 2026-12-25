@@ -1413,10 +1413,13 @@ fn run_command(line: &Line, source: &CommandSource, mods: Mods, env: &mut Env<'_
     let empty = SignedArguments::new();
     let signed = line.signed.as_deref().unwrap_or(&empty);
     let result = env.at(source.world, |env| {
-        let result = match line.prepared.as_deref().and_then(|p| p.run(source, env)) {
-            Some(result) => result,
-            None => dispatch::execute(source, env, &line.parsed, signed),
-        };
+        // What plugins and data of the command do counts for whoever runs it.
+        let result = soulshale_plugin_host::api::run_sandboxed(source.sandboxed, || {
+            match line.prepared.as_deref().and_then(|p| p.run(source, env)) {
+                Some(result) => result,
+                None => dispatch::execute(source, env, &line.parsed, signed),
+            }
+        });
         // The scores of what the command destroyed go at once, like `onDestroyed`.
         crate::scoreboard::entities_destroyed(env.global, &mut env.level.entities);
         result

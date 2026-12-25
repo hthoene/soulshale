@@ -31,6 +31,9 @@ pub(crate) struct Tag {
     stops: AtomicU32,
     /// It is a child plugin ([`in_sandbox`]).
     pub(crate) sandboxed: AtomicBool,
+    /// It ran a command for a child plugin: what its own threads ask for since may belong to
+    /// that command ([`crate::api::passes_limits_on`]).
+    pub(crate) served: AtomicBool,
 }
 
 impl Tag {
@@ -41,6 +44,7 @@ impl Tag {
             line: format!("{id}\t{sha256}\n").into_bytes().into_boxed_slice(),
             stops: AtomicU32::new(0),
             sandboxed: AtomicBool::new(false),
+            served: AtomicBool::new(false),
         }))
     }
 

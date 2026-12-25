@@ -940,11 +940,9 @@ fn plugin_command(
     }
     let args = plugin_args(Some(env), source, &parsed.args, &parsed.input)?;
     let sender = source.plugin_sender();
-    soulshale_plugin_host::api::run_sandboxed(source.sandboxed, || {
-        env.frame
-            .plugin_command(env.level, env.world, command, &sender, &parsed.input, &args)
-    })
-    .ok_or_else(|| CommandError::new("command.failed", vec![]))
+    env.frame
+        .plugin_command(env.level, env.world, command, &sender, &parsed.input, &args)
+        .ok_or_else(|| CommandError::new("command.failed", vec![]))
 }
 
 /// The result of a command `execute` already dispatched: never reached, kept for an exhaustive

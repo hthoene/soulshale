@@ -39,6 +39,8 @@ pub struct Editor<'a> {
     pub permission_level: u8,
     /// The player's connection.
     pub sink: &'a dyn PacketSink,
+    /// The plugins of the player's world.
+    pub hooks: Option<&'a (dyn crate::hooks::GameHooks + Send)>,
 }
 
 impl std::fmt::Debug for Editor<'_> {
@@ -51,6 +53,12 @@ impl std::fmt::Debug for Editor<'_> {
 }
 
 impl Editor<'_> {
+    /// Whether a sandboxed plugin sent `command` in the player's name.
+    pub fn sandboxed(&self, command: &str) -> bool {
+        self.hooks
+            .is_some_and(|hooks| hooks.sent_by_sandboxed(self.uuid, command))
+    }
+
     /// `sendSystemMessage`.
     pub fn message(&self, message: Component) {
         self.sink.send(&SystemChat {

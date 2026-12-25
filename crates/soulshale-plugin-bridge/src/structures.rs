@@ -142,8 +142,11 @@ fn valid_key(key: &str) -> Result<&str> {
 
 impl StructuresGlobal for Services {
     fn load(&self, caller: &Caller<'_>, nbt: &[u8]) -> Result<u64> {
-        let template = StructureTemplate::from_file_bytes(nbt)
+        let mut template = StructureTemplate::from_file_bytes(nbt)
             .map_err(|e| Error::invalid(format!("no structure file: {e}")))?;
+        if caller.limited() {
+            template.each_data_mut(soulshale_game::block::mark_commands);
+        }
         if let Some(reason) = template.too_old() {
             log::warn!("A structure file a plugin loads {reason}");
         }

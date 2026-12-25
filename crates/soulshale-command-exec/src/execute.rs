@@ -606,6 +606,7 @@ pub fn summon(
     nbt: &soulshale_nbt::Compound,
     finalize: bool,
 ) -> Result<Target, CommandError> {
+    let nbt = &*super::data::marked(source, nbt);
     summon_for(
         env,
         source,
