@@ -586,6 +586,8 @@ static void conf_fill_AccessEntry(ConfCall *c, SoulAccessEntry *r) {
     r->player = conf_uuid(c);
     r->name = conf_str(c);
     r->reason = conf_str(c);
+    r->expires = (int64_t)conf_int(c, sizeof(int64_t));
+    r->source = conf_str(c);
 }
 static void conf_fill_ActionSpec(ConfCall *c, SoulActionSpec *r) {
     memset(r, 0, sizeof *r);

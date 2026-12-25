@@ -55,7 +55,7 @@ extern "C" fn entry() -> *const abi::PluginInfo {
 
 /// A connection nobody reads, which a kick closes.
 #[derive(Default)]
-struct Line(AtomicBool);
+pub(super) struct Line(AtomicBool);
 
 impl soulshale_game::player::PacketSink for Line {
     fn send_body(&self, _: Vec<u8>) -> bool {

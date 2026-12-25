@@ -2,9 +2,11 @@
 
 use std::time::Duration;
 
-use soulshale_abi::server::{ServerResources, ServerStats};
+use soulshale_abi::server::{AccessEntry, ServerResources, ServerStats, access_list};
+use soulshale_abi::{Str, Uuid};
 
 use crate::error::{ErrorCode, Result};
+use crate::offline::OfflinePlayer;
 use crate::raw;
 use crate::text::{Text, string};
 
@@ -140,6 +142,123 @@ pub fn utc_offset(unix_ms: i64) -> Result<i32> {
 /// the version and the players are taken off.
 pub fn set_motd(motd: &Text) -> Result<()> {
     raw::server::set_motd(motd)
+}
+
+/// Why, until when and by whom somebody is banned ([`ban`], [`ban_ip`]):
+/// `Ban::new("griefing").until(end).by("Alex")`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ban {
+    /// The reason; empty for none.
+    pub reason: String,
+    /// When it ends, in milliseconds since the Unix epoch; `None`: never.
+    pub expires: Option<i64>,
+    /// Who banned; empty: `Server`.
+    pub source: String,
+}
+
+impl Ban {
+    /// A ban for good by the server, with a reason (empty: none).
+    pub fn new(reason: impl Into<String>) -> Ban {
+        Ban {
+            reason: reason.into(),
+            ..Ban::default()
+        }
+    }
+
+    /// Until `expires`, in milliseconds since the Unix epoch.
+    #[must_use]
+    pub fn until(mut self, expires: i64) -> Ban {
+        self.expires = Some(expires);
+        self
+    }
+
+    /// By `source`, as `/banlist` shows it.
+    #[must_use]
+    pub fn by(mut self, source: impl Into<String>) -> Ban {
+        self.source = source.into();
+        self
+    }
+}
+
+/// Adds a player to an access list or removes it (`access_set`). An empty name: the one the
+/// server knows.
+pub(crate) fn set_access(
+    list: u32,
+    (player, name): (Uuid, &str),
+    on: bool,
+    ban: &Ban,
+) -> Result<()> {
+    let known = if name.is_empty() && player != Uuid::NIL {
+        OfflinePlayer::of(player).name()?
+    } else {
+        None
+    };
+    let expires = match ban.expires {
+        // The record's 0 is a ban for good.
+        Some(0) => return Err(ErrorCode::InvalidArgument.into()),
+        expires => expires.unwrap_or(0),
+    };
+    let entry = AccessEntry {
+        size: soulshale_abi::size_of::<AccessEntry>(),
+        list,
+        player,
+        name: Str::new(known.as_deref().unwrap_or(name)),
+        reason: Str::new(&ban.reason),
+        expires,
+        source: Str::new(&ban.source),
+    };
+    // SAFETY: every pointer in the record is borrowed for the call.
+    unsafe { raw::server::access_set(&entry, on) }
+}
+
+/// Bans a player, who is kicked when online, and replaces an earlier ban. `name` is what
+/// `/banlist` shows, for a player who was never here; empty: the name the server knows.
+/// [`OfflinePlayer::pardon`] lifts the ban, a ban with an end also ends by itself.
+pub fn ban(player: Uuid, name: &str, ban: &Ban) -> Result<()> {
+    set_access(access_list::BAN, (player, name), true, ban)
+}
+
+/// Puts a player on the whitelist. `name` as for [`ban`].
+pub fn add_to_whitelist(player: Uuid, name: &str) -> Result<()> {
+    set_access(
+        access_list::WHITELIST,
+        (player, name),
+        true,
+        &Ban::default(),
+    )
+}
+
+/// Makes a player an operator. `name` as for [`ban`].
+pub fn add_operator(player: Uuid, name: &str) -> Result<()> {
+    set_access(access_list::OPERATOR, (player, name), true, &Ban::default())
+}
+
+/// Bans an IP address, whose players are kicked, and replaces an earlier ban of it.
+/// `InvalidArgument` for a text that is no address.
+pub fn ban_ip(ip: &str, ban: &Ban) -> Result<()> {
+    set_access(access_list::IP_BAN, (Uuid::NIL, ip), true, ban)
+}
+
+/// Lifts the ban of an IP address.
+pub fn pardon_ip(ip: &str) -> Result<()> {
+    set_access(access_list::IP_BAN, (Uuid::NIL, ip), false, &Ban::default())
+}
+
+/// Whether an IP address is banned now.
+pub fn is_ip_banned(ip: &str) -> Result<bool> {
+    raw::server::access_get(access_list::IP_BAN, Uuid::NIL, ip)
+}
+
+/// Whether the whitelist is on.
+pub fn whitelist_on() -> Result<bool> {
+    raw::server::access_get(access_list::WHITELIST_ON, Uuid::NIL, "")
+}
+
+/// Switches the whitelist on or off for good, as `/whitelist on` and `off`: with
+/// `enforce-whitelist` who is not on it is kicked.
+pub fn set_whitelist_on(on: bool) -> Result<()> {
+    let nobody = (Uuid::NIL, "");
+    set_access(access_list::WHITELIST_ON, nobody, on, &Ban::default())
 }
 
 #[cfg(test)]
