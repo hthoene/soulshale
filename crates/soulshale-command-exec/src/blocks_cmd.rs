@@ -387,7 +387,7 @@ fn clone_collect(env: &mut Env<'_>, plan: &ClonePlan, same_world: bool) -> Clone
                 };
                 if let Some(nbt) = env.level.block_entity_nbt(from) {
                     out.entities.push(CloneInfo {
-                        entity: Some(custom_only(nbt)),
+                        entity: Some(super::data::written(custom_only(nbt))),
                         ..info
                     });
                     out.clear.push_back(from);

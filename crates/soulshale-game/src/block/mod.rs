@@ -133,10 +133,10 @@ pub use sculk_shrieker::{tick_player_tracker, try_shriek};
 pub use sign::{DYE_COLORS, Sign, SignText};
 pub use spawner::SpawnerEnv;
 pub use technical::command_block::{
-    CommandOutcome, CommandRun, CommandRunner, install_local_offset, is_marked, mark_changed,
-    mark_commands,
+    CommandOutcome, CommandRun, CommandRunner, install_local_offset,
 };
 pub use technical::placement::{Placement, PlacementDraft};
+pub use technical::sent_key;
 pub use technical::templates::PlaceSettings;
 pub use technical::test_block::{BlockBasedTest, Failure};
 pub use technical::test_instance;

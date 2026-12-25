@@ -175,8 +175,14 @@ impl ServerGlobal for Services {
     }
 
     fn set_motd(&self, _caller: &Caller<'_>, motd: Text<'_>) -> Result<()> {
-        self.live()?.set_motd(component(motd));
-        Ok(())
+        if self.live()?.set_motd(component(motd)) {
+            Ok(())
+        } else {
+            Err(Error::invalid(
+                "the message of the day is too long: clients read at most 32767 characters of \
+                 the server list answer, the icon included",
+            ))
+        }
     }
 
     fn broadcast(&self, _caller: &Caller<'_>, message: Text<'_>) -> Result<()> {

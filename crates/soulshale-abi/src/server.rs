@@ -158,7 +158,10 @@ interface! {
     pub interface Server = "soulshale.server" (1, 16), export soulshale_server {
         /// Tick statistics and player counts.
         fn stats(plugin: PluginId) -> ServerStats [global];
-        /// Replaces the server list's message of the day.
+        /// Replaces the server list's message of the day. [`status::INVALID_ARGUMENT`], and the
+        /// old one stays, when it is too long: clients read at most 32,767 characters (UTF-16
+        /// units) of the whole answer as JSON, of which the server icon as Base64 and 2,048 for
+        /// the version and the players are taken off.
         fn set_motd(plugin: PluginId, motd: Text) [global];
         /// Sends a system message to every player and the log.
         fn broadcast(plugin: PluginId, message: Text) [global];

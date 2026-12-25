@@ -6,7 +6,7 @@ use std::sync::Arc;
 use soulshale_abi::network as net;
 use soulshale_abi::{Status, status};
 use soulshale_plugin_host::{
-    Around, PacketInterest, PacketProtocol, PacketStage, Peer, Verdict, WeakPluginHost,
+    Around, PacketInterest, PacketProtocol, PacketStage, Peer, Sent, Verdict, WeakPluginHost,
 };
 use soulshale_protocol::tap::{self, Interceptor, Mask, PacketTap, Stage};
 use soulshale_protocol::{Direction, State};
@@ -131,6 +131,29 @@ impl PacketProtocol for TapProtocol {
         let (state, direction) = state_direction(state, direction)?;
         let names = &soulshale_protocol::item::InstalledRegistries;
         soulshale_protocol::value::decode_body(state, direction, body, names).map_err(value_error)
+    }
+
+    fn sent(&self, body: &[u8]) -> Sent {
+        use soulshale_game::block::sent_key;
+        use soulshale_protocol::sets::ServerboundPlay as Packet;
+        // What does not read runs nothing.
+        let Ok(packet) = Packet::decode(body) else {
+            return Sent::Nothing;
+        };
+        Sent::Command(match packet {
+            Packet::ChatCommand(p) => p.command,
+            Packet::ChatCommandSigned(p) => p.command,
+            Packet::SetCommandBlock(p) => p.command,
+            Packet::SetCommandMinecart(p) => p.command,
+            Packet::SetStructureBlock(p) => sent_key(&p),
+            Packet::JigsawGenerate(p) => sent_key(&p),
+            Packet::TestInstanceBlockAction(p) => sent_key(&p),
+            Packet::SetCreativeModeSlot(mut p) => {
+                soulshale_game::command_marks::mark_item(&mut p.item);
+                return Sent::Body(Packet::SetCreativeModeSlot(p).encode_body());
+            }
+            _ => return Sent::Nothing,
+        })
     }
 
     fn encode_value(

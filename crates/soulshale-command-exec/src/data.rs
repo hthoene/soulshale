@@ -262,8 +262,16 @@ pub fn marked<'a>(source: &CommandSource, data: &'a Compound) -> Cow<'a, Compoun
         return Cow::Borrowed(data);
     }
     let mut data = data.clone();
-    soulshale_game::block::mark_commands(&mut data);
+    soulshale_game::command_marks::mark_commands(&mut data);
     Cow::Owned(data)
+}
+
+/// [`marked`] of data the running command copies.
+pub fn written(mut data: Compound) -> Compound {
+    if soulshale_plugin_host::api::runs_sandboxed() {
+        soulshale_game::command_marks::mark_commands(&mut data);
+    }
+    data
 }
 
 /// `DataAccessor.setData`.
@@ -274,8 +282,8 @@ fn write(
 ) -> Result<(), CommandError> {
     if !matches!(target, DataTarget::Storage(_)) {
         let sandboxed = soulshale_plugin_host::api::runs_sandboxed();
-        if sandboxed || soulshale_game::block::is_marked(&data) {
-            soulshale_game::block::mark_changed(&read(target, env)?, &mut data, sandboxed);
+        if sandboxed || soulshale_game::command_marks::is_marked(&data) {
+            soulshale_game::command_marks::mark_changed(&read(target, env)?, &mut data, sandboxed);
         }
     }
     let level_data = env.level.game_data_arc().cloned();

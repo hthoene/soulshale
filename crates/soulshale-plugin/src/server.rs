@@ -135,6 +135,9 @@ pub fn utc_offset(unix_ms: i64) -> Result<i32> {
 }
 
 /// Sets the text of the server list until the server stops; [`motd`] returns it at once.
+/// An error (`INVALID_ARGUMENT`), and the old one stays, when it is too long: clients read at most
+/// 32,767 characters of the whole answer as JSON, of which the server icon as Base64 and 2,048 for
+/// the version and the players are taken off.
 pub fn set_motd(motd: &Text) -> Result<()> {
     raw::server::set_motd(motd)
 }

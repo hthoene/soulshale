@@ -1,5 +1,7 @@
 //! `soulshale.network` for plugins: packets and plugin messages of players.
 
+use std::borrow::Cow;
+
 use soulshale_abi::players::{ClientMod, ModProperty};
 use soulshale_abi::{Items, Str, Uuid, network::packet_send, status};
 use soulshale_plugin_host::api::{Caller, Error, NetworkGlobal, Result};
@@ -109,22 +111,20 @@ impl Services {
             .ok_or_else(Error::wrong_phase)
     }
 
-    /// Notes the command in a packet a sandboxed plugin sends as `player` (0: not known): it
-    /// runs with the limits of that plugin.
-    fn note_command(&self, caller: Caller<'_>, player: u128, body: &[u8]) -> Result<()> {
-        if caller.limited()
-            && !self
-                .live()?
-                .plugin()
-                .plugins
-                .note_sent_command(player, body)
-        {
-            return Err(Error::new(
+    /// The body to send of a packet a plugin sends as `player` (0: not known). What a sandboxed
+    /// one makes the server run with it has the limits of that plugin.
+    fn noted(&self, caller: Caller<'_>, player: u128, body: &[u8]) -> Result<Vec<u8>> {
+        if !caller.limited() {
+            return Ok(body.to_vec());
+        }
+        let global = self.live()?;
+        let noted = global.plugin().plugins.note_sent_command(player, body);
+        noted.map(Cow::into_owned).ok_or_else(|| {
+            Error::new(
                 status::LIMIT,
                 "too many commands sent as packets within a minute",
-            ));
-        }
-        Ok(())
+            )
+        })
     }
 }
 
@@ -150,9 +150,16 @@ impl NetworkGlobal for Services {
         flags: u32,
     ) -> Result<()> {
         skip_listeners(flags)?;
-        self.note_command(*caller, 0, body)?;
-        self.connections()?
-            .receive(connection, body.to_vec())
+        let connections = self.connections()?;
+        // Before play the packets say who the player is.
+        if caller.sandboxed() && !connections.in_play(connection).map_err(connection_error)? {
+            let what = "a packet for a connection that is still logging in";
+            let global = self.live()?;
+            let host = &global.plugin().plugins;
+            host.require_right(caller, "network.login", what)?;
+        }
+        connections
+            .receive(connection, self.noted(*caller, 0, body)?)
             .map_err(connection_error)
     }
 
@@ -212,8 +219,8 @@ impl NetworkGlobal for Services {
         if sink.is_closed() {
             return Err(Error::not_found("the player is offline"));
         }
-        self.note_command(*caller, player.to_u128(), body)?;
-        if sink.inject(body.to_vec(), skip) {
+        let body = self.noted(*caller, player.to_u128(), body)?;
+        if sink.inject(body, skip) {
             Ok(())
         } else {
             Err(Error::new(

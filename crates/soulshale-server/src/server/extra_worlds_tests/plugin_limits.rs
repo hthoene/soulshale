@@ -6,10 +6,15 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use soulshale_abi::hosting::ChildPlugin;
 use soulshale_abi::{Str, size_of, status};
+use soulshale_base::BlockPos;
 use soulshale_plugin::{Command, Load, Owner, Plugin, World, raw, run_console, scheduler};
+use soulshale_plugin_host::api::AdvancementsGlobal as _;
 use soulshale_plugin_host::api::{NetworkGlobal, ServerGlobal, run_sandboxed};
 use soulshale_plugin_host::{GlobalWorlds as _, Switched};
-use soulshale_protocol::packets::play::serverbound::{ChatCommand, SetCommandBlock};
+use soulshale_protocol::packets::play::serverbound::{
+    AcceptTeleportation, ChatCommand, Hand, PlayerLoaded, SetCommandBlock, SetCreativeModeSlot,
+    SetStructureBlock, TestInstanceBlockAction, TestInstanceData, UseItemOn,
+};
 use soulshale_protocol::sets::ServerboundPlay;
 use soulshale_protocol::{Inbound, InboundSender};
 
@@ -215,16 +220,15 @@ fn send(server: &mut Server, sandboxed: bool, packet: &ServerboundPlay) {
     }
 }
 
-#[test]
-fn limits_hold_for_packets_later_calls_and_command_blocks() {
-    if !own_process::is_own(
-        module_path!(),
-        "limits_hold_for_packets_later_calls_and_command_blocks",
-    ) {
-        return;
-    }
+/// An advancement whose reward runs [`MANAGE`].
+const REWARD: &str = r#"{"criteria": {"x": {"trigger": "minecraft:impossible"}},
+    "rewards": {"function": "trial:manage"}}"#;
+
+/// A server with functions that run [`MANAGE`], and an operator who is connected over the
+/// returned channel.
+fn start_with_operator(name: &str) -> (PathBuf, Server, Arc<OnceLock<InboundSender>>) {
     HOSTS.store(false, Ordering::Relaxed);
-    let dir = new_dir("limits-hold");
+    let dir = new_dir(name);
     let pack = dir.join("world/datapacks/trial");
     let files = [
         (
@@ -241,6 +245,7 @@ fn limits_hold_for_packets_later_calls_and_command_blocks() {
             r#"{"type": "minecraft:block_based", "environment": "trial:e",
                 "structure": "minecraft:empty", "max_ticks": 1}"#,
         ),
+        ("data/trial/advancement/a.json", REWARD),
     ];
     for (name, text) in files {
         let file = pack.join(name);
@@ -261,7 +266,7 @@ fn limits_hold_for_packets_later_calls_and_command_blocks() {
     run(&mut server, false, "op Operator");
     run(&mut server, false, "gamemode creative Operator");
     run(&mut server, false, "forceload add 0 0");
-    let at = soulshale_base::BlockPos::new(0, 100, 0);
+    let at = BlockPos::new(0, 100, 0);
     let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline {
         server.step_once();
@@ -277,6 +282,19 @@ fn limits_hold_for_packets_later_calls_and_command_blocks() {
             break;
         }
     }
+    (dir, server, inbound)
+}
+
+#[test]
+fn limits_hold_for_packets_later_calls_and_command_blocks() {
+    if !own_process::is_own(
+        module_path!(),
+        "limits_hold_for_packets_later_calls_and_command_blocks",
+    ) {
+        return;
+    }
+    let (dir, mut server, inbound) = start_with_operator("limits-hold");
+    let at = BlockPos::new(0, 100, 0);
 
     // What a plugin's command leaves for later: a task and a thread of the plugin.
     for sandboxed in [false, true] {
@@ -364,6 +382,231 @@ fn limits_hold_for_packets_later_calls_and_command_blocks() {
             "a test, sandboxed: {sandboxed}"
         );
     }
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Powers the block at `x` 100 0, and whether [`MANAGE`] ran.
+fn powered(server: &mut Server, x: i32) -> bool {
+    run(
+        server,
+        false,
+        &format!("setblock {} 100 0 redstone_block", x + 1),
+    );
+    let done = managed(server);
+    run(server, false, "fill 0 99 0 6 100 0 air");
+    done
+}
+
+/// A command block's data with the function that runs [`MANAGE`].
+const DATA: &str = "{id:\"minecraft:command_block\",Command:\"function trial:manage\"}";
+
+/// The operator edits the structure block at 0 99 0 or a plugin does it in its name.
+fn structure_packet(update_type: u8, mode: u8) -> ServerboundPlay {
+    ServerboundPlay::SetStructureBlock(Box::new(SetStructureBlock {
+        pos: BlockPos::new(0, 99, 0),
+        update_type,
+        mode,
+        name: "trial:s".to_owned(),
+        offset: [0, 1, 0],
+        size: [1, 1, 1],
+        mirror: 0,
+        rotation: 0,
+        data: String::new(),
+        ignore_entities: true,
+        strict: false,
+        show_air: false,
+        show_bounding_box: false,
+        integrity: 1.0,
+        seed: 0,
+    }))
+}
+
+#[test]
+fn limits_hold_for_placed_structures_copies_and_tests() {
+    if !own_process::is_own(
+        module_path!(),
+        "limits_hold_for_placed_structures_copies_and_tests",
+    ) {
+        return;
+    }
+    let (dir, mut server, _inbound) = start_with_operator("limits-structures");
+    let block = format!("setblock 0 100 0 command_block{DATA}");
+    run(&mut server, false, &block);
+    run(&mut server, false, "setblock 0 99 0 structure_block");
+    send(&mut server, false, &structure_packet(1, 0));
+    assert!(powered(&mut server, 0), "the operator's block");
+
+    for sandboxed in [false, true] {
+        let server = &mut server;
+        run(server, false, "setblock 0 99 0 structure_block");
+        send(server, sandboxed, &structure_packet(2, 1));
+        let done = powered(server, 0);
+        assert_eq!(done, !sandboxed, "a packet, sandboxed: {sandboxed}");
+
+        run(server, sandboxed, "place template trial:s 0 100 0");
+        let done = powered(server, 0);
+        assert_eq!(done, !sandboxed, "/place, sandboxed: {sandboxed}");
+
+        let pulsed = "setblock 0 99 0 structure_block[mode=load]{mode:\"LOAD\",name:\"trial:s\",\
+                      posX:0,posY:1,posZ:0,sizeX:1,sizeY:1,sizeZ:1}";
+        run(server, sandboxed, pulsed);
+        run(server, false, "setblock 1 99 0 redstone_block");
+        let done = powered(server, 0);
+        assert_eq!(done, !sandboxed, "a pulse, sandboxed: {sandboxed}");
+
+        run(server, false, &block);
+        run(server, sandboxed, "clone 0 100 0 0 100 0 3 100 0");
+        let done = powered(server, 3);
+        assert_eq!(done, !sandboxed, "/clone, sandboxed: {sandboxed}");
+    }
+    run(&mut server, false, "place template trial:s 0 100 0");
+    assert!(powered(&mut server, 0), "the operator's one afterwards");
+
+    for sandboxed in [false, true] {
+        run(&mut server, false, "setblock 0 100 0 test_instance_block");
+        let packet = ServerboundPlay::TestInstanceBlockAction(Box::new(TestInstanceBlockAction {
+            pos: BlockPos::new(0, 100, 0),
+            action: 6,
+            data: TestInstanceData {
+                test: Some(soulshale_protocol::types::Identifier::new("trial:t").unwrap()),
+                size: [1, 1, 1],
+                rotation: 0,
+                ignore_entities: false,
+                status: 0,
+                error_message: None,
+            },
+        }));
+        send(&mut server, sandboxed, &packet);
+        assert_eq!(
+            managed(&mut server),
+            !sandboxed,
+            "a test block, sandboxed: {sandboxed}"
+        );
+    }
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The operator puts the item in the hand on the stone at 0 99 0 and powers it.
+fn placed(server: &mut Server, inbound: &InboundSender) -> bool {
+    run(server, false, "setblock 0 99 0 stone");
+    let click = ServerboundPlay::UseItemOn(UseItemOn {
+        hand: Hand::MainHand,
+        pos: BlockPos::new(0, 99, 0),
+        face: 1,
+        cursor_x: 0.5,
+        cursor_y: 1.0,
+        cursor_z: 0.5,
+        inside: false,
+        world_border_hit: false,
+        sequence: 1,
+    });
+    let sent = inbound.try_send(Inbound {
+        seq: 0,
+        packet: click,
+    });
+    assert!(sent);
+    for _ in 0..4 {
+        server.step_once();
+    }
+    let at = BlockPos::new(0, 100, 0);
+    let there = travel::on(server, WorldId(0), |w| {
+        w.level_mut().block_entity(at).is_some()
+    });
+    assert!(there, "the block is placed");
+    let done = powered(server, 0);
+    run(server, false, "clear Operator");
+    done
+}
+
+#[test]
+fn limits_hold_for_items_and_rewards() {
+    if !own_process::is_own(module_path!(), "limits_hold_for_items_and_rewards") {
+        return;
+    }
+    let (dir, mut server, inbound) = start_with_operator("limits-items");
+    let inbound = inbound.get().unwrap();
+    run(&mut server, false, "tp Operator 0.5 100 2.5");
+    let waits = travel::on(&mut server, WorldId(0), |w| {
+        let id = w.entities().player_by_uuid(PLAYER).unwrap();
+        let player = w.entities().player(id).unwrap();
+        player.connection.movement.pending_teleport()
+    });
+    let (id, to) = waits.expect("a teleport");
+    let packet = ServerboundPlay::AcceptTeleportation(AcceptTeleportation {
+        id,
+        x: to.x,
+        y: to.y,
+        z: to.z,
+        y_rot: 0.0,
+        x_rot: 0.0,
+    });
+    for packet in [packet, ServerboundPlay::PlayerLoaded(PlayerLoaded {})] {
+        assert!(inbound.try_send(Inbound { seq: 0, packet }));
+    }
+    server.step_once();
+
+    let give = format!("give Operator command_block[block_entity_data={DATA}]");
+    run(&mut server, false, &give);
+    let item = travel::on(&mut server, WorldId(0), |w| {
+        let id = w.entities().player_by_uuid(PLAYER).unwrap();
+        let player = w.entities().player(id).unwrap();
+        player.inventory.selected_item().clone()
+    });
+    assert!(placed(&mut server, inbound), "the operator's item");
+    let modify = format!(
+        "item modify entity Operator weapon.mainhand {{type:\"minecraft:set_components\",\
+         components:{{\"minecraft:block_entity_data\":{DATA}}}}}"
+    );
+    for sandboxed in [false, true] {
+        let server = &mut server;
+        run(server, sandboxed, &give);
+        let done = placed(server, inbound);
+        assert_eq!(done, !sandboxed, "/give, sandboxed: {sandboxed}");
+
+        run(server, false, "give Operator command_block");
+        run(server, sandboxed, &modify);
+        let done = placed(server, inbound);
+        assert_eq!(done, !sandboxed, "/item modify, sandboxed: {sandboxed}");
+
+        let packet = ServerboundPlay::SetCreativeModeSlot(SetCreativeModeSlot {
+            slot: 36,
+            item: item.clone(),
+        });
+        send(server, sandboxed, &packet);
+        let done = placed(server, inbound);
+        assert_eq!(done, !sandboxed, "a creative item, sandboxed: {sandboxed}");
+        // The same item of the operator afterwards.
+        assert!(inbound.try_send(Inbound { seq: 0, packet }));
+        assert!(placed(server, inbound), "the operator's creative item");
+    }
+
+    for sandboxed in [false, true] {
+        let server = &mut server;
+        run(server, sandboxed, "advancement grant Operator only trial:a");
+        let done = managed(server);
+        assert_eq!(done, !sandboxed, "/advancement, sandboxed: {sandboxed}");
+        run(server, false, "advancement revoke Operator only trial:a");
+
+        let name = format!("trial:loaded_{sandboxed}");
+        let services = server.services();
+        let loaded = run_sandboxed(sandboxed, || {
+            services.load(&Caller::server(), &name, REWARD)
+        });
+        assert!(loaded.expect("the advancement is taken"));
+        server.step_once();
+        let grant = format!("advancement grant Operator only {name}");
+        run(server, false, &grant);
+        let done = managed(server);
+        assert_eq!(done, !sandboxed, "a loaded one, sandboxed: {sandboxed}");
+    }
+    run(
+        &mut server,
+        false,
+        "advancement grant Operator only trial:a",
+    );
+    assert!(managed(&mut server), "the operator's own afterwards");
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
