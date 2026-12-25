@@ -777,6 +777,10 @@ The complete list follows.
   the players in its own database and no longer answers does not stop the worlds from being saved
   either: the players' last state is then kept in files, and the console says where.
   [What happens at a stop](docs/plugins-concepts.md#when-the-server-stops).
+- **A stop, a restart or turning off a plugin no longer hangs when the plugin waits for its own
+  threads** while these read or write chunks. `/soulshale restart` could stay at "Disabling plugin
+  soulshale-distant". The threads now get their chunks while the plugin is being disabled, and every
+  write still runs exactly once.
 - **A player's last changes survive when the player file cannot be read for a while.** If the disk or
   the file rights kept the server from reading the file while the player left, everything since the
   last save was lost, although the console said that every kept record is saved. Now items, position

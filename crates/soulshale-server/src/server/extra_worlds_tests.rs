@@ -1354,6 +1354,9 @@ mod unsaved_chunks;
 #[path = "extra_worlds_tests/held_stops.rs"]
 mod held_stops;
 
+#[path = "extra_worlds_tests/joined_workers.rs"]
+mod joined_workers;
+
 #[path = "extra_worlds_tests/trim_own_generator_tests.rs"]
 mod trim_own_generator_tests;
 

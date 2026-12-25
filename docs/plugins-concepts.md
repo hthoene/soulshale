@@ -53,7 +53,10 @@ are, without `[id]` in front.
   reads its configuration and resolves the keys it needs. Most registrations work only here.
 - `enable`: the worlds exist; the plugin starts its tasks.
 - `disable`: at shutdown, before a development reload, or when an operator turns the plugin off
-  ([`/soulshale plugins disable`](plugins.md#turning-plugins-off-and-on)). End your own threads here.
+  ([`/soulshale plugins disable`](plugins.md#turning-plugins-off-and-on)). End your own threads here:
+  tell them to stop, then join them. A world call such a thread waits in still runs while `disable`
+  waits, but do not wait for work that takes long: a stopping server goes on without the plugin after
+  2 minutes.
   After it the server drops what the plugin registered and calls it no more.
 
 An operator can turn the plugin on again: the server then loads a fresh copy of the library, so
