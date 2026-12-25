@@ -457,6 +457,17 @@ decl! {
             pub from: Location,
             /// The destination; changeable, also its world.
             pub to: Location,
+            /// Since 1.82. `ENTITY_PORTAL` of a nether portal: how many blocks around `to` an
+            /// exit portal is searched (128, into the Nether 16); changeable. The server takes at
+            /// most 512; below 0 none is found. 0 for the other portals and kinds.
+            pub search_radius: i32,
+            /// Since 1.82. `ENTITY_PORTAL` of a nether portal: how many blocks around `to` a new
+            /// exit portal looks for a free place (16); changeable. The server takes at most 128;
+            /// without a free place it is built at `to`. 0 for the other portals and kinds.
+            pub creation_radius: i32,
+            /// Since 1.82. `ENTITY_PORTAL` of a nether portal: whether a new exit portal is built
+            /// when none is found; changeable. Without either the entity stays where it is.
+            pub may_create: Bool,
         }
         /// `ENTITY_TRANSFORM`.
         pub struct TransformEvent {

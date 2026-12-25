@@ -95,6 +95,11 @@ version shows its section.
   respawn anchor or the command) and can refuse it, move it, or change what the player is told, in
   Java with `PlayerSpawnChangeEvent` and `PlayerSetSpawnEvent` (`soulshale.events` 1.81). A bed the
   player already respawns at asks again, as on Paper.
+- **Plugins decide how the exit of a nether portal is found.** `setSearchRadius`,
+  `setCreationRadius` and `setCanCreatePortal` of `PlayerPortalEvent` and `EntityPortalEvent` did
+  nothing. Now they take effect as on Paper, and native plugins have the same three values in
+  `PortalEvent` (`soulshale.events` 1.82). When no portal is found and none may be built, the player
+  or entity stays where it is. The search reaches at most 512 blocks, the creation at most 128.
 - **Plugins see and change the push of an explosion and of a mace's smash.** Each entity that is
   pushed asks `KNOCKBACK` first, with what exploded and who caused it: cancel it, or change the push.
 - **Plugins learn who lit an explosion.** Primed TNT, projectiles and sulfur cubes with TNT inside

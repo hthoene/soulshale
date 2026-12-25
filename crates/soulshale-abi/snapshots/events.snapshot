@@ -1,4 +1,4 @@
-abi 1.81
+abi 1.82
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -1152,12 +1152,15 @@ struct BreedEvent size=88 align=8
   father: Uuid @48
   breeder: Uuid @64
   experience: i32 @80
-struct PortalEvent size=120 align=8
+struct PortalEvent size=136 align=8
   header: EventHeader @0
   entity: Uuid @16
   portal: u32 @32
   from: Location @40
   to: Location @80
+  search_radius: i32 @120
+  creation_radius: i32 @124
+  may_create: Bool @128
 struct TransformEvent size=96 align=8
   header: EventHeader @0
   entity: Uuid @16
