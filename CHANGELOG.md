@@ -451,7 +451,7 @@ version shows its section.
 - Plugins can turn and mirror block states (`BlockState::transformed`, `transform_states`). Before, the
   call always answered `UNSUPPORTED`.
 - World generators can plan a tree on blocks that are in no world yet (`Feature::plan`) also with the
-  Rust SDK 2.0.0. Before, the server refused the call. The Rust SDK 2.0.1 also works with older servers.
+  Rust SDK 2.0.0. Before, the server refused the call. The Rust SDK 2.1.0 also works with older servers.
 - **Hidden players stay out of the server list while a plugin reloads or the server stops.** If a
   plugin answers the server list (`ServerListPing`), the server shows no player names from the
   moment that plugin is reloaded or crashes until it runs again, and from the beginning of a stop.
@@ -462,7 +462,10 @@ version shows its section.
   owner changed in the file while the server ran. Before, every comment was lost.
 - The documentation of `PlayerMut::statistic` names statistics the server knows
   (`minecraft.custom:minecraft.jump`). Before, its example answered `NOT_FOUND`.
-- Rust SDK 2.0.1: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
+- **The Rust SDK is version 2.1.0.** It adds functions; plugins written for 2.0 build with it
+  without changes, except where they fill in records of `soulshale_plugin::raw` themselves: some have
+  new fields. What is new is named in the other entries of this section.
+- Rust SDK 2.1.0: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
   passes as the console. No server has such a sender yet. A plugin that decides by the sender should
   refuse the kinds it does not know.
 - **Neighbour updates work for Java plugins that use Minecraft's own code.** `updateNeighborsAt` and
