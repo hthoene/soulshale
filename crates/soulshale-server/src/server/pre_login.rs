@@ -181,13 +181,13 @@ impl Server {
             let name = check.profile.name.clone();
             let (host, sent) = crate::plugins::virtual_host(&check);
             let who = (uuid, name.as_str());
-            crate::plugins::login(
-                &*self.frame,
-                who,
-                (&ip, &host, &sent),
-                reason,
-                refusal.clone(),
-            )
+            let frame = Arc::clone(&self.frame);
+            let mut decided = None;
+            self.holding_worlds(|| {
+                let refusal = refusal.clone();
+                decided = crate::plugins::login(&*frame, who, (&ip, &host, &sent), reason, refusal);
+            });
+            decided
         } else {
             refusal.clone()
         };

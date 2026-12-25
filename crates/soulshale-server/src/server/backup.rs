@@ -231,7 +231,7 @@ impl Server {
             log::warn!("Skipping a backup: the files of the world {key} are being converted");
             return refuse(then, "the files of a world are being converted");
         }
-        if !crate::operator::events::backup_start(&self.global) {
+        if !crate::operator::events::backup_start(self) {
             log::info!("A plugin cancelled the backup");
             return refuse(then, "a plugin cancelled the backup");
         }

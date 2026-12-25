@@ -135,7 +135,7 @@ impl Server {
     fn world_failed(&self, kind: u32, key: &str, why: &str) {
         let (key, why) = (key.to_owned(), why.to_owned());
         self.handle().run_global(move |server| {
-            crate::operator::events::world_failed(server.global(), kind, &key, &why);
+            crate::operator::events::world_failed(server, kind, &key, &why);
         });
     }
 
@@ -463,10 +463,11 @@ impl Server {
 
     /// Tells plugins that an extra world is built, before its first chunk
     /// ([`soulshale_abi::events::event::WORLD_INIT`]). No thread has the world yet: this one
-    /// holds it for the handlers' calls.
-    fn announce_built(&self, world: &mut ServerWorld) {
+    /// holds it for the handlers' calls, with the other worlds it has.
+    fn announce_built(&mut self, world: &mut ServerWorld) {
         let id = world.id();
-        let dims = &self.global.world.dimensions;
+        let global = Arc::clone(&self.global);
+        let dims = &global.world.dimensions;
         let (Some(key), Some(name)) = (dims.name(id), dims.folder(id)) else {
             return;
         };
@@ -475,8 +476,10 @@ impl Server {
             text: name.to_owned(),
             ..soulshale_game::hooks::Event::new(soulshale_game::hooks::EventKind::WorldInit)
         };
-        crate::plugins::holding(&self.global, world, || {
-            crate::plugins::hooks_of_world(&self.global, id).event(&mut ev);
+        self.holding_worlds(|| {
+            crate::plugins::holding(&global, world, || {
+                crate::plugins::hooks_of_world(&global, id).event(&mut ev);
+            });
         });
         // The distances go through the world's queue, which it has once it is attached.
         if let Some((view, simulation)) = dims.distances(id)

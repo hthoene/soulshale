@@ -680,6 +680,10 @@ version shows its section.
   a plugin or `[extra-worlds]` loaded it. The first backup after the update can therefore be larger. The
   console names folders with a world that stay out, such as the original of an upgraded world.
   [Which worlds are in a backup](docs/worlds.md#backups).
+- **The server no longer hangs when a plugin uses a world as it hears of a backup, a planned
+  restart, a pre-generation, a login or changed permissions.** This happened only where the worlds
+  tick one after the other: with the `vanilla` profile or `parallel-dimensions = false`. The same
+  holds for the events that a world is being set up or could not be loaded or unloaded.
 - **The server stops when a backup has only just started.** Before, it could wait for that backup
   forever and had to be killed. Everything was saved by then; only the backup is missing, and the
   console says so.

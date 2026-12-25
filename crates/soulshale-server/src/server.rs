@@ -872,12 +872,13 @@ impl Server {
         arrival.stats = records.stats;
         arrival.advancements = records.advancements;
         let name = arrival.profile.name.clone();
-        if let Some((dimension, pos, rot)) = crate::plugins::spawn_location(
-            &*self.frame,
-            arrival.uuid,
-            &name,
-            arrival.saved.as_mut(),
-        ) {
+        let frame = Arc::clone(&self.frame);
+        let mut place = None;
+        self.holding_worlds(|| {
+            let saved = arrival.saved.as_mut();
+            place = crate::plugins::spawn_location(&*frame, arrival.uuid, &name, saved);
+        });
+        if let Some((dimension, pos, rot)) = place {
             arrival.spawn_at = Some(crate::players::SpawnAt {
                 dimension,
                 pos,
