@@ -282,7 +282,7 @@ pub(super) fn die_drops(
                 entity: uuid,
                 entity_type: soulshale_data::entity::ids::PLAYER.name().to_owned(),
                 key: env.types.get(source.kind).id.clone(),
-                item: crate::hooks::items_snbt(&drops),
+                item: crate::hooks::event_items(&drops),
                 value: i64::from(amount),
                 to: crate::hooks::Place::at(pos),
                 ..crate::hooks::Event::new(crate::hooks::EventKind::EntityDrops)

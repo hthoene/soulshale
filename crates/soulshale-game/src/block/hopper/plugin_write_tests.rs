@@ -129,7 +129,7 @@ impl GameHooks for Replace {
     }
 
     fn event_level(&self, _: &mut LentLevel<'_>, event: &mut Event) {
-        event.stack = Some(self.0.clone());
+        event.item_out = Some(vec![self.0.clone()]);
     }
 }
 

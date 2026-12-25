@@ -590,7 +590,7 @@ impl PluginHost {
     pub fn block_change(
         &self,
         access: Option<&mut dyn crate::api::World>,
-        placed: Option<&PlaceFacts<'_>>,
+        placed: Option<&PlaceFacts>,
         world: u32,
         player: u128,
         pos: [i32; 3],
@@ -614,7 +614,7 @@ impl PluginHost {
         player: u128,
         pos: [i32; 3],
         state: &str,
-        placed: Option<&PlaceFacts<'_>>,
+        placed: Option<&PlaceFacts>,
     ) -> bool {
         if !self.wants(kind) {
             return false;
@@ -635,7 +635,7 @@ impl PluginHost {
                         state: conv.state(state),
                         against: block_pos(placed.map_or(pos, |p| p.against)),
                         hand: placed.map_or(0, |p| p.hand),
-                        item: conv.item(placed.map_or("", |p| p.item)),
+                        item: placed.map_or(abi::item_stack::EMPTY, |p| p.item),
                         experience: 0,
                         drop_items: 1,
                         spawn_cause: 0,
@@ -688,13 +688,13 @@ pub struct DamagedBy {
 
 /// How a player places a block (`BLOCK_PLACE`).
 #[derive(Clone, Copy, Debug)]
-pub struct PlaceFacts<'a> {
+pub struct PlaceFacts {
     /// The block it is placed against.
     pub against: [i32; 3],
     /// The hand (0 main, 1 off).
     pub hand: u32,
-    /// The item placed as SNBT.
-    pub item: &'a str,
+    /// The item placed; the server owns the handle.
+    pub item: abi::ItemStack,
 }
 
 /// A text a handler put in place of the server's.

@@ -159,7 +159,7 @@ pub(super) fn ask(
     let mut ev = crate::hooks::Event {
         pos: source.pos,
         state: Some(state),
-        item: crate::hooks::item_snbt(&stack.with_count(1)),
+        item: crate::hooks::event_item(&stack.with_count(1)),
         to: crate::hooks::Place {
             pos: [velocity.x, velocity.y, velocity.z],
             ..crate::hooks::Place::default()
@@ -182,7 +182,7 @@ pub(super) fn ask(
 
 /// The item a plugin put in place of the event's.
 pub(super) fn replacement(ev: &crate::hooks::Event) -> Option<ItemStack> {
-    let item = ev.item_out.as_deref().and_then(crate::hooks::parse_item)?;
+    let item = ev.new_item()?;
     (!item.is_empty()).then_some(item)
 }
 
@@ -229,7 +229,7 @@ pub(super) fn pre(
     let mut ev = crate::hooks::Event {
         pos,
         state: Some(state),
-        item: crate::hooks::item_snbt(stack),
+        item: crate::hooks::event_item(stack),
         value: i64::try_from(slot).unwrap_or(0),
         ..crate::hooks::Event::new(EventKind::BlockPreDispense)
     };
@@ -327,7 +327,7 @@ pub(super) fn may_shear(
         crate::hooks::Event {
             pos: dispenser,
             state: Some(level.block(dispenser)),
-            other_item: crate::hooks::item_snbt(tool),
+            other_item: crate::hooks::event_item(tool),
             entity: hook_events::uuid(level, Some(id)),
             ..base
         }

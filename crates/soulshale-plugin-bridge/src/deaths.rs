@@ -11,7 +11,7 @@ use soulshale_plugin_host::{DeathSound, EntityDying, PlayerDeath, Victim};
 use soulshale_protocol::text::Component;
 
 use crate::player_events::{is_empty, new_component};
-use crate::{Hooks, LevelView, inventories, players};
+use crate::{Hooks, LevelView, inventories, items, players};
 
 fn sound(s: &game::DeathSound) -> DeathSound {
     DeathSound {
@@ -39,18 +39,19 @@ fn json(text: Option<&Component>) -> String {
     text.map(Component::to_json_string).unwrap_or_default()
 }
 
-/// The stacks the plugins set; `None` when they cannot be read.
-fn stacks(snbt: &str) -> Option<Vec<ItemStack>> {
-    let mut items = game::parse_items(snbt)?;
-    items.truncate(game::MAX_DROPS);
-    Some(items)
-}
-
 fn experience(value: i32) -> i32 {
     game::experience_value(i64::from(value))
 }
 
 impl Hooks<'_> {
+    /// The drops the plugins set, whose handles are freed.
+    fn new_drops(&self, handles: Vec<soulshale_abi::ItemStack>) -> Vec<ItemStack> {
+        let mut drops = self.stacks.take_new(handles);
+        drops.retain(|s| !s.is_empty());
+        drops.truncate(game::MAX_DROPS);
+        drops
+    }
+
     pub(super) fn player_dying(
         &self,
         world: DamageWorld<'_>,
@@ -75,11 +76,11 @@ impl Hooks<'_> {
             damage_type,
             killer,
         };
-        let drops = game::items_snbt(&death.drops);
+        let lent = items::Lent::new(self.stacks, &death.drops);
         let (drops, kept) = if death.keep_inventory {
-            ("[]".to_owned(), drops)
+            (Vec::new(), lent.to_vec())
         } else {
-            (drops, String::new())
+            (lent.to_vec(), Vec::new())
         };
         let mut record = PlayerDeath {
             keep_inventory: death.keep_inventory,
@@ -110,7 +111,7 @@ impl Hooks<'_> {
         if record.experience != death.experience {
             death.experience_out = Some(experience(record.experience));
         }
-        death.drops_out = record.drops.as_deref().and_then(stacks);
+        death.drops_out = record.drops.map(|new| self.new_drops(new));
         death.sound = heard(record.sound, &death.sound);
         if let Some(text) = record.message {
             death.message = (!is_empty(&text)).then(|| new_component(&text));
@@ -139,9 +140,10 @@ impl Hooks<'_> {
             damage_type: &dying.damage_type,
             killer: Some(dying.killer).filter(|&k| k != 0),
         };
+        let lent = items::Lent::new(self.stacks, &dying.drops);
         let mut record = EntityDying {
             cancelled: false,
-            drops: Some(game::items_snbt(&dying.drops)),
+            drops: Some(lent.to_vec()),
             experience: dying.experience,
             sound: sound(&dying.sound),
             revive_health: dying.revive_health,
@@ -151,8 +153,8 @@ impl Hooks<'_> {
         dying.revive_health = record.revive_health;
         dying.experience = experience(record.experience);
         dying.sound = heard(record.sound, &dying.sound);
-        if let Some(drops) = record.drops.as_deref().and_then(stacks) {
-            dying.drops = drops;
+        if let Some(drops) = record.drops {
+            dying.drops = self.new_drops(drops);
             dying.drops_changed = true;
         }
     }

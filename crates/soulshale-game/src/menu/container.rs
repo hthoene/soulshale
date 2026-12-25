@@ -632,7 +632,7 @@ impl ContainerView<'_> {
                     entity: player,
                     pos,
                     state: Some(self.level.block(pos)),
-                    item: crate::hooks::item_snbt(&ItemStack::new(item, count)),
+                    item: crate::hooks::event_item(&ItemStack::new(item, count)),
                     value: i64::from(reward),
                     ..crate::hooks::Event::new(kind)
                 };

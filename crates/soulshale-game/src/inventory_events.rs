@@ -8,14 +8,9 @@ use crate::hooks::EventKind;
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::block::BlockState;
 
-use crate::hooks::{Event, GameHooks, HookWorld, LentLevel, Place, item_snbt, parse_item};
+use crate::hooks::{Event, EventItems, GameHooks, HookWorld, LentLevel, Place, event_item};
 use crate::item::ItemStack;
 use crate::state::Level;
-
-/// A stack a handler put in place of the event's (`None`: unchanged or bad SNBT).
-fn item_out(ev: &Event) -> Option<ItemStack> {
-    ev.item_out.as_deref().and_then(parse_item)
-}
 
 fn clamp_i32(v: i64) -> i32 {
     i32::try_from(v).unwrap_or(if v < 0 { i32::MIN } else { i32::MAX })
@@ -232,7 +227,7 @@ fn cook_start_event(
     Event {
         pos,
         state: Some(state),
-        item: item_snbt(input),
+        item: event_item(input),
         key: recipe.to_owned(),
         value: i64::from(ticks),
         ..Event::new(kind)
@@ -256,8 +251,8 @@ pub fn campfire_cook(
     let mut ev = Event {
         pos,
         state: Some(state),
-        other_item: item_snbt(input),
-        item: item_snbt(&result),
+        other_item: event_item(input),
+        item: event_item(&result),
         key: recipe.to_owned(),
         ..Event::new(EventKind::CampfireCook)
     };
@@ -265,7 +260,7 @@ pub fn campfire_cook(
     if ev.cancelled {
         return None;
     }
-    Some(item_out(&ev).unwrap_or(result))
+    Some(ev.new_item().unwrap_or(result))
 }
 
 /// `BrewingStandFuelEvent`: the brewing stand at `pos` is about to take `fuel` for `power`
@@ -282,7 +277,7 @@ pub fn brewing_fuel(
     }
     let mut ev = Event {
         pos,
-        item: item_snbt(fuel),
+        item: event_item(fuel),
         value: i64::from(power),
         flags: 1,
         ..Event::new(EventKind::BrewingFuel)
@@ -305,7 +300,7 @@ pub fn container_pickup(
         entity: minecart,
         other: item_entity,
         from: Place::at(at),
-        item: item_snbt(stack),
+        item: event_item(stack),
         ..Event::new(EventKind::InventoryPickupItem)
     };
     hooks.event_level(lent, &mut ev);
@@ -363,14 +358,14 @@ pub fn crafter_craft(
     let mut ev = Event {
         pos,
         key: recipe.to_owned(),
-        item: item_snbt(&result),
+        item: event_item(&result),
         ..Event::new(EventKind::CrafterCraft)
     };
     hooks.event_level(&mut LentLevel::of(level), &mut ev);
     if ev.cancelled {
         return None;
     }
-    Some(item_out(&ev).unwrap_or(result))
+    Some(ev.new_item().unwrap_or(result))
 }
 
 /// `PlayerTakeLecternBookEvent`, `PlayerInsertLecternBookEvent` or
@@ -389,13 +384,13 @@ pub fn lectern(
     let mut ev = Event {
         entity: player,
         pos,
-        item: item_snbt(book),
+        item: event_item(book),
         extra: i64::from(page),
         value: i64::from(new_page),
         ..Event::new(kind)
     };
     call(&mut ev);
-    (!ev.cancelled).then(|| (clamp_i32(ev.value), item_out(&ev)))
+    (!ev.cancelled).then(|| (clamp_i32(ev.value), ev.new_item()))
 }
 
 // Menus and players.
@@ -415,11 +410,11 @@ pub fn prepare_result(
     let mut ev = Event {
         entity: player,
         key: menu_type.to_owned(),
-        item: item_snbt(result),
+        item: event_item(result),
         ..Event::new(EventKind::PrepareResult)
     };
     hooks.event_lent(HookWorld::NONE, &mut ev, player, lent);
-    item_out(&ev)
+    ev.new_item()
 }
 
 /// Paper's `TradeResultUpdateEvent`: the merchant menu (`menu_type`) computed `result`, which
@@ -436,7 +431,7 @@ pub fn trade_result_update(
     let mut ev = Event {
         entity: player,
         key: menu_type.to_owned(),
-        item: item_snbt(result),
+        item: event_item(result),
         ..Event::new(EventKind::TradeResultUpdate)
     };
     hooks.event_lent(HookWorld::NONE, &mut ev, player, lent);
@@ -471,7 +466,7 @@ pub fn enchant_prepare(
     let mut ev = Event {
         entity: player,
         pos,
-        item: item_snbt(item),
+        item: event_item(item),
         value: i64::from(bonus),
         text,
         cancelled: !allowed,
@@ -512,14 +507,14 @@ pub fn creative_slot(
     let mut ev = Event {
         entity: player,
         value: i64::from(slot),
-        item: item_snbt(&stack),
+        item: event_item(&stack),
         ..Event::new(EventKind::InventoryCreative)
     };
     hooks.event(world, &mut ev);
     if ev.cancelled {
         return None;
     }
-    Some(item_out(&ev).unwrap_or(stack))
+    Some(ev.new_item().unwrap_or(stack))
 }
 
 /// `TradeSelectEvent`: `player` selects trade `index` of `merchant` (0 for a plugin's
@@ -615,8 +610,8 @@ pub fn slot_change(
     let mut ev = Event {
         entity: player,
         value: i64::from(slot),
-        other_item: item_snbt(old),
-        item: item_snbt(new),
+        other_item: event_item(old),
+        item: event_item(new),
         flags: 1,
         ..Event::new(kind)
     };
@@ -639,10 +634,8 @@ pub fn equipment_changed(
     if changes.is_empty() || !hooks.wants(EventKind::EquipmentChange) {
         return;
     }
-    let list = |pick: fn(&EquipmentChange) -> &ItemStack| {
-        let items: Vec<String> = changes.iter().map(|c| item_snbt(pick(c))).collect();
-        format!("[{}]", items.join(","))
-    };
+    let list =
+        |pick: fn(&EquipmentChange) -> &ItemStack| changes.iter().map(pick).collect::<EventItems>();
     let slots: Vec<String> = changes.iter().map(|c| c.0.to_string()).collect();
     let mut ev = Event {
         entity,
@@ -769,7 +762,7 @@ pub fn bundle_select(
     let mut ev = Event {
         entity: player,
         cause: u32::try_from(slot).unwrap_or(u32::MAX),
-        item: item_snbt(bundle),
+        item: event_item(bundle),
         extra: i64::from(previous),
         value: i64::from(selected),
         ..Event::new(EventKind::BundleSelect)

@@ -657,6 +657,7 @@ impl LentWorlds<'_> {
     pub(super) fn menu_clicks(&mut self) {
         use soulshale_abi::events::event;
         use soulshale_game::menu::shared_click;
+        use soulshale_plugin_bridge::Lent;
         while let Ok((index, player)) = self.server.menu_clicks.try_recv() {
             self.lend();
             let Some(world) = self.world(index as usize) else {
@@ -666,6 +667,9 @@ impl LentWorlds<'_> {
             let mut cursor = None;
             let closing = matches!(&action, Some(a) if a.kind == soulshale_game::hooks::EventKind::InventoryClose);
             let allowed = action.is_some_and(|action| {
+                let stacks = Arc::clone(&self.global.plugin.item_stacks);
+                let item = Lent::new(&stacks, &action.item);
+                let other_item = Lent::new(&stacks, &action.other_item);
                 let mut e = soulshale_plugin_host::GameEvent {
                     kind: match action.kind {
                         soulshale_game::hooks::EventKind::InventoryDrag => event::INVENTORY_DRAG,
@@ -676,8 +680,8 @@ impl LentWorlds<'_> {
                     world: index,
                     entity: player,
                     key: &action.key,
-                    item: &action.item,
-                    other_item: &action.other_item,
+                    item: &item,
+                    other_item: &other_item,
                     text: &action.text,
                     amount: action.amount,
                     value: action.value,
@@ -688,10 +692,8 @@ impl LentWorlds<'_> {
                 };
                 let host = self.global.plugin.plugins.clone();
                 let allowed = host.menu_event(self, &mut e) && !e.cancelled;
-                cursor = e
-                    .item_out
-                    .as_deref()
-                    .and_then(soulshale_game::hooks::parse_item);
+                let new = e.item_out.map(|new| stacks.take_new(new));
+                cursor = new.map(|mut new| new.pop().unwrap_or_default());
                 allowed
             });
             self.idle(|worlds| {

@@ -21,7 +21,7 @@ pub fn drop_event(player: u128, item: u128, stack: &ItemStack) -> Event {
         player,
         other: item,
         other_type: names::entity_type::ITEM.to_owned(),
-        item: crate::hooks::item_snbt(stack),
+        item: crate::hooks::event_item(stack),
         ..Event::new(EventKind::PlayerDropItem)
     }
 }

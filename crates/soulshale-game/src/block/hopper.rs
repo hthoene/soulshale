@@ -386,12 +386,17 @@ pub(super) fn ask_move(
             .and_then(|id| level.entities.store.get(id))
             .map_or(0, |e| e.uuid()),
         source: entity_of(if pushes { to } else { from }),
-        stack: Some(moved),
+        item: crate::hooks::EventItems::One(moved),
         value: i64::from(pushes),
         ..crate::hooks::Event::new(EventKind::InventoryMoveItem)
     };
     hooks.event_level(&mut crate::hooks::LentLevel::of(level), &mut ev);
-    (ev.stack.unwrap_or_default(), ev.cancelled)
+    let goes = match (ev.item_out, ev.item) {
+        (Some(new), _) => new.into_iter().next_back().unwrap_or_default(),
+        (None, crate::hooks::EventItems::One(moved)) => moved,
+        (None, _) => ItemStack::EMPTY,
+    };
+    (goes, ev.cancelled)
 }
 
 /// After [`move_event`]: whether the move may go on with what it read before the event.

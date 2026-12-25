@@ -1318,6 +1318,9 @@ mod command_ports;
 #[path = "extra_worlds_tests/later_handlers.rs"]
 mod later_handlers;
 
+#[path = "extra_worlds_tests/direct_stacks.rs"]
+mod direct_stacks;
+
 #[path = "extra_worlds_tests/moved_items.rs"]
 mod moved_items;
 

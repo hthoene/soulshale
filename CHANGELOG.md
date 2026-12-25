@@ -599,6 +599,9 @@ version shows its section.
 
 ### Performance
 
+- **Events with items cost less while a plugin listens to them.** Drops, picked up items, furnaces,
+  dispensers, inventory clicks and wear hand the item to the plugin as it is. Before, the server wrote
+  it as text and read it again for each event. Plugins work as before.
 - **Events that a plugin's own call sets off cost less again.** Since 0.1.0-beta.39 the server
   opened every world anew for each such event, for example when a plugin damages a mob and another
   plugin listens. With many worlds this cost the most.

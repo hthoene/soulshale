@@ -8,7 +8,7 @@ use soulshale_protocol::packets::play::serverbound::ContainerInput;
 use super::MenuSlots;
 use super::container::{MenuKind, Storage, click};
 use super::tests::{SURVIVAL, install_data, level_with, open, request, stack};
-use crate::hooks::{Event, EventKind, GameHooks, HookWorld, LentMenu, NewText, item_snbt};
+use crate::hooks::{Event, EventKind, GameHooks, HookWorld, LentMenu, NewText, event_item};
 use crate::inventory::PlayerInventory;
 use crate::item::ItemStack;
 use crate::level::Level;
@@ -147,7 +147,7 @@ fn enchantments(item: &ItemStack) -> Vec<(String, i32)> {
 fn an_item_a_handler_takes_out_of_the_table_does_not_come_back() {
     let (item, lapis, level) = enchant_with(|| Changes {
         takes: true,
-        ..Changes::new(|e| e.item_out = Some(item_snbt(&stack("golden_sword", 1))))
+        ..Changes::new(|e| e.item_out = Some(vec![stack("golden_sword", 1)]))
     });
     assert!(item.is_empty());
     assert_eq!((lapis, level), (5, 10));
@@ -158,7 +158,7 @@ fn a_handler_chooses_the_enchantments_and_the_item() {
     let (item, lapis, level) = enchant(|e| {
         assert_eq!(e.extra, 0, "the button");
         e.text_out = Some(NewText::Plain(r#"{"minecraft:looting":3}"#.to_owned()));
-        e.item_out = Some(item_snbt(&stack("golden_sword", 1)));
+        e.item_out = Some(vec![stack("golden_sword", 1)]);
     });
     assert_eq!(item.item, stack("golden_sword", 1).item);
     assert_eq!(enchantments(&item), [("minecraft:looting".to_owned(), 3)]);
@@ -234,12 +234,12 @@ fn a_drag_names_its_results_and_takes_a_changed_cursor() {
     };
     assert_eq!(event.kind, EventKind::InventoryDrag);
     assert_eq!(event.text, "[0,1]");
-    assert_eq!(event.other_item, item_snbt(&carried));
+    assert_eq!(event.other_item, event_item(&carried));
     let after = [&results[0], &results[1], &cursor];
-    assert_eq!(event.item, crate::hooks::items_snbt(after));
+    assert_eq!(event.item, crate::hooks::event_items(after));
 
     let (items, cursor, _) = drag(first.clone(), carried.clone(), &[0, 1], |e| {
-        e.item_out = Some(item_snbt(&stack("emerald", 2)));
+        e.item_out = Some(vec![stack("emerald", 2)]);
     });
     assert_eq!((&items[..], cursor), (&results[..], stack("emerald", 2)));
 
@@ -280,7 +280,7 @@ fn offers_for_an_enchanted_item_start_cancelled() {
     let hooks = Arc::new(Changes::new(|_| {}));
     let (item, ..) = enchant_in(true, Arc::clone(&hooks));
     let offers = seen(&hooks, EventKind::EnchantPrepare);
-    let enchanted: Vec<bool> = offers.iter().map(|e| e.item == item_snbt(&item)).collect();
+    let enchanted: Vec<bool> = offers.iter().map(|e| e.item == event_item(&item)).collect();
     let cancelled: Vec<bool> = offers.iter().map(|e| e.cancelled).collect();
     assert_eq!(cancelled, enchanted);
     // With the old seed and the new one.

@@ -688,7 +688,7 @@ pub fn pick_event(
         entity: player,
         entity_type: names::entity_type::PLAYER.to_owned(),
         player,
-        item: crate::hooks::item_snbt(stack),
+        item: crate::hooks::event_item(stack),
         flags: u32::from(include_data),
         value: i64::try_from(slots.0).unwrap_or(0),
         extra: slots.1.and_then(|s| i64::try_from(s).ok()).unwrap_or(-1),

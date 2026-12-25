@@ -48,13 +48,10 @@ pub struct GameEvent<'a> {
     pub to: Location,
     /// A third place of the kind.
     pub place: Location,
-    /// An item or a list of items as SNBT.
-    pub item: &'a str,
-    /// The stack of the kinds that hand one over as it is, in place of its text in `item`. The
-    /// server owns the handle.
-    pub stack: soulshale_abi::ItemStack,
-    /// A second item as SNBT.
-    pub other_item: &'a str,
+    /// An item or a list of items. The server owns the handles.
+    pub item: &'a [soulshale_abi::ItemStack],
+    /// A second item; its handles too.
+    pub other_item: &'a [soulshale_abi::ItemStack],
     /// A text.
     pub text: &'a str,
     /// A number.
@@ -65,10 +62,8 @@ pub struct GameEvent<'a> {
     pub extra: i64,
     /// Flags.
     pub flags: u32,
-    /// Out: the item (SNBT) a handler put in place of `item`.
-    pub item_out: Option<String>,
-    /// Out: a handle of the stack a handler put in place of `stack`; the server releases it.
-    pub stack_out: Option<soulshale_abi::ItemStack>,
+    /// Out: the stacks a handler put in place of `item`; the server releases these handles too.
+    pub item_out: Option<Vec<soulshale_abi::ItemStack>>,
     /// Out: the text a handler put in place of `text`.
     pub text_out: Option<NewText>,
     /// A list of entities (UUIDs), for the kinds about many.
