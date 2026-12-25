@@ -419,7 +419,7 @@ impl CommandFrame for Frame {
         WorldSurvival::with_entities(
             level,
             &self.global,
-            &self.shared(),
+            self,
             dimension,
             |level, entities, env, cx| action(level, entities, env, cx),
         );

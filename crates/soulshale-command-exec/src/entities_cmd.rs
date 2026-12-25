@@ -613,11 +613,10 @@ pub fn hurt_any(
         let mut hit = frame.with_entities(level, dimension, |level, ents, env, cx| {
             soulshale_game::mob::MobHurt::start(level, ents, env, cx, id, source, amount)
         });
-        let data = level.game_data_arc().cloned();
         hit.ask(
             soulshale_game::hooks::DamageWorld::Level(level),
             &*hooks,
-            data.as_deref(),
+            None,
             &frame.parts().world.level.damage_types,
         );
         if level

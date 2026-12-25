@@ -131,7 +131,9 @@ fn damage_event(
         return Some(amount);
     };
     let reductions = if hooks.wants(crate::hooks::EventKind::EntityDamage) {
-        reductions::of(data, world.read().level, ents, types, target, source)
+        let level = world.read().level;
+        let data = data.or_else(|| level?.game_data());
+        reductions::of(data, level, ents, types, target, source)
     } else {
         crate::hooks::DamageReductions::default()
     };

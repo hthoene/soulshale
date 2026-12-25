@@ -144,7 +144,9 @@ fn registered_in<T, R>(key: &'static Scoped, f: impl FnOnce(Option<&T>) -> R) ->
 /// Runs `f` (the tick of the world `idle` leaves out) with `idle` reachable from this
 /// thread's plugin calls ([`with_idle_world`]).
 pub(crate) fn with_registered<R>(idle: &IdleWorlds<'_>, f: impl FnOnce() -> R) -> R {
-    register_in(&REGISTERED, idle, f)
+    register_in(&REGISTERED, idle, || {
+        soulshale_plugin_bridge::handover::with_idle_worlds(f)
+    })
 }
 
 /// The idle worlds registered on this thread ([`with_registered`]).

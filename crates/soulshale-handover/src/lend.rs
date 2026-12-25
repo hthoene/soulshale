@@ -558,6 +558,9 @@ struct Local {
     part: Cell<bool>,
     /// The gate of the worlds this thread opens ([`Slot::open`]), made at the first.
     gate: RefCell<Option<Arc<Gate>>>,
+    /// The gate the last [`open::Level`] of this thread left, for the next event inside the same
+    /// host call or handler: it is the same one, and counts no reference anew.
+    spare: RefCell<Option<Arc<Gate>>>,
     /// The worlds this thread has open now.
     opened: RefCell<Vec<Opened>>,
     /// How many of `opened`, from the first on, are off their slots ([`withdraw`]).

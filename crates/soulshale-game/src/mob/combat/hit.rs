@@ -55,7 +55,8 @@ impl MobHurt {
         }
     }
 
-    /// The listener sees the current entities and blocks together.
+    /// The listener sees the current entities and blocks together. `data`: the game data where
+    /// `world` has no level to take it from.
     pub fn ask(
         &mut self,
         world: crate::hooks::DamageWorld<'_>,

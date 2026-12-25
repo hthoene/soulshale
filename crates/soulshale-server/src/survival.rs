@@ -709,7 +709,7 @@ impl WorldSurvival {
     pub(crate) fn with_entities<R>(
         level: &mut soulshale_game::level::Level,
         global: &Global,
-        frame: &std::sync::Arc<crate::frame::Frame>,
+        frame: &crate::frame::Frame,
         dimension: &str,
         f: impl FnOnce(
             &soulshale_game::level::Level,
@@ -719,7 +719,6 @@ impl WorldSurvival {
         ) -> R,
     ) -> R {
         let state = &global.world.level;
-        let values = std::sync::Arc::clone(&level.values);
         // The level random, as in the world's tick (`level.random` of Vanilla).
         let mut random = level.lend_random();
         // The level's context and effect list, kept with their capacity between uses.
@@ -760,7 +759,7 @@ impl WorldSurvival {
                 types: &state.damage_types,
                 facts: &state.block_facts,
                 blocks: &blocks,
-                rules: &values.rules,
+                rules: &level.values.rules,
                 // The level's own (the server's, kept in sync every tick).
                 difficulty: level.settings.difficulty,
                 // The level's time, not the shared one another world may be advancing.
@@ -788,6 +787,7 @@ impl WorldSurvival {
             match action {
                 // The entities an explosion hurts take the damage in the world's next tick.
                 WorldAction::Explode(_) | WorldAction::ExplodeWith { .. } => {
+                    let values = std::sync::Arc::clone(&level.values);
                     action.explode(level, &values.rules);
                 }
                 WorldAction::Level(action) => action.apply(level),
@@ -813,6 +813,10 @@ impl WorldSurvival {
                     Effect::Tracking { .. } | Effect::Damage { .. } | Effect::TrackingAt { .. }
                 )
             }));
+        }
+        // Most hits leave only effects for the trackers and game events.
+        if (out.iter()).any(|e| !matches!(e, Effect::GameEvent { .. })) {
+            let frame = &frame.shared();
             kills::award_now(level, global, frame, dimension, out);
             let seeds = level.seeds.clone();
             let deliver = |level: &mut Level, part: &[Effect]| {
@@ -835,6 +839,8 @@ impl WorldSurvival {
                 level.restore_random(random);
             };
             kills::spawn_with_deaths(level, global, frame, dimension, out, deliver);
+        }
+        if !out.is_empty() {
             for effect in out.iter() {
                 if let Effect::GameEvent {
                     event,

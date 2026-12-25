@@ -179,11 +179,14 @@ impl SerialLock {
     pub(crate) fn lock_now(&self) -> Option<SerialGuard<'_>> {
         let me = thread_token();
         // Only this thread takes the lock for itself, and one that is handed to it stays its
-        // own until it unlocks, so equality cannot race.
-        let got = match self.take(me) {
-            Ok(()) => Got::Free,
-            Err(holder) if holder == me => Got::Nested,
-            Err(_) => return None,
+        // own until it unlocks, so equality cannot race: a nested call (an event of the plugin's
+        // own call) needs no atomic write.
+        let got = if self.holder.load(Ordering::Acquire) == me {
+            Got::Nested
+        } else if self.take(me).is_ok() {
+            Got::Free
+        } else {
+            return None;
         };
         Some(SerialGuard { lock: self, got })
     }

@@ -641,7 +641,11 @@ impl Level {
                 (l.away.get() || l.back.get() > 0).then(|| {
                     let around = l.gate.borrow_mut().take();
                     if let Some(around) = around.as_ref().filter(|_| others) {
-                        let gate = around.inner.get_or_init(Gate::new);
+                        let spare = l.spare.borrow_mut().take().filter(|spare| {
+                            let same = |inner: &Arc<Gate>| Arc::ptr_eq(inner, spare);
+                            around.inner.with(|inner| inner.is_some_and(same))
+                        });
+                        let gate = spare.unwrap_or_else(|| around.inner.get_or_init(Gate::new));
                         gate.used.store(false, Ordering::Relaxed);
                         *l.gate.borrow_mut() = Some(gate);
                     }
@@ -659,7 +663,9 @@ impl Drop for Level {
             local(|l| {
                 l.away.set(away);
                 l.back.set(back);
-                *l.gate.borrow_mut() = gate;
+                let inner = std::mem::replace(&mut *l.gate.borrow_mut(), gate);
+                let spare = inner.and_then(|inner| l.spare.borrow_mut().replace(inner));
+                drop(spare);
             });
         }
     }

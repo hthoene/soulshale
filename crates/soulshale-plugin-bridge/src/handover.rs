@@ -20,6 +20,24 @@ impl soulshale_handover::Lend for PluginWorlds {
     type World<'a> = dyn World + 'a;
 }
 
+std::thread_local! {
+    /// Whether worlds wait for their turn on this thread ([`with_idle_worlds`]).
+    static IDLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` while other worlds wait for their turn on this thread (sequential dimensions): only
+/// then has [`crate::PluginFrame::open_idle_worlds`] any to open.
+pub fn with_idle_worlds<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            IDLE.set(self.0);
+        }
+    }
+    let _restore = Restore(IDLE.replace(true));
+    f()
+}
+
 /// The slot of the loaded world `index` of `frame`.
 fn slot_in(frame: &dyn crate::PluginFrame, index: u32) -> Option<std::sync::Arc<WorldSlot>> {
     let id = WorldId(u16::try_from(index).ok()?);
@@ -111,12 +129,11 @@ impl Handover for Services {
     }
 
     fn open(&self, world: &mut dyn World, f: &mut dyn FnMut()) {
-        let frame = self.frame.upgrade();
         let handle = world.handle();
         let key = crate::world_slots::key(handle.index, handle.generation);
         // The worlds that wait for their turn while this thread ticks another one are open with
         // it (sequential dimensions, a console command's other worlds).
-        let inside = || match &frame {
+        let inside = || match IDLE.get().then(|| self.frame.upgrade()).flatten() {
             Some(frame) => frame.open_idle_worlds(f),
             None => f(),
         };
@@ -125,6 +142,7 @@ impl Handover for Services {
             return;
         }
         let index = handle.index;
+        let frame = self.frame.upgrade();
         let own = (frame.as_ref()).and_then(|frame| slot_in(&**frame, index));
         // Inside a host call (an event it fires) also the worlds the caller around it opened or
         // holds and does not use: where they do not open with this one, each on its own.

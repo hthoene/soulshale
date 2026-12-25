@@ -7,7 +7,7 @@ use crate::lockcheck::CheckedRwLock;
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::PoisonError;
+use std::sync::{OnceLock, PoisonError};
 
 use soulshale_abi::{Key, key, status};
 
@@ -22,8 +22,19 @@ const MAX_NAME: usize = 256;
 #[derive(Default)]
 struct Keys {
     by_name: HashMap<&'static str, Key>,
-    names: Vec<&'static str>,
+    /// How many [`NAMES`] has.
+    len: usize,
 }
+
+/// How many names one chunk of [`NAMES`] holds.
+const CHUNK: usize = 256;
+
+type Chunk = [OnceLock<&'static str>; CHUNK];
+
+/// The names by key - 1, in chunks made with their first name: [`name`] is asked by most calls
+/// of plugins and takes no lock. Written under the lock of [`KEYS`].
+static NAMES: [OnceLock<Box<Chunk>>; MAX_KEYS / CHUNK] =
+    [const { OnceLock::new() }; MAX_KEYS / CHUNK];
 
 static KEYS: CheckedRwLock<Option<Keys>> = CheckedRwLock::new("keys.keys", None);
 
@@ -79,12 +90,15 @@ fn intern_shared(name: &str) -> Result<Key> {
     if let Some(&key) = keys.by_name.get(full.as_ref()) {
         return Ok(key);
     }
-    if keys.names.len() >= MAX_KEYS {
+    let index = keys.len;
+    let Some(chunk) = NAMES.get(index / CHUNK) else {
         return Err(Error::new(status::LIMIT, "too many keys in this run"));
-    }
+    };
+    let key = Key::try_from(index + 1).map_err(|_| Error::code(status::LIMIT))?;
+    let chunk = chunk.get_or_init(|| Box::new([const { OnceLock::new() }; CHUNK]));
     let name: &'static str = Box::leak(full.into_owned().into_boxed_str());
-    keys.names.push(name);
-    let key = Key::try_from(keys.names.len()).map_err(|_| Error::code(status::LIMIT))?;
+    let _ = chunk[index % CHUNK].set(name);
+    keys.len = index + 1;
     keys.by_name.insert(name, key);
     Ok(key)
 }
@@ -95,12 +109,8 @@ pub fn name(key: Key) -> Option<&'static str> {
         return None;
     }
     let index = usize::try_from(key).ok()?.checked_sub(1)?;
-    KEYS.read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()?
-        .names
-        .get(index)
-        .copied()
+    let chunk = NAMES.get(index / CHUNK)?.get()?;
+    chunk[index % CHUNK].get().copied()
 }
 
 /// The name of a key, or `NOT_FOUND`.

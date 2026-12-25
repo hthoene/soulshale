@@ -81,10 +81,7 @@ impl PacketAttack {
     /// The caller has restored entities and random before entering the listener.
     pub fn ask(&mut self, level: &mut Level, hooks: &dyn GameHooks, types: &DamageTypes) {
         match &mut self.damage {
-            Target::Mob(hit) => {
-                let data = level.game_data_arc().cloned();
-                hit.ask(DamageWorld::Level(level), hooks, data.as_deref(), types);
-            }
+            Target::Mob(hit) => hit.ask(DamageWorld::Level(level), hooks, None, types),
             Target::Player(hurt) => hurt.ask(hooks, types, DamageWorld::Level(level)),
         }
     }
