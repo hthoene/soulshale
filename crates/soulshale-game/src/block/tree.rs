@@ -7,6 +7,8 @@
 //! every block the level changes (`WorldGenRegion` in live mode). The level random is the
 //! feature's random.
 
+use std::sync::Arc;
+
 use soulshale_base::hash::FxHashMap;
 use soulshale_base::random::{DecorationRandom, LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, ChunkPos};
@@ -21,7 +23,7 @@ use soulshale_worldgen::anchor::WorldGenerationContext;
 use soulshale_worldgen::biome::BiomeRegistry;
 use soulshale_worldgen::feature::region::{FarBlocks, LiveLevel, Write};
 use soulshale_worldgen::feature::{
-    FeatureContext, FeatureEnv, FeatureId, FeatureParser, WorldGenRegion,
+    FeatureContext, FeatureEnv, FeatureId, FeatureParser, ParsedFeatures, WorldGenRegion,
 };
 use soulshale_worldgen::proto::ProtoChunk;
 use soulshale_worldgen::random_state::RandomState;
@@ -285,7 +287,7 @@ impl TreeFeatures {
         sea_level: i32,
     ) -> Result<Self, soulshale_worldgen::Error> {
         let random_state = RandomState::new(packs, seed, false)?;
-        let mut parser = FeatureParser::new(packs, biomes, &random_state);
+        let mut parser = FeatureParser::new(packs, biomes);
         let mut ids = FxHashMap::default();
         let all = [
             ids::OAK_SAPLING,
@@ -346,19 +348,34 @@ impl TreeFeatures {
             ))
             .ok();
         let biome_flowers = biome_flower_features(packs, biomes, &mut parser);
-        let env = FeatureEnv {
-            registry: parser.finish(),
-            context: WorldGenerationContext::new(min_y, height, sea_level),
-            biome_feature_sets: Vec::new(),
-            java_math: std::sync::OnceLock::new(),
-        };
+        let env = FeatureEnv::new(
+            ParsedFeatures::of(parser.finish()),
+            WorldGenerationContext::new(min_y, height, sea_level),
+            seed,
+        );
         Ok(Self {
             env,
             random_state,
-            ids,
+            ids: ids.into(),
             sea_level,
             grass_bonemeal,
-            biome_flowers,
+            biome_flowers: biome_flowers.into(),
+        })
+    }
+
+    /// The same features in a world of `seed`.
+    pub fn with_seed(
+        &self,
+        packs: &LoadedPacks,
+        seed: i64,
+    ) -> Result<Self, soulshale_worldgen::Error> {
+        Ok(Self {
+            env: FeatureEnv::new(Arc::clone(&self.env.parsed), self.env.context, seed),
+            random_state: RandomState::new(packs, seed, false)?,
+            ids: Arc::clone(&self.ids),
+            sea_level: self.sea_level,
+            grass_bonemeal: self.grass_bonemeal,
+            biome_flowers: Arc::clone(&self.biome_flowers),
         })
     }
 }

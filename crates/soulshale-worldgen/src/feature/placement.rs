@@ -514,6 +514,7 @@ fn biome_filter(ctx: &PlacementContext<'_, '_>, origin: BlockPos) -> bool {
     };
     let biome = ctx.level.biome(origin);
     ctx.env
+        .parsed
         .biome_feature_sets
         .get(usize::from(biome))
         .is_some_and(|set| set.contains(&feature))

@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -75,7 +75,31 @@ pub struct LoadedPacks {
     packs: Vec<OpenedPack>,
 }
 
+/// Which data packs something was made from: the registries and tags of a [`LoadedPacks`], which
+/// its clones share. It keeps neither alive.
+#[derive(Clone, Debug)]
+pub struct PacksIdentity {
+    registries: Weak<Vec<DynamicRegistry>>,
+    tags: Weak<Tags>,
+}
+
+impl PacksIdentity {
+    /// Whether `packs` has these registries and tags.
+    pub fn is_of(&self, packs: &LoadedPacks) -> bool {
+        std::ptr::eq(self.registries.as_ptr(), Arc::as_ptr(&packs.registries))
+            && std::ptr::eq(self.tags.as_ptr(), Arc::as_ptr(&packs.tags))
+    }
+}
+
 impl LoadedPacks {
+    /// Which data packs these are.
+    pub fn identity(&self) -> PacksIdentity {
+        PacksIdentity {
+            registries: Arc::downgrade(&self.registries),
+            tags: Arc::downgrade(&self.tags),
+        }
+    }
+
     /// The dynamic registry `name` (e.g. `minecraft:worldgen/biome`).
     pub fn registry(&self, name: &str) -> Option<&DynamicRegistry> {
         self.registries.iter().find(|r| r.name == name)

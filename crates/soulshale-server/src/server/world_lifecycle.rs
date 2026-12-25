@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use soulshale_abi::events::event;
 use soulshale_plugin_host::api::Error as ApiError;
 
-use super::world_convert::{Opening, WorldFiles};
+use super::world_convert::{Chosen, Done, Opening, Work, WorldFiles};
 
 /// Where a player stands at a saved spawn (the middle of its block), and its yaw.
 fn middle_of_spawn(spawn: &soulshale_storage::level_dat::Spawn) -> (soulshale_base::Vec3, f32) {
@@ -149,9 +149,9 @@ impl Server {
         let key = crate::worlds::dimension_key(name).map_err(StartError::Io)?;
         if let Some(&id) = self.preparing.get(&key) {
             if !background && let Some(converting) = self.converting.remove(&key) {
-                let settled = converting.wait();
-                let (opening, settled) = settled.inspect_err(|_| self.forget_preparation(&key))?;
-                return self.open_settled(opening, settled, false);
+                let done = converting.wait();
+                let (opening, done) = done.inspect_err(|_| self.forget_preparation(&key))?;
+                return self.open_done(opening, done, false);
             }
             return Ok(id);
         }
@@ -249,22 +249,68 @@ impl Server {
             lock,
         };
         if background && !new_world && self.config.server.storage.convert_world {
-            self.convert_later(opening, files);
+            // The other half ticks the worlds.
+            let mut files = files;
+            files.threads = (files.threads / 2).max(1);
+            self.work_later(opening, Work::Files(files));
             return Ok(id);
         }
         let format = files.settle();
         self.open_settled(opening, (files, format), background)
     }
 
-    /// Builds the world of `opening`, whose `files` are in the format found or converted into,
-    /// and attaches it at once or, with `background`, when it is prepared.
-    pub(super) fn open_settled(
+    /// Opens the world of `opening`, whose `files` are in the format found or converted into. With
+    /// `background` a thread makes the server's own generator first.
+    fn open_settled(
         &mut self,
         opening: Opening,
         (files, format): (WorldFiles, Result<WorldFormat, StartError>),
         background: bool,
     ) -> Result<WorldId, StartError> {
-        let built = format.and_then(|format| self.build_extra(&opening, &files, format));
+        let chosen = format.and_then(|format| self.choose_generator(&opening, &files, format));
+        match (chosen, &self.factory.generator) {
+            (Ok(chosen), crate::world_setup::GeneratorSlot::BuiltIn(built_in))
+                if background && chosen.generator.generator.is_empty() =>
+            {
+                let id = opening.id;
+                let trees = self.factory.trees.clone();
+                let trees = trees.filter(|_| files.world_gen.seed != self.factory.seed);
+                let make = world_convert::MakeAhead {
+                    built_in: Arc::clone(built_in),
+                    trees,
+                };
+                self.work_later(opening, Work::Generator(files, Box::new(chosen), make));
+                Ok(id)
+            }
+            (chosen, _) => self.open_chosen(opening, files, chosen, background),
+        }
+    }
+
+    /// Goes on with the world of `opening` after a thread did its part.
+    pub(super) fn open_done(
+        &mut self,
+        opening: Opening,
+        done: Done,
+        background: bool,
+    ) -> Result<WorldId, StartError> {
+        match done {
+            Done::Files(settled) => self.open_settled(opening, settled, background),
+            Done::Generator(files, chosen) => {
+                self.open_chosen(opening, files, Ok(*chosen), background)
+            }
+        }
+    }
+
+    /// Builds the world of `opening` with the `chosen` generator and attaches it at once or, with
+    /// `background`, when it is prepared.
+    fn open_chosen(
+        &mut self,
+        opening: Opening,
+        files: WorldFiles,
+        chosen: Result<Chosen, StartError>,
+        background: bool,
+    ) -> Result<WorldId, StartError> {
+        let built = chosen.and_then(|chosen| self.build_extra(&opening, &files, chosen));
         let WorldFiles { key, .. } = files;
         let Opening {
             id,
@@ -467,26 +513,22 @@ impl Server {
         crate::worlds::level_overrides_defaults(&world.level, world.values(id))
     }
 
-    /// Builds the extra world of `opening`, whose `files` are in `format`, with its generator
-    /// choice, and what it still prepares before it ticks.
-    fn build_extra(
-        &mut self,
+    /// Reads what the extra world of `opening`, whose `files` are in `format`, is generated with;
+    /// a new one gets its `level.dat`.
+    fn choose_generator(
+        &self,
         opening: &Opening,
         files: &WorldFiles,
         format: WorldFormat,
-    ) -> Result<(ServerWorld, WorldPrep), StartError> {
-        let &Opening { id, new_world, .. } = opening;
-        let (key, kind) = (files.key.as_str(), files.kind.as_str());
-        let (place, world_gen) = (opening.place.clone(), &files.world_gen);
+    ) -> Result<Chosen, StartError> {
+        let (place, new_world) = (&opening.place, opening.new_world);
+        let key = files.key.as_str();
         let generator = opening.generator.as_str();
         let folder = place.path.as_path();
-        let direct = place.direct;
         let name = folder
             .file_name()
             .map(|f| f.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let packs = self.factory.packs.clone();
-        let dir = files.dimension_dir();
         if new_world {
             // Written at once (after the format is chosen: a level.dat marks an Anvil world),
             // not initialized until its spawn is searched: a world whose creation stopped is
@@ -502,8 +544,8 @@ impl Server {
                 .map_err(|e| StartError::Io(format!("world \"{name}\": {e}")))?,
             WorldFormat::Anvil => soulshale_storage::upgrade::Upgrades::none(),
         };
-        let mut level_data =
-            crate::worlds::read_level_data(&place).map_err(|e| StartError::io(folder, &e))?;
+        let level_data =
+            crate::worlds::read_level_data(place).map_err(|e| StartError::io(folder, &e))?;
         let saved_spawn = level_data
             .as_ref()
             .filter(|l| l.initialized)
@@ -525,6 +567,43 @@ impl Server {
             generation.switch,
         )
         .map_err(StartError::Io)?;
+        Ok(Chosen {
+            name,
+            format,
+            upgrades,
+            level_data,
+            saved_spawn,
+            generator,
+            store,
+            ahead: None,
+        })
+    }
+
+    /// Builds the extra world of `opening` with the `chosen` generator, and what it still prepares
+    /// before it ticks.
+    fn build_extra(
+        &mut self,
+        opening: &Opening,
+        files: &WorldFiles,
+        chosen: Chosen,
+    ) -> Result<(ServerWorld, WorldPrep), StartError> {
+        let &Opening { id, new_world, .. } = opening;
+        let (key, kind) = (files.key.as_str(), files.kind.as_str());
+        let (place, world_gen) = (opening.place.clone(), &files.world_gen);
+        let folder = place.path.as_path();
+        let direct = place.direct;
+        let packs = self.factory.packs.clone();
+        let dir = files.dimension_dir();
+        let Chosen {
+            name,
+            format,
+            upgrades,
+            mut level_data,
+            saved_spawn,
+            generator,
+            store,
+            ahead,
+        } = chosen;
         let plugin_generator = crate::generator_choice::is_plugin(&generator);
         let spawn = saved_spawn
             .as_ref()
@@ -560,6 +639,7 @@ impl Server {
             name: &name,
             generator,
             keep_without_generator: false,
+            ahead,
         };
         // A plugin generator runs plugin code while the world is built (its `WorldInitEvent`):
         // reads of the spawn get the level data's until the world is attached (finish_open).

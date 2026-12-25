@@ -341,14 +341,20 @@ On a machine with fewer than two cores, background work and disk writers run bet
    older versions and Bedrock clients get it through their translation layer.
 4. Changed chunks are saved in save rounds after the world tick and on unload, and written by
    the disk I/O threads.
-5. A plugin's `unload` with a save writes the world ahead (`Server::unload_world_later`): its
-   changes are captured and written while the server ticks on, one world after the other, then a
-   later global phase fires `WORLD_UNLOAD`, saves what changed since and detaches the world. A
-   stop or a crash in between finds a loaded world with an ordinary save under way.
-6. An extra world whose files `storage.convert-world` may convert is settled on a preparation thread
-   (`server/world_convert.rs`) before the server thread builds it. That thread owns the folder's
-   lock meanwhile and needs nothing from the server thread, so a plugin's `worlds.open` may wait
-   for it. A conversion and the copying of a backup never run at the same time.
+5. A plugin's `unload` with a save never waits for the disk (`server/persistence/leaving.rs`). One
+   global phase asks the plugins, takes a joint cut of every world and player and detaches the
+   world. Once the cut is on the disk, a "Close world" thread writes what it left out (light, chunks
+   that were not finished) into the world's own files. Until these are free, nobody opens or deletes
+   the folder. A write that fails attaches the world again. A stop, a synchronous load and a backup
+   wait for that thread, which needs nothing from the server thread.
+6. What is slow before an extra world is built happens on a preparation thread
+   (`server/world_convert.rs`): its files, if `storage.convert-world` may convert them, then the
+   built-in generator (`MadeAhead`). That thread owns the folder's lock meanwhile and needs
+   nothing from the server thread, so a plugin's `worlds.open` may wait for it. A conversion and the
+   copying of a backup never run at the same time.
+7. The generators of worlds with the same data packs share their parsed features and structures and
+   their biome sources (`soulshale_worldgen::parts::SharedParts`): nothing in them depends on the
+   seed. They live as long as a generator uses them.
 
 ## Extension points
 

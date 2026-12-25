@@ -16459,11 +16459,11 @@ struct SoulWorlds {
      */
     SoulStatus (*open)(SoulContext *ctx, const SoulWorldCreate *spec, SoulWorldHandle *out);
     /**
-     * Unloads an extra world in the next global phase. With `save` non-zero its changes are
-     * written first while the server ticks on, and it unloads some ticks later: until its event
-     * `WORLD_UNLOAD` it stays loaded, and what changes in it is saved too. To open it again or
-     * to use its files, wait until `find` no longer knows it. When it has to stay, the
-     * event `WORLD_UNLOAD_FAILED` tells why (events 1.80). `status::DENIED` for the default
+     * Unloads an extra world in one of the next global phases: until its event `WORLD_UNLOAD`
+     * it stays loaded. With `save` non-zero all changes up to then are saved, and written
+     * while the server ticks on. To use its files, wait until `find` no longer knows it. When
+     * it has to stay, also because its files cannot be written, the event
+     * `WORLD_UNLOAD_FAILED` tells why (events 1.80). `status::DENIED` for the default
      * world's dimensions, `status::INVALID_ARGUMENT` while players are in it.
      */
     SoulStatus (*unload)(SoulPluginId plugin, SoulWorldHandle world, SoulBool save);

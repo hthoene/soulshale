@@ -191,12 +191,17 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
 - An unload without a save drops what no save took. Records its world already has in the open group
   are written with those of the other worlds; while something is between two worlds the unload is
   refused.
+- An unload with a save takes one joint cut like any other save point. The world changes no more after
+  it, so what the cut left out may be published for this dimension alone
+  (`Journal::publish_dimension`), once the cut itself is on the disk. A kill in between loses only
+  what is made again: light and chunks being generated.
 - A command for another world that is not at hand (`execute in` of a plugin's command line) runs
   between the ticks of that world. `HeldCommands` keeps it until then, and a save point waits for it
   for up to 5 ticks, so that it never parts what the caller changed from what the command changes.
   A save that must be on disk at once, and one that waited 5 ticks, runs the waiting commands
   itself, in their order.
-- Shutdown (Ctrl-C, SIGTERM, `stop`): stops ticking, saves every world with flush on its
+- Shutdown (Ctrl-C, SIGTERM, `stop`): stops ticking, waits for worlds that are being unloaded, saves
+  every world with flush on its
   owner thread, joins the world threads, drains the compute pool (code of a plugin that does not
   return is left behind after 10 s and ends with the process), releases `session.lock`
   (held with an OS file lock so a second server cannot open the same world).
