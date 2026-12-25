@@ -144,6 +144,14 @@ impl<'a> LentLevel<'a> {
         }
     }
 
+    /// A level between two steps of its entities ([`LentWrites::Released`]).
+    pub fn released(level: &'a mut Level) -> Self {
+        LentLevel {
+            writes: LentWrites::Released,
+            ..Self::of(level)
+        }
+    }
+
     /// A level whose chunk plugin data alone the handlers change ([`LentWrites::PluginData`]),
     /// no acting player.
     pub fn plugin_data(level: &'a mut Level) -> Self {
