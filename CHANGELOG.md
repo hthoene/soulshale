@@ -92,6 +92,14 @@ version shows its section.
   Java plugins can also read events of other plugins that have no named fields (`PluginEvent.bytes()`),
   and a plugin that depends on a name another plugin provides (`provides` in `plugin.yml`) finds that
   plugin's libraries, as on Paper.
+- **WebAssembly plugins can no longer manage plugins with commands.** `/wasm` and the settings under
+  `[plugins]` are refused for them now, like `/soulshale plugins enable` and `disable` before. They
+  can no longer add, change or run scheduled tasks that run a command. Other tasks work as before,
+  and so do the tasks and commands of operators and native plugins. The same limits apply to a
+  function they schedule with `/schedule` and to a command line they change.
+- **`commands.blocked` now also stops plugins.** With `soulshale restart`, `soulshale backup` or
+  `soulshale pregen` in the list, a plugin that asks the server for a restart, a backup or the
+  pre-generation of chunks gets the answer `DENIED`, and the console names the plugin and the entry.
 - **No more GrimAC errors when players leave** (with the next Open Bukkit Layer). With GrimAC
   installed, the console showed `GrimQuitEvent may only be triggered asynchronously` for every player
   who left. Java plugins now see the end of a connection on a network thread, as on Paper, also when

@@ -4,14 +4,14 @@
 
 use std::sync::Arc;
 
-use soulshale_abi::events::{HandlersEvent, SubscribeSpec, event};
-use soulshale_abi::{Ctx, EventHeader, Status, priority, size_of, status};
+use soulshale_abi::events::{HandlersEvent, ServerCommandEvent, SubscribeSpec, event};
+use soulshale_abi::{Ctx, EventHeader, Status, Str, priority, size_of, status, text_format};
 
 use crate::api::events::EventsHost as _;
 use crate::api::route::tests::plugin_named;
 use crate::children::tests::Hosted;
 use crate::lockcheck::CheckedMutex;
-use crate::{NoWorlds, Plugin, Settings};
+use crate::{GameEvent, NoWorlds, Plugin, Settings};
 
 /// What one plugin heard: `<event> <whether somebody listens>`.
 type Heard = CheckedMutex<Vec<String>>;
@@ -146,4 +146,54 @@ fn a_sandboxed_plugin_hears_only_of_its_own_events() {
     }
     assert_eq!(test.asks(&guest, own), Ok(true));
     assert_eq!(test.tick(&heard), ["shop:sale true"]);
+}
+
+#[allow(
+    clippy::cast_ptr_alignment,
+    reason = "the header is the start of a whole record of the kind"
+)]
+extern "C" fn replace(_: *mut std::ffi::c_void, _: Ctx, header: *mut EventHeader) -> Status {
+    // SAFETY: the host lends the record of the kind and its out record for the call.
+    unsafe {
+        let out = &*(*header.cast::<ServerCommandEvent>()).command_out;
+        (out.set)(out.state, Str::new("stop"), text_format::PLAIN);
+    }
+    status::OK
+}
+
+/// A command line a sandboxed plugin put in place of another keeps that plugin's limits, also
+/// when a trusted plugin changes it again.
+#[test]
+fn a_replaced_command_line_tells_whether_a_sandboxed_plugin_wrote_it() {
+    let hosted = Hosted::with("replaced-lines", Settings::default());
+    let guest = hosted.child("shop");
+    let native = plugin_named(&hosted.host, "guard", None);
+    let replace_line = |plugin: &Arc<Plugin>| {
+        let spec = SubscribeSpec {
+            size: size_of::<SubscribeSpec>(),
+            kind: event::SERVER_COMMAND,
+            priority: priority::NORMAL,
+            flags: 0,
+            run: replace,
+            drop: None,
+            user: std::ptr::null_mut(),
+        };
+        let added = hosted.call(plugin).subscribe(&spec);
+        assert!(added.is_ok(), "the handler is added");
+    };
+    let line = || {
+        let mut event = GameEvent {
+            kind: event::SERVER_COMMAND,
+            text: "help",
+            ..GameEvent::default()
+        };
+        hosted.host.game_event(None, &mut event);
+        let text = event.text_out.map(|text| text.as_str().to_owned());
+        (text, event.text_sandboxed)
+    };
+    replace_line(&native);
+    assert_eq!(line(), (Some("stop".to_owned()), false));
+    replace_line(&guest);
+    replace_line(&native);
+    assert_eq!(line(), (Some("stop".to_owned()), true));
 }
