@@ -307,6 +307,9 @@ version shows its section.
   call always answered `UNSUPPORTED`.
 - World generators can plan a tree on blocks that are in no world yet (`Feature::plan`) also with the
   Rust SDK 2.0.0. Before, the server refused the call. The Rust SDK 2.0.1 also works with older servers.
+- Rust SDK 2.0.1: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
+  passes as the console. No server has such a sender yet. A plugin that decides by the sender should
+  refuse the kinds it does not know.
 
 ### Bedrock
 
