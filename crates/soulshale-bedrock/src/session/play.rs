@@ -45,6 +45,9 @@ fn bedrock_block(blocks: &Blocks, state: i32) -> u32 {
 /// Blocks from the player at which a waypoint known only by its direction is placed.
 const WAYPOINT_FAR: f64 = 1000.0;
 
+/// The window id of `container_close` for a window the client did not show.
+const WINDOW_REFUSED: u8 = u8::MAX;
+
 impl Session {
     /// Bedrock runtime id of a Java entity id (the own player keeps the id of its first join).
     pub(super) fn actor(&self, java: i32) -> u64 {
@@ -317,19 +320,27 @@ impl Session {
             let pos = [w.pos[0], w.pos[1], w.pos[2]].map(crate::num::floor_i32);
             let own = uid(w.entity_id);
             self.send(id::CONTAINER_OPEN, &bp::container_open(0, -1, pos, own));
-            self.inventory_open = true;
         }
         Ok(())
     }
 
-    /// `container_close` from the client.
+    /// `container_close` from the client. It waits for the server's answer to a close of its
+    /// own, also of a window the server closed at the same moment; its answer to a close of the
+    /// server needs none.
     pub(super) fn container_close(&mut self, body: &[u8]) -> crate::io::Result<()> {
-        let window = bp::read_container_close(body)?;
-        if window != 0 && self.client_closed(window) {
+        let (window, answer) = bp::read_container_close(body)?;
+        if answer {
+            return Ok(());
+        }
+        // A window the client could not show (the chat was open): the one opened last.
+        let shown = match window {
+            WINDOW_REFUSED => self.shown_window().unwrap_or(window),
+            _ => window,
+        };
+        if shown != 0 && self.client_closed(shown) {
             return Ok(());
         }
         if window == 0 {
-            self.inventory_open = false;
             self.java_send(&psb::ContainerClose { container_id: 0 });
         }
         self.send(id::CONTAINER_CLOSE, &bp::container_close(window, -1, false));

@@ -497,7 +497,6 @@ pub(crate) struct Session {
     /// The server sent the whole inventory: the client gets it with the next flush, once
     /// however often it came.
     inventory_due: bool,
-    inventory_open: bool,
     /// Names of the `minecraft:world_clock` registry (ids of `set_time`).
     world_clocks: Vec<String>,
     equipment: play::Equipment,
@@ -625,7 +624,6 @@ impl Session {
             inventory_resync: false,
             last_resync: None,
             inventory_due: false,
-            inventory_open: false,
             world_clocks: Vec::new(),
             equipment: play::Equipment::default(),
             maps: FxHashMap::default(),

@@ -353,6 +353,8 @@ impl Session {
         mode: GameMode,
         switch: bool,
     ) {
+        // The server closed its menu; a window left over has nothing behind it.
+        self.close_open_window(true);
         self.clear_heads();
         self.pistons.clear();
         self.predictions.clear();
