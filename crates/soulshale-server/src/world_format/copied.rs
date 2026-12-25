@@ -81,7 +81,7 @@ fn lines(
 pub(super) fn doubled(dir: &Path, doubled: &[Doubled]) -> String {
     let mut text = format!(
         "parts of the world exist twice ({} regions), once as .mca files (Vanilla, Paper or Spigot) and \
-         once as .vwr files (Soulshale). The server cannot know which one you want, so it uses \
+         once as .swr files (Soulshale). The server cannot know which one you want, so it uses \
          neither, changes neither, and these parts stay empty and locked. Stop the server, move \
          the files you do not want out of the world folder (keep them as a backup), and start \
          it again:",
@@ -100,7 +100,7 @@ pub(super) fn doubled(dir: &Path, doubled: &[Doubled]) -> String {
     if more > 0 {
         let _ = write!(
             text,
-            "\n  - and {more} more: every .mca file with a .vwr file of the same name"
+            "\n  - and {more} more: every .mca file with a .swr file of the same name"
         );
     }
     text
@@ -212,7 +212,7 @@ mod tests {
             files: 3,
             doubled: vec![Doubled {
                 dir: overworld.clone(),
-                files: vec!["region/r.0.0.mca".into(), "region/r.0.0.vwr".into()],
+                files: vec!["region/r.0.0.mca".into(), "region/r.0.0.swr".into()],
             }],
             ..Remaining::default()
         };
@@ -220,7 +220,7 @@ mod tests {
         for part in [
             "3 world files",
             "soulshale convert --to soulshale",
-            "overworld: region/r.0.0.mca, region/r.0.0.vwr",
+            "overworld: region/r.0.0.mca, region/r.0.0.swr",
             "only ever saved by Soulshale",
             "uses 1 from",
             "ignores 2 from",

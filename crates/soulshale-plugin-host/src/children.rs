@@ -170,7 +170,7 @@ impl Inner {
     ) -> Result<()> {
         let child = self.child_of(parent, child)?;
         let (loading, enabled, why) = match state {
-            child_state::LOADING => (true, true, None),
+            child_state::LOADING | child_state::ENABLING => (true, true, None),
             child_state::ENABLED => (false, true, None),
             // One that crashed before stays known as crashed.
             child_state::DISABLED => (
@@ -181,9 +181,18 @@ impl Inner {
             child_state::CRASHED => (false, true, Some(CRASHED.into())),
             _ => return Err(Error::invalid("unknown child state")),
         };
+        if matches!(state, child_state::DISABLED | child_state::CRASHED) {
+            self.withhold_names(&child);
+        }
         child.set_stopped(why);
         child.loading.store(loading, Ordering::Release);
+        // After `loading`, so that no thread sees a child back in its `load` in between.
+        let enabling = state == child_state::ENABLING;
+        child.enabling.store(enabling, Ordering::Release);
         child.enabled.store(enabled, Ordering::Release);
+        if state == child_state::ENABLED {
+            self.release_names(&child.key());
+        }
         match state {
             // Its hosting plugin answers its events, but nobody its functions.
             child_state::CRASHED => self.withdraw_apis_of(child.local),
@@ -214,6 +223,7 @@ impl Inner {
     fn drop_child(&self, child: &Plugin) {
         self.unload(child);
         let why = if self.off.contains(&child.key()) {
+            self.release_names(&child.key());
             TURNED_OFF
         } else if child.stopped_by().is_some_and(|why| why == CRASHED) {
             CRASHED
@@ -225,6 +235,7 @@ impl Inner {
 
     /// Disables a plugin, drops its registrations and its commands, and refuses its id.
     pub(crate) fn unload(&self, plugin: &Plugin) {
+        self.withhold_names(plugin);
         plugin.loading.store(false, Ordering::Release);
         plugin.enabled.store(false, Ordering::SeqCst);
         self.forget(plugin.local);

@@ -318,6 +318,7 @@ impl<'a> EntityDropsEvent<'a> {
     }
 
     ///  The drops (a player's: its inventory).
+    ///  Later handlers read what earlier ones set.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
         self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }
@@ -694,6 +695,41 @@ impl<'a> PortalEvent<'a> {
     /// Changes `to`.
     pub fn set_to(&mut self, value: abi::Location) {
         self.raw.to = value;
+    }
+
+    ///  Since 1.82. `ENTITY_PORTAL` of a nether portal: how many blocks around `to` an
+    ///  exit portal is searched (128, into the Nether 16); changeable. The server takes at
+    ///  most 512; below 0 none is found. 0 for the other portals and kinds.
+    pub fn search_radius(&self) -> i32 {
+        self.raw.search_radius
+    }
+
+    /// Changes `search_radius`.
+    pub fn set_search_radius(&mut self, value: i32) {
+        self.raw.search_radius = value;
+    }
+
+    ///  Since 1.82. `ENTITY_PORTAL` of a nether portal: how many blocks around `to` a new
+    ///  exit portal looks for a free place (16); changeable. The server takes at most 128;
+    ///  without a free place it is built at `to`. 0 for the other portals and kinds.
+    pub fn creation_radius(&self) -> i32 {
+        self.raw.creation_radius
+    }
+
+    /// Changes `creation_radius`.
+    pub fn set_creation_radius(&mut self, value: i32) {
+        self.raw.creation_radius = value;
+    }
+
+    ///  Since 1.82. `ENTITY_PORTAL` of a nether portal: whether a new exit portal is built
+    ///  when none is found; changeable. Without either the entity stays where it is.
+    pub fn may_create(&self) -> bool {
+        self.raw.may_create != 0
+    }
+
+    /// Changes `may_create`.
+    pub fn set_may_create(&mut self, value: bool) {
+        self.raw.may_create = abi::Bool::from(value);
     }
 }
 

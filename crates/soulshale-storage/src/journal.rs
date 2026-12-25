@@ -80,6 +80,25 @@ fn region_path(stream: Stream, format: WorldFormat, pos: ChunkPos) -> PathBuf {
     .join(format!("r.{x}.{z}.{}", format.extension()))
 }
 
+/// The file below `base` that holds `pos`. Replaying comes before the files get their new names
+/// ([`crate::format::adopt_names`]): a region that has only its `.vwr` file is written there, and
+/// so is a new one of a log from that time, whose world an older server can still open.
+fn replay_path(
+    base: &Path,
+    dir: &Path,
+    key: (Stream, WorldFormat, ChunkPos),
+    old: bool,
+) -> PathBuf {
+    let path = dir.join(region_path(key.0, key.1, key.2));
+    if key.1 == WorldFormat::Soulshale && !base.join(&path).exists() {
+        let before = path.with_extension(crate::swr::OLD_EXTENSION);
+        if old || base.join(&before).exists() {
+            return before;
+        }
+    }
+    path
+}
+
 /// Finish a published group under the session lock, before layout migration, restore,
 /// conversion, export or the first game read. Interrupted replay starts over from the
 /// same immutable target records. Never fall back to a partial set of files.
@@ -93,7 +112,7 @@ pub fn recover(base: &Path, level: &Path) -> io::Result<()> {
             "Finishing a world recovery journal ({} records)",
             group.entries.len()
         );
-        replay(base, level, &group.entries)?;
+        replay(base, level, &group.entries, group.old_names)?;
         retire(&p)?;
     }
     for ext in ["tmp", "local.tmp"] {
@@ -157,7 +176,12 @@ fn lock_dimensions(base: &Path, level: &Path, group: &Log) -> io::Result<Vec<Fil
     Ok(locks)
 }
 
-fn replay(base: &Path, level: &Path, entries: &FxHashMap<Key, Blob>) -> io::Result<()> {
+fn replay(
+    base: &Path,
+    level: &Path,
+    entries: &FxHashMap<Key, Blob>,
+    old_names: bool,
+) -> io::Result<()> {
     let mut jobs = std::collections::BTreeMap::new();
     for (key, b) in entries {
         match key {
@@ -166,7 +190,7 @@ fn replay(base: &Path, level: &Path, entries: &FxHashMap<Key, Blob>) -> io::Resu
                 files::decode_gzip_nbt(&player(level, *uuid), &b.read()?)?;
             }
             Key::Region(dir, format, stream, pos) => {
-                let rel = dir.join(region_path(*stream, *format, *pos));
+                let rel = replay_path(base, dir, (*stream, *format, *pos), old_names);
                 checked(base, &rel)?;
                 if *format == WorldFormat::Anvil {
                     checked(
@@ -491,7 +515,7 @@ impl Journal {
                     }
                 }
             }
-            replay(target, target, &records)
+            replay(target, target, &records, false)
         })
     }
 

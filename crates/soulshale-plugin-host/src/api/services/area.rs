@@ -8,7 +8,7 @@ use soulshale_abi::services::{
     ProtectionAreaAnswer, ProtectionAreaQuery, ProtectionQuery, protection_action,
     protection_answer, protection_limits,
 };
-use soulshale_abi::{BlockBox, BlockPos, ItemsMut, Uuid, size_of, status};
+use soulshale_abi::{BlockBox, BlockPos, ItemsMut, Uuid, block_state, size_of, status};
 
 use crate::api::{Error, Result};
 use crate::services::{AreaAnswers, Called, Protection};
@@ -269,6 +269,8 @@ fn ask_blocks(provider: &Called<Protection>, query: &ProtectionAreaQuery, blocks
         world: query.world,
         pos: min,
         target: Uuid::from_u128(0),
+        state: block_state::NONE,
+        entity_type: 0,
     };
     let s = provider.call(|spec, user| {
         let mut index = 0;

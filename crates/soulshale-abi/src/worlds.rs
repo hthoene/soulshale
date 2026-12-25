@@ -565,7 +565,8 @@ interface! {
         fn find(plugin: PluginId, name: Str) -> WorldHandle [global];
         /// Creates an extra world, or loads it when its folder holds one (which keeps its seed
         /// and generator), and writes its handle. It loads in the next global phase (the event
-        /// `WORLD_LOAD`); until then it is not usable.
+        /// `WORLD_LOAD`); until then it is not usable. When it cannot be loaded then, the event
+        /// `WORLD_LOAD_FAILED` tells why (events 1.80).
         fn create(plugin: PluginId, spec: In<WorldCreate>) -> WorldHandle [global];
         /// `create` that opens the world before it returns: an exclusive context can use it at
         /// once. Its `WORLD_LOAD` follows in the next global phase. Elsewhere (a world's
@@ -574,8 +575,9 @@ interface! {
         /// Unloads an extra world in the next global phase. With `save` non-zero its changes are
         /// written first while the server ticks on, and it unloads some ticks later: until its event
         /// `WORLD_UNLOAD` it stays loaded, and what changes in it is saved too. To open it again or
-        /// to use its files, wait until `find` no longer knows it. [`status::DENIED`] for the
-        /// default world's dimensions, [`status::INVALID_ARGUMENT`] while players are in it.
+        /// to use its files, wait until `find` no longer knows it. When it has to stay, the
+        /// event `WORLD_UNLOAD_FAILED` tells why (events 1.80). [`status::DENIED`] for the default
+        /// world's dimensions, [`status::INVALID_ARGUMENT`] while players are in it.
         fn unload(plugin: PluginId, world: WorldHandle, save: Bool) [global];
         /// The time of day in ticks (`/time query daytime` without the modulo).
         fn time(plugin: PluginId, world: WorldHandle) -> i64 [global];

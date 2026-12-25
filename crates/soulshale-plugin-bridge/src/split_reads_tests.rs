@@ -315,3 +315,39 @@ fn a_give_is_foretold_without_giving() {
     let inventory = &level.entities.player(id).expect("player").inventory;
     assert_eq!(inventory.get(0).count, 3);
 }
+
+/// An event's view reads and changes the world's natural spawning and TNT limit at once.
+#[test]
+fn an_event_reaches_the_spawning_of_its_world() {
+    use soulshale_abi::worlds::{spawn_flag, world_prop};
+    use soulshale_plugin_host::api::{WorldsRead, WorldsWrite};
+
+    let level = level();
+    level
+        .spawning()
+        .configure([70; 7], [1, 400, 1, 1, 1, 1, 1], None);
+    let stacks = Stacks::default();
+    let mut view = LevelView::new(HookWorld::of(&level), 0, 0, &stacks);
+    let world = WORLD;
+    assert_eq!(view.spawn_limit(world, 1).expect("limit"), 70);
+    assert_eq!(view.ticks_per_spawn(world, 1).expect("ticks"), 400);
+    assert!(view.ticks_per_spawn(world, 7).is_err());
+    let all = spawn_flag::MONSTERS | spawn_flag::ANIMALS;
+    assert_eq!(view.spawn_flags(world).expect("flags"), all);
+    assert!(!view.bonus_chest(world).expect("bonus chest"));
+    view.set_spawn_limit(world, 1, 5).expect("limit");
+    view.set_ticks_per_spawn(world, 1, 0).expect("ticks");
+    view.set_spawn_flags(world, spawn_flag::ANIMALS)
+        .expect("flags");
+    let tnt = world_prop::MAX_TNT_PER_TICK;
+    assert_eq!(WorldsRead::prop(&view, world, tnt).expect("TNT").i, 0);
+    view.set_prop(world, tnt, &super::entity_gaps::int(100))
+        .expect("TNT");
+    assert_eq!(WorldsRead::prop(&view, world, tnt).expect("TNT").i, 100);
+    assert_eq!(view.spawn_limit(world, 1).expect("limit"), 5);
+    assert_eq!(view.ticks_per_spawn(world, 1).expect("ticks"), 0);
+    let flags = view.spawn_flags(world).expect("flags");
+    assert_eq!(flags, spawn_flag::ANIMALS);
+    view.set_spawn_limit(world, 1, -1).expect("limit");
+    assert_eq!(view.spawn_limit(world, 1).expect("limit"), 70);
+}

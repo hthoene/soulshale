@@ -3,6 +3,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use soulshale_base::Aabb;
 use soulshale_base::SectionPos;
+use soulshale_base::Vec3;
 use soulshale_base::math::floor;
 use soulshale_data::entity::EntityTypeId;
 
@@ -101,6 +102,15 @@ impl Boxes {
     /// ascending order.
     #[inline]
     fn for_each_intersecting(&self, q: &Aabb, mut f: impl FnMut(usize)) {
+        self.any_intersecting(q, |i| {
+            f(i);
+            false
+        });
+    }
+
+    /// [`Self::for_each_intersecting`] until `f` returns `true`; whether it did.
+    #[inline]
+    fn any_intersecting(&self, q: &Aabb, mut f: impl FnMut(usize) -> bool) -> bool {
         const LANES: usize = 8;
         let n = self.min_x.len();
         let lanes = |v: &[f64], i: usize| -> [f64; LANES] {
@@ -129,16 +139,14 @@ impl Boxes {
                 mask |= u32::from(h) << j;
             }
             while mask != 0 {
-                f(i + mask.trailing_zeros() as usize);
+                if f(i + mask.trailing_zeros() as usize) {
+                    return true;
+                }
                 mask &= mask - 1;
             }
             i += LANES;
         }
-        for i in i..n {
-            if self.intersects(i, q) {
-                f(i);
-            }
-        }
+        (i..n).any(|i| self.intersects(i, q) && f(i))
     }
 }
 
@@ -483,6 +491,27 @@ impl SectionIndex {
                 .boxes
                 .for_each_intersecting(aabb, |i| f(section.all[i]));
         });
+    }
+
+    /// [`Self::for_each_intersecting`] until `f` returns `true`.
+    pub(super) fn any_intersecting(&self, aabb: &Aabb, mut f: impl FnMut(EntityId) -> bool) {
+        let mut done = false;
+        self.for_each_section_near(aabb, |section| {
+            done = done || section.boxes.any_intersecting(aabb, |i| f(section.all[i]));
+        });
+    }
+
+    /// Calls `f` with the type and the middle of the feet of every entity in a section that
+    /// holds at least `min` entities. Costs one look at every other section.
+    pub fn for_each_crowded(&self, min: usize, mut f: impl FnMut(EntityTypeId, Vec3)) {
+        for section in self.sections.values().filter(|s| s.all.len() >= min) {
+            let b = &section.boxes;
+            for (i, &kind) in section.kinds.iter().enumerate() {
+                let x = f64::midpoint(b.min_x[i], b.max_x[i]);
+                let z = f64::midpoint(b.min_z[i], b.max_z[i]);
+                f(kind, Vec3::new(x, b.min_y[i], z));
+            }
+        }
     }
 
     /// Like [`Self::for_each_intersecting`] for the entities of the types in `kinds`.
