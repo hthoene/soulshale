@@ -1,0 +1,207 @@
+//! Chunks a plugin leaves out of the saves (`chunks.set_persistent`): their files after every way
+//! a server saves.
+
+use soulshale_abi::BlockPos;
+use soulshale_base::ChunkPos;
+use soulshale_plugin::{BlockState, Concurrent, ConcurrentPlugin, ErrorCode, Load, event};
+use soulshale_storage::region::RegionFile;
+
+use super::*;
+use soulshale_plugin_host::GlobalWorlds as _;
+use soulshale_plugin_host::api::ChunksRead;
+
+/// Generated and marked by the plugin, far from the spawn.
+const PLOT: ChunkPos = ChunkPos::new(20, 20);
+/// Generated beside it and saved.
+const ROAD: ChunkPos = ChunkPos::new(23, 20);
+const TOML: &str = "[storage]\nworld-format = \"anvil\"\n\n\
+                    [extra-worlds.plots]\ngenerator = \"flat\"\n";
+
+struct Plots;
+
+impl ConcurrentPlugin for Plots {
+    fn load(load: &mut Load<Self, Concurrent>) -> soulshale_plugin::Result<Self> {
+        load.on::<event::ChunkLoad>().handle(|_, ctx, e| {
+            if (e.x(), e.z()) != (PLOT.x, PLOT.z) {
+                return Ok(());
+            }
+            let world = ctx.world(e.world());
+            // A chunk the store has is refused.
+            assert_eq!(
+                world.set_chunk_persistent(e.x(), e.z(), false)?,
+                e.generated()
+            );
+            let far = world.set_chunk_persistent(1000, 0, false);
+            assert_eq!(far.unwrap_err().code(), ErrorCode::NotLoaded);
+            world.set_block_quietly(chest(PLOT), BlockState(chest_state()))?;
+            Ok(())
+        })?;
+        Ok(Self)
+    }
+}
+
+extern "C" fn entry() -> *const soulshale_plugin::abi::PluginInfo {
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsConcurrent<Plots>>()
+}
+
+fn chest_state() -> u32 {
+    u32::from(soulshale_data::block::ids::CHEST.default_state().0)
+}
+
+fn chest(chunk: ChunkPos) -> BlockPos {
+    BlockPos {
+        x: chunk.x * 16 + 8,
+        y: 80,
+        z: chunk.z * 16 + 8,
+    }
+}
+
+/// Runs `f` in the world of the plots, both chunks loaded.
+fn on<R>(
+    server: &mut Server,
+    f: impl FnOnce(&mut dyn soulshale_plugin_host::api::World) -> R,
+) -> R {
+    let dims = &server.global.world.dimensions;
+    let id = dims.world("minecraft:plots").unwrap();
+    let mut worlds = lent::LentWorlds::new(server);
+    worlds.lend();
+    let (mut f, mut result) = (Some(f), None);
+    worlds.with_world(u32::from(id.0), &mut |w| {
+        let world = w.handle();
+        for chunk in [PLOT, ROAD] {
+            w.load(world, chunk.x, chunk.z).unwrap();
+        }
+        result = f.take().map(|f| f(w));
+        status::OK
+    });
+    result.expect("the world is loaded")
+}
+
+fn set_chests(server: &mut Server) {
+    use soulshale_plugin_host::api::BlocksWrite;
+    on(server, |w| {
+        let world = w.handle();
+        for chunk in [PLOT, ROAD] {
+            let mode = soulshale_abi::blocks::set_mode::NO_PHYSICS;
+            BlocksWrite::set(w, world, chest(chunk), chest_state(), mode).unwrap();
+            let items = "{Items:[{Slot:0b,id:\"minecraft:diamond\",count:3}]}";
+            w.merge_entity_nbt(world, chest(chunk), items).unwrap();
+        }
+    });
+}
+
+/// `/save-all`, with `flush`; it must end, and end well.
+fn save_all(server: &mut Server, flush: bool) {
+    let (done, result) = std::sync::mpsc::channel();
+    let then = Box::new(move |ok: Result<(), _>| done.send(ok.is_ok()).unwrap());
+    server.save_everything(flush, true, Some(then));
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Ok(ok) = result.try_recv() {
+            assert!(ok, "the save says it is not complete");
+            assert!(server.global.world.level.writer().publish_now());
+            return;
+        }
+        assert!(Instant::now() < deadline, "the save waits");
+        server.step_once();
+    }
+}
+
+/// Whether the world's files have the chunk.
+fn stored(dir: &Path, chunk: ChunkPos) -> bool {
+    let file = dir.join("world/dimensions/minecraft/plots/region/r.0.0.mca");
+    let region = RegionFile::open(&file, false).unwrap();
+    region.is_some_and(|region| region.contains(chunk))
+}
+
+#[test]
+fn chunks_a_plugin_leaves_out_are_in_no_file() {
+    let name = "chunks_a_plugin_leaves_out_are_in_no_file";
+    if !own_process::is_own(module_path!(), name) {
+        return;
+    }
+    let (dir, mut server) = start("unsaved-chunks", TOML);
+    server.set_pause_when_empty(0);
+    let host = server.global.plugin.plugins.clone();
+    let manifest = "id = \"plots\"\nname = \"plots\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"plots\"\n";
+    host.load_linked(manifest, entry).expect("the plugin loads");
+    host.enable_linked("plots", &mut lent::LentWorlds::new(&mut server));
+    drop(std::panic::take_hook());
+    let id = server
+        .global
+        .world
+        .dimensions
+        .world("minecraft:plots")
+        .unwrap();
+    server.step_once();
+
+    // Autosave, `/save-all` and `/save-all flush`.
+    set_chests(&mut server);
+    server.start_pre_rounds();
+    for _ in 0..5 {
+        server.step_once();
+    }
+    save_all(&mut server, false);
+    save_all(&mut server, true);
+    assert!(stored(&dir, ROAD));
+    assert!(!stored(&dir, PLOT), "after the saves");
+    // A plugin must not take what is in it for safe (`chunks.on_disk`).
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let [road, plot] = on(&mut server, |w| {
+            let mut out = [0; 2];
+            let chunks = [ROAD.as_long(), PLOT.as_long()];
+            ChunksRead::on_disk(w, w.handle(), &chunks, &mut out).unwrap();
+            out
+        });
+        assert_eq!(plot, 0);
+        if road == 1 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the saved chunk is never on disk"
+        );
+        save_all(&mut server, true);
+        server.step_once();
+    }
+
+    // The world's unload with a save; the plot is generated again, its chest is empty.
+    server.unload_world(id, true).unwrap();
+    assert!(!stored(&dir, PLOT), "after the unload");
+    let spec =
+        crate::worlds::WorldSpec::from_config(&soulshale_config::ExtraWorld::new("plots")).unwrap();
+    assert_eq!(server.open_world(&spec, false).unwrap(), id);
+    let nbt = |server: &mut Server, chunk| {
+        on(server, |w| w.entity_nbt(w.handle(), chest(chunk)).unwrap())
+    };
+    assert!(nbt(&mut server, ROAD).contains("diamond"));
+    assert!(!nbt(&mut server, PLOT).contains("diamond"));
+
+    // The stop.
+    set_chests(&mut server);
+    server.shutdown();
+    assert!(!stored(&dir, PLOT), "after the stop");
+
+    // Without the plugin's mark in the event, and saved again: the plot is there from now on.
+    let mut server = start_in(&dir, TOML);
+    server.step_once();
+    let persistent = |server: &mut Server, to| {
+        on(server, |w| {
+            let world = w.handle();
+            w.set_persistent(world, PLOT.x, PLOT.z, to).unwrap()
+        })
+    };
+    assert!(persistent(&mut server, false));
+    set_chests(&mut server);
+    assert!(persistent(&mut server, true));
+    save_all(&mut server, true);
+    assert!(stored(&dir, PLOT));
+    assert!(!persistent(&mut server, false), "the store has it");
+    server.shutdown();
+    let mut server = start_in(&dir, TOML);
+    server.step_once();
+    assert!(nbt(&mut server, PLOT).contains("diamond"));
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

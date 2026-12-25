@@ -120,6 +120,12 @@ version shows its section.
   creeper names the player. A transformation by lightning names the bolt and who threw the trident
   (`soulshale.events` 1.75). The event of a painting, item frame or cushion that breaks names the arrow or
   the TNT itself in `holder`, beside who is behind it.
+- **Plugins can leave chunks out of the saves**, for example the empty plots of a plot world, which
+  its generator makes again at any time (`WorldMut::set_chunk_persistent`, plugin ABI
+  `soulshale.chunks` 1.11). What is in such a chunk is lost when it unloads. Chunks that were saved
+  before are refused, so nothing in them can be doubled. More in
+  [Chunks that are not saved](docs/plugins-worlds.md#chunks-that-are-not-saved). WebAssembly plugins
+  get this with a later version of their layer.
 - **A server owner can allow a WebAssembly plugin one part of another plugin.** When a plugin offers
   several APIs, such as `shop:read` and `shop:delete`, the right `plugins.call.shop:read` opens only
   the first. `plugins.call.shop` still opens all of them, and rights given before stay as they are.
