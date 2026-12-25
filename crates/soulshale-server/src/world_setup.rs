@@ -144,6 +144,30 @@ impl WorldGen {
         Ok(None)
     }
 
+    /// Gives the dimension `from` in the settings [`WorldGen::load`] finds in `level_dir` the key
+    /// `to`; nothing without it.
+    pub(crate) fn rename_dimension(level_dir: &Path, from: &str, to: &str) -> std::io::Result<()> {
+        use soulshale_nbt::Tag;
+        use soulshale_storage::files;
+        let overworld = soulshale_storage::dimension_dir(level_dir, names::dimension::OVERWORLD);
+        for dir in [level_dir, overworld.as_path()] {
+            let path = soulshale_storage::saved_data_path(dir, WORLD_GEN_SETTINGS);
+            let Some(mut root) = files::read_gzip_nbt(&path)? else {
+                continue;
+            };
+            if let Some(Tag::Compound(data)) = root.get_mut("data")
+                && let Some(Tag::Compound(dimensions)) = data.get_mut("dimensions")
+                && let Some(stem) = dimensions.remove(from)
+            {
+                dimensions.insert(to, stem);
+                files::write_gzip_nbt(&path, &root, false)?;
+                files::sync_parent(&path)?;
+            }
+            return Ok(());
+        }
+        Ok(())
+    }
+
     /// No saved settings: seed 0, no saved dimensions.
     pub(crate) fn empty() -> Self {
         Self {

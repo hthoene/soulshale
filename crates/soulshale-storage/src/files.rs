@@ -243,7 +243,8 @@ pub fn read_gzip_nbt_or_old(path: &Path) -> io::Result<Option<Compound>> {
     }
 }
 
-pub(crate) fn sync_parent(path: &Path) -> io::Result<()> {
+/// Syncs the folder of `path`: a file created, renamed or removed there is on the disk then.
+pub fn sync_parent(path: &Path) -> io::Result<()> {
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         sync_directory(dir)?;
     }

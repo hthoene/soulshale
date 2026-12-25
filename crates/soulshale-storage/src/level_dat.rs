@@ -221,6 +221,51 @@ impl LevelData {
         self.other.insert(SOULSHALE, own);
     }
 
+    /// Gives what the `level.dat` of `world_dir` and its previous version say about the dimension
+    /// `from`, its generator choice and the spawn, to `to`. A damaged file stays as it is.
+    pub fn rename_dimension(world_dir: &Path, from: &str, to: &str) -> io::Result<()> {
+        for name in ["level.dat", "level.dat_old"] {
+            let path = world_dir.join(name);
+            let mut root = match files::read_gzip_nbt(&path) {
+                Ok(Some(root)) => root,
+                Ok(None) => continue,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::InvalidData
+                            | io::ErrorKind::InvalidInput
+                            | io::ErrorKind::UnexpectedEof
+                    ) =>
+                {
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            let Some(Tag::Compound(data)) = root.get_mut("Data") else {
+                continue;
+            };
+            let mut changed = false;
+            if let Some(Tag::Compound(own)) = data.get_mut(SOULSHALE)
+                && let Some(Tag::Compound(generators)) = own.get_mut(GENERATORS)
+                && let Some(record) = generators.remove(from)
+            {
+                generators.insert(to, record);
+                changed = true;
+            }
+            if let Some(Tag::Compound(spawn)) = data.get_mut("spawn")
+                && spawn.get("dimension").and_then(Tag::as_str) == Some(from)
+            {
+                spawn.insert("dimension", to);
+                changed = true;
+            }
+            if changed {
+                files::write_gzip_nbt(&path, &root, false)?;
+                files::sync_parent(&path)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Whether Soulshale was the last to save it: other servers drop `Data.soulshale`.
     pub fn saved_by_soulshale(&self) -> bool {
         self.other.get(SOULSHALE).is_some()

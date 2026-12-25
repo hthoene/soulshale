@@ -90,6 +90,37 @@ pub fn plain_folder(base: &Path, inner: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
+/// Moves the folder `base`/`from` to `base`/`to` with one rename that is on the disk when this
+/// returns. Nothing to do when `to` is the only folder of the two: it was moved before. Whether `to`
+/// exists now; an error when both do, or when one leads out of `base` or through a link.
+pub fn move_folder(base: &Path, from: &Path, to: &Path) -> io::Result<bool> {
+    let there = plain_folder(base, to)?;
+    match plain_folder(base, from) {
+        Ok(true) => {}
+        Ok(false) => return Ok(there),
+        // Something else is in that place, so the folder never went there.
+        Err(_) if there => return Ok(true),
+        Err(e) => return Err(e),
+    }
+    let (from, to) = (base.join(from), base.join(to));
+    if there {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("both {} and {} exist", from.display(), to.display()),
+        ));
+    }
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(&from, &to)?;
+    // The folders above may be new as well.
+    for new in to.ancestors().take_while(|path| *path != base) {
+        sync_parent(new)?;
+    }
+    sync_parent(&from)?;
+    Ok(true)
+}
+
 /// Removes what earlier runs left in the [`DIR`] of `base`.
 pub fn clear(base: &Path) -> io::Result<()> {
     if plain_folder(base, Path::new(DIR))? {
@@ -135,6 +166,26 @@ mod tests {
         taken.take(&base, Path::new("dimensions/a")).unwrap();
         taken.remove().unwrap();
         assert_eq!(fs::read_dir(base.join(DIR)).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// A folder is under one name, also when the move is done again; nothing is written over.
+    #[test]
+    fn a_folder_moves_once() {
+        let base = temp("move");
+        let (a, b) = (Path::new("dimensions/a"), Path::new("dimensions/x/b"));
+        for _ in 0..2 {
+            assert!(move_folder(&base, a, b).unwrap());
+            assert!(!base.join(a).exists() && base.join(b).join("region/r.0.0.mca").is_file());
+        }
+        fs::create_dir_all(base.join(a)).unwrap();
+        assert!(move_folder(&base, a, b).is_err() && base.join(a).is_dir());
+        assert!(!move_folder(&base, Path::new("no"), Path::new("none")).unwrap());
+        assert!(move_folder(&base, b, Path::new("../outside")).is_err());
+        // A move that failed goes back past what was in its way.
+        fs::write(base.join("file"), "in the way").unwrap();
+        assert!(move_folder(&base, b, Path::new("file/a")).is_err());
+        assert!(move_folder(&base, Path::new("file/a"), b).unwrap());
         let _ = fs::remove_dir_all(&base);
     }
 

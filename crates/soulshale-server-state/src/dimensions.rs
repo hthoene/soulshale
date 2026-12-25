@@ -200,7 +200,7 @@ impl Drop for Reserved {
     }
 }
 
-/// Holds the key of a world whose files are being deleted: it cannot be opened meanwhile.
+/// Holds the key of a world whose files are being deleted or moved: it cannot be opened meanwhile.
 #[derive(Debug)]
 #[must_use]
 pub struct Deleting {
@@ -360,7 +360,7 @@ impl Dimensions {
         }
         let mut changes = self.0.changes();
         if let Some(gone) = changes.deleting.iter().find(|gone| within(key, gone)) {
-            return Err(format!("world {gone} is being deleted"));
+            return Err(format!("world {gone} is being deleted or moved"));
         }
         *changes.reserved.entry(key.to_owned()).or_default() += 1;
         Ok(Reserved {
@@ -497,8 +497,9 @@ impl Dimensions {
         Ok(number)
     }
 
-    /// Reserves the key of an extra world whose files are about to be deleted. Fails while it, or
-    /// a world in its folder, is loaded, being opened or being deleted already.
+    /// Reserves the key of an extra world whose files are about to be deleted, or one of the two of
+    /// a world about to be moved. Fails while it, or a world in its folder, is loaded, being
+    /// opened, deleted or moved already.
     pub fn begin_delete(&self, key: &str) -> Result<Deleting, String> {
         let mut changes = self.0.changes();
         let loaded = (0..self.len())
@@ -516,7 +517,7 @@ impl Dimensions {
             .iter()
             .find(|k| within(k, key) || within(key, k))
         {
-            return Err(format!("world {other} is being deleted already"));
+            return Err(format!("world {other} is being deleted or moved already"));
         }
         changes.deleting.insert(key.to_owned());
         Ok(Deleting {

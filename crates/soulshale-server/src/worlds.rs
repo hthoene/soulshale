@@ -46,11 +46,15 @@ use crate::world_setup::WorldGen;
 
 mod deleting;
 mod hidden_folders;
+mod moving;
 mod old_plugin_folders;
 pub(crate) mod world_uid;
 
 pub(crate) use deleting::{clear_deleted, delete};
 pub(crate) use hidden_folders::uncover_own_folder_worlds;
+#[cfg(test)]
+pub(crate) use moving::stop_move_after;
+pub(crate) use moving::{finish_move, move_world};
 pub(crate) use old_plugin_folders::adopt_old_plugin_world;
 
 /// The store of a world's chunk records and what reads and writes them.
