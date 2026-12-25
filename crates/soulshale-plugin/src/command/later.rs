@@ -58,10 +58,10 @@ impl LaterReply {
     /// in the command's answer, for the others the console logs it. For a player who has left it
     /// does nothing.
     ///
-    /// Once the answer to an RCON client went out (after 5 seconds), and for a client that has
-    /// disconnected, that is no error either: the console logs the text. Only when the same
-    /// connection runs its next command by then, the text comes with the answer of that one. It
-    /// never reaches another client.
+    /// Once the answer to an RCON client went out (after 5 seconds), that is no error either: the
+    /// console logs the text. Only when the same connection runs its next command by then, the
+    /// text comes with the answer of that one. It never reaches another client. The server does not
+    /// notice that a client disconnects while its answer waits: texts until then are lost with it.
     ///
     /// # Errors
     /// What the server answers to a message for a player who is online.

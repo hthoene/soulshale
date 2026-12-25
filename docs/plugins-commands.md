@@ -65,7 +65,7 @@ load.command(
 ## Answer later
 
 `inv.reply` works while the handler runs. A command that goes on in a task takes `inv.later()` with
-it and answers through that:
+it and answers through that (SDK 2.2):
 
 ```rust
 let later = inv.later();
@@ -83,8 +83,9 @@ Ok(1)
 - An RCON client gets its answer once `later` is dropped, so it sees these texts too. Only the
   client waits, no tick. `later` is also dropped when the task panics, is cancelled or never runs.
 - The client waits at most 5 seconds. Then it gets what is there, and later texts go to the server
-  log. The same happens when it has disconnected. When the same connection runs its next command
-  by then, a late text comes with the answer of that command, never with another client's.
+  log. When the same connection runs its next command by then, a late text comes with the answer
+  of that command, never with another client's. When the client disconnects while its answer waits,
+  the texts of that answer are lost: log yourself what must not be.
 - Players get the texts as messages; for a player who has left nothing happens. For the console,
   command blocks and entities the server logs them.
 - For work of more than a few seconds, reply at once with `inv.reply` that it has begun.
