@@ -211,7 +211,7 @@ fn a_hide_ends_with_the_session_and_an_entry_waits_for_the_join() {
     assert_eq!(list.list(PlayerUuid(VIEWER)).len(), 1);
     // Hidden meanwhile: neither an entry nor its removal.
     list.change_sight(HIDDEN, |_| {
-        assert!(presence.tell(HIDDEN, None, Some(false)))
+        assert!(presence.tell(HIDDEN, None, Some(false)));
     })
     .send();
     assert_eq!(list.list(PlayerUuid(HIDDEN)).len(), 2);
