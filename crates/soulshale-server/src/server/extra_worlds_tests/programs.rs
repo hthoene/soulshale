@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use soulshale_plugin::slots::Permission;
 use soulshale_plugin::{
-    Command, Concurrent, ConcurrentPlugin, Ctx, ErrorCode, Load, NewProgram, OpenProgram, Program,
-    ProgramOutput, Sender, Text, event, raw,
+    Command, Concurrent, ConcurrentPlugin, Ctx, ErrorCode, LaterReply, Load, NewProgram,
+    OpenProgram, Program, ProgramOutput, Sender, Text, event, raw,
 };
 use soulshale_plugin_host::{PluginHost, Switched};
 
@@ -28,6 +28,8 @@ static CLOSED: AtomicU32 = AtomicU32::new(0);
 static UNKNOWN: AtomicU32 = AtomicU32::new(0);
 /// The hold of the command `hold`.
 static HOLD: AtomicU64 = AtomicU64::new(0);
+/// What the command `later` took.
+static LATER: Mutex<Option<LaterReply>> = Mutex::new(None);
 /// The next spawn runs [`LINE`] and then closes the program.
 static ON_SPAWN: Mutex<Option<bool>> = Mutex::new(None);
 /// Whether the plugin's `disable` ran, and how many calls came after it.
@@ -83,6 +85,10 @@ impl ConcurrentPlugin for Panel {
                 let hold = raw::commands::hold_answer(program.id())?;
                 HOLD.store(hold, Ordering::SeqCst);
             }
+            Ok(1)
+        }))?;
+        load.command(Command::literal("later").programs().executes(|_, _, call| {
+            *LATER.lock().unwrap() = Some(call.later());
             Ok(1)
         }))?;
         // As the Open Bukkit Layer marks the commands of Java plugins.
@@ -450,6 +456,26 @@ fn done_waits_for_all_of_a_line(name: &str, toml: &str) {
     assert_eq!(drive(server, "open").unwrap().successes, 1, "the next");
     assert_eq!(release().unwrap_err().code(), ErrorCode::NotFound);
     step_until(server, "the next one's end", || dones() == 2);
+
+    // The SDK's handle holds it too; its text comes before the `DONE` it lets go.
+    OUTPUTS.lock().unwrap().clear();
+    drive(server, "later").unwrap();
+    for _ in 0..5 {
+        server.step_once();
+    }
+    assert_eq!(outputs().len(), 0, "{:?}", outputs());
+    let later = LATER.lock().unwrap().take().expect("it ran");
+    later.reply(&Text::plain("worked")).unwrap();
+    drop(later);
+    step_until(server, "the handle's end", || dones() == 1);
+    let got = outputs();
+    assert!(
+        matches!(&got[..], [
+            ProgramOutput::Message { text, late: false, .. },
+            ProgramOutput::Done { unfinished: false, .. },
+        ] if text.as_str() == "worked"),
+        "{got:?}"
+    );
 
     // What an event runs waits for its turn, and is accepted before.
     opened();

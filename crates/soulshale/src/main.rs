@@ -12,6 +12,8 @@ mod logger;
 mod runtime;
 #[cfg(unix)]
 mod sleep;
+#[cfg(unix)]
+mod stop_signal;
 mod terminal;
 mod unclean;
 mod update;
@@ -76,6 +78,8 @@ Environment:
                           (e.g. SOULSHALE_SERVER_PORT, SOULSHALE_MOTD)";
 
 fn main() -> ExitCode {
+    #[cfg(unix)]
+    stop_signal::take_over();
     // What a previous program of this process handed over across `exec`.
     #[cfg(unix)]
     // SAFETY: the first thing `main` does: no other thread runs, and nothing owns an inherited
@@ -340,17 +344,16 @@ fn run(
     let exit_code = match wait_for_end(&ended, server_thread) {
         Ok(Ok(Some(Ended::KeepPlayers(code, package)))) => {
             terminal::finish();
-            handover::exec(package, program.as_deref());
-            Some(code)
+            let stopped = handover::exec(package, program.as_deref());
+            Some(if stopped { 0 } else { code })
         }
         Ok(Ok(Some(Ended::Exit(code)))) => Some(code),
         #[cfg(unix)]
         Ok(Ok(Some(Ended::Sleep(handover)))) if !signals.stop_requested() => {
             terminal::finish();
-            let control = control.as_ref().map(|c| c.sleep());
             running.ended();
             log::logger().flush();
-            return sleep::enter(handover, control);
+            return sleep::enter(handover, control.as_deref());
         }
         Ok(Ok(Some(Ended::Sleep(_)))) => Some(0),
         Ok(Ok(None)) => None,
@@ -441,6 +444,11 @@ impl Signals {
         let handler = Arc::clone(&signals);
         if let Err(e) = ctrlc::set_handler(move || handler.signal()) {
             log::warn!("Cannot handle Ctrl-C and SIGTERM: {e}");
+            return signals;
+        }
+        #[cfg(unix)]
+        if let Err(e) = stop_signal::watch() {
+            log::warn!("Cannot handle Ctrl-C and SIGTERM while the program is replaced: {e}");
         }
         signals
     }

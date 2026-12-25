@@ -48,7 +48,7 @@ pub fn resource_or_inline(
     match args.game(name) {
         Some(GameValue::InlineOrId(InlineOrId::Id(id))) => Ok((Some(id.clone()), None)),
         Some(GameValue::InlineOrId(InlineOrId::Inline(tag))) => {
-            Ok((None, Some(crate::nbt_json::nbt_to_json(tag))))
+            Ok((None, Some(soulshale_nbt::json::inline(tag))))
         }
         _ => Err(missing(name)),
     }

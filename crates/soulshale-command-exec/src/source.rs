@@ -524,7 +524,7 @@ impl soulshale_command::Source for CommandSource {
             .unwrap_or_else(|| self.global().world.game());
         let (id, json) = match value {
             InlineOrId::Id(id) => (Some(id.as_str()), None),
-            InlineOrId::Inline(tag) => (None, Some(crate::nbt_json::nbt_to_json(tag))),
+            InlineOrId::Inline(tag) => (None, Some(soulshale_nbt::json::inline(tag))),
         };
         let inline = json.as_ref();
         let what = match registry {

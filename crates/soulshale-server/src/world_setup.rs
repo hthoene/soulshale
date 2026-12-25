@@ -28,7 +28,7 @@ mod spawn_table;
 use crate::server::StartError;
 use debug_generator::DebugGenerator;
 pub(crate) use executor::ComputeExecutor;
-pub(crate) use soulshale_command_exec::nbt_json::nbt_to_json;
+pub(crate) use soulshale_nbt::json::from_nbt as nbt_to_json;
 use soulshale_nbt::json::to_nbt as json_to_nbt;
 pub use spawn_table::spawn_table;
 

@@ -41,6 +41,10 @@ use crate::program::Program;
 use crate::raw;
 use crate::text::{Text, str};
 
+mod later;
+
+pub use later::LaterReply;
+
 /// The type of a command argument.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
@@ -914,17 +918,44 @@ impl Invocation<'_> {
     }
 
     /// Sends a text to the sender: a player gets it, an RCON client in the command's answer, a
-    /// program as a message, for the others the console logs it.
+    /// program as a message, for the others the console logs it. An answer that comes after the
+    /// handler returned goes through [`Invocation::later`].
     pub fn reply(&self, text: &Text) -> Result<()> {
-        if let Sender::Player(uuid) = self.sender() {
-            return raw::players::send_message(uuid, text);
+        self.reply_to().send(text)
+    }
+
+    /// What answers the sender after this handler returned, from a task or another thread:
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::prelude::*;
+    /// # use soulshale_plugin::scheduler;
+    /// # fn count_blocks() -> u64 { 0 }
+    /// # struct P;
+    /// # impl Plugin for P { fn load(load: &mut Load<Self>) -> Result<Self> {
+    /// load.command(Command::literal("count").executes(|_, _, inv| {
+    ///     let later = inv.later();
+    ///     scheduler::run_concurrent(move || {
+    ///         let _ = later.reply(&Text::plain(format!("{} blocks", count_blocks())));
+    ///     })?;
+    ///     Ok(1)
+    /// }))?;
+    /// # Ok(P) } }
+    /// ```
+    ///
+    /// Until it is dropped, an RCON client waits for the command's answer, for at most 5 seconds; so
+    /// does the [`Done`](crate::ProgramOutput::Done) of a program's line.
+    /// It works for every sender; on a server before commands 1.9, and when the plugin lets this
+    /// answer wait 16 times already, only without the waiting. A WebAssembly plugin's texts for
+    /// the console and RCON go to the log.
+    pub fn later(&self) -> LaterReply {
+        LaterReply::new(self.reply_to())
+    }
+
+    fn reply_to(&self) -> later::To {
+        match self.sender() {
+            Sender::Player(player) => later::To::Player(player),
+            _ => later::To::Answer(self.sender_record().answer),
         }
-        let line = text.plain_text();
-        let answer = self.sender_record().answer;
-        if answer == 0 || raw::commands::answer(answer, &format!("{line}\n")).is_err() {
-            raw::log(abi::log_level::INFO, &line);
-        }
-        Ok(())
     }
 }
 

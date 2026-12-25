@@ -62,6 +62,37 @@ load.command(
   world's tick the line waits until the end of that step, and its result only tells whether the
   command exists and parses. A world the context does not own answers `WRONG_OWNER`.
 
+## Answer later
+
+`inv.reply` works while the handler runs. A command that goes on in a task takes `inv.later()` with
+it and answers through that (SDK 2.2):
+
+```rust
+let later = inv.later();
+scheduler::run_concurrent(move || {
+    let text = match import() {
+        Ok(count) => format!("{count} regions imported"),
+        Err(e) => format!("The import failed: {e}"),
+    };
+    let _ = later.reply(&Text::plain(text));
+})?;
+Ok(1)
+```
+
+- It is `Send`, and `reply` works from every thread, as often as you like.
+- An RCON client gets its answer once `later` is dropped, so it sees these texts too. Only the
+  client waits, no tick. `later` is also dropped when the task panics, is cancelled or never runs.
+- The client waits at most 5 seconds. Then it gets what is there, and later texts go to the server
+  log. When the same connection runs its next command by then, a late text comes with the answer
+  of that command, never with another client's. When the client disconnects while its answer waits,
+  the texts of that answer are lost: log yourself what must not be.
+- For a [program](#commands-for-programs) `Done` waits the same way, and the texts are its messages.
+- Players get the texts as messages; for a player who has left nothing happens. For the console,
+  command blocks and entities the server logs them.
+- For work of more than a few seconds, reply at once with `inv.reply` that it has begun.
+- In a WebAssembly plugin the same code works, but an RCON client neither waits nor sees any reply of
+  the plugin: texts for the console and RCON go to the log.
+
 ## Commands for programs
 
 A plugin that runs commands for an agent, a web panel or a chat bridge must not run them as the
@@ -114,7 +145,7 @@ holds up no tick, only the plugin's other programs.
 
 - Each `run_command` that succeeds gives exactly one `Done`, also when the line did not parse. It may
   come before `run_command` returns. Until then the next `run_command` answers `Limit`.
-- `Done` waits for answers that commands hold (`raw::commands::hold_answer`) and for what goes on in
+- `Done` waits for answers that commands hold ([`inv.later()`](#answer-later)) and for what goes on in
   other worlds, at most 5 seconds. Then it is `unfinished`, and messages after it are `late`.
   After a Java command that says nothing it waits up to 2 seconds for an answer from another thread.
 - `not_run`: the line waited for its turn and did not get it. It changed nothing.
@@ -150,7 +181,7 @@ Command::<Self>::literal("region").programs().executes(|this, _ctx, inv| {
 ```
 
 - `inv.reply` sends the program a message. `program.name()` is its name. These work while the line
-  runs; for work that goes on longer, hold the answer.
+  runs; for work that goes on longer, take [`inv.later()`](#answer-later).
 - A server before commands 1.16 refuses a command with `.programs()` (`InvalidArgument`).
 - `requires("node")` asks the program's `permission` as it asks for a player.
 
