@@ -288,10 +288,13 @@ let changed = ctx.world(world).update_blocks(x >> 4, z >> 4, &[mask], BlockUpdat
 - **Several chunks:** call it with `Shapes` for all of them first, then with `Neighbors` for all.
 - **Order:** the sections as given, the blocks of each by y, z and x. Every block is read when its
   turn comes, so what an earlier update or an event handler changed counts.
-- **The answer** is how many marked blocks changed their own shape or broke. What their updates
-  changed in turn, and what `Neighbors` changed, is not counted.
-- **It is not a placement:** rails do not reconnect. A marked observer sees the update of its
-  neighbour and pulses.
+- **The answer** is how many marked blocks changed their own shape or broke when their turn came. A
+  marked block that an earlier one already changed through its updates is not counted: a full section
+  of unconnected fences answers 16, not 4,096, although all of them connect. What `Neighbors` changed
+  is not counted either. So 0 means that `Shapes` had nothing to do, but the number is not the size
+  of the change.
+- **It is not a placement:** rails do not reconnect. A marked observer pulses with `Shapes`, whether
+  the block it watches changed or not.
 - **Neighbour chunks:** a marked block at the side of its chunk needs the chunk beside it, else the
   call answers `NotLoaded` and nothing runs. Updates can run on further and then load chunks, which
   holds up the world: [hold](#keeping-a-chunk-loaded) the 3×3 chunks around.

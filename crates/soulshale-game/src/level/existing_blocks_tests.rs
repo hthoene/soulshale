@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use soulshale_base::{BlockMask, BlockPos, Direction};
 use soulshale_block::{PosExt, StateExt};
-use soulshale_data::block::property::{CHEST_TYPE, DOUBLE_BLOCK_HALF, EXTENDED, FACING, LIT};
+use soulshale_data::block::property::{
+    CHEST_TYPE, DOUBLE_BLOCK_HALF, EXTENDED, FACING, LIT, POWERED,
+};
 use soulshale_data::block::values::{ChestType, DoubleBlockHalf};
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_gamedata::GameData;
@@ -100,6 +102,14 @@ fn blocks_take_their_shape_across_a_chunk_border() {
     assert_eq!(items(&level), 0);
 }
 
+/// The data of a chest at x with three of `item`.
+fn filled(x: i32, item: &str) -> soulshale_nbt::Compound {
+    let nbt = format!(
+        "{{id:\"minecraft:chest\",x:{x},y:-50,z:8,Items:[{{id:\"{item}\",count:3,Slot:0b}}]}}"
+    );
+    soulshale_nbt::snbt::parse_compound(&nbt).unwrap()
+}
+
 #[test]
 fn chest_halves_join_across_a_chunk_border_and_keep_their_items() {
     let half = |kind| ids::CHEST.default_state().set(CHEST_TYPE, kind);
@@ -107,12 +117,6 @@ fn chest_halves_join_across_a_chunk_border_and_keep_their_items() {
         (WEST, half(ChestType::Left)),
         (EAST, half(ChestType::Single)),
     ]);
-    let filled = |x: i32, item: &str| {
-        let nbt = format!(
-            "{{id:\"minecraft:chest\",x:{x},y:-50,z:8,Items:[{{id:\"{item}\",count:3,Slot:0b}}]}}"
-        );
-        soulshale_nbt::snbt::parse_compound(&nbt).unwrap()
-    };
     let contents = [
         (WEST, filled(15, "minecraft:diamond")),
         (EAST, filled(16, "minecraft:emerald")),
@@ -216,6 +220,50 @@ fn blocks_start_to_react() {
     reacts(ids::REDSTONE_LAMP.default_state(), Pass::Neighbors, &lights);
 }
 
+#[test]
+fn a_marked_observer_pulses_once() {
+    let observer = ids::OBSERVER.default_state();
+    let mut level = level_with(&[(WEST, observer)]);
+    run(&mut level, Pass::Neighbors, &[WEST]);
+    assert!(!soulshale_block::BlockLevel::has_block_tick(
+        &level,
+        WEST,
+        ids::OBSERVER
+    ));
+    assert_eq!(run(&mut level, Pass::Shapes, &[WEST]), 0);
+    let powered: Vec<_> = (0..12)
+        .map(|_| {
+            tick(&mut level);
+            level.block(WEST).flag(POWERED)
+        })
+        .collect();
+    assert_eq!(powered.iter().filter(|&&on| on).count(), 2, "{powered:?}");
+    assert_eq!(level.block(WEST), observer);
+}
+
+/// Through a solid block only the comparator update reaches it, no neighbour update.
+#[test]
+fn a_comparator_reads_a_marked_container() {
+    let at = WEST.relative(Direction::West);
+    let comparator = ids::COMPARATOR.default_state().set(FACING, Direction::East);
+    let mut level = level_with(&[
+        (at.below(), ids::STONE.default_state()),
+        (at, comparator),
+        (WEST, ids::STONE.default_state()),
+        (EAST, ids::CHEST.default_state()),
+    ]);
+    assert!(level.load_block_entity_nbt(EAST, &filled(16, "minecraft:diamond")));
+    for on in [false, true] {
+        if on {
+            run(&mut level, Pass::Neighbors, &[EAST]);
+        }
+        for _ in 0..4 {
+            tick(&mut level);
+        }
+        assert_eq!(level.block(at).flag(POWERED), on);
+    }
+}
+
 /// Replaces [`WEST`] in its first physics event, or breaks it with its drops.
 struct Writer {
     new: Option<BlockId>,
@@ -278,8 +326,35 @@ fn a_block_its_handler_takes_is_neither_copied_nor_lost() {
     }
 }
 
-/// Takes every physics event and does nothing.
-struct Listener;
+/// The same with a filled chest half that joins: its contents drop once.
+#[test]
+fn a_chest_its_handler_takes_drops_its_items_once() {
+    let half = |kind| ids::CHEST.default_state().set(CHEST_TYPE, kind);
+    for (new, drops) in [(None, 4), (Some(ids::STONE), 3)] {
+        let mut level = level_with(&[
+            (WEST, half(ChestType::Single)),
+            (EAST, half(ChestType::Right)),
+        ]);
+        assert!(level.load_block_entity_nbt(WEST, &filled(15, "minecraft:diamond")));
+        let hooks = Arc::new(Writer {
+            new,
+            done: Mutex::new(false),
+        });
+        level.set_hooks(hooks.clone());
+        run(&mut level, Pass::Shapes, &[WEST, EAST]);
+        run(&mut level, Pass::Neighbors, &[WEST, EAST]);
+        assert!(*hooks.done.lock().unwrap());
+        let expected = new.map_or(BlockState::AIR, BlockId::default_state);
+        assert_eq!(level.block(WEST), expected);
+        assert!(level.block_entity_nbt(WEST).is_none());
+        assert_eq!(items(&level), drops, "{new:?}");
+    }
+}
+
+/// Takes every physics event, in batches or one by one, and does nothing.
+struct Listener {
+    batches: bool,
+}
 
 impl GameHooks for Listener {
     fn wants(&self, kind: EventKind) -> bool {
@@ -287,6 +362,16 @@ impl GameHooks for Listener {
     }
 
     fn event_level(&self, _: &mut LentLevel<'_>, _: &mut Event) {}
+
+    fn physics_batch(
+        &self,
+        _: &mut Level,
+        _: bool,
+        _: BlockState,
+        entries: &mut [crate::hooks::PhysicsEntry],
+    ) -> Option<usize> {
+        self.batches.then_some(entries.len())
+    }
 }
 
 /// The time of both passes for a whole section. Run with
@@ -295,7 +380,7 @@ impl GameHooks for Listener {
 #[ignore = "benchmark"]
 fn section_updates_bench() {
     type Fill = fn(usize) -> BlockId;
-    let cases: [(&str, Fill); 4] = [
+    let cases: [(&str, Fill); 5] = [
         ("stone", |_| ids::STONE),
         ("oak fences", |_| ids::OAK_FENCE),
         ("redstone wire on stone, in turns", |i| {
@@ -306,11 +391,22 @@ fn section_updates_bench() {
             }
         }),
         ("redstone wire, all breaks", |_| ids::REDSTONE_WIRE),
+        ("a quarter of that", |i| {
+            if i < 1024 {
+                ids::REDSTONE_WIRE
+            } else {
+                ids::AIR
+            }
+        }),
     ];
     let section = soulshale_base::SectionPos::new(0, -2, 0);
     let all = BlockMask::from_words([u64::MAX; 64]);
     for (name, fill) in cases {
-        for listener in [false, true] {
+        for (listener, batches) in [
+            ("none", None),
+            ("single", Some(false)),
+            ("batches", Some(true)),
+        ] {
             let mut best = [f64::MAX; 2];
             let mut changed = 0;
             for _ in 0..10 {
@@ -318,8 +414,8 @@ fn section_updates_bench() {
                 level.set_section_blocks(section.chunk(), section.y, |i| {
                     Some(fill(i).default_state().0)
                 });
-                if listener {
-                    level.set_hooks(Arc::new(Listener));
+                if let Some(batches) = batches {
+                    level.set_hooks(Arc::new(Listener { batches }));
                 }
                 let started = std::time::Instant::now();
                 changed = level.update_marked_shapes(section, &all);

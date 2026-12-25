@@ -730,12 +730,15 @@ impl WorldMut<'_> {
 
     /// Runs the game's updates for blocks of a chunk that are already there, for example after
     /// [`WorldMut::write_chunk`] without [`ChunkWrite::updates`] (`soulshale.chunks` 1.9). How many
-    /// marked blocks changed their own shape or broke; what their updates changed in turn, and
-    /// what [`BlockUpdates::Neighbors`] changed, is not counted.
+    /// marked blocks changed their own shape or broke when their turn came. What their updates
+    /// changed in turn is not counted, also not where that is a marked block: a full section of
+    /// unconnected fences answers 16, not 4096. What [`BlockUpdates::Neighbors`] changed is not
+    /// counted either.
     ///
     /// The sections run in the given order, their blocks by y, z and x. For several chunks call it
     /// with [`BlockUpdates::Shapes`] for all of them first, then with [`BlockUpdates::Neighbors`].
-    /// It is not a placement: rails do not reconnect, and a marked observer pulses.
+    /// It is not a placement: rails do not reconnect, and a marked observer pulses with
+    /// [`BlockUpdates::Shapes`].
     ///
     /// The updates fire their usual events, no event lists them all, so an undo cannot cover what
     /// they set off. A fence that connects fires only `BLOCK_PHYSICS`, after the change and without

@@ -16794,11 +16794,14 @@ struct SoulChunks {
      * first, then with `NEIGHBORS`. Every block is read when its turn comes, so what an
      * earlier update or an event handler changed counts.
      *
-     * Answers how many marked blocks changed their own shape or broke in the `SHAPES` pass.
-     * What their updates changed in turn, and what `NEIGHBORS` changed, is not counted.
+     * Answers how many marked blocks changed their own shape or broke when their turn came in
+     * the `SHAPES` pass. What their updates changed in turn is not counted, also not where that
+     * is a marked block: one that an earlier marked block already changed has nothing left to
+     * do. A full section of unconnected fences answers 16, not 4096. What `NEIGHBORS` changed
+     * is not counted either.
      *
      * It is not a placement: `onPlace` does not run, so rails do not reconnect. A marked
-     * observer sees the update of its neighbour and pulses.
+     * observer pulses in the `SHAPES` pass, whether the block it watches changed or not.
      *
      * The updates fire the events they always do, no event lists them all. A fence that
      * connects fires only `BLOCK_PHYSICS`, after the change and without a player: ask
