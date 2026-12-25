@@ -262,6 +262,22 @@ fn a_chunk_goes_out_whole_until_light_and_predictions_are_settled() {
     player.changes_broadcast(|_| Some(10));
     assert!(!player.needs_light(at) && !player.needs_light(beside));
 
+    // Light beside block changes: theirs follows, but not for good (a lamp on a clock).
+    player.note_unlit(at, true, 20);
+    player.note_lit_beside(at, 21);
+    player.changes_broadcast(|_| Some(21));
+    assert!(player.needs_light(at), "the client may draw both at once");
+    player.changes_broadcast(|_| None);
+    assert!(!player.needs_light(at));
+    player.note_unlit(at, true, 22);
+    let mut ticks = 0;
+    while player.needs_light(at) {
+        ticks += 1;
+        assert!(ticks < 20, "the light never ends");
+        player.note_lit_beside(at, 22 + ticks);
+        player.changes_broadcast(|_| Some(22 + ticks));
+    }
+
     // The client predicted before it had the batch: the chunk goes out again. Not for a player
     // far away, and not once the batch is confirmed.
     player.changes_acknowledged(Some(far));
