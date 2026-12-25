@@ -63,9 +63,9 @@ fn cancelled(
     p: EntityId,
 ) -> bool {
     let kind = crate::hooks::EventKind::PlayerPickupArrow;
-    if level.hooks_for(kind).is_none() {
+    let Some(hooks) = level.hooks_for(kind) else {
         return false;
-    }
+    };
     let Some(item) = offered(level, p).filter(|i| !i.is_empty()) else {
         return false;
     };
@@ -80,18 +80,16 @@ fn cancelled(
         return false;
     };
     level.entities.restore_players(std::mem::take(players));
-    let event = level.hooks_for(kind).and_then(|hooks| {
-        crate::gameplay_events::player_event(
-            &*hooks,
-            crate::hooks::HookWorld::of(level),
-            kind,
-            uuid,
-            |e| {
-                e.other = arrow;
-                e.item = crate::hooks::item_snbt(&item);
-            },
-        )
-    });
+    let event = crate::gameplay_events::player_event(
+        &*hooks,
+        crate::hooks::HookWorld::of(level),
+        kind,
+        uuid,
+        |e| {
+            e.other = arrow;
+            e.item = crate::hooks::item_snbt(&item);
+        },
+    );
     *players = level.entities.lend_players();
     event.is_some_and(|e| e.cancelled)
 }

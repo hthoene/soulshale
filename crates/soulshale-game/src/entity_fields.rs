@@ -258,9 +258,8 @@ pub fn ticks_lived(ents: &Entities, id: EntityId) -> Option<i32> {
     ents.knot(id).map(|k| k.tick_count)
 }
 
-/// Sets [`ticks_lived`] as `CraftEntity.setTicksLived` does: an arrow in the ground despawns
-/// or a trident in the ground despawns
-/// by the new age too, a falling block falls that long. Whether the entity is one of those.
+/// Sets [`ticks_lived`] as `CraftEntity.setTicksLived` does: an arrow or a trident in the
+/// ground despawns by the new age too, a falling block falls that long. Whether the entity is one of those.
 pub fn set_ticks_lived(ents: &mut Entities, id: EntityId, ticks: i32) -> bool {
     if let Some(a) = ents.arrow_mut(id) {
         a.tick_count = ticks;

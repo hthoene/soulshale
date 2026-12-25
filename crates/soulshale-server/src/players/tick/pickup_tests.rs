@@ -605,3 +605,48 @@ fn an_attempt_leaves_the_item_and_what_its_handler_moved() {
         assert_eq!(*hooks.1.lock().unwrap(), events, "{name}");
     }
 }
+
+/// The handlers of an arrow's pickup read the player who takes it (`PlayerPickupArrowEvent`),
+/// and the arrow goes to that player once, or stays when they cancel it.
+#[test]
+fn the_player_is_in_the_level_while_an_arrow_is_picked_up() {
+    #[derive(Default)]
+    struct Reads {
+        cancel: bool,
+        seen: Mutex<Vec<bool>>,
+    }
+    impl GameHooks for Reads {
+        fn wants(&self, kind: EventKind) -> bool {
+            kind == EventKind::PlayerPickupArrow
+        }
+        fn event(&self, world: HookWorld<'_>, event: &mut Event) {
+            let entities = &world.level.unwrap().entities;
+            let player = entities.player_by_uuid(event.entity);
+            let found = player.is_some_and(|id| entities.player(id).is_some());
+            self.seen.lock().unwrap().push(found);
+            event.cancelled = self.cancel;
+        }
+    }
+    use soulshale_nbt::{Compound, Tag};
+    for cancel in [false, true] {
+        let reads = Arc::new(Reads {
+            cancel,
+            ..Reads::default()
+        });
+        let hooks: Arc<dyn GameHooks + Send> = reads.clone();
+        let (mut level, player, item) = player_at_item(&hooks);
+        assert!(level.entities.remove_by_plugin(item));
+        let arrow = Compound::new()
+            .with("id", "minecraft:arrow")
+            .with("UUID", Tag::uuid(50))
+            .with("Pos", vec![0.5, -60.0, 0.5])
+            .with("inGround", true)
+            .with("pickup", 1_i8);
+        assert!(level.load_entity(arrow));
+        collect(&mut level, None);
+        assert_eq!(*reads.seen.lock().unwrap(), [true], "cancel {cancel}");
+        let held = &level.entities.player(player).unwrap().inventory.items;
+        let arrows: i32 = held.iter().map(|stack| stack.count).sum();
+        assert_eq!(arrows, i32::from(!cancel), "cancel {cancel}");
+    }
+}

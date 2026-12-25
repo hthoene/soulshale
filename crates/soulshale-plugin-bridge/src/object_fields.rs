@@ -3,7 +3,6 @@
 //! and `isInvulnerable` ([`soulshale_game::entity_fields`]).
 
 use soulshale_abi::entities::prop as p;
-use soulshale_abi::status;
 use soulshale_game::entities::Entities;
 use soulshale_game::entity_fields as fields;
 use soulshale_world::entity::EntityId;
