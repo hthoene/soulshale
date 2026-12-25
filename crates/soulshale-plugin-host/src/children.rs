@@ -247,8 +247,9 @@ impl Inner {
         self.forget(plugin.local);
         plugin.removed.store(true, Ordering::SeqCst);
         // Again after the flag: a report set meanwhile got in before `set` saw it, and so did
-        // a chunk captured or an area opened meanwhile.
+        // a join gate, a chunk captured or an area opened meanwhile.
         crate::hang_report::remove_plugin(plugin.abi_id);
+        self.join_gates.remove_plugin(plugin.local);
         crate::api::chunks::drop_captures(plugin.abi_id);
         self.areas.drop_plugin(plugin.abi_id);
     }

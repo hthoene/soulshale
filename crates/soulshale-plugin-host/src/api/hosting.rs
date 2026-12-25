@@ -105,6 +105,23 @@ impl HostingHost for HostCall<'_> {
         let child = self.inner.child_of(self.plugin, child)?;
         self.inner.set_child_rights(&child, rights)
     }
+
+    fn set_join_gate(&self, child: PluginId, gate: Option<&JoinGate>) -> Result<()> {
+        let child = self.inner.child_of(self.plugin, child)?;
+        let gate = match gate {
+            None => None,
+            Some(g) => {
+                if usize::try_from(g.size).unwrap_or(0) < size_of::<JoinGate>() {
+                    return Err(Error::invalid("the join gate record is too small"));
+                }
+                Some((
+                    g.ready,
+                    crate::user::UserData::contained(self.plugin, g.user, g.drop),
+                ))
+            }
+        };
+        self.inner.join_gates.set(&child, gate)
+    }
 }
 
 /// Checks and copies a hosting plugin's records of the plugins it hosts; `None` when one is

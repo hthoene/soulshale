@@ -302,6 +302,10 @@ static SoulStatus conf_cb_HttpFn(void *user, SoulContext *ctx, const SoulHttpEve
     conf_callback(user, "HttpFn");
     return SOUL_STATUS_OK;
 }
+static SoulBool conf_cb_JoinGateFn(void *user) {
+    conf_callback(user, "JoinGateFn");
+    return 0;
+}
 static void conf_cb_NoWaitFn(void *user) {
     conf_callback(user, "NoWaitFn");
 }
@@ -543,6 +547,7 @@ static void conf_fill_Holder(ConfCall *c, SoulHolder *r);
 static void conf_fill_HostedLock(ConfCall *c, SoulHostedLock *r);
 static void conf_fill_HostedPlugin(ConfCall *c, SoulHostedPlugin *r);
 static void conf_fill_HttpSpec(ConfCall *c, SoulHttpSpec *r);
+static void conf_fill_JoinGate(ConfCall *c, SoulJoinGate *r);
 static void conf_fill_LevelEventSpec(ConfCall *c, SoulLevelEventSpec *r);
 static void conf_fill_Location(ConfCall *c, SoulLocation *r);
 static void conf_fill_LookSpec(ConfCall *c, SoulLookSpec *r);
@@ -1154,6 +1159,13 @@ static void conf_fill_HttpSpec(ConfCall *c, SoulHttpSpec *r) {
     memset(r, 0, sizeof *r);
     r->size = (uint32_t)sizeof *r;
     r->run = conf_cb_HttpFn;
+    r->drop = conf_drop;
+    r->user = conf_user(c);
+}
+static void conf_fill_JoinGate(ConfCall *c, SoulJoinGate *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->ready = conf_cb_JoinGateFn;
     r->drop = conf_drop;
     r->user = conf_user(c);
 }
@@ -8102,6 +8114,17 @@ static SoulStatus conf_call_Hosting_set_child_rights(ConfCall *c, const void *ta
     return conf_done(c, t->set_child_rights(c->plugin, a1, a2));
 }
 
+static SoulStatus conf_call_Hosting_set_join_gate(ConfCall *c, const void *table) {
+    const SoulHosting *t = (const SoulHosting *)table;
+    SoulPluginId a1;
+    a1 = conf_plugin(c);
+    const SoulJoinGate *a2;
+    { SoulJoinGate *p3 = (SoulJoinGate *)conf_alloc(c, sizeof *p3);
+    conf_fill_JoinGate(c, &(*p3));
+    a2 = conf_opt(c, p3); }
+    return conf_done(c, t->set_join_gate(c->plugin, a1, a2));
+}
+
 static SoulStatus conf_call_Bedrock_player(ConfCall *c, const void *table) {
     const SoulBedrock *t = (const SoulBedrock *)table;
     SoulUuid a1;
@@ -10391,6 +10414,7 @@ static const ConfFunction conf_functions[] = {
     {22, "open_identity", offsetof(SoulHosting, open_identity), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Hosting_open_identity},
     {22, "close_identity", offsetof(SoulHosting, close_identity), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Hosting_close_identity},
     {22, "set_child_rights", offsetof(SoulHosting, set_child_rights), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Hosting_set_child_rights},
+    {22, "set_join_gate", offsetof(SoulHosting, set_join_gate), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Hosting_set_join_gate},
     {23, "player", offsetof(SoulBedrock, player), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Bedrock_player},
     {23, "send_form", offsetof(SoulBedrock, send_form), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Bedrock_send_form},
     {24, "roll", offsetof(SoulLoot, roll), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_LIST_OUT | CONF_F_SUBJECT_WORLD, conf_call_Loot_roll},

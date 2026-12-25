@@ -37,7 +37,8 @@
 # 98: + `NoWaitFn` of interop 1.2, the C ABI callback `no_wait` runs.
 # 99: + `ChangeFn` of lifecycle 1.3, the C ABI callback that takes the end of a plugin change.
 # 100: + the types of the two C functions of a program's sender (`commands.open_sender`).
-"crates/soulshale-abi" = 101
+# 99: + `JoinGateFn` of hosting 1.8, the C ABI callback that tells whether a child is free.
+"crates/soulshale-abi" = 102
 # 17: the floating point environment, prefetching and the FMA kernels (CPU instructions without a
 # safe function) and the counting allocator of the memory tests.
 "crates/soulshale-base" = 17
@@ -212,7 +213,8 @@
 # the manager and the plugin of `manager_tests.rs`.
 # 325: + programs (`programs.rs`): the calls of a program's permission and output, its name, and in
 # the tests the C functions with what they are lent.
-"crates/soulshale-plugin-host" = 364
+# 316: + the call of a child's join gate (`join_gates.rs`), a C function of its hosting plugin.
+"crates/soulshale-plugin-host" = 365
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an
@@ -229,7 +231,9 @@
 # SDK does not hand out (`server/extra_worlds_tests/structure_event_tests.rs`).
 # 17: + a test plugin that manages a child plugin and a child that calls the server
 # (`server/extra_worlds_tests/plugin_switching.rs`): both ends are C callbacks without a safe wrapper.
-"crates/soulshale-server" = 17
+# 7: + a test plugin gives a child a join gate with the raw `hosting.set_join_gate`, which has no safe
+# call (`server/extra_worlds_tests/waiting_joins.rs`).
+"crates/soulshale-server" = 18
 # 2: reading a section a holder keeps alive through its raw pointer (`chunks/holders.rs`).
 "crates/soulshale-world" = 2
 # 2: the AVX2 noise kernel and its gather instruction (`noise/perlin.rs`).

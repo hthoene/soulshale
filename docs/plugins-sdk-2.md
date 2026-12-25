@@ -64,7 +64,7 @@ Names of worlds and commands without `unsafe`: `World::dimension`, `World::folde
 `server_commands()`.
 
 These have no safe call: in `raw::hosting` the functions `set_hosted`, `add_child`, `set_child_rights`,
-`set_hang_report` and `wait_lock`, which only a plugin that runs other plugins needs.
+`set_hang_report`, `set_join_gate` and `wait_lock`, which only a plugin that runs other plugins needs.
 
 ## Good to know
 

@@ -388,6 +388,7 @@ typedef struct SoulChildPlugin SoulChildPlugin;
 typedef struct SoulHangReport SoulHangReport;
 typedef struct SoulHostedLock SoulHostedLock;
 typedef struct SoulChildRights SoulChildRights;
+typedef struct SoulJoinGate SoulJoinGate;
 typedef struct SoulBedrockPlayer SoulBedrockPlayer;
 typedef struct SoulLootParams SoulLootParams;
 typedef struct SoulRaidInfo SoulRaidInfo;
@@ -1186,6 +1187,11 @@ typedef void (*SoulHangReportFn)(void *user, const SoulByteSink *sink);
  * for, else 0.
  */
 typedef SoulBool (*SoulHostedLockFn)(void *user);
+
+/**
+ * Since 1.8. Whether a child can take a join event now (see `set_join_gate`).
+ */
+typedef SoulBool (*SoulJoinGateFn)(void *user);
 
 /**
  * A block transformer: the block `current` (the structure's, or what an earlier
@@ -13237,6 +13243,28 @@ struct SoulChildRights {
 };
 
 /**
+ * Since 1.8. Tells whether a child can take a join event now (`set_join_gate`).
+ */
+struct SoulJoinGate {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * 0 while the child is busy and the server would have to wait for it.
+     */
+    SoulJoinGateFn ready;
+    /**
+     * Frees `user` when the gate is replaced, cleared or the child removed.
+     */
+    SoulDropFn drop;
+    /**
+     * Passed to `ready` and `drop`.
+     */
+    void *user;
+};
+
+/**
  * What the Bedrock frontend knows about a player (`player`).
  */
 struct SoulBedrockPlayer {
@@ -19153,7 +19181,7 @@ struct SoulSlots {
 /* Tier: extension. */
 #define SOUL_HOSTING_NAME "soulshale.hosting"
 #define SOUL_HOSTING_MAJOR 1
-#define SOUL_HOSTING_MINOR 7
+#define SOUL_HOSTING_MINOR 8
 struct SoulHosting {
     uint32_t size;
     uint16_t major;
@@ -19249,6 +19277,25 @@ struct SoulHosting {
      * Until then the child has none, and no other child may call its functions.
      */
     SoulStatus (*set_child_rights)(SoulPluginId plugin, SoulPluginId child, const SoulChildRights *rights);
+    /**
+     * Since 1.8. Sets the join gate of a child, which replaces its earlier one (whose `drop`
+     * runs); null clears it. From any thread. For a child that listens to `PLAYER_JOIN` and
+     * can be busy outside the ticks.
+     *
+     * Before a world places a joining player, it asks the gate of every enabled child that
+     * has a handler of `PLAYER_JOIN` then, or whose hosting plugin has one. While one says 0,
+     * that player waits and the gates are asked again in the next tick; the world goes on.
+     * The wait ends 10 seconds after the player arrived: then it is placed as without a gate,
+     * and the event waits for the child. A waiting player is in no world: it cannot be hit,
+     * changed or saved, and when its connection ends, there is neither a join nor a leave
+     * event.
+     *
+     * `ready` answers at once, without waiting for anything or calling the host; several
+     * threads may ask at the same time. For a moment after a question the child should begin
+     * no new work that keeps it busy, or the event finds it busy again. `drop` may run on any
+     * thread, after the last `ready` returned.
+     */
+    SoulStatus (*set_join_gate)(SoulPluginId plugin, SoulPluginId child, const SoulJoinGate *gate);
 };
 
 /**
