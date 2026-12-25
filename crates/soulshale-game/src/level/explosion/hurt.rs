@@ -1,6 +1,7 @@
 //! Entity damage and knockback of explosions, with the exposure raycasts.
 
 use crate::actions::{DecorationActions, Game, ItemEntityActions, MobActions, MobBoss};
+use crate::contact_blocks::{BlockFacts, fluid_contact};
 use soulshale_data::names;
 
 use super::super::Level;
@@ -22,8 +23,6 @@ impl Blast {
             source: self.source,
             indirect: self.indirect,
             center: self.center,
-            blocklike: self.destroys && !self.wind,
-            wind: self.wind,
             bad_respawn_point: self.style.bad_respawn_point,
             block: self.block,
             damage: self.style.damage,
@@ -102,6 +101,12 @@ impl Level {
                     }
                 });
         }
+        let source_in_water = source
+            .and_then(|s| self.entities.store.get(s))
+            .is_some_and(|e| {
+                let facts = BlockFacts::fluids_only();
+                fluid_contact(&self.view(), facts, e.aabb(), e.pos()).in_water()
+            });
         let states = std::mem::take(&mut self.explosion_scratch.states);
         Some(Reach {
             blast: Blast {
@@ -113,6 +118,7 @@ impl Level {
                 destroys,
                 wind,
                 player_wind_charge,
+                source_in_water,
                 block,
             },
             shapes: Shapes::new(center, radius, states),
@@ -312,7 +318,9 @@ impl Level {
         // through the mob system, items here (`ItemEntity.hurtServer`: health 5).
         let is_boat = crate::state::vehicle::BoatKind::of(kind).is_some()
             || crate::state::minecart::MinecartKind::of(kind).is_some();
-        if self.ignores_explosion(blast, &target, is_boat) {
+        // `BlockAttachedEntity`.
+        let attached = Game::decoration_ticks(kind) || kind == entity_ids::LEASH_KNOT;
+        if self.ignores_explosion(blast, &target, is_boat, attached) {
             return None;
         }
         // `ItemEntity.hurtServer`: a mob's explosion spares items without `mob_griefing`,
@@ -364,13 +372,12 @@ impl Level {
         let exposure = f64::from(seen);
         // `ExplosionDamageCalculator.getEntityDamageAmount` for the living entities.
         let crystal = kind == entity_ids::END_CRYSTAL;
-        let decor = Game::decoration_ticks(kind);
         if style.damages_entities
             && (player.is_some()
                 || crystal
                 || mob.is_some_and(crate::state::MobData::is_alive)
                 || is_boat
-                || decor)
+                || attached)
         {
             let double_radius = f64::from(double_radius);
             let pow = (1.0 - dist) * exposure;
@@ -383,7 +390,7 @@ impl Level {
             exposure,
             direction,
             // Block-attached entities break when pushed; displays and markers do not move.
-            fixed: decor || Game::is_decor_kind(kind),
+            fixed: attached || Game::is_decor_kind(kind),
         };
         Some((struck, hurt))
     }
@@ -422,13 +429,21 @@ impl Level {
         self.push_from_explosion(blast, id, (power, direction * power), hit_players);
     }
 
-    /// `ignoreExplosion` of boats, minecarts, the Warden and items.
+    /// `ignoreExplosion` of boats, minecarts, the Warden, items, armor stands and what is
+    /// `attached` to a block: the explosion neither hurts nor pushes them.
     #[inline]
-    fn ignores_explosion(&self, blast: &Blast, target: &Target, is_boat: bool) -> bool {
+    fn ignores_explosion(
+        &self,
+        blast: &Blast,
+        target: &Target,
+        is_boat: bool,
+        attached: bool,
+    ) -> bool {
         let Blast {
             indirect,
             destroys,
             wind,
+            source_in_water,
             ..
         } = *blast;
         let Target { id, kind, .. } = *target;
@@ -444,15 +459,26 @@ impl Level {
         if kind == entity_ids::WARDEN && Game::is_digging_or_emerging(&self.entities, id) {
             return true;
         }
-        // `ItemEntity.ignoreExplosion`: an explosion that does not affect block-like
-        // entities (wind charges; with `mob_griefing` off every explosion that keeps the
-        // blocks) neither hurts nor pushes items.
+        let stand = kind == entity_ids::ARMOR_STAND;
+        if !(attached || stand || kind == entity_ids::ITEM) {
+            return false;
+        }
+        // `shouldAffectBlocklikeEntities`: wind charges do not, and with `mob_griefing` off
+        // no explosion that keeps the blocks.
         let affects_blocklike = if self.settings.mob_griefing {
             !wind
         } else {
             destroys && !wind
         };
-        kind == entity_ids::ITEM && !affects_blocklike
+        // Invisible armor stands always, attached entities when the source is in water.
+        !affects_blocklike
+            || (attached && source_in_water)
+            || (stand
+                && self
+                    .entities
+                    .store
+                    .get(id)
+                    .is_some_and(|e| e.flags().contains(EntityFlags::INVISIBLE)))
     }
 
     /// `ItemEntity.hurtServer` of an explosion: whether the item was destroyed (and is gone).

@@ -1126,37 +1126,14 @@ impl WorldMobs {
                     continue;
                 }
                 if ents.boat(hurt.target).is_some() || ents.minecart(hurt.target).is_some() {
-                    // `VehicleEntity.ignoreExplosion`: mob explosions without mob griefing.
-                    let mob_source = hurt.indirect.is_some_and(|c| ents.mob(c).is_some());
-                    if !mob_source || values.rules.bool(Rule::MOB_GRIEFING) {
-                        player::hurt_vehicle(
-                            &mut ents,
-                            &mut env,
-                            &mut self.cx,
-                            hurt.target,
-                            source,
-                            hurt.amount,
-                        );
-                    }
-                    continue;
-                }
-                // `ignoreExplosion` of the block-like entities: block-attached entities and armor
-                // stands (invisible ones always).
-                let blocklike = hurt.affects_blocklike(values.rules.bool(Rule::MOB_GRIEFING));
-                let ignores = if ents.decor(hurt.target).is_some() {
-                    !blocklike
-                } else {
-                    ents.mob(hurt.target)
-                        .filter(|m| m.kind == soulshale_game::mob::Kind::ArmorStand)
-                        .is_some_and(|_| {
-                            !blocklike
-                                || ents.store.get(hurt.target).is_some_and(|e| {
-                                    e.flags()
-                                        .contains(soulshale_world::entity::EntityFlags::INVISIBLE)
-                                })
-                        })
-                };
-                if ignores {
+                    player::hurt_vehicle(
+                        &mut ents,
+                        &mut env,
+                        &mut self.cx,
+                        hurt.target,
+                        source,
+                        hurt.amount,
+                    );
                     continue;
                 }
                 let first = env.out.len();

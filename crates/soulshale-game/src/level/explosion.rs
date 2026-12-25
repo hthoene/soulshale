@@ -206,15 +206,6 @@ impl ExplosionHurt {
             s.hit_part = Some(i);
         }
     }
-
-    /// `shouldAffectBlocklikeEntities`.
-    pub fn affects_blocklike(&self, mob_griefing: bool) -> bool {
-        if mob_griefing {
-            !self.wind
-        } else {
-            self.blocklike
-        }
-    }
 }
 
 impl Level {

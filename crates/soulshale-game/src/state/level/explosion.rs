@@ -33,6 +33,7 @@ pub(crate) struct Blast {
     pub(crate) destroys: bool,
     pub(crate) wind: bool,
     pub(crate) player_wind_charge: bool,
+    pub(crate) source_in_water: bool,
     /// The block that exploded, as it was.
     pub(crate) block: Option<(BlockPos, BlockState)>,
 }
@@ -133,12 +134,6 @@ pub struct ExplosionHurt {
     pub indirect: Option<EntityId>,
     /// Centre (the damage position without a source entity).
     pub center: Vec3,
-    /// `ServerExplosion.shouldAffectBlocklikeEntities` with mob griefing off: the explosion
-    /// breaks blocks and is no wind charge (with mob griefing on only the wind charge part
-    /// counts, see [`ExplosionHurt::wind`]).
-    pub blocklike: bool,
-    /// The source is a wind charge.
-    pub wind: bool,
     /// `badRespawnPointExplosion` instead of `explosion`.
     pub bad_respawn_point: bool,
     /// The block that exploded, as it was.

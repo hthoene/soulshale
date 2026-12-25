@@ -3,6 +3,18 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## Unreleased after 0.1.0-beta.40
+
+- **Explosions take one entity after the other for plugins, as on Paper:** first its damage, then its
+  push, then the next entity. An entity whose damage a plugin cancels is no longer pushed, and one
+  that a plugin moves away or removes in between is no longer hit. Nothing changes without a plugin
+  that listens to one of the two.
+- **Armor stands, item frames, paintings and cushions ignore the explosions they ignore in Vanilla.**
+  An invisible armor stand is no longer pushed by any explosion, and a visible one no longer by wind
+  charges, nor by creepers while `mob_griefing` is off. TNT in water no longer breaks item frames,
+  paintings and cushions. Plugins hear nothing about entities that ignore an explosion.
+- **Explosions break leash knots, as in Vanilla.** Before, they stayed on their fence.
+
 ## Unreleased
 
 - Bundles the Open Bukkit Layer 0.1.55 and the WebAssembly plugin layer 0.1.5.
@@ -179,10 +191,6 @@ The complete list follows.
 
 ### Plugins
 
-- **Explosions take one entity after the other for plugins, as on Paper:** first its damage, then its
-  push, then the next entity. An entity whose damage a plugin cancels is no longer pushed, and one
-  that a plugin moves away or removes in between is no longer hit. Nothing changes without a plugin
-  that listens to one of the two.
 - **A world unloads although a plugin still waits for its chunks.** Before, one open
   `World::request_chunk` or `World::hold_chunk` refused the unload until its chunk was generated.
   Now the open requests end with the world: their function still runs exactly once, and the chunk
