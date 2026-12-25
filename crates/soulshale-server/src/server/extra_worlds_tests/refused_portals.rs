@@ -17,7 +17,7 @@ const FAR: i32 = 4008;
 const SOON: Duration = Duration::from_secs(25);
 
 /// Ticks until `done`, at most [`SOON`]; whether it got there.
-fn step_until(server: &mut Server, mut done: impl FnMut(&mut Server) -> bool) -> bool {
+pub(super) fn step_until(server: &mut Server, mut done: impl FnMut(&mut Server) -> bool) -> bool {
     let deadline = Instant::now() + SOON;
     while !done(server) {
         if Instant::now() > deadline {
@@ -42,7 +42,7 @@ fn start_again(dir: &Path, parallel: bool, toml: &str, at_once: bool) -> Server 
 }
 
 /// Builds a nether portal around `x`, 200, 8 of `world`, whose chunk stays loaded.
-fn portal(server: &mut Server, world: WorldId, x: i32) {
+pub(super) fn portal(server: &mut Server, world: WorldId, x: i32) {
     let dims = server.global.world.dimensions.clone();
     let name = dims.name(world).unwrap();
     let lines = [

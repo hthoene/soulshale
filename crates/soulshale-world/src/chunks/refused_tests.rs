@@ -14,7 +14,7 @@ use soulshale_chunk::slots::{
 };
 use soulshale_nbt::{Compound, List, Tag};
 use soulshale_storage::region::RegionFile;
-use soulshale_storage::vwr::VwrFile;
+use soulshale_storage::swr::SwrFile;
 use soulshale_storage::{
     AnvilCodec, Compression, IoPool, KeepUnreadable, OldChunks, OwnCodec, RegionStore,
     StoreSettings, WorldFormat, blocking,
@@ -197,7 +197,7 @@ fn write_stored(dir: &Path, format: WorldFormat, stored: &Stored) {
         region.write_record(*pos, record).expect("write");
         region.sync().expect("sync");
     } else {
-        let mut region = VwrFile::open(&file, true).expect("open").expect("file");
+        let mut region = SwrFile::open(&file, true).expect("open").expect("file");
         region.write_record(*pos, *meta, record).expect("write");
         region.flush(true).expect("flush");
     }
@@ -448,7 +448,7 @@ fn leftovers_of_terrain_keep_a_chunk_refused() {
     soulshale_chunk::facts::install_vanilla(&[], &[], 1);
     let format = WorldFormat::Anvil;
     let cow = ChunkPos::new(0, 0);
-    for left in ["c.0.0.mcc", "r.0.0.vwr", ""] {
+    for left in ["c.0.0.mcc", "r.0.0.swr", ""] {
         let (dir, info, codec) = format_world("leftover", format);
         write_stored(&dir, format, &stored_only(&info, &*codec, cow, true));
         if left.is_empty() {
@@ -480,7 +480,7 @@ fn format_world(name: &str, format: WorldFormat) -> (PathBuf, WorldInfo, Arc<dyn
     (dir, info, codec)
 }
 
-fn blank_world(dir: &Path) -> WorldInfo {
+pub(super) fn blank_world(dir: &Path) -> WorldInfo {
     WorldInfo {
         dimension: "minecraft:overworld".to_owned(),
         dir: dir.to_owned(),
@@ -513,7 +513,11 @@ fn store_of(info: &WorldInfo, format: WorldFormat) -> (Arc<dyn ChunkStore>, IoPo
     (Arc::new(store), io)
 }
 
-fn world_on(info: WorldInfo, codec: Arc<dyn ChunkCodec>, store: Arc<dyn ChunkStore>) -> Chunks {
+pub(super) fn world_on(
+    info: WorldInfo,
+    codec: Arc<dyn ChunkCodec>,
+    store: Arc<dyn ChunkStore>,
+) -> Chunks {
     let slots = ChunkSlots {
         store,
         codec,

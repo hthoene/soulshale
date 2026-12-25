@@ -87,6 +87,7 @@ impl GameWorld {
                     // server does.
                     self.apply_actions();
                 }
+                lightning::lost_below_world(&mut self.level, id);
                 self.bolt_hits = hits;
                 continue;
             }

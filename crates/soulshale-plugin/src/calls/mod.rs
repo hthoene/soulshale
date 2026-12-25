@@ -44,8 +44,9 @@
 //!   know, or doing what the caller could do itself. *Asking for a price.*
 //! - **Restricted**: for everything else. *Giving money, changing a price, running a command,
 //!   telling where a player lives.* A WebAssembly plugin can call it only after the server's owner
-//!   ran `/wasm grant <plugin> plugins.call.<your id>`. Native and Paper plugins have no sandbox and
-//!   can always call it.
+//!   ran `/wasm grant <plugin> plugins.call.<your id>`, or for one API
+//!   `plugins.call.<your id>:<name>`. Native and Paper plugins have no sandbox and can always call
+//!   it.
 //!
 //! Not sure? Take restricted: opening a function later breaks nobody.
 //!
@@ -60,6 +61,11 @@
 //! | [`Unclear`](ErrorCode::Unclear) | **Maybe** | **Do not call again**: it could happen twice. Ask the other plugin what happened |
 //! | [`Other`](ErrorCode::Other) | Yes | The function answered an error; its text says why |
 //!
+//! `Busy` is also what a WebAssembly plugin answers while it is in a call: when it calls you and you
+//! call it back, it is still busy with the first call. That is intended, and no flag of the
+//! function changes it. Take [`PluginApi::call_later`] for the way back, or let the caller send
+//! along what you need.
+//!
 //! The SDK and the server never repeat a call. For money, send a number of your own with each
 //! order, which the other plugin remembers: then you can ask what became of it.
 //!
@@ -69,11 +75,11 @@ mod cbor;
 mod data;
 mod offer;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, PoisonError};
 
-use soulshale_abi::events::subscribe_flag;
 use soulshale_abi::interop::{
     CallReply, CallRequest, ReplySpec, call_flag, function_access, plugin_kind,
 };
@@ -117,7 +123,7 @@ impl PluginKind {
 /// from `enable` on.
 #[derive(Debug)]
 pub struct PluginApi {
-    name: &'static str,
+    name: Cow<'static, str>,
     version: (u32, u32),
     /// The numbers of the functions found so far.
     found: Mutex<Option<HashMap<String, u64>>>,
@@ -128,7 +134,17 @@ impl PluginApi {
     /// this minor one.
     pub const fn new(name: &'static str, version: (u32, u32)) -> PluginApi {
         PluginApi {
-            name,
+            name: Cow::Borrowed(name),
+            version,
+            found: Mutex::new(None),
+        }
+    }
+
+    /// [`PluginApi::new`] with a name the plugin learns while it runs, for example from [`apis`]
+    /// or [`PluginApiAdded`](crate::event::PluginApiAdded).
+    pub fn named(name: impl Into<Cow<'static, str>>, version: (u32, u32)) -> PluginApi {
+        PluginApi {
+            name: name.into(),
             version,
             found: Mutex::new(None),
         }
@@ -238,7 +254,7 @@ impl PluginApi {
 
     fn find(&self, function: &str) -> Result<u64> {
         let (major, minor) = self.version;
-        let number = raw::interop::find(self.name, major, minor, function)?;
+        let number = raw::interop::find(&self.name, major, minor, function)?;
         let mut found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
         let found = found.get_or_insert_default();
         found.insert(function.to_owned(), number);
@@ -410,8 +426,18 @@ impl Ctx<'_> {
     /// [`ErrorCode::Denied`] for a name that does not begin with the plugin's id,
     /// [`ErrorCode::Limit`] for more than 1 MiB.
     pub fn publish(&self, name: &str, data: impl Into<Data>) -> Result<bool> {
+        self.publish_raw(name, &data.into().encode()?)
+    }
+
+    /// [`Ctx::publish`] with bytes in a format of your own. Plugins listen to it with
+    /// [`Load::on_custom`] and [`On::genuine`](crate::On::genuine), and nobody else can fire it for
+    /// them: `load.on_custom("shop:sold")?.genuine().handle(|me, _ctx, e| me.read(e.data()))`.
+    ///
+    /// # Errors
+    /// As [`Ctx::publish`].
+    pub fn publish_raw(&self, name: &str, data: &[u8]) -> Result<bool> {
         let kind = raw::events::kind_of(name)?;
-        raw::events::publish(self, 0, kind, &data.into().encode()?)
+        raw::events::publish(self, 0, kind, data)
     }
 }
 
@@ -431,7 +457,7 @@ impl<P: Send + 'static, M: Mode<P>> Load<P, M> {
             + 'static,
     {
         self.on_custom(name)?
-            .with_flags(subscribe_flag::GENUINE)
+            .genuine()
             .handle(move |this, ctx, event| {
                 let data = Data::decode(event.data())?;
                 handler(this, ctx, &mut PluginEvent { event, data })

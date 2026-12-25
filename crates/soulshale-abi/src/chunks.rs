@@ -157,7 +157,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 10), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 11), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -324,7 +324,8 @@ interface! {
         /// every few seconds until it is non-zero.
         ///
         /// 0 while something of the chunk is unsaved or waits for its write, also while a full
-        /// disk refuses it and for a chunk that cannot be saved. Each call answers for the
+        /// disk refuses it and for a chunk that cannot be saved or is left out of the saves
+        /// ([`Chunks::set_persistent`]). Each call answers for the
         /// chunk as it is then: what changes afterwards takes no answer back, but the next call
         /// is 0 again until that is saved too. The call saves nothing (the autosave, a commit,
         /// `/save-all` and unloading do; after `/save-off` the answer can stay 0) and never
@@ -351,6 +352,22 @@ interface! {
         /// [`status::INVALID_ARGUMENT`] for a chunk outside the world's coordinate limits or
         /// `out` of another length.
         fn on_disk(ctx: Ctx, world: WorldHandle, chunks: Items<i64>, out: ItemsMut<Bool>) [read(world)];
+        /// Since 1.11. Whether a loaded chunk is saved: with 0 nothing writes it any more, neither
+        /// autosave, `/save-all`, its unload, a world's unload nor the server's stop, for terrain
+        /// that its generator makes again at any time. The mark ends when the chunk unloads, not
+        /// when the plugin is disabled; the last call wins. **Everything in the chunk is lost when
+        /// it unloads or the server stops**: blocks, containers and the items in them, also those
+        /// players carried in, items on the ground, pets, vehicles, and what other plugins
+        /// changed. It is generated again when it loads, with new loot. Non-zero saves the chunk
+        /// again, with everything in it. [`Chunks::on_disk`] is 0 for the chunk meanwhile.
+        ///
+        /// Answers 1 when the chunk is as asked. Answers 0, and changes nothing, for a chunk that
+        /// was saved before, finished or with entities, or may be while an earlier save of it is
+        /// written: its old record would bring back what players took from it since. So mark a
+        /// chunk in the `CHUNK_LOAD` that generated it. Chunks at the edge of the generated
+        /// area that are not finished are saved as always; finished later, they can be marked.
+        /// [`status::NOT_LOADED`] for a chunk that is not loaded.
+        fn set_persistent(ctx: Ctx, world: WorldHandle, x: i32, z: i32, persistent: Bool) -> Bool [write(world)];
     }
 }
 

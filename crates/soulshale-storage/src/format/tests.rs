@@ -11,6 +11,8 @@ use crate::chunk_nbt::tests::{codec, diff, golden, without};
 use crate::region::RegionFile;
 use soulshale_nbt::{Budget, Tag};
 
+mod names;
+
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("soulshale-format-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -224,7 +226,7 @@ fn other_files(dir: &Path, below: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
             if name != "soulshale" {
                 other_files(&path, below, out);
             }
-        } else if !(name.ends_with(".mca") || name.ends_with(".vwr") || name == "session.lock") {
+        } else if !(name.ends_with(".mca") || name.ends_with(".swr") || name == "session.lock") {
             let relative = path.strip_prefix(below).unwrap().to_path_buf();
             out.push((relative, fs::read(&path).unwrap()));
         }
@@ -450,7 +452,7 @@ fn generated_world_converts_both_ways() {
         for (i, &(x, z)) in positions.iter().enumerate() {
             let pos = ChunkPos::new(x, z);
             let chunk = generated_chunk(info, pos, statuses[i % statuses.len()]);
-            let path = region_path(&info.dir, "region", pos, "vwr");
+            let path = region_path(&info.dir, "region", pos, "swr");
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             let mut file = OpenFile::open(WorldFormat::Soulshale, &path, true)
                 .unwrap()
@@ -496,7 +498,7 @@ fn generated_world_converts_both_ways() {
         let pos = chunk.pos;
         let file = OpenFile::open(
             WorldFormat::Soulshale,
-            &region_path(&info.dir, "region", pos, "vwr"),
+            &region_path(&info.dir, "region", pos, "swr"),
             false,
         )
         .unwrap()
@@ -748,11 +750,11 @@ fn a_killed_conversion_resumes() {
 
 /// Writes a chunk into the own format's region file of `folder`.
 fn own_chunk(info: &WorldInfo, folder: &str, pos: ChunkPos) -> PathBuf {
-    let path = region_path(&info.dir, folder, pos, "vwr");
+    let path = region_path(&info.dir, folder, pos, "swr");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let chunk = generated_chunk(info, pos, ChunkStatus::Full);
     let (meta, bytes) = OwnCodec::new(info, 3).encode(&chunk).unwrap();
-    let mut file = crate::vwr::VwrFile::open(&path, true).unwrap().unwrap();
+    let mut file = crate::swr::SwrFile::open(&path, true).unwrap().unwrap();
     file.write_record(pos, meta, &bytes).unwrap();
     file.flush(true).unwrap();
     path
@@ -784,7 +786,7 @@ fn copied_world(server: &Path, doubled: bool) -> (Vec<WorldInfo>, Vec<PathBuf>, 
     if doubled {
         own_chunk(&infos[0], "region", pos);
     }
-    let twice = region_path(&dirs[0], "region", pos, "vwr");
+    let twice = region_path(&dirs[0], "region", pos, "swr");
     (infos, dirs.to_vec(), twice)
 }
 
@@ -852,7 +854,7 @@ fn a_copied_world_is_converted_without_choosing() {
             let inventory = dirs[0].join(crate::service::INVENTORY);
             drop(open());
             assert!(inventory.exists());
-            fs::rename(&twice, server.join("not-wanted.vwr")).unwrap();
+            fs::rename(&twice, server.join("not-wanted.swr")).unwrap();
             assert_eq!(remaining(&server, &level, &dirs).unwrap().files, left);
             assert_eq!(run("backup-2").files, left as u64);
             assert_eq!(count(&dirs, WorldFormat::Anvil), 0);
@@ -886,7 +888,7 @@ fn a_killed_conversion_of_a_copied_world_goes_on() {
     let mut targets = Vec::new();
     for path in done
         .keys()
-        .filter(|p| p.extension().is_some_and(|e| e == "vwr"))
+        .filter(|p| p.extension().is_some_and(|e| e == "swr"))
     {
         let relative = path.strip_prefix(&level).unwrap();
         if start.join(relative).exists() {
@@ -977,7 +979,7 @@ fn a_committed_conversion_is_finished() {
     let mut text = String::from("to=soulshale\n");
     for folder in ["region", "entities"] {
         for (source, region) in region_files(&level.join(folder), WorldFormat::Anvil).unwrap() {
-            let target = source.with_extension("vwr");
+            let target = source.with_extension("swr");
             text.push_str(
                 &serde_json::to_string(&(
                     target.strip_prefix(&server).unwrap(),
@@ -1173,11 +1175,11 @@ fn mixed_groups_keep_one_owner_across_deletes_and_conflicts() {
     let level = root.join("world");
     let (info, chunks) = anvil_world(&level);
     let pos = ChunkPos::new(-65, 98);
-    let path = region_path(&level, "region", pos, "vwr");
+    let path = region_path(&level, "region", pos, "swr");
     let chunk = generated_chunk(&info, pos, ChunkStatus::Full);
     let own = OwnCodec::new(&info, 3);
     let (meta, bytes) = own.encode(&chunk).unwrap();
-    let mut file = crate::vwr::VwrFile::open(&path, true).unwrap().unwrap();
+    let mut file = crate::swr::SwrFile::open(&path, true).unwrap().unwrap();
     file.write_record(pos, meta, &bytes).unwrap();
     file.flush(true).unwrap();
     drop(file);

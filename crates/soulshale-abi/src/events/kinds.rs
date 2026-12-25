@@ -74,8 +74,9 @@ decl! {
             PLAYER_BED_ENTER = 0x119,
             /// A player left its bed ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)).
             PLAYER_BED_LEAVE = 0x11A,
-            /// A bed or respawn anchor is about to become a player's respawn point
-            /// ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)); cancellable.
+            /// A bed, a respawn anchor or, since 1.81, `/spawnpoint` is about to set a player's
+            /// respawn point ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)); cancellable.
+            /// Since 1.81 also when a bed sets the same point again.
             PLAYER_SPAWN_CHANGE = 0x11B,
             /// A player died ([`PlayerDeathEvent`](crate::events::PlayerDeathEvent)); since 1.50
             /// cancellable: it lives on and nothing of the death happens.
@@ -910,7 +911,7 @@ decl! {
             /// read again); the permission provider need not announce that. Once per tick and
             /// player for all announcements together. Several nodes granted at once
             /// (`commands.grant_many`) and their end come in this way too, once for all of them;
-            /// since 1.80 the record names them. Runs on the global owner.
+            /// since 1.83 the record names them. Runs on the global owner.
             PERMISSIONS_CHANGED = 0x13D,
             /// Since 1.32. A player picks a block (middle click)
             /// ([`PickItemEvent`](crate::events::PickItemEvent)); cancellable.

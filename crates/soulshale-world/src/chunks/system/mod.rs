@@ -116,6 +116,9 @@ pub(super) struct SaveState {
     pub(super) dirty: bool,
     pub(super) entities_dirty: bool,
     pub(super) entities_stored: bool,
+    /// The store has the chunk as a full one ([`super::Holder`]'s `full_stored`), also one of an
+    /// older version that runs generation steps again.
+    pub(super) full_stored: bool,
     pub(super) poi_dirty: bool,
     /// The stored entities were upgraded when the chunk loaded ([`super::Holder`]'s
     /// `entities_upgraded`): written once the game writes the entities back.
@@ -908,6 +911,13 @@ impl ChunkSystem {
     /// The status of a chunk below full.
     pub(super) fn status(&self, pos: ChunkPos) -> Option<ChunkStatus> {
         self.protos.get(&pos).and_then(ProtoHolder::status)
+    }
+
+    /// Whether a chunk was loaded full and is only lit again ([`ProtoHolder::relit_from`]).
+    pub(super) fn was_full(&self, pos: ChunkPos) -> bool {
+        self.protos
+            .get(&pos)
+            .is_some_and(|h| h.relit_from == Some(ChunkStatus::Full))
     }
 
     /// A chunk below full at `StructureStarts` or later ([`super::Chunks::structure_chunk`]).

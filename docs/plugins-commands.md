@@ -173,7 +173,7 @@ one event for all of them, instead of one of each per node. It returns one handl
 as a whole (`revoke`, time, the player leaves, the plugin is disabled), again with one tree and one
 event. All nodes are checked first: when one is invalid, none is granted. A list of one node is an
 ordinary grant. The event of several nodes has the change `ANNOUNCED` and an **empty node**, so that
-listeners which know only one node per event ask again for all; `e.nodes()` (events 1.80) names the
+listeners which know only one node per event ask again for all; `e.nodes()` (events 1.83) names the
 nodes that changed.
 
 A permission plugin (the server's permission provider) calls

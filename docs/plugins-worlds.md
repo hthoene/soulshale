@@ -26,6 +26,12 @@ world's changes first while the server ticks on, so the world is gone some ticks
 - `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use
   `dimension`.
 - A world of `[extra-worlds]` in `soulshale.toml` has `world_flag::CONFIGURED` in `info`.
+- Worlds share their game rules, weather, time and difficulty, or each has its own
+  ([`worlds.separate-values`](worlds.md#game-rules-weather-time-and-difficulty)). Since
+  `soulshale.worlds` 1.24 `world_flag::SEPARATE_VALUES` in `info` tells which: without it
+  `set_game_rule`, `set_weather` and `set_time` change all worlds. A plugin that needs separate values
+  sets `separate-values = true` in its `plugin.toml`; the server's owner can still refuse it, so check
+  the flag.
 - A handle belongs to one load of a world. Old handles are refused, also when another world got the
   place of an unloaded one.
 
@@ -42,6 +48,9 @@ if w.block(pos)? == BlockState::parse("minecraft:dirt")? {
 ```
 
 - `set_block_quietly` sets a block without updating its neighbours.
+- Outside loaded chunks `block`, `set_block` and `set_block_quietly` fail with `NotLoaded`. In a
+  delayed task the chunk may have been unloaded meanwhile: handle the error there, since `?` ends
+  the task.
 - `blocks(area)` and `set_blocks(area, states)` read and write a whole box in one call (x
   fastest, then z, then y); positions outside loaded chunks read as `BlockState::NONE` and are
   skipped when written. Keep boxes moderate and split [large edits](#large-edits) into slices.
@@ -75,6 +84,26 @@ if w.block(pos)? == BlockState::parse("minecraft:dirt")? {
 - `biome`, `set_biome`, `light`.
 - Explosions (`explode`), ray traces (`raytrace`), the border (`border`, `set_border`) and the
   spawn point (`spawn_point`, `set_spawn_point`).
+
+### Light and map colour of block states
+
+What a plugin wants to know of every block state, it reads once, best in `load`:
+
+```rust
+let opacity = light_opacities()?; // Vec<u8>, by state id: how much light a state takes, 0 to 15
+let colors = map_colors()?;       // Vec<Option<Color>>: its colour on maps
+let stone = BlockState::parse("minecraft:stone")?;
+assert_eq!(opacity[stone.0 as usize], 15);
+```
+
+`BlockState::light_opacity()` and `map_color()` ask for one state. All of them are one function of
+the ABI, `data.block_state_facts` (`soulshale.data` 1.11), which fills arrays for a range of states.
+
+- **Light:** stone is 15, water and leaves are 1, air and glass 0. For blocks whose light depends on
+  their shape (slabs, stairs, snow layers) the number says what light loses through the open sides,
+  not which sides are closed: a single slab is 0, although no light passes its flat side.
+- **Colour:** the base colour of the state's map colour. Maps make it lighter or darker by height and
+  water depth. States that maps look through, such as air and glass, have none.
 
 ## Chunks
 
@@ -138,6 +167,50 @@ if let Some(hold) = edits.remove(&(x, z)) {
 
 Other languages set `chunk_request_flag::HOLD` in `chunks.request` and end the hold with
 `chunks.release` and the id that `request` wrote.
+
+### Chunks that are not saved
+
+Terrain that its generator makes again at any time, such as the empty plots of a plot world, needs no
+place on the disk. `WorldMut::set_chunk_persistent(x, z, false)` (since `soulshale.chunks` 1.11) leaves
+a loaded chunk out of every save: autosave, `/save-all`, its unload, the world's unload and the
+server's stop.
+
+```rust
+load.on::<event::ChunkLoad>().handle(|plugin, ctx, e| {
+    if e.generated() && !plugin.claimed(e.x(), e.z()) {
+        ctx.world(e.world()).set_chunk_persistent(e.x(), e.z(), false)?;
+    }
+    Ok(())
+})?;
+
+// Somebody claims the plot: from now on it is saved, with everything that is in it now.
+ctx.world(world).set_chunk_persistent(x, z, true)?;
+```
+
+- **Everything in the chunk is lost when it unloads or the server stops:** blocks, containers with
+  everything in them, items on the ground, vehicles, pets and other mobs that walked in, and what other
+  plugins changed. **Items that players carry into the chunk and leave there are gone for good.** Keep
+  players from building and dropping things there, or save the chunk again before they do.
+- The chunk is generated again when it loads, with new loot in its chests and new mobs, so players can
+  take them again. Generators with neither fit best.
+- **The mark ends with the unload.** Set it again in each `ChunkLoad`. The last call wins, also between
+  plugins.
+- **The mark stays when your plugin is disabled**, until the chunk unloads. Nobody protects the chunk
+  then, and what players build in it is lost. A call with `true` for the loaded chunks in `disable` saves
+  them, but `disable` also runs at every stop of the server: then these chunks take their space on the
+  disk.
+- **Only chunks that were never saved.** The call answers `false` and changes nothing when the store
+  has the finished chunk or entities of it, or may get them from a save under way. Otherwise a player
+  could empty a saved chest, and it would be full again after the next load. A chunk that was
+  generated just now is refused too if entities of it were saved before it was finished. For chunks
+  that are given up later there is [`remove_chosen`](#removing-chosen-chunks).
+- **Unfinished chunks at the edge of the generated area** are saved as always. When they are finished
+  later, their `ChunkLoad` comes and they can be marked.
+- **In a few `ChunkLoad` events the call fails with `ErrorCode::WrongOwner`:** when the game loads the
+  chunk in the middle of an action, it lends the world for reading only. Mark the chunk in a task
+  then.
+- `ChunksSaved` does not name such chunks, `chunks_on_disk` answers `false` for them while they are
+  loaded, and a map or an index finds no record of them.
 
 ### Large edits
 
@@ -374,7 +447,7 @@ removed without dropping them.
 `World::capture_chunks` captures up to 4096 chunks per call in one task on the world's owner;
 `ctx.world(world).capture_chunk(x, z)` captures one inside a callback. A capture that
 is dropped is freed. Chunks that were never generated end with `NOT_FOUND`. The region files of a
-world lie in its folder (`World::info`), which tells which regions exist.
+world lie in the folder `World::dimension_dir` names, which tells which regions exist.
 
 `event::ChunksSaved` reports, once per tick and world, the chunks that were handed to storage
 with changed blocks (autosave, `/save-all`, unloading): what a map or an index needs to bring
@@ -397,7 +470,8 @@ if ctx.world(world).chunks_on_disk(&chunks)?.iter().all(|on_disk| *on_disk) {
 - `true` means that everything that changed in the chunk up to the call is in the world's files:
   blocks, block entities and entities, also when only entities changed and when the chunk is not
   loaded. A chunk nobody changed has nothing to save and is `true` as well.
-- `false` means that something still waits, also because the disk is full or refuses the write.
+- `false` means that something still waits, also because the disk is full or refuses the write. A
+  loaded chunk that is [left out of the saves](#chunks-that-are-not-saved) is always `false`.
 - Each call answers for the chunk as it is then. When something changes later, the next call says
   `false` until that is saved too. While players build or hoppers run in a chunk, it can say
   `false` most of the time: keep others out of the place until the answer is there.
@@ -470,6 +544,8 @@ for entity in world.spawn_entity_list(&list, by, spawn_list_flag::KEEP_UUIDS)? {
 }
 ```
 
+- **Not in every event.** While the world ticks, as in a `ChunkLoad` handler, all three answer
+  `WRONG_OWNER`, although `spawn` works there. Run a task of the world (`scheduler::run_on`).
 - **Boxes.** An entity belongs to the box that holds the position of its lowest vehicle (`min`
   included, `max` excluded), with everything that rides it. Slices side by side give every entity
   once if they are read in the same tick. Over several ticks an entity can walk from one slice into
@@ -663,7 +739,7 @@ colours of its own for that map, and the plugin sends its pixels and cursors wit
 
 ## Trimming chunks
 
-`raw::trim` (`soulshale.trim` 1.1) is the world storage side of removing barely visited
+`raw::trim` (`soulshale.trim` 1.2) is the world storage side of removing barely visited
 chunks; the trim plugin (`soulshale-trim`) is its user. A plugin never writes region
 files: `scan_region` judges the stored chunks of a region (time players spent near them, block
 entities and entities of players, unknown or unreadable data) and gives each a fingerprint of
@@ -676,7 +752,8 @@ player near and were not saved meanwhile. `restore` puts an undo file back where
 holds no chunk now, each chunk once; `run_create`, `runs`, `run_read`, `run_write` and
 `run_remove` keep a trim's state (`run.json`), `backup` makes a named backup, `busy` tells when
 ticks are slow. A trim belongs to the plugin that made it: no other plugin sees, restores or
-deletes it. Worlds of plugin generators are refused.
+deletes it. Worlds of plugin generators are refused, except for
+[the generator's own plugin](#worlds-of-your-own-generator).
 
 ### Removing chosen chunks
 
@@ -711,6 +788,20 @@ loaded, puts the chunk, entity and POI records into the undo store and then dele
 - **A crash or a stop in the middle (`gone`) loses and doubles nothing.** The world is saved before
   the undo store is written. A chunk that is in both afterwards is taken out of the undo store when
   the world opens again, before anybody can change it.
+
+### Worlds of your own generator
+
+Since `soulshale.trim` 1.2 `run_create` and `remove_chosen` also work in a world whose generator
+(`plugin:<name>[:<id>]`) your plugin registered itself: it knows which chunks nobody needs and what
+its generator makes in their place, e.g. the unclaimed plots of a plot world. Ask for 1.2 before you
+offer the command; older servers answer `UNSUPPORTED`. `UNSUPPORTED` stays the answer
+
+- for `remove` in every world of a plugin generator: its rules keep what players left, but not a
+  building of plain blocks;
+- for the generator of another plugin and for every `bukkit:` generator;
+- while the generator is missing or has failed in that world: the chunks would stay holes.
+
+`TrimWorld::plugin_generator` is set in these worlds as before.
 
 ## AI
 

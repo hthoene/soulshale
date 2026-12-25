@@ -520,6 +520,11 @@ impl EntityStore {
         self.for_each_in_subset(aabb, subset, f);
     }
 
+    /// [`Self::for_each_in`] for every entity until `f` returns `true`.
+    pub fn for_each_in_until(&self, aabb: &Aabb, f: impl FnMut(EntityId) -> bool) {
+        self.sections.any_intersecting(aabb, f);
+    }
+
     /// Whether the store holds any entity of a type in `kinds` (a few bit tests).
     #[inline]
     pub fn has_any_of(&self, kinds: &KindSet) -> bool {

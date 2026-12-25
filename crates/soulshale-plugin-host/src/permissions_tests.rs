@@ -231,7 +231,7 @@ fn lists_end_with_their_plugin_and_their_player() {
     assert_eq!((answers(PLAYER), answers(2)), ([None; 2], [Some(true); 2]));
 }
 
-/// The record as plugins built before events 1.80 know it.
+/// The record as plugins built before events 1.83 know it.
 #[repr(C)]
 struct OldEvent {
     header: EventHeader,

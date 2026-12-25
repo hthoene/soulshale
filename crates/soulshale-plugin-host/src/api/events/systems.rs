@@ -9,7 +9,7 @@ use soulshale_abi::events as ev;
 use soulshale_abi::events::event as s;
 use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Uuid, Vec3};
 
-use super::convert::{Conv, from_location};
+use super::convert::{Conv, NO_PLACE, from_location};
 use super::text::{positions, positions_text};
 use crate::events::bus::{Handlers, record};
 use crate::events::{GameEvent, NewText, PlannedBlocks, TextSlot};
@@ -178,7 +178,10 @@ fn player_entity(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv
                     entity: u(e.entity),
                     portal: e.cause,
                     from,
-                    to
+                    to,
+                    search_radius: 0,
+                    creation_radius: 0,
+                    may_create: 0
                 }
             );
             e.to = from_location(r.to);
@@ -720,6 +723,22 @@ fn block_changes(
     true
 }
 
+/// `value` is the charge, `to` the block it starts from.
+fn sculk_bloom(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) {
+    let r = record!(
+        h,
+        c,
+        kind,
+        ev::SculkBloomEvent {
+            world: conv.world(e.world),
+            pos: pos(e.pos),
+            charge: int(e.value),
+            start: block_at(e.to.pos),
+        }
+    );
+    e.value = i64::from(r.charge.max(0));
+}
+
 /// The block events with items, players and entities.
 fn block_more(
     e: &mut GameEvent<'_>,
@@ -803,20 +822,7 @@ fn block_more(
             }
         }
         s::BLOCK_DISPENSE_LOOT => loot(e, kind, c, conv, h),
-        s::SCULK_BLOOM => {
-            let r = record!(
-                h,
-                c,
-                kind,
-                ev::SculkBloomEvent {
-                    world,
-                    pos: at,
-                    charge: int(e.value),
-                    start: block_at(e.to.pos),
-                }
-            );
-            e.value = i64::from(r.charge.max(0));
-        }
+        s::SCULK_BLOOM => sculk_bloom(e, kind, c, conv, h),
         s::VAULT_DISPLAY_ITEM => {
             let (state, item) = (conv.state_or(e.block_state, e.state), conv.item(e.item));
             let before = conv.snbt(item);
@@ -851,7 +857,12 @@ fn block_more(
                     hand: 0,
                     experience: 0,
                     drop_items: 1,
-                    item: soulshale_abi::item_stack::EMPTY
+                    item: soulshale_abi::item_stack::EMPTY,
+                    spawn_cause: 0,
+                    spawn_forced: 0,
+                    spawn_notify: 0,
+                    spawn: NO_PLACE,
+                    spawn_message_out: std::ptr::null(),
                 }
             );
         }

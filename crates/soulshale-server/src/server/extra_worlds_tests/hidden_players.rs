@@ -1,6 +1,7 @@
 use super::*;
 use crate::player_list::{PlayerList, Uuid as PlayerUuid};
 use soulshale_abi::Uuid as AbiUuid;
+use soulshale_plugin::{Command, Load, Plugin, raw};
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::PlayersWrite as _;
 use soulshale_protocol::Packet;
@@ -199,7 +200,7 @@ fn a_hide_ends_with_the_session_and_an_entry_waits_for_the_join() {
         assert!(list.add(entry));
     }
     let (_, presence) = list.presence(PlayerUuid(VIEWER)).unwrap();
-    presence.tell(HIDDEN, None);
+    presence.forget_told(HIDDEN);
     client.about(HIDDEN);
     let update = |list: &PlayerList| {
         let entries = list.info_entries();
@@ -209,8 +210,10 @@ fn a_hide_ends_with_the_session_and_an_entry_waits_for_the_join() {
     assert_eq!(update(&list), 0, "its join listeners have not run");
     assert_eq!(list.list(PlayerUuid(VIEWER)).len(), 1);
     // Hidden meanwhile: neither an entry nor its removal.
-    list.change_sight(HIDDEN, |_| assert!(presence.tell(HIDDEN, Some(false))))
-        .send();
+    list.change_sight(HIDDEN, |_| {
+        assert!(presence.tell(HIDDEN, None, Some(false)));
+    })
+    .send();
     assert_eq!(list.list(PlayerUuid(HIDDEN)).len(), 2);
     assert_eq!(update(&list), 0);
     assert!(
@@ -233,7 +236,7 @@ fn a_hide_ends_with_the_session_and_an_entry_waits_for_the_join() {
     own.set_hidden_by_default(true);
     assert_eq!(list.visible_to(PlayerUuid(VIEWER)).len(), 1);
     assert_eq!(list.visible_to(PlayerUuid(HIDDEN)).len(), 2);
-    assert!(presence.tell(HIDDEN, Some(true)));
+    assert!(presence.tell(HIDDEN, None, Some(true)));
     assert_eq!(list.visible_to(PlayerUuid(VIEWER)).len(), 2);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
@@ -319,6 +322,100 @@ fn plugins_read_what_is_hidden_from_a_viewer() {
     server.step_until_held(WorldId(0), HIDDEN);
     assert_eq!(sees(VIEWER, HIDDEN), Ok(true));
     assert_eq!(hidden_from(VIEWER), Ok(vec![mob]));
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A native plugin whose commands hide the player from the viewer and show it again.
+struct Vanish;
+
+impl Plugin for Vanish {
+    fn load(load: &mut Load<Self>) -> soulshale_plugin::Result<Self> {
+        for (command, hidden) in [("vanish", true), ("appear", false)] {
+            load.command(Command::literal(command).executes(move |_, ctx, _| {
+                let id = AbiUuid::from_u128;
+                raw::players::set_entity_hidden(ctx, id(VIEWER), id(HIDDEN), hidden)?;
+                Ok(1)
+            }))?;
+        }
+        Ok(Self)
+    }
+}
+
+extern "C" fn vanish() -> *const soulshale_plugin::abi::PluginInfo {
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Vanish>>()
+}
+
+/// A player stays hidden while any plugin hides it: neither a native plugin nor another one (the
+/// Bukkit layer; here the server's own call) shows whom the other hides. A plugin that is turned
+/// off hides nobody any more.
+#[test]
+fn a_player_stays_hidden_while_any_plugin_hides_it() {
+    if !own_process::is_own(
+        module_path!(),
+        "a_player_stays_hidden_while_any_plugin_hides_it",
+    ) {
+        return;
+    }
+    let (dir, mut server) = start("hidden-votes", "");
+    let client = Arc::new(Client::default());
+    let _viewer = server.join_unread("Viewer", VIEWER, Some(Arc::clone(&client) as _), 2);
+    server.step_until_held(WorldId(0), VIEWER);
+    let _hidden = server.join_unread("Vanished", HIDDEN, None, 2);
+    server.step_until_held(WorldId(0), HIDDEN);
+    step_until_seen(&mut server, &client, HIDDEN);
+    let host = server.global.plugin.plugins.clone();
+    let manifest = "id = \"vanish\"\nname = \"vanish\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"vanish\"\n";
+    host.load_linked(manifest, vanish)
+        .expect("the plugin loads");
+    let on = host.enable_linked("vanish", &mut lent::LentWorlds::new(&mut server));
+    assert_eq!(on, soulshale_plugin_host::Switched::On { pack: false });
+    // The SDK's hook logs panics in the plugin's name: this test's own would not be seen.
+    drop(std::panic::take_hook());
+    steps(&mut server, 1);
+    let native = |server: &mut Server, command: &str| {
+        server.run_console_command(command);
+        steps(server, 2);
+    };
+    let services = server.services();
+    // Whether the viewer sees the player, and what the server's own caller learns of the others.
+    let sees = || {
+        let (viewer, entity) = (AbiUuid::from_u128(VIEWER), AbiUuid::from_u128(HIDDEN));
+        let caller = Caller::server();
+        (
+            PlayersGlobal::can_see(&services, &caller, viewer, entity).unwrap(),
+            PlayersGlobal::told_by_others(&services, &caller, viewer, entity).unwrap(),
+        )
+    };
+
+    // The native plugin does not show whom the layer hides.
+    hide(&mut server, HIDDEN, true);
+    native(&mut server, "appear");
+    assert_eq!(sees(), (false, -1));
+    // And the other way round: the client gets nothing of the player.
+    native(&mut server, "vanish");
+    client.about(HIDDEN);
+    hide(&mut server, HIDDEN, false);
+    steps(&mut server, 2);
+    assert_eq!(sees(), (false, 0));
+    assert_eq!(client.about(HIDDEN), [0; 0]);
+    native(&mut server, "appear");
+    assert_eq!(sees(), (true, -1));
+    assert!(client.about(HIDDEN).contains(&AddEntity::ID));
+
+    // Turned off, its hide goes, not that of the others.
+    native(&mut server, "vanish");
+    assert_eq!(sees(), (false, 0));
+    client.about(HIDDEN);
+    host.turn_off(
+        "vanish",
+        &mut lent::LentWorlds::new(&mut server),
+        Box::new(|_| ()),
+    )
+    .expect("the plugin stops");
+    assert_eq!(sees(), (true, -1));
+    steps(&mut server, 2);
+    assert!(client.about(HIDDEN).contains(&AddEntity::ID));
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

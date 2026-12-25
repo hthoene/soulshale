@@ -154,9 +154,9 @@ my-plugin/
 - **Pure logic apart from SDK calls**, so it can be tested without a server (section 8).
 
 `plugin.toml`: `id`, `name`, `version` and `api` are required; `library`, `threading`,
-`sleep-safe`, `depends`, `soft-depends`, `uses`, `provides` and the descriptive keys are optional
-([table](plugins.md#packages-and-plugintoml)). `soulshale-wasm build` gives the WASM plugin the id,
-name, version, authors, description and website of `plugin.toml`; `wasm-plugin.toml` adds
+`sleep-safe`, `separate-values`, `depends`, `soft-depends`, `uses`, `provides` and the descriptive
+keys are optional ([table](plugins.md#packages-and-plugintoml)).
+`soulshale-wasm build` gives the WASM plugin the id, name, version, authors, description and website of `plugin.toml`; `wasm-plugin.toml` adds
 `permissions`, `memory`, `deadline` and `threading` when needed. Plugins packed with
 `soulshale-wasm pack` (C, Go, C#, Java) have everything in `wasm-plugin.toml` ([The
 manifest](https://github.com/hthoene/soulshale-wasm/blob/main/docs/wasm-plugins.md#the-manifest)).
@@ -397,7 +397,10 @@ services::register_economy(ServicePriority::Normal, MyEconomy::new(store.clone()
 
 **Open or restricted: decide it for every function you offer.** `.open(..)` lets every plugin call
 it, also one in the sandbox without any rights. `.restricted(..)` makes the server's owner allow a WASM
-plugin first (`/wasm grant <plugin> plugins.call.<your id>`). Open is only for what gives the caller
+plugin first (`/wasm grant <plugin> plugins.call.<your id>`, or `plugins.call.<your id>:<name>` for
+one API: offer reading and deleting as two APIs, so the owner can allow one alone). A WASM plugin that
+is in a call answers `Busy` when it is called back; that is intended: send the data along in the
+request or use `call_later`. Open is only for what gives the caller
 no power: asking for a price. Everything that changes something of players or the server, tells
 something private or uses your plugin's rights is restricted: giving money. When in doubt take
 restricted and tell the developer why.
@@ -427,7 +430,8 @@ if ctx.fire(kind, &purchase.encode())? { return Ok(()); } // an addon cancelled 
 ```
 
 With `ctx.publish("myshop:sold", data!({ .. }))` and `load.on_plugin_event("myshop:sold", ..)` the
-event has named fields instead of bytes of your own, and nobody else can fire it.
+event has named fields instead of bytes of your own, and nobody else can fire it. To keep bytes of
+your own, use `ctx.publish_raw` and `load.on_custom(..)?.genuine()`.
 
 Document the payload format of each event in the README and keep it backward compatible.
 

@@ -202,7 +202,7 @@ pub(crate) fn save_ageable(m: &MobData, out: &mut Compound) {
 /// `Animal` save data (love).
 pub(crate) fn save_love(m: &MobData, out: &mut Compound) {
     out.insert("InLove", m.in_love);
-    if let Some(cause) = m.love_cause {
+    if let Some(&cause) = m.love_cause.as_deref() {
         out.insert("LoveCause", Tag::uuid(cause));
     }
 }
@@ -214,7 +214,7 @@ pub(crate) fn load_ageable(m: &mut MobData, tag: &Compound) {
     m.forced_age = int(tag, "ForcedAge").unwrap_or(0);
     m.age_locked = tag.get_bool_or("AgeLocked", false);
     m.in_love = int(tag, "InLove").unwrap_or(0);
-    m.love_cause = tag.get_uuid("LoveCause");
+    m.love_cause = tag.get_uuid("LoveCause").map(Box::new);
 }
 
 /// An int (or byte/short) value.

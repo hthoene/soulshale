@@ -246,7 +246,7 @@ pub fn breed(
         return;
     };
     let kind = a.kind;
-    let cause = a.love_cause.or(b.love_cause);
+    let cause = a.love_cause.as_deref().or(b.love_cause.as_deref()).copied();
     let Some(pos) = ents.store.get(parent).map(|e| e.pos()) else {
         return;
     };
@@ -256,7 +256,7 @@ pub fn breed(
     if kind == Kind::Fox {
         // `FoxBreedGoal.breed`: the kit trusts the players that fed the parents.
         let mut trusted = [parent, partner].map(|id| {
-            let cause = ents.mob(id).and_then(|m| m.love_cause);
+            let cause = ents.mob(id).and_then(|m| m.love_cause.as_deref().copied());
             cause.filter(|&u| player_by_uuid(ents, Some(u)).is_some())
         });
         if trusted[0] == trusted[1] {
@@ -311,7 +311,7 @@ pub fn breed(
     // The breeder for the orb's trigger (`getLoveCause` of either parent).
     let breeder = [parent, partner]
         .into_iter()
-        .find_map(|id| ents.mob(id).and_then(|m| m.love_cause))
+        .find_map(|id| ents.mob(id).and_then(|m| m.love_cause.as_deref().copied()))
         .unwrap_or(0);
     let child_uuid = uuid;
     award_breeding(env.data, ents, parent, partner, Some(child));
@@ -408,7 +408,11 @@ pub struct EggBreeding {
 pub fn egg_breeding(t: &mut super::Tick<'_, '_>, partner: EntityId) -> Option<EggBreeding> {
     let breeder = [t.id, partner]
         .into_iter()
-        .find_map(|id| t.ents.mob(id).and_then(|m| m.love_cause))
+        .find_map(|id| {
+            t.ents
+                .mob(id)
+                .and_then(|m| m.love_cause.as_deref().copied())
+        })
         .unwrap_or(0);
     let Some(hooks) = t.ents.hooks_for(crate::hooks::EventKind::EntityBreed) else {
         return Some(EggBreeding {
@@ -481,9 +485,15 @@ pub fn award_breeding(
     use crate::advancements::view;
     let cause = ents
         .mob(parent)
-        .and_then(|m| m.love_cause)
+        .and_then(|m| m.love_cause.as_deref().copied())
         .and_then(|u| player_by_uuid(ents, Some(u)))
-        .or_else(|| player_by_uuid(ents, ents.mob(partner).and_then(|m| m.love_cause)));
+        .or_else(|| {
+            player_by_uuid(
+                ents,
+                ents.mob(partner)
+                    .and_then(|m| m.love_cause.as_deref().copied()),
+            )
+        });
     let Some(player) = cause else {
         return;
     };
@@ -1132,7 +1142,7 @@ pub fn animal_interact(
         if let Some(ticks) = ticks {
             if let Some(m) = ents.mob_mut(target) {
                 m.in_love = ticks;
-                m.love_cause = uuid;
+                m.love_cause = uuid.map(Box::new);
             }
             entity_event(ents, env, target, 18);
         }

@@ -70,6 +70,7 @@ fn manifest(spec: &ChildPlugin) -> Result<Manifest> {
         website: text(spec.website, MAX_SHORT, "website")?,
         id,
         sleep_safe: false,
+        separate_values: false,
     })
 }
 
@@ -170,7 +171,7 @@ impl Inner {
     ) -> Result<()> {
         let child = self.child_of(parent, child)?;
         let (loading, enabled, why) = match state {
-            child_state::LOADING => (true, true, None),
+            child_state::LOADING | child_state::ENABLING => (true, true, None),
             child_state::ENABLED => (false, true, None),
             // One that crashed before stays known as crashed.
             child_state::DISABLED => (
@@ -186,6 +187,9 @@ impl Inner {
         }
         child.set_stopped(why);
         child.loading.store(loading, Ordering::Release);
+        // After `loading`, so that no thread sees a child back in its `load` in between.
+        let enabling = state == child_state::ENABLING;
+        child.enabling.store(enabling, Ordering::Release);
         child.enabled.store(enabled, Ordering::Release);
         if state == child_state::ENABLED {
             self.release_names(&child.key());

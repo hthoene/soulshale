@@ -135,8 +135,9 @@ impl<P: Send + 'static, M: Mode<P>> ApiOffer<'_, P, M> {
     }
 
     /// Adds a function that a plugin in a sandbox (WebAssembly) may call **only after the server's
-    /// owner allowed it** (`/wasm grant <plugin> plugins.call.<your id>`). For everything that
-    /// changes something or tells what not everyone may know: giving money, setting a price.
+    /// owner allowed it** (`/wasm grant <plugin> plugins.call.<name of this API>`, or
+    /// `plugins.call.<your id>` for all your APIs). For everything that changes something or tells
+    /// what not everyone may know: giving money, setting a price.
     /// Native and Paper plugins have no sandbox and can always call it.
     pub fn restricted<F>(self, function: &str, run: F) -> Self
     where

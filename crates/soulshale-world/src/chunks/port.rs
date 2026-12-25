@@ -65,6 +65,7 @@ impl LivePort for Chunks {
             dirty: saved.dirty,
             entities_dirty: saved.entities_dirty,
             entities_stored: saved.entities_stored,
+            full_stored: saved.full_stored,
             poi_dirty: saved.poi_dirty,
             entities_upgraded: saved.entities_upgraded,
             unload_at,

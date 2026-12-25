@@ -505,7 +505,7 @@ interface! {
         /// out, the player left, the plugin disabled), all its nodes together and again with one
         /// tree and one event. A node listed twice counts once; a list of one node is the same as
         /// [`Commands::grant`]. The event of several nodes has the change `ANNOUNCED` with an empty
-        /// node, which says that any node may have changed, and since `soulshale.events` 1.80 names
+        /// node, which says that any node may have changed, and since `soulshale.events` 1.83 names
         /// them in `nodes`. All or nothing: every node is checked before the first is granted.
         /// [`status::INVALID`] for an empty list, one that is too long and a node that is empty,
         /// longer than 256 bytes or not UTF-8; [`status::NOT_FOUND`] for a player who is offline.

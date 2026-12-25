@@ -639,7 +639,9 @@ fn separate(
     (remembered, last_writer): (Option<bool>, LastWriter),
 ) -> bool {
     let before = remembered == Some(true);
-    let separate = setup.separate.unwrap_or(before || setup.java_plugins);
+    let separate = setup
+        .separate
+        .unwrap_or(before || setup.java_plugins || setup.wanted);
     if separate && !before && in_force && last_writer != LastWriter::Paper {
         let overrides = Overrides {
             game_time: level.game_time,
@@ -891,7 +893,7 @@ mod tests {
         soulshale_platform::fs::write(players.join("p.dat"), b"x").unwrap();
         assert!(has_saved_progress(&dir));
         soulshale_platform::fs::remove_file(players.join("p.dat")).unwrap();
-        soulshale_platform::fs::write(region.join("r.0.0.vwr"), b"x").unwrap();
+        soulshale_platform::fs::write(region.join("r.0.0.swr"), b"x").unwrap();
         assert!(has_saved_progress(&dir));
         let _ = soulshale_platform::fs::remove_dir_all(&dir);
     }

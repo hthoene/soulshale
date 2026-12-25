@@ -1,4 +1,4 @@
-abi 1.80
+abi 1.83
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -305,6 +305,10 @@ const kick_cause::IDLING: u32 = 6
 const kick_cause::FLYING: u32 = 7
 const kick_cause::SPAM: u32 = 8
 const kick_cause::FLYING_VEHICLE: u32 = 9
+const spawn_change_cause::OTHER: u32 = 0
+const spawn_change_cause::BED: u32 = 1
+const spawn_change_cause::RESPAWN_ANCHOR: u32 = 2
+const spawn_change_cause::COMMAND: u32 = 3
 const item_frame_action::PLACE: u32 = 0
 const item_frame_action::REMOVE: u32 = 1
 const item_frame_action::ROTATE: u32 = 2
@@ -858,7 +862,7 @@ struct FishEvent size=88 align=8
   hand: u32 @72
   experience: i32 @76
   item: ItemStack @80
-struct PlayerBlockEvent size=88 align=8
+struct PlayerBlockEvent size=152 align=8
   header: EventHeader @0
   world: WorldHandle @12
   player: Uuid @24
@@ -869,6 +873,11 @@ struct PlayerBlockEvent size=88 align=8
   item: ItemStack @72
   experience: i32 @80
   drop_items: Bool @84
+  spawn_cause: u32 @88
+  spawn_forced: Bool @92
+  spawn_notify: Bool @96
+  spawn: Location @104
+  spawn_message_out: *constTextOut @144
 struct PlayerDeathEvent size=192 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -1144,12 +1153,15 @@ struct BreedEvent size=88 align=8
   father: Uuid @48
   breeder: Uuid @64
   experience: i32 @80
-struct PortalEvent size=120 align=8
+struct PortalEvent size=136 align=8
   header: EventHeader @0
   entity: Uuid @16
   portal: u32 @32
   from: Location @40
   to: Location @80
+  search_radius: i32 @120
+  creation_radius: i32 @124
+  may_create: Bool @128
 struct TransformEvent size=96 align=8
   header: EventHeader @0
   entity: Uuid @16

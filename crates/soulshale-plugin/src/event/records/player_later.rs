@@ -715,7 +715,7 @@ impl<'a> PermissionsEvent<'a> {
         self.raw.change
     }
 
-    ///  Since 1.80. The nodes that changed, each once: the one of `node`, or all of a grant
+    ///  Since 1.83. The nodes that changed, each once: the one of `node`, or all of a grant
     ///  of several (`commands.grant_many`). Empty when any node may have changed.
     pub fn nodes(&self) -> Vec<&'a str> {
         self.lent.strs(self.raw.nodes)
