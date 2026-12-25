@@ -236,7 +236,12 @@ impl Server {
                 return true;
             }
             if left.is_zero() || !health.worth_waiting() {
-                return false;
+                // The worlds are written: a player's file that still cannot be read makes room
+                // for the player's last state.
+                if published {
+                    self.player_store.replace_unreadable();
+                }
+                return published && health.unwritten() == 0;
             }
             health.wait_written(left.min(RETRY));
         }

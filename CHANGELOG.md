@@ -270,6 +270,13 @@ version shows its section.
 
 ### Fixes
 
+- **A player's last changes survive when the player file cannot be read for a while.** If the disk or
+  the file rights kept the server from reading the file while the player left, everything since the
+  last save was lost, although the console said that every kept record is saved. Now items, position
+  and ender pearls are all written once the file can be read again, also when the server stops
+  first. Until then the player cannot join, so nobody plays with the older state. If the file still
+  cannot be read at the end of a stop, the last state is saved in its place and the old file is kept
+  as `<uuid>.dat.unreadable-<time>`.
 - **Many lingering potions at one spot no longer slow the server down so much.** Every potion cloud
   looked at every other cloud it touched, so a few thousand of them cost most of a tick. Now a cloud
   looks only for players and mobs. What the clouds do has not changed.

@@ -984,6 +984,11 @@ impl ExtraSpawn {
             move || {
                 use soulshale_storage::files;
                 let path = folder.join("level.dat");
+                // Unreadable for a while, not damaged: the older version must not replace it.
+                match files::read_limited(&path, files::MAX_FILE) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                }
                 let mut root = files::read_gzip_nbt_or_old(&path)?
                     .ok_or_else(|| std::io::Error::other("missing level.dat for extra world"))?;
                 let Some(soulshale_nbt::Tag::Compound(data)) = root.get_mut("Data") else {
