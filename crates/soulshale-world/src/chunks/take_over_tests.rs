@@ -2,15 +2,16 @@
 //! step itself, and the worker's late result changes nothing.
 
 use std::cell::Cell;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
+use std::io;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use soulshale_base::ChunkPos;
 use soulshale_chunk::slots::{
-    BlockEntityData, ChunkGenerator, ChunkStatus, LightEngine, MemoryStore, Neighbours, NullCodec,
-    ProtoChunk, WorldInfo, commit_step,
+    BlockEntityData, ChunkCodec, ChunkGenerator, ChunkStatus, Decoded, LightEngine, MemoryStore,
+    Neighbours, NullCodec, ProtoChunk, RecordMeta, WorldInfo, commit_step,
 };
 
 use super::step_tests::NoLight;
@@ -88,13 +89,14 @@ struct Gate {
 }
 
 impl Gate {
-    fn pass(&self, status: ChunkStatus) {
+    /// Whether the worker was held here.
+    fn pass(&self, status: ChunkStatus) -> bool {
         if status != self.at || !ON_WORKER.get() {
-            return;
+            return false;
         }
         let mut state = self.state.lock().unwrap();
         if *state > 0 {
-            return;
+            return false;
         }
         if self.commits {
             assert!(commit_step());
@@ -106,6 +108,7 @@ impl Gate {
             .wait_timeout_while(state, Duration::from_secs(30), |s| *s == 1)
             .unwrap();
         assert!(!waited.1.timed_out(), "the worker was never let go");
+        true
     }
 
     fn set(&self, to: u8) {
@@ -123,7 +126,15 @@ impl Gate {
     }
 }
 
-/// Every features step adds a block entity to its chunk and to one next to it.
+/// A mob of the chunks' test data ([`ProtoChunk::extra`]) that the held worker placed.
+const LATE: u8 = 100;
+
+/// The mob the features step of the chunks at `x` places.
+fn mob(x: i32) -> u8 {
+    u8::try_from(x + 50).expect("near the origin")
+}
+
+/// Every features step adds a block entity and a mob to its chunk and to one next to it.
 struct Chests {
     info: WorldInfo,
     gate: Arc<Gate>,
@@ -135,7 +146,7 @@ impl ChunkGenerator for Chests {
     }
 
     fn generate(&self, status: ChunkStatus, chunks: &mut [ProtoChunk], area: &mut Neighbours<'_>) {
-        self.gate.pass(status);
+        let late = self.gate.pass(status);
         if status != ChunkStatus::Features {
             return;
         }
@@ -146,11 +157,50 @@ impl ChunkGenerator for Chests {
                 kind: None,
                 nbt: Arc::from([]),
             };
-            chunk.block_entities.push(chest.clone());
+            let place = |chunk: &mut ProtoChunk| {
+                chunk.block_entities.push(chest.clone());
+                let mut mobs = chunk.extra.as_deref().unwrap_or_default().to_vec();
+                mobs.push(mob(by.x) + if late { LATE } else { 0 });
+                chunk.extra = Some(mobs.into());
+            };
+            place(chunk);
             if let Some(next) = area.get_mut(ChunkPos::new(by.x + 1, by.z)) {
-                next.block_entities.push(chest);
+                place(next);
             }
         }
+    }
+}
+
+/// Block entities (their X) and mobs of a chunk, sorted.
+type Content = (Vec<i32>, Vec<u8>);
+
+fn content(chunk: &ProtoChunk) -> Content {
+    let mut chests: Vec<_> = chunk.block_entities.iter().map(|b| b.pos.x).collect();
+    let mut mobs = chunk.extra.as_deref().unwrap_or_default().to_vec();
+    chests.sort_unstable();
+    mobs.sort_unstable();
+    (chests, mobs)
+}
+
+/// Notes what is saved of each full chunk, every time.
+#[derive(Default)]
+struct Saved(Mutex<HashMap<ChunkPos, Vec<Content>>>);
+
+impl ChunkCodec for Saved {
+    fn decode(&self, pos: ChunkPos, m: &RecordMeta, b: &[u8]) -> io::Result<Decoded<ProtoChunk>> {
+        NullCodec.decode(pos, m, b)
+    }
+
+    fn encode(&self, chunk: &ProtoChunk) -> io::Result<(RecordMeta, Arc<[u8]>)> {
+        if chunk.status == ChunkStatus::Full {
+            let mut saved = self.0.lock().unwrap();
+            saved.entry(chunk.pos).or_default().push(content(chunk));
+        }
+        NullCodec.encode(chunk)
+    }
+
+    fn encode_entities(&self, chunk: &ProtoChunk) -> io::Result<(RecordMeta, Arc<[u8]>)> {
+        NullCodec.encode_entities(chunk)
     }
 }
 
@@ -206,9 +256,10 @@ fn load_beside_a_held_worker(at: ChunkStatus, commits: bool) -> bool {
         changed: Condvar::new(),
     });
     let pool = Arc::new(Pool::default());
+    let saved = Arc::new(Saved::default());
     let slots = ChunkSlots {
         store: Arc::new(MemoryStore::default()),
-        codec: Arc::new(NullCodec),
+        codec: Arc::clone(&saved) as Arc<dyn ChunkCodec>,
         generator: Arc::new(Chests {
             info: info.clone(),
             gate: Arc::clone(&gate),
@@ -254,13 +305,19 @@ fn load_beside_a_held_worker(at: ChunkStatus, commits: bool) -> bool {
             for z in -r..=r {
                 for x in -r..=r {
                     let chunk = chunks.chunk(ChunkPos::new(x, z)).expect("loaded");
-                    let mut chests: Vec<_> = chunk.block_entities.iter().map(|b| b.pos.x).collect();
-                    chests.sort_unstable();
+                    let (chests, mut mobs) = content(chunk);
                     assert_eq!(chests, [(x - 1) << 4, x << 4], "chunk {x}, {z}");
+                    if commits {
+                        // The step of the held worker is the one that counts.
+                        mobs.iter_mut().for_each(|m| *m %= LATE);
+                        mobs.sort_unstable();
+                    }
+                    assert_eq!(mobs, [mob(x - 1), mob(x)], "chunk {x}, {z}");
                 }
             }
         };
         check(&chunks);
+        chunks.save_all(true);
         gate.set(2);
         if let Some(let_go) = let_go {
             let_go.join().unwrap();
@@ -274,6 +331,17 @@ fn load_beside_a_held_worker(at: ChunkStatus, commits: bool) -> bool {
         worker.join().unwrap();
         chunks.tick();
         check(&chunks);
+        chunks.save_all(true);
+        let saved = saved.0.lock().unwrap();
+        for z in -r..=r {
+            for x in -r..=r {
+                let pos = ChunkPos::new(x, z);
+                let now = content(chunks.chunk(pos).expect("loaded"));
+                let saved = saved.get(&pos).expect("saved");
+                assert!(saved.iter().all(|s| *s == now), "{pos:?}: {saved:?}");
+            }
+        }
+        drop(saved);
         // Generated once: the world hears of every chunk one time.
         let mut generated = Vec::new();
         chunks.take_generated(&mut generated);

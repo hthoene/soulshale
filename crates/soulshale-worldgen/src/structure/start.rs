@@ -6,11 +6,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use soulshale_base::{BlockPos, ChunkPos};
-use soulshale_chunk::slots::{StructureDecision, StructureHook, StructurePart};
+use soulshale_chunk::slots::{StructureDecision, StructureHook, StructurePart, undo_on_give_up};
 
 use soulshale_nbt::{Compound, List, Tag};
 
 use super::piece::{PieceContext, StructurePiece, create_bounding_box, data_2d};
+use super::placed::marked_by;
 use super::{StructureId, StructureRegistry};
 use crate::proto::ProtoChunk;
 use crate::template::BoundingBox;
@@ -137,7 +138,7 @@ impl StructureStart {
     /// transformers. Asking costs one check without a listener; the random state is the same
     /// either way.
     pub fn place_hooked(
-        &self,
+        self: &Arc<Self>,
         registry: &StructureRegistry,
         hook: Option<&dyn StructureHook>,
         ctx: &mut PieceContext<'_, '_>,
@@ -158,12 +159,18 @@ impl StructureStart {
             }
             _ => StructureDecision::Place,
         };
+        let marked = |index: usize, parts| {
+            let start = Arc::clone(self);
+            undo_on_give_up(move || start.pieces[index].base().placed.take_back(parts));
+        };
         match decision {
-            StructureDecision::Place => self.place_in_chunk(registry, ctx, chunk_bb, chunk_pos),
+            StructureDecision::Place => {
+                self.place_pieces(registry, ctx, chunk_bb, chunk_pos, marked);
+            }
             StructureDecision::Skip => {}
             StructureDecision::Transform(mut transform) => {
                 ctx.level.record_structure_writes();
-                self.place_in_chunk(registry, ctx, chunk_bb, chunk_pos);
+                self.place_pieces(registry, ctx, chunk_bb, chunk_pos, marked);
                 ctx.level.apply_transform(&mut *transform);
             }
         }
@@ -178,6 +185,19 @@ impl StructureStart {
         chunk_bb: &mut BoundingBox,
         chunk_pos: ChunkPos,
     ) {
+        self.place_pieces(registry, ctx, chunk_bb, chunk_pos, |_, _| {});
+    }
+
+    /// [`Self::place_in_chunk`]; `marked` gets the index of each piece that placed parts which
+    /// are placed only once, and those parts.
+    fn place_pieces(
+        &self,
+        registry: &StructureRegistry,
+        ctx: &mut PieceContext<'_, '_>,
+        chunk_bb: &mut BoundingBox,
+        chunk_pos: ChunkPos,
+        marked: impl Fn(usize, u8),
+    ) {
         let Some(first) = self.pieces.first() else {
             return;
         };
@@ -185,9 +205,12 @@ impl StructureStart {
         let center = center_bb.center();
         let reference = BlockPos::new(center.x, center_bb.min_y(), center.z);
         ctx.level.set_placing(Some(self.structure));
-        for piece in &self.pieces {
+        for (index, piece) in self.pieces.iter().enumerate() {
             if piece.bounding_box().intersects(chunk_bb) {
-                piece.post_process(ctx, chunk_bb, chunk_pos, reference);
+                let parts = marked_by(|| piece.post_process(ctx, chunk_bb, chunk_pos, reference));
+                if parts != 0 {
+                    marked(index, parts);
+                }
             }
         }
         registry
