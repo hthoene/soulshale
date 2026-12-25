@@ -580,7 +580,9 @@ impl<'a> FurnaceExtractEvent<'a> {
 ///  `INVENTORY_MOVE_ITEM`: a hopper, hopper minecart or dropper moves one item. Since 1.72
 ///  also a crafter that puts a stack it crafted (the result, then each remainder) into the
 ///  container in front: cancelled, the stack drops there; its ingredients are used up either
-///  way.
+///  way. Since 1.75 also a copper golem (`entity`) that takes a stack out of a chest or puts
+///  it into one: cancelled, the items stay where they are and the golem looks for another
+///  container.
 ///
 /// The record of [`InventoryMoveItem`](super::super::InventoryMoveItem).
 #[derive(Debug)]
@@ -615,12 +617,12 @@ impl<'a> ItemMoveEvent<'a> {
         self.raw.world
     }
 
-    ///  The source container's centre.
+    ///  The source container's centre; the golem's place when a copper golem puts items down.
     pub fn from(&self) -> abi::Vec3 {
         self.raw.from
     }
 
-    ///  The target container's centre.
+    ///  The target container's centre; the golem's place when a copper golem takes items.
     pub fn to(&self) -> abi::Vec3 {
         self.raw.to
     }
@@ -632,15 +634,33 @@ impl<'a> ItemMoveEvent<'a> {
 
     ///  The stack moved. Since 1.53 changeable: write another stack, which the host
     ///  copies and puts into the target. A hopper gives one item for it; a dropper keeps
-    ///  its item then.
+    ///  its item then. Not changeable for a copper golem.
     pub fn item(&self) -> crate::event::ItemRef<'a> {
         crate::event::ItemRef::new(self.raw.item)
     }
 
     ///  Since 1.72. Whether the source moves it (a hopper, dropper or crafter that puts it
-    ///  into the target), not a hopper that takes it out of the source.
+    ///  into the target), not a hopper that takes it out of the source. For a copper golem:
+    ///  it puts the items into the target.
     pub fn pushed(&self) -> bool {
         self.raw.pushed != 0
+    }
+
+    ///  Since 1.75. The copper golem that moves the items (`Uuid::NIL` for none).
+    pub fn entity(&self) -> abi::Uuid {
+        self.raw.entity
+    }
+
+    ///  Since 1.76. The entity the source container belongs to: a chest or hopper minecart
+    ///  or a chest boat (`Uuid::NIL` for a block).
+    pub fn from_entity(&self) -> abi::Uuid {
+        self.raw.from_entity
+    }
+
+    ///  Since 1.76. The entity the target container belongs to (`Uuid::NIL` for a block);
+    ///  for a hopper minecart that takes an item the same as `minecart`.
+    pub fn to_entity(&self) -> abi::Uuid {
+        self.raw.to_entity
     }
 }
 

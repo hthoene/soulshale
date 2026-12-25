@@ -60,6 +60,9 @@ The `player-data` slot opens one store per server. Its writes run on the storage
 in the order the server made them; reads run where Vanilla reads (a join on the server thread).
 A join whose read fails is refused with a message, and nothing is written for that player
 until a join reads it: a player never plays without its saved data and then saves over it.
+Changes of a player whose record cannot be read wait in their order (`player_data/waiting.rs`) and
+are merged into it together once it can; joins are refused until then. At the end of a stop a
+waiting live state replaces the unreadable record, which is kept aside.
 Damaged data of which the store kept a copy starts the player anew, like Vanilla. At shutdown
 the plugins are disabled, the players saved, the writes flushed, and only then the store is
 closed.
@@ -110,7 +113,15 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   waker lock that a sleeping receiver would hold. `compute/pool_tests.rs` checks that every tick-side pool call returns
   while the workers' locks are held. Encode jobs stage their records without a lock: the
   staging index takes new versions through an inbox, and the writer thread alone decides which
-  records join a pending cut (`journal/stage.rs` tests this).
+  records join a pending cut (`journal/stage.rs` tests this). The pools and caches of world
+  generation and light, which world threads use too (dropping a finished chunk's dense blocks,
+  running chunk jobs while they wait), are locked with `soulshale_platform::thread::lock_briefly`:
+  a tick thread that does not get the lock within some microseconds allocates or computes the
+  value itself. Jobs must agree on structure starts, so nobody can go without them: they are
+  made outside any lock and published lock-free, the first result counts, and what placing a
+  piece changes about it is a few atomics (`structure/placed.rs`). Building a released
+  generator and reading template outlines are too dear to repeat at once: a world thread waits
+  up to a second for the thread doing it (`lock_within`), then does it itself.
 - **Server thread** runs a port of Vanilla's `runServer`: 50 ms deadline per tick from the tick
   rate manager (rate, freeze, step, sprint), catch-up and "Can't keep up!" after 1 s + 20 ticks,
   pause when empty (`pause-when-empty-seconds`), and between ticks it handles messages until
@@ -173,7 +184,10 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
 - Synchronous plugin saves can commit an independent world. While a transfer links owners,
   `save_player_data` and `restore_saved` return `DENIED` and request a joint save. Keep
   the source and receipt. After a successful global player save or world flush, retry the
-  call with the same receipt. The server never executes a rejected request later.
+  call with the same receipt. The server never executes a rejected request later. A plugin's
+  command runs inside a step, where the world has no point in time to save: `restore_saved`
+  commits there only for a player whose record on disk has the items it has now, else it is
+  `DENIED` the same way. A dead player has no room for a returned stack.
 - Shutdown (Ctrl-C, SIGTERM, `stop`): stops ticking, saves every world with flush on its
   owner thread, joins the world threads, drains the compute pool, releases `session.lock`
   (held with an OS file lock so a second server cannot open the same world).

@@ -27,6 +27,11 @@ pub const OFFHAND: usize = 40;
 pub const BODY: usize = 41;
 /// Inventory index of the saddle slot.
 pub const SADDLE: usize = 42;
+
+/// See [`PlayerInventory::slot_marks`].
+#[derive(Clone, Copy, Debug)]
+pub struct SlotMarks([u64; 3]);
+
 pub use crate::state::inventory::{Crafted, Drop, ENDER_CHEST, PlayerInventory, Unlocked};
 
 /// Where a menu slot is stored.
@@ -89,6 +94,9 @@ impl Default for PlayerInventory {
             prepared: None,
             result_updates: Vec::new(),
             inventory_updates: Vec::new(),
+            replaced: 0,
+            changed: 0,
+            emptied: 0,
             crafted: Vec::new(),
             remove_count: 0,
             bundle_selection: None,
@@ -123,6 +131,96 @@ impl PlayerInventory {
             BODY => Some(&mut self.body),
             SADDLE => Some(&mut self.saddle),
             _ => None,
+        }
+    }
+
+    /// An item use reads its stacks now: only what plugins write from here on counts for
+    /// [`Self::used_mut`].
+    pub fn start_use(&mut self) {
+        self.replaced = 0;
+        self.changed = 0;
+        self.emptied = 0;
+    }
+
+    /// Notes that a plugin put another stack into the slot `index`, which `was_empty`.
+    pub fn note_replaced(&mut self, index: usize, was_empty: bool) {
+        let bit = 1 << index.min(63);
+        if was_empty && self.replaced & bit == 0 {
+            self.emptied |= bit;
+        }
+        self.replaced |= bit;
+        self.changed &= !bit;
+    }
+
+    /// What plugins did to the slot `index` since the item use started, for [`Self::note_kept`].
+    pub fn slot_marks(&self, index: usize) -> SlotMarks {
+        let bit = 1 << index.min(63);
+        SlotMarks([self.replaced, self.changed, self.emptied].map(|slots| slots & bit))
+    }
+
+    /// Takes back [`Self::note_replaced`] of a write that left the same stack in `index`, only with
+    /// other contents: `before` it the slot had these marks. `changed`: a plugin changed the stack,
+    /// else items came off it (a drop).
+    pub fn note_kept(&mut self, index: usize, before: SlotMarks, changed: bool) {
+        let bit = 1 << index.min(63);
+        let SlotMarks([was_replaced, was_changed, was_emptied]) = before;
+        self.replaced = self.replaced & !bit | was_replaced;
+        self.changed = self.changed & !bit | was_changed;
+        self.emptied = self.emptied & !bit | was_emptied;
+        if changed && was_replaced == 0 {
+            self.changed |= bit;
+        }
+    }
+
+    /// Whether nothing is left of the stack that lay in `index` when the item use started
+    /// (`/clear`, a drop, a death), also when the slot holds another one since.
+    pub fn is_used_up(&self, index: usize) -> bool {
+        self.emptied & (1 << index.min(63)) != 0
+            || !self.is_another(index) && self.get(index).is_empty()
+    }
+
+    /// [`Self::add`] of a command: a slot it fills holds another stack than before
+    /// ([`Self::note_replaced`]).
+    pub fn give(&mut self, stack: &mut ItemStack, infinite: bool) -> bool {
+        let empty: Vec<usize> = (0..=OFFHAND).filter(|&i| self.get(i).is_empty()).collect();
+        let added = self.add(None, stack, infinite);
+        for i in empty {
+            if !self.get(i).is_empty() {
+                self.note_replaced(i, true);
+            }
+        }
+        added
+    }
+
+    /// Whether a plugin replaced the stack of `index` or changed it in place since the item use
+    /// started: using the stack up changes no slot then, and what the plugin left stays.
+    pub fn is_replaced(&self, index: usize) -> bool {
+        (self.replaced | self.changed) & (1 << index.min(63)) != 0
+    }
+
+    /// Whether the stack of `index` is another one than when the item use started. Unlike
+    /// [`Self::is_replaced`], a stack that a plugin changed in place is still the used one.
+    pub fn is_another(&self, index: usize) -> bool {
+        self.replaced & (1 << index.min(63)) != 0
+    }
+
+    /// The used stack at `index`, to use it up; `None` when a plugin wrote to the slot
+    /// ([`Self::is_replaced`]).
+    pub fn used_mut(&mut self, index: usize) -> Option<&mut ItemStack> {
+        if self.is_replaced(index) {
+            None
+        } else {
+            self.get_mut(index)
+        }
+    }
+
+    /// [`Self::used_mut`] for a use that goes on with a stack a plugin changed in place
+    /// ([`Self::is_another`]).
+    pub fn kept_mut(&mut self, index: usize) -> Option<&mut ItemStack> {
+        if self.is_another(index) {
+            None
+        } else {
+            self.get_mut(index)
         }
     }
 
@@ -629,7 +727,7 @@ pub fn click_events<L: crate::hooks::LentMenu>(
     let info = menu::MenuEventInfo {
         player,
         key: names::creative_mode_tab::INVENTORY,
-        flags: 0,
+        flags: u32::from(menu.may_change()) * crate::hooks::codes::menu_flag::CHANGES,
         world: crate::hooks::HookWorld::NONE,
     };
     menu::click_event(game_data, menu, hooks, info, slot, button, input)
@@ -646,7 +744,7 @@ pub fn click_events<L: crate::hooks::LentMenu>(
                 slot,
                 button,
                 input,
-            ))
+            ) && !menu.replaced())
 }
 
 impl crate::hooks::LentMenu for PlayerInventory {

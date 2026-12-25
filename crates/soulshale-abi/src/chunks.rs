@@ -43,8 +43,20 @@ decl! {
             /// Since 1.8. The most holds ([`chunk_request_flag::HOLD`]) a plugin has at once, in
             /// all worlds together.
             MAX_HOLDS = 512,
-            /// Since 1.9. The most captures of `capture_share` a plugin holds at a time.
+            /// Since 1.9. The most blocks one `update_blocks` call updates (16 whole sections).
+            MAX_UPDATE_BLOCKS = 65536,
+            /// Since 1.10. The most captures of `capture_share` a plugin holds at a time.
             MAX_SHARED_CAPTURES = 1024,
+        }
+        /// Since 1.9. What `update_blocks` runs.
+        pub mod block_update_flag: u32 {
+            /// Every marked block takes its shape from its six neighbours
+            /// (`Block.updateFromNeighbourShapes`): fences and walls connect, water and sand
+            /// start to move, a block that cannot stay breaks and drops its items.
+            SHAPES = 1,
+            /// Every marked block and its six neighbours get a neighbour update
+            /// (`neighborChanged`): redstone, pistons and rails without support react.
+            NEIGHBORS = 2,
         }
         /// Options of `request`.
         pub mod chunk_request_flag: u32 {
@@ -131,12 +143,22 @@ decl! {
             /// The highest corner of the box around its pieces (inclusive).
             pub max: BlockPos,
         }
+        /// Since 1.9. The blocks of one section that `update_blocks` updates.
+        pub struct SectionMask {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Section Y (block Y >> 4), inside the world's height.
+            pub y: i32,
+            /// 64 words, a bit per block: bit `i & 63` of word `i >> 6` for the block at
+            /// `i = (y * 16 + z) * 16 + x` in section coordinates.
+            pub blocks: Items<u64>,
+        }
     }
 }
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 9), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 10), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -169,7 +191,10 @@ interface! {
         /// (`refresh` after a write that replaces most of a chunk sends them less).
         /// [`status::NOT_LOADED`] for a chunk that is not loaded (see [`batch_flag::LOAD`]).
         /// [`status::INVALID_ARGUMENT`] for an unknown block state or biome id, a palette index
-        /// out of range or a section outside the world's height; nothing is written then.
+        /// out of range or a section outside the world's height; nothing is written then. An
+        /// event that lends its world for writing (a chunk's load event) writes chunks that are
+        /// loaded; one that only reads, and a chunk `LOAD` would have to load first, is
+        /// [`status::WRONG_OWNER`].
         fn write(ctx: Ctx, world: WorldHandle, data: InOut<ChunkData>) [write(world)];
         /// `read` from a thread that runs no plugin callback (the plugin's own threads): it is
         /// queued to the world's owner, runs between the world's ticks and the call waits. The
@@ -184,7 +209,9 @@ interface! {
         /// like the chunks of its players, and `spec.run` runs on the chunk's owner once the
         /// request ended. Writes the request's id. [`status::INVALID_ARGUMENT`] outside the
         /// world's coordinate limits, [`status::LIMIT`] for a hold beyond
-        /// [`chunk_limits::MAX_HOLDS`]; when refused, `spec.drop` does not run.
+        /// [`chunk_limits::MAX_HOLDS`]; when refused, `spec.drop` does not run. A chunk that is
+        /// requested again before the world let it go was never unloaded: its entities are still
+        /// there, and neither `CHUNK_LOAD` nor `ENTITIES_LOAD` comes again.
         fn request(plugin: PluginId, world: WorldHandle, x: i32, z: i32, flags: u32, spec: In<ChunkRequestSpec>) -> u64 [host];
         /// Since 1.2. Unloads a chunk soon (`World.unloadChunk`): one that no ticket keeps
         /// loaded (no player sees it, not force-loaded, no plugin ticket) unloads within the
@@ -262,15 +289,43 @@ interface! {
         /// Before the request ended, it goes on and `run` runs, only the hold is gone. Nothing
         /// for an id that holds nothing (any more).
         fn release(plugin: PluginId, request: u64, unload: Bool) [host];
-        /// Since 1.9. `write` that names its edit for the plugins that hear of it
+        /// Since 1.9. Runs Vanilla's updates for blocks that are already there, for example after
+        /// a `write` without [`batch_flag::UPDATE`]: `flags` from [`block_update_flag`], the
+        /// marked blocks of one chunk in `sections`. First [`block_update_flag::SHAPES`] for all
+        /// of them, then [`block_update_flag::NEIGHBORS`]; the sections in the given order, the
+        /// blocks of each by y, z and x. For several chunks call it with `SHAPES` for all of them
+        /// first, then with `NEIGHBORS`. Every block is read when its turn comes, so what an
+        /// earlier update or an event handler changed counts.
+        ///
+        /// Answers how many marked blocks changed their own shape or broke when their turn came in
+        /// the `SHAPES` pass. What their updates changed in turn is not counted, also not where that
+        /// is a marked block: one that an earlier marked block already changed has nothing left to
+        /// do. A full section of unconnected fences answers 16, not 4096. What `NEIGHBORS` changed
+        /// is not counted either.
+        ///
+        /// It is not a placement: `onPlace` does not run, so rails do not reconnect. A marked
+        /// observer pulses in the `SHAPES` pass, whether the block it watches changed or not.
+        ///
+        /// The updates fire the events they always do, no event lists them all. A fence that
+        /// connects fires only `BLOCK_PHYSICS`, after the change and without a player: ask
+        /// `services.may_area` before, for the marked blocks and one block around them.
+        ///
+        /// [`status::NOT_LOADED`] when the chunk, or one beside it that a marked block touches, is
+        /// not loaded. Updates can run on further than that and load chunks as they do in
+        /// Vanilla: hold the 3x3 chunks around it. [`status::LIMIT`] for more than
+        /// [`chunk_limits::MAX_UPDATE_BLOCKS`] marked blocks. [`status::INVALID_ARGUMENT`] for an
+        /// unknown flag, a mask without 64 words, a section named twice or outside the world's
+        /// height. Nothing runs when it fails. Events answer as for `write`.
+        fn update_blocks(ctx: Ctx, world: WorldHandle, x: i32, z: i32, sections: Items<SectionMask>, flags: u32) -> u64 [write(world)];
+        /// Since 1.10. `write` that names its edit for the plugins that hear of it
         /// ([`BLOCKS_EDITED`](crate::events::event::BLOCKS_EDITED), which `write` fires too).
         /// [`status::INVALID_ARGUMENT`] for an unknown [`EditSource::cause`] or a label that is
         /// too long or has control characters; nothing is written then.
         /// [`status::WRONG_OWNER`] in a read-only context, as `write`.
         fn write_as(ctx: Ctx, world: WorldHandle, data: InOut<ChunkData>, source: In<EditSource>) [write(world)];
-        /// Since 1.9. `write_queued` that names its edit, as `write_as`.
+        /// Since 1.10. `write_queued` that names its edit, as `write_as`.
         fn write_as_queued(plugin: PluginId, world: WorldHandle, data: InOut<ChunkData>, source: In<EditSource>) [host];
-        /// Since 1.9. Another handle of a capture, the calling plugin's own: of one an event
+        /// Since 1.10. Another handle of a capture, the calling plugin's own: of one an event
         /// lends its handler ([`EditedChunk::before`](crate::events::EditedChunk::before)), to
         /// keep it, or of one the plugin holds. Both show the same chunk, nothing is copied.
         /// Free it like any capture, with `release_capture`; `capture_nbt` answers

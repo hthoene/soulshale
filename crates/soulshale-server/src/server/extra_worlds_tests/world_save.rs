@@ -93,6 +93,146 @@ fn explicit_world_saves_preserve_player_reloads_with_auto_save_off() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// A save goes over the values of the save before: what the player no longer has must leave the
+/// file, or it comes back with the next join (an inventory kept at an earlier death, the parrot
+/// that flew off the shoulder).
+#[test]
+fn values_a_player_no_longer_has_leave_its_file() {
+    use soulshale_game::survival::Survival;
+    use soulshale_nbt::{Compound, Tag};
+    use soulshale_plugin_host::GlobalWorlds as _;
+
+    let (dir, mut server) = start("player-values", "");
+    let global = server.global.clone();
+    let uuid = 0x1235;
+    let _inbound = server.join_unread("Changing", uuid, None, 2);
+    server.step_until_held(WorldId(0), uuid);
+    let disk = PlayerDataStore::files(global.world.level.data.dir());
+    let mut worlds = lent::LentWorlds::new(&mut server);
+    worlds.lend();
+    let world = worlds.world(0).unwrap();
+    let mut save = |change: &dyn Fn(&mut Survival)| {
+        let entities = &mut world.level_mut().entities;
+        let id = entities.player_by_uuid(uuid).unwrap();
+        change(&mut entities.player_mut(id).unwrap().survival);
+        assert!(world.save_player_data(&global, uuid).unwrap());
+        disk.load(uuid).unwrap().unwrap().other
+    };
+    let place = || Tag::List(soulshale_nbt::List(vec![Tag::Double(1.0); 3]));
+    let mut parrot = Compound::new();
+    parrot.insert("id", "minecraft:parrot");
+    let mut values = Compound::new();
+    values.insert("Health", Tag::Float(0.0));
+    values.insert("soulshale:keep_inventory", Tag::Byte(1));
+    values.insert("soulshale:death_levels", Tag::IntArray(Vec::new()));
+    values.insert("ShoulderEntityLeft", Tag::Compound(parrot.clone()));
+    values.insert("ShoulderEntityRight", Tag::Compound(parrot));
+    values.insert("raid_omen_position", Tag::IntArray(vec![1, 2, 3]));
+    values.insert("entered_nether_pos", place());
+    values.insert("last_explosion_impact_pos", place());
+    values.insert("Paper.Origin", place());
+    values.insert("Bukkit.MaxAirSupply", Tag::Int(600));
+    values.insert("Silent", Tag::Byte(1));
+    let first = save(&|survival| *survival = Survival::load(&values));
+    let then = save(&|survival| *survival = Survival::default());
+    for (key, _) in values.iter().filter(|(key, _)| *key != "Health") {
+        assert!(first.get(key).is_some(), "{key} is saved");
+        assert!(then.get(key).is_none(), "{key} is gone");
+    }
+    drop(worlds);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// `/save-off` holds back the chunks only (`ServerLevel.noSave`): the file of a player that
+/// leaves is written at once, no region file changes, and the player joins with that state.
+#[test]
+fn a_player_that_leaves_after_save_off_is_on_disk() {
+    use super::travel::on;
+    use soulshale_data::item::ids::OAK_LOG;
+    use soulshale_game::inventory::PlayerInventory;
+    use soulshale_game::item::ItemStack;
+    use soulshale_plugin_host::GlobalWorlds;
+    use std::sync::atomic::Ordering;
+
+    fn regions(dir: &std::path::Path, out: &mut Vec<(PathBuf, std::time::SystemTime, u64)>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                regions(&path, out);
+            } else {
+                let meta = fs::metadata(&path).unwrap();
+                out.push((path, meta.modified().unwrap(), meta.len()));
+            }
+        }
+        out.sort();
+    }
+
+    let (dir, mut server) = start("save-off", "");
+    let global = server.global.clone();
+    let level = &global.world.level;
+    let uuid = 0x2395;
+    let disk = PlayerDataStore::files(level.data.dir());
+    let on_disk = || {
+        let data = disk.load(uuid).unwrap()?;
+        Some(PlayerInventory::load(&data.other).items[0].count)
+    };
+    let held = |server: &mut Server, set: Option<i32>| {
+        on(server, WorldId(0), |w| {
+            let entities = &mut w.level_mut().entities;
+            let id = entities.player_by_uuid(uuid).unwrap();
+            let slot = &mut entities.player_mut(id).unwrap().inventory.items[0];
+            if let Some(count) = set {
+                *slot = ItemStack::new(OAK_LOG.0, count);
+            }
+            slot.count
+        })
+    };
+    let leave = |server: &mut Server| {
+        let deadline = Instant::now() + WAIT;
+        while (server.holds_player(WorldId(0), uuid) || !server.player_store.on_disk(uuid))
+            && Instant::now() < deadline
+        {
+            server.step_once();
+        }
+        assert!(!server.holds_player(WorldId(0), uuid));
+    };
+    let inbound = server.join_unread("Seller", uuid, None, 2);
+    server.step_until_held(WorldId(0), uuid);
+    held(&mut server, Some(5));
+    {
+        let mut worlds = lent::LentWorlds::new(&mut server);
+        worlds.lend();
+        worlds.save_players_now().unwrap();
+    }
+    assert_eq!(on_disk(), Some(5));
+
+    level.auto_save.store(false, Ordering::Relaxed);
+    let world = level.data.dir().join("dimensions");
+    let mut before = Vec::new();
+    regions(&world, &mut before);
+    held(&mut server, Some(2));
+    drop(inbound);
+    leave(&mut server);
+    assert_eq!(on_disk(), Some(2));
+    let mut after = Vec::new();
+    regions(&world, &mut after);
+    assert_eq!(before, after);
+
+    let saved = server.player_store.load(uuid).unwrap();
+    let inbound = server.join_saved("Seller", uuid, None, 2, saved, None);
+    server.step_until_held(WorldId(0), uuid);
+    assert_eq!(held(&mut server, None), 2);
+    held(&mut server, Some(1));
+    level.auto_save.store(true, Ordering::Relaxed);
+    drop(inbound);
+    leave(&mut server);
+    assert_eq!(on_disk(), Some(1));
+    server.shutdown();
+    assert_eq!(on_disk(), Some(1));
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// `PlayerList.removeAll` at the stop: an ender pearl the player owns in another world goes
 /// to the player's data with it, not into that world's chunks apart from its owner.
 #[test]

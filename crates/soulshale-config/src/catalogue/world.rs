@@ -243,7 +243,8 @@ rules! {
             /// Lets an existing world take a changed `generator` or `engine`: new chunks come
             /// from the new one, and the terrain does not fit at the border to the chunks
             /// generated before (steps, cut caves). Off keeps what the world was created with
-            /// and logs the difference.
+            /// and logs the difference. The worlds of the default world take it after a restart,
+            /// an extra world when it is loaded the next time.
             switch: bool = "switch", Setting, restart = true, vanilla = false;
             /// A secret seed for the features (ores, trees, lakes, ...) instead of the world
             /// seed, so their places cannot be computed from it (like Paper's `feature-seeds`).

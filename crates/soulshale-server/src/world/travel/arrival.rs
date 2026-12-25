@@ -67,7 +67,8 @@ impl ServerWorld {
                 .is_some_and(|p| p.survival.is_dead_or_dying() && !p.survival.portal.won_game)
         });
         if dead {
-            mob::take_owned(&mut self.level.entities, uuid, "");
+            self.level
+                .with_lent_entities(|level, ents| mob::take_owned(Some(level), ents, uuid, ""));
         }
     }
 
@@ -95,13 +96,17 @@ impl ServerWorld {
     fn load_pearl(&mut self, tag: &soulshale_nbt::Compound) {
         let level_data = self.level.game_data_arc().cloned();
         let network_ids = Arc::clone(self.level.network_ids_arc());
-        match mob::spawn_saved(
-            &self.level.seeds,
-            level_data.as_deref(),
-            &mut self.level.entities,
-            &network_ids,
-            tag,
-        ) {
+        let chunk = self.level.with_lent_entities(|level, ents| {
+            mob::spawn_saved(
+                &level.seeds,
+                level_data.as_deref(),
+                Some(level),
+                ents,
+                &network_ids,
+                tag,
+            )
+        });
+        match chunk {
             Some(chunk) => self.place_pearl_ticket(chunk),
             None => log::warn!(
                 "Failed to spawn player ender pearl in level ({}), skipping",
@@ -582,8 +587,9 @@ impl ServerWorld {
                 // The world of the death decides, not this one: `keep_inventory` may differ.
                 let died_in = global.world.values(traveller.from);
                 let keep = died_in.rules.bool(Rule::KEEP_INVENTORY);
-                if traveller.asked || crate::plugins::java_plugins(global) {
-                    data.restore_all_but_inventory(keep);
+                let java = crate::plugins::java_plugins(global);
+                if traveller.asked || java {
+                    data.restore_all_but_inventory(keep, java);
                 } else {
                     data.restore_after_death(keep);
                 }

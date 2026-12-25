@@ -28,10 +28,17 @@ load.command(
   menus, moves items, places blocks and spawns entities, and it gets the answer of every call. A
   few writes apply right after the step the command runs in: `World` settings, explosions, and the
   calls that change how a player is shown to others (`set_profile`, hiding).
-- A few calls still answer `WRONG_OWNER` in a command, for example breaking a block as a player,
-  actions of the dragon fight and `restore_saved`, or opening a menu after an explosion and a
-  change of the player's items in the same command. Run a task of the world for them. The console
-  names the plugin, the command and the call when a call is refused.
+- A call that gives an answer cannot pass a write that waits. After an explosion in the same
+  command these calls answer `WRONG_OWNER`: breaking a block as a player, actions of the dragon
+  fight, `restore_saved`, and opening a menu once the player's items changed too. So do breaking a
+  block as a player and `restore_saved` in a command that runs while a player acts (a clicked
+  sign). Run a task of the world for them. The console names the plugin, the command and the call
+  when a call is refused.
+- `raw::menu_storage::restore_saved` answers `DENIED` in a command while the player's items are not
+  on disk as they are now: a world cannot be saved in the middle of its step. The server then saves
+  all worlds soon. Keep the stack and its receipt, and make the call again with the same receipt,
+  best in a task of the world, which can save the world itself. For a dead player it answers `false`
+  (no room) everywhere: the player would lose the stack at the respawn.
 - Arguments: `inv.string`, `int`, `float`, `bool`, `players`, `entities`, `block_pos`, `vec3`;
   `inv.sender()` tells who runs it (console, player, command block, entity), `inv.player()`
   fails for anything but a player.
@@ -49,7 +56,10 @@ load.command(
 - `soulshale_plugin::run_console("say hi")` runs any command as the console in the next
   global phase. `WorldMut::run_command(Sender::Console, "say hi")` runs it now, in the
   callback's context, and tells whether it parsed, its successes and its result value (Paper's
-  `dispatchCommand`); a world the context does not own answers `WRONG_OWNER`.
+  `dispatchCommand`), also inside a player's own event (a click, an interaction, a block
+  break): what it gives or clears is there when the call returns. In events in the middle of the
+  world's tick the line waits until the end of that step, and its result only tells whether the
+  command exists and parses. A world the context does not own answers `WRONG_OWNER`.
 
 ## Commands while the plugin runs
 
@@ -198,7 +208,7 @@ saves it with the world.
 ## Suggestions
 
 `suggests` on an argument gives the values the client offers. The server leaves out those that do
-not continue what is typed. They replace the whole argument, unless the provider says where they
+not match what is typed. They replace the whole argument, unless the provider says where they
 begin: `req.set_start(offset)` takes a byte offset into `req.remaining()`. An argument that holds a
 whole line can so complete its last word:
 
@@ -217,6 +227,12 @@ Command::<Self>::literal("place").then(
   `InvalidArgument`, and the start stays as it was. `typed.len()` is allowed: the suggestions are
   added at the end.
 - The start counts for all suggestions of one answer; the last call wins.
+- A suggestion matches when the typed text is at its beginning or follows a `.`, `_` or `/` in it. An
+  id also matches without its namespace: `stone` finds `minecraft:stone` and `sto` finds
+  `minecraft:end_stone`.
+- A provider that chooses its suggestions itself calls `req.show_all()?` (commands 1.13): the player
+  sees all of them, for example `50%stone,dirt` for the typed `50%stone,di`. An older server answers
+  `Unsupported`.
 - When several arguments are possible at the same place, each provider has its own start. The
   client knows only one, so the server takes the earliest and puts the typed text before the
   suggestions that begin later.

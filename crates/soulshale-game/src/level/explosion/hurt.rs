@@ -25,6 +25,25 @@ struct Blast {
     player_wind_charge: bool,
 }
 
+impl Blast {
+    /// `amount` damage to `target` (through the dragon part `part`), for the mob system.
+    fn hurt(&self, target: EntityId, amount: f32, part: Option<usize>) -> ExplosionHurt {
+        ExplosionHurt {
+            target,
+            amount,
+            source: self.source,
+            indirect: self.indirect,
+            center: self.center,
+            blocklike: self.destroys && !self.wind,
+            wind: self.wind,
+            bad_respawn_point: self.style.bad_respawn_point,
+            block: None,
+            damage: self.style.damage,
+            part,
+        }
+    }
+}
+
 /// An entity in range of an explosion: its kind, position, box and scaled distance.
 #[derive(Clone, Copy)]
 struct Target {
@@ -122,19 +141,9 @@ impl Level {
             }
             let pow = (1.0 - dist) * f64::from(self.exposure(&mut shapes, center, bb));
             let amount = ((pow * pow + pow) / 2.0 * 7.0 * f64::from(double_radius) + 1.0) as f32;
-            self.output.explosion_hurts.push(ExplosionHurt {
-                target: dragon,
-                amount,
-                source,
-                indirect,
-                center,
-                blocklike: destroys && !wind,
-                wind,
-                bad_respawn_point: style.bad_respawn_point,
-                block: None,
-                damage: style.damage,
-                part: Some(i),
-            });
+            self.output
+                .explosion_hurts
+                .push(blast.hurt(dragon, amount, Some(i)));
         }
         self.explosion_scratch.states = shapes.states;
         hit_players
@@ -150,13 +159,10 @@ impl Level {
         hit_players: &mut Vec<(EntityId, EntityId, Vec3)>,
     ) {
         let Blast {
-            source,
             indirect,
             center,
             double_radius,
             style,
-            destroys,
-            wind,
             ..
         } = *blast;
         let Some(entity) = self.entities.store.get(id) else {
@@ -200,13 +206,23 @@ impl Level {
             && !indirect
                 .and_then(|i| self.entities.player(i))
                 .is_some_and(|p| p.game_mode == soulshale_config::GameMode::Creative);
-        if kind == entity_ids::ITEM
-            && style.damages_entities
-            && !mob_spared
-            && !invulnerable
-            && self.hurt_item(blast, shapes, &target, &mut seen)
-        {
-            return;
+        if kind == entity_ids::ITEM && style.damages_entities && !mob_spared && !invulnerable {
+            // Plugins see the damage where the mob system applies it, in the order of the
+            // entities.
+            if self
+                .hooks_for(crate::hooks::EventKind::EntityDamage)
+                .is_some()
+            {
+                let exposure = *seen.get_or_insert_with(|| self.exposure(shapes, center, aabb));
+                let pow = (1.0 - dist) * f64::from(exposure);
+                let amount =
+                    ((pow * pow + pow) / 2.0 * 7.0 * f64::from(double_radius) + 1.0) as f32;
+                self.output
+                    .explosion_hurts
+                    .push(blast.hurt(id, amount, None));
+            } else if self.hurt_item(blast, shapes, &target, &mut seen) {
+                return;
+            }
         }
         if kind == entity_ids::EXPERIENCE_ORB
             && style.damages_entities
@@ -243,19 +259,9 @@ impl Level {
             let double_radius = f64::from(double_radius);
             let pow = (1.0 - dist) * exposure;
             let amount = ((pow * pow + pow) / 2.0 * 7.0 * double_radius + 1.0) as f32;
-            self.output.explosion_hurts.push(ExplosionHurt {
-                target: id,
-                amount,
-                source,
-                indirect,
-                center,
-                blocklike: destroys && !wind,
-                wind,
-                bad_respawn_point: style.bad_respawn_point,
-                block: None,
-                damage: style.damage,
-                part: None,
-            });
+            self.output
+                .explosion_hurts
+                .push(blast.hurt(id, amount, None));
         }
         if decor || Game::is_decor_kind(kind) {
             // Block-attached entities break when pushed; displays and markers do not move.
@@ -275,9 +281,8 @@ impl Level {
             ),
             None => Game::player_attribute(&self.entities, id, name, 0.0, 0.0, 1.0),
         };
-        let knockback =
-            direction * ((1.0 - dist) * exposure * style.knockback * (1.0 - resistance));
-        self.push_from_explosion(blast, id, pos, knockback, hit_players);
+        let power = (1.0 - dist) * exposure * style.knockback * (1.0 - resistance);
+        self.push_from_explosion(blast, id, pos, (power, direction * power), hit_players);
     }
 
     /// `ignoreExplosion` of boats, minecarts, the Warden and items.
@@ -418,7 +423,7 @@ impl Level {
         blast: &Blast,
         id: EntityId,
         pos: Vec3,
-        knockback: Vec3,
+        (power, knockback): (f64, Vec3),
         hit_players: &mut Vec<(EntityId, EntityId, Vec3)>,
     ) {
         let Blast {
@@ -453,6 +458,7 @@ impl Level {
         {
             return;
         }
+        let knockback = self.explosion_knockback(blast, id, power, knockback);
         // `getControllingPassengerOrSelf() instanceof ServerPlayer`: that player's client
         // gets the knockback (`ClientboundAddEntityMotionPacket`); the server pushes it too
         // when it can simulate it (`canSimulateMovement`: a player always, its server-side
@@ -487,6 +493,39 @@ impl Level {
             let velocity = entity.as_ref().velocity() + knockback;
             entity.set_velocity(velocity);
             entity.set_flags(EntityFlags::HAS_IMPULSE, true);
+        }
+    }
+
+    /// The plugins' `KNOCKBACK` of the entity `id` the explosion is about to push: the push it
+    /// gets, none when cancelled. Living entities have the event even where nothing reaches them
+    /// (as on Paper), others only when they move.
+    fn explosion_knockback(&self, blast: &Blast, id: EntityId, power: f64, push: Vec3) -> Vec3 {
+        use crate::gameplay_actions::{Action, action, kind_of, knockback_cause};
+        let ents = &self.entities;
+        let Some(hooks) = ents.hooks_for(kind_of(action::KNOCKBACK)) else {
+            return push;
+        };
+        let living = ents.player(id).is_some() || ents.mob(id).is_some();
+        if !living && push == Vec3::ZERO {
+            return push;
+        }
+        let Some(a) = Action::of(ents, action::KNOCKBACK, id) else {
+            return push;
+        };
+        let velocity = ents.store.get(id).map_or(Vec3::ZERO, |e| e.velocity());
+        let by = blast.indirect.or(blast.source);
+        let fired = a
+            .other_of(ents, blast.source)
+            .holder(by.and_then(|b| ents.store.get(b)).map_or(0, |e| e.uuid()))
+            .cause(knockback_cause::EXPLOSION)
+            .amount(power)
+            .from(velocity, 0.0, 0.0)
+            .to(push, 0.0, 0.0)
+            .fire(&*hooks, crate::hooks::HookWorld::of(self));
+        if fired.cancelled {
+            Vec3::ZERO
+        } else {
+            fired.to
         }
     }
 }

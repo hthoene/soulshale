@@ -108,13 +108,27 @@ impl Handover for Services {
 
     fn open(&self, world: &mut dyn World, f: &mut dyn FnMut()) {
         let frame = self.frame.upgrade();
+        let index = world.handle().index;
+        // Inside a host call (an event it fires) also the worlds the caller around it opened or
+        // holds and does not use.
+        let mut around = Vec::new();
+        if soulshale_handover::nested() {
+            self.worlds(&mut |i| {
+                if i != index
+                    && let Some(slot) = self.slot(i)
+                    && slot.handover.is_free_here()
+                {
+                    around.push(slot);
+                }
+            });
+        }
         let mut f = || match &frame {
             // The worlds that wait for their turn while this thread ticks another one are
             // open with it (sequential dimensions, a console command's other worlds).
-            Some(frame) => frame.open_idle_worlds(f),
+            Some(frame) => frame.open_idle_worlds(&mut || open_again(&around, f)),
             None => f(),
         };
-        match self.slot(world.handle().index) {
+        match self.slot(index) {
             // A callback's view, as in `hold`: calls that need the whole world wait for the
             // owner's next point that has it.
             Some(slot) => slot.handover.open(world, false, f),
@@ -192,6 +206,10 @@ impl Services {
             // The worlds that wait for their turn while this thread ticks another one wait
             // with it (sequential dimensions), also those its callback opened.
             Some(frame) => frame.hold_idle_worlds(generators, &mut || {
+                // Asked at every poll of a waiting thread: no walk over all worlds without need.
+                if !soulshale_handover::opens_worlds() {
+                    return f();
+                }
                 let mut opened = Vec::new();
                 self.worlds(&mut |i| {
                     if i != index
@@ -226,6 +244,27 @@ fn hold_slot(
         slot.handover.hold_for_generators(world, whole, f);
     } else {
         slot.handover.hold(world, whole, f);
+    }
+}
+
+/// Runs `f` with the worlds of `slots`, which this thread has around a host call and does not use
+/// ([`soulshale_handover::Slot::is_free_here`]), open to the threads that wait for them.
+fn open_again(slots: &[std::sync::Arc<WorldSlot>], f: &mut dyn FnMut()) {
+    let Some((first, rest)) = slots.split_first() else {
+        return f();
+    };
+    // Most are open around the host call; one this thread holds is opened through a call on it.
+    let again = first.handover.open_again(|| open_again(rest, &mut *f));
+    if again.is_ok() {
+        return;
+    }
+    let mut ran = false;
+    let opened = first.handover.call(false, |world, whole| {
+        ran = true;
+        first.handover.open(world, whole, || open_again(rest, f));
+    });
+    if opened.is_err() && !ran {
+        open_again(rest, f);
     }
 }
 

@@ -57,7 +57,7 @@ fn player_spawn_ranges(level: &Level, nearby: &mut NearbyPlayers, input: &SpawnI
         return;
     }
     for &(id, _) in input.players {
-        let fired = fire(ents, action::PLAYER_NATURAL_SPAWN, id, |a| {
+        let fired = fire(level, ents, action::PLAYER_NATURAL_SPAWN, id, |a| {
             a.value(i64::from(RADIUS))
         });
         let radius = match fired {

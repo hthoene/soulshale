@@ -253,7 +253,7 @@ fn cure(w: &mut PluginWorld<'_>, entity: u128, p: u32, v: &Value) -> Result<()> 
     super::goals::with_mob(w, entity, |t| {
         if time < 0 {
             let id = t.id;
-            mob::stop_curing(t.ents, id);
+            mob::stop_curing(Some(t.level), t.ents, id);
         } else {
             mob::start_curing(t, None, time);
         }

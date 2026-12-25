@@ -8,6 +8,7 @@ use soulshale_abi::data::{
     block_type_flag, entity_type_flag, item_type_flag, mob_category, push_reaction, upgrade_kind,
 };
 use soulshale_abi::{BlockState, Key, Str, status};
+use soulshale_command_exec::systems::RegistryTags;
 use soulshale_config::{RuleSet as _, ServerRules, WorldRules};
 use soulshale_data::block::{BlockId, BlockKind, PushReaction, flags, ids};
 use soulshale_data::item::{ItemId, Rarity};
@@ -32,6 +33,13 @@ impl Services {
             .loaded()
             .cloned()
             .ok_or_else(|| Error::new(status::WRONG_PHASE, "the data packs are not loaded yet"))
+    }
+
+    /// The tags in use: those of the last reload.
+    fn tags(&self) -> Result<std::sync::Arc<RegistryTags>> {
+        self.loaded_packs()?;
+        let global = self.frame.upgrade().ok_or_else(Error::wrong_phase)?;
+        Ok(global.parts().systems.game.tags())
     }
 }
 
@@ -137,9 +145,9 @@ impl DataGlobal for Services {
         registry: &str,
         out: &mut dyn FnMut(&Str),
     ) -> Result<()> {
-        let packs = self.loaded_packs()?;
-        let tags = packs
-            .tags(registry)
+        let tags = self.tags()?;
+        let tags = tags
+            .get(registry)
             .ok_or_else(|| Error::not_found(format!("no tags of {registry}")))?;
         for t in tags.keys() {
             out(&Str::new(t));
@@ -154,9 +162,9 @@ impl DataGlobal for Services {
         tag: &str,
         out: &mut dyn FnMut(&Str),
     ) -> Result<()> {
-        let packs = self.loaded_packs()?;
-        let entries = packs
-            .tags(registry)
+        let tags = self.tags()?;
+        let entries = tags
+            .get(registry)
             .and_then(|tags| tags.get(tag))
             .ok_or_else(|| Error::not_found(format!("no tag {tag} of {registry}")))?;
         for e in entries {

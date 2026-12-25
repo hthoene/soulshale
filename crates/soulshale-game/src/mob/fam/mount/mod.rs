@@ -533,7 +533,7 @@ impl FamilyHooks for Hooks {
         parent: &MobData,
         _partner: &MobData,
         child: &mut MobData,
-        _random: &mut LegacyRandom,
+        _random: &mut crate::mob::fam::BreedRandom<'_>,
     ) {
         // `Nautilus.getBreedOffspring`: a baby of a tame nautilus is tame with its owner.
         if parent.kind == Kind::Nautilus && parent.tame {

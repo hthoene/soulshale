@@ -31,6 +31,8 @@ pub struct AttackPose {
     /// `fallDistance` after those moves, filled in when the moves are applied; `None`: the
     /// current one.
     pub fall_distance: Option<f64>,
+    /// When the packet arrived ([`Inbound::seq`]).
+    pub at: u64,
 }
 
 /// An attack or interaction of a player with an entity, by network id.
@@ -93,8 +95,9 @@ pub enum EntityAction {
     Spectate(i32),
     /// `pick_item_from_entity`: the entity's pick result goes to the hand.
     PickItem { entity: i32, include_data: bool },
-    /// `player_action` `STAB`: a jab with the piercing weapon in the main hand.
-    Stab,
+    /// `player_action` `STAB`: a jab with the piercing weapon in the main hand; `at`: when the
+    /// packet arrived ([`Inbound::seq`]).
+    Stab { at: u64 },
     /// `player_command` `START_FALL_FLYING`.
     StartFallFlying,
     /// `player_action` `START_DESTROY_BLOCK` of a survival player: the `hit_block` effects
@@ -169,6 +172,8 @@ pub struct Connection {
     /// `taken` holds packets of this tick that wait for the queued entity actions
     /// ([`Connection::waits_for_actions`]); [`Connection::resume_packets`] handles them.
     pub(crate) waiting: bool,
+    /// When the packet that is handled arrived ([`Inbound::seq`]).
+    pub(crate) packet_at: u64,
     /// Movement validation and teleports.
     pub movement: Movement,
     /// Chunk view and sending.

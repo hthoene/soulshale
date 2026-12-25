@@ -5,6 +5,7 @@ use soulshale_data::names;
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use crate::state::player::movement::Body;
 
 /// `Player.isInvulnerableTo` with `ServerPlayer`'s additions (a client that has not loaded the
 /// world takes no damage; a player changing dimension only takes ender pearl damage, even from
@@ -61,7 +62,7 @@ pub fn hurt(
     )
 }
 
-/// [`hurt`] by a source without entities, whose damage event names the entity `damager`
+/// [`hurt`] by a source without entities, whose damage event names the entity `damager`, a UUID and type
 /// (`DamageSource::event_damager`).
 pub fn hurt_shown_by(
     entity: &mut EntityMut<'_>,
@@ -69,7 +70,7 @@ pub fn hurt_shown_by(
     env: &mut Env<'_>,
     source: DamageSource,
     amount: f32,
-    damager: u128,
+    damager: (u128, soulshale_data::entity::EntityTypeId),
 ) -> bool {
     hurt_with(
         entity,
@@ -78,7 +79,7 @@ pub fn hurt_shown_by(
         source,
         amount,
         HitFacts::default(),
-        (None, Some(damager).filter(|&d| d != 0)),
+        (None, Some(damager).filter(|&(uuid, _)| uuid != 0)),
         SourceNames::default(),
     )
 }
@@ -100,7 +101,10 @@ pub fn hurt_with(
     source: DamageSource,
     amount: f32,
     hit: HitFacts<'_>,
-    attackers: (Option<u128>, Option<u128>),
+    attackers: (
+        Option<u128>,
+        Option<(u128, soulshale_data::entity::EntityTypeId)>,
+    ),
     names: SourceNames,
 ) -> bool {
     let mut hurt = PlayerHurt::new(entity.as_ref().uuid(), source, amount, attackers, names);
@@ -127,7 +131,10 @@ pub fn hurt_with(
 pub struct PlayerHurt {
     pub(super) uuid: u128,
     pub(super) source: DamageSource,
-    pub(super) attackers: (Option<u128>, Option<u128>),
+    pub(super) attackers: (
+        Option<u128>,
+        Option<(u128, soulshale_data::entity::EntityTypeId)>,
+    ),
     pub(super) names: SourceNames,
     pub(super) stage: HurtStage,
     /// A death without a hurt ([`PlayerHurt::die`]): no hurt's end.
@@ -156,6 +163,8 @@ pub(super) enum HurtStage {
     Death {
         tail: HurtTail,
         death: Box<crate::hooks::Death>,
+        /// Where the moves after the killing packet had led, taken back for the death.
+        later: Option<Body>,
     },
     /// Dead, with the drops the plugins may change (`ENTITY_DROPS`).
     Drops {
@@ -178,7 +187,10 @@ impl PlayerHurt {
         uuid: u128,
         source: DamageSource,
         amount: f32,
-        attackers: (Option<u128>, Option<u128>),
+        attackers: (
+            Option<u128>,
+            Option<(u128, soulshale_data::entity::EntityTypeId)>,
+        ),
         names: SourceNames,
     ) -> Self {
         PlayerHurt {
@@ -271,17 +283,31 @@ impl PlayerHurt {
                     hand,
                     revive,
                 } => {
-                    if totem::save(entity, player, env, hand, revive) {
+                    let saved = totem::save(entity, player, env, hand, revive);
+                    if env.hooks.wants(crate::hooks::EventKind::EntityResurrect) {
+                        let uuid = self.uuid;
+                        event_world(env, entity, player, |hooks, world| {
+                            hooks.item_use(uuid, crate::hooks::ItemUse::Ends(world));
+                        });
+                    }
+                    if saved {
                         return Some(hurt_tail(entity, player, env, source, tail));
                     }
+                    let later = env
+                        .packet_at
+                        .and_then(|at| take_back_moves(entity, player, at));
                     let death = Box::new(die_start(entity, player, env, took_full));
-                    self.stage = HurtStage::Death { tail, death };
+                    self.stage = HurtStage::Death { tail, death, later };
                     if env.hooks.wants(crate::hooks::EventKind::PlayerDeath) {
                         return None;
                     }
                 }
-                HurtStage::Death { tail, death } => {
+                HurtStage::Death { tail, death, later } => {
                     if death.cancelled {
+                        // It lives, so its later moves count.
+                        if let Some(later) = later {
+                            place(entity, player, &later);
+                        }
                         revive(player, death.revive_health);
                     } else if let Some(drops) = die_drops(entity, player, env, source, *death) {
                         self.stage = HurtStage::Drops { tail, drops };
@@ -327,6 +353,7 @@ impl PlayerHurt {
                 }
             }
             HurtStage::Totem { hand, revive, .. } => {
+                hooks.item_use(uuid, crate::hooks::ItemUse::Starts);
                 let saved = hooks.entity_resurrect(
                     world.read(),
                     uuid,

@@ -10,7 +10,17 @@ dimension key or the name of a world's folder (`world`, an extra world's folder)
 End of the default world also have Bukkit's names, `<level-name>_nether` and `<level-name>_the_end`
 (`world_nether`), unless another world is really called so. `World::folder` answers the default
 world's folder (`world`) for all three. `World::create`
-creates or loads an extra world with its own folder; `unload` unloads it.
+creates or loads an extra world with its own folder; `unload` unloads it. `unload(true)` writes the
+world's changes first while the server ticks on, so the world is gone some ticks later: wait until
+`World::find` no longer knows it before you use its files or open it again.
+
+- `World::delete("arena")` deletes a world that is not loaded, by the name it was created with. An
+  error says why it was refused; see [Extra worlds](worlds.md#extra-worlds).
+- `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use
+  `dimension`.
+- A world of `[extra-worlds]` in `soulshale.toml` has `world_flag::CONFIGURED` in `info`.
+- A handle belongs to one load of a world. Old handles are refused, also when another world got the
+  place of an unloaded one.
 
 On the world's owner, `ctx.world(world)` reaches its blocks, entities and chunks.
 
@@ -69,6 +79,9 @@ if w.block(pos)? == BlockState::parse("minecraft:dirt")? {
 world's parallel chunk pipeline loads it (with `generate` also generates and later saves one that
 never was, as Vanilla does) after the chunks its players need, and `f` runs once on the chunk's
 owner while the chunk is held loaded (`chunk_state` tells whether it could be loaded).
+
+A chunk that is requested again before the world let it go was never unloaded: its entities are still
+there, and `ChunkLoad` and `EntitiesLoad` do not come again.
 
 ### Keeping a chunk loaded
 
@@ -196,7 +209,7 @@ behind gets the changed chunks as a whole anyway.
 
 **What other plugins get.** Plugins that log or map the world hear of every bulk write
 ([Bulk edits](plugins-events.md#bulk-edits)). Name your edits, so that a log says who made them and
-which writes belong together (`soulshale.chunks` 1.9, `soulshale.blocks` 1.19):
+which writes belong together (`soulshale.chunks` 1.10, `soulshale.blocks` 1.19):
 
 ```rust
 use soulshale_plugin::edit::EditSource;
@@ -272,6 +285,7 @@ let plains = names.iter().position(|n| n == "minecraft:plains");
 |---|---|---|
 | Task on the world | at once | `WrongOwner` |
 | Command, or event while its world ticks (read-only) | reads a loaded chunk, else `WrongOwner`: write in a task on the world | `WrongOwner` |
+| `ChunkLoad` event | reads and writes a loaded chunk, else `WrongOwner` | `WrongOwner` |
 | Task of another owner | waits until the world is handed over | `WrongOwner` |
 | The plugin's own thread | no `Ctx` there | runs between the world's ticks, the call waits |
 
@@ -279,6 +293,49 @@ Between two queued calls the world ticks on: a chunk that nothing keeps loaded m
 before the write, which then needs `load()` too. [`hold_chunk`](#keeping-a-chunk-loaded) keeps it.
 
 WebAssembly plugins have no threads of their own, so the queued calls are of no use to them.
+
+### Updates for blocks that are already there
+
+`write_chunk` without `updates()` leaves a fence unconnected and water still. `update_blocks`
+(`soulshale.chunks` 1.9) runs the game's updates for such blocks afterwards, when all their
+neighbours are in place:
+
+```rust
+use soulshale_plugin::chunk::{BlockUpdates, ChunkSection, SectionMask};
+
+// In a task on the world, after everything is written. Marks the blocks of one section.
+let mut mask = SectionMask::new(y >> 4);
+mask.insert(ChunkSection::index(x, y, z)); // SectionMask::full(y >> 4) marks them all
+let changed = ctx.world(world).update_blocks(x >> 4, z >> 4, &[mask], BlockUpdates::Both)?;
+```
+
+| `BlockUpdates` | What it runs for each marked block | What follows, for example |
+|---|---|---|
+| `Shapes` | It takes its shape from its six neighbours | Fences, walls, stairs and chests connect, water and sand start to move, a torch without support drops |
+| `Neighbors` | A neighbour update for it and for its six neighbours, comparators included | Redstone, lamps and pistons react, a rail without support drops |
+| `Both` | `Shapes` for all blocks of the call, then `Neighbors` | |
+
+- **Several chunks:** call it with `Shapes` for all of them first, then with `Neighbors` for all.
+- **Order:** the sections as given, the blocks of each by y, z and x. Every block is read when its
+  turn comes, so what an earlier update or an event handler changed counts.
+- **The answer** is how many marked blocks changed their own shape or broke when their turn came. A
+  marked block that an earlier one already changed through its updates is not counted: a full section
+  of unconnected fences answers 16, not 4,096, although all of them connect. What `Neighbors` changed
+  is not counted either. So 0 means that `Shapes` had nothing to do, but the number is not the size
+  of the change.
+- **It is not a placement:** rails do not reconnect. A marked observer pulses with `Shapes`, whether
+  the block it watches changed or not.
+- **Neighbour chunks:** a marked block at the side of its chunk needs the chunk beside it, else the
+  call answers `NotLoaded` and nothing runs. Updates can run on further and then load chunks, which
+  holds up the world: [hold](#keeping-a-chunk-loaded) the 3×3 chunks around.
+- **Limit:** 65,536 marked blocks per call (16 whole sections). What they set off comes on top, so
+  look at `tick_time_left` between the calls ([Large edits](#large-edits)).
+- **Protection:** a fence that connects fires only `BLOCK_PHYSICS`, after the change and without a
+  player. Ask `may_area` before the call, for the marked blocks and one block around them.
+- **Undo:** the updates fire their usual events, but no event lists all changes. An undo that
+  restores only the marked blocks does not cover what they set off.
+
+It may be called where `write_chunk` may be.
 
 ### Reading chunks on other threads
 
@@ -344,6 +401,13 @@ up to date. Without a handler the world does not track them.
 `ctx.entity(uuid)` on the entity's owner: `location`, `kind`, `teleport`, `set_velocity`,
 `remove`, properties, names, passengers, attributes and modifiers, effects, persistent data,
 equipment slots, and SNBT for import and export.
+
+An attribute modifier of `add_modifier` is saved with the entity. For one that your plugin gives anew
+each time, for example at every join, use `add_transient_modifier` (plugin ABI `soulshale.entities`
+1.32): it counts the same and is never saved. It ends when a player leaves, when a mob's chunk unloads
+or a mob moves to another world, and with the server. A death takes both kinds from a player, as in
+Vanilla; with the Open Bukkit Layer installed the player keeps both, as on Paper. A second modifier
+with the same id on the same attribute is refused.
 
 Every property of `entities::prop` has a named, typed method (`health()`, `set_glowing(true)`,
 `set_fire_ticks(100)`): `bool` for flags, `i64` for counts and ticks, `f64` for other numbers,

@@ -4,8 +4,9 @@ use std::hash::BuildHasher;
 
 use soulshale_abi::WorldHandle;
 use soulshale_abi::inventories::SlotContent;
+use soulshale_game::hooks::HookWorld;
 use soulshale_plugin_host::api::write_behind::{
-    Carried, Copies, Remains, Take, WriteBehind, WriteCall,
+    Carried, Copies, Remains, Take, Wearing, WriteBehind, WriteCall,
 };
 use soulshale_plugin_host::api::{BlocksRead, InventoriesRead, Owned, Subject, WorldRead};
 
@@ -68,11 +69,43 @@ fn stack_stamp(stacks: &crate::Stacks, handles: &[soulshale_abi::ItemStack]) -> 
 
 /// The stamp of the stack of `handle`, which stays held: one slot's stamp ([`stack_stamp`]).
 fn held_stack_stamp(stacks: &crate::Stacks, handle: soulshale_abi::ItemStack) -> Option<u64> {
-    stacks
-        .with(handle, |s| {
-            soulshale_base::hash::FxBuildHasher.hash_one(&*s)
+    stacks.with(handle, |s| item_stamp(s)).ok()
+}
+
+/// The stamp of a slot that holds `stack`.
+pub(super) fn item_stamp(stack: &soulshale_game::item::ItemStack) -> u64 {
+    soulshale_base::hash::FxBuildHasher.hash_one(stack)
+}
+
+/// The damage event of `stack`: the writes its handlers queue for the slot wait for the item to
+/// wear in it ([`WriteBehind::begin_wear`]).
+pub(super) fn wear(
+    hooks: &crate::Hooks<'_>,
+    world: HookWorld<'_>,
+    event: &mut soulshale_game::hooks::Event,
+    stack: &soulshale_game::item::ItemStack,
+) {
+    if !hooks.host.wants_game_event(
+        crate::game_codes::abi_kind(event.kind),
+        event.entity,
+        event.flags,
+    ) {
+        return;
+    }
+    let mut view = hooks.view(world);
+    let queue = view.behind;
+    let outer = queue.and_then(|queue| {
+        queue.begin_wear(Wearing {
+            owner: soulshale_abi::Uuid::from_u128(event.entity),
+            stamp: item_stamp(stack),
         })
-        .ok()
+    });
+    hooks.event_in(Some(&mut view), event);
+    if let Some(queue) = queue {
+        let worn = soulshale_game::gameplay_events::worn(stack, event);
+        let worn = worn.map(|stacks| stacks.map(|stack| item_stamp(&stack)));
+        queue.end_wear(&view, worn, outer);
+    }
 }
 
 /// The current handle of the world with index `index`; `None` for no such world.
@@ -93,8 +126,17 @@ pub(super) fn world_of(
     (global.parts().world.dimensions.generation(id)? == handle.generation).then_some(id)
 }
 
+/// Whether the entity of the player `subject` is in `entities` without its data.
+fn lacks_data(entities: Option<&Entities>, subject: &Subject) -> bool {
+    let (Some(entities), Subject::Entity(uuid)) = (entities, subject) else {
+        return false;
+    };
+    let id = entities.player_by_uuid(uuid.to_u128());
+    id.is_some_and(|id| entities.player(id).is_none())
+}
+
 /// Whether the data of a player is out of `entities`, whose own action runs.
-fn player_out(entities: &Entities) -> bool {
+pub(super) fn player_out(entities: &Entities) -> bool {
     let mut ids = entities.store.ids();
     ids.any(|id| entities.player_row(id).is_some() && entities.player(id).is_none())
 }
@@ -111,6 +153,20 @@ impl Owned for PluginWorld<'_> {
         owns(self, self.handle(), subject)
     }
 
+    fn attribute_value(&self, attribute: soulshale_abi::Key, value: f64) -> f64 {
+        soulshale_plugin_host::api::keys::name(attribute)
+            .and_then(|name| crate::entity_props::attribute_named(name).ok())
+            .map_or(value, |a| a.sanitize(value))
+    }
+
+    fn may_lack(&self, subject: &Subject) -> bool {
+        matches!(subject, Subject::Entity(_)) && self.0.entities().stand_in()
+    }
+
+    fn lacks_data(&self, subject: &Subject) -> bool {
+        lacks_data(Some(self.0.entities()), subject)
+    }
+
     fn last_tick(
         &self,
         subject: &Subject,
@@ -123,9 +179,18 @@ impl Owned for PluginWorld<'_> {
         crate::last_tick::rewrite(self, entity);
     }
 
+    fn write_behind(&self) -> Option<&WriteBehind> {
+        // Whole, it writes at once. In another thread's event handler (a join) its writes wait:
+        // the events they fire could wait for a lock the handler holds.
+        if !soulshale_handover::in_event_world() {
+            return None;
+        }
+        self.0.level().hooks()?.plugin_writes()?.downcast_ref()
+    }
+
     fn apply_waiting(&mut self) {
         // Two relaxed loads while no write waits.
-        if !self.0.level().plugin_phase_due() {
+        if !self.0.level().plugin_phase_due() || soulshale_handover::in_event_world() {
             return;
         }
         let handle = self.handle();
@@ -175,6 +240,13 @@ impl Owned for PluginWorld<'_> {
 }
 
 impl ReadWorld for LevelView<'_> {
+    fn open_menu(&self, player: u128) -> Option<&soulshale_game::menu::ContainerMenu> {
+        match self.lent_ref(player) {
+            Some(lent) => lent.open_menu(),
+            None => self.menu_inventory(player)?.container.as_deref(),
+        }
+    }
+
     fn held(&self, entity: u128) -> Option<&soulshale_game::hooks::HeldEntity> {
         self.world.held.filter(|h| h.uuid == entity)
     }
@@ -229,6 +301,20 @@ impl ReadWorld for LevelView<'_> {
     }
 }
 
+impl LevelView<'_> {
+    /// The hooks of the own world of the player `subject` that uses a menu here
+    /// ([`Entities::guest_hooks`]).
+    fn guest_hooks(
+        &self,
+        subject: &Subject,
+    ) -> Option<&(dyn soulshale_game::hooks::GameHooks + Send)> {
+        let Subject::Entity(uuid) = subject else {
+            return None;
+        };
+        ReadWorld::entities(self).ok()?.guest_hooks(uuid.to_u128())
+    }
+}
+
 impl Owned for LevelView<'_> {
     fn handle(&self) -> WorldHandle {
         WorldHandle {
@@ -246,12 +332,55 @@ impl Owned for LevelView<'_> {
         // The acting player lent with its inventory (an event without its level) is its own.
         matches!(*subject, Subject::Entity(uuid) if self.player_inventory(uuid.to_u128()).is_some())
             || owns(self, self.handle(), subject)
+            || self.lends_guest(subject)
+    }
+
+    fn lends_guest(&self, subject: &Subject) -> bool {
+        self.guest_hooks(subject).is_some()
+    }
+
+    fn lacks_data(&self, subject: &Subject) -> bool {
+        lacks_data(ReadWorld::entities(self).ok(), subject)
+    }
+
+    fn writes_to(&self, subject: &Subject) -> Option<&WriteBehind> {
+        match self.guest_hooks(subject) {
+            Some(home) => home.plugin_writes()?.downcast_ref(),
+            None => self.write_behind(),
+        }
+    }
+
+    fn unreadable(&self) -> Option<&'static str> {
+        if self.level().is_err() {
+            return Some("the blocks");
+        }
+        let Ok(entities) = self.entities() else {
+            return Some("the entities");
+        };
+        let out = entities
+            .store
+            .ids()
+            .filter(|&id| entities.player_row(id).is_some() && entities.player(id).is_none());
+        for uuid in out.filter_map(|id| Some(entities.store.get(id)?.uuid())) {
+            if self.lent_attributes(uuid).is_none() {
+                return Some("the acting player");
+            }
+            if self.player_inventory(uuid).is_none() {
+                return Some("the acting player's inventory");
+            }
+        }
+        None
+    }
+
+    fn may_lack(&self, subject: &Subject) -> bool {
+        matches!(subject, Subject::Entity(_)) && self.entities().map_or(true, Entities::stand_in)
     }
 
     fn owns_inventory_only(&self, subject: &Subject) -> bool {
         // A player between worlds whose landing lends its inventory: these entities do not
         // have it.
-        matches!(*subject, Subject::Entity(uuid) if self.player_inventory(uuid.to_u128()).is_some())
+        (matches!(*subject, Subject::Entity(uuid) if self.player_inventory(uuid.to_u128()).is_some())
+            || self.lends_guest(subject))
             && self.entities().is_ok()
             && !owns(self, self.handle(), subject)
     }
@@ -290,6 +419,19 @@ impl Owned for LevelView<'_> {
         }
     }
 
+    fn writes_now(&self, subject: &Subject) -> bool {
+        use soulshale_game::hooks::{DamageWorld, LentWrites};
+        let blocks = matches!(self.writes, LentWrites::World | LentWrites::WorldAndPlayer);
+        let level = self.level_mut.is_some() && blocks
+            || self.peers.is_some()
+            || matches!(self.damage, Some(DamageWorld::Level(_)))
+            || self.play().is_some_and(|p| p.world().level.is_some());
+        level
+            || matches!(subject, Subject::Entity(_))
+                && (self.lent_entities.is_some()
+                    || matches!(self.damage, Some(DamageWorld::Split(..))))
+    }
+
     fn stamp(&self, take: &Take) -> Option<u64> {
         stamp(self, self.stacks, take)
     }
@@ -308,6 +450,14 @@ impl Owned for LevelView<'_> {
 
     fn copies(&self, write: &mut WriteCall<'_>, carried: &mut [Carried]) -> Copies {
         crate::copies::copies(self.stacks, write, carried)
+    }
+
+    fn command_ahead(
+        &self,
+        from: &soulshale_abi::commands::Sender,
+        line: &str,
+    ) -> Option<soulshale_abi::commands::CommandResult> {
+        self.parses(from, line)
     }
 
     fn taking(&self) -> Option<soulshale_abi::Uuid> {

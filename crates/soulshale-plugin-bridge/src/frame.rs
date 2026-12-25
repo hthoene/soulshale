@@ -42,10 +42,12 @@ pub struct PluginParts {
     /// How many plugins were disabled so far. The worlds drop a disabled plugin's chunk tickets
     /// a moment later: those its next build took meanwhile have a higher number and stay.
     pub plugins_disabled: std::sync::atomic::AtomicU64,
-    /// This tick handles the players' input in the joint input phase: every world is lent to
-    /// the input's plugin callbacks, before the worlds tick in parallel.
-    pub joint_input: std::sync::atomic::AtomicBool,
-    /// A player's chat message, command or plugin message waits for the joint input phase.
+    /// The packets (`soulshale_game::player::input_class`) that can fire an event plugins
+    /// listen to: this tick they are handled in the joint input phase only, with every world
+    /// lent to the plugin callbacks, before the worlds tick in parallel.
+    pub joint_input: std::sync::atomic::AtomicU16,
+    /// A player's input (a chat message, a command, a join, a kick) waits for the joint input
+    /// phase, which the next tick has then.
     pub input_waiting: std::sync::atomic::AtomicBool,
     /// The slots of the loaded worlds (their queued plugin writes), by world id.
     pub worlds: crate::world_slots::WorldSlots,
@@ -73,7 +75,7 @@ impl PluginParts {
             client_views: crate::client_views::ClientViews::default(),
             plugin_chunk_work: std::sync::atomic::AtomicBool::new(false),
             plugins_disabled: std::sync::atomic::AtomicU64::new(0),
-            joint_input: std::sync::atomic::AtomicBool::new(false),
+            joint_input: std::sync::atomic::AtomicU16::new(0),
             input_waiting: std::sync::atomic::AtomicBool::new(false),
             worlds: crate::world_slots::WorldSlots::default(),
             tags,
@@ -138,6 +140,16 @@ pub trait PluginFrame: CommandFrame {
     /// does not run.
     fn queue_global(&self, task: GlobalTask) -> bool;
 
+    /// Breaks a loaded block with a player of `level`, the whole level of `dimension`; whether
+    /// it broke.
+    fn break_as_player(
+        &self,
+        level: &mut Level,
+        dimension: &str,
+        player: u128,
+        pos: soulshale_base::BlockPos,
+    ) -> bool;
+
     // --- The network edge ---
 
     /// The open connections by number, once the network runs.
@@ -182,6 +194,28 @@ pub trait PluginFrame: CommandFrame {
         dir: &Path,
         level_name: &str,
     ) -> Result<u32, soulshale_abi::Status>;
+
+    /// Deletes the files of the extra world `name`, which is not loaded, in the server folder
+    /// `dir` with the default world `level_name` for `plugin`.
+    fn delete_world(
+        &self,
+        name: &str,
+        plugin: &str,
+        dir: &Path,
+        level_name: &str,
+    ) -> soulshale_plugin_host::api::Result<()>;
+
+    /// [`PluginPorts::restore_saved`] on the level of a step, where the world has no point in time
+    /// to save: `WouldBlock`, with a joint save requested, unless the player's items are on disk
+    /// as they are.
+    fn restore_saved_in_step(
+        &self,
+        level: &mut Level,
+        world: (WorldId, &str),
+        player: u128,
+        stack: soulshale_game::item::ItemStack,
+        receipt: u128,
+    ) -> std::io::Result<bool>;
 
     /// The folder of a plugin's dimension `key` in the default world `level_dir` (Paper's
     /// `World.getWorldFolder`), `None` for Vanilla's dimensions.
@@ -298,14 +332,16 @@ pub trait PluginLevel: LevelPorts {
 
     /// [`Self::ports`], to change.
     fn ports_mut(&mut self) -> Result<&mut dyn PluginPorts, soulshale_abi::Status>;
+
+    /// Whether a call that answers at once keeps its place behind the plugins' writes, for
+    /// `player` where it changes one: `WRONG_OWNER` in a command while a write it has to follow
+    /// waits, or while a player's data is out of the level.
+    fn in_order(&self, player: Option<u128>) -> Result<(), soulshale_abi::Status>;
 }
 
 /// A world as its owner lends it to a plugin call, implemented by the server's world: the
 /// world's game state ([`WorldPorts`]) plus what only plugins need.
 pub trait PluginPorts: WorldPorts + PluginLevel {
-    /// Break a loaded block with this world's player, returning the removal result.
-    fn break_as_player(&mut self, player: u128, pos: soulshale_base::BlockPos) -> bool;
-
     /// The chunk tickets plugins hold in this world.
     fn plugin_tickets(&mut self) -> &mut crate::PluginTickets;
 
@@ -373,9 +409,6 @@ pub trait PluginPorts: WorldPorts + PluginLevel {
         &mut Vec<soulshale_game::survival::Effect>,
     )>;
 
-    /// A plugin's action on the dragon fight; `None` when the world has none.
-    fn dragon_fight_act(&mut self, act: soulshale_game::mob::PluginAct) -> Option<bool>;
-
     /// The hurts and effects of an explosion a plugin made in the level, as after one of the
     /// tick.
     fn after_explosion(&mut self);
@@ -422,10 +455,8 @@ pub trait MobPorts {
     fn set_spawn_flags(&mut self, flags: u32);
     /// `world_gen_settings.dat`'s `bonus_chest`.
     fn bonus_chest(&self) -> bool;
-    /// The dragon fight of the End.
-    fn fight(&self) -> Option<&soulshale_game::mob::DragonFight>;
-    /// The boss bar of the boss `id` (`uuid`).
-    fn boss_bar(&self, id: EntityId, uuid: u128) -> Option<&soulshale_game::boss_bar::BossBar>;
+    /// The boss bar of the boss `id`, not of the dragon fight's dragon.
+    fn boss_bar(&self, id: EntityId) -> Option<&soulshale_game::boss_bar::BossBar>;
     /// The TNT limit per tick.
     fn max_tnt_per_tick(&self) -> Option<u32>;
     /// Sets the TNT limit per tick.

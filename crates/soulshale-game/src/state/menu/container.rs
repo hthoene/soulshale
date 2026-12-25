@@ -142,6 +142,9 @@ pub struct ContainerMenu {
     /// Opened by a plugin (`menu_open`): its container slots are the menu's own (`local`)
     /// and its events carry `crate::hooks::codes::menu_flag::PLUGIN`.
     pub plugin: bool,
+    /// A plugin's grindstone or loom without a place: results give no experience and make no
+    /// sound, and the loom's patterns cannot be picked.
+    pub placeless: bool,
     /// The UUID of the player it is open for, when plugins are loaded (0 otherwise): what its
     /// plugin events name.
     pub player: u128,
@@ -160,6 +163,9 @@ pub struct ContainerMenu {
     pub reachable: bool,
     /// A virtual crafter has nine local inputs and a separate display.
     pub preview: ItemStack,
+    /// How many events of an action under way lent this menu and laid it back into the
+    /// inventory: one opened meanwhile has none (`ContainerView::take_menu_again`).
+    pub(crate) laid_back: u32,
     /// Window actions awaiting the joint owner phase. While parked, no world-local
     /// code may follow the target's entity ids or block coordinates.
     pub remote: Option<Vec<soulshale_protocol::sets::ServerboundPlay>>,

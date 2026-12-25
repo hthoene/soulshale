@@ -92,12 +92,14 @@ pub fn registry_entry(registry: &str, entry: &str) -> Result<String> {
     raw::data::registry_entry(registry, entry)
 }
 
-/// The tags of a registry.
+/// The tags of a registry, as the data packs have them now (see
+/// [`ResourcesReloaded`](crate::event::ResourcesReloaded)).
 pub fn registry_tags(registry: &str) -> Result<Vec<String>> {
     raw::strings(|out| raw::data::registry_tags(registry, out))
 }
 
-/// The entries of a tag (`minecraft:logs` of `minecraft:block`).
+/// The entries of a tag (`minecraft:logs` of `minecraft:block`), as the data packs have them now
+/// (see [`ResourcesReloaded`](crate::event::ResourcesReloaded)).
 pub fn tag_entries(registry: &str, tag: &str) -> Result<Vec<String>> {
     raw::strings(|out| raw::data::tag_entries(registry, tag, out))
 }

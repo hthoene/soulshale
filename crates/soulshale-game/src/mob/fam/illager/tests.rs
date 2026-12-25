@@ -415,7 +415,7 @@ fn an_aimed_bullet_turns_at_once() {
     let mut spawn = |pos| {
         let d = MissileData::new(MissileKind::ShulkerBullet);
         let rot = Rotation::default();
-        crate::mob::missile::spawn(&mut level.entities, &ids, 7, pos, Vec3::ZERO, rot, d)
+        crate::mob::missile::spawn(None, &mut level.entities, &ids, 7, pos, Vec3::ZERO, rot, d)
     };
     let me = spawn(at);
     let south = spawn(Vec3::new(0.5, -40.5, 10.5));

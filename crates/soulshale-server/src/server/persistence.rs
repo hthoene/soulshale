@@ -269,6 +269,12 @@ impl LentWorlds<'_> {
         }
     }
 
+    /// Whether a joint save written ahead helps the unload of the world `handle`: it can go now
+    /// and its save uses the journal.
+    pub(crate) fn can_write_ahead(&mut self, handle: WorldHandle) -> bool {
+        self.global.world.level.writer().journal().is_some() && self.removable(handle).is_ok()
+    }
+
     pub(super) fn save_checked(
         &mut self,
         handle: WorldHandle,
@@ -280,7 +286,7 @@ impl LentWorlds<'_> {
             self.check_independent(id)?;
         }
         // The other worlds answer the listeners' reads meanwhile.
-        self.visit_world(id.index(), |w| w.fire_save())
+        self.visit_world(id.index(), crate::world::ServerWorld::fire_save)
             .ok_or(status::NOT_FOUND)?;
         self.unload_hidden([id]);
         if unloading {
@@ -314,7 +320,8 @@ impl LentWorlds<'_> {
         let name = world.dimension().to_owned();
         if ok && level.writer().journal().is_some() {
             if flush {
-                // Unloading can follow a player transfer while both worlds are still linked.
+                // An unload always saves every world with it: an item can come from another world
+                // on ways the journal knows nothing of (a command, block entity data).
                 let captured = if unloading {
                     self.capture_group()
                 } else {
@@ -426,7 +433,7 @@ impl LentWorlds<'_> {
             joined
         }));
         if matches!(cleaned, Ok(true)) {
-            self.server.extra_locks.remove(&id);
+            self.server.extra_locks.remove(&key);
             log::info!("Unloaded world {name} ({key})");
         } else {
             log::error!("World {name} unloaded but cleanup failed, keeping the folder locked");
@@ -473,11 +480,8 @@ impl LentWorlds<'_> {
                 let world = self.world(id.index()).ok_or(status::WRONG_OWNER)?;
                 world.players.save_all(world.level());
             }
-            return global
-                .world
-                .level
-                .writer()
-                .publish_now()
+            let saved = global.world.level.writer().publish_now();
+            return (saved && !self.server.player_store.any_waits())
                 .then_some(())
                 .ok_or(status::ERROR);
         }

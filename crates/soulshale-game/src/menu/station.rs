@@ -279,7 +279,27 @@ impl ContainerView<'_> {
         self.take_sound("ui.loom.take_result");
     }
 
+    /// What a grindstone at its place gives for a taken result: experience and its sound.
+    pub(super) fn grindstone_reward(&mut self, game_data: Option<&soulshale_gamedata::GameData>) {
+        let pos = self.menu.pos;
+        let mut xp = super::workstation::grindstone_experience(game_data, self);
+        if let Some(hooks) = self.level.hooks_for(crate::hooks::EventKind::BlockExp) {
+            xp = super::crafting::block_exp(&*hooks, self, xp);
+        }
+        let at = crate::block::furnace::center(pos);
+        let cause = crate::output::orb_cause(
+            crate::hooks::codes::xp_orb_reason::GRINDSTONE,
+            0,
+            self.menu.player,
+        );
+        self.lend_level(|level| level.award_experience_by(at, xp, cause));
+        self.level.level_event(None, 1042, pos, 0);
+    }
+
     fn take_sound(&mut self, sound: &str) {
+        if self.menu.placeless {
+            return;
+        }
         let time = self.level.game_time();
         if self.menu.last_sound != time {
             let pos = self.menu.pos;
@@ -618,7 +638,7 @@ impl ContainerView<'_> {
             _ => false,
         };
         if changed {
-            crate::block::container::set_changed(self.level, pos);
+            self.lend_level(|level| crate::block::container::set_changed(level, pos));
             self.level.block_entities.touch(pos.chunk());
         }
     }
@@ -639,7 +659,7 @@ impl ContainerView<'_> {
         };
         match id {
             100.. => {
-                crate::block::lectern::set_page(self.level, pos, id - 100);
+                self.lend_level(|level| crate::block::lectern::set_page(level, pos, id - 100));
                 true
             }
             1 | 2 => {
@@ -650,7 +670,7 @@ impl ContainerView<'_> {
                 let Some(new) = self.lectern_event(EventKind::LecternPage, pos, p, new) else {
                     return false;
                 };
-                crate::block::lectern::set_page(self.level, pos, new);
+                self.lend_level(|level| crate::block::lectern::set_page(level, pos, new));
                 true
             }
             3 => {
@@ -666,8 +686,11 @@ impl ContainerView<'_> {
                     return false;
                 }
                 // The book as the handlers left it, none when they took it or the lectern.
-                let mut book = crate::block::lectern::remove_book(self.level, pos);
-                crate::block::container::set_changed(self.level, pos);
+                let mut book = self.lend_level(|level| {
+                    let book = crate::block::lectern::remove_book(level, pos);
+                    crate::block::container::set_changed(level, pos);
+                    book
+                });
                 if !book.is_empty() && !self.inv.add(None, &mut book, false) {
                     drops.push(Drop {
                         stack: book,

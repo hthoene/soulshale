@@ -13,7 +13,6 @@ use soulshale_data::names;
 use soulshale_command::{Arg as ErrArg, Args, GameValue, ItemArg};
 use soulshale_data::entity::ids as entity_ids;
 use soulshale_data::registry::{DATA_COMPONENT_TYPE, ITEM, qualify};
-use soulshale_game::entities::Entities;
 use soulshale_game::item::{self, ItemStack};
 use soulshale_game::level::Level;
 use soulshale_nbt::{Compound, Tag};
@@ -108,8 +107,10 @@ pub fn on_player(
 }
 
 /// `containerMenu.broadcastChanges` of a player.
-pub fn sync_inventory(entities: &mut Entities, id: EntityId) {
-    soulshale_game::player::sync_inventory(entities, id);
+pub fn sync_inventory(level: &mut Level, id: EntityId) {
+    level.with_lent_entities(|level, entities| {
+        soulshale_game::player::sync_inventory(Some(level), entities, id);
+    });
 }
 
 /// `broadcastChanges` fires `inventory_changed` at once: the awards of the players of `targets`
@@ -459,7 +460,7 @@ pub fn give_to(level: &mut Level, id: EntityId, prototype: &ItemStack, count: i3
             return;
         };
         let infinite = player.game_mode == soulshale_config::GameMode::Creative;
-        let added = player.inventory.add(None, &mut stack, infinite);
+        let added = player.inventory.give(&mut stack, infinite);
         if !(added && stack.is_empty()) {
             drop_for(level, id, stack);
             continue;
@@ -488,7 +489,7 @@ pub fn give_to(level: &mut Level, id: EntityId, prototype: &ItemStack, count: i3
             level.play_sound(None, pos.x, pos.y, pos.z, sound, 7, 0.2, pitch);
         }
     }
-    sync_inventory(&mut level.entities, id);
+    sync_inventory(level, id);
 }
 
 /// `/give <targets> <item> [<count>]`.

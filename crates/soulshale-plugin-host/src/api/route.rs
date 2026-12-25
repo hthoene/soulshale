@@ -59,7 +59,10 @@ pub(crate) fn on_owner<R>(
     if let Some(world) = ctx.world.as_deref_mut()
         && world.owns(subject)
     {
-        return on_whole(world, subject, &mut f).unwrap_or_else(|| f(world));
+        let result = on_whole(world, subject, &mut f).unwrap_or_else(|| f(world));
+        if !at_home(world, subject, &result, true) {
+            return result;
+        }
     }
     let answer = Cell::new(None);
     reach(
@@ -69,6 +72,18 @@ pub(crate) fn on_owner<R>(
         None,
     )?;
     answer.take().ok_or_else(Error::wrong_owner)
+}
+
+/// Whether `result`, the answer of `world` for a guest ([`super::Owned::lends_guest`]), says that
+/// the guest's own world has what the call is about: its entity. `needs`: a call the view cannot
+/// make now is made there too.
+fn at_home<R>(world: &dyn World, subject: &Subject, result: &Result<R>, needs: bool) -> bool {
+    let Err(e) = result else {
+        return false;
+    };
+    (matches!(e.code, status::NOT_FOUND | status::UNSUPPORTED)
+        || needs && e.code == status::WRONG_OWNER)
+        && world.lends_guest(subject)
 }
 
 /// Runs `f` on the whole of `world` where its view lends it ([`super::Owned::lend_whole`]);
@@ -107,7 +122,7 @@ fn reach(
 ) -> Result<()> {
     let plugin = ctx.plugin.abi_id;
     if let Some(world) = ctx.world.as_deref_mut() {
-        if world.owns(subject) {
+        if world.owns(subject) && !world.lends_guest(subject) {
             return f(world);
         }
         return match peer(ctx.plugin, Some(world), subject, f) {
@@ -132,7 +147,9 @@ fn reach(
 
 /// Runs `f` on a world handed over; on the view of a step that cannot make it now but keeps
 /// the world's writes, a write with a `queue` waits there (W of that world) instead of asking
-/// for the whole world, which its owner may not be able to lend (it waits for this thread).
+/// for the whole world, which its owner may not be able to lend (it waits for this thread). In
+/// the world of another thread's event handler no write is made at once, one without a queue
+/// waits for the owner's next point that has the whole world.
 fn try_on(
     world: &mut dyn World,
     step: bool,
@@ -141,10 +158,16 @@ fn try_on(
     f: &mut Call<'_>,
     queue: Option<&mut Queue<'_>>,
 ) -> Result<()> {
+    let event = soulshale_handover::in_event_world();
     match queue {
-        Some(queue) if step && world.write_behind().is_some() => {
-            try_or_queue(world, subject, plugin, f, queue)
+        Some(queue) if step && world.writes_to(subject).is_some() => {
+            if event {
+                queue_write(world, subject, plugin, queue)
+            } else {
+                try_or_queue(world, subject, plugin, f, queue)
+            }
         }
+        _ if event => Err(Error::wrong_owner()),
         _ => f(world),
     }
 }
@@ -175,32 +198,39 @@ pub(crate) fn on_owner_or_queue<R>(
         None => Err(Error::wrong_owner()),
     };
     let plugin = ctx.plugin.abi_id;
-    match ctx.world.as_deref_mut().filter(|w| {
-        w.write_behind()
+    let mut away = true;
+    if let Some(world) = ctx.world.as_deref_mut().filter(|w| {
+        w.writes_to(subject)
             .is_some_and(|b| b.is_draft(subject) || w.owns(subject))
     }) {
-        Some(world) => {
+        {
             let waits = !is_draft(world, subject)
-                && world.write_behind().is_some_and(|b| {
+                && world.writes_to(subject).is_some_and(|b| {
                     b.holds_back(world, subject, &mut |w| f(w).map(drop))
                         || (world.lends_whole() && b.comes_first(subject, call))
                 });
-            if waits {
-                queue_write(world, subject, plugin, &mut queue)?;
+            let result = if waits {
+                queue_write(world, subject, plugin, &mut queue)
             } else {
                 let f = &mut |w: &mut dyn World| {
                     let done = on_whole(w, subject, &mut f).unwrap_or_else(|| f(w));
                     done.map(|r| answer.set(Some(r)))
                 };
-                try_or_queue(world, subject, plugin, f, &mut queue)?;
+                try_or_queue(world, subject, plugin, f, &mut queue)
+            };
+            away = at_home(world, subject, &result, false);
+            if !away {
+                result?;
             }
         }
-        None => reach(
+    }
+    if away {
+        reach(
             ctx,
             subject,
             &mut |w| f(w).map(|r| answer.set(Some(r))),
             Some(&mut queue),
-        )?,
+        )?;
     }
     answer.take().ok_or_else(Error::wrong_owner)
 }
@@ -208,7 +238,9 @@ pub(crate) fn on_owner_or_queue<R>(
 /// Whether `subject` is a draft of the writes `world`'s view keeps: a write to it waits for
 /// the queued spawn that adds it.
 fn is_draft(world: &dyn World, subject: &Subject) -> bool {
-    world.write_behind().is_some_and(|b| b.is_draft(subject))
+    world
+        .writes_to(subject)
+        .is_some_and(|b| b.is_draft(subject))
 }
 
 /// Tries the write `f` on a view that keeps its world's writes, which owns `subject` or drafts
@@ -229,12 +261,16 @@ fn try_or_queue(
             copied = copy_write(world, plugin, queue).ok();
         }
         let waits = copied.as_ref().is_some_and(|(_, (_, seen, _))| {
-            let behind = world.write_behind();
+            let behind = world.writes_to(subject);
             behind.is_some_and(|b| seen.iter().any(|(aspect, _)| b.changed(aspect)))
         });
         if !waits {
             match f(world) {
                 Err(e) if e.code == status::WRONG_OWNER => {}
+                // Its own action has the player's data now: the write waits for the end of it.
+                Err(e)
+                    if matches!(e.code, status::NOT_FOUND | status::INVALID_ARGUMENT)
+                        && world.lacks_data(subject) => {}
                 done => return done,
             }
         }
@@ -249,7 +285,9 @@ fn try_or_queue(
 /// player applied already where the view can make them ([`super::Owned::apply_waiting`]): the game
 /// reads what it holds right after the event.
 fn slots_wait(world: &dyn World, subject: &Subject) -> bool {
-    world.write_behind().is_some_and(|b| b.slots_wait(subject))
+    world
+        .writes_to(subject)
+        .is_some_and(|b| b.slots_wait(subject))
 }
 
 /// Queues the write `queue` copies to the next apply point of `world`, whose view keeps its
@@ -283,7 +321,7 @@ fn push_write(
     subject: &Subject,
     (call, queued): (&'static str, write_behind::Queued),
 ) -> Result<()> {
-    let behind = world.write_behind().ok_or_else(Error::wrong_owner)?;
+    let behind = world.writes_to(subject).ok_or_else(Error::wrong_owner)?;
     behind.queue(world, *subject, call, queued)
 }
 
@@ -345,7 +383,7 @@ fn read_on(
 ) -> Result<()> {
     if let Some(world) = ctx.world.as_deref_mut()
         && world.owns(subject)
-        && (inventory || !world.owns_inventory_only(subject))
+        && (inventory || !world.owns_inventory_only(subject) || world.lends_guest(subject))
     {
         // What the view cannot make, its world's owner can (a callback of another thread
         // than the owner's, such as a plugin message's on the network thread).
@@ -354,6 +392,7 @@ fn read_on(
                 return on_whole(world, subject, &mut f).unwrap_or(Err(e));
             }
             Err(e) if e.code == status::UNSUPPORTED => {}
+            result if at_home(world, subject, &result, true) => {}
             result => return result,
         }
     }
@@ -439,9 +478,13 @@ fn or_published(
         Err(e) if e.code == status::WRONG_OWNER => {
             // The owner is this thread, in a use it cannot lend (a permission check while it
             // sends a command tree, which Paper builds off its main thread), or waits for the
-            // chunk this generator code makes: the player as its world published it last.
+            // chunk this generator code makes, or keeps it from this thread: the player as its
+            // world published it last.
             let why = refusal_of(&e);
-            let own = matches!(why, Some(Refused::Reentrant | Refused::Generator));
+            let own = matches!(
+                why,
+                Some(Refused::Reentrant | Refused::Generator | Refused::Kept)
+            );
             last_tick(ctx, subject, f)
                 .or_else(|| published(ctx, subject, f, own))
                 .unwrap_or_else(|| {
@@ -525,6 +568,8 @@ pub(crate) struct Counts {
     reentrant: AtomicU64,
     /// Calls another world's owner refused because it waits for this thread through others.
     cycle: AtomicU64,
+    /// Plugin code kept the owner's thread ([`Refused::Kept`]).
+    kept: AtomicU64,
 }
 
 /// How long a read of a callback may wait for another thread before it is reported.
@@ -691,7 +736,11 @@ fn handover<R>(
 /// Runs `f` on world `index`, handed over by its owner, when the world holds `subject`; `None`
 /// when it does not. A call the view of a step cannot make runs once more on the whole world:
 /// one that answers `WRONG_OWNER` (it needs the world's ports, and the view wrote nothing),
-/// and a read the view does not have (`UNSUPPORTED`).
+/// and a read the view does not have (`UNSUPPORTED`). In the world of another thread's event
+/// handler ([`soulshale_handover::in_event_world`]) the subject may be out of the view until the
+/// step ends: a player then answers as its last tick left it, anything else waits for the whole
+/// world too. Without the data of a player ([`super::Owned::lacks_data`]) the world refuses: a view
+/// that lends it may answer instead. What the world really lost is not found at once.
 fn on_world<R>(
     handover: &dyn crate::Handover,
     index: u32,
@@ -702,13 +751,39 @@ fn on_world<R>(
     let mut whole = false;
     loop {
         let mut step = false;
+        let mut lacks = false;
+        let mut out = false;
         let mut result = None;
         handover.with_world(index, whole, &mut |world, lent_whole| {
             step = !lent_whole;
+            let event = soulshale_handover::in_event_world();
             if world.owns(subject) {
-                result = Some(f(world, step));
+                let answer = f(world, step);
+                let missing =
+                    |e: &Error| e.may_lack_subject() && online_in(handover, subject).is_some();
+                lacks = event && answer.as_ref().is_err_and(missing);
+                out = !event && answer.is_err() && world.lacks_data(subject);
+                result = Some(answer);
+            } else {
+                lacks = event
+                    && (world.may_lack(subject) || online_in(handover, subject) == Some(index));
             }
         })?;
+        // This thread is in the action that has the player's data: it is no answer of the world.
+        if out {
+            return Err(Refused::Reentrant);
+        }
+        if lacks {
+            if !write {
+                let mut last = None;
+                handover.published_player(subject, &mut |world| last = Some(f(world, true)));
+                if let Some(Ok(_)) = last {
+                    return Ok(last);
+                }
+            }
+            whole = true;
+            continue;
+        }
         match &result {
             Some(Err(e))
                 if step
@@ -719,6 +794,14 @@ fn on_world<R>(
             }
             _ => return Ok(result),
         }
+    }
+}
+
+/// The world of `subject` when it is an online player.
+fn online_in(handover: &dyn crate::Handover, subject: &Subject) -> Option<u32> {
+    match *subject {
+        Subject::Entity(entity) => handover.entity_world(entity.to_u128()),
+        _ => None,
     }
 }
 
@@ -782,7 +865,7 @@ thread_local! {
 const REENTRANT: &str = "this thread holds the world in a use it cannot lend";
 
 /// The reasons an owner refuses a call: (reason, what it means), by [`Refused`].
-const REASONS: [(Refused, &str, &str); 4] = [
+const REASONS: [(Refused, &str, &str); 5] = [
     (
         Refused::LockHolder,
         "lock_holder",
@@ -799,6 +882,12 @@ const REASONS: [(Refused, &str, &str); 4] = [
         "cycle",
         "its owner waits for this thread through other worlds and has no view that can \
          make the call",
+    ),
+    (
+        Refused::Kept,
+        "kept",
+        "plugin code on its owner's thread did not go on, as if it waited for this thread, and \
+         the owner has no view that can make the call",
     ),
 ];
 
@@ -834,6 +923,7 @@ fn report_refused(plugin: &Plugin, subject: &Subject, why: Refused) {
         Refused::LockHolder => &counts.lock_holder,
         Refused::Generator => &counts.generator,
         Refused::Cycle => &counts.cycle,
+        Refused::Kept => &counts.kept,
         Refused::Reentrant | Refused::Closed => &counts.reentrant,
     };
     let count = count.fetch_add(1, Ordering::Relaxed) + 1;

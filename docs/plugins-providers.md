@@ -34,6 +34,10 @@ answers through default methods; each is made only when chosen:
   that type.
 - `.existing_block_entities()`: `Population::existing()` lists the block entities the areas hold
   (type, position, network NBT); the server copies them out for every call.
+- `.populates()`: `populates(chunk_x, chunk_z)` says whether the populate step has something to do for
+  a chunk. The server asks before it copies the 3×3 area, which is most of the cost of an empty
+  populate step, so a generator that decorates few chunks pays only for those
+  (`soulshale.slots` 1.16; older servers run the step for all chunks).
 - `.spawn()`: `spawn` names the column where the spawn search of a new world starts (Vanilla's
   generator origin, the role of Bukkit's `getFixedSpawnLocation`), for example dry land the
   generator knows of. The server searches that chunk first, then the chunks around it, for a
@@ -199,6 +203,15 @@ that stage (its populate step too), also when the generator uses none of the ser
 Bukkit `BlockPopulator` does. Which of the server's steps run stays the generator's choice.
 Populators run in the order they were registered.
 Declare `provides = ["chunk-generator"]` in `plugin.toml`.
+
+A chest, a sign or another block with a block entity that a generator or populator writes gets a new,
+empty one. To fill it, use `Population::block_entity`, or furnish the chunk when it is there: a
+handler of `ChunkLoad` writes blocks, block entities and entities at once, so add what needs no
+neighbours in it when `generated()` is set. Do not schedule a task for it: a pregenerated chunk may
+unload again before the task runs, and `generated()` comes only once.
+
+Biomes of the biome step get Vanilla's uneven borders, with the plugin's own terrain too. A cell
+changed in a later step sets its 4×4×4 blocks.
 
 Blocks a generator writes are stored as they are. Water or lava it places next to air would
 stay still, and fences, walls or vines would keep the shape they were written with, so

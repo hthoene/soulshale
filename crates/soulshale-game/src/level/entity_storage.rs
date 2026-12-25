@@ -3,8 +3,9 @@
 //!
 //! - When a chunk becomes live its stored entities are created in stored order by the next
 //!   tick's entity manager (Vanilla deserializes them on the server's task queue between
-//!   ticks; a chunk loaded synchronously during a tick waits for the tick after it); kinds the
-//!   game does not model yet stay parked as stored data and are written back unchanged.
+//!   ticks; a chunk loaded synchronously during a tick waits for the tick after it), or right
+//!   before its `CHUNK_LOAD` when a plugin listens ([`Level::load_promoted_entities`]); kinds
+//!   the game does not model yet stay parked as stored data and are written back unchanged.
 //! - Before a chunk unloads and when the world saves, the live entities of the chunk are written
 //!   back section by section from the bottom (`getExistingSectionsInChunk`), each in section
 //!   order; after the unload they are removed.
@@ -101,10 +102,8 @@ impl Level {
     /// ([`crate::effect::living::update_dirty_flags`]).
     pub fn tick_entity_manager(&mut self) {
         self.process_entity_loads();
-        std::mem::swap(
-            &mut self.pending_entity_loads,
-            &mut self.entity_loads_next_tick,
-        );
+        self.pending_entity_loads
+            .append(&mut self.entity_loads_next_tick);
         self.chunks.set_sync_loads_in_tick(false);
         Game::update_dirty_flags(&mut self.entities);
     }
@@ -118,22 +117,60 @@ impl Level {
         self.process_entity_loads();
     }
 
+    /// Creates the stored entities of a chunk that just became live at once instead of in
+    /// [`Level::tick_entity_manager`], and the animals of a freshly generated one instead of
+    /// in the tick's spawning phase: as on Paper, plugins find them in its `CHUNK_LOAD` and
+    /// after a load they asked for. Returns whether it did; the caller then fires
+    /// [`Level::entities_load_event`]. A chunk no ticket reaches any more and one loaded by a
+    /// step that holds the entities out of the level (a mob's tick) keep the usual way.
+    pub(super) fn load_promoted_entities(&mut self, chunk: ChunkPos) -> bool {
+        let visibility = self.chunks.visibility(chunk);
+        // The stand-in for entities that are out belongs to no dimension: what joined it would
+        // be lost.
+        if visibility == Visibility::Hidden
+            || self.entities.dimension.is_empty()
+            || self.chunks.entities_loaded(chunk)
+        {
+            return false;
+        }
+        // What [`Level::apply_visibility`] does before the entities join.
+        self.entities
+            .store
+            .set_chunk_ticking(chunk.x, chunk.z, visibility == Visibility::Ticking);
+        self.load_poi(chunk);
+        self.load_entities(chunk);
+        self.chunks.set_entities_loaded(chunk, true);
+        Game::spawn_generation_animals_of(self, chunk);
+        true
+    }
+
+    /// `ENTITIES_LOAD` of a chunk whose entities just joined the world.
+    pub(super) fn entities_load_event(&mut self, chunk: ChunkPos) {
+        self.chunk_entities_event(chunk, false);
+    }
+
     /// Creates the stored entities of the chunks in [`Level::pending_entity_loads`] that are
-    /// still visible and not loaded. They load by x, then z: Vanilla creates them in the order
-    /// their IO completes, which the parity recorder fixes to this order.
+    /// still visible, live and not loaded. They load by x, then z: Vanilla creates them in the
+    /// order their IO completes, which the parity recorder fixes to this order.
     fn process_entity_loads(&mut self) {
         let mut pending = std::mem::take(&mut self.pending_entity_loads);
         pending.sort_by_key(|c| (c.x, c.z));
-        for &pos in &pending {
-            if self.chunks.visibility(pos) != Visibility::Hidden
-                && !self.chunks.entities_loaded(pos)
+        pending.retain(|&pos| {
+            if self.chunks.visibility(pos) == Visibility::Hidden || self.chunks.entities_loaded(pos)
             {
-                self.load_entities(pos);
-                self.chunks.set_entities_loaded(pos, true);
-                self.chunk_entities_event(pos, false);
+                return false;
             }
-        }
-        pending.clear();
+            // A stored chunk whose level just rose is visible before it goes live, which can
+            // wait for a free job: its load event comes first.
+            if !self.chunks.is_promoted(pos) {
+                return true;
+            }
+            self.load_entities(pos);
+            self.chunks.set_entities_loaded(pos, true);
+            self.entities_load_event(pos);
+            false
+        });
+        pending.append(&mut self.pending_entity_loads);
         self.pending_entity_loads = pending;
     }
 
@@ -295,13 +332,16 @@ impl Level {
         let Some(a) = crate::gameplay_actions::Action::of(&self.entities, action, id) else {
             return true;
         };
-        let fired = a
+        let a = a
             .other_of(&self.entities, placing.player)
             .pos(placing.against)
             .cause(placing.face as u32)
             .value(i64::from(placing.hand))
-            .item(placing.item)
-            .fire(&*hooks, crate::hooks::HookWorld::of(self));
+            .item(placing.item);
+        // Not in the world yet, as in its spawn event: searches leave it out.
+        self.entities.unadded.push(id);
+        let fired = a.fire(&*hooks, crate::hooks::HookWorld::of(self));
+        self.entities.unadded.pop();
         if fired.cancelled {
             self.entities.despawn_unspawned(id);
         }
@@ -358,7 +398,9 @@ impl Level {
                 return false;
             }
         }
-        self.entities.added_fresh(id, reason);
+        if self.entities.added_fresh(id, reason) {
+            self.entities.pair_now(Some(self), id);
+        }
         true
     }
 
@@ -397,24 +439,14 @@ impl Level {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session);
     }
 
-    /// Runs `f` with this level's entities and their network ids. While a plugin listens to
-    /// spawn or launch events the entities are taken out and `f` gets the level for the
-    /// plugins' reads ([`crate::state::Entities::spawned`]); else `None`, at no cost.
+    /// Runs `f` with this level's entities and their network ids. With plugins the
+    /// entities are taken out and `f` gets the level for the plugins' reads in every event it
+    /// fires ([`crate::state::Entities::spawned`]); else `None`, at no cost.
     pub fn with_spawn_world<R>(
         &mut self,
         f: impl FnOnce(&mut crate::state::Entities, Option<&Level>, &NetworkIds) -> R,
     ) -> R {
-        let ents = &self.entities;
-        if ents
-            .hooks_for(crate::hooks::EventKind::EntitySpawn)
-            .is_none()
-            && ents
-                .hooks_for(crate::hooks::EventKind::ProjectileLaunch)
-                .is_none()
-            && ents
-                .hooks_for(crate::hooks::EventKind::VehicleCreate)
-                .is_none()
-        {
+        if !self.entities.has_hooks() {
             return f(&mut self.entities, None, &self.network_ids);
         }
         let mut ents = self.lend_entities();
@@ -522,7 +554,9 @@ impl Level {
             }
         } else {
             for id in loaded {
-                self.entities.added_fresh(id, reason);
+                if self.entities.added_fresh(id, reason) {
+                    self.entities.pair_now(Some(self), id);
+                }
             }
         }
     }
@@ -704,6 +738,7 @@ impl Level {
         if let Some(raw) = raw {
             self.entity_nbt.insert(vehicle, raw);
         }
+        self.added(vehicle);
         loaded.push(vehicle);
         for tag in passengers {
             let Tag::Compound(c) = tag else {
@@ -750,7 +785,7 @@ impl Level {
 
     pub(super) fn discard_loaded(&mut self, loaded: &[EntityId]) {
         for &id in loaded {
-            self.entities.despawn_kept(id);
+            self.with_lent_entities(|level, ents| ents.despawn_kept(Some(level), id));
             self.entity_nbt.remove(&id);
         }
     }
@@ -979,7 +1014,7 @@ impl Level {
         }
         // Passengers before their vehicles: none of them gets off on the way out.
         for &id in ids.iter().rev() {
-            self.entities.despawn_kept(id);
+            self.with_lent_entities(|level, ents| ents.despawn_kept(Some(level), id));
             self.entity_nbt.remove(&id);
         }
         self.parked_entities.remove(&chunk);
@@ -1170,7 +1205,8 @@ impl Base {
 
 /// `EntityType.create` of stored data and `Entity.load` of one entity without its passengers:
 /// `None` for kinds the game does not model, `Some(None)` for data that makes no entity. The
-/// data of the kinds whose stored fields are kept as they are comes back in `raw`.
+/// data of the kinds whose stored fields are kept as they are comes back in `raw`. The caller
+/// announces it as added to the world.
 #[allow(
     clippy::option_option,
     reason = "three outcomes like `EntityType.create`: not modelled, no entity, an entity"
@@ -1233,7 +1269,7 @@ fn create_entity_in(
     raw: &mut Option<Compound>,
 ) -> Option<Option<EntityId>> {
     if let Some(loaded) = Game::load_mob(&nbt, seed) {
-        let id = Game::spawn_mob(
+        let id = Game::make_mob(
             ents,
             network_ids,
             loaded.uuid,
@@ -1254,10 +1290,10 @@ fn create_entity_in(
         let mut new = NewEntity::new(kind, network_ids.next(), uuid, pos);
         new.velocity = velocity;
         new.rot = rot;
-        return Some(Some(ents.spawn_special(new, data)));
+        return Some(Some(ents.make_special(new, data)));
     }
     if let Some((kind, base, decor, flags)) = Game::decoration_load(seeds, &nbt, next) {
-        let id = Game::decoration_spawn(
+        let id = Game::make_decoration(
             game_data,
             ents,
             network_ids,
@@ -1283,7 +1319,7 @@ fn create_entity_in(
     if let Some((pos, uuid, cloud)) = Game::load_cloud(&nbt) {
         let radius = cloud.radius;
         let new = NewEntity::new(ids::AREA_EFFECT_CLOUD, network_ids.next(), uuid, pos);
-        let id = ents.spawn_cloud(new, cloud);
+        let id = ents.make_cloud(new, cloud);
         if let Some(mut e) = ents.store.get_mut(id) {
             e.set_dims(soulshale_world::entity::Dimensions {
                 width: radius * 2.0,
@@ -1296,31 +1332,31 @@ fn create_entity_in(
         let mut new = NewEntity::new(ids::EXPERIENCE_ORB, network_ids.next(), uuid, pos);
         new.velocity = velocity;
         new.rot = crate::entity_nbt::loaded_rotation(&nbt);
-        return Some(Some(ents.spawn_experience_orb(new, orb)));
+        return Some(Some(ents.make_experience_orb(new, orb)));
     }
     if let Some((e, data)) = Game::load_arrow(seeds, &nbt, next) {
         let kind = Game::arrow_of(&data.item).0;
         let mut new = NewEntity::new(kind, network_ids.next(), e.uuid, e.pos);
         new.velocity = e.velocity;
         new.rot = e.rot;
-        return Some(Some(ents.spawn_arrow(new, data)));
+        return Some(Some(ents.make_arrow(new, data)));
     }
     if let Some((e, mut data)) = Game::missile_load(seeds, game_data, &nbt) {
         data.random_state = soulshale_base::random::LegacyRandom::new(seed).state();
         let mut new = NewEntity::new(data.kind.type_id(), network_ids.next(), e.uuid, e.pos);
         new.velocity = e.velocity;
         new.rot = e.rot;
-        return Some(Some(ents.spawn_missile(new, data)));
+        return Some(Some(ents.make_missile(new, data)));
     }
     if let Some((e, data)) = Game::load_boat(&nbt, seed) {
-        let id = Game::spawn_boat(ents, network_ids, e.uuid, e.pos, e.rot.y_rot, data);
+        let id = Game::make_boat(ents, network_ids, e.uuid, e.pos, e.rot.y_rot, data);
         if let Some(mut ent) = ents.store.get_mut(id) {
             ent.set_velocity(e.velocity);
         }
         return Some(Some(id));
     }
     if let Some((e, data)) = Game::load_minecart(&nbt, seed) {
-        let id = Game::minecart_spawn(ents, network_ids, e.uuid, e.pos, e.rot, data);
+        let id = Game::make_minecart(ents, network_ids, e.uuid, e.pos, e.rot, data);
         if let Some(mut ent) = ents.store.get_mut(id) {
             ent.set_velocity(e.velocity);
             ent.set_flags(EntityFlags::ON_GROUND, e.on_ground);
@@ -1390,7 +1426,7 @@ fn create_entity_in(
             own.unwrap_or_else(|| crate::seeds::new_entity_seed(seeds)),
         );
         crate::block::falling::load_data(game_data, &mut data, &nbt);
-        ents.spawn_falling_block(new, data)
+        ents.make_falling_block(new, data)
     } else {
         let state = nbt
             .get("block_state")
@@ -1409,7 +1445,7 @@ fn create_entity_in(
             used_portal: false,
             tick_count: 0,
         };
-        ents.spawn_primed_tnt(new, data)
+        ents.make_primed_tnt(new, data)
     };
     *raw = Some(nbt);
     Some(Some(id))

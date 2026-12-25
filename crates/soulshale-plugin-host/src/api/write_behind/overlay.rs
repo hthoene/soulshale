@@ -13,6 +13,10 @@ use soulshale_abi::{
 use super::keep::{CallArgs, Keep, KeptData, KeptStack, KeptValue};
 
 use super::WriteBehind;
+use super::edits::{self, EntityEdit};
+pub(crate) use super::edits::{
+    entity_attribute, entity_modifiers, entity_name, entity_nbt, entity_nbt_bytes,
+};
 use crate::api::{self, Error, Result, Subject, WorldRead};
 
 /// A holder of item slots as a key.
@@ -25,6 +29,11 @@ pub struct HolderKey {
 }
 
 impl HolderKey {
+    /// Whether it is the inventory of `entity`.
+    pub(super) fn is_entity(&self, entity: Uuid) -> bool {
+        self.kind == abi::inventories::holder::ENTITY && self.entity == entity.to_u128()
+    }
+
     /// The holder in the world `world`.
     fn holder(&self, world: WorldHandle) -> Holder {
         Holder {
@@ -72,6 +81,11 @@ pub enum Aspect {
     Slot(u128, String),
     /// A numbered slot of a holder.
     HolderSlot(HolderKey, u32),
+    /// What a mob targets.
+    Target(u128),
+    /// The edits of an entity's name, data, attributes and effects ([`super::edits`]): each
+    /// queued one counts, not only the last.
+    Edits(u128),
 }
 
 impl Aspect {
@@ -82,6 +96,17 @@ impl Aspect {
                 Some(super::Take::Slot(Uuid::from_u128(*entity), name.clone()))
             }
             Aspect::HolderSlot(key, slot) => Some(super::Take::Slots(key.holder(world), *slot, 1)),
+            _ => None,
+        }
+    }
+
+    /// The entity whose slot it is; `None` for a slot of a block or a menu.
+    pub(super) fn slot_owner(&self) -> Option<u128> {
+        match self {
+            Aspect::Slot(entity, _) => Some(*entity),
+            Aspect::HolderSlot(key, _) if key.kind == abi::inventories::holder::ENTITY => {
+                Some(key.entity)
+            }
             _ => None,
         }
     }
@@ -111,37 +136,71 @@ pub enum Seen {
     Stack(KeptStack),
     /// A slot's item, count and stack (`slot_contents`).
     Content(u32, i32, KeptStack),
+    /// A mob's target, [`Uuid::NIL`] for none.
+    Target(Uuid),
+    /// An edit of [`Aspect::Edits`].
+    Edit(EntityEdit),
 }
 
 /// The overlay of one world's queued writes: what each aspect reads, and the order number of
 /// the write that changed it last.
 #[derive(Default)]
-pub(super) struct Overlay(FxHashMap<Aspect, (Seen, u64)>);
+pub(super) struct Overlay {
+    values: FxHashMap<Aspect, (Seen, u64)>,
+    /// The aspects [`Aspect::Edits`].
+    pub(super) edits: edits::Edits,
+}
 
 impl Overlay {
     pub(super) fn set(&mut self, aspect: Aspect, seen: Seen, seq: u64) {
-        self.0.insert(aspect, (seen, seq));
+        match (aspect, seen) {
+            (Aspect::Edits(entity), Seen::Edit(edit)) => self.edits.push(entity, edit, seq),
+            (aspect, seen) => {
+                self.values.insert(aspect, (seen, seq));
+            }
+        }
     }
 
     pub(super) fn get(&self, aspect: &Aspect) -> Option<&Seen> {
-        self.0.get(aspect).map(|(seen, _)| seen)
+        self.values.get(aspect).map(|(seen, _)| seen)
+    }
+
+    /// What a write after the one of order number `since` changed `aspect` to.
+    pub(super) fn newer(&self, aspect: &Aspect, since: Option<u64>) -> Option<&Seen> {
+        let (seen, seq) = self.values.get(aspect)?;
+        since.is_none_or(|since| *seq > since).then_some(seen)
+    }
+
+    /// The properties, the place, the motion and the equipment of `entity` that queued writes
+    /// changed, with their order numbers.
+    pub(super) fn of_entity(&self, entity: u128) -> impl Iterator<Item = (&Aspect, &Seen, u64)> {
+        self.values.iter().filter_map(move |(aspect, (seen, seq))| {
+            let ours = match aspect {
+                Aspect::Prop(e, _) | Aspect::Location(e) | Aspect::Velocity(e) => *e == entity,
+                Aspect::Slot(e, slot) => *e == entity && edits::equipment(slot).is_some(),
+                _ => false,
+            };
+            ours.then_some((aspect, seen, *seq))
+        })
     }
 
     /// Keeps what the writes whose order numbers still wait changed: the others applied.
     pub(super) fn retain(&mut self, waits: impl Fn(u64) -> bool) {
-        self.0.retain(|_, (_, seq)| waits(*seq));
+        self.values.retain(|_, (_, seq)| waits(*seq));
+        self.edits.retain(waits);
     }
 
     /// Takes what the write of order number `seq` changed.
     pub(super) fn of(&mut self, seq: u64) -> Vec<(Aspect, Seen)> {
-        self.0
-            .extract_if(|_, (_, s)| *s == seq)
-            .map(|(aspect, (seen, _))| (aspect, seen))
-            .collect()
+        let values = self.values.extract_if(|_, (_, s)| *s == seq);
+        let mut taken: Vec<_> = values.map(|(aspect, (seen, _))| (aspect, seen)).collect();
+        taken.append(&mut self.edits.of(seq));
+        taken
     }
 
     pub(super) fn clear(&mut self) {
-        self.0.clear();
+        self.values.clear();
+        self.edits.clear();
     }
 }
 
@@ -224,11 +283,61 @@ macro_rules! seen {
             )]
         })
     };
+    ($args:ident, InventoriesWrite change_slot $p:tt) => {
+        $crate::api::write_behind::overlay::seen!($args, InventoriesWrite set_slot $p)
+    };
     ($args:ident, InventoriesWrite set_slots ($holder:ident, $first:ident, $stacks:ident)) => {
         $crate::api::write_behind::overlay::seen_of_slots(&$args, $holder, $first, $stacks)
     };
     ($args:ident, InventoriesWrite set_slot_contents ($holder:ident, $first:ident, $contents:ident)) => {
         $crate::api::write_behind::overlay::seen_of_contents(&$args, $holder, $first, $contents)
+    };
+    ($args:ident, EntitiesWrite set_name ($entity:ident, $name:ident)) => {
+        Ok::<_, $crate::api::Error>($crate::api::write_behind::edits::seen_of_name(
+            $entity, &$name,
+        ))
+    };
+    ($args:ident, EntitiesWrite merge_nbt ($entity:ident, $nbt:ident)) => {
+        $crate::api::write_behind::edits::seen_of_merge($entity, $nbt)
+    };
+    ($args:ident, EntitiesWrite merge_nbt_bytes ($entity:ident, $nbt:ident)) => {
+        $crate::api::write_behind::edits::seen_of_bytes($entity, $nbt, false)
+    };
+    ($args:ident, EntitiesWrite load_nbt_bytes ($entity:ident, $nbt:ident)) => {
+        $crate::api::write_behind::edits::seen_of_bytes($entity, $nbt, true)
+    };
+    ($args:ident, EntitiesWrite set_attribute_base ($entity:ident, $attribute:ident, $base:ident)) => {
+        Ok::<_, $crate::api::Error>($crate::api::write_behind::edits::seen_of_edit(
+            $entity,
+            $crate::api::write_behind::edits::EntityEdit::Base($attribute, $base),
+        ))
+    };
+    ($args:ident, EntitiesWrite add_modifier ($entity:ident, $attribute:ident, $modifier:ident)) => {
+        $crate::api::write_behind::edits::seen_of_modifier($entity, $attribute, $modifier, &$args)
+    };
+    ($args:ident, EntitiesWrite add_transient_modifier ($entity:ident, $attribute:ident, $modifier:ident)) => {
+        $crate::api::write_behind::edits::seen_of_modifier($entity, $attribute, $modifier, &$args)
+    };
+    ($args:ident, EntitiesWrite remove_modifier ($entity:ident, $attribute:ident, $id:ident)) => {
+        $crate::api::write_behind::edits::seen_of_removed_modifier($entity, $attribute, $id)
+    };
+    ($args:ident, EntitiesWrite add_effect ($entity:ident, $effect:ident)) => {
+        Ok::<_, $crate::api::Error>($crate::api::write_behind::edits::seen_of_edit(
+            $entity,
+            $crate::api::write_behind::edits::EntityEdit::AddEffect(*$effect),
+        ))
+    };
+    ($args:ident, EntitiesWrite remove_effect ($entity:ident, $effect:ident)) => {
+        Ok::<_, $crate::api::Error>($crate::api::write_behind::edits::seen_of_edit(
+            $entity,
+            $crate::api::write_behind::edits::EntityEdit::RemoveEffect($effect),
+        ))
+    };
+    ($args:ident, AiWrite set_target ($mob:ident, $target:ident)) => {
+        Ok::<_, $crate::api::Error>(vec![(
+            $crate::api::write_behind::Aspect::Target($mob.to_u128()),
+            $crate::api::write_behind::Seen::Target($target),
+        )])
     };
     ($args:ident, $w:ident $f:ident $p:tt) => {
         Ok::<
@@ -284,12 +393,12 @@ pub fn seen_of_contents(
 /// Runs `f` with the queued writes of `world`, the world that answers a read, when writes wait
 /// there and it owns `subject`; `None` otherwise (no lookup while nothing waits). Another world's
 /// view answers with the writes that wait there too.
-fn with_overlay<R>(
+pub(super) fn with_overlay<R>(
     world: &dyn WorldRead,
     subject: Subject,
     f: impl FnOnce(&WriteBehind) -> Option<Result<R>>,
 ) -> Option<Result<R>> {
-    let behind = world.write_behind().filter(|b| b.is_pending())?;
+    let behind = world.writes_to(&subject).filter(|b| b.is_pending())?;
     world.owns(&subject).then(|| f(behind)).flatten()
 }
 
@@ -309,6 +418,9 @@ pub(crate) fn entity_prop(
     entity: Uuid,
     prop: u32,
 ) -> Option<Result<abi::Value>> {
+    if prop == abi::entities::prop::MAX_HEALTH {
+        return edits::max_health(view, entity);
+    }
     let aspect = || Aspect::Prop(entity.to_u128(), prop);
     answer(view, Subject::Entity(entity), aspect, |seen| match seen {
         Seen::Value(v) => Ok(abi::Value::lend(v)),
@@ -316,12 +428,60 @@ pub(crate) fn entity_prop(
     })
 }
 
-/// `entities.location`: a queued teleport or removal first.
+/// `entities.get_many` after the world answered: the properties queued writes changed are
+/// replaced in `out`.
+pub(crate) fn patch_props(
+    view: &dyn WorldRead,
+    entity: Uuid,
+    props: &[u32],
+    out: &mut [abi::Value],
+) -> Result<()> {
+    for (prop, value) in props.iter().zip(out) {
+        if let Some(seen) = entity_prop(view, entity, *prop) {
+            *value = seen?;
+        }
+    }
+    Ok(())
+}
+
+/// `entities.location`: a queued teleport or removal first, turned as a queued rotation.
 pub(crate) fn entity_location(view: &dyn WorldRead, entity: Uuid) -> Option<Result<Location>> {
-    let aspect = || Aspect::Location(entity.to_u128());
-    answer(view, Subject::Entity(entity), aspect, |seen| match seen {
-        Seen::Location(l) => Ok(*l),
-        _ => Err(Error::not_found("the entity was removed")),
+    use abi::entities::prop::{PITCH, YAW};
+    let uuid = entity.to_u128();
+    with_overlay(view, Subject::Entity(entity), |behind| {
+        let moved = behind.overlay(|overlay| {
+            let (seen, seq) = overlay.values.get(&Aspect::Location(uuid))?;
+            Some(match seen {
+                Seen::Location(l) => Ok((*l, *seq)),
+                _ => Err(Error::not_found("the entity was removed")),
+            })
+        });
+        let (at, since) = match moved {
+            Some(Ok((at, seq))) => (at, Some(seq)),
+            Some(Err(e)) => return Some(Err(e)),
+            None => {
+                let turns = [YAW, PITCH].map(|p| behind.changed(&Aspect::Prop(uuid, p)));
+                if turns == [false; 2] {
+                    return None;
+                }
+                match api::EntitiesRead::location(view, entity) {
+                    Ok(at) => (at, None),
+                    Err(e) => return Some(Err(e)),
+                }
+            }
+        };
+        Some(Ok(
+            behind.overlay(|overlay| edits::turned(overlay, uuid, at, since))
+        ))
+    })
+}
+
+/// `ai.target`: a queued target first.
+pub(crate) fn target(view: &dyn WorldRead, mob: Uuid) -> Option<Result<Uuid>> {
+    let aspect = || Aspect::Target(mob.to_u128());
+    answer(view, Subject::Entity(mob), aspect, |seen| match seen {
+        Seen::Target(target) if target.to_u128() != 0 => Ok(*target),
+        _ => Err(Error::has_none("the mob targets nothing")),
     })
 }
 
@@ -334,22 +494,68 @@ pub(crate) fn entity_velocity(view: &dyn WorldRead, entity: Uuid) -> Option<Resu
     })
 }
 
-/// `entities.data` and `blocks.data`: a queued data write first (nothing for a removed entry).
+/// `entities.data` and `blocks.data`: a queued data write first (none for a removed entry).
 pub(crate) fn data(
     view: &dyn WorldRead,
     subject: Subject,
     aspect: &Aspect,
     out: &mut dyn FnMut(&abi::DataValue),
 ) -> Option<Result<()>> {
-    let answer = |seen: &Seen| match seen {
-        Seen::Data(Some(v)) => {
-            out(&abi::DataValue::lend(v));
-            Ok(())
-        }
-        Seen::Data(None) => Ok(()),
+    let queued = |seen: &Seen| match seen {
+        Seen::Data(Some(v)) => Ok(v.clone()),
+        Seen::Data(None) => Err(Error::has_none("no such data")),
         _ => Err(Error::unsupported()),
     };
-    with_overlay(view, subject, |behind| behind.seen(aspect, answer))
+    // `out` is the plugin's code: it gets a copy after the queue is unlocked.
+    let queued = with_overlay(view, subject, |behind| behind.seen(aspect, queued))?;
+    Some(queued.map(|value| out(&abi::DataValue::lend(&value))))
+}
+
+/// What a listing of data keys is told each key by.
+type Keys<'a> = &'a mut dyn FnMut(&abi::Str);
+
+/// `entities.data_keys` and `blocks.data_keys`: the keys the world has (`read`) without those
+/// queued writes removed, and those they added.
+pub(crate) fn data_keys(
+    view: &dyn WorldRead,
+    subject: Subject,
+    read: &mut dyn FnMut(Keys<'_>) -> Result<()>,
+    out: Keys<'_>,
+) -> Result<()> {
+    let queued = with_overlay(view, subject, |behind| {
+        let queued: Vec<(String, bool)> = behind.overlay(|overlay| {
+            let values = overlay.values.iter();
+            let changed = values.filter_map(|(aspect, (seen, _))| {
+                let key = match (aspect, &subject) {
+                    (Aspect::Data(e, key), Subject::Entity(uuid)) if *e == uuid.to_u128() => key,
+                    (Aspect::BlockData(at, key), Subject::Block(_, p))
+                        if *at == (p.x, p.y, p.z) =>
+                    {
+                        key
+                    }
+                    _ => return None,
+                };
+                let key = crate::api::persistent::key(key).ok()?;
+                Some((key, matches!(seen, Seen::Data(Some(_)))))
+            });
+            changed.collect()
+        });
+        (!queued.is_empty()).then_some(Ok(queued))
+    });
+    let Some(queued) = queued.transpose()? else {
+        return read(out);
+    };
+    read(&mut |key| {
+        // SAFETY: the world lends the key for the call.
+        let name = unsafe { crate::api::record_str(*key) }.unwrap_or_default();
+        if !queued.iter().any(|(changed, _)| changed == name) {
+            out(key);
+        }
+    })?;
+    for (key, _) in queued.iter().filter(|(_, set)| *set) {
+        out(&abi::Str::new(key));
+    }
+    Ok(())
 }
 
 /// `blocks.get`: a queued block write first.
@@ -499,7 +705,11 @@ pub(crate) fn aspect_stamp(world: &dyn api::World, aspect: &Aspect) -> Option<u6
                 .map(u64::from)
         }
         Aspect::Slot(..) | Aspect::HolderSlot(..) => world.stamp(&aspect.slot(world.handle())?),
-        Aspect::Data(..) | Aspect::BlockData(..) => None,
+        Aspect::Target(mob) => {
+            let target = api::AiRead::target(read, Uuid::from_u128(*mob));
+            Some(hash(target.map_or(0, Uuid::to_u128)))
+        }
+        Aspect::Data(..) | Aspect::BlockData(..) | Aspect::Edits(_) => None,
     }
 }
 
@@ -518,7 +728,8 @@ pub(crate) fn seen_stamp(world: &dyn api::World, seen: &Seen) -> Option<u64> {
         {
             world.stack_stamp(abi::item_stack::EMPTY)
         }
-        Seen::Removed | Seen::Data(_) | Seen::Content(..) => None,
+        Seen::Target(target) => Some(hash(target.to_u128())),
+        Seen::Removed | Seen::Data(_) | Seen::Content(..) | Seen::Edit(_) => None,
     }
 }
 

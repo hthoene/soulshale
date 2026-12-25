@@ -10,15 +10,19 @@ mod combat;
 mod config;
 mod container;
 mod dialog;
+mod footing;
 mod heads;
 mod hud;
 mod inventory;
+mod item_use;
+mod leftovers;
 mod mining;
 mod piston;
 mod play;
 mod predict;
 mod scoreboard;
 mod skins;
+mod sprint;
 mod trade;
 mod utility;
 mod vehicle;
@@ -204,6 +208,17 @@ struct Entity {
     gesture: bool,
 }
 
+/// A Java teleport the client has not confirmed yet.
+#[derive(Debug, Clone, Copy)]
+struct PendingTeleport {
+    id: i32,
+    target: [f64; 3],
+    /// Client ticks since the server first sent the player there.
+    waited: u32,
+    /// Input flags of those ticks ([`connect`] keeps what they start and stop).
+    flags: u128,
+}
+
 /// The player's world on the Java side, after the Java `login`.
 #[derive(Debug)]
 #[allow(
@@ -228,7 +243,7 @@ struct World {
     pos: [f64; 3],
     yaw: f32,
     pitch: f32,
-    pending_teleport: Option<(i32, [f64; 3])>,
+    pending_teleport: Option<PendingTeleport>,
     entities: FxHashMap<i32, Entity>,
     names: FxHashMap<u128, String>,
     listed: FxHashSet<u128>,
@@ -241,6 +256,7 @@ struct World {
     /// The server ended the sprint (a sprint hit): one that goes on starts again with the next
     /// input, as the Java client does with the key held.
     sprint_stopped: bool,
+    swim: sprint::Swim,
     flying: bool,
     abilities: u8,
     walk_speed: f32,
@@ -277,6 +293,8 @@ struct World {
     lecterns: FxHashSet<[i32; 3]>,
     /// The entity data state of the own player (it is not in `entities`).
     me: Entity,
+    /// The own player's air ([`crate::entity::FULL_AIR`] on dry land).
+    air: i16,
     /// The hand raising a shield while sneaking (Bedrock blocks by sneaking).
     blocking: Option<psb::Hand>,
     /// The own player's `max_health` attribute.
@@ -439,6 +457,8 @@ pub(crate) struct Session {
     predictions: predict::Predictions,
     /// The Java blocks of the loaded chunks.
     blocks: mining::BlockView,
+    /// Uses of the held item on blocks.
+    block_uses: item_use::BlockUses,
     /// The own dig and the cracks of others.
     mining: mining::Mining,
     /// Player heads shown as entities with their skins.
@@ -480,7 +500,6 @@ pub(crate) struct Session {
     /// The server sent the whole inventory: the client gets it with the next flush, once
     /// however often it came.
     inventory_due: bool,
-    inventory_open: bool,
     /// Names of the `minecraft:world_clock` registry (ids of `set_time`).
     world_clocks: Vec<String>,
     equipment: play::Equipment,
@@ -588,6 +607,7 @@ impl Session {
             pistons: piston::Pistons::default(),
             predictions: predict::Predictions::default(),
             blocks: mining::BlockView::default(),
+            block_uses: item_use::BlockUses::default(),
             mining: mining::Mining::default(),
             records: FxHashMap::default(),
             probes: Vec::new(),
@@ -607,7 +627,6 @@ impl Session {
             inventory_resync: false,
             last_resync: None,
             inventory_due: false,
-            inventory_open: false,
             world_clocks: Vec::new(),
             equipment: play::Equipment::default(),
             maps: FxHashMap::default(),
@@ -1001,6 +1020,7 @@ impl Session {
             w.skins.retain(|&u, _| u == self.uuid);
             w.names.clear();
             self.send(id::PLAYER_LIST, &bp::player_list_remove(&listed));
+            self.new_player();
             self.reset_world(layout, l.spawn.game_mode, true);
             return;
         }
@@ -1027,6 +1047,7 @@ impl Session {
             sneaking: false,
             sprinting: false,
             sprint_stopped: false,
+            swim: sprint::Swim::default(),
             flying: false,
             abilities: 0,
             walk_speed: 0.1,
@@ -1051,6 +1072,7 @@ impl Session {
                 kind: Kind::Player,
                 ..Entity::default()
             },
+            air: crate::entity::FULL_AIR,
             blocking: None,
             max_health: 20.0,
             reduced_debug: l.reduced_debug_info,
@@ -1109,7 +1131,14 @@ impl Session {
             });
             return;
         }
-        w.pending_teleport = Some((p.teleport_id, target));
+        // Java sends an unconfirmed teleport again with a new id.
+        let old = w.pending_teleport;
+        w.pending_teleport = Some(PendingTeleport {
+            id: p.teleport_id,
+            target,
+            waited: old.filter(|t| t.target == target).map_or(0, |t| t.waited),
+            flags: old.map_or(0, |t| t.flags),
+        });
         let switching = w.pending_dimension.is_some();
         if switching {
             w.pos = target;
@@ -1272,6 +1301,8 @@ impl Session {
                 self.blocks.insert(x, z, min_section, sections);
                 self.send(id::LEVEL_CHUNK, &body);
                 self.pistons.remember_chunk(&near_pistons);
+                let kept: Vec<_> = heads.iter().map(|h| h.pos).collect();
+                self.chunk_blocks_gone((x, z), &kept);
                 for h in &heads {
                     self.head_found(h.pos, h.state, &h.textures);
                 }

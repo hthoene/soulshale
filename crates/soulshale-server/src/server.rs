@@ -58,8 +58,13 @@ enum ServerMsg {
     Console(console::ConsoleLine),
     Global(GlobalTask),
     Stop,
-    /// A task for a world owned by the server thread (sequential mode).
+    /// A task for a world owned by the server thread (sequential mode). It pins the world's
+    /// route, so the world stays loaded until it ran.
     WorldTask(WorldId, WorldTask),
+    /// Wakes a world owned by the server thread (sequential mode): chunks arrived or threads
+    /// wait for it. The world may be unloaded meanwhile: nothing is left to do then, as the
+    /// unload finished its writes and closed its slot.
+    WorldWake(WorldId, WorldTask),
     /// A world thread finished its tick (parallel mode).
     WorldTicked(WorldId, Vec<(WorldId, WorldTask)>),
     /// A world thread panicked.
@@ -123,7 +128,7 @@ fn attach_world(
             let dims = global.world.dimensions.clone();
             let generation = dims.generation(id);
             world.set_chunk_waker(Arc::new(move || {
-                let _ = wake.send(ServerMsg::WorldTask(
+                let _ = wake.send(ServerMsg::WorldWake(
                     id,
                     Box::new({
                         let dims = dims.clone();
@@ -286,10 +291,14 @@ pub struct Server {
     /// Builds the worlds that load while the server runs.
     factory: crate::worlds::WorldFactory,
     /// The `session.lock` of each loaded extra world's folder.
-    extra_locks: soulshale_base::hash::FxHashMap<WorldId, WorldLock>,
+    extra_locks: soulshale_base::hash::FxHashMap<String, WorldLock>,
     /// The extra worlds being prepared on their own threads, by dimension key
     /// ([`Server::open_world_in_background`]).
     preparing: soulshale_base::hash::FxHashMap<String, WorldId>,
+    /// How many of them run and which wait for their turn.
+    preparations: world_prep::Preparations,
+    /// [`Server::unload_world_later`]: the first one is being written.
+    closing: VecDeque<(WorldId, u32)>,
     /// The default world's generator settings (extra worlds may take a dimension's generator).
     world_gen: crate::world_setup::WorldGen,
     /// When the next automatic backup is due.
@@ -584,10 +593,8 @@ impl Server {
         );
         self.global.ticking.tick_rate().tick();
         if self.global.plugin.plugins.wants_ticks() {
-            self.global
-                .plugin
-                .plugins
-                .tick_event(false, self.tick_count, 0, 0);
+            let tick = self.tick_count;
+            self.fire_global(|plugins| plugins.tick_event(false, tick, 0, 0));
         }
         // `/soulshale profile`: the laps are taken only while a profile runs.
         let profiling = self.global.diagnostics.stats.profiler.is_active();
@@ -621,10 +628,8 @@ impl Server {
             let interval = self.global.ticking.tick_rate().nanos_per_tick();
             let remaining = i64::try_from(interval).unwrap_or(i64::MAX)
                 - i64::try_from(elapsed_nanos).unwrap_or(i64::MAX);
-            self.global
-                .plugin
-                .plugins
-                .tick_event(true, self.tick_count, elapsed_nanos, remaining);
+            let tick = self.tick_count;
+            self.fire_global(|p| p.tick_event(true, tick, elapsed_nanos, remaining));
         }
         if let (Some(before), Some(after)) = (before_worlds, after_worlds) {
             let nanos = Duration::from_nanos;
@@ -891,11 +896,11 @@ impl Server {
         }
         let saved = self.player_store.load(uuid).ok().flatten();
         // The same world and position as `place_new_player` and `ServerWorld::join_player`.
-        let world = saved
-            .as_ref()
-            .and_then(|s| self.global.world.dimensions.world(&s.dimension))
-            .unwrap_or(WorldId(0));
-        let pos = saved.map(|s| s.pos);
+        let last = saved.and_then(|s| {
+            let world = self.global.world.dimensions.world(&s.dimension)?;
+            Some((world, s.pos))
+        });
+        let (world, pos) = last.map_or((WorldId(0), None), |(world, pos)| (world, Some(pos)));
         self.run_in_world(
             world,
             Box::new(move |w: &mut ServerWorld| w.prepare_spawn(uuid, pos, connection)),
@@ -993,7 +998,6 @@ impl Server {
                     self.global.ticking.tick_left.set_to_come(to_come);
                     // The other worlds wait for their turn: the tick and this thread's plugin
                     // calls reach them, one use at a time.
-                    let others = crate::world::idle::IdleWorlds::new(before, after);
                     let mut ctx = TickContext::new(
                         world.id(),
                         tick,
@@ -1004,21 +1008,21 @@ impl Server {
                         &self.global,
                         &self.frame,
                         outbox,
-                    )
-                    .with_others(&others);
+                    );
+                    if world.tick_at_rest(&mut ctx) {
+                        continue;
+                    }
+                    let others = crate::world::idle::IdleWorlds::new(before, after);
+                    let mut ctx = ctx.with_others(&others);
                     crate::world::idle::with_registered(&others, || world.tick(&mut ctx));
                 }
             }
             Worlds::Parallel(threads) => {
-                for thread in threads.iter().flatten() {
-                    let _ = thread.sender.send(WorldMsg::Tick {
-                        tick,
-                        packet_time,
-                        runs_normally,
-                        deadline,
-                    });
-                }
-                let mut remaining = threads.iter().flatten().count();
+                let mut remaining = world_thread::start_ticks(
+                    threads,
+                    (tick, packet_time, runs_normally, deadline),
+                    (&self.compute, &self.global, &self.frame),
+                );
                 while remaining > 0 {
                     let Ok(msg) = self.receiver.recv() else {
                         break;
@@ -1209,6 +1213,7 @@ impl Server {
             ServerMsg::Stop => self.running = false,
             ServerMsg::Console(_) | ServerMsg::Global(_) => self.global_queue.push_back(msg),
             ServerMsg::WorldTask(id, task) => self.run_in_world(id, task),
+            ServerMsg::WorldWake(id, task) => self.wake_world(id, task),
             ServerMsg::WorldCrashed(id) => self.world_crashed(id),
             ServerMsg::WorldTicked(id, _) => {
                 log::warn!("Unexpected tick completion of world {}", id.0);
@@ -1227,6 +1232,13 @@ impl Server {
         let global = Arc::clone(&self.global);
         let mut worlds = lent::LentWorlds::new(self);
         global.plugin.plugins.run_between_ticks(&mut worlds);
+    }
+
+    /// Runs a wake-up ([`ServerMsg::WorldWake`]); nothing when the world is unloaded.
+    fn wake_world(&mut self, id: WorldId, task: WorldTask) {
+        if let Worlds::Sequential(worlds) = &mut self.worlds {
+            crate::world::idle::run_on(&self.global, worlds, id.index(), task);
+        }
     }
 
     /// Runs a task on a world: directly in sequential mode, between its ticks on its thread in
@@ -1251,7 +1263,8 @@ impl Server {
 
     /// Reloads `soulshale.toml` and swaps the rules at this tick boundary (`/soulshale reload
     /// config`); `server.properties` is read at startup only, like Vanilla. Returns the keys
-    /// that take effect now and those that need a restart, or the error that kept the old
+    /// that take effect now, those that wait for their world's next load and those that need a
+    /// restart, or the error that kept the old
     /// values.
     pub(crate) fn reload_config_report(&mut self) -> Result<ReloadReport, String> {
         let mut new = match Config::load(&self.dir) {
@@ -1278,6 +1291,22 @@ impl Server {
                 &mut report,
             );
         }
+        let loaded: Vec<&str> = self.global.world.dimensions.names().collect();
+        let sections = self.config.world_sections().chain(new.world_sections());
+        for dimension in sections.filter(|d| !loaded.contains(d)) {
+            let mut later = ReloadReport::default();
+            changed_rules(
+                &self.config.world_rules(dimension),
+                &new.world_rules(dimension),
+                Some(dimension),
+                &mut later,
+            );
+            for key in [later.applied, later.restart, later.on_load].concat() {
+                if !report.on_load.contains(&key) {
+                    report.on_load.push(key);
+                }
+            }
+        }
         for key in &report.restart {
             log::warn!("{key} changed; the new value takes effect after a restart");
         }
@@ -1292,6 +1321,7 @@ impl Server {
             self.run_in_world(world, Box::new(move |w| w.set_rules(rules, max_chained)));
         }
         self.config = new;
+        self.record_configured();
         self.apply_tunnel();
         log::info!("Reloaded {SOULSHALE_FILE}");
         Ok(report)
@@ -1395,6 +1425,8 @@ pub(crate) struct ReloadReport {
     pub(crate) applied: Vec<String>,
     /// Keys that take effect after a restart.
     pub(crate) restart: Vec<String>,
+    /// Keys that take effect when their world is loaded the next time.
+    pub(crate) on_load: Vec<String>,
 }
 
 #[path = "server/backup.rs"]

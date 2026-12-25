@@ -236,7 +236,12 @@ impl Server {
                 return true;
             }
             if left.is_zero() || !health.worth_waiting() {
-                return false;
+                // The worlds are written: a player's file that still cannot be read makes room
+                // for the player's last state.
+                if published {
+                    self.player_store.replace_unreadable();
+                }
+                return published && health.unwritten() == 0;
             }
             health.wait_written(left.min(RETRY));
         }
@@ -299,9 +304,9 @@ impl Server {
             let queued: Vec<_> = std::iter::from_fn(|| self.receiver.try_recv().ok()).collect();
             let mut ran = false;
             for msg in queued {
-                if let ServerMsg::WorldTask(id, task) = msg {
+                if let ServerMsg::WorldTask(..) | ServerMsg::WorldWake(..) = msg {
                     ran = true;
-                    let _ = panic::catch_unwind(AssertUnwindSafe(|| self.run_in_world(id, task)));
+                    let _ = panic::catch_unwind(AssertUnwindSafe(|| self.dispatch(msg)));
                 }
             }
             if !ran {

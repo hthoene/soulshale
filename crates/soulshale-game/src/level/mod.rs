@@ -18,6 +18,7 @@ pub(crate) mod cut;
 mod detached;
 pub(crate) mod difficulty;
 mod entity_storage;
+mod existing_blocks;
 mod listed;
 pub use detached::load_detached;
 pub(crate) use detached::{finalize_loaded, save_detached_mob};
@@ -63,6 +64,8 @@ pub type SharedRandomSequences = Arc<std::sync::Mutex<RandomSequences>>;
 mod block_entity_runtime_tests;
 #[cfg(test)]
 mod cut_tests;
+#[cfg(test)]
+mod existing_blocks_tests;
 #[cfg(test)]
 mod load_tests;
 #[cfg(test)]
@@ -122,7 +125,7 @@ pub use structure_refs::{SAVED_DATA as STRUCTURE_REFS_SAVED_DATA, StructureRefer
 pub use tiles::{Fork, MIN_CHUNKS, Phases, TileCosts, TileRun, inline_fork};
 pub use timings::{BlockCost, BlockTimings};
 
-pub use generation::Generation;
+pub use generation::{Generation, GenerationSpawns};
 pub use settings::{
     ExploitSettings, LevelSettings, SpawnProtection, StructureSearchSettings, VoidDamage,
     WritingSettings,
@@ -370,6 +373,18 @@ impl Level {
         self.hooks.as_ref().is_some_and(|h| h.wants(kind))
     }
 
+    /// Whether plugins hear this level's events at all.
+    #[inline]
+    pub(crate) fn has_plugins(&self) -> bool {
+        self.hooks.is_some()
+    }
+
+    /// Whether a plugin's write to the slots of the block waits
+    /// ([`crate::hooks::GameHooks::slots_wait`]).
+    pub(crate) fn slots_wait(&self, pos: BlockPos) -> bool {
+        self.hooks.as_ref().is_some_and(|h| h.slots_wait(pos))
+    }
+
     /// Whether a plugin removed the entity in an event and the removal still waits
     /// ([`crate::hooks::GameHooks::removal_waits`]).
     pub(crate) fn removal_waits(&self, id: soulshale_world::entity::EntityId) -> bool {
@@ -426,9 +441,11 @@ impl Level {
             block_entities: BlockEntities::default(),
             pushed_up_players: Vec::new(),
             own_spawn: crate::state::level::OwnSpawn::default(),
+            dragon_fight: crate::state::mob::boss::dragon::fight::FightSlot::default(),
             border: border::WorldBorder::default(),
             forced: forced::ForcedChunks::default(),
             generation: None,
+            generation_spawns: None,
             pistons: crate::block::piston::Scratch::default(),
             handling_tick: false,
             timings: None,
@@ -436,6 +453,7 @@ impl Level {
             redstone_memo: redstone_memo::RedstoneMemo::default(),
             torch_toggles: Vec::new(),
             prepared_chunks: Vec::new(),
+            load_events: Vec::new(),
             chunk_scratch: Vec::new(),
             visibility_scratch: Vec::new(),
             pending_entity_loads: Vec::new(),
@@ -1024,10 +1042,19 @@ impl Level {
 
     /// [`Level::load_chunk`] for a plugin that holds the level writable (its task, or a hook
     /// site that lent [`crate::hooks::LentWrites::World`] and re-validates on
-    /// [`Level::plugin_writes`]): the `CHUNK_LOAD` handlers write blocks at once, as on Paper.
+    /// [`Level::plugin_writes`]): the `CHUNK_LOAD` handlers write blocks at once, as on Paper,
+    /// and the plugin finds the chunk's entities when it returns.
     pub fn load_chunk_for_plugin(&mut self, chunk: ChunkPos) {
-        if self.load_now(chunk) {
+        if self.load_live(chunk) || !self.prepared_chunks.is_empty() {
             self.finish_promotions(&mut Vec::new(), crate::hooks::LentWrites::World);
+        }
+        // One that went live with others whose handlers run now has its events first.
+        if let Some(i) = self.load_events.iter().position(|&c| c == Some(chunk)) {
+            self.load_events[i] = None;
+            self.chunk_load_event(chunk, crate::hooks::LentWrites::World);
+        }
+        if self.chunks.is_promoted(chunk) && self.load_promoted_entities(chunk) {
+            self.entities_load_event(chunk);
         }
     }
 

@@ -3,7 +3,7 @@
 
 use soulshale_platform::thread::mailbox::{self, Receiver, Sender};
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
 use super::{Server, ServerMsg, StartError, crash, lent};
@@ -33,10 +33,103 @@ pub(super) enum WorldMsg {
     },
 }
 
+/// Where the thread of a world at rest leaves it while it waits for the next message, so that the
+/// server thread takes its short ticks ([`ServerWorld::tick_at_rest`]) without waking a thread for
+/// each. The thread takes the world back before it handles a message.
+#[derive(Default)]
+struct Parked {
+    world: Option<Box<ServerWorld>>,
+    /// The messages the thread had handled when it left the world here.
+    handled: u64,
+}
+
+impl Parked {
+    fn take(parked: &Mutex<Parked>) -> Option<Box<ServerWorld>> {
+        let mut parked = parked.lock().unwrap_or_else(PoisonError::into_inner);
+        parked.world.take()
+    }
+}
+
 pub(super) struct WorldThread {
     pub(super) sender: Sender<WorldMsg>,
+    parked: Arc<Mutex<Parked>>,
     /// Ends with an error when the world crashed: it is not saved then.
     pub(super) handle: JoinHandle<()>,
+}
+
+impl WorldThread {
+    /// Runs `tick` on the world when its thread left it here and has handled every message this
+    /// thread sent it; whether it ran and took the tick.
+    fn with_parked(&self, tick: impl FnOnce(&mut ServerWorld) -> bool) -> bool {
+        // Held only while the thread leaves or takes the world: it is awake then.
+        let Ok(mut parked) = self.parked.try_lock() else {
+            return false;
+        };
+        parked.handled == self.sender.sent() && parked.world.as_deref_mut().is_some_and(tick)
+    }
+
+    /// Whether the thread left its world at rest here.
+    pub(super) fn is_parked(&self) -> bool {
+        self.with_parked(|_| true)
+    }
+
+    /// The short tick of a world at rest; `false` when its thread has to take the tick.
+    pub(super) fn tick_at_rest(&self, ctx: &mut TickContext<'_>) -> bool {
+        self.with_parked(|world| {
+            // The level works with the server's current game data (a reload replaces it).
+            world
+                .level_mut()
+                .set_game_data(Some(ctx.global.world.game()));
+            world.tick_at_rest(ctx)
+        })
+    }
+}
+
+/// Starts the tick of every world: on its thread, or here at once when the thread left the world
+/// at rest. Returns how many threads answer with [`ServerMsg::WorldTicked`].
+pub(super) fn start_ticks(
+    threads: &[Option<WorldThread>],
+    (tick, packet_time, runs_normally, deadline): (u64, i64, bool, u64),
+    (compute, global, frame): (&Compute, &Global, &Arc<crate::frame::Frame>),
+) -> usize {
+    let mut started = 0;
+    let mut start = |thread: &WorldThread| {
+        let _ = thread.sender.send(WorldMsg::Tick {
+            tick,
+            packet_time,
+            runs_normally,
+            deadline,
+        });
+        started += 1;
+    };
+    let mut parked = Vec::new();
+    for thread in threads.iter().flatten() {
+        if thread.is_parked() {
+            parked.push(thread);
+        } else {
+            start(thread);
+        }
+    }
+    // While the others tick. One context serves every world: a short tick queues no work for
+    // other worlds and does not ask the context for its world.
+    let mut outbox = Vec::new();
+    let mut ctx = TickContext::new(
+        WorldId(0),
+        tick,
+        packet_time,
+        runs_normally,
+        deadline,
+        compute,
+        global,
+        frame,
+        &mut outbox,
+    );
+    for thread in parked {
+        if !thread.tick_at_rest(&mut ctx) {
+            start(thread);
+        }
+    }
+    started
 }
 
 pub(super) fn spawn_world_thread(
@@ -63,6 +156,8 @@ pub(super) fn spawn_world_thread(
     let frame = Arc::clone(world.frame());
     // Boxed and in an `Option`, so a lend can move it to the server thread and back cheaply.
     let mut world = Some(Box::new(world));
+    let parked = Arc::<Mutex<Parked>>::default();
+    let cell = Arc::clone(&parked);
     let thread_compute = compute.clone();
     let global = Arc::clone(global);
     let budget = Arc::clone(budget);
@@ -70,6 +165,7 @@ pub(super) fn spawn_world_thread(
         let result = panic::catch_unwind(AssertUnwindSafe(|| {
             world_loop(
                 &mut world,
+                &cell,
                 &receiver,
                 &server,
                 &thread_compute,
@@ -78,6 +174,8 @@ pub(super) fn spawn_world_thread(
                 &frame,
                 &heartbeat,
             );
+            // The last sender is gone.
+            drop(Parked::take(&cell));
         }));
         if let Err(payload) = result {
             heartbeat.leave();
@@ -97,7 +195,11 @@ pub(super) fn spawn_world_thread(
         .scheduler()
         .spawn_thread(name, Box::new(body))
         .map_err(|e| StartError::Io(format!("cannot start a world thread: {e}")))?;
-    Ok(WorldThread { sender, handle })
+    Ok(WorldThread {
+        sender,
+        parked,
+        handle,
+    })
 }
 
 /// The loop of a world thread: ticks on command and runs the world's tasks in between. Ends
@@ -108,6 +210,7 @@ pub(super) fn spawn_world_thread(
 )]
 fn world_loop(
     slot: &mut Option<Box<ServerWorld>>,
+    parked: &Mutex<Parked>,
     receiver: &Receiver<WorldMsg>,
     server: &Sender<ServerMsg>,
     compute: &Compute,
@@ -119,7 +222,10 @@ fn world_loop(
     // The thread owns its world outside of holds: its own calls on it are refused instead of
     // waiting for itself, and its synchronous chunk loads decline the generators they wait for.
     let mut owned = crate::plugins::own_worlds(global, slot.as_deref().into_iter());
-    for msg in receiver {
+    for (handled, msg) in (1..).zip(receiver) {
+        if slot.is_none() {
+            *slot = Parked::take(parked);
+        }
         heartbeat.enter(&global.ticking.clock);
         let Some(world) = slot.as_deref_mut() else {
             return;
@@ -173,6 +279,12 @@ fn world_loop(
         }
         heartbeat.leave();
         budget.release_thread_memory();
+        if slot.as_deref().is_some_and(ServerWorld::is_resting) {
+            *parked.lock().unwrap_or_else(PoisonError::into_inner) = Parked {
+                world: slot.take(),
+                handled,
+            };
+        }
     }
 }
 

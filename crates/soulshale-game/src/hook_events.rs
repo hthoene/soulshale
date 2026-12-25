@@ -31,14 +31,24 @@ pub fn food_level(
     if !wants_food(hooks) {
         return Some(level);
     }
-    let mut ev = Event {
+    let mut ev = food_event(player, level, item);
+    hooks.event(world, &mut ev);
+    food_left(&ev)
+}
+
+/// The event of [`food_level`] for its handlers.
+pub(crate) fn food_event(player: u128, level: i32, item: Option<&ItemStack>) -> Event {
+    Event {
         entity: player,
         entity_type: names::entity_type::PLAYER.to_owned(),
         value: i64::from(level),
         item: item.map(item_snbt).unwrap_or_default(),
         ..Event::new(EventKind::PlayerFoodLevelChange)
-    };
-    hooks.event(world, &mut ev);
+    }
+}
+
+/// The level the handlers of [`food_event`] left, `None` when cancelled.
+pub(crate) fn food_left(ev: &Event) -> Option<i32> {
     (!ev.cancelled).then(|| i32::try_from(ev.value.clamp(0, i64::from(i32::MAX))).unwrap_or(0))
 }
 
@@ -188,10 +198,7 @@ pub fn combust_of(
     let Some((uuid, kind)) = entities.store.get(id).map(|e| (e.uuid(), e.kind().name())) else {
         return Some(ticks);
     };
-    let world = match level {
-        Some(level) => HookWorld::split(level, entities),
-        None => HookWorld::entities(entities),
-    };
+    let world = HookWorld::split(level, entities);
     combust_ticks(&*hooks, world, (uuid, kind), ticks, by)
 }
 
@@ -234,14 +241,30 @@ pub fn shoot_bow_of(
     projectile: EntityId,
     force: f32,
 ) -> Shot {
-    use crate::item::EquipmentSlot;
     let Some(hooks) = ents.hooks_for(EventKind::EntityShootBow) else {
         return Shot::Flies(projectile);
     };
-    let of = |id| ents.store.get(id).map(|e| (e.uuid(), e.kind().name()));
-    let (Some((uuid, kind)), Some((shot, shot_kind))) = (of(shooter), of(projectile)) else {
+    let Some(mut ev) = bow_event(ents, shooter, weapon, ammo, projectile, force) else {
         return Shot::Flies(projectile);
     };
+    ents.unadded.push(projectile);
+    hooks.event_entities(level, ents, &mut ev);
+    ents.unadded.pop();
+    bow_shot(ents, &ev, projectile)
+}
+
+/// The event of [`shoot_bow_of`] for its handlers; `None` when one of the two is gone.
+pub(crate) fn bow_event(
+    ents: &crate::state::Entities,
+    shooter: EntityId,
+    weapon: &ItemStack,
+    ammo: &ItemStack,
+    projectile: EntityId,
+    force: f32,
+) -> Option<Event> {
+    use crate::item::EquipmentSlot;
+    let of = |id| ents.store.get(id).map(|e| (e.uuid(), e.kind().name()));
+    let ((uuid, kind), (shot, shot_kind)) = (of(shooter)?, of(projectile)?);
     // The weapon as its holder has it now: a volley's earlier shots wore it.
     let hands = if let Some(p) = ents.player(shooter) {
         Some((p.inventory.selected_item(), &p.inventory.offhand))
@@ -256,7 +279,7 @@ pub fn shoot_bow_of(
         Some((_, off)) if off.item == weapon.item => (off, true),
         _ => (weapon, false),
     };
-    let mut ev = Event {
+    Some(Event {
         entity: uuid,
         entity_type: kind.to_owned(),
         item: item_snbt(weapon),
@@ -270,13 +293,19 @@ pub fn shoot_bow_of(
         },
         amount: f64::from(force),
         ..Event::new(EventKind::EntityShootBow)
-    };
-    ents.unadded.push(projectile);
-    hooks.event_entities(level, ents, &mut ev);
-    ents.unadded.pop();
+    })
+}
+
+/// What the handlers of [`bow_event`] made of the shot; a projectile that does not fly is gone.
+pub(crate) fn bow_shot(
+    ents: &mut crate::state::Entities,
+    ev: &Event,
+    projectile: EntityId,
+) -> Shot {
+    let shot = ents.store.get(projectile).map(|e| e.uuid());
     let left = if ev.cancelled {
         Shot::Cancelled
-    } else if ev.other != shot {
+    } else if shot.is_some_and(|shot| ev.other != shot) {
         Shot::Replaced
     } else if ents.store.contains(projectile) {
         return Shot::Flies(projectile);

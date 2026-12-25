@@ -43,7 +43,7 @@ pub struct NeighborUpdater {
     pub(crate) batch: Vec<crate::event::PhysicsEntry>,
     /// The level's hooks at hand for those batches: taken out while one runs, so that none
     /// counts a reference to them.
-    pub(crate) batch_hooks: crate::state::entities::EntityHooks,
+    pub(crate) batch_hooks: crate::state::hooks::EntityHooks,
     /// The physics event of a changed block itself, which comes right after those of its
     /// neighbours: the batch of the last ones takes it along.
     pub(crate) own: Option<crate::event::PhysicsEntry>,

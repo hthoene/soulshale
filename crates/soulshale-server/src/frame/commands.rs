@@ -125,14 +125,9 @@ impl CommandFrame for Frame {
         level: Option<&Level>,
         event: &mut soulshale_game::hooks::Event,
     ) {
-        let Some(level) = level else {
-            return crate::plugins::fire_detached(&self.global, world, event);
-        };
-        let wanted = soulshale_plugin_bridge::game_codes::abi_kind(event.kind);
-        if self.global.plugin.plugins.wants(wanted) {
-            let hooks = crate::plugins::hooks_of_world(&self.global, world);
-            let mut view = hooks.view(soulshale_game::hooks::HookWorld::of(level));
-            hooks.event_in(Some(&mut view), event);
+        match level {
+            Some(level) => crate::plugins::fire_in(&self.global, world, level, event),
+            None => crate::plugins::fire_detached(&self.global, world, event),
         }
     }
 
@@ -151,9 +146,23 @@ impl CommandFrame for Frame {
         crate::plugins::game_mode_change(self, Some(&mut view), player, from, to)
     }
 
-    fn player_kick(&self, world: WorldId, player: u128, reason: Component) -> Option<Component> {
-        let world = u32::from(world.0);
-        crate::plugins::player_kick(&self.global.plugin.plugins, world, player, reason)
+    fn player_kick(
+        &self,
+        (world, level): (WorldId, Option<&Level>),
+        player: u128,
+        reason: Component,
+        cause: u32,
+    ) -> Option<Component> {
+        let host = &self.global.plugin.plugins;
+        let kick = |view: Option<&mut dyn soulshale_plugin_host::api::World>| {
+            crate::plugins::player_kick(host, (u32::from(world.0), view), player, reason, cause)
+        };
+        let Some(level) = level else {
+            return kick(None);
+        };
+        let hooks = crate::plugins::hooks_of_world(&self.global, world);
+        let mut view = hooks.view(soulshale_game::hooks::HookWorld::of(level));
+        kick(Some(&mut view))
     }
 
     fn unknown_command(
@@ -348,7 +357,7 @@ impl CommandFrame for Frame {
             let input = builder.input().to_owned();
             let args = soulshale_command_exec::dispatch::plugin_args(None, source, args, &input)
                 .unwrap_or_default();
-            let (start, list) = self.global.plugin.plugins.suggest_with_rotation(
+            let suggested = self.global.plugin.plugins.suggest_with_rotation(
                 provider,
                 &source.plugin_sender(),
                 &args,
@@ -356,8 +365,14 @@ impl CommandFrame for Frame {
                 Some(source.rot),
             );
             // `createOffset`: the provider's suggestions replace from where it said they begin.
-            let mut from = builder.offset(builder.start().saturating_add(start));
-            from.suggest_matching(list.iter().map(String::as_str));
+            let mut from = builder.offset(builder.start().saturating_add(suggested.start));
+            if suggested.show_all {
+                for text in suggested.list {
+                    from.suggest(text);
+                }
+            } else {
+                from.suggest_values_or_ids(suggested.list.iter().map(String::as_str));
+            }
             builder.add(from);
             return true;
         }

@@ -15,14 +15,14 @@ use crate::level::{Level, update};
 
 const DISPENSER: BlockPos = BlockPos::new(0, -60, 0);
 /// The block in front (the dispenser faces east).
-const TARGET: BlockPos = BlockPos::new(1, -60, 0);
+pub(super) const TARGET: BlockPos = BlockPos::new(1, -60, 0);
 
-fn stack(item: soulshale_data::item::ItemId, count: i32) -> ItemStack {
+pub(super) fn stack(item: soulshale_data::item::ItemId, count: i32) -> ItemStack {
     ItemStack::new(item.0, count)
 }
 
 /// A flat level with an east-facing dispenser holding `contents` from slot 0 on.
-fn level_with(contents: &[ItemStack]) -> Level {
+pub(super) fn level_with(contents: &[ItemStack]) -> Level {
     let mut level = flat_level();
     let state = ids::DISPENSER.default_state().set(FACING, Direction::East);
     assert!(level.set_block(DISPENSER, state, update::ALL));
@@ -34,12 +34,12 @@ fn level_with(contents: &[ItemStack]) -> Level {
 }
 
 /// Runs one dispense.
-fn fire(level: &mut Level) {
+pub(super) fn fire(level: &mut Level) {
     let state = level.block(DISPENSER);
     tick(level, state, DISPENSER);
 }
 
-fn contents(level: &Level) -> Vec<ItemStack> {
+pub(super) fn contents(level: &Level) -> Vec<ItemStack> {
     container::items(level, DISPENSER)
         .expect("dispenser block entity")
         .iter()
@@ -48,7 +48,7 @@ fn contents(level: &Level) -> Vec<ItemStack> {
         .collect()
 }
 
-fn events(level: &mut Level) -> Vec<i32> {
+pub(super) fn events(level: &mut Level) -> Vec<i32> {
     level
         .output()
         .level_events
@@ -57,7 +57,7 @@ fn events(level: &mut Level) -> Vec<i32> {
         .collect()
 }
 
-fn items_on_ground(level: &Level) -> usize {
+pub(super) fn items_on_ground(level: &Level) -> usize {
     level.entities.all_items().count()
 }
 
@@ -635,5 +635,66 @@ fn plugins_hear_and_cancel_bone_meal_in_water_and_next_to_it() {
         assert_eq!(used, !cancel);
         assert_eq!(*hooks.at.lock().expect("one thread"), [TARGET]);
         assert!(!seagrass(&level, TARGET));
+    }
+}
+
+/// Counts what the slots hold as the dispensed thing joins the world, and cancels it with `cancels`.
+struct AsItGoes {
+    cancels: bool,
+    seen: std::sync::Mutex<Vec<i32>>,
+}
+
+impl crate::hooks::GameHooks for AsItGoes {
+    fn wants(&self, kind: crate::hooks::EventKind) -> bool {
+        use crate::hooks::EventKind as K;
+        matches!(kind, K::ProjectileLaunch | K::EntitySpawn)
+    }
+
+    fn event(&self, world: crate::hooks::HookWorld<'_>, ev: &mut crate::hooks::Event) {
+        let slots = contents(world.level.expect("a level"));
+        let count = slots.iter().map(|s| s.count).sum();
+        self.seen.lock().expect("seen").push(count);
+        ev.cancelled = self.cancels;
+    }
+
+    fn slots_wait(&self, pos: BlockPos) -> bool {
+        self.cancels && pos == DISPENSER
+    }
+}
+
+/// The item that goes out is no more in its slot when plugins hear of it, so none can take it there
+/// too; one that did not go out drops when a plugin's write to the slots waits.
+#[test]
+fn plugins_do_not_see_the_dispensed_item_in_its_slot() {
+    for (item, events) in [
+        (items::STONE, 1),
+        (items::SNOWBALL, 2),
+        (items::ARROW, 2),
+        (items::FIREWORK_ROCKET, 2),
+        (items::SPLASH_POTION, 2),
+        (items::PIG_SPAWN_EGG, 1),
+    ] {
+        for cancels in [false, true] {
+            let mut level = level_with(&[stack(item, 5)]);
+            let hooks = std::sync::Arc::new(AsItGoes {
+                cancels,
+                seen: std::sync::Mutex::default(),
+            });
+            level.set_hooks(std::sync::Arc::clone(&hooks) as _);
+            fire(&mut level);
+            let seen = hooks.seen.lock().expect("seen").clone();
+            assert!(seen.iter().all(|&count| count == 4), "{item:?}: {seen:?}");
+            // The egg of a cancelled spawn is not used up: it drops, which plugins hear as well.
+            let egg = cancels && item == items::PIG_SPAWN_EGG;
+            let expected = if egg {
+                2
+            } else if cancels {
+                1
+            } else {
+                events
+            };
+            assert_eq!(seen.len(), expected, "{item:?}, cancelled: {cancels}");
+            assert_eq!(contents(&level), [stack(item, 4)], "{item:?}");
+        }
     }
 }

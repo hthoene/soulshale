@@ -1,7 +1,7 @@
 //! `soulshale.chunks` for plugins: how far chunks are loaded, loading and keeping
 //! them, snapshots for other threads and whole-section batches.
 
-use soulshale_abi::chunks::{ChunkData, StructureRef};
+use soulshale_abi::chunks::{ChunkData, SectionMask, StructureRef};
 use soulshale_abi::{BlockPos as AbiPos, WorldHandle, status};
 use soulshale_chunk::LightNibbles;
 use soulshale_plugin_host::EditSource;
@@ -191,6 +191,16 @@ impl ChunksGlobal for Services {
     }
 }
 
+/// A batch write through an event's view of a plugin's running call.
+fn write_view(w: &mut LevelView<'_>, data: &mut ChunkData, source: &EditSource<'_>) -> Result<()> {
+    // SAFETY: the record comes from the plugin's call, its pointers valid for it.
+    unsafe {
+        host_chunks::write_batch(data, |write| {
+            Ok(chunk_batch::write_loaded(w, write, source)?)
+        })
+    }
+}
+
 /// A batch write of a plugin's running call.
 fn write(w: &mut PluginWorld<'_>, data: &mut ChunkData, source: &EditSource<'_>) -> Result<()> {
     // SAFETY: the record comes from the plugin's call, its pointers valid for it.
@@ -198,7 +208,7 @@ fn write(w: &mut PluginWorld<'_>, data: &mut ChunkData, source: &EditSource<'_>)
         host_chunks::write_batch(data, |write| {
             Ok(chunk_batch::write_chunk(
                 w,
-                |w| w.0.level_mut(),
+                |w| Ok(w.0.level_mut()),
                 write,
                 source,
             )?)
@@ -358,10 +368,21 @@ impl ChunksWrite for PluginWorld<'_> {
         // SAFETY: as in `read`.
         write(self, data, &unsafe { EditSource::of(source) }?)
     }
+
+    fn update_blocks(
+        &mut self,
+        _world: WorldHandle,
+        x: i32,
+        z: i32,
+        sections: &[SectionMask],
+        flags: u32,
+    ) -> Result<u64> {
+        chunk_batch::update_blocks(self, (x, z), sections, flags)
+    }
 }
 
-/// A read-only view writes nothing but reads chunks that are loaded: block
-/// entities in a chunk's load event.
+/// A view reads chunks that are loaded, and writes them where its event lends the level (a
+/// chunk's load event).
 impl ChunksWrite for LevelView<'_> {
     /// Checked at once, the ticket is taken at the end of the step.
     fn set_ticket(&mut self, _world: WorldHandle, x: i32, z: i32, _held: bool) -> Result<()> {
@@ -372,5 +393,30 @@ impl ChunksWrite for LevelView<'_> {
     fn read(&mut self, _world: WorldHandle, data: &mut ChunkData) -> Result<()> {
         // SAFETY: the record comes from the plugin's call, its pointers valid for it.
         unsafe { host_chunks::read_batch(data, |read| Ok(chunk_batch::read_loaded(self, read)?)) }
+    }
+
+    fn write(&mut self, _world: WorldHandle, data: &mut ChunkData) -> Result<()> {
+        write_view(self, data, &EditSource::NONE)
+    }
+
+    fn write_as(
+        &mut self,
+        _world: WorldHandle,
+        data: &mut ChunkData,
+        source: &soulshale_abi::chunks::EditSource,
+    ) -> Result<()> {
+        // SAFETY: as in `read`.
+        write_view(self, data, &unsafe { EditSource::of(source) }?)
+    }
+
+    fn update_blocks(
+        &mut self,
+        _world: WorldHandle,
+        x: i32,
+        z: i32,
+        sections: &[SectionMask],
+        flags: u32,
+    ) -> Result<u64> {
+        chunk_batch::update_blocks(self, (x, z), sections, flags)
     }
 }

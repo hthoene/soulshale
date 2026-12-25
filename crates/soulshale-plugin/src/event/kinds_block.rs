@@ -104,6 +104,23 @@ impl EventKind for VehicleEntityCollision {
     type Event<'a> = VehicleCollisionEvent<'a>;
 }
 
+///  Since 1.78. A player's client is about to move or turn the vehicle it steers: a
+///  boat, a horse, a camel, a pig, a strider, a happy ghast and so on
+///  (`VehicleSteerEvent`). After Vanilla's checks and
+///  for the last step a client sent in a tick, so a protection plugin checks the way from
+///  `from` to `to`, not only `to`. Rarely twice in a tick: a step whose packet waited
+///  for another action of the player asks again, from where the vehicle is then.
+///  Cancellable, as a step Vanilla refuses: the vehicle stays where it is (it may turn),
+///  the client gets that place back, and the riders have not moved yet. Minecarts and
+///  drifting boats move by themselves and are not asked (`VEHICLE_MOVE`).
+#[derive(Debug)]
+pub enum VehicleSteer {}
+
+impl EventKind for VehicleSteer {
+    const KIND: u32 = abi::events::event::VEHICLE_STEER;
+    type Event<'a> = VehicleSteerEvent<'a>;
+}
+
 ///  A player is about to break a block (`PlayerBlockEvent`); cancellable.
 #[derive(Debug)]
 pub enum BlockBreak {}
@@ -180,7 +197,8 @@ impl EventKind for LeavesDecay {
     type Event<'a> = BlockChangeEvent<'a>;
 }
 
-///  A fluid flows into a block (`FluidFlowEvent`); cancellable.
+///  A fluid flows into a block, since 1.75 also a dragon egg is about to teleport
+///  (`FluidFlowEvent`); cancellable.
 #[derive(Debug)]
 pub enum BlockFluidFlow {}
 
@@ -298,7 +316,7 @@ impl EventKind for BellResonate {
 }
 
 ///  Since 1.7. TNT is about to be primed (`TntPrimeEvent`); cancellable: it
-///  stays.
+///  stays. Since 1.75 also the TNT a sulfur cube swallowed.
 #[derive(Debug)]
 pub enum TntPrime {}
 
@@ -617,7 +635,7 @@ impl EventKind for GrowthBlocks {
     type Event<'a> = GrowthBlocksEvent<'a>;
 }
 
-///  Since 1.74. A plugin changed blocks, biomes or block entity data in bulk
+///  Since 1.80. A plugin changed blocks, biomes or block entity data in bulk
 ///  (`BlocksEditedEvent`): fired by the server
 ///  inside each call of `write`, `write_queued`, `write_as` and `write_as_queued` of
 ///  `soulshale.chunks` and of `set_box` and `set_box_as` of `soulshale.blocks` that

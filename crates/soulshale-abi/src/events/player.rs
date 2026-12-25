@@ -35,6 +35,30 @@ decl! {
         ) -> Status;
     }
     consts {
+        /// Since 1.74. Why a player is kicked ([`KickEvent::cause`]).
+        pub mod kick_cause: u32 {
+            /// None of the others.
+            OTHER = 0,
+            /// A plugin (`players.kick`).
+            PLUGIN = 1,
+            /// `/kick`.
+            COMMAND = 2,
+            /// Not whitelisted after a command or a plugin's `server.access_set` changed the
+            /// whitelist (`enforce-whitelist`).
+            WHITELIST = 3,
+            /// `/ban`.
+            BANNED = 4,
+            /// `/ban-ip`.
+            IP_BANNED = 5,
+            /// Idle for too long (`player-idle-timeout`).
+            IDLING = 6,
+            /// Floating for too long (`allow-flight`).
+            FLYING = 7,
+            /// Too many messages or commands.
+            SPAM = 8,
+            /// Since 1.78. Floating for too long in a vehicle (before: `FLYING`).
+            FLYING_VEHICLE = 9,
+        }
         /// What a player does with an item frame ([`ItemFrameChangeEvent::action`]). Since 1.30.
         pub mod item_frame_action: u32 {
             /// Puts an item into the empty frame.
@@ -357,6 +381,29 @@ decl! {
             /// The moves.
             pub moves: Items<PlayerMove>,
         }
+        /// Since 1.78. One player of [`PlayersCarriedEvent`].
+        pub struct CarriedMove {
+            /// The player.
+            pub player: Uuid,
+            /// What it rides now ([`Uuid::NIL`] if it got off in this tick).
+            pub vehicle: Uuid,
+            /// The lowest vehicle below it, the one that moves by itself: `vehicle`, unless that
+            /// rides something too ([`Uuid::NIL`] as above).
+            pub root: Uuid,
+            /// Position after the tick's packets (the `to` of [`PlayerMove`]).
+            pub from: Vec3,
+            /// Position after the entities ticked.
+            pub to: Vec3,
+        }
+        /// Since 1.78. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
+        pub struct PlayersCarriedEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The riders.
+            pub moves: Items<CarriedMove>,
+        }
         /// `PLAYER_MOVE`.
         pub struct PlayerMoveEvent {
             /// Header; cancellable: the player is set back to `from`.
@@ -426,12 +473,17 @@ decl! {
             pub player: Uuid,
             /// The entity.
             pub entity: Uuid,
-            /// One of [`hand`] (the main hand for attacks).
+            /// One of [`hand`] (the main hand for attacks, but for a spear charged in the off hand).
             pub hand: u32,
             /// The item in that hand.
             pub item: ItemStack,
             /// The point clicked on the entity (interactions).
             pub point: Vec3,
+            /// Since 1.79. Attacks: whether the player's attack hits the entity. Not for
+            /// paintings, item frames, cushions and interactions, which react to it themselves,
+            /// nor where the player may not touch an armor stand; cancelled, nothing happens to
+            /// these either.
+            pub will_attack: Bool,
         }
         /// `PLAYER_DROP_ITEM`, `PLAYER_ITEM_CONSUME` and `ITEM_CRAFTED`.
         pub struct PlayerItemEvent {
@@ -477,6 +529,8 @@ decl! {
             pub reason: Str,
             /// Replaces the reason.
             pub reason_out: *const TextOut,
+            /// Since 1.74. Who kicks the player, or why ([`kick_cause`]).
+            pub cause: u32,
         }
         /// `PLAYER_STATISTIC`.
         pub struct StatisticEvent {

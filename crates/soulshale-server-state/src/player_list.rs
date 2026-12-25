@@ -52,6 +52,8 @@ pub struct PlayerEntry {
     pub sink: Arc<dyn PacketSink>,
     /// The receiver side of the player's chat.
     pub inbox: Arc<Mutex<ChatInbox>>,
+    /// The packets the player's world has not taken yet.
+    pub inbound: soulshale_protocol::InboundPeek,
     /// The remote IP address (`getIpAddress`), for IP bans.
     pub ip: String,
     /// The remote port (behind a forwarding proxy: of the proxy's connection, as on Paper).
@@ -518,6 +520,19 @@ impl PlayerList {
         hidden.sort_unstable();
         hidden.dedup();
         Some(hidden)
+    }
+
+    /// The last world (by index) with a player that passes `test`.
+    pub fn last_world(&self, mut test: impl FnMut(&PlayerEntry) -> bool) -> Option<WorldId> {
+        let players = self.lock();
+        players.iter().fold(None, |last: Option<WorldId>, p| {
+            let later = last.is_none_or(|w| p.world.index() > w.index());
+            if later && test(p) {
+                Some(p.world)
+            } else {
+                last
+            }
+        })
     }
 
     /// The world an online player is in.

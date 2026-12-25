@@ -748,6 +748,7 @@ mod tests {
                     rocket_hand: Vec3::ZERO,
                     network_id: 0,
                     lives: 0,
+                    luck: 0.0,
                 })
             }
         }
@@ -765,6 +766,7 @@ mod tests {
         *d.item = ItemStack::new(soulshale_data::item::ids::TRIDENT.0, 1);
         let network_ids = std::sync::Arc::clone(level.network_ids_arc());
         let trident = crate::mob::missile::spawn(
+            None,
             &mut level.entities,
             &network_ids,
             7,

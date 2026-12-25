@@ -50,7 +50,9 @@ spawn, drops, targets, explosions, taming, breeding, portals, ...), projectiles,
 blocks (break, place, drops, growth, fluids, fire, pistons, signs, dispensers, ...),
 inventories (open, click, drag, close, crafting, anvils, furnaces, hoppers, enchanting,
 brewing), worlds (chunks, saves, weather, time, portals, loading and unloading,
-pregeneration) and the server's operator tools (restarts, backups;
+pregeneration) and the server's operator tools (restarts, backups, since events 1.74 the whitelist
+turned on or off with `event::WhitelistToggle`, since 1.78 who is put on it or taken off with the
+cancellable `event::WhitelistChange`;
 they can also be used through `soulshale.server` 1.2) and the [voice chat plugin](voice.md)
 (`event::VoiceConnected`, `event::VoiceDisconnected`, `event::VoiceSpeak`, events 1.13; the plugin
 fires them with `events.fire_voice`, 1.33). Events 1.30
@@ -64,8 +66,43 @@ harvests of berry bushes and cave vines, item frame changes, cookie answers
 with an empty node when the permission plugin says that any node of the player may have changed,
 since 1.72 also when the player's operator level changed, see
 [Permissions](plugins-commands.md#permissions)). Without a handler none of them costs more
-than a bit test. The crate
+than a bit test.
+
+`event::ResourcesReloaded` comes after `/reload` and `/datapack`, once the new data packs are in use.
+`registry_tags`, `tag_entries` and `in_tag` answer from the new tags then, and recipes, loot tables,
+advancements and functions are the new ones too. The registries (blocks, biomes, enchantments, ...)
+stay as they were at the start, as in Vanilla: `registry_entries` and `registry_entry` change only
+with a restart.
+
+The crate
 documentation of `soulshale_plugin::event` lists every kind with its record.
+
+## Pushes, and who lit an explosion
+
+`event::action::Knockback` comes for hits, explosions and the smash of a mace; `cause` tells them
+apart. It carries the push that will be added to the entity's speed: change it, or cancel the event
+and the entity stays where it is. The damage has its own event.
+
+For an explosion (since events 1.75), `other` is what exploded and `holder` is who caused it. To find
+out who lit something that has not exploded yet, read the entity property `OWNER`
+(`soulshale.entities` 1.33): of primed TNT, of a projectile, or of a sulfur cube with lit TNT inside.
+It is nil when nobody did, or when a world with lit TNT in a sulfur cube was loaded again.
+
+## Spears
+
+A spear can hit several entities at once. Since events 1.79 a plugin can refuse it at two places:
+
+| Event | When | Cancelled |
+| --- | --- | --- |
+| `event::action::PiercingAttack` | once, before a player jabs | the jab does nothing: no hit, no Lunge, no durability or hunger lost |
+| `event::PlayerAttackEntity` | for each entity a jab or a charge reaches | this entity is spared, the others are not |
+
+- Lunge moves the player also when every target is spared, as in Vanilla. To stop it, cancel
+  `PiercingAttack`.
+- After a cancelled jab the player still sees its own swing and cooldown, because the client shows them
+  without asking. Nobody else sees or hears anything, and the server keeps the attack strength.
+- `e.will_attack()` of `PlayerAttackEntity` is false for paintings, item frames, cushions and
+  interactions: they react to the attack themselves. Cancel the event and nothing happens to them either.
 
 ## Clicks: the block or the item
 
@@ -98,6 +135,41 @@ load.on::<event::PlayerInteract>().handle(|this, _ctx, e| {
   a plugin that wants the player to eat there starts the use itself (the entity property `ITEM_USE_START`).
 - For a left click (`LEFT_CLICK_BLOCK`), a refused item hits the block but does not dig it; a refused
   block is the same as a cancelled click.
+
+## Riders
+
+A riding player does not move by itself, so `PlayerMove` and `PlayersMoved` do not come for it. Two
+events do (events 1.78):
+
+| Event | When | Use it to |
+| --- | --- | --- |
+| `VehicleSteer` | before a vehicle takes a step its rider's client asks for | refuse the step |
+| `PlayersCarried` | once per world and tick, after the entities ticked | follow riders: regions entered, distances, maps |
+
+```rust
+load.on::<event::VehicleSteer>().handle(|this, _ctx, e| {
+    if !this.may_go(e.player(), e.from(), e.to()) {
+        e.cancel(); // the vehicle stays, and its riders on it
+    }
+    Ok(())
+})?;
+```
+
+- **Which vehicles are asked:** everything a client steers: boats, horses and their kin, camels, happy
+  ghasts, nautiluses, and pigs and striders while the rider holds the stick. Minecarts, drifting boats
+  and mobs that walk by themselves move on the server and cannot be refused; their riders are in
+  `PlayersCarried`, too.
+- **Check the way, not only the end.** The server keeps the last step a client sent in a tick, so `from`
+  and `to` can be several blocks apart. A client that stands still asks nothing. In rare cases a vehicle
+  is asked twice in a tick (the packet had to wait for another action of the player): each time for a new
+  step, from where the vehicle is then.
+- **Cancelled**, it is as if Vanilla refused the step: the client gets the old place back, and
+  the vehicle keeps only its turn, so a boat can turn round at a border. The client's packets on their
+  way ask again, from the same place.
+- `to` is read-only. To send a vehicle elsewhere, cancel the event and teleport it.
+- `PlayersCarried` lists who rode at the start or the end of the tick and is not where the tick's packets
+  left it: `from` goes on where the `to` of `PlayersMoved` ended. `vehicle` and `root` (the lowest one)
+  are nil for who got off in this tick. Who changed worlds is not in it.
 
 ## When a handler panics
 
@@ -195,7 +267,7 @@ load.on::<event::PlayerChat>().handle(|_, ctx, e| {
 ## Growing trees and bone meal
 
 `event::GrowthBlocks` (events 1.71) fires before a tree, a huge mushroom or fungus, or bone meal
-changes the world. It names every block that would change and the state it would get: logs, leaves,
+changes the world. It names every block that would be set and the state it would get: logs, leaves,
 vines and bee nests, the ground below, the saplings of a 2 × 2 tree, and the grass, flowers, moss or
 corals that bone meal spreads. `keep` takes single blocks out, so a protected region stays as it is
 while the rest of the tree grows; `states` changes what a block becomes:
@@ -221,14 +293,18 @@ fungus it is, for example `minecraft:fancy_oak`:
 | Bone meal grows a tree, a huge mushroom or a huge fungus | yes | `PLAYER`, `DISPENSER` or `PLUGIN` | the tree or huge plant |
 | Bone meal on a sapling that only gets older | yes, one block | as above | empty |
 | Bone meal on grass, moss, nylium, crops, bamboo, vines and all other plants, or in water | yes | as above | empty |
-| Bone meal has no effect, or the tree has no room | no | | |
+| A tree or huge mushroom has no room | yes, only its saplings with the state they have | as above | the tree |
+| Bone meal has no effect | no | | |
 | Bone meal only drops an item (tall flowers, full flower beds) | no | | |
 | Farmer villagers, `place_feature`, `/place`, world generation | no | | |
 | A single plant grows on its own (`BlockGrow`, `BlockSpread`) | no | | |
 
 - **Order:** `BlockFertilize` and `StructureGrow` come first and name only the block that grows: cancel
-  there what needs no list. Nothing has changed yet when `GrowthBlocks` fires, so the world still shows
+  there what needs no list. Bone meal on crops, stems, cocoa and pitcher crops then asks `BlockGrow`
+  too, and the spread of a plant `BlockSpread`. Nothing has changed yet when `GrowthBlocks` fires, so the world still shows
   the blocks as they are.
+- **Blocks that stay the same** can be in the list, for example the dirt below a tree or the sapling of
+  a tree without room. Compare the state with the block in the world to see what really changes.
 - **Cancelled**, nothing grows, also not in the water next to the block. A player keeps the bone meal,
   a dispenser uses it up, and the plugin function `bone_meal` answers false. A sapling may try again
   later.
@@ -251,7 +327,9 @@ fungus it is, for example `minecraft:fancy_oak`:
 Two events decide where a player appears before anybody sees it there and before its client gets
 a chunk of the place, so nothing has to be teleported afterwards:
 
-- `event::PlayerSpawnLocation` for a player that joins (`e.location()`, `e.set_location(..)`).
+- `event::PlayerSpawnLocation` for a player that joins (`e.location()`, `e.set_location(..)`). When the
+  world it was last in is not loaded, `e.not_loaded()` is true, the location is the main world's spawn
+  and `e.saved_dimension()` names that world.
 - `event::PlayerRespawnLocation` (events 1.45) for a player that respawns: `e.reason()`
   (`respawn_reason`: death, the End's exit portal, a plugin), whether its bed (`e.bed()`) or
   respawn anchor (`e.anchor()`) gives the place or is gone (`e.missing()`), and `e.location()`,
@@ -287,7 +365,7 @@ the world is loaded.
 
 ## Bulk edits
 
-`event::BlocksEdited` (events 1.74) tells of blocks that a plugin changed in bulk, with each chunk
+`event::BlocksEdited` (events 1.80) tells of blocks that a plugin changed in bulk, with each chunk
 as it was before. It is made for logs, rollbacks and maps. The server fires it inside the call, once
 the call has changed something:
 
@@ -295,6 +373,7 @@ the call has changed something:
 |---|---|
 | `write_chunk`, `write_chunk_queued` (`chunks.write`, `write_queued`, `write_as`, `write_as_queued`) | single blocks (`set_block`, `destroy`, ...) and single block entities |
 | `set_blocks`, `set_blocks_as` (`blocks.set_box`, `set_box_as`) | `set_biome`, structure templates (`structures.place`, `place_part`) |
+| | `update_blocks` (`chunks.update_blocks`) and what it sets off |
 | | what players, commands and the game itself change, and what an edit sets off (updates in other blocks, drops) |
 
 ```rust

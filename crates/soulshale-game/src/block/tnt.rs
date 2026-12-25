@@ -82,7 +82,12 @@ fn use_item_on(
         }
         return ItemInteraction::Done(Interaction::Pass);
     }
-    let allowed = allowed && may_prime(level, pos, tnt_cause::PLAYER, Some(ctx.player), None);
+    let allowed = allowed
+        && may_prime(
+            level,
+            pos,
+            Primer::of(tnt_cause::PLAYER).by(Some(ctx.player)),
+        );
     if allowed {
         prime(level, pos, Some(ctx.player));
         level.set_block(pos, BlockState::AIR, crate::update::ALL_IMMEDIATE);
@@ -112,7 +117,7 @@ fn use_item_on(
 fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockState, _moved: bool) {
     if old.block() != state.block()
         && level.has_neighbor_signal(pos)
-        && may_prime(level, pos, tnt_cause::REDSTONE, None, None)
+        && may_prime(level, pos, Primer::of(tnt_cause::REDSTONE))
         && prime(level, pos, None)
     {
         level.remove_block(pos, false);
@@ -128,36 +133,92 @@ fn neighbor_changed(
     _moved: bool,
 ) {
     if level.has_neighbor_signal(pos)
-        && may_prime(level, pos, tnt_cause::REDSTONE, None, None)
+        && may_prime(level, pos, Primer::of(tnt_cause::REDSTONE))
         && prime(level, pos, None)
     {
         level.remove_block(pos, false);
     }
 }
 
-/// Whether plugins let the TNT at `pos` prime (`TNT_PRIME`, Bukkit's `TNTPrimeEvent`): `cause`
-/// from `tnt_cause`, `entity` and `block` what primed it. `true` when no plugin listens.
-pub fn may_prime(
-    level: &Level,
-    pos: BlockPos,
+/// What primes TNT, for the plugins' `TNT_PRIME`.
+#[derive(Clone, Copy, Debug)]
+pub struct Primer {
+    /// From `tnt_cause`.
     cause: u32,
-    entity: Option<EntityId>,
+    /// Who is behind it.
+    by: Option<EntityId>,
+    /// The entity that sets it off itself: the projectile or the exploding entity.
+    direct: Option<EntityId>,
+    /// The block that sets it off.
     block: Option<BlockPos>,
-) -> bool {
-    super::hook_events::passes(level, crate::hooks::EventKind::TntPrime, |base| {
-        let from = block.unwrap_or(pos);
+}
+
+impl Primer {
+    /// `cause` from `tnt_cause`, by nobody.
+    pub fn of(cause: u32) -> Self {
+        Primer {
+            cause,
+            by: None,
+            direct: None,
+            block: None,
+        }
+    }
+
+    /// Who is behind it.
+    #[must_use]
+    pub fn by(self, by: Option<EntityId>) -> Self {
+        Primer { by, ..self }
+    }
+
+    /// The projectile or exploding entity.
+    #[must_use]
+    pub fn direct(self, direct: Option<EntityId>) -> Self {
+        Primer { direct, ..self }
+    }
+
+    /// The block that sets it off.
+    #[must_use]
+    pub fn block(self, block: BlockPos) -> Self {
+        Primer {
+            block: Some(block),
+            ..self
+        }
+    }
+
+    /// The UUID of who is behind it, 0 for nobody.
+    pub fn lighter(&self, ents: &crate::state::Entities) -> u128 {
+        ents.damager(self.by).unwrap_or(0)
+    }
+
+    /// The `TNT_PRIME` of the TNT at `pos`, which `ents` lights.
+    pub fn event(&self, ents: &crate::state::Entities, pos: BlockPos) -> crate::hooks::Event {
+        let direct = ents.damager(self.direct).unwrap_or(0);
+        let by = self.lighter(ents);
+        let from = self.block.unwrap_or(pos);
         crate::hooks::Event {
             pos,
-            cause,
-            entity: super::hook_events::uuid(level, entity),
-            flags: u32::from(block.is_some()),
+            cause: self.cause,
+            entity: if by == 0 { direct } else { by },
+            other: direct,
+            flags: u32::from(self.block.is_some()),
             from: crate::hooks::Place {
                 pos: [f64::from(from.x), f64::from(from.y), f64::from(from.z)],
                 ..crate::hooks::Place::default()
             },
-            ..base
+            ..crate::hooks::Event::new(crate::hooks::EventKind::TntPrime)
         }
-    })
+    }
+}
+
+/// Whether plugins let the TNT at `pos` prime (`TNT_PRIME`, Bukkit's `TNTPrimeEvent`). `true`
+/// when no plugin listens.
+pub fn may_prime(level: &Level, pos: BlockPos, primer: Primer) -> bool {
+    let Some(hooks) = level.hooks_for(crate::hooks::EventKind::TntPrime) else {
+        return true;
+    };
+    let mut ev = primer.event(&level.entities, pos);
+    hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
+    !ev.cancelled
 }
 
 /// `TntBlock.prime(level, pos, source, itemStack)`: a primed TNT entity at the block with the
@@ -187,9 +248,32 @@ pub fn prime(level: &mut Level, pos: BlockPos, source: Option<EntityId>) -> bool
     true
 }
 
-/// `TntBlock.wasExploded`: TNT hit by an explosion primes with a short random fuse.
+/// Whether plugins let an explosion light the TNT still at `pos`; cancelled, the block stays.
+/// `source` is behind the explosion of the entity `exploding`, or of the block at `center`
+/// without one.
+pub fn may_explode(
+    level: &Level,
+    pos: BlockPos,
+    source: Option<EntityId>,
+    exploding: Option<EntityId>,
+    center: BlockPos,
+) -> bool {
+    if !level.settings.tnt_explodes {
+        return true;
+    }
+    let mut primer = Primer::of(tnt_cause::EXPLOSION)
+        .by(source)
+        .direct(exploding);
+    if exploding.is_none() {
+        primer = primer.block(center);
+    }
+    may_prime(level, pos, primer)
+}
+
+/// `TntBlock.wasExploded`: TNT an explosion removed primes with a short random fuse; `source` is
+/// behind the explosion. The caller asked [`may_explode`] before.
 pub fn was_exploded(level: &mut Level, pos: BlockPos, source: Option<EntityId>) {
-    if !level.settings.tnt_explodes || !may_prime(level, pos, tnt_cause::EXPLOSION, source, None) {
+    if !level.settings.tnt_explodes {
         return;
     }
     let at = Vec3::new(
@@ -226,7 +310,7 @@ pub(crate) fn spawn_primed(
     let network_id = level.network_ids().next();
     let mut new = NewEntity::new(entity_ids::TNT, network_id, insecure_uuid(&level.seeds), at);
     new.velocity = velocity;
-    let id = level.entities.spawn_primed_tnt(
+    let id = level.entities.make_primed_tnt(
         new,
         PrimedTntData {
             fuse,
@@ -240,6 +324,7 @@ pub(crate) fn spawn_primed(
             tick_count: 0,
         },
     );
+    level.added(id);
     let parent = owner
         .and_then(|o| level.entities.store.get(o))
         .map_or(0, |e| e.uuid());
@@ -534,9 +619,13 @@ fn explode(level: &mut Level, id: EntityId, pos: Vec3, data: PrimedTntData, fire
     let height = f64::from(entity_ids::TNT.info().height);
     let center = Vec3::new(pos.x, pos.y + height * 0.0625, pos.z);
     // Bukkit's `ExplosionPrimeEvent`: cancelled, the TNT goes without exploding.
-    let Some((power, fire)) =
-        crate::gameplay_actions::explosion_prime(&level.entities, id, data.explosion_power, fire)
-    else {
+    let Some((power, fire)) = crate::gameplay_actions::explosion_prime(
+        Some(level),
+        &level.entities,
+        id,
+        data.explosion_power,
+        fire,
+    ) else {
         return;
     };
     // `USED_PORTAL_DAMAGE_CALCULATOR` after a portal.

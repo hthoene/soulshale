@@ -1026,6 +1026,7 @@ fn new_global(
             broadcast_rcon_to_ops: config.properties.broadcast_rcon_to_ops,
         },
         host: parts.host.clone(),
+        held_memory: crate::budget::HeldSample::default(),
         departures: crate::world::travel::Departures::default(),
         returning: crate::world::travel::Returning::default(),
         respawns: crate::world::travel::Respawns::default(),
@@ -1033,15 +1034,15 @@ fn new_global(
         this: this.clone(),
     });
     phases.lap("global");
-    let frame = crate::frame::Frame::new(&global, operator);
-    let services = crate::plugins::services(&frame, env.compute, config, dir, env.player_store);
-    global.plugin.plugins.set_server(Arc::new(services));
+    let frame = crate::frame::Frame::new(&global, operator, env.player_store.clone());
     if let Some(packs) = packs {
         global
             .systems
             .game
             .set_tags(crate::packs::registry_tags(packs));
     }
+    let services = crate::plugins::services(&frame, env.compute, config, dir, env.player_store);
+    global.plugin.plugins.set_server(Arc::new(services));
     phases.lap("registry tags");
     global.systems.game.set_spawn(parts.level_setup.spawn.0);
     if let Some(table) = parts.spawn_table {
@@ -1247,6 +1248,7 @@ fn create_worlds(
         }
         let place = crate::worlds::WorldPlace {
             dir: env.layout.dimension_dir(dir, level_name, dimension),
+            root: dir.join(level_name),
             seed: world_gen.seed_of(dimension),
             format: world_format,
             upgrades: Arc::clone(parts.upgrades),
@@ -1422,6 +1424,8 @@ impl Server {
             factory: parts.factory,
             extra_locks: soulshale_base::hash::FxHashMap::default(),
             preparing: soulshale_base::hash::FxHashMap::default(),
+            preparations: world_prep::Preparations::default(),
+            closing: VecDeque::new(),
             world_gen: parts.world_gen,
             backup: None,
             io: parts.io,
@@ -1456,6 +1460,7 @@ impl Server {
             .filter(|&w| dims.folder(w).is_none())
             .filter_map(|w| dims.name(w))
             .collect();
+        crate::worlds::clear_deleted(&self.dir, &self.config.properties.level_name);
         crate::worlds::uncover_own_folder_worlds(
             &self.dir,
             &self.config.properties.level_name,

@@ -138,7 +138,7 @@ change.
 | `soulshale-toml` | — | Reads the TOML files people write. Its errors name the line, the column and the reason, never the content: configuration files hold passwords and keys, and logs get shared. `cargo xtask lints` rejects TOML read past it. |
 | `soulshale-config` | `soulshale-data`, `soulshale-platform`, `soulshale-toml` | `server.properties`, `soulshale.toml`, profiles and the rule catalogue. |
 | `soulshale-protocol` | `soulshale-base`, `soulshale-data`, `soulshale-macros`, `soulshale-nbt`, `soulshale-platform` | The Java protocol without I/O: primitives, framing, packets, text components, compression. |
-| `soulshale-chunk` | `soulshale-base`, `soulshale-data` | The in-memory chunk: paletted sections, light, heightmaps, chunk packet encoding; the contracts of the chunk storage, chunk generator and light engine slots. |
+| `soulshale-chunk` | `soulshale-base`, `soulshale-data`, `soulshale-platform` | The in-memory chunk: paletted sections, light, heightmaps, chunk packet encoding; the contracts of the chunk storage, chunk generator and light engine slots. |
 | `soulshale-datapack` | `soulshale-data`, `soulshale-platform` | Data packs: dynamic registries, tags, recipes, loot tables, advancements, world generation settings. Owns the Vanilla pack in the cache and its one-file bundle (`files`: the mount table every data pack reader lists and reads through). |
 | `soulshale-datafix` | `soulshale-data`, `soulshale-nbt`, `soulshale-platform` | Data fixers: stored records of older Minecraft versions (chunks, entities, players, saved data, structure templates) upgraded to the current data version. Pure NBT to NBT, no files. |
 | `soulshale-world` | `soulshale-base`, `soulshale-chunk`, `soulshale-config`, `soulshale-data`, `soulshale-handover`, `soulshale-platform` | World runtime without gameplay: chunk map, tickets, chunk scheduler, block access and updates, scheduled ticks, entity store, the entity tracker slot. |
@@ -165,7 +165,7 @@ change.
 | `soulshale-proxy` | `soulshale-base`, `soulshale-bedrock`, `soulshale-config`, `soulshale-multiversion`, `soulshale-net`, `soulshale-platform`, `soulshale-protocol`, `soulshale-toml` | The proxy program in front of several servers. |
 | `soulshale-embed` | `soulshale-abi`, `soulshale-net`, `soulshale-platform`, `soulshale-protocol`, `soulshale-server` | The [embedding boundary](embedding.md) owns server and connection handles and translates C calls into server operations. |
 | `soulshale-web` | `soulshale-config`, `soulshale-platform`, `soulshale-server` | The web shell: the server in a browser tab (`wasm32-wasip1-threads`) with its JavaScript host in `web/` (WASI over the tab's private file system, streams to the relay over WebSocket); installs the platform's WASI allocator. |
-| `soulshale-test` | `soulshale-base`, `soulshale-block`, `soulshale-chunk`, `soulshale-config`, `soulshale-data`, `soulshale-datapack`, `soulshale-game`, `soulshale-gamedata`, `soulshale-item`, `soulshale-light`, `soulshale-nbt`, `soulshale-protocol`, `soulshale-server`, `soulshale-storage`, `soulshale-world`, `soulshale-worldgen` | Test harness: headless worlds, parity scenarios against Vanilla, goldens. |
+| `soulshale-test` | `soulshale-base`, `soulshale-block`, `soulshale-chunk`, `soulshale-config`, `soulshale-data`, `soulshale-datapack`, `soulshale-game`, `soulshale-gamedata`, `soulshale-item`, `soulshale-light`, `soulshale-nbt`, `soulshale-platform`, `soulshale-protocol`, `soulshale-server`, `soulshale-storage`, `soulshale-world`, `soulshale-worldgen` | Test harness: headless worlds, parity scenarios against Vanilla, goldens. |
 
 ## Who owns what
 
@@ -253,6 +253,9 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    server thread, or each on its own thread at the same time
    (`performance.tick.parallel-dimensions`). What a world asks of another world is collected
    and runs after the phase, in world order.
+   A world at rest (`world/rest.rs`: nobody in it, nothing loaded, nothing waiting) only moves
+   its clocks, on the server thread, and takes a whole tick every 20 ticks. New work that a world
+   without players and chunks must do each tick belongs in `at_rest`.
    **Joint input** (`server/input.rs`, `server/joint_input.rs`, run in step 3): when plugins
    listen to the events of player input, the server thread runs every world's network in
    (stage 1 below) with all worlds lent at once (`LentWorlds`), world by world, before the
@@ -262,9 +265,16 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    (`players/joint.rs`). Their events see every world (`EventWorlds::All`), so a handler reads
    and changes other worlds and moves the player to another world at once, as on Paper; the
    request then finishes in the world the player is in. The phase runs only while such
-   listeners exist and, for chat, commands and plugin messages, a request is waiting
-   (`ServerWorld::decide_shared_input`); otherwise the worlds handle their input in their own
-   tick and fire these events with their own world only.
+   input waits (`world/joint_input.rs`, `decide_shared_input`): before the worlds tick, the
+   server thread looks at the packets the players' queues hold, at ended connections and at what
+   an earlier tick left (a join whose event has a listener waits for the phase). A packet counts
+   when it can fire an event with a listener (`player/connection/input_class.rs`,
+   `joint_input::sources`): with a listener for block breaking, a click does and a move does not.
+   All worlds up to the last one with such input take part, so the input of the worlds keeps its
+   order; the others handle theirs as they tick, in parallel. A packet that needs the phase but
+   came after that decision waits for the next tick, with the packets behind it. Damage without
+   an attack (a fall, an explosion) is not looked for: it counts as the world's own, like the
+   damage of its entity phase, and other worlds are reached as from there.
 6. **Global post-phase**: console commands first (Vanilla's `handleConsoleInputs` after the
    levels ticked: a command's effects show from the next tick on), then player list and server
    list data, autosave countdown, backups, scheduled operator tasks. RCON and the control socket
@@ -328,6 +338,10 @@ On a machine with fewer than two cores, background work and disk writers run bet
    older versions and Bedrock clients get it through their translation layer.
 4. Changed chunks are saved in save rounds after the world tick and on unload, and written by
    the disk I/O threads.
+5. A plugin's `unload` with a save writes the world ahead (`Server::unload_world_later`): its
+   changes are captured and written while the server ticks on, one world after the other, then a
+   later global phase fires `WORLD_UNLOAD`, saves what changed since and detaches the world. A
+   stop or a crash in between finds a loaded world with an ordinary save under way.
 
 ## Extension points
 

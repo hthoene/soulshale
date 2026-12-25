@@ -1,8 +1,11 @@
 //! `soulshale.server` for plugins: tick statistics, the server list's message, messages
 //! to everyone and the access lists, as `/op`, `/whitelist`, `/ban` and `/ban-ip` change them.
 
-use soulshale_abi::server::{AccessEntry, ServerStats, TickWindowStats, access_list, tick_flag};
+use soulshale_abi::server::{
+    AccessEntry, ServerStats, TickWindowStats, access_list, server_setting, tick_flag,
+};
 use soulshale_abi::{Str, Uuid as AbiUuid, WorldHandle, status};
+use soulshale_command_exec::exec;
 use soulshale_plugin_host::Text;
 use soulshale_plugin_host::api::{Caller, Error, Result, ServerGlobal};
 use soulshale_protocol::text::Component;
@@ -30,30 +33,37 @@ pub(super) fn access_get(
     }
 }
 
-/// Adds an entry to an access list or removes it; whether the list changed.
-pub(super) fn access_set(
-    global: &dyn PluginFrame,
-    frame: &std::sync::Arc<dyn crate::PluginFrame>,
+/// Adds an entry to an access list or removes it; whether the list changed. `quiet`: nobody is
+/// kicked and no event is fired.
+fn access_set(
+    global: &std::sync::Arc<dyn PluginFrame>,
     list: u32,
     player: u128,
     name: &str,
     add: bool,
     reason: &str,
+    quiet: bool,
 ) -> Result<bool> {
     let access = &global.parts().roster.access;
     let reason = (!reason.is_empty()).then(|| reason.to_owned());
     let changed = match (list, add) {
         (access_list::OPERATOR, true) => access.op(player, name),
         (access_list::OPERATOR, false) => access.deop(player),
-        (access_list::WHITELIST, true) => access.whitelist_add(player, name),
-        (access_list::WHITELIST, false) => access.whitelist_remove(player),
+        (access_list::WHITELIST, true) if quiet => access.whitelist_add(player, name),
+        (access_list::WHITELIST, false) if quiet => access.whitelist_remove(player),
+        (access_list::WHITELIST, add) => {
+            let place = (soulshale_server_state::WorldId(0), None);
+            exec::change_whitelist(&global.parts(), &**global, place, (player, name), add)
+        }
         (access_list::BAN, true) => {
             access.ban(UserBan {
                 uuid: Uuid(player),
                 name: name.to_owned(),
                 ban: Ban::now("Server", reason),
             });
-            if let Some((sink, _)) = global.parts().roster.players.connection(Uuid(player)) {
+            if !quiet
+                && let Some((sink, _)) = global.parts().roster.players.connection(Uuid(player))
+            {
                 sink.kick(Component::translatable(
                     "multiplayer.disconnect.banned",
                     vec![],
@@ -76,7 +86,7 @@ pub(super) fn access_set(
                 .players
                 .snapshot()
                 .iter()
-                .filter(|p| p.ip == name)
+                .filter(|p| !quiet && p.ip == name)
             {
                 p.sink.kick(Component::translatable(
                     "multiplayer.disconnect.ip_banned",
@@ -88,23 +98,40 @@ pub(super) fn access_set(
         (access_list::IP_BAN, false) => access.pardon_ip(name),
         (access_list::WHITELIST_ON, on) => {
             let changed = access.whitelist_enabled() != on;
-            access.set_whitelist_enabled(on);
+            if quiet {
+                access.set_whitelist_enabled(on);
+            } else {
+                let place = (soulshale_server_state::WorldId(0), None);
+                exec::switch_whitelist(&global.parts(), &**global, place, on);
+            }
             changed
         }
         _ => return Err(Error::invalid("unknown access list")),
     };
     if list == access_list::OPERATOR && changed {
-        soulshale_command_exec::permissions_changed(&global.parts(), &**frame, player);
+        soulshale_command_exec::permissions_changed(&global.parts(), &**global, player);
     }
     let unlisted = if add {
         access_list::WHITELIST_ON
     } else {
         access_list::WHITELIST
     };
-    if list == unlisted {
-        soulshale_command_exec::exec::kick_unlisted(&global.parts());
+    if list == unlisted && !quiet {
+        exec::kick_unlisted(&global.parts(), &**global, None);
     }
     Ok(changed)
+}
+
+impl Services {
+    fn change_access(&self, entry: &AccessEntry, add: bool, quiet: bool) -> Result<()> {
+        let (name, reason) = (
+            super::field_str(entry, entry.name)?,
+            super::field_str(entry, entry.reason)?,
+        );
+        let global = self.live()?;
+        let player = entry.player.to_u128();
+        access_set(&global, entry.list, player, name, add, reason, quiet).map(drop)
+    }
 }
 
 impl ServerGlobal for Services {
@@ -164,20 +191,11 @@ impl ServerGlobal for Services {
     }
 
     fn access_set(&self, _caller: &Caller<'_>, entry: &AccessEntry, add: bool) -> Result<()> {
-        let (name, reason) = (
-            super::field_str(entry, entry.name)?,
-            super::field_str(entry, entry.reason)?,
-        );
-        access_set(
-            &*self.live()?,
-            &self.live()?,
-            entry.list,
-            entry.player.to_u128(),
-            name,
-            add,
-            reason,
-        )
-        .map(drop)
+        self.change_access(entry, add, false)
+    }
+
+    fn access_write(&self, _caller: &Caller<'_>, entry: &AccessEntry, add: bool) -> Result<()> {
+        self.change_access(entry, add, true)
     }
 
     fn access_get(
@@ -297,8 +315,42 @@ impl ServerGlobal for Services {
 
     fn set_whitelist_enforced(&self, _caller: &Caller<'_>, enforced: bool) -> Result<()> {
         let global = self.live()?;
-        global.parts().roster.access.set_enforce_whitelist(enforced);
-        soulshale_command_exec::exec::kick_unlisted(&global.parts());
+        let access = &global.parts().roster.access;
+        access.set_enforce_whitelist(enforced, false);
+        exec::kick_unlisted(&global.parts(), &*global, None);
+        Ok(())
+    }
+
+    fn set_setting(&self, _caller: &Caller<'_>, setting: u32, value: i32) -> Result<()> {
+        let global = self.live()?;
+        let parts = global.parts();
+        let access = &parts.roster.access;
+        match setting {
+            server_setting::WHITELIST => access.set_whitelist_enabled(value != 0),
+            server_setting::WHITELIST_ENFORCED => access.set_enforce_whitelist(value != 0, true),
+            server_setting::IDLE_TIMEOUT => access.set_idle_timeout(value),
+            server_setting::MAX_PLAYERS => {
+                let max = usize::try_from(value)
+                    .map_err(|_| Error::invalid("the maximum is negative"))?;
+                if parts.roster.players.max_players() == max {
+                    return Ok(());
+                }
+                parts.roster.players.set_max_players(max);
+                access.write_property("max-players", &value.to_string());
+            }
+            server_setting::DEFAULT_GAME_MODE => {
+                if !(0..=3).contains(&value) {
+                    return Err(Error::invalid("unknown game mode"));
+                }
+                parts.world.level.set_default_game_type(value);
+            }
+            _ => return Err(Error::invalid("unknown setting")),
+        }
+        Ok(())
+    }
+
+    fn reload_whitelist(&self, _caller: &Caller<'_>) -> Result<()> {
+        self.live()?.parts().roster.access.reload_whitelist();
         Ok(())
     }
 

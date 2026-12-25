@@ -29,6 +29,7 @@ mod capture;
 pub use capture::stored_block_entity;
 mod chunk_tags;
 mod item_components;
+mod missing;
 mod nbt;
 mod order;
 mod pass;
@@ -1075,6 +1076,7 @@ impl Level {
         } else {
             self.block_entities.touch(chunk);
         }
+        self.create_missing_block_entities(chunk);
     }
 
     /// Writes the live block entities of a chunk into its stored list: live ones replace
@@ -1246,36 +1248,8 @@ impl Level {
             self.take_generation_entities(chunk);
             self.load_block_entities(chunk);
         }
-    }
-
-    /// Fires `CHUNK_LOAD` for chunks that became live (`flags` 1: generated now); the
-    /// handlers' writes within `writes` apply at once, as on Paper. The chunk runtime's tick,
-    /// the promotions between ticks and the loads plugins ask for run no action that depends
-    /// on the world and lend [`crate::hooks::LentWrites::World`]; a synchronous load inside a
-    /// running game action ([`Level::load_chunk`]) lends the chunks' plugin data only.
-    pub(super) fn finish_promotions(
-        &mut self,
-        chunks: &mut Vec<ChunkPos>,
-        writes: crate::hooks::LentWrites,
-    ) {
-        if !self.prepared_chunks.is_empty() {
-            std::mem::swap(chunks, &mut self.prepared_chunks);
-        }
-        self.activate_promoted(chunks);
-        let Some(hooks) = self.hooks_for(crate::hooks::EventKind::ChunkLoad) else {
-            return;
-        };
-        for &chunk in chunks.iter() {
-            let mut ev = crate::hooks::Event {
-                pos: BlockPos::new(chunk.x, 0, chunk.z),
-                flags: u32::from(self.chunks.generated_now(chunk)),
-                ..crate::hooks::Event::new(crate::hooks::EventKind::ChunkLoad)
-            };
-            let mut lent = crate::hooks::LentLevel {
-                writes,
-                ..crate::hooks::LentLevel::of(self)
-            };
-            hooks.event_level(&mut lent, &mut ev);
+        for chunk in self.chunks.take_patched() {
+            self.create_missing_block_entities(chunk);
         }
     }
 

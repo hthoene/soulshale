@@ -2,6 +2,8 @@
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::Ordering;
 
 /// Where a player stands at a saved spawn (the middle of its block), and its yaw.
 fn middle_of_spawn(spawn: &soulshale_storage::level_dat::Spawn) -> (soulshale_base::Vec3, f32) {
@@ -12,6 +14,7 @@ fn middle_of_spawn(spawn: &soulshale_storage::level_dat::Spawn) -> (soulshale_ba
 impl Server {
     /// Opens the extra worlds of `[extra-worlds]` (at the start).
     pub(super) fn open_extra_worlds(&mut self) {
+        self.record_configured();
         for world in &self.config.extra_worlds.clone() {
             let opened = crate::worlds::WorldSpec::from_config(world)
                 .and_then(|spec| self.open_world(&spec, true).map_err(|e| e.to_string()));
@@ -19,6 +22,13 @@ impl Server {
                 log::error!("Cannot load the extra world {:?}: {e}", world.name);
             }
         }
+    }
+
+    /// Tells the registry which worlds `[extra-worlds]` names.
+    pub(super) fn record_configured(&self) {
+        let names = self.config.extra_worlds.iter().map(|w| &*w.name);
+        let keys = names.filter_map(|n| crate::worlds::dimension_key(n).ok());
+        self.global.world.dimensions.set_configured(keys);
     }
 
     /// Loads the extra world of `spec` from its folder; with `create` a missing world is created
@@ -38,6 +48,9 @@ impl Server {
         }
         let id = self.open_world_unannounced(spec, create)?;
         self.announce_world(id);
+        if self.preparations.release.take() == Some(id) {
+            lent::LentWorlds::new(self).release_search(id);
+        }
         Ok(id)
     }
 
@@ -61,10 +74,12 @@ impl Server {
         create: bool,
     ) -> Result<WorldId, StartError> {
         let key = crate::worlds::dimension_key(&spec.name).map_err(StartError::Io)?;
-        if let Some(id) = self.global.world.dimensions.world(&key)
-            && self.global.world.dimensions.is_loaded(id)
-        {
-            return Ok(id);
+        if let Some(id) = self.global.world.dimensions.world(&key) {
+            // It opens again from its files.
+            self.finish_unload(id);
+            if self.global.world.dimensions.is_loaded(id) {
+                return Ok(id);
+            }
         }
         let id = self.open_world_with(spec, create, true)?;
         if self.global.world.dimensions.is_loaded(id) {
@@ -91,6 +106,8 @@ impl Server {
         {
             return Ok(id);
         }
+        // Before its folder is read: nobody deletes it until it is open.
+        let reserved = dims.reserve(&key).map_err(StartError::Io)?;
         let taken = dims
             .worlds()
             .filter(|&w| dims.folder(w).is_none())
@@ -122,9 +139,15 @@ impl Server {
             }
         };
         let id = dims
-            .register(&key, &kind, Some(name), packs.as_deref(), world_gen.seed)
+            .open(
+                &reserved,
+                &kind,
+                Some(name),
+                packs.as_deref(),
+                world_gen.seed,
+            )
             .map_err(StartError::Io)?;
-        if self.extra_locks.contains_key(&id) {
+        if self.extra_locks.contains_key(&key) {
             return Err(StartError::Io(format!(
                 "world {name} has not finished closing"
             )));
@@ -163,37 +186,50 @@ impl Server {
             new.fixed = spec.spawn;
         }
         self.announce_built(&mut world);
+        let crowded = prep.searches() && self.preparations.crowded(self.tick_count);
         if !background || !prep.has_work(&world) {
             let prepared = prep.run(&self.global, &mut world).map(|()| world);
-            return self.finish_open(id, &key, lock, prepared);
+            let id = self.finish_open(id, &key, lock, prepared)?;
+            if crowded {
+                self.preparations.release = Some(id);
+            }
+            return Ok(id);
         }
         world.set_off_tick(true);
         self.preparing.insert(key.clone(), id);
         let preparing = key.clone();
         let handle = self.handle();
         let global = Arc::clone(&self.global);
-        let spawned =
-            soulshale_platform::thread::named(format!("Prepare world {name}")).spawn(move || {
-                let prepared = prep.run(&global, &mut world).map(|()| {
-                    world.set_off_tick(false);
-                    world
-                });
-                handle.run_global(move |server| {
-                    match server.finish_open(id, &key, lock, prepared) {
-                        Ok(id) => server.announce_world(id),
-                        Err(e) => log::error!("Cannot load the world {key}: {e}"),
-                    }
-                });
+        let run = move || {
+            // A panic must not keep the turn of the worlds that wait.
+            let ran = catch_unwind(AssertUnwindSafe(|| prep.run(&global, &mut world)));
+            let ran = ran.unwrap_or_else(|_| Err(StartError::Io("its preparation crashed".into())));
+            let prepared = ran.map(|()| {
+                if crowded {
+                    world.chunks_mut().unload_early();
+                }
+                world.set_off_tick(false);
+                world
             });
-        if let Err(e) = spawned {
-            self.preparing.remove(&preparing);
-            self.factory
-                .extra_gens
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&preparing);
-            return Err(StartError::Io(format!("cannot prepare world {name}: {e}")));
-        }
+            handle.run_global(move |server| {
+                let _reserved = reserved;
+                server.preparation_ended();
+                match server.finish_open(id, &key, lock, prepared) {
+                    Ok(id) => {
+                        server.announce_world(id);
+                        if crowded && server.global.plugin.paused.load(Ordering::Relaxed) {
+                            // No tick comes that unloads them.
+                            server.run_in_world(id, Box::new(ServerWorld::release_search));
+                        }
+                    }
+                    Err(e) => log::error!("Cannot load the world {key}: {e}"),
+                }
+            });
+        };
+        self.prepare_later(world_prep::Preparation {
+            key: preparing,
+            run: Box::new(run),
+        });
         Ok(id)
     }
 
@@ -254,16 +290,12 @@ impl Server {
         lock: WorldLock,
         prepared: Result<ServerWorld, StartError>,
     ) -> Result<WorldId, StartError> {
-        self.preparing.remove(key);
         self.global.world.dimensions.set_building_spawn(id, None);
+        self.preparing.remove(key);
         let world = match prepared {
             Ok(world) => world,
             Err(e) => {
-                self.factory
-                    .extra_gens
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .remove(key);
+                self.forget_preparation(key);
                 return Err(e);
             }
         };
@@ -278,7 +310,7 @@ impl Server {
             &self.watch,
         )?;
         self.global.world.dimensions.set_loaded(id, true);
-        self.extra_locks.insert(id, lock);
+        self.extra_locks.insert(key.to_owned(), lock);
         let name = self
             .global
             .world
@@ -450,6 +482,7 @@ impl Server {
         self.settle_uid(id, key, &place, &dir, new_world)?;
         let build = crate::worlds::WorldPlace {
             dir,
+            root: folder.to_path_buf(),
             seed: world_gen.seed,
             format,
             upgrades,
@@ -532,6 +565,78 @@ impl Server {
                  world of its own",
                 dims.name_or_overworld(other)
             ))),
+        }
+    }
+
+    /// Unloads the extra world `id` for a plugin's `unload`. With `save` its changes are written
+    /// first while every world ticks on, and it goes in a later global phase: until then it
+    /// stays loaded, and what still changes in it is saved by [`Server::unload_world`]. One
+    /// world after the other, so that this last save waits for no other world's writes.
+    pub(crate) fn unload_world_later(&mut self, id: WorldId, save: bool) {
+        let dims = &self.global.world.dimensions;
+        if dims.is_closing(id) {
+            return;
+        }
+        let Some(generation) = dims.generation(id) else {
+            return;
+        };
+        if !save {
+            if let Err(e) = self.unload_world(id, false) {
+                log::warn!("Cannot unload a world: {e}");
+            }
+            return;
+        }
+        dims.set_closing(id, true);
+        self.closing.push_back((id, generation));
+        if self.closing.len() == 1 {
+            self.write_next_closing();
+        }
+    }
+
+    /// Writes the first world of [`Self::closing`] ahead, in one save with all the others (an
+    /// item can have changed worlds); those that cannot be unload as they are.
+    fn write_next_closing(&mut self) {
+        while let Some(&(id, generation)) = self.closing.front() {
+            let handle = soulshale_abi::WorldHandle {
+                index: u32::from(id.0),
+                generation,
+            };
+            let dims = &self.global.world.dimensions;
+            // It was opened again, or a listener kept it.
+            let left = dims.generation(id) != Some(generation) || !dims.is_closing(id);
+            let ahead = !left && {
+                let mut worlds = lent::LentWorlds::new(self);
+                soulshale_plugin_host::GlobalWorlds::lend(&mut worlds);
+                worlds.can_write_ahead(handle)
+            };
+            if ahead {
+                let server = self.handle();
+                self.publish_after_cut(Box::new(move |_| {
+                    server.run_global(move |server| {
+                        if server.global.world.dimensions.generation(id) == Some(generation) {
+                            server.finish_unload(id);
+                        }
+                        server.closing.pop_front();
+                        server.write_next_closing();
+                    });
+                }));
+                return;
+            }
+            if !left {
+                self.finish_unload(id);
+            }
+            self.closing.pop_front();
+        }
+    }
+
+    /// Unloads the world `id` now if [`Server::unload_world_later`] still writes it.
+    fn finish_unload(&mut self, id: WorldId) {
+        if !self.global.world.dimensions.is_closing(id) {
+            return;
+        }
+        self.global.world.dimensions.set_closing(id, false);
+        if let Err(e) = self.unload_world(id, true) {
+            log::warn!("Cannot unload a world: {e}");
         }
     }
 

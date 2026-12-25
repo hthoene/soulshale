@@ -515,14 +515,14 @@ fn place_in(
                         log::warn!("place jigsaw {pool}: {e}");
                         failed()
                     })?;
-            let Some(mut pieces) = pieces else {
+            let Some(pieces) = pieces else {
                 return Err(failed());
             };
             let (min, max) = pieces_chunks(&pieces).unwrap_or((chunk, chunk));
             let mut random = placement_random(env);
             let mut area = PlaceArea::copy_pieces(env.level, &generator, min, max);
             area.run_pieces(env.level, &generator, |region| {
-                wgp::place_jigsaw(&generator, &mut pieces, region, &mut random, pos, false);
+                wgp::place_jigsaw(&generator, &pieces, region, &mut random, pos, false);
             });
             return_random(env, random);
             area.apply(env.level);
@@ -610,12 +610,12 @@ pub fn plugin_locate_biome_in(
 }
 
 /// The structure search and biome tags of exploration maps
-/// ([`soulshale_game::map::Explorer`]), with the registry tags of the loaded data packs.
+/// ([`soulshale_game::map::Explorer`]), with the registry tags in use.
 /// Starts are found from the terrain generator; the references maps add are kept in the
 /// world's [`StructureReferences`](soulshale_game::level::StructureReferences).
 #[derive(Debug)]
 pub struct MapExplorer {
-    pub tags: std::sync::Arc<crate::systems::RegistryTags>,
+    pub tags: crate::systems::SharedTags,
 }
 
 /// Bukkit's `World.locateNearestStructure`: the nearest structure of `structure` (ids and
@@ -683,7 +683,8 @@ pub fn plugin_locate(
 impl soulshale_game::map::Explorer for MapExplorer {
     fn structures(&self, terrain: &TerrainGenerator, destination: &[String]) -> Vec<StructureId> {
         // The holder set: structure ids and `#tag`s.
-        let tags = self.tags.get(names::registry::WORLDGEN_STRUCTURE);
+        let tags = self.tags.current();
+        let tags = tags.get(names::registry::WORLDGEN_STRUCTURE);
         let mut wanted: Vec<StructureId> = Vec::new();
         for entry in destination {
             match HolderSetRef::parse(entry) {
@@ -705,8 +706,10 @@ impl soulshale_game::map::Explorer for MapExplorer {
     ) -> Box<dyn FnMut(BlockPos) -> bool + 'a> {
         let watery = self
             .tags
+            .current()
             .get(names::registry::WORLDGEN_BIOME)
-            .and_then(|t| t.get(soulshale_data::tags::biome::WATER_ON_MAP_OUTLINES.name()));
+            .and_then(|t| t.get(soulshale_data::tags::biome::WATER_ON_MAP_OUTLINES.name()))
+            .cloned();
         let mut resolver = terrain
             .biome_source()
             .create_caching_resolver(terrain.program(), terrain.climate());
@@ -715,7 +718,7 @@ impl soulshale_game::map::Explorer for MapExplorer {
                 .custom_biome(pos.x >> 2, pos.y >> 2, pos.z >> 2)
                 .unwrap_or_else(|| resolver.noise_biome(pos.x >> 2, pos.y >> 2, pos.z >> 2));
             let name = &terrain.biomes().get(biome).name;
-            watery.is_some_and(|w| w.iter().any(|n| n == name))
+            watery.as_ref().is_some_and(|w| w.iter().any(|n| n == name))
         })
     }
 }
@@ -724,7 +727,7 @@ impl soulshale_game::map::Explorer for MapExplorer {
 fn pieces_chunks(
     pieces: &[Box<dyn soulshale_worldgen::structure::piece::StructurePiece>],
 ) -> Option<(ChunkPos, ChunkPos)> {
-    let mut boxes = pieces.iter().map(|p| *p.bounding_box());
+    let mut boxes = pieces.iter().map(|p| p.bounding_box());
     let first = boxes.next()?;
     let (mut min, mut max) = (
         (first.min_x(), first.min_z()),

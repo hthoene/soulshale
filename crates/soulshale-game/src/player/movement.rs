@@ -132,6 +132,14 @@ pub(crate) fn snap_rotation(body: &mut Body, y_rot: f32, x_rot: f32) {
     }
 }
 
+/// The id of the teleport before `id` ([`next_teleport`]).
+pub(crate) fn last_teleport(id: i32) -> i32 {
+    match id {
+        0 => i32::MAX.wrapping_sub(1),
+        id => id.wrapping_sub(1),
+    }
+}
+
 /// The id of the teleport after `last` (`++awaitingTeleport`, 0 at the highest).
 pub(crate) fn next_teleport(last: i32) -> i32 {
     match last.wrapping_add(1) {
@@ -214,6 +222,7 @@ impl Movement {
             load_event_timeout: CLIENT_LOADED_TIMEOUT,
             loaded_event: None,
             moves: Vec::new(),
+            before_moves: Vec::new(),
             passenger: false,
             known_movement: Vec3::ZERO,
             vehicle_movement: None,
@@ -433,6 +442,7 @@ impl Movement {
         };
         // `teleportSetPosition`: `clearMovementThisTick`.
         self.path.clear();
+        self.before_moves.clear();
         self.awaiting_teleport_time = self.tick_count;
         self.awaiting_teleport = next_teleport(self.awaiting_teleport);
         let current = body.pos;

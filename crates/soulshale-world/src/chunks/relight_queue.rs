@@ -223,9 +223,28 @@ fn is_full(list: &Vec<BlockPos>) -> bool {
 /// has such blocks: it stays loaded as long ([`super::system::ChunkSystem::relight_reaches`]).
 #[derive(Debug, Default)]
 pub(super) struct RelightQueue {
-    chunks: FxHashMap<ChunkPos, RelightBlocks>,
+    chunks: FxHashMap<ChunkPos, Waiting>,
     /// The changes of all chunks.
     blocks: usize,
+    /// How often the world took its light changes ([`super::Chunks::take_light_changes`]).
+    pub(super) round: u64,
+}
+
+/// The waiting changes of a chunk.
+#[derive(Debug)]
+struct Waiting {
+    blocks: RelightBlocks,
+    /// The [`RelightQueue::round`] of the first of them.
+    since: u64,
+}
+
+impl Waiting {
+    fn new(since: u64) -> Self {
+        Self {
+            blocks: RelightBlocks::default(),
+            since,
+        }
+    }
 }
 
 impl RelightQueue {
@@ -247,6 +266,11 @@ impl RelightQueue {
         self.chunks.contains_key(&chunk)
     }
 
+    /// The [`Self::round`] of the first waiting change of `chunk`.
+    pub(super) fn since(&self, chunk: ChunkPos) -> Option<u64> {
+        self.chunks.get(&chunk).map(|waiting| waiting.since)
+    }
+
     pub(super) fn chunks(&self) -> impl Iterator<Item = ChunkPos> + '_ {
         self.chunks.keys().copied()
     }
@@ -254,7 +278,9 @@ impl RelightQueue {
     /// Adds a changed block of `chunk`.
     #[inline]
     pub(super) fn push(&mut self, chunk: ChunkPos, block: BlockPos) {
-        let waiting = self.chunks.entry(chunk).or_default();
+        let round = self.round;
+        let waiting = self.chunks.entry(chunk);
+        let waiting = &mut waiting.or_insert_with(|| Waiting::new(round)).blocks;
         if let Some(new) = waiting.insert(block) {
             self.blocks += usize::from(new);
             return;
@@ -293,17 +319,23 @@ impl RelightQueue {
         }
     }
 
-    /// Adds the changes [`Self::take`] gave to those that came since.
-    pub(super) fn give_back(&mut self, chunk: ChunkPos, blocks: RelightBlocks) {
+    /// Adds the changes [`Self::take`] gave, the first of them of round `since`, to those that
+    /// came since.
+    pub(super) fn give_back(&mut self, chunk: ChunkPos, blocks: RelightBlocks, since: u64) {
         if blocks.len() > 0 {
             self.change(chunk, |waiting| waiting.append(blocks));
+            if let Some(waiting) = self.chunks.get_mut(&chunk) {
+                waiting.since = waiting.since.min(since);
+            }
         }
     }
 
     /// Adds at least one change to those of `chunk`.
     #[inline]
     fn change(&mut self, chunk: ChunkPos, add: impl FnOnce(&mut RelightBlocks)) {
-        let waiting = self.chunks.entry(chunk).or_default();
+        let round = self.round;
+        let waiting = self.chunks.entry(chunk);
+        let waiting = &mut waiting.or_insert_with(|| Waiting::new(round)).blocks;
         let before = waiting.len();
         add(waiting);
         self.blocks = self.blocks - before + waiting.len();
@@ -311,14 +343,16 @@ impl RelightQueue {
 
     /// Takes the changes of `chunk` out.
     pub(super) fn take(&mut self, chunk: ChunkPos) -> Option<RelightBlocks> {
-        let blocks = self.chunks.remove(&chunk)?;
+        let blocks = self.chunks.remove(&chunk)?.blocks;
         self.blocks -= blocks.len();
         Some(blocks)
     }
 
     /// How many changes `chunk` has.
     pub(super) fn blocks_of(&self, chunk: ChunkPos) -> usize {
-        self.chunks.get(&chunk).map_or(0, RelightBlocks::len)
+        self.chunks
+            .get(&chunk)
+            .map_or(0, |waiting| waiting.blocks.len())
     }
 }
 
@@ -349,7 +383,7 @@ mod tests {
     }
 
     fn masks(queue: &RelightQueue) -> usize {
-        match &queue.chunks[&CHUNK] {
+        match &queue.chunks[&CHUNK].blocks {
             RelightBlocks::List(_) => 0,
             RelightBlocks::Sections(sections) => sections.masks.len(),
         }
@@ -357,7 +391,11 @@ mod tests {
 
     /// The queue holds exactly `expected` and counts right.
     fn check(queue: &RelightQueue, expected: &BTreeSet<BlockPos>) {
-        let blocks: Vec<BlockPos> = queue.chunks.get(&CHUNK).map(positions).unwrap_or_default();
+        let blocks: Vec<BlockPos> = queue
+            .chunks
+            .get(&CHUNK)
+            .map(|w| positions(&w.blocks))
+            .unwrap_or_default();
         assert_eq!(&blocks.iter().copied().collect::<BTreeSet<_>>(), expected);
         assert_eq!(queue.blocks(), blocks.len());
         assert_eq!(queue.blocks_of(CHUNK), blocks.len());
@@ -411,7 +449,7 @@ mod tests {
         let mut queue = RelightQueue::default();
         queue.add(CHUNK, Vec::new());
         queue.add_section(section(0), &BlockMask::EMPTY, 0);
-        queue.give_back(CHUNK, RelightBlocks::default());
+        queue.give_back(CHUNK, RelightBlocks::default(), 0);
         assert!(queue.is_empty());
         check(&queue, &BTreeSet::new());
     }
@@ -440,7 +478,7 @@ mod tests {
                 let taken = queue.take(CHUNK).unwrap();
                 assert!(queue.is_empty() && queue.blocks() == 0);
                 fill(&mut queue, new, 100);
-                queue.give_back(CHUNK, taken);
+                queue.give_back(CHUNK, taken, 0);
                 check(&queue, &expected);
                 assert_eq!(masks(&queue), usize::from(old + new > 0));
             }
@@ -472,13 +510,13 @@ mod tests {
                 }
                 if random(8) == 0 {
                     match taken.take() {
-                        Some(blocks) => queue.give_back(CHUNK, blocks),
+                        Some(blocks) => queue.give_back(CHUNK, blocks, 0),
                         None => taken = queue.take(CHUNK),
                     }
                 }
             }
             if let Some(blocks) = taken {
-                queue.give_back(CHUNK, blocks);
+                queue.give_back(CHUNK, blocks, 0);
             }
             check(&queue, &expected);
         }

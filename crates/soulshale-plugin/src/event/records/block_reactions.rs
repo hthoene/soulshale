@@ -504,6 +504,11 @@ impl<'a> SculkBloomEvent<'a> {
     pub fn set_charge(&mut self, value: i32) {
         self.raw.charge = value;
     }
+
+    ///  Since 1.73. Where the charge starts: the block the mob died in.
+    pub fn start(&self) -> abi::BlockPos {
+        self.raw.start
+    }
 }
 
 ///  `VAULT_DISPLAY_ITEM`.
@@ -1273,8 +1278,9 @@ impl<'a> GrowthBlocksEvent<'a> {
         self.lent.str(self.raw.feature)
     }
 
-    ///  The blocks that change, each once, in the order they are first set: the plants,
-    ///  the saplings and the ground they change.
+    ///  The blocks the growth sets, each once, in the order they are first set: the plants,
+    ///  the saplings and the ground they change. One may get the state it has: a tree
+    ///  without room is only its saplings, which stay.
     pub fn blocks(&self) -> &'a [abi::BlockPos] {
         self.lent.items(self.raw.blocks)
     }
@@ -1294,7 +1300,7 @@ impl<'a> GrowthBlocksEvent<'a> {
     }
 }
 
-///  `BLOCKS_EDITED`. Since 1.74.
+///  `BLOCKS_EDITED`. Since 1.80.
 ///
 /// The record of [`BlocksEdited`](super::super::BlocksEdited).
 #[derive(Debug)]

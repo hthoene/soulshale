@@ -79,6 +79,7 @@ pub fn spawn_shot(
     let mut potion = stack.clone();
     potion.count = 1;
     let id = ents.spawn_special(
+        level,
         new,
         SpecialData::ThrownPotion(Box::new(ThrownPotion {
             owner: None,
@@ -160,6 +161,7 @@ pub fn throw(
     potion.count = 1;
     let owner_uuid = ents.store.get(thrower).map(|e| e.uuid());
     let id = ents.spawn_special(
+        level,
         new,
         SpecialData::ThrownPotion(Box::new(ThrownPotion {
             owner: Some(thrower),

@@ -100,7 +100,7 @@ pub fn spawn_crystal(
         x_rot: 0.0,
         y_head_rot: y_rot,
     };
-    let id = ents.spawn_special(new, SpecialData::EndCrystal(Box::new(crystal)));
+    let id = ents.spawn_special(level, new, SpecialData::EndCrystal(Box::new(crystal)));
     ents.spawned(
         Some(level),
         id,
@@ -131,6 +131,7 @@ pub fn spawn_fireball(
     new.rot = Rotation::default();
     let owner_uuid = ents.store.get(owner).map(|e| e.uuid());
     let id = ents.spawn_special(
+        level,
         new,
         SpecialData::DragonFireball(Box::new(Fireball {
             owner: Some(owner),
@@ -223,7 +224,9 @@ pub fn hurt_crystal(
     {
         return false;
     }
-    if crate::mob::combat::plugin_damage(None, ents, env, id, source, amount).is_none() {
+    if crate::mob::combat::plugin_damage(env.hook_world.level, ents, env, id, source, amount)
+        .is_none()
+    {
         return false;
     }
     let cause_is_dragon = source.cause.is_some_and(|c| {
@@ -236,7 +239,7 @@ pub fn hurt_crystal(
     let explodes = !env.types.is(source.kind, tag::IS_EXPLOSION);
     // Bukkit's `ExplosionPrimeEvent`: cancelled, the crystal stays.
     let radius = if explodes {
-        match crate::gameplay_actions::explosion_prime(ents, id, 6.0, false) {
+        match crate::gameplay_actions::explosion_prime(env.level, ents, id, 6.0, false) {
             Some((radius, _)) => radius,
             None => return false,
         }
@@ -399,13 +402,7 @@ pub fn tick_fireball(t: &mut SpecialTick<'_, '_>) {
         e.set_velocity(v);
         // `rotateTowardsMovement(0.2)`.
         let mut rot = e.as_ref().rot();
-        let hd = (v.x * v.x + v.z * v.z).sqrt();
-        {
-            let x_rot = crate::mob::atan2_deg(v.y, hd) as f32;
-            let y_rot = crate::mob::atan2_deg(v.x, v.z) as f32;
-            rot.x_rot = lerp_rotation(rot.x_rot, x_rot);
-            rot.y_rot = lerp_rotation(rot.y_rot, y_rot);
-        }
+        crate::mob::projectile::rotate_towards_movement(&mut rot, v);
         e.set_rot(rot);
     }
     // `Projectile.tick` (`super.tick()` after the move): the first tick posts
@@ -446,18 +443,6 @@ pub(crate) fn forced_hit(t: &mut SpecialTick<'_, '_>, target: EntityId, at: Vec3
         fireball_hit(t, at);
     }
     true
-}
-
-/// `Projectile.lerpRotation(0.2)`.
-fn lerp_rotation(old: f32, new: f32) -> f32 {
-    let mut old = old;
-    while new - old < -180.0 {
-        old -= 360.0;
-    }
-    while new - old >= 180.0 {
-        old += 360.0;
-    }
-    old + (new - old) * 0.2
 }
 
 /// `DragonFireball.onHit`: a breath cloud at the hit (or at a living entity within 4 blocks).

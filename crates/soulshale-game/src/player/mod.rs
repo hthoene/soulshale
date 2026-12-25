@@ -33,6 +33,7 @@ pub(crate) mod own_click;
 pub(crate) mod play;
 pub(crate) use crate::sink;
 pub(crate) mod spectator;
+pub(crate) mod stand_in;
 pub mod using;
 pub(crate) mod world;
 
@@ -44,12 +45,14 @@ pub use chat::{
 };
 pub use chorus::apply_pending_teleports;
 pub use connection::RESUME_ROUNDS;
+pub use connection::input_class;
 pub use data_sync::{DataSync, SentData};
 pub use dropping::{Dropped, after_drop_event, drop_event, drop_in_level, take_back_drop};
 pub use encode::{EQUIPMENT_SLOTS, all_entity_data, encode_update, encode_update_with, pose_id};
 pub use floating::{float_tick, may_fly};
 pub use item_use::{
-    attack_entity, hurt_vehicle, is_on_cooldown, use_item, use_item_on, uses_entities_on_block,
+    BegunUse, attack_entity, begin_item, begin_use, end_use, finish_item, hurt_vehicle,
+    is_on_cooldown, use_item, use_item_on, uses_entities_on_block, with_use,
 };
 pub use items::Instrument;
 pub(crate) use join::change_game_mode;
@@ -158,7 +161,7 @@ impl PlayerData {
     /// death screen.
     pub fn restore_after_death(&mut self, keep_rule: bool) {
         self.clear_unkept_inventory(keep_rule);
-        self.restore_all_but_inventory(keep_rule);
+        self.restore_all_but_inventory(keep_rule, false);
     }
 
     fn keeps_inventory(&self, keep_rule: bool) -> bool {
@@ -179,9 +182,11 @@ impl PlayerData {
         }
     }
 
-    /// The second half of [`Self::restore_after_death`].
-    pub fn restore_all_but_inventory(&mut self, keep_rule: bool) {
-        self.survival = self.survival.respawned(self.keeps_inventory(keep_rule));
+    /// The second half of [`Self::restore_after_death`]; `keep_modifiers` as for
+    /// [`Survival::respawned`](crate::survival::Survival::respawned).
+    pub fn restore_all_but_inventory(&mut self, keep_rule: bool, keep_modifiers: bool) {
+        let keep = self.keeps_inventory(keep_rule);
+        self.survival = self.survival.respawned(keep, keep_modifiers);
         self.set_using_item(None);
     }
 
@@ -447,17 +452,24 @@ impl EventWorld for crate::state::Level {
     }
 }
 
-impl EventWorld for crate::state::Entities {
+/// The entities lent out of a level next to it.
+#[derive(Debug)]
+pub struct LentWorld<'a> {
+    pub level: Option<&'a crate::state::Level>,
+    pub ents: &'a mut crate::state::Entities,
+}
+
+impl EventWorld for LentWorld<'_> {
     fn entities(&self) -> &crate::state::Entities {
-        self
+        self.ents
     }
 
     fn entities_mut(&mut self) -> &mut crate::state::Entities {
-        self
+        self.ents
     }
 
     fn hook_world(&self) -> crate::hooks::HookWorld<'_> {
-        crate::hooks::HookWorld::entities(self)
+        crate::hooks::HookWorld::split(self.level, self.ents)
     }
 }
 
@@ -507,6 +519,22 @@ pub fn check_inventory_in<W: EventWorld + ?Sized>(
     world: &mut W,
     id: soulshale_world::entity::EntityId,
 ) {
+    check_changes_in(
+        world,
+        id,
+        crate::advancements::PlayerAdvancements::inventory_changes,
+    );
+}
+
+/// [`check_inventory_in`] of the slots `changes` compares while a plugin listens.
+fn check_changes_in<W: EventWorld + ?Sized>(
+    world: &mut W,
+    id: soulshale_world::entity::EntityId,
+    changes: fn(
+        &mut crate::advancements::PlayerAdvancements,
+        &crate::inventory::PlayerInventory,
+    ) -> Vec<crate::advancements::SlotChange>,
+) {
     let hooks = world
         .entities()
         .hooks_for(crate::hooks::EventKind::InventorySlotChange);
@@ -517,7 +545,7 @@ pub fn check_inventory_in<W: EventWorld + ?Sized>(
         p.advancements.check_inventory(&p.inventory, None);
         return;
     };
-    let mut changes = p.advancements.inventory_changes(&p.inventory);
+    let mut changes = changes(&mut p.advancements, &p.inventory);
     if changes.is_empty() {
         return;
     }
@@ -554,7 +582,7 @@ pub fn lent_attributes<'a>(
         game_mode,
         selected: inventory.selected,
         on_ground: None,
-        connection: crate::hooks::LentConnection::new(connection, survival.flying),
+        connection: crate::hooks::SeenConnection::new(connection, survival.flying),
         stats: None,
     }
 }
@@ -585,6 +613,7 @@ pub fn check_inventory_lent(
 /// `INVENTORY_SLOT_CHANGE`. With a container open, the inventory menu is not the
 /// `containerMenu`: the open menu's broadcast in the player's tick sends the change.
 pub fn sync_inventory(
+    level: Option<&crate::state::Level>,
     entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
 ) {
@@ -594,7 +623,15 @@ pub fn sync_inventory(
     {
         send_inventory(entities, id);
     }
-    check_inventory_in(entities, id);
+    let mut world = LentWorld {
+        level,
+        ents: entities,
+    };
+    check_changes_in(
+        &mut world,
+        id,
+        crate::advancements::PlayerAdvancements::shown_changes,
+    );
 }
 
 /// The slot packets of what a plugin put into a player's inventory, as Paper's

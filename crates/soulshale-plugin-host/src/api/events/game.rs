@@ -3,12 +3,12 @@
 //! changes of the handlers go back.
 
 use soulshale_abi::events::{self as ev, event};
-use soulshale_abi::{BlockPos, Items, ItemsMut, Uuid, Vec3, item_stack};
+use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Uuid, Vec3, item_stack};
 
 use super::convert::{Conv, ItemsSlot, from_location};
 use super::text::{json_numbers, json_strings, positions, positions_text};
 use crate::events::bus::{Handlers, record};
-use crate::events::{GameEvent, NewText, TextSlot};
+use crate::events::{GameEvent, NewText, PlannedBlocks, TextSlot};
 
 fn u(id: u128) -> Uuid {
     Uuid::from_u128(id)
@@ -145,7 +145,8 @@ fn player(
                     entity: u(e.other),
                     hand: e.cause,
                     item,
-                    point: v3(e.to.pos)
+                    point: v3(e.to.pos),
+                    will_attack: Bool::from(e.kind == k::PLAYER_ATTACK_ENTITY && e.flags & 1 != 0)
                 }
             );
         }
@@ -221,7 +222,8 @@ fn player_more(
                 ev::KickEvent {
                     player,
                     reason: e2_str(e.text),
-                    reason_out: text.out()
+                    reason_out: text.out(),
+                    cause: e.cause
                 }
             );
         }
@@ -373,6 +375,7 @@ fn entity(
             );
         }
         k::ENTITY_EXPLODE => explode(e, text, c, conv, h),
+        k::EXPLOSION_BLOCKS => explosion_blocks(e, c, conv, h),
         k::ENTITY_PICKUP_ITEM => {
             let item = conv.item(e.item);
             let r = record!(
@@ -450,6 +453,8 @@ fn entity_more(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers
                     new_entity: u(e.other),
                     new_kind: Conv::key(e.key),
                     reason: e.cause,
+                    lightning: u(e.source),
+                    thrower: u(e.player),
                 }
             );
         }
@@ -596,6 +601,41 @@ fn explode(
     }
 }
 
+/// `EXPLOSION_BLOCKS`: the blocks with a flag each, which come back in the list itself.
+fn explosion_blocks(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) {
+    let (world, source_state) = (conv.world(e.world), conv.state_or(e.block_state, e.state));
+    let source_kind = Conv::key(e.entity_type);
+    let mut none = PlannedBlocks::default();
+    let planned = e.blocks.as_deref_mut().unwrap_or(&mut none);
+    #[allow(clippy::cast_possible_truncation, reason = "a chance")]
+    let drop_chance = e.amount as f32;
+    let r = record!(
+        h,
+        c,
+        event::EXPLOSION_BLOCKS,
+        ev::ExplosionBlocksEvent {
+            world,
+            source: u(e.entity),
+            source_kind,
+            source_pos: pos(e.pos),
+            source_state,
+            center: v3(e.to.pos),
+            effect: e.cause,
+            drop_chance,
+            blocks: Items::new(&planned.blocks),
+            destroy: ItemsMut {
+                ptr: planned.keep.as_mut_ptr(),
+                len: planned.keep.len()
+            },
+        }
+    );
+    e.amount = f64::from(r.drop_chance);
+    // The list is outside the record: a change in it counts as the record's change.
+    if planned.keep.contains(&0) {
+        crate::events::bus::note_out_write();
+    }
+}
+
 fn block(
     e: &mut GameEvent<'_>,
     text: &mut TextSlot,
@@ -684,11 +724,7 @@ fn block(
             );
         }
         k::BLOCK_FLUID_FLOW => {
-            let (old_state, new_state) = (
-                conv.state_or(e.key_state, e.key),
-                conv.state_or(e.block_state, e.state),
-            );
-            record!(
+            let r = record!(
                 h,
                 c,
                 event::BLOCK_FLUID_FLOW,
@@ -696,10 +732,11 @@ fn block(
                     world,
                     from: block_of(e.from.pos),
                     pos: at,
-                    old_state,
-                    new_state
+                    old_state: conv.state_or(e.key_state, e.key),
+                    new_state: conv.state_or(e.block_state, e.state)
                 }
             );
+            e.pos = [r.pos.x, r.pos.y, r.pos.z];
         }
         k::BLOCK_IGNITE => {
             record!(
@@ -759,7 +796,7 @@ fn block(
 /// else the block itself.
 fn change_source(e: &GameEvent<'_>) -> soulshale_abi::BlockPos {
     use soulshale_abi::events::event as k;
-    if matches!(e.kind, k::BLOCK_BURN | k::BLOCK_SPREAD) {
+    if matches!(e.kind, k::BLOCK_BURN | k::BLOCK_SPREAD | k::BLOCK_GROW) {
         block_of(e.from.pos)
     } else {
         pos(e.pos)
@@ -917,7 +954,8 @@ fn world(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) 
                     pos: pos(e.pos),
                     entity: u(e.entity),
                     blocks: Items::new(&blocks),
-                    states: Items::new(&states)
+                    states: Items::new(&states),
+                    kind: e.cause
                 }
             );
         }
@@ -1181,7 +1219,13 @@ fn furnace(
             e.value = i64::from(r.experience);
         }
         k::INVENTORY_MOVE_ITEM => {
-            let item = conv.item(e.item);
+            let item = e.stack;
+            // `source`: the entity of the container that does not act (`value`: the source acts).
+            let (from_entity, to_entity) = if e.value != 0 {
+                (0, e.source)
+            } else {
+                (e.source, e.entity)
+            };
             let r = record!(
                 h,
                 c,
@@ -1192,12 +1236,15 @@ fn furnace(
                     to: v3(e.to.pos),
                     minecart: player,
                     item,
-                    pushed: u32::from(e.value != 0)
+                    pushed: u32::from(e.value != 0),
+                    entity: u(e.other),
+                    from_entity: u(from_entity),
+                    to_entity: u(to_entity)
                 }
             );
-            // Only another stack counts: hoppers fire this too often to compare SNBT.
+            // Only another stack counts: hoppers fire this too often to compare stacks.
             if r.item != item {
-                e.item_out = Some(conv.snbt(r.item).unwrap_or_else(|| "{}".to_owned()));
+                e.stack_out = conv.copy(r.item);
             }
         }
         k::ENCHANT_ITEM => {

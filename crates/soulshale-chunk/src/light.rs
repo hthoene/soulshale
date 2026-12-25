@@ -5,6 +5,8 @@
 
 use std::sync::Arc;
 
+use crate::packet::SectionMask;
+
 /// Bytes of one full nibble array.
 pub const NIBBLE_BYTES: usize = 2048;
 
@@ -305,6 +307,31 @@ impl ChunkLight {
         }
     }
 
+    /// The sky and block light layers with data.
+    pub fn present_layers(&self) -> (SectionMask, SectionMask) {
+        let present = |layers: &[LightNibbles]| {
+            let mut mask = SectionMask::default();
+            for (index, layer) in layers.iter().take(MASK_BITS).enumerate() {
+                if *layer != LightNibbles::Absent {
+                    mask.set(index);
+                }
+            }
+            mask
+        };
+        (present(&self.sky), present(&self.block))
+    }
+
+    /// This light without the data of `layers`.
+    #[must_use]
+    pub fn without_layers(&self, layers: &SectionMask) -> ChunkLight {
+        let mut light = self.clone();
+        for index in (0..light.len().min(MASK_BITS)).filter(|&i| layers.contains(i)) {
+            light.sky[index] = LightNibbles::Absent;
+            light.block[index] = LightNibbles::Absent;
+        }
+        light
+    }
+
     /// Whether both keep data for the same layers.
     pub fn same_layers(&self, other: &ChunkLight) -> bool {
         let kept = |layers: &[LightNibbles]| {
@@ -345,6 +372,53 @@ impl ChunkLight {
     pub fn block_mut(&mut self) -> &mut [LightNibbles] {
         &mut self.block
     }
+}
+
+/// Layers a [`SectionMask`] holds.
+pub const MASK_BITS: usize = 256;
+
+/// The light layers kept around the sections with blocks of `chunks` (a chunk and its
+/// neighbours): layer `i + 1` is section `i`.
+pub fn kept_layers<'c>(chunks: impl IntoIterator<Item = &'c crate::Chunk>) -> SectionMask {
+    let mut kept = SectionMask::default();
+    for chunk in chunks {
+        let layers = (chunk.section_count() + 2).min(MASK_BITS);
+        for section in 0..chunk.section_count() {
+            if !chunk.section_blocks(section).is_empty() {
+                for layer in section..(section + 3).min(layers) {
+                    kept.set(layer);
+                }
+            }
+        }
+    }
+    kept
+}
+
+/// The layers `light` has data for although no block of `area` keeps them ([`kept_layers`]): the
+/// light of blocks that are gone, until the light is computed again. `area` is the chunk of the
+/// light first, then its eight neighbours; no layers if one of those that matter is unknown.
+pub fn unkept_layers<'c>(
+    light: &ChunkLight,
+    area: impl IntoIterator<Item = Option<&'c crate::Chunk>>,
+) -> SectionMask {
+    let mut left = SectionMask::default();
+    let layers = light.sky().iter().zip(light.block()).take(MASK_BITS);
+    for (index, (sky, block)) in layers.enumerate() {
+        if *sky != LightNibbles::Absent || *block != LightNibbles::Absent {
+            left.set(index);
+        }
+    }
+    for chunk in area {
+        let Some(chunk) = chunk else {
+            return SectionMask::default();
+        };
+        left = left.without(&kept_layers([chunk]));
+        // Mostly after the chunk's own blocks.
+        if left.is_empty() {
+            break;
+        }
+    }
+    left
 }
 
 /// What a chunk's light keeps when a neighbour unloads (`ThreadedLevelLightEngine

@@ -555,6 +555,7 @@ impl api::WorldHandles for GlobalSnapshot {
 
 // Areas a snapshot does not cover: every function answers `UNSUPPORTED`.
 impl api::AdvancementsGlobal for GlobalSnapshot {}
+impl api::AiGlobal for GlobalSnapshot {}
 impl api::BedrockGlobal for GlobalSnapshot {}
 impl api::BlocksGlobal for GlobalSnapshot {}
 impl api::BossBarsGlobal for GlobalSnapshot {}

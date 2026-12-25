@@ -96,10 +96,10 @@ pub fn release(
     if held < THROW_THRESHOLD {
         return;
     }
-    let Some(stack) = ents
-        .player(player)
-        .map(|p| p.inventory.get(hand_index).clone())
-    else {
+    let Some(stack) = ents.player_mut(player).map(|p| {
+        p.inventory.start_use();
+        p.inventory.get(hand_index).clone()
+    }) else {
         return;
     };
     let riptide = riptide_strength(env.seeds, env.data, &stack);
@@ -113,7 +113,7 @@ pub fn release(
     if riptide == 0.0
         && let Some(uuid) = ents.store.get(player).map(|e| e.uuid())
         && !env.hooks.projectile_launch(
-            crate::hooks::HookWorld::entities(ents),
+            crate::hooks::HookWorld::split(env.level, ents),
             uuid,
             names::entity_type::TRIDENT,
         )
@@ -138,20 +138,21 @@ pub fn release(
         hurt_without_breaking(ents, env, player, hand_index);
     }
     if riptide == 0.0 {
-        let Some(held_stack) = ents
-            .player(player)
-            .map(|p| p.inventory.get(hand_index).clone())
-        else {
-            return;
-        };
-        // `consumeAndReturn(1, player)`: creative players keep theirs.
-        let thrown = held_stack.with_count(1);
-        if !creative
-            && let Some(p) = ents.player_mut(player)
-            && let Some(s) = p.inventory.get_mut(hand_index)
-        {
-            s.shrink(1);
+        // The trident exists on as the projectile, so no handler that takes it out of the slot now
+        // has it as well.
+        if !creative && let Some(uuid) = ents.store.get(player).map(|e| e.uuid()) {
+            env.hooks.item_use(uuid, crate::hooks::ItemUse::Moves);
         }
+        // `consumeAndReturn(1, player)`: creative players keep theirs.
+        let held_stack = ents.player_mut(player).and_then(|p| {
+            let held = p.inventory.used_mut(hand_index)?;
+            let thrown = held.with_count(1);
+            if !creative {
+                held.shrink(1);
+            }
+            Some(thrown)
+        });
+        let thrown = held_stack.unwrap_or_else(|| stack.with_count(1));
         let Some(pos) = ents.store.get(player).map(|e| e.pos()) else {
             return;
         };
@@ -167,6 +168,7 @@ pub fn release(
         data.pickup = if creative || intangible { 2 } else { 1 };
         let id = crate::mob::missile::spawn_from_rotation(
             env.seeds,
+            env.hook_world.level,
             ents,
             network_ids,
             player,
@@ -210,6 +212,7 @@ pub fn release(
     let push = Vec3::new(f64::from(xd), f64::from(yd), f64::from(zd));
     // Bukkit's `PlayerRiptideEvent`: the launch may change.
     let push = crate::gameplay_actions::fire(
+        env.level,
         ents,
         crate::gameplay_actions::action::RIPTIDE,
         player,
@@ -339,6 +342,7 @@ pub fn check_spin_attack(
     let hit = hit.filter(|&target| {
         let all: &Entities = ents;
         crate::gameplay_actions::allowed(
+            level,
             all,
             crate::gameplay_actions::action::SPIN_ATTACK,
             player,
@@ -348,7 +352,8 @@ pub fn check_spin_attack(
     if let Some(target) = hit {
         // `doAutoAttackOnTouch`: `Player.attack(target)` with the riptide trident, behind
         // Paper's `PrePlayerAttackEntityEvent` (cancelled: no attack, the spin ends).
-        if attack_allowed(ents, env, player, target) {
+        let hand = soulshale_protocol::packets::play::serverbound::Hand::MainHand;
+        if crate::mob::attack_allowed(level, ents, env.hooks, player, hand, target) {
             Game::attack_entity(level, ents, env, cx, player, target);
         }
         ticks = 0;
@@ -372,32 +377,6 @@ pub fn check_spin_attack(
     } else if let Some(s) = data.survival.spin_attack.as_mut() {
         s.ticks = ticks;
     }
-}
-
-/// Paper's `PrePlayerAttackEntityEvent` (`PLAYER_ATTACK_ENTITY`) of `player` about to attack
-/// `target` with the stack in its main hand: whether no plugin cancelled it.
-fn attack_allowed(ents: &Entities, env: &Env<'_>, player: EntityId, target: EntityId) -> bool {
-    let kind = crate::hooks::EventKind::PlayerAttackEntity;
-    if !env.hooks.wants(kind) {
-        return true;
-    }
-    let (Some(pe), Some(te)) = (ents.store.get(player), ents.store.get(target)) else {
-        return true;
-    };
-    let hand = soulshale_protocol::packets::play::serverbound::Hand::MainHand;
-    let stack = crate::mob::animal::held(ents, player, hand);
-    let mut ev = crate::hooks::Event {
-        entity: pe.uuid(),
-        entity_type: names::entity_type::PLAYER.to_owned(),
-        other: te.uuid(),
-        other_type: te.kind().name().to_owned(),
-        key: item::item_id(&stack).name().to_owned(),
-        item: crate::hooks::item_snbt(&stack),
-        ..crate::hooks::Event::new(kind)
-    };
-    env.hooks
-        .event(crate::hooks::HookWorld::entities(ents), &mut ev);
-    !ev.cancelled
 }
 
 /// `getWeaponItem` of a spinning player: the riptide trident.

@@ -477,6 +477,50 @@ pub unsafe fn write_batch(
     Ok(())
 }
 
+/// The marked blocks of a section: its Y and a bit per block ([`SectionMask::blocks`]).
+pub type MarkedSection = (i32, [u64; 64]);
+
+/// The marked blocks of `chunks.update_blocks`, checked but for the world's height.
+///
+/// # Safety
+/// As [`read_batch`], for the records of `sections`.
+pub unsafe fn marked_blocks(
+    sections: &[SectionMask],
+    flags: u32,
+) -> crate::api::Result<Vec<MarkedSection>> {
+    use crate::api::Error;
+    if flags & !(block_update_flag::SHAPES | block_update_flag::NEIGHBORS) != 0 {
+        return Err(Error::invalid("unknown block update flags"));
+    }
+    if sections.len() > MAX_SECTIONS {
+        return Err(Error::invalid("too many sections"));
+    }
+    let mut marked: Vec<MarkedSection> = Vec::with_capacity(sections.len());
+    let mut count = 0u32;
+    for section in sections {
+        // A longer record of a newer minor would also put the next one elsewhere.
+        if section.size != soulshale_abi::size_of::<SectionMask>() {
+            return Err(Error::invalid("invalid section mask record"));
+        }
+        // SAFETY: guaranteed by the caller.
+        let words = unsafe { section.blocks.as_slice() };
+        let words = <[u64; 64]>::try_from(words)
+            .map_err(|_| Error::invalid("a section mask needs 64 words"))?;
+        if marked.iter().any(|(y, _)| *y == section.y) {
+            return Err(Error::invalid("a section is named twice"));
+        }
+        count += words.iter().map(|word| word.count_ones()).sum::<u32>();
+        marked.push((section.y, words));
+    }
+    if count > chunk_limits::MAX_UPDATE_BLOCKS {
+        return Err(Error::new(
+            soulshale_abi::status::LIMIT,
+            "too many blocks for one update call",
+        ));
+    }
+    Ok(marked)
+}
+
 /// Captures plugins may hold at once: a plugin that never completes its captures cannot grow
 /// the host's memory without bound.
 const MAX_CAPTURES: usize = 1 << 16;

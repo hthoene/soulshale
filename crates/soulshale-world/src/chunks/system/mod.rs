@@ -355,8 +355,11 @@ pub(super) struct ChunkSystem {
     /// Chunks whose level left [`MAX_LEVEL`].
     unload_candidates: FxHashSet<ChunkPos>,
     /// The chunks whose changes the light updates in flight handle (none: no update in
-    /// flight). Light updates do not count against the job budget of loading and generation.
-    pub(super) relighting: FxHashSet<ChunkPos>,
+    /// flight), with the [`RelightQueue::since`] of the changes. Light updates do not count against the job budget of loading and generation.
+    pub(super) relighting: FxHashMap<ChunkPos, u64>,
+    /// The chunks whose changes light updates handled since the world last took its light
+    /// changes: their light may not be broadcast yet.
+    pub(super) just_relit: FxHashMap<ChunkPos, u64>,
     /// The light updates in flight. More than one only while a large backlog waits, and then no
     /// two of them read or write the same chunk ([`Self::start_relights`]); every other update
     /// starts when the one before is applied, so it reads the light that one left.
@@ -420,7 +423,8 @@ impl ChunkSystem {
             due_new: Vec::new(),
             promote_now: FxHashSet::default(),
             unload_candidates: FxHashSet::default(),
-            relighting: FxHashSet::default(),
+            relighting: FxHashMap::default(),
+            just_relit: FxHashMap::default(),
             relight_jobs: Vec::new(),
             light_waited: false,
             light_parts: false,
@@ -788,9 +792,30 @@ impl ChunkSystem {
         (-1..=1).any(|dz| {
             (-1..=1).any(|dx| {
                 let center = ChunkPos::new(pos.x + dx, pos.z + dz);
-                queue.contains(center) || self.relighting.contains(&center)
+                queue.contains(center) || self.relighting.contains_key(&center)
             })
         })
+    }
+
+    /// The chunks that wait for their unload go at tick `at` ([`super::Chunks::unload_early`]).
+    pub(super) fn unload_early(&mut self, at: u64) {
+        for pos in &self.unload_candidates {
+            if let Some(holder) = self.protos.get_mut(pos) {
+                holder.unload_at = holder.unload_at.map(|due| due.min(at));
+            }
+        }
+    }
+
+    /// The [`RelightQueue::since`] of the first change whose light update reaches the chunk at
+    /// `pos` ([`Self::relight_reaches`]).
+    pub(super) fn relight_since(&self, pos: ChunkPos, queue: &RelightQueue) -> Option<u64> {
+        if queue.is_empty() && self.relighting.is_empty() {
+            return None;
+        }
+        light::around(pos)
+            .flat_map(|center| [queue.since(center), self.relighting.get(&center).copied()])
+            .flatten()
+            .min()
     }
 
     /// Unloads a chunk early on a plugin's request ([`super::Chunks::request_unload`]):

@@ -22,6 +22,12 @@ fn pos([x, y, z]: [i32; 3]) -> BlockPos {
     BlockPos { x, y, z }
 }
 
+/// The block that contains a point.
+#[allow(clippy::cast_possible_truncation, reason = "block coordinates")]
+fn block_at(p: [f64; 3]) -> BlockPos {
+    pos(p.map(|v| v.floor() as i32))
+}
+
 fn v3([x, y, z]: [f64; 3]) -> Vec3 {
     Vec3 { x, y, z }
 }
@@ -109,7 +115,9 @@ pub(crate) fn fire(
         | s::SERVER_RESTART_SCHEDULE
         | s::SERVER_RESTART_CANCEL
         | s::SERVER_BACKUP_START
-        | s::SERVER_BACKUP_FINISH => server(e, kind, c, conv, h),
+        | s::SERVER_BACKUP_FINISH
+        | s::WHITELIST_TOGGLE
+        | s::WHITELIST_CHANGE => server(e, kind, c, conv, h),
         _ => return block(e, kind, text, c, conv, h) || block_more(e, kind, c, conv, h),
     }
     true
@@ -207,6 +215,22 @@ fn server(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Ha
                 ev::RestartEvent {
                     seconds: u32::try_from(e.value).unwrap_or(0),
                     reason: text
+                }
+            );
+        }
+        s::WHITELIST_TOGGLE => {
+            record!(h, c, kind, ev::WhitelistToggleEvent { on });
+        }
+        s::WHITELIST_CHANGE => {
+            let player = soulshale_abi::Uuid::from_u128(e.entity);
+            record!(
+                h,
+                c,
+                kind,
+                ev::WhitelistChangeEvent {
+                    player,
+                    name: text,
+                    add: on
                 }
             );
         }
@@ -456,7 +480,7 @@ fn block(
             }
         }
         s::TNT_PRIME => {
-            record!(
+            let r = record!(
                 h,
                 c,
                 kind,
@@ -466,9 +490,13 @@ fn block(
                     cause: e.cause,
                     entity: u(e.entity),
                     has_source: flag(e.flags, 1),
-                    source: block_of(e.from.pos)
+                    source: block_of(e.from.pos),
+                    direct: u(e.other),
+                    cube: u(e.source),
+                    fuse: int(e.value)
                 }
             );
+            e.value = i64::from(r.fuse);
         }
         s::SPONGE_ABSORB => {
             let blocks = positions(e.text);
@@ -751,7 +779,8 @@ fn block_more(
                 ev::SculkBloomEvent {
                     world,
                     pos: at,
-                    charge: int(e.value)
+                    charge: int(e.value),
+                    start: block_at(e.to.pos),
                 }
             );
             e.value = i64::from(r.charge.max(0));

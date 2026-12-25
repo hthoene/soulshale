@@ -149,7 +149,7 @@ pub(crate) fn tick(level: &mut Level) {
 
 /// A flat generator whose chunk (8, 0) gets an end crystal from generation, kept in its stored
 /// tags without a UUID like the `end_spike` feature leaves it.
-struct CrystalGenerator(FlatGenerator);
+pub(super) struct CrystalGenerator(pub(super) FlatGenerator);
 
 impl ChunkGenerator for CrystalGenerator {
     fn new_chunk(&self, pos: ChunkPos) -> ProtoChunk {
@@ -909,6 +909,27 @@ fn slime_size_round_trips() {
     }
 }
 
+/// `LivingEntity.baseTick`: the first tick after a load lays a sleeper into its bed.
+#[test]
+fn a_villager_loaded_asleep_lies_in_the_middle_of_its_bed() {
+    use soulshale_data::block::{property::PART, values::BedPart};
+
+    let mut level = flat_level();
+    let bed = BlockPos::new(4, -60, 4);
+    let head = ids::YELLOW_BED.default_state().set(PART, BedPart::Head);
+    level.set_block(bed, head, 2);
+    let villager = r#"{id:"minecraft:villager",UUID:[I;0,0,0,7],Pos:[4.3d,-59.4375d,4.4d],
+        OnGround:1b,sleeping_pos:[I;4,-60,4]}"#;
+    assert!(level.load_entity(soulshale_nbt::snbt::parse_compound(villager).expect("villager")));
+    let id = level.entities.store.by_uuid(7).expect("villager");
+    crate::level::mob_env::with_mob_env(&mut level, |level, ents, env, cx| {
+        crate::mob::tick(level, ents, env, cx, id);
+    });
+    let pos = level.entities.store.get(id).expect("villager").pos();
+    assert_eq!((pos.x, pos.z), (4.5, 4.5));
+    assert!(pos.y > -59.4375, "it falls from above the bed: {pos:?}");
+}
+
 #[test]
 fn villager_checks_a_stored_bed_only_when_the_search_is_due() {
     use crate::mob::brain::behavior::{Behavior, FamBehavior};
@@ -1229,6 +1250,8 @@ fn section_write_keeps_block_entity_nbt() {
 
 mod damagers;
 
+mod event_names;
+
 mod hook_reads;
 /// Containers with a loot table: what stays of it once it was rolled.
 mod loot;
@@ -1236,6 +1259,8 @@ mod loot;
 mod ridden_vehicles;
 /// Many blocks of a section written at once.
 mod section_write;
+
+mod spear_events;
 
 /// Microbenchmark of a TNT chain like `cargo xtask bench`'s `tnt` scenario: a 16 × 10 × 16
 /// block of TNT ignited once; prints the tick times. Run with

@@ -4,11 +4,13 @@
 use std::marker::PhantomData;
 
 use super::{
-    Check, Core, IN_CALL, Lend, Local, Request, Slot, Wait, bell, held, lease_word, local, lock,
-    run,
+    Check, Core, Frame, IN_CALL, Lend, Local, Request, Slot, Wait, bell, held, lease_word, local,
+    lock, registered, run,
 };
-use crate::bell::Doorbell;
-use crate::sync::{Arc, AtomicBool, AtomicPtr, AtomicU8, Ordering, fence};
+use crate::bell::{Doorbell, Target};
+use crate::sync::{Arc, AtomicBool, AtomicPtr, AtomicU8, Mutex, Ordering, fence};
+
+use super::handler::Handler;
 
 /// [`Gate::state`]: the thread that opened worlds runs its own code (a host call, or before
 /// or after [`away`]); nobody else may use them.
@@ -27,8 +29,35 @@ pub(crate) struct Gate {
     /// Whether the holder waits to shut it ([`shut`]): nobody takes a world then, or threads that
     /// take one after another would leave the holder no moment to.
     wanted: AtomicBool,
+    /// Whether a thread took a world of an event handler since the holder's last host call
+    /// ([`Back::was_taken`]).
+    used: AtomicBool,
+    /// The call that uses one of the worlds: whom the holder waits for while it shuts the gate.
+    taker: Mutex<Option<Arc<Request>>>,
     /// The thread that opened the worlds: a taker rings it when it gives a world back.
     holder: Arc<Doorbell>,
+}
+
+impl Gate {
+    fn new() -> Arc<Gate> {
+        Arc::new(Gate {
+            state: AtomicU8::new(SHUT),
+            wanted: AtomicBool::new(false),
+            used: AtomicBool::new(false),
+            taker: Mutex::new(None),
+            holder: bell::bell(),
+        })
+    }
+
+    /// The call that uses one of the worlds now.
+    pub(crate) fn taker(&self) -> Option<Arc<Request>> {
+        lock(&self.taker).clone()
+    }
+
+    /// Whether only the holder may use the worlds now.
+    fn is_shut(&self) -> bool {
+        self.state.load(Ordering::Acquire) == SHUT
+    }
 }
 
 /// A world a thread opened ([`Slot::open`]), in the slot's state while the scope lasts.
@@ -36,34 +65,40 @@ pub(crate) struct Gate {
 pub(super) struct OpenWorld {
     /// The address of the scope's `&mut L::World` local, as [`Frame::world`].
     world: AtomicPtr<()>,
-    /// Whether it is the whole world, not a view of a step.
+    /// Whether other threads get it as the whole world, not as a view of a step.
     whole: bool,
+    /// The same for the calls of the thread that opened it.
+    own_whole: bool,
+    /// Whether an event handler opened it ([`super::as_event`]).
+    event: bool,
     gate: Arc<Gate>,
+}
+
+impl OpenWorld {
+    /// The thread that opened it.
+    pub(super) fn holder(&self) -> &Arc<Doorbell> {
+        &self.gate.holder
+    }
+}
+
+/// Whether this thread has worlds open now ([`Slot::open`]): without any it needs to ask no
+/// slot for [`Slot::opened_here`].
+pub fn opens_worlds() -> bool {
+    local(|l| !l.opened.borrow().is_empty()) == Some(true)
 }
 
 impl<L: Lend> Slot<L> {
     /// Runs `f` with `world` open (module docs, point 6): while this thread runs plugin code
     /// inside `f` ([`away`]) outside host calls ([`back`]), a thread that waits for the world
     /// takes it for its call itself, so plugin code that blocks on such a thread (a Java
-    /// plugin waiting for its own threads to end) does not hang. Only for a world this thread
-    /// holds at a safe point, where a taker may make any call (a command, a scheduled task, a
-    /// plugin's enable or disable). Inside a hold or a host call it only runs `f`. `whole` as
-    /// for [`Slot::serve`].
+    /// plugin waiting for its own threads to end, or for a lock one of them holds) does not
+    /// hang. `whole` as for [`Slot::serve`]; an event handler ([`super::as_event`]) and code
+    /// inside a host call or a hold ([`nested`]) never open the whole world: what is around
+    /// them is not over. The calls of this thread get it as it is.
     pub fn open<R>(&self, world: &mut L::World<'_>, whole: bool, f: impl FnOnce() -> R) -> R {
-        let gate = local(|l| {
-            let nested = l.away.get() || l.back.get() > 0 || !l.holds.borrow().is_empty();
-            (!nested).then(|| {
-                let mut gate = l.gate.borrow_mut();
-                Arc::clone(gate.get_or_insert_with(|| {
-                    Arc::new(Gate {
-                        state: AtomicU8::new(SHUT),
-                        wanted: AtomicBool::new(false),
-                        holder: bell::bell(),
-                    })
-                }))
-            })
-        })
-        .flatten();
+        let event = nested() || local(|l| l.event.get()) == Some(true);
+        let _level = Level::enter();
+        let gate = local(|l| Arc::clone(l.gate.borrow_mut().get_or_insert_with(Gate::new)));
         let Some(gate) = gate else {
             return f();
         };
@@ -71,15 +106,69 @@ impl<L: Lend> Slot<L> {
         let address: *mut () = (&raw mut world).cast();
         lock(&self.core.state).open.push(OpenWorld {
             world: AtomicPtr::new(address),
-            whole,
+            whole: whole && !event,
+            own_whole: whole,
+            event,
             gate,
         });
+        let used = local(|l| {
+            l.opened.borrow_mut().push(Arc::clone(&self.core));
+            remove_last(&mut l.took.borrow_mut(), &self.core)
+        });
+        // The call around it on a frame of this thread (point 2): this thread's calls use the
+        // open world while the scope lasts.
+        let over = held(&self.core).map(registered);
+        let over = over.filter(|frame| frame.busy.get() && !frame.opened.replace(true));
+        let _opening = Opening {
+            core: &self.core,
+            address,
+            used: used == Some(true),
+            over,
+        };
+        f()
+    }
+
+    /// [`Slot::open`] for a world this thread opened around the host call it is in and does not
+    /// use now ([`Slot::opened_here`]): it opens the same borrow again for the plugin code of
+    /// `f`, as an event handler's and without a call on the world. Gives `f` back when there is
+    /// no such world.
+    pub fn open_again<R, F: FnOnce() -> R>(&self, f: F) -> Result<R, F> {
+        if !self.is_unused() {
+            return Err(f);
+        }
+        let _level = Level::enter();
+        let Some(gate) = local(|l| Arc::clone(l.gate.borrow_mut().get_or_insert_with(Gate::new)))
+        else {
+            return Err(f);
+        };
+        let mut state = lock(&self.core.state);
+        let Some(around) = state
+            .open
+            .iter()
+            .rev()
+            .find(|o| Arc::ptr_eq(&o.gate.holder, &gate.holder))
+            .filter(|o| o.gate.is_shut())
+        else {
+            return Err(f);
+        };
+        // The gate around the host call stays shut, and that scope's borrow outlives this one.
+        let (address, own_whole) = (around.world.load(Ordering::Relaxed), around.own_whole);
+        state.open.push(OpenWorld {
+            world: AtomicPtr::new(address),
+            whole: false,
+            own_whole,
+            event: true,
+            gate,
+        });
+        drop(state);
         local(|l| l.opened.borrow_mut().push(Arc::clone(&self.core)));
         let _opening = Opening {
             core: &self.core,
             address,
+            used: false,
+            over: None,
         };
-        f()
+        Ok(f())
     }
 
     /// Takes a world another thread opened and runs plugin code with now ([`away`]) for one
@@ -108,9 +197,10 @@ impl<L: Lend> Slot<L> {
                     .compare_exchange(AWAY, TAKEN, Ordering::Acquire, Ordering::Relaxed)
                     .is_ok()
         })?;
-        let (world, lent_whole, gate) = (
+        let (world, lent_whole, event, gate) = (
             open.world.load(Ordering::Relaxed),
             open.whole,
+            open.event,
             Arc::clone(&open.gate),
         );
         if let Some(at) = queued_at {
@@ -120,15 +210,22 @@ impl<L: Lend> Slot<L> {
             }
         }
         drop(state);
-        Some(self.took(world, lent_whole, gate, whole, false))
+        let took = self.took(world, lent_whole, gate, whole, false);
+        took.request.event.store(event, Ordering::Relaxed);
+        *lock(&took.gate.taker) = Some(Arc::clone(&took.request));
+        if event {
+            took.gate.used.store(true, Ordering::Relaxed);
+        }
+        Some(took)
     }
 }
 
 impl<L: Lend> Slot<L> {
     /// The world this thread opened, for one of its own calls while its gate is shut (in a
     /// host call, [`back`]): no other thread uses it then (module docs, point 6). `None` when
-    /// this thread has not opened it, it is not whole where `whole` asks so, or the thread
-    /// runs plugin code with it open.
+    /// this thread has not opened it, it is not whole where `whole` asks so, the thread runs
+    /// plugin code with it open, or another thread's call uses it still (this thread runs a call
+    /// handed to it inside its wait for that one).
     pub(super) fn own_open(&self, whole: bool) -> Option<Took> {
         let shut = local(|l| l.back.get() > 0 || !l.away.get()) == Some(true);
         if !shut {
@@ -140,33 +237,50 @@ impl<L: Lend> Slot<L> {
             .open
             .iter()
             .rev()
-            .find(|o| Arc::ptr_eq(&o.gate.holder, &me))?;
-        if whole && !open.whole {
+            .find(|o| Arc::ptr_eq(&o.gate.holder, &me))
+            .filter(|o| o.gate.is_shut())?;
+        if whole && !open.own_whole {
             return None;
         }
         let (world, lent_whole, gate) = (
             open.world.load(Ordering::Relaxed),
-            open.whole,
+            open.own_whole,
             Arc::clone(&open.gate),
         );
         drop(state);
         Some(self.took(world, lent_whole, gate, whole, true))
     }
 
+    /// Whether this thread neither holds the world in a frame (but one whose call opened it,
+    /// [`Frame::opened`]) nor uses it as an open one.
+    fn is_unused(&self) -> bool {
+        held(&self.core).is_none_or(|frame| registered(frame).opened.get())
+            && local(|l| l.took.borrow().iter().any(|c| Arc::ptr_eq(c, &self.core))) == Some(false)
+    }
+
     /// Whether this thread opened the world and may use it now ([`Slot::own_open`]), not
     /// holding it in a frame or using it already: a hold inside its host call holds it
     /// through such a call.
     pub fn opened_here(&self) -> bool {
-        if held(&self.core).is_some()
-            || local(|l| l.took.borrow().iter().any(|c| Arc::ptr_eq(c, &self.core))) != Some(false)
-        {
+        if !self.is_unused() {
             return false;
         }
         let me = bell::bell();
         lock(&self.core.state)
             .open
             .iter()
-            .any(|o| Arc::ptr_eq(&o.gate.holder, &me))
+            .rev()
+            .find(|o| Arc::ptr_eq(&o.gate.holder, &me))
+            .is_some_and(|o| o.gate.is_shut())
+    }
+
+    /// Whether a call of this thread on the world ([`Slot::call`]) uses it at once: it holds it
+    /// and lends it to nobody now, or opened it ([`Slot::opened_here`]).
+    pub fn is_free_here(&self) -> bool {
+        match held(&self.core).map(registered) {
+            Some(frame) if !frame.opened.get() => !frame.busy.get() && !frame.generators,
+            _ => self.opened_here(),
+        }
     }
 
     /// A call of this thread on an open world at `world`, its lease in the call from the start;
@@ -227,14 +341,12 @@ impl Drop for GiveBack<'_> {
     fn drop(&mut self) {
         let took = self.0;
         local(|l| {
-            let mut list = l.took.borrow_mut();
-            if let Some(at) = list.iter().rposition(|c| Arc::ptr_eq(c, &took.core)) {
-                list.remove(at);
-            }
+            remove_last(&mut l.took.borrow_mut(), &took.core);
         });
         if took.own {
             return;
         }
+        lock(&took.gate.taker).take();
         took.gate.state.store(AWAY, Ordering::Release);
         took.gate.holder.ring();
         // Another thread that waits for the world takes it now.
@@ -248,6 +360,17 @@ impl Drop for GiveBack<'_> {
 struct Opening<'a> {
     core: &'a Arc<Core>,
     address: *mut (),
+    /// Whether a call of this thread around it uses the world (`Local::took`): not the one opened
+    /// in it, which is free for this thread's calls until the scope ends.
+    used: bool,
+    /// The frame whose call opened it ([`Frame::opened`]).
+    over: Option<&'a Frame>,
+}
+
+/// Takes the last `core` off `list`; whether it was there.
+fn remove_last(list: &mut Vec<Arc<Core>>, core: &Arc<Core>) -> bool {
+    let at = list.iter().rposition(|c| Arc::ptr_eq(c, core));
+    at.map(|at| list.remove(at)).is_some()
 }
 
 impl Drop for Opening<'_> {
@@ -263,12 +386,52 @@ impl Drop for Opening<'_> {
         if let Some(open) = open {
             shut(&open.gate);
         }
+        if let Some(frame) = self.over {
+            frame.opened.set(false);
+        }
         local(|l| {
-            let mut opened = l.opened.borrow_mut();
-            if let Some(at) = opened.iter().rposition(|c| Arc::ptr_eq(c, self.core)) {
-                opened.remove(at);
+            remove_last(&mut l.opened.borrow_mut(), self.core);
+            if self.used {
+                l.took.borrow_mut().push(Arc::clone(self.core));
             }
         });
+    }
+}
+
+/// Whether this thread is inside a host call of plugin code, or holds a world: what plugin code
+/// opens there is the world of a step that is not over ([`Slot::open`]).
+pub fn nested() -> bool {
+    local(|l| l.away.get() || l.back.get() > 0 || !l.holds.borrow().is_empty()) == Some(true)
+}
+
+/// Plugin code inside a host call of other plugin code has a gate of its own (module docs,
+/// point 6): the one around the host call stays shut until that call returns. The thread's own
+/// state comes back when the inner scope ends, also on unwind.
+struct Level(Option<(bool, u32, Option<Arc<Gate>>)>);
+
+impl Level {
+    fn enter() -> Level {
+        Level(
+            local(|l| {
+                (l.away.get() || l.back.get() > 0).then(|| {
+                    let gate = l.gate.borrow_mut().take();
+                    (l.away.replace(false), l.back.replace(0), gate)
+                })
+            })
+            .flatten(),
+        )
+    }
+}
+
+impl Drop for Level {
+    fn drop(&mut self) {
+        if let Some((away, back, gate)) = self.0.take() {
+            local(|l| {
+                l.away.set(away);
+                l.back.set(back);
+                *l.gate.borrow_mut() = gate;
+            });
+        }
     }
 }
 
@@ -277,6 +440,7 @@ impl Drop for Opening<'_> {
 /// calls, and each host call takes them back first ([`back`]). Only `f()` when this thread
 /// has none open, or inside a host call or another `away`.
 pub fn away<R>(f: impl FnOnce() -> R) -> R {
+    let _code = Handler::enter();
     let gate = local(|l| {
         if l.away.get() || l.back.get() > 0 || l.opened.borrow().is_empty() {
             return None;
@@ -309,6 +473,7 @@ impl Drop for Away {
 /// again. A thread with none open only counts its host calls.
 pub fn back() -> Back {
     // Every host call passes here: the gate is used in place, and only a wait keeps a handle.
+    let handler = Handler::pause();
     let (shuts, taken) = local(|l| {
         let depth = l.back.get();
         l.back.set(depth + 1);
@@ -323,8 +488,17 @@ pub fn back() -> Back {
     if let Some(gate) = taken {
         shut(&gate);
     }
+    let was_taken = shuts
+        && local(|l| {
+            let gate = l.gate.borrow();
+            gate.as_ref().is_some_and(|g| {
+                g.used.load(Ordering::Relaxed) && g.used.swap(false, Ordering::Relaxed)
+            })
+        }) == Some(true);
     Back {
         shuts,
+        was_taken,
+        _handler: handler,
         thread: PhantomData,
     }
 }
@@ -335,7 +509,18 @@ pub fn back() -> Back {
 pub struct Back {
     /// Whether this host call shut the thread's gate and opens it again.
     shuts: bool,
+    was_taken: bool,
+    /// Dropped after the gate is open again.
+    _handler: Handler,
     thread: PhantomData<*const ()>,
+}
+
+impl Back {
+    /// Whether another thread used the event's world this thread runs a handler with since its
+    /// last host call: what that thread wrote waits in the world's queue.
+    pub fn was_taken(&self) -> bool {
+        self.was_taken
+    }
 }
 
 impl Drop for Back {
@@ -393,12 +578,15 @@ fn try_shut(gate: &Gate) -> bool {
 }
 
 /// Shuts the gate of this thread's open worlds, after the thread that uses one gave it back.
-fn shut(gate: &Gate) {
+fn shut(gate: &Arc<Gate>) {
     if try_shut(gate) {
         return;
     }
     gate.wanted.store(true, Ordering::Relaxed);
-    bell::wait_for(Wait::Lent, None, None, || {
+    // The call that uses the world may wait for a lock this thread holds: the wait chains lead
+    // from here to it, so that wait hands its own call to this one (module docs, help).
+    let taker = Target::Taken(Arc::clone(gate));
+    bell::wait_for(Wait::Lent, Some(taker), None, || {
         if try_shut(gate) {
             Check::Done(())
         } else {

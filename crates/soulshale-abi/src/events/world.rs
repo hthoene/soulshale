@@ -15,12 +15,13 @@ decl! {
             TRIDENT = 2,
             /// A command.
             COMMAND = 3,
-            /// A skeleton trap.
+            /// A skeleton trap that springs. The strike of a thunderstorm that brings the trap
+            /// horse is `WEATHER`.
             TRAP = 4,
             /// A plugin.
             CUSTOM = 5,
         }
-        /// Since 1.74. What a bulk edit is ([`EditSource::cause`], [`BlocksEditedEvent::cause`]).
+        /// Since 1.80. What a bulk edit is ([`EditSource::cause`], [`BlocksEditedEvent::cause`]).
         pub mod edit_cause: u32 {
             /// A new edit, also of a call that named none.
             EDIT = 0,
@@ -31,7 +32,7 @@ decl! {
             /// Restores what a log or a backup holds.
             ROLLBACK = 3,
         }
-        /// Since 1.74. Limits of [`EditSource`] and [`BlocksEditedEvent`].
+        /// Since 1.80. Limits of [`EditSource`] and [`BlocksEditedEvent`].
         pub mod edit_limits: u32 {
             /// The longest [`EditSource::label`] in bytes.
             MAX_LABEL = 256,
@@ -143,7 +144,7 @@ decl! {
             /// them at least as new as they were saved.
             pub chunks: Items<i64>,
         }
-        /// Since 1.74. Who and what is behind a bulk edit: what `write_as` and `write_as_queued`
+        /// Since 1.80. Who and what is behind a bulk edit: what `write_as` and `write_as_queued`
         /// of `soulshale.chunks` and `set_box_as` of `soulshale.blocks` take. The server passes
         /// it on in [`BlocksEditedEvent`] and keeps nothing of it.
         pub struct EditSource {
@@ -162,7 +163,7 @@ decl! {
             /// [`edit_limits::MAX_LABEL`] bytes without control characters.
             pub label: Str,
         }
-        /// Since 1.74. A chunk of a [`BlocksEditedEvent`].
+        /// Since 1.80. A chunk of a [`BlocksEditedEvent`].
         pub struct EditedChunk {
             /// Chunk X.
             pub x: i32,
@@ -180,7 +181,7 @@ decl! {
             /// it is no whole chunk to restore.
             pub before: u64,
         }
-        /// `BLOCKS_EDITED`. Since 1.74.
+        /// `BLOCKS_EDITED`. Since 1.80.
         pub struct BlocksEditedEvent {
             /// Header (not cancellable).
             pub header: EventHeader,
@@ -248,16 +249,24 @@ decl! {
             pub header: EventHeader,
             /// The world.
             pub world: WorldHandle,
-            /// The portal's lowest corner.
+            /// The portal's lowest corner. For the exit portal of the End the lowest corner of the
+            /// box around its frame: the centre of its portal blocks is 3, 1, 3 further.
             pub pos: BlockPos,
-            /// The entity whose travel created it ([`Uuid::NIL`] when fire lit it).
+            /// The entity whose travel created it ([`Uuid::NIL`] when fire lit it). For the exit
+            /// portal of the End the dragon whose death opens it, else [`Uuid::NIL`].
             pub entity: Uuid,
             /// Since 1.39. Every block the portal sets (a traveller's exit: its platform, frame
-            /// and portal blocks; fire: the portal blocks), each once, in the order of its last
-            /// change; read it only when the header's size covers it.
+            /// and portal blocks; fire: the portal blocks; the exit portal of the End: the old
+            /// frame a respawn clears, the podium, and the air around its pillar), each once, in
+            /// the order of its last change; read it only when the header's size covers it.
             pub blocks: Items<BlockPos>,
             /// Since 1.39. The state each of [`Self::blocks`] gets.
             pub states: Items<BlockState>,
+            /// Since 1.77. Which portal, one of [`portal_kind`](super::portal_kind): `NETHER`, or
+            /// `END` for the exit portal of the End. Without this field (the header's size does not
+            /// cover it) it is a nether portal. `END` reaches only a plugin that asked for
+            /// `soulshale.events` 1.77 or newer ([`PORTAL_CREATE`](super::event::PORTAL_CREATE)).
+            pub kind: u32,
         }
         /// `WORLD_INIT`, `WORLD_LOAD` and `WORLD_UNLOAD`.
         pub struct WorldLoadEvent {

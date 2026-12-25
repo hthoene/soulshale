@@ -65,6 +65,7 @@ pub(crate) fn with_tick<R>(
             level: None,
             hook_world: crate::hooks::HookWorld::NONE,
             ahead: &[],
+            packet_at: None,
             lend: None,
         };
         let mut cx = MobContext {

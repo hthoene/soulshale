@@ -231,6 +231,7 @@ fn apply_summon(level: &mut Level, a: &EnchantAction, summon: &Summon) -> Option
             crate::mob::fam::SpawnReason::Triggered,
             false,
             false,
+            0,
         )?;
         // `snapTo(position, yRot, xRot)`.
         if let Some(mut e) = level.entities.store.get_mut(id) {

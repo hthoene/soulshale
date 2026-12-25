@@ -69,7 +69,7 @@ pub use timing::PluginTime;
 use crate::lockcheck::{CheckedMutex, CheckedRwLock};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, Weak};
 
 use soulshale_abi::{self as abi, Status, status};
@@ -77,7 +77,9 @@ use soulshale_abi::{self as abi, Status, status};
 pub use api::fakeplayers::FakePlayer;
 pub use blocks::{BlockBox, SetMode};
 pub use click::CLICK_CALLBACK_PREFIX;
-pub use commands::{Arg, ArgValue, CommandNode, CommandTree, SUGGEST_PREFIX, Sender, TypedArg};
+pub use commands::{
+    Arg, ArgValue, CommandNode, CommandTree, SUGGEST_PREFIX, Sender, Suggested, TypedArg,
+};
 pub use density::PluginDensity;
 pub use entity_views::EntityView;
 pub use events::{
@@ -276,12 +278,18 @@ pub(crate) struct Plugin {
     pub(crate) writes: AtomicU64,
     /// What the host gate counts of its calls to other worlds.
     pub(crate) gate: api::route::Counts,
+    /// It runs code on threads of its own, which may wait for a world while a handler of it
+    /// waits for them: it hosts plugins, is hosted, or asked for a [`context::thread_ctx`].
+    pub(crate) threads: AtomicBool,
     /// The calls its commands were refused.
     pub(crate) refusals: commands::Refusals,
     /// It holds an empty server awake (`lifecycle.keep_awake`), counted while it is enabled.
     pub(crate) keeps_awake: AtomicBool,
     /// The keys a child plugin made ([`quota::key`]).
     pub(crate) new_keys: AtomicU32,
+    /// The newest minor version of `soulshale.events` it asked for (0 for none): what its
+    /// handlers know ([`events::bus::Subscriber::knows`]).
+    pub(crate) events_minor: AtomicU16,
 }
 
 impl std::fmt::Debug for Plugin {
@@ -321,11 +329,13 @@ impl Plugin {
             loading: AtomicBool::new(false),
             needs_start: OnceLock::new(),
             removed: AtomicBool::new(false),
+            threads: AtomicBool::new(false),
             writes: AtomicU64::new(0),
             gate: api::route::Counts::default(),
             refusals: commands::Refusals::default(),
             keeps_awake: AtomicBool::new(false),
             new_keys: AtomicU32::new(0),
+            events_minor: AtomicU16::new(0),
             manifest,
         }
     }
@@ -411,6 +421,11 @@ impl Plugin {
     /// of the plugin on this thread that removed what held the data (a refused drop would leak).
     pub(crate) fn call_drop(&self, what: &str, f: impl FnOnce() -> Status) -> Status {
         self.enter_always(what, Some((u32::MAX, true)), f)
+    }
+
+    /// Whether this thread runs a call into the plugin right now.
+    pub(crate) fn runs_here(&self) -> bool {
+        crash::inside(self.tag)
     }
 
     /// [`Plugin::call`] with the context `ctx` the call gets: while the call waits for the
@@ -1357,6 +1372,11 @@ impl PluginHost {
         self.inner.events.wants(kind) || kind == packets::translations::LOCALE_EVENT
     }
 
+    /// The built-in event kinds with a handler ([`Self::wants`]).
+    pub fn wanted_kinds(&self) -> impl Iterator<Item = u32> + '_ {
+        self.inner.events.wanted()
+    }
+
     /// Whether any plugin listens to any event: its handlers may read the players of the other
     /// worlds as those ended their last tick.
     pub fn listens(&self) -> bool {
@@ -1393,6 +1413,11 @@ impl PluginHost {
         self.inner.tasks.run_world(&self.inner, world, tick);
     }
 
+    /// Whether tasks wait for world `world`, due or not.
+    pub fn has_world_tasks(&self, world: u32) -> bool {
+        self.inner.tasks.waits_for_world(world)
+    }
+
     /// Runs the callbacks of the chunk requests that ended in `world`.
     pub fn chunk_requests_done(
         &self,
@@ -1424,6 +1449,11 @@ impl PluginHost {
 impl Inner {
     /// Replaces the plugins `local` hosts.
     pub(crate) fn set_hosted(&self, local: u32, entries: Vec<PluginEntry>) {
+        // They run threads of their own: the first one may ask for a world while the handler
+        // that waits for it runs already.
+        if let Some(plugin) = self.plugin(local) {
+            plugin.threads.store(true, Ordering::Relaxed);
+        }
         let mut hosted = self.hosted.write().unwrap_or_else(PoisonError::into_inner);
         hosted.retain(|(p, _)| *p != local);
         if !entries.is_empty() {

@@ -46,10 +46,12 @@ use crate::server::StartError;
 use crate::world::{ServerWorld, WorldId};
 use crate::world_setup::WorldGen;
 
+mod deleting;
 mod hidden_folders;
 mod old_plugin_folders;
 pub(crate) mod world_uid;
 
+pub(crate) use deleting::{clear_deleted, delete};
 pub(crate) use hidden_folders::uncover_own_folder_worlds;
 pub(crate) use old_plugin_folders::adopt_old_plugin_world;
 
@@ -286,6 +288,8 @@ fn level_settings(
 pub(crate) struct WorldPlace<'a> {
     /// The dimension folder (`region/`, `entities/`, `poi/`, `data/`).
     pub(crate) dir: PathBuf,
+    /// The folder of all files of an extra world, that of the default world for its dimensions.
+    pub(crate) root: PathBuf,
     pub(crate) seed: i64,
     pub(crate) format: WorldFormat,
     pub(crate) upgrades: Arc<Upgrades>,
@@ -304,6 +308,8 @@ impl WorldPlace<'_> {
     /// Records what plugins learn of the place of the world `id` when it is built.
     fn record(&self, dims: &crate::dimensions::Dimensions, id: WorldId, dimension: &str) {
         dims.set_dir(id, &self.dir);
+        dims.set_root(id, &self.root);
+        dims.set_generator(id, &self.generator);
         dims.set_flat(id, self.world_gen.has_flat_generator(dimension));
     }
 }
@@ -365,7 +371,10 @@ impl WorldFactory {
         let world_gen = place.world_gen;
         let legacy_random = world_gen.legacy_random_source_of(self.packs.as_deref(), dimension);
         let table = self.spawn_table.clone();
-        let mut mobs = crate::mobs::WorldMobs::new(table, (place.seed, legacy_random), rules);
+        level.generation_spawns = table.clone().map(|table| {
+            soulshale_game::level::GenerationSpawns::new(table, place.seed, legacy_random)
+        });
+        let mut mobs = crate::mobs::WorldMobs::new(table, place.seed, rules);
         mobs.plugin.bonus_chest = world_gen.bonus_chest;
         mobs.structure_mobs = structure_mobs(level, global, dimension);
         mobs
@@ -500,7 +509,7 @@ impl WorldFactory {
         self.restore_level(&mut level, global, config, &data, dimension, seed);
         let lent_levels = self.attach_level(&mut level, global, frame, id);
         let survival = crate::survival::WorldSurvival::new(
-            dimension,
+            (id, dimension),
             (
                 global.world.dimensions.can_have_weather(id),
                 own_values.is_some() || global.world.dimensions.folder(id).is_none(),
@@ -802,7 +811,8 @@ fn structure_mobs(
     global: &Global,
     dimension: &str,
 ) -> Option<Arc<soulshale_game::mob::GeneratedMobs>> {
-    crate::mobs::update_level_facts(level, global, dimension);
+    let facts = crate::mobs::dimension_facts(global, dimension);
+    crate::mobs::update_level_facts(level, &facts);
     let mobs = soulshale_game::mob::GeneratedMobs::new(level, dimension);
     let shared = &level.generation.as_ref()?.shared;
     shared.set_structure_mobs(Arc::clone(&mobs) as _);
@@ -980,6 +990,11 @@ impl ExtraSpawn {
             move || {
                 use soulshale_storage::files;
                 let path = folder.join("level.dat");
+                // Unreadable for a while, not damaged: the older version must not replace it.
+                match files::read_limited(&path, files::MAX_FILE) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                }
                 let mut root = files::read_gzip_nbt_or_old(&path)?
                     .ok_or_else(|| std::io::Error::other("missing level.dat for extra world"))?;
                 let Some(soulshale_nbt::Tag::Compound(data)) = root.get_mut("Data") else {

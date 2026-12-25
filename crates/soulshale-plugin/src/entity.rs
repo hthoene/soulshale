@@ -139,7 +139,8 @@ impl<'c> EntityMut<'c> {
         raw::entities::set_attribute_base(self.ctx, self.uuid, attribute.raw(), base)
     }
 
-    /// Adds a modifier to an attribute (`operation` from [`abi::entities::attribute_op`]).
+    /// Adds a modifier to an attribute (`operation` from [`abi::entities::attribute_op`]). It is
+    /// saved with the entity; see [`add_transient_modifier`](Self::add_transient_modifier).
     pub fn add_modifier(
         &self,
         attribute: Key,
@@ -147,13 +148,44 @@ impl<'c> EntityMut<'c> {
         amount: f64,
         operation: u32,
     ) -> Result<()> {
+        self.add_modifier_as(attribute, id, amount, operation, true)
+    }
+
+    /// [`add_modifier`](Self::add_modifier) for one that is never saved: it is gone when the player
+    /// joins again or the mob's chunk is loaded again. For what a plugin gives anew each time, for
+    /// example at every join.
+    pub fn add_transient_modifier(
+        &self,
+        attribute: Key,
+        id: &str,
+        amount: f64,
+        operation: u32,
+    ) -> Result<()> {
+        self.add_modifier_as(attribute, id, amount, operation, false)
+    }
+
+    fn add_modifier_as(
+        &self,
+        attribute: Key,
+        id: &str,
+        amount: f64,
+        operation: u32,
+        saved: bool,
+    ) -> Result<()> {
         let modifier = AttributeModifier {
             id: abi::Str::new(id),
             amount,
             operation,
         };
+        let (ctx, key) = (self.ctx, attribute.raw());
         // SAFETY: every pointer in the record is borrowed for the call.
-        unsafe { raw::entities::add_modifier(self.ctx, self.uuid, attribute.raw(), &modifier) }
+        unsafe {
+            if saved {
+                raw::entities::add_modifier(ctx, self.uuid, key, &modifier)
+            } else {
+                raw::entities::add_transient_modifier(ctx, self.uuid, key, &modifier)
+            }
+        }
     }
 
     /// Removes a modifier of an attribute.
@@ -238,6 +270,12 @@ impl<'c> EntityMut<'c> {
     /// Puts a copy of a stack into a slot.
     pub fn set_slot(&self, slot: &str, stack: &ItemStack) -> Result<()> {
         raw::inventories::set_slot(self.ctx, self.uuid, slot, stack.handle())
+    }
+
+    /// [`Self::set_slot`] with the stack that lies there, only changed: an item use that runs goes
+    /// on with it (hosts with inventories 1.15).
+    pub fn change_slot(&self, slot: &str, stack: &ItemStack) -> Result<()> {
+        raw::inventories::change_slot(self.ctx, self.uuid, slot, stack.handle())
     }
 
     /// A mob's attack target; `None` without one, [`ErrorCode::NotFound`] when the mob is gone.

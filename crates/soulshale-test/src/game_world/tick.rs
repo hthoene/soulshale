@@ -193,6 +193,7 @@ impl GameWorld {
                     raining_at: &raining,
                     reacts: &|s| level.has_entity_inside(s),
                     veto: None,
+                    harm: None,
                 },
             )
         };
@@ -511,6 +512,7 @@ impl GameWorld {
             } = effect
             {
                 self.level.entities.spawn_item(
+                    None,
                     self.network_ids.next(),
                     uuid,
                     pos,
@@ -556,7 +558,10 @@ impl GameWorld {
                 };
                 // `LivingEntity.tick`: `updatingUsingItem` after the base tick, before
                 // `aiStep`.
-                soulshale_game::player::using::tick(ents, env, id);
+                if let Some(u) = soulshale_game::player::using::tick(ents, env, id) {
+                    let mut site = soulshale_game::player::using::Lent { ents, env };
+                    soulshale_game::player::using::finish(&mut site, id, u);
+                }
                 // `detectEquipmentUpdates` before `aiStep`: the attribute modifiers of the
                 // equipment change only here, as on the server.
                 if let Some((entity, data)) = ents.player_entity_mut(id) {

@@ -127,6 +127,105 @@ fn a_click_across_worlds_changes_its_viewer() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The handler of an event the opening menu fires at its chest: it reads the viewer (food,
+/// inventory, place), moves its stack from slot 0 to slot 5 and leaves what it saw in the food:
+/// 13 less one for each read that gave the viewer's own value.
+const OPENED: &str = r#"
+static SoulStatus on_event(void *user, SoulContext *ctx, SoulEventHeader *header) {
+    SoulUuid player = { 0, 0xc11e };
+    SoulValue value;
+    memset(&value, 0, sizeof(value));
+    SoulStatus read = entities->get(ctx, player, SOUL_PROP_PLAYER_FOOD, &value);
+    if (read != SOUL_STATUS_OK || value.i != 13) {
+        return SOUL_STATUS_ERROR;
+    }
+    value.i = 12;
+    SoulLocation at;
+    if (entities->location(ctx, player, &at) == SOUL_STATUS_OK && at.world.index == 0) {
+        value.i--;
+    }
+    SoulItemStack stack = 0;
+    SoulItemStack none = 0;
+    if (inventories->slot(ctx, player, str("container.0"), &stack) == SOUL_STATUS_OK && stack != 0
+        && inventories->set_slot(ctx, player, str("container.5"), stack) == SOUL_STATUS_OK
+        && inventories->set_slot(ctx, player, str("container.0"), none) == SOUL_STATUS_OK) {
+        value.i--;
+    }
+    return entities->set(ctx, player, SOUL_PROP_PLAYER_FOOD, &value);
+}
+"#;
+
+/// A plugin opens a chest of the Nether for a player in the overworld: the handlers of the
+/// events at the chest read the player as it is, though its data is with the menu, and what they
+/// write is in its one inventory once.
+#[test]
+fn a_viewer_of_another_world_is_whole_for_the_events_there() {
+    const VIEWER: u128 = 0xc11e;
+    let dir = std::env::temp_dir().join(format!("soulshale-remote-open-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let start = PLUGIN.find("static SoulStatus on_event").unwrap();
+    let end = PLUGIN.find("static SoulStatus load").unwrap();
+    let plugin = format!("{}{OPENED}{}", &PLUGIN[..start], &PLUGIN[end..])
+        .replace(
+            "static const SoulEntities *entities;",
+            "static const SoulEntities *entities;\nstatic const SoulInventories *inventories;",
+        )
+        .replace(
+            "    if (events == NULL",
+            "    inventories = host->interface(plugin, str(SOUL_INVENTORIES_NAME), \
+             SOUL_INVENTORIES_MAJOR, SOUL_INVENTORIES_MINOR, &minor);\n    if (events == NULL",
+        )
+        .replace(
+            "SOUL_EVENT_INVENTORY_CLICK",
+            "SOUL_EVENT_GENERIC_GAME_EVENT",
+        );
+    if !respawn::install(&dir, &plugin) {
+        return;
+    }
+    let mut server = start_in(&dir, "");
+    let _viewer = server.join_unread("Viewer", VIEWER, None, 2);
+    server.step_until_held(WorldId(0), VIEWER);
+    let destination = to(&server.services(), WorldId(1));
+    let mut worlds = lent::LentWorlds::new(&mut server);
+    worlds.lend();
+    let home = worlds.world(0).unwrap().entities_mut();
+    let viewer = home.player_by_uuid(VIEWER).unwrap();
+    let player = home.player_mut(viewer).unwrap();
+    player.survival.food.food_level = 13;
+    let diamonds = soulshale_game::item::ItemStack::new(soulshale_data::item::ids::DIAMOND.0, 3);
+    player.inventory.items[0] = diamonds.clone();
+    let at = soulshale_base::BlockPos::new(0, 90, 0);
+    let level = worlds.world(1).unwrap().level_mut();
+    level.load_chunk(at.chunk());
+    let chest = soulshale_data::block::ids::CHEST.default_state();
+    level.set_block(at, chest, soulshale_game::level::update::ALL);
+    let identity = level.block_entity_identity(at).unwrap();
+    let pos = soulshale_abi::BlockPos { x: 0, y: 90, z: 0 };
+    let spec = MenuTarget {
+        size: soulshale_abi::size_of::<MenuTarget>(),
+        kind: menu_owner::BLOCK,
+        world: destination.world,
+        entity: Uuid::from_u128(0),
+        pos,
+        other: pos,
+        first: identity,
+        second: 0,
+        reachable: 0,
+        session: 1,
+    };
+    worlds
+        .open_remote(VIEWER, &spec, "minecraft:generic_9x3", Text::Plain("Chest"))
+        .unwrap();
+    let home = worlds.world(0).unwrap().entities_mut();
+    let player = home.player(viewer).unwrap();
+    assert_eq!(player.survival.food.food_level, 10);
+    assert!(player.inventory.items[0].is_empty());
+    assert_eq!(player.inventory.items[5], diamonds);
+    drop(worlds);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// Two players look into the inventory of a third that is dead in the Nether, one from there and
 /// one from the overworld, and it respawns in the overworld: both menus stay open over the slots
 /// of the respawned player, one across worlds now and one within. What a viewer clicks before
@@ -262,6 +361,118 @@ fn menus_over_a_player_that_respawns_stay_open() {
     server.step_once();
     server.step_once();
     assert_eq!(golds(&mut server), [0, 0, 5]);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn idle_remote_menu_allows_saved_return_after_joint_save() {
+    use soulshale_data::item::ids::OAK_LOG;
+    use soulshale_game::item::ItemStack;
+
+    let (dir, mut server) = start("remote-return", "");
+    let (viewer, owner) = (1, 2);
+    let _viewer = server.join_unread("Viewer", viewer, None, 2);
+    let _owner = server.join_unread("Owner", owner, None, 2);
+    server.step_until_held(WorldId(0), viewer);
+    server.step_until_held(WorldId(0), owner);
+    let global = Arc::clone(&server.global);
+    let mut destination = to(&server.services(), WorldId(1));
+    destination.pos.y = 95.0;
+    let pos = soulshale_abi::BlockPos { x: 0, y: 0, z: 0 };
+    let spec = MenuTarget {
+        size: soulshale_abi::size_of::<MenuTarget>(),
+        kind: menu_owner::PLAYER,
+        world: destination.world,
+        entity: Uuid::from_u128(owner),
+        pos,
+        other: pos,
+        first: 0,
+        second: 0,
+        reachable: 0,
+        session: 1,
+    };
+    let logs = |count| ItemStack::new(OAK_LOG.0, count);
+    let restore = |world: &mut ServerWorld| world.restore_saved(&global, viewer, &logs(3), 42);
+    let mut worlds = lent::LentWorlds::new(&mut server);
+    worlds.lend();
+    worlds.move_player_now(owner, &destination).unwrap();
+    let target = worlds.world(1).unwrap().entities_mut();
+    let other = target.player_by_uuid(owner).unwrap();
+    target.player_mut(other).unwrap().inventory.items[0] = logs(7);
+    let window = worlds
+        .open_remote(viewer, &spec, "minecraft:generic_9x4", Text::Plain("Items"))
+        .unwrap();
+    let home = worlds.world(0).unwrap().entities_mut();
+    let player = home.player_by_uuid(viewer).unwrap();
+    let menu = home
+        .player_mut(player)
+        .unwrap()
+        .inventory
+        .container
+        .as_mut()
+        .unwrap();
+    menu.remote
+        .as_mut()
+        .unwrap()
+        .push(ServerboundPlay::ContainerClick(Box::new(ContainerClick {
+            container_id: i32::try_from(window).unwrap(),
+            state_id: 0,
+            slot: 0,
+            button: 0,
+            input: ContainerInput::Pickup,
+            changed: Vec::new(),
+            carried: HashedStack { item: None },
+        })));
+    worlds.save_players_now().unwrap();
+    worlds.tick_menus();
+    let home = worlds.world(0).unwrap();
+    assert_eq!(restore(home).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    // Paper's saveData does not fail here: the live state joins the joint save it requests.
+    assert!(
+        global
+            .world
+            .level
+            .writer()
+            .journal()
+            .unwrap()
+            .independent(0)
+            .is_err()
+    );
+    assert!(home.save_player_data(&global, viewer).unwrap());
+    assert_eq!(
+        soulshale_game::menu::cursor(&home.level().entities, player),
+        Some(logs(7))
+    );
+    assert!(home.entities().player(player).unwrap().inventory.items[0].is_empty());
+    let target = worlds.world(1).unwrap();
+    assert!(target.entities().player(other).unwrap().inventory.items[0].is_empty());
+    assert!(
+        global
+            .world
+            .level
+            .writer()
+            .journal()
+            .unwrap()
+            .independent(1)
+            .is_err()
+    );
+    worlds.save_players_now().unwrap();
+    drop(worlds);
+    server.global_pre_phase();
+    let mut worlds = lent::LentWorlds::new(&mut server);
+    worlds.lend();
+    let home = worlds.world(0).unwrap();
+    assert!(restore(home).unwrap());
+    assert!(restore(home).unwrap());
+    let inv = &home.entities().player(player).unwrap().inventory;
+    assert_eq!(inv.items[0], logs(3));
+    assert_eq!(inv.container.as_ref().unwrap().session, spec.session);
+    assert_eq!(
+        soulshale_game::menu::cursor(&home.level().entities, player),
+        Some(logs(7))
+    );
+    drop(worlds);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

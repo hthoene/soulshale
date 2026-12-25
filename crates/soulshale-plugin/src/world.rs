@@ -72,7 +72,8 @@ impl World {
         self.text(|info| info.dimension)
     }
 
-    /// Its folder name (the default world's for its dimensions).
+    /// Its folder in the server folder (the default world's for its dimensions). It can be a path
+    /// (`world/dimensions/minecraft/arena`): for a name to show use [`World::dimension`].
     pub fn folder(&self) -> Result<String> {
         self.text(|info| info.folder)
     }
@@ -94,9 +95,21 @@ impl World {
         })
     }
 
-    /// Unloads an extra world.
+    /// Unloads an extra world in the next global phase. With `save` its changes are written first
+    /// while the server ticks on, and it unloads some ticks later
+    /// ([`WorldUnload`](crate::event::WorldUnload)). It is gone once [`World::find`] no longer
+    /// knows it.
     pub fn unload(&self, save: bool) -> Result<()> {
         raw::worlds::unload(self.0, save)
+    }
+
+    /// Deletes an extra world that is not loaded, for good, by the name it was created with, also
+    /// one that was not loaded since the start. After [`World::unload`] wait until [`World::find`]
+    /// no longer knows it. `NotFound` when there is no such world; `Denied`, with the reason,
+    /// while it is loaded or a backup runs, for the default world and for the worlds of
+    /// `[extra-worlds]`.
+    pub fn delete(name: &str) -> Result<()> {
+        raw::worlds::delete_world(name)
     }
 
     /// Its time of day in ticks.

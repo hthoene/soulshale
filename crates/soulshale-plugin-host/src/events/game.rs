@@ -1,6 +1,8 @@
 //! The events of the generic hook kinds: one Rust record ([`GameEvent`]) the server fills per
 //! kind, fired as the typed record of the kind.
 
+use soulshale_abi::events::{event, portal_kind};
+
 use super::bus;
 use super::{NewText, TextSlot};
 use crate::api::events::convert::Conv;
@@ -46,6 +48,9 @@ pub struct GameEvent<'a> {
     pub to: Location,
     /// An item or a list of items as SNBT.
     pub item: &'a str,
+    /// The stack of the kinds that hand one over as it is, in place of its text in `item`. The
+    /// server owns the handle.
+    pub stack: soulshale_abi::ItemStack,
     /// A second item as SNBT.
     pub other_item: &'a str,
     /// A text.
@@ -60,6 +65,8 @@ pub struct GameEvent<'a> {
     pub flags: u32,
     /// Out: the item (SNBT) a handler put in place of `item`.
     pub item_out: Option<String>,
+    /// Out: a handle of the stack a handler put in place of `stack`; the server releases it.
+    pub stack_out: Option<soulshale_abi::ItemStack>,
     /// Out: the text a handler put in place of `text`.
     pub text_out: Option<NewText>,
     /// A list of entities (UUIDs), for the kinds about many.
@@ -125,9 +132,13 @@ impl PluginHost {
 
     fn fire_game(&self, scope: bus::Scope<'_>, event: &mut GameEvent<'_>) -> bool {
         let kind = event.kind;
-        let Some(list) = bus::Slot::of(kind).and_then(|slot| self.inner.events.list(slot)) else {
+        let Some(mut list) = bus::Slot::of(kind).and_then(|slot| self.inner.events.list(slot))
+        else {
             return false;
         };
+        if kind == event::PORTAL_CREATE && event.cause == portal_kind::END {
+            list = super::exit_portal::hearing(&list);
+        }
         let cancelled = event.cancelled;
         let mut text = TextSlot::new();
         let cancelled = self.inner.fire_list(

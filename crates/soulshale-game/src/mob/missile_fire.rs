@@ -178,7 +178,8 @@ fn blocks_tick(
         if let Some(cauldron) = step.cauldron
             && may_interact(cauldron)
         {
-            cx.actions.push(WorldAction::BurningInCauldron(cauldron));
+            cx.actions
+                .push(WorldAction::BurningInCauldron(cauldron, id));
         }
     });
     let rain = *count > 0 && fire::in_rain(level, pos, top);

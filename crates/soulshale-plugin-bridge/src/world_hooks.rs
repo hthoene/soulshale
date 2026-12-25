@@ -106,8 +106,16 @@ impl GameHooks for WorldHooks {
         self.hooks().wants(kind)
     }
 
+    fn listens(&self) -> bool {
+        self.host.listens()
+    }
+
     fn watches_removal(&self, uuid: u128) -> bool {
         self.host.removal_watched(uuid)
+    }
+
+    fn plugin_writes(&self) -> Option<&dyn std::any::Any> {
+        Some(&self.slot.writes)
     }
 
     fn safe_point_flag(&self) -> Option<Arc<std::sync::atomic::AtomicBool>> {
@@ -146,6 +154,15 @@ impl GameHooks for WorldHooks {
 
     fn event(&self, world: HookWorld<'_>, event: &mut soulshale_game::hooks::Event) {
         GameHooks::event(&self.hooks(), world, event);
+    }
+
+    fn item_damage(
+        &self,
+        world: HookWorld<'_>,
+        event: &mut soulshale_game::hooks::Event,
+        stack: &soulshale_game::item::ItemStack,
+    ) {
+        self.hooks().item_damage(world, event, stack);
     }
 
     fn event_entities(
@@ -226,8 +243,16 @@ impl GameHooks for WorldHooks {
         self.slot.writes.waits_for(player)
     }
 
+    fn item_use(&self, player: u128, step: soulshale_game::hooks::ItemUse<'_>) {
+        self.hooks().item_use(player, step);
+    }
+
     fn removal_waits(&self, entity: u128) -> bool {
         self.slot.writes.removal_waits(entity)
+    }
+
+    fn slots_wait(&self, pos: soulshale_base::BlockPos) -> bool {
+        self.slot.writes.block_slots_wait(pos.x, pos.y, pos.z)
     }
 
     fn entity_damage(

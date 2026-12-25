@@ -16,6 +16,7 @@ use crate::{Inner, PluginHost};
 pub(crate) mod bus;
 mod chat;
 pub(crate) mod edits;
+mod exit_portal;
 pub(crate) mod failure;
 mod game;
 #[cfg(test)]
@@ -425,6 +426,31 @@ impl PluginHost {
         );
     }
 
+    /// The players of a world whose vehicles carried them this tick (`PLAYERS_CARRIED`).
+    pub fn players_carried(&self, world: &mut dyn crate::api::World, moves: &[ev::CarriedMove]) {
+        let kind = event::PLAYERS_CARRIED;
+        if moves.is_empty() || !self.wants(kind) {
+            return;
+        }
+        let index = world.handle().index;
+        self.inner.fire_kind(
+            kind,
+            Some(world),
+            false,
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    kind,
+                    ev::PlayersCarriedEvent {
+                        world: conv.world(index),
+                        moves: abi::Items::new(moves),
+                    }
+                );
+            },
+        );
+    }
+
     /// Chunks of a world were handed to storage with changed blocks this tick
     /// (`CHUNKS_SAVED`), each packed as `ChunkPos.toLong`.
     pub fn chunks_saved(&self, world: &mut dyn crate::api::World, chunks: &[i64]) {
@@ -500,6 +526,7 @@ impl PluginHost {
                             .block
                             .and_then(|(_, state)| state)
                             .map_or(abi::block_state::NONE, u32::from),
+                        direct_kind: by.direct_kind.map_or(abi::key::NONE, Conv::key),
                     }
                 );
                 amount.set(r.amount);
@@ -611,6 +638,8 @@ pub struct DamagedBy {
     pub attacker: Option<u128>,
     /// The entity that hit.
     pub direct: Option<u128>,
+    /// The type of `direct`.
+    pub direct_kind: Option<&'static str>,
     /// The block that hurts and its state, `None` when unknown.
     pub block: Option<([i32; 3], Option<u16>)>,
 }

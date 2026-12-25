@@ -522,6 +522,33 @@ impl GeneratorInstance {
         true
     }
 
+    /// Whether the plugin says which chunks its populate step has something to do for.
+    pub fn has_populates(&self) -> bool {
+        self.spec.populates.is_some()
+    }
+
+    /// Whether the plugin's populate step has something to do for chunk (`x`, `z`)
+    /// ([`slots::GeneratorPopulatesFn`]); false (and the generator failed) when the plugin fails
+    /// or has failed before.
+    pub fn populates(&self, x: i32, z: i32) -> bool {
+        let Some(populates) = self.spec.populates else {
+            return true;
+        };
+        if self.broken.load(Ordering::Acquire) {
+            return false;
+        }
+        let mut out = 1;
+        let s = generating(&self.plugin, || {
+            // SAFETY: the instance comes from `create`; `out` is valid for the call.
+            unsafe { populates(self.instance.0, x, z, &raw mut out) }
+        });
+        if s != status::OK {
+            self.fail("populate question", s);
+            return false;
+        }
+        out != 0
+    }
+
     /// The plugin density functions that replace named density functions of the built-in
     /// parts in `world` ([`slots::GenDensity`]), each created for `world`; empty when the
     /// plugin replaces none. An error when the plugin fails, reports an invalid record or

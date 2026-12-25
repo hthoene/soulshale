@@ -61,6 +61,13 @@ fn game_data_of<'scope, 'env>(
     tools.set_block_tags(std::sync::Arc::clone(&tags.blocks));
     install_registry_info(packs);
     let block_transformers = block_transformers(packs);
+    let dispense_behaviors = soulshale_gamedata::dispense::DispenseBehaviors::parse(
+        packs
+            .registry(names::registry::DISPENSE_BEHAVIOR)
+            .into_iter()
+            .flat_map(soulshale_datapack::DynamicRegistry::entries)
+            .filter_map(|e| Some((e.id.as_str(), serde_json::from_str(e.json.get()).ok()?))),
+    );
     let trial_spawner_configs = trial_spawner_configs(packs);
     let instruments = instruments(packs);
     let painting_variants = painting_variants(packs);
@@ -124,6 +131,7 @@ fn game_data_of<'scope, 'env>(
         tags,
         trial_spawner_configs,
         block_transformers,
+        dispense_behaviors,
         enchants,
         recipes: std::sync::Arc::new(recipes),
         enchanting: std::sync::Arc::new(enchanting),
@@ -854,6 +862,7 @@ fn merge_and_age(
     let lifetime = settings.lifetime;
     if merge {
         merge_with_neighbours(
+            level,
             entities,
             id,
             lifetime,
@@ -876,8 +885,8 @@ fn merge_and_age(
 }
 
 /// [`item_entity::tick`] of the item `id` (kind row `row`) in `world` (its blocks, fluids and
-/// fire); on a copy of its data where a plugin listens to its `EntityInsideBlockEvent`
-/// ([`inside_copy`]), written back after. `None` when it has no data.
+/// fire); on a copy of its data where a plugin listens to an event of its tick
+/// ([`lent_copy`]), written back after. `None` when it has no data.
 fn tick_data(
     entities: &mut Entities,
     level: &Level,
@@ -887,7 +896,7 @@ fn tick_data(
     (blocks, fluids, fire): ItemWorld<'_>,
     burn: &mut item_entity::Burn,
 ) -> Option<item_entity::Ticked> {
-    let Some(mut own) = inside_copy(entities, level, id) else {
+    let Some(mut own) = lent_copy(entities, id) else {
         let data = entities.split_kinds().1.items.get_mut(row)?;
         let solid = &scratch.solid;
         return Some(item_entity::tick(
@@ -903,8 +912,10 @@ fn tick_data(
     };
     let ticked = {
         let veto = soulshale_game::gameplay_actions::item_inside_veto(level, entities, id);
+        let harm = item_entity::damage_veto(level, entities, fire.types, id);
         let fire = item_entity::FireWorld {
             veto: veto.as_ref().map(|v| v as _),
+            harm: harm.as_ref().map(|v| v as _),
             ..*fire
         };
         let solid = &scratch.solid;
@@ -931,16 +942,24 @@ type ItemWorld<'a> = (
 );
 
 /// A copy of the item `id`'s data for its tick where a plugin listens to its
-/// `EntityInsideBlockEvent`: the tick changes the copy, so the handlers read the whole entities
-/// ([`soulshale_game::gameplay_actions::item_inside_veto`]); the caller writes it back.
-fn inside_copy(entities: &Entities, level: &Level, id: EntityId) -> Option<item_entity::ItemData> {
-    let _veto = soulshale_game::gameplay_actions::item_inside_veto(level, entities, id)?;
+/// `EntityInsideBlockEvent` or damage: the tick changes the copy, so the handlers read the whole
+/// entities ([`soulshale_game::gameplay_actions::item_inside_veto`],
+/// [`item_entity::damage_veto`]); the caller writes it back.
+fn lent_copy(entities: &Entities, id: EntityId) -> Option<item_entity::ItemData> {
+    use soulshale_game::hooks::EventKind;
+    let inside = soulshale_game::gameplay_actions::kind_of(
+        soulshale_game::gameplay_actions::action::INSIDE_BLOCK,
+    );
+    let listens = |kind| entities.hooks_for(kind).is_some();
+    if !listens(inside) && !listens(EventKind::EntityDamage) {
+        return None;
+    }
     entities.item(id).cloned()
 }
 
 /// An item reached its lifetime: Bukkit's `ItemDespawnEvent`, cancelled its age starts again.
 fn despawn_item(entities: &mut Entities, level: &Level, id: EntityId) {
-    if soulshale_game::gameplay_events::item_despawn(entities, id) {
+    if soulshale_game::gameplay_events::item_despawn(level, entities, id) {
         entities.despawn_in(Some(level), id, remove_cause::DESPAWN);
     } else if let Some(d) = entities.item_mut(id) {
         d.age = 0;
@@ -964,23 +983,22 @@ fn idle(data: &item_entity::ItemData, input: &item_entity::TickInput) -> bool {
 /// `ItemEntity.teleport`: an item that arrived merges with its neighbours at once (when it
 /// can be merged).
 pub(crate) fn merge_after_teleport(level: &mut Level, id: EntityId, settings: ItemSettings) {
-    let entities = &mut level.entities;
-    if !entities
-        .item(id)
-        .is_some_and(|d| d.is_mergable(settings.lifetime))
-    {
+    if !(level.entities.item(id)).is_some_and(|d| d.is_mergable(settings.lifetime)) {
         return;
     }
     let mut near = Vec::new();
     let mut gone = Vec::new();
-    merge_with_neighbours(
-        entities,
-        id,
-        settings.lifetime,
-        settings.merge_radius,
-        &mut near,
-        &mut gone,
-    );
+    level.with_lent_entities(|level, entities| {
+        merge_with_neighbours(
+            level,
+            entities,
+            id,
+            settings.lifetime,
+            settings.merge_radius,
+            &mut near,
+            &mut gone,
+        );
+    });
     for g in gone {
         level.despawn_for(g, remove_cause::MERGE);
     }
@@ -989,6 +1007,7 @@ pub(crate) fn merge_after_teleport(level: &mut Level, id: EntityId, settings: It
 /// `ItemEntity.mergeWithNeighbours` within `radius` (Vanilla 0.5) horizontally and `radius`
 /// minus 0.5 vertically.
 fn merge_with_neighbours(
+    level: &Level,
     entities: &mut Entities,
     id: EntityId,
     lifetime: i16,
@@ -1029,7 +1048,7 @@ fn merge_with_neighbours(
             (other, id)
         };
         // Bukkit's `ItemMergeEvent`.
-        if !soulshale_game::gameplay_events::merge(entities, from, to) {
+        if !soulshale_game::gameplay_events::merge(Some(level), entities, from, to) {
             continue;
         }
         let Some(mut from_data) = entities.item(from).cloned() else {

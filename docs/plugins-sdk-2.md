@@ -37,6 +37,7 @@ As before, a plugin needs a server that is at least as new as the SDK it was bui
 | `raw::client::*` | `PlayerView`, `BossBar`, `FakeEntity`, `TabEntry`, `scoreboard::Board` |
 | `raw::client::map_update` | `PlayerView::map` with a `MapCanvas` |
 | `raw::chunks::read`, `write`, `read_queued`, `write_queued` | `WorldMut::read_chunk`, `write_chunk`, `World::read_chunk_queued`, `write_chunk_queued` ([Whole sections](plugins-worlds.md#reading-and-writing-whole-sections)) |
+| `raw::chunks::update_blocks` | `WorldMut::update_blocks` with `SectionMask` ([Updates](plugins-worlds.md#updates-for-blocks-that-are-already-there)) |
 | `raw::chunks::write_as`, `write_as_queued`, `raw::blocks::set_box_as` | `ChunkWrite::source`, `WorldMut::set_blocks_as` ([Bulk edits](plugins-events.md#bulk-edits)) |
 | `raw::entities::set`, `act`, `set_data`, `add_modifier` | The functions of `EntityMut`, `DataHolder::put_data` |
 | `raw::entities::spawn`, `spawn_prepared`, `drop_slot` | `WorldMut::spawn`, `WorldMut::spawn_prepared`, `PlayerMut::drop_slot` |
@@ -63,5 +64,8 @@ These have no safe call: in `raw::hosting` the functions `set_hosted`, `add_chil
   refused with `InvalidArgument`.
 - With `#![forbid(unsafe_code)]` at the top of `src/lib.rs` the compiler makes sure that your plugin
   has no `unsafe` code.
+- A `match` on `services::Action`, `GroupValue`, `Refusal`, `Sender`, `Owner`, `Value`,
+  `audio::ChannelKind`, `audio::Frame` or `slots::PlayerRecord` needs a `_` arm, because later versions
+  add new values. A protection provider best answers `Protection::Abstain` for an action it does not know.
 - The version of the SDK counts changes for plugin authors. The version of the plugin API (`api` in
   `plugin.toml`) stays `1.0`.

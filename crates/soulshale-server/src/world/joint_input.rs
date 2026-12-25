@@ -3,7 +3,10 @@
 //! is in at that moment.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
+use soulshale_abi::events::event;
+use soulshale_game::player::input_class::{self, InputClass, class_of};
 use soulshale_protocol::text::Component;
 
 use super::ServerWorld;
@@ -85,62 +88,250 @@ impl ServerWorld {
     }
 }
 
-/// Whether this tick handles the players' input in the joint input phase (`server/input.rs`):
-/// while plugins listen to the input's events, and for chat messages, commands and plugin
-/// messages only while one waits for it. Decided once per tick by the server thread before the
-/// worlds tick.
-pub(crate) fn decide_shared_input(global: &Global) -> bool {
-    use soulshale_abi::events::event;
-    use std::sync::atomic::Ordering;
+/// Decides, once per tick before the worlds tick, how many worlds handle their players' input in
+/// the joint input phase (`server/input.rs`): all up to the last one where a packet waits that
+/// can fire an event plugins listen to, or a player leaves whose quit they hear. So the worlds'
+/// input keeps its order, and the worlds after it handle theirs (moves nobody listens to) in
+/// parallel as they tick. Every world does while input waits that an earlier tick left for this
+/// phase ([`wait_for_joint_input`]).
+pub(crate) fn decide_shared_input(global: &Global) -> usize {
     let plugins = &global.plugin.plugins;
-    let joint = listens_to_input(global)
-        || ([
-            event::PLAYER_CHAT,
-            event::PLAYER_COMMAND,
-            event::PLAYER_PLUGIN_MESSAGE,
-        ]
-        .into_iter()
-        .any(|kind| plugins.wants(kind))
-            && global.plugin.input_waiting.swap(false, Ordering::AcqRel));
-    global.plugin.joint_input.store(joint, Ordering::Release);
-    joint
+    let classes = listened_classes(|kind| plugins.wants(kind), || plugins.wanted_kinds());
+    global.plugin.joint_input.store(
+        classes & !(input_class::CHAT | input_class::PAYLOAD),
+        Ordering::Release,
+    );
+    let waiting = &global.plugin.input_waiting;
+    if (waiting.load(Ordering::Acquire) && waiting.swap(false, Ordering::AcqRel))
+        || classes & input_class::ALWAYS != 0
+    {
+        return global.world.dimensions.len();
+    }
+    let leaves = plugins.wants(event::PLAYER_LEAVE) || classes & input_class::ACT != 0;
+    if classes == 0 && !leaves {
+        return 0;
+    }
+    let last = global.roster.players.last_world(|p| {
+        (leaves && (p.sink.is_closed() || p.sink.reconfigure_requested() || p.inbound.ended()))
+            || (classes != 0 && p.inbound.any(|packet| class_of(packet) & classes != 0))
+    });
+    last.map_or(0, |world| world.index() + 1)
+}
+
+/// The next tick has the joint input phase in every world: input waits for it.
+pub(crate) fn wait_for_joint_input(global: &Global) {
+    global.plugin.input_waiting.store(true, Ordering::Release);
 }
 
 /// A tick without input (held, or a plugin reload began): no joint input phase this tick. A
 /// waiting chat, command or plugin message keeps waiting for the next tick with input.
 pub(crate) fn clear_shared_input(global: &Global) {
-    global
-        .plugin
-        .joint_input
-        .store(false, std::sync::atomic::Ordering::Release);
+    global.plugin.joint_input.store(0, Ordering::Release);
 }
 
-/// Whether the players' input of this tick runs in the joint input phase.
-pub(crate) fn shared_input(global: &Global) -> bool {
-    global
-        .plugin
-        .joint_input
-        .load(std::sync::atomic::Ordering::Acquire)
+/// The packets that only the joint input phase handles this tick. Not chat messages, commands
+/// and plugin messages, which wait by themselves.
+pub(crate) fn joint_classes(global: &Global) -> InputClass {
+    global.plugin.joint_input.load(Ordering::Acquire)
 }
 
-/// Whether plugins listen to input events that always use the joint input phase.
-fn listens_to_input(global: &Global) -> bool {
-    use soulshale_abi::events::event;
-    [
-        event::PLAYER_JOIN,
-        event::PLAYER_LEAVE,
-        event::PLAYER_INTERACT,
-        event::PLAYER_INTERACT_ENTITY,
-        event::PLAYER_ATTACK_ENTITY,
-        event::BLOCK_BREAK,
-        event::PLAYER_TOGGLE_SNEAK,
-        event::PLAYER_TOGGLE_SPRINT,
-        event::PLAYER_TOGGLE_FLIGHT,
-        event::PLAYER_ITEM_HELD,
-        event::PLAYER_SWAP_HANDS,
-        event::PLAYER_DROP_ITEM,
-        event::ENTITY_DAMAGE,
-    ]
-    .into_iter()
-    .any(|kind| global.plugin.plugins.wants(kind))
+/// The packets that can fire an event plugins listen to. `kinds` gives the event kinds with
+/// listeners.
+fn listened_classes<I: Iterator<Item = u32>>(
+    wants: impl Fn(u32) -> bool,
+    kinds: impl FnOnce() -> I,
+) -> InputClass {
+    let mut classes = 0;
+    if wants(event::PLAYER_CHAT) || wants(event::PLAYER_COMMAND) {
+        classes |= input_class::CHAT;
+    }
+    if wants(event::PLAYER_PLUGIN_MESSAGE) {
+        classes |= input_class::PAYLOAD;
+    }
+    if INPUT_EVENTS.into_iter().any(wants) {
+        classes |= kinds().fold(0, |all, kind| all | sources(kind));
+    }
+    classes
+}
+
+/// While plugins listen to one of these, the events of the players' input run in the joint
+/// input phase.
+const INPUT_EVENTS: [u32; 13] = [
+    event::PLAYER_JOIN,
+    event::PLAYER_LEAVE,
+    event::PLAYER_INTERACT,
+    event::PLAYER_INTERACT_ENTITY,
+    event::PLAYER_ATTACK_ENTITY,
+    event::BLOCK_BREAK,
+    event::PLAYER_TOGGLE_SNEAK,
+    event::PLAYER_TOGGLE_SPRINT,
+    event::PLAYER_TOGGLE_FLIGHT,
+    event::PLAYER_ITEM_HELD,
+    event::PLAYER_SWAP_HANDS,
+    event::PLAYER_DROP_ITEM,
+    event::ENTITY_DAMAGE,
+];
+
+/// The packets whose handling can fire the event `kind`. An event that is not listed counts as
+/// one that any input fires, so its listeners always get the joint input phase: list one only
+/// where the handlers of all other packets cannot fire it.
+fn sources(kind: u32) -> InputClass {
+    match kind {
+        // Not fired by the handling of a packet: joins and quits wait for the phase
+        // themselves, like chat messages, commands and plugin messages.
+        event::PLAYER_JOIN
+        | event::PLAYER_LEAVE
+        | event::PLAYER_PRE_LOGIN
+        | event::PLAYER_LOGIN
+        | event::PLAYER_CONFIGURE
+        | event::PLAYER_CONNECTION_CLOSE
+        | event::PLAYER_SPAWN_LOCATION
+        | event::PLAYER_CHAT
+        | event::PLAYER_COMMAND
+        | event::PLAYER_PLUGIN_MESSAGE
+        | event::SERVER_COMMAND
+        | event::SERVER_LIST_PING
+        | event::TICK_START
+        | event::TICK_END
+        | event::WORLD_INIT
+        | event::WORLD_LOAD
+        | event::WORLD_UNLOAD
+        | event::PLUGIN_ENABLE
+        | event::PLUGIN_DISABLE
+        | event::RESOURCES_RELOADED
+        | event::PLAYERS_CARRIED => 0,
+        event::VEHICLE_STEER => input_class::VEHICLE,
+        event::PLAYER_TOGGLE_SNEAK | event::PLAYER_INPUT => input_class::KEYS,
+        event::PLAYER_TOGGLE_SPRINT => input_class::SPRINT,
+        event::PLAYER_TOGGLE_FLIGHT => input_class::FLY,
+        event::PLAYER_ITEM_HELD => input_class::SLOT,
+        event::PLAYER_CLIENT_OPTIONS
+        | event::PLAYER_LOCALE_CHANGE
+        | event::PLAYER_RESOURCE_PACK
+        | event::PLAYER_CUSTOM_CLICK
+        | event::COOKIE_RESPONSE => input_class::CLIENT,
+        // Damage without an attack (falls, explosions) counts as the world's own.
+        event::ENTITY_DAMAGE | event::PLAYER_ATTACK_ENTITY | event::PLAYER_INTERACT_ENTITY => {
+            input_class::ATTACK
+        }
+        _ if acted(kind) => input_class::ACT,
+        _ => input_class::ANY,
+    }
+}
+
+/// Whether the event `kind` comes of what a player does ([`input_class::ACT`]), or of the world's
+/// own tick, but never of the handling of a move, a key, sprinting, flying or another slot.
+fn acted(kind: u32) -> bool {
+    matches!(
+        kind,
+        event::PLAYER_INTERACT
+            | event::PLAYER_ARM_SWING
+            | event::PLAYER_BUCKET
+            | event::PLAYER_BED_ENTER
+            | event::PLAYER_BED_LEAVE
+            | event::PLAYER_CHANGE_WORLD
+            | event::PLAYER_DEATH
+            | event::PLAYER_DROP_ITEM
+            | event::PLAYER_EDIT_BOOK
+            | event::PLAYER_EGG_THROW
+            | event::PLAYER_EXP_CHANGE
+            | event::PLAYER_LEVEL_CHANGE
+            | event::PLAYER_FISH
+            | event::PLAYER_FOOD_LEVEL_CHANGE
+            | event::PLAYER_GAME_MODE_CHANGE
+            | event::PLAYER_HARVEST_BLOCK
+            | event::PLAYER_ITEM_CONSUME
+            | event::PLAYER_ITEM_MEND
+            | event::PLAYER_KICK
+            | event::PLAYER_LAUNCH_PROJECTILE
+            | event::PLAYER_PICKUP_ARROW
+            | event::PLAYER_PICKUP_ATTEMPT
+            | event::PLAYER_PICK_BLOCK
+            | event::PLAYER_PICK_ENTITY
+            | event::PLAYER_RESPAWN
+            | event::PLAYER_RESPAWN_LOCATION
+            | event::PLAYER_SHEAR_BLOCK
+            | event::PLAYER_SPAWN_CHANGE
+            | event::PLAYER_SWAP_HANDS
+            | event::PLAYER_TELEPORT
+            | event::PLAYER_TRADE
+            | event::TAB_COMPLETE
+            | event::BLOCK_BREAK
+            | event::BLOCK_BURN
+            | event::BLOCK_CAN_BUILD
+            | event::BLOCK_DAMAGE
+            | event::BLOCK_DAMAGE_ABORT
+            | event::BLOCK_DISPENSE
+            | event::BLOCK_DROP
+            | event::BLOCK_EXP
+            | event::BLOCK_FADE
+            | event::BLOCK_FERTILIZE
+            | event::BLOCK_FLUID_FLOW
+            | event::BLOCK_FORM
+            | event::BLOCK_GROW
+            | event::BLOCK_IGNITE
+            | event::BLOCK_PHYSICS
+            | event::BLOCK_PISTON
+            | event::BLOCK_PLACE
+            | event::BLOCK_REDSTONE
+            | event::BLOCK_SPREAD
+            | event::CAULDRON_LEVEL_CHANGE
+            | event::LEAVES_DECAY
+            | event::SPONGE_ABSORB
+            | event::STRUCTURE_GROW
+            | event::TNT_PRIME
+            | event::CHUNK_LOAD
+            | event::CHUNK_UNLOAD
+            | event::WEATHER_CHANGE
+            | event::LIGHTNING_STRIKE
+            | event::PORTAL_CREATE
+            | event::ENTITY_BLOCK_FORM
+            | event::ENTITY_BREED
+            | event::ENTITY_CHANGE_BLOCK
+            | event::ENTITY_COMBUST
+            | event::ENTITY_DEATH
+            | event::ENTITY_DROPS
+            | event::ENTITY_DYING
+            | event::ENTITY_EXPLODE
+            | event::ENTITY_PICKUP_ITEM
+            | event::ENTITY_PORTAL
+            | event::ENTITY_POTION_EFFECT
+            | event::ENTITY_REGAIN_HEALTH
+            | event::ENTITY_RESURRECT
+            | event::ENTITY_SHOOT_BOW
+            | event::ENTITY_SPAWN
+            | event::ENTITY_TAME
+            | event::ENTITY_TARGET
+            | event::ENTITY_WORLD_CHANGE
+            | event::PROJECTILE_HIT
+            | event::PROJECTILE_LAUNCH
+            | event::POTION_SPLASH
+            | event::ITEM_BREAK
+            | event::ITEM_DAMAGE
+            | event::ITEM_DESPAWN
+            | event::VEHICLE_CREATE
+            | event::VEHICLE_DAMAGE
+            | event::VEHICLE_DESTROY
+            | event::VEHICLE_ENTER
+            | event::ANVIL_PREPARE
+            | event::CRAFT_ITEM
+            | event::CRAFT_PREPARE
+            | event::ITEM_CRAFTED
+            | event::ENCHANT_ITEM
+            | event::ENCHANT_PREPARE
+            | event::PREPARE_RESULT
+            | event::FURNACE_BURN
+            | event::FURNACE_EXTRACT
+            | event::FURNACE_SMELT
+            | event::INVENTORY_CLICK
+            | event::INVENTORY_CLOSE
+            | event::INVENTORY_CREATIVE
+            | event::INVENTORY_DRAG
+            | event::INVENTORY_MOVE_ITEM
+            | event::INVENTORY_OPEN
+            | event::INVENTORY_PICKUP_ITEM
+            | event::MENU_SELECT
+            | event::MENU_LOCK
+            | event::SIGN_CHANGE
+    )
 }

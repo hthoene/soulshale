@@ -129,7 +129,7 @@ impl GameHooks for Replace {
     }
 
     fn event_level(&self, _: &mut LentLevel<'_>, event: &mut Event) {
-        event.item_out = Some(crate::hooks::item_snbt(&self.0));
+        event.stack = Some(self.0.clone());
     }
 }
 
@@ -194,6 +194,52 @@ fn a_changed_stack_that_does_not_fit_stays() {
     }
 }
 
+/// Bone meal a listener sees leave a composter is there once: it stays inside when the move is
+/// cancelled or finds no room, and goes when the hopper took it or what a plugin made of it.
+#[test]
+fn bone_meal_out_of_a_composter_is_there_once() {
+    use soulshale_data::block::property::LEVEL;
+
+    struct Cancel;
+
+    impl GameHooks for Cancel {
+        fn wants(&self, kind: EventKind) -> bool {
+            kind == EventKind::InventoryMoveItem
+        }
+        fn event_level(&self, _: &mut LentLevel<'_>, event: &mut Event) {
+            event.cancelled = true;
+        }
+    }
+
+    let meal = |n| ItemStack::new(items::BONE_MEAL.0, n);
+    let logs = |n| ItemStack::new(items::OAK_LOG.0, n);
+    let cases: [(Arc<dyn GameHooks + Send>, bool, i32, i32); 6] = [
+        (Arc::new(OnMove(|_| {})), false, 0, 1),
+        (Arc::new(OnMove(|_| {})), true, 8, 5),
+        (Arc::new(Cancel), false, 8, 0),
+        (Arc::new(Replace(logs(2))), false, 0, 2),
+        (Arc::new(Replace(logs(2))), true, 8, 5),
+        (Arc::new(Replace(meal(0))), false, 0, 0),
+    ];
+    for (i, (hooks, filled, left, inside)) in cases.into_iter().enumerate() {
+        let mut level = flat_level();
+        let full = ids::COMPOSTER.default_state().with(LEVEL, 8);
+        level.set_block(ABOVE, full.expect("state"), update::ALL);
+        place(&mut level, HOPPER, ids::HOPPER);
+        for slot in 0..if filled { 5 } else { 0 } {
+            put(&mut level, HOPPER, slot, 1);
+        }
+        level.set_hooks(hooks);
+        tick(&mut level);
+        let composter = level.block(ABOVE).get(LEVEL);
+        assert_eq!(
+            (composter, count(&level, HOPPER)),
+            (Some(left), inside),
+            "{i}"
+        );
+    }
+}
+
 #[test]
 fn partial_pickup_by_hoppers_syncs_the_remainder_even_in_vanilla() {
     use crate::block::container::ContainerRef;
@@ -218,7 +264,7 @@ fn partial_pickup_by_hoppers_syncs_the_remainder_even_in_vanilla() {
     place(&mut level, HOPPER, ids::HOPPER);
     let net = NetworkIds::new();
     let pos = Vec3::new(4.5, -58.0, 4.5);
-    let cart = minecart::spawn(
+    let cart = minecart::make(
         &mut level.entities,
         &net,
         1,
@@ -232,6 +278,7 @@ fn partial_pickup_by_hoppers_syncs_the_remainder_even_in_vanilla() {
             into.set(&mut level, slot, logs(if slot == 0 { 59 } else { 64 }));
         }
         let drop = level.entities.spawn_item(
+            None,
             net.next(),
             2,
             pos,
@@ -300,6 +347,7 @@ fn pickup_goes_on_with_what_the_handler_left() {
         let mut level = flat_level();
         place(&mut level, HOPPER, ids::HOPPER);
         let drop = level.entities.spawn_item(
+            None,
             NetworkIds::new().next(),
             1,
             Vec3::new(4.5, -58.0, 4.5),
@@ -341,6 +389,7 @@ fn an_item_a_plugin_removed_already_is_not_picked_up() {
         let mut level = flat_level();
         place(&mut level, HOPPER, ids::HOPPER);
         let drop = level.entities.spawn_item(
+            None,
             NetworkIds::new().next(),
             1,
             Vec3::new(4.5, -58.0, 4.5),

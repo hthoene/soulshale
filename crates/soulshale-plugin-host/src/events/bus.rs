@@ -43,6 +43,11 @@ pub(crate) struct Subscriber {
     pub(crate) flags: u32,
     pub(crate) callback: ev::EventFn,
     pub(crate) user: Arc<UserData>,
+    /// The minor version of `soulshale.events` its plugin had asked for: what it can know.
+    pub(crate) knows: u16,
+    /// Whether the event goes on when the handler fails, though its kind is cancelled then
+    /// (only in the lists of [`super::exit_portal::hearing`]).
+    pub(crate) spares: bool,
     /// The handler's id for `events.unsubscribe`.
     pub(crate) id: u64,
     /// Whether the handler makes its kind wanted (`events.set_armed`); shared by the snapshots.
@@ -188,6 +193,18 @@ impl Events {
             .is_some_and(|m| m.load(Ordering::Acquire) & (1 << (kind % 64)) != 0)
     }
 
+    /// The built-in kinds [`Self::wants`] is true for.
+    pub(crate) fn wanted(&self) -> impl Iterator<Item = u32> + '_ {
+        self.armed.0.iter().zip(0u32..).flat_map(|(word, at)| {
+            let mut bits = word.load(Ordering::Acquire);
+            std::iter::from_fn(move || {
+                let bit = (bits != 0).then(|| bits.trailing_zeros())?;
+                bits &= bits - 1;
+                Some(at * 64 + bit)
+            })
+        })
+    }
+
     /// Whether any plugin listens to any event (armed or not: a resting handler may be armed
     /// at any time).
     pub(crate) fn any(&self) -> bool {
@@ -314,6 +331,8 @@ impl Events {
                     spec.drop,
                     "dropping an event handler's data",
                 )),
+                knows: plugin.events_minor.load(Ordering::Acquire),
+                spares: false,
                 id,
                 armed: Arc::new(AtomicBool::new(
                     spec.flags & ev::subscribe_flag::RESTED == 0,
@@ -613,6 +632,8 @@ impl Inner {
             Scope::Local(world) => world.as_deref_mut().map(|w| w.handle()),
             Scope::Global(_) => None,
         };
+        #[cfg(debug_assertions)]
+        assert_readable(self, kind, &scope);
         let mut conv = Conv::new(self, first.plugin, here);
         let mut handlers = |header: *mut abi::EventHeader| {
             // A handler of a nested dispatch must not see or end the outer one's take.
@@ -624,7 +645,14 @@ impl Inner {
                     continue;
                 }
                 let took = self.with_plugin(subscriber.plugin, |plugin| {
-                    call_handler(plugin, kind, subscriber, &mut scope, header, may_take)
+                    call_handler(
+                        self,
+                        (plugin, subscriber),
+                        kind,
+                        &mut scope,
+                        header,
+                        may_take,
+                    )
                 });
                 if took == Some(true) || subscriber.flags & ev::subscribe_flag::SOLE != 0 {
                     break;
@@ -645,9 +673,9 @@ impl Inner {
 /// Runs one handler; whether it took the rest of the dispatch (`events.take_stages`,
 /// allowed when `last_plugin`: no other plugin's handler comes after it).
 fn call_handler(
-    plugin: &Plugin,
+    inner: &Inner,
+    (plugin, subscriber): (&Plugin, &Subscriber),
     kind: u32,
-    subscriber: &Subscriber,
     scope: &mut Scope<'_>,
     header: *mut abi::EventHeader,
     last_plugin: bool,
@@ -692,16 +720,19 @@ fn call_handler(
             | event::VOICE_SPEAK
     );
     let locked = !ownerless || subscriber.flags & ev::subscribe_flag::CONCURRENT == 0;
+    // The handler may wait for a lock of its plugin whose holder waits for this world.
     let result = plugin.call_event(kind, nested, locked, &mut ctx, |ctx| {
-        // SAFETY: the plugin's handler and user data live as long as its library (the data
-        // as long as this snapshot); the record and context are valid for the call.
-        unsafe { (subscriber.callback)(subscriber.user.ptr(), ctx.as_raw(), header) }
+        crate::context::open_event(inner, ctx, |raw| {
+            // SAFETY: the plugin's handler and user data live as long as its library (the
+            // data as long as this snapshot); the record and context are valid for the call.
+            unsafe { (subscriber.callback)(subscriber.user.ptr(), raw, header) }
+        })
     });
     let outcome = if subscriber.priority >= abi::priority::MONITOR {
         // Monitors observe the outcome; they cannot change it.
         Some(cancelled)
     } else {
-        plugin.fails_closed(result, kind).then_some(1)
+        (!subscriber.spares && plugin.fails_closed(result, kind)).then_some(1)
     };
     if let Some(cancelled) = outcome {
         // SAFETY: as above.
@@ -906,6 +937,61 @@ impl crate::PluginHost {
     }
 }
 
+/// The events of no world, or of one that is not there yet or no more: the handlers reach every
+/// world through its owner.
+#[cfg(debug_assertions)]
+const WORLDLESS: &[u32] = &[
+    ev::event::PLAYER_PRE_LOGIN,
+    ev::event::PLAYER_LOGIN,
+    ev::event::PLAYER_CONFIGURE,
+    ev::event::PLAYER_SPAWN_LOCATION,
+    ev::event::PLAYER_CLIENT_OPTIONS,
+    ev::event::PLAYER_KICK,
+    ev::event::PLAYER_CONNECTION_CLOSE,
+    ev::event::PERMISSIONS_CHANGED,
+    ev::event::SERVER_COMMAND,
+    ev::event::SERVER_LIST_PING,
+    ev::event::WORLD_INIT,
+    ev::event::WORLD_LOAD,
+    ev::event::WORLD_UNLOAD,
+    ev::event::STRUCTURE_GENERATE,
+    ev::event::TICK_START,
+    ev::event::TICK_END,
+    // Of plugins, not of a world: a call of theirs that fires one reads the worlds around it.
+    ev::event::PLUGIN_API_ADDED,
+    ev::event::PLUGIN_API_REMOVED,
+    ev::event::HANDLERS_CHANGED,
+    ev::event::WHITELIST_TOGGLE,
+    ev::event::WHITELIST_CHANGE,
+    // Of the server, fired where it holds no world.
+    ev::event::RESOURCES_RELOADED,
+];
+
+/// As on Paper the handlers of every event read its world, blocks and players, also the one
+/// whose own action runs: the place that fires an event has to lend them.
+#[cfg(debug_assertions)]
+fn assert_readable(inner: &crate::Inner, kind: u32, scope: &Scope<'_>) {
+    let has_worlds = || {
+        let mut any = false;
+        let server = inner.server();
+        if let Some(handover) = server.as_ref().and_then(|s| s.handover()) {
+            handover.worlds(&mut |_| any = true);
+        }
+        any
+    };
+    let worldless = kind >= ev::event::FIRST_CUSTOM || WORLDLESS.contains(&kind);
+    let what = match scope {
+        Scope::Local(Some(world)) => world.unreadable(),
+        Scope::Local(None) if !worldless && has_worlds() => Some("its world"),
+        Scope::Local(None) | Scope::Global(_) => None,
+    };
+    assert!(
+        what.is_none(),
+        "the handlers of event {kind:#x} cannot read {}: the place that fires it does not lend it",
+        what.unwrap_or_default()
+    );
+}
+
 #[cfg(test)]
 mod tests {
     /// A batch goes to every handler of its one plugin, or to the first only with `BATCH_ONCE`;
@@ -965,6 +1051,8 @@ mod tests {
                     flags: 0,
                     callback: run,
                     user: std::sync::Arc::new(crate::user::UserData::none()),
+                    knows: 0,
+                    spares: false,
                     id,
                     armed: std::sync::Arc::new(armed.into()),
                 },

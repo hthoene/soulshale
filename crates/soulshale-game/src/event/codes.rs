@@ -550,6 +550,13 @@ codes! {
         /// (changeable, not negative): one fell out, or an arrow hit it. Cancellable: the
         /// count stays (a falling-out starts its countdown again).
         ARROW_BODY_COUNT = 58,
+        /// Since 1.79. The player `entity` is about to jab with `item` in its main hand, a
+        /// spear or another `piercing_weapon`. Comes once, before the targets are looked for;
+        /// each target then has its own `PLAYER_ATTACK_ENTITY`. Cancellable: no hit, no Lunge,
+        /// no sound or swing for others, no durability or exhaustion, and the server's attack
+        /// strength stays (the player's client shows its own swing, sound and cooldown).
+        /// Not for a spear's charge.
+        PIERCING_ATTACK = 59,
     }
 
     /// Since 1.10. Why a hanging entity breaks (`gameplay_action::HANGING_BREAK`),
@@ -604,6 +611,16 @@ codes! {
         ARROW = 7,
         /// Since 1.68. An end crystal, which keeps the fire below it burning.
         ENDER_CRYSTAL = 8,
+    }
+
+    /// What an explosion does to its blocks (`ExplosionBlocksEvent::effect`). Since 1.73.
+    pub mod explosion_effect {
+        /// It destroys them; all drop.
+        DESTROY = 0,
+        /// It destroys them; each drops with a chance.
+        DESTROY_WITH_DECAY = 1,
+        /// It triggers doors, buttons, levers, bells and candles, as a wind charge does.
+        TRIGGER = 2,
     }
 
     /// What makes something grow (`GrowthBlocksEvent::cause`). Since 1.71.
@@ -699,7 +716,8 @@ codes! {
         TRIDENT = 2,
         /// A command.
         COMMAND = 3,
-        /// A skeleton trap.
+        /// A skeleton trap that springs. The strike of a thunderstorm that brings the trap horse
+        /// is `WEATHER`.
         TRAP = 4,
         /// A plugin.
         CUSTOM = 5,
@@ -773,6 +791,9 @@ codes! {
         /// Since 1.48. `INVENTORY_CLOSE`: the menu cannot stay open: its block, entity or world is
         /// gone or out of reach, or the player is dead.
         UNUSABLE = 32,
+        /// `INVENTORY_CLICK`, `INVENTORY_CLOSE`: the menu closes and others open at once when a
+        /// handler asks for it.
+        CHANGES = 64,
     }
 
     /// Portals (`PortalEvent::portal`).
@@ -1003,6 +1024,8 @@ codes! {
         BLOCK_BREAK = 5,
         /// A dispenser placed it primed.
         DISPENSER = 6,
+        /// Since 1.75. A plugin (the action `SULFUR_CUBE_IGNITE`).
+        PLUGIN = 7,
     }
 
     /// Since 1.4. What `EntityToggleEvent::toggle` toggles.

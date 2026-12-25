@@ -161,6 +161,15 @@ decl! {
             /// A block ([`CombustEvent::pos`]): fire, lava, campfires, magma-like blocks.
             BLOCK = 2,
         }
+        /// Since 1.73. What an explosion does to its blocks ([`ExplosionBlocksEvent::effect`]).
+        pub mod explosion_effect: u32 {
+            /// It destroys them; all drop.
+            DESTROY = 0,
+            /// It destroys them; each drops with a chance.
+            DESTROY_WITH_DECAY = 1,
+            /// It triggers doors, buttons, levers, bells and candles, as a wind charge does.
+            TRIGGER = 2,
+        }
     }
     structs {
         /// `ENTITY_DAMAGE`.
@@ -215,6 +224,9 @@ decl! {
             /// Since 1.70. Its state; what it was for a bed or respawn anchor, which is gone.
             /// [`block_state::NONE`] without a block or when unknown.
             pub source_state: BlockState,
+            /// Since 1.73. The type of `direct`, which can be gone, as an end crystal is;
+            /// [`key::NONE`] for none.
+            pub direct_kind: Key,
         }
         /// `ENTITY_DEATH`.
         pub struct EntityDeathEvent {
@@ -281,7 +293,8 @@ decl! {
             pub reason: u32,
             /// Where.
             pub at: Location,
-            /// The parent or spawner entity, [`Uuid::NIL`] for none.
+            /// The parent or spawner entity, [`Uuid::NIL`] for none. Since 1.75 also the player who
+            /// uses a spawn egg (`SPAWN_ITEM_USE`; for a baby from an egg used on a mob that mob).
             pub parent: Uuid,
         }
         /// `ENTITY_DROPS`.
@@ -322,11 +335,14 @@ decl! {
             pub header: EventHeader,
             /// The world.
             pub world: WorldHandle,
-            /// Its source entity, [`Uuid::NIL`] for a block.
+            /// Its source entity, [`Uuid::NIL`] for none: a block exploded, or a plugin made an
+            /// explosion without a source.
             pub source: Uuid,
-            /// The block that exploded (a bed or respawn anchor), when the source is no entity.
+            /// Without a source entity the block that exploded (a bed or respawn anchor), else the
+            /// block at the centre.
             pub source_pos: BlockPos,
-            /// That block's state, [`block_state::NONE`] for an entity source.
+            /// The state of the bed or respawn anchor that exploded, else [`block_state::NONE`]:
+            /// also for an explosion of a plugin without a source, where no block exploded.
             pub source_state: BlockState,
             /// The centre.
             pub center: Vec3,
@@ -341,6 +357,34 @@ decl! {
             /// One byte per entry of `blocks`, 1 at the start: a handler sets an entry to 0 to
             /// keep that block.
             pub destroy: ItemsMut<u8>,
+        }
+        /// `EXPLOSION_BLOCKS`. Since 1.73.
+        pub struct ExplosionBlocksEvent {
+            /// Header; cancellable: every block stays and no fire starts.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// Its source entity, [`Uuid::NIL`] for none. It can be gone, as an end crystal is.
+            pub source: Uuid,
+            /// The type of the source entity; [`key::NONE`] for none.
+            pub source_kind: Key,
+            /// Without a source entity the block that exploded (a bed or respawn anchor), else the
+            /// block at the centre.
+            pub source_pos: BlockPos,
+            /// The state of the bed or respawn anchor that exploded, else [`block_state::NONE`].
+            pub source_state: BlockState,
+            /// The centre; for an ender dragon its position.
+            pub center: Vec3,
+            /// One of [`explosion_effect`].
+            pub effect: u32,
+            /// The chance of each block to drop its loot, 0 to 1; changeable. For an ender dragon
+            /// 0: then only what is in the blocks drops.
+            pub drop_chance: f32,
+            /// The blocks (not air) it reaches.
+            pub blocks: Items<BlockPos>,
+            /// Per block: 1 leaves it to the explosion; a handler sets 0 to keep the block out of
+            /// it. With every entry 0 no fire starts either.
+            pub destroy: ItemsMut<Bool>,
         }
         /// `ENTITY_PICKUP_ITEM`.
         pub struct PickupEvent {
@@ -383,11 +427,12 @@ decl! {
             /// The new owner.
             pub owner: Uuid,
         }
-        /// `ENTITY_BREED`.
+        /// `ENTITY_BREED`. Since 1.75 also turtles, frogs and sniffers, whose mother gets an egg
+        /// instead of a child.
         pub struct BreedEvent {
             /// Header; cancellable.
             pub header: EventHeader,
-            /// The child (not yet added).
+            /// The child (not yet added); [`Uuid::NIL`] for turtles, frogs and sniffers.
             pub child: Uuid,
             /// One parent.
             pub mother: Uuid,
@@ -425,6 +470,11 @@ decl! {
             pub new_kind: Key,
             /// One of [`transform_reason`].
             pub reason: u32,
+            /// Since 1.75. `LIGHTNING`: the bolt that struck it ([`Uuid::NIL`] for none).
+            pub lightning: Uuid,
+            /// Since 1.75. `LIGHTNING`: who threw the trident that called the bolt
+            /// ([`Uuid::NIL`] for none).
+            pub thrower: Uuid,
         }
         /// `ENTITY_RESURRECT`.
         pub struct EntityEvent {
@@ -597,9 +647,10 @@ decl! {
             pub header: EventHeader,
             /// The world.
             pub world: WorldHandle,
-            /// The entity.
+            /// The entity. Since 1.75 [`Uuid::NIL`] for a dispenser that waxes the block with a
+            /// honeycomb.
             pub entity: Uuid,
-            /// Its type.
+            /// Its type ([`key::NONE`] for none).
             pub kind: Key,
             /// The block.
             pub pos: BlockPos,

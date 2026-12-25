@@ -142,6 +142,24 @@ decl! {
             /// The name of the plugin event.
             pub name: Str,
         }
+        /// `WHITELIST_TOGGLE`. Since 1.74.
+        pub struct WhitelistToggleEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// Whether the whitelist turns on.
+            pub on: Bool,
+        }
+        /// `WHITELIST_CHANGE`. Since 1.78.
+        pub struct WhitelistChangeEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// Its name, empty when unknown.
+            pub name: Str,
+            /// Whether it is added (else removed).
+            pub add: Bool,
+        }
         /// `RESOURCES_RELOADED`. Since 1.30.
         pub struct ReloadEvent {
             /// Header (not cancellable).

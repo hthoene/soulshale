@@ -70,7 +70,11 @@ impl SaveDone {
             handle.run_global(move |server| {
                 server.publish_worlds(Some(Box::new(move |saved| self.finish(saved))));
             });
-        } else if self.flush {
+            return;
+        }
+        // Without the chunks (`/save-off`) the players alone are written, as in Vanilla.
+        self.writer.publish_players();
+        if self.flush {
             self.finish(written(self.writer.barrier()));
         } else {
             // Complete behind the queued writes without blocking the tick.
@@ -121,7 +125,9 @@ impl Server {
     }
 
     /// Vanilla's `saveEverything`: the players, `level.dat`, the saved data and the chunks of
-    /// every world; after `/save-off` the chunks only when `force`d. Each world saves between
+    /// every world; after `/save-off` the chunks only when `force`d (the players are written
+    /// without them then, so a kill can leave an item in a chest and with a player, or in
+    /// neither, as in Vanilla). Each world saves between
     /// its ticks, which go on meanwhile; with `flush` the save also has the light of the blocks
     /// changed before. `then` receives the result after the chunk commits and small file writes.
     pub(crate) fn save_everything(&mut self, flush: bool, force: bool, then: Option<AfterSave>) {
@@ -165,6 +171,18 @@ impl Server {
         let until = soulshale_platform::time::now() + CUT_WAIT;
         let waiting = done.map(|done| WaitingSave { until, done });
         self.publish_for(waiting.into_iter().collect());
+    }
+
+    /// [`Server::publish_worlds`] that does not wait for a cut still being written: its turn
+    /// comes in a later tick then.
+    pub(super) fn publish_after_cut(&mut self, done: AfterSave) {
+        if !self.factory.save_fence.holding() {
+            return self.publish_worlds(Some(done));
+        }
+        let now = soulshale_platform::time::now();
+        let until = now + CUT_WAIT;
+        self.waiting_saves.saves.push(WaitingSave { until, done });
+        self.waiting_saves.next = Some(now);
     }
 
     /// Tries again for the saves that wait for a joint cut.
@@ -266,6 +284,10 @@ impl Server {
             return;
         }
         if !level.auto_save.load(Ordering::Relaxed) {
+            // `ServerLevel.noSave` holds back the chunks only: who left is written alone.
+            if self.crashed.is_empty() && j.take_request() {
+                level.writer().publish_players();
+            }
             return;
         }
         let interval = u64::from(self.config.server.storage.commit_interval).max(1) * 20;

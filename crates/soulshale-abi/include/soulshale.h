@@ -53,6 +53,8 @@ typedef struct SoulChatRendererOut SoulChatRendererOut;
 typedef struct SoulChatRenderRequest SoulChatRenderRequest;
 typedef struct SoulPlayerMove SoulPlayerMove;
 typedef struct SoulPlayersMovedEvent SoulPlayersMovedEvent;
+typedef struct SoulCarriedMove SoulCarriedMove;
+typedef struct SoulPlayersCarriedEvent SoulPlayersCarriedEvent;
 typedef struct SoulPlayerMoveEvent SoulPlayerMoveEvent;
 typedef struct SoulPlayerTeleportEvent SoulPlayerTeleportEvent;
 typedef struct SoulInteractEvent SoulInteractEvent;
@@ -97,6 +99,7 @@ typedef struct SoulEntitySpawnEvent SoulEntitySpawnEvent;
 typedef struct SoulEntityDropsEvent SoulEntityDropsEvent;
 typedef struct SoulEntityTargetEvent SoulEntityTargetEvent;
 typedef struct SoulExplodeEvent SoulExplodeEvent;
+typedef struct SoulExplosionBlocksEvent SoulExplosionBlocksEvent;
 typedef struct SoulPickupEvent SoulPickupEvent;
 typedef struct SoulPickupAttemptEvent SoulPickupAttemptEvent;
 typedef struct SoulTameEvent SoulTameEvent;
@@ -200,6 +203,7 @@ typedef struct SoulAnvilDamageEvent SoulAnvilDamageEvent;
 typedef struct SoulLecternEvent SoulLecternEvent;
 typedef struct SoulVehicleDamageEvent SoulVehicleDamageEvent;
 typedef struct SoulVehicleMoveEvent SoulVehicleMoveEvent;
+typedef struct SoulVehicleSteerEvent SoulVehicleSteerEvent;
 typedef struct SoulVehicleBlockEvent SoulVehicleBlockEvent;
 typedef struct SoulVehicleCollisionEvent SoulVehicleCollisionEvent;
 typedef struct SoulChunkEvent SoulChunkEvent;
@@ -245,6 +249,8 @@ typedef struct SoulTickEvent SoulTickEvent;
 typedef struct SoulPluginStateEvent SoulPluginStateEvent;
 typedef struct SoulPluginApiEvent SoulPluginApiEvent;
 typedef struct SoulHandlersEvent SoulHandlersEvent;
+typedef struct SoulWhitelistToggleEvent SoulWhitelistToggleEvent;
+typedef struct SoulWhitelistChangeEvent SoulWhitelistChangeEvent;
 typedef struct SoulReloadEvent SoulReloadEvent;
 typedef struct SoulCommandNode SoulCommandNode;
 typedef struct SoulCommandSpec SoulCommandSpec;
@@ -326,6 +332,7 @@ typedef struct SoulChunkSection SoulChunkSection;
 typedef struct SoulChunkData SoulChunkData;
 typedef struct SoulChunkRequestSpec SoulChunkRequestSpec;
 typedef struct SoulStructureRef SoulStructureRef;
+typedef struct SoulSectionMask SoulSectionMask;
 typedef struct SoulHolder SoulHolder;
 typedef struct SoulMerchantOffer SoulMerchantOffer;
 typedef struct SoulSlotItem SoulSlotItem;
@@ -509,6 +516,9 @@ typedef struct SoulItems_BlockPos { const SoulBlockPos *ptr; size_t len; } SoulI
 typedef struct SoulItems_BlockState { const SoulBlockState *ptr; size_t len; } SoulItems_BlockState;
 
 /** An array the caller passes. */
+typedef struct SoulItems_CarriedMove { const SoulCarriedMove *ptr; size_t len; } SoulItems_CarriedMove;
+
+/** An array the caller passes. */
 typedef struct SoulItems_CommandArg { const SoulCommandArg *ptr; size_t len; } SoulItems_CommandArg;
 
 /** An array the caller passes. */
@@ -564,6 +574,9 @@ typedef struct SoulItems_RecipeChoice { const SoulRecipeChoice *ptr; size_t len;
 
 /** An array the caller passes. */
 typedef struct SoulItems_RecipeIngredient { const SoulRecipeIngredient *ptr; size_t len; } SoulItems_RecipeIngredient;
+
+/** An array the caller passes. */
+typedef struct SoulItems_SectionMask { const SoulSectionMask *ptr; size_t len; } SoulItems_SectionMask;
 
 /** An array the caller passes. */
 typedef struct SoulItems_ServerLink { const SoulServerLink *ptr; size_t len; } SoulItems_ServerLink;
@@ -1104,6 +1117,15 @@ typedef SoulStatus (*SoulGeneratorFeatureFactorsFn)(void *instance, int32_t chun
  * `steps`.
  */
 typedef SoulStatus (*SoulGeneratorCarversFn)(void *instance, const SoulListSink_GenCarverRule *out);
+
+/**
+ * Since 1.16. Whether a generator instance has something to do in its populate step for
+ * chunk (`chunk_x`, `chunk_z`): writes 0 to `out` (prefilled with 1) when it has not.
+ * Asked before the 3×3 area of the chunk is copied for the call, which is most of the
+ * cost of an empty populate step. A pure function of the chunk, called from many world
+ * generation threads at once; a failure stops the world's generation.
+ */
+typedef SoulStatus (*SoulGeneratorPopulatesFn)(void *instance, int32_t chunk_x, int32_t chunk_z, uint32_t *out);
 
 /**
  * Since 1.2. Writes a plugin's report about a hang into `sink` (see
@@ -2328,6 +2350,51 @@ struct SoulPlayersMovedEvent {
 };
 
 /**
+ * Since 1.78. One player of `PlayersCarriedEvent`.
+ */
+struct SoulCarriedMove {
+    /**
+     * The player.
+     */
+    SoulUuid player;
+    /**
+     * What it rides now (`Uuid::NIL` if it got off in this tick).
+     */
+    SoulUuid vehicle;
+    /**
+     * The lowest vehicle below it, the one that moves by itself: `vehicle`, unless that
+     * rides something too (`Uuid::NIL` as above).
+     */
+    SoulUuid root;
+    /**
+     * Position after the tick's packets (the `to` of `PlayerMove`).
+     */
+    SoulVec3 from;
+    /**
+     * Position after the entities ticked.
+     */
+    SoulVec3 to;
+};
+
+/**
+ * Since 1.78. `PLAYERS_CARRIED`: all riders of one world that moved in one tick.
+ */
+struct SoulPlayersCarriedEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * The world.
+     */
+    SoulWorldHandle world;
+    /**
+     * The riders.
+     */
+    SoulItems_CarriedMove moves;
+};
+
+/**
  * `PLAYER_MOVE`.
  */
 struct SoulPlayerMoveEvent {
@@ -2458,7 +2525,7 @@ struct SoulInteractEntityEvent {
      */
     SoulUuid entity;
     /**
-     * One of `hand` (the main hand for attacks).
+     * One of `hand` (the main hand for attacks, but for a spear charged in the off hand).
      */
     uint32_t hand;
     /**
@@ -2469,6 +2536,13 @@ struct SoulInteractEntityEvent {
      * The point clicked on the entity (interactions).
      */
     SoulVec3 point;
+    /**
+     * Since 1.79. Attacks: whether the player's attack hits the entity. Not for
+     * paintings, item frames, cushions and interactions, which react to it themselves,
+     * nor where the player may not touch an armor stand; cancelled, nothing happens to
+     * these either.
+     */
+    SoulBool will_attack;
 };
 
 /**
@@ -2558,6 +2632,10 @@ struct SoulKickEvent {
      * Replaces the reason.
      */
     const SoulTextOut *reason_out;
+    /**
+     * Since 1.74. Who kicks the player, or why (`kick_cause`).
+     */
+    uint32_t cause;
 };
 
 /**
@@ -3561,6 +3639,11 @@ struct SoulEntityDamageEvent {
      * `block_state::NONE` without a block or when unknown.
      */
     SoulBlockState source_state;
+    /**
+     * Since 1.73. The type of `direct`, which can be gone, as an end crystal is;
+     * `key::NONE` for none.
+     */
+    SoulKey direct_kind;
 };
 
 /**
@@ -3689,7 +3772,8 @@ struct SoulEntitySpawnEvent {
      */
     SoulLocation at;
     /**
-     * The parent or spawner entity, `Uuid::NIL` for none.
+     * The parent or spawner entity, `Uuid::NIL` for none. Since 1.75 also the player who
+     * uses a spawn egg (`SPAWN_ITEM_USE`; for a baby from an egg used on a mob that mob).
      */
     SoulUuid parent;
 };
@@ -3771,15 +3855,18 @@ struct SoulExplodeEvent {
      */
     SoulWorldHandle world;
     /**
-     * Its source entity, `Uuid::NIL` for a block.
+     * Its source entity, `Uuid::NIL` for none: a block exploded, or a plugin made an
+     * explosion without a source.
      */
     SoulUuid source;
     /**
-     * The block that exploded (a bed or respawn anchor), when the source is no entity.
+     * Without a source entity the block that exploded (a bed or respawn anchor), else the
+     * block at the centre.
      */
     SoulBlockPos source_pos;
     /**
-     * That block's state, `block_state::NONE` for an entity source.
+     * The state of the bed or respawn anchor that exploded, else `block_state::NONE`:
+     * also for an explosion of a plugin without a source, where no block exploded.
      */
     SoulBlockState source_state;
     /**
@@ -3805,6 +3892,59 @@ struct SoulExplodeEvent {
      * keep that block.
      */
     SoulItemsMut_u8 destroy;
+};
+
+/**
+ * `EXPLOSION_BLOCKS`. Since 1.73.
+ */
+struct SoulExplosionBlocksEvent {
+    /**
+     * Header; cancellable: every block stays and no fire starts.
+     */
+    SoulEventHeader header;
+    /**
+     * The world.
+     */
+    SoulWorldHandle world;
+    /**
+     * Its source entity, `Uuid::NIL` for none. It can be gone, as an end crystal is.
+     */
+    SoulUuid source;
+    /**
+     * The type of the source entity; `key::NONE` for none.
+     */
+    SoulKey source_kind;
+    /**
+     * Without a source entity the block that exploded (a bed or respawn anchor), else the
+     * block at the centre.
+     */
+    SoulBlockPos source_pos;
+    /**
+     * The state of the bed or respawn anchor that exploded, else `block_state::NONE`.
+     */
+    SoulBlockState source_state;
+    /**
+     * The centre; for an ender dragon its position.
+     */
+    SoulVec3 center;
+    /**
+     * One of `explosion_effect`.
+     */
+    uint32_t effect;
+    /**
+     * The chance of each block to drop its loot, 0 to 1; changeable. For an ender dragon
+     * 0: then only what is in the blocks drops.
+     */
+    float drop_chance;
+    /**
+     * The blocks (not air) it reaches.
+     */
+    SoulItems_BlockPos blocks;
+    /**
+     * Per block: 1 leaves it to the explosion; a handler sets 0 to keep the block out of
+     * it. With every entry 0 no fire starts either.
+     */
+    SoulItemsMut_Bool destroy;
 };
 
 /**
@@ -3888,7 +4028,8 @@ struct SoulTameEvent {
 };
 
 /**
- * `ENTITY_BREED`.
+ * `ENTITY_BREED`. Since 1.75 also turtles, frogs and sniffers, whose mother gets an egg
+ * instead of a child.
  */
 struct SoulBreedEvent {
     /**
@@ -3896,7 +4037,7 @@ struct SoulBreedEvent {
      */
     SoulEventHeader header;
     /**
-     * The child (not yet added).
+     * The child (not yet added); `Uuid::NIL` for turtles, frogs and sniffers.
      */
     SoulUuid child;
     /**
@@ -3971,6 +4112,15 @@ struct SoulTransformEvent {
      * One of `transform_reason`.
      */
     uint32_t reason;
+    /**
+     * Since 1.75. `LIGHTNING`: the bolt that struck it (`Uuid::NIL` for none).
+     */
+    SoulUuid lightning;
+    /**
+     * Since 1.75. `LIGHTNING`: who threw the trident that called the bolt
+     * (`Uuid::NIL` for none).
+     */
+    SoulUuid thrower;
 };
 
 /**
@@ -4308,11 +4458,12 @@ struct SoulChangeBlockEvent {
      */
     SoulWorldHandle world;
     /**
-     * The entity.
+     * The entity. Since 1.75 `Uuid::NIL` for a dispenser that waxes the block with a
+     * honeycomb.
      */
     SoulUuid entity;
     /**
-     * Its type.
+     * Its type (`key::NONE` for none).
      */
     SoulKey kind;
     /**
@@ -4849,18 +5000,20 @@ struct SoulBlockChangeEvent {
     SoulBlockState old_state;
     /**
      * The state it gets (`block_state::NONE` for leaves that decay and burnt blocks:
-     * they become air).
+     * they become air; before 1.75 their old state).
      */
     SoulBlockState new_state;
     /**
      * Since 1.66. `BLOCK_BURN`: the block of the fire that burns it. Since 1.70 also
-     * `BLOCK_SPREAD`: the block it spreads from (the catalyst for sculk). Else `pos`.
+     * `BLOCK_SPREAD`: the block it spreads from (the catalyst for sculk). Since 1.75 also
+     * `BLOCK_GROW` of a melon or pumpkin: its stem. Else `pos`.
      */
     SoulBlockPos source;
 };
 
 /**
- * `BLOCK_FLUID_FLOW`.
+ * `BLOCK_FLUID_FLOW`. Since 1.75 also a dragon egg that is about to teleport because it was
+ * hit or used (as Bukkit's `BlockFromToEvent`): `new_state` is then the egg.
  */
 struct SoulFluidFlowEvent {
     /**
@@ -4872,11 +5025,11 @@ struct SoulFluidFlowEvent {
      */
     SoulWorldHandle world;
     /**
-     * The block the fluid flows from.
+     * The block the fluid flows from; the dragon egg's old place.
      */
     SoulBlockPos from;
     /**
-     * The block it flows into.
+     * The block it flows into; the dragon egg's new place, for the egg changeable.
      */
     SoulBlockPos pos;
     /**
@@ -5188,7 +5341,9 @@ struct SoulTntPrimeEvent {
      */
     uint32_t cause;
     /**
-     * The entity that primed it (`Uuid::NIL` for none).
+     * The entity that primed it (`Uuid::NIL` for none): the player, the shooter of the
+     * projectile or the one behind the explosion. Since 1.75 the same as `direct` when
+     * nobody is behind that.
      */
     SoulUuid entity;
     /**
@@ -5196,9 +5351,25 @@ struct SoulTntPrimeEvent {
      */
     SoulBool has_source;
     /**
-     * The block that primed it: the fire, the redstone source or the dispenser.
+     * The block that primed it: the fire, the redstone source or the dispenser. Since
+     * 1.75 also the block at the centre of an explosion without an entity.
      */
     SoulBlockPos source;
+    /**
+     * Since 1.75. The entity that set it off itself: the exploding entity or the
+     * projectile (`Uuid::NIL` for none).
+     */
+    SoulUuid direct;
+    /**
+     * Since 1.75. The sulfur cube whose swallowed TNT is about to be lit, at `pos`
+     * (`Uuid::NIL` for a TNT block). Cancelled, its fuse is not lit.
+     */
+    SoulUuid cube;
+    /**
+     * Since 1.75. For a sulfur cube the ticks until it explodes, changeable (0 or more);
+     * 0 for a TNT block.
+     */
+    int32_t fuse;
 };
 
 /**
@@ -5252,7 +5423,8 @@ struct SoulCauldronEvent {
      */
     SoulBlockState new_state;
     /**
-     * The entity behind it (`Uuid::NIL` for none).
+     * The entity behind it (`Uuid::NIL` for none). Since 1.75 also the one whose fire
+     * goes out (`EXTINGUISH`).
      */
     SoulUuid entity;
     /**
@@ -5594,6 +5766,10 @@ struct SoulSculkBloomEvent {
      * The charge it spreads; changeable.
      */
     int32_t charge;
+    /**
+     * Since 1.73. Where the charge starts: the block the mob died in.
+     */
+    SoulBlockPos start;
 };
 
 /**
@@ -5956,8 +6132,9 @@ struct SoulGrowthBlocksEvent {
      */
     SoulStr feature;
     /**
-     * The blocks that change, each once, in the order they are first set: the plants,
-     * the saplings and the ground they change.
+     * The blocks the growth sets, each once, in the order they are first set: the plants,
+     * the saplings and the ground they change. One may get the state it has: a tree
+     * without room is only its saplings, which stay.
      */
     SoulItems_BlockPos blocks;
     /**
@@ -6368,7 +6545,9 @@ struct SoulBlockExpEvent {
  * `INVENTORY_MOVE_ITEM`: a hopper, hopper minecart or dropper moves one item. Since 1.72
  * also a crafter that puts a stack it crafted (the result, then each remainder) into the
  * container in front: cancelled, the stack drops there; its ingredients are used up either
- * way.
+ * way. Since 1.75 also a copper golem (`entity`) that takes a stack out of a chest or puts
+ * it into one: cancelled, the items stay where they are and the golem looks for another
+ * container.
  */
 struct SoulItemMoveEvent {
     /**
@@ -6380,11 +6559,11 @@ struct SoulItemMoveEvent {
      */
     SoulWorldHandle world;
     /**
-     * The source container's centre.
+     * The source container's centre; the golem's place when a copper golem puts items down.
      */
     SoulVec3 from;
     /**
-     * The target container's centre.
+     * The target container's centre; the golem's place when a copper golem takes items.
      */
     SoulVec3 to;
     /**
@@ -6394,14 +6573,29 @@ struct SoulItemMoveEvent {
     /**
      * The stack moved. Since 1.53 changeable: write another stack, which the host
      * copies and puts into the target. A hopper gives one item for it; a dropper keeps
-     * its item then.
+     * its item then. Not changeable for a copper golem.
      */
     SoulItemStack item;
     /**
      * Since 1.72. Whether the source moves it (a hopper, dropper or crafter that puts it
-     * into the target), not a hopper that takes it out of the source.
+     * into the target), not a hopper that takes it out of the source. For a copper golem:
+     * it puts the items into the target.
      */
     SoulBool pushed;
+    /**
+     * Since 1.75. The copper golem that moves the items (`Uuid::NIL` for none).
+     */
+    SoulUuid entity;
+    /**
+     * Since 1.76. The entity the source container belongs to: a chest or hopper minecart
+     * or a chest boat (`Uuid::NIL` for a block).
+     */
+    SoulUuid from_entity;
+    /**
+     * Since 1.76. The entity the target container belongs to (`Uuid::NIL` for a block);
+     * for a hopper minecart that takes an item the same as `minecart`.
+     */
+    SoulUuid to_entity;
 };
 
 /**
@@ -7053,6 +7247,37 @@ struct SoulVehicleMoveEvent {
 };
 
 /**
+ * Since 1.78. `VEHICLE_STEER`.
+ */
+struct SoulVehicleSteerEvent {
+    /**
+     * Header; cancellable: the vehicle stays at `from`.
+     */
+    SoulEventHeader header;
+    /**
+     * The player who steers.
+     */
+    SoulUuid player;
+    /**
+     * The vehicle.
+     */
+    SoulUuid vehicle;
+    /**
+     * Where it is.
+     */
+    SoulLocation from;
+    /**
+     * Where the client puts it. Changes are ignored: to send it elsewhere, cancel and
+     * teleport it.
+     */
+    SoulLocation to;
+    /**
+     * What the client's packet claims (`worlds::move_flag`: `ON_GROUND`).
+     */
+    uint32_t flags;
+};
+
+/**
  * Since 1.5. `VEHICLE_BLOCK_COLLISION`.
  */
 struct SoulVehicleBlockEvent {
@@ -7223,7 +7448,7 @@ struct SoulChunksSavedEvent {
 };
 
 /**
- * Since 1.74. Who and what is behind a bulk edit: what `write_as` and `write_as_queued`
+ * Since 1.80. Who and what is behind a bulk edit: what `write_as` and `write_as_queued`
  * of `soulshale.chunks` and `set_box_as` of `soulshale.blocks` take. The server passes
  * it on in `BlocksEditedEvent` and keeps nothing of it.
  */
@@ -7257,7 +7482,7 @@ struct SoulEditSource {
 };
 
 /**
- * Since 1.74. A chunk of a `BlocksEditedEvent`.
+ * Since 1.80. A chunk of a `BlocksEditedEvent`.
  */
 struct SoulEditedChunk {
     /**
@@ -7286,7 +7511,7 @@ struct SoulEditedChunk {
 };
 
 /**
- * `BLOCKS_EDITED`. Since 1.74.
+ * `BLOCKS_EDITED`. Since 1.80.
  */
 struct SoulBlocksEditedEvent {
     /**
@@ -7416,23 +7641,33 @@ struct SoulPortalCreateEvent {
      */
     SoulWorldHandle world;
     /**
-     * The portal's lowest corner.
+     * The portal's lowest corner. For the exit portal of the End the lowest corner of the
+     * box around its frame: the centre of its portal blocks is 3, 1, 3 further.
      */
     SoulBlockPos pos;
     /**
-     * The entity whose travel created it (`Uuid::NIL` when fire lit it).
+     * The entity whose travel created it (`Uuid::NIL` when fire lit it). For the exit
+     * portal of the End the dragon whose death opens it, else `Uuid::NIL`.
      */
     SoulUuid entity;
     /**
      * Since 1.39. Every block the portal sets (a traveller's exit: its platform, frame
-     * and portal blocks; fire: the portal blocks), each once, in the order of its last
-     * change; read it only when the header's size covers it.
+     * and portal blocks; fire: the portal blocks; the exit portal of the End: the old
+     * frame a respawn clears, the podium, and the air around its pillar), each once, in
+     * the order of its last change; read it only when the header's size covers it.
      */
     SoulItems_BlockPos blocks;
     /**
      * Since 1.39. The state each of `Self::blocks` gets.
      */
     SoulItems_BlockState states;
+    /**
+     * Since 1.77. Which portal, one of `portal_kind`: `NETHER`, or
+     * `END` for the exit portal of the End. Without this field (the header's size does not
+     * cover it) it is a nether portal. `END` reaches only a plugin that asked for
+     * `soulshale.events` 1.77 or newer (`PORTAL_CREATE`).
+     */
+    uint32_t kind;
 };
 
 /**
@@ -7965,6 +8200,16 @@ struct SoulSpawnLocationEvent {
      * then lands around it); changeable (a new player lands exactly there).
      */
     SoulLocation location;
+    /**
+     * Since 1.79. The dimension key of the world the player was last in, empty for a new
+     * one; read it only when the header's size covers it.
+     */
+    SoulStr saved_dimension;
+    /**
+     * Since 1.79. Whether that world is not loaded: `location` is the main world's spawn
+     * then; read it only when the header's size covers it.
+     */
+    SoulBool not_loaded;
 };
 
 /**
@@ -8333,6 +8578,42 @@ struct SoulHandlersEvent {
 };
 
 /**
+ * `WHITELIST_TOGGLE`. Since 1.74.
+ */
+struct SoulWhitelistToggleEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * Whether the whitelist turns on.
+     */
+    SoulBool on;
+};
+
+/**
+ * `WHITELIST_CHANGE`. Since 1.78.
+ */
+struct SoulWhitelistChangeEvent {
+    /**
+     * Header; cancellable.
+     */
+    SoulEventHeader header;
+    /**
+     * The player.
+     */
+    SoulUuid player;
+    /**
+     * Its name, empty when unknown.
+     */
+    SoulStr name;
+    /**
+     * Whether it is added (else removed).
+     */
+    SoulBool add;
+};
+
+/**
  * `RESOURCES_RELOADED`. Since 1.30.
  */
 struct SoulReloadEvent {
@@ -8663,6 +8944,13 @@ struct SoulSuggestRequest {
      * replace the typed text; 0 = the argument's start. Other values are ignored.
      */
     uint32_t *start;
+    /**
+     * Since 1.13. The provider may set it to non-zero when it has chosen its suggestions
+     * itself: the client gets all of them. Else the server leaves out those the typed
+     * text does not match: it must be at the beginning of the suggestion or of its path
+     * (`stone` of `minecraft:stone`), or follow a `.`, `_` or `/` there.
+     */
+    uint32_t *show_all;
 };
 
 /**
@@ -10015,9 +10303,9 @@ struct SoulGoalInfo {
      */
     uint32_t size;
     /**
-     * Its key: a Vanilla goal's class name in snake case without `Goal`
-     * (`minecraft:melee_attack`), a plugin goal's own key or `soulshale:plugin` for one
-     * without.
+     * Its key: a Vanilla goal's as Paper names it (`minecraft:melee_attack`,
+     * `minecraft:iron_golem_defend_village`), a plugin goal's own key or
+     * `soulshale:plugin` for one without.
      */
     SoulKey key;
     /**
@@ -10040,6 +10328,12 @@ struct SoulGoalInfo {
      * It belongs to the target selector.
      */
     SoulBool target;
+    /**
+     * Since 1.3. A Vanilla goal's number on its mob, for `take_vanilla_goal` and
+     * `add_vanilla_goal`: it keeps it when it is removed and added back; 0 for a plugin
+     * goal.
+     */
+    uint32_t number;
 };
 
 /**
@@ -10140,7 +10434,9 @@ struct SoulWorldInfo {
      */
     SoulStr dimension;
     /**
-     * Its folder name (the default world's `level-name` for its dimensions).
+     * Its folder in the server folder (the default world's `level-name` for its
+     * dimensions). It can be a path: a world plugins create lies in the default world,
+     * `world/dimensions/minecraft/<name>`. For a name to show use `dimension`.
      */
     SoulStr folder;
     /**
@@ -10835,6 +11131,25 @@ struct SoulStructureRef {
 };
 
 /**
+ * Since 1.9. The blocks of one section that `update_blocks` updates.
+ */
+struct SoulSectionMask {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Section Y (block Y >> 4), inside the world's height.
+     */
+    int32_t y;
+    /**
+     * 64 words, a bit per block: bit `i & 63` of word `i >> 6` for the block at
+     * `i = (y * 16 + z) * 16 + x` in section coordinates.
+     */
+    SoulItems_u64 blocks;
+};
+
+/**
  * Since 1.6. What holds slots (`holder_size`, `slots`, `set_slots`, `offers`,
  * `set_offers`): only the fields its `kind` names count.
  */
@@ -10848,7 +11163,7 @@ struct SoulHolder {
      */
     uint32_t kind;
     /**
-     * The entity (`ENTITY`) or the player (`MENU`).
+     * The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`).
      */
     SoulUuid entity;
     /**
@@ -11006,6 +11321,15 @@ struct SoulMenuSpec {
      * no levels or experience as a villager has (`menu_offers` reads them back).
      */
     SoulStr offers;
+    /**
+     * Since 1.12. With `menu_type` `minecraft:grindstone` or `minecraft:loom` and
+     * neither `container` nor `bound`: the menu works out results without a place
+     * (Bukkit's `Server.createInventory`): a result taken gives no experience and
+     * makes no sound, and the loom's patterns cannot be picked, so only a pattern item
+     * with a single pattern makes a result. Its inputs go back to the player when it
+     * closes. Records before 1.12 end before it.
+     */
+    SoulBool placeless;
 };
 
 /**
@@ -11726,16 +12050,18 @@ struct SoulGenChunk {
     /**
      * Numeric block state ids, index `((y - min_y) * w + z) * w + x` with
      * `w = 16 * (2 * radius + 1)` and `x`, `z` in `0..w` from the area's lowest corner;
-     * changed entries are kept, ids that name no block state are ignored. Empty in the
-     * biome step.
+     * changed entries are kept, ids that name no block state are ignored. A changed
+     * block with a block entity (a chest, a sign) gets a new, empty one unless the
+     * generator gives its data. Empty in the biome step.
      */
     SoulItemsMut_u32 blocks;
     /**
      * Numeric biome ids (`GenWorld::biomes`) of the 4×4×4 cells, index
      * `((qy * q) + qz) * q + qx` with `q = 4 * (2 * radius + 1)`,
      * `qy = (y - min_y) / 4`. Changes are kept in the biome step, in terrain steps
-     * without a built-in terrain part and in the populate step. Empty when the call
-     * has none.
+     * without a built-in terrain part and in the populate step. Those of the biome step
+     * get Vanilla's uneven borders between the cells; a cell changed later sets its
+     * 4×4×4 blocks. Empty when the call has none.
      */
     SoulItemsMut_u32 biomes;
     /**
@@ -11860,6 +12186,11 @@ struct SoulGeneratorSpec {
      * before this field have none.
      */
     SoulGeneratorCarversFn carvers;
+    /**
+     * Since 1.16. Which chunks the populate step of an instance has something to do
+     * for; null: all. Records that end before this field have none.
+     */
+    SoulGeneratorPopulatesFn populates;
 };
 
 /**
@@ -14064,12 +14395,13 @@ struct SoulData {
      */
     SoulStatus (*registry_entry)(SoulPluginId plugin, SoulStr registry, SoulStr entry, SoulStrBuf *out);
     /**
-     * The tag names of a registry loaded from the data packs.
+     * The tag names of a registry in the data packs, after a reload
+     * (`RESOURCES_RELOADED`) those of the new ones.
      */
     SoulStatus (*registry_tags)(SoulPluginId plugin, SoulStr registry, const SoulListSink_Str *out);
     /**
-     * The entries of a tag of a registry (resolved); `status::NOT_FOUND` for an unknown
-     * registry or tag.
+     * The entries of a tag of a registry (resolved), after a reload those of the new data
+     * packs; `status::NOT_FOUND` for an unknown registry or tag.
      */
     SoulStatus (*tag_entries)(SoulPluginId plugin, SoulStr registry, SoulStr tag, const SoulListSink_Str *out);
     /**
@@ -14172,7 +14504,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 74
+#define SOUL_EVENTS_MINOR 80
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -14269,7 +14601,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 12
+#define SOUL_COMMANDS_MINOR 13
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -14313,10 +14645,17 @@ struct SoulCommands {
      * `ServerCommandEvent` fires. Commands plugins added during this tick exist already;
      * a command of the calling plugin the line runs (`execute as @a run <its command>`)
      * reaches it nested, with its own context. A command run from inside a running
-     * command nests at most 16 deep, then `status::ERROR`. `status::WRONG_OWNER` when the context
-     * does not own `world` (e.g. the read-only view of an event while the world ticks:
-     * queue the line for the world's owner with the same sender, never as the console);
-     * `status::NOT_FOUND` for a player or entity sender that is not in `world`.
+     * command nests at most 16 deep, then `status::ERROR`. Inside an event of `world` whose
+     * action can let go of its player and of the world (clicks, interactions, block breaks and
+     * places, damage, drops, joins) it runs at once like everywhere: its effect is there when
+     * the call returns, the acting player's slots, carried stack and position included. A menu
+     * of that player the line's own handlers open or close follows after the event. Inside the
+     * other events (a step in the middle of the world's tick, read-only views) the line waits
+     * for the world's next apply point in the same tick: the result tells only whether the
+     * command is known and parses (`successes` and `result` are 0), and a line that does not
+     * parse tells the sender at once and never runs. `status::WRONG_OWNER` when the context
+     * does not reach `world`; `status::NOT_FOUND` for a player or entity sender that is not
+     * in `world`.
      */
     SoulStatus (*run)(SoulContext *ctx, SoulWorldHandle world, const SoulSender *sender, SoulStr line, SoulCommandResult *out);
     /**
@@ -14427,7 +14766,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 28
+#define SOUL_PLAYERS_MINOR 29
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -14500,8 +14839,10 @@ struct SoulPlayers {
      * The saved data of a player (`players/data/<uuid>.dat`, or `.dat_old` when that is
      * missing or damaged), upgraded to this version's format, after the server's queued
      * writes of it: uncompressed NBT with a named root compound. For an online player it
-     * is the last save, not the live state. `status::NOT_FOUND` when the player has
-     * none. Reads the file on the calling thread.
+     * is the last save, not the live state. That save may still be on its way to the file,
+     * so a server killed now can start with the one before: `data_on_disk` tells (since
+     * 1.29). `status::NOT_FOUND` when the player has none. Reads the file on the calling
+     * thread.
      */
     SoulStatus (*saved_data)(SoulPluginId plugin, SoulUuid player, const SoulByteSink *out);
     /**
@@ -14853,6 +15194,18 @@ struct SoulPlayers {
      * that is not online.
      */
     SoulStatus (*client_mods)(SoulPluginId plugin, SoulUuid player, const SoulListSink_ClientMod *out);
+    /**
+     * Since 1.29. Whether the player's last save (its quit, `save_live`, `save_data`, an
+     * autosave) is on disk, so it survives a kill of the server: 0 while it waits for its
+     * write, also while a full disk refuses it. Answers at once and never waits. To
+     * confirm a change, read `saved_data` first and see the change in it, then ask this
+     * until it is 1: that state, or a newer one, is on disk then. Changes an online player
+     * made since its last save are in neither, and the save of a player that quits is
+     * queued before `online` stops listing it. It is about the player's data alone: chunks
+     * are saved on their own after `/save-off`. With a `player-data` store of a plugin, 1
+     * means that the store took the write.
+     */
+    SoulStatus (*data_on_disk)(SoulPluginId plugin, SoulUuid player, SoulBool *out);
 };
 
 /**
@@ -15032,7 +15385,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 12
+#define SOUL_SERVER_MINOR 13
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -15050,7 +15403,9 @@ struct SoulServer {
      */
     SoulStatus (*broadcast)(SoulPluginId plugin, SoulText message);
     /**
-     * Adds an entry to an access list (non-zero `add`) or removes it.
+     * Adds an entry to an access list (non-zero `add`) or removes it, as the commands do:
+     * banned players are kicked, with `enforce-whitelist` also those who are not
+     * whitelisted any more.
      */
     SoulStatus (*access_set)(SoulPluginId plugin, const SoulAccessEntry *entry, SoulBool add);
     /**
@@ -15229,6 +15584,25 @@ struct SoulServer {
      * 0.1.0-beta.38: `status::WRONG_PHASE` there).
      */
     SoulStatus (*resources)(SoulPluginId plugin, SoulServerResources *out);
+    /**
+     * Since 1.13. Changes a setting (`server_setting`) for good (`server.properties`) and
+     * nothing else, as Bukkit's setters do: unlike the commands and
+     * `Server::set_whitelist_enforced` it kicks nobody, changes no player's game mode,
+     * tells no operator and fires no event. `status::INVALID_ARGUMENT` for an unknown
+     * setting or a value it cannot have.
+     */
+    SoulStatus (*set_setting)(SoulPluginId plugin, uint32_t setting, int32_t value);
+    /**
+     * Since 1.13. As `Server::access_set`, but only the list changes: nobody is kicked
+     * for a ban or for not being whitelisted any more, and neither `WHITELIST_TOGGLE` nor
+     * `WHITELIST_CHANGE` fires.
+     */
+    SoulStatus (*access_write)(SoulPluginId plugin, const SoulAccessEntry *entry, SoulBool add);
+    /**
+     * Since 1.13. Reads `whitelist.json` again. Unlike `/whitelist reload` it kicks nobody,
+     * tells no operator and leaves `ops.json` alone.
+     */
+    SoulStatus (*reload_whitelist)(SoulPluginId plugin);
 };
 
 /**
@@ -15237,7 +15611,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 31
+#define SOUL_ENTITIES_MINOR 33
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -15324,7 +15698,8 @@ struct SoulEntities {
      */
     SoulStatus (*modifiers)(SoulContext *ctx, SoulUuid entity, SoulKey attribute, const SoulListSink_AttributeModifier *out);
     /**
-     * Adds an attribute modifier as `/attribute ... modifier add`.
+     * Adds an attribute modifier as `/attribute ... modifier add`. It is saved with the
+     * entity: give one that a plugin sets again each time with `add_transient_modifier`.
      */
     SoulStatus (*add_modifier)(SoulContext *ctx, SoulUuid entity, SoulKey attribute, const SoulAttributeModifier *modifier);
     /**
@@ -15573,6 +15948,27 @@ struct SoulEntities {
      * with; `status::NOT_FOUND` without one.
      */
     SoulStatus (*by_network_id)(SoulContext *ctx, SoulWorldHandle world, int32_t id, SoulUuid *out);
+    /**
+     * Since 1.32. `add_modifier` for one that is never saved (`addTransientModifier`): it is
+     * in no saved data and gone once the entity is loaded again (a player who joins again, a
+     * restart, an unloaded chunk) or a mob moved to another world. `modifiers` lists it and
+     * `remove_modifier` removes it like any other. `status::INVALID_ARGUMENT` when the
+     * attribute has a modifier with its id, saved or not.
+     */
+    SoulStatus (*add_transient_modifier)(SoulContext *ctx, SoulUuid entity, SoulKey attribute, const SoulAttributeModifier *modifier);
+    /**
+     * Since 1.32. `modifiers` of a prepared mob.
+     */
+    SoulStatus (*prepared_modifiers)(SoulPluginId plugin, uint64_t draft, SoulKey attribute, const SoulListSink_AttributeModifier *out);
+    /**
+     * Since 1.32. `add_modifier` of a prepared mob, or without `saved`
+     * `add_transient_modifier`.
+     */
+    SoulStatus (*add_prepared_modifier)(SoulPluginId plugin, uint64_t draft, SoulKey attribute, const SoulAttributeModifier *modifier, SoulBool saved);
+    /**
+     * Since 1.32. `remove_modifier` of a prepared mob.
+     */
+    SoulStatus (*remove_prepared_modifier)(SoulPluginId plugin, uint64_t draft, SoulKey attribute, SoulStr id);
 };
 
 /**
@@ -15581,7 +15977,7 @@ struct SoulEntities {
 /* Tier: common. */
 #define SOUL_AI_NAME "soulshale.ai"
 #define SOUL_AI_MAJOR 1
-#define SOUL_AI_MINOR 1
+#define SOUL_AI_MINOR 3
 struct SoulAi {
     uint32_t size;
     uint16_t major;
@@ -15616,11 +16012,13 @@ struct SoulAi {
      */
     SoulStatus (*add_goal)(SoulContext *ctx, SoulUuid mob, const SoulGoalSpec *goal, uint64_t *out);
     /**
-     * Removes a plugin goal; its `drop` runs.
+     * Removes a plugin goal; its `drop` runs. A running one is told with `stop` unless its
+     * own plugin removes it, which knows.
      */
     SoulStatus (*remove_goal)(SoulContext *ctx, SoulUuid mob, uint64_t goal);
     /**
-     * Removes the mob's Vanilla goals (`goal_clear` bits).
+     * Removes the mob's Vanilla goals (`goal_clear` bits); a running one stops with its
+     * next AI tick, `goals` leaves them out from now on.
      */
     SoulStatus (*clear_goals)(SoulContext *ctx, SoulUuid mob, uint32_t which);
     /**
@@ -15643,14 +16041,17 @@ struct SoulAi {
     SoulStatus (*add_context_goal)(SoulContext *ctx, SoulUuid mob, const SoulContextGoalSpec *goal, uint64_t *out);
     /**
      * Since 1.1. The mob's goals (`MobGoals.getAllGoals`): the goal selector's, then the
-     * target selector's, each with its Vanilla goals before its plugin goals.
-     * `status::UNSUPPORTED` for brain mobs (villagers, piglins, ...), which act through
-     * their brain.
+     * target selector's, each with its Vanilla goals before its plugin goals, without
+     * those a plugin removed. Brain mobs (villagers, piglins, ...) act through their brain:
+     * they list their plugin goals (before 1.2 `status::UNSUPPORTED`).
      */
     SoulStatus (*goals)(SoulContext *ctx, SoulUuid mob, const SoulListSink_GoalInfo *out);
     /**
      * Since 1.1. Removes the mob's Vanilla goals with a key from both selectors
-     * (`MobGoals.removeGoal(mob, key)`), with its next AI tick (a running one stops then).
+     * (`MobGoals.removeGoal(mob, key)`); a running one stops with its next AI tick, `goals`
+     * leaves them out from now on.
+     * The key is the one `goals` gives; the class name in snake case without `Goal`
+     * (`minecraft:hurt_by_target`) works too.
      * `status::NOT_FOUND` when it has none with that key.
      */
     SoulStatus (*remove_vanilla_goals)(SoulContext *ctx, SoulUuid mob, SoulKey key);
@@ -15680,6 +16081,29 @@ struct SoulAi {
      * negative speed or pitch takes the mob's own (`getHeadRotSpeed`, `getMaxHeadXRot`).
      */
     SoulStatus (*look_at)(SoulContext *ctx, SoulUuid mob, SoulVec3 at, float yaw_speed, float pitch_max);
+    /**
+     * Since 1.2. Removes the first Vanilla goal with a key that `goals` lists
+     * (`MobGoals.removeGoal(mob, goal)`), otherwise as `remove_vanilla_goals`.
+     */
+    SoulStatus (*remove_vanilla_goal)(SoulContext *ctx, SoulUuid mob, SoulKey key);
+    /**
+     * Since 1.2. `goals` of a prepared mob (`entities.prepare_mob`): its Vanilla goals.
+     */
+    SoulStatus (*prepared_goals)(SoulPluginId plugin, uint64_t draft, const SoulListSink_GoalInfo *out);
+    /**
+     * Since 1.3. Removes one Vanilla goal by its `GoalInfo::number`
+     * (`MobGoals.removeGoal(mob, goal)`), otherwise as `remove_vanilla_goals`; nothing
+     * happens when it is removed already. `status::NOT_FOUND` when the mob does not know
+     * the number.
+     */
+    SoulStatus (*take_vanilla_goal)(SoulContext *ctx, SoulUuid mob, uint32_t number);
+    /**
+     * Since 1.3. Adds a removed Vanilla goal back with a priority
+     * (`MobGoals.addGoal(mob, priority, goal)`): the mob runs it again, after its other
+     * Vanilla goals of that priority, also once the plugin is gone. A goal the mob has keeps
+     * its priority. `status::NOT_FOUND` when the mob does not know the number.
+     */
+    SoulStatus (*add_vanilla_goal)(SoulContext *ctx, SoulUuid mob, uint32_t number, int32_t priority);
 };
 
 /**
@@ -15688,7 +16112,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 22
+#define SOUL_WORLDS_MINOR 23
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -15702,7 +16126,8 @@ struct SoulWorlds {
      */
     SoulStatus (*info)(SoulPluginId plugin, SoulWorldHandle world, const SoulListSink_WorldInfo *out);
     /**
-     * The world of a dimension key or folder name; `status::NOT_FOUND` for none.
+     * The loaded world of a dimension key or folder name, also one that is about to load;
+     * `status::NOT_FOUND` for none (servers up to 0.1.0-beta.39 also find unloaded ones).
      */
     SoulStatus (*find)(SoulPluginId plugin, SoulStr name, SoulWorldHandle *out);
     /**
@@ -15718,9 +16143,11 @@ struct SoulWorlds {
      */
     SoulStatus (*open)(SoulContext *ctx, const SoulWorldCreate *spec, SoulWorldHandle *out);
     /**
-     * Unloads an extra world in the next global phase, its chunks saved when `save` is
-     * non-zero. `status::DENIED` for the default world's dimensions,
-     * `status::INVALID_ARGUMENT` while players are in it.
+     * Unloads an extra world in the next global phase. With `save` non-zero its changes are
+     * written first while the server ticks on, and it unloads some ticks later: until its event
+     * `WORLD_UNLOAD` it stays loaded, and what changes in it is saved too. To open it again or
+     * to use its files, wait until `find` no longer knows it. `status::DENIED` for the
+     * default world's dimensions, `status::INVALID_ARGUMENT` while players are in it.
      */
     SoulStatus (*unload)(SoulPluginId plugin, SoulWorldHandle world, SoulBool save);
     /**
@@ -15766,7 +16193,9 @@ struct SoulWorlds {
      */
     SoulStatus (*set_border)(SoulContext *ctx, SoulWorldHandle world, const SoulBorderInfo *border);
     /**
-     * An explosion as TNT makes it.
+     * An explosion. Since 1.73 of the events its blocks drop as those of its source: all
+     * without one, by `tnt_explosion_drop_decay` for TNT and its minecart, by
+     * `mob_explosion_drop_decay` for any other entity.
      */
     SoulStatus (*explode)(SoulContext *ctx, SoulWorldHandle world, const SoulExplosionSpec *spec);
     /**
@@ -15986,10 +16415,12 @@ struct SoulWorlds {
      */
     SoulStatus (*play_sound)(SoulPluginId plugin, SoulWorldHandle world, const SoulSoundSpec *sound, const SoulBroadcast *to);
     /**
-     * Since 1.18. Plans a seeded feature on a generator's 3 by 3 chunk area, without
-     * touching the live world. `min` is the lowest block corner. `states` contains the
-     * numeric block states in generator order (X fastest, then Z, then Y). Returns
-     * each position once with its final state, or no blocks if placement failed.
+     * Since 1.18. Plans a feature with `feature_flag::SEEDED` on a generator's 3 by 3
+     * chunk area, without touching the live world (`feature_flag::CAPTURE` changes
+     * nothing here; servers up to 0.1.0-beta.39 require it). `min` is the lowest block
+     * corner. `states` contains the numeric block states in generator order (X fastest,
+     * then Z, then Y). Returns each position once with its final state, or no blocks if
+     * placement failed.
      * The feature's `origin` must lie in the middle chunk of the area; outside it, or for
      * an invalid area, the call answers `status::INVALID_ARGUMENT`. Beyond the area the
      * feature finds air and sets nothing. `status::NOT_FOUND` for another feature than
@@ -16028,6 +16459,20 @@ struct SoulWorlds {
      * `status::NOT_FOUND` for a world that is not loaded.
      */
     SoulStatus (*tick_time_left)(SoulContext *ctx, SoulWorldHandle world, uint64_t *out);
+    /**
+     * Since 1.23. Deletes an extra world that is not loaded, for good: its folder and the
+     * undo stores of its trims. `name` is the one `create` takes, also of a world that was
+     * not loaded since the start; handles of the world are refused afterwards. When it
+     * succeeds the world is gone as a whole and its name is free. After an error or a crash
+     * it is there as a whole or gone as a whole.
+     *
+     * `status::NOT_FOUND` when no folder holds such a world. `status::DENIED`, with the
+     * reason in the error, while the world is loaded, opened or unloading (wait until `find`
+     * no longer knows it), while a backup reads the worlds, for the default world and its
+     * dimensions, for a world of the server's configuration (`world_flag::CONFIGURED`) and
+     * for a folder with links or another world in it.
+     */
+    SoulStatus (*delete_world)(SoulPluginId plugin, SoulStr name);
 };
 
 /**
@@ -16311,7 +16756,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 9
+#define SOUL_CHUNKS_MINOR 10
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -16365,7 +16810,10 @@ struct SoulChunks {
      * (`refresh` after a write that replaces most of a chunk sends them less).
      * `status::NOT_LOADED` for a chunk that is not loaded (see `batch_flag::LOAD`).
      * `status::INVALID_ARGUMENT` for an unknown block state or biome id, a palette index
-     * out of range or a section outside the world's height; nothing is written then.
+     * out of range or a section outside the world's height; nothing is written then. An
+     * event that lends its world for writing (a chunk's load event) writes chunks that are
+     * loaded; one that only reads, and a chunk `LOAD` would have to load first, is
+     * `status::WRONG_OWNER`.
      */
     SoulStatus (*write)(SoulContext *ctx, SoulWorldHandle world, SoulChunkData *data);
     /**
@@ -16388,7 +16836,9 @@ struct SoulChunks {
      * like the chunks of its players, and `spec.run` runs on the chunk's owner once the
      * request ended. Writes the request's id. `status::INVALID_ARGUMENT` outside the
      * world's coordinate limits, `status::LIMIT` for a hold beyond
-     * `chunk_limits::MAX_HOLDS`; when refused, `spec.drop` does not run.
+     * `chunk_limits::MAX_HOLDS`; when refused, `spec.drop` does not run. A chunk that is
+     * requested again before the world let it go was never unloaded: its entities are still
+     * there, and neither `CHUNK_LOAD` nor `ENTITIES_LOAD` comes again.
      */
     SoulStatus (*request)(SoulPluginId plugin, SoulWorldHandle world, int32_t x, int32_t z, uint32_t flags, const SoulChunkRequestSpec *spec, uint64_t *out);
     /**
@@ -16498,7 +16948,7 @@ struct SoulChunks {
      */
     SoulStatus (*release)(SoulPluginId plugin, uint64_t request, SoulBool unload);
     /**
-     * Since 1.9. `write` that names its edit for the plugins that hear of it
+     * Since 1.10. `write` that names its edit for the plugins that hear of it
      * (`BLOCKS_EDITED`, which `write` fires too).
      * `status::INVALID_ARGUMENT` for an unknown `EditSource::cause` or a label that is
      * too long or has control characters; nothing is written then.
@@ -16506,12 +16956,12 @@ struct SoulChunks {
      */
     SoulStatus (*write_as)(SoulContext *ctx, SoulWorldHandle world, SoulChunkData *data, const SoulEditSource *source);
     /**
-     * Since 1.9. `write_queued` that names its edit, as `write_as`.
+     * Since 1.10. `write_queued` that names its edit, as `write_as`.
      */
     /* Tier: extension. */
     SoulStatus (*write_as_queued)(SoulPluginId plugin, SoulWorldHandle world, SoulChunkData *data, const SoulEditSource *source);
     /**
-     * Since 1.9. Another handle of a capture, the calling plugin's own: of one an event
+     * Since 1.10. Another handle of a capture, the calling plugin's own: of one an event
      * lends its handler (`EditedChunk::before`), to
      * keep it, or of one the plugin holds. Both show the same chunk, nothing is copied.
      * Free it like any capture, with `release_capture`; `capture_nbt` answers
@@ -16522,6 +16972,36 @@ struct SoulChunks {
      */
     /* Tier: extension. */
     SoulStatus (*capture_share)(SoulPluginId plugin, uint64_t capture, uint64_t *out);
+    /**
+     * Since 1.9. Runs Vanilla's updates for blocks that are already there, for example after
+     * a `write` without `batch_flag::UPDATE`: `flags` from `block_update_flag`, the
+     * marked blocks of one chunk in `sections`. First `block_update_flag::SHAPES` for all
+     * of them, then `block_update_flag::NEIGHBORS`; the sections in the given order, the
+     * blocks of each by y, z and x. For several chunks call it with `SHAPES` for all of them
+     * first, then with `NEIGHBORS`. Every block is read when its turn comes, so what an
+     * earlier update or an event handler changed counts.
+     *
+     * Answers how many marked blocks changed their own shape or broke when their turn came in
+     * the `SHAPES` pass. What their updates changed in turn is not counted, also not where that
+     * is a marked block: one that an earlier marked block already changed has nothing left to
+     * do. A full section of unconnected fences answers 16, not 4096. What `NEIGHBORS` changed
+     * is not counted either.
+     *
+     * It is not a placement: `onPlace` does not run, so rails do not reconnect. A marked
+     * observer pulses in the `SHAPES` pass, whether the block it watches changed or not.
+     *
+     * The updates fire the events they always do, no event lists them all. A fence that
+     * connects fires only `BLOCK_PHYSICS`, after the change and without a player: ask
+     * `services.may_area` before, for the marked blocks and one block around them.
+     *
+     * `status::NOT_LOADED` when the chunk, or one beside it that a marked block touches, is
+     * not loaded. Updates can run on further than that and load chunks as they do in
+     * Vanilla: hold the 3x3 chunks around it. `status::LIMIT` for more than
+     * `chunk_limits::MAX_UPDATE_BLOCKS` marked blocks. `status::INVALID_ARGUMENT` for an
+     * unknown flag, a mask without 64 words, a section named twice or outside the world's
+     * height. Nothing runs when it fails. Events answer as for `write`.
+     */
+    SoulStatus (*update_blocks)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulItems_SectionMask sections, uint32_t flags, uint64_t *out);
 };
 
 /**
@@ -16671,7 +17151,7 @@ struct SoulItems {
 /* Tier: common. */
 #define SOUL_INVENTORIES_NAME "soulshale.inventories"
 #define SOUL_INVENTORIES_MAJOR 1
-#define SOUL_INVENTORIES_MINOR 11
+#define SOUL_INVENTORIES_MINOR 15
 struct SoulInventories {
     uint32_t size;
     uint16_t major;
@@ -16911,6 +17391,20 @@ struct SoulInventories {
      * thread and inside events. `status::NOT_FOUND` for a released container.
      */
     SoulStatus (*set_container_max_stack)(SoulPluginId plugin, uint64_t container, uint32_t max);
+    /**
+     * Since 1.13. What `/give` of `stacks` to a player would do besides filling its
+     * inventory, without doing it: bits of `give_effect`. A queued write to the inventory
+     * does not count yet. An event that lends the player's inventory alone does not tell
+     * `ADVANCES`.
+     */
+    SoulStatus (*give_outcome)(SoulContext *ctx, SoulUuid player, SoulItems_ItemStack stacks, uint32_t *out);
+    /**
+     * Since 1.15. `set_slot` with the stack that lies there, only changed
+     * (Bukkit's `ItemStack.setAmount` of a stack in an inventory): an item use that runs
+     * eats, shoots with or wears the changed stack. `set_slot` puts another stack there,
+     * which such a use leaves alone.
+     */
+    SoulStatus (*change_slot)(SoulContext *ctx, SoulUuid holder, SoulStr slot, SoulItemStack stack);
 };
 
 /**
@@ -17329,7 +17823,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 15
+#define SOUL_SLOTS_MINOR 16
 struct SoulSlots {
     uint32_t size;
     uint16_t major;
@@ -18808,6 +19302,7 @@ struct SoulInterop {
 #define SOUL_EVENT_PLAYER_NATURAL_SPAWN 555u
 #define SOUL_EVENT_ENTITY_DYING 556u
 #define SOUL_EVENT_ENTITY_LOAD_CROSSBOW 557u
+#define SOUL_EVENT_EXPLOSION_BLOCKS 558u
 #define SOUL_EVENT_PROJECTILE_LAUNCH 769u
 #define SOUL_EVENT_PROJECTILE_HIT 770u
 #define SOUL_EVENT_POTION_SPLASH 771u
@@ -18822,6 +19317,7 @@ struct SoulInterop {
 #define SOUL_EVENT_VEHICLE_UPDATE 1031u
 #define SOUL_EVENT_VEHICLE_BLOCK_COLLISION 1032u
 #define SOUL_EVENT_VEHICLE_ENTITY_COLLISION 1033u
+#define SOUL_EVENT_VEHICLE_STEER 1034u
 #define SOUL_EVENT_BLOCK_BREAK 1281u
 #define SOUL_EVENT_BLOCK_PLACE 1282u
 #define SOUL_EVENT_BLOCK_DROP 1283u
@@ -18959,6 +19455,7 @@ struct SoulInterop {
 #define SOUL_EVENT_PLAYER_PICK_BLOCK 318u
 #define SOUL_EVENT_PLAYER_PICK_ENTITY 319u
 #define SOUL_EVENT_PLAYER_PICKUP_ATTEMPT 328u
+#define SOUL_EVENT_PLAYERS_CARRIED 329u
 #define SOUL_EVENT_ENTITIES_LOAD 1816u
 #define SOUL_EVENT_ENTITIES_UNLOAD 1817u
 #define SOUL_EVENT_SERVER_LIST_PING 2566u
@@ -18970,6 +19467,8 @@ struct SoulInterop {
 #define SOUL_EVENT_PLUGIN_API_ADDED 2572u
 #define SOUL_EVENT_PLUGIN_API_REMOVED 2573u
 #define SOUL_EVENT_HANDLERS_CHANGED 2574u
+#define SOUL_EVENT_WHITELIST_TOGGLE 2575u
+#define SOUL_EVENT_WHITELIST_CHANGE 2576u
 #define SOUL_EVENT_FIRST_CUSTOM 65536u
 
 /**
@@ -18986,6 +19485,20 @@ struct SoulInterop {
 #define SOUL_SUBSCRIBE_FLAG_GENUINE 256u
 #define SOUL_SUBSCRIBE_FLAG_RESTED 512u
 #define SOUL_SUBSCRIBE_FLAG_BATCH_OWN 1024u
+
+/**
+ * Since 1.74. Why a player is kicked (`KickEvent::cause`).
+ */
+#define SOUL_KICK_CAUSE_OTHER 0u
+#define SOUL_KICK_CAUSE_PLUGIN 1u
+#define SOUL_KICK_CAUSE_COMMAND 2u
+#define SOUL_KICK_CAUSE_WHITELIST 3u
+#define SOUL_KICK_CAUSE_BANNED 4u
+#define SOUL_KICK_CAUSE_IP_BANNED 5u
+#define SOUL_KICK_CAUSE_IDLING 6u
+#define SOUL_KICK_CAUSE_FLYING 7u
+#define SOUL_KICK_CAUSE_SPAM 8u
+#define SOUL_KICK_CAUSE_FLYING_VEHICLE 9u
 
 /**
  * What a player does with an item frame (`ItemFrameChangeEvent::action`). Since 1.30.
@@ -19192,6 +19705,13 @@ struct SoulInterop {
 #define SOUL_COMBUST_CAUSE_BLOCK 2u
 
 /**
+ * Since 1.73. What an explosion does to its blocks (`ExplosionBlocksEvent::effect`).
+ */
+#define SOUL_EXPLOSION_EFFECT_DESTROY 0u
+#define SOUL_EXPLOSION_EFFECT_DESTROY_WITH_DECAY 1u
+#define SOUL_EXPLOSION_EFFECT_TRIGGER 2u
+
+/**
  * Since 1.4. What makes a player exhausted (`ExhaustionEvent::reason`).
  */
 #define SOUL_EXHAUSTION_REASON_UNKNOWN 0u
@@ -19318,6 +19838,7 @@ struct SoulInterop {
 #define SOUL_GAMEPLAY_ACTION_PLAYER_NATURAL_SPAWN 56u
 #define SOUL_GAMEPLAY_ACTION_ENTITY_INTERACT 57u
 #define SOUL_GAMEPLAY_ACTION_ARROW_BODY_COUNT 58u
+#define SOUL_GAMEPLAY_ACTION_PIERCING_ATTACK 59u
 
 /**
  * Since 1.10. Why a hanging entity breaks (`gameplay_action::HANGING_BREAK`),
@@ -19422,6 +19943,7 @@ struct SoulInterop {
 #define SOUL_TNT_CAUSE_PROJECTILE 4u
 #define SOUL_TNT_CAUSE_BLOCK_BREAK 5u
 #define SOUL_TNT_CAUSE_DISPENSER 6u
+#define SOUL_TNT_CAUSE_PLUGIN 7u
 
 /**
  * Why a cauldron changes (`CauldronEvent::reason`).
@@ -19493,6 +20015,7 @@ struct SoulInterop {
 #define SOUL_MENU_FLAG_WORLD_LEFT 8u
 #define SOUL_MENU_FLAG_PLAYER_LEFT 16u
 #define SOUL_MENU_FLAG_UNUSABLE 32u
+#define SOUL_MENU_FLAG_CHANGES 64u
 
 /**
  * Recipe books, Vanilla's `RecipeBookType` ids.
@@ -19536,7 +20059,7 @@ struct SoulInterop {
 #define SOUL_LIGHTNING_CAUSE_CUSTOM 5u
 
 /**
- * Since 1.74. What a bulk edit is (`EditSource::cause`, `BlocksEditedEvent::cause`).
+ * Since 1.80. What a bulk edit is (`EditSource::cause`, `BlocksEditedEvent::cause`).
  */
 #define SOUL_EDIT_CAUSE_EDIT 0u
 #define SOUL_EDIT_CAUSE_UNDO 1u
@@ -19544,7 +20067,7 @@ struct SoulInterop {
 #define SOUL_EDIT_CAUSE_ROLLBACK 3u
 
 /**
- * Since 1.74. Limits of `EditSource` and `BlocksEditedEvent`.
+ * Since 1.80. Limits of `EditSource` and `BlocksEditedEvent`.
  */
 #define SOUL_EDIT_LIMITS_MAX_LABEL 256u
 #define SOUL_EDIT_LIMITS_MAX_CHUNKS 1024u
@@ -19868,6 +20391,15 @@ struct SoulInterop {
 #define SOUL_ACCESS_LIST_WHITELIST_ON 4u
 
 /**
+ * Since 1.13. The settings `Server::set_setting` changes.
+ */
+#define SOUL_SERVER_SETTING_WHITELIST 0u
+#define SOUL_SERVER_SETTING_WHITELIST_ENFORCED 1u
+#define SOUL_SERVER_SETTING_IDLE_TIMEOUT 2u
+#define SOUL_SERVER_SETTING_MAX_PLAYERS 3u
+#define SOUL_SERVER_SETTING_DEFAULT_GAME_MODE 4u
+
+/**
  * Properties of entities for `get` and `set` (players too; the `PLAYER_*` ones only
  * players). Flags are `value_tag::BOOL`, counts `value_tag::INT`, the others
  * `value_tag::FLOAT` unless they say otherwise; `set` converts numbers.
@@ -20116,6 +20648,7 @@ struct SoulInterop {
 #define SOUL_PROP_VEX_LIFE_TICKS 295u
 #define SOUL_PROP_VILLAGER_CURE_TICKS 296u
 #define SOUL_PROP_BULLET_TARGET 297u
+#define SOUL_PROP_OWNER 298u
 
 /**
  * Since 1.13. Why an experience orb was added (`prop::XP_ORB_REASON`; Paper's
@@ -20395,6 +20928,7 @@ struct SoulInterop {
 #define SOUL_WORLD_FLAG_LOADED 1u
 #define SOUL_WORLD_FLAG_EXTRA 2u
 #define SOUL_WORLD_FLAG_FLAT 4u
+#define SOUL_WORLD_FLAG_CONFIGURED 8u
 
 /**
  * Flags of an explosion (`explode`, the event `ENTITY_EXPLODE`).
@@ -20572,6 +21106,13 @@ struct SoulInterop {
 #define SOUL_CHUNK_LIMITS_MAX_CAPTURE_BATCH 4096u
 #define SOUL_CHUNK_LIMITS_MAX_HOLDS 512u
 #define SOUL_CHUNK_LIMITS_MAX_SHARED_CAPTURES 1024u
+#define SOUL_CHUNK_LIMITS_MAX_UPDATE_BLOCKS 65536u
+
+/**
+ * Since 1.9. What `update_blocks` runs.
+ */
+#define SOUL_BLOCK_UPDATE_FLAG_SHAPES 1u
+#define SOUL_BLOCK_UPDATE_FLAG_NEIGHBORS 2u
 
 /**
  * Options of `request`.
@@ -20587,6 +21128,13 @@ struct SoulInterop {
 #define SOUL_HOLDER_BLOCK_ENTITY 3u
 #define SOUL_HOLDER_CONTAINER 4u
 #define SOUL_HOLDER_MENU 5u
+#define SOUL_HOLDER_OWN_MENU 6u
+
+/**
+ * Since 1.13. What giving stacks to a player would do (`give_outcome`), as bits.
+ */
+#define SOUL_GIVE_EFFECT_LEFT_OVER 1u
+#define SOUL_GIVE_EFFECT_ADVANCES 2u
 
 /**
  * The owner of a live menu's top slots.

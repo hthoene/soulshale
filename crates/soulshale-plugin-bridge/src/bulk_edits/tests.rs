@@ -230,7 +230,7 @@ impl api::ChunksWrite for Whole<'_> {
         unsafe {
             let source = EditSource::of(source)?;
             host_chunks::write_batch(data, |write| {
-                Ok(write_chunk(self, |w| &mut w.level, write, &source)?)
+                Ok(write_chunk(self, |w| Ok(&mut w.level), write, &source)?)
             })
         }
     }

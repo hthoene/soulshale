@@ -274,13 +274,16 @@ fn effect_give(
             let by = by.filter(|_| target.world == home);
             for instance in &instances {
                 let here = env.in_target(target, |level, id| {
-                    add_queued_from(
-                        level_data.as_deref(),
-                        &mut level.entities,
-                        id,
-                        instance.clone(),
-                        by,
-                    )
+                    level.with_lent_entities(|level, entities| {
+                        add_queued_from(
+                            level_data.as_deref(),
+                            Some(level),
+                            entities,
+                            id,
+                            instance.clone(),
+                            by,
+                        )
+                    })
                 });
                 let changed = here.unwrap_or_else(|| {
                     // An entity of another world: applied on its world's thread; counted as
@@ -288,8 +291,10 @@ fn effect_give(
                     let instance = instance.clone();
                     let effect = instance.effect;
                     let job_data = level_data.clone();
-                    on_entity(env, target, move |entities, id, _, _| {
-                        add_queued(job_data.as_deref(), entities, id, instance);
+                    super::items::on_player(env, target, move |level, id| {
+                        level.with_lent_entities(|level, entities| {
+                            add_queued(job_data.as_deref(), Some(level), entities, id, instance)
+                        });
                     });
                     soulshale_game::effect::can_be_affected(
                         level_data.as_deref(),
@@ -334,22 +339,20 @@ fn effect_give(
 /// `removeEffect` (with `only`) or `removeAllEffects` on a living entity, with Bukkit's
 /// events; whether it had it.
 fn remove_effects(
-    entities: &mut soulshale_game::entities::Entities,
+    level: &mut soulshale_game::level::Level,
     id: soulshale_world::entity::EntityId,
     only: Option<MobEffect>,
 ) -> bool {
-    remove_queued(entities, id, only)
+    level.with_lent_entities(|level, entities| remove_queued(Some(level), entities, id, only))
 }
 
 /// `removeEffects`/`removeAllEffects` on one target (`only`: one effect, else all); whether it
 /// had it.
 fn clear_on(env: &mut Env<'_>, target: &Target, only: Option<MobEffect>) -> bool {
-    let here = env.in_target(target, |level, id| {
-        remove_effects(&mut level.entities, id, only)
-    });
+    let here = env.in_target(target, |level, id| remove_effects(level, id, only));
     here.unwrap_or_else(|| {
-        on_entity(env, target, move |entities, id, _, _| {
-            remove_effects(entities, id, only);
+        super::items::on_player(env, target, move |level, id| {
+            remove_effects(level, id, only);
         })
     })
 }
