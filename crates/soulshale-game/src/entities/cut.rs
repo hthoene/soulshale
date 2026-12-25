@@ -138,7 +138,11 @@ impl Entities {
     /// A plugin set something of the entity `uuid`: its chunk does not count as on disk before
     /// its record is written again, also when the write changed no item.
     pub fn touch(&mut self, uuid: u128) {
-        if let Some(id) = self.store.by_uuid(uuid).filter(|&id| !self.cut_is_player(id)) {
+        if let Some(id) = self
+            .store
+            .by_uuid(uuid)
+            .filter(|&id| !self.cut_is_player(id))
+        {
             self.cut.touched.insert(id);
         }
     }

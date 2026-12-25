@@ -2,8 +2,8 @@
 
 use super::travel::on;
 use super::*;
-use soulshale_abi::chunks::{chunk_limits, chunk_state};
 use soulshale_abi::Uuid;
+use soulshale_abi::chunks::{chunk_limits, chunk_state};
 use soulshale_base::{ChunkPos, Vec3};
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::{BlocksRead, BlocksWrite, ChunksRead, ChunksWrite, Result, World};
@@ -48,12 +48,17 @@ fn on_disk(server: &mut Server, chunk: ChunkPos) -> bool {
     ask(server, &[chunk.as_long()], 1).unwrap()[0]
 }
 
-/// Ticks until `chunk` is on the disk.
+/// Ticks and saves until `chunk` is on the disk. The steps of a test leave no time for the save
+/// rounds that write entities on a server.
+#[track_caller]
 fn until_on_disk(server: &mut Server, chunk: ChunkPos) {
     let deadline = Instant::now() + WAIT;
     while !on_disk(server, chunk) {
         assert!(Instant::now() < deadline, "{chunk:?} gets on the disk");
-        server.step_once();
+        server.save_everything(false, true, None);
+        for _ in 0..50 {
+            server.step_once();
+        }
     }
 }
 
