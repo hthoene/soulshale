@@ -2,6 +2,8 @@
 //! field of the generic Rust record goes where (as the game fills it per kind), and which
 //! changes of the handlers go back.
 
+use std::cell::Cell;
+
 use soulshale_abi::events::{self as ev, event};
 use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Uuid, Vec3, item_stack};
 
@@ -645,6 +647,54 @@ fn explosion_blocks(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Han
     }
 }
 
+fn block_drop(
+    e: &mut GameEvent<'_>,
+    text: &mut TextSlot,
+    c: &mut bool,
+    conv: &mut Conv,
+    h: Handlers<'_>,
+) {
+    let (state, drops) = (conv.state_or(e.block_state, e.state), conv.items(e.item));
+    let slot = conv.items_slot();
+    let entities: Vec<Uuid> = e.entities.iter().map(|&id| u(id)).collect();
+    let add = vec![Cell::new(1u8); entities.len()];
+    let mut now = BlockDrops::new(e.world, &entities, &drops);
+    let r = record!(
+        h,
+        c,
+        event::BLOCK_DROP,
+        ev::BlockDropEvent {
+            world: conv.world(e.world),
+            player: u(e.player),
+            pos: pos(e.pos),
+            state,
+            block_entity: soulshale_abi::Str::new(e.text),
+            drops: Items::new(&drops),
+            drops_out: slot.record(),
+            experience: int(e.value),
+            entities: Items::new(&entities),
+            // Handlers write the flags between the reads here.
+            add: ItemsMut {
+                ptr: add.as_ptr().cast_mut().cast(),
+                len: add.len(),
+            },
+        },
+        later | r,
+        scope | {
+            r.drops = now.update((conv, scope), &slot, &add);
+        }
+    );
+    e.value = i64::from(r.experience);
+    if add.iter().any(|a| a.get() == 0) {
+        let add = add.iter().map(|a| if a.get() == 0 { '0' } else { '1' });
+        text.set(NewText::Plain(add.collect()));
+    }
+    match now.list(conv) {
+        Some(list) => e.item_out = Some(list),
+        None => take_items(e, slot),
+    }
+}
+
 fn block(
     e: &mut GameEvent<'_>,
     text: &mut TextSlot,
@@ -675,49 +725,7 @@ fn block(
             e.value = i64::from(r.experience);
             e.flags = u32::from(r.drop_items != 0);
         }
-        k::BLOCK_DROP => {
-            let (state, drops) = (conv.state_or(e.block_state, e.state), conv.items(e.item));
-            let slot = conv.items_slot();
-            let entities: Vec<Uuid> = e.entities.iter().map(|&id| u(id)).collect();
-            let mut add = vec![1u8; entities.len()];
-            let add_raw = ItemsMut {
-                ptr: add.as_mut_ptr(),
-                len: add.len(),
-            };
-            let mut now = BlockDrops::new(e.world, &entities, &drops);
-            let r = record!(
-                h,
-                c,
-                event::BLOCK_DROP,
-                ev::BlockDropEvent {
-                    world,
-                    player: u(e.player),
-                    pos: at,
-                    state,
-                    block_entity: soulshale_abi::Str::new(e.text),
-                    drops: Items::new(&drops),
-                    drops_out: slot.record(),
-                    experience: int(e.value),
-                    entities: Items::new(&entities),
-                    add: add_raw,
-                },
-                later | r,
-                scope | {
-                    // SAFETY: the dispatch's own flags, which no handler writes now.
-                    let add = unsafe { add_raw.as_mut_slice() };
-                    r.drops = now.update((conv, scope), &slot, add);
-                }
-            );
-            e.value = i64::from(r.experience);
-            if add.contains(&0) {
-                let add = add.iter().map(|&a| if a == 0 { '0' } else { '1' });
-                text.set(NewText::Plain(add.collect()));
-            }
-            match now.list(conv, r.drops) {
-                Some(list) => e.item_out = Some(list),
-                None => take_items(e, slot),
-            }
-        }
+        k::BLOCK_DROP => block_drop(e, text, c, conv, h),
         k::BLOCK_GROW
         | k::BLOCK_FORM
         | k::BLOCK_SPREAD

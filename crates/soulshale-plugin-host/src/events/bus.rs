@@ -549,16 +549,10 @@ macro_rules! record {
         later |$r:ident, $scope:pat_param| $body:block $(,)?) => {
         $crate::events::bus::record!(@run $handlers, $cancelled, $kind, $module::$ty $fields,
             |ptr, before| Some(&mut |$scope: &mut $crate::events::bus::Scope<'_>| {
+                let refresh = |$r: &mut $module::$ty| $body;
                 // SAFETY: no handler runs now, so nothing else refers to the record; both
                 // records are initialised, padding included.
-                unsafe { $crate::events::bus::note_change(ptr, before) };
-                {
-                    // SAFETY: as above.
-                    let $r = unsafe { &mut *ptr };
-                    $body
-                }
-                // SAFETY: as above. The new inputs are no change of a handler.
-                unsafe { std::ptr::copy_nonoverlapping(ptr.cast_const(), before, 1) };
+                unsafe { $crate::events::bus::settle(ptr, before, refresh) };
             }))
     };
     (@run $handlers:expr, $cancelled:expr, $kind:expr, $module:ident::$ty:ident { $($field:ident $(: $value:expr)?),* $(,)? }, |$ptr:ident, $before:ident| $later:expr) => {{
@@ -589,7 +583,7 @@ macro_rules! record {
         ($handlers)(ptr.cast(), $later);
         // SAFETY: as above, and no handler runs any more.
         let record = unsafe {
-            $crate::events::bus::note_change(ptr, $before);
+            $crate::events::bus::settle(ptr, $before, |_| {});
             slot.assume_init()
         };
         *$cancelled = record.header.cancelled != 0;
@@ -599,21 +593,22 @@ macro_rules! record {
 
 pub(crate) use record;
 
-/// Notes a change of the record `now` since `before` ([`note_out_write`]).
+/// Notes a change of the record `now` by the handlers since `before` ([`note_out_write`]), then
+/// lets `refresh` set its inputs, which is no change of a handler.
 ///
 /// # Safety
-/// Both are initialised, padding included, and nothing writes them meanwhile.
-pub(crate) unsafe fn note_change<T>(now: *const T, before: *const T) {
+/// Both are initialised, padding included, and nothing else reads or writes them meanwhile.
+pub(crate) unsafe fn settle<T>(now: *mut T, before: *mut T, refresh: impl FnOnce(&mut T)) {
     let size = size_of::<T>();
     // SAFETY: guaranteed by the caller.
-    let (now, before) = unsafe {
-        (
-            std::slice::from_raw_parts(now.cast::<u8>(), size),
-            std::slice::from_raw_parts(before.cast::<u8>(), size),
-        )
-    };
-    if now != before {
-        note_out_write();
+    unsafe {
+        if std::slice::from_raw_parts(now.cast::<u8>(), size)
+            != std::slice::from_raw_parts(before.cast::<u8>(), size)
+        {
+            note_out_write();
+        }
+        refresh(&mut *now);
+        std::ptr::copy_nonoverlapping(now.cast_const(), before, 1);
     }
 }
 

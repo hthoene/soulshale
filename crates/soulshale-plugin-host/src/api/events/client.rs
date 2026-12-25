@@ -79,6 +79,31 @@ fn command_message(
     );
 }
 
+fn unknown_command(
+    e: &GameEvent<'_>,
+    text: &mut TextSlot,
+    c: &mut bool,
+    conv: &mut Conv,
+    h: Handlers<'_>,
+) {
+    record!(
+        h,
+        c,
+        event::UNKNOWN_COMMAND,
+        ev::UnknownCommandEvent {
+            player: Uuid::from_u128(e.entity),
+            command: Str::new(e.key),
+            message: Str::new(e.text),
+            message_out: text.out(),
+            answer: e.value.cast_unsigned()
+        },
+        later | r,
+        _ | {
+            conv.set_component(&mut r.message, text);
+        }
+    );
+}
+
 /// Builds the record of `e.kind`, runs `h` on it and takes back the handlers' changes.
 pub(crate) fn fire(
     e: &mut GameEvent<'_>,
@@ -222,24 +247,7 @@ pub(crate) fn fire(
         }
         event::BLOCK_COMMAND => block_command(e, text, c, conv, h),
         event::COMMAND_MESSAGE => command_message(e, text, c, conv, h),
-        event::UNKNOWN_COMMAND => {
-            record!(
-                h,
-                c,
-                event::UNKNOWN_COMMAND,
-                ev::UnknownCommandEvent {
-                    player,
-                    command: Str::new(e.key),
-                    message: Str::new(e.text),
-                    message_out: text.out(),
-                    answer: e.value.cast_unsigned()
-                },
-                later | r,
-                _ | {
-                    conv.set_component(&mut r.message, text);
-                }
-            );
-        }
+        event::UNKNOWN_COMMAND => unknown_command(e, text, c, conv, h),
         _ => super::player_items::fire(e, text, c, conv, h),
     }
 }

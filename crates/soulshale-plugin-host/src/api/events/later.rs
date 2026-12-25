@@ -1,6 +1,8 @@
 //! What the handlers of a dispatch set through its out records, as the inputs the later ones
 //! read (as if the event were one shared object).
 
+use std::cell::Cell;
+
 use serde_json::Value;
 use soulshale_abi::{ItemStack, Items, Key, Str, Uuid, item_stack, key};
 
@@ -19,7 +21,10 @@ const MAX_STACKS: usize = 256;
 /// A value handlers may keep pointers into until the dispatch ends.
 pub(super) enum Kept {
     Text(String),
-    Texts(Vec<String>, Vec<Str>),
+    Texts(
+        #[expect(dead_code, reason = "the texts the second list points into")] Vec<String>,
+        Vec<Str>,
+    ),
     Keys(Vec<Key>),
     Stacks(Vec<ItemStack>),
 }
@@ -215,6 +220,8 @@ pub(super) struct BlockDrops<'a> {
     others: Vec<ItemStack>,
     /// A handler set the list.
     set: bool,
+    /// What drops after the last [`Self::update`].
+    now: Vec<ItemStack>,
 }
 
 impl<'a> BlockDrops<'a> {
@@ -226,6 +233,7 @@ impl<'a> BlockDrops<'a> {
             stacks: stacks.to_vec(),
             others: others.to_vec(),
             set: false,
+            now: Vec::new(),
         }
     }
 
@@ -236,7 +244,7 @@ impl<'a> BlockDrops<'a> {
         &mut self,
         (conv, scope): (&mut Conv<'_>, &mut Scope<'_>),
         slot: &ItemsSlot,
-        add: &mut [u8],
+        add: &[Cell<u8>],
     ) -> Items<ItemStack> {
         let set = slot.fresh().map(|list| conv.items(&list));
         let mut new = set.map(|mut stacks| {
@@ -245,7 +253,7 @@ impl<'a> BlockDrops<'a> {
         });
         let mut now = Vec::with_capacity(self.stacks.len());
         for ((&entity, stack), add) in self.entities.iter().zip(&mut self.stacks).zip(add) {
-            if *add == 0 {
+            if add.get() == 0 {
                 continue;
             }
             let next = new
@@ -273,7 +281,7 @@ impl<'a> BlockDrops<'a> {
                 None => there,
                 Some(Some(next)) => next,
                 Some(None) => {
-                    *add = 0;
+                    add.set(0);
                     continue;
                 }
             };
@@ -289,14 +297,13 @@ impl<'a> BlockDrops<'a> {
             self.set = true;
         }
         now.extend(&self.others);
+        self.now.clone_from(&now);
         conv.keep_stacks(now)
     }
 
-    /// The drops as an SNBT list, `now` being those after the last handler, when a handler set
-    /// the list.
-    pub(super) fn list(&self, conv: &Conv<'_>, now: Items<ItemStack>) -> Option<String> {
-        // SAFETY: the list is the converter's own (`update`), which keeps it.
-        let stacks = self.set.then(|| unsafe { now.as_slice() })?;
+    /// What drops as an SNBT list, once a handler set the list and another one ran.
+    pub(super) fn list(&self, conv: &Conv<'_>) -> Option<String> {
+        let stacks = self.set.then_some(&self.now)?;
         let stacks: Vec<_> = stacks.iter().filter_map(|&s| conv.snbt(s)).collect();
         Some(format!("[{}]", stacks.join(",")))
     }

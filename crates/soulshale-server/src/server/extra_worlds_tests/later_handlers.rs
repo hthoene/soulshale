@@ -160,10 +160,13 @@ impl ConcurrentPlugin for Handlers {
 
         load.on::<event::PlayerJoin>()
             .priority(Priority::LOW)
-            .handle(|_, _, e| match e.name() {
-                "Silent" => Ok(e.set_message(&Text::plain(""))),
-                "Named" => Ok(e.set_message(&Text::plain("Changed"))),
-                _ => Ok(()),
+            .handle(|_, _, e| {
+                match e.name() {
+                    "Silent" => e.set_message(&Text::plain("")),
+                    "Named" => e.set_message(&Text::plain("Changed")),
+                    _ => {}
+                }
+                Ok(())
             })?;
         load.on::<event::PlayerJoin>()
             .handle(|_, _, e| heard(e.message(), &[]))?;
@@ -174,7 +177,8 @@ impl ConcurrentPlugin for Handlers {
                     KEEPS => e.set_keep_inventory(true),
                     LOSES => e.set_drops(&[]),
                     _ => {
-                        let rest: Vec<_> = e.drops()[1..].iter().map(|i| i.handle()).collect();
+                        let rest: Vec<_> =
+                            e.drops()[1..].iter().map(event::ItemRef::handle).collect();
                         e.set_drops(&rest);
                     }
                 }
