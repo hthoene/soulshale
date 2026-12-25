@@ -38,6 +38,8 @@ impl Server {
         may_keep: bool,
     ) -> (Option<soulshale_net::handover::Package>, bool) {
         self.begin_stop();
+        // One that could not be written is loaded again and saved with the others.
+        self.settle_all_leaving();
         self.frame.operator.pregen.save(self.frame.operator.dir());
         crate::operator::trim::stop(&self.frame);
         // As at `enable`: the worlds are lent to the plugins' `disable` (between ticks), and

@@ -234,6 +234,24 @@ impl Chunks {
         );
     }
 
+    /// The world is about to go: no chunk loads or generates any more, except those a synchronous
+    /// load waits for. `false`: it stays after all.
+    pub fn wind_down(&mut self, on: bool) {
+        self.with_system(|system, _| system.winding_down = on);
+    }
+
+    /// Whether loads or generation steps are queued or running.
+    pub fn steps_in_flight(&self) -> bool {
+        self.system.as_ref().is_some_and(|s| s.in_flight > 0)
+    }
+
+    /// Lets the chunks go after the last save, ahead of the world itself: freeing them takes
+    /// long, and may happen on any thread.
+    pub fn release_chunks(&mut self) {
+        self.holders.map_mut().clear();
+        self.system = None;
+    }
+
     /// Ends the generator's background work before the last save
     /// ([`ChunkGenerator::stop`]): the save does not wait for it.
     pub fn stop_generator(&self) {
@@ -443,14 +461,22 @@ impl Chunks {
     /// that took such a job before the caller waits for it could hold it for seconds on a busy
     /// host.
     fn while_blocked(&mut self, save: impl FnOnce(&mut Self)) {
-        self.slots.executor.blocked(true, Jobs::Any);
+        self.tell_blocked(true);
         save(self);
-        self.slots.executor.blocked(false, Jobs::Any);
+        self.tell_blocked(false);
+    }
+
+    /// Tells the executor that this thread waits for its jobs; not beside the ticks
+    /// ([`Chunks::set_off_tick`]).
+    fn tell_blocked(&self, blocked: bool) {
+        if !self.off_tick {
+            self.slots.executor.blocked(blocked, Jobs::Any);
+        }
     }
 
     /// Applies results until `done` holds, blocking the caller.
     pub(super) fn wait_until(&mut self, mut done: impl FnMut(&Self, &system::ChunkSystem) -> bool) {
-        self.slots.executor.blocked(true, Jobs::Any);
+        self.tell_blocked(true);
         self.with_system(|system, world| {
             let mut waiting = None;
             loop {
@@ -462,7 +488,7 @@ impl Chunks {
                 }
                 // Like a synchronous load: a queued job runs here rather than waiting for a
                 // worker of lower priority that may not get a core.
-                if world.slots.executor.help(Jobs::Any) {
+                if !world.off_tick && world.slots.executor.help(Jobs::Any) {
                     continue;
                 }
                 // An owner's wait: it declines the generators it waits for (H).
@@ -486,7 +512,7 @@ impl Chunks {
                 }
             }
         });
-        self.slots.executor.blocked(false, Jobs::Any);
+        self.tell_blocked(false);
     }
 
     // --- Chunk and block access ----------------------------------------------------------

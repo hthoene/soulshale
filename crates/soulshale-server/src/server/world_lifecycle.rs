@@ -80,8 +80,11 @@ impl Server {
         create: bool,
     ) -> Result<WorldId, StartError> {
         let key = crate::worlds::dimension_key(&spec.name).map_err(StartError::Io)?;
-        if let Some(id) = self.global.world.dimensions.world(&key) {
+        if let Some(id) = self.global.world.dimensions.world_or_leaving(&key) {
             // It opens again from its files.
+            if self.open_after_leaving(id, spec, create) {
+                return Ok(id);
+            }
             self.finish_unload(id);
             if self.global.world.dimensions.is_loaded(id) {
                 return Ok(id);
@@ -152,13 +155,14 @@ impl Server {
             }
             return Ok(id);
         }
+        if let Some(id) = self.global.world.dimensions.world_or_leaving(&key) {
+            self.settle_leaving(id);
+            if self.global.world.dimensions.is_loaded(id) {
+                return Ok(id);
+            }
+        }
         let level_name = &self.config.properties.level_name;
         let dims = &self.global.world.dimensions;
-        if let Some(id) = dims.world(&key)
-            && dims.is_loaded(id)
-        {
-            return Ok(id);
-        }
         // Before its folder is read: nobody deletes it until it is open.
         let reserved = dims.reserve(&key).map_err(StartError::Io)?;
         let taken = dims
@@ -634,61 +638,20 @@ impl Server {
         }
     }
 
-    /// Unloads the extra world `id` for a plugin's `unload`. If it saves, its changes are written
-    /// first while every world ticks on, and it goes in a later global phase: until then it
-    /// stays loaded, and what still changes in it is saved by [`Server::unload_world`]. One
-    /// world after the other, so that this last save waits for no other world's writes.
-    /// The world was marked before ([`crate::dimensions::Dimensions::begin_closing`]), which
-    /// says whether it saves.
+    /// Unloads the extra world `id` for a plugin's `unload`. If it saves, it leaves in one of the
+    /// next global phases with a joint cut, and the rest of it is written beside the ticks
+    /// ([`Server::leave_later`]); without the journal at once. The world was marked before
+    /// ([`crate::dimensions::Dimensions::begin_closing`]), which says whether it saves.
     pub(crate) fn unload_closing(&mut self, id: WorldId) {
         let dims = &self.global.world.dimensions;
         let (Some(how), Some(generation)) = (dims.closing(id), dims.generation(id)) else {
             // It was opened again since.
             return;
         };
-        if !how.saves() {
+        if how.saves() && self.global.world.level.writer().journal().is_some() {
+            self.leave_later(id, generation);
+        } else {
             self.finish_unload(id);
-            return;
-        }
-        self.closing.push_back((id, generation));
-        if self.closing.len() == 1 {
-            self.write_next_closing();
-        }
-    }
-
-    /// Writes the first world of [`Self::closing`] ahead, in one save with all the others (an
-    /// item can have changed worlds); those that cannot be unload as they are.
-    fn write_next_closing(&mut self) {
-        while let Some(&(id, generation)) = self.closing.front() {
-            let handle = soulshale_abi::WorldHandle {
-                index: u32::from(id.0),
-                generation,
-            };
-            let dims = &self.global.world.dimensions;
-            // It was opened again, or a listener kept it.
-            let left = dims.generation(id) != Some(generation) || dims.closing(id).is_none();
-            let ahead = !left && {
-                let mut worlds = lent::LentWorlds::new(self);
-                soulshale_plugin_host::GlobalWorlds::lend(&mut worlds);
-                worlds.can_write_ahead(handle)
-            };
-            if ahead {
-                let server = self.handle();
-                self.publish_after_cut(Box::new(move |_| {
-                    server.run_global(move |server| {
-                        if server.global.world.dimensions.generation(id) == Some(generation) {
-                            server.finish_unload(id);
-                        }
-                        server.closing.pop_front();
-                        server.write_next_closing();
-                    });
-                }));
-                return;
-            }
-            if !left {
-                self.finish_unload(id);
-            }
-            self.closing.pop_front();
         }
     }
 

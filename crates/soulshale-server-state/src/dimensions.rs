@@ -509,7 +509,7 @@ impl Dimensions {
             return Err(format!("world {} is loaded", loaded.id));
         }
         if let Some(opening) = changes.reserved.keys().find(|k| within(k, key)) {
-            return Err(format!("world {opening} is being opened"));
+            return Err(format!("world {opening} is being opened or closed"));
         }
         if let Some(other) = changes
             .deleting
@@ -588,6 +588,41 @@ impl Dimensions {
         }
     }
 
+    /// The world goes: it is not loaded any more, but its files are still written, so its handles
+    /// stay valid and [`Dimensions::closing`] goes on until [`Dimensions::end_leaving`]. Its key is
+    /// reserved meanwhile ([`Dimensions::reserve`]).
+    pub fn begin_leaving(&self, world: WorldId) {
+        let changes = self.0.changes();
+        if let Some(d) = self.get(world) {
+            d.loaded.store(false, Ordering::Release);
+            *d.players.at.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
+        drop(changes);
+    }
+
+    /// The world is `gone`, with all its files written, or stays loaded after all.
+    pub fn end_leaving(&self, world: WorldId, gone: bool) {
+        let mut changes = self.0.changes();
+        let (Some(d), Some(slot)) = (self.get(world), self.0.slots.get(world.index())) else {
+            return;
+        };
+        if gone {
+            slot.generation.fetch_add(1, Ordering::AcqRel);
+            changes.since.insert(world.index(), now());
+        } else {
+            d.loaded.store(true, Ordering::Release);
+        }
+        d.closing.store(0, Ordering::Release);
+    }
+
+    /// The world of a dimension key that is loaded or on its way out
+    /// ([`Dimensions::begin_leaving`]).
+    pub fn world_or_leaving(&self, dimension: &str) -> Option<WorldId> {
+        self.all()
+            .find(|&w| self.name(w) == Some(dimension))
+            .filter(|&w| self.is_loaded(w) || self.closing(w).is_some())
+    }
+
     /// Marks a loaded world that was asked to unload: whoever opens it from now on gets it opened
     /// again. `false` if it is not loaded or was asked before; the first request counts.
     /// Unloading it, or [`Dimensions::end_closing`] when it stays after all, ends that.
@@ -605,7 +640,7 @@ impl Dimensions {
         Closing::of(self.get(world)?.closing.swap(0, Ordering::AcqRel))
     }
 
-    /// Whether the loaded world `world` is about to unload, and how.
+    /// Whether the world `world` is about to unload or on its way out, and how.
     pub fn closing(&self, world: WorldId) -> Option<Closing> {
         Closing::of(self.get(world)?.closing.load(Ordering::Acquire))
     }

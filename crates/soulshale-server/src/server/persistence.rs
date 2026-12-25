@@ -9,8 +9,13 @@ use soulshale_base::hash::FxHashMap;
 use soulshale_command_exec::NotSaved;
 use soulshale_plugin_host::api::{Error, Result as ApiResult};
 
+use super::super::world_thread::WorldThread;
 use super::{LentWorlds, WorldId, Worlds};
 use crate::server::{Route, Routes};
+use crate::world::ServerWorld;
+
+mod leaving;
+pub(in crate::server) use leaving::Unloads;
 
 fn denied(why: &'static str) -> Error {
     Error::new(status::DENIED, why)
@@ -143,6 +148,14 @@ impl LentWorlds<'_> {
         self.run_held_commands();
         let loaded = self.server.loaded_worlds();
         self.unload_hidden(loaded.into_iter().filter(|id| include(*id)));
+        self.cut_worlds(include)
+    }
+
+    /// The cut of [`LentWorlds::begin_group`] itself: no plugin runs in it.
+    fn cut_worlds(
+        &mut self,
+        include: impl Fn(WorldId) -> bool,
+    ) -> (Vec<WorldId>, Result<(), NotSaved>) {
         let ids = match self.group_worlds() {
             Ok(ids) => ids,
             Err(why) => return (Vec::new(), Err(why)),
@@ -352,12 +365,6 @@ impl LentWorlds<'_> {
         Ok(())
     }
 
-    /// Whether a joint save written ahead helps the unload of the world `handle`: it can go now
-    /// and its save uses the journal.
-    pub(crate) fn can_write_ahead(&mut self, handle: WorldHandle) -> bool {
-        self.global.world.level.writer().journal().is_some() && self.removable(handle).is_ok()
-    }
-
     pub(super) fn save_checked(
         &mut self,
         handle: WorldHandle,
@@ -369,7 +376,7 @@ impl LentWorlds<'_> {
             self.check_joint()?;
         }
         // The other worlds answer the listeners' reads meanwhile.
-        self.visit_world(id.index(), crate::world::ServerWorld::fire_save)
+        self.visit_world(id.index(), ServerWorld::fire_save)
             .ok_or_else(not_loaded)?;
         self.unload_hidden([id]);
         if unloading {
@@ -445,6 +452,36 @@ impl LentWorlds<'_> {
         let queue = self.global.plugin.plugins.close_world_queue(handle.index);
         let _queue = queue.map_err(|_| denied("tasks of plugins wait for the world"))?;
         let mut closing = Closing::begin(&self.server.routes, id)?;
+        let (key, name) = self.fire_unload(id, save)?;
+        self.removable(handle)?;
+        if save {
+            self.save_checked(handle, true, true)?;
+        }
+        self.settle_writes(id)?;
+        self.removable(handle)?;
+        // The world goes: the worlds this callback opened are its alone from now on.
+        soulshale_handover::withdraw();
+        let (world, thread) = self.take_out(id)?;
+        closing.route = None;
+        self.global.world.dimensions.set_loaded(id, false);
+        self.server.forget_world(id, &key);
+        let cleaned = catch_unwind(AssertUnwindSafe(|| {
+            let joined = thread.is_none_or(|t| t.handle.join().is_ok());
+            drop(world);
+            joined
+        }));
+        if matches!(cleaned, Ok(true)) {
+            self.server.extra_locks.remove(&key);
+            log::info!("Unloaded world {name} ({key})");
+        } else {
+            log::error!("World {name} unloaded but cleanup failed, keeping the folder locked");
+        }
+        Ok(())
+    }
+
+    /// Fires `WORLD_UNLOAD` of the world `id`, which a plugin may refuse; its dimension key and
+    /// folder.
+    fn fire_unload(&mut self, id: WorldId, save: bool) -> ApiResult<(String, String)> {
         let dims = &self.global.world.dimensions;
         let key = dims.name_or_overworld(id).to_owned();
         let name = dims
@@ -464,15 +501,12 @@ impl LentWorlds<'_> {
         if ev.cancelled {
             return Err(denied("a plugin cancelled it"));
         }
-        self.removable(handle)?;
-        if save {
-            self.save_checked(handle, true, true)?;
-        }
-        self.settle_writes(id)?;
-        self.removable(handle)?;
-        // The world goes: the worlds this callback opened are its alone from now on.
-        soulshale_handover::withdraw();
-        let (world, thread) = match &mut self.server.worlds {
+        Ok((key, name))
+    }
+
+    /// Takes the world `id` out of the server, with its thread, which ends without it.
+    fn take_out(&mut self, id: WorldId) -> ApiResult<(Box<ServerWorld>, Option<WorldThread>)> {
+        Ok(match &mut self.server.worlds {
             Worlds::Sequential(worlds) => {
                 let world = worlds
                     .get_mut(id.index())
@@ -494,34 +528,7 @@ impl LentWorlds<'_> {
                 drop(lent);
                 (world, slot.take())
             }
-        };
-        closing.route = None;
-        self.server.frame.operator.trim.close(id);
-        self.global.world.dimensions.set_loaded(id, false);
-        let cleaned = catch_unwind(AssertUnwindSafe(|| {
-            let joined = thread.is_none_or(|t| t.handle.join().is_ok());
-            drop(world);
-            self.server
-                .factory
-                .extra_gens
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&key);
-            self.server
-                .factory
-                .terrains
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&key);
-            joined
-        }));
-        if matches!(cleaned, Ok(true)) {
-            self.server.extra_locks.remove(&key);
-            log::info!("Unloaded world {name} ({key})");
-        } else {
-            log::error!("World {name} unloaded but cleanup failed, keeping the folder locked");
-        }
-        Ok(())
+        })
     }
 
     pub(super) fn save_sessions(&mut self) -> Result<(), Status> {

@@ -140,6 +140,16 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "a login thread owns no world",
     ),
     (
+        "crates/soulshale-server/src/server/persistence/leaving.rs",
+        "cut.recv()",
+        "the thread of a world that left: the file writer answers, which waits for no owner",
+    ),
+    (
+        "crates/soulshale-server/src/server/persistence/leaving.rs",
+        "thread.handle.join()",
+        "the thread of a world that left: its old thread ends without the world",
+    ),
+    (
         "crates/soulshale-server/src/server/backup.rs",
         "wait.recv()",
         "the server thread holds no world while the world threads save between ticks",
@@ -183,6 +193,16 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     (
         "crates/soulshale-server/src/server/extra_worlds_tests/held_stops.rs",
         "ended.recv_timeout(WAIT)",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
+        "crates/soulshale-server/src/server/extra_worlds_tests/leaving_worlds.rs",
+        ".recv",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
+        "crates/soulshale-server/src/server/extra_worlds_tests/leaving_worlds.rs",
+        "later.join()",
         "test code (`#[cfg(test)]`)",
     ),
     (

@@ -81,6 +81,15 @@ impl Journal {
         Ok(())
     }
 
+    /// Publishes the records of `dimension` alone, without those of players: for a world that went
+    /// with a joint cut published before and changed nothing since that a player or another
+    /// world could have.
+    pub(crate) fn publish_dimension(&self, dimension: &str) -> io::Result<()> {
+        self.publish_part(|group, key| {
+            matches!(key, Key::Region(..)) && group.of_dimension(key, dimension)
+        })
+    }
+
     /// Copies the records `include` picks into a sealed log of their own and installs it; the
     /// others stay in the open group.
     fn publish_part(&self, include: impl Fn(&Group, &Key) -> bool) -> io::Result<()> {

@@ -377,6 +377,31 @@ impl FileWriter {
         });
     }
 
+    /// Writes what the open group holds of `dimension` into its files, without the other worlds
+    /// and the players, and waits for it; whether none of its records is left
+    /// ([`Journal::publish_dimension`](crate::journal::Journal::publish_dimension)).
+    pub fn publish_dimension(&self, dimension: &str) -> bool {
+        let Some(j) = self.journal().cloned() else {
+            return true;
+        };
+        let (writer, dimension) = (self.clone(), dimension.to_owned());
+        self.answer(move || {
+            if writer.kept.lock().due.is_some() {
+                writer.kept.retry();
+            }
+            // Its reason is in the health already.
+            if writer.kept.lock().incomplete() {
+                return false;
+            }
+            if let Err(e) = attempt(|| j.publish_dimension(&dimension)) {
+                writer.kept.health.report(GROUPS, 1, Some(&e));
+                return false;
+            }
+            !j.holds_dimension(&dimension)
+        })
+        .unwrap_or(false)
+    }
+
     /// Seals and installs the open group on the writer thread. A failed small
     /// file (statistics, saved data) does not keep the group back, nor does a record that can
     /// never be stored; only a record its log could not take yet does.

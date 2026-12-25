@@ -1405,7 +1405,7 @@ impl Server {
             preparing: soulshale_base::hash::FxHashMap::default(),
             converting: soulshale_base::hash::FxHashMap::default(),
             preparations: world_prep::Preparations::default(),
-            closing: VecDeque::new(),
+            unloads: super::lent::Unloads::default(),
             world_gen: parts.world_gen,
             backup: None,
             io: parts.io,

@@ -125,7 +125,8 @@ impl Server {
 
     fn step_until_unloaded(&mut self, id: WorldId) {
         let deadline = Instant::now() + WAIT;
-        while self.global.world.dimensions.is_loaded(id) {
+        // Until its files are free, not only until it has left.
+        while self.global.world.dimensions.is_open(id) {
             assert!(Instant::now() < deadline, "world {id:?} unloads");
             self.step_once();
         }
@@ -1220,6 +1221,8 @@ mod respawn_points;
 #[path = "extra_worlds_tests/world_init.rs"]
 mod world_init;
 
+#[path = "extra_worlds_tests/leaving_worlds.rs"]
+pub(super) mod leaving_worlds;
 #[path = "extra_worlds_tests/remote_menus.rs"]
 mod remote_menus;
 #[path = "extra_worlds_tests/reopened_worlds.rs"]
