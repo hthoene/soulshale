@@ -24,6 +24,7 @@
 use std::ffi::c_void;
 
 mod area;
+mod payments;
 
 use soulshale_abi::services::{
     EconomyResult, EconomySpec, GroupsListener, GroupsSpec, PlaceholderSpec, ProtectionQuery,
@@ -189,6 +190,9 @@ pub enum Refusal {
     Limit,
     /// Refused for another reason.
     Failed,
+    /// The payment with this number is made already, so nothing changed: the answer to a retry
+    /// ([`Economy::withdraw_once`] and the like).
+    AlreadyDone,
 }
 
 /// The outcome of a balance change.
@@ -224,6 +228,7 @@ impl Outcome {
             economy_reason::NO_ACCOUNT => Some(Refusal::NoAccount),
             economy_reason::INVALID_AMOUNT => Some(Refusal::InvalidAmount),
             economy_reason::LIMIT => Some(Refusal::Limit),
+            economy_reason::ALREADY_DONE => Some(Refusal::AlreadyDone),
             _ => Some(Refusal::Failed),
         };
         Outcome {
@@ -242,6 +247,7 @@ impl Outcome {
                 Some(Refusal::InvalidAmount) => economy_reason::INVALID_AMOUNT,
                 Some(Refusal::Limit) => economy_reason::LIMIT,
                 Some(Refusal::Failed) => economy_reason::FAILED,
+                Some(Refusal::AlreadyDone) => economy_reason::ALREADY_DONE,
             },
             balance: self.balance.unwrap_or(f64::NAN),
         }
@@ -977,6 +983,9 @@ fn protection_query(
 pub use area::{
     AreaAction, AreaAnswer, AreaBlocks, AreaProtection, AreaProtectionProvider, DeniedBlocks,
     may_area, register_area_protection,
+};
+pub use payments::{
+    NumberedEconomyProvider, NumberedPayment, PaymentKind, PaymentState, register_numbered_economy,
 };
 
 /// A registered provider.

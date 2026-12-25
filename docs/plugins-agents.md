@@ -343,7 +343,9 @@ somewhere.
   clicks, number keys and double clicks towards them ([Menus](plugins-items.md#menus)). Never
   give back items on close without checking that they are still in the menu.
 - **Economy:** grant only after the `Outcome` of `Economy::withdraw` says done
-  ([Standard contracts](plugins-providers.md#standard-contracts)).
+  ([Standard contracts](plugins-providers.md#standard-contracts)). For purchases that must survive a
+  crash use `withdraw_once` with a number you wrote down before
+  ([Payments with a number](plugins-providers.md#payments-with-a-number)).
 - **Drops:** change an event's drops with its setter (`e.set_drops(..)`); do not also spawn them.
   Take all of a broken block's with `e.set_drops(&[])`, not only through `e.add()`: what another
   plugin, native or Java, added has no entry there.

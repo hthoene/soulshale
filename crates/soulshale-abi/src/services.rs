@@ -52,6 +52,20 @@ decl! {
             amount: f64,
             result: *mut EconomyResult,
         ) -> Status;
+        /// Since 1.4. Makes the payment with the number [`EconomyPayment::id`] unless it is made
+        /// already, and writes the outcome to `result` (see [`EconomyPaymentsSpec`]).
+        /// [`status::OK`] also for a refused payment; [`status::INVALID_ARGUMENT`] when a payment
+        /// with this number is made and differs, [`status::UNSUPPORTED`] for a kind the provider
+        /// cannot make under a number. Both without having changed anything.
+        pub type EconomyPayFn = unsafe extern "C" fn(
+            user: *mut c_void,
+            payment: *const EconomyPayment,
+            result: *mut EconomyResult,
+        ) -> Status;
+        /// Since 1.4. Writes what became of the payment with the number `id`, one of
+        /// [`payment_state`], to `out`.
+        pub type EconomyPaymentStateFn =
+            unsafe extern "C" fn(user: *mut c_void, id: Uuid, out: *mut u32) -> Status;
         /// Writes a text (`kind`, one of [`economy_text`]) to `out`: `amount` is read by
         /// [`economy_text::FORMAT`], `currency` (empty: the default) by every kind but
         /// [`economy_text::NAME`].
@@ -156,6 +170,21 @@ decl! {
             LIMIT = 4,
             /// Refused for another reason.
             FAILED = 5,
+            /// Since 1.4. The payment with this number is made already, so nothing changed. Only
+            /// from `economy_change_once`.
+            ALREADY_DONE = 6,
+        }
+        /// Since 1.4. What became of a payment with a number.
+        pub mod payment_state: u32 {
+            /// Nobody can say: no provider, one without numbers, or one that cannot read its
+            /// data. The payment may be made or not.
+            UNKNOWN = 0,
+            /// Not made, for certain: it can be made with this number.
+            NO = 1,
+            /// Made, but not on disk yet: after a kill it may never have been.
+            PENDING = 2,
+            /// Made and on disk, together with the balances: it is still made after a kill.
+            SAVED = 3,
         }
         /// Texts of an economy.
         pub mod economy_text: u32 {
@@ -266,6 +295,47 @@ decl! {
             pub reason: u32,
             /// The balance of `account` afterwards; NaN when unknown.
             pub balance: f64,
+        }
+        /// Since 1.4. A payment with a number, as the provider gets it.
+        pub struct EconomyPayment {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// One of [`economy_change`].
+            pub kind: u32,
+            /// The number, which the payer chose; the same for the whole server.
+            pub id: Uuid,
+            /// The account.
+            pub account: Uuid,
+            /// Who receives a transfer; all zero for the other kinds, whatever the caller gave.
+            pub other: Uuid,
+            /// The currency; empty: the default.
+            pub currency: Str,
+            /// The amount: finite, not negative.
+            pub amount: f64,
+        }
+        /// Since 1.4. Payments with a number, of a plugin that is an economy provider
+        /// (`economy_payments_register`). The provider keeps the numbers, the host does not. It
+        /// promises:
+        ///
+        /// - A payment is made once. Finding the number, changing the balances and noting the
+        ///   number are one step, also for two threads with the same number.
+        /// - The number is saved in the same write as the balances: after a kill both are there or
+        ///   neither is.
+        /// - Kind, accounts, currency and amount are kept with the number, for at least 30 days.
+        ///   The same number with others is refused.
+        /// - A refused payment keeps no number, so it can be tried again.
+        /// - A transfer is one step, or [`status::UNSUPPORTED`].
+        pub struct EconomyPaymentsSpec {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Passed to every function.
+            pub user: *mut c_void,
+            /// Frees `user` when the payments go away; null: nothing to free.
+            pub drop: Option<DropFn>,
+            /// Makes a payment.
+            pub pay: EconomyPayFn,
+            /// What became of a payment.
+            pub state: EconomyPaymentStateFn,
         }
         /// A groups provider: groups, prefixes, suffixes and meta values of players and groups.
         /// It adds to the permission provider of `soulshale.slots`, which still answers
@@ -394,7 +464,7 @@ output_by_pointer!(EconomyResult);
 
 interface! {
     /// Standard contracts between plugins: placeholders, economy, groups, protection.
-    pub interface Services = "soulshale.services" (1, 3), export soulshale_services {
+    pub interface Services = "soulshale.services" (1, 4), export soulshale_services {
         /// Registers a placeholder namespace; replaces the plugin's earlier provider of it.
         fn placeholder_register(plugin: PluginId, spec: In<PlaceholderSpec>) [host];
         /// Removes the plugin's provider of a namespace.
@@ -495,6 +565,26 @@ interface! {
         /// [`protection_limits::MAX_CHECKED_VOLUME`] times. So ask for masks from a background
         /// thread, never on a tick.
         fn may_area(plugin: PluginId, query: In<ProtectionAreaQuery>, denied: ItemsMut<u64>) -> u32 [host];
+        /// Since 1.4. Adds payments with a number to the plugin's economy provider; replaces its
+        /// earlier ones. They go away with the provider, also when `economy_register` replaces it.
+        /// [`status::DENIED`] without an economy provider of the plugin.
+        fn economy_payments_register(plugin: PluginId, spec: In<EconomyPaymentsSpec>) [host];
+        /// Since 1.4. `economy_change` with a number the caller chose, which makes the payment at
+        /// most once: again with the same number it changes nothing and is refused with
+        /// [`economy_reason::ALREADY_DONE`]. A number counts for the whole server; a refused
+        /// payment leaves it free. Only the provider that answers is asked, for one step:
+        ///
+        /// - [`status::UNSUPPORTED`]: it has no numbers, or not for this kind. Nothing changed; the
+        ///   host never makes a payment without a number instead, nor a transfer in two steps.
+        /// - [`status::INVALID_ARGUMENT`]: a payment with this number is made and has another
+        ///   kind, account, currency or amount. Nothing changed.
+        /// - Another failure of the provider: ask `economy_payment` whether it is made.
+        fn economy_change_once(plugin: PluginId, id: Uuid, kind: u32, account: Uuid, other: Uuid, currency: Str, amount: f64) -> EconomyResult [host];
+        /// Since 1.4. What became of the payment with the number `id` (one of
+        /// [`payment_state`]), as the provider that answers knows it.
+        /// [`payment_state::UNKNOWN`] also without a provider, for one without numbers and for one
+        /// that fails. Providers keep numbers for at least 30 days: do not ask for older ones.
+        fn economy_payment(plugin: PluginId, id: Uuid) -> u32 [host];
     }
 }
 

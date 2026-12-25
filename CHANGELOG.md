@@ -273,6 +273,11 @@ The complete list follows.
   on Paper. Before, it stayed in the old one.
 - A transfer between two accounts no longer loses the money when the economy plugin is busy between
   its two steps. It is paid back as soon as the plugin is free.
+- **Shops can find out after a crash whether a payment was made.** `Economy::withdraw_once`,
+  `deposit_once` and `transfer_once` take a number and pay at most once, and `Economy::payment` tells
+  what became of it (`soulshale.services` 1.4). The economy plugin has to support it
+  (`register_numbered_economy`); without that nothing is paid. More in
+  [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
 - **A vanished player stays hidden while any plugin hides it.** When a Java and a native plugin both
   hid players, the last call won: one showed whom the other still hid, and `canSee` in Java did not
   see what a native plugin hides. A plugin that switched a player's `VISIBLE_BY_DEFAULT` off and on

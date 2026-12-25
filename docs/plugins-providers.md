@@ -279,7 +279,7 @@ answers `NotFound` when no plugin provides the contract.
 | Contract | Provide | Use |
 |---|---|---|
 | Placeholders | `register_placeholders(namespace, priority, \|player, params\| ...)` | `resolve_placeholders(player, text)`, `placeholder(namespace, params, player)` |
-| Economy | `register_economy(priority, impl EconomyProvider)` | `Economy::balance`, `deposit`, `withdraw`, `transfer`, `format`, `currency_name`, `has_account`, `create_account` |
+| Economy | `register_economy(priority, impl EconomyProvider)`, with numbered payments `register_numbered_economy(priority, impl NumberedEconomyProvider)` | `Economy::balance`, `deposit`, `withdraw`, `transfer`, `format`, `currency_name`, `has_account`, `create_account`; with a number `withdraw_once`, `deposit_once`, `transfer_once`, `payment` |
 | Groups | `register_groups(priority, impl GroupsProvider)`, `groups_changed(holder)` | `Groups::of`, `all`, `primary`, `prefix`, `suffix`, `meta`, `value`; `on_groups_changed` |
 | Protection | `register_protection(priority, impl ProtectionProvider)`, with answers for boxes `register_area_protection(priority, impl AreaProtectionProvider)` | `may(player, action, world, pos)`, with the block or kind of entity `may_subject(player, action, subject, world, pos)`, for a box `may_area(player, action, world, area, denied)` |
 
@@ -305,7 +305,8 @@ if services::may(Some(player), Action::Break, world, pos)? { /* ... */ }
   no account, invalid amount, limit, failed), with the balance afterwards when known. Negative
   and non-finite amounts are refused before the provider is asked. A provider without its own
   `transfer` gets a withdrawal and a deposit; when the deposit fails, the withdrawal is paid
-  back.
+  back. To know after a crash whether a payment was made, see
+  [Payments with a number](#payments-with-a-number).
 - **Groups**: a player's groups (primary first), every group, and prefix, suffix and meta values
   of players and groups, per world (empty: everywhere). It adds to the
   [permission provider](#permission-provider), which still answers permission checks. A groups
@@ -340,6 +341,113 @@ With the Open Bukkit Layer, the contracts connect to Paper plugins in both direc
 economy, groups provider and placeholders serve Vault and PlaceholderAPI users, and Vault
 economies and groups, PlaceholderAPI expansions and WorldGuard regions answer native plugins.
 Without a native provider, Paper plugins behave exactly as on Paper.
+
+### Payments with a number
+
+The economy and the plugin that sells save their data separately. After a crash one may know of a
+purchase and the other not. A payment with a number (`soulshale.services` 1.4) is made at most once,
+and you can ask later what became of it:
+
+```rust
+use soulshale_plugin::services::{Economy, PaymentState, Refusal};
+
+let outcome = Economy::withdraw_once(id, player, "", 250.0)?;
+if outcome.is_done() { /* hand over the goods and store `id` with them */ }
+// The same number again pays nothing:
+let again = Economy::withdraw_once(id, player, "", 250.0)?;
+assert_eq!(again.refused, Some(Refusal::AlreadyDone));
+
+match Economy::payment(id)? {
+    PaymentState::Saved => { /* made, and still made after a kill */ }
+    PaymentState::Pending => { /* made, but not on disk yet: keep your note */ }
+    PaymentState::No => { /* not made, for certain */ }
+    PaymentState::Unknown => { /* nobody can say: repeat nothing */ }
+}
+```
+
+The number is any UUID you choose for this one payment, a random one for example. It counts for the
+whole server.
+
+- **A refused payment** (too little money, no account) leaves its number free, so you can try again
+  with it.
+- **`InvalidArgument`:** a payment with this number was made, but of another kind, account, currency or
+  amount. Nothing was paid.
+- **`Unsupported`:** the economy has no payments with a number, or not of this kind. Nothing was paid,
+  and `payment` answers `Unknown`. The server never makes a payment without the number instead, because
+  a second try would then charge twice, and never splits a transfer in two. Vault economies (with the
+  Open Bukkit Layer) are among them.
+- **`NotFound`, `Busy`, `Disabled`:** nothing was paid.
+- **Any other error:** the economy failed, perhaps after it had paid. Ask `payment`.
+
+**A purchase that survives a crash:**
+
+1. Write a note with the number to your own file, outside the tick.
+2. In one callback: `withdraw_once`, hand over the goods, and store the number with them: in the
+   player's persistent data, or in your own record of what was sold.
+3. Delete the note when the goods are on disk (`OfflinePlayer::data_on_disk` for a player's data) and
+   the payment is `Saved`.
+
+After a crash, look at every note that is left. "Made" is `Saved` or `Pending`:
+
+| Payment | Number with the goods | What to do |
+|---|---|---|
+| `No` | no | Delete the note. |
+| made | no | Hand over the goods. |
+| `No` | yes | `withdraw_once` with the same number, or take the goods back. |
+| made | yes | Done. |
+| `Unknown` | either | Repeat nothing and tell the administrator. |
+
+For a sale it is the other way round: take the goods and store the number, wait until that is on disk,
+and only then call `deposit_once`.
+
+**Before the economy plugin is changed, settle open payments.** Only the economy that answers (the one
+of the highest priority) is asked, and a new one says `No` to what the old one paid. So note the plugin
+beside the number (`services::providers(Contract::Economy)` names it first) and take the answer of
+another plugin as `Unknown`. Economies keep numbers for at least 30 days: settle notes before that, and
+do not ask for older numbers.
+
+**An economy** offers this with `register_numbered_economy` and the two functions of
+`NumberedEconomyProvider`:
+
+```rust
+impl NumberedEconomyProvider for Bank {
+    fn pay(&self, id: Uuid, payment: &NumberedPayment<'_>) -> Result<Outcome> {
+        // One lock from looking for the number until it is noted.
+        let mut books = self.books.lock();
+        if let Some(made) = books.payments.get(&id) {
+            if !made.is(payment) {
+                return Err(Error::new(ErrorCode::InvalidArgument, "another payment has this number"));
+            }
+            return Ok(Outcome::refused(Refusal::AlreadyDone, None));
+        }
+        // Checks everything first; a refused payment changes nothing and notes nothing.
+        books.book(id, payment)
+    }
+
+    fn payment(&self, id: Uuid) -> PaymentState {
+        self.books.lock().state(id)
+    }
+}
+```
+
+The server keeps no numbers. What it tells other plugins is what the economy promises:
+
+- **Once, also at the same time.** Two threads may come with the same number: one is paid, the other
+  gets `AlreadyDone`.
+- **The number is saved in the same write as the balances:** in one file that is replaced as a whole, or
+  in one transaction of a database. After a kill both are there or neither is. Two files cannot promise
+  that.
+- **`Saved` means on disk:** after an `fsync`, or a commit that waits for one. A `Saved` payment is there
+  after a kill or a power cut. A `Pending` one may be gone, and then the answer is `No`.
+- **`No` is certain.** While the numbers are not loaded or cannot be read, answer `Unknown`, and an error
+  to `pay`.
+- **Kind, accounts, currency and amount** (as given, before rounding) are kept with the number, **for at
+  least 30 days** after the payment.
+- **A transfer is one step.** An economy that cannot do that answers `Unsupported` before it changes
+  anything.
+
+On a server without `soulshale.services` 1.4 `register_numbered_economy` fails with `Unsupported`;
+`register_economy` works there.
 
 ### The block and the kind of entity
 
