@@ -28,7 +28,7 @@ use crate::api::{HostCall, Result};
 use crate::generator::GeneratorWorld;
 use crate::lockcheck::CheckedMutex;
 use crate::permissions::{permission_state, unless_busy};
-use crate::serial_lock::SerialLock;
+use crate::serial_lock::{Lock, SerialLock};
 use crate::{PermissionCheck, PermissionProvider, Plugin, PluginHost, Shared};
 
 const PLAYER: Uuid = Uuid::from_u128(1);
@@ -36,7 +36,7 @@ const OTHER: Uuid = Uuid::from_u128(2);
 
 /// Runs `f` in `interop.no_wait` as a plugin does.
 fn no_wait<R>(host: &PluginHost, plugin: &Arc<Plugin>, mut f: impl FnMut() -> R) -> R {
-    unsafe extern "C" fn run(user: *mut c_void) {
+    extern "C" fn run(user: *mut c_void) {
         // SAFETY: the closure below, which lives during the call.
         unsafe { (*user.cast::<&mut dyn FnMut()>())() };
     }
@@ -69,7 +69,7 @@ fn code<T>(result: Result<T>) -> std::result::Result<T, Status> {
 /// wait, else answered once `held` has returned.
 fn in_a_circle<R: Send + PartialEq + std::fmt::Debug>(
     held: impl FnOnce(&mut dyn FnMut()),
-    refused: Option<R>,
+    refused: Option<&R>,
     answered: &R,
     ask: impl FnOnce() -> R + Send,
 ) {
@@ -80,12 +80,11 @@ fn in_a_circle<R: Send + PartialEq + std::fmt::Debug>(
             let ask = ask.take().expect("once");
             let send = send.clone();
             scope.spawn(move || send.send(ask()).expect("it is awaited"));
-            match &refused {
-                Some(refused) => assert_eq!(answers.recv().as_ref(), Ok(refused)),
-                None => {
-                    let early = answers.recv_timeout(Duration::from_millis(50));
-                    assert!(early.is_err(), "it waits: {early:?}");
-                }
+            if let Some(refused) = refused {
+                assert_eq!(answers.recv().as_ref(), Ok(refused));
+            } else {
+                let early = answers.recv_timeout(Duration::from_millis(50));
+                assert!(early.is_err(), "it waits: {early:?}");
             }
         });
         if refused.is_none() {
@@ -94,7 +93,7 @@ fn in_a_circle<R: Send + PartialEq + std::fmt::Debug>(
     });
 }
 
-unsafe extern "C" fn allow(user: *mut c_void, _: Uuid, _: Str, out: *mut u32) -> Status {
+extern "C" fn allow(user: *mut c_void, _: Uuid, _: Str, out: *mut u32) -> Status {
     // SAFETY: the counter of the test and the host's output.
     unsafe {
         (*user.cast::<AtomicU32>()).fetch_add(1, Ordering::Relaxed);
@@ -132,7 +131,7 @@ fn a_permission_check_is_refused_when_it_must_not_wait() {
                     status::OK
                 });
             },
-            refuses.then_some(Err(interop_status::BUSY)),
+            refuses.then_some(&Err(interop_status::BUSY)),
             &Ok(permission::ALLOW),
             || {
                 if refuses {
@@ -147,15 +146,16 @@ fn a_permission_check_is_refused_when_it_must_not_wait() {
     }
 }
 
-/// An economy whose accounts are behind a lock of its own.
+/// An economy with a lock of its own.
 struct Bank {
+    door: SerialLock,
     /// What `PLAYER` and `OTHER` have.
-    accounts: std::sync::Mutex<[f64; 2]>,
+    accounts: CheckedMutex<[f64; 2]>,
     /// The next changes that are refused (`true`) whether they may wait or not.
     refuses: CheckedMutex<VecDeque<bool>>,
 }
 
-unsafe extern "C" fn change(
+extern "C" fn change(
     user: *mut c_void,
     kind: u32,
     account: Uuid,
@@ -173,14 +173,15 @@ unsafe extern "C" fn change(
     if refuses == Some(true) {
         return interop_status::BUSY;
     }
-    let mut accounts = if crate::no_wait::active() {
-        match bank.accounts.try_lock() {
-            Ok(accounts) => accounts,
-            Err(_) => return interop_status::BUSY,
-        }
-    } else {
-        bank.accounts.lock().expect("the accounts")
+    let door = match bank.door.lock_now() {
+        None if crate::no_wait::active() => return interop_status::BUSY,
+        None => match bank.door.lock(&mut ()) {
+            Lock::Held(door) => Some(door),
+            Lock::Help(_) | Lock::GivenUp => return status::ERROR,
+        },
+        door => door,
     };
+    let mut accounts = bank.accounts.lock().expect("the accounts");
     let balance = &mut accounts[usize::from(account != PLAYER)];
     *balance += if kind == economy_change::DEPOSIT {
         amount
@@ -189,28 +190,31 @@ unsafe extern "C" fn change(
     };
     result.reason = economy_reason::SUCCESS;
     result.balance = *balance;
+    drop(accounts);
+    drop(door);
     status::OK
 }
 
-unsafe extern "C" fn has(_: *mut c_void, _: Uuid, _: *mut Bool) -> Status {
+extern "C" fn has(_: *mut c_void, _: Uuid, _: *mut Bool) -> Status {
     status::OK
 }
 
-unsafe extern "C" fn create(_: *mut c_void, _: Uuid) -> Status {
+extern "C" fn create(_: *mut c_void, _: Uuid) -> Status {
     status::OK
 }
 
-unsafe extern "C" fn balance(_: *mut c_void, _: Uuid, _: Str, _: *mut f64) -> Status {
+extern "C" fn balance(_: *mut c_void, _: Uuid, _: Str, _: *mut f64) -> Status {
     status::OK
 }
 
-unsafe extern "C" fn text(_: *mut c_void, _: u32, _: Str, _: f64, _: *const ByteSink) -> Status {
+extern "C" fn text(_: *mut c_void, _: u32, _: Str, _: f64, _: *const ByteSink) -> Status {
     status::OK
 }
 
-fn bank(host: &PluginHost, refuses: &[bool]) -> Box<Bank> {
-    let bank = Box::new(Bank {
-        accounts: std::sync::Mutex::new([10.0, 0.0]),
+fn bank(host: &PluginHost, refuses: &[bool]) -> Arc<Bank> {
+    let bank = Arc::new(Bank {
+        door: SerialLock::default(),
+        accounts: CheckedMutex::new("test.accounts", [10.0, 0.0]),
         refuses: CheckedMutex::new("test.refuses", refuses.iter().copied().collect()),
     });
     let plugin = plugin_named(host, "bank", None);
@@ -218,7 +222,7 @@ fn bank(host: &PluginHost, refuses: &[bool]) -> Box<Bank> {
         size: size_of::<EconomySpec>(),
         priority: service_priority::NORMAL,
         fractional_digits: 2,
-        user: std::ptr::from_ref(&*bank).cast_mut().cast(),
+        user: Arc::as_ptr(&bank).cast_mut().cast(),
         drop: None,
         has_account: has,
         create_account: create,
@@ -244,11 +248,16 @@ fn a_payment_is_refused_without_being_made_when_it_must_not_wait() {
         };
         in_a_circle(
             |inside| {
-                let accounts = bank.accounts.lock().expect("the accounts");
+                let door = bank.door.lock_now();
+                assert!(door.is_some(), "it is free");
                 inside();
-                assert_eq!(accounts[0].to_bits(), 10f64.to_bits(), "nothing was paid");
+                assert_eq!(
+                    bank.accounts.lock().expect("the accounts")[0].to_bits(),
+                    10f64.to_bits(),
+                    "nothing was paid"
+                );
             },
-            refuses.then_some(Err(interop_status::BUSY)),
+            refuses.then_some(&Err(interop_status::BUSY)),
             &Ok((economy_reason::SUCCESS, 6f64.to_bits())),
             || {
                 if refuses {
@@ -290,7 +299,7 @@ fn a_refused_transfer_moves_nothing() {
     }
 }
 
-unsafe extern "C" fn at_work(_: *mut c_void, _: *const ProtectionQuery, _: *mut u32) -> Status {
+extern "C" fn at_work(_: *mut c_void, _: *const ProtectionQuery, _: *mut u32) -> Status {
     interop_status::BUSY
 }
 
@@ -326,11 +335,7 @@ fn a_protection_that_is_refused_is_no_answer() {
     assert_eq!(may(), Ok(false));
 }
 
-unsafe extern "C" fn populate(
-    user: *mut c_void,
-    _: *const GenWorld,
-    chunks: Items<GenChunk>,
-) -> Status {
+extern "C" fn populate(user: *mut c_void, _: *const GenWorld, chunks: Items<GenChunk>) -> Status {
     // SAFETY: the counter of the test and the host's records.
     unsafe {
         let chunks = u32::try_from(chunks.as_slice().len()).expect("few");
