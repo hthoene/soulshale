@@ -188,7 +188,9 @@
 # (`server/extra_worlds_tests/plugin_data_packs_tests.rs`).
 # 5: + a test plugin adds a child plugin with the raw `hosting.add_child`, which has no safe call
 # (`server/extra_worlds_tests/plugin_limits.rs`).
-"crates/soulshale-server" = 5
+# 6: + a test calls with the context of an outer callback, as the Java layer does, which the safe
+# SDK does not hand out (`server/extra_worlds_tests/structure_event_tests.rs`).
+"crates/soulshale-server" = 6
 # 2: reading a section a holder keeps alive through its raw pointer (`chunks/holders.rs`).
 "crates/soulshale-world" = 2
 # 2: the AVX2 noise kernel and its gather instruction (`noise/perlin.rs`).

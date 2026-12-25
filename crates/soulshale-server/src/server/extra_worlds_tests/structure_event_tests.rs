@@ -1,5 +1,6 @@
 //! A serialized plugin that handles structure generation loads chunks in its own calls.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -27,6 +28,34 @@ static ASKED: AtomicU32 = AtomicU32::new(0);
 static LOADS: Mutex<Vec<Result<(), ErrorCode>>> = Mutex::new(Vec::new());
 /// Whether the structure of a chunk was left out, for each chunk whose step was not given up.
 static LEFT_OUT: Mutex<Option<HashMap<ChunkPos, bool>>> = Mutex::new(None);
+
+/// Whether each event could read the world, and whether it came in a load on its own thread.
+static READS: Mutex<Vec<(bool, Result<(), ErrorCode>)>> = Mutex::new(Vec::new());
+
+thread_local! {
+    /// The context of the plugin's call that loads chunks on this thread, which the Java layer
+    /// also uses in the events of such a load.
+    static LOADING: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Reads the world of a structure event: its spawn and a block of a loaded chunk.
+fn read_world(ctx: &soulshale_plugin::Ctx<'_>, world: soulshale_plugin::abi::WorldHandle) {
+    let read = |ctx: &soulshale_plugin::Ctx<'_>| {
+        let world = ctx.world(world);
+        world.spawn_point()?;
+        world.block(soulshale_plugin::BlockPos { x: 0, y: -60, z: 0 })?;
+        Ok(())
+    };
+    let own = LOADING.get();
+    let mut done = read(ctx);
+    if let Some(at) = own {
+        // SAFETY: `load_row` runs further up on this thread and has the context borrowed.
+        let loading = unsafe { &*std::ptr::with_exposed_provenance(at) };
+        done = done.and_then(|()| read(loading));
+    }
+    let done = done.map_err(|e: soulshale_plugin::Error| e.code());
+    READS.lock().unwrap().push((own.is_some(), done));
+}
 
 /// Flat chunks with a structure in each.
 struct Towns {
@@ -86,16 +115,19 @@ struct Guard;
 
 fn load_row(ctx: &soulshale_plugin::Ctx<'_>, z: i32) -> soulshale_plugin::Result<()> {
     let world = ctx.world(World::find("world")?.0);
+    LOADING.set(Some(std::ptr::from_ref(ctx).expose_provenance()));
     for i in 0..CHUNKS {
         let loaded = world.load_chunk(100 + i * 40, z).map_err(|e| e.code());
         LOADS.lock().unwrap().push(loaded);
     }
+    LOADING.set(None);
     Ok(())
 }
 
 impl Plugin for Guard {
     fn load(load: &mut Load<Self>) -> soulshale_plugin::Result<Self> {
-        load.on::<event::StructureGenerate>().handle(|_, _, e| {
+        load.on::<event::StructureGenerate>().handle(|_, ctx, e| {
+            read_world(ctx, e.world());
             ASKED.fetch_add(1, Relaxed);
             e.cancel();
             Ok(())
@@ -139,12 +171,16 @@ fn a_plugin_that_handles_structures_loads_chunks_in_its_calls() {
 
     // The task can be asked while it waits: every chunk loads, without its structure.
     ASKED.store(0, Relaxed);
+    READS.lock().unwrap().clear();
     server.run_console_command("in-task");
     server.step_once();
     server.step_once();
     let loads = std::mem::take(&mut *LOADS.lock().unwrap());
     assert_eq!(loads, vec![Ok(()); usize::try_from(CHUNKS).unwrap()]);
     assert!(ASKED.load(Relaxed) >= u32::try_from(CHUNKS).unwrap());
+    let reads = std::mem::take(&mut *READS.lock().unwrap());
+    assert!(reads.iter().all(|(_, read)| read.is_ok()), "{reads:?}");
+    assert!(reads.iter().any(|&(own, _)| own), "{reads:?}");
 
     // The handler has the plugin's state: its loads fail, and no structure comes unasked.
     server.run_console_command("in-handler");
