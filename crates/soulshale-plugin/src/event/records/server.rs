@@ -252,7 +252,10 @@ impl<'a> BackupEvent<'a> {
     }
 }
 
-///  `SERVER_LIST_PING`. Since 1.30.
+///  `SERVER_LIST_PING`. Since 1.30. Clients read at most 32,767 characters (UTF-16
+///  units) of the whole answer as JSON: when it gets longer, the longest replaced texts
+///  are dropped until it fits (the message of the day, icon and version go back to the
+///  server's own, the players shown to none), with one warning in the log.
 ///
 /// The record of [`ServerListPing`](super::super::ServerListPing).
 #[derive(Debug)]

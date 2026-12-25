@@ -85,7 +85,8 @@ impl Entities {
 
     /// [`Self::spawn_mob`] before it is announced as added to the world
     /// ([`crate::state::Level::added`]).
-    pub fn make_mob(&mut self, new: NewEntity, data: MobData) -> EntityId {
+    pub fn make_mob(&mut self, new: NewEntity, mut data: MobData) -> EntityId {
+        crate::effect::living::enter_world(&mut data, &self.limits);
         let network_id = new.network_id.0;
         let parts = if data.kind == crate::mob::Kind::EnderDragon {
             8

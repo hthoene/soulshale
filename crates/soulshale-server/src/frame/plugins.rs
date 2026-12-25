@@ -51,7 +51,16 @@ impl PluginFrame for Frame {
     }
 
     fn queue_global(&self, task: GlobalTask) -> bool {
-        self.on_server(move |server| task(&**server.frame()))
+        self.on_server(move |server| {
+            let frame = Arc::clone(server.frame());
+            let mut task = Some(task);
+            // The events it fires: their handlers may read every world.
+            server.holding_worlds(|| {
+                if let Some(task) = task.take() {
+                    task(&*frame);
+                }
+            });
+        })
     }
 
     fn break_as_player(
@@ -88,8 +97,8 @@ impl PluginFrame for Frame {
         self.global.edge.motd.json()
     }
 
-    fn set_motd(&self, motd: Component) {
-        self.global.edge.motd.set(motd);
+    fn set_motd(&self, motd: Component) -> bool {
+        self.global.edge.motd.set(motd)
     }
 
     fn utc_offset(&self, unix_ms: i64) -> Option<i32> {
@@ -155,9 +164,8 @@ impl PluginFrame for Frame {
             .dimensions
             .reserve(&key)
             .map_err(|e| refused(&e))?;
-        crate::worlds::adopt_old_plugin_world(dir, &dir.join(level_name), &key)
-            .map_err(|e| refused(&e))?;
-        let mut folder = crate::worlds::world_folder(dir, level_name, &spec.name, &key)
+        let dims = &global.world.dimensions;
+        let mut folder = crate::worlds::settled_folder(dims, dir, level_name, &spec.name, &key)
             .map_err(|e| refused(&e))?;
         let saved = crate::worlds::saved_world(&folder.path, &key, spec.environment)
             .map_err(|e| refused(&e))?;
@@ -288,7 +296,7 @@ impl PluginFrame for Frame {
 
     fn schedule_restart(&self, seconds: u64, reason: String) -> bool {
         self.on_server(move |server| {
-            crate::operator::restart::schedule(server.global(), server.frame(), seconds, &reason);
+            crate::operator::restart::schedule(server, seconds, &reason);
         })
     }
 
@@ -298,7 +306,7 @@ impl PluginFrame for Frame {
 
     fn cancel_restart(&self) -> bool {
         self.on_server(|server| {
-            crate::operator::restart::cancel(server.global(), server.frame());
+            crate::operator::restart::cancel(server);
         })
     }
 

@@ -132,6 +132,7 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
     }
     if let Some(yml) = &spigot {
         m.bungeecord(yml, read(BUNGEEGUARD).as_ref());
+        m.attribute_maxima(yml);
     }
     if let Some(yml) = &paper_defaults {
         m.paper_world(&Scope::Global, PAPER_WORLD_DEFAULTS, yml, None);
@@ -209,6 +210,7 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
 
     let kind = if paper { "Paper" } else { "Spigot" };
     let mut text = crate::soulshale_toml(profile, &m.global_overrides(), &intro(kind));
+    m.render_attributes(&mut text);
     m.render_worlds(&mut text, &extra);
     // A migration never stops the server: an unloadable result falls back to the default.
     let check = soulshale_toml::parse(&text).and_then(|t| {
@@ -280,6 +282,11 @@ fn success_log(
                 .iter()
                 .map(move |(k, e)| format!("worlds.\"{d}\".{k} = {}", crate::loggable(k, &e.value)))
         }))
+        .chain(
+            m.attributes
+                .iter()
+                .map(|(k, e)| format!("attributes.max.{k} = {}", e.value)),
+        )
         .collect();
     if migrated.is_empty() {
         log.push(format!(
@@ -1179,6 +1186,8 @@ struct Migrator {
     defaults: WorldRules,
     global: BTreeMap<String, Entry>,
     worlds: BTreeMap<String, BTreeMap<String, Entry>>,
+    /// The attribute maxima that differ from Vanilla's, by the attribute's name.
+    attributes: BTreeMap<&'static str, Entry>,
     /// YAML paths read, per file.
     used: BTreeMap<String, BTreeSet<String>>,
     /// YAML paths without an equivalent, per file.
@@ -1197,6 +1206,7 @@ impl Migrator {
             defaults: WorldRules::for_profile(profile),
             global: BTreeMap::new(),
             worlds: BTreeMap::new(),
+            attributes: BTreeMap::new(),
             used: BTreeMap::new(),
             unmapped: BTreeMap::new(),
             problems: Vec::new(),
@@ -1483,6 +1493,7 @@ impl Migrator {
     }
 }
 
+mod maxima;
 mod merged;
 mod proxy;
 #[cfg(test)]

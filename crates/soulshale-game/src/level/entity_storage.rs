@@ -1271,7 +1271,7 @@ fn create_entity_in(
     next: Option<i64>,
     raw: &mut Option<Compound>,
 ) -> Option<Option<EntityId>> {
-    if let Some(loaded) = Game::load_mob(&nbt, seed) {
+    if let Some(loaded) = Game::load_mob(&nbt, seed, &ents.limits) {
         let id = Game::make_mob(
             ents,
             network_ids,

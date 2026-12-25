@@ -6,6 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::Ordering;
 
 use soulshale_abi::events::event;
+use soulshale_data::version::DATA_VERSION;
 use soulshale_plugin_host::api::Error as ApiError;
 
 use super::world_convert::{Chosen, Done, Opening, Work, WorldFiles};
@@ -135,7 +136,7 @@ impl Server {
     fn world_failed(&self, kind: u32, key: &str, why: &str) {
         let (key, why) = (key.to_owned(), why.to_owned());
         self.handle().run_global(move |server| {
-            crate::operator::events::world_failed(server.global(), kind, &key, &why);
+            crate::operator::events::world_failed(server, kind, &key, &why);
         });
     }
 
@@ -178,9 +179,7 @@ impl Server {
         if taken {
             return Err(StartError::Io(format!("{name} is a default world folder")));
         }
-        crate::worlds::adopt_old_plugin_world(&self.dir, &self.dir.join(level_name), &key)
-            .map_err(StartError::Io)?;
-        let mut place = crate::worlds::world_folder(&self.dir, level_name, name, &key)?;
+        let mut place = crate::worlds::settled_folder(dims, &self.dir, level_name, name, &key)?;
         let folder = place.path.clone();
         let packs = self.factory.packs.clone();
         let saved = crate::worlds::saved_world(&folder, &key, spec.environment)?;
@@ -248,7 +247,10 @@ impl Server {
             reserved,
             lock,
         };
-        if background && !new_world && self.config.server.storage.convert_world {
+        // The table of all block ids, which a new world and one of an older version get, takes a
+        // good part of a tick to make.
+        let table = soulshale_storage::upgrade::id_table_path(&folder, DATA_VERSION);
+        if background && (self.config.server.storage.convert_world || !table.is_file()) {
             // The other half ticks the worlds.
             let mut files = files;
             files.threads = (files.threads / 2).max(1);
@@ -465,10 +467,11 @@ impl Server {
 
     /// Tells plugins that an extra world is built, before its first chunk
     /// ([`soulshale_abi::events::event::WORLD_INIT`]). No thread has the world yet: this one
-    /// holds it for the handlers' calls.
-    fn announce_built(&self, world: &mut ServerWorld) {
+    /// holds it for the handlers' calls, with the other worlds it has.
+    fn announce_built(&mut self, world: &mut ServerWorld) {
         let id = world.id();
-        let dims = &self.global.world.dimensions;
+        let global = Arc::clone(&self.global);
+        let dims = &global.world.dimensions;
         let (Some(key), Some(name)) = (dims.name(id), dims.folder(id)) else {
             return;
         };
@@ -477,8 +480,10 @@ impl Server {
             text: name.to_owned(),
             ..soulshale_game::hooks::Event::new(soulshale_game::hooks::EventKind::WorldInit)
         };
-        crate::plugins::holding(&self.global, world, || {
-            crate::plugins::hooks_of_world(&self.global, id).event(&mut ev);
+        self.holding_worlds(|| {
+            crate::plugins::holding(&global, world, || {
+                crate::plugins::hooks_of_world(&global, id).event(&mut ev);
+            });
         });
         // The distances go through the world's queue, which it has once it is attached.
         if let Some((view, simulation)) = dims.distances(id)

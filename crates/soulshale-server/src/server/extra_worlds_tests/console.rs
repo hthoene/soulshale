@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "items_across_worlds.rs"]
+mod items_across_worlds;
+
 /// Vanilla runs console input after the levels ticked (`tickConnection`): the tick ends with the
 /// rain time `weather rain` gave, the weather cycle counts it down only from the next tick on.
 #[test]

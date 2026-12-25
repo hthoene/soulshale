@@ -244,14 +244,12 @@ fn approximate(
 }
 
 /// `getAttributeValue(name)` of a mob: `base` with the attribute modifiers of its equipment
-/// (and their enchantments), clamped to `min..=max`.
+/// (and their enchantments), clamped to its range.
 pub fn attribute(
     data: Option<&soulshale_gamedata::GameData>,
     m: &crate::state::MobData,
     name: &str,
     base: f64,
-    min: f64,
-    max: f64,
 ) -> f64 {
     let mut mods = Vec::new();
     for slot in (0..8).filter_map(EquipmentSlot::from_ordinal) {
@@ -266,6 +264,13 @@ pub fn attribute(
     if mods.is_empty() {
         return base;
     }
+    let (min, max) = item::attribute_id(name)
+        .and_then(|id| u8::try_from(id).ok())
+        .map_or((f64::MIN, f64::MAX), |id| {
+            m.effects
+                .modifiers
+                .range(crate::effect::attribute::Attribute(id))
+        });
     item::attribute_value(base, &mods, min, max)
 }
 

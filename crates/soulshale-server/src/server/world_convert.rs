@@ -1,7 +1,7 @@
-//! What is slow before an extra world is built: its files (which format they are in, and with
-//! `storage.convert-world` their conversion), then the server's own generator for it. For a world
-//! that loads while the server runs this happens on a preparation thread
-//! ([`super::world_prep::Preparations`]), so the worlds tick on.
+//! What is slow before an extra world is built: its files (which format they are in, the id table
+//! if it has none of this version, and with `storage.convert-world` their conversion), then the
+//! server's own generator for it. For a world that loads while the server runs this happens on a
+//! preparation thread ([`super::world_prep::Preparations`]), so the worlds tick on.
 //!
 //! The thread owns the world's folder lock and its reserved key until it hands them back with
 //! the result, and it needs nothing from the server thread meanwhile. So the server thread may

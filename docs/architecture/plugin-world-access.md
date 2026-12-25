@@ -462,7 +462,10 @@ flowchart TD
   request from a thread that waits for the owner through a chain of waits of worlds alone
   (`cycle`), and a request of plugin code in a chunk job of the world to that world while it
   waits for a synchronous chunk load (`generator`); generator code of another world's job waits
-  for the owner's next safe point, as the load does not wait for it. A `cycle` is one only while
+  for the owner's next safe point, as the load does not wait for it. A world that was prepared (its
+  spawn search) and has no thread to tick it yet has no owner that could answer: generator code is
+  declined at once, and any other caller once a thread waits for a plugin's lock it holds, as the
+  start of the server may wait for that thread (`owned.rs`). A `cycle` is one only while
   every thread of it sleeps in its wait and nothing woke it: a chain that passes a call about to
   end, or a world about to be lent, declines nothing. In a cycle with a call for a whole world
   that one is declined, not a write a step's view would queue. The gate counts

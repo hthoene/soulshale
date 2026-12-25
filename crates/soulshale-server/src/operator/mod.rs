@@ -102,6 +102,8 @@ struct BackupState {
     last_upload: Option<UploadResult>,
     /// The backup folder and the level name, for the suggestions of backup names.
     location: Option<(PathBuf, String)>,
+    /// The folders with a world the console said backups leave out.
+    left_out: std::collections::BTreeSet<PathBuf>,
 }
 
 impl std::fmt::Debug for Backups {
@@ -150,6 +152,11 @@ impl Backups {
         lock(&self.state).location = Some((dir, name));
     }
 
+    /// Records that backups leave out `folder`; whether that is new.
+    pub(crate) fn leave_out(&self, folder: &Path) -> bool {
+        lock(&self.state).left_out.insert(folder.to_path_buf())
+    }
+
     /// Ends a running upload after its current request (the server stops).
     pub(crate) fn stop_upload(&self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -189,7 +196,7 @@ pub(crate) fn backup_finished(
     });
     if let Some(handle) = frame.handle.get() {
         handle.run_global(move |server| {
-            events::backup_finish(server.global(), path.as_deref());
+            events::backup_finish(server, path.as_deref());
         });
     }
 }

@@ -25,6 +25,21 @@ impl Server {
         self.config.properties.pause_when_empty_seconds = seconds;
     }
 
+    /// Marks the empty server as paused; the first tick of every pause saves. That is not always
+    /// the tick that reaches the threshold: a plugin may lower it below the ticks the server is
+    /// empty already, or allow the pause again later.
+    pub(super) fn begin_pause(&mut self, seconds: u64) {
+        if self.global.plugin.paused.load(Ordering::Relaxed) {
+            return;
+        }
+        log::info!("Server empty for {seconds} seconds, pausing");
+        // Vanilla's `autoSave`: the held ticks take the save round, so the server thread does not
+        // wait for the disk.
+        self.ticks_until_autosave = self.autosave_interval();
+        self.save_everything(false, false, None);
+        self.global.plugin.paused.store(true, Ordering::Relaxed);
+    }
+
     /// A tick without worlds: while the server is paused (`joins`: players may still join) and
     /// while `soulshale plugins reload` runs, where worlds and joins wait until the hosted
     /// plugins are enabled again, so no player acts while their protection is off (like

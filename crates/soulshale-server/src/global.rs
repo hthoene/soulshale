@@ -65,16 +65,26 @@ pub struct ServerDiagnostics {
 pub struct Motd {
     /// The current one as a JSON text component, for plugins to read without a lock.
     json: arc_swap::ArcSwap<String>,
+    /// The longest one as JSON, in UTF-16 units, that leaves room for the rest of the status
+    /// answer.
+    longest: usize,
     /// One a plugin set, for the server list to take over with the next tick.
     waiting: std::sync::Mutex<Option<soulshale_protocol::text::Component>>,
 }
 
 impl Motd {
-    /// The configured message.
-    pub(crate) fn new(configured: &str) -> Motd {
+    /// Kept free for the version, the player counts and the up to 12 names of the status answer.
+    const REST: usize = 2048;
+
+    /// The configured message; `icon`: the PNG the status answer carries as Base64.
+    pub(crate) fn new(configured: &str, icon: Option<&[u8]>) -> Motd {
+        let icon = icon.map_or(0, |png| png.len().div_ceil(3).saturating_mul(4));
         let text = soulshale_protocol::text::Component::text(configured);
         Motd {
             json: arc_swap::ArcSwap::from_pointee(text.to_json().to_string()),
+            longest: soulshale_net::MAX_STATUS
+                .saturating_sub(Self::REST)
+                .saturating_sub(icon),
             waiting: std::sync::Mutex::new(None),
         }
     }
@@ -84,16 +94,22 @@ impl Motd {
         self.json.load_full()
     }
 
-    /// Replaces the message; the lock keeps what plugins read and what the server list takes
+    /// Replaces the message; false, and nothing changes, when clients could not read a status
+    /// answer with it. The lock keeps what plugins read and what the server list takes
     /// over the same when two plugins set one at once.
-    pub(crate) fn set(&self, motd: soulshale_protocol::text::Component) {
-        let json = Arc::new(motd.to_json().to_string());
+    pub(crate) fn set(&self, motd: soulshale_protocol::text::Component) -> bool {
+        let json = motd.to_json().to_string();
+        if json.len() > self.longest && json.encode_utf16().count() > self.longest {
+            return false;
+        }
+        let json = Arc::new(json);
         let mut waiting = self
             .waiting
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.json.store(json);
         *waiting = Some(motd);
+        true
     }
 
     /// The message set since the last call, for the server list.

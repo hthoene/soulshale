@@ -276,10 +276,8 @@ impl Level {
                 m,
                 name,
                 m.attrs.explosion_knockback_resistance,
-                0.0,
-                1.0,
             ),
-            None => Game::player_attribute(&self.entities, id, name, 0.0, 0.0, 1.0),
+            None => Game::player_attribute(&self.entities, id, name, 0.0),
         };
         let power = (1.0 - dist) * exposure * style.knockback * (1.0 - resistance);
         self.push_from_explosion(blast, id, pos, (power, direction * power), hit_players);

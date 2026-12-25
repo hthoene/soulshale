@@ -14,6 +14,7 @@ pub mod border_cmd;
 pub mod bossbar_cmd;
 mod changed;
 pub mod chat_cmd;
+mod clone_away;
 pub mod compute_cmd;
 pub mod data;
 pub mod data_cmd;
@@ -25,6 +26,7 @@ pub mod execute;
 pub mod functions;
 pub mod game_mode;
 pub mod gametest;
+pub mod handover;
 pub mod items;
 pub mod locate;
 pub mod loot_cmd;
@@ -877,6 +879,9 @@ pub fn finish_player_command(
             .and_then(|player| command_spam(player, global, uuid));
     }
     let mut source = player_source(&level.entities, global, frame, id, world)?;
+    source.sandboxed = level
+        .hooks()
+        .is_some_and(|hooks| hooks.sent_by_sandboxed(uuid, &ready.command));
     let commands = global.systems.commands();
     let replaced = decision.text.map(|t| match t {
         soulshale_plugin_host::NewText::Plain(s) | soulshale_plugin_host::NewText::Json(s) => s,
@@ -885,7 +890,7 @@ pub fn finish_player_command(
     // original's signatures), so what is logged is what runs.
     let (command, signed_arguments) = match replaced {
         Some(text) if text != ready.command => {
-            source.sandboxed = decision.sandboxed;
+            source.sandboxed |= decision.sandboxed;
             (text, SignedArguments::new())
         }
         _ => (ready.command, ready.signed),

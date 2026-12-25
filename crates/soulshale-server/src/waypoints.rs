@@ -423,7 +423,7 @@ fn transmit_range(
         .base(attribute)
         .unwrap_or_else(|| attribute.base_of(PLAYER));
     modifiers.extend(own.of(attribute).map(|m| (m.operation as u8, m.amount)));
-    let (min, max) = (0.0, attribute.sanitize(f64::MAX));
+    let (min, max) = own.range(attribute);
     soulshale_game::item::attribute_value(base, &modifiers, min, max)
 }
 

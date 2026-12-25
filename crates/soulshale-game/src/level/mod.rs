@@ -425,6 +425,7 @@ impl Level {
         let min_y = info.min_y;
         let max_y = info.min_y + info.height.cast_signed() - 1;
         let mut entities = Entities::new();
+        entities.limits = settings.attribute_limits.clone();
         entities.item_obfuscation = settings.item_obfuscation;
         entities.dimension = info.dimension.as_str().into();
         let mut level = Level {
@@ -722,6 +723,7 @@ impl Level {
     pub fn set_settings(&mut self, settings: LevelSettings) {
         self.updater
             .set_max_chained(settings.max_chained_neighbor_updates);
+        self.entities.limits = settings.attribute_limits.clone();
         self.entities.item_obfuscation = settings.item_obfuscation;
         self.settings = settings;
     }

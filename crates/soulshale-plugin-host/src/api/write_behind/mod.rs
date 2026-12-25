@@ -292,7 +292,10 @@ impl WriteBehind {
                 seq: 0,
                 subject,
                 caller: crate::context::calling_callback().map(Caller::queued),
-                sandboxed: super::runs_sandboxed(),
+                sandboxed: super::runs_sandboxed()
+                    || crate::context::calling_plugin()
+                        .and_then(crate::Inner::resolve)
+                        .is_some_and(|(_, plugin)| super::passes_limits_on(&plugin)),
                 call,
                 take,
                 guard,

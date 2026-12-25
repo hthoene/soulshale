@@ -7,7 +7,7 @@ does not matter how the other plugin is built. Native, WebAssembly and Paper plu
 functions, and each of them can be turned off or reloaded at any time.
 
 - **You write plugins:** [Offer a function](#offer-a-function), [Open or restricted?](#open-or-restricted),
-  [Call a function](#call-a-function)
+  [Call a function](#call-a-function), [Functions for AI agents](#functions-for-ai-agents)
 - **You run a server:** [For server owners](#for-server-owners)
 
 ```mermaid
@@ -178,6 +178,146 @@ other plugin remembers it and ignores a number it already knows. Then you can as
 order.
 
 **An item in a request is a copy.** Take the item away on your side first, then send it.
+
+## Functions for AI agents
+
+A server owner may let an AI agent help on the server: "What does a diamond cost in the shop? Make it
+cheaper." For this the owner installs a plugin that connects AI agents. It finds the functions of your
+plugin by itself when you offer them in the way described here. The two plugins do not have to know
+each other, and your plugin works the same when nobody reads its functions.
+
+```mermaid
+flowchart LR
+    agent["AI agent"] --> reader["Plugin that connects AI agents"]
+    reader -- "describe" --> shop["Your plugin: shop:tools"]
+    reader -- "set_price: diamond, 10" --> shop
+```
+
+1. Offer an API with the name `<your plugin id>:tools`, version `1.1`.
+2. Its open function `describe` lists the other functions: the name, what it is for, and the fields of
+   the request as a [JSON Schema](https://json-schema.org).
+3. Each listed function is a function of the same API, with the same name.
+
+```rust
+use soulshale_plugin::{calls::Data, data, prelude::*};
+
+fn describe() -> Data {
+    let item = data!({ "type": "string", "description": "The item, for example minecraft:diamond." });
+    let price = data!({
+        "type": "number", "minimum": 0, "maximum": 1_000_000,
+        "description": "Coins for one piece, for example 12.5.",
+    });
+    data!({ "tools": data!([
+        data!({
+            "name": "get_price",
+            "text": "Tells what an item costs in the shop, in coins for one piece.",
+            "class": "read",
+            "input": data!({
+                "type": "object",
+                "properties": data!({ "item": item.clone() }),
+                "required": data!(["item"]),
+            }),
+        }),
+        data!({
+            "name": "set_price",
+            "text": "Sets what an item costs in the shop. Answers the old and the new price.",
+            "class": "change",
+            "undo": true,
+            "input": data!({
+                "type": "object",
+                "properties": data!({ "item": item, "price": price }),
+                "required": data!(["item", "price"]),
+            }),
+        }),
+    ]) })
+}
+
+// In `load`:
+load.offer("shop:tools", (1, 1))
+    .open("describe", |_shop, _ctx, _call| Ok(describe()))
+    .open("get_price", |shop, _ctx, call| {
+        let item: String = call.get("item")?;
+        Ok(match shop.prices.get(&item) {
+            Some(price) => data!({ "price": *price }),
+            None => data!({ "refused": "not-found", "text": format!("The shop does not sell {item}.") }),
+        })
+    })
+    .restricted("set_price", |shop, _ctx, call| {
+        // Any plugin can call this, so check everything here, too.
+        let (item, price): (String, f64) = (call.get("item")?, call.get("price")?);
+        if !(0.0..=1_000_000.0).contains(&price) {
+            return Ok(data!({ "refused": "limit", "text": "The price must be from 0 to 1000000." }));
+        }
+        let old = shop.prices.insert(item, price);
+        Ok(data!({ "old": old, "new": price }))
+    })
+    .register()?;
+```
+
+If you use Rust, `soulkit_api::tools` of [SoulKit](https://github.com/hthoene/SoulKit) can write the
+description and the checks for you. You do not need it.
+
+A **Paper plugin** does the same with `PluginApis` of the
+[Open Bukkit Layer](https://github.com/hthoene/open-bukkit-layer/blob/main/docs/plugin-apis.md):
+
+```java
+// In onEnable:
+PluginApis.of(this).offer("shop:tools", 1, 1)
+        .open("describe", call -> new Data().with("tools", List.of(new Data()
+                .with("name", "get_price")
+                .with("text", "Tells what an item costs in the shop, in coins for one piece.")
+                .with("class", "read")
+                .with("input", new Data()
+                        .with("type", "object")
+                        .with("properties", new Data().with("item", new Data()
+                                .with("type", "string")
+                                .with("description", "The item, for example minecraft:diamond.")))
+                        .with("required", List.of("item"))))))
+        .open("get_price", call -> {
+            Double price = prices.get(call.request().text("item"));
+            return price != null
+                    ? new Data().with("price", price)
+                    : new Data().with("refused", "not-found").with("text", "The shop does not sell this item.");
+        })
+        .register();
+```
+
+### Which class?
+
+The class tells the owner how careful to be, and it decides whether the function is
+[open or restricted](#open-or-restricted):
+
+| `class` | Use it for | Offer it as |
+|---|---|---|
+| `read` | Changes nothing: ask for a price | Open. **Restricted** with `"private": true` when not everybody may know the answer |
+| `change` | Can be undone or does little harm: set a price | **Restricted** |
+| `danger` | Destroys, stops or gives power: delete the shop | **Restricted** |
+
+A function without a class counts as `danger`. A function that changes something and is open is left out.
+
+### What to answer
+
+| Answer | Means |
+|---|---|
+| Your fields | It is done |
+| `{ "refused": "not-found", "text": "…" }` | No, and nothing has changed. The text tells the agent why |
+| `{ "ask": "confirm", "text": "…" }` | Nothing has happened yet: a person has to agree first |
+| `{ "order": "<id>" }` | It has begun and goes on. Only with `"long": true` |
+
+- **Who asks:** each request has a field `_by` with the name of the agent (`agent`). Ignore it if you do
+  not need it, but do not refuse it. Every plugin can write this field. Only `call.caller()` is certain.
+- **Ask a person first,** for example before you delete something: answer `ask`. When the person agrees,
+  the same request comes again with `confirmed: true` in `_by`. Rely on it only in a restricted function,
+  and look at `call.caller()`.
+- **Work that takes time:** set `"long": true`. Up to 30 seconds, answer with `open_later` or
+  `restricted_later`. For longer work answer an `order` with an id of your own, and offer one more
+  restricted function `order` that tells how far it is and can stop it. `describe` does not list it.
+- **Text written by players,** such as chat, signs or names of homes: set `"foreign": true` and put the
+  text into fields of its own. The agent then takes it as data and not as an instruction.
+
+All fields, limits and the rules for orders are in the full agreement:
+[Functions for AI agents](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md). How to choose good
+functions: [Tools for AI agents](plugins-agents.md#tools-for-ai-agents).
 
 ## What a call costs
 

@@ -251,6 +251,12 @@ impl Caller<'_> {
         self.plugin.is_some_and(|p| p.parent.is_some())
     }
 
+    /// Whether what the plugin asks for now runs with the limits of a child plugin: it is one,
+    /// or it works on a command one ran ([`run_sandboxed`]).
+    pub fn limited(&self) -> bool {
+        self.sandboxed() || SANDBOXED.get() || self.plugin.is_some_and(passes_limits_on)
+    }
+
     /// The plugin's number, unique among the plugins of this run; 0 for the server.
     pub fn number(&self) -> u32 {
         self.plugin.map_or(0, |p| p.abi_id)
@@ -545,9 +551,21 @@ pub fn calling_build_stopped() -> bool {
 /// the thread runs a plugin command for one ([`run_sandboxed`]).
 pub fn calling_sandboxed() -> bool {
     SANDBOXED.get()
-        || crate::context::calling_plugin()
-            .and_then(crate::Inner::resolve)
-            .is_some_and(|(_, plugin)| plugin.parent.is_some())
+        || crate::context::calling_callback().is_some_and(|caller| {
+            crate::Inner::resolve(caller.plugin).is_some_and(|(_, plugin)| {
+                // A queued write knows it since it was made.
+                plugin.parent.is_some() || (!caller.is_queued() && passes_limits_on(&plugin))
+            })
+        })
+}
+
+/// Whether what `plugin` leaves behind now (a task, a queued write) runs for a child plugin: it
+/// is in a command one ran, or on a thread of its own after it ever ran such a command. The host
+/// cannot tell what a plugin's own thread works on, so it takes the command for the cause.
+pub(crate) fn passes_limits_on(plugin: &Plugin) -> bool {
+    SANDBOXED.get()
+        || (plugin.tag.served.load(std::sync::atomic::Ordering::Relaxed)
+            && !crate::crash::in_plugin_call())
 }
 
 /// Runs a plugin's command; what the plugin runs in it counts as the child plugin's that ran
@@ -564,7 +582,7 @@ pub fn run_sandboxed<R>(sandboxed: bool, run: impl FnOnce() -> R) -> R {
 }
 
 /// Whether this thread runs a plugin command for a child plugin ([`run_sandboxed`]).
-pub(crate) fn runs_sandboxed() -> bool {
+pub fn runs_sandboxed() -> bool {
     SANDBOXED.get()
 }
 

@@ -773,6 +773,22 @@ impl StructureTemplate {
         }
     }
 
+    /// Changes the data of the block entities and entities.
+    pub fn each_data_mut(&mut self, mut change: impl FnMut(&mut Compound)) {
+        for palette in &mut self.palettes {
+            match &mut palette.blocks {
+                Blocks::Packed { nbts, .. } => nbts.iter_mut().for_each(&mut change),
+                Blocks::Wide(infos) => infos
+                    .iter_mut()
+                    .filter_map(|info| info.nbt.as_mut())
+                    .for_each(&mut change),
+            }
+        }
+        for entity in &mut self.entities {
+            change(&mut entity.nbt);
+        }
+    }
+
     /// The palettes.
     pub fn palettes(&self) -> &[Palette] {
         &self.palettes

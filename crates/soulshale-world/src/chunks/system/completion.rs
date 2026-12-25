@@ -441,10 +441,10 @@ impl ChunkSystem {
                 self.in_flight -= weight;
                 self.step_jobs -= 1;
                 self.waste.steps_skipped += 1;
-                self.given_up |= given_up
-                    && (self.wanted.is_empty()
-                        || targets.iter().any(|pos| self.wanted.contains_key(pos)));
                 for &pos in &targets {
+                    if given_up && (self.wanted.is_empty() || self.wanted.contains_key(&pos)) {
+                        self.given_up |= !self.given_up_once.insert(pos);
+                    }
                     if let Some(holder) = self.protos.get_mut(&pos) {
                         holder.job_done();
                         holder.unneeded = None;

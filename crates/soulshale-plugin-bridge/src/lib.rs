@@ -108,6 +108,7 @@ mod object_state_props;
 mod openbukkit;
 mod owners;
 mod packet_bridge;
+pub use packet_bridge::is_private_message;
 mod paper_props;
 pub mod permission_grants;
 mod physics;
@@ -190,7 +191,8 @@ pub use world_hooks::WorldHooks;
 
 /// Loads the plugins of `dir/plugins` with the `plugins.*` settings, with the packet tap the
 /// network layer asks about every packet and the plugins' HTTP handlers of the game port.
-/// `started` is when the server's start began (their uptime).
+/// `started` is when the server's start began (their uptime), `attribute_limits` the server's
+/// table of the highest attribute values.
 /// `vanilla_jar` is where plugins get Mojang's server jar from. `prepared` runs when the Open
 /// Bukkit Layer and its Java runtime and the WebAssembly plugin layer are installed, before the
 /// plugins load; its result is returned with them.
@@ -198,6 +200,7 @@ pub fn load<T>(
     dir: &std::path::Path,
     config: &Config,
     started: soulshale_platform::time::Instant,
+    attribute_limits: soulshale_game::effect::limits::AttributeLimits,
     vanilla_jar: hosting::VanillaJar<'_>,
     prepared: impl FnOnce() -> T,
 ) -> (PluginHost, NetHooks, T) {
@@ -253,7 +256,9 @@ pub fn load<T>(
             )
             .command_names(),
             constants: Some(soulshale_plugin_host::Constants(Arc::new(Constants::new(
-                config, started,
+                config,
+                started,
+                attribute_limits,
             )))),
         },
     );
@@ -995,6 +1000,7 @@ impl Hooks<'_> {
         event.extra = e.extra;
         event.flags = e.flags;
         event.item_out = e.item_out;
+        event.text_sandboxed = e.text_sandboxed;
         event.text_out = e.text_out.map(|t| match t {
             NewText::Plain(s) => soulshale_game::hooks::NewText::Plain(s),
             NewText::Json(s) => soulshale_game::hooks::NewText::Json(s),
@@ -1020,6 +1026,10 @@ impl GameHooks for Hooks<'_> {
 
     fn watches_removal(&self, uuid: u128) -> bool {
         self.host.removal_watched(uuid)
+    }
+
+    fn sent_by_sandboxed(&self, uuid: u128, command: &str) -> bool {
+        self.host.sent_by_sandboxed(uuid, command)
     }
 
     fn event(&self, world: HookWorld<'_>, event: &mut soulshale_game::hooks::Event) {

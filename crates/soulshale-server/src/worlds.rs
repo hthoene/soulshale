@@ -47,11 +47,13 @@ use crate::world_setup::WorldGen;
 mod deleting;
 mod hidden_folders;
 mod old_plugin_folders;
+mod own_folders;
 pub(crate) mod world_uid;
 
 pub(crate) use deleting::{clear_deleted, delete};
 pub(crate) use hidden_folders::uncover_own_folder_worlds;
 pub(crate) use old_plugin_folders::adopt_old_plugin_world;
+pub(crate) use own_folders::own_folder_worlds;
 
 /// The store of a world's chunk records and what reads and writes them.
 type ChunkStorage = (Arc<dyn ChunkStore>, Arc<dyn ChunkCodec>);
@@ -282,6 +284,7 @@ fn level_settings(
     };
     soulshale_game::level::LevelSettings {
         uid: global.world.dimensions.uid(world),
+        attribute_limits: global.world.attribute_limits.clone(),
         ..crate::world_setup::level_settings(packs, info, (kind, stem), rules, &config.properties)
     }
 }
@@ -889,6 +892,42 @@ pub(crate) fn world_folder(
         direct,
         unfinished,
     })
+}
+
+/// [`world_folder`] of a world that loads while the server runs, after
+/// [`adopt_old_plugin_world`]. Both move the files of an older version: refused while a backup
+/// copies the worlds, and a backup that starts meanwhile waits.
+pub(crate) fn settled_folder(
+    dims: &crate::dimensions::Dimensions,
+    server_dir: &Path,
+    level_name: &str,
+    name: &str,
+    key: &str,
+) -> Result<WorldFolder, StartError> {
+    let level_dir = server_dir.join(level_name);
+    let settle = || {
+        adopt_old_plugin_world(server_dir, &level_dir, key).map_err(StartError::Io)?;
+        world_folder(server_dir, level_name, name, key)
+    };
+    if let Some(folder) = dims.unless_copying(settle) {
+        return folder;
+    }
+    let mut moves = old_plugin_folders::has_old_plugin_world(server_dir, &level_dir, key)
+        .map_err(|e| StartError::io(server_dir, &e))?;
+    let own = key.starts_with("minecraft:").then(|| server_dir.join(name));
+    let dimension = soulshale_storage::dimension_dir(&level_dir, key);
+    for folder in own.into_iter().chain([dimension]) {
+        moves |= soulshale_storage::world_fix::needs_fix(&folder)
+            .map_err(|e| StartError::io(&folder, &e))?;
+    }
+    if moves {
+        return Err(StartError::Io(
+            "its files must be moved once for this version, which cannot happen while a backup \
+             copies them; load it again when the backup is finished"
+                .into(),
+        ));
+    }
+    settle()
 }
 
 fn conflicting_worlds(first: &Path, second: &Path) -> StartError {

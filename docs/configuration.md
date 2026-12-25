@@ -711,6 +711,68 @@ generate-structures = true
 | `seed` | (empty) | text | The seed of a new world, like `level-seed`; empty for a random one. |
 | `generate-structures` | `true` | `true`, `false` | Whether a new world gets structures. |
 
+### Attribute limits
+
+Minecraft caps every attribute: a player or mob can have at most 1024 maximum health, for example. Raise or lower these limits in `[attributes.max]`, one line per attribute, named as in `/attribute` (`minecraft:` may be left out):
+
+```toml
+[attributes.max]
+max_health = 100000
+attack_damage = 100000
+```
+
+- An attribute you do not list keeps Minecraft's limit.
+- A change needs a restart.
+- The server does not start with a mistake here (an unknown name, no number, a value below the lowest one); the message names the line.
+- Values are stored as they were set, only the result is limited. If you raise a limit later, a higher value that was set before works again. The current health does not come back: it is cut to the maximum health when a player or mob loads.
+- Paper and Spigot plugins that raise a limit themselves (`RangedAttribute.maxValue`) change it here too, until the server stops.
+- The first start in a Paper or Spigot folder takes over `settings.attribute.<name>.max` of `spigot.yml`. Later changes in `spigot.yml` have no effect.
+- **What players see:** the game itself still counts with Minecraft's limits. With more than 1024 maximum health the health bar shows 1024 at most and is full above that. The real health counts on the server. This holds for every Java version and for Bedrock.
+- **Very fast players:** as in Minecraft, the server moves a player back who is faster than about 10 blocks per tick. The game rule `player_movement_check` turns this off.
+
+| Attribute | Lowest value | Highest value in Minecraft |
+|---|---|---|
+| `air_drag_modifier` | 0 | 2048 |
+| `armor` | 0 | 30 |
+| `armor_toughness` | 0 | 20 |
+| `attack_damage` | 0 | 2048 |
+| `attack_knockback` | 0 | 5 |
+| `attack_speed` | 0 | 1024 |
+| `below_name_distance` | 0 | 512 |
+| `block_break_speed` | 0 | 1024 |
+| `block_interaction_range` | 0 | 64 |
+| `bounciness` | 0 | 1 |
+| `burning_time` | 0 | 1024 |
+| `camera_distance` | 0 | 32 |
+| `explosion_knockback_resistance` | 0 | 1 |
+| `entity_interaction_range` | 0 | 64 |
+| `fall_damage_multiplier` | 0 | 100 |
+| `flying_speed` | 0 | 1024 |
+| `follow_range` | 0 | 2048 |
+| `friction_modifier` | 0 | 2048 |
+| `gravity` | -1 | 1 |
+| `jump_strength` | 0 | 32 |
+| `knockback_resistance` | -2 | 1 |
+| `luck` | -1024 | 1024 |
+| `max_absorption` | 0 | 2048 |
+| `max_health` | 1 | 1024 |
+| `mining_efficiency` | 0 | 1024 |
+| `movement_efficiency` | 0 | 1 |
+| `movement_speed` | 0 | 1024 |
+| `name_tag_distance` | 0 | 512 |
+| `oxygen_bonus` | 0 | 1024 |
+| `safe_fall_distance` | -1024 | 1024 |
+| `scale` | 0.0625 | 16 |
+| `sneaking_speed` | 0 | 1 |
+| `spawn_reinforcements` | 0 | 1 |
+| `step_height` | 0 | 10 |
+| `submerged_mining_speed` | 0 | 20 |
+| `sweeping_damage_ratio` | 0 | 1 |
+| `tempt_range` | 0 | 2048 |
+| `water_movement_efficiency` | 0 | 1 |
+| `waypoint_transmit_range` | 0 | 60000000 |
+| `waypoint_receive_range` | 0 | 60000000 |
+
 ### Stand-in blocks for older clients
 
 Clients of an older version (`[multiversion]`) see each block their version lacks as a similar block it has. The optional `multiversion-blocks.toml` next to `soulshale.toml` changes that choice for single blocks; every other block keeps its built-in stand-in. The server never creates or rewrites the file: blocks of a new Minecraft version get their stand-ins from the built-in list with the Soulshale update. It is read at the start and by `/soulshale reload config` (players see a change when they join again); [`/soulshale multiversion blocks [<version>]`](commands.md) shows what applies.

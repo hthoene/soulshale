@@ -810,9 +810,8 @@ fn reductions(
 /// except that broken items lose their modifiers immediately.
 pub fn armor_values(player: &PlayerData) -> (f32, f32) {
     (
-        Game::player_data_attribute(player, names::attribute::ARMOR, 0.0, 0.0, 30.0).floor() as f32,
-        Game::player_data_attribute(player, names::attribute::ARMOR_TOUGHNESS, 0.0, 0.0, 20.0)
-            as f32,
+        Game::player_data_attribute(player, names::attribute::ARMOR, 0.0).floor() as f32,
+        Game::player_data_attribute(player, names::attribute::ARMOR_TOUGHNESS, 0.0) as f32,
     )
 }
 

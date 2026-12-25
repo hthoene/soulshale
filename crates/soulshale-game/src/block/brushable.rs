@@ -135,14 +135,7 @@ pub fn brush(
     slot: crate::item::EquipmentSlot,
 ) -> bool {
     // `withLuck(user.getLuck())` and the brush as the archaeology context's tool.
-    let luck = Game::player_attribute(
-        &level.entities,
-        player,
-        names::mob_effect::LUCK,
-        0.0,
-        -1024.0,
-        1024.0,
-    ) as f32;
+    let luck = Game::player_attribute(&level.entities, player, names::mob_effect::LUCK, 0.0) as f32;
     let brush = stack.clone();
     let done = brush_block(
         level,

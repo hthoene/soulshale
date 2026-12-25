@@ -291,6 +291,15 @@ pub fn upgrade_chunk(dimension: &str, generator: GeneratorType, nbt: &[u8]) -> R
     raw::data::upgrade_chunk(dimension, generator as u32, nbt)
 }
 
+/// Sets the highest value of an attribute (`minecraft:max_health`) for the whole server until it
+/// stops, like `[attributes.max]` of `soulshale.toml` does from the start. Base values and modifiers
+/// stay as they are, only the value computed from them is limited: that of a player follows at
+/// once, that of a mob when something changes one of its attributes. `InvalidArgument` for a
+/// maximum that is not finite or below the attribute's lowest value.
+pub fn set_attribute_max(attribute: Key, max: f64) -> Result<()> {
+    raw::data::set_attribute_max(attribute.raw(), max)
+}
+
 /// The loaded plugins: (id, version).
 pub fn plugins() -> Result<Vec<(String, String)>> {
     let mut out = Vec::new();

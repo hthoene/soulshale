@@ -651,11 +651,18 @@ impl PluginHost {
         };
         let execute = callbacks.execute;
         let running = refusals::Running::start(&ctx, line);
+        // The holder of the plugin's lock may run the call on its thread.
+        let sandboxed = crate::api::runs_sandboxed();
+        if sandboxed && plugin.parent.is_none() {
+            plugin.tag.served.store(true, Ordering::Relaxed);
+        }
         let s = plugin.call_command(&mut ctx, |ctx| {
             crate::context::open_call(ctx, |raw| {
-                // SAFETY: the plugin's callback and user data live as long as its library; the
-                // records, strings and context are valid for the call.
-                unsafe { execute(user.0, raw, &raw const invocation, &raw mut result) }
+                crate::api::run_sandboxed(sandboxed, || {
+                    // SAFETY: the plugin's callback and user data live as long as its library;
+                    // the records, strings and context are valid for the call.
+                    unsafe { execute(user.0, raw, &raw const invocation, &raw mut result) }
+                })
             })
         });
         drop(running);

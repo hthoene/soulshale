@@ -904,19 +904,6 @@ impl Dimensions {
         self.all().filter(|&w| self.is_loaded(w))
     }
 
-    /// The extra worlds that were loaded before and are not now, also those whose slot another
-    /// world has: the folders of their chunks and of all their files, which may be gone.
-    pub fn unloaded(&self) -> Vec<(Arc<PathBuf>, Arc<PathBuf>)> {
-        let mut known: Vec<u32> = self.0.changes().known.values().copied().collect();
-        known.sort_unstable();
-        known
-            .into_iter()
-            .filter_map(|n| self.0.dimension(n))
-            .filter(|d| !d.loaded.load(Ordering::Acquire))
-            .filter_map(|d| Some((d.dir.load_full()?, d.root.load_full()?)))
-            .collect()
-    }
-
     /// The dimension keys of the loaded worlds in tick order.
     pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
         self.worlds().filter_map(|w| self.name(w))

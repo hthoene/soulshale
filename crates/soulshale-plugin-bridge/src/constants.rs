@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use soulshale_abi::server::{ServerResources, ServerVersion};
 use soulshale_abi::{Str, WorldHandle};
 use soulshale_config::{Config, RuleSet as _};
+use soulshale_game::effect::limits::AttributeLimits;
 use soulshale_platform::time::{Instant, now};
 use soulshale_plugin_host::api::{self, Caller, Result, ServerGlobal};
 
@@ -20,11 +21,13 @@ pub struct Constants {
     resources: crate::resources::ResourceUse,
     /// When the server's start began.
     started: Instant,
+    /// The highest values of the attributes: the server's table, which plugins may change.
+    pub(crate) attribute_limits: AttributeLimits,
 }
 
 impl Constants {
     /// The answers of a server with this configuration whose start began at `started`.
-    pub fn new(config: &Config, started: Instant) -> Self {
+    pub fn new(config: &Config, started: Instant, attribute_limits: AttributeLimits) -> Self {
         let mut rules = HashMap::new();
         let server = &config.server;
         for info in soulshale_config::ServerRules::RULES {
@@ -42,6 +45,7 @@ impl Constants {
             rules,
             resources: crate::resources::ResourceUse::default(),
             started,
+            attribute_limits,
         }
     }
 }

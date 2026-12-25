@@ -92,6 +92,9 @@ struct Task {
     background: bool,
     /// Runs without the lock of a serialized plugin (`task_flag::CONCURRENT`).
     unlocked: bool,
+    /// Scheduled while the plugin worked for a child plugin ([`crate::api::run_sandboxed`]): so
+    /// does the task.
+    sandboxed: bool,
     run: abi::scheduler::TaskFn,
     /// Runs instead of `run` when the entity of an entity task is gone.
     retired: Option<abi::scheduler::TaskFn>,
@@ -508,6 +511,7 @@ impl Tasks {
             gone: false,
             background: request.background,
             unlocked: request.unlocked,
+            sandboxed: crate::api::passes_limits_on(plugin),
             run: request.run,
             retired: request.retired,
             drop: request.drop,
@@ -876,6 +880,7 @@ impl Tasks {
             gone: false,
             background: false,
             unlocked: false,
+            sandboxed: crate::api::passes_limits_on(plugin),
             run: spec.run,
             retired: None,
             drop: spec.drop,
@@ -1146,8 +1151,10 @@ fn call_task(
 ) -> Status {
     plugin.call_task(ctx, task.background, !task.unlocked, |ctx| {
         crate::context::open_call(ctx, |raw| {
-            // SAFETY: the plugin's task and user data live until its drop function runs.
-            unsafe { f(task.user.0, raw) }
+            crate::api::run_sandboxed(task.sandboxed, || {
+                // SAFETY: the plugin's task and user data live until its drop function runs.
+                unsafe { f(task.user.0, raw) }
+            })
         })
     })
 }
@@ -1244,6 +1251,7 @@ mod tests {
             gone: false,
             background: false,
             unlocked: false,
+            sandboxed: false,
             run: no_task,
             retired: None,
             drop: None,

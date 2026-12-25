@@ -16,8 +16,10 @@ use soulshale_handover::{Lend, Refused, Slot, Wait, as_job, end_leases, owner_wa
 use crate::api::events::EventsHost as _;
 use crate::api::worldgen::WorldgenHost as _;
 use crate::api::{StructureDecision, StructureHook, StructurePart};
+use crate::entry::Entry;
 use crate::interop::tests::{on, running, serialized};
-use crate::{Plugin, PluginHost};
+use crate::serial_lock::SerialLock;
+use crate::{GlobalWorlds, Plugin, PluginHost};
 
 /// What the handler does.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -222,5 +224,101 @@ fn a_structure_event_reaches_the_plugin_that_waits_for_the_loading_world() {
             owner.join().expect("the world goes on")
         });
         this.check(decision);
+    }
+}
+
+/// The one world of a server that turns a plugin on or off.
+struct Started<'a>(&'a Slot<Loading>, u32);
+
+impl GlobalWorlds for Started<'_> {
+    fn lend(&mut self) {}
+
+    fn with_world(
+        &mut self,
+        _: u32,
+        _: &mut dyn FnMut(&mut dyn crate::api::World) -> Status,
+    ) -> Status {
+        status::NOT_FOUND
+    }
+
+    fn open_world(&mut self, _: &crate::WorldCreator<'_>, _: bool) -> crate::api::Result<u32> {
+        Err(crate::api::Error::unsupported())
+    }
+
+    fn entity_world(&mut self, _: u128) -> Option<u32> {
+        None
+    }
+
+    fn hold(&mut self, f: &mut dyn FnMut()) {
+        self.0.hold(&mut self.1, true, f);
+    }
+
+    fn open(&mut self, f: &mut dyn FnMut()) {
+        self.0.open(&mut self.1, true, f);
+    }
+}
+
+/// Whether a handler of the plugin of the next test runs, and how often its `enable` or
+/// `disable` ran.
+static IN_HANDLER: AtomicBool = AtomicBool::new(false);
+static RAN: AtomicU32 = AtomicU32::new(0);
+
+/// As the state of an SDK plugin: in use while a handler runs.
+extern "C" fn lifecycle(_: abi::Ctx) -> Status {
+    if IN_HANDLER.load(Ordering::SeqCst) {
+        return status::WRONG_PHASE;
+    }
+    RAN.fetch_add(1, Ordering::SeqCst);
+    status::OK
+}
+
+/// A handler on a worker reads the world of the thread that turns its plugin on or off: it gets
+/// the world, and `enable` and `disable` run after it instead of failing nested in it.
+#[test]
+fn a_plugin_is_turned_on_and_off_while_its_handler_waits_for_the_world() {
+    let host = running();
+    let listed = serialized(&host, "guard");
+    let plugin = Plugin {
+        serialized: Some(SerialLock::default()),
+        ..Plugin::new(
+            listed.manifest.clone(),
+            (listed.local, listed.abi_id),
+            std::path::PathBuf::new(),
+            "0".to_owned(),
+            Entry::with_lifecycle(lifecycle),
+        )
+    };
+    for on in [true, false] {
+        let world = Slot::<Loading>::new("starting");
+        let (send, handling) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let _owned = world.own();
+            let (world, plugin) = (&world, &plugin);
+            let handler = scope.spawn(move || {
+                let ran = plugin.call("a handler", || {
+                    IN_HANDLER.store(true, Ordering::SeqCst);
+                    let _ = send.send(());
+                    let got = world.call(false, |_, _| ());
+                    IN_HANDLER.store(false, Ordering::SeqCst);
+                    assert_eq!(got.err(), None);
+                    status::OK
+                });
+                end_leases();
+                assert_eq!(ran, status::OK);
+            });
+            handling.recv().expect("the handler runs");
+            let mut worlds = Started(world, 0);
+            if on {
+                let _ = host.inner.call_enable(plugin, &mut worlds);
+            } else {
+                plugin.call_disable(&mut worlds);
+            }
+            // Lets the handler end when the call did not wait for it.
+            while !handler.is_finished() {
+                world.serve(&mut 0, true);
+                std::thread::yield_now();
+            }
+        });
+        assert_eq!(RAN.swap(0, Ordering::SeqCst), 1, "turned on: {on}");
     }
 }

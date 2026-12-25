@@ -407,6 +407,9 @@ fn write_sections(level: &mut Level, write: &ChunkWrite<'_>, biome_count: usize)
         let Some(at) = position(nbt).filter(|p| p.chunk() == pos) else {
             continue;
         };
+        let own = soulshale_plugin_host::api::calling_sandboxed()
+            .then(|| super::items::own_commands(nbt.clone()));
+        let nbt = own.as_ref().unwrap_or(nbt);
         if write.replace_block_entities {
             // Refused only where the new block has no block entity: its data goes nowhere.
             level.load_block_entity_nbt_paper(at, nbt);
