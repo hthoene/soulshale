@@ -3,6 +3,7 @@
 
 #![allow(clippy::expect_used, reason = "a test: a failed step fails it")]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use soulshale_plugin::calls::Data;
@@ -29,6 +30,12 @@ impl Gui {
         let heard = ctx.on_plugin_event::<Self, Serialized, _>("shop:sold", |me, _, e| {
             me.sold += e.get::<i64>("count")?;
             count(me.sold);
+            // Taken back: it ends itself.
+            if e.get::<i64>("count")? < 0
+                && let Some(heard) = me.heard.take()
+            {
+                heard.cancel()?;
+            }
             Ok(())
         })?;
         self.heard = Some(heard);
@@ -97,4 +104,30 @@ fn a_serialized_plugin_subscribes_in_its_callbacks() {
     assert_eq!(counted(), [1, 4]);
     does("rests");
     assert_eq!(counted(), [1, 4], "it can be rested");
+    sell(1);
+    assert_eq!(counted(), [5], "and still hears what is published");
+    sell(-1);
+    sell(1);
+    assert_eq!(counted(), [4], "it ended itself");
+
+    // Its handlers come and go while other threads publish: nobody waits forever.
+    let stop = AtomicBool::new(false);
+    #[allow(clippy::disallowed_methods, reason = "test threads")]
+    std::thread::scope(|threads| {
+        for _ in 0..3 {
+            threads.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    sell(0);
+                }
+            });
+        }
+        for _ in 0..200 {
+            does("listens");
+            does("ends");
+        }
+        stop.store(true, Ordering::Relaxed);
+    });
+    counted();
+    sell(1);
+    assert!(counted().is_empty(), "all of them ended");
 }

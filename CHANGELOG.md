@@ -630,7 +630,7 @@ version shows its section.
   passes as the console. No server has such a sender yet. A plugin that decides by the sender should
   refuse the kinds it does not know.
 - **Plugins can listen to the events of a plugin they find while the server runs.**
-  `ctx.on_plugin_event` (Rust SDK 2.1.0) does later what `load.on_plugin_event` does at the start.
+  `ctx.on_plugin_event` (Rust SDK 2.2.0) does later what `load.on_plugin_event` does at the start.
   More in
   [Tell other plugins that something happened](docs/plugins-calls.md#tell-other-plugins-that-something-happened).
 - **A plugin's slow background task no longer has to stop the world.** While a Rust plugin with the

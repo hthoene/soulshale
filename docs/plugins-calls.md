@@ -352,7 +352,7 @@ Only events that `shop` really published arrive. Your own call does not come bac
 its answer already says what happened. `publish` answers `true` when a plugin cancelled the event.
 
 A plugin that finds others while the server runs, with `calls::apis()` or `event::PluginApiAdded`,
-subscribes then, in any callback:
+subscribes then, in any callback (SDK 2.2):
 
 ```rust
 let heard = ctx.on_plugin_event::<Self, Serialized, _>("shop:sold", |me, _ctx, e| {
@@ -365,7 +365,8 @@ heard.cancel()?;
 - The types are the plugin's own; a plugin with `threading = "concurrent"` takes `Concurrent`.
 - Every call adds a handler, so subscribe once per event. The handler hears the event again when the
   other plugin was turned off or reloaded in between.
-- `cancel` ends it, also inside the handler. `set_armed(false)` only rests it.
+- `cancel` ends it, also inside the handler. `set_armed(false)` does not: it only tells the other
+  plugin that nobody listens, and what that plugin still publishes arrives.
 - Dropping the `Subscription` ends nothing: the handler stays until your plugin is turned off or
   reloaded.
 - It works the same in a WebAssembly plugin. With `threading = "per-owner"` the handler belongs to the

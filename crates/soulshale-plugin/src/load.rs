@@ -205,7 +205,9 @@ impl Subscription {
 
     /// Rests the handler (`false`) or arms it again, at any time and from any thread. While
     /// every handler of a kind rests, the server builds no such event, as if nobody listened.
-    /// A resting handler still runs when another one of the kind is armed.
+    /// A resting handler still runs when another one of the kind is armed. An event of a plugin
+    /// ([`Load::on_plugin_event`]) reaches it in any case: resting only tells the other plugin that
+    /// nobody listens ([`has_handlers`]). Use [`Subscription::cancel`] to hear no more of it.
     pub fn set_armed(self, armed: bool) -> Result<()> {
         raw::events::set_armed(self.0, armed)
     }

@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
@@ -305,6 +306,61 @@ fn events_of_a_found_plugin(test: &mut Test) {
     assert_eq!(off.try_recv().unwrap(), Switched::Off { pack: false });
 }
 
+/// Runs `f` while four threads fire the event of the shop; its result once they ended.
+fn while_fired<R>(test: &mut Test, f: impl FnOnce(&mut Test) -> R) -> R {
+    // No fields, in CBOR.
+    const DATA: &[u8] = &[0xa0];
+    let stop = AtomicBool::new(false);
+    #[allow(clippy::disallowed_methods, reason = "test threads")]
+    std::thread::scope(|threads| {
+        for _ in 0..4 {
+            let (host, stop) = (test.host.clone(), &stop);
+            threads.spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    host.fire_event("shop-api:changed", "shop-api", DATA, false);
+                }
+            });
+        }
+        let result = f(test);
+        stop.store(true, Ordering::Relaxed);
+        result
+    })
+}
+
+/// Handlers end, and their plugin is turned off, while several threads fire the event.
+fn events_on_several_threads(test: &mut Test) {
+    while_fired(test, |test| test.chat("race shop-api:changed"));
+    let all = "300 ended, 300 freed, 0 bad";
+    assert_eq!(test.chat_calls("raced"), [all]);
+
+    let (heard, end, after) = while_fired(test, |test| {
+        let soon = |done: &mut dyn FnMut() -> bool| {
+            (0..2_000).any(|_| {
+                std::thread::sleep(Duration::from_millis(1));
+                done()
+            })
+        };
+        test.chat("keep shop-api:changed");
+        let heard = soon(&mut || test.calls().iter().any(|c| c == "kept"));
+        let off = test.off("switchy");
+        let mut end = None;
+        soon(&mut || {
+            test.tick();
+            end = off.as_ref().ok().and_then(|off| off.try_recv().ok());
+            end.is_some()
+        });
+        test.forget_calls();
+        std::thread::sleep(Duration::from_millis(50));
+        (heard, end, test.calls())
+    });
+    assert!(heard);
+    assert_eq!(end, Some(Switched::Off { pack: false }));
+    assert_eq!(after, [] as [&str; 0], "nothing after it is off");
+    let on = test.on("switchy").unwrap();
+    test.tick();
+    assert_eq!(on.try_recv().unwrap(), Switched::On { pack: false });
+}
+
 #[test]
 fn a_native_plugin_is_turned_off_and_on() {
     let built = build(&[
@@ -375,6 +431,7 @@ fn a_native_plugin_is_turned_off_and_on() {
     test.tick();
     assert_eq!(shop.try_recv().unwrap(), Switched::On { pack: false });
     events_of_a_found_plugin(&mut test);
+    events_on_several_threads(&mut test);
 
     commands_come_and_go(&test);
 

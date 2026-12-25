@@ -35,6 +35,8 @@ load.on::<event::BlockBreak>()
   1.84), and nothing is logged.
 - **Later**: through the C ABI (`events.subscribe`, `soulshale.events` 1.14) a handler can also
   be added while the plugin is enabled, from any thread; the next event of its kind reaches it.
+  The Rust SDK does it for events of other plugins:
+  [`ctx.on_plugin_event`](plugins-calls.md#tell-other-plugins-that-something-happened).
 - **Resting**: `Subscription::set_armed` (`events.set_armed`, `soulshale.events` 1.40) rests a
   handler by what `handle` returned and arms it again, at any time. While every handler of a kind rests, the server builds no event
   of it, as if nobody had subscribed; a layer that subscribes for listeners of its own rests
