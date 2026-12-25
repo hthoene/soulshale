@@ -118,13 +118,6 @@ The complete list follows.
   ... kill`, `/ride`, `/execute if items`, and `/item` and `/loot replace` on a player in another
   world. `/execute store` writes to the block or entity of the world it was given in, and `/clone`
   between two worlds refuses areas that are not loaded.
-- **Data packs reach players in every dimension.** A function or command block line such as `execute
-  as @a at @s run ...` or `execute at @a ...` left out the players in the Nether, the End and other
-  worlds without a message. Now it acts on each of them, at their place and in their world. The same
-  goes for `positioned as`, `rotated as`, `facing entity` and `on`. With
-  `parallel-dimensions = true` (the default) this happens at the end of the tick; a following line
-  that reads such a player at once still sees the old state
-  ([configuration](docs/configuration.md)).
 - **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
   plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
   afterwards. It was only written once it unloaded.
@@ -256,6 +249,7 @@ The complete list follows.
   `EntityRemoveFromWorldEvent` for it, once per change as on Paper, and native plugins the same event
   (`REMOVE_FROM_WORLD`). It never came for such players before. What a plugin changes of the player in
   it, such as food or items, goes along to the new world.
+- **Plugins get no event for a game rule that already has the value** `/gamerule` sets, as on Paper.
 - **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
   (with the Open Bukkit Layer of this version). When a plugin removed a hologram, an armour stand or
   another entity shortly after the last player had left, nothing happened, and it stood there again
@@ -717,6 +711,22 @@ The complete list follows.
 
 ### Fixes
 
+- **Effect clouds show and keep their `custom_particle`**, as in Vanilla, with every particle and its
+  options. After `/summon area_effect_cloud ~ ~ ~ {custom_particle:{type:"minecraft:flame"}}` or a
+  plugin's `AreaEffectCloud.setParticle` they showed the colour of their potion, and the particle was
+  lost when the world was saved. Only the dragon's breath worked. Item particles, also from
+  `/particle`, now show the components of the item, such as its model.
+- **Players on Minecraft 1.21.2 to 26.1 see trail particles**, such as those between a creaking and
+  its heart. They were left out for these versions.
+- **Thrown splash and lingering potions show the colour of their effect** while they fly, as in
+  Vanilla. They looked like water, for clients of every version. The items that ominous trial
+  spawners hold in the air before they drop them are visible now, too.
+- **Goats show the horns they really have.** A goat that had lost its right horn was shown without the
+  left one, and one that had lost the left horn was shown with both. Every kind of entity is now
+  compared with Vanilla in what a client gets when it appears. This also corrected: mannequins with the
+  invisibility effect are invisible, slimes and magma cubes with a potion effect or equipment have the
+  health and speed of their size, thrown and shot entities name their owner again after loading, and
+  camels and frogs summoned with NBT look as in Vanilla.
 - **`true` and `false` in predicates and item modifiers written directly in a command count now.**
   `/execute if predicate {type:"minecraft:weather_check",raining:true}` always passed, whatever the
   weather, and `add:true` in an item modifier did nothing. Numbers in `custom_data` written this way

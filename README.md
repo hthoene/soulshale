@@ -5,8 +5,8 @@
 <h1 align="center">Soulshale</h1>
 
 <p align="center">
-  <b>Vanilla Minecraft. Written in Rust.</b><br>
-  A Minecraft: Java Edition server that aims to play exactly like Vanilla, while being fast and light on memory.
+  <b>Plays like Vanilla. Written in Rust.</b><br>
+  A Minecraft server that aims to play exactly like Vanilla, with a stable, clean core.
 </p>
 
 <p align="center">
@@ -26,11 +26,11 @@
 </p>
 
 <p align="center">
+  <a href="#what-soulshale-is">What it is</a> ·
   <a href="#join-a-server">Join a server</a> ·
   <a href="#run-a-server">Run a server</a> ·
-  <a href="#features">Features</a> ·
   <a href="#plugins">Plugins</a> ·
-  <a href="#how-light-is-it">Benchmarks</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
   <a href="https://soulshale.org/downloads">Downloads</a>
 </p>
 
@@ -39,6 +39,78 @@
 
 > **Built with AI.** Soulshale is developed with AI. How we use it and how we keep the quality up:
 > [Transparency regarding the use of AI](https://docs.soulshale.org/use-of-ai).
+
+## What Soulshale is
+
+Soulshale is a Minecraft server that aims to play exactly like Vanilla. We care more about a stable,
+clean core than about a long list of features. Everything extra belongs in plugins.
+
+It is a server for Minecraft: Java Edition, written from scratch in Rust, and it is in beta.
+
+### 1. Aims to play exactly like Vanilla
+
+World generation, mobs, redstone, commands and survival follow Minecraft 26.4.1. Tests run the same
+scenes on the original server and on Soulshale and compare every step of the game. Some differences
+remain, and the ones we know are listed area by area.
+The `vanilla` profile stays closest to Vanilla. New servers start with `balanced`, which is faster and
+changes things players hardly notice.
+
+→ [Known differences](https://docs.soulshale.org/vanilla-parity/parity-status) ·
+[Profiles](https://docs.soulshale.org/configuration/profiles)
+
+### 2. A stable, clean core
+
+- **Compared every night.** New random test scenes run on Vanilla and on Soulshale
+  [every night](.github/workflows/nightly.yml). A difference makes the run fail, until it is fixed
+  or listed.
+- **Fixes are always welcome, features are discussed first.** A bug fix can be sent directly. A new
+  feature needs [agreement](CONTRIBUTING.md#choose-your-way) before anyone builds it.
+- **Extras are plugins.** [Voice chat](docs/voice.md), [server numbers in the tab list](docs/tablist.md)
+  and [chunk trimming](docs/worlds.md#trimming-barely-visited-chunks) are plugins of their own. The
+  server does not load them unless you install them.
+- **Built plugins keep running.** The interface for native and WebAssembly plugins only grows.
+  Within version 1, nothing is removed or changes its meaning:
+  [API versions](docs/plugins.md#api-versions).
+- **The design is written down.** The [architecture guide](docs/architecture/README.md) says what each
+  part does and which part owns which data.
+
+### 3. Fast, also with many players
+
+Soulshale uses all CPU cores. With 500 players in one place, 95 of 100 steps of the game take less than
+25.6 ms; above 50 ms the game slows down. It makes 528 new chunks per second, Vanilla 91.9 and Paper 117,
+all on the same computer with 4 cores.
+
+→ [Hardware, dates and versions](#benchmarks)
+
+### 4. Light on memory, quick to start
+
+An empty server needs 61 MiB of memory, measured without Java plugins. From the start until the first
+player is in a new world it takes 1.0 second. When nobody is online, the server gives back memory it does
+not need.
+
+→ [Benchmarks](#benchmarks) · [Memory and startup](https://docs.soulshale.org/how-soulshale-works/memory-and-startup)
+
+### 5. Native, WebAssembly and Java plugins
+
+Native plugins are the fastest kind. WebAssembly plugins run in a sandbox, and one file works on every
+system. Java plugins made for Bukkit, Spigot or Paper run too, in beta: not every plugin works yet, and
+they need Java, which takes more memory (about 170 MiB more on an empty server,
+[measured on 12 Dec 2026](https://openbukkit.org/run-paper-plugins#cost)). The server sets up Java by itself.
+
+→ [Plugins](#plugins)
+
+### 6. Players from 1.20 on, and Bedrock
+
+Java players can join with 1.20 to 26.4.1. The game itself stays 26.4.1. Bedrock
+players can join if you turn it on. It is off by default, and so far it is tested mostly with a test client
+and only a little with real Bedrock apps.
+
+→ [Bedrock players](https://docs.soulshale.org/guides/bedrock-players) ·
+[Versions that can join](https://docs.soulshale.org/getting-started/requirements)
+
+### Not there yet
+
+Soulshale does not run Forge or Fabric mods on the server. It is a beta, so expect bugs and keep backups.
 
 ## Why I'm building this
 
@@ -76,7 +148,6 @@ The guide [Run your first server](https://docs.soulshale.org/guides/quick-start)
 | A host that only starts a jar | The [server jar](docs/server-jar.md) |
 | Pterodactyl or Pelican | The [panel guide](https://docs.soulshale.org/guides/pterodactyl-pelican) |
 | No computer for it | [megapanel.cloud](https://megapanel.cloud) offers free Soulshale servers for testing. Someone else runs this service, not us |
-| Only a browser | [play.soulshale.org](https://play.soulshale.org) runs a server in a tab: on a desktop computer, without plugins |
 
 **Docker.** `SOULSHALE_EULA=true` accepts the Minecraft EULA. Your world is kept in the volume `soulshale-data`.
 
@@ -95,16 +166,11 @@ curl -fsSL https://raw.githubusercontent.com/hthoene/soulshale/main/scripts/inst
 small window app, builds any branch or commit. Ready-made
 [dev builds](https://soulshale.org/dev-builds) appear twice a day. Both are unstable and only for testing.
 
-## Features
+## Bring your world
 
-- **Plays like Vanilla.** Soulshale aims to match Minecraft 26.4.1: world generation, mobs,
-  redstone, commands and survival. See [how close it is](https://docs.soulshale.org/vanilla-parity/parity-status).
-- **Many game versions.** Java players can join with 1.20 to 26.4.1.
-- **Bedrock players, if you want.** Off by default. See [how to turn it on](https://docs.soulshale.org/guides/bedrock-players).
-- **Your worlds.** Worlds last saved by Minecraft 1.12 or later work. Back them up first. See [Worlds](docs/worlds.md).
-- **Two main profiles.** `balanced` is the default: faster than Vanilla, without changes players notice.
-  `vanilla` stays closest to Vanilla.
-- **Runs on** Windows, Linux, macOS and Docker.
+Worlds last saved by Minecraft 1.12 or later work. Back them up first. See [Worlds](docs/worlds.md).
+From a Paper or Spigot server, the first start takes over settings, worlds and plugins:
+[Moving from Paper or Spigot](docs/migration.md).
 
 ## Plugins
 
@@ -125,16 +191,18 @@ plugins need by itself.
 - **Publish one:** add the topic `soulshale-plugin` to its public GitHub repository. After a review it
   appears in the list. See [Publishing your plugin](docs/plugins.md#publishing-your-plugin).
 
-## How light is it?
+## Benchmarks
 
 | | Soulshale | Vanilla | Paper |
 |---|---:|---:|---:|
 | Memory of an empty server | **61 MiB** | 1,009 MiB | 1,328 MiB |
 | From start until the first player is in a new world | **1.0 s** | 17.5 s | 22.6 s |
 | New chunks per second | **528** | 91.9 | 117 |
+| 500 players in one place | **all in**, 95 of 100 steps under 25.6 ms | crashed at 151 players | 161 players got in |
 
 <sub>AMD Ryzen 5 5560U, 4 cores, 8 GiB. Memory and chunks: 18 Dec 2026, development build after beta.34.
-Start: 22 Dec 2026, beta.36. Vanilla 26.4.1, Paper 26.4.1 build 73 (alpha).</sub>
+Start: 22 Dec 2026, beta.36. Vanilla 26.4.1, Paper 26.4.1 build 73 (alpha).
+Players: bots, 12 Dec 2026, development build after beta.29, Vanilla 26.4, Paper 26.4 build 64 (alpha).</sub>
 
 Newer numbers, and how we measure: [soulshale.org/benchmarks](https://soulshale.org/benchmarks).
 
@@ -161,6 +229,11 @@ agree on them. Base pull requests on `dev`. [CONTRIBUTING.md](CONTRIBUTING.md) e
 [architecture guide](docs/architecture/README.md) explains the code.
 
 Please report security problems privately: [SECURITY.md](SECURITY.md).
+
+## A server in your browser
+
+[play.soulshale.org](https://play.soulshale.org) runs a Soulshale server in a browser tab, to try it without
+installing anything. It needs a desktop computer and has no plugins.
 
 ## Star History
 

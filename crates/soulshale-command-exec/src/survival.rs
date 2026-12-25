@@ -473,6 +473,16 @@ pub fn game_rule_set(
         RuleType::Bool => i32::from(value != 0),
         RuleType::Int { .. } => value,
     };
+    let rules = &global.world.values(source.world).rules;
+    if rules.get(rule) == value {
+        return Err(error(
+            "commands.gamerule.not_set",
+            vec![
+                ErrArg::Str(info.name.to_owned()),
+                ErrArg::Str(rule.serialize(value)),
+            ],
+        ));
+    }
     // `GAME_RULE_CHANGE` (Paper's `WorldGameRuleChangeEvent`): cancelled, nothing changes; a
     // plugin may set another value.
     if source
@@ -502,19 +512,7 @@ pub fn game_rule_set(
             };
         }
     }
-    {
-        let rules = &global.world.values(source.world).rules;
-        if rules.get(rule) == value {
-            return Err(error(
-                "commands.gamerule.not_set",
-                vec![
-                    ErrArg::Str(info.name.to_owned()),
-                    ErrArg::Str(rule.serialize(value)),
-                ],
-            ));
-        }
-        rules.set(rule, value);
-    }
+    rules.set(rule, value);
     on_game_rule_changed(global, frame, source.world, rule, value);
     source.send_success(
         global,

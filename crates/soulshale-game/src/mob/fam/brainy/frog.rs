@@ -511,11 +511,12 @@ pub fn feed_tadpole(ix: &mut Interact<'_, '_>) -> Interaction {
 }
 
 /// Synched data: frogs baby (16), age locked (17), variant (18), tongue target (19); tadpoles
-/// from bucket (16), age locked (17).
+/// from bucket (16; Vanilla keeps it false, a tadpole always counts as from one), age locked
+/// (17).
 pub fn encode(w: &mut DataWriter<'_>, m: &MobData) {
     let s = state(m);
     if m.kind == Kind::Tadpole {
-        w.boolean(16, s.from_bucket, false);
+        w.boolean(16, false, false);
         w.boolean(17, m.age_locked, false);
         return;
     }
