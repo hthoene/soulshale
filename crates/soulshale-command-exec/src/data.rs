@@ -266,7 +266,14 @@ pub fn write(
                     &data,
                 )?;
                 // The load of a zombie villager with a `ConversionTime` starts its cure.
-                soulshale_game::mob::cure_effects(level_data.as_deref(), &mut level.entities, *id);
+                level.with_lent_entities(|level, entities| {
+                    soulshale_game::mob::cure_effects(
+                        level_data.as_deref(),
+                        Some(level),
+                        entities,
+                        *id,
+                    );
+                });
                 Ok::<_, CommandError>(())
             })
             .ok_or_else(|| CommandError::new("argument.entity.notfound.entity", vec![]))??;

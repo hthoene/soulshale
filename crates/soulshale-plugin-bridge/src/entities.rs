@@ -1456,17 +1456,21 @@ impl EntitiesWrite for LevelView<'_> {
         let data = crate::game_data_of(self);
         let uuid = entity.to_u128();
         if self.lent_play(uuid).is_none() {
-            let entities = self.event_entities()?;
-            let id = entity_ops::effect_target(entities, data.as_deref(), uuid, &instance)
-                .map_err(err)?;
-            return soulshale_game::effect::add_queued_by_plugin(
-                data.as_deref(),
-                entities,
-                id,
-                instance,
-            )
-            .then_some(())
-            .ok_or_else(|| err(soulshale_abi::status::ERROR));
+            let id =
+                entity_ops::effect_target(self.event_entities()?, data.as_deref(), uuid, &instance)
+                    .map_err(err)?;
+            return self
+                .with_event_entities(|level, entities| {
+                    soulshale_game::effect::add_queued_by_plugin(
+                        data.as_deref(),
+                        level,
+                        entities,
+                        id,
+                        instance,
+                    )
+                })?
+                .then_some(())
+                .ok_or_else(|| err(soulshale_abi::status::ERROR));
         }
         if !soulshale_game::effect::can_be_affected(
             data.as_deref(),

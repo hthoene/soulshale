@@ -3,6 +3,7 @@
 use soulshale_base::Vec3;
 use soulshale_data::names;
 use soulshale_game::entities::Entities;
+use soulshale_game::level::Level;
 use soulshale_game::player::EntityAction;
 use soulshale_protocol::packets::play::serverbound::Hand;
 use soulshale_world::entity::EntityId;
@@ -12,7 +13,7 @@ use soulshale_world::entity::EntityId;
 /// target, changing the player's inventory).
 pub(super) fn player_entity_event(
     hooks: &dyn soulshale_game::hooks::GameHooks,
-    level: &soulshale_game::level::Level,
+    level: &Level,
     ents: &mut Entities,
     player: EntityId,
     target: EntityId,
@@ -70,6 +71,7 @@ pub(super) fn entity_event(
 /// of the world has (`PLAYER_USE_UNKNOWN_ENTITY`), e.g. one a plugin only sent to the client.
 pub(super) fn unknown_entity_event(
     hooks: &dyn soulshale_game::hooks::GameHooks,
+    level: &Level,
     ents: &Entities,
     player: EntityId,
     action: &EntityAction,
@@ -103,5 +105,8 @@ pub(super) fn unknown_entity_event(
         to: soulshale_game::hooks::Place::at(point),
         ..soulshale_game::hooks::Event::new(kind)
     };
-    hooks.event(soulshale_game::hooks::HookWorld::entities(ents), &mut ev);
+    hooks.event(
+        soulshale_game::hooks::HookWorld::split(level, ents),
+        &mut ev,
+    );
 }

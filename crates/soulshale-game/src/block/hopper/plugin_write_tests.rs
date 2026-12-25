@@ -264,7 +264,7 @@ fn partial_pickup_by_hoppers_syncs_the_remainder_even_in_vanilla() {
     place(&mut level, HOPPER, ids::HOPPER);
     let net = NetworkIds::new();
     let pos = Vec3::new(4.5, -58.0, 4.5);
-    let cart = minecart::spawn(
+    let cart = minecart::make(
         &mut level.entities,
         &net,
         1,
@@ -278,6 +278,7 @@ fn partial_pickup_by_hoppers_syncs_the_remainder_even_in_vanilla() {
             into.set(&mut level, slot, logs(if slot == 0 { 59 } else { 64 }));
         }
         let drop = level.entities.spawn_item(
+            None,
             net.next(),
             2,
             pos,
@@ -346,6 +347,7 @@ fn pickup_goes_on_with_what_the_handler_left() {
         let mut level = flat_level();
         place(&mut level, HOPPER, ids::HOPPER);
         let drop = level.entities.spawn_item(
+            None,
             NetworkIds::new().next(),
             1,
             Vec3::new(4.5, -58.0, 4.5),
@@ -387,6 +389,7 @@ fn an_item_a_plugin_removed_already_is_not_picked_up() {
         let mut level = flat_level();
         place(&mut level, HOPPER, ids::HOPPER);
         let drop = level.entities.spawn_item(
+            None,
             NetworkIds::new().next(),
             1,
             Vec3::new(4.5, -58.0, 4.5),

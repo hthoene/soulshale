@@ -768,7 +768,7 @@ pub fn mob_shoot(t: &mut crate::mob::Tick<'_, '_>, target: Option<EntityId>, pow
                 crate::gameplay_events::ItemOwner::of(
                     ents,
                     h,
-                    crate::hooks::HookWorld::entities(ents),
+                    crate::hooks::HookWorld::split(t.level, ents),
                     id,
                 )
             });

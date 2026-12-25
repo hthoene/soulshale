@@ -106,6 +106,10 @@ impl GameHooks for WorldHooks {
         self.hooks().wants(kind)
     }
 
+    fn listens(&self) -> bool {
+        self.host.listens()
+    }
+
     fn watches_removal(&self, uuid: u128) -> bool {
         self.host.removal_watched(uuid)
     }

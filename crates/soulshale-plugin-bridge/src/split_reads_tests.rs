@@ -271,7 +271,7 @@ fn split_events_read_as_the_whole_level() {
 fn an_inventory_reads_without_the_level() {
     let level = level();
     let stacks = Stacks::default();
-    let view = LevelView::new(HookWorld::entities(&level.entities), 0, 0, &stacks);
+    let view = LevelView::new(HookWorld::split(None, &level.entities), 0, 0, &stacks);
     let player = Uuid::from_u128(PLAIN);
     for kind in [holder::ENTITY, holder::MENU, holder::OWN_MENU] {
         let of = holder_of(kind, PLAIN);

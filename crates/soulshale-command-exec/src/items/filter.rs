@@ -11,9 +11,9 @@ use soulshale_command::{
 };
 use soulshale_data::names;
 use soulshale_data::registry::{DATA_COMPONENT_TYPE, HolderSetRef, ITEM, qualify};
-use soulshale_game::entities::Entities;
 use soulshale_game::inventory::SADDLE;
 use soulshale_game::item::{self, ItemStack};
+use soulshale_game::level::Level;
 use soulshale_nbt::{Compound, Tag};
 use soulshale_protocol::codec::Reader;
 use soulshale_protocol::components::ids as component_ids;
@@ -390,13 +390,13 @@ pub fn accepted_items_of(
 /// stack; `max` < 0 removes all.
 fn clear_player(
     data: Option<&soulshale_gamedata::GameData>,
-    entities: &mut Entities,
+    level: &mut Level,
     id: EntityId,
     accepted: &ItemFilter,
     counting: bool,
     max: i32,
 ) -> i32 {
-    let Some(player) = entities.player_mut(id) else {
+    let Some(player) = level.entities.player_mut(id) else {
         return 0;
     };
     let mut count = 0i32;
@@ -426,7 +426,7 @@ fn clear_player(
     inventory.craft.iter_mut().for_each(&mut take);
     take(inventory.carried_mut());
     if !counting {
-        sync_inventory(entities, id);
+        sync_inventory(level, id);
     }
     count
 }
@@ -448,28 +448,14 @@ pub fn clear(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i
     for player in &players {
         let here = env.in_target(player, |level, id| {
             let data = level.game_data_arc().cloned();
-            clear_player(
-                data.as_deref(),
-                &mut level.entities,
-                id,
-                &accepted,
-                counting,
-                max,
-            )
+            clear_player(data.as_deref(), level, id, &accepted, counting, max)
         });
         let count = here.unwrap_or_else(|| {
             if !counting {
                 let accepted = accepted.clone();
                 on_player(env, player, move |level, id| {
                     let data = level.game_data_arc().cloned();
-                    clear_player(
-                        data.as_deref(),
-                        &mut level.entities,
-                        id,
-                        &accepted,
-                        false,
-                        max,
-                    );
+                    clear_player(data.as_deref(), level, id, &accepted, false, max);
                 });
             }
             0

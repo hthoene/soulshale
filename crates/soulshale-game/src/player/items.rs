@@ -215,7 +215,7 @@ pub fn use_item(
         return true;
     }
     if id == items::KNOWLEDGE_BOOK {
-        use_knowledge_book(env.data, ents, player, hand, &stack, creative);
+        use_knowledge_book(env.data, env.level, ents, player, hand, &stack, creative);
         return true;
     }
     if id == items::MAP {
@@ -251,6 +251,7 @@ pub fn use_item(
 /// `KnowledgeBookItem.use`: consumed; its recipes are unlocked when all exist.
 fn use_knowledge_book(
     game_data: Option<&soulshale_gamedata::GameData>,
+    level: Option<&crate::state::Level>,
     ents: &mut Entities,
     player: EntityId,
     hand: Hand,
@@ -295,7 +296,8 @@ fn use_knowledge_book(
         return;
     }
     let refs: Vec<&str> = recipes.iter().map(String::as_str).collect();
-    super::with_recipe_events(ents, player, game_data, &refs, |p, events| {
+    let mut world = super::LentWorld { level, ents };
+    super::with_recipe_events(&mut world, player, game_data, &refs, |p, events| {
         p.unlock_recipes(game_data, events, &refs);
         p.stats.award(Stat::of(StatType::Used, stack.item), 1);
     });

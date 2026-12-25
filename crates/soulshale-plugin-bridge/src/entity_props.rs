@@ -1319,7 +1319,7 @@ mod tests {
         };
         tracker.update(&input, seen, &mut TrackerOutput::default());
         let stacks = crate::items::Stacks::default();
-        let view = LevelView::new(HookWorld::entities(&level.entities), 0, 0, &stacks);
+        let view = LevelView::new(HookWorld::of(&level), 0, 0, &stacks);
         let mut tracked_by = Vec::new();
         view.viewers(Uuid::from_u128(1), &mut |v| tracked_by.push(v.to_u128()))
             .expect("the entities answer");
