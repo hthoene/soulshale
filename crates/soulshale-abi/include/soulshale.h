@@ -151,6 +151,7 @@ typedef struct SoulTntPrimeEvent SoulTntPrimeEvent;
 typedef struct SoulSpongeAbsorbEvent SoulSpongeAbsorbEvent;
 typedef struct SoulCauldronEvent SoulCauldronEvent;
 typedef struct SoulPhysicsEvent SoulPhysicsEvent;
+typedef struct SoulBlockShapeEvent SoulBlockShapeEvent;
 typedef struct SoulPhysicsBatchEvent SoulPhysicsBatchEvent;
 typedef struct SoulPhysicsEntry SoulPhysicsEntry;
 typedef struct SoulBlockDamageEvent SoulBlockDamageEvent;
@@ -5759,6 +5760,41 @@ struct SoulPhysicsEvent {
     SoulBlockPos source;
     /**
      * The default state of that block's type before the change.
+     */
+    SoulBlockState source_state;
+};
+
+/**
+ * `BLOCK_SHAPE`. Since 1.94.
+ */
+struct SoulBlockShapeEvent {
+    /**
+     * Header; cancellable.
+     */
+    SoulEventHeader header;
+    /**
+     * The world.
+     */
+    SoulWorldHandle world;
+    /**
+     * The block that follows its neighbour.
+     */
+    SoulBlockPos pos;
+    /**
+     * Its state now.
+     */
+    SoulBlockState state;
+    /**
+     * The state it gets; air when it breaks.
+     */
+    SoulBlockState new_state;
+    /**
+     * The block it follows. It is `pos` when `chunks.update_blocks` fits the block to
+     * all its neighbours at once.
+     */
+    SoulBlockPos source;
+    /**
+     * The state of the block at `source`; `state` when that is `pos`.
      */
     SoulBlockState source_state;
 };
@@ -15412,7 +15448,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 93
+#define SOUL_EVENTS_MINOR 94
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -20998,6 +21034,7 @@ struct SoulInterop {
 #define SOUL_EVENT_BLOCK_PHYSICS_BATCH 1330u
 #define SOUL_EVENT_GROWTH_BLOCKS 1331u
 #define SOUL_EVENT_BLOCKS_EDITED 1332u
+#define SOUL_EVENT_BLOCK_SHAPE 1333u
 #define SOUL_EVENT_INVENTORY_OPEN 1537u
 #define SOUL_EVENT_INVENTORY_CLICK 1538u
 #define SOUL_EVENT_INVENTORY_DRAG 1539u

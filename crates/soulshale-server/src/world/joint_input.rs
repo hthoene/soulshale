@@ -302,6 +302,7 @@ fn acted(kind: u32) -> bool {
             | event::BLOCK_PISTON
             | event::BLOCK_PLACE
             | event::BLOCK_REDSTONE
+            | event::BLOCK_SHAPE
             | event::BLOCK_SPREAD
             | event::CAULDRON_LEVEL_CHANGE
             | event::LEAVES_DECAY

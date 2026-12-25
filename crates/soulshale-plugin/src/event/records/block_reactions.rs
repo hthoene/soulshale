@@ -1386,3 +1386,65 @@ impl<'a> BlocksEditedEvent<'a> {
         self.lent.items(self.raw.chunks)
     }
 }
+
+///  `BLOCK_SHAPE`. Since 1.94.
+///
+/// The record of [`BlockShape`](super::super::BlockShape).
+#[derive(Debug)]
+pub struct BlockShapeEvent<'a> {
+    raw: &'a mut abi::events::BlockShapeEvent,
+}
+
+impl<'a> Event<'a> for BlockShapeEvent<'a> {
+    type Raw = abi::events::BlockShapeEvent;
+
+    fn wrap(raw: &'a mut abi::events::BlockShapeEvent, _lent: crate::event::Lent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> BlockShapeEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::BlockShapeEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The block that follows its neighbour.
+    pub fn pos(&self) -> abi::BlockPos {
+        self.raw.pos
+    }
+
+    ///  Its state now.
+    pub fn state(&self) -> abi::BlockState {
+        self.raw.state
+    }
+
+    ///  The state it gets; air when it breaks.
+    pub fn new_state(&self) -> abi::BlockState {
+        self.raw.new_state
+    }
+
+    ///  The block it follows. It is `pos` when `chunks.update_blocks` fits the block to
+    ///  all its neighbours at once.
+    pub fn source(&self) -> abi::BlockPos {
+        self.raw.source
+    }
+
+    ///  The state of the block at `source`; `state` when that is `pos`.
+    pub fn source_state(&self) -> abi::BlockState {
+        self.raw.source_state
+    }
+}

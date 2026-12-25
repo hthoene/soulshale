@@ -441,6 +441,9 @@ event_kinds! {
     /// Since 1.71. A growing tree or huge plant, or bone meal, is about to change `blocks`;
     /// cancellable: nothing grows. A handler may take single ones out or change their states.
     GrowthBlocks = 0x533,
+    /// Since 1.94. A single block is about to change its state, or to break, because a block
+    /// beside it changed; cancellable: it stays as it is.
+    BlockShape = 0x535,
     /// A player's menu opens; cancellable: it stays closed.
     InventoryOpen = 0x601,
     /// A player clicks in its open menu; cancellable: nothing changes

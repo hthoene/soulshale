@@ -74,6 +74,8 @@ mod load_tests;
 #[cfg(test)]
 mod physics_batch_tests;
 #[cfg(test)]
+mod shape_event_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
 mod upgrade_data_tests;

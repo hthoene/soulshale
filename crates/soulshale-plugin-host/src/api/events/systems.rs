@@ -696,6 +696,25 @@ fn block_changes(
                 }
             );
         }
+        s::BLOCK_SHAPE => {
+            let (state, new_state) = (
+                conv.state_or(e.key_state, e.key),
+                conv.state_or(e.block_state, e.state),
+            );
+            record!(
+                h,
+                c,
+                kind,
+                ev::BlockShapeEvent {
+                    world,
+                    pos: at,
+                    state,
+                    new_state,
+                    source: block_of(e.from.pos),
+                    source_state: u32::try_from(e.value).unwrap_or(state)
+                }
+            );
+        }
         s::ENTITY_BLOCK_FORM => {
             let (old_state, new_state) = (
                 conv.state_or(e.key_state, e.key),
