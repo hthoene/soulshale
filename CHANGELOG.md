@@ -459,6 +459,11 @@ version shows its section.
 
 ### Fixes
 
+- **The server always stops, also when a plugin's background task never returns.** A task that waited
+  on a dead connection, for example, kept the process running after `stop` until it was killed. With
+  most plugins the worlds were not even saved then. Now the server waits up to 10 seconds for such a
+  plugin, saves everything, waits up to 10 seconds for tasks that still run, and ends. The console
+  names the plugin. [What plugin developers should know](docs/plugins-scheduler.md#background-tasks).
 - **A player's last changes survive when the player file cannot be read for a while.** If the disk or
   the file rights kept the server from reading the file while the player left, everything since the
   last save was lost, although the console said that every kept record is saved. Now items, position

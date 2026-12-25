@@ -1,12 +1,13 @@
 //! The re-entrant lock of a serialized plugin, whose wait never closes a cycle.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering, fence};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use soulshale_handover::{
     LockWait, ThreadToken, Wait, Waker, offer_help, owner_wait_for, owner_wait_or_help,
     owner_wait_or_refuse, waker,
 };
+use soulshale_platform::time::{Instant, now};
 
 /// A token of the current thread, never 0 and unique among threads (for [`SerialLock`]).
 fn thread_token() -> u64 {
@@ -35,6 +36,10 @@ pub(crate) struct SerialLock {
     /// Whether threads may wait: the unlock then wakes them.
     contended: AtomicBool,
     waiters: Mutex<Waiters>,
+    /// From when on nobody waits for it any more ([`SerialLock::give_up_at`]).
+    give_up: OnceLock<Instant>,
+    /// Whether a wait ended without the lock because of that.
+    given_up: AtomicBool,
 }
 
 /// The threads waiting for a [`SerialLock`].
@@ -71,6 +76,8 @@ pub(crate) enum Lock<'a> {
     Held(SerialGuard<'a>),
     /// The holder waits for this thread: hand the call to it ([`SerialLock::help`]).
     Help(Waker),
+    /// The holder keeps it past [`SerialLock::give_up_at`]: the call does not run.
+    GivenUp,
 }
 
 #[cfg(test)]
@@ -102,7 +109,20 @@ impl SerialLock {
         match waited.unwrap_or_else(|| self.wait()) {
             Waited::Locked(guard) => Lock::Held(guard),
             Waited::Help(holder) => Lock::Help(holder),
+            Waited::GivenUp => Lock::GivenUp,
         }
+    }
+
+    /// Lets waits end without the lock at `at` (within the second after it) while its holder
+    /// keeps it: the server stops, and a plugin's call may never return. Only the first call
+    /// counts.
+    pub(crate) fn give_up_at(&self, at: Instant) {
+        let _ = self.give_up.set(at);
+    }
+
+    /// Whether a call did not run because the lock did not come free in time.
+    pub(crate) fn given_up(&self) -> bool {
+        self.given_up.load(Ordering::Acquire)
     }
 
     /// [`SerialLock::lock`] for a call that cannot run on the holder: `None` when the lock never
@@ -166,7 +186,7 @@ impl SerialLock {
                 Some(Try::Got(guard)) => return Some(guard),
                 Some(Try::Moved) => {}
                 // It may have been handed to this thread at the last moment.
-                None => return next.end(),
+                Some(Try::GivenUp) | None => return next.end(),
             }
         }
     }
@@ -183,7 +203,7 @@ impl SerialLock {
         let helped = offer_help(holder, || self.try_take(held), run);
         let guard = match helped.ready {
             Some(Try::Got(guard)) => Some(guard),
-            Some(Try::Moved) | None => None,
+            Some(Try::Moved | Try::GivenUp) | None => None,
         };
         match (helped.ran, guard) {
             // Released at once (waking the waiters): the call ran on the holder.
@@ -210,8 +230,10 @@ impl SerialLock {
                     self.try_take(holder)
                 }),
             };
-            if let Try::Got(guard) = locked {
-                return Waited::Locked(guard);
+            match locked {
+                Try::Got(guard) => return Waited::Locked(guard),
+                Try::GivenUp => return Waited::GivenUp,
+                Try::Moved => {}
             }
         }
     }
@@ -228,6 +250,10 @@ impl SerialLock {
         let got = match self.take(me) {
             Ok(()) => Got::Free,
             Err(now) if now == me => Got::Handed,
+            Err(_) if self.is_late() => {
+                self.given_up.store(true, Ordering::Release);
+                return Some(Try::GivenUp);
+            }
             Err(now) if now != holder => return Some(Try::Moved),
             Err(_) => {
                 waiters.asleep.push(waker());
@@ -235,6 +261,11 @@ impl SerialLock {
             }
         };
         Some(Try::Got(SerialGuard { lock: self, got }))
+    }
+
+    /// Whether the time to wait for it is over ([`SerialLock::give_up_at`]).
+    fn is_late(&self) -> bool {
+        self.give_up.get().is_some_and(|at| now() >= *at)
     }
 
     /// Unlocks it: hands it to the first of [`Waiters::next`] if it may (`hands`), and wakes the
@@ -305,12 +336,15 @@ enum Try<'a> {
     Got(SerialGuard<'a>),
     /// Another thread holds it now: the wait starts anew.
     Moved,
+    /// See [`Lock::GivenUp`].
+    GivenUp,
 }
 
 /// What [`SerialLock::wait`] ended with.
 enum Waited<'a> {
     Locked(SerialGuard<'a>),
     Help(Waker),
+    GivenUp,
 }
 
 impl Drop for SerialGuard<'_> {
