@@ -167,10 +167,10 @@ fn an_unload_with_a_save_writes_ahead_and_keeps_later_changes() {
             drop(worlds);
             let id = WorldId(u16::try_from(gone.index).unwrap());
             let dims = server.global.world.dimensions.clone();
-            server.unload_world_later(id, true);
+            server.unload_later(id, true);
             // The second request changes nothing about the first one's save.
-            server.unload_world_later(id, false);
-            assert!(dims.is_loaded(id) && dims.is_closing(id), "{case}");
+            server.unload_later(id, false);
+            assert!(dims.is_loaded(id) && dims.closing(id).is_some(), "{case}");
 
             let mut worlds = lent::LentWorlds::new(&mut server);
             worlds.lend();
@@ -203,7 +203,7 @@ fn an_unload_with_a_save_writes_ahead_and_keeps_later_changes() {
                 again = w.handle();
                 status::OK
             });
-            assert!(!dims.is_closing(id), "{case}");
+            assert!(dims.closing(id).is_none(), "{case}");
             assert_eq!(block(&mut worlds, again), block_set, "{case}");
             assert_eq!(worlds.unload_now(again, false), Ok(()), "{case}");
         }
@@ -228,8 +228,8 @@ fn worlds_unloaded_together_with_a_save_are_all_saved() {
     drop(worlds);
     let dims = server.global.world.dimensions.clone();
     for id in ids {
-        server.unload_world_later(id, true);
-        assert!(dims.is_loaded(id) && dims.is_closing(id));
+        server.unload_later(id, true);
+        assert!(dims.is_loaded(id) && dims.closing(id).is_some());
     }
     let mut worlds = lent::LentWorlds::new(&mut server);
     worlds.lend();

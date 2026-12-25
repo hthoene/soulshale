@@ -1106,7 +1106,7 @@ pub(crate) fn log_world_fix(
 /// The extra world with the key `key` stored in `folder`, if it was created before: its own
 /// dimension, else the Vanilla dimension of its `environment`, else the first of Vanilla's
 /// dimensions saved there (a world a Bukkit server created keeps Vanilla's keys, Paper saves
-/// all three).
+/// all three), else the only one the file has: a copy of a world under another folder name.
 pub(crate) fn saved_world(
     folder: &Path,
     key: &str,
@@ -1127,17 +1127,23 @@ pub(crate) fn saved_world(
     let files = [key, environment.kind()]
         .into_iter()
         .chain(crate::server::VANILLA_DIMENSIONS)
-        .find(|d| saved.kind_of(d).is_some());
+        .find(|d| saved.kind_of(d).is_some())
+        .or_else(|| {
+            saved
+                .only_dimension()
+                .filter(|d| soulshale_storage::valid_dimension_key(d))
+        });
     let Some(files) = files else {
         return Err(StartError::Io(format!(
             "no matching dimension in {}",
             folder.display()
         )));
     };
-    let kind = saved.kind_of(files).unwrap_or_default().to_owned();
+    let files = files.to_owned();
+    let kind = saved.kind_of(&files).unwrap_or_default().to_owned();
     Ok(Some(SavedWorld {
         kind,
-        world_gen: saved.renamed(files, key),
-        files: files.to_owned(),
+        world_gen: saved.renamed(&files, key),
+        files,
     }))
 }

@@ -12,7 +12,9 @@ End of the default world also have Bukkit's names, `<level-name>_nether` and `<l
 world's folder (`world`) for all three. `World::create`
 creates or loads an extra world with its own folder; `unload` unloads it. `unload(true)` writes the
 world's changes first while the server ticks on, so the world is gone some ticks later: wait until
-`World::find` no longer knows it before you use its files or open it again.
+`World::find` no longer knows it before you use its files. You can `create` it again at once: it
+opens as soon as it is unloaded. The old handle stays refused, take the new one from
+`event::WorldLoad`.
 
 - When a world cannot be loaded or unloaded, the error of the call says why. `create` and `unload`
   do their work after the call: if that fails, `event::WorldLoadFailed` and
@@ -23,6 +25,8 @@ world's changes first while the server ticks on, so the world is gone some ticks
   for it, and the server with it.
 - `World::delete("arena")` deletes a world that is not loaded, by the name it was created with. An
   error says why it was refused; see [Extra worlds](worlds.md#extra-worlds).
+- The copy of an extra world's folder opens under its new name with the dimension and the generator
+  of the original.
 - `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use
   `dimension`.
 - `NewWorld::bonus_chest` gives a new world a bonus chest near its spawn (`soulshale.worlds` 1.25).
