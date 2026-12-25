@@ -135,6 +135,19 @@ fn a_later_call_is_answered_once() {
     game.is_clean();
 }
 
+/// A caller that is still in its `enable` when the answer comes gets it.
+#[test]
+fn a_caller_being_enabled_gets_its_answer() {
+    let game = Game::new(status::OK);
+    game.gui.loading.store(true, Ordering::Release);
+    assert_eq!(game.ask(b"").err(), Some(status::WRONG_PHASE));
+    game.gui.enabling.store(true, Ordering::Release);
+    assert!(game.ask(b"").is_ok());
+    ticks(&game.host, 1);
+    assert_eq!(game.statuses(), [status::OK]);
+    game.is_clean();
+}
+
 #[test]
 fn a_function_that_panics_in_a_later_call_is_unclear() {
     let game = Game::new(status::PANICKED);

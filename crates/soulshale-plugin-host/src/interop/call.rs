@@ -79,8 +79,7 @@ impl Inner {
     /// What every call checks before anything of it is kept: that `caller` may call now, the
     /// request's size, that the function is there and runs, and the caller's rights.
     pub(super) fn callable(&self, caller: &Who, function: u64, data: &[u8]) -> Result<Target> {
-        let loading = &caller.plugin.loading;
-        if !self.is_running() || loading.load(std::sync::atomic::Ordering::Acquire) {
+        if !self.is_running() || caller.loads() {
             return Err(Error::new(
                 status::WRONG_PHASE,
                 "functions of other plugins are called from enable on",

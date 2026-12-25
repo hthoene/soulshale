@@ -96,6 +96,14 @@ version shows its section.
   creeper names the player. A transformation by lightning names the bolt and who threw the trident
   (`soulshale.events` 1.75). The event of a painting, item frame or cushion that breaks names the arrow or
   the TNT itself in `holder`, beside who is behind it.
+- **A server owner can allow a WebAssembly plugin one part of another plugin.** When a plugin offers
+  several APIs, such as `shop:read` and `shop:delete`, the right `plugins.call.shop:read` opens only
+  the first. `plugins.call.shop` still opens all of them, and rights given before stay as they are.
+  More in [Open or restricted?](docs/plugins-calls.md#open-or-restricted). This needs a later version
+  of the WebAssembly layer.
+- **WebAssembly plugins can call other plugins while they are enabled.** Before, such a call in
+  `enable` failed with `WrongPhase`, although it was documented and worked for native plugins. This
+  needs a later version of the WebAssembly layer (plugin ABI `soulshale.hosting` 1.6).
 - **World editors can let blocks react after an edit.** `WorldMut::update_blocks` (plugin ABI
   `soulshale.chunks` 1.9) runs the game's updates for blocks that are already there: fences, walls
   and chests connect also across chunk borders, water and sand start to move, redstone reacts. More

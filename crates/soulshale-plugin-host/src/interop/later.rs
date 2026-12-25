@@ -202,7 +202,7 @@ impl Inner {
             return Err(Error::invalid("the reply record is too small"));
         }
         let target = self.callable(&caller, function, data)?;
-        if !caller.runs() {
+        if !caller.takes_replies() {
             return Err(Error::new(
                 status::DISABLED,
                 "a plugin that does not run gets no reply",
@@ -341,7 +341,7 @@ impl Inner {
         });
         let plugin = Arc::clone(&reply.caller.plugin);
         loop {
-            if !reply.caller.runs() {
+            if !reply.caller.takes_replies() {
                 return;
             }
             let run: (TaskFn, abi::DropFn) = (run_reply, drop_reply);
@@ -553,7 +553,7 @@ unsafe extern "C" fn run_reply(user: *mut c_void, ctx: abi::Ctx) -> Status {
     // SAFETY: the scheduler passes the box of `Inner::reply`, which it keeps until the drop.
     let task = unsafe { &*user.cast::<ReplyTask>() };
     // A hosted plugin was disabled meanwhile, its host runs on.
-    if !task.caller.runs() {
+    if !task.caller.takes_replies() {
         return status::OK;
     }
     let reply = CallReply {

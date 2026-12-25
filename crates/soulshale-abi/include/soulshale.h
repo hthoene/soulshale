@@ -12566,7 +12566,9 @@ struct SoulChildRights {
     uint32_t size;
     /**
      * The dangerous rights the child has, by their names (`commands.console`). Among
-     * them `plugins.call.<id>`: it may call every function of the plugin `<id>`.
+     * them `plugins.call.<id>`: it may call every function of the plugin `<id>`; since
+     * 1.6 also `plugins.call.<name of an API>` (`plugins.call.shop:orders`): only the
+     * functions of that API. An API named as its plugin has no right of its own.
      */
     SoulItems_Str rights;
     /**
@@ -17839,7 +17841,7 @@ struct SoulSlots {
 /* Tier: extension. */
 #define SOUL_HOSTING_NAME "soulshale.hosting"
 #define SOUL_HOSTING_MAJOR 1
-#define SOUL_HOSTING_MINOR 5
+#define SOUL_HOSTING_MINOR 6
 struct SoulHosting {
     uint32_t size;
     uint16_t major;
@@ -21289,6 +21291,7 @@ struct SoulInterop {
 #define SOUL_CHILD_STATE_ENABLED 1u
 #define SOUL_CHILD_STATE_DISABLED 2u
 #define SOUL_CHILD_STATE_CRASHED 3u
+#define SOUL_CHILD_STATE_ENABLING 4u
 
 /**
  * Since 1.4. How a wait for a lock ended (`wait_lock`).
