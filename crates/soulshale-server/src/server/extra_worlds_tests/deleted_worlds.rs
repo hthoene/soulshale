@@ -120,6 +120,65 @@ fn plugins_delete_unloaded_worlds() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// What a creation that failed left can be deleted; a folder that is no world's stays.
+#[test]
+fn plugins_delete_worlds_whose_creation_failed() {
+    let (dir, mut server) = start("deleted-unfinished", "");
+    server.set_pause_when_empty(0);
+    let services = server.services();
+    let folder = dir.join("world/dimensions/minecraft/bad");
+    let marker = folder.join("soulshale-unfinished-world");
+    let spec = WorldCreate {
+        size: soulshale_abi::size_of::<WorldCreate>(),
+        name: Str::new("bad"),
+        environment: environment::NORMAL,
+        generator: Str::new("nobody:nothing"),
+        seed: 7,
+        flags: 0,
+        dimension_type: Str::new(""),
+        spawn: soulshale_abi::Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        spawn_yaw: 0.0,
+        generator_settings: Str::new(""),
+    };
+    services.create(&Caller::server(), &spec).unwrap();
+    assert_eq!(delete(&services, "bad"), Err(status::DENIED), "opening");
+    let deadline = Instant::now() + WAIT;
+    let dims = server.global.world.dimensions.clone();
+    while dims.begin_delete("minecraft:bad").is_err() {
+        assert!(Instant::now() < deadline);
+        server.step_once();
+    }
+    assert!(marker.is_file() && !folder.join("level.dat").exists());
+
+    // It is no world to move, and no copy takes its place.
+    let moved = services.move_world(&Caller::server(), "bad", "good");
+    assert_eq!(moved.map_err(|e| e.code), Err(status::NOT_FOUND));
+    let main = handle(&services, WorldId(0));
+    let copied = services.snapshot(&Caller::server(), main, "bad");
+    assert_eq!(copied.map_err(|e| e.code), Err(status::DENIED));
+    assert!(marker.is_file());
+
+    // Another one inside is not deleted along with it.
+    fs::create_dir_all(folder.join("inner")).unwrap();
+    fs::write(folder.join("inner/soulshale-unfinished-world"), "").unwrap();
+    assert_eq!(delete(&services, "bad"), Err(status::DENIED), "inside");
+    fs::remove_dir_all(folder.join("inner")).unwrap();
+    assert_eq!(delete(&services, "bad"), Ok(()));
+    assert!(!folder.exists());
+
+    // Without the marker and without a world it is not ours.
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("notes.txt"), "keep").unwrap();
+    assert_eq!(delete(&services, "bad"), Err(status::NOT_FOUND));
+    assert!(folder.join("notes.txt").is_file());
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// The trims of a world whose folder is moved away wait for it: another world of its name neither
 /// sees nor settles them, nor takes them along when it is deleted. Trims of older servers, which
 /// name no world, are everybody's with the name, as before.
