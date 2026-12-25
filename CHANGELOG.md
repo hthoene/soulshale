@@ -778,6 +778,14 @@ version shows its section.
 - **Web pages of plugins on the game port work for many visitors behind a proxy.** All visitors that
   came through an address in `proxy.trusted-proxies` shared 8 connections. Now that limit no longer
   applies to these addresses, as the setting promises.
+- **Bedrock players see the server list text that a plugin sets.** Before, their list always showed
+  `motd` from `server.properties`. It shows the first line, up to 64 characters.
+- **More Bedrock players can join at once through a proxy or a shared address.** Addresses in
+  `proxy.trusted-proxies` are now also exempt from the Bedrock limits per address. The limits for
+  the whole server stay.
+- **When very many connections wait to log in, players behind a trusted proxy are no longer the first
+  to be dropped.** Before, all of them counted as one address. A flood through the proxy still
+  cannot lock out players who connect directly.
 
 ## 0.1.0-beta.39
 

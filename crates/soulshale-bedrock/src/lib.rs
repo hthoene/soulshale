@@ -99,6 +99,9 @@ pub struct BedrockConfig {
     pub max_connections: u32,
     /// Connections per IP address (`RakNet` and `NetherNet` together).
     pub max_connections_per_ip: u32,
+    /// Networks exempt from the limits per address (`proxy.trusted-proxies`): many players
+    /// share their addresses. The total limits stay.
+    pub trusted_proxies: Vec<soulshale_net::IpNet>,
     /// Connections that are not playing yet (logins in progress), a share of
     /// `max_connections` so that half-open logins cannot take every slot.
     pub max_pending_logins: u32,
@@ -161,6 +164,7 @@ impl Default for BedrockConfig {
             world_name: "Soulshale".into(),
             max_connections: 1000,
             max_connections_per_ip: 8,
+            trusted_proxies: Vec::new(),
             max_pending_logins: 64,
             login_timeout: Duration::from_secs(30),
             idle_timeout: Duration::from_secs(15),
@@ -189,6 +193,20 @@ impl BedrockConfig {
         protocol >= self.min_protocol
     }
 
+    /// Whether `ip` is in one of the networks exempt from the limits per address.
+    pub(crate) fn trusts(&self, ip: std::net::IpAddr) -> bool {
+        self.trusted_proxies.iter().any(|n| n.contains(ip))
+    }
+
+    /// The connections `ip` may have.
+    pub(crate) fn connections_of(&self, ip: std::net::IpAddr) -> u32 {
+        if self.trusts(ip) {
+            u32::MAX
+        } else {
+            self.max_connections_per_ip
+        }
+    }
+
     /// The oldest and the newest accepted version.
     pub fn accepted_range(&self) -> (&'static Version, &'static Version) {
         let oldest = version::SUPPORTED
@@ -212,7 +230,7 @@ impl Status {
     /// Initial values.
     pub fn new(motd: &str, max: u32) -> Self {
         Self {
-            motd: RwLock::new(motd.into()),
+            motd: RwLock::new(list_name(motd)),
             online: AtomicU32::new(0),
             max: AtomicU32::new(max),
         }
@@ -228,10 +246,10 @@ impl Status {
         self.max.store(n, Ordering::Relaxed);
     }
 
-    /// Sets the message of the day (first line).
+    /// Sets the message of the day: the start of its first line ([`list_name`]).
     pub fn set_motd(&self, motd: &str) {
         if let Ok(mut g) = self.motd.write() {
-            *g = motd.into();
+            *g = list_name(motd);
         }
     }
 
@@ -245,13 +263,12 @@ impl Status {
     }
 
     fn pong_text(&self, guid: i64, port: u16) -> String {
-        let clean = |s: &str| -> String {
-            s.chars()
-                .filter(|c| *c != ';' && !c.is_control())
-                .take(64)
-                .collect()
-        };
-        let motd = self.motd.read().map(|m| clean(&m)).unwrap_or_default();
+        // `;` separates the fields.
+        let motd = self
+            .motd
+            .read()
+            .map(|m| m.replace(';', ""))
+            .unwrap_or_default();
         format!(
             "MCPE;{motd};{};{};{};{};{guid};Soulshale;Survival;1;{port};{port};0;",
             Version::latest().protocol,
@@ -260,6 +277,35 @@ impl Status {
             self.max.load(Ordering::Relaxed),
         )
     }
+}
+
+/// The name the Bedrock server list shows for `motd`: its first line without control characters,
+/// at most 64 characters and with the format codes 256 bytes. Longer server list answers are not
+/// shown by the client.
+fn list_name(motd: &str) -> String {
+    const CHARS: usize = 64;
+    const BYTES: usize = 256;
+    let mut name = String::new();
+    let mut shown = 0usize;
+    let line = motd.lines().next().unwrap_or_default();
+    let mut chars = line.chars().filter(|c| !c.is_control());
+    while let Some(c) = chars.next() {
+        // A format code is never cut in half.
+        let code = if c == '§' {
+            let Some(code) = chars.next() else { break };
+            Some(code)
+        } else {
+            shown = shown.saturating_add(1);
+            None
+        };
+        let bytes = c.len_utf8().saturating_add(code.map_or(0, char::len_utf8));
+        if shown > CHARS || name.len().saturating_add(bytes) > BYTES {
+            break;
+        }
+        name.push(c);
+        name.extend(code);
+    }
+    name
 }
 
 /// The running frontend.
@@ -389,7 +435,11 @@ impl Frontend {
         let forms = Arc::new(forms::FormRegistry::default());
         let shared = Arc::new(session::Shared {
             cache: chunk::ChunkCache::new(config.chunk_cache_sections),
-            pending: places(config.max_pending_logins, config.max_connections_per_ip),
+            pending: {
+                let pending = places(config.max_pending_logins, config.max_connections_per_ip);
+                pending.set_trusted_networks(config.trusted_proxies.clone());
+                pending
+            },
             offered: places(
                 MAX_OFFERED,
                 MAX_OFFERED_PER_IP.min(config.max_connections_per_ip),
@@ -455,6 +505,14 @@ impl Frontend {
     /// Sends forms to the frontend's players.
     pub fn forms(&self) -> Forms {
         self.forms.clone()
+    }
+
+    /// Shows `motd` in the server list from now on.
+    pub fn set_motd(&self, motd: &soulshale_protocol::text::Component) {
+        let shared = &self.shared;
+        shared
+            .status
+            .set_motd(&text::render(motd, &shared.config.language));
     }
 
     /// The bound address.
@@ -752,7 +810,7 @@ fn admit_rak(
         .pending
         .admit(from.ip())
         .ok_or("too many logins in progress")?;
-    if !hub.admit_ip(from.ip(), config.max_connections_per_ip) {
+    if !hub.admit_ip(from.ip(), config.connections_of(from.ip())) {
         return Err("too many connections from this address");
     }
     Ok(pending)
@@ -783,4 +841,27 @@ fn spawn_rak(
         session::run(shared, socket, from, link, rx, pending).await;
     });
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The server list answers stay readable for any message a plugin sets.
+    #[test]
+    fn a_plugins_motd_is_cut_to_fit_the_server_list() {
+        let status = Status::new("Configured\nsecond line", 20);
+        assert_eq!(status.values().0, "Configured");
+        status.set_motd("§6Gold; §lbold\u{7}\nsecond line");
+        assert_eq!(status.values().0, "§6Gold; §lbold");
+        let pong = status.pong_text(1, 19132);
+        assert!(pong.starts_with("MCPE;§6Gold §lbold;"), "{pong}");
+        status.set_motd(&"x".repeat(10_000));
+        assert_eq!(status.values().0, "x".repeat(64));
+        // A colour for each character: cut between two codes, within the bytes.
+        status.set_motd(&"§a😀".repeat(10_000));
+        assert_eq!(status.values().0, format!("{}§a", "§a😀".repeat(36)));
+        status.set_motd("name§");
+        assert_eq!(status.values().0, "name");
+    }
 }

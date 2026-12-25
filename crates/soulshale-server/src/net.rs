@@ -574,6 +574,7 @@ impl NetState {
             ..NetConfig::default()
         };
         warn_unprotected_bungee(&net);
+        let trusted = net.trusted_proxies.clone();
         if direct_players_unverified(&net) {
             log::warn!(
                 "proxy.allow-direct-connections is on while online-mode=false: players who \
@@ -608,7 +609,7 @@ impl NetState {
         let adoption = handed.map(|handed| network.adopt(handed));
         let bedrock = if config.server.bedrock.enabled {
             let start = (ip, listen, bedrock_sockets, signaling);
-            Some(start_bedrock(config, &network, start, language)?)
+            Some(start_bedrock(config, &network, start, trusted, language)?)
         } else {
             None
         };
@@ -684,6 +685,9 @@ impl NetState {
 
     /// Replaces the message of the day of the server list (a plugin's).
     pub(crate) fn set_motd(&mut self, motd: Component) {
+        if let Some((bedrock, _)) = &self.bedrock {
+            bedrock.set_motd(&motd);
+        }
         self.status.description = motd;
         self.network.status().update(&self.status);
     }
@@ -723,6 +727,7 @@ fn start_bedrock(
         Option<soulshale_net::handover::BedrockSockets>,
         Option<soulshale_net::HttpReceiver>,
     ),
+    trusted: Vec<soulshale_net::IpNet>,
     language: Arc<soulshale_protocol::text::Language>,
 ) -> Result<(soulshale_bedrock::Frontend, Arc<soulshale_bedrock::Status>), StartError> {
     let b = &config.server.bedrock;
@@ -747,6 +752,7 @@ fn start_bedrock(
         world_name: p.level_name.clone(),
         max_connections: u32::try_from(p.max_players).unwrap_or(0).saturating_add(64),
         max_connections_per_ip: b.max_connections_per_ip,
+        trusted_proxies: trusted,
         max_packets_per_second: b.max_packets_per_second,
         max_view_distance: b.max_view_distance,
         chunk_cache_sections: usize::try_from(b.chunk_cache_sections).unwrap_or(0),
