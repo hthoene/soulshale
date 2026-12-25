@@ -59,7 +59,10 @@ decl! {
             /// Whether every chunk is done (`WORLD_PREGEN_FINISH`; false when cancelled).
             pub finished: Bool,
         }
-        /// `SERVER_LIST_PING`. Since 1.30.
+        /// `SERVER_LIST_PING`. Since 1.30. Clients read at most 32,767 characters (UTF-16
+        /// units) of the whole answer as JSON: when it gets longer, the longest replaced texts
+        /// are dropped until it fits (the message of the day, icon and version go back to the
+        /// server's own, the players shown to none), with one warning in the log.
         pub struct ServerListPingEvent {
             /// Header; cancellable: the client gets no answer (the server looks offline).
             pub header: EventHeader,
