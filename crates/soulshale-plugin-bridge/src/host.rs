@@ -25,6 +25,7 @@ impl ServerHost for Services {
         if let (Some(global), Some(frame)) = (self.frame.upgrade(), self.frame.upgrade()) {
             chunk_state::plugin_disabled(&*global, &frame, plugin);
             crate::client_views::plugin_disabled(&*global, plugin);
+            super::players::plugin_disabled(&*global, number);
             super::permission_grants::plugin_disabled(&*global, plugin);
             super::structures::plugin_disabled(self, plugin);
             global.parts().systems.answers.plugin_disabled(plugin);

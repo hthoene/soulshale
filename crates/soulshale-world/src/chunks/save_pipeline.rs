@@ -313,9 +313,9 @@ impl SavePipeline {
         self.unloaded_bytes
     }
 
-    /// Chunks of the running round still to capture; `None`: no round runs.
-    pub(super) fn round_pending(&self) -> Option<usize> {
-        self.round.as_ref().map(|r| r.pending.len())
+    /// The chunks of the running round still to capture; `None`: no round runs.
+    pub(super) fn round_chunks(&self) -> Option<&VecDeque<ChunkPos>> {
+        self.round.as_ref().map(|r| &r.pending)
     }
 
     /// See [`super::Chunks::track_saved`].

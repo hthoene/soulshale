@@ -78,6 +78,8 @@ mod step_tests;
 mod system;
 #[cfg(test)]
 mod ticking_area_tests;
+#[cfg(test)]
+mod unsaveable_tests;
 mod view;
 mod waste;
 pub use block_changes::{BlockChangeMark, BlockChanges};
@@ -291,6 +293,12 @@ struct Holder {
     entities_dirty: bool,
     /// The chunk has an entities record in the store (an empty list deletes it).
     entities_stored: bool,
+    /// The store has the chunk as a full one, or a save of it as one was captured: from then on
+    /// it cannot stop being saved ([`Chunks::set_persistent`]).
+    full_stored: bool,
+    /// No save takes the chunk ([`Chunks::set_persistent`]). The three marks of what changed are
+    /// set meanwhile, so no change queues it for a save round.
+    unsaveable: bool,
     /// The stored entities were upgraded by the data fixers when the chunk loaded. Like
     /// Vanilla, which reads an entities record only once its chunk is visible, the upgraded
     /// record is written once the game writes the chunk's entities back
@@ -362,9 +370,10 @@ impl Holder {
         }
     }
 
-    /// Whether anything is unsaved.
+    /// Whether anything is unsaved. A chunk that is not to be saved never is: save rounds and
+    /// unloads ask this first.
     fn unsaved(&self) -> bool {
-        self.dirty || self.entities_dirty || self.poi_dirty
+        !self.unsaveable && (self.dirty || self.entities_dirty || self.poi_dirty)
     }
 }
 

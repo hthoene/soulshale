@@ -96,7 +96,7 @@ impl ServerWorld {
             let presence = &player.connection.presence;
             if presence.has_told() {
                 for uuid in gone() {
-                    presence.tell(uuid, None);
+                    presence.forget_told(uuid);
                 }
             }
         }

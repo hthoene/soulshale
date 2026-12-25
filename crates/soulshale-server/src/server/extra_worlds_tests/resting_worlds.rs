@@ -18,7 +18,9 @@ fn step_until(server: &mut Server, what: &str, mut done: impl FnMut(&mut Server)
     while !done(server) {
         assert!(Instant::now() < deadline, "{what}");
         server.step_once();
-        soulshale_platform::thread::sleep(Duration::from_millis(2));
+        // Room for the compute workers: ticks go before them, and with next to no pause between
+        // the ticks the saves a world waits for take minutes on a busy machine.
+        soulshale_platform::thread::sleep(Duration::from_millis(20));
     }
 }
 

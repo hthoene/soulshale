@@ -17,6 +17,7 @@ use soulshale_abi::{
 use soulshale_base::Vec3;
 use soulshale_game::advancements::Grant;
 use soulshale_game::player::PacketSink;
+use soulshale_game::presence::may_see;
 use soulshale_plugin_host::Text;
 use soulshale_plugin_host::api::{Caller, Error, PlayersGlobal, PlayersRead, PlayersWrite, Result};
 use soulshale_protocol::packets::play::clientbound::{
@@ -251,6 +252,19 @@ impl PlayersGlobal for Services {
             .ok_or_else(|| {
                 Error::not_found("the viewer or the entity is no online player; read the entity's VISIBLE_BY_DEFAULT")
             })
+    }
+
+    fn told_by_others(&self, caller: &Caller<'_>, viewer: AbiUuid, entity: AbiUuid) -> Result<i32> {
+        self.running()
+            .and_then(|global| {
+                let players = &global.parts().roster.players;
+                players.with(Uuid(viewer.to_u128()), |p| {
+                    let entity = entity.to_u128();
+                    p.presence.told_by_others(entity, caller.plugin_number())
+                })
+            })
+            .map(|told| told.map_or(-1, i32::from))
+            .ok_or_else(|| Error::not_found("the player is not online"))
     }
 
     fn hidden_from(
@@ -1004,9 +1018,10 @@ fn open_merchant(w: &mut PluginWorld<'_>, player: u128, merchant: u128, force: b
     })
 }
 
-/// `Player.hideEntity` / `showEntity`: what this player is told about the entity, dropped when
-/// its default already says so. Hidden, it leaves the player's client at once, a player also
-/// its tab list; shown, it comes back with the next tracker update.
+/// `Player.hideEntity` / `showEntity`: the calling plugin's vote on whether this player sees the
+/// entity, taken back when its default already says so. Hidden, it leaves the player's client at
+/// once, a player also its tab list; shown by every plugin, it comes back with the next tracker
+/// update.
 pub(super) fn set_entity_hidden(
     w: &mut PluginWorld<'_>,
     player: u128,
@@ -1039,9 +1054,16 @@ pub(super) fn set_entity_hidden(
             .map(|(_, p)| p.hidden_by_default())
     };
     let by_default = here.or_else(elsewhere);
-    let told = (by_default != Some(hidden)).then_some(!hidden);
+    let vote = (by_default != Some(hidden)).then_some(!hidden);
+    let plugin = soulshale_plugin_host::api::calling_plugin_number();
     let mut kept = true;
-    let tab = players.change_sight(entity, |_| kept = presence.tell(entity, told));
+    let tab = players.change_sight(entity, |_| {
+        // Under the list's lock: a plugin that stops after this look takes the vote back
+        // (`plugin_disabled`).
+        if !soulshale_plugin_host::api::calling_build_stopped() {
+            kept = presence.tell(entity, plugin, vote);
+        }
+    });
     if !kept {
         return Err(Error::invalid("too many hidden entities"));
     }
@@ -1050,11 +1072,34 @@ pub(super) fn set_entity_hidden(
         e.set_flags(EntityFlags::VIEW_FILTERED, presence.has_told());
     }
     // The entity leaves the client before its tab list entry, as on Paper.
-    if let Some(target) = target.filter(|_| hidden) {
+    let sees = may_see(presence.told(entity), by_default == Some(true));
+    if let Some(target) = target.filter(|_| hidden && !sees) {
         w.0.ports_mut()?.stop_showing(id, target);
     }
     tab.send();
     Ok(())
+}
+
+/// A disabled plugin's votes go: the players see again what only it hid, and no longer what only
+/// it showed. The entities follow with the next tracker update.
+pub(super) fn plugin_disabled(global: &dyn crate::PluginFrame, plugin: u32) {
+    let players = &global.parts().roster.players;
+    let (tabs, viewers) = players.withdraw_sight(plugin);
+    for tab in tabs {
+        tab.send();
+    }
+    for viewer in viewers {
+        let Some(world) = players.world_of(viewer) else {
+            continue;
+        };
+        global.run_in_world(world, move |w| {
+            let entities = w.entities_mut();
+            let id = entities.player_by_uuid(viewer.0);
+            if let Some(p) = id.and_then(|id| entities.player_mut(id)) {
+                p.connection.movement.chunk_move = true;
+            }
+        });
+    }
 }
 
 /// `/advancement (grant|revoke) <player> only <advancement> [<criterion>]`, with the rewards

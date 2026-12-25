@@ -151,6 +151,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/soulshale-server/src/server/persistence.rs",
+        "wait.recv()",
+        "the file writer after the encode jobs of its cut: it only writes files, no world is needed",
+    ),
+    (
+        "crates/soulshale-server/src/server/persistence.rs",
         "t.handle.join()",
         "an unloaded world's thread, whose world was taken, ends without waiting for anyone",
     ),

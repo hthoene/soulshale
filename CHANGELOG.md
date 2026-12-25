@@ -64,10 +64,25 @@ version shows its section.
 
 ### Plugins
 
+- **A vanished player stays hidden while any plugin hides it.** When a Java and a native plugin both
+  hid players, the last call won: one showed whom the other still hid, and `canSee` in Java did not
+  see what a native plugin hides. Now every plugin has its own say, and what it hid is seen again
+  when it is turned off or reloaded (`soulshale.players` 1.30; Java plugins need the next Open Bukkit
+  Layer for `canSee`).
 - **Plugins can delete worlds.** `World::delete` (`soulshale.worlds` 1.23) removes a world that is not
   loaded as a whole, also when the server crashes meanwhile. It refuses the main world, the worlds of
   `[extra-worlds]` and every world while a backup runs. `world_flag::CONFIGURED` marks the worlds of
   `[extra-worlds]`.
+- **No doubled or lost items when the server is killed after a plugin saved one world.** Items that
+  a plugin or a command had moved between two worlds could be in both of them or in neither after the
+  restart. Now `World.save()` always saves all worlds together. When a plugin saves many worlds in a
+  row, they share one save. `World.save(true)` also no longer fails after a player or an item changed
+  worlds.
+- **Native plugins can ask for separate game rules, weather, time and difficulty per world.** With
+  `separate-values = true` in its `plugin.toml` a plugin counts like a Java plugin for
+  `worlds.separate-values = "auto"`; `true` or `false` in `soulshale.toml` still decides alone. When
+  the worlds become separate, each keeps the values used until then. `world_flag::SEPARATE_VALUES`
+  (`soulshale.worlds` 1.24) tells plugins which mode is in force.
 - **Plugins learn why a world was not loaded or unloaded.** A refused call says the reason, and
   `WORLD_LOAD_FAILED` and `WORLD_UNLOAD_FAILED` (`soulshale.events` 1.80) tell what failed after the
   call. The console names the reason too, instead of `status 8`.
@@ -115,6 +130,12 @@ version shows its section.
   creeper names the player. A transformation by lightning names the bolt and who threw the trident
   (`soulshale.events` 1.75). The event of a painting, item frame or cushion that breaks names the arrow or
   the TNT itself in `holder`, beside who is behind it.
+- **Plugins can leave chunks out of the saves**, for example the empty plots of a plot world, which
+  its generator makes again at any time (`WorldMut::set_chunk_persistent`, plugin ABI
+  `soulshale.chunks` 1.11). What is in such a chunk is lost when it unloads. Chunks that were saved
+  before are refused, so nothing in them can be doubled. More in
+  [Chunks that are not saved](docs/plugins-worlds.md#chunks-that-are-not-saved). WebAssembly plugins
+  get this with a later version of their layer.
 - **A server owner can allow a WebAssembly plugin one part of another plugin.** When a plugin offers
   several APIs, such as `shop:read` and `shop:delete`, the right `plugins.call.shop:read` opens only
   the first. `plugins.call.shop` still opens all of them, and rights given before stay as they are.
@@ -143,6 +164,10 @@ version shows its section.
   again, and they can be put back as usual. Other plugins and `/trim` still leave such worlds alone.
 - **Plugins can give a mob back a Vanilla goal they took away.** `add_vanilla_goal` (`soulshale.ai`
   1.3) adds a removed goal back with a new priority, and `take_vanilla_goal` removes exactly one.
+- **Plugins can ask how much light a block takes and which colour it has on maps**, for all block
+  states at once and already while they load (`light_opacities`, `map_colors`, plugin ABI
+  `soulshale.data` 1.11). More in
+  [Light and map colour](docs/plugins-worlds.md#light-and-map-colour-of-block-states).
 - **Protection plugins can tell chests from doors and animals from monsters when another plugin asks.**
   The question whether a player may do something somewhere now names the block and the type of the
   entity it is about (`services::may_subject`, `check_subject`, plugin ABI `soulshale.services` 1.3).
@@ -150,6 +175,9 @@ version shows its section.
   [The block and the kind of entity](docs/plugins-providers.md#the-block-and-the-kind-of-entity).
 - **Plugins learn who is put on the whitelist or taken off**, and may refuse it:
   `WHITELIST_CHANGE` (`soulshale.events` 1.78). A kick for floating in a vehicle has its own cause.
+- **Events between plugins with data of their own format can be protected against forging.** The
+  publisher uses `publish_raw`, and a listener with `.genuine()` hears only what the plugin named in
+  the event really fired (Rust SDK; before only for events with named fields).
 - **Hoppers cost less while a plugin watches item movements**, as most protection plugins do. A
   hopper with nothing to move rests although a plugin listens, and the event no longer turns the
   item into text and back. A move that finds no room is asked about once per transfer cooldown (8
@@ -171,6 +199,8 @@ version shows its section.
   starts or is broken off. The new field `kind` tells it from a nether portal. Only plugins built
   for `soulshale.events` 1.77 or newer are asked, so one that refuses nether portals does not take
   the way out of the End away by mistake.
+- **Plugins in Rust set the whole chat line with `set_line`** (`PlayerChat`), name and all. Before,
+  that took unsafe code. The message stays signed.
 - TNT that another explosion would light stays where it is when a plugin cancels its event. Before,
   the block was gone without an explosion.
 - Plugin events name more: the stem of a melon or pumpkin that grows, the player who used a spawn
@@ -239,6 +269,12 @@ version shows its section.
   contents of chest minecarts and chest boats go along, once. More in
   [Many entities at once](docs/plugins-worlds.md#many-entities-at-once). WebAssembly plugins get this
   with a later version of their layer.
+- Small additions to the Rust SDK for plugins:
+  - `.batched()` takes the `BlockPhysics` events of one changed block in one call of the server; the
+    handler stays the same.
+  - `World::dimension_dir` names the folder of a world's region files.
+  - `PluginApi::named` calls functions of a plugin whose name is known only while the server runs.
+  - `Uuid`, `BlockPos` and `WorldHandle` can be compared and used as keys of a map.
 - Plugins can ask what is hidden from a player, for example so that a live map leaves out a vanished
   player (`Player::can_see`, `Player::hidden`, plugin ABI `soulshale.players` 1.27). WebAssembly
   plugins get this with the next version of their layer.

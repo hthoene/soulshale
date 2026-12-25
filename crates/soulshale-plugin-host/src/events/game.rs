@@ -251,11 +251,14 @@ impl PluginHost {
                 if taker.stops() && record.fired != 0 {
                     fired = usize::try_from(record.fired).map_or(count, |n| n.min(count));
                 }
-                // The entries are outside the record: a cancel counts as its change.
+                // The entries are outside the record: a cancel counts as its change. The whole
+                // batch is cancelled when a handler could not run (`Plugin::fails_closed`).
+                let undecided = record.header.cancelled != 0;
                 let mut cancels = false;
                 for e in entries.iter_mut() {
-                    cancels |= e.cancelled != 0;
-                    e.cancelled = u32::from(e.cancelled != 0);
+                    let cancelled = undecided || e.cancelled != 0;
+                    cancels |= cancelled;
+                    e.cancelled = u32::from(cancelled);
                 }
                 if cancels {
                     bus::note_out_write();

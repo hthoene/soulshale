@@ -27,6 +27,7 @@ use std::marker::PhantomData;
 
 use soulshale_abi::{self as abi, EventHeader};
 
+mod batched;
 mod chat;
 mod click;
 mod packs;
@@ -42,6 +43,7 @@ mod kinds_world;
 mod records;
 mod structures;
 
+pub use batched::Batched;
 pub use chat::{ChatRender, ChatRenderFn};
 pub use kinds::*;
 pub use kinds_block::*;

@@ -214,13 +214,15 @@ impl<'a> PlayerView<'a> {
 
     /// Hides an entity from the viewers (`hideEntity`), kept while they are online and until the
     /// entity leaves its world (a player: the server); a hidden player also leaves their player
-    /// list. `ctx` must own each viewer.
+    /// list. It stays hidden while any plugin hides it; a plugin's hides end when it is turned
+    /// off or reloaded. `ctx` must own each viewer.
     pub fn hide_entity(&self, ctx: &Ctx<'_>, entity: Uuid) -> Result<()> {
         self.each(|viewer| raw::players::set_entity_hidden(ctx, viewer, entity, true))
     }
 
     /// Shows an entity hidden with [`PlayerView::hide_entity`] or hidden by default again
-    /// (`showEntity`). `ctx` must own each viewer.
+    /// (`showEntity`). One that another plugin hides too stays hidden. `ctx` must own each
+    /// viewer.
     pub fn show_entity(&self, ctx: &Ctx<'_>, entity: Uuid) -> Result<()> {
         self.each(|viewer| raw::players::set_entity_hidden(ctx, viewer, entity, false))
     }

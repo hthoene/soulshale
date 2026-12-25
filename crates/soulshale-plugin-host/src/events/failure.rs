@@ -130,8 +130,14 @@ impl Plugin {
     }
 
     /// Whether the event of `kind` must end cancelled after a handler of the plugin answered
-    /// `result`.
+    /// `result`. A handler of a batch that panicked decided about some of its events: each has
+    /// its own outcome there.
     pub(crate) fn fails_closed(&self, result: abi::Status, kind: u32) -> bool {
-        matches!(result, status::PANICKED | UNDECIDED) && self.survives_events() && cancels(kind)
+        let failed = match result {
+            UNDECIDED => true,
+            status::PANICKED => kind != event::BLOCK_PHYSICS_BATCH,
+            _ => false,
+        };
+        failed && self.survives_events() && cancels(kind)
     }
 }
