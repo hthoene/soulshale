@@ -267,6 +267,7 @@ impl Plugin {
                 self.id()
             );
             if let Some((inner, _)) = Inner::resolve(self.abi_id) {
+                inner.programs.drop_plugin(self);
                 inner.tell_apis(self.local, false);
             }
         }

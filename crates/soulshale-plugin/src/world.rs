@@ -410,6 +410,7 @@ impl<'c> WorldMut<'c> {
     ) -> Result<abi::commands::CommandResult> {
         use abi::commands::sender as kind;
         let none = Uuid::from_u128(0);
+        let mut answer = 0;
         let (kind, entity, pos) = match sender {
             crate::command::Sender::Console => (
                 kind::CONSOLE,
@@ -439,6 +440,15 @@ impl<'c> WorldMut<'c> {
                 },
             ),
             crate::command::Sender::CommandBlock(_, pos) => (kind::COMMAND_BLOCK, none, pos),
+            crate::command::Sender::Program(program) => {
+                answer = program.id();
+                let pos = Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                };
+                (kind::PROGRAM, none, pos)
+            }
             crate::command::Sender::Unknown(_) => {
                 return Err(crate::Error::new(
                     crate::ErrorCode::InvalidArgument,
@@ -452,7 +462,7 @@ impl<'c> WorldMut<'c> {
             entity,
             world: self.world,
             pos,
-            answer: 0,
+            answer,
         };
         raw::commands::run(self.ctx, self.world, &sender, line)
     }

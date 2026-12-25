@@ -18,6 +18,11 @@ decl! {
             request: *const SuggestRequest,
             sink: *const ListSink<Str>,
         ) -> Status;
+        /// Since 1.16. Answers a permission node for a program ([`ProgramSender::permission`]):
+        /// `ALLOW`, `DENY` or `UNDEFINED` of [`permission`].
+        pub type ProgramPermissionFn = unsafe extern "C" fn(user: *mut c_void, node: Str) -> u32;
+        /// Since 1.16. Takes the output for a program ([`ProgramSender::output`]).
+        pub type ProgramOutputFn = unsafe extern "C" fn(user: *mut c_void, output: *const ProgramOutput);
     }
     consts {
         /// Command node kinds ([`CommandNode::kind`]).
@@ -165,6 +170,12 @@ decl! {
             /// command as, e.g. through `execute as` ([`Sender::entity`]); its feedback goes to
             /// the console. A player's command stays `PLAYER`, whoever it runs as.
             ENTITY = 3,
+            /// Since 1.16. A program a plugin opened a sender for ([`Commands::open_sender`]):
+            /// [`Sender::answer`] is its id. It is not the console and has only the rights that
+            /// plugin gives it ([`Commands::sender_has_permission`]). A program's command stays
+            /// `PROGRAM`, whoever it runs as. Only command trees with
+            /// [`command_flag::PROGRAMS`] get it.
+            PROGRAM = 4,
         }
         /// Answers of a permission provider and of [`Commands::permission_state`].
         pub mod permission: u32 {
@@ -195,6 +206,34 @@ decl! {
             /// tick, on a thread of its own, so a slow provider holds up no world. Providers
             /// never get a world either way.
             ASYNC_SUGGEST = 1,
+            /// Since 1.16. Programs ([`sender::PROGRAM`]) may run the tree's commands, when the
+            /// program has `soulshale.program.<top-level name>` too. Set it only when the plugin
+            /// tells that sender from the console; without it no program reaches the tree. A
+            /// server before 1.16 refuses a tree with this flag ([`status::INVALID_ARGUMENT`]).
+            /// Not for a plugin in a sandbox ([`status::DENIED`]).
+            PROGRAMS = 2,
+        }
+        /// What a [`ProgramOutput`] is. Since 1.16; later versions add kinds.
+        pub mod program_output: u32 {
+            /// A message for the program ([`ProgramOutput::message`]).
+            MESSAGE = 0,
+            /// The line ended ([`ProgramOutput::result`]).
+            DONE = 1,
+            /// The sender is closed: the last call. `user` may be freed.
+            CLOSED = 2,
+        }
+        /// Flags of [`ProgramOutput::flags`]. Since 1.16.
+        pub mod program_flag: u32 {
+            /// `DONE`: the line had more than 1 MiB of messages, the rest is missing.
+            TRUNCATED = 1,
+            /// `MESSAGE`: it came after the `DONE` of its line.
+            LATE = 2,
+            /// `DONE`: something of the line still goes on, after 5 seconds or because the sender
+            /// is closed; `result` is what is known so far.
+            UNFINISHED = 4,
+            /// `DONE`: the line did not get its turn (the sender was closed or its world unloaded
+            /// before); it changed nothing.
+            NOT_RUN = 8,
         }
         /// Who has a registered permission node when no provider decides.
         pub mod permission_default: u32 {
@@ -274,7 +313,8 @@ decl! {
             /// control socket's command) for [`Commands::answer`]; 0 for none. `kind` is
             /// `CONSOLE`, or `ENTITY` after `execute as`. Given to [`Commands::run`] with
             /// `CONSOLE`, the line runs as that remote console and its feedback joins the
-            /// answer. Ids are never used again while the server runs.
+            /// answer. Ids are never used again while the server runs. Since 1.16 with `PROGRAM`:
+            /// the program's sender ([`Commands::open_sender`]), for [`Commands::answer`] too.
             pub answer: u64,
         }
         /// A parsed command argument. In an array the arguments are `size` bytes apart.
@@ -382,6 +422,47 @@ decl! {
             /// (`stone` of `minecraft:stone`), or follow a `.`, `_` or `/` there.
             pub show_all: *mut u32,
         }
+        /// Since 1.16. A program a plugin runs commands for ([`Commands::open_sender`]). Its
+        /// functions are called without the lock of a serialized plugin: like a provider's they work
+        /// on data of their own that several threads may use.
+        pub struct ProgramSender {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The permission level (0 to 4) for what `permission` leaves undecided. From 1 on
+            /// the program counts as an operator for the defaults of nodes; entity selectors need
+            /// 2, as for players. 0 is the safe value.
+            pub level: u32,
+            /// Its name in the log, in messages to operators and in `say`: 1 to 64 characters,
+            /// no control characters and no `§`.
+            pub name: Str,
+            /// Answers for its permission nodes, from any thread, also inside the plugin's own
+            /// call of [`Commands::run`]; it must not wait for a world. Without one every node is
+            /// `UNDEFINED`. Any other answer than those three denies.
+            pub permission: Option<ProgramPermissionFn>,
+            /// Takes its messages and how each line ended, in order, on a thread of the server
+            /// that is no world's and only calls this plugin's outputs. Without one they are lost.
+            pub output: Option<ProgramOutputFn>,
+            /// Passed to `permission` and `output`; in use until `CLOSED` was delivered.
+            pub user: *mut c_void,
+        }
+        /// Since 1.16. Something for a program ([`ProgramSender::output`]); valid for the call.
+        pub struct ProgramOutput {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// One of [`program_output`]. Ignore others.
+            pub kind: u32,
+            /// The sender ([`Commands::open_sender`]).
+            pub sender: u64,
+            /// Which line of this sender it belongs to: 1 for the first [`Commands::run`] that
+            /// answered [`status::OK`], 2 for the second and so on. 0 with `CLOSED`.
+            pub line: u64,
+            /// Bits of [`program_flag`].
+            pub flags: u32,
+            /// `MESSAGE`: a text component, as a player would get it; else empty.
+            pub message: Text,
+            /// `DONE`: how the line ended, with what ran in other worlds; else zero.
+            pub result: CommandResult,
+        }
     }
 }
 
@@ -389,7 +470,7 @@ output_by_pointer!(CommandResult);
 
 interface! {
     /// Command trees, running commands and permissions.
-    pub interface Commands = "soulshale.commands" (1, 15), export soulshale_commands {
+    pub interface Commands = "soulshale.commands" (1, 16), export soulshale_commands {
         /// Adds a command tree, also after `load`: the server adds the trees registered during
         /// a tick at its next tick and sends every player its command tree again. A top-level
         /// name of a server command replaces it, also `stop` and `op` (the server's stays as
@@ -429,6 +510,15 @@ interface! {
         /// parse tells the sender at once and never runs. [`status::WRONG_OWNER`] when the context
         /// does not reach `world`; [`status::NOT_FOUND`] for a player or entity sender that is not
         /// in `world`.
+        ///
+        /// Since 1.16 as a [`sender::PROGRAM`], [`Sender::answer`] its id: at the world spawn with the
+        /// program's own rights. Each call that answers [`status::OK`] gives the program one `DONE`,
+        /// perhaps before it returns, also when the line did not parse; it waits for held answers
+        /// and for what goes on in other worlds, at most 5 seconds. Until it is delivered the next call of
+        /// the plugin that opened the sender answers [`status::LIMIT`]. Another plugin may run
+        /// lines for the program while a line of it runs, as part of that line: they have no `DONE`
+        /// of their own. [`status::NOT_FOUND`] for a closed sender and, for another plugin, when no line
+        /// runs. The log names the plugin, the program and the line.
         fn run(ctx: Ctx, world: WorldHandle, sender: In<Sender>, line: Str) -> CommandResult [write(world)];
         /// (1.2) The top-level commands of the server's command tree (Vanilla's, the
         /// server's and the plugins' added so far) in registration order, with the permission
@@ -467,7 +557,8 @@ interface! {
         /// are `§` codes, which RCON clients get as they are. [`status::NOT_FOUND`] once the
         /// answer went out: such output is lost, as on Paper, unless the same connection runs
         /// its next command by then. It never reaches another client.
-        /// [`status::LIMIT`] when the answer is longer than 1 MiB.
+        /// [`status::LIMIT`] when the answer is longer than 1 MiB. Since 1.16 also for a program's
+        /// sender: `text` is one message for it, `LATE` once the line's `DONE` went out.
         fn answer(plugin: PluginId, answer: u64, text: Str) [global];
         /// Since 1.9. Lets the answer of the remote command that runs there now wait until
         /// [`Commands::release_answer`], for a command that continues after its callback (in a
@@ -529,6 +620,36 @@ interface! {
         /// node that is empty, longer than 256 bytes or not UTF-8, an `out` of another length and
         /// unknown flags. The provider is asked once for each node no grant answers.
         fn permission_states(plugin: PluginId, player: Uuid, nodes: Items<Str>, flags: u32, out: ItemsMut<u32>) [host];
+        /// Since 1.16. Opens a sender for a program the plugin runs commands for: an agent, a web
+        /// panel, a chat bridge. It runs them with [`Commands::run`] as [`sender::PROGRAM`], under
+        /// its own name, with its own rights and output, never as the console. Writes its id, which
+        /// is never used again. From `enable` on until `disable`, from any thread.
+        ///
+        /// `permission` answers for every node, then the node's default and `level` do, as for a
+        /// player of that level. Commands of plugins need [`command_flag::PROGRAMS`] and `ALLOW`
+        /// for `soulshale.program.<top-level name>` besides their own nodes: `UNDEFINED` is not
+        /// enough. As for players, the lines of a function are not checked again. Commands in
+        /// `commands.blocked` and what only the console may change are refused, and so are
+        /// scheduled tasks that run a command, which would run as the console.
+        ///
+        /// [`status::INVALID_ARGUMENT`] for a level above 4 and an invalid name,
+        /// [`status::LIMIT`] for more than 256 open senders of the plugin,
+        /// [`status::WRONG_PHASE`] before `enable` and from `disable` on, [`status::DENIED`] for
+        /// a plugin in a sandbox. Whenever it fails, `user` stays the caller's.
+        fn open_sender(plugin: PluginId, spec: In<ProgramSender>) -> u64 [host];
+        /// Since 1.16. Closes a sender of the plugin and never waits. A line that still waits does not run
+        /// (`NOT_RUN`), one that runs goes on without output or rights (`UNFINISHED`); then
+        /// `CLOSED` is the last call of `output`, once no call of `permission` runs any more.
+        /// The server closes the senders itself before the plugin's `disable`: no call comes
+        /// after that. A plugin that crashed gets no more calls, no `CLOSED` either. [`status::NOT_FOUND`] for one that is closed or another plugin's.
+        fn close_sender(plugin: PluginId, sender: u64) [host];
+        /// Since 1.16. A program's name. Other plugins than the one that opened the sender may
+        /// ask while a line of it runs, else [`status::NOT_FOUND`].
+        fn sender_name(plugin: PluginId, sender: u64) -> Str [host];
+        /// Since 1.16. Whether a program has a permission node (0 or 1): its plugin's answer, else the
+        /// node's default, as [`Commands::has_permission`] for a player. A failed answer and a sender that
+        /// closes meanwhile deny. For whom as [`Commands::sender_name`].
+        fn sender_has_permission(plugin: PluginId, sender: u64, node: Str) -> Bool [host];
     }
 }
 

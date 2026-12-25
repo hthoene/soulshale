@@ -502,6 +502,7 @@ services for addons; `AGENTS.md` from the [template](plugin-agents-template.md);
 | Task | How | Example |
 |---|---|---|
 | Command with permissions | `Command::literal(..).requires("node").then(Command::argument(..))`, `load.permission(node, default)`; suggestions with `.suggests(..)`, `req.set_start(offset)` for the last word, `.suggests_async(..)` off the tick; at runtime `ctx.command(..)`, `ctx.remove_command(name)` | [`examples/commands`](../examples/commands), [Commands](plugins-commands.md) |
+| Command for programs (an agent, a web panel) | `.programs()` on the first literal, `Sender::Program(program)`, `program.has_permission(..)`; which commands: [below](#commands-for-programs) | [Commands for programs](plugins-commands.md#commands-for-programs) |
 | Menu or shop | `Menu::chest(rows, title)`, `ctx.player(uuid).open(&menu)`, `event::InventoryClick` with `LockedSlots`; take before give | [`examples/shop-menu`](../examples/shop-menu), [Menus](plugins-items.md#menus) |
 | Protected region | Cancel `event::BlockBreak`, `BlockPlace`, filter `ExplosionBlocks` (or `EntityExplode`, before the damage) and `GrowthBlocks` blocks; also answer the protection contract (`register_protection`, `register_area_protection` for boxes) so other plugins respect it | [`examples/protect`](../examples/protect) |
 | Save data | Persistent data on entities, players, items; files in `data_dir()` written off the tick | [`examples/shop-menu`](../examples/shop-menu) (player data), [Items](plugins-items.md) |
@@ -518,6 +519,22 @@ services for addons; `AGENTS.md` from the [template](plugin-agents-template.md);
 | Call another plugin | `PluginApi::new("id", (1, 0))`, `call`, `call_later`; handle `Busy`, `Denied` and `Unclear` | [`examples/shop-client`](../examples/shop-client) |
 | Control panel, plugin manager | `plugins::all()`, `plugins::set_enabled(..)`, `plugins::load(..)`; the end comes to `done` after your call; not for WebAssembly plugins | [Managing other plugins](plugins-concepts.md#managing-other-plugins) |
 | C plugin | `soulshale.h`, `soulshale_plugin_abi` | [`examples/c-plugin`](../examples/c-plugin) |
+
+### Commands for programs
+
+A program that runs commands (an AI agent, a web panel, a chat bridge) reaches a plugin's command only
+when the command allows it with `.programs()` (native plugins, commands 1.16; in C the flag
+`SOUL_COMMAND_FLAG_PROGRAMS`). Decide it for each command:
+
+- **Set it** when the command makes sense without a player, takes the player or place as an argument and
+  answers with text through `inv.reply`, also when it refuses. Add an argument or a text answer where only
+  that is missing: `/balance <player>` beside `/balance`.
+- **Leave it out** when the command only opens a menu, acts on whoever runs it, or takes everything that
+  is no player for the console.
+- **Check `program.has_permission(node)`** for what the command checks for players. The program also needs
+  `soulshale.program.<command>`, which the owner gives; name it in the README.
+
+Details: [Commands for programs](plugins-commands.md#commands-for-programs).
 
 ### Tools for AI agents
 

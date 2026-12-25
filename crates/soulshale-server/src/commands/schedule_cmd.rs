@@ -77,8 +77,8 @@ pub(super) fn run(
     }
 }
 
-/// Runs `change` with the task named `task` on the server; refused for a sandboxed plugin when
-/// the task runs a command.
+/// Runs `change` with the task named `task` on the server; refused for a sandboxed plugin and a
+/// program when the task runs a command.
 fn on_task(
     frame: &std::sync::Arc<crate::frame::Frame>,
     source: &CommandSource,
@@ -87,22 +87,32 @@ fn on_task(
 ) -> Result<i32, CommandError> {
     on_server(frame, source, move |server, source| {
         let found = server.config().schedule.task(&task).map(|t| &t.action);
-        if source.sandboxed && matches!(found, Some(Action::Command { .. })) {
-            reply(source, style::error(sandboxed()));
-        } else {
-            change(server, source, &task);
+        match no_commands(source) {
+            Some(why) if matches!(found, Some(Action::Command { .. })) => {
+                reply(source, style::error(why));
+            }
+            _ => change(server, source, &task),
         }
     })
 }
 
-/// Why a sandboxed plugin has nothing to do with tasks that run a command: they run as the
-/// console, with more rights than the plugin has.
-fn sandboxed() -> Component {
-    t(
-        "schedule.sandboxed",
-        "A WebAssembly plugin cannot add, change or run tasks that run a command.",
-        vec![],
-    )
+/// Why `source` has nothing to do with tasks that run a command, which run as the console: a
+/// sandboxed plugin and a program have less rights than that.
+fn no_commands(source: &CommandSource) -> Option<Component> {
+    if source.sandboxed {
+        return Some(t(
+            "schedule.sandboxed",
+            "A WebAssembly plugin cannot add, change or run tasks that run a command.",
+            vec![],
+        ));
+    }
+    matches!(source.kind, crate::commands::SourceKind::Program(_)).then(|| {
+        t(
+            "schedule.program",
+            "A program cannot add, change or run tasks that run a command.",
+            vec![],
+        )
+    })
 }
 
 /// The task names for the suggestions.
@@ -200,11 +210,13 @@ fn add(
     match op {
         ScheduleOp::AddRestart => not_blocked(source, RESTART)?,
         ScheduleOp::AddBackup => not_blocked(source, BACKUP)?,
-        ScheduleOp::AddCommand if source.sandboxed => {
-            return Err(CommandError::new(
-                "%s",
-                vec![soulshale_command::Arg::Component(Box::new(sandboxed()))],
-            ));
+        ScheduleOp::AddCommand => {
+            if let Some(why) = no_commands(source) {
+                return Err(CommandError::new(
+                    "%s",
+                    vec![soulshale_command::Arg::Component(Box::new(why))],
+                ));
+            }
         }
         _ => {}
     }

@@ -267,6 +267,8 @@ typedef struct SoulCommandResult SoulCommandResult;
 typedef struct SoulServerCommand SoulServerCommand;
 typedef struct SoulTakenCommand SoulTakenCommand;
 typedef struct SoulSuggestRequest SoulSuggestRequest;
+typedef struct SoulProgramSender SoulProgramSender;
+typedef struct SoulProgramOutput SoulProgramOutput;
 typedef struct SoulChatSpec SoulChatSpec;
 typedef struct SoulTitleSpec SoulTitleSpec;
 typedef struct SoulSoundSpec SoulSoundSpec;
@@ -915,6 +917,17 @@ typedef SoulStatus (*SoulCommandFn)(void *user, SoulContext *ctx, const SoulComm
  * Answers a custom suggestion provider of a command argument.
  */
 typedef SoulStatus (*SoulSuggestFn)(void *user, SoulContext *ctx, const SoulSuggestRequest *request, const SoulListSink_Str *sink);
+
+/**
+ * Since 1.16. Answers a permission node for a program (`ProgramSender::permission`):
+ * `ALLOW`, `DENY` or `UNDEFINED` of `permission`.
+ */
+typedef uint32_t (*SoulProgramPermissionFn)(void *user, SoulStr node);
+
+/**
+ * Since 1.16. Takes the output for a program (`ProgramSender::output`).
+ */
+typedef void (*SoulProgramOutputFn)(void *user, const SoulProgramOutput *output);
 
 /**
  * Since 1.22. Runs when a player clicks a text with the action of a click callback
@@ -9110,7 +9123,8 @@ struct SoulSender {
      * control socket's command) for `Commands::answer`; 0 for none. `kind` is
      * `CONSOLE`, or `ENTITY` after `execute as`. Given to `Commands::run` with
      * `CONSOLE`, the line runs as that remote console and its feedback joins the
-     * answer. Ids are never used again while the server runs.
+     * answer. Ids are never used again while the server runs. Since 1.16 with `PROGRAM`:
+     * the program's sender (`Commands::open_sender`), for `Commands::answer` too.
      */
     uint64_t answer;
 };
@@ -9312,6 +9326,79 @@ struct SoulSuggestRequest {
      * (`stone` of `minecraft:stone`), or follow a `.`, `_` or `/` there.
      */
     uint32_t *show_all;
+};
+
+/**
+ * Since 1.16. A program a plugin runs commands for (`Commands::open_sender`). Its
+ * functions are called without the lock of a serialized plugin: like a provider's they work
+ * on data of their own that several threads may use.
+ */
+struct SoulProgramSender {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The permission level (0 to 4) for what `permission` leaves undecided. From 1 on
+     * the program counts as an operator for the defaults of nodes; entity selectors need
+     * 2, as for players. 0 is the safe value.
+     */
+    uint32_t level;
+    /**
+     * Its name in the log, in messages to operators and in `say`: 1 to 64 characters,
+     * no control characters and no `§`.
+     */
+    SoulStr name;
+    /**
+     * Answers for its permission nodes, from any thread, also inside the plugin's own
+     * call of `Commands::run`; it must not wait for a world. Without one every node is
+     * `UNDEFINED`. Any other answer than those three denies.
+     */
+    SoulProgramPermissionFn permission;
+    /**
+     * Takes its messages and how each line ended, in order, on a thread of the server
+     * that is no world's and only calls this plugin's outputs. Without one they are lost.
+     */
+    SoulProgramOutputFn output;
+    /**
+     * Passed to `permission` and `output`; in use until `CLOSED` was delivered.
+     */
+    void *user;
+};
+
+/**
+ * Since 1.16. Something for a program (`ProgramSender::output`); valid for the call.
+ */
+struct SoulProgramOutput {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * One of `program_output`. Ignore others.
+     */
+    uint32_t kind;
+    /**
+     * The sender (`Commands::open_sender`).
+     */
+    uint64_t sender;
+    /**
+     * Which line of this sender it belongs to: 1 for the first `Commands::run` that
+     * answered `status::OK`, 2 for the second and so on. 0 with `CLOSED`.
+     */
+    uint64_t line;
+    /**
+     * Bits of `program_flag`.
+     */
+    uint32_t flags;
+    /**
+     * `MESSAGE`: a text component, as a player would get it; else empty.
+     */
+    SoulText message;
+    /**
+     * `DONE`: how the line ended, with what ran in other worlds; else zero.
+     */
+    SoulCommandResult result;
 };
 
 /**
@@ -15288,7 +15375,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 15
+#define SOUL_COMMANDS_MINOR 16
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -15343,6 +15430,15 @@ struct SoulCommands {
      * parse tells the sender at once and never runs. `status::WRONG_OWNER` when the context
      * does not reach `world`; `status::NOT_FOUND` for a player or entity sender that is not
      * in `world`.
+     *
+     * Since 1.16 as a `sender::PROGRAM`, `Sender::answer` its id: at the world spawn with the
+     * program's own rights. Each call that answers `status::OK` gives the program one `DONE`,
+     * perhaps before it returns, also when the line did not parse; it waits for held answers
+     * and for what goes on in other worlds, at most 5 seconds. Until it is delivered the next call of
+     * the plugin that opened the sender answers `status::LIMIT`. Another plugin may run
+     * lines for the program while a line of it runs, as part of that line: they have no `DONE`
+     * of their own. `status::NOT_FOUND` for a closed sender and, for another plugin, when no line
+     * runs. The log names the plugin, the program and the line.
      */
     SoulStatus (*run)(SoulContext *ctx, SoulWorldHandle world, const SoulSender *sender, SoulStr line, SoulCommandResult *out);
     /**
@@ -15397,7 +15493,8 @@ struct SoulCommands {
      * are `§` codes, which RCON clients get as they are. `status::NOT_FOUND` once the
      * answer went out: such output is lost, as on Paper, unless the same connection runs
      * its next command by then. It never reaches another client.
-     * `status::LIMIT` when the answer is longer than 1 MiB.
+     * `status::LIMIT` when the answer is longer than 1 MiB. Since 1.16 also for a program's
+     * sender: `text` is one message for it, `LATE` once the line's `DONE` went out.
      */
     SoulStatus (*answer)(SoulPluginId plugin, uint64_t answer, SoulStr text);
     /**
@@ -15474,6 +15571,44 @@ struct SoulCommands {
      * unknown flags. The provider is asked once for each node no grant answers.
      */
     SoulStatus (*permission_states)(SoulPluginId plugin, SoulUuid player, SoulItems_Str nodes, uint32_t flags, SoulItemsMut_u32 out);
+    /**
+     * Since 1.16. Opens a sender for a program the plugin runs commands for: an agent, a web
+     * panel, a chat bridge. It runs them with `Commands::run` as `sender::PROGRAM`, under
+     * its own name, with its own rights and output, never as the console. Writes its id, which
+     * is never used again. From `enable` on until `disable`, from any thread.
+     *
+     * `permission` answers for every node, then the node's default and `level` do, as for a
+     * player of that level. Commands of plugins need `command_flag::PROGRAMS` and `ALLOW`
+     * for `soulshale.program.<top-level name>` besides their own nodes: `UNDEFINED` is not
+     * enough. As for players, the lines of a function are not checked again. Commands in
+     * `commands.blocked` and what only the console may change are refused, and so are
+     * scheduled tasks that run a command, which would run as the console.
+     *
+     * `status::INVALID_ARGUMENT` for a level above 4 and an invalid name,
+     * `status::LIMIT` for more than 256 open senders of the plugin,
+     * `status::WRONG_PHASE` before `enable` and from `disable` on, `status::DENIED` for
+     * a plugin in a sandbox. Whenever it fails, `user` stays the caller's.
+     */
+    SoulStatus (*open_sender)(SoulPluginId plugin, const SoulProgramSender *spec, uint64_t *out);
+    /**
+     * Since 1.16. Closes a sender of the plugin and never waits. A line that still waits does not run
+     * (`NOT_RUN`), one that runs goes on without output or rights (`UNFINISHED`); then
+     * `CLOSED` is the last call of `output`, once no call of `permission` runs any more.
+     * The server closes the senders itself before the plugin's `disable`: no call comes
+     * after that. A plugin that crashed gets no more calls, no `CLOSED` either. `status::NOT_FOUND` for one that is closed or another plugin's.
+     */
+    SoulStatus (*close_sender)(SoulPluginId plugin, uint64_t sender);
+    /**
+     * Since 1.16. A program's name. Other plugins than the one that opened the sender may
+     * ask while a line of it runs, else `status::NOT_FOUND`.
+     */
+    SoulStatus (*sender_name)(SoulPluginId plugin, uint64_t sender, SoulStrBuf *out);
+    /**
+     * Since 1.16. Whether a program has a permission node (0 or 1): its plugin's answer, else the
+     * node's default, as `Commands::has_permission` for a player. A failed answer and a sender that
+     * closes meanwhile deny. For whom as `Commands::sender_name`.
+     */
+    SoulStatus (*sender_has_permission)(SoulPluginId plugin, uint64_t sender, SoulStr node, SoulBool *out);
 };
 
 /**
@@ -21480,6 +21615,7 @@ struct SoulInterop {
 #define SOUL_SENDER_PLAYER 1u
 #define SOUL_SENDER_COMMAND_BLOCK 2u
 #define SOUL_SENDER_ENTITY 3u
+#define SOUL_SENDER_PROGRAM 4u
 
 /**
  * Answers of a permission provider and of `Commands::permission_state`.
@@ -21499,6 +21635,22 @@ struct SoulInterop {
  * Flags of `CommandSpec::flags`. Since 1.4.
  */
 #define SOUL_COMMAND_FLAG_ASYNC_SUGGEST 1u
+#define SOUL_COMMAND_FLAG_PROGRAMS 2u
+
+/**
+ * What a `ProgramOutput` is. Since 1.16; later versions add kinds.
+ */
+#define SOUL_PROGRAM_OUTPUT_MESSAGE 0u
+#define SOUL_PROGRAM_OUTPUT_DONE 1u
+#define SOUL_PROGRAM_OUTPUT_CLOSED 2u
+
+/**
+ * Flags of `ProgramOutput::flags`. Since 1.16.
+ */
+#define SOUL_PROGRAM_FLAG_TRUNCATED 1u
+#define SOUL_PROGRAM_FLAG_LATE 2u
+#define SOUL_PROGRAM_FLAG_UNFINISHED 4u
+#define SOUL_PROGRAM_FLAG_NOT_RUN 8u
 
 /**
  * Who has a registered permission node when no provider decides.

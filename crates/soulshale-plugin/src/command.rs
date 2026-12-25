@@ -37,6 +37,7 @@ use soulshale_abi::{self as abi, BlockPos, ListSink, Status, Uuid, Vec3, WorldHa
 use crate::ctx::Ctx;
 use crate::entry::{Mode, Serialized, guard, is_plugin};
 use crate::error::{Error, ErrorCode, Result};
+use crate::program::Program;
 use crate::raw;
 use crate::text::{Text, str};
 
@@ -242,6 +243,7 @@ where
     executes: Option<Box<Exec<P, M>>>,
     suggests: Option<Box<Suggest<P, M>>>,
     async_suggestions: bool,
+    programs: bool,
     children: Vec<Command<P, M>>,
 }
 
@@ -266,6 +268,7 @@ impl<P: Send + 'static, M: Mode<P>> Command<P, M> {
             executes: None,
             suggests: None,
             async_suggestions: false,
+            programs: false,
             children: Vec::new(),
         }
     }
@@ -352,6 +355,17 @@ impl<P: Send + 'static, M: Mode<P>> Command<P, M> {
     #[must_use]
     pub fn async_suggestions(mut self) -> Self {
         self.async_suggestions = true;
+        self
+    }
+
+    /// Lets programs that plugins run commands for ([`Sender::Program`]) run the whole command,
+    /// when they have the permission `soulshale.program.<name>` too. Set it on the command's first
+    /// literal, and only when the command tells such a sender from the console. A server before
+    /// commands 1.16 refuses the command. In a WebAssembly plugin it changes nothing: no program reaches
+    /// its commands.
+    #[must_use]
+    pub fn programs(mut self) -> Self {
+        self.programs = true;
         self
     }
 }
@@ -490,6 +504,10 @@ pub(crate) fn register<P: Send + 'static, M: Mode<P>>(command: Command<P, M>) ->
     while let Some((parent, c)) = queue.pop() {
         if c.async_suggestions {
             flags |= cmd::command_flag::ASYNC_SUGGEST;
+        }
+        // In a sandbox no program reaches the plugin's commands, and the host refuses the flag.
+        if c.programs && !cfg!(target_family = "wasm") {
+            flags |= cmd::command_flag::PROGRAMS;
         }
         let index = u32::try_from(nodes.len()).map_err(|_| Error::msg("command tree too large"))?;
         let (kind, name, ty) = match c.kind {
@@ -698,6 +716,9 @@ pub enum Sender {
     CommandBlock(WorldHandle, Vec3),
     /// An entity (`/execute as`).
     Entity(Uuid),
+    /// A program a plugin runs commands for ([`NewProgram`](crate::NewProgram)); only commands with
+    /// [`Command::programs`] get it. It has the rights [`Program::has_permission`] tells.
+    Program(Program),
     /// A sender of a kind this SDK does not know, with the ABI's number of it. It is not the
     /// console and has no rights of its own; [`Invocation::reply`] works.
     Unknown(u32),
@@ -844,6 +865,7 @@ macro_rules! args_api {
                     cmd::sender::PLAYER => Sender::Player(s.entity),
                     cmd::sender::COMMAND_BLOCK => Sender::CommandBlock(s.world, s.pos),
                     cmd::sender::ENTITY => Sender::Entity(s.entity),
+                    cmd::sender::PROGRAM => Sender::Program(Program(s.answer)),
                     kind => Sender::Unknown(kind),
                 }
             }
@@ -895,9 +917,9 @@ impl Invocation<'_> {
         }
     }
 
-    /// Sends a text to the sender: a player gets it, an RCON client in the command's answer,
-    /// for the others the console logs it. An answer that comes after the handler returned goes
-    /// through [`Invocation::later`].
+    /// Sends a text to the sender: a player gets it, an RCON client in the command's answer, a
+    /// program as a message, for the others the console logs it. An answer that comes after the
+    /// handler returned goes through [`Invocation::later`].
     pub fn reply(&self, text: &Text) -> Result<()> {
         self.reply_to().send(text)
     }
@@ -920,7 +942,8 @@ impl Invocation<'_> {
     /// # Ok(P) } }
     /// ```
     ///
-    /// Until it is dropped, an RCON client waits for the command's answer, for at most 5 seconds.
+    /// Until it is dropped, an RCON client waits for the command's answer, for at most 5 seconds; so
+    /// does the [`Done`](crate::ProgramOutput::Done) of a program's line.
     /// It works for every sender; on a server before commands 1.9, and when the plugin lets this
     /// answer wait 16 times already, only without the waiting. A WebAssembly plugin's texts for
     /// the console and RCON go to the log.

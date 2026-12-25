@@ -340,6 +340,16 @@ fn plugin_commands_answer_the_remote_console() {
         let ran = world.run(from.world, &from, line).unwrap();
         assert_eq!((ran.parsed, ran.successes), (0, 0), "{line}");
     }
+    // A program is no console, nor is a sender of a later version.
+    for (kind, answer) in [(sender::CONSOLE, 1 << 62 | 1), (99, 0)] {
+        let from = Sender {
+            kind,
+            answer,
+            ..from
+        };
+        let refused = world.run(from.world, &from, line).unwrap_err();
+        assert_eq!(refused.code, status::INVALID_ARGUMENT);
+    }
     let caller = Caller::server();
     services.answer(&caller, out.id(), "Done\n").unwrap();
     assert!(out.text().ends_with("Done\n"), "{}", out.text());

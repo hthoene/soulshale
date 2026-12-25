@@ -27,6 +27,7 @@ use soulshale_abi::status;
 
 use crate::api::{Error, HostCall, Result};
 use crate::permissions::{NodeDefault, check_node};
+use crate::programs::ProgramLine;
 use crate::{Inner, Plugin};
 
 /// The longest permission node in bytes.
@@ -42,6 +43,37 @@ pub(crate) fn run_or_queue(
     from: &Sender,
     line: &str,
 ) -> Result<CommandResult> {
+    if from.kind != sender::PROGRAM {
+        return run_in_turn(raw, world, from, line, None);
+    }
+    let mut caller = None;
+    super::with_context(raw, |ctx| {
+        caller = Inner::resolve(ctx.plugin.abi_id);
+        Ok(())
+    })?;
+    let (inner, plugin) = caller.ok_or_else(Error::wrong_phase)?;
+    if from.size < soulshale_abi::size_of::<Sender>() {
+        return Err(Error::invalid("the sender record is too short"));
+    }
+    let run = inner.programs.run(&plugin, from.answer, line)?;
+    // For the world's side: which line of the program it is.
+    let from = Sender {
+        entity: Uuid::from_u128(u128::from(run.line().number())),
+        ..*from
+    };
+    let result = run_in_turn(raw, world, &from, line, Some(run.line()));
+    run.answer(result.as_ref().ok());
+    result
+}
+
+/// [`run_or_queue`] of a line, which is `program`'s if it is one's.
+fn run_in_turn(
+    raw: Ctx,
+    world: WorldHandle,
+    from: &Sender,
+    line: &str,
+    program: Option<&ProgramLine>,
+) -> Result<CommandResult> {
     use super::write_behind::QueuedWrite;
     let mut answer = None;
     super::write_or_queue(
@@ -51,11 +83,17 @@ pub(crate) fn run_or_queue(
         |_, w| {
             let ahead = w.command_ahead(from, line).ok_or_else(Error::wrong_owner)?;
             let (from, line) = (*from, line.to_owned());
+            // What does not parse had its turn.
+            let program = program.filter(|p| ahead.parsed != 0 || !p.start()).cloned();
             let write: QueuedWrite = Box::new(move |w: &mut dyn super::World| {
-                if ahead.parsed == 0 {
+                if ahead.parsed == 0 || program.as_ref().is_some_and(ProgramLine::is_closed) {
                     return Ok(());
                 }
-                CommandsWrite::run(w, world, &from, &line).map(drop)
+                let result = CommandsWrite::run(w, world, &from, &line)?;
+                if let Some(program) = &program {
+                    program.ran(&result);
+                }
+                Ok(())
             });
             Ok((ahead, (None, Vec::new(), write)))
         },
@@ -185,6 +223,24 @@ impl CommandsHost for HostCall<'_> {
             });
         }
         Ok(())
+    }
+
+    fn open_sender(&self, spec: &ProgramSender) -> Result<u64> {
+        self.inner.programs.open(self.inner, self.plugin, spec)
+    }
+
+    fn close_sender(&self, sender: u64) -> Result<()> {
+        self.inner.programs.close(self.plugin, sender)
+    }
+
+    fn sender_name(&self, sender: u64) -> Result<String> {
+        self.inner.programs.name(self.plugin, sender)
+    }
+
+    fn sender_has_permission(&self, sender: u64, node: &str) -> Result<bool> {
+        self.inner
+            .programs
+            .has_permission(self.plugin, sender, node)
     }
 }
 

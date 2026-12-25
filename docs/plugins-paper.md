@@ -15,6 +15,7 @@ of Paper's API:
 | Custom `Event` classes | Plugin events by name (`load.on_custom`, `ctx.fire`) |
 | Brigadier commands (Paper command API) | `Command::literal`, `Command::argument`, `ArgType` |
 | `Permission`, `hasPermission` | `load.permission`, `Player::has_permission` |
+| `Bukkit.createCommandSender` | `NewProgram` ([Commands for programs](plugins-commands.md#commands-for-programs)): with the rights the plugin gives it, not the console's |
 | `isPermissionSet`, `permissionValue` | `Player::permission_state`, `permission_states` ([Permissions](plugins-commands.md#permissions)) |
 | `BukkitScheduler`, Folia's region and entity schedulers | `scheduler::run_on(Owner::..)`, `every`, `run_concurrent` |
 | The main thread | Owners: a world, a region, an entity; `Exclusive` for every world |
