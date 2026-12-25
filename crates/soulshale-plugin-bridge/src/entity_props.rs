@@ -121,7 +121,18 @@ fn portal_cooldown(entities: &Entities, id: EntityId) -> i32 {
 
 pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<f64> {
     let entities = w.entities()?;
-    let id = any_entity(entities, entity)?;
+    let Some(id) = entities.store.by_uuid(entity) else {
+        // The viewer of a menu here from another world: its entity is there, its data is lent here,
+        // where its handlers change it.
+        return match prop {
+            p::HEALTH | p::MAX_HEALTH | p::AIR | p::FIRE_TICKS
+                if w.lent_attributes(entity).is_some() =>
+            {
+                super::player_props::player_get(w, entity, prop)
+            }
+            _ => Err(status::NOT_FOUND),
+        };
+    };
     let entity_ref = entities.store.get(id).ok_or(status::NOT_FOUND)?;
     if let Some(r) = super::npcs::get(entities, id, prop) {
         return r;
