@@ -448,6 +448,7 @@ static void conf_push_PluginEntry(void *state, const SoulPluginEntry *item) { co
 static void conf_push_PoiHit(void *state, const SoulPoiHit *item) { conf_pushed(state, item); }
 static void conf_push_RaidInfo(void *state, const SoulRaidInfo *item) { conf_pushed(state, item); }
 static void conf_push_Recipe(void *state, const SoulRecipe *item) { conf_pushed(state, item); }
+static void conf_push_RespawnPoint(void *state, const SoulRespawnPoint *item) { conf_pushed(state, item); }
 static void conf_push_ScoreInfo(void *state, const SoulScoreInfo *item) { conf_pushed(state, item); }
 static void conf_push_ServerCommand(void *state, const SoulServerCommand *item) { conf_pushed(state, item); }
 static void conf_push_ServerVersion(void *state, const SoulServerVersion *item) { conf_pushed(state, item); }
@@ -557,6 +558,7 @@ static void conf_fill_RecipeIngredient(ConfCall *c, SoulRecipeIngredient *r);
 static void conf_fill_RegistryModifierSpec(ConfCall *c, SoulRegistryModifierSpec *r);
 static void conf_fill_ReplySpec(ConfCall *c, SoulReplySpec *r);
 static void conf_fill_ResourcePackSpec(ConfCall *c, SoulResourcePackSpec *r);
+static void conf_fill_RespawnPoint(ConfCall *c, SoulRespawnPoint *r);
 static void conf_fill_ScoreSpec(ConfCall *c, SoulScoreSpec *r);
 static void conf_fill_SectionMask(ConfCall *c, SoulSectionMask *r);
 static void conf_fill_Sender(ConfCall *c, SoulSender *r);
@@ -1441,6 +1443,15 @@ static void conf_fill_ResourcePackSpec(ConfCall *c, SoulResourcePackSpec *r) {
     r->hash = conf_str(c);
     r->prompt = conf_text(c);
     r->required = conf_bool(c);
+}
+static void conf_fill_RespawnPoint(ConfCall *c, SoulRespawnPoint *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->dimension = conf_str(c);
+    r->pos = conf_pos(c);
+    r->yaw = (float)conf_float(c);
+    r->pitch = (float)conf_float(c);
+    r->forced = conf_bool(c);
 }
 static void conf_fill_ScoreSpec(ConfCall *c, SoulScoreSpec *r) {
     memset(r, 0, sizeof *r);
@@ -2973,6 +2984,33 @@ static SoulStatus conf_call_Players_clear_entity_hidden(ConfCall *c, const void 
     SoulUuid a2;
     a2 = conf_uuid(c);
     return conf_done(c, t->clear_entity_hidden(conf_ctx(c), a1, a2));
+}
+
+static SoulStatus conf_call_Players_respawn_point(ConfCall *c, const void *table) {
+    const SoulPlayers *t = (const SoulPlayers *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    SoulListSink_RespawnPoint sink = {(uint32_t)sizeof sink, c, conf_push_RespawnPoint};
+    const SoulListSink_RespawnPoint *out = &sink;
+    return conf_done(c, t->respawn_point(conf_ctx(c), a1, out));
+}
+
+static SoulStatus conf_call_Players_set_respawn_point(ConfCall *c, const void *table) {
+    const SoulPlayers *t = (const SoulPlayers *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    const SoulRespawnPoint *a2;
+    { SoulRespawnPoint *p3 = (SoulRespawnPoint *)conf_alloc(c, sizeof *p3);
+    conf_fill_RespawnPoint(c, &(*p3));
+    a2 = p3; }
+    return conf_done(c, t->set_respawn_point(conf_ctx(c), a1, a2));
+}
+
+static SoulStatus conf_call_Players_clear_respawn_point(ConfCall *c, const void *table) {
+    const SoulPlayers *t = (const SoulPlayers *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    return conf_done(c, t->clear_respawn_point(conf_ctx(c), a1));
 }
 
 static SoulStatus conf_call_Scoreboard_objective_add(ConfCall *c, const void *table) {
@@ -9747,6 +9785,9 @@ static const ConfFunction conf_functions[] = {
     {4, "set_compass_target", offsetof(SoulPlayers, set_compass_target), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Players_set_compass_target},
     {4, "reset_compass_target", offsetof(SoulPlayers, reset_compass_target), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Players_reset_compass_target},
     {4, "clear_entity_hidden", offsetof(SoulPlayers, clear_entity_hidden), CONF_TIER_CORE, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Players_clear_entity_hidden},
+    {4, "respawn_point", offsetof(SoulPlayers, respawn_point), CONF_TIER_CORE, CONF_OWNER_READ, CONF_F_CTX | CONF_F_LIST_OUT, conf_call_Players_respawn_point},
+    {4, "set_respawn_point", offsetof(SoulPlayers, set_respawn_point), CONF_TIER_CORE, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Players_set_respawn_point},
+    {4, "clear_respawn_point", offsetof(SoulPlayers, clear_respawn_point), CONF_TIER_CORE, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Players_clear_respawn_point},
     {5, "objective_add", offsetof(SoulScoreboard, objective_add), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_add},
     {5, "objective_remove", offsetof(SoulScoreboard, objective_remove), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_remove},
     {5, "objective_display", offsetof(SoulScoreboard, objective_display), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_display},

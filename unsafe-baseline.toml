@@ -125,7 +125,8 @@
 # 404: + the call of `worldgen.area_read` in `Area::read_chunk` (`area.rs`), as for a capture.
 # 405: + the call of `worldgen.area_feature` in `Area::feature` (`area.rs`), whose record points to
 # the sinks of its lists.
-"crates/soulshale-plugin" = 405
+# 402: + `set_respawn_point` passes its record with the dimension key it borrows.
+"crates/soulshale-plugin" = 406
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.

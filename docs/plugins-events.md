@@ -418,7 +418,8 @@ and `event::PlayerChangeWorld` follow instead of `event::PlayerRespawn`.
 `event::PlayerSpawnChange` asks before a player's respawn point is set. Since events 1.81 it also
 comes for `/spawnpoint`, once per player, and says more:
 
-- `e.spawn_cause()` (`spawn_change_cause`): a bed, a respawn anchor or the command.
+- `e.spawn_cause()` (`spawn_change_cause`): a bed, a respawn anchor, the command or a plugin
+  (`OTHER`).
 - `e.spawn()` is the new point. `e.set_spawn(..)` moves it, also to another loaded world; a place
   that does not exist is ignored with a warning in the log.
 - `e.spawn_forced()`: the player respawns there also without a bed or anchor (`/spawnpoint`).
@@ -427,10 +428,14 @@ comes for `/spawnpoint`, once per player, and says more:
 
 - `e.spawn_cleared()` (events 1.87): the player respawns, but the bed or anchor of its point is
   missing (`spawn_change_cause::RESPAWN`). The point is about to be cleared and `e.spawn()` is the old
-  one. Call `e.set_spawn_cleared(false)` with `e.set_spawn(..)` to set another point instead.
+  one. The same comes with `OTHER` when a plugin clears the point. Call `e.set_spawn_cleared(false)`
+  with `e.set_spawn(..)` to set another point instead.
 
 A cancelled event keeps the old point. The command counts only the players whose point was set.
-A plugin that sets the point itself gets no event for it.
+
+`ctx.player(p)` has `respawn_point()`, `set_respawn_point(..)` and `clear_respawn_point()` (since
+`soulshale.players` 1.34). They load no chunk, and setting or clearing asks all plugins with this
+event. A point set through `merge_nbt` still comes without an event.
 
 ## Setting up a world before its first chunk
 

@@ -436,6 +436,25 @@ decl! {
             /// times from its saved data. Present when `size` covers it.
             pub last_seen: i64,
         }
+        /// Since 1.34. A player's respawn point (`respawn_point`, `set_respawn_point`), as its
+        /// data keeps it.
+        pub struct RespawnPoint {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The dimension key of its world ([`WorldInfo::dimension`](crate::worlds::WorldInfo),
+            /// e.g. `minecraft:overworld`). A point that is read may name a world that is not
+            /// loaded, or none any more.
+            pub dimension: Str,
+            /// Its block: the bed, the respawn anchor or where the player stands.
+            pub pos: BlockPos,
+            /// The yaw there, -180 to 180.
+            pub yaw: f32,
+            /// The pitch there, -90 to 90.
+            pub pitch: f32,
+            /// The player respawns there also without a bed or respawn anchor, as `/spawnpoint`
+            /// sets it.
+            pub forced: Bool,
+        }
     }
 }
 
@@ -443,7 +462,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 33), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 34), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -785,6 +804,26 @@ interface! {
         /// an area protection when somebody leaves the area: `set_entity_hidden` with 0 would
         /// show the player also somebody whom another plugin hides by default.
         fn clear_entity_hidden(ctx: Ctx, player: Uuid, entity: Uuid) [write(player)];
+        /// Since 1.34. The player's respawn point (Bukkit's `Player.getRespawnLocation`, without
+        /// a look at the place): one element, none for a player without one. Loads no chunk;
+        /// `worlds.respawn_position` tells whether the bed or anchor is still there.
+        fn respawn_point(ctx: Ctx, player: Uuid) -> Each<RespawnPoint> [read(player)];
+        /// Since 1.34. Sets the player's respawn point (Bukkit's `Player.setRespawnLocation`),
+        /// in any loaded world. The place is taken as it is and no chunk is loaded: without
+        /// `forced` a bed or charged respawn anchor has to be there when the player respawns.
+        /// The yaw is wrapped to -180 to 180, the pitch cut to -90 to 90.
+        ///
+        /// Plugins get `PLAYER_SPAWN_CHANGE` first
+        /// ([`spawn_change_cause::OTHER`](crate::events::spawn_change_cause)), and may refuse or
+        /// move the point; the player is told only when one of them wants it.
+        /// [`status::INVALID_ARGUMENT`] when one refused it, and for a place that is not finite
+        /// or beyond 30 million blocks; [`status::NOT_FOUND`] for a world that is not loaded and
+        /// a player not in this world.
+        fn set_respawn_point(ctx: Ctx, player: Uuid, point: In<RespawnPoint>) [write(player)];
+        /// Since 1.34. Clears the player's respawn point, also one in a world that is gone: it
+        /// respawns at the server's spawn. Plugins get `PLAYER_SPAWN_CHANGE` first, as for
+        /// `set_respawn_point` and with `spawn_cleared`; nothing happens without a point.
+        fn clear_respawn_point(ctx: Ctx, player: Uuid) [write(player)];
     }
 }
 

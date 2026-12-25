@@ -281,6 +281,7 @@ typedef struct SoulPlayTimes SoulPlayTimes;
 typedef struct SoulPlayerPosition SoulPlayerPosition;
 typedef struct SoulClickCallbackSpec SoulClickCallbackSpec;
 typedef struct SoulKnownPlayer SoulKnownPlayer;
+typedef struct SoulRespawnPoint SoulRespawnPoint;
 typedef struct SoulTeamInfo SoulTeamInfo;
 typedef struct SoulObjectiveInfo SoulObjectiveInfo;
 typedef struct SoulScoreInfo SoulScoreInfo;
@@ -757,6 +758,9 @@ typedef struct SoulListSink_RaidInfo { uint32_t size; void *state; void (*push)(
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_Recipe { uint32_t size; void *state; void (*push)(void *state, const SoulRecipe *item); } SoulListSink_Recipe;
+
+/** Receives a list one element after another. */
+typedef struct SoulListSink_RespawnPoint { uint32_t size; void *state; void (*push)(void *state, const SoulRespawnPoint *item); } SoulListSink_RespawnPoint;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_ScoreInfo { uint32_t size; void *state; void (*push)(void *state, const SoulScoreInfo *item); } SoulListSink_ScoreInfo;
@@ -9724,6 +9728,40 @@ struct SoulKnownPlayer {
 };
 
 /**
+ * Since 1.34. A player's respawn point (`respawn_point`, `set_respawn_point`), as its
+ * data keeps it.
+ */
+struct SoulRespawnPoint {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The dimension key of its world (`WorldInfo::dimension`,
+     * e.g. `minecraft:overworld`). A point that is read may name a world that is not
+     * loaded, or none any more.
+     */
+    SoulStr dimension;
+    /**
+     * Its block: the bed, the respawn anchor or where the player stands.
+     */
+    SoulBlockPos pos;
+    /**
+     * The yaw there, -180 to 180.
+     */
+    float yaw;
+    /**
+     * The pitch there, -90 to 90.
+     */
+    float pitch;
+    /**
+     * The player respawns there also without a bed or respawn anchor, as `/spawnpoint`
+     * sets it.
+     */
+    SoulBool forced;
+};
+
+/**
  * A team of the main scoreboard (`team`): its options as `/team modify` takes them.
  */
 struct SoulTeamInfo {
@@ -15312,7 +15350,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 33
+#define SOUL_PLAYERS_MINOR 34
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -15799,6 +15837,32 @@ struct SoulPlayers {
      * show the player also somebody whom another plugin hides by default.
      */
     SoulStatus (*clear_entity_hidden)(SoulContext *ctx, SoulUuid player, SoulUuid entity);
+    /**
+     * Since 1.34. The player's respawn point (Bukkit's `Player.getRespawnLocation`, without
+     * a look at the place): one element, none for a player without one. Loads no chunk;
+     * `worlds.respawn_position` tells whether the bed or anchor is still there.
+     */
+    SoulStatus (*respawn_point)(SoulContext *ctx, SoulUuid player, const SoulListSink_RespawnPoint *out);
+    /**
+     * Since 1.34. Sets the player's respawn point (Bukkit's `Player.setRespawnLocation`),
+     * in any loaded world. The place is taken as it is and no chunk is loaded: without
+     * `forced` a bed or charged respawn anchor has to be there when the player respawns.
+     * The yaw is wrapped to -180 to 180, the pitch cut to -90 to 90.
+     *
+     * Plugins get `PLAYER_SPAWN_CHANGE` first
+     * (`spawn_change_cause::OTHER`), and may refuse or
+     * move the point; the player is told only when one of them wants it.
+     * `status::INVALID_ARGUMENT` when one refused it, and for a place that is not finite
+     * or beyond 30 million blocks; `status::NOT_FOUND` for a world that is not loaded and
+     * a player not in this world.
+     */
+    SoulStatus (*set_respawn_point)(SoulContext *ctx, SoulUuid player, const SoulRespawnPoint *point);
+    /**
+     * Since 1.34. Clears the player's respawn point, also one in a world that is gone: it
+     * respawns at the server's spawn. Plugins get `PLAYER_SPAWN_CHANGE` first, as for
+     * `set_respawn_point` and with `spawn_cleared`; nothing happens without a point.
+     */
+    SoulStatus (*clear_respawn_point)(SoulContext *ctx, SoulUuid player);
 };
 
 /**
