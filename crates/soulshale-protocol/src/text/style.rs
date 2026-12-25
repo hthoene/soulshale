@@ -277,38 +277,56 @@ pub fn command(command: &str) -> Component {
     )
 }
 
+/// `name` with the leading words of `arguments` that are typed as they stand, and the rest, which
+/// one fills in (`<value>`, `[optional]`, `one|other`).
+fn as_typed<'a>(name: &str, arguments: &'a str) -> (String, &'a str) {
+    let mut command = name.to_owned();
+    let mut rest = arguments;
+    while !rest.is_empty() {
+        let (word, after) = rest.split_once(' ').unwrap_or((rest, ""));
+        if word.contains(['<', '[', '|']) {
+            break;
+        }
+        command.push(' ');
+        command.push_str(word);
+        rest = after;
+    }
+    (command, rest)
+}
+
+/// `/command <arguments>`: the command to type with `hover`, then what it takes.
+fn typed(name: &str, arguments: &str, hover: Component) -> Component {
+    let (command, rest) = as_typed(name, arguments);
+    if rest.is_empty() {
+        return fill(Component::text(command.as_str()), &command, hover);
+    }
+    let entry = fill(
+        Component::text(command.as_str()),
+        &format!("{command} "),
+        hover,
+    );
+    Component::empty()
+        .append(entry)
+        .append(colored(format!(" {rest}"), TEXT))
+}
+
 /// `/command <arguments>`: the command to type, then what it takes.
 pub fn usage(name: &str, arguments: &str) -> Component {
-    if arguments.is_empty() {
-        return command(name);
-    }
-    Component::empty()
-        .append(fill(
-            Component::text(name),
-            &format!("{name} "),
-            Component::text("Click to put it into the chat field"),
-        ))
-        .append(colored(format!(" {arguments}"), TEXT))
+    typed(
+        name,
+        arguments,
+        Component::text("Click to put it into the chat field"),
+    )
 }
 
 /// `/command · description` of a help list; `details` (the full usage, the permission) when one
 /// points at the command.
 pub fn help_entry(name: &str, arguments: &str, description: Component, details: &str) -> Component {
-    let typed = if arguments.is_empty() {
-        name.to_owned()
-    } else {
-        format!("{name} ")
-    };
-    let mut entry = fill(
-        Component::text(name),
-        &typed,
+    let entry = typed(
+        name,
+        arguments,
         Component::text(format!("{details}Click to put it into the chat field")),
     );
-    if !arguments.is_empty() {
-        entry = Component::empty()
-            .append(entry)
-            .append(colored(format!(" {arguments}"), TEXT));
-    }
     joined([entry, text(description)])
 }
 
@@ -368,6 +386,13 @@ mod tests {
         assert_eq!(console(TITLE, 7).to_string(), "§67§r");
         assert_eq!(NamedColor::Black.legacy_code(), '0');
         assert_eq!(NamedColor::White.legacy_code(), 'f');
+    }
+
+    #[test]
+    fn words_typed_as_they_stand_belong_to_the_command() {
+        assert_eq!(as_typed("/a", "b c"), ("/a b c".to_owned(), ""));
+        assert_eq!(as_typed("/a", "b <c> d"), ("/a b".to_owned(), "<c> d"));
+        assert_eq!(as_typed("/a", "on|off"), ("/a".to_owned(), "on|off"));
     }
 
     #[test]
