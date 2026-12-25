@@ -223,6 +223,9 @@ impl WorldsGlobal for Services {
         if dims.is_flat(id) {
             flags |= world_flag::FLAT;
         }
+        if dims.name(id).is_some_and(|key| dims.is_configured(key)) {
+            flags |= world_flag::CONFIGURED;
+        }
         let (min_y, height) = bounds(&*global, kind);
         // A plugin's dimension (not `minecraft:`) lives in the default world's dimension folder,
         // also when it belongs to the default world: Paper's World.getWorldFolder (#763).
@@ -234,7 +237,7 @@ impl WorldsGlobal for Services {
             .dir(id)
             .map(|dir| {
                 dir.strip_prefix(&self.dir)
-                    .unwrap_or(dir)
+                    .unwrap_or(&dir)
                     .to_string_lossy()
                     .into_owned()
             })
@@ -275,7 +278,11 @@ impl WorldsGlobal for Services {
         let global = global(self)?;
         let dims = &global.parts().world.dimensions;
         let qualified = qualify(name);
-        let ids = || (0..dims.len()).filter_map(|i| u16::try_from(i).ok().map(WorldId));
+        let ids = || {
+            (0..dims.len())
+                .filter_map(|i| u16::try_from(i).ok().map(WorldId))
+                .filter(|&id| dims.is_open(id))
+        };
         let id = ids()
             .find(|&id| {
                 dims.name(id) == Some(&*qualified)
@@ -328,6 +335,11 @@ impl WorldsGlobal for Services {
         } else {
             Err(Error::wrong_phase())
         }
+    }
+
+    fn delete_world(&self, caller: &Caller<'_>, name: &str) -> Result<()> {
+        self.live()?
+            .delete_world(name, caller.id(), &self.dir, &self.level_name)
     }
 
     fn time(&self, _caller: &Caller<'_>, world: WorldHandle) -> Result<i64> {

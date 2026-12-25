@@ -327,7 +327,9 @@ fungus it is, for example `minecraft:fancy_oak`:
 Two events decide where a player appears before anybody sees it there and before its client gets
 a chunk of the place, so nothing has to be teleported afterwards:
 
-- `event::PlayerSpawnLocation` for a player that joins (`e.location()`, `e.set_location(..)`).
+- `event::PlayerSpawnLocation` for a player that joins (`e.location()`, `e.set_location(..)`). When the
+  world it was last in is not loaded, `e.not_loaded()` is true, the location is the main world's spawn
+  and `e.saved_dimension()` names that world.
 - `event::PlayerRespawnLocation` (events 1.45) for a player that respawns: `e.reason()`
   (`respawn_reason`: death, the End's exit portal, a plugin), whether its bed (`e.bed()`) or
   respawn anchor (`e.anchor()`) gives the place or is gone (`e.missing()`), and `e.location()`,

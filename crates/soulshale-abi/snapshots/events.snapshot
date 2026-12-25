@@ -2051,12 +2051,14 @@ struct ConnectionCloseEvent size=64 align=8
   player: Uuid @16
   name: Str @32
   address: Str @48
-struct SpawnLocationEvent size=96 align=8
+struct SpawnLocationEvent size=120 align=8
   header: EventHeader @0
   player: Uuid @16
   name: Str @32
   new_player: Bool @48
   location: Location @56
+  saved_dimension: Str @96
+  not_loaded: Bool @112
 struct ServerCommandEvent size=64 align=8
   header: EventHeader @0
   sender: u32 @12

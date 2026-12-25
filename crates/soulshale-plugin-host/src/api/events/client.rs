@@ -181,7 +181,9 @@ pub(crate) fn fire(
                     player,
                     name: Str::new(e.key),
                     new_player: e.flags & 1,
-                    location
+                    location,
+                    saved_dimension: Str::new(e.text),
+                    not_loaded: (e.flags >> 1) & 1
                 }
             );
             e.to = from_location(r.location);

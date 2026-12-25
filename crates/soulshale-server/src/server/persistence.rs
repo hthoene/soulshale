@@ -433,7 +433,7 @@ impl LentWorlds<'_> {
             joined
         }));
         if matches!(cleaned, Ok(true)) {
-            self.server.extra_locks.remove(&id);
+            self.server.extra_locks.remove(&key);
             log::info!("Unloaded world {name} ({key})");
         } else {
             log::error!("World {name} unloaded but cleanup failed, keeping the folder locked");

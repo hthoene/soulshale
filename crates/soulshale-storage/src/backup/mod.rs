@@ -363,7 +363,8 @@ fn write_zip(
 }
 
 /// Calls `f(path, inner name, file name)` for every file below `dir` that belongs into a
-/// backup, sorted by name: not `session.lock`, temp files or the backup folder `skip`.
+/// backup, sorted by name: not `session.lock`, temp files, deleted worlds or the backup folder
+/// `skip`.
 fn walk(
     dir: &Path,
     prefix: &str,
@@ -383,7 +384,9 @@ fn walk(
         let kind = entry.file_type()?;
         let inner = format!("{prefix}/{name}");
         if kind.is_dir() {
-            if skip.is_some_and(|s| fs::canonicalize(&path).is_ok_and(|p| p == s)) {
+            if name == crate::deleted::DIR
+                || skip.is_some_and(|s| fs::canonicalize(&path).is_ok_and(|p| p == s))
+            {
                 continue;
             }
             walk(&path, &inner, skip, f)?;
