@@ -14,7 +14,8 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use soulshale_plugin_host::{
-    CommandTree, EventWorlds, NoWorlds, PluginHost, Sender, Settings, Suggested, Switched, loader,
+    Arg, ArgValue, CommandTree, EventWorlds, NoWorlds, PluginHost, Sender, Settings, Suggested,
+    Switched, loader,
 };
 
 const TEST_PLUGIN: &str = "crates/soulshale-plugin-host/tests/plugins/switch";
@@ -208,7 +209,7 @@ fn commands_come_and_go(test: &Test) {
     test.chat("remove minecraft:help");
     assert_eq!(test.chat_calls("listened switchy:own"), ["false"]);
 
-    assert_eq!(test.chat_calls("wrong"), ["wrong Err(InvalidArgument)"; 2]);
+    assert_eq!(test.chat_calls("wrong"), ["wrong Err(InvalidArgument)"; 3]);
     assert_eq!(test.commands(), ["switchy"]);
 
     // A development reload: the new build registers its own ones only.
@@ -225,12 +226,92 @@ fn commands_come_and_go(test: &Test) {
     assert_eq!(test.commands(), ["switchy", "last"]);
 }
 
+/// A plugin subscribes to another plugin's event while the server runs, and ends that again.
+fn events_of_a_found_plugin(test: &mut Test) {
+    const NOTHING: [&str; 0] = [];
+    // The lines the plugin writes while the shop sets a price.
+    let sells = |test: &Test, item: &str, price: f64| {
+        let trees = test.host.command_trees();
+        let shop = trees.iter().find(|t| t.root.name == "setprice").unwrap();
+        let key = shop.root.children[0].children[0].executes.unwrap();
+        let arg = |name: &str, value| Arg {
+            name: name.to_owned(),
+            value,
+        };
+        let args = [
+            arg("item", ArgValue::Text(item.to_owned())),
+            arg("price", ArgValue::Double(price)),
+        ];
+        test.forget_calls();
+        let sender = Sender::default();
+        let ran = test
+            .host
+            .execute_command(key, &sender, "setprice", &args, None);
+        assert_eq!(ran, Some(1));
+        test.calls()
+    };
+    let hear = "hear shop-api:changed";
+    assert_eq!(sells(test, "dirt", 1.0), NOTHING);
+    test.chat(hear);
+    assert_eq!(sells(test, "dirt", 2.0), ["heard dirt 2", "1 held"]);
+
+    // Only what the shop really published.
+    test.forget_calls();
+    let forged = test
+        .host
+        .fire_event("shop-api:changed", "thief", b"", false);
+    assert_eq!(forged, Some(false));
+    assert_eq!(test.calls(), NOTHING);
+
+    // The other plugin is reloaded, and turned off and on: its event is still heard once.
+    test.host.reload("shop-api").unwrap();
+    assert_eq!(sells(test, "dirt", 3.0), ["heard dirt 3", "1 held"]);
+    let off = test.off("shop-api").unwrap();
+    test.tick();
+    assert_eq!(off.try_recv().unwrap(), Switched::Off { pack: false });
+    let on = test.on("shop-api").unwrap();
+    test.tick();
+    assert_eq!(on.try_recv().unwrap(), Switched::On { pack: false });
+    assert_eq!(sells(test, "dirt", 4.0), ["heard dirt 4", "1 held"]);
+
+    // Ended: nothing is left of it. Then again, as often as it likes.
+    for _ in 0..3 {
+        assert_eq!(test.chat_calls("unhear"), ["ended Some(Ok(()))", "0 held"]);
+        assert_eq!(sells(test, "dirt", 5.0), NOTHING);
+        test.chat(hear);
+        assert_eq!(sells(test, "dirt", 6.0), ["heard dirt 6", "1 held"]);
+    }
+
+    // From inside itself: this call ends as usual, and what it holds goes after it.
+    let calls = ["heard dirt 0", "ended Some(Ok(()))", "1 held"];
+    assert_eq!(sells(test, "dirt", 0.0), calls);
+    assert_eq!(sells(test, "dirt", 7.0), NOTHING);
+    assert_eq!(test.chat_calls("unhear"), ["ended None", "0 held"]);
+
+    // Nothing comes after `disable`, in which it cannot subscribe any more.
+    test.chat(hear);
+    test.forget_calls();
+    let off = test.off("switchy").unwrap();
+    assert_eq!(test.calls(), ["disable", "too late Err(WrongPhase)"]);
+    assert_eq!(sells(test, "dirt", 8.0), NOTHING);
+    test.tick();
+    assert_eq!(off.try_recv().unwrap(), Switched::Off { pack: false });
+    let on = test.on("switchy").unwrap();
+    test.tick();
+    assert_eq!(on.try_recv().unwrap(), Switched::On { pack: false });
+    assert_eq!(sells(test, "dirt", 9.0), NOTHING);
+    let off = test.off("shop-api").unwrap();
+    test.tick();
+    assert_eq!(off.try_recv().unwrap(), Switched::Off { pack: false });
+}
+
 #[test]
 fn a_native_plugin_is_turned_off_and_on() {
     let built = build(&[
         "soulshale-switch-plugin",
         "soulshale-example-hello",
         "soulshale-example-generator",
+        "soulshale-example-shop-api",
     ]);
     let dir = std::env::temp_dir().join(format!("soulshale-switch-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -255,9 +336,12 @@ fn a_native_plugin_is_turned_off_and_on() {
         "soulshale_example_generator",
         &generator,
     );
+    let shop = manifest("examples/shop-api");
+    let library = "soulshale_example_shop_api";
+    install(&plugins, &built, "shop-api", library, &shop);
     std::fs::write(
         plugins.join("disabled-plugins.txt"),
-        "native:generator\nwasm:gone\n",
+        "native:generator\nnative:shop-api\nwasm:gone\n",
     )
     .unwrap();
     // SAFETY: this binary has one test, and no other thread runs yet.
@@ -286,6 +370,11 @@ fn a_native_plugin_is_turned_off_and_on() {
     let hello = test.off("hello").unwrap();
     test.tick();
     assert_eq!(hello.try_recv().unwrap(), Switched::Off { pack: false });
+
+    let shop = test.on("shop-api").unwrap();
+    test.tick();
+    assert_eq!(shop.try_recv().unwrap(), Switched::On { pack: false });
+    events_of_a_found_plugin(&mut test);
 
     commands_come_and_go(&test);
 

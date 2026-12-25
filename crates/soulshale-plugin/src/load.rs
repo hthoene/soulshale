@@ -187,12 +187,18 @@ pub fn has_handlers(kind: u32) -> Result<bool> {
     raw::events::has_handlers(kind)
 }
 
-/// A registered handler, to unsubscribe or rest it.
+/// A registered handler, to unsubscribe or rest it. Only a number: when it is dropped, the handler
+/// stays until the plugin is turned off or reloaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Subscription(pub u64);
 
 impl Subscription {
-    /// Removes the handler.
+    /// Removes the handler, at any time and from any thread, also in the handler itself. No event
+    /// reaches it from then on but one that is on its way already; what it holds is dropped after
+    /// its last call.
+    ///
+    /// # Errors
+    /// [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) when it was removed before.
     pub fn cancel(self) -> Result<()> {
         raw::events::unsubscribe(self.0)
     }

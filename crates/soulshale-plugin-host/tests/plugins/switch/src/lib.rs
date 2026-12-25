@@ -9,13 +9,13 @@
 
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::scheduler::{every, run_on};
-use soulshale_plugin::{Concurrent, Owner, SuggestRequest};
+use soulshale_plugin::{Concurrent, Owner, Serialized, Subscription, SuggestRequest};
 
 /// How often this library was loaded: 1 in every fresh copy.
 static LOADS: AtomicU32 = AtomicU32::new(0);
@@ -52,6 +52,30 @@ impl Drop for Last {
             note("dropped last");
         }
     }
+}
+
+/// The handler the message `hear <event>` added last.
+static HEARS: Mutex<Option<Subscription>> = Mutex::new(None);
+
+fn hears() -> Option<Subscription> {
+    HEARS.lock().unwrap_or_else(PoisonError::into_inner).take()
+}
+
+/// Hears the event `name` of a shop; ends itself at the price 0.
+fn hear(ctx: &Ctx<'_>, name: &str) -> Result<()> {
+    let held = Arc::clone(&HELD);
+    let heard = ctx.on_plugin_event::<Switchy, Concurrent, _>(name, move |_, _, e| {
+        let price = e.get::<f64>("price")?;
+        note(&format!("heard {} {price}", e.get::<String>("item")?));
+        if price == 0.0 {
+            note(&format!("ended {:?}", hears().map(Subscription::cancel)));
+        }
+        // Still here after it ended itself.
+        note(&format!("{} held", Arc::strong_count(&held) - 1));
+        Ok(())
+    })?;
+    *HEARS.lock().unwrap_or_else(PoisonError::into_inner) = Some(heard);
+    Ok(())
 }
 
 /// Completes the last word of `/<name> <line>` with `two`.
@@ -100,6 +124,11 @@ fn change_commands(ctx: &Ctx<'_>, message: &str) -> Result<()> {
             "{}",
             soulshale_plugin::has_handlers(kind_of(name)?)?
         )),
+        "hear" => hear(ctx, name)?,
+        "unhear" => {
+            note(&format!("ended {:?}", hears().map(Subscription::cancel)));
+            note(&format!("{} held", Arc::strong_count(&HELD) - 1));
+        }
         "toggle" => {
             for _ in 0..2_000 {
                 ctx.command(command(name))?;
@@ -116,6 +145,9 @@ fn change_commands(ctx: &Ctx<'_>, message: &str) -> Result<()> {
                 "wrong {:?}",
                 ctx.command(argument).map_err(|e| e.code())
             ));
+            let handler =
+                ctx.on_plugin_event::<Switchy, Serialized, _>("shop-api:changed", |_, _, _| Ok(()));
+            note(&format!("wrong {:?}", handler.map_err(|e| e.code())));
         }
         _ => {}
     }
@@ -155,8 +187,12 @@ impl ConcurrentPlugin for Switchy {
         Ok(())
     }
 
-    fn disable(&self, _ctx: &Ctx<'_>) -> Result<()> {
+    fn disable(&self, ctx: &Ctx<'_>) -> Result<()> {
         note("disable");
+        if hears().is_some() {
+            let late = hear(ctx, "shop-api:changed").map_err(|e| e.code());
+            note(&format!("too late {late:?}"));
+        }
         Ok(())
     }
 }
