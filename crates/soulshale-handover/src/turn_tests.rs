@@ -19,6 +19,8 @@ struct Readers {
     stop: Arc<AtomicBool>,
     /// The most lends of the owner that waited nested in each other.
     nested: Arc<AtomicU32>,
+    /// Whether one of them had the world.
+    read: Arc<AtomicBool>,
     threads: Vec<std::thread::JoinHandle<()>>,
 }
 
@@ -26,12 +28,15 @@ impl Readers {
     fn start(slot: &Arc<Slot<Reads>>, count: usize) -> std::io::Result<Readers> {
         let stop = Arc::new(AtomicBool::new(false));
         let nested = Arc::new(AtomicU32::new(0));
+        let had = Arc::new(AtomicBool::new(false));
         let read = |_| {
             let (slot, stop, nested) = (Arc::clone(slot), Arc::clone(&stop), Arc::clone(&nested));
+            let had = Arc::clone(&had);
             soulshale_platform::thread::named("endless reader".into()).spawn(move || {
                 while !stop.load(Ordering::Relaxed) {
                     let read = slot.call(false, |w, _| {
                         *w += 1;
+                        had.store(true, Ordering::Relaxed);
                         let lender = slot.lease().and_then(|lease| lease.lender());
                         let depth = lender.map_or(0, |l| l.lending.load(Ordering::SeqCst));
                         nested.fetch_max(depth, Ordering::Relaxed);
@@ -46,6 +51,7 @@ impl Readers {
         Ok(Readers {
             stop,
             nested,
+            read: had,
             threads,
         })
     }
@@ -167,6 +173,10 @@ fn a_host_call_gets_its_open_world_back_from_threads_that_read_without_a_pause()
     let mut world = 0;
     slot.open(&mut world, true, || {
         away(|| {
+            // On a busy machine the readers start late.
+            while !readers.read.load(Ordering::Relaxed) {
+                std::thread::yield_now();
+            }
             for _ in 0..200 {
                 let _host_call = back();
             }
