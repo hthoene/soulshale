@@ -126,6 +126,8 @@ pub(super) struct Log {
     /// Written while own-format files were named `.vwr`.
     pub old_names: bool,
     pub entries: FxHashMap<Key, Blob>,
+    /// Of the index, once it is sealed: tells this log from every other one.
+    pub digest: Option<[u8; 32]>,
 }
 
 impl Log {
@@ -142,6 +144,7 @@ impl Log {
             compact_at: COMPACT_FROM,
             old_names: false,
             entries: FxHashMap::default(),
+            digest: None,
         })
     }
 
@@ -187,7 +190,7 @@ impl Log {
         Ok(blob)
     }
 
-    pub fn seal(&self) -> io::Result<()> {
+    pub fn seal(&mut self) -> io::Result<()> {
         let mut out = std::io::BufWriter::new(&*self.file);
         out.seek(SeekFrom::Start(self.end))?;
         let mut digest = Sha256::new();
@@ -207,11 +210,15 @@ impl Log {
         }
         digest.update(self.end.to_le_bytes());
         out.write_all(&self.end.to_le_bytes())?;
-        out.write_all(&digest.finalize())?;
+        let digest = <[u8; 32]>::from(digest.finalize());
+        out.write_all(&digest)?;
         out.write_all(MAGIC)?;
         out.flush()?;
         self.file.set_len(out.stream_position()?)?;
-        self.file.sync_all()
+        self.file.sync_all()?;
+        drop(out);
+        self.digest = Some(digest);
+        Ok(())
     }
 
     pub fn load(file: File) -> io::Result<Self> {
@@ -281,6 +288,7 @@ impl Log {
             compact_at: u64::MAX,
             old_names,
             entries,
+            digest: Some(expected),
         })
     }
 }

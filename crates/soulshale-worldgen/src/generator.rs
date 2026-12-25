@@ -32,8 +32,9 @@ use crate::biome::{BiomeManager, BiomeRegistry, BiomeSource};
 use crate::blocks::BlockSet;
 use crate::carver::{CarverId, CarverPlans, CarverRegistry, CarvingMask, carve_chunk};
 use crate::density::{ContextSampler, CornerCache, DensityCompiler, FnId, Program, SamplerContext};
-use crate::feature::FeatureSet;
+use crate::feature::{FeatureEnv, FeatureSet};
 use crate::material::{ColumnTerrain, MaterialSystem, fluid_mark_bit};
+use crate::parts::SharedParts;
 use crate::proto::{ProtoChunk, WgHeightmap};
 use crate::random::WorldgenRandom;
 use crate::random_state::RandomState;
@@ -181,8 +182,8 @@ pub struct TerrainGenerator {
     surface_levels: Arc<SurfaceLevelCache>,
     fluid_picker: GlobalFluidPicker,
     material: MaterialSystem,
-    biomes: BiomeRegistry,
-    biome_source: BiomeSource,
+    biomes: Arc<BiomeRegistry>,
+    biome_source: Arc<BiomeSource>,
     biome_manager: BiomeManager,
     carvers: CarverRegistry,
     /// The carvers' ellipsoids per source chunk, shared by the chunks they carve.
@@ -239,23 +240,23 @@ impl TerrainGenerator {
         seed: i64,
     ) -> Result<Self, Error> {
         let templates = Arc::new(StructureTemplateManager::new(packs));
-        Self::with_templates(packs, dimension, seed, templates)
+        Self::with_parts(packs, dimension, seed, &SharedParts::new(templates))
     }
 
-    /// [`Self::new`] reading structure templates through `templates`: the server's one cache
-    /// (Vanilla's `StructureTemplateManager`, which also sees the world's `generated`
-    /// templates) instead of an own one over the packs.
-    pub fn with_templates(
+    /// [`Self::new`] with the parts it has in common with the server's other generators, and the
+    /// server's one template cache (Vanilla's `StructureTemplateManager`, which also sees the
+    /// world's `generated` templates) instead of an own one over the packs.
+    pub fn with_parts(
         packs: &LoadedPacks,
         dimension: DimensionSpec<'_>,
         seed: i64,
-        templates: Arc<StructureTemplateManager>,
+        parts: &SharedParts,
     ) -> Result<Self, Error> {
         let settings = NoiseGeneratorSettings::load(packs, dimension.noise_settings)?;
-        Self::build(packs, dimension, settings, seed, templates, None)
+        Self::build(packs, dimension, settings, seed, parts, None)
     }
 
-    /// [`Self::with_templates`] for already parsed `settings` (e.g. inline noise settings of a
+    /// [`Self::with_parts`] for already parsed `settings` (e.g. inline noise settings of a
     /// data pack dimension, [`NoiseGeneratorSettings::from_holder`]); `dimension.noise_settings`
     /// is not read.
     pub fn with_settings(
@@ -263,21 +264,21 @@ impl TerrainGenerator {
         dimension: DimensionSpec<'_>,
         settings: NoiseGeneratorSettings,
         seed: i64,
-        templates: Arc<StructureTemplateManager>,
+        parts: &SharedParts,
     ) -> Result<Self, Error> {
-        Self::build(packs, dimension, settings, seed, templates, None)
+        Self::build(packs, dimension, settings, seed, parts, None)
     }
 
-    /// A flat generator (`FlatLevelSource`) of `flat` for a level of that height, reading
-    /// structure templates through `templates`.
-    pub fn flat_with_templates(
+    /// A flat generator (`FlatLevelSource`) of `flat` for a level of that height, with the parts it
+    /// has in common with the server's other generators.
+    pub fn flat_with_parts(
         packs: &LoadedPacks,
         flat: &FlatSettings,
         min_y: i32,
         height: i32,
         has_sky_light: bool,
         seed: i64,
-        templates: Arc<StructureTemplateManager>,
+        parts: &SharedParts,
     ) -> Result<Self, Error> {
         // What `FlatLevelSource` reports instead of noise settings: sea level -63, min Y 0,
         // generation depth 384, origin chunk 0, 0, no mobs at generation. The rest (no noise,
@@ -319,7 +320,7 @@ impl TerrainGenerator {
             height,
             has_sky_light,
         };
-        Self::build(packs, dimension, settings, seed, templates, Some(flat))
+        Self::build(packs, dimension, settings, seed, parts, Some(flat))
     }
 
     fn build(
@@ -327,12 +328,13 @@ impl TerrainGenerator {
         dimension: DimensionSpec<'_>,
         settings: NoiseGeneratorSettings,
         seed: i64,
-        templates: Arc<StructureTemplateManager>,
+        parts: &SharedParts,
         flat: Option<&FlatSettings>,
     ) -> Result<Self, Error> {
         let random_state = RandomState::new(packs, seed, settings.legacy_random_source)?;
-        let biomes = BiomeRegistry::load(packs)?;
-        let biome_source = BiomeSource::from_json(dimension.biome_source, packs, &biomes)?;
+        let biomes = parts.biomes(packs)?;
+        let biome_source = parts.source(dimension.biome_source, packs, &biomes)?;
+        let possible_biomes = biome_source.possible_biomes();
         let carvers = CarverRegistry::load(packs)?;
         let biome_carvers = biomes
             .all()
@@ -390,7 +392,7 @@ impl TerrainGenerator {
                 })
                 .collect(),
         });
-        let flat_features = match (flat, &biome_source) {
+        let flat_features = match (flat, &*biome_source) {
             (Some(flat), BiomeSource::Fixed(biome)) => Some(crate::feature::FlatFeatures {
                 biome: *biome,
                 lakes: flat.lakes,
@@ -409,28 +411,21 @@ impl TerrainGenerator {
             }),
             _ => None,
         };
-        let features = FeatureSet::load_with(
-            packs,
-            &biomes,
-            &random_state,
-            &biome_source.possible_biomes(),
+        let parsed = parts.features(packs, &biomes, flat_features.as_ref())?;
+        let env = FeatureEnv::new(
+            Arc::clone(&parsed),
             WorldGenerationContext::for_settings(&settings, dimension.min_y, dimension.height),
-            &templates,
-            flat_features.as_ref(),
-        )?;
+            random_state.seed(),
+        );
+        let features = FeatureSet::new(env, &possible_biomes)?;
 
-        let mut structures = StructureRegistry::load(
-            packs,
-            &biomes,
-            &features,
-            &biome_source.possible_biomes(),
-            &templates,
-        )?;
+        let parsed = parts.structures(packs, &biomes, &parsed)?;
+        let mut structures = StructureRegistry::new(parsed, &possible_biomes);
         if let Some(names) = flat.and_then(|f| f.structure_overrides.as_ref()) {
             structures.restrict_possible_sets(
                 names,
                 packs.tags(names::registry::WORLDGEN_STRUCTURE_SET),
-                &biome_source.possible_biomes(),
+                &possible_biomes,
             );
         }
 
@@ -478,7 +473,7 @@ impl TerrainGenerator {
             old_chunks: crate::blending::OldChunkCache::default(),
             features,
             structures,
-            templates,
+            templates: Arc::clone(parts.templates()),
             dirt: block(names::block::DIRT)?,
             spawn_target,
             origin: OnceLock::new(),

@@ -10,16 +10,18 @@ dimension key or the name of a world's folder (`world`, an extra world's folder)
 End of the default world also have Bukkit's names, `<level-name>_nether` and `<level-name>_the_end`
 (`world_nether`), unless another world is really called so. `World::folder` answers the default
 world's folder (`world`) for all three. `World::create`
-creates or loads an extra world with its own folder; `unload` unloads it. `unload(true)` writes the
-world's changes first while the server ticks on, so the world is gone some ticks later: wait until
-`World::find` no longer knows it before you use its files. You can `create` it again at once: it
-opens as soon as it is unloaded. The old handle stays refused, take the new one from
-`event::WorldLoad`.
+creates or loads an extra world with its own folder; `unload` unloads it. The slow part of both runs
+beside the ticks, so the server does not pause. `unload(true)` takes the world out within a few ticks
+and writes its files afterwards: wait until `World::find` no longer knows it before you use them.
+You can `create` it again at once: it opens as soon as it is unloaded. The old handle stays refused,
+take the new one from `event::WorldLoad`.
 
 - When a world cannot be loaded or unloaded, the error of the call says why. `create` and `unload`
   do their work after the call: if that fails, `event::WorldLoadFailed` and
   `event::WorldUnloadFailed` (events 1.80) name the world's dimension key and the reason, for example
   that a backup is running or that a plugin cancelled `event::WorldUnload`. The console shows it too.
+  A world whose files cannot be written loads again with all its changes, after its
+  `event::WorldUnload`.
 - With `storage.convert-world = true` a world in the other format is converted first. Loaded with
   `create`, that happens in the background and `event::WorldLoad` comes when it is done. `open` waits
   for it, and the server with it.

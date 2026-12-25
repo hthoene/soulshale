@@ -28,6 +28,7 @@ use soulshale_chunk::slots::{DensitySource, PluginDensity};
 use soulshale_data::block::{BlockState, STATE_COUNT};
 use soulshale_datapack::LoadedPacks;
 use soulshale_worldgen::density::{DensityCompiler, DensityParser, FnId, Program, SamplerContext};
+use soulshale_worldgen::parts::SharedParts;
 use soulshale_worldgen::settings::NoiseGeneratorSettings;
 use soulshale_worldgen::template::StructureTemplateManager;
 use soulshale_worldgen::volume::DensityVolume;
@@ -105,7 +106,7 @@ fn overworld_with(packs: &LoadedPacks, densities: &[PluginDensity]) -> TerrainGe
         },
         settings,
         1,
-        Arc::new(StructureTemplateManager::new(packs)),
+        &SharedParts::new(Arc::new(StructureTemplateManager::new(packs))),
     )
     .unwrap()
 }
