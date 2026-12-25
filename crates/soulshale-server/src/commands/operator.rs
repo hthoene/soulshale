@@ -231,7 +231,7 @@ fn cookie_response(
                         vec![],
                     ),
                     cause: soulshale_abi::events::kick_cause::INVALID_COOKIE,
-                    certain: true,
+                    certain: false,
                 },
             );
         }

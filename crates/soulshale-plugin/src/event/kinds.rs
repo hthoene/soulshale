@@ -170,8 +170,7 @@ impl EventKind for PlayerItemConsume {
 }
 
 ///  A player is about to be kicked (`KickEvent`); cancellable
-///  (not where the client broke the protocol, see
-///  `kick_cause`). Not for packets that cannot be read, too
+///  (not every `kick_cause`). Not for packets that cannot be read, too
 ///  many packets, a silent connection and shutdown.
 #[derive(Debug)]
 pub enum PlayerKick {}

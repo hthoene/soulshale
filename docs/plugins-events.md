@@ -189,10 +189,12 @@ load.on::<event::VehicleSteer>().handle(|this, _ctx, e| {
 ## Kicks
 
 `PlayerKick` comes before the server kicks a player, and `cause` says why (`kick_cause`). A handler can
-replace the reason, and cancelling keeps the player, with two things to know:
+replace the reason, and cancelling keeps the player, with three things to know:
 
-- **A client that broke the rules leaves anyway**: causes from `INVALID_PLAYER_MOVEMENT` on, such as an
-  impossible move or an invalid chat signature.
+- **A bad packet never counts.** When a client broke the rules, for example with an impossible move or an
+  invalid chat signature, and you keep the player, the server goes on with the packets after it.
+- **One kick cannot be cancelled**: `TOO_MANY_PENDING_CHATS`. The server would have to remember ever more
+  chat messages.
 - **Cancelling does not solve the problem.** A client that does not answer the keep-alive (`TIMEOUT`)
   is asked about again every second. After `DUPLICATE_LOGIN` the new login waits for the old player to
   leave and gives up after 30 seconds.

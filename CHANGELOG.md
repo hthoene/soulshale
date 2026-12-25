@@ -510,10 +510,11 @@ The complete list follows.
   Java plugin that looked for entities near the player in `PlayerKickEvent` got an
   `IllegalStateException`. Now it works as on Paper, also for native plugins (`PLAYER_KICK`).
 - **Plugins hear of more kicks.** `PlayerKickEvent` (`PLAYER_KICK` for native plugins) now also comes
-  when a client stops answering the server's keep-alive, declines a required resource pack, or when
-  the same account logs in again. A plugin can cancel these and keep the player. It also comes when a
-  client breaks the rules, for example with an impossible move, an invalid chat signature or an
-  unexpected cookie. That client leaves in any case.
+  when a client stops answering the server's keep-alive, declines a required resource pack, when the
+  same account logs in again, or when a client breaks the rules, for example with an impossible move, an
+  invalid chat signature or an unexpected cookie. A plugin can cancel these and keep the player, as on
+  Paper; the bad packet is ignored. Only a client that never acknowledges chat messages leaves in any
+  case.
 - **Java plugins that change server settings no longer kick players.** With `enforce-whitelist = true`,
   `Server.setWhitelist(true)`, `setWhitelistEnforced`, `reloadWhitelist`, taking a player off the
   whitelist and the ban lists only change the setting or the list, as on Paper; the commands kick as

@@ -269,10 +269,12 @@ pub trait ConfigureHook: Send + Sync + std::fmt::Debug {
 /// Why the connection kicks a player in play ([`KickHook::ask`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KickCause {
-    /// It does not answer the keep-alive, but still sends.
+    /// It does not answer the keep-alive, but still sends, or answers one nobody sent.
     Timeout,
     /// It declined a required resource pack.
     ResourcePack,
+    /// It sent a list of its mods that cannot be read or is too long.
+    InvalidPayload,
 }
 
 /// See [`NetConfig::kick_hook`].

@@ -14730,7 +14730,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 88
+#define SOUL_EVENTS_MINOR 91
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -19984,6 +19984,8 @@ struct SoulInterop {
 #define SOUL_KICK_CAUSE_EXPIRED_PUBLIC_KEY 18u
 #define SOUL_KICK_CAUSE_INVALID_PUBLIC_KEY 19u
 #define SOUL_KICK_CAUSE_INVALID_COOKIE 20u
+#define SOUL_KICK_CAUSE_INVALID_PAYLOAD 21u
+#define SOUL_KICK_CAUSE_TOO_MANY_PENDING_CHATS 22u
 
 /**
  * Since 1.81. What sets a player's respawn point (`PlayerBlockEvent::spawn_cause`).

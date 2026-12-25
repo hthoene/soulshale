@@ -160,7 +160,8 @@ pub enum Handled {
     Ok,
     /// The connection is gone; the player leaves.
     Disconnected,
-    /// The player must be kicked; the player leaves.
+    /// The player must be kicked. It leaves, unless plugins hear of the kick
+    /// ([`Kick::cause`]) and keep it: the packets after the bad one wait in the queue.
     Kick(Kick),
     /// A plugin sends the player back to configuration ([`PacketSink::reconfigure_requested`]);
     /// the player leaves, its connection stays.

@@ -36,10 +36,7 @@ impl Conn {
         }
         let silent = now.saturating_duration_since(self.last_read);
         if silent >= self.shared.config.keepalive_interval
-            || !self.game_kicks(
-                &Component::translatable("disconnect.timeout", vec![]),
-                KickCause::Timeout,
-            )
+            || !self.game_kicks(&timed_out(), KickCause::Timeout)
         {
             return Err(End::Timeout);
         }
@@ -73,7 +70,13 @@ impl Conn {
                 self.keepalive.ask_again = None;
                 Ok(())
             }
+            // The challenge that waits, if any, still wants its answer.
+            _ if self.game_kicks(&timed_out(), KickCause::Timeout) => Ok(()),
             _ => Err(End::Timeout),
         }
     }
+}
+
+fn timed_out() -> Component {
+    Component::translatable("disconnect.timeout", vec![])
 }

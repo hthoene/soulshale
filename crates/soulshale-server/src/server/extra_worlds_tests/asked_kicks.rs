@@ -7,13 +7,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use soulshale_abi::events::kick_cause;
 use soulshale_data::item::ids as items;
 use soulshale_game::item::ItemStack;
+use soulshale_game::player::ChatMessage;
 use soulshale_net::KickCause;
 use soulshale_plugin::{Event, Load, Plugin, event};
 use soulshale_plugin_bridge::PluginFrame as _;
 use soulshale_protocol::Inbound;
+use soulshale_protocol::chat::{ChatTypeBound, MessageSignature};
 use soulshale_protocol::client::{ClientError, TestClient};
 use soulshale_protocol::packets::handshake::Intent;
-use soulshale_protocol::packets::play::serverbound::{MoveFlags, MovePlayerPos};
+use soulshale_protocol::packets::play::serverbound::{
+    ChatCommand, MoveFlags, MovePlayerPos, SetCarriedItem,
+};
 use soulshale_protocol::sets::{ClientboundPlay, ServerboundPlay};
 use soulshale_protocol::text::Component;
 use soulshale_protocol::types::Uuid as WireUuid;
@@ -221,21 +225,68 @@ fn plugins_hear_of_kicks_the_server_decides() {
     assert_eq!(heard(), []);
     drop(third);
 
-    // A client that breaks the rules leaves whatever the plugin says.
-    let bob = server.join_unread("Bob", 2, None, 2);
-    server.step_until_held(WorldId(0), 2);
-    let packet = ServerboundPlay::MovePlayerPos(MovePlayerPos {
-        x: f64::NAN,
-        y: 0.0,
-        z: 0.0,
-        flags: MoveFlags::default(),
-    });
-    assert!(bob.try_send(Inbound { seq: 0, packet }));
-    until(&mut server, "Bob leaves", |s| {
-        !s.holds_player(WorldId(0), 2)
-    });
-    assert_eq!(heard(), [(kick_cause::INVALID_PLAYER_MOVEMENT, true)]);
+    broken_rules(&mut server);
 
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Kicks for packets that break the rules, and for chat that is never acknowledged.
+fn broken_rules(server: &mut Server) {
+    // A client breaks the rules and the plugin keeps it: the bad packets do nothing, those after
+    // them count, each once.
+    let bob = server.join_unread("Bob", 2, None, 2);
+    server.step_until_held(WorldId(0), 2);
+    let impossible = || {
+        ServerboundPlay::MovePlayerPos(MovePlayerPos {
+            x: f64::NAN,
+            y: 0.0,
+            z: 0.0,
+            flags: MoveFlags::default(),
+        })
+    };
+    let illegal = ServerboundPlay::ChatCommand(ChatCommand {
+        command: "say \u{7}".to_owned(),
+    });
+    let slot = ServerboundPlay::SetCarriedItem(SetCarriedItem { slot: 3 });
+    for packet in [impossible(), illegal, slot] {
+        assert!(bob.try_send(Inbound { seq: 0, packet }));
+    }
+    until(server, "Bob's last packet counts", |s| {
+        on(s, WorldId(0), |w| {
+            let id = w.entities().player_by_uuid(2).expect("Bob stays");
+            w.entities().player(id).unwrap().inventory.selected == 3
+        })
+    });
+    // Chat comes before the other packets of a tick.
+    assert_eq!(
+        heard(),
+        [
+            (kick_cause::ILLEGAL_CHARACTERS, true),
+            (kick_cause::INVALID_PLAYER_MOVEMENT, true)
+        ]
+    );
+    KEEP.store(false, Ordering::Relaxed);
+    let packet = impossible();
+    assert!(bob.try_send(Inbound { seq: 0, packet }));
+    until(server, "Bob leaves", |s| !s.holds_player(WorldId(0), 2));
+    assert_eq!(heard(), [(kick_cause::INVALID_PLAYER_MOVEMENT, true)]);
+
+    // A client that never acknowledges chat leaves whatever the plugin says.
+    KEEP.store(true, Ordering::Relaxed);
+    let _carol = server.join_unread("Carol", 3, None, 2);
+    server.step_until_held(WorldId(0), 3);
+    let message = ChatMessage {
+        signature: Some(MessageSignature(Box::new([7; 256]))),
+        ..ChatMessage::unsigned(1, "hello".to_owned())
+    };
+    let chat_type = ChatTypeBound {
+        chat_type: 0,
+        name: Component::text("someone"),
+        target_name: None,
+    };
+    let players = &server.global.roster.players;
+    assert!(players.send_chat(crate::player_list::Uuid(3), &message, &chat_type, 0));
+    until(server, "Carol leaves", |s| !s.holds_player(WorldId(0), 3));
+    assert_eq!(heard(), [(kick_cause::TOO_MANY_PENDING_CHATS, true)]);
 }

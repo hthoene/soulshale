@@ -21,7 +21,8 @@ pub struct AskedKick {
     pub reason: Component,
     /// A `soulshale_abi::events::kick_cause`.
     pub cause: u32,
-    /// The client broke the rules: it leaves also when a plugin cancels the event.
+    /// The player leaves also when a plugin cancels the event: only where keeping it would let
+    /// the server's memory grow without bound (chat messages its client never acknowledges).
     pub certain: bool,
 }
 
@@ -117,6 +118,7 @@ impl KickHook for Hook {
             cause: match cause {
                 KickCause::Timeout => kick_cause::TIMEOUT,
                 KickCause::ResourcePack => kick_cause::RESOURCE_PACK,
+                KickCause::InvalidPayload => kick_cause::INVALID_PAYLOAD,
             },
             certain: false,
         };

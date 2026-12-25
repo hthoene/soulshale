@@ -437,7 +437,8 @@ impl LastSeenValidator {
     }
 
     /// `applyUpdate`: applies the offset and the acknowledged bits and returns the signatures
-    /// the client has seen, in window order.
+    /// the client has seen, in window order. After an error the window stays moved, as in
+    /// Vanilla: a player that plugins keep is in step again with its next message.
     pub fn apply_update(
         &mut self,
         update: &LastSeenUpdate,

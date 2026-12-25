@@ -912,8 +912,8 @@ pub(super) fn with_packet_player(
 }
 
 /// A client broke the rules. Where a plugin listens, its kick event runs before the next tick's
-/// input, with every world lent, and the player leaves then in any case; else the reason to
-/// leave with now.
+/// input, with every world lent, and the player leaves unless it is cancelled; else the reason
+/// to leave with now.
 fn tell_of_kick(
     global: &Global,
     player: &PlayerData,
@@ -930,7 +930,7 @@ fn tell_of_kick(
             sink: std::sync::Arc::clone(&player.connection.sink),
             reason: *kick.reason,
             cause,
-            certain: true,
+            certain: false,
         });
     asked.map(Box::new)
 }

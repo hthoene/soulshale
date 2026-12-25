@@ -240,8 +240,9 @@ impl crate::KickHook for Game {
     }
 }
 
-/// In play the game decides about a client that does not answer the keepalive or declines a
-/// required pack; one that is silent is gone, whatever the game says.
+/// In play the game decides about a client that does not answer the keepalive, answers one
+/// nobody sent, declines a required pack or sends a broken mod list; one that is silent is gone,
+/// whatever the game says.
 #[test]
 fn the_game_decides_about_kicks_in_play() {
     use soulshale_protocol::packets::play::serverbound as psb;
@@ -285,6 +286,11 @@ fn the_game_decides_about_kicks_in_play() {
         id: Uuid(1),
         action: Action::Declined,
     };
+    let unasked = psb::KeepAlive { id: 7 };
+    let bad_mods = psb::CustomPayload {
+        channel: soulshale_protocol::types::Identifier::vanilla("mod_list"),
+        data: soulshale_protocol::types::RawBytes(vec![0xff]),
+    };
     let ticks = |client: &mut TestClient<TcpStream>, time: Duration| {
         let start = std::time::Instant::now();
         while start.elapsed() < time && client.send(&psb::ClientTickEnd).is_ok() {
@@ -303,10 +309,17 @@ fn the_game_decides_about_kicks_in_play() {
     game.takes.store(true, Ordering::Relaxed);
     let (mut client, joined) = play();
     client.send(&decline).expect("send");
+    client.send(&unasked).expect("send");
+    client.send(&bad_mods).expect("send");
     ticks(&mut client, interval * 3);
     assert_eq!(
         asked(),
-        [crate::KickCause::ResourcePack, crate::KickCause::Timeout]
+        [
+            crate::KickCause::ResourcePack,
+            crate::KickCause::Timeout,
+            crate::KickCause::InvalidPayload,
+            crate::KickCause::Timeout
+        ]
     );
     assert!(!joined.outbound.is_closed(), "the game keeps the player");
     // Now it is silent.
@@ -316,6 +329,12 @@ fn the_game_decides_about_kicks_in_play() {
     game.takes.store(false, Ordering::Relaxed);
     let (mut client, joined) = play();
     client.send(&decline).expect("send");
+    assert!(ends(&joined.outbound));
+    let (mut client, joined) = play();
+    client.send(&unasked).expect("send");
+    assert!(ends(&joined.outbound));
+    let (mut client, joined) = play();
+    client.send(&bad_mods).expect("send");
     assert!(ends(&joined.outbound));
     let (mut client, joined) = play();
     ticks(&mut client, interval * 4);

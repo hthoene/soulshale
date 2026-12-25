@@ -243,6 +243,20 @@ impl super::Server {
     /// Runs the kicks that waited for their event, before this tick's input and joins: a player
     /// who logged in again left and is saved before the new connection joins.
     pub(crate) fn run_asked_kicks(&mut self) {
+        for (uuid, sink) in self.global.roster.players.take_unacknowledging() {
+            let kick = AskedKick {
+                player: uuid.0,
+                sink,
+                reason: Component::translatable(
+                    "multiplayer.disconnect.too_many_pending_chats",
+                    vec![],
+                ),
+                cause: kick_cause::TOO_MANY_PENDING_CHATS,
+                // Each message stays in memory until it is acknowledged.
+                certain: true,
+            };
+            crate::players::kick_asking(&self.global, kick);
+        }
         let asked = self.global.plugin.kicks.take();
         if asked.is_empty() {
             return;
@@ -253,6 +267,7 @@ impl super::Server {
             worlds.asked_kick(kick);
         }
     }
+
     /// `disconnectAllPlayersWithProfile`: the player `uuid` logged in again; its older session
     /// goes, unless a plugin keeps it: then the new one waits in vain.
     pub(crate) fn kick_older_session(&self, uuid: u128) {

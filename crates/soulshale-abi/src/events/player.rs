@@ -58,29 +58,34 @@ decl! {
             SPAM = 8,
             /// Since 1.78. Floating for too long in a vehicle (before: `FLYING`).
             FLYING_VEHICLE = 9,
-            /// Since 1.88. No answer to the server's keep-alive in time, from a client that still sends.
+            /// Since 1.91. No answer to the server's keep-alive in time, from a client that still sends, or an answer to none.
             TIMEOUT = 10,
-            /// Since 1.88. Declined a required resource pack.
+            /// Since 1.91. Declined a required resource pack.
             RESOURCE_PACK = 11,
-            /// Since 1.88. The same account logged in again. Cancelling keeps this player; the new login waits
+            /// Since 1.91. The same account logged in again. Cancelling keeps this player; the new login waits
             /// for it to leave, at most 30 seconds.
             DUPLICATE_LOGIN = 12,
-            /// Since 1.88. A move with impossible numbers. Cancelling has no effect.
+            /// Since 1.91. A move with impossible numbers.
             INVALID_PLAYER_MOVEMENT = 13,
-            /// Since 1.88. A vehicle's move with impossible numbers. Cancelling has no effect.
+            /// Since 1.91. A vehicle's move with impossible numbers.
             INVALID_VEHICLE_MOVEMENT = 14,
-            /// Since 1.88. Something a Vanilla client never does (a book too large, items dropped too fast). Cancelling has no effect.
+            /// Since 1.91. Something a Vanilla client never does (a book too large, items dropped too fast).
             ILLEGAL_ACTION = 15,
-            /// Since 1.88. Illegal characters in a chat message or command. Cancelling has no effect.
+            /// Since 1.91. Illegal characters in a chat message or command.
             ILLEGAL_CHARACTERS = 16,
-            /// Since 1.88. A signed chat message or its acknowledgements do not fit. Cancelling has no effect.
+            /// Since 1.91. A signed chat message or its acknowledgements do not fit.
             CHAT_VALIDATION = 17,
-            /// Since 1.88. The key of the client's chat session expired. Cancelling has no effect.
+            /// Since 1.91. The key of the client's chat session expired.
             EXPIRED_PUBLIC_KEY = 18,
-            /// Since 1.88. The key of the client's chat session is not signed by Mojang. Cancelling has no effect.
+            /// Since 1.91. The key of the client's chat session is not signed by Mojang.
             INVALID_PUBLIC_KEY = 19,
-            /// Since 1.88. An answer to a cookie request nobody made. Cancelling has no effect.
+            /// Since 1.91. An answer to a cookie request nobody made.
             INVALID_COOKIE = 20,
+            /// Since 1.91. A list of the client's mods that cannot be read or is too long.
+            INVALID_PAYLOAD = 21,
+            /// Since 1.91. Too many chat messages the client did not acknowledge. Cancelling has no
+            /// effect: the server would have to remember ever more of them.
+            TOO_MANY_PENDING_CHATS = 22,
         }
         /// Since 1.81. What sets a player's respawn point ([`PlayerBlockEvent::spawn_cause`]).
         pub mod spawn_change_cause: u32 {
