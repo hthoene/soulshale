@@ -463,6 +463,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "hidden_by_default",
             "can_see",
             "hidden_from",
+            "told_by_others",
             "client_mods",
             "data_on_disk",
             "item_use_hand",

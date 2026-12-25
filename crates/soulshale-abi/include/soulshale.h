@@ -14713,7 +14713,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 29
+#define SOUL_PLAYERS_MINOR 30
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -14824,7 +14824,11 @@ struct SoulPlayers {
     /**
      * Since 1.1. Hides an entity from the player (non-zero) or shows it again
      * (`Player.hideEntity` / `showEntity`), in any world, also one whose
-     * `super::entities::prop::VISIBLE_BY_DEFAULT` is off. Kept with the player while it
+     * `super::entities::prop::VISIBLE_BY_DEFAULT` is off. Every plugin has its own say,
+     * as in Bukkit: the entity stays hidden while any plugin hides it, so showing it ends
+     * only the caller's hide, and one hidden by default is seen while any plugin shows it.
+     * (Servers with a minor below 30 keep only the last call of all plugins.) What a plugin
+     * said ends when it is turned off or reloaded. Kept with the player while it
      * is online, and since 1.25 no longer than the entity: it ends when a hidden player
      * quits and when another entity leaves its world (unloaded and moved to another world
      * included). Hidden, the entity leaves the player's view at once (before 1.25 with the
@@ -15153,6 +15157,14 @@ struct SoulPlayers {
      * means that the store took the write.
      */
     SoulStatus (*data_on_disk)(SoulPluginId plugin, SoulUuid player, SoulBool *out);
+    /**
+     * Since 1.30. What the plugins other than the caller told the online player `viewer`
+     * about `entity` with `set_entity_hidden`: 0 when one of them hides it, 1 when they only
+     * show it, -1 when none said anything. For a plugin that keeps its own say itself, also
+     * while a `set_entity_hidden` of it waits for the player's world; `can_see` has the
+     * outcome of all. `status::NOT_FOUND` when the viewer is not online.
+     */
+    SoulStatus (*told_by_others)(SoulPluginId plugin, SoulUuid viewer, SoulUuid entity, int32_t *out);
 };
 
 /**
