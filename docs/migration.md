@@ -60,7 +60,7 @@ an option Soulshale does not have).
   with its spawn from Paper's `data/paper/level_overrides.dat`.
 
 - **Game rules, weather, time and difficulty** of each world stay as they were on Paper when the
-  server has Java plugins. Without Java plugins all worlds use those of the main world, as in
+  server has Java plugins or a native plugin that asks for it. Without them all worlds use those of the main world, as in
   Vanilla; the log says so when another world has other values, and
   `worlds.separate-values = true` keeps them apart. Paper's `time.affects-all-worlds` becomes
   `worlds.separate-time`. See

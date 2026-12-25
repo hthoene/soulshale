@@ -28,6 +28,7 @@ pub const AT_LOAD: &[(&str, &[&str])] = &[
             "block_type",
             "item_type",
             "block_state_info",
+            "block_state_facts",
             "entity_type",
             "attribute",
             "upgrade_nbt",

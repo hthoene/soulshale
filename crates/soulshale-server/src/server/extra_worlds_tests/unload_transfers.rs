@@ -144,3 +144,96 @@ fn a_kill_around_an_unload_with_a_save_leaves_a_moved_item_once() {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+/// Bukkit's `World.save()` and `save(true)` of one world, also when that world unloads without
+/// a save right after it, and the save of every world in a row.
+#[test]
+fn a_kill_after_a_plugin_saves_one_world_leaves_a_moved_item_once() {
+    let chest = u32::from(soulshale_data::block::ids::CHEST.default_state().0);
+    for parallel in [false, true] {
+        let toml = format!("[performance.tick]\nparallel-dimensions = {parallel}\n");
+        let (dir, mut server) = start(&format!("save-transfers-{parallel}"), &toml);
+        server.set_pause_when_empty(0);
+        // No other save may hide what the plugin's own leaves behind.
+        server.run_console_command("save-off");
+        let mut worlds = lent::LentWorlds::new(&mut server);
+        worlds.lend();
+        let mut handle = open_with_block(&mut worlds, chest);
+        drop(worlds);
+        let main = super::handle(&server.services(), WorldId(0));
+        let writer = server.global.world.level.writer().clone();
+        move_diamond(&mut server, handle.index, false, false);
+        let mut into_gone = true;
+        for (flush, save_main, unload) in [
+            (true, false, false),
+            (true, false, false),
+            (true, true, false),
+            (false, false, false),
+            (false, false, false),
+            (false, true, false),
+            (false, false, true),
+            (false, false, true),
+        ] {
+            let case = format!("parallel {parallel}: {flush} {save_main} {unload} {into_gone}");
+            let mut worlds = lent::LentWorlds::new(&mut server);
+            worlds.lend();
+            assert!(worlds.capture_group() && writer.publish_now(), "{case}");
+            drop(worlds);
+            move_diamond(&mut server, handle.index, false, into_gone);
+            let mut worlds = lent::LentWorlds::new(&mut server);
+            worlds.lend();
+            let saved = if save_main { main } else { handle };
+            worlds.save_now(saved, flush).unwrap();
+            if unload {
+                worlds.unload_now(handle, false).unwrap();
+            }
+            drop(worlds);
+            if !flush && !unload {
+                server.commit_transfers(false);
+            }
+            assert!(writer.barrier());
+            let want = if into_gone { [0, 1] } else { [1, 0] };
+            assert_eq!(after_a_kill(&dir, &toml), want, "{case}");
+            if unload {
+                let gone = open(&mut server);
+                let id = WorldId(u16::try_from(gone).unwrap());
+                handle = super::handle(&server.services(), id);
+            }
+            into_gone = !into_gone;
+        }
+        server.shutdown();
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+/// `for (World w : getWorlds()) w.save()`: one joint cut after the tick, not one per world.
+#[test]
+fn saves_of_every_world_share_one_cut() {
+    let (dir, mut server) = start("save-series", "");
+    server.run_console_command("save-off");
+    let handles = server
+        .loaded_worlds()
+        .into_iter()
+        .map(|id| super::handle(&server.services(), id))
+        .collect::<Vec<_>>();
+    server.commit_transfers(false);
+    let journal = server
+        .global
+        .world
+        .level
+        .writer()
+        .journal()
+        .unwrap()
+        .clone();
+    let mut worlds = lent::LentWorlds::new(&mut server);
+    worlds.lend();
+    for world in handles {
+        worlds.save_now(world, false).unwrap();
+    }
+    drop(worlds);
+    server.commit_transfers(false);
+    assert!(server.pending_world_saves.is_empty());
+    assert!(!journal.take_explicit(), "nothing is left to save");
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

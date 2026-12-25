@@ -148,7 +148,7 @@ impl Chunks {
 
     /// Whether a save round is running.
     pub fn save_round_running(&self) -> bool {
-        self.save.round_pending().is_some()
+        self.save.round_chunks().is_some()
     }
 
     /// Runs after the world tick, before the post-tick phase: captures chunks of the running
@@ -160,7 +160,7 @@ impl Chunks {
     }
 
     fn autosave_step_with(&mut self, budget: Duration, system: &mut system::ChunkSystem) {
-        if self.save.round_pending().is_some()
+        if self.save.round_chunks().is_some()
             && self.slots.store.backlog() <= self.settings.save.max_backlog
             && self.round_has_light(system)
         {
