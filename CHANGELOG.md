@@ -609,7 +609,7 @@ version shows its section.
   `pause-when-empty-seconds` below the time the server was already empty, or allowed the pause again
   later: what had changed since the last autosave was only in memory until the next one or the stop.
 - **Plugins can ban for a time and say who banned** (`expires` and `source`, plugin ABI
-  `soulshale.server` 1.17), players and IP addresses. When the time is over, the player can join again
+  `soulshale.server` 1.17; `created` keeps the date of a ban that is changed, 1.18), players and IP addresses. When the time is over, the player can join again
   without anybody lifting the ban. The Rust SDK has `server::ban`, `ban_ip`, `pardon_ip`,
   `set_whitelist_on` and functions that take the name of a player who was never here. A plugin that
   asks whether somebody is banned gets "no" once the ban is over. More in

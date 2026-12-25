@@ -438,7 +438,7 @@ fn ban_for_an_hour(player: Uuid, name: &str, now: i64) -> Result<()> {
 - They do what the commands do: a banned player is kicked, and with `enforce-whitelist` also who is not
   whitelisted any more. `access_write` in `raw::server` changes only the list and kicks nobody.
 - In C and other languages: `expires` and `source` of `AccessEntry`, `soulshale.server` 1.17. A smaller
-  record is a ban for good by `Server`.
+  record is a ban for good by `Server`. `created` (1.18) is the date of the ban; 0 means now.
 
 ## Profiles and skins
 

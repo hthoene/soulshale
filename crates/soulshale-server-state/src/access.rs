@@ -84,6 +84,12 @@ impl Ban {
         (secs <= LAST).then(|| soulshale_base::date::format_date(secs.max(86_400)))
     }
 
+    /// `BanListEntry.equals`: all but the date it was made.
+    fn same(&self, other: &Ban) -> bool {
+        (&self.source, &self.expires, &self.reason)
+            == (&other.source, &other.expires, &other.reason)
+    }
+
     /// `hasExpired`: over from the second it names on.
     pub fn expired(&self) -> bool {
         self.expires
@@ -485,10 +491,14 @@ impl Access {
         self.lock().ip_bans.clone()
     }
 
-    /// `UserBanList.add`: replaces an existing ban of the player.
+    /// `UserBanList.add`: replaces an existing ban of the player; one that says the same stays
+    /// with its date.
     pub fn ban(&self, entry: UserBan) {
         let mut lists = self.lock();
         match lists.bans.iter_mut().find(|b| b.uuid == entry.uuid) {
+            Some(existing) if existing.name == entry.name && existing.ban.same(&entry.ban) => {
+                return;
+            }
             Some(existing) => *existing = entry,
             None => lists.bans.push(entry),
         }
@@ -512,6 +522,7 @@ impl Access {
         entry.ip = canonical_ip(&entry.ip);
         let mut lists = self.lock();
         match lists.ip_bans.iter_mut().find(|b| b.ip == entry.ip) {
+            Some(existing) if existing.ban.same(&entry.ban) => return,
             Some(existing) => *existing = entry,
             None => lists.ip_bans.push(entry),
         }

@@ -154,6 +154,10 @@ decl! {
             /// Since 1.17 (a smaller record has none). Who banned, as `/banlist` shows it; empty:
             /// `Server`.
             pub source: Str,
+            /// Since 1.18 (a smaller record has none). When the ban was made, in milliseconds since
+            /// the Unix epoch and with the limits of `expires`; 0: now. For a changed ban that
+            /// keeps its date.
+            pub created: i64,
         }
     }
 }
@@ -164,7 +168,7 @@ output_by_pointer!(ServerResources);
 
 interface! {
     /// The server as a whole.
-    pub interface Server = "soulshale.server" (1, 17), export soulshale_server {
+    pub interface Server = "soulshale.server" (1, 18), export soulshale_server {
         /// Tick statistics and player counts.
         fn stats(plugin: PluginId) -> ServerStats [global];
         /// Replaces the server list's message of the day. [`status::INVALID_ARGUMENT`], and the

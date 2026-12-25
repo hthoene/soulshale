@@ -9992,6 +9992,12 @@ struct SoulAccessEntry {
      * `Server`.
      */
     SoulStr source;
+    /**
+     * Since 1.18 (a smaller record has none). When the ban was made, in milliseconds since
+     * the Unix epoch and with the limits of `expires`; 0: now. For a changed ban that
+     * keeps its date.
+     */
+    int64_t created;
 };
 
 /**
@@ -15726,7 +15732,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 17
+#define SOUL_SERVER_MINOR 18
 struct SoulServer {
     uint32_t size;
     uint16_t major;

@@ -206,6 +206,7 @@ pub(crate) fn set_access(
         reason: Str::new(&ban.reason),
         expires,
         source: Str::new(&ban.source),
+        created: 0,
     };
     // SAFETY: every pointer in the record is borrowed for the call.
     unsafe { raw::server::access_set(&entry, on) }

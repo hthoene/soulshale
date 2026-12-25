@@ -78,6 +78,7 @@ fn entry_of(list: u32, player: u128, name: &str) -> AccessEntry {
         reason: soulshale_abi::Str::new(""),
         expires: 0,
         source: soulshale_abi::Str::new(""),
+        created: 0,
     }
 }
 
@@ -166,6 +167,33 @@ fn bans_end_by_themselves_and_read_back_after_a_restart() {
     let mut older = until(access_list::BAN, 4, "Older", now - 5000);
     older.size = u32::try_from(std::mem::offset_of!(AccessEntry, expires)).unwrap();
     write(&older).unwrap();
+    // A changed ban keeps the date it is given, the same one again its own.
+    for (list, player, name) in [
+        (access_list::BAN, 8, "Eve"),
+        (access_list::IP_BAN, 0, "10.0.0.8"),
+    ] {
+        let made = || {
+            let all = entries(&services).into_iter().flatten();
+            let mut all = all.map(|e| serde_json::from_str::<serde_json::Value>(&e).unwrap());
+            let entry = all.find(|e| e["name"] == name || e["ip"] == name).unwrap();
+            entry["created"].as_str().unwrap().to_owned()
+        };
+        let mut ban = until(list, player, name, 0);
+        ban.created = 1_500_000_000_000;
+        write(&ban).unwrap();
+        let first = crate::access::Ban::expiry(ban.created).unwrap();
+        assert_eq!(made(), first);
+        ban.created = 0;
+        write(&ban).unwrap();
+        assert_eq!(made(), first);
+        // The record of 1.17 ends in front of the date.
+        ban.created = 1_500_000_000_000;
+        ban.expires = now + 3_600_000;
+        ban.size = u32::try_from(std::mem::offset_of!(AccessEntry, created)).unwrap();
+        write(&ban).unwrap();
+        assert_ne!(made(), first);
+        ServerGlobal::access_write(&services, &caller, &ban, false).unwrap();
+    }
     for never in [-1, i64::MAX] {
         let refused = write(&until(access_list::BAN, 5, "Never", never)).unwrap_err();
         assert_eq!(refused.code, status::INVALID_ARGUMENT);

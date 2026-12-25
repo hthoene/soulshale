@@ -588,6 +588,7 @@ static void conf_fill_AccessEntry(ConfCall *c, SoulAccessEntry *r) {
     r->reason = conf_str(c);
     r->expires = (int64_t)conf_int(c, sizeof(int64_t));
     r->source = conf_str(c);
+    r->created = (int64_t)conf_int(c, sizeof(int64_t));
 }
 static void conf_fill_ActionSpec(ConfCall *c, SoulActionSpec *r) {
     memset(r, 0, sizeof *r);

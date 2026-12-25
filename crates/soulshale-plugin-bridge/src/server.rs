@@ -1,6 +1,8 @@
 //! `soulshale.server` for plugins: tick statistics, the server list's message, messages
 //! to everyone and the access lists, as `/op`, `/whitelist`, `/ban` and `/ban-ip` change them.
 
+use std::mem::offset_of;
+
 use soulshale_abi::server::{
     AccessEntry, PlannedRestart, ServerStats, TickWindowStats, access_list, server_setting,
     tick_flag,
@@ -39,7 +41,7 @@ fn ban_from(entry: &AccessEntry) -> Result<Ban> {
     let reason = super::field_str(entry, entry.reason)?;
     let reason = (!reason.is_empty()).then(|| reason.to_owned());
     // The record of server 1.16 and older ends before `expires`.
-    if (entry.size as usize) < size_of::<AccessEntry>() {
+    if (entry.size as usize) < offset_of!(AccessEntry, created) {
         return Ok(Ban::now("Server", reason));
     }
     let source = match super::field_str(entry, entry.source)? {
@@ -50,6 +52,11 @@ fn ban_from(entry: &AccessEntry) -> Result<Ban> {
     if entry.expires != 0 {
         let expires = Ban::expiry(entry.expires);
         ban.expires = Some(expires.ok_or_else(|| Error::invalid("no time a ban can end"))?);
+    }
+    // The record of server 1.17 ends before `created`.
+    if (entry.size as usize) >= size_of::<AccessEntry>() && entry.created != 0 {
+        let created = Ban::expiry(entry.created);
+        ban.created = created.ok_or_else(|| Error::invalid("no time a ban can be made"))?;
     }
     Ok(ban)
 }
