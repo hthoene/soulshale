@@ -145,7 +145,17 @@ fn chunks_a_plugin_leaves_out_are_in_no_file() {
     save_all(&mut server, true);
     assert!(stored(&dir, ROAD));
     assert!(!stored(&dir, PLOT), "after the saves");
-    // A plugin must not take what is in it for safe (`chunks.on_disk`).
+    // A plugin must not take what is in it for safe (`chunks.on_disk`). The chunks stay loaded:
+    // a chest counts as not saved after each load of its chunk.
+    let hold = |server: &mut Server, held| {
+        on(server, |_| ());
+        super::travel::on(server, id, |w| {
+            for chunk in [PLOT, ROAD] {
+                w.level_mut().set_chunk_forced(chunk, held);
+            }
+        });
+    };
+    hold(&mut server, true);
     let deadline = Instant::now() + WAIT;
     loop {
         let [road, plot] = on(&mut server, |w| {
@@ -165,6 +175,7 @@ fn chunks_a_plugin_leaves_out_are_in_no_file() {
         save_all(&mut server, true);
         server.step_once();
     }
+    hold(&mut server, false);
 
     // The world's unload with a save; the plot is generated again, its chest is empty.
     server.unload_world(id, true).unwrap();
