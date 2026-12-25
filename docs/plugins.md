@@ -197,7 +197,21 @@ unchanged, and while no plugin has a pattern the server does no work for it at a
 The files are read when the plugin loads (and again on a reload or restart). At runtime,
 `soulshale_plugin::translations::register(locale, json)` adds patterns (a WebAssembly plugin,
 which has no package, registers its files this way with `include_str!`), and `clear` removes
-them all. The C ABI is `soulshale.translations` 1.0. See the `hello` example.
+them all. The C ABI is `soulshale.translations` 1.1. See the `hello` example.
+
+### Minecraft's texts in English
+
+`translations::vanilla(key)` gives Minecraft's own text of a key, for example to find an item by the
+name players see: `translations::vanilla("block.minecraft.iron_block")`. It is the text of the
+language file with its placeholders (`%s`). `translations::plain(text)` turns a whole text into words
+as the server's console shows it, without colours and with Minecraft's and the plugins' keys
+translated, for a log or a search.
+
+**Both are in English only,** whatever language a player uses: the server has no other one. For a
+text in the player's own language send `Component::translatable(key)`. `vanilla` also answers in
+`load`; there it waits until the server has the file, which it downloads at its first start. A key
+Minecraft does not have is `NotFound`. `plain` answers once the server runs, cuts its result at
+32 KiB and refuses texts of more than 256 KiB.
 
 ## Development and operation
 

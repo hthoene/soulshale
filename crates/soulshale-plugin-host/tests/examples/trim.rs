@@ -290,6 +290,7 @@ impl api::ServerGlobal for TrimServer {}
 impl api::AiGlobal for TrimServer {}
 impl api::EntitiesGlobal for TrimServer {}
 impl api::StructuresGlobal for TrimServer {}
+impl api::TranslationsGlobal for TrimServer {}
 
 impl ServerHost for TrimServer {
     fn spawn_background(&self, job: Box<dyn FnOnce() + Send>) {

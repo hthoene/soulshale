@@ -331,7 +331,7 @@ impl ServerBuilder {
             layout,
             compute: &compute,
         };
-        let vanilla = (&self.vanilla_pack, vanilla, &plugins, self.world_flags);
+        let vanilla = (vanilla, &plugins, self.world_flags);
         let (prepared, services_keys) = setup::prepare(env, vanilla, self.network, &mut phases)?;
         // The dimensions come from the data packs and `world_gen_settings.dat`; the layout and
         // the format are settled for all of them before a chunk is read.
@@ -852,7 +852,7 @@ struct GlobalParts<'a> {
     chat: soulshale_game::player::ChatSettings,
     chat_types: crate::global::ChatTypes,
     registries: &'a std::collections::BTreeMap<String, Vec<String>>,
-    language: soulshale_protocol::text::Language,
+    language: Arc<soulshale_protocol::text::Language>,
     dimensions: &'a crate::dimensions::Dimensions,
     seed: i64,
     packs: Option<&'a Arc<LoadedPacks>>,
@@ -1001,9 +1001,8 @@ fn new_global(
             )),
             server_icon,
             language: {
-                let language = Arc::new(parts.language);
-                soulshale_game::player::install_language(Arc::clone(&language));
-                language
+                soulshale_game::player::install_language(Arc::clone(&parts.language));
+                parts.language
             },
             plugins: parts.plugins.clone(),
             broadcast_console_to_ops: config.properties.broadcast_console_to_ops,

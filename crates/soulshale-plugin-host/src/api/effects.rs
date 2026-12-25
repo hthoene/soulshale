@@ -183,7 +183,14 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
     ("FakePlayers", &["take_packet"]),
     (
         "Translations",
-        &["add", "set_default_locale", "clear", "pattern"],
+        &[
+            "add",
+            "set_default_locale",
+            "clear",
+            "pattern",
+            "vanilla",
+            "plain",
+        ],
     ),
     ("Bedrock", &["player", "send_form"]),
     (

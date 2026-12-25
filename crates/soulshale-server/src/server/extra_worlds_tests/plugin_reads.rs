@@ -1,5 +1,6 @@
 //! What placeholder plugins read from any thread: the server's current message of the day and a
-//! player's display and player list names; and the texts of plugins on the console.
+//! player's display and player list names; the texts of plugins on the console; and Minecraft's texts
+//! in English.
 
 use super::*;
 use serde_json::{Value, json};
@@ -163,4 +164,73 @@ fn plugins_read_the_folder_of_a_worlds_chunks() {
     let nether = soulshale_plugin::World::find("minecraft:the_nether").unwrap();
     let dir = nether.dimension_dir().unwrap();
     assert_eq!(dir, "world/dimensions/minecraft/the_nether");
+}
+
+/// What the plugin below got for [`NAME`] in its `load`, and the code of its `plain` there.
+static EARLY: std::sync::Mutex<Option<(String, soulshale_plugin::ErrorCode)>> =
+    std::sync::Mutex::new(None);
+const NAME: &str = "block.minecraft.oak_stairs";
+
+/// Asks for a name before the server runs.
+struct Names;
+
+impl soulshale_plugin::Plugin for Names {
+    fn load(_: &mut soulshale_plugin::Load<Self>) -> soulshale_plugin::Result<Self> {
+        use soulshale_plugin::translations;
+        let plain = translations::plain("early").unwrap_err().code();
+        *EARLY.lock().unwrap() = Some((translations::vanilla(NAME)?, plain));
+        translations::register("en_us", r#"{"names.of": "%s of %s"}"#)?;
+        Ok(Self)
+    }
+}
+
+extern "C" fn names() -> *const soulshale_plugin::abi::PluginInfo {
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Names>>()
+}
+
+/// Minecraft's English texts are the ones the server's console uses, already in `load`, and a
+/// whole text reads as on the console, within its limits.
+#[test]
+fn plugins_read_the_english_texts() {
+    use soulshale_plugin::{Component, ErrorCode, Text, translations};
+    if !own_process::is_own(module_path!(), "plugins_read_the_english_texts") {
+        return;
+    }
+    let dir = new_dir("plugin-english");
+    write_config(&dir, "");
+    plugin_data_packs_tests::link_vanilla_pack(&dir);
+    let manifest = "id = \"names\"\nname = \"names\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"names\"\n";
+    let server = start_with(&dir, true, |builder| {
+        builder.vanilla_pack(VanillaPack::Download);
+        builder.linked = Some((manifest, names));
+    })
+    .expect("the server starts");
+    drop(std::panic::take_hook());
+
+    let language = &server.global.edge.language;
+    let stairs = language.get(NAME).expect("a name").to_owned();
+    let early = EARLY.lock().unwrap().take();
+    assert_eq!(early, Some((stairs.clone(), ErrorCode::WrongPhase)));
+    let summoned = "commands.summon.success";
+    let pattern = translations::vanilla(summoned).unwrap();
+    assert_eq!(Some(pattern.as_str()), language.get(summoned));
+    assert!(pattern.contains("%s"), "{pattern}");
+    let code = |key| translations::vanilla(key).unwrap_err().code();
+    assert_eq!(code("block.minecraft.no_such_block"), ErrorCode::NotFound);
+    assert_eq!(code("names.of"), ErrorCode::NotFound, "a plugin's key");
+    let own = translations::pattern(NAME, "en_us").unwrap_err().code();
+    assert_eq!(own, ErrorCode::NotFound, "the plugins' patterns alone");
+
+    let name = Component::translatable(NAME).color(soulshale_plugin::TextColor::RED);
+    let of = Component::translatable("names.of").args([name, Component::text("oak")]);
+    let expected = format!("{stairs} of oak");
+    assert_eq!(translations::plain(of).unwrap(), expected);
+    let long = translations::plain("a".repeat(40_000)).unwrap();
+    assert_eq!(long.len(), 32 * 1024);
+    let deep = format!("{}\"x\"{}", "[".repeat(100_000), "]".repeat(100_000));
+    assert!(translations::plain(Text::json(deep)).is_ok());
+    let more = translations::plain("a".repeat(262_145)).unwrap_err();
+    assert_eq!(more.code(), ErrorCode::Limit);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
 }

@@ -18,6 +18,7 @@ use soulshale_protocol::types::Identifier;
 use soulshale_storage::player_data::PlayerDataStore;
 
 use crate::players::{Arrival, NetSink, WorldPlayers};
+use crate::plugins::English;
 use crate::server::StartError;
 
 /// Where the Vanilla data pack comes from.
@@ -56,7 +57,7 @@ pub(crate) struct Prepared {
     /// Seed and generators of the world.
     pub(crate) world_gen: crate::world_setup::WorldGen,
     /// Vanilla's English translations (empty without the Vanilla pack).
-    pub(crate) language: soulshale_protocol::text::Language,
+    pub(crate) language: Arc<soulshale_protocol::text::Language>,
     /// `level.dat` has a spawn; else the server searches one (`setInitialSpawn`).
     pub(crate) spawn_known: bool,
 }
@@ -145,33 +146,51 @@ fn vanilla_root(pack: &VanillaPack, cache: &Path) -> Result<Option<PathBuf>, Sta
 }
 
 /// The Vanilla data pack's root, prepared on a thread of its own while the plugins load (on the
-/// first start it is downloaded and unpacked).
-pub(crate) enum VanillaRoot {
+/// first start it is downloaded and unpacked), and the English texts beside it.
+pub(crate) struct VanillaRoot {
+    english: English,
+    root: PreparedRoot,
+}
+
+enum PreparedRoot {
     Running(std::thread::JoinHandle<Result<Option<PathBuf>, StartError>>),
     Ready(Result<Option<PathBuf>, StartError>),
 }
 
 impl VanillaRoot {
-    /// Starts preparing the Vanilla data pack of the server folder `dir`.
-    pub(crate) fn start(pack: &VanillaPack, dir: &Path) -> VanillaRoot {
-        let (owned, cache) = (pack.clone(), crate::vanilla_cache(dir));
-        let job = soulshale_platform::thread::named("Vanilla data".into())
-            .spawn(move || vanilla_root(&owned, &cache));
-        match job {
-            Ok(job) => VanillaRoot::Running(job),
-            Err(_) => VanillaRoot::Ready(vanilla_root(pack, &crate::vanilla_cache(dir))),
-        }
+    /// Starts preparing the Vanilla data pack of the server folder `dir` and loading `english`.
+    pub(crate) fn start(pack: &VanillaPack, dir: &Path, english: English) -> VanillaRoot {
+        let prepare = {
+            let (pack, cache, english) = (pack.clone(), crate::vanilla_cache(dir), english.clone());
+            move || {
+                english.load_with(|| {
+                    let root = vanilla_root(&pack, &cache);
+                    let texts = match &root {
+                        Ok(Some(root)) => load_language(root, &pack),
+                        _ => soulshale_protocol::text::Language::default(),
+                    };
+                    (root, texts)
+                })
+            }
+        };
+        let job = soulshale_platform::thread::named("Vanilla data".into()).spawn(prepare.clone());
+        let root = match job {
+            Ok(job) => PreparedRoot::Running(job),
+            Err(_) => PreparedRoot::Ready(prepare()),
+        };
+        VanillaRoot { english, root }
     }
 
-    fn wait(self) -> Result<Option<PathBuf>, StartError> {
-        match self {
-            VanillaRoot::Running(job) => job.join().unwrap_or_else(|_| {
+    fn wait(self) -> Result<(Option<PathBuf>, English), StartError> {
+        let root = match self.root {
+            PreparedRoot::Running(job) => job.join().unwrap_or_else(|_| {
                 Err(StartError::Io(
                     "Vanilla data pack: the preparing thread panicked".into(),
                 ))
             }),
-            VanillaRoot::Ready(root) => root,
-        }
+            PreparedRoot::Ready(root) => root,
+        };
+        Ok((root?, self.english))
     }
 }
 
@@ -233,22 +252,14 @@ pub(crate) fn prepare(
     config: &Config,
     dir: &Path,
     level_dir: &Path,
-    (pack, vanilla, plugins, flags): (
-        &VanillaPack,
-        VanillaRoot,
-        &soulshale_plugin_host::PluginHost,
-        WorldFlags,
-    ),
+    (vanilla, plugins, flags): (VanillaRoot, &soulshale_plugin_host::PluginHost, WorldFlags),
     player_store: &PlayerDataStore,
     phases: &mut crate::startup::StartupPhases,
 ) -> Result<Prepared, StartError> {
     let cache = dir.join("cache");
-    let vanilla = vanilla.wait()?;
+    let (vanilla, english) = vanilla.wait()?;
     phases.lap("vanilla pack");
-    let language = vanilla
-        .as_deref()
-        .map(|root| load_language(root, pack))
-        .unwrap_or_default();
+    let language = Arc::clone(english.wait());
     phases.lap("language");
     let loads_registries = vanilla.is_some();
     let properties = &config.properties;

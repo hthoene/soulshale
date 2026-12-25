@@ -20284,12 +20284,12 @@ struct SoulFakePlayers {
 };
 
 /**
- * The plugins' own text keys, translated per player.
+ * The plugins' own text keys, translated per player, and Minecraft's texts in English.
  */
 /* Tier: common. */
 #define SOUL_TRANSLATIONS_NAME "soulshale.translations"
 #define SOUL_TRANSLATIONS_MAJOR 1
-#define SOUL_TRANSLATIONS_MINOR 0
+#define SOUL_TRANSLATIONS_MINOR 1
 struct SoulTranslations {
     uint32_t size;
     uint16_t major;
@@ -20317,6 +20317,20 @@ struct SoulTranslations {
      * (items, the console). `status::NOT_FOUND` when no plugin has one.
      */
     SoulStatus (*pattern)(SoulPluginId plugin, SoulStr key, SoulStr locale, SoulStrBuf *out);
+    /**
+     * Since 1.1. Minecraft's own text of `key` as its language file has it, with its
+     * placeholders (`%s`); English only, whatever language a player uses.
+     * Any phase, from any thread: in `load` the call waits until the server has the file,
+     * which it downloads at its first start. `status::NOT_FOUND` for a key Minecraft
+     * does not have, and for every key of a server without Minecraft's data.
+     */
+    SoulStatus (*vanilla)(SoulPluginId plugin, SoulStr key, SoulStrBuf *out);
+    /**
+     * Since 1.1. A text as the server's console shows it, without colours and formats:
+     * translated keys in English (Minecraft's, else the plugins' patterns). Cut at 32 KiB;
+     * `status::LIMIT` for a text of more than `translation_limits::MAX_TEXT`.
+     */
+    SoulStatus (*plain)(SoulPluginId plugin, SoulText text, SoulStrBuf *out);
 };
 
 /**
@@ -23248,6 +23262,7 @@ struct SoulInterop {
  */
 #define SOUL_TRANSLATION_LIMITS_MAX_JSON 4194304u
 #define SOUL_TRANSLATION_LIMITS_MAX_KEYS 65536u
+#define SOUL_TRANSLATION_LIMITS_MAX_TEXT 262144u
 
 /**
  * Results of calls between plugins, beside those of `status`.

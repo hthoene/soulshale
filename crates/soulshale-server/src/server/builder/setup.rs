@@ -24,7 +24,6 @@ pub(super) type ServicesKeys = Option<std::thread::JoinHandle<Result<Vec<Vec<u8>
 pub(super) fn prepare(
     env: StartEnv<'_>,
     vanilla: (
-        &VanillaPack,
         crate::net::VanillaRoot,
         &soulshale_plugin_host::PluginHost,
         crate::net::WorldFlags,
@@ -79,8 +78,10 @@ pub(super) fn load_plugins(
 ) {
     let limits = attribute_limits(config);
     let jar = vanilla.server_jar();
-    let loaded = crate::plugins::load(dir, config, started, limits.clone(), jar, || {
-        crate::net::VanillaRoot::start(vanilla, dir)
+    let english = crate::plugins::English::default();
+    let tables = (limits.clone(), english.clone());
+    let loaded = crate::plugins::load(dir, config, started, tables, jar, || {
+        crate::net::VanillaRoot::start(vanilla, dir, english)
     });
     (limits, loaded)
 }
