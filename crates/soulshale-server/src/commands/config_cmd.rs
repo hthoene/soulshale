@@ -150,6 +150,11 @@ fn may_change(path: &KeyPath, source: &CommandSource) -> Result<(), CommandError
             "config.sandboxed",
             "%s is about plugins, a WebAssembly plugin cannot change it.",
         ))
+    } else if source.sandboxed && path.key().starts_with("updates.") {
+        Some((
+            "config.sandboxed_updates",
+            "%s is about updates, a WebAssembly plugin cannot change it.",
+        ))
     } else if console(source) {
         None
     } else if path.secret() {

@@ -18,8 +18,8 @@ use soulshale_data::block::{BlockId, BlockKind, BlockState};
 use soulshale_nbt::{Compound, List, Tag};
 use soulshale_protocol::text::Component;
 
-use super::technical::command_block::SANDBOXED;
 use super::{BlockBehaviour, Interaction, ItemInteraction, UseContext, sound_id};
+use crate::command_marks::SANDBOXED;
 use crate::item::ItemStack;
 use crate::state::level::Level;
 use crate::state::level::block_entity::BlockEntity;
@@ -546,6 +546,7 @@ fn write_text(level: &mut Level, pos: BlockPos, player: u128, front: bool, lines
         writing.cut_sign_line(line);
     }
     let mut set = None;
+    let mut sandboxed = false;
     if let Some(hooks) = level.hooks_for(crate::hooks::EventKind::SignChange) {
         // The lines as they get in, with the style of the ones they replace.
         let styled: Vec<serde_json::Value> = match level.block_entity(pos) {
@@ -573,11 +574,13 @@ fn write_text(level: &mut Level, pos: BlockPos, player: u128, front: bool, lines
         }
         if let Some(new) = ev.text_out.as_ref().and_then(|t| plugin_lines(t.as_str())) {
             set = Some(new);
+            sandboxed = ev.text_sandboxed;
         }
     }
     let Some(BlockEntity::Sign(sign)) = level.block_entity_mut(pos) else {
         return;
     };
+    sign.sandboxed |= sandboxed;
     let text = sign.text_mut(front);
     let lines = set.unwrap_or_else(|| plain.map(serde_json::Value::String));
     for (slot, line) in text.messages.iter_mut().zip(lines) {

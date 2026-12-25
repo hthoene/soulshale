@@ -351,9 +351,17 @@ fn checked_count(count: u32) -> Result<i32> {
 /// their minecarts and signs run them with its limits.
 pub(super) fn own_commands(mut data: Compound) -> Compound {
     if soulshale_plugin_host::api::calling_sandboxed() {
-        soulshale_game::block::mark_commands(&mut data);
+        soulshale_game::command_marks::mark_commands(&mut data);
     }
     data
+}
+
+/// [`own_commands`] of a value.
+pub(super) fn own_value(mut value: Tag) -> Tag {
+    if soulshale_plugin_host::api::calling_sandboxed() {
+        soulshale_game::command_marks::mark_commands_in(&mut value);
+    }
+    value
 }
 
 /// A plugin's SNBT compound (empty text: an empty compound) of any length: whatever the host
@@ -453,6 +461,12 @@ impl ItemsGlobal for Services {
         } else {
             Some(
                 soulshale_nbt::snbt::parse(snbt)
+                    .map(
+                        |value| match soulshale_data::registry::qualify(name.trim()).as_ref() {
+                            CUSTOM_DATA => value,
+                            _ => own_value(value),
+                        },
+                    )
                     .map_err(|e| Error::invalid(format!("SNBT: {e}")))?,
             )
         };
@@ -648,10 +662,13 @@ impl ItemsGlobal for Services {
 
     fn from_wire(&self, _caller: &Caller<'_>, wire: &[u8]) -> Result<Handle> {
         let mut r = soulshale_protocol::codec::Reader::new(wire);
-        let stack = ItemStack::decode_plain(&mut r)
+        let mut stack = ItemStack::decode_plain(&mut r)
             .map_err(|e| Error::invalid(format!("item stack: {e}")))?;
         if r.remaining() != 0 {
             return Err(Error::invalid("bytes after the item stack"));
+        }
+        if soulshale_plugin_host::api::calling_sandboxed() {
+            soulshale_game::command_marks::mark_item(&mut stack);
         }
         self.stacks.insert(stack)
     }

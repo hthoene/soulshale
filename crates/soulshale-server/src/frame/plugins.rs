@@ -51,7 +51,16 @@ impl PluginFrame for Frame {
     }
 
     fn queue_global(&self, task: GlobalTask) -> bool {
-        self.on_server(move |server| task(&**server.frame()))
+        self.on_server(move |server| {
+            let frame = Arc::clone(server.frame());
+            let mut task = Some(task);
+            // The events it fires: their handlers may read every world.
+            server.holding_worlds(|| {
+                if let Some(task) = task.take() {
+                    task(&*frame);
+                }
+            });
+        })
     }
 
     fn break_as_player(
@@ -287,7 +296,7 @@ impl PluginFrame for Frame {
 
     fn schedule_restart(&self, seconds: u64, reason: String) -> bool {
         self.on_server(move |server| {
-            crate::operator::restart::schedule(server.global(), server.frame(), seconds, &reason);
+            crate::operator::restart::schedule(server, seconds, &reason);
         })
     }
 
@@ -297,7 +306,7 @@ impl PluginFrame for Frame {
 
     fn cancel_restart(&self) -> bool {
         self.on_server(|server| {
-            crate::operator::restart::cancel(server.global(), server.frame());
+            crate::operator::restart::cancel(server);
         })
     }
 

@@ -15,7 +15,7 @@ use super::keep::{CallArgs, Keep, KeptData, KeptStack, KeptValue};
 use super::WriteBehind;
 use super::edits::{self, EntityEdit};
 pub(crate) use super::edits::{
-    entity_attribute, entity_modifiers, entity_name, entity_nbt, entity_nbt_bytes,
+    entity_attribute, entity_effects, entity_modifiers, entity_name, entity_nbt, entity_nbt_bytes,
 };
 use crate::api::{self, Error, Result, Subject, WorldRead};
 

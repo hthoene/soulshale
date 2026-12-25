@@ -287,6 +287,7 @@ impl Conn {
         self.deadline =
             tokio::time::Instant::now().checked_add(self.shared.config.configuration_timeout);
         self.out.send(&play::clientbound::StartConfiguration);
+        self.out.control(Out::State(State::Configuration));
         loop {
             match self.recv(ServerboundPlay::decode).await? {
                 ServerboundPlay::ConfigurationAcknowledged(_) => break,

@@ -194,6 +194,9 @@ pub fn apply_modifier(
     if out.count > max {
         out.count = max;
     }
+    if source.sandboxed {
+        soulshale_game::command_marks::mark_item(&mut out);
+    }
     Ok(out)
 }
 
@@ -441,6 +444,10 @@ fn roll_arg(
         (None, None) => Ok(()),
     });
     result.map_err(loot_error)?;
+    if soulshale_plugin_host::api::runs_sandboxed() {
+        out.iter_mut()
+            .for_each(soulshale_game::command_marks::mark_item);
+    }
     Ok(out)
 }
 

@@ -21,6 +21,7 @@
 
 use crate::lockcheck::{CheckedMutex, CheckedRwLock};
 use soulshale_platform::time::Instant;
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
@@ -61,6 +62,16 @@ pub trait PacketProtocol: Send + Sync {
             status::UNSUPPORTED,
             "packets have no value form here".into(),
         ))
+    }
+    /// What the serverbound play packet `body`, which a child plugin sends or puts in place of
+    /// another as a player, makes the server run now or later.
+    fn sent(&self, _body: &[u8]) -> Sent {
+        Sent::Nothing
+    }
+    /// Whether the clientbound play packet `body`, a chat message, is a private one (`/msg`,
+    /// `/teammsg`) or cannot be read.
+    fn is_private(&self, _body: &[u8]) -> bool {
+        true
     }
     /// The body of packet `id` from its value form (`encode` of [`net`]).
     fn encode_value(
@@ -411,6 +422,19 @@ impl Transactions {
     }
 }
 
+/// What a packet a child plugin sends as a player makes the server run
+/// ([`PacketProtocol::sent`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sent {
+    /// Nothing that has limits.
+    Nothing,
+    /// A command, or a packet that places or runs something, by the text the server asks for it
+    /// with when it handles the packet ([`PluginHost::sent_by_sandboxed`]).
+    Command(String),
+    /// Data with commands: the body with them marked as the child plugin's.
+    Body(Vec<u8>),
+}
+
 /// How long a command a child plugin sent as a packet is known: longer than a packet can wait
 /// for its world, as the connection times out before.
 const SENT_COMMAND_KEPT: Duration = Duration::from_secs(60);
@@ -425,8 +449,8 @@ const MAX_SENT_COMMANDS: usize = 65536;
 pub(crate) struct SentCommands {
     /// Whether there ever was one.
     any: AtomicBool,
-    /// The ids of the serverbound play packets with a command.
-    ids: [Option<i32>; 4],
+    /// The ids of the serverbound play packets [`PacketProtocol::sent`] looks at.
+    ids: [Option<i32>; 8],
     hasher: std::hash::RandomState,
     notes: CheckedMutex<HashMap<(u128, u64), Instant>>,
 }
@@ -476,6 +500,8 @@ pub(crate) struct Packets {
     ping: Option<(i32, i32)>,
     /// The commands child plugins sent as packets of players.
     pub(crate) sent_commands: SentCommands,
+    /// The packets a child plugin needs more rights for.
+    guarded: rights::Guarded,
     /// The transaction handlers and the transactions on their way.
     pub(crate) transactions: Transactions,
     /// The ids of `add_entity` and `set_entity_data`; `None` without them.
@@ -512,6 +538,10 @@ impl Packets {
                 "chat_command_signed",
                 "set_command_block",
                 "set_command_minecart",
+                "set_structure_block",
+                "jigsaw_generate",
+                "test_instance_block_action",
+                "set_creative_mode_slot",
             ]
             .map(|name| id(net::packet_direction::SERVERBOUND, name)),
             ..SentCommands::default()
@@ -520,12 +550,14 @@ impl Packets {
             translations::Translations::new(protocol.as_ref().map_or(&[][..], |p| {
                 p.names(net::packet_state::PLAY, net::packet_direction::CLIENTBOUND)
             }));
+        let guarded = rights::Guarded::new(protocol.as_deref());
         Self {
             tables: CheckedRwLock::new("packets.tables", std::array::from_fn(|_| Arc::from([]))),
             next: AtomicU64::new(0),
             protocol,
             ping,
             sent_commands,
+            guarded,
             transactions: Transactions::default(),
             view_ids,
             entity_views: EntityViews::default(),
@@ -672,23 +704,27 @@ impl Packets {
     }
 
     /// [`PluginHost::note_sent_command`].
-    fn note_command(&self, player: u128, body: &[u8]) -> bool {
+    fn note_command<'b>(&self, player: u128, body: &'b [u8]) -> Option<Cow<'b, [u8]>> {
         let id = packet_id(body);
-        let Some(protocol) = &self.protocol else {
-            return true;
-        };
-        if id.is_none() || !self.sent_commands.ids.contains(&id) {
-            return true;
+        let protocol = self.protocol.as_ref();
+        let known = |_: &&_| id.is_some() && self.sent_commands.ids.contains(&id);
+        match protocol.filter(known).map(|p| p.sent(body)) {
+            None | Some(Sent::Nothing) => Some(Cow::Borrowed(body)),
+            Some(Sent::Command(command)) => self
+                .sent_commands
+                .add(player, &command)
+                .then_some(Cow::Borrowed(body)),
+            Some(Sent::Body(own)) => Some(Cow::Owned(own)),
         }
-        // What does not read runs nothing.
-        let (state, direction) = (net::packet_state::PLAY, net::packet_direction::SERVERBOUND);
-        let Ok(value) = protocol.decode_value(state, direction, body) else {
-            return true;
-        };
-        value
-            .get("command")
-            .and_then(soulshale_nbt::Tag::as_str)
-            .is_none_or(|command| self.sent_commands.add(player, command))
+    }
+
+    /// The replacement `body`: [`Self::note_command`] when it is a child plugin's `own` packet.
+    fn noted(&self, own: bool, player: u128, body: Vec<u8>) -> Option<Vec<u8>> {
+        if own {
+            self.note_command(player, &body).map(Cow::into_owned)
+        } else {
+            Some(body)
+        }
     }
 
     /// Whether `body` starts with the id of a clientbound play packet and is not too long.
@@ -989,10 +1025,19 @@ pub(crate) fn address_text(
 }
 
 /// [`net::PacketOut::set`].
-unsafe extern "C" fn packet_set(_state: *mut c_void, body: abi::Bytes) -> Status {
+unsafe extern "C" fn packet_set(state: *mut c_void, body: abi::Bytes) -> Status {
     let Some(body) = packet_body(&body) else {
         return status::INVALID_ARGUMENT;
     };
+    if let Some(state) = out_state(&state)
+        && let Some((child, current)) = &*state.child.borrow()
+    {
+        let current = plugin_bytes(current, usize::MAX).unwrap_or_default();
+        let allowed = state.inner.may_replace(child, state.kind, current, body);
+        if let Err(code) = allowed {
+            return code;
+        }
+    }
     let body = body.to_vec();
     REPLACEMENT.with(|slot| *slot.borrow_mut() = Some(body));
     status::OK
@@ -1020,12 +1065,21 @@ struct OutState<'a> {
     packets: &'a Packets,
     player: u128,
     plugin: Cell<u32>,
+    inner: &'a Inner,
+    kind: (State, Direction),
+    /// The listener's plugin when it is a child, and the packet as it sees it.
+    child: RefCell<Option<(Arc<crate::Plugin>, abi::Bytes)>>,
+}
+
+/// The state a [`net::PacketOut`] function got, for the running call.
+fn out_state(state: &*mut c_void) -> Option<&OutState<'_>> {
+    // SAFETY: the host's own state, which lives as long as the call it is passed to.
+    unsafe { state.cast::<OutState<'_>>().as_ref() }
 }
 
 /// [`net::PacketOut::insert`].
 unsafe extern "C" fn packet_insert(state: *mut c_void, place: u32, body: abi::Bytes) -> Status {
-    // SAFETY: the host's own state of the running call.
-    let Some(state) = (unsafe { state.cast::<OutState<'_>>().as_ref() }) else {
+    let Some(state) = out_state(&state) else {
         return status::WRONG_PHASE;
     };
     let Some(body) = packet_body(&body) else {
@@ -1033,6 +1087,12 @@ unsafe extern "C" fn packet_insert(state: *mut c_void, place: u32, body: abi::By
     };
     if !state.packets.sendable(body) {
         return status::INVALID_ARGUMENT;
+    }
+    if let Some((child, current)) = &*state.child.borrow() {
+        let current = plugin_bytes(current, usize::MAX).unwrap_or_default();
+        if let Err(code) = state.inner.may_insert(child, current, body) {
+            return code;
+        }
     }
     insert(state, place, body.to_vec())
 }
@@ -1052,8 +1112,7 @@ fn insert(state: &OutState<'_>, place: u32, body: Vec<u8>) -> Status {
 
 /// [`net::PacketOut::transaction`].
 unsafe extern "C" fn packet_transaction(state: *mut c_void, place: u32, out: *mut i32) -> Status {
-    // SAFETY: as in `packet_insert`.
-    let Some(state) = (unsafe { state.cast::<OutState<'_>>().as_ref() }) else {
+    let Some(state) = out_state(&state) else {
         return status::WRONG_PHASE;
     };
     if out.is_null() || place > net::packet_place::AFTER {
@@ -1160,6 +1219,9 @@ impl Inner {
             packets: &self.packets,
             player: peer.player,
             plugin: Cell::new(0),
+            inner: self,
+            kind: (state, direction),
+            child: RefCell::new(None),
         };
         let out = net::PacketOut {
             size: abi::size_of::<net::PacketOut>(),
@@ -1184,6 +1246,10 @@ impl Inner {
             let Some(plugin) = self.plugin(listener.plugin) else {
                 continue;
             };
+            let child = plugin.parent.is_some();
+            if child && !self.may_see(&plugin, state, direction, current) {
+                continue;
+            }
             let mut flags = 0;
             if broadcast {
                 flags |= net::packet_event::BROADCAST;
@@ -1210,6 +1276,7 @@ impl Inner {
             };
             REPLACEMENT.with(|slot| slot.borrow_mut().take());
             out_state.plugin.set(listener.plugin);
+            *out_state.child.borrow_mut() = child.then(|| (Arc::clone(&plugin), event.body));
             let mut ctx = CallCtx::new(None, &plugin);
             let run = || {
                 // SAFETY: the plugin's listener and user data live as long as the listener,
@@ -1226,13 +1293,10 @@ impl Inner {
             if listener.priority < abi::priority::MONITOR {
                 cancelled = event.cancelled;
                 if let Some(body) = replacement {
-                    if direction == Direction::Serverbound
-                        && plugin.parent.is_some()
-                        && body != current
-                        && !self.packets.note_command(peer.player, &body)
-                    {
+                    let own = child && direction == Direction::Serverbound && body != current;
+                    let Some(body) = self.packets.noted(own, peer.player, body) else {
                         return Verdict::Drop;
-                    }
+                    };
                     replaced = Some(body);
                 }
             }
@@ -1339,10 +1403,24 @@ impl PluginHost {
     }
 
     /// Notes the command in the packet `body`, which a child plugin sends as `player` (0: a
-    /// connection whose player is not known), for [`Self::sent_by_sandboxed`]. `false`: there
-    /// are too many, the packet must not go on.
-    pub fn note_sent_command(&self, player: u128, body: &[u8]) -> bool {
+    /// connection whose player is not known), for [`Self::sent_by_sandboxed`]; the body to send,
+    /// with the commands in its data marked. `None`: there are too many, the packet must not go
+    /// on.
+    pub fn note_sent_command<'b>(&self, player: u128, body: &'b [u8]) -> Option<Cow<'b, [u8]>> {
         self.inner.packets.note_command(player, body)
+    }
+
+    /// Refuses `what` to a child plugin without the right `right` (`hosting.set_child_rights`);
+    /// the console names the right and how to give it.
+    pub fn require_right(
+        &self,
+        caller: &crate::api::Caller<'_>,
+        right: &str,
+        what: &str,
+    ) -> crate::api::Result<()> {
+        caller.plugin().map_or(Ok(()), |plugin| {
+            self.inner.require_right(plugin, right, what)
+        })
     }
 
     /// Whether a child plugin sent `command` as a packet of `player` in the last minute. One
@@ -1406,6 +1484,8 @@ impl PluginHost {
     }
 }
 
+#[path = "packet_rights.rs"]
+mod rights;
 #[path = "translations.rs"]
 pub(crate) mod translations;
 

@@ -108,6 +108,7 @@ mod object_state_props;
 mod openbukkit;
 mod owners;
 mod packet_bridge;
+pub use packet_bridge::is_private_message;
 mod paper_props;
 pub mod permission_grants;
 mod physics;
@@ -1001,6 +1002,7 @@ impl Hooks<'_> {
         event.extra = e.extra;
         event.flags = e.flags;
         event.item_out = e.item_out;
+        event.text_sandboxed = e.text_sandboxed;
         event.text_out = e.text_out.map(|t| match t {
             NewText::Plain(s) => soulshale_game::hooks::NewText::Plain(s),
             NewText::Json(s) => soulshale_game::hooks::NewText::Json(s),

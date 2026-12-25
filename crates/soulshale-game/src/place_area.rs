@@ -239,6 +239,21 @@ impl PlaceArea {
         }
     }
 
+    /// Marks the commands in what was generated ([`crate::command_marks::mark_commands`]): a sandboxed
+    /// plugin asked for it.
+    pub fn mark_commands(&mut self) {
+        for chunk in &mut self.chunks {
+            let mut own = chunk.block_entities().clone();
+            for (pos, data) in &mut own {
+                crate::command_marks::mark_commands(data);
+                chunk.set_block_entity(*pos, std::mem::take(data));
+            }
+        }
+        for entity in &mut self.entities {
+            crate::command_marks::mark_commands(&mut entity.nbt);
+        }
+    }
+
     /// Replays what generation did on the level; returns whether anything was written.
     pub fn apply(self, level: &mut Level) -> bool {
         let live: FxHashSet<ChunkPos> = self

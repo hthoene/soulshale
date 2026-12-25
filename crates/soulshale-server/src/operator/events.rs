@@ -4,30 +4,32 @@
 use soulshale_abi::events::event as slot;
 use soulshale_plugin_host::GameEvent;
 
-use crate::global::Global;
+use crate::server::Server;
 use crate::world::WorldId;
 
-/// Fires `ev`; whether a handler cancelled it.
-fn fire(global: &Global, mut ev: GameEvent<'_>) -> bool {
-    global.plugin.plugins.game_event(None, &mut ev);
+/// Fires `ev`, whose handlers may read and write every world; whether one cancelled it.
+fn fire(server: &mut Server, mut ev: GameEvent<'_>) -> bool {
+    server.fire_global(|plugins| {
+        plugins.game_event(None, &mut ev);
+    });
     ev.cancelled
 }
 
-fn wants(global: &Global, kind: u32) -> bool {
-    global.plugin.plugins.wants(kind)
+fn wants(server: &Server, kind: u32) -> bool {
+    server.global().plugin.plugins.wants(kind)
 }
 
 /// `SERVER_RESTART_SCHEDULE` (may be cancelled; whether it may happen) or
 /// `SERVER_RESTART_CANCEL`.
-pub(crate) fn restart(global: &Global, schedule: bool, seconds: u64, reason: &str) -> bool {
+pub(crate) fn restart(server: &mut Server, schedule: bool, seconds: u64, reason: &str) -> bool {
     let kind = if schedule {
         slot::SERVER_RESTART_SCHEDULE
     } else {
         slot::SERVER_RESTART_CANCEL
     };
-    !wants(global, kind)
+    !wants(server, kind)
         || !fire(
-            global,
+            server,
             GameEvent {
                 kind,
                 value: i64::try_from(seconds).unwrap_or(i64::MAX),
@@ -39,10 +41,10 @@ pub(crate) fn restart(global: &Global, schedule: bool, seconds: u64, reason: &st
 }
 
 /// `SERVER_BACKUP_START`; whether the backup may start.
-pub(crate) fn backup_start(global: &Global) -> bool {
-    !wants(global, slot::SERVER_BACKUP_START)
+pub(crate) fn backup_start(server: &mut Server) -> bool {
+    !wants(server, slot::SERVER_BACKUP_START)
         || !fire(
-            global,
+            server,
             GameEvent {
                 kind: slot::SERVER_BACKUP_START,
                 ..GameEvent::default()
@@ -51,10 +53,10 @@ pub(crate) fn backup_start(global: &Global) -> bool {
 }
 
 /// `SERVER_BACKUP_FINISH` with the archive (`None`: it failed).
-pub(crate) fn backup_finish(global: &Global, archive: Option<&str>) {
-    if wants(global, slot::SERVER_BACKUP_FINISH) {
+pub(crate) fn backup_finish(server: &mut Server, archive: Option<&str>) {
+    if wants(server, slot::SERVER_BACKUP_FINISH) {
         fire(
-            global,
+            server,
             GameEvent {
                 kind: slot::SERVER_BACKUP_FINISH,
                 value: i64::from(archive.is_some()),
@@ -66,10 +68,10 @@ pub(crate) fn backup_finish(global: &Global, archive: Option<&str>) {
 }
 
 /// `WORLD_LOAD_FAILED` or `WORLD_UNLOAD_FAILED` (`kind`) of the world `key`.
-pub(crate) fn world_failed(global: &Global, kind: u32, key: &str, reason: &str) {
-    if wants(global, kind) {
+pub(crate) fn world_failed(server: &mut Server, kind: u32, key: &str, reason: &str) {
+    if wants(server, kind) {
         fire(
-            global,
+            server,
             GameEvent {
                 kind,
                 key,
@@ -91,14 +93,14 @@ pub(crate) struct Pregen {
 
 /// `WORLD_PREGEN_START` (whether it may start) and `WORLD_PREGEN_FINISH` (`finished`: every
 /// chunk done).
-pub(crate) fn pregen(global: &Global, p: Pregen, finish: Option<bool>) -> bool {
+pub(crate) fn pregen(server: &mut Server, p: Pregen, finish: Option<bool>) -> bool {
     let kind = match finish {
         None => slot::WORLD_PREGEN_START,
         Some(_) => slot::WORLD_PREGEN_FINISH,
     };
-    !wants(global, kind)
+    !wants(server, kind)
         || !fire(
-            global,
+            server,
             GameEvent {
                 kind,
                 world: u32::from(p.world.0),

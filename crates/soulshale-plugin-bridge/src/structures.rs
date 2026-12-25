@@ -49,7 +49,14 @@ impl Default for Templates {
 }
 
 impl Templates {
-    fn add(&self, plugin: &str, template: Arc<StructureTemplate>) -> Result<u64> {
+    /// Keeps a template for `plugin`; `limited`: what it places from it runs its commands with
+    /// the limits of a sandboxed plugin.
+    fn add(&self, plugin: &str, template: Arc<StructureTemplate>, limited: bool) -> Result<u64> {
+        let template = if limited {
+            soulshale_game::command_marks::marked_template(&template)
+        } else {
+            template
+        };
         let mut map = self
             .by_handle
             .lock()
@@ -142,15 +149,14 @@ fn valid_key(key: &str) -> Result<&str> {
 
 impl StructuresGlobal for Services {
     fn load(&self, caller: &Caller<'_>, nbt: &[u8]) -> Result<u64> {
-        let mut template = StructureTemplate::from_file_bytes(nbt)
+        let template = StructureTemplate::from_file_bytes(nbt)
             .map_err(|e| Error::invalid(format!("no structure file: {e}")))?;
-        if caller.limited() {
-            template.each_data_mut(soulshale_game::block::mark_commands);
-        }
         if let Some(reason) = template.too_old() {
             log::warn!("A structure file a plugin loads {reason}");
         }
-        self.stacks().templates.add(caller.id(), Arc::new(template))
+        let limited = caller.limited();
+        let template = Arc::new(template);
+        self.stacks().templates.add(caller.id(), template, limited)
     }
 
     fn save(&self, _caller: &Caller<'_>, template: u64) -> Result<Vec<u8>> {
@@ -169,7 +175,8 @@ impl StructuresGlobal for Services {
             .get(valid_key(key)?)
             .map_err(|e| Error::new(soulshale_abi::status::ERROR, e.to_string()))?
             .ok_or_else(|| Error::not_found("no structure template of that key"))?;
-        self.stacks().templates.add(caller.id(), template)
+        let limited = caller.limited();
+        self.stacks().templates.add(caller.id(), template, limited)
     }
 
     fn info(&self, _caller: &Caller<'_>, template: u64) -> Result<TemplateInfo> {
@@ -265,7 +272,9 @@ fn capture<W: ReadWorld + HeldStacks + ?Sized>(
         &[soulshale_data::block::ids::STRUCTURE_VOID],
     );
     let plugin = soulshale_plugin_host::api::calling_plugin_id().ok_or_else(Error::wrong_phase)?;
-    world.stacks().templates.add(&plugin, Arc::new(template))
+    let limited = soulshale_plugin_host::api::calling_sandboxed();
+    let template = Arc::new(template);
+    world.stacks().templates.add(&plugin, template, limited)
 }
 
 /// Copies the area of a placement in parts and has it planned.

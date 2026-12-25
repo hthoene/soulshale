@@ -260,4 +260,12 @@ fn effects_are_read_with_the_hidden_ones_and_can_be_given_back() {
         ));
     }
     assert_eq!(plain(&read(&level, 2).expect("a pig")), expected);
+    let saved = |uuid| {
+        let view = LevelView::new(HookWorld::of(&level), 0, 0, &stacks);
+        let data = view.nbt(Uuid::from_u128(uuid)).expect("a pig");
+        let data = parse_snbt(&data).expect("its data");
+        data.get("active_effects").cloned()
+    };
+    assert!(saved(1).is_some());
+    assert_eq!(saved(1), saved(2), "both are saved alike");
 }
