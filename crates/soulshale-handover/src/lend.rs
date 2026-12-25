@@ -1210,6 +1210,9 @@ impl<L: Lend> Slot<L> {
         }
         loop {
             let request = self.request(whole);
+            // Before a chunk job can see this wait: what it refuses from then on ends it.
+            let me = bell::bell();
+            me.take_refused();
             // In the wait chains before the owner sees the request: it looks whether the
             // holder of a lock it waits for waits for it (module docs, help).
             let watch = bell::Watch::new(
@@ -1222,8 +1225,6 @@ impl<L: Lend> Slot<L> {
             let previous = local(|l| l.waiting.replace(Some(Arc::clone(&request)))).flatten();
             let mut took = None;
             let mut kept = Kept::default();
-            let me = bell::bell();
-            me.take_refused();
             let phase = bell::wait_watched(watch, || match request.phase.load(Ordering::Acquire) {
                 // Its own world, back from the thread it handed a call to ([`reclaim`]).
                 WAITING if self.is_here() && self.core.take_back(&request) => Check::Done(HERE),
