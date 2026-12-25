@@ -147,6 +147,12 @@ decl! {
             /// Where the player appears: its saved place, else the world spawn (a new player
             /// then lands around it); changeable (a new player lands exactly there).
             pub location: Location,
+            /// Since 1.79. The dimension key of the world the player was last in, empty for a new
+            /// one; read it only when the header's size covers it.
+            pub saved_dimension: Str,
+            /// Since 1.79. Whether that world is not loaded: `location` is the main world's spawn
+            /// then; read it only when the header's size covers it.
+            pub not_loaded: Bool,
         }
         /// `SERVER_COMMAND`. Since 1.3.
         pub struct ServerCommandEvent {

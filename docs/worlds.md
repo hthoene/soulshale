@@ -208,15 +208,29 @@ generate-structures = true
 existing world keeps what it was created with. A dimension key as generator (e.g.
 `minecraft:overworld` or a data pack's dimension) takes that dimension's generator.
 
-Plugins create, load and unload extra worlds while the server runs (`Server::create_world`,
-`load_world`, `unload_world`; events `on_world_load` and `on_world_unload`) and move players
-between worlds (`Server::move_player`). A world loads in the next global phase (the server
-thread waits for its spawn area, like Bukkit's `createWorld`); unloading saves it, releases its
+Plugins create, load, unload and delete extra worlds while the server runs (`World::create`,
+`World::find`, `unload`, `World::delete`; events `WorldLoad` and `WorldUnload`) and move players
+between worlds. Up to 1024 worlds can be loaded at the same time, the default world's dimensions
+included; how many different ones a server loads one after the other does not matter. A world loads
+in the next global phase (the server thread waits for its spawn area, like Bukkit's `createWorld`); unloading saves it, releases its
 folder and frees its memory, and is refused while players are in it. Unloading without saving
 drops the changes of loaded chunks, finishes the writes already under way and then never touches
-the folder again. A plugin that deletes an unloaded world (Multiverse's `/mv delete`) removes its
-folder. Each world ticks on its own thread with `performance.tick.parallel-dimensions`, like
+the folder again. A world that is unloaded with a save is gone some ticks later: a plugin that
+removes, renames or copies its folder itself waits in a global callback until `World::find` no longer
+knows the world (the event `WorldUnload` comes too early for that), and does not do it while a
+backup runs. Each world ticks on its own thread with `performance.tick.parallel-dimensions`, like
 every dimension.
+
+**Deleting a world:** `World::delete` removes the folder of a world that is not loaded, with what
+trims kept of it for undoing, for good. It refuses loaded worlds, the default world, the worlds of
+`[extra-worlds]` (they would be created again at the next start), folders with symbolic links or
+another world in them, and every world while a backup runs. The folder first moves as a whole to
+`.deleted-worlds/` (in the server folder or the default world) and its files are removed there, so a
+crash never leaves half a world. The name is free at once, also for a world of another environment.
+
+**Joining when the last world is not loaded:** the player joins at the default world's spawn, as on
+Paper, with its items and the vehicle it rode. Plugins get the key of the missing world in
+`PlayerSpawnLocation` and can choose another place.
 
 **Portals and respawns** work as on Spigot: a nether portal in an extra world leads to the
 default world's Nether (from a world of the `nether` environment to the Overworld), an end

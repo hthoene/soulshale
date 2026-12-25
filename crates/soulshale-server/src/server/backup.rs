@@ -219,11 +219,13 @@ impl Server {
         let mut sources: Vec<PathBuf> = Vec::new();
         let level_dir = self.dir.join(&level_name);
         let dims = &self.global.world.dimensions;
+        // No world's folder goes until they are copied.
+        let copying = dims.copying();
         for world in dims.worlds() {
             let key = dims.name_or_overworld(world);
             let dir = match dims.folder(world) {
                 Some(folder) => match dims.dir(world) {
-                    Some(dir) if dir.starts_with(&level_dir) => dir.to_owned(),
+                    Some(dir) if dir.starts_with(&level_dir) => dir.to_path_buf(),
                     _ => crate::worlds::plugin_key_dir(&level_dir, key)
                         .unwrap_or_else(|| self.dir.join(folder)),
                 },
@@ -235,14 +237,12 @@ impl Server {
             }
         }
         // Worlds unloaded since the start keep their own folders; nothing writes into them.
-        for world in dims.unloaded() {
-            let own = dims.dir(world).is_some_and(|d| !d.starts_with(&level_dir));
-            if let Some(folder) = dims.folder(world).filter(|_| own)
-                && let dir = self.dir.join(folder)
-                && dir.join("level.dat").is_file()
-                && !sources.iter().any(|s| dir.starts_with(s))
+        for (chunks, root) in dims.unloaded() {
+            if !chunks.starts_with(&level_dir)
+                && root.join("level.dat").is_file()
+                && !sources.iter().any(|s| root.starts_with(s))
             {
-                sources.push(dir);
+                sources.push(root.to_path_buf());
             }
         }
         let (saved, wait) = mpsc::channel();
@@ -260,6 +260,7 @@ impl Server {
             self.backing_up_worlds();
         }
         let thread = soulshale_platform::thread::named("Backup".to_owned()).spawn(move || {
+            let copying = copying;
             let saved = wait.recv().unwrap_or(Err(NotSaved::Failed));
             let started = soulshale_platform::time::now();
             let archive = if let Err(why) = saved {
@@ -287,6 +288,7 @@ impl Server {
                 }
                 .map_err(|e| e.to_string())
             };
+            drop(copying);
             match &archive {
                 Ok(path) => log::info!(
                     "Backup saved to {} ({:.1}s)",

@@ -284,7 +284,9 @@ fn extra_worlds_load_move_players_and_unload() {
     assert_eq!(env, environment::NETHER);
     // The void generator is a flat one without layers.
     let flat_extra = world_flag::LOADED | world_flag::EXTRA | world_flag::FLAT;
-    assert_eq!((flags, info(&services, lobby).1), (flat_extra, flat_extra));
+    assert_eq!(flags, flat_extra);
+    let configured = flat_extra | world_flag::CONFIGURED;
+    assert_eq!(info(&services, lobby).1, configured);
     // Paper's World.getWorldFolder and getWorldPath: the dimension folder (Multiverse deletes
     // it), also the default world's overworld.
     assert_eq!(
@@ -1274,6 +1276,9 @@ mod chosen_chunks;
 
 #[path = "extra_worlds_tests/trim_generators.rs"]
 mod trim_generators;
+
+#[path = "extra_worlds_tests/deleted_worlds.rs"]
+mod deleted_worlds;
 
 /// With the worlds ticking in parallel, another world can get to its tick before the overworld
 /// advanced the shared game time: it still runs on the advanced time, like after the overworld in

@@ -46,10 +46,12 @@ use crate::server::StartError;
 use crate::world::{ServerWorld, WorldId};
 use crate::world_setup::WorldGen;
 
+mod deleting;
 mod hidden_folders;
 mod old_plugin_folders;
 pub(crate) mod world_uid;
 
+pub(crate) use deleting::{clear_deleted, delete};
 pub(crate) use hidden_folders::uncover_own_folder_worlds;
 pub(crate) use old_plugin_folders::adopt_old_plugin_world;
 
@@ -286,6 +288,8 @@ fn level_settings(
 pub(crate) struct WorldPlace<'a> {
     /// The dimension folder (`region/`, `entities/`, `poi/`, `data/`).
     pub(crate) dir: PathBuf,
+    /// The folder of all files of an extra world, that of the default world for its dimensions.
+    pub(crate) root: PathBuf,
     pub(crate) seed: i64,
     pub(crate) format: WorldFormat,
     pub(crate) upgrades: Arc<Upgrades>,
@@ -304,6 +308,7 @@ impl WorldPlace<'_> {
     /// Records what plugins learn of the place of the world `id` when it is built.
     fn record(&self, dims: &crate::dimensions::Dimensions, id: WorldId, dimension: &str) {
         dims.set_dir(id, &self.dir);
+        dims.set_root(id, &self.root);
         dims.set_generator(id, &self.generator);
         dims.set_flat(id, self.world_gen.has_flat_generator(dimension));
     }

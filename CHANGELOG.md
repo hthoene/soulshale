@@ -24,11 +24,15 @@ version shows its section.
 - **Many worlds no longer freeze the server.** When a plugin creates hundreds of worlds in a row,
   only a few are prepared at a time. Worlds without players, loaded chunks and waiting work cost
   almost no computing time.
-- **Unloading a world with a save no longer saves all other worlds too.** When a plugin asks for it
-  with `unload(true)`, the world is written while the server ticks on and is gone some ticks later.
 - **Trims leave extra worlds made by a plugin's generator alone.** Only the main world was
   protected. In an extra world such chunks could be removed, and the plugin may not make them the
   same way again.
+- **Plugins can load any number of different worlds one after the other.** Before, the server refused
+  new worlds after 1,024 different ones until a restart, even if only a few were loaded. Now only the
+  worlds loaded at the same time count. The name of an unloaded world can also come back with another
+  environment.
+- **Players whose last world is not loaded join at the main world's spawn**, as on Paper. Before, they
+  appeared in the main world at the coordinates of the other world, sometimes inside the ground.
 - **Unloading a world with a save no longer holds up the other worlds.** When a plugin asks for it
   with `unload(true)`, the changes are written while the server ticks on and the world is gone some
   ticks later.
@@ -38,6 +42,13 @@ version shows its section.
 
 ### Plugins
 
+- **Plugins can delete worlds.** `World::delete` (`soulshale.worlds` 1.23) removes a world that is not
+  loaded as a whole, also when the server crashes meanwhile. It refuses the main world, the worlds of
+  `[extra-worlds]` and every world while a backup runs. `world_flag::CONFIGURED` marks the worlds of
+  `[extra-worlds]`.
+- **`World::find` no longer finds unloaded worlds**, as its documentation says.
+- **Plugins learn that the last world of a joining player is not loaded**, and which one it was
+  (`SpawnLocationEvent`, `soulshale.events` 1.79).
 - **Plugins can read blocks, entities and players in every event of a world.** Before, reads failed
   in some events, for example when an animal was tamed, a boat or minecart was pushed, or a player
   was changing worlds or used a chest in another world.

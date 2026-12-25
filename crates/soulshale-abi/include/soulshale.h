@@ -8072,6 +8072,16 @@ struct SoulSpawnLocationEvent {
      * then lands around it); changeable (a new player lands exactly there).
      */
     SoulLocation location;
+    /**
+     * Since 1.79. The dimension key of the world the player was last in, empty for a new
+     * one; read it only when the header's size covers it.
+     */
+    SoulStr saved_dimension;
+    /**
+     * Since 1.79. Whether that world is not loaded: `location` is the main world's spawn
+     * then; read it only when the header's size covers it.
+     */
+    SoulBool not_loaded;
 };
 
 /**
@@ -10296,7 +10306,9 @@ struct SoulWorldInfo {
      */
     SoulStr dimension;
     /**
-     * Its folder name (the default world's `level-name` for its dimensions).
+     * Its folder in the server folder (the default world's `level-name` for its
+     * dimensions). It can be a path: a world plugins create lies in the default world,
+     * `world/dimensions/minecraft/<name>`. For a name to show use `dimension`.
      */
     SoulStr folder;
     /**
@@ -14364,7 +14376,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 78
+#define SOUL_EVENTS_MINOR 79
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -15972,7 +15984,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 22
+#define SOUL_WORLDS_MINOR 23
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -15986,7 +15998,8 @@ struct SoulWorlds {
      */
     SoulStatus (*info)(SoulPluginId plugin, SoulWorldHandle world, const SoulListSink_WorldInfo *out);
     /**
-     * The world of a dimension key or folder name; `status::NOT_FOUND` for none.
+     * The loaded world of a dimension key or folder name, also one that is about to load;
+     * `status::NOT_FOUND` for none (servers up to 0.1.0-beta.39 also find unloaded ones).
      */
     SoulStatus (*find)(SoulPluginId plugin, SoulStr name, SoulWorldHandle *out);
     /**
@@ -16318,6 +16331,20 @@ struct SoulWorlds {
      * `status::NOT_FOUND` for a world that is not loaded.
      */
     SoulStatus (*tick_time_left)(SoulContext *ctx, SoulWorldHandle world, uint64_t *out);
+    /**
+     * Since 1.23. Deletes an extra world that is not loaded, for good: its folder and the
+     * undo stores of its trims. `name` is the one `create` takes, also of a world that was
+     * not loaded since the start; handles of the world are refused afterwards. When it
+     * succeeds the world is gone as a whole and its name is free. After an error or a crash
+     * it is there as a whole or gone as a whole.
+     *
+     * `status::NOT_FOUND` when no folder holds such a world. `status::DENIED`, with the
+     * reason in the error, while the world is loaded, opened or unloading (wait until `find`
+     * no longer knows it), while a backup reads the worlds, for the default world and its
+     * dimensions, for a world of the server's configuration (`world_flag::CONFIGURED`) and
+     * for a folder with links or another world in it.
+     */
+    SoulStatus (*delete_world)(SoulPluginId plugin, SoulStr name);
 };
 
 /**
@@ -20725,6 +20752,7 @@ struct SoulInterop {
 #define SOUL_WORLD_FLAG_LOADED 1u
 #define SOUL_WORLD_FLAG_EXTRA 2u
 #define SOUL_WORLD_FLAG_FLAT 4u
+#define SOUL_WORLD_FLAG_CONFIGURED 8u
 
 /**
  * Flags of an explosion (`explode`, the event `ENTITY_EXPLODE`).
