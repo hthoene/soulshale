@@ -98,14 +98,16 @@ impl Conv<'_> {
     }
 
     /// The four lines of a sign from a JSON array of texts.
-    pub(super) fn set_lines(&mut self, at: &mut Items<Str>, slot: &TextSlot) {
+    pub(super) fn set_lines(
+        &mut self,
+        at: &mut Items<Str>,
+        lines: &mut SignLines,
+        slot: &TextSlot,
+    ) {
         if let Some((text, _)) = slot.fresh()
-            && let Ok(lines) = serde_json::from_str::<Vec<Value>>(text.as_str())
-            && lines.len() <= 4
+            && lines.update(text.as_str())
         {
-            let mut lines: Vec<_> = lines.iter().map(plain).collect();
-            lines.resize(4, String::new());
-            *at = self.keep_texts(lines);
+            *at = self.keep_texts(lines.lines.iter().map(plain).collect());
         }
     }
 
@@ -209,6 +211,47 @@ fn plain(component: &Value) -> String {
     out
 }
 
+/// The lines of a `SIGN_CHANGE` between its handlers, which read them as plain text: a line one
+/// gives back as it read it keeps the formatting an earlier one set.
+pub(super) struct SignLines {
+    lines: Vec<Value>,
+    /// A handler of several set them.
+    set: bool,
+}
+
+impl SignLines {
+    pub(super) fn new(lines: &[String]) -> SignLines {
+        SignLines {
+            lines: lines.iter().cloned().map(Value::String).collect(),
+            set: false,
+        }
+    }
+
+    /// Takes over the lines a handler set; whether they are up to four texts.
+    fn update(&mut self, json: &str) -> bool {
+        let Ok(mut new) = serde_json::from_str::<Vec<Value>>(json) else {
+            return false;
+        };
+        if new.len() > 4 {
+            return false;
+        }
+        new.resize(4, Value::String(String::new()));
+        for (new, old) in new.iter_mut().zip(&self.lines) {
+            if new.as_str().is_some_and(|text| text == plain(old)) {
+                new.clone_from(old);
+            }
+        }
+        self.lines = new;
+        self.set = true;
+        true
+    }
+
+    /// The lines as a JSON array, once a handler of several set them.
+    pub(super) fn json(self) -> Option<String> {
+        self.set.then(|| Value::Array(self.lines).to_string())
+    }
+}
+
 /// The drops of a `BLOCK_DROP` between its handlers: the list and the item entities, which other
 /// handlers change instead (their stacks, `add`, a removal), say the same.
 pub(super) struct BlockDrops<'a> {
@@ -306,5 +349,23 @@ impl<'a> BlockDrops<'a> {
         let stacks = self.set.then_some(&self.now)?;
         let stacks: Vec<_> = stacks.iter().filter_map(|&s| conv.snbt(s)).collect();
         Some(format!("[{}]", stacks.join(",")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SignLines;
+
+    #[test]
+    fn a_sign_line_given_back_as_read_keeps_its_formatting() {
+        let mut lines = SignLines::new(&["a", "b", "", ""].map(str::to_owned));
+        assert!(lines.update(r#"[{"text":"a","color":"red"},{"text":"b","bold":true}]"#));
+        // The next handler read "a" and "b" and changes the second line.
+        assert!(lines.update(r#"["a","c","",""]"#));
+        assert!(!lines.update("no lines"));
+        let json = lines.json().unwrap_or_default();
+        let lines: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
+        let expected = serde_json::json!([{"text": "a", "color": "red"}, "c", "", ""]);
+        assert_eq!(lines, expected);
     }
 }

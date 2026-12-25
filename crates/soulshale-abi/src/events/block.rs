@@ -219,7 +219,9 @@ decl! {
             /// The four lines as plain text.
             /// Later handlers read what earlier ones set.
             pub lines: Items<Str>,
-            /// Replaces the lines: a JSON array of four texts (strings or components).
+            /// Replaces the lines: a JSON array of four texts (strings or components). A
+            /// component brings its own formatting; a string keeps the line's, also what an
+            /// earlier handler set when it is the text read here.
             pub lines_out: *const TextOut,
         }
         /// `BLOCK_DISPENSE`.

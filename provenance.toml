@@ -147,6 +147,11 @@ reason = "vanilla-data"
 [[clone]]
 path = "crates/soulshale-protocol/src/text.rs"
 source = "pumpkin"
+anchor = "pub const ALL: [NamedColor; 16] = ["
+reason = "vanilla-data"
+[[clone]]
+path = "crates/soulshale-protocol/src/text.rs"
+source = "pumpkin"
 anchor = "pub const fn name(self) -> &'static str {"
 reason = "vanilla-data"
 [[clone]]

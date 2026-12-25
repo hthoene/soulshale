@@ -5290,7 +5290,9 @@ struct SoulSignChangeEvent {
      */
     SoulItems_Str lines;
     /**
-     * Replaces the lines: a JSON array of four texts (strings or components).
+     * Replaces the lines: a JSON array of four texts (strings or components). A
+     * component brings its own formatting; a string keeps the line's, also what an
+     * earlier handler set when it is the text read here.
      */
     const SoulTextOut *lines_out;
 };
@@ -16804,7 +16806,7 @@ struct SoulWorlds {
 /* Tier: common. */
 #define SOUL_BLOCKS_NAME "soulshale.blocks"
 #define SOUL_BLOCKS_MAJOR 1
-#define SOUL_BLOCKS_MINOR 18
+#define SOUL_BLOCKS_MINOR 19
 struct SoulBlocks {
     uint32_t size;
     uint16_t major;
@@ -17062,6 +17064,22 @@ struct SoulBlocks {
      * belongs the text, with the data version (`Data::game`). Any thread; also in `load`.
      */
     SoulStatus (*upgrade_state)(SoulPluginId plugin, int32_t data_version, SoulStr text, SoulBlockState *out);
+    /**
+     * Since 1.19. `updateNeighborsAt(pos, block)`: the six neighbours of `pos` get a neighbour
+     * update (`neighborChanged`) from the block of `source`, whatever stands at `pos`, so
+     * redstone, pistons and rails without support react. `skip` leaves out the neighbour at a
+     * `face` (`updateNeighborsAtExceptFromFacing`), `u32::MAX` none.
+     * While other updates run they come after the running one, as in Vanilla. Neighbours in
+     * chunks that are not loaded load them; `status::NOT_LOADED` when that of `pos` is not.
+     */
+    SoulStatus (*update_neighbors)(SoulContext *ctx, SoulWorldHandle world, SoulBlockPos pos, SoulBlockState source, uint32_t skip);
+    /**
+     * Since 1.19. `neighborChanged`: the block at `pos` alone gets a neighbour update from the
+     * block of `source`. `state` is the state that gets it, `block_state::NONE` the one that
+     * stands there when its turn comes; `moved` tells it that a piston moved `source` (only
+     * with a `state`). Order and chunks as for `update_neighbors`.
+     */
+    SoulStatus (*neighbor_changed)(SoulContext *ctx, SoulWorldHandle world, SoulBlockPos pos, SoulBlockState source, SoulBlockState state, SoulBool moved);
 };
 
 /**
