@@ -619,6 +619,20 @@ never wait. Region files are read while no chunk is written into them, so every 
 backup is complete. `/soulshale backup [<name>]` makes one at once; a backup with a name is
 never deleted by `backup.keep`, which limits the number of the others (the oldest go first).
 
+**Which worlds are in it:** the default world with everything in its folder, and every
+[extra world](#extra-worlds) with a folder of its own directly in the server folder. It does not
+matter whether a world is loaded or was ever loaded since the start; the server knows such a world by
+its `level.dat` or world settings. These folders stay out, and the console names each of them once
+after a start:
+
+- the original of an upgraded world, `<level>-before-upgrade-<data version>/`;
+- a world whose folder name the server cannot load, for example with a space in it;
+- a folder that holds another world of the backup besides its own.
+
+Other folders of the server (plugins, the settings, `world-format-backup/`, the undo data of trims) are
+not in it. While a backup copies the worlds, no world is deleted or converted, and a world of an older
+version whose files have to be moved first is not loaded; load it again when the backup is finished.
+
 The interval counts from the newest backup without a name, also while the server is off or asleep;
 before the first one it counts from the first start with an interval (kept in
 `cache/backup.json`). An overdue backup is made at the start, so a server that is restarted often

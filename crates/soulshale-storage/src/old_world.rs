@@ -135,9 +135,23 @@ fn staged(folder: &Path) -> PathBuf {
     files::with_suffix(folder, STAGING)
 }
 
+/// What follows the name of a folder in the name of its kept original.
+const ORIGINAL: &str = "-before-upgrade-";
+
+/// Whether the folder `name` is an original that [`upgrade_world`] kept of the world
+/// `level_name`.
+pub fn is_kept_original(name: &str, level_name: &str) -> bool {
+    name.strip_prefix(level_name).is_some_and(|rest| {
+        ["", "_nether", "_the_end"].iter().any(|suffix| {
+            rest.strip_prefix(suffix)
+                .is_some_and(|rest| rest.starts_with(ORIGINAL))
+        })
+    })
+}
+
 /// The backup name of `folder`: `<folder>-before-upgrade-<version>`, numbered if taken.
 fn backup_name(folder: &Path, version: i64) -> PathBuf {
-    let base = files::with_suffix(folder, &format!("-before-upgrade-{version}"));
+    let base = files::with_suffix(folder, &format!("{ORIGINAL}{version}"));
     let mut name = base.clone();
     let mut n = 2u32;
     while name.exists() {
