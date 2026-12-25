@@ -118,6 +118,10 @@ version shows its section.
   [When a provider is at work](docs/plugins-providers.md#when-a-provider-is-at-work).
 - **The server no longer hangs when a plugin loads a new chunk that its own chunk populator fills.**
   This hit native plugins that are `serialized`, which is the default.
+- **Plugins hear when a jukebox swaps its disc with the chest above, and can stop it.** The event of a
+  hopper's move (`INVENTORY_MOVE_ITEM`) now also comes for the disc out of the chest and for the one
+  that goes back into it. If a plugin refuses one of them, both discs stay where they are and the
+  jukebox plays its own again, so a protection plugin can keep a jukebox from emptying a chest.
 - **Plugins hear when a player loses its respawn point.** When the bed or respawn anchor is missing at
   a respawn, `PLAYER_SPAWN_CHANGE` now comes with the cause `RESPAWN`, and a plugin can keep the point
   or set another one (`soulshale.events` 1.87). More in
