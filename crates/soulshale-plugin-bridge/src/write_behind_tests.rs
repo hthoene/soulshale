@@ -335,6 +335,39 @@ fn player_stamps_name_changed_slots() {
     assert!(crate::inventories::stamp_player(&inventory, |_| None, &mut long).is_err());
 }
 
+/// Different stacks made to share a hash without a key have different stamps.
+#[test]
+fn stamps_tell_crafted_stacks_apart() {
+    use soulshale_base::hash::FxBuildHasher;
+    use soulshale_game::item::ItemStack;
+    use std::hash::BuildHasher;
+    // The first 8 bytes cancel the start value of the Fx hash, which then ignores the next 8.
+    let crafted = |free: u64| {
+        let mut value = 0x243f_6a88_85a3_08d3_u64.to_le_bytes().to_vec();
+        value.extend(free.to_le_bytes());
+        value.extend([0; 16]);
+        let mut stack = ItemStack::new(soulshale_data::item::ids::STONE.0, 1);
+        stack.set_component(1, value.into());
+        stack
+    };
+    let (one, other) = (crafted(1), crafted(2));
+    assert_eq!(FxBuildHasher.hash_one(&one), FxBuildHasher.hash_one(&other));
+    let stamps = |stack: &ItemStack| {
+        let mut inventory = soulshale_game::inventory::PlayerInventory::default();
+        *inventory.get_mut(0).expect("slot") = stack.clone();
+        let mut slot = [0; 1];
+        crate::inventories::stamp_player(&inventory, |_| None, &mut slot).expect("stamps");
+        (slot, crate::owners::item_stamp(stack))
+    };
+    let seen = stamps(&one);
+    let there = stamps(&other);
+    assert_ne!(seen.0, there.0);
+    assert_ne!(seen.1, there.1);
+    // Every thread uses the same key.
+    let elsewhere = std::thread::scope(|s| s.spawn(|| stamps(&one)).join().expect("thread"));
+    assert_eq!(seen, elsewhere);
+}
+
 /// A queued destroy answers from the fluid the block becomes: a block changes, air and a water
 /// source stay as they are.
 #[test]

@@ -221,6 +221,11 @@ The complete list follows.
   `commands.watch`) or cookies, and it can no longer send packets that kick or transfer a player, use
   cookies, go to the proxy or start and end the configuration. The console names the missing right and
   the command that gives it. Native and Java plugins work as before.
+- **Specially made items can no longer be mistaken for each other.** To see whether a slot has
+  changed, the server and plugins compare a short number per item. That number could be worked out in
+  advance, so two different items could be made to share it, and a plugin's change could then double
+  or lose one. Now it depends on a secret that is new after every start of the server
+  (`player_stamps`, and the check before a plugin's waiting change).
 - **`/test run` finds the tests of data packs.** Before, it answered "No matches for selector" for
   every test.
 - **`commands.blocked` now also stops plugins.** With `soulshale restart`, `soulshale backup` or
