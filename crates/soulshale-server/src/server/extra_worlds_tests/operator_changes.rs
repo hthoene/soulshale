@@ -69,7 +69,7 @@ fn every_operator_change_is_announced_once() {
     let host = server.global.plugin.plugins.clone();
     let manifest = "id = \"remembers\"\nname = \"remembers\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"remembers\"\n";
     host.load_linked(manifest, entry).expect("the plugin loads");
-    host.reload_linked("remembers", entry)
+    host.reload_linked("remembers", entry, &mut lent::LentWorlds::new(&mut server))
         .expect("the plugin runs");
     // The SDK's hook logs panics in the plugin's name: this test's own would not be seen.
     drop(std::panic::take_hook());

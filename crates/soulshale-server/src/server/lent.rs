@@ -252,7 +252,10 @@ impl<'a> LentWorlds<'a> {
             .and_then(|folder| crate::worlds::saved_world(&folder.path, &key, spec.environment))
             .map_err(|e| {
                 log::warn!("Cannot load the world {}: {e}", spec.name);
-                Error::invalid(e.to_string())
+                Error::invalid(crate::operator::events::world_error(
+                    self.server,
+                    &e.to_string(),
+                ))
             })?;
             if saved.is_none() {
                 return Err(Error::not_found(format!("there is no world {}", spec.name)));
@@ -277,7 +280,8 @@ impl<'a> LentWorlds<'a> {
         soulshale_handover::withdraw();
         let id = self.open_holding_lent(&spec, create).map_err(|e| {
             log::error!("Cannot load the world {}: {e}", spec.name);
-            Error::new(status::ERROR, e.to_string())
+            let why = crate::operator::events::world_error(self.server, &e.to_string());
+            Error::new(status::ERROR, why)
         })?;
         if !was_loaded {
             let generation = self.global.world.dimensions.generation(id);

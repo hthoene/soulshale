@@ -1,4 +1,4 @@
-//! The error of a failed backup as every plugin may read it: paths below the server folder are
+//! The error of a failed backup or world as every plugin may read it: paths below the server folder are
 //! relative to it; other paths and the access data of `backup.remote` are left out.
 
 use std::path::Path;

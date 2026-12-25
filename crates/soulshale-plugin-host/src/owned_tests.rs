@@ -643,7 +643,12 @@ fn package(shop: &Plugin) -> loader::Package {
 #[test]
 fn a_reload_leaves_nothing_of_the_old_build() {
     let (host, shop, registered, server) = shop("reload");
-    let replaced = host.replace(&shop, &package(&shop), entry::Entry::child(0));
+    let replaced = host.replace(
+        &shop,
+        &package(&shop),
+        entry::Entry::child(0),
+        &mut NoWorlds,
+    );
     assert_eq!(replaced, Ok(()));
     assert!(host.plugins().iter().any(|p| p == "shop"));
     assert_clean(&host, &shop, &registered, &server);
@@ -652,7 +657,12 @@ fn a_reload_leaves_nothing_of_the_old_build() {
 #[test]
 fn a_failed_reload_leaves_nothing_of_either_build() {
     let (host, shop, registered, server) = shop("failed-reload");
-    let replaced = host.replace(&shop, &package(&shop), entry::Entry::failing());
+    let replaced = host.replace(
+        &shop,
+        &package(&shop),
+        entry::Entry::failing(),
+        &mut NoWorlds,
+    );
     assert!(replaced.is_err_and(|e| e.contains("load failed")));
     assert!(!host.plugins().iter().any(|p| p == "shop"));
     assert_clean(&host, &shop, &registered, &server);

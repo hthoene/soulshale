@@ -120,10 +120,9 @@
 # 397: + `grant_many` passes its nodes as strings that borrow them.
 # 400: + `calls::no_wait`: the C function that runs the closure, its record, and the call.
 # 401: + `Player::permission_states` passes its nodes as strings that borrow them.
-"crates/soulshale-plugin" = 401
-# 398: + the source of a bulk edit in `edit.rs`: the call of `blocks.set_box_as`, whose record borrows
+# 403: + the source of a bulk edit in `edit.rs`: the call of `blocks.set_box_as`, whose record borrows
 # its label, and the sections of a chunk in the lent record of `BLOCKS_EDITED`.
-"crates/soulshale-plugin" = 398
+"crates/soulshale-plugin" = 403
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
@@ -184,11 +183,12 @@
 # 314: - the reads of the plugin a thread is in go through `Slot::plugin` (`crash.rs`); + a test
 # handler that replaces a command line.
 # 315: + `commands.permission_states` reads the nodes of the list a plugin passed.
-"crates/soulshale-plugin-host" = 315
-# 315: + `EditSource::of`, which reads the label of a plugin's record, its call for
+# 321: + `EditSource::of`, which reads the label of a plugin's record, its call for
 # `chunks.write_as_queued`, and in the tests of `BLOCKS_EDITED` the C event handler, which reads the
 # record it is lent (`route_tests/edits_tests.rs`).
-"crates/soulshale-plugin-host" = 315
+# 320: - a development reload enables and disables through `run_enable` and `call_disable`; + the C
+# event handler of the test of worlds lent to plugin events, which reads its slot.
+"crates/soulshale-plugin-host" = 320
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an

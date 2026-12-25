@@ -158,22 +158,28 @@ impl Plugin {
             result
         });
     }
+
+    /// The plugin's `enable` on the global owner, whose worlds are lent while the call waits for
+    /// the plugin's lock.
+    pub(crate) fn run_enable(&self, worlds: &mut dyn GlobalWorlds) -> Status {
+        self.enter("enable", None, true, worlds, |worlds| {
+            let mut result = status::NOT_FOUND;
+            context::CallCtx::lifecycle(worlds, self, &mut |ctx| {
+                result = context::open_call(ctx, |raw| {
+                    // SAFETY: validated entry; the context lives for the call.
+                    unsafe { (self.info.enable)(raw) }
+                });
+            });
+            result
+        })
+    }
 }
 
 impl Inner {
     /// The plugin's `enable` on the global owner; tells the console and the other plugins when
     /// it succeeded.
     pub(crate) fn call_enable(&self, plugin: &Plugin, worlds: &mut dyn GlobalWorlds) -> Status {
-        let result = plugin.enter("enable", None, true, worlds, |worlds| {
-            let mut result = status::NOT_FOUND;
-            context::CallCtx::lifecycle(worlds, plugin, &mut |ctx| {
-                result = context::open_call(ctx, |raw| {
-                    // SAFETY: validated entry; the context lives for the call.
-                    unsafe { (plugin.info.enable)(raw) }
-                });
-            });
-            result
-        });
+        let result = plugin.run_enable(worlds);
         if result == status::OK {
             log::info!(
                 "{} plugin {} {}",
@@ -182,8 +188,8 @@ impl Inner {
                 plugin.manifest.version
             );
             self.release_names(&plugin.key());
-            self.plugin_state(plugin, true);
-            self.tell_apis(plugin.local, true);
+            self.plugin_state(plugin, true, worlds);
+            worlds.hold(&mut || self.tell_apis(plugin.local, true));
         }
         result
     }
@@ -600,7 +606,7 @@ impl PluginHost {
         inner.withhold_names(&plugin);
         if plugin.enabled.load(Ordering::Acquire) {
             worlds.lend();
-            inner.plugin_state(&plugin, false);
+            inner.plugin_state(&plugin, false, worlds);
             plugin.set_stopped(Some(TURNED_OFF.to_owned()));
             plugin.enabled.store(false, Ordering::SeqCst);
             plugin.call_disable(worlds);

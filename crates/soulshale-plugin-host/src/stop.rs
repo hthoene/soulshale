@@ -302,7 +302,7 @@ impl PluginHost {
             if !enabled(plugin) {
                 continue;
             }
-            self.inner.plugin_state(plugin, false);
+            self.inner.plugin_state(plugin, false, worlds);
             log::info!("Disabling plugin {}", plugin.id());
             if !plugin.call_last_disable(worlds, wait, watch) {
                 // The worlds are not saved yet: the next one that hangs costs less time.
