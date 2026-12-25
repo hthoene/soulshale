@@ -35,6 +35,34 @@ struct Submitted {
     poi: AtomicU64,
 }
 
+/// A chunk with encode jobs whose records are not submitted yet.
+struct Encoding {
+    /// The newest snapshot.
+    chunk: Arc<ProtoChunk>,
+    submitted: Arc<Submitted>,
+    /// How many jobs.
+    jobs: usize,
+    /// The newest job's batch.
+    batch: Token,
+    /// The newest snapshot's [`Snapshot::moment`].
+    moment: u32,
+    /// A record could not be made: what the store gets is not all that was captured.
+    failed: bool,
+}
+
+impl Encoding {
+    fn new(chunk: &Arc<ProtoChunk>) -> Self {
+        Encoding {
+            chunk: Arc::clone(chunk),
+            submitted: Arc::default(),
+            jobs: 0,
+            batch: Token(0),
+            moment: 0,
+            failed: false,
+        }
+    }
+}
+
 /// Orders the records of a joint save point ahead of later ones while the point completes in
 /// the background (one per server, shared by its worlds). The global owner captures the point
 /// between ticks and holds the fence; until the storage writer took every record of the jobs
@@ -145,7 +173,7 @@ pub(super) struct SavePipeline {
     /// hold a record of a kind the newer one does not write (its blocks while the newer one
     /// writes only entities), and a load from the store in between would find the chunk's
     /// records torn. Once submitted, the store answers loads from the pending writes.
-    encoding: FxHashMap<ChunkPos, (Arc<ProtoChunk>, Arc<Submitted>, usize)>,
+    encoding: FxHashMap<ChunkPos, Encoding>,
     /// Held by encode jobs while they check [`Submitted`] and submit.
     submit_order: Arc<Mutex<()>>,
     /// Encode jobs whose records are not submitted yet.
@@ -268,14 +296,14 @@ impl SavePipeline {
 
     /// The version of a chunk being saved, which a load must take.
     pub(super) fn encoding(&self, pos: ChunkPos) -> Option<Arc<ProtoChunk>> {
-        self.encoding.get(&pos).map(|(chunk, ..)| Arc::clone(chunk))
+        self.encoding.get(&pos).map(|e| Arc::clone(&e.chunk))
     }
 
     /// Whether the version of a chunk being saved is generated to the end.
     pub(super) fn is_encoding_full(&self, pos: ChunkPos) -> bool {
         self.encoding
             .get(&pos)
-            .is_some_and(|(chunk, ..)| chunk.status == ChunkStatus::Full)
+            .is_some_and(|e| e.chunk.status == ChunkStatus::Full)
     }
 
     /// Whether the store does not have the newest records of a chunk yet.
@@ -485,13 +513,15 @@ impl SavePipeline {
     }
 
     /// An encode job is done: its records are submitted, its snapshots go to `dead`. The
-    /// owner keeps what failed ([`SavePipeline::keep_unloaded`] for unloaded chunks).
+    /// owner keeps what failed ([`SavePipeline::keep_unloaded`] for unloaded chunks). `whole`
+    /// gets the chunks of which everything captured with a [`Snapshot::moment`] is submitted now.
     pub(super) fn encoded(
         &mut self,
         round: bool,
         chunks: Vec<Snapshot>,
         errors: Vec<(ChunkPos, io::Error)>,
         dead: &mut Dead,
+        mut whole: impl FnMut(ChunkPos, Token, u32),
     ) {
         self.encode_jobs -= 1;
         self.round_jobs -= usize::from(round);
@@ -540,9 +570,16 @@ impl SavePipeline {
             if !round {
                 self.unloaded_bytes = self.unloaded_bytes.saturating_sub(chunk.chunk.heap_bytes());
             }
-            if let Some((_, _, jobs)) = self.encoding.get_mut(&chunk.pos) {
-                *jobs = jobs.saturating_sub(1);
-                if *jobs == 0 {
+            if let Some(encoding) = self.encoding.get_mut(&chunk.pos) {
+                encoding.jobs = encoding.jobs.saturating_sub(1);
+                encoding.failed |= failed.contains(&chunk.pos);
+                if encoding.jobs == 0 {
+                    // Loaded again while a record from before its unload still fails: not whole.
+                    let kept = |s: &Snapshot| s.chunk.pos == chunk.pos;
+                    let failed = encoding.failed || self.unsaved_unloaded.iter().any(kept);
+                    if encoding.moment > 0 && !failed {
+                        whole(chunk.pos, encoding.batch, encoding.moment);
+                    }
                     self.encoding.remove(&chunk.pos);
                 }
             }
@@ -555,7 +592,7 @@ impl SavePipeline {
     pub(super) fn keep_unloaded(&mut self, snapshot: Snapshot) {
         self.encoding
             .entry(snapshot.chunk.pos)
-            .or_insert_with(|| (Arc::clone(&snapshot.chunk), Arc::default(), 0));
+            .or_insert_with(|| Encoding::new(&snapshot.chunk));
         self.unsaved_unloaded.push(snapshot);
     }
 
@@ -591,13 +628,14 @@ impl SavePipeline {
             saved.extend(chunks.iter().filter(|s| s.blocks).map(|s| s.chunk.pos));
         }
         for snapshot in chunks {
-            let (newest, shared, jobs) = self
+            let encoding = self
                 .encoding
                 .entry(snapshot.chunk.pos)
-                .or_insert_with(|| (Arc::clone(&snapshot.chunk), Arc::default(), 0));
-            *newest = Arc::clone(&snapshot.chunk);
-            *jobs += 1;
-            submitted.push(Arc::clone(shared));
+                .or_insert_with(|| Encoding::new(&snapshot.chunk));
+            encoding.chunk = Arc::clone(&snapshot.chunk);
+            encoding.jobs += 1;
+            encoding.moment = snapshot.moment;
+            submitted.push(Arc::clone(&encoding.submitted));
             if !round {
                 self.unloaded_bytes += snapshot.chunk.chunk.heap_bytes();
             }
@@ -639,6 +677,12 @@ impl SavePipeline {
             let batch = &chunks[start..end];
             let submitted = &submitted[start..end];
             start = end;
+            let token = Token(self.tokens.fetch_add(1, Ordering::Relaxed) + 1);
+            for snapshot in batch {
+                if let Some(encoding) = self.encoding.get_mut(&snapshot.chunk.pos) {
+                    encoding.batch = token;
+                }
+            }
             let job = EncodeJob {
                 batch: batch.to_vec(),
                 submitted: submitted.to_vec(),
@@ -649,7 +693,7 @@ impl SavePipeline {
                 dimension: self.settings.dimension,
                 tx: self.done_tx.clone(),
                 inbox: self.inbox_tx.clone(),
-                token: Token(self.tokens.fetch_add(1, Ordering::Relaxed) + 1),
+                token,
             };
             self.encode_jobs += 1;
             self.round_jobs += usize::from(round);
@@ -708,6 +752,7 @@ impl EncodeJob {
                 blocks: false,
                 entities: false,
                 poi: false,
+                moment: 0,
             };
             if snapshot.blocks && !newer(&written.blocks) {
                 match attempt(|| codec.encode(&packed(chunk))) {

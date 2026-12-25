@@ -279,6 +279,7 @@ fn a_failed_save_from_before_the_mark_is_forgotten() {
                 blocks: true,
                 entities: false,
                 poi: false,
+                moment: 0,
             });
         }
         chunks.drop_unsaveable(&mut errors, &mut failed);

@@ -489,7 +489,7 @@ if ctx.world(world).chunks_on_disk(&chunks)?.iter().all(|on_disk| *on_disk) {
   loaded chunk that is [left out of the saves](#chunks-that-are-not-saved) is always `false`.
 - Each call answers for the chunk as it is then. When something changes later, the next call says
   `false` until that is saved too. While players build or hoppers run in a chunk, it can say
-  `false` most of the time: keep others out of the place until the answer is there.
+  `false` most of the time: ask [with a mark](#chunks-that-change-all-the-time) then.
 - The call saves nothing and never waits. Changes are written with the next commit
   (`storage.commit-interval`, 30 seconds). After `/save-off` they wait for a `/save-all`.
 - Ask in a task. Inside an event the answer can be `false` for every chunk, because the event's step
@@ -506,6 +506,37 @@ What it does not cover:
   age and timers can be a moment older.
 - **Players** and a vehicle with exactly one player aboard are saved with the player's data:
   `OfflinePlayer::data_on_disk`.
+
+#### Chunks that change all the time
+
+A redstone clock or a hopper keeps `chunks_on_disk` at `false`, although the change the plugin waits
+for was saved long ago. With a mark, only what happened before it counts (`soulshale.chunks` 1.13):
+
+```rust
+// In the task that moves the building, after its last change:
+let mark = ctx.world(world).save_mark()?;
+
+// In a task on the world, every few seconds while the plugin still has its data:
+if ctx.world(world).chunks_on_disk_since(mark, &chunks)?.iter().all(|on_disk| *on_disk) {
+    // A server killed from now on starts with the moved building, or with a later state of it.
+}
+```
+
+- `true` means that the chunk is on disk as it was at the mark or at some moment after it. It is also
+  `true` whenever `chunks_on_disk` is, so for a chunk without any change too.
+- Each chunk has its own answer. One that cannot be saved stays `false` until a later save has it, and
+  the others do not wait for it.
+- A save under way at the mark may have taken the chunk before it. So the answer comes with the next
+  save that begins after the mark.
+- The chunks are not all from the same moment. Ask for every chunk the plugin changed, also for the
+  one it moved an entity out of.
+- A mark belongs to its world and ends when the world unloads or the server stops. An older one fails
+  with `ErrorCode::InvalidArgument`: do not store it, take a new one after the start.
+- While a chunk unloads, the answer can be `false` again for a moment. What was `true` once for a
+  mark stays true, so a plugin can tick off its chunks one by one.
+- Everything else is as with `chunks_on_disk`: the limit, what is not covered, and `false` for chunks
+  that are [left out of the saves](#chunks-that-are-not-saved). Until a plugin takes the first mark
+  of a world, its saves do nothing for them.
 
 ## Entities
 

@@ -236,6 +236,11 @@ version shows its section.
   moves buildings knows then when it can delete its own copy. More in
   [Knowing that chunks are on disk](docs/plugins-worlds.md#knowing-that-chunks-are-on-disk).
   WebAssembly plugins get this with a later version of their layer.
+- **Plugins can also ask this for chunks that change all the time**, such as one with a redstone
+  clock: whether everything from before a chosen moment is on disk (`World::save_mark` and
+  `World::chunks_on_disk_since`, plugin ABI `soulshale.chunks` 1.13). More in
+  [Chunks that change all the time](docs/plugins-worlds.md#chunks-that-change-all-the-time).
+  WebAssembly plugins get this with a later version of their layer.
 - **No more warning when a plugin causes an event it listens to.** With `skip_own()` (plugin ABI
   `soulshale.events` 1.84) a handler says that it does not want the events of its plugin's own
   actions. Before, the log said "was called again while in a call", which only the plugin's author

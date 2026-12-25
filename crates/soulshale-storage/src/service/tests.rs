@@ -822,6 +822,66 @@ fn players_are_published_without_the_worlds() {
     }
 }
 
+/// Which batches of a chunk the disk does not have yet, with and without a journal: a version
+/// in a published group no longer counts, although a newer one waits in the open one.
+#[test]
+fn unsaved_batches_are_told_from_the_oldest() {
+    use crate::writer::FileWriter;
+    use soulshale_platform::fs;
+    for (journaled, format) in [
+        (false, WorldFormat::Anvil),
+        (false, WorldFormat::Soulshale),
+        (true, WorldFormat::Anvil),
+        (true, WorldFormat::Soulshale),
+    ] {
+        let case = format!("{journaled}-{}", format.name());
+        let base = temp_dir(&format!("unsaved-since-{case}"));
+        let level = base.join("world");
+        let dir = level.join("dimensions/minecraft/overworld");
+        let pool = IoPool::new(1).unwrap();
+        let mut writer = FileWriter::start().unwrap();
+        let mut store =
+            RegionStore::new(dir.clone(), format, StoreSettings::default(), pool.clone());
+        if journaled {
+            writer.enable_journal(&base, &level);
+            store.staging =
+                crate::journal::Staging::new(store.clone(), &writer, &dir, "minecraft:overworld")
+                    .unwrap();
+        }
+        let pos = ChunkPos::new(1, 1);
+        let put = |batch: u64| {
+            let (to, inbox) = CompletionTarget::channel();
+            let op = StoreOp::Put {
+                key: key(pos),
+                meta: RecordMeta::default(),
+                bytes: record(pos, batch as u8),
+            };
+            store.submit(Token(batch), vec![op], Priority::Background, to);
+            let _ = inbox.recv().unwrap();
+        };
+        let publish = |writer: &FileWriter| {
+            blocking::commit(&store).unwrap();
+            if journaled {
+                assert!(writer.publish_now(), "{case}");
+            }
+        };
+        assert_eq!(store.unsaved_since(pos), None, "{case}");
+        put(3);
+        put(5);
+        assert_eq!(store.unsaved_since(pos), Some(Token(3)), "{case}");
+        assert_eq!(store.unsaved_since(ChunkPos::new(40, 1)), None, "{case}");
+        publish(&writer);
+        assert_eq!(store.unsaved_since(pos), None, "{case}");
+        put(8);
+        assert_eq!(store.unsaved_since(pos), Some(Token(8)), "{case}");
+        publish(&writer);
+        assert!(store.on_disk(pos), "{case}");
+        drop(store);
+        pool.shutdown();
+        fs::remove_dir_all(&base).unwrap();
+    }
+}
+
 /// A small file that cannot be written keeps no group back.
 #[test]
 fn a_failed_small_file_does_not_hold_back_a_group() {

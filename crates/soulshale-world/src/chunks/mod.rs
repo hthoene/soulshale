@@ -66,6 +66,7 @@ mod refused_tests;
 mod relight_queue;
 mod revisits;
 mod save;
+mod save_marks;
 mod save_pipeline;
 mod scheduled;
 mod settings;
@@ -492,6 +493,8 @@ struct Snapshot {
     entities: bool,
     /// Write the POI record (delete it if there is none).
     poi: bool,
+    /// The moment it stands for ([`save_marks::SaveMarks::moment`]); 0 for none.
+    moment: u32,
 }
 
 /// The stored entities and POI of a loaded chunk.
@@ -577,6 +580,8 @@ pub struct Chunks {
     inbox: Mutex<Receiver<Completion>>,
     /// Encoding, submitting and committing saves.
     save: save_pipeline::SavePipeline,
+    /// Marks of moments to ask the saves for ([`Chunks::save_mark`]).
+    marks: save_marks::SaveMarks,
     /// Chunks changed since they were last captured, in change order.
     changed: Vec<ChunkPos>,
     /// Chunk versions the world thread replaced or let go, freed by a job
@@ -815,6 +820,7 @@ impl Chunks {
             done_rx: Mutex::new(done_rx),
             inbox: Mutex::new(inbox),
             save,
+            marks: save_marks::SaveMarks::new(),
             changed: Vec::new(),
             dead: Dead::default(),
             unload_candidates: FxHashSet::default(),

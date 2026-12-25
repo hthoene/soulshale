@@ -14,7 +14,9 @@ use crate::{
     RegionStore, WorldFormat, blocking, files, player_data::uuid_string, service::OpenFile,
 };
 use soulshale_base::{ChunkPos, hash::FxHashMap};
-use soulshale_chunk::store::{DimensionId, RecordKey, RecordMeta, StoreOp, StoreResult, Stream};
+use soulshale_chunk::store::{
+    DimensionId, RecordKey, RecordMeta, StoreOp, StoreResult, Stream, Token,
+};
 use soulshale_platform::fs::{self, File};
 use soulshale_platform::time::{Duration, Instant};
 mod owner;
@@ -261,7 +263,7 @@ impl Group {
             if log.entries.contains_key(key) {
                 continue;
             }
-            log.put(key.clone(), b.meta, &b.read()?)?;
+            log.put(key.clone(), b.meta, &b.read()?, b.token)?;
             match key {
                 Key::Player(id) => {
                     if let Some(owner) = left.owners.get(id) {
@@ -524,7 +526,7 @@ impl Journal {
         key: Key,
         meta: RecordMeta,
         bytes: &[u8],
-        stage: Option<&Arc<Stage>>,
+        stage: Option<(&Arc<Stage>, Token)>,
     ) -> io::Result<Blob> {
         self.staged.store(true, Ordering::Release);
         if let Key::Region(dir, ..) = &key
@@ -539,7 +541,7 @@ impl Journal {
             );
         }
         let mut group = lock(&self.open);
-        if let (Key::Region(dir, ..), Some(stage)) = (&key, stage) {
+        if let (Key::Region(dir, ..), Some((stage, _))) = (&key, stage) {
             group
                 .stores
                 .entry(dir.clone())
@@ -549,11 +551,12 @@ impl Journal {
             group.log = Some(Log::create(&path(&self.level).with_extension("tmp"))?);
         }
         self.compact(&mut group);
-        group
-            .log
-            .as_mut()
-            .ok_or_else(invalid)?
-            .put(key, meta, bytes)
+        group.log.as_mut().ok_or_else(invalid)?.put(
+            key,
+            meta,
+            bytes,
+            stage.map_or(Token(0), |(_, token)| token),
+        )
     }
 
     pub(crate) fn immediate(

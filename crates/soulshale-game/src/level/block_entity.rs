@@ -1300,6 +1300,7 @@ impl Level {
         }
         self.write_all_entities(fork);
         self.write_all_poi();
+        self.note_written_back();
         self.chunks.save_all(flush);
     }
 

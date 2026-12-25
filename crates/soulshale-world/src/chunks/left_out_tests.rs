@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use soulshale_base::ChunkPos;
+use soulshale_base::hash::FxHashSet;
 use soulshale_chunk::ProtoChunk;
 use soulshale_chunk::slots::{ChunkCodec, ChunkStatus, Decoded, RecordMeta, WorldInfo};
 use soulshale_storage::region::RegionFile;
@@ -132,11 +133,20 @@ fn a_chunk_that_cannot_be_encoded_leaves_the_others_saved() {
             .is_some()
     };
 
+    let written_back = |chunks: &mut Chunks| chunks.written_back(FxHashSet::default());
+    let mark = chunks.save_mark();
+    // The save under way at a mark may have taken the chunks before it.
+    chunks.save_all(true);
+    assert!(!chunks.on_disk_since(mark, GOOD));
+    chunks.mark_dirty(GOOD);
+    written_back(&mut chunks);
     // Twice: it is tried again with every save and never holds the save up.
     for _ in 0..2 {
         chunks.save_all(true);
         assert!(!stored(BAD));
         assert!(stored(GOOD));
+        assert!(chunks.on_disk_since(mark, GOOD), "it waits for no other");
+        assert!(!chunks.on_disk_since(mark, BAD));
         assert!(chunks.left_out().contains_key(&BAD));
         assert!(!chunks.saves_under_way());
         assert!(chunks.outstanding_writes(), "an unload would lose it");
@@ -149,6 +159,12 @@ fn a_chunk_that_cannot_be_encoded_leaves_the_others_saved() {
     codec.broken.store(false, Ordering::Relaxed);
     chunks.save_all(true);
     assert!(stored(BAD));
+    assert!(chunks.on_disk_since(mark, BAD), "a later save has it");
+    chunks.mark_dirty(GOOD);
+    assert!(!chunks.on_disk(GOOD) && chunks.on_disk_since(mark, GOOD));
+    let next = chunks.save_mark();
+    assert!(!chunks.on_disk_since(next, GOOD));
+    chunks.save_all(true);
     assert!(!chunks.outstanding_writes());
     assert_eq!(fence.take_left_out()[0].1, 0);
     drop(chunks);
