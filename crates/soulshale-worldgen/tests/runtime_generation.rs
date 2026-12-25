@@ -14,7 +14,7 @@ use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::ChunkLight;
 use soulshale_chunk::slots::{
     ChunkGenerator, ChunkStatus, LightEngine, Neighbours, NullCodec, NullStore, ProtoChunk,
-    Retrogen, WorldInfo,
+    Retrogen, StructureDecision, StructureHook, StructurePart, WorldInfo, give_up_step, run_step,
 };
 use soulshale_data::block::{BlockState, ids};
 use soulshale_nbt::{Budget, Compound, List, Tag};
@@ -171,6 +171,74 @@ fn half_finished_chunks_keep_their_stored_entities() {
         entity_kinds(&chunks[&center]),
         ["minecraft:pig", "minecraft:witch", "minecraft:cat"]
     );
+}
+
+/// Gives up the step while it is `true`, and still has the structure placed: as if a later
+/// structure of the step were the one that could not be asked about.
+#[derive(Debug, Default)]
+struct BusyPlugin(std::sync::atomic::AtomicBool);
+
+impl StructureHook for BusyPlugin {
+    fn wants(&self) -> bool {
+        true
+    }
+
+    fn placing(&self, _: &StructurePart<'_>) -> StructureDecision {
+        if self.0.load(std::sync::atomic::Ordering::Relaxed) {
+            give_up_step();
+        }
+        StructureDecision::Place
+    }
+}
+
+/// A features step that is given up after it placed a structure and runs again gives the chunk it
+/// would have been: chests, spawners and mobs that are placed once are there once.
+#[test]
+fn a_step_given_up_and_run_again_places_everything_once() {
+    for (center, once) in [(ChunkPos::new(-114, 19), 2), (ChunkPos::new(0, -188), 4)] {
+        let generate = |gives_up: bool| {
+            let (terrain, info) = overworld(0);
+            let slot = VanillaChunkGenerator::new(terrain, info);
+            let hook = Arc::new(BusyPlugin::default());
+            slot.set_structure_hook(hook.clone());
+            let mut chunks: HashMap<ChunkPos, Arc<ProtoChunk>> = HashMap::new();
+            for (status, radius) in [
+                (ChunkStatus::StructureStarts, 10),
+                (ChunkStatus::StructureReferences, 2),
+                (ChunkStatus::Biomes, 2),
+                (ChunkStatus::Terrain, 2),
+                (ChunkStatus::Features, 1),
+            ] {
+                for (dx, dz) in
+                    (-radius..=radius).flat_map(|z| (-radius..=radius).map(move |x| (x, z)))
+                {
+                    let pos = ChunkPos::new(center.x + dx, center.z + dz);
+                    if gives_up && status == ChunkStatus::Features {
+                        hook.0.store(true, std::sync::atomic::Ordering::Relaxed);
+                        run_step(|| {
+                            step(&slot, &mut chunks.clone(), status, pos);
+                        });
+                        hook.0.store(false, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    run_step(|| step(&slot, &mut chunks, status, pos));
+                }
+            }
+            chunks
+        };
+        let (plain, again) = (generate(false), generate(true));
+        let mut found = 0;
+        for (pos, plain) in &plain {
+            let again = &again[pos];
+            assert_eq!(plain.block_entities, again.block_entities, "{pos:?}");
+            assert_eq!(stored_entities(plain), stored_entities(again), "{pos:?}");
+            let chests = |b: &&soulshale_chunk::slots::BlockEntityData| {
+                String::from_utf8_lossy(&b.nbt).contains("chests/desert_pyramid")
+            };
+            found +=
+                again.block_entities.iter().filter(chests).count() + stored_entities(again).len();
+        }
+        assert_eq!(found, once, "{center:?}");
+    }
 }
 
 /// What a plugin's populators add to a decorated chunk stays when a neighbour is decorated
