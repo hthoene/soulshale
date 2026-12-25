@@ -80,6 +80,9 @@ version shows its section.
   and chests connect also across chunk borders, water and sand start to move, redstone reacts. More
   in [Updates for blocks that are already there](docs/plugins-worlds.md#updates-for-blocks-that-are-already-there).
   WebAssembly plugins get this with a later version of their layer.
+- **Plugins can ask who leads an animal.** Mobs and boats have the entity property `LEASH_HOLDER`
+  (`leash_holder`, plugin ABI `soulshale.entities` 1.34): the player, the entity or the knot on the
+  fence that holds the leash.
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing

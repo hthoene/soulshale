@@ -904,4 +904,10 @@ crate::props::prop_methods! {
     /// projectile (`owner`), a `value_tag::UUID`; nil: nobody, or not known. The one it
     /// names can be gone. Read only.
     get owner: Option<Uuid> = prop::OWNER;
+    /// Since 1.34. What holds a mob or boat on a leash (`getLeashHolder`: a player, another
+    /// entity or the knot on a fence), a `value_tag::UUID`; nil: nothing. Just after a
+    /// chunk loaded, before the entity's first tick finds its holder again, it is the UUID
+    /// that was saved, and nil for a knot. Read only: `entity_action::LEASH` ties and
+    /// unties.
+    get leash_holder: Option<Uuid> = prop::LEASH_HOLDER;
 }

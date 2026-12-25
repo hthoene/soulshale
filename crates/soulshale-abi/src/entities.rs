@@ -689,6 +689,12 @@ decl! {
             /// projectile (`owner`), a [`value_tag::UUID`]; nil: nobody, or not known. The one it
             /// names can be gone. Read only.
             OWNER = 298,
+            /// Since 1.34. What holds a mob or boat on a leash (`getLeashHolder`: a player, another
+            /// entity or the knot on a fence), a [`value_tag::UUID`]; nil: nothing. Just after a
+            /// chunk loaded, before the entity's first tick finds its holder again, it is the UUID
+            /// that was saved, and nil for a knot. Read only: [`entity_action::LEASH`] ties and
+            /// unties.
+            LEASH_HOLDER = 299,
         }
         /// Since 1.13. Why an experience orb was added ([`prop::XP_ORB_REASON`]; Paper's
         /// `ExperienceOrb.SpawnReason`).
@@ -1145,7 +1151,7 @@ output_by_pointer!(AttributeValue);
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (1, 33), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (1, 34), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.
