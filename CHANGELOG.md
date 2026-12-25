@@ -260,6 +260,11 @@ version shows its section.
   worlds in every tick. Now that happens only in ticks where somebody joins, leaves, clicks or does
   something else a plugin listens to. Players who only walk are handled by their world's own
   thread, at the same time as the other worlds. The order of the events stays the same.
+- **Plugins can change a player and its world while `/kick`, `/ban`, `/ban-ip` or `/whitelist` kicks
+  it.** Before, handlers of the kick could only read there: a Java plugin that looked for nearby
+  entities or read the inventory in `PlayerKickEvent` got an error. Handlers of game events
+  (`GenericGameEvent`) can now also read the player who puts on armour, uses a spawn egg on water or
+  a spawner, or scrapes or waxes a double copper chest.
 - **Java plugins that change server settings no longer kick players.** With `enforce-whitelist = true`,
   `Server.setWhitelist(true)`, `setWhitelistEnforced`, `reloadWhitelist`, taking a player off the
   whitelist and the ban lists only change the setting or the list, as on Paper; the commands kick as
