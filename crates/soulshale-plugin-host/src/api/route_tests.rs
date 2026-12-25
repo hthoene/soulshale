@@ -740,6 +740,30 @@ fn a_generator_reaches_a_world_that_lends_itself_while_it_loads() {
     assert_eq!(plugin.gate.generator.load(Ordering::Relaxed), 0);
 }
 
+/// Generator code that a chunk load of a plugin's callback runs on its own thread calls with the
+/// context of that callback, which the load holds: it reads as from a thread of its own. Any other
+/// code gets no context that is in use.
+#[test]
+fn a_generator_in_a_chunk_load_calls_with_the_context_of_the_loading_callback() {
+    let (_host, plugin, _server) = host();
+    let block = Subject::Block(WORLD, BlockPos { x: 1, y: 2, z: 3 });
+    let behind = WriteBehind::new(Arc::new(AtomicBool::new(false)));
+    let mut step = Step {
+        handle: OTHER,
+        behind: &behind,
+    };
+    let mut callback = CallCtx::new(Some(&mut step), &plugin);
+    let raw = callback.as_raw();
+    let read = || api::read(raw, block, |_| Ok(())).map_err(|e| e.code);
+    let load = api::with_context(raw, |_| {
+        assert_eq!(read(), Err(status::WRONG_PHASE));
+        assert_eq!(soulshale_handover::as_generator(read), Ok(()));
+        Ok(())
+    });
+    assert!(load.is_ok());
+    assert_eq!(read(), Ok(()));
+}
+
 /// A callback that wrote into a world (through a handover) reads it again while the owner
 /// waits for this plugin's lock: what the world publishes is updated by the writes themselves
 /// (its spawn), so it still answers the read, without a warning.

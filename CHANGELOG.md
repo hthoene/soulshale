@@ -102,6 +102,8 @@ version shows its section.
   chunk was missing afterwards. Now the plugin gets the event while it waits. A handler written with
   the Rust SDK cannot take it at that moment: its load then fails at once with `NotLoaded`, and the
   chunk is generated later with the plugin's say. No structure is placed without asking the plugin.
+  Java plugins also get `AsyncStructureSpawnEvent` and `AsyncStructureGenerateEvent` for chunks they
+  load themselves now, and can read the world there.
   More in [Structures in your own chunk loads](docs/plugins-events.md#structures-in-your-own-chunk-loads).
 - **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
   (with the next Open Bukkit Layer release). When a plugin removed a hologram, an armour stand or
