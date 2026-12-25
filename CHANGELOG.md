@@ -462,6 +462,10 @@ version shows its section.
 - Rust SDK 2.0.1: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
   passes as the console. No server has such a sender yet. A plugin that decides by the sender should
   refuse the kinds it does not know.
+- **Neighbour updates work for Java plugins that use Minecraft's own code.** `updateNeighborsAt` and
+  `neighborChanged` of a level, which WorldEdit calls for example, failed with an error. Now redstone,
+  pistons and rails react as on Paper (needs the next Open Bukkit Layer). Native plugins have the same
+  as `blocks.update_neighbors` and `blocks.neighbor_changed` (`soulshale.blocks` 1.19).
 
 ### Bedrock
 

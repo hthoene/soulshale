@@ -5743,6 +5743,34 @@ static SoulStatus conf_call_Blocks_upgrade_state(ConfCall *c, const void *table)
     return conf_done(c, t->upgrade_state(c->plugin, a1, a2, out));
 }
 
+static SoulStatus conf_call_Blocks_update_neighbors(ConfCall *c, const void *table) {
+    const SoulBlocks *t = (const SoulBlocks *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    SoulBlockPos a2;
+    a2 = conf_pos(c);
+    SoulBlockState a3;
+    a3 = conf_state(c);
+    uint32_t a4;
+    a4 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    return conf_done(c, t->update_neighbors(conf_ctx(c), a1, a2, a3, a4));
+}
+
+static SoulStatus conf_call_Blocks_neighbor_changed(ConfCall *c, const void *table) {
+    const SoulBlocks *t = (const SoulBlocks *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    SoulBlockPos a2;
+    a2 = conf_pos(c);
+    SoulBlockState a3;
+    a3 = conf_state(c);
+    SoulBlockState a4;
+    a4 = conf_state(c);
+    SoulBool a5;
+    a5 = conf_bool(c);
+    return conf_done(c, t->neighbor_changed(conf_ctx(c), a1, a2, a3, a4, a5));
+}
+
 static SoulStatus conf_call_Chunks_state(ConfCall *c, const void *table) {
     const SoulChunks *t = (const SoulChunks *)table;
     SoulWorldHandle a1;
@@ -9578,6 +9606,8 @@ static const ConfFunction conf_functions[] = {
     {11, "state_outline", offsetof(SoulBlocks, state_outline), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Blocks_state_outline},
     {11, "transform_states", offsetof(SoulBlocks, transform_states), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Blocks_transform_states},
     {11, "upgrade_state", offsetof(SoulBlocks, upgrade_state), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Blocks_upgrade_state},
+    {11, "update_neighbors", offsetof(SoulBlocks, update_neighbors), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Blocks_update_neighbors},
+    {11, "neighbor_changed", offsetof(SoulBlocks, neighbor_changed), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Blocks_neighbor_changed},
     {12, "state", offsetof(SoulChunks, state), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_state},
     {12, "load", offsetof(SoulChunks, load), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_load},
     {12, "set_force_loaded", offsetof(SoulChunks, set_force_loaded), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_set_force_loaded},
