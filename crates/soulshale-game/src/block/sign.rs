@@ -534,6 +534,7 @@ fn write_text(level: &mut Level, pos: BlockPos, player: u128, front: bool, lines
     for line in &mut plain {
         writing.cut_sign_line(line);
     }
+    let mut set = None;
     if let Some(hooks) = level.hooks_for(crate::hooks::EventKind::SignChange) {
         let mut ev = crate::hooks::Event {
             player,
@@ -553,19 +554,23 @@ fn write_text(level: &mut Level, pos: BlockPos, player: u128, front: bool, lines
             return;
         }
         if let Some(new) = ev.text_out.as_ref().and_then(|t| plugin_lines(t.as_str())) {
-            plain = new;
+            set = Some(new);
         }
     }
     let Some(BlockEntity::Sign(sign)) = level.block_entity_mut(pos) else {
         return;
     };
     let text = sign.text_mut(front);
-    for (slot, plain) in text.messages.iter_mut().zip(plain) {
-        // Keeping the line's style.
-        *slot = Component {
-            content: soulshale_protocol::text::Content::Text(plain),
-            style: slot.style.clone(),
-            extra: Vec::new(),
+    let lines = set.unwrap_or_else(|| plain.map(serde_json::Value::String));
+    for (slot, line) in text.messages.iter_mut().zip(lines) {
+        *slot = match line {
+            // Keeping the line's style.
+            serde_json::Value::String(plain) => Component {
+                content: soulshale_protocol::text::Content::Text(plain),
+                style: slot.style.clone(),
+                extra: Vec::new(),
+            },
+            component => Component::from_json(&component),
         };
     }
     // `setMessage(i, raw, filtered)` of every line: without a text filter both are the same.
@@ -574,26 +579,22 @@ fn write_text(level: &mut Level, pos: BlockPos, player: u128, front: bool, lines
     level.block_entity_changed(pos);
 }
 
-/// The most characters of a sign line a plugin may set (the line limit of
-/// `ServerboundSignUpdatePacket`).
-const MAX_PLUGIN_LINE: usize = 384;
+/// The longest JSON of the lines a plugin sets: every text in it fits an NBT string.
+const MAX_PLUGIN_LINES: usize = 32 * 1024;
 
-/// Sign lines from a plugin: a JSON array of up to four strings (missing lines empty, longer
-/// lines cut, formatting codes removed); `None` for anything else.
-fn plugin_lines(json: &str) -> Option<[String; 4]> {
-    // Four escaped lines at most (`\uXXXX` is six bytes a character).
-    if json.len() > 4 * (MAX_PLUGIN_LINE * 6 + 4) + 2 {
+/// Sign lines from a plugin: a JSON array of up to four texts, strings or components (missing
+/// lines empty); `None` for anything else. They stay as the plugin wrote them, with their
+/// formatting: only what a player sends is stripped and cut.
+fn plugin_lines(json: &str) -> Option<[serde_json::Value; 4]> {
+    if json.len() > MAX_PLUGIN_LINES {
         return None;
     }
-    let lines: Vec<String> = serde_json::from_str(json).ok()?;
+    let mut lines: Vec<serde_json::Value> = serde_json::from_str(json).ok()?;
     if lines.len() > 4 {
         return None;
     }
-    Some(std::array::from_fn(|i| {
-        lines.get(i).map_or_else(String::new, |line| {
-            strip_formatting(&line.chars().take(MAX_PLUGIN_LINE).collect::<String>())
-        })
-    }))
+    lines.resize(4, serde_json::Value::String(String::new()));
+    lines.try_into().ok()
 }
 
 /// `ChatFormatting.stripFormatting`: removes `§` and the code after it.

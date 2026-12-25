@@ -5279,7 +5279,9 @@ struct SoulSignChangeEvent {
      */
     SoulItems_Str lines;
     /**
-     * Replaces the lines: a JSON array of four texts (strings or components).
+     * Replaces the lines: a JSON array of four texts (strings or components). A
+     * component brings its own formatting; a string keeps the line's, also what an
+     * earlier handler set when it is the text read here.
      */
     const SoulTextOut *lines_out;
 };

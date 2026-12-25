@@ -106,6 +106,10 @@ version shows its section.
 - **Plugins can upgrade whole chunks they saved with an older Minecraft version**, back to 1.12, such
   as their own backups or old schematics with numeric blocks: `upgrade_chunk` (`soulshale.data`
   1.11). More in [Chunks of older versions](docs/plugins-worlds.md#chunks-of-older-versions).
+- **Sign lines a plugin sets with colours or bold text stay on the sign,** as on Paper. When a player
+  finished a sign and a plugin formatted one line in the event (`SIGN_CHANGE`, Bukkit's
+  `SignChangeEvent`), the server dropped all four lines of the plugin. What players write themselves
+  still gets no formatting.
 - **Plugins that change the same event no longer undo each other's changes.** A plugin now reads what
   the plugins before it set: the drops of blocks, mobs and players, loot, chat, commands, sign lines,
   kick, join, leave, login and death messages, and more. Before, it read the first value. When one
