@@ -8877,7 +8877,9 @@ struct SoulTitleSpec {
      */
     SoulText subtitle;
     /**
-     * Ticks to fade in.
+     * Ticks to fade in. Since 1.30: when this, `stay_ticks` and `fade_out_ticks` are all
+     * negative, no times are sent and the client keeps those it has, from an earlier
+     * title of any plugin or `/title times`, else 10, 70 and 20.
      */
     int32_t fade_in_ticks;
     /**
@@ -14645,7 +14647,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 29
+#define SOUL_PLAYERS_MINOR 30
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
