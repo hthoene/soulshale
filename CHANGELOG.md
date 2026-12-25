@@ -7,6 +7,9 @@ version shows its section.
 
 ### Worlds
 
+- **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
+  plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
+  afterwards. It was only written once it unloaded.
 - **Deleting only the `region/` folder gives fresh terrain everywhere, as in Vanilla.** Before,
   chunks with stored animals or items stayed gaps. Now they are generated and keep their animals
   and items. The same holds for single chunks that were deleted, for example with a map editor, and
