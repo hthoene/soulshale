@@ -3,7 +3,7 @@
 
 use super::*;
 
-const LINES: &str = r#"execute as @a at @s run scoreboard players add as_at t 1
+const LINES: &str = r"execute as @a at @s run scoreboard players add as_at t 1
 execute at @a run scoreboard players add at t 1
 execute as Visitor at @s run scoreboard players add name t 1
 execute at 00000000-0000-0000-0000-000000002646 run scoreboard players add uuid t 1
@@ -24,7 +24,7 @@ execute store result score returned t as @a at @s run function t:inner {n:7}
 execute as @a at @s run item replace block 0 101 0 container.1 from entity @s hotbar.0
 item replace entity @a hotbar.0 with minecraft:air
 execute as @a positioned as @s run item replace block 0 101 0 container.2 from entity @s hotbar.1
-item replace entity @a hotbar.1 with minecraft:air"#;
+item replace entity @a hotbar.1 with minecraft:air";
 const INNER: &str = "$scoreboard players add inner t $(n)
 return 5
 scoreboard players add wrong t 1";

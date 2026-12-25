@@ -425,6 +425,7 @@ impl Engine {
         }
     }
 
+    #[inline]
     fn push_new(&mut self) {
         for entry in self.new_top.drain(..).rev() {
             self.queue.push_front(entry);
@@ -797,7 +798,9 @@ impl Engine {
                     } else {
                         next.extend(new);
                     }
-                    remote.extend(away.into_iter().map(|entity| (source.clone(), entity)));
+                    if !away.is_empty() {
+                        remote.extend(away.into_iter().map(|entity| (source.clone(), entity)));
+                    }
                 }
                 Err(e) => {
                     handle_error(source, env, &e, mods.forked);
@@ -807,7 +810,9 @@ impl Engine {
                 }
             }
         }
-        handover::look_there(remote, line, stage, mods, env);
+        if !remote.is_empty() {
+            handover::look_there(remote, line, stage, mods, env);
+        }
         Some(next)
     }
 

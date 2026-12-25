@@ -53,6 +53,7 @@ pub(super) fn located(
 
 /// The source an `execute` modifier that uses a target's place makes of `source`; `None` when
 /// the target has none.
+#[inline]
 pub(super) fn placed(
     op: ExecuteOp,
     args: &Args,
