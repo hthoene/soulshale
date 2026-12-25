@@ -508,7 +508,7 @@ impl WorldPlayers {
         self.store
             .save_json(JsonFile::Advancements, uuid, player.advancements.to_json());
         if let Some((uuid, change)) = self.data_change(level, global, id) {
-            self.store.update(uuid, change);
+            self.store.save_live(uuid, global.is_some(), change);
         }
     }
 

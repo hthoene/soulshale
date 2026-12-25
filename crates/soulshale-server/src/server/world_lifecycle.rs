@@ -14,6 +14,7 @@ fn middle_of_spawn(spawn: &soulshale_storage::level_dat::Spawn) -> (soulshale_ba
 impl Server {
     /// Opens the extra worlds of `[extra-worlds]` (at the start).
     pub(super) fn open_extra_worlds(&mut self) {
+        self.record_configured();
         for world in &self.config.extra_worlds.clone() {
             let opened = crate::worlds::WorldSpec::from_config(world)
                 .and_then(|spec| self.open_world(&spec, true).map_err(|e| e.to_string()));
@@ -21,6 +22,13 @@ impl Server {
                 log::error!("Cannot load the extra world {:?}: {e}", world.name);
             }
         }
+    }
+
+    /// Tells the registry which worlds `[extra-worlds]` names.
+    pub(super) fn record_configured(&self) {
+        let names = self.config.extra_worlds.iter().map(|w| &*w.name);
+        let keys = names.filter_map(|n| crate::worlds::dimension_key(n).ok());
+        self.global.world.dimensions.set_configured(keys);
     }
 
     /// Loads the extra world of `spec` from its folder; with `create` a missing world is created
@@ -98,6 +106,8 @@ impl Server {
         {
             return Ok(id);
         }
+        // Before its folder is read: nobody deletes it until it is open.
+        let reserved = dims.reserve(&key).map_err(StartError::Io)?;
         let taken = dims
             .worlds()
             .filter(|&w| dims.folder(w).is_none())
@@ -129,9 +139,15 @@ impl Server {
             }
         };
         let id = dims
-            .register(&key, &kind, Some(name), packs.as_deref(), world_gen.seed)
+            .open(
+                &reserved,
+                &kind,
+                Some(name),
+                packs.as_deref(),
+                world_gen.seed,
+            )
             .map_err(StartError::Io)?;
-        if self.extra_locks.contains_key(&id) {
+        if self.extra_locks.contains_key(&key) {
             return Err(StartError::Io(format!(
                 "world {name} has not finished closing"
             )));
@@ -196,6 +212,7 @@ impl Server {
                 world
             });
             handle.run_global(move |server| {
+                let _reserved = reserved;
                 server.preparation_ended();
                 match server.finish_open(id, &key, lock, prepared) {
                     Ok(id) => {
@@ -293,7 +310,7 @@ impl Server {
             &self.watch,
         )?;
         self.global.world.dimensions.set_loaded(id, true);
-        self.extra_locks.insert(id, lock);
+        self.extra_locks.insert(key.to_owned(), lock);
         let name = self
             .global
             .world
@@ -465,6 +482,7 @@ impl Server {
         self.settle_uid(id, key, &place, &dir, new_world)?;
         let build = crate::worlds::WorldPlace {
             dir,
+            root: folder.to_path_buf(),
             seed: world_gen.seed,
             format,
             upgrades,

@@ -433,7 +433,7 @@ impl LentWorlds<'_> {
             joined
         }));
         if matches!(cleaned, Ok(true)) {
-            self.server.extra_locks.remove(&id);
+            self.server.extra_locks.remove(&key);
             log::info!("Unloaded world {name} ({key})");
         } else {
             log::error!("World {name} unloaded but cleanup failed, keeping the folder locked");
@@ -480,11 +480,8 @@ impl LentWorlds<'_> {
                 let world = self.world(id.index()).ok_or(status::WRONG_OWNER)?;
                 world.players.save_all(world.level());
             }
-            return global
-                .world
-                .level
-                .writer()
-                .publish_now()
+            let saved = global.world.level.writer().publish_now();
+            return (saved && !self.server.player_store.any_waits())
                 .then_some(())
                 .ok_or(status::ERROR);
         }
