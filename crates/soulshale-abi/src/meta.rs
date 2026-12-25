@@ -162,6 +162,7 @@ pub const HANDLE_SITES: &[HandleSite] = &[
         "capture",
     ),
     site("chunk-capture", "soulshale.chunks", "capture_share", RESULT),
+    site("chunk-capture", "soulshale.events", "EditedChunk", "before"),
     consumed(site(
         "chunk-capture",
         "soulshale.chunks",
