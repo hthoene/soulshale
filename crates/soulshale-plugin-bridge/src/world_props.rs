@@ -53,13 +53,13 @@ pub(super) fn get(w: &impl ReadWorld, prop: u32) -> Result<Value> {
         world_prop::TICKING_BLOCK_ENTITIES => {
             int(i64::try_from(level.block_entities.ticking()).unwrap_or(i64::MAX))
         }
+        world_prop::MAX_TNT_PER_TICK => int(level.spawning().max_tnt_per_tick.map_or(0, i64::from)),
         // Kept with the world's players and the server, which a view while the world ticks
         // does not reach.
         world_prop::HARDCORE
         | world_prop::DIFFICULTY
         | world_prop::RAINING
-        | world_prop::THUNDERING
-        | world_prop::MAX_TNT_PER_TICK => return Err(Error::wrong_owner()),
+        | world_prop::THUNDERING => return Err(Error::wrong_owner()),
         _ => return Err(invalid()),
     })
 }
@@ -81,11 +81,6 @@ fn number(v: &Value) -> Result<f64> {
     }
 }
 
-/// [`world_prop::MAX_TNT_PER_TICK`] of a limit: 0 for none.
-pub(super) fn tnt_limit(limit: Option<u32>) -> Value {
-    int(limit.map_or(0, i64::from))
-}
-
 /// The limit a [`world_prop::MAX_TNT_PER_TICK`] value sets: 0 is none.
 fn parse_tnt_limit(value: &Value) -> Result<Option<u32>> {
     let n = number(value)?;
@@ -99,6 +94,14 @@ fn parse_tnt_limit(value: &Value) -> Result<Option<u32>> {
     )]
     let n = n.min(f64::from(u32::MAX)) as u32;
     Ok((n > 0).then_some(n))
+}
+
+/// Sets the world's `max-tnt-per-tick` until the next config reload (Spigot's
+/// `maxTntTicksPerTick`, written by plugins); it applies from the next tick.
+pub(super) fn set_tnt_limit(w: &impl ReadWorld, value: &Value) -> Result<()> {
+    let limit = parse_tnt_limit(value)?;
+    w.level()?.spawning().max_tnt_per_tick = limit;
+    Ok(())
 }
 
 /// Sets the world's rain or thunder flag (`prop` is [`world_prop::RAINING`] or
@@ -133,9 +136,7 @@ pub(super) fn set(w: &mut PluginWorld<'_>, prop: u32, value: &Value) -> Result<(
         return set_weather_flag(&mut w.0.level().values.weather(), prop, value);
     }
     if prop == world_prop::MAX_TNT_PER_TICK {
-        let limit = parse_tnt_limit(value)?;
-        w.0.ports_mut()?.mobs_mut().set_max_tnt_per_tick(limit);
-        return Ok(());
+        return set_tnt_limit(w, value);
     }
     w.0.ports()?;
     let mut v = w.0.level().settings.void_damage;
@@ -457,7 +458,5 @@ mod tests {
         );
         assert!(parse_tnt_limit(&int(-1)).is_err());
         assert!(parse_tnt_limit(&float(1.5)).is_err());
-        assert_eq!(tnt_limit(None).i, 0);
-        assert_eq!(tnt_limit(Some(100)).i, 100);
     }
 }

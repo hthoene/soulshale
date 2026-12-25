@@ -89,6 +89,7 @@ fn entities_leave_the_world_for_papers_causes() {
         "oak_boat",
         "minecart",
         "item_frame",
+        "lightning_bolt",
     ] {
         assert_eq!(
             left(&format!("{kind} 8 -150 8"), wait),

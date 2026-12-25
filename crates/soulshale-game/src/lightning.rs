@@ -363,7 +363,9 @@ pub fn tick(level: &mut Level, id: EntityId, hits: &mut Vec<EntityId>) {
     if bolt.life < 0 {
         if bolt.flashes == 0 {
             strike_triggers(level_data.as_deref(), &mut level.entities, id, pos);
-            level.despawn_for(id, crate::gameplay_actions::remove_cause::DESPAWN);
+            if !lost_below_world(level, id) {
+                level.despawn_for(id, crate::gameplay_actions::remove_cause::DESPAWN);
+            }
             return;
         }
         if bolt.life < -bolt.random.next_int_bounded(10) {
@@ -411,6 +413,20 @@ pub fn tick(level: &mut Level, id: EntityId, hits: &mut Vec<EntityId>) {
             )
         });
     }
+}
+
+/// `checkBelowWorld` of a bolt after its tick's strikes, which still name it: a bolt in the void
+/// strikes once and is gone. Whether it went.
+pub fn lost_below_world(level: &mut Level, id: EntityId) -> bool {
+    let lost = level
+        .entities
+        .store
+        .get(id)
+        .is_some_and(|e| level.below_world(e.pos().y));
+    if lost {
+        level.despawn_for(id, crate::gameplay_actions::remove_cause::OUT_OF_WORLD);
+    }
+    lost
 }
 
 /// The `lightning_strike` trigger when the bolt goes: the players closer than 256 blocks, with
