@@ -207,6 +207,20 @@ decl! {
             /// Why it failed, in English, for a log or an administrator; the wording may change.
             pub reason: Str,
         }
+        /// Since 1.90. `WORLD_SNAPSHOT_FINISH`.
+        pub struct WorldSnapshotEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The dimension key of the world that was copied.
+            pub dimension: Str,
+            /// The name of the copy, as given to `worlds.snapshot`: `worlds.create` opens it.
+            pub name: Str,
+            /// Whether the copy is there, complete.
+            pub ok: Bool,
+            /// Why there is none, in English, for a log or an administrator; the wording may
+            /// change. Empty when `ok`.
+            pub reason: Str,
+        }
         /// `WORLD_OVERLOAD`.
         pub struct OverloadEvent {
             /// Header (not cancellable).

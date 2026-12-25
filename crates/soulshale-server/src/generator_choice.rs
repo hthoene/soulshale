@@ -59,6 +59,15 @@ pub(crate) fn running(
     running
 }
 
+/// The stored choice of a world that is [`running`] with `running`.
+pub(crate) fn choice_of(running: &GeneratorRecord) -> GeneratorRecord {
+    let mut choice = running.clone();
+    if choice.generator.starts_with(SLOT) {
+        choice.generator.clear();
+    }
+    choice
+}
+
 /// Whether `plugin` provides `generator` (as [`running`] names it). Never for the Open Bukkit
 /// Layer's: it stands for every Bukkit plugin.
 pub(crate) fn provides(plugins: &PluginHost, plugin: &str, generator: &str) -> bool {

@@ -860,6 +860,10 @@ decl! {
             /// itself failed, and not for `worlds.unload_now`: their caller has the reason. Runs on
             /// the global owner.
             WORLD_UNLOAD_FAILED = 0x71C,
+            /// Since 1.90. A copy a plugin asked for with `worlds.snapshot` is complete, or failed
+            /// ([`WorldSnapshotEvent`](crate::events::WorldSnapshotEvent)). Not when the server
+            /// stops meanwhile. Runs on the global owner.
+            WORLD_SNAPSHOT_FINISH = 0x71D,
             /// Since 1.7. A raid is about to start ([`RaidEvent`](crate::events::RaidEvent)); cancellable.
             RAID_TRIGGER = 0x801,
             /// Since 1.7. A raid's wave spawned ([`RaidEvent`](crate::events::RaidEvent)).

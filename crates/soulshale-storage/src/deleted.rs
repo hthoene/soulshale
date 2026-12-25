@@ -13,8 +13,29 @@ use soulshale_platform::fs;
 
 use crate::files::sync_parent;
 
-/// The folder deleted worlds wait in to be removed, next to them.
+/// The folder deleted worlds wait in to be removed, next to them; unfinished copies of worlds are
+/// written there too ([`staging`]).
 pub const DIR: &str = ".deleted-worlds";
+
+/// A new empty folder in `base`'s [`DIR`] for a world that is still being written: nothing loads it,
+/// backups leave it out, and what a stop leaves of it goes at the next start.
+pub fn staging(base: &Path) -> io::Result<PathBuf> {
+    plain_folder(base, Path::new(DIR))?;
+    fs::create_dir_all(base.join(DIR))?;
+    loop {
+        let folder = next_in(base);
+        match fs::create_dir(&folder) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            created => return created.map(|()| folder),
+        }
+    }
+}
+
+fn next_in(base: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    base.join(DIR).join(number.to_string())
+}
 
 /// Folders on their way out.
 #[derive(Debug, Default)]
@@ -25,15 +46,13 @@ impl Taken {
     /// Moves the folder `base`/`inner` into `base`'s [`DIR`]; nothing to do when it does not
     /// exist. `base` may be a link, nothing below it.
     pub fn take(&mut self, base: &Path, inner: &Path) -> io::Result<()> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
         if !plain_folder(base, inner)? {
             return Ok(());
         }
-        let trash = base.join(DIR);
         plain_folder(base, Path::new(DIR))?;
-        fs::create_dir_all(&trash)?;
+        fs::create_dir_all(base.join(DIR))?;
         loop {
-            let to = trash.join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
+            let to = next_in(base);
             if to.try_exists()? {
                 continue;
             }

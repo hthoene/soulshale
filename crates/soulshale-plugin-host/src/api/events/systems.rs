@@ -118,6 +118,7 @@ pub(crate) fn fire(
         | s::SERVER_BACKUP_FINISH
         | s::WORLD_LOAD_FAILED
         | s::WORLD_UNLOAD_FAILED
+        | s::WORLD_SNAPSHOT_FINISH
         | s::WHITELIST_TOGGLE
         | s::WHITELIST_CHANGE => server(e, kind, c, conv, h),
         _ => return block(e, kind, text, c, conv, h) || block_more(e, kind, c, conv, h),
@@ -231,6 +232,23 @@ fn server(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Ha
                 kind,
                 ev::WorldFailedEvent {
                     dimension,
+                    reason: text
+                }
+            );
+        }
+        s::WORLD_SNAPSHOT_FINISH => {
+            let (dimension, name) = (
+                soulshale_abi::Str::new(e.key),
+                soulshale_abi::Str::new(e.state),
+            );
+            record!(
+                h,
+                c,
+                kind,
+                ev::WorldSnapshotEvent {
+                    dimension,
+                    name,
+                    ok: soulshale_abi::Bool::from(e.value != 0),
                     reason: text
                 }
             );

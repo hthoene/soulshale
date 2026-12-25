@@ -284,6 +284,12 @@ another world in them, and every world while a backup runs. The folder first mov
 `.deleted-worlds/` (in the server folder or the default world) and its files are removed there, so a
 crash never leaves half a world. The name is free at once, also for a world of another environment.
 
+**Copying a running world:** a plugin can copy a loaded world to a new extra world while players are
+in it (`World::snapshot`, see [Copy a running world](plugins-worlds.md#copy-a-running-world)). All
+worlds are saved together, then the files are copied in the background to `.deleted-worlds/` in the
+default world, and at the end the finished copy moves to `dimensions/minecraft/<name>/` in one step.
+A crash or stop leaves no half world; the next start clears the rest away.
+
 **Joining when the last world is not loaded:** the player joins at the default world's spawn, as on
 Paper, with its items and the vehicle it rode. Plugins get the key of the missing world in
 `PlayerSpawnLocation` and can choose another place.

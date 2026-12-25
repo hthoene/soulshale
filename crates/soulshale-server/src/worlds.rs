@@ -44,6 +44,7 @@ use crate::server::StartError;
 use crate::world::{ServerWorld, WorldId};
 use crate::world_setup::WorldGen;
 
+pub(crate) mod copying;
 mod deleting;
 mod hidden_folders;
 mod old_plugin_folders;
@@ -1028,12 +1029,7 @@ impl ExtraSpawn {
         level: &crate::level::LevelState,
         values: &soulshale_game::level::WorldValues,
     ) {
-        let spawn = soulshale_storage::level_dat::Spawn {
-            dimension: dimension.to_owned(),
-            pos: at.pos.map(soulshale_base::math::floor),
-            yaw: at.yaw,
-            pitch: at.pitch,
-        };
+        let spawn = spawn_at(at, dimension);
         let folder = self.folder.path.clone();
         let defaults = self
             .folder
@@ -1064,6 +1060,19 @@ impl ExtraSpawn {
             },
         );
         self.submitted = at;
+    }
+}
+
+/// The spawn `at` of the world `dimension` as `level.dat` keeps it.
+pub(crate) fn spawn_at(
+    at: soulshale_game::hooks::Place,
+    dimension: &str,
+) -> soulshale_storage::level_dat::Spawn {
+    soulshale_storage::level_dat::Spawn {
+        dimension: dimension.to_owned(),
+        pos: at.pos.map(soulshale_base::math::floor),
+        yaw: at.yaw,
+        pitch: at.pitch,
     }
 }
 

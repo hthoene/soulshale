@@ -43,15 +43,7 @@ pub(crate) fn delete(
              next start"
         )));
     }
-    let level = Path::new(level_name)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    // With the names of its Nether and End on other servers.
-    let default_names = ["", "_nether", "_the_end"].map(|end| format!("{level}{end}"));
-    if VANILLA_DIMENSIONS.contains(&key.as_str())
-        || default_names.iter().any(|d| d.eq_ignore_ascii_case(name))
-    {
+    if VANILLA_DIMENSIONS.contains(&key.as_str()) || is_default_name(Path::new(level_name), name) {
         return Err(denied(format!("{name} belongs to the default world")));
     }
     // From here on nobody opens it.
@@ -116,6 +108,18 @@ fn undo_stores(dir: &Path, key: &str, uid: u128) -> std::io::Result<Vec<PathBuf>
         }
     }
     Ok(if own.len() == count { vec![all] } else { own })
+}
+
+/// Whether `name` is the one of the default world in `level_dir`, or of its Nether or End on other
+/// servers.
+pub(super) fn is_default_name(level_dir: &Path, name: &str) -> bool {
+    let level = level_dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    ["", "_nether", "_the_end"]
+        .iter()
+        .any(|end| format!("{level}{end}").eq_ignore_ascii_case(name))
 }
 
 /// The folder of the world `name` (key `key`), as the folder it lies in and its path there, where

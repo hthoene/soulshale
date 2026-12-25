@@ -29,6 +29,8 @@ pub(crate) struct OperatorState {
     pub(crate) restart: restart::Restarts,
     /// The backups made on request and their results.
     pub(crate) backups: Backups,
+    /// The running copies of worlds.
+    pub(crate) copies: crate::server::backup::snapshot::Copies,
     /// The running chunk pregenerations.
     pub(crate) pregen: pregen::Jobs,
     /// The scheduled tasks (`[schedule]`, #716).
@@ -51,6 +53,7 @@ impl OperatorState {
             dir: dir.to_owned(),
             restart: restart::Restarts::default(),
             backups: Backups::default(),
+            copies: crate::server::backup::snapshot::Copies::default(),
             pregen: pregen::Jobs::default(),
             schedule: schedule::Scheduler::default(),
             zone: schedule::clock::ServerZone::new(timezone),
