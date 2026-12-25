@@ -80,7 +80,7 @@ impl Chunks {
         if holder.level <= MAX_LEVEL {
             return false;
         }
-        if !save {
+        if !save && !holder.unsaveable {
             holder.dirty = false;
         }
         holder.unload_at = Some(holder.unload_at.map_or(at, |due| due.min(at)));

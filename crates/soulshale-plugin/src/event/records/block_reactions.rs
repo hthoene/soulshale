@@ -261,6 +261,7 @@ impl<'a> DispenseEntityEvent<'a> {
     }
 
     ///  What shearing drops.
+    ///  Later handlers read what earlier ones set.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
         self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }
@@ -328,6 +329,7 @@ impl<'a> LootEvent<'a> {
     }
 
     ///  The loot.
+    ///  Later handlers read what earlier ones set.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
         self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }
@@ -746,6 +748,7 @@ impl<'a> BlockBreakBlockEvent<'a> {
     }
 
     ///  The drops.
+    ///  Later handlers read what earlier ones set.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
         self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }
@@ -925,6 +928,7 @@ impl<'a> ShearBlockEvent<'a> {
     }
 
     ///  The drops.
+    ///  Later handlers read what earlier ones set.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
         self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }
@@ -1300,7 +1304,7 @@ impl<'a> GrowthBlocksEvent<'a> {
     }
 }
 
-///  `BLOCKS_EDITED`. Since 1.80.
+///  `BLOCKS_EDITED`. Since 1.83.
 ///
 /// The record of [`BlocksEdited`](super::super::BlocksEdited).
 #[derive(Debug)]

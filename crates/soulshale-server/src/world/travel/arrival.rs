@@ -16,7 +16,7 @@ use soulshale_data::names;
 use soulshale_game::level::SavedTickets;
 use soulshale_game::mob;
 use soulshale_game::player::{self, Body, ChunkView, PacketSink, effective_view_distance};
-use soulshale_game::portal::{self, EntryPortal};
+use soulshale_game::portal::{self, EntryPortal, ExitSearch};
 use soulshale_game::survival::{GameRules, Rule};
 use soulshale_protocol::packets::play::clientbound::{
     RemoveEntities, Respawn, SetChunkCacheRadius, SetExperience, SetHeldSlot,
@@ -841,13 +841,13 @@ impl ServerWorld {
         match route {
             Route::NetherPortal {
                 approx,
-                to_nether,
+                search,
                 entry,
                 ..
             } => self.nether_landing(
                 global,
                 *approx,
-                *to_nether,
+                *search,
                 entry,
                 leaver.width,
                 leaver.height,
@@ -976,14 +976,15 @@ impl ServerWorld {
     }
 
     /// `NetherPortalBlock.getExitPortal` in this world: the closest portal to `approx`, else a
-    /// new one (not for spectators); the landing in it (`createDimensionTransition`). `entity`
-    /// is the traveller's UUID (the creator of a new portal).
+    /// new one (not for spectators, nor where `search` forbids it); the landing in it
+    /// (`createDimensionTransition`). `entity` is the traveller's UUID (the creator of a new
+    /// portal).
     #[allow(clippy::too_many_arguments, reason = "Vanilla's method parameters")]
     pub(super) fn nether_landing(
         &mut self,
         global: &Global,
         approx: BlockPos,
-        to_nether: bool,
+        search: ExitSearch,
         entry: &EntryPortal,
         width: f32,
         height: f32,
@@ -992,14 +993,14 @@ impl ServerWorld {
     ) -> Option<Landing> {
         let level = &mut self.level;
         // `getExitPortal`.
-        let found = portal::find_closest_portal(level, approx, portal::search_radius(to_nether));
+        let found = portal::find_closest_portal(level, approx, search.radius);
         let (exit, ticket) = if let Some(pos) = found {
             let state = level.block(pos);
             let axis = HorizontalAxis::of(state)?;
             let rect = portal::largest_rectangle_around(pos, axis, |p| level.block(p) == state);
             (rect, Some(pos))
         } else {
-            if spectator {
+            if spectator || !search.may_create {
                 return None;
             }
             let logical_height = global
@@ -1008,8 +1009,15 @@ impl ServerWorld {
                 .facts(self.id)
                 .map_or(256, |t| t.logical_height);
             // The player is still in its world (held): plugins reach it there.
-            let created =
-                portal::create_portal_by(level, approx, entry.axis, logical_height, entity, None);
+            let created = portal::create_portal_by(
+                level,
+                approx,
+                entry.axis,
+                logical_height,
+                search.creation_radius,
+                entity,
+                None,
+            );
             let Some(created) = created else {
                 log::error!("Unable to create a portal, likely target out of worldborder");
                 return None;

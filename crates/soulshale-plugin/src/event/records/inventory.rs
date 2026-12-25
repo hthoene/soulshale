@@ -724,6 +724,7 @@ impl<'a> EnchantEvent<'a> {
     }
 
     ///  The enchantments as SNBT.
+    ///  Later handlers read what earlier ones set.
     pub fn enchantments(&self) -> &'a str {
         self.lent.str(self.raw.enchantments)
     }
@@ -783,6 +784,7 @@ impl<'a> BrewEvent<'a> {
     }
 
     ///  The results.
+    ///  Later handlers read what earlier ones set.
     pub fn results(&self) -> Vec<crate::event::ItemRef<'a>> {
         self.lent.items(self.raw.results).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }

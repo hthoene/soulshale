@@ -91,7 +91,7 @@ pub(super) fn die_start(
         (None, message)
     };
     let keep = env.rules.bool(Rule::KEEP_INVENTORY) || player.game_mode == GameMode::Spectator;
-    let drops = if asked && !keep {
+    let drops = if asked {
         kept::listed_drops(env.data, &player.inventory)
     } else {
         Vec::new()

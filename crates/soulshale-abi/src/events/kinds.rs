@@ -74,8 +74,9 @@ decl! {
             PLAYER_BED_ENTER = 0x119,
             /// A player left its bed ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)).
             PLAYER_BED_LEAVE = 0x11A,
-            /// A bed or respawn anchor is about to become a player's respawn point
-            /// ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)); cancellable.
+            /// A bed, a respawn anchor or, since 1.81, `/spawnpoint` is about to set a player's
+            /// respawn point ([`PlayerBlockEvent`](crate::events::PlayerBlockEvent)); cancellable.
+            /// Since 1.81 also when a bed sets the same point again.
             PLAYER_SPAWN_CHANGE = 0x11B,
             /// A player died ([`PlayerDeathEvent`](crate::events::PlayerDeathEvent)); since 1.50
             /// cancellable: it lives on and nothing of the death happens.
@@ -614,7 +615,7 @@ decl! {
             /// when no block changes (a tree without room, a flower that only drops) and not
             /// for farmer villagers.
             GROWTH_BLOCKS = 0x533,
-            /// Since 1.80. A plugin changed blocks, biomes or block entity data in bulk
+            /// Since 1.83. A plugin changed blocks, biomes or block entity data in bulk
             /// ([`BlocksEditedEvent`](crate::events::BlocksEditedEvent)): fired by the server
             /// inside each call of `write`, `write_queued`, `write_as` and `write_as_queued` of
             /// `soulshale.chunks` and of `set_box` and `set_box_as` of `soulshale.blocks` that
@@ -855,6 +856,18 @@ decl! {
             /// flags, distances, border). A new world's spawn set here is replaced by the
             /// searched one. `WORLD_LOAD` follows once it is loaded.
             WORLD_INIT = 0x71A,
+            /// Since 1.80. An extra world a plugin asked for with `worlds.create` (or `worlds.open`
+            /// where that is `create`) could not be loaded
+            /// ([`WorldFailedEvent`](crate::events::WorldFailedEvent)); it may be tried again.
+            /// Not when the call itself failed: its caller has the reason
+            /// ([`HostRoot::last_error`](crate::HostRoot)). Runs on the global owner.
+            WORLD_LOAD_FAILED = 0x71B,
+            /// Since 1.80. An extra world a plugin asked to unload with `worlds.unload` stays loaded
+            /// ([`WorldFailedEvent`](crate::events::WorldFailedEvent)): something uses it, a
+            /// handler of `WORLD_UNLOAD` cancelled it, or it could not be saved. Not when the call
+            /// itself failed, and not for `worlds.unload_now`: their caller has the reason. Runs on
+            /// the global owner.
+            WORLD_UNLOAD_FAILED = 0x71C,
             /// Since 1.7. A raid is about to start ([`RaidEvent`](crate::events::RaidEvent)); cancellable.
             RAID_TRIGGER = 0x801,
             /// Since 1.7. A raid's wave spawned ([`RaidEvent`](crate::events::RaidEvent)).

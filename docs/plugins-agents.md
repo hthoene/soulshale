@@ -397,7 +397,10 @@ services::register_economy(ServicePriority::Normal, MyEconomy::new(store.clone()
 
 **Open or restricted: decide it for every function you offer.** `.open(..)` lets every plugin call
 it, also one in the sandbox without any rights. `.restricted(..)` makes the server's owner allow a WASM
-plugin first (`/wasm grant <plugin> plugins.call.<your id>`). Open is only for what gives the caller
+plugin first (`/wasm grant <plugin> plugins.call.<your id>`, or `plugins.call.<your id>:<name>` for
+one API: offer reading and deleting as two APIs, so the owner can allow one alone). A WASM plugin that
+is in a call answers `Busy` when it is called back; that is intended: send the data along in the
+request or use `call_later`. Open is only for what gives the caller
 no power: asking for a price. Everything that changes something of players or the server, tells
 something private or uses your plugin's rights is restricted: giving money. When in doubt take
 restricted and tell the developer why.

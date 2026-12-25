@@ -53,8 +53,6 @@
 //! # }
 //! ```
 
-use std::marker::PhantomData;
-
 use soulshale_abi::chunks::{
     ChunkData, ChunkSection as Record, SectionMask as MaskRecord, batch_flag, block_update_flag,
 };

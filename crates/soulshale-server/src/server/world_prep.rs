@@ -125,8 +125,8 @@ impl Server {
             match soulshale_platform::thread::named(name).spawn(run) {
                 Ok(_) => self.preparations.running += 1,
                 Err(e) => {
-                    log::error!("Cannot load the world {key}: cannot start its thread: {e}");
                     self.forget_preparation(&key);
+                    self.load_failed(&key, &format!("cannot start its thread: {e}"));
                 }
             }
         }
@@ -135,6 +135,7 @@ impl Server {
     /// Drops what the world `key` had while it was prepared.
     pub(super) fn forget_preparation(&mut self, key: &str) {
         self.preparing.remove(key);
+        self.converting.remove(key);
         self.factory
             .extra_gens
             .lock()

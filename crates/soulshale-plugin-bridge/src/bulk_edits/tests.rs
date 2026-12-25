@@ -516,6 +516,7 @@ fn run_editor() {
     let (host, stacks) = (PluginHost::empty(), Stacks::default());
     let (values, tags) = (WorldValues::default(), systems.shared_tags());
     let slot = WorldSlots::default().open(WorldId(0), "overworld", WORLD.generation);
+    let dimensions = soulshale_server_state::dimensions::Dimensions::vanilla();
     let hooks = Hooks {
         packet_frame: None,
         host: &host,
@@ -527,6 +528,7 @@ fn run_editor() {
         values: &values,
         slot: SlotRef::Borrowed(&slot),
         tags: &tags,
+        dimensions: &dimensions,
     };
     host.load_linked(MANIFEST, entry).expect("the plugin loads");
     host.enable_all(&mut NoWorlds);

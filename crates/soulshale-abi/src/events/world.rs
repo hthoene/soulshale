@@ -21,7 +21,7 @@ decl! {
             /// A plugin.
             CUSTOM = 5,
         }
-        /// Since 1.80. What a bulk edit is ([`EditSource::cause`], [`BlocksEditedEvent::cause`]).
+        /// Since 1.83. What a bulk edit is ([`EditSource::cause`], [`BlocksEditedEvent::cause`]).
         pub mod edit_cause: u32 {
             /// A new edit, also of a call that named none.
             EDIT = 0,
@@ -32,7 +32,7 @@ decl! {
             /// Restores what a log or a backup holds.
             ROLLBACK = 3,
         }
-        /// Since 1.80. Limits of [`EditSource`] and [`BlocksEditedEvent`].
+        /// Since 1.83. Limits of [`EditSource`] and [`BlocksEditedEvent`].
         pub mod edit_limits: u32 {
             /// The longest [`EditSource::label`] in bytes.
             MAX_LABEL = 256,
@@ -115,6 +115,7 @@ decl! {
             /// Where the search starts.
             pub origin: BlockPos,
             /// The structures searched, e.g. `minecraft:stronghold`.
+            /// Later handlers read what earlier ones set.
             pub structures: Items<Key>,
             /// Replaces the structures searched: their names separated by spaces (plain text;
             /// names of no structure of the world are left out).
@@ -144,7 +145,7 @@ decl! {
             /// them at least as new as they were saved.
             pub chunks: Items<i64>,
         }
-        /// Since 1.80. Who and what is behind a bulk edit: what `write_as` and `write_as_queued`
+        /// Since 1.83. Who and what is behind a bulk edit: what `write_as` and `write_as_queued`
         /// of `soulshale.chunks` and `set_box_as` of `soulshale.blocks` take. The server passes
         /// it on in [`BlocksEditedEvent`] and keeps nothing of it.
         pub struct EditSource {
@@ -163,7 +164,7 @@ decl! {
             /// [`edit_limits::MAX_LABEL`] bytes without control characters.
             pub label: Str,
         }
-        /// Since 1.80. A chunk of a [`BlocksEditedEvent`].
+        /// Since 1.83. A chunk of a [`BlocksEditedEvent`].
         pub struct EditedChunk {
             /// Chunk X.
             pub x: i32,
@@ -181,7 +182,7 @@ decl! {
             /// it is no whole chunk to restore.
             pub before: u64,
         }
-        /// `BLOCKS_EDITED`. Since 1.80.
+        /// `BLOCKS_EDITED`. Since 1.83.
         pub struct BlocksEditedEvent {
             /// Header (not cancellable).
             pub header: EventHeader,
@@ -281,6 +282,15 @@ decl! {
             /// Whether its chunks are saved (unloading).
             pub save: Bool,
         }
+        /// Since 1.80. `WORLD_LOAD_FAILED` and `WORLD_UNLOAD_FAILED`.
+        pub struct WorldFailedEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world's dimension key.
+            pub dimension: Str,
+            /// Why it failed, in English, for a log or an administrator; the wording may change.
+            pub reason: Str,
+        }
         /// `WORLD_OVERLOAD`.
         pub struct OverloadEvent {
             /// Header (not cancellable).
@@ -334,6 +344,7 @@ decl! {
             /// The rule, e.g. `minecraft:keep_inventory`.
             pub rule: Str,
             /// The new value as text.
+            /// Later handlers read what earlier ones set.
             pub value: Str,
             /// Replaces the value (plain text).
             pub value_out: *const TextOut,

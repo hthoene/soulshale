@@ -25,6 +25,9 @@ load.on::<event::BlockBreak>()
 - **Changing**: fields a handler may change have setters (`e.set_amount(..)` of a damage,
   `e.set_to(..)` of a move, `e.set_message(..)` of a join message, `e.set_drops(..)`). Item
   stacks of an event are lent for the call (`ItemRef`); copy one with `to_owned()` to keep it.
+- **Several handlers**: a handler reads what the ones before it set, also when they took everything
+  (an empty list, no message), whether they are native, WebAssembly or Bukkit plugins. So read,
+  change and set again: `e.drops()` holds only what still drops.
 - **Context**: the handler runs on the owner of the event's subject; `ctx` owns it.
 - **Nested events**: by default a handler does not run for an event the plugin's own call
   caused on the same thread; `nested()` lets it.
@@ -49,7 +52,8 @@ deaths, respawns, game modes, advancements, plugin messages, ...), entities (dam
 spawn, drops, targets, explosions, taming, breeding, portals, ...), projectiles, vehicles,
 blocks (break, place, drops, growth, fluids, fire, pistons, signs, dispensers, ...),
 inventories (open, click, drag, close, crafting, anvils, furnaces, hoppers, enchanting,
-brewing), worlds (chunks, saves, weather, time, portals, loading and unloading,
+brewing), worlds (chunks, saves, weather, time, portals, loading and unloading, since events 1.80
+also why that failed with `event::WorldLoadFailed` and `event::WorldUnloadFailed`,
 pregeneration) and the server's operator tools (restarts, backups, since events 1.74 the whitelist
 turned on or off with `event::WhitelistToggle`, since 1.78 who is put on it or taken off with the
 cancellable `event::WhitelistChange`;
@@ -57,7 +61,8 @@ they can also be used through `soulshale.server` 1.2) and the [voice chat plugin
 (`event::VoiceConnected`, `event::VoiceDisconnected`, `event::VoiceSpeak`, events 1.13; the plugin
 fires them with `events.fire_voice`, 1.33). Events 1.30
 add the server list ping (`event::ServerListPing`: MOTD, player counts and sample, icon,
-version; or no answer at all), whole-line suggestions (`event::TabComplete`), the tick's start
+version; or no answer at all; while its plugin is reloaded or crashed, and once the server stops,
+the answer names no players), whole-line suggestions (`event::TabComplete`), the tick's start
 and end (`event::TickStart`, `event::TickEnd`, with the tick's time), other plugins being
 enabled or disabled, reloaded data packs (`event::ResourcesReloaded`), the entities of a chunk
 loaded or about to unload (`event::EntitiesLoad`, `event::EntitiesUnload`), book edits,
@@ -355,6 +360,21 @@ at its usual place. A player that a handler kicks respawns first and leaves then
 through the exit portal without the credits is no respawn for the client: `event::PlayerTeleport`
 and `event::PlayerChangeWorld` follow instead of `event::PlayerRespawn`.
 
+## Setting a respawn point
+
+`event::PlayerSpawnChange` asks before a player's respawn point is set. Since events 1.81 it also
+comes for `/spawnpoint`, once per player, and says more:
+
+- `e.spawn_cause()` (`spawn_change_cause`): a bed, a respawn anchor or the command.
+- `e.spawn()` is the new point. `e.set_spawn(..)` moves it, also to another loaded world; a place
+  that does not exist is ignored with a warning in the log.
+- `e.spawn_forced()`: the player respawns there also without a bed or anchor (`/spawnpoint`).
+- `e.spawn_notify()`: the player is told "Respawn point set". `/spawnpoint` tells nobody. A handler
+  changes it, and the text.
+
+A cancelled event keeps the old point. The command counts only the players whose point was set.
+A plugin that sets the point itself gets no event for it.
+
 ## Setting up a world before its first chunk
 
 `event::WorldInit` (events 1.47) fires for an extra world that a plugin or the config opens, once
@@ -365,7 +385,7 @@ the world is loaded.
 
 ## Bulk edits
 
-`event::BlocksEdited` (events 1.80) tells of blocks that a plugin changed in bulk, with each chunk
+`event::BlocksEdited` (events 1.83) tells of blocks that a plugin changed in bulk, with each chunk
 as it was before. It is made for logs, rollbacks and maps. The server fires it inside the call, once
 the call has changed something:
 

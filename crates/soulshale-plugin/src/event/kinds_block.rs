@@ -635,7 +635,7 @@ impl EventKind for GrowthBlocks {
     type Event<'a> = GrowthBlocksEvent<'a>;
 }
 
-///  Since 1.80. A plugin changed blocks, biomes or block entity data in bulk
+///  Since 1.83. A plugin changed blocks, biomes or block entity data in bulk
 ///  (`BlocksEditedEvent`): fired by the server
 ///  inside each call of `write`, `write_queued`, `write_as` and `write_as_queued` of
 ///  `soulshale.chunks` and of `set_box` and `set_box_as` of `soulshale.blocks` that

@@ -91,7 +91,8 @@ impl PluginHost {
         })
     }
 
-    /// The generator a plugin registered as `name`, if any.
+    /// The generator a plugin registered as `name`, if any; none once that plugin is removed: it
+    /// generates nothing more, also when another one took its id.
     pub fn named_generator(&self, name: &str) -> Option<GeneratorProvider> {
         let named = self
             .inner
@@ -99,9 +100,13 @@ impl PluginHost {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let (_, local, spec) = named.iter().find(|(n, _, _)| n == name)?;
+        let plugin = self.inner.plugin(*local)?;
+        if plugin.removed.load(Ordering::Acquire) {
+            return None;
+        }
         Some(GeneratorProvider {
             host: Arc::clone(&self.inner),
-            plugin: self.inner.plugin(*local)?,
+            plugin,
             spec: *spec,
         })
     }

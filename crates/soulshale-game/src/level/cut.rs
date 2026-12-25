@@ -59,6 +59,35 @@ impl Level {
         self.chunks.save_all(false);
     }
 
+    /// Whether each of `chunks` is on the disk with everything that changed in it: its blocks,
+    /// its block entities, and of its entities what a journal cut would write now and what plugins
+    /// set ([`crate::state::Entities::touch`]). A kill of the server keeps it then. Loaded or not;
+    /// never waits.
+    pub fn chunks_on_disk(&self, chunks: &[ChunkPos]) -> Vec<bool> {
+        // The marks are with the entities: while a step has them, nobody can tell.
+        if self.entities.dimension.is_empty() {
+            return vec![false; chunks.len()];
+        }
+        let mut on_disk: Vec<bool> = chunks.iter().map(|&c| self.chunks.on_disk(c)).collect();
+        if on_disk.contains(&true) {
+            let unwritten = self.entities.unwritten_chunks();
+            for (on_disk, &chunk) in on_disk.iter_mut().zip(chunks) {
+                *on_disk = *on_disk
+                    && !self.block_entities.unwritten(chunk)
+                    && !(unwritten.contains(&chunk) && self.has_entity_records(chunk));
+            }
+        }
+        on_disk
+    }
+
+    /// Whether a mark of `chunk` can mean a record to write. An entity that crossed a hidden chunk
+    /// and left it leaves a mark, but nothing to write: the stored entities are as they were.
+    fn has_entity_records(&self, chunk: ChunkPos) -> bool {
+        self.chunks.visibility(chunk) != Visibility::Hidden
+            || self.chunks.entities_loaded(chunk)
+            || self.unloading_roots(chunk).next().is_some()
+    }
+
     /// The block entity chunks with a change since their records were last written.
     fn write_cut_block_entities(&mut self, fork: &Fork<'_>) {
         let mut chunks: Vec<ChunkPos> = self.block_entities.cut_chunks();

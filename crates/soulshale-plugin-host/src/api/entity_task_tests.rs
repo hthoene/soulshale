@@ -82,8 +82,8 @@ impl GlobalWorlds for Worlds {
         &mut self,
         _creator: &crate::WorldCreator<'_>,
         _create: bool,
-    ) -> std::result::Result<u32, abi::Status> {
-        Err(status::UNSUPPORTED)
+    ) -> crate::api::Result<u32> {
+        Err(crate::api::Error::unsupported())
     }
 
     fn entity_world(&mut self, entity: u128) -> Option<u32> {

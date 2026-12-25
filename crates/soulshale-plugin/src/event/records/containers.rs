@@ -627,6 +627,7 @@ impl<'a> TradeEvent<'a> {
     }
 
     ///  The trade as Vanilla's offer SNBT (`PlayerTradeEvent::trade`).
+    ///  Later handlers read what earlier ones set.
     pub fn trade(&self) -> &'a str {
         self.lent.str(self.raw.trade)
     }
@@ -797,6 +798,7 @@ impl<'a> MenuSelectEvent<'a> {
     }
 
     ///  The recipe or banner pattern selected.
+    ///  Later handlers read what earlier ones set.
     pub fn key(&self) -> &'a str {
         self.lent.str(self.raw.key)
     }
