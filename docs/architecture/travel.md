@@ -92,7 +92,9 @@ what rides a passenger comes along too and rides it again. `entities.move_to` qu
 
 Before a stack is taken (`step_vehicle`, `travel/riders.rs`):
 
-- The vehicle is alive and the same entity, also after the handlers of each event.
+- The vehicle is alive and the same entity, also after the handlers of the events and the writes
+  they queued: a dying mob stays in the store for a second, and its items may lie about already. A
+  dead rider stays behind; for `move_to` nothing moves then.
 - No entity of the target has a UUID of the stack. Vanilla removes the entity from its world and then
   loses it (`addEntityUuid`). Here the whole stack stays, before an exit portal is built; an entity on
   its own that left already goes back (`travel/refused.rs`).

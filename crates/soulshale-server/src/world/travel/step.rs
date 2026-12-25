@@ -645,10 +645,17 @@ fn step_vehicle(
         // What cannot be stored cannot go (an NPC, a fishing hook).
         pair.source().level.save_entity(id)?;
         let target = pair.target().id;
-        let agreed = pair.in_source(global, |s| s.riders_agree(id, target, &landing, &mut asked));
+        let agreed = pair.in_source(global, |s| {
+            let agreed = s.riders_agree(id, target, &landing, &mut asked);
+            s.apply_waiting_writes(global);
+            agreed
+        });
         let source = pair.source();
         // The handlers may have removed it, or sent it elsewhere.
-        if !agreed || !source.is_here(id, uuid) || source.departures.iter().any(|d| d.uuid == uuid)
+        if !agreed
+            || !source.is_here(id, uuid)
+            || !source.riders_alive(id)
+            || source.departures.iter().any(|d| d.uuid == uuid)
         {
             return None;
         }
@@ -686,15 +693,19 @@ fn move_stack(
     asked: &[EntityId],
 ) -> Option<()> {
     let target = pair.target().id;
+    let uuid = pair.source().level.entities.store.get(id)?.uuid();
     let riders = pair.in_source(global, |s| {
         s.unseat(global, id, target, &route, &landing, asked)
     });
+    // One that died in the events is there for another second, but its items may lie about.
+    if !pair.source().is_here(id, uuid) {
+        return None;
+    }
     // The handlers may have brought an entity with one of the UUIDs into the target.
-    if let Pair::Two { source, target } = pair {
-        let own = source.level.entities.store.get(id)?.uuid();
-        if target.uuid_taken(own) || riders.iter().any(|r| target.uuid_taken(r.uuid)) {
-            return None;
-        }
+    if let Pair::Two { target, .. } = pair
+        && (target.uuid_taken(uuid) || riders.iter().any(|r| target.uuid_taken(r.uuid)))
+    {
+        return None;
     }
     pair.link(global);
     let traveller = pair.in_source(global, |s| s.copy_stack(global, id, target, route, riders))?;

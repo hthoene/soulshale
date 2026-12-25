@@ -476,3 +476,127 @@ fn nothing_goes_where_one_of_its_uuids_is_in_use() {
     }
     scene.end();
 }
+
+/// Kills the donkey in the teleport event of its rider, by a write that waits for the world.
+struct Kills(Arc<soulshale_plugin_bridge::world_slots::WorldSlot>);
+
+impl GameHooks for Kills {
+    fn wants(&self, kind: EventKind) -> bool {
+        kind == EventKind::PlayerTeleport
+    }
+
+    fn event(&self, _: HookWorld<'_>, event: &mut Event) {
+        use soulshale_plugin_host::api::{Subject, World};
+        if event.cause == teleport_cause::DISMOUNT {
+            return;
+        }
+        let donkey = soulshale_abi::Uuid::from_u128(DONKEY);
+        let kill = move |w: &mut dyn World| {
+            let how = soulshale_abi::entities::DamageSpec {
+                size: soulshale_abi::size_of::<soulshale_abi::entities::DamageSpec>(),
+                kind: soulshale_abi::key::NONE,
+                causing: soulshale_abi::Uuid::NIL,
+                direct: soulshale_abi::Uuid::NIL,
+                has_pos: 0,
+                pos: Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            };
+            w.damage(donkey, 1000.0, &how).map(drop)
+        };
+        let subject = Subject::Entity(donkey);
+        self.0
+            .writes
+            .push(subject, None, Vec::new(), Box::new(kill));
+    }
+}
+
+const DONKEY: u128 = 3;
+
+/// The diamonds in `world`: lying about, picked up by the player and in the donkey's chest.
+fn diamonds(server: &mut Server, world: WorldId) -> i32 {
+    on(server, world, |w| {
+        let entities = w.entities();
+        let lying = entities.all_items().map(|(_, item)| item.stack.clone());
+        let held = entities.all_players().map(|(id, _)| id);
+        let held = held.filter_map(|id| entities.player(id));
+        let held = held.flat_map(|p| p.inventory.items.clone());
+        let loose: i32 = lying
+            .chain(held)
+            .filter(|s| s.item == soulshale_data::item::ids::DIAMOND.0)
+            .map(|s| s.count)
+            .sum();
+        let donkeys = entities.store.ids().filter(|&id| {
+            entities
+                .mob(id)
+                .is_some_and(soulshale_game::mob::MobData::is_alive)
+                && w.level()
+                    .save_entity(id)
+                    .is_some_and(|nbt| format!("{:?}", nbt.get("Items")).contains("diamond"))
+        });
+        loose + 9 * i32::try_from(donkeys.count()).unwrap()
+    })
+}
+
+/// A dying mob is still in its world for a second, but it dropped what it carried: it is not
+/// taken along with its data.
+#[test]
+fn a_donkey_killed_in_its_riders_event_drops_its_chest_once() {
+    for way in ["sent", "now", "portal"] {
+        let mut scene = scene(&format!("killed-{way}"), Answer::Go);
+        let global = scene.server.global.clone();
+        let _kept = crate::plugins::world_hooks(&global, HOME);
+        let slot = crate::plugins::world_slot(&global, HOME).unwrap();
+        scene.server.run_console_command("ride Rider dismount");
+        on(&mut scene.server, HOME, |w| {
+            let level = w.level_mut();
+            let player = level.entities.player_by_uuid(RIDER).unwrap();
+            let mut at = level.entities.store.get(player).unwrap().pos();
+            at.x += 3.0;
+            let more = "NoAI:1b,Tame:1b,ChestedHorse:1b,\
+                Items:[{Slot:3b,id:\"minecraft:diamond\",count:9}]";
+            load(level, DONKEY, "donkey", at, more);
+            level.set_hooks(Arc::new(Kills(slot)));
+        });
+        scene
+            .server
+            .run_console_command("ride Rider mount @e[type=minecraft:donkey,limit=1]");
+        assert_eq!(diamonds(&mut scene.server, HOME), 9);
+        let to = scene.far(NETHER);
+        match way {
+            "sent" => {
+                assert_eq!(scene.send(DONKEY, to), Ok(()));
+                scene.settle();
+            }
+            "now" => {
+                let mut worlds = lent::LentWorlds::new(&mut scene.server);
+                worlds.lend();
+                assert_eq!(worlds.move_entity_now(DONKEY, &to, 0), Err(status::DENIED));
+            }
+            _ => enter_portal_at(&mut scene, DONKEY),
+        }
+        let dead = step_until(&mut scene.server, |s| {
+            on(s, HOME, |w| {
+                let entities = w.entities();
+                let donkey = entities.store.by_uuid(DONKEY);
+                donkey
+                    .and_then(|id| entities.mob(id))
+                    .is_none_or(|m| !m.is_alive())
+            })
+        });
+        assert!(dead, "{way}");
+        // Later both the rider and the drops may go through the End portal on their own.
+        let donkeys = [NETHER, END].map(|world| {
+            on(&mut scene.server, world, |w| {
+                w.entities().store.by_uuid(DONKEY).is_some()
+            })
+        });
+        assert_eq!(donkeys, [false; 2], "{way}");
+        assert_eq!(scene.count(HOME)[2], 1, "{way}: the rider stays");
+        let all = [HOME, NETHER, END].map(|world| diamonds(&mut scene.server, world));
+        assert_eq!(all.iter().sum::<i32>(), 9, "{way}: {all:?}");
+        scene.end();
+    }
+}

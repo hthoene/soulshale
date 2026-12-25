@@ -52,12 +52,27 @@ impl ServerWorld {
     /// not on its way out already.
     pub(super) fn may_move(&self, id: EntityId) -> bool {
         let entities = &self.level.entities;
+        entities.player(id).is_none() && self.is_alive(id)
+    }
+
+    /// Whether `id` is in this world, alive and not on its way out already.
+    fn is_alive(&self, id: EntityId) -> bool {
+        let entities = &self.level.entities;
         entities.store.contains(id)
             && !entities.store.detached(id)
-            && entities.player(id).is_none()
+            && entities
+                .player(id)
+                .is_none_or(|p| !p.survival.is_dead_or_dying())
             && entities
                 .mob(id)
                 .is_none_or(soulshale_game::mob::MobData::is_alive)
+    }
+
+    /// Whether everything that travels with `vehicle` is alive.
+    pub(super) fn riders_alive(&self, vehicle: EntityId) -> bool {
+        travelling_with(&self.level.entities, vehicle)
+            .into_iter()
+            .all(|(rider, _)| self.is_alive(rider))
     }
 
     /// Whether `id` is still the entity `uuid` and can leave.
@@ -136,7 +151,8 @@ impl ServerWorld {
     /// stay where they are (`dismountVehicle`), a player by a teleport its client still sees in
     /// this world; their offset to the vehicle from there carries over. Every player among them
     /// but those in `asked` gets its teleport event, as on Paper: who may not go stays, who is
-    /// sent to a third world goes there alone. Returns who comes along.
+    /// sent to a third world goes there alone, who died in the events stays too. Returns who
+    /// comes along.
     pub(super) fn unseat(
         &mut self,
         global: &Global,
@@ -186,21 +202,28 @@ impl ServerWorld {
             // A handler moved an End portal's exit: [`Route::Command`].
             _ => teleport_cause::END_PORTAL,
         };
+        self.close_menus(&riders);
         riders.retain_mut(|rider| {
             self.level.entities.player(rider.id).is_none()
                 || asked.contains(&rider.id)
                 || self.rider_goes(global, id, rider, cause, target, landing)
         });
-        // The menus of the players on it close, and what plugins changed in the events so far
-        // applies, before anything of the stack is copied: nothing moves out of a copy later.
-        for rider in &riders {
+        // What plugins opened and changed in the events so far closes and applies before anything
+        // of the stack is copied: nothing moves out of a copy later.
+        self.close_menus(&riders);
+        self.apply_waiting_writes(global);
+        riders.retain(|rider| self.is_alive(rider.id));
+        riders
+    }
+
+    /// Closes the menus of the players among `riders`.
+    fn close_menus(&mut self, riders: &[Rider]) {
+        for rider in riders {
             if self.level.entities.player(rider.id).is_some() {
                 let why = soulshale_game::hooks::codes::menu_flag::WORLD_LEFT;
                 soulshale_game::menu::close_for_as(&mut self.level, rider.id, why);
             }
         }
-        self.apply_waiting_writes(global);
-        riders
     }
 
     /// The teleport event of the player `rider`, which just got off `vehicle`: whether it comes
