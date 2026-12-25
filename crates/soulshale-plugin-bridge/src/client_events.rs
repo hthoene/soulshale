@@ -18,7 +18,8 @@ use soulshale_server_state::WorldId;
 /// (`PLAYER_SPAWN_LOCATION`): where a joining player appears, its saved place or the world
 /// spawn. A plugin's place in a loaded world goes into the arrival: the saved place of a known
 /// player (changed in `saved`), the exact landing place of a new one (returned: dimension,
-/// position, yaw and pitch). A player whose saved world is not loaded appears at the main world's
+/// position, yaw and pitch). The vehicle a known player rode comes along; on Paper it stays at
+/// its saved coordinates, so it does when a Java plugin chose the place. A player whose saved world is not loaded appears at the main world's
 /// spawn.
 pub fn spawn_location(
     global: &dyn PluginFrame,
@@ -58,7 +59,7 @@ pub fn spawn_location(
         ..GameEvent::default()
     };
     host.game_event(None, &mut ev);
-    let to = ev.to;
+    let (to, by_java) = (ev.to, ev.cause != 0);
     if to == from || !super::bounds::valid_position(to.pos) {
         return None;
     }
@@ -73,6 +74,10 @@ pub fn spawn_location(
     let (yaw, pitch) = (to.yaw, to.pitch.clamp(-90.0, 90.0));
     match &mut saved {
         Some(saved) => {
+            let moved = saved.pos != to.pos || saved.dimension != dimension;
+            if moved && !by_java {
+                saved.move_vehicle(to.pos);
+            }
             dimension.clone_into(&mut saved.dimension);
             saved.pos = to.pos;
             saved.rotation = [yaw, pitch];

@@ -217,7 +217,8 @@
 # 365: + the call of a child's join gate (`join_gates.rs`), a C function of its hosting plugin.
 # 366: + the C event handler of the `SERVER_LOG` tests, which reads the record it is lent with its
 # lines and their texts.
-"crates/soulshale-plugin-host" = 366
+# 367: + a test handler that moves the place a joining player appears at.
+"crates/soulshale-plugin-host" = 367
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an

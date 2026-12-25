@@ -12,6 +12,8 @@ use super::*;
 mod backed_up_worlds;
 #[path = "moved_worlds.rs"]
 mod moved_worlds;
+#[path = "chosen_spawns.rs"]
+mod chosen_spawns;
 
 fn delete(services: &crate::plugins::Services, name: &str) -> Result<(), i32> {
     let deleted = services.delete_world(&Caller::server(), name);

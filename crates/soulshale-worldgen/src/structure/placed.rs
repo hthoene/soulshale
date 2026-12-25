@@ -1,5 +1,6 @@
 //! [`Placed`]: what placing a structure piece changes about it.
 
+use std::cell::Cell;
 use std::fmt;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
@@ -18,11 +19,28 @@ pub struct Settled {
 /// Atomics and no lock: chunks far enough apart place one structure at the same time, on workers
 /// at the idle priority and on a world thread that loads a chunk at once. The world thread must
 /// not wait for a worker that has no core.
+///
+/// A generation step that is given up takes back what it marked as placed
+/// ([`Placed::take_back`]); the height stays, other chunks may stand on it.
 pub struct Placed {
     /// [`Settled`] as two halves; [`UNSETTLED`] before.
     settled: AtomicU64,
     /// One bit per chest, spawner or mob placed already; each piece type numbers its own.
     done: AtomicU8,
+    /// Those the original had placed already when this copy was made.
+    copied: u8,
+}
+
+std::thread_local! {
+    /// The parts this thread marked since [`marked_by`] began.
+    static MARKED: Cell<u8> = const { Cell::new(0) };
+}
+
+/// Runs `place`, which places one piece on this thread; the parts it marked as placed.
+pub fn marked_by(place: impl FnOnce()) -> u8 {
+    MARKED.set(0);
+    place();
+    MARKED.take()
 }
 
 /// No [`Settled`] encodes to it: no height is `i32::MIN`.
@@ -78,13 +96,25 @@ impl Placed {
 
     /// The part with this bit is placed now; whether it was not before.
     pub fn set_done(&self, bit: u8) -> bool {
-        self.done.fetch_or(bit, Ordering::Relaxed) & bit == 0
+        self.mark(bit) != 0
     }
 
-    /// Adds the parts `other`, a copy of this piece, placed.
+    /// Marks `parts`; those that were not before.
+    fn mark(&self, parts: u8) -> u8 {
+        let new = parts & !self.done.fetch_or(parts, Ordering::Relaxed);
+        MARKED.set(MARKED.get() | new);
+        new
+    }
+
+    /// The `parts` a step marked ([`marked_by`]) are not placed: the step was given up.
+    pub fn take_back(&self, parts: u8) {
+        self.done.fetch_and(!parts, Ordering::Relaxed);
+    }
+
+    /// Adds the parts `other`, a copy of this piece, placed since it was made (what was placed
+    /// before may have been taken back).
     pub fn add_done(&self, other: &Self) {
-        self.done
-            .fetch_or(other.done.load(Ordering::Relaxed), Ordering::Relaxed);
+        self.mark(other.done.load(Ordering::Relaxed) & !other.copied);
     }
 }
 
@@ -93,15 +123,18 @@ impl Default for Placed {
         Self {
             settled: AtomicU64::new(UNSETTLED),
             done: AtomicU8::new(0),
+            copied: 0,
         }
     }
 }
 
 impl Clone for Placed {
     fn clone(&self) -> Self {
+        let done = self.done.load(Ordering::Relaxed);
         Self {
             settled: AtomicU64::new(self.settled.load(Ordering::Relaxed)),
-            done: AtomicU8::new(self.done.load(Ordering::Relaxed)),
+            done: AtomicU8::new(done),
+            copied: done,
         }
     }
 }
@@ -111,6 +144,7 @@ impl fmt::Debug for Placed {
         f.debug_struct("Placed")
             .field("settled", &self.settled())
             .field("done", &self.done.load(Ordering::Relaxed))
+            .field("copied", &self.copied)
             .finish()
     }
 }

@@ -804,8 +804,11 @@ pub fn update_dirty_flags(ents: &mut Entities) {
         }
         // `ArmorStand.updateInvisibilityStatus` keeps its own `Invisible`; the `Glowing` tag
         // stays (`isCurrentlyGlowing`: the effect or the tag).
+        let stand = m.kind == crate::mob_kind::Kind::ArmorStand;
         if let Some(s) = Game::stand_state(m) {
-            entity.set_flags(EntityFlags::INVISIBLE, s.invisible);
+            if stand {
+                entity.set_flags(EntityFlags::INVISIBLE, s.invisible);
+            }
             if s.glowing {
                 entity.set_flags(EntityFlags::GLOWING, true);
             }

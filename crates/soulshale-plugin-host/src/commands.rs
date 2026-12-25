@@ -7,7 +7,7 @@
 //! removed command (in a command tree still in use, or in a function) finds nothing. A
 //! development reload keeps the trees of the same names and replaces their callbacks.
 
-mod names;
+pub(crate) mod names;
 mod refusals;
 
 use crate::lockcheck::{CheckedMutex, CheckedRwLock};

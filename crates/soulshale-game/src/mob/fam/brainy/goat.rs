@@ -295,13 +295,13 @@ pub fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
     r
 }
 
-/// Synched data: baby (16), screaming (17), left horn (18), right horn (19).
+/// Synched data: baby (16), age locked (17), screaming (18), left horn (19), right horn (20).
 pub fn encode(w: &mut DataWriter<'_>, m: &MobData) {
     let s = state(m);
-    w.boolean(16, m.baby, false);
-    w.boolean(17, s.screaming, false);
-    w.boolean(18, s.left_horn, true);
-    w.boolean(19, s.right_horn, true);
+    crate::mob::fam::companion::encode_ageable(w, m);
+    w.boolean(18, s.screaming, false);
+    w.boolean(19, s.left_horn, true);
+    w.boolean(20, s.right_horn, true);
 }
 
 pub fn save(m: &MobData, out: &mut Compound) {

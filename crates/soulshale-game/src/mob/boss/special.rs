@@ -111,9 +111,11 @@ pub fn update_fluids(t: &mut SpecialTick<'_, '_>) {
 }
 
 /// The owner a special entity's spawn packet names (`Projectile.getAddEntityPacket`).
-pub fn spawn_owner(data: &SpecialData) -> Option<EntityId> {
+pub fn spawn_owner(data: &SpecialData) -> Option<(Option<EntityId>, Option<u128>)> {
     match data {
-        SpecialData::ThrownPotion(p) => p.owner,
+        SpecialData::ThrownPotion(p) => Some((p.owner, p.owner_uuid)),
+        SpecialData::WitherSkull(s) => Some((s.owner, s.owner_uuid)),
+        SpecialData::DragonFireball(f) => Some((f.owner, f.owner_uuid)),
         _ => None,
     }
 }

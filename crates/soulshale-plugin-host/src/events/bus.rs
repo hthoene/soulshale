@@ -729,6 +729,9 @@ impl Inner {
                         may_take,
                     )
                 });
+                if later.is_some() {
+                    RAN.set(subscriber.plugin);
+                }
                 if took == Some(true) || subscriber.flags & ev::subscribe_flag::SOLE != 0 {
                     break;
                 }
@@ -956,6 +959,14 @@ thread_local! {
     /// simulation (items, command text) on this thread, to find events whose handlers changed
     /// something.
     static OUT_WRITES: Cell<u64> = const { Cell::new(0) };
+    /// [`last_ran`].
+    static RAN: Cell<u32> = const { Cell::new(0) };
+}
+
+/// The plugin whose handler ran last on this thread, for a record with `later`: there and right
+/// after the dispatch.
+pub(crate) fn last_ran() -> u32 {
+    RAN.get()
 }
 
 /// A handler's event state on its thread ([`take_stages`], the changes it made, the captures

@@ -47,26 +47,7 @@ impl Arrival {
         dimension.clone_into(&mut saved.dimension);
         saved.pos = [spawn.x, spawn.y, spawn.z];
         saved.rotation = [yaw, 0.0];
-        move_saved_vehicle(&mut saved.other, spawn);
-    }
-}
-
-/// Puts the vehicle a saved player rode (`RootVehicle`), with its riders, to `pos`.
-fn move_saved_vehicle(data: &mut soulshale_nbt::Compound, pos: Vec3) {
-    fn place(entity: &mut Tag, pos: Vec3) {
-        let Tag::Compound(entity) = entity else {
-            return;
-        };
-        let at = [pos.x, pos.y, pos.z].map(Tag::Double).to_vec();
-        entity.insert("Pos", Tag::List(soulshale_nbt::List(at)));
-        if let Some(Tag::List(riders)) = entity.get_mut("Passengers") {
-            riders.0.iter_mut().for_each(|rider| place(rider, pos));
-        }
-    }
-    if let Some(Tag::Compound(vehicle)) = data.get_mut("RootVehicle")
-        && let Some(entity) = vehicle.get_mut("Entity")
-    {
-        place(entity, pos);
+        saved.move_vehicle(saved.pos);
     }
 }
 

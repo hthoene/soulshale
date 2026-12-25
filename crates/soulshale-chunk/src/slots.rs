@@ -992,7 +992,11 @@ pub trait StructureHook: Send + Sync + std::fmt::Debug {
 std::thread_local! {
     /// Whether the running step is given up ([`give_up_step`]).
     static GIVEN_UP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// What to do if the running step is given up ([`undo_on_give_up`]); `None` outside a step.
+    static UNDO: std::cell::RefCell<Option<Vec<Undo>>> = const { std::cell::RefCell::new(None) };
 }
+
+type Undo = Box<dyn FnOnce()>;
 
 /// Gives up the generation step that runs on this thread: a plugin that must be asked in it cannot
 /// answer now. The chunks stay as they were before the step, which runs again later.
@@ -1005,12 +1009,28 @@ pub fn step_given_up() -> bool {
     GIVEN_UP.get()
 }
 
+/// Takes back what the running step changed outside its chunks if it is given up
+/// ([`give_up_step`]): the step runs again and must find everything as the first time.
+pub fn undo_on_give_up(undo: impl FnOnce() + 'static) {
+    UNDO.with_borrow_mut(|list| {
+        if let Some(list) = list {
+            list.push(Box::new(undo));
+        }
+    });
+}
+
 /// Runs the generation step `step`; whether it was given up ([`give_up_step`]).
 pub fn run_step(step: impl FnOnce()) -> bool {
     // A handler inside a step may load a chunk, whose steps this thread may run too.
     let outer = GIVEN_UP.replace(false);
+    let outer_undo = UNDO.replace(Some(Vec::new()));
     step();
-    GIVEN_UP.replace(outer)
+    let undo = UNDO.replace(outer_undo);
+    let given_up = GIVEN_UP.replace(outer);
+    if given_up {
+        undo.into_iter().flatten().for_each(|undo| undo());
+    }
+    given_up
 }
 
 /// Creates the generator of each world.

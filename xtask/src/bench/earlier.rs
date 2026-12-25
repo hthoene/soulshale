@@ -19,29 +19,40 @@ pub(super) struct MethodChange {
 }
 
 /// Every change of the method, oldest first.
-const METHOD_CHANGES: &[MethodChange] = &[MethodChange {
-    since: "20261220T091532Z",
-    scenarios: &[
-        "redstone",
-        "mobs",
-        "farm",
-        "monsters",
-        "cramming",
-        "villagers",
-        "mobs-far",
-        "items",
-        "hoppers",
-        "smelters",
-        "tnt",
-        "fluids",
-        "light",
-    ],
-    servers: &["soulshale", "soulshale-paper"],
-    note: "Before, Soulshale was measured about five minutes after the test area was built. Now \
-           it is measured right after it, like Vanilla and PaperMC. This changes above all the \
-           slowest ticks (p95). Soulshale's numbers from before and after this date cannot be \
-           compared directly",
-}];
+const METHOD_CHANGES: &[MethodChange] = &[
+    MethodChange {
+        since: "20261212T000000Z",
+        scenarios: &["spread"],
+        servers: &["soulshale", "soulshale-paper"],
+        note: "Before, other work ran on the benchmark machine during the measurement. The same old \
+               builds measured again without it load more of the world in the same time, and so \
+               need more tick time and memory. Soulshale's numbers from before and after this date \
+               cannot be compared directly",
+    },
+    MethodChange {
+        since: "20261220T091532Z",
+        scenarios: &[
+            "redstone",
+            "mobs",
+            "farm",
+            "monsters",
+            "cramming",
+            "villagers",
+            "mobs-far",
+            "items",
+            "hoppers",
+            "smelters",
+            "tnt",
+            "fluids",
+            "light",
+        ],
+        servers: &["soulshale", "soulshale-paper"],
+        note: "Before, Soulshale was measured about five minutes after the test area was built. Now \
+               it is measured right after it, like Vanilla and PaperMC. This changes above all the \
+               slowest ticks (p95). Soulshale's numbers from before and after this date cannot be \
+               compared directly",
+    },
+];
 
 /// The newest change of the method for this scenario and server between two runs (their dates,
 /// in any order).

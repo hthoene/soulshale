@@ -283,11 +283,16 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 - **Huge crowds of mobs in one place slow the server down far less.** In the profiles `balanced` and
   `performance`, mobs in the middle of such a crowd take turns. `crowd-interval = 1` under
   `[performance.mobs]` turns that off.
-- **Commands work across worlds as in Vanilla:** `/item`, `/loot`, `/data`, `/ride` and
+- **More commands work across worlds:** `/item`, `/loot`, `/data`, `/ride` and
   `/execute if items` find players and mobs in other worlds.
 - **`true` and `false` count in conditions written in a command.** A check for rain always passed
   before.
 - **No more black patches** after very large building changes.
+- **Thrown potions show their colour again.** They looked like water while flying, in every Minecraft
+  version.
+- **A plugin that sends joining players to another world no longer blocks the world they had left,**
+  and the vehicle they rode comes along. When a Java plugin does it, the vehicle stays at its old
+  place, as on Paper.
 - All messages of Soulshale itself have one look now. Vanilla's messages stay as they are.
 
 **Before you update**
@@ -960,9 +965,22 @@ The complete list follows.
 
 ### Fixes
 
+- **Effect clouds show and keep their `custom_particle`**, as in Vanilla, with every particle and its
+  options. After `/summon area_effect_cloud ~ ~ ~ {custom_particle:{type:"minecraft:flame"}}` or a
+  plugin's `AreaEffectCloud.setParticle` they showed the colour of their potion, and the particle was
+  lost when the world was saved. Only the dragon's breath worked. Item particles, also from
+  `/particle`, now show the components of the item, such as its model.
+- **Players on Minecraft 1.21.2 to 26.1 see trail particles**, such as those between a creaking and
+  its heart. They were left out for these versions.
 - **Thrown splash and lingering potions show the colour of their effect** while they fly, as in
   Vanilla. They looked like water, for clients of every version. The items that ominous trial
   spawners hold in the air before they drop them are visible now, too.
+- **Goats show the horns they really have.** A goat that had lost its right horn was shown without the
+  left one, and one that had lost the left horn was shown with both. Every kind of entity is now
+  compared with Vanilla in what a client gets when it appears. This also corrected: mannequins with the
+  invisibility effect are invisible, slimes and magma cubes with a potion effect or equipment have the
+  health and speed of their size, thrown and shot entities name their owner again after loading, and
+  camels and frogs summoned with NBT look as in Vanilla.
 - **`true` and `false` in predicates and item modifiers written directly in a command count now.**
   `/execute if predicate {type:"minecraft:weather_check",raining:true}` always passed, whatever the
   weather, and `add:true` in an item modifier did nothing. Numbers in `custom_data` written this way
@@ -1055,6 +1073,11 @@ The complete list follows.
   was lost. A restart with `restart.keep-players` had the same gap.
 - A player killed while moving leaves its items where the hit found it, as in Vanilla. An unhappy
   panda without bamboo looks at the nearest player.
+- **A plugin that sends joining players to another world, such as a lobby, no longer blocks the world
+  they had left.** That world could not be unloaded, deleted or replaced as long as the player was
+  online. A player who left while riding now also arrives at the chosen place, together with the
+  vehicle, its riders and its items. Before, all of them stood at the old coordinates in the new
+  world. When a Java plugin chooses the place, that is still so, as on Paper.
 
 ## 0.1.0-beta.39
 

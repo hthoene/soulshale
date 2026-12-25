@@ -905,7 +905,7 @@ impl ServerWorld {
         self.pair_entities(ctx.compute, ctx.global, ctx.frame);
         self.check_tracked();
         // Joins whose spawn chunks became full this tick are placed now (Vanilla: between ticks).
-        self.expire_prepared_spawns(ctx.tick);
+        self.expire_prepared_spawns(ctx.global, ctx.tick);
         if !joint_input::joins_in_joint_phase(ctx.global) {
             self.place_ready_spawns(ctx.global, ctx.frame);
         }
