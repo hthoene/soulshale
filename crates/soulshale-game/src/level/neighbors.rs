@@ -319,6 +319,9 @@ impl Level {
     fn run_updates(&mut self) {
         // With a listener every step of a wire's update runs, as each fires its event.
         let physics = self.wants_hook(crate::hooks::EventKind::BlockPhysics);
+        // Until the plugins refuse a batch: collecting one for every step of a long chain costs
+        // many times what the step does.
+        let mut batches = physics;
         while !self.updater.stack.is_empty() || !self.updater.added_this_layer.is_empty() {
             // The collected updates go on the stack so that the first added runs first.
             let updater = &mut self.updater;
@@ -342,7 +345,7 @@ impl Level {
                     }
                     _ => None,
                 };
-                if physics && self.physics_batch_step() {
+                if batches && self.physics_batch_step(&mut batches) {
                     continue;
                 }
                 let Some(top) = self.updater.stack.last_mut() else {
@@ -377,8 +380,9 @@ impl Level {
     /// the state its own step would read; the last neighbour's `neighborChanged` runs after the
     /// events, where its step runs it. The event of the changed block itself
     /// ([`Level::update_neighbors_with_own`]) goes along after its last neighbour's. `false` when
-    /// nothing was batched (the step runs alone).
-    fn physics_batch_step(&mut self) -> bool {
+    /// nothing was batched (the step runs alone); `takes` becomes `false` when the plugins take no
+    /// batches at all.
+    fn physics_batch_step(&mut self, takes: &mut bool) -> bool {
         let mut entries = std::mem::take(&mut self.updater.batch);
         entries.clear();
         let source = self.collect_physics_batch(&mut entries);
@@ -401,6 +405,9 @@ impl Level {
                     let fired = fired.clamp(1, entries.len());
                     break Some((source, dropped, fired, entries[fired - 1]));
                 }
+                // Without the changed block's own event there is nothing left to refuse but
+                // the batch itself.
+                *takes = with_own;
                 if !with_own || entries.len() < 3 {
                     break None;
                 }
@@ -856,7 +863,7 @@ impl Level {
 /// Whether the shape of `state` never changes and its shape update does nothing else
 /// (`BlockBehaviour.updateShape` without override; the level's extra work for beehives and
 /// potent sulfur aside).
-fn is_plain(state: BlockState) -> bool {
+pub(super) fn is_plain(state: BlockState) -> bool {
     use soulshale_block::{Class, class_of};
     class_of(state) == Class::Plain
         && state.block() != ids::POTENT_SULFUR

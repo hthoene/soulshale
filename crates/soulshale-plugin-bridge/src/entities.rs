@@ -1297,6 +1297,18 @@ impl EntitiesWrite for LevelView<'_> {
                 return Ok(());
             }
         }
+        let mut is_player = || {
+            self.lent_play(uuid).is_some()
+                || (self.event_entities()).is_ok_and(|e| e.player_by_uuid(uuid).is_some())
+        };
+        if p == prop::HEALTH && number(value)? == 0.0 && is_player() {
+            // CraftBukkit's `setHealth(0)`: the player dies inside the event. It waits only where
+            // the event's site holds a part of the level.
+            match self.standing(|w| EntitiesWrite::set(w, entity, p, value)) {
+                Err(e) if e.code == soulshale_abi::status::WRONG_OWNER => {}
+                done => return done,
+            }
+        }
         if self.lent_play(uuid).is_none() {
             let (seeds, data) = (crate::seeds_of(&*self), crate::game_data_of(&*self));
             let entities = self.event_entities()?;

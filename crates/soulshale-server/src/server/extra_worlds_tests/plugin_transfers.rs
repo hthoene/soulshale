@@ -334,7 +334,7 @@ fn values_set_after_a_world_change_are_read_from_other_worlds() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// Takes the item in the first inventory slot when a menu closes.
+/// Takes all but one of the first inventory slot when a menu closes.
 #[derive(Default)]
 struct TakesOnClose(std::sync::atomic::AtomicUsize);
 
@@ -350,16 +350,17 @@ impl soulshale_game::hooks::GameHooks for TakesOnClose {
         _: u128,
         menu: &mut dyn soulshale_game::hooks::LentMenu,
     ) {
-        menu.inventory_mut().items[0] = soulshale_game::item::ItemStack::default();
+        menu.inventory_mut().items[0].count = 1;
         self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
 /// The close event of a menu comes before the quit event, once, and what it takes is not saved.
+/// The carried stack goes back into the inventory, and what does not fit there drops.
 #[test]
 fn an_open_menu_closes_before_its_player_quits() {
     use crate::players::Leave;
-    use soulshale_data::item::ids::OAK_LOG;
+    use soulshale_data::item::ids::{DIRT, OAK_LOG};
     use soulshale_game::{inventory::PlayerInventory, item::ItemStack, menu};
     use soulshale_plugin_host::GlobalWorlds;
     use soulshale_protocol::text::Component;
@@ -378,15 +379,20 @@ fn an_open_menu_closes_before_its_player_quits() {
     level.set_hooks(hooks.clone());
     let id = level.entities.player_by_uuid(1).unwrap();
     let items = &mut level.entities.player_mut(id).unwrap().inventory.items;
-    items[0] = ItemStack::new(OAK_LOG.0, 5);
-    items[1] = ItemStack::new(OAK_LOG.0, 3);
+    items[..36].fill(ItemStack::new(OAK_LOG.0, 64));
+    items[0] = ItemStack::new(DIRT.0, 5);
+    items[1] = ItemStack::new(OAK_LOG.0, 60);
     let kind = menu::MenuKind::Generic { rows: 1 };
     let stacks = vec![ItemStack::default(); 9];
     menu::open_plugin(level, id, kind, Component::text("shop"), stacks).unwrap();
+    menu::set_cursor(level, id, ItemStack::new(OAK_LOG.0, 7)).unwrap();
     let leaving = world.leave_start(&global, 1, Leave::Disconnected).unwrap();
     assert_eq!(hooks.0.load(Relaxed), 1, "closed before the quit event");
     world.leave_end(&global, leaving, None);
     assert_eq!(hooks.0.load(Relaxed), 1);
+    let logs = world.entities().all_items().map(|(_, item)| &item.stack);
+    let lying: i32 = logs.filter(|s| s.item == OAK_LOG.0).map(|s| s.count).sum();
+    assert_eq!(lying, 3);
     drop(worlds);
     // The server lists it as gone at the end of the tick; then a joint save writes the rest.
     server.step_once();
@@ -397,7 +403,7 @@ fn an_open_menu_closes_before_its_player_quits() {
     let data = PlayerFiles::new(&dir.join("world"));
     let saved = PlayerInventory::load(&data.read_data(1).unwrap().unwrap());
     let counts = [0, 1].map(|slot: usize| saved.items[slot].count);
-    assert_eq!(counts, [0, 3]);
+    assert_eq!(counts, [1, 64]);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

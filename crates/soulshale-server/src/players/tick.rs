@@ -389,7 +389,7 @@ impl WorldPlayers {
         id: EntityId,
         how: Leave,
     ) -> Option<Leaving> {
-        close_menu_of_leaving(level, id);
+        close_menu_of_leaving(level, id, matches!(how, Leave::Disconnected));
         // `ServerPlayer.disconnect`: its passengers get off, and it gets out of bed, before the
         // player is saved.
         level.disconnect_riders(id);

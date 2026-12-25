@@ -17,7 +17,7 @@ decl! {
             NO_PHYSICS = 1,
             /// Since 1.8. A bit for `UPDATE` or `NO_PHYSICS`: a block entity the change removes
             /// goes without its side effects (Vanilla's `UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS`),
-            /// as Bukkit's `Block.setType` removes it first: container contents, a furnace's
+            /// as where a structure is placed over it: container contents, a furnace's
             /// experience, a jukebox's record and a lectern's book are not dropped but lost.
             SKIP_BLOCK_ENTITY_DROPS = 1 << 8,
             /// Since 1.13. A bit for `set` with `UPDATE` (other calls and `NO_PHYSICS` ignore
