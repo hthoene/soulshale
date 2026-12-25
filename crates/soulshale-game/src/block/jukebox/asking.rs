@@ -4,7 +4,7 @@
 use soulshale_base::BlockPos;
 use soulshale_block::PosExt;
 
-use super::jukebox;
+use super::{is_in_playlist_mode, jukebox};
 use crate::block::container::ContainerRef;
 use crate::block::hopper::{ask_move, unchanged_by_plugins};
 use crate::state::level::Level;
@@ -60,6 +60,8 @@ pub(super) fn ask_swap(level: &mut Level, pos: BlockPos, slot: usize) -> Answer 
         // the swap, over a disc that is not the one the plugin saw.
         if !unchanged_by_plugins(level, writes, (chest, slot, &record), me)
             || !unchanged_by_plugins(level, writes, (me, 0, &current), chest)
+            // Another container, or a chest that became half of a double one, is no playlist.
+            || (writes != level.plugin_writes() && !is_in_playlist_mode(level, pos))
             || level.slots_wait(pos)
             || level.slots_wait(pos.above())
         {

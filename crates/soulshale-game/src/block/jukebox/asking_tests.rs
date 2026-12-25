@@ -338,3 +338,141 @@ fn hoppers_at_a_jukebox_ask_as_before() {
     assert_eq!(held(&level, HOPPER, 0), ABOVE.0);
     assert_eq!((held(&level, JUKEBOX, 0), total(&level, ABOVE)), (0, 1));
 }
+
+/// Under a barrel or half of a double chest the jukebox is in no playlist: nothing moves, though
+/// the disc is still in its slot. A refused one whose chest is gone does not loop its own disc.
+#[test]
+fn a_handler_that_ends_the_playlist_stops_the_swap() {
+    let double: Handler = |level, _| {
+        use soulshale_data::block::property::CHEST_TYPE;
+        use soulshale_data::block::values::ChestType;
+        let half = level.block(CHEST).set(CHEST_TYPE, ChestType::Left);
+        level.set_block(CHEST, half, update::CLIENTS);
+        level.note_plugin_write();
+    };
+    let barrel: Handler = |level, _| {
+        put(level, CHEST, SLOT, ItemStack::EMPTY);
+        place(level, CHEST, ids::BARREL);
+        put(level, CHEST, SLOT, disc(ABOVE));
+        level.note_plugin_write();
+    };
+    for (name, handler) in [("double", double), ("barrel", barrel)] {
+        for at in [0, 1] {
+            let mut level = playlist(disc(INSIDE));
+            let listener = listen(&mut level, at, handler, false);
+            next_disc(&mut level);
+            assert_eq!(asked(&listener).len(), at + 1, "{name} in event {at}");
+            let places = (held(&level, JUKEBOX, 0), held(&level, CHEST, SLOT));
+            assert_eq!(places, (INSIDE.0, ABOVE.0), "{name} in event {at}");
+            assert_eq!((total(&level, INSIDE), total(&level, ABOVE)), (1, 1));
+        }
+    }
+
+    let mut level = playlist(disc(INSIDE));
+    let breaks: Handler = |level, event| {
+        level.destroy_block(CHEST, false, None);
+        level.note_plugin_write();
+        event.cancelled = true;
+    };
+    listen(&mut level, 0, breaks, false);
+    next_disc(&mut level);
+    assert!(!plays(&level));
+    assert_eq!((total(&level, INSIDE), total(&level, ABOVE)), (1, 1));
+}
+
+/// A handler that starts and stops the jukebox makes it swap inside its own event: the swap
+/// around it then finds other discs and moves nothing.
+#[test]
+fn a_swap_inside_the_event_of_another_moves_each_disc_once() {
+    let restart: Handler = |level, _| {
+        level.note_plugin_write();
+        super::start_playing(level, JUKEBOX);
+        super::stop_playing(level, JUKEBOX);
+    };
+    let mut level = playlist(disc(INSIDE));
+    // Only in the first event, not in those of the inner swap.
+    let listener = listen(&mut level, 0, |_, _| {}, false);
+    let once = Arc::new(Once {
+        listener,
+        handler: restart,
+    });
+    level.set_hooks(Arc::clone(&once) as _);
+    next_disc(&mut level);
+    assert_eq!(asked(&once.listener).len(), 3);
+    let places = (held(&level, JUKEBOX, 0), held(&level, CHEST, SLOT));
+    assert_eq!(places, (ABOVE.0, INSIDE.0));
+    assert_eq!((total(&level, INSIDE), total(&level, ABOVE)), (1, 1));
+}
+
+/// Runs the handler in the very first event only.
+struct Once {
+    listener: Arc<Listener>,
+    handler: Handler,
+}
+
+impl GameHooks for Once {
+    fn wants(&self, kind: EventKind) -> bool {
+        self.listener.wants(kind)
+    }
+
+    fn event_level(&self, lent: &mut LentLevel<'_>, event: &mut Event) {
+        let first = self.listener.asked.lock().expect("asked").is_empty();
+        self.listener.event_level(lent, event);
+        if first {
+            (self.handler)(lent.level, event);
+        }
+    }
+}
+
+/// Counts the physics events that lend the level read-only and writable.
+#[derive(Default)]
+struct Physics(Mutex<(usize, usize)>);
+
+impl GameHooks for Physics {
+    fn wants(&self, kind: EventKind) -> bool {
+        kind == EventKind::BlockPhysics
+    }
+
+    fn event(&self, _: crate::hooks::HookWorld<'_>, _: &mut Event) {
+        self.0.lock().expect("count").0 += 1;
+    }
+
+    fn event_level(&self, _: &mut LentLevel<'_>, _: &mut Event) {
+        self.0.lock().expect("count").1 += 1;
+    }
+}
+
+/// While a disc is in both places the events of the updates only read; afterwards they write
+/// again.
+#[test]
+fn updates_of_the_swap_lend_the_level_read_only() {
+    let mut level = playlist(ItemStack::EMPTY);
+    let physics = Arc::new(Physics::default());
+    level.set_hooks(Arc::clone(&physics) as _);
+    tick(&mut level);
+    assert_eq!(held(&level, JUKEBOX, 0), ABOVE.0);
+    let (read_only, writable) = *physics.0.lock().expect("count");
+    assert!(read_only > 0);
+    assert_eq!(writable, 0);
+    assert!(!level.moves_items());
+    place(&mut level, BlockPos::new(1, -59, 1), ids::STONE);
+    assert!(physics.0.lock().expect("count").1 > 0);
+}
+
+/// A hopper that fills the chest between the swaps keeps every disc once.
+#[test]
+fn a_hopper_into_the_chest_keeps_every_disc_once() {
+    let mut level = playlist(disc(INSIDE));
+    let feeder = CHEST.offset(0, 1, 0);
+    place(&mut level, feeder, ids::HOPPER);
+    put(&mut level, feeder, 0, disc(INSIDE));
+    listen(&mut level, 0, |_, _| {}, false);
+    for _ in 0..4 {
+        next_disc(&mut level);
+        for _ in 0..10 {
+            tick(&mut level);
+        }
+        assert_eq!(held(&level, feeder, 0), 0);
+        assert_eq!((total(&level, INSIDE), total(&level, ABOVE)), (2, 1));
+    }
+}

@@ -470,7 +470,8 @@ fn try_to_advance_playlist(level: &mut Level, pos: BlockPos, replay_otherwise: b
         match asking::ask_swap(level, pos, slot) {
             Answer::Swap => {}
             Answer::Refused => {
-                if replay_otherwise {
+                // A handler may have broken the chest as well: then nothing loops.
+                if replay_otherwise && should_loop(level, pos) {
                     replay_current_song(level, pos);
                 }
                 return;
