@@ -81,7 +81,7 @@ use std::ffi::c_void;
 use std::sync::{Mutex, PoisonError};
 
 use soulshale_abi::interop::{
-    CallReply, CallRequest, ReplySpec, call_flag, function_access, plugin_kind,
+    CallReply, CallRequest, NoWaitCall, ReplySpec, call_flag, function_access, plugin_kind,
 };
 use soulshale_abi::{self as abi, Bytes, Status, status};
 
@@ -116,6 +116,70 @@ impl PluginKind {
             _ => PluginKind::Native,
         }
     }
+}
+
+/// Runs `f` on this thread, and nothing in it waits for a plugin that is at work on another thread:
+/// calls of other plugins, published events, permission checks and the
+/// [services](crate::services) (economy, groups, placeholders, protection, audio) end with
+/// [`ErrorCode::Busy`] instead, and the other plugin did nothing. For a thread that a callback of
+/// yours waits for (`join`, a channel), like [`PluginApi::try_call_from_thread`]. Commands `f` runs and
+/// handlers of the game's events still wait.
+///
+/// ```no_run
+/// use soulshale_plugin::services::Economy;
+/// use soulshale_plugin::{ErrorCode, Result, Uuid, calls};
+///
+/// fn pay(player: Uuid) -> Result<bool> {
+///     match calls::no_wait(|| Economy::withdraw(player, "", 5.0))? {
+///         Ok(outcome) => Ok(outcome.refused.is_none()),
+///         // Nothing was paid: try again in a later tick.
+///         Err(e) if e.code() == ErrorCode::Busy => Ok(false),
+///         Err(e) => Err(e),
+///     }
+/// }
+/// ```
+///
+/// # Errors
+/// [`ErrorCode::Unsupported`] on a server before `soulshale.interop` 1.2: `f` did not run.
+pub fn no_wait<R>(f: impl FnOnce() -> R) -> Result<R> {
+    struct Run<F, R> {
+        f: Option<F>,
+        result: Option<std::thread::Result<R>>,
+    }
+    unsafe extern "C" fn run<F: FnOnce() -> R, R>(user: *mut c_void) {
+        // SAFETY: the record of the call below, which this call has for itself.
+        let call = unsafe { &mut *user.cast::<Run<F, R>>() };
+        if let Some(f) = call.f.take() {
+            call.result = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)));
+        }
+    }
+    fn runner<F: FnOnce() -> R, R>(_: &Run<F, R>) -> abi::interop::NoWaitFn {
+        run::<F, R>
+    }
+    let mut call = Run {
+        f: Some(f),
+        result: None,
+    };
+    let spec = NoWaitCall {
+        size: abi::size_of::<NoWaitCall>(),
+        run: runner(&call),
+        user: (&raw mut call).cast(),
+    };
+    // SAFETY: the function matches `user`, which outlives the call.
+    unsafe { raw::interop::no_wait(&spec) }?;
+    match call.result {
+        Some(Ok(result)) => Ok(result),
+        Some(Err(panic)) => std::panic::resume_unwind(panic),
+        None => Err(Error::msg("the server did not run the call")),
+    }
+}
+
+/// Whether another thread may be waiting for this one: it is in [`no_wait`] or in a function called
+/// with [`PluginApi::try_call_from_thread`]. A provider of a [service](crate::services) that would
+/// wait for a task, a world or another thread asks this first, and answers [`ErrorCode::Busy`]
+/// before it did anything. `false` on a server before `soulshale.interop` 1.2.
+pub fn must_not_wait() -> bool {
+    raw::interop::must_not_wait().unwrap_or(false)
 }
 
 /// The functions another plugin offers under a name, to call them. Making one asks nothing: the

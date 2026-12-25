@@ -123,14 +123,19 @@ impl CommandsHost for HostCall<'_> {
         let server = self.inner.server().ok_or_else(Error::wrong_phase)?;
         let player = player.to_u128();
         let operator = server.is_operator(player);
-        Ok(crate::permissions::has_permission(
-            self.inner, player, node, operator, None,
-        ))
+        crate::permissions::unless_busy(self.inner, player, node, || {
+            Ok(crate::permissions::has_permission(
+                self.inner, player, node, operator, None,
+            ))
+        })
     }
 
     fn permission_state(&self, player: Uuid, node: &str) -> Result<u32> {
         self.inner.server().ok_or_else(Error::wrong_phase)?;
-        crate::permissions::permission_state(self.inner, player.to_u128(), node)
+        let player = player.to_u128();
+        crate::permissions::unless_busy(self.inner, player, node, || {
+            crate::permissions::permission_state(self.inner, player, node)
+        })
     }
 
     fn permissions_changed(&self, player: Option<&Uuid>, commands: bool) -> Result<()> {

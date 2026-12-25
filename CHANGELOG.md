@@ -69,6 +69,15 @@ version shows its section.
 
 ### Plugins
 
+- **A plugin's own thread can also ask the economy or for a permission without ever waiting**
+  (`calls::no_wait` in the Rust SDK, plugin ABI `soulshale.interop` 1.2). When a handler of the plugin
+  waits for that thread, the call answers `Busy` instead of hanging the server, and nothing was paid.
+  The same holds for groups, placeholders, protection and audio. More in
+  [When a provider is at work](docs/plugins-providers.md#when-a-provider-is-at-work).
+- **The server no longer hangs when a plugin loads a new chunk that its own chunk populator fills.**
+  This hit native plugins that are `serialized`, which is the default.
+- A transfer between two accounts no longer loses the money when the economy plugin is busy between
+  its two steps. It is paid back as soon as the plugin is free.
 - **A vanished player stays hidden while any plugin hides it.** When a Java and a native plugin both
   hid players, the last call won: one showed whom the other still hid, and `canSee` in Java did not
   see what a native plugin hides. Now every plugin has its own say, and what it hid is seen again

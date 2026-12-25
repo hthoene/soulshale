@@ -363,6 +363,17 @@ impl Plugin {
         self.enter(what, None, false, (), |()| f())
     }
 
+    /// [`Plugin::call`] of a chunk populator, without the lock of a serialized plugin: the thread
+    /// that holds it may wait for the very chunk, and populators are thread-safe by contract. It
+    /// may nest: that thread also runs chunk jobs itself while it waits.
+    pub(crate) fn call_populator(&self, f: impl FnOnce() -> Status) -> Status {
+        if !self.takes_calls() {
+            return status::DISABLED;
+        }
+        let event = Some((u32::MAX, true));
+        self.enter("a chunk populator", event, false, (), |()| f())
+    }
+
     /// [`Plugin::call_in`] of an event handler of `kind`; it may nest into a call of the
     /// plugin running on this thread when subscribed with [`abi::subscribe_flag::NESTED`].
     pub(crate) fn call_event(
@@ -1315,5 +1326,7 @@ fn canonical(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod permissions_tests;
+#[cfg(test)]
+mod refusal_tests;
 #[cfg(test)]
 mod tests;

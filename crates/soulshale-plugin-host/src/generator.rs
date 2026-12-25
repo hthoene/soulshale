@@ -836,10 +836,12 @@ impl PluginPopulator {
             })
             .collect();
         let spec = &self.spec;
-        let s = self.plugin.call("a chunk populator", || {
-            // SAFETY: the plugin's function and user data live as long as its library; the
-            // records and arrays are valid for the call.
-            unsafe { (spec.populate)(spec.user, &raw const info, Items::new(&records)) }
+        let s = soulshale_handover::as_generator(|| {
+            self.plugin.call_populator(|| {
+                // SAFETY: the plugin's function and user data live as long as its library; the
+                // records and arrays are valid for the call.
+                unsafe { (spec.populate)(spec.user, &raw const info, Items::new(&records)) }
+            })
         });
         s == status::OK
     }
