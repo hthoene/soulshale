@@ -272,9 +272,13 @@ fn run(
     let server_signals = Arc::clone(&signals);
     #[cfg(unix)]
     let server_control = control.clone();
+    // Tells that the server thread ended, or the exit code of a server that stopped without it:
+    // it hangs in a plugin.
+    let (over, ended) = std::sync::mpsc::channel::<Option<u8>>();
     // The tick loop runs on a thread named like Vanilla's, so log lines show "Server thread".
     let server_thread =
         soulshale_platform::thread::named("Server thread".to_owned()).spawn(move || {
+            let _over = Over(over.clone());
             let signals = server_signals;
             let server = loop {
                 let mut builder = new_builder(&dir, &host, safe_mode);
@@ -310,6 +314,9 @@ fn run(
                 }
             };
             let handle = server.handle();
+            server.end_with(move |code| {
+                let _ = over.send(Some(code));
+            });
             signals.running(&handle);
             #[cfg(unix)]
             if let Some(control) = &server_control {
@@ -318,7 +325,7 @@ fn run(
             terminal::spawn_console(handle, early_console);
             Some(server.run_or_sleep())
         });
-    let exit_code = match server_thread.map(std::thread::JoinHandle::join) {
+    let exit_code = match wait_for_end(&ended, server_thread) {
         Ok(Ok(Some(Ended::KeepPlayers(code, package)))) => {
             terminal::finish();
             handover::exec(package, program.as_deref());
@@ -357,6 +364,26 @@ fn run(
     } else {
         terminal::hold_window();
         ExitCode::FAILURE
+    }
+}
+
+/// Tells the main thread that the server thread ends, also by a panic.
+struct Over(std::sync::mpsc::Sender<Option<u8>>);
+
+impl Drop for Over {
+    fn drop(&mut self) {
+        let _ = self.0.send(None);
+    }
+}
+
+/// Waits until the server thread ended or, with its exit code, the server without that thread.
+fn wait_for_end(
+    ended: &std::sync::mpsc::Receiver<Option<u8>>,
+    server_thread: std::io::Result<std::thread::JoinHandle<Option<Ended>>>,
+) -> std::io::Result<std::thread::Result<Option<Ended>>> {
+    match ended.recv() {
+        Ok(Some(code)) => Ok(Ok(Some(Ended::Exit(code)))),
+        Ok(None) | Err(_) => server_thread.map(std::thread::JoinHandle::join),
     }
 }
 

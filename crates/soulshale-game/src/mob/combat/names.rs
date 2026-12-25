@@ -1,8 +1,6 @@
 //! Names of mobs and damage sources for death messages and events: custom names, type name
 //! keys and the attacker of a damage source.
 
-use crate::actions::{DecorationActions, Game};
-
 use soulshale_protocol::text::{Component, HoverEvent};
 use soulshale_world::entity::EntityId;
 
@@ -40,14 +38,9 @@ pub fn own_type_name(ents: &Entities, id: EntityId) -> Option<Component> {
         .map(|key| Component::translatable(key, vec![]))
 }
 
-/// `Entity.getCustomName` of any entity: a mob's, a decoration's, a boat's or a minecart's.
+/// `Entity.getCustomName` of any entity but a player.
 pub fn custom_name_of(ents: &Entities, id: EntityId) -> Option<Component> {
-    ents.mob(id)
-        .and_then(|m| m.custom_name.as_deref())
-        .or_else(|| Game::custom_name(ents, id))
-        .or_else(|| ents.boat(id).and_then(|b| b.custom_name.as_deref()))
-        .or_else(|| ents.minecart(id).and_then(|m| m.custom_name.as_deref()))
-        .and_then(nbt_name)
+    crate::entity_fields::custom_name(ents, id).and_then(nbt_name)
 }
 
 /// A custom name as network NBT.
@@ -71,11 +64,7 @@ pub fn attacker_name(ents: &Entities, env: &Env<'_>, id: EntityId) -> Option<Att
         });
     }
     let type_name = e.kind().name();
-    let custom = ents
-        .mob(id)
-        .and_then(|m| m.custom_name.as_deref())
-        .or_else(|| Game::custom_name(ents, id))
-        .and_then(nbt_name);
+    let custom = custom_name_of(ents, id);
     // `getName`: the custom name, else the type's name.
     let name = custom
         .or_else(|| own_type_name(ents, id))

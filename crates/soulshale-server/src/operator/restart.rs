@@ -57,6 +57,17 @@ pub(crate) struct Restarts {
     /// The local minute of the day (since the Unix epoch) of the last scheduled restart
     /// started, so a cancelled one does not start again.
     last_scheduled: Mutex<Option<i64>>,
+    /// [`Restarts::set_end`].
+    end: Mutex<Option<End>>,
+}
+
+/// Ends the process with an exit code while the server's thread is stuck in a plugin.
+struct End(Box<dyn FnOnce(u8) + Send>);
+
+impl std::fmt::Debug for End {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("End")
+    }
 }
 
 impl Default for Restarts {
@@ -67,6 +78,7 @@ impl Default for Restarts {
             exit_code: AtomicI32::new(-1),
             keep_players: AtomicBool::new(false),
             last_scheduled: Mutex::new(None),
+            end: Mutex::new(None),
         }
     }
 }
@@ -81,6 +93,22 @@ impl Restarts {
     }
 
     /// The process's exit code: `restart.exit-code` after a restart, else 0.
+    /// Sets what ends the process where the server's thread cannot return
+    /// ([`crate::Server::end_with`]).
+    pub(crate) fn set_end(&self, end: Box<dyn FnOnce(u8) + Send>) {
+        *lock(&self.end) = Some(End(end));
+    }
+
+    /// Ends the process with `code`, from any thread.
+    pub(crate) fn end(&self, code: u8) {
+        let end = lock(&self.end).take();
+        log::logger().flush();
+        match end {
+            Some(End(end)) => end(code),
+            None => soulshale_platform::process::exit(i32::from(code)),
+        }
+    }
+
     pub(crate) fn exit_code(&self) -> u8 {
         u8::try_from(self.exit_code.load(Ordering::Relaxed)).unwrap_or(0)
     }

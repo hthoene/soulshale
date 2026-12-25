@@ -8,7 +8,9 @@
 //! The contracts are passive: nothing runs until a consumer calls, and nothing holds a server
 //! awake. Providers answer from their own data: every provider function may be called from any
 //! thread, also from several at once, and reads no world. A provider that is slow to answer
-//! slows the caller (a tick, when a handler asks): answer from memory.
+//! slows the caller (a tick, when a handler asks): answer from memory. One that must wait for
+//! another thread all the same asks `interop.must_not_wait` first, and answers
+//! [`interop_status::BUSY`](crate::interop::interop_status::BUSY) without having done anything.
 
 use super::prelude::*;
 

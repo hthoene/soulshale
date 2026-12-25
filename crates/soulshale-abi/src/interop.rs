@@ -23,6 +23,7 @@
 //! does not see a thread that waits inside a plugin (it joins another thread or waits for a
 //! future) while it holds a serialized plugin's lock. When the thread it waits for calls a
 //! function that needs this lock, both wait forever. Such a call says [`call_flag::NO_WAIT`].
+//! What else asks another plugin (its economy, the permission provider) says it with `no_wait`.
 //!
 //! # No handles across the boundary
 //!
@@ -57,6 +58,8 @@ decl! {
         /// Takes the answer to a `call_later` ([`ReplySpec::run`]).
         pub type ReplyFn =
             unsafe extern "C" fn(user: *mut c_void, ctx: Ctx, reply: *const CallReply) -> Status;
+        /// Since 1.2. What runs without waiting for a plugin ([`NoWaitCall::run`]).
+        pub type NoWaitFn = unsafe extern "C" fn(user: *mut c_void);
     }
     consts {
         /// Results of calls between plugins, beside those of [`status`].
@@ -106,6 +109,7 @@ decl! {
             /// the function runs, whichever plugin makes it, and for `events.publish` and
             /// `events.fire` there (`BUSY`: nobody heard the event). The function gets the flag
             /// too: it must not wait for other threads either, which the host cannot see to.
+            /// Since 1.2 the same holds there as in `no_wait`.
             /// `call_later` never waits and ignores it.
             NO_WAIT = 2,
         }
@@ -218,6 +222,15 @@ decl! {
             /// Passed to `run` and `drop`.
             pub user: *mut c_void,
         }
+        /// Since 1.2. What `no_wait` runs.
+        pub struct NoWaitCall {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Runs once, on the calling thread, before `no_wait` returns.
+            pub run: NoWaitFn,
+            /// Passed to `run`.
+            pub user: *mut c_void,
+        }
         /// The answer to a `call_later`.
         pub struct CallReply {
             /// Size of this record in bytes.
@@ -271,7 +284,7 @@ interface! {
     ///
     /// [`event::PLUGIN_API_ADDED`]: crate::events::event::PLUGIN_API_ADDED
     /// [`event::PLUGIN_API_REMOVED`]: crate::events::event::PLUGIN_API_REMOVED
-    pub interface Interop = "soulshale.interop" (1, 1), export soulshale_interop {
+    pub interface Interop = "soulshale.interop" (1, 2), export soulshale_interop {
         /// Offers an API, in `load` or while the plugin is enabled, from any thread; writes its
         /// handle. It replaces the plugin's earlier one of the same name and major version,
         /// whose functions are then found anew.
@@ -308,6 +321,24 @@ interface! {
         /// The APIs plugins offer now, those of plugins that do not run left out, by name and
         /// version.
         fn apis(plugin: PluginId) -> Each<ApiInfo> [host];
+        /// Since 1.2. Runs `call.run` on this thread; until it returns, what it asks of other
+        /// plugins never waits for one that is at work on another thread, as with
+        /// [`call_flag::NO_WAIT`]. For a thread a callback of the calling plugin waits for. It
+        /// ends with [`interop_status::BUSY`] instead, and the other plugin did nothing:
+        /// - every `call`, `events.publish` and `events.fire`;
+        /// - `commands.has_permission` and `commands.permission_state`;
+        /// - the calls of `soulshale.services` and `soulshale.audio` that ask a provider, when the
+        ///   provider answers so: one in a sandbox does by itself, any other one asks
+        ///   `must_not_wait` before it waits for something. A transfer that ends so moved
+        ///   nothing.
+        ///
+        /// Handlers of the game's events and commands (`commands.run`) still wait: they cannot
+        /// be left out.
+        fn no_wait(plugin: PluginId, call: In<NoWaitCall>) [host];
+        /// Since 1.2. Whether another thread may be waiting for this one: it is in a `no_wait` or
+        /// in a call with [`call_flag::NO_WAIT`]. Then a provider must not wait for a task, a
+        /// world or another thread. It answers [`interop_status::BUSY`] before it did anything.
+        fn must_not_wait(plugin: PluginId) -> Bool [host];
     }
 }
 

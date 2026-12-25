@@ -109,7 +109,7 @@ impl Preencoder {
             // A packet with light layers left out depends on the blocks around.
             !cache.contains_key(pos)
                 && encoder.is_ready(*pos)
-                && encoder.chunks.stale_layers(*pos).is_empty()
+                && encoder.chunks.packet_leaves_out(*pos).is_empty()
         });
         wanted.truncate(MAX_PER_ROUND);
         if wanted.is_empty() {
@@ -268,7 +268,7 @@ fn is_current(encoder: Encoder<'_>, snapshot: &Snapshot) -> bool {
         .chunk(pos)
         .is_some_and(|chunk| Arc::ptr_eq(chunk, &snapshot.chunk))
         && encoder.chunks.light_stamp(pos) == snapshot.stamp
-        && encoder.chunks.stale_layers(pos).is_empty()
+        && encoder.chunks.packet_leaves_out(pos).is_empty()
         && ((snapshot.live.is_empty() && encoder.block_entities.in_chunk(pos).next().is_none())
             || encoder.live_tags(pos) == snapshot.live)
 }

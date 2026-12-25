@@ -149,6 +149,7 @@ impl MissileData {
             owner_uuid: None,
             left_owner: false,
             life: 0,
+            tick_count: 0,
             fluids: crate::state::motion::FluidTracking::default(),
             fall_distance: 0.0,
             has_been_shot: false,
@@ -223,8 +224,8 @@ pub fn spawn_from(
 
 /// `ProjectileUtil.computeMargin`: how much the boxes of the entities a projectile may hit
 /// grow, from 0 in its first two ticks to 0.3 after eight.
-pub fn margin(life: i32) -> f64 {
-    let m = ((life - 2) as f32 / 20.0).clamp(0.0, 0.3);
+pub fn margin(tick_count: i32) -> f64 {
+    let m = ((tick_count - 2) as f32 / 20.0).clamp(0.0, 0.3);
     f64::from(m)
 }
 
@@ -476,6 +477,7 @@ pub fn tick(
         }
         if let Some(d) = t.data() {
             d.life += 1;
+            d.tick_count = d.tick_count.wrapping_add(1);
         }
         super::fam::missile_tick(&mut t, kind);
     }

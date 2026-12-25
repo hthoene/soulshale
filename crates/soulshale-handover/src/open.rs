@@ -188,14 +188,20 @@ impl<L: Lend> Slot<L> {
             None => None,
         };
         let me = bell::bell();
+        let mut nested = false;
         let open = state.open.iter().rev().find(|o| {
-            (o.whole || !whole)
-                && !Arc::ptr_eq(&o.gate.holder, &me)
-                && !o.gate.wanted.load(Ordering::Relaxed)
-                && o.gate
-                    .state
-                    .compare_exchange(AWAY, TAKEN, Ordering::Acquire, Ordering::Relaxed)
-                    .is_ok()
+            if (whole && !o.whole) || Arc::ptr_eq(&o.gate.holder, &me) {
+                return false;
+            }
+            // Inside a call of this thread on another world of the same gate: the holder waits
+            // until that call ends.
+            nested = (o.gate.taker()).is_some_and(|taker| Arc::ptr_eq(&taker.caller, &me));
+            nested
+                || (!o.gate.wanted.load(Ordering::Relaxed)
+                    && o.gate
+                        .state
+                        .compare_exchange(AWAY, TAKEN, Ordering::Acquire, Ordering::Relaxed)
+                        .is_ok())
         })?;
         let (world, lent_whole, event, gate) = (
             open.world.load(Ordering::Relaxed),
@@ -210,9 +216,12 @@ impl<L: Lend> Slot<L> {
             }
         }
         drop(state);
-        let took = self.took(world, lent_whole, gate, whole, false);
+        let mut took = self.took(world, lent_whole, gate, whole, false);
+        took.nested = nested;
         took.request.event.store(event, Ordering::Relaxed);
-        *lock(&took.gate.taker) = Some(Arc::clone(&took.request));
+        if !nested {
+            *lock(&took.gate.taker) = Some(Arc::clone(&took.request));
+        }
         if event {
             took.gate.used.store(true, Ordering::Relaxed);
         }
@@ -309,6 +318,7 @@ impl<L: Lend> Slot<L> {
             request,
             gate,
             own,
+            nested: false,
         }
     }
 }
@@ -321,6 +331,8 @@ pub(super) struct Took {
     gate: Arc<Gate>,
     /// A world this thread opened itself: its gate stays shut ([`Slot::own_open`]).
     own: bool,
+    /// Taken inside a call on another world of the same gate, which gives the gate back.
+    nested: bool,
 }
 
 impl Took {
@@ -343,7 +355,7 @@ impl Drop for GiveBack<'_> {
         local(|l| {
             remove_last(&mut l.took.borrow_mut(), &took.core);
         });
-        if took.own {
+        if took.own || took.nested {
             return;
         }
         lock(&took.gate.taker).take();

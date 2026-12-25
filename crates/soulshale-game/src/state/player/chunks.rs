@@ -72,6 +72,8 @@ pub(crate) struct Unlit {
     pub(crate) waited: u8,
     /// Ticks left in which light still goes out once it is final.
     pub(crate) ticks: u8,
+    /// How often its light went out beside changes it lacks ([`PlayerChunks::note_lit_beside`]).
+    pub(crate) beside: u8,
 }
 
 /// A chunk whose changes went or go out with the whole chunk.

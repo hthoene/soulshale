@@ -426,6 +426,7 @@ typedef struct SoulApiSpec SoulApiSpec;
 typedef struct SoulFunctionCall SoulFunctionCall;
 typedef struct SoulCallRequest SoulCallRequest;
 typedef struct SoulReplySpec SoulReplySpec;
+typedef struct SoulNoWaitCall SoulNoWaitCall;
 typedef struct SoulCallReply SoulCallReply;
 typedef struct SoulFunctionInfo SoulFunctionInfo;
 typedef struct SoulApiInfo SoulApiInfo;
@@ -1292,6 +1293,11 @@ typedef SoulStatus (*SoulFunctionFn)(void *user, SoulContext *ctx, const SoulFun
  * Takes the answer to a `call_later` (`ReplySpec::run`).
  */
 typedef SoulStatus (*SoulReplyFn)(void *user, SoulContext *ctx, const SoulCallReply *reply);
+
+/**
+ * Since 1.2. What runs without waiting for a plugin (`NoWaitCall::run`).
+ */
+typedef void (*SoulNoWaitFn)(void *user);
 
 /**
  * A borrowed UTF-8 string, valid for the call.
@@ -12492,7 +12498,8 @@ struct SoulGenDensity {
 
 /**
  * A chunk populator: runs on generated chunks after a stage of the built-in
- * generation, from many threads at once.
+ * generation, from many threads at once, also while the plugin is in another call (the
+ * lock of a `serialized` plugin is not taken: its holder may wait for the chunk).
  */
 struct SoulPopulatorSpec {
     /**
@@ -12644,7 +12651,8 @@ struct SoulChildPlugin {
      */
     SoulStr group;
     /**
-     * Bits of `plugin_flag` for its calls (`REGION_SAFE`).
+     * Bits 0 to 15: `plugin_flag` for its calls (`REGION_SAFE`).
+     * Since 1.7 from bit 16 on: `child_flag`.
      */
     uint32_t flags;
     /**
@@ -14283,6 +14291,24 @@ struct SoulReplySpec {
     SoulDropFn drop;
     /**
      * Passed to `run` and `drop`.
+     */
+    void *user;
+};
+
+/**
+ * Since 1.2. What `no_wait` runs.
+ */
+struct SoulNoWaitCall {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Runs once, on the calling thread, before `no_wait` returns.
+     */
+    SoulNoWaitFn run;
+    /**
+     * Passed to `run`.
      */
     void *user;
 };
@@ -17876,7 +17902,7 @@ struct SoulAdvancements {
 /* Tier: core. */
 #define SOUL_SCHEDULER_NAME "soulshale.scheduler"
 #define SOUL_SCHEDULER_MAJOR 1
-#define SOUL_SCHEDULER_MINOR 2
+#define SOUL_SCHEDULER_MINOR 3
 struct SoulScheduler {
     uint32_t size;
     uint16_t major;
@@ -17885,8 +17911,7 @@ struct SoulScheduler {
      * Schedules a task; writes its id. From any thread. An `owner::ENTITY` task runs in
      * the world its entity is in when it is due, for every kind of entity; the owner's
      * `world` may be `WorldHandle::NONE`. `status::INVALID_ARGUMENT` for
-     * an unknown owner kind or flag, or `task_flag::BETWEEN_TICKS` on a task it does not
-     * allow.
+     * an unknown owner kind or flag, or a flag on a task it does not allow.
      */
     SoulStatus (*schedule)(SoulPluginId plugin, const SoulTaskSpec *spec, uint64_t *out);
     /**
@@ -18156,7 +18181,7 @@ struct SoulSlots {
 /* Tier: extension. */
 #define SOUL_HOSTING_NAME "soulshale.hosting"
 #define SOUL_HOSTING_MAJOR 1
-#define SOUL_HOSTING_MINOR 6
+#define SOUL_HOSTING_MINOR 7
 struct SoulHosting {
     uint32_t size;
     uint16_t major;
@@ -19202,7 +19227,7 @@ struct SoulTranslations {
 /* Tier: common. */
 #define SOUL_INTEROP_NAME "soulshale.interop"
 #define SOUL_INTEROP_MAJOR 1
-#define SOUL_INTEROP_MINOR 1
+#define SOUL_INTEROP_MINOR 2
 struct SoulInterop {
     uint32_t size;
     uint16_t major;
@@ -19257,6 +19282,28 @@ struct SoulInterop {
      * version.
      */
     SoulStatus (*apis)(SoulPluginId plugin, const SoulListSink_ApiInfo *out);
+    /**
+     * Since 1.2. Runs `call.run` on this thread; until it returns, what it asks of other
+     * plugins never waits for one that is at work on another thread, as with
+     * `call_flag::NO_WAIT`. For a thread a callback of the calling plugin waits for. It
+     * ends with `interop_status::BUSY` instead, and the other plugin did nothing:
+     * - every `call`, `events.publish` and `events.fire`;
+     * - `commands.has_permission` and `commands.permission_state`;
+     * - the calls of `soulshale.services` and `soulshale.audio` that ask a provider, when the
+     *   provider answers so: one in a sandbox does by itself, any other one asks
+     *   `must_not_wait` before it waits for something. A transfer that ends so moved
+     *   nothing.
+     *
+     * Handlers of the game's events and commands (`commands.run`) still wait: they cannot
+     * be left out.
+     */
+    SoulStatus (*no_wait)(SoulPluginId plugin, const SoulNoWaitCall *call);
+    /**
+     * Since 1.2. Whether another thread may be waiting for this one: it is in a `no_wait` or
+     * in a call with `call_flag::NO_WAIT`. Then a provider must not wait for a task, a
+     * world or another thread. It answers `interop_status::BUSY` before it did anything.
+     */
+    SoulStatus (*must_not_wait)(SoulPluginId plugin, SoulBool *out);
 };
 
 /**
@@ -21501,6 +21548,7 @@ struct SoulInterop {
  * Flags of `TaskSpec::flags`. Since 1.1.
  */
 #define SOUL_TASK_FLAG_BETWEEN_TICKS 1u
+#define SOUL_TASK_FLAG_CONCURRENT 2u
 
 /**
  * Protocol states of packets.
@@ -21634,6 +21682,12 @@ struct SoulInterop {
  */
 #define SOUL_HOSTING_LIMITS_MAX_HOSTED_PLUGINS 4096u
 #define SOUL_HOSTING_LIMITS_MAX_CHILD_RIGHTS 1024u
+
+/**
+ * Since 1.7. Bits of `ChildPlugin::flags` beside those of
+ * `plugin_flag`. An older host ignores them.
+ */
+#define SOUL_CHILD_FLAG_SEPARATE_VALUES 65536u
 
 /**
  * Since 1.1. States of a child plugin (`set_child_state`).

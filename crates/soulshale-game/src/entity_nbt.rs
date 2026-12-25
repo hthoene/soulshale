@@ -146,6 +146,9 @@ pub fn base_keys(tag: &Compound) -> Compound {
     let keys = FLAG_KEYS.iter().map(|(k, _)| *k).chain([
         "PortalCooldown",
         "Fire",
+        "CustomName",
+        "Silent",
+        "TicksFrozen",
         "data",
         "attributes",
         "DeathLootTable",
@@ -219,6 +222,22 @@ pub fn load_base(ents: &mut Entities, id: EntityId, tag: &Compound, complete: bo
         _ if complete => extra.data = None,
         _ => {}
     }
+    if crate::entity_fields::extra_name(ents, id) {
+        match tag.get("CustomName") {
+            Some(name) => extra.custom_name = tag_component(name),
+            None if complete => extra.custom_name = None,
+            None => {}
+        }
+    }
+    if crate::entity_fields::extra_state(ents, id) {
+        let (silent, frozen) = (tag.get_bool("Silent"), get_int(tag, "TicksFrozen"));
+        if complete || silent.is_some() {
+            extra.silent = silent.unwrap_or(false);
+        }
+        if complete || frozen.is_some() {
+            extra.ticks_frozen = frozen.unwrap_or(0);
+        }
+    }
     if let Some(kind) = ents.mob(id).map(|m| m.kind) {
         extra.attributes.read(kind, tag.get("attributes"));
         match tag.get("DeathLootTable").and_then(Tag::as_str) {
@@ -270,6 +289,30 @@ pub fn save_base(ents: &Entities, id: EntityId, out: &mut Compound) {
         Some(data) => out.insert("data", data),
         None => {
             out.remove("data");
+        }
+    }
+    if crate::entity_fields::extra_name(ents, id) {
+        match extra
+            .and_then(|x| x.custom_name.as_deref())
+            .and_then(component_tag)
+        {
+            Some(name) => out.insert("CustomName", name),
+            None => {
+                out.remove("CustomName");
+            }
+        }
+    }
+    if crate::entity_fields::extra_state(ents, id) {
+        if extra.is_some_and(|x| x.silent) {
+            out.insert("Silent", true);
+        } else {
+            out.remove("Silent");
+        }
+        match extra.map_or(0, |x| x.ticks_frozen) {
+            0 => {
+                out.remove("TicksFrozen");
+            }
+            ticks => out.insert("TicksFrozen", ticks),
         }
     }
     if ents.mob(id).is_some()

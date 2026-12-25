@@ -353,6 +353,8 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "call_later",
             "answer",
             "apis",
+            "no_wait",
+            "must_not_wait",
         ],
     ),
     (

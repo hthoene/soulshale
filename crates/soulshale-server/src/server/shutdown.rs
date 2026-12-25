@@ -7,9 +7,13 @@ use std::sync::atomic::Ordering;
 
 use soulshale_command_exec::NotSaved;
 use soulshale_protocol::text::style;
+use soulshale_storage::player_data::PlayerDataStore;
 
 use super::{Server, ServerMsg, WorldMsg, Worlds};
+use crate::global::Global;
 use crate::world::WorldId;
+
+mod held;
 
 /// How long a stop waits for a full disk to take the unsaved records.
 const STORAGE_WAIT: soulshale_platform::time::Duration =
@@ -39,10 +43,12 @@ impl Server {
         // As at `enable`: the worlds are lent to the plugins' `disable` (between ticks), and
         // go back to their threads before they stop.
         let global = std::sync::Arc::clone(&self.global);
-        global
-            .plugin
-            .plugins
-            .disable_all(&mut super::lent::LentWorlds::new(&mut self));
+        let held_up = held::held_up(&self);
+        global.plugin.plugins.disable_all_watched(
+            &mut super::lent::LentWorlds::new(&mut self),
+            held::LIMITS,
+            held_up,
+        );
         let message = crate::operator::restart::kick_message(&self.frame).unwrap_or_else(|| {
             soulshale_protocol::text::Component::translatable(
                 "multiplayer.disconnect.server_shutdown",
@@ -149,33 +155,7 @@ impl Server {
         // After the last player save: a store a plugin provides answers until here.
         self.player_store.close();
         self.io.shutdown();
-        if saved {
-            log::info!(
-                "{}",
-                style::console(style::SUCCESS, "All dimensions are saved")
-            );
-        } else {
-            // Not after the joint save: a world that crashed keeps all at the last one.
-            let left = self.global.world.level.writer().health().unsaved();
-            log::error!(
-                "NOT EVERYTHING IS SAVED. What is missing below has its last saved version at \
-                 the next start.{}{left}",
-                if unsaved.is_empty() {
-                    String::new()
-                } else {
-                    let journal = self.global.world.level.writer().journal().is_some();
-                    format!(
-                        " Not saved after a crash: {}{}",
-                        unsaved.join(", "),
-                        if journal {
-                            ", and with it the last changes of all worlds and players"
-                        } else {
-                            ", and the players in it"
-                        }
-                    )
-                }
-            );
-        }
+        tell_end(&self.global, saved, &unsaved);
         if let Some(backup) = self.backup.take()
             && !backup.is_finished()
         {
@@ -201,56 +181,20 @@ impl Server {
         self.watch.progress.store(0, Ordering::Relaxed);
         log::info!("{}", style::console(style::WARNING, "Stopping server"));
         self.global.plugin.plugins.stopping();
+        // A plugin's player data store is not waited for without end from now on.
+        self.global.world.level.writer().health().stop();
         self.events.emit(|| crate::ServerEvent::Stopping);
     }
 
-    /// [`Self::write_the_rest`], then answers the saves that still wait. Whether every world
+    /// [`write_the_rest`], then answers the saves that still wait. Whether every world
     /// (`complete`: none is missing) and player is saved.
     fn end_saves(&mut self, complete: bool) -> bool {
         let complete = complete && self.crashed.is_empty();
-        let saved = self.write_the_rest(complete) && complete;
+        self.tell_unsaved();
+        let saved = write_the_rest(&self.global, &self.player_store, complete);
         self.waiting_saves
             .answer(if saved { Ok(()) } else { Err(NotSaved::Failed) });
         saved
-    }
-
-    /// The end of the last save: publishes the worlds and players (`complete`: every world
-    /// saved) and waits for a while until storage took everything, trying again every second.
-    /// Returns whether it did; what is missing is in the storage health.
-    fn write_the_rest(&self, complete: bool) -> bool {
-        let writer = self.global.world.level.writer();
-        let health = writer.health();
-        health.stop();
-        self.tell_unsaved();
-        let joint = match writer.journal() {
-            None => false,
-            Some(j) if complete && self.crashed.is_empty() && !j.in_transit() => true,
-            Some(_) => {
-                log::error!(
-                    "The state of a player or world is missing: all of them keep the last common \
-                     save"
-                );
-                health.wait_written(STORAGE_WAIT);
-                return false;
-            }
-        };
-        let deadline = soulshale_platform::time::now() + STORAGE_WAIT;
-        loop {
-            let published = !joint || writer.publish_now();
-            let left = deadline.saturating_duration_since(soulshale_platform::time::now());
-            if published && health.unwritten() == 0 {
-                return true;
-            }
-            if left.is_zero() || !health.worth_waiting() {
-                // The worlds are written: a player's file that still cannot be read makes room
-                // for the player's last state.
-                if published {
-                    self.player_store.replace_unreadable();
-                }
-                return published && health.unwritten() == 0;
-            }
-            health.wait_written(left.min(RETRY));
-        }
     }
 
     /// `PlayerList.removeAll` before any world saves: the players of every world leave
@@ -320,4 +264,73 @@ impl Server {
             }
         }
     }
+}
+
+/// The end of the last save: publishes the worlds and players (`complete`: every world saved, and
+/// none crashed) and waits for a while until storage took everything, trying again every second.
+/// Returns whether everything is saved; what storage did not take is in its health.
+fn write_the_rest(global: &Global, players: &PlayerDataStore, complete: bool) -> bool {
+    let writer = global.world.level.writer();
+    let health = writer.health();
+    health.stop();
+    let joint = match writer.journal() {
+        None => false,
+        Some(j) if complete && !j.in_transit() => true,
+        Some(_) => {
+            log::error!(
+                "The state of a player or world is missing: all of them keep the last common save"
+            );
+            health.wait_written(STORAGE_WAIT);
+            return false;
+        }
+    };
+    let deadline = soulshale_platform::time::now() + STORAGE_WAIT;
+    loop {
+        let published = !joint || writer.publish_now();
+        let left = deadline.saturating_duration_since(soulshale_platform::time::now());
+        if published && health.unwritten() == 0 {
+            return complete;
+        }
+        if left.is_zero() || !health.worth_waiting() {
+            // The worlds are written: a player's file that still cannot be read makes room
+            // for the player's last state.
+            if published {
+                players.replace_unreadable();
+            }
+            players.keep_aside();
+            return complete && published && health.unwritten() == 0;
+        }
+        health.wait_written(left.min(RETRY));
+    }
+}
+
+/// Tells how the last save ended; `unsaved`: the worlds a crash kept from it.
+fn tell_end(global: &Global, saved: bool, unsaved: &[String]) {
+    if saved {
+        log::info!(
+            "{}",
+            style::console(style::SUCCESS, "All dimensions are saved")
+        );
+        return;
+    }
+    let writer = global.world.level.writer();
+    // Not after the joint save: a world that crashed keeps all at the last one.
+    let left = writer.health().unsaved();
+    log::error!(
+        "NOT EVERYTHING IS SAVED. What is missing below has its last saved version at the next \
+         start.{}{left}",
+        if unsaved.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " Not saved after a crash: {}{}",
+                unsaved.join(", "),
+                if writer.journal().is_some() {
+                    ", and with it the last changes of all worlds and players"
+                } else {
+                    ", and the players in it"
+                }
+            )
+        }
+    );
 }

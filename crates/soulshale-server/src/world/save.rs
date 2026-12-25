@@ -92,7 +92,7 @@ impl ServerWorld {
         self.save_world_with(flush, true);
     }
 
-    fn save_world_with(&mut self, flush: bool, full: bool) {
+    pub(super) fn save_world_with(&mut self, flush: bool, full: bool) {
         self.save_values();
         if let Some(border) = self.level.border.take_dirty() {
             self.data.write(crate::border::SAVED_DATA, border.to_nbt());

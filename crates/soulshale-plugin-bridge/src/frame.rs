@@ -361,6 +361,10 @@ pub trait PluginPorts: WorldPorts + PluginLevel {
     /// The dimension's saved data (`<dimension>/data/`).
     fn saved_data(&self) -> &SavedDataStore;
 
+    /// Saves the world while a plugin holds up the stop
+    /// ([`soulshale_plugin_host::api::Owned::save_held`]).
+    fn save_held(&mut self, last: bool) -> bool;
+
     /// Whether the world is hardcore.
     fn hardcore(&self) -> bool;
 

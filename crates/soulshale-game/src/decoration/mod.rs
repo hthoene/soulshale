@@ -630,11 +630,6 @@ pub fn name_visible(ents: &Entities, id: EntityId) -> bool {
         .is_some_and(|s| s.name_visible)
 }
 
-/// The custom name of a decoration.
-pub fn custom_name(ents: &Entities, id: EntityId) -> Option<&[u8]> {
-    ents.decor(id)?.name.as_deref()
-}
-
 // --- Storage -----------------------------------------------------------------------------
 
 /// The keys of `Entity.saveWithoutId` the decorations model.

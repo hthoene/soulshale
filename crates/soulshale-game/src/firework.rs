@@ -667,7 +667,7 @@ fn find_hit(t: &mut MissileTick<'_, '_>, d: &MissileData, pos: Vec3, v: Vec3, le
     let Some(aabb) = t.core().map(|e| e.aabb()) else {
         return Hit::Miss;
     };
-    let m = missile::margin(d.life);
+    let m = missile::margin(d.tick_count);
     let area = aabb.expand_towards(v.x, v.y, v.z).inflate(1.0, 1.0, 1.0);
     let mut candidates = std::mem::take(&mut t.cx.ids);
     candidates.clear();

@@ -24,7 +24,7 @@ with examples.
   assume a Paper API exists.
 - **No main thread.** Callbacks run on the owner of their subject with a context valid only
   during the call. Never block in a callback; files, databases and HTTP go to
-  `scheduler::run_async`, and back to the game with `scheduler::run_on`.
+  `scheduler::run_concurrent`, and back to the game with `scheduler::run_on`.
 - **Release your own locks before calling into the server.** A call may wait for another
   world's thread.
 - **No panics on input.** Return `Result`; no `unwrap` or `expect` on anything from players,

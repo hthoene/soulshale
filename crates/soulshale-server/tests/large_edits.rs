@@ -196,7 +196,10 @@ impl Client {
         };
         match packet {
             ClientboundPlay::Disconnect(d) => panic!("disconnected: {d:?}"),
-            ClientboundPlay::KeepAlive(k) => self.conn.send(&KeepAlive { id: k.id }).unwrap(),
+            ClientboundPlay::KeepAlive(k) => {
+                // Refused by a server that disconnected: the reason is still to be read.
+                let _ = self.conn.send(&KeepAlive { id: k.id });
+            }
             ClientboundPlay::ChunkBatchFinished(_) => self
                 .conn
                 .send(&ChunkBatchReceived {
@@ -377,6 +380,18 @@ impl Running {
                     })
             });
             done.send(unsent || owes).unwrap();
+        });
+        wait.recv().unwrap()
+    }
+
+    /// Runs `task` between two ticks.
+    fn in_world<T: Send + 'static>(
+        &self,
+        task: impl FnOnce(&mut soulshale_game::level::Level) -> T + Send + 'static,
+    ) -> T {
+        let (done, wait) = std::sync::mpsc::channel();
+        self.handle.run_in_world(WorldId(0), move |w| {
+            let _ = done.send(task(w.level_mut()));
         });
         wait.recv().unwrap()
     }
@@ -667,4 +682,62 @@ fn a_client_that_watches_a_stopped_edit_ends_with_the_right_light() {
         watched.ground();
     }
     watched.end();
+}
+
+/// Computes the light of all changes now and tells the players' connections, as after a chunk
+/// packet of an earlier tick, that they need it.
+fn light_now(level: &mut soulshale_game::level::Level) {
+    let around = || (-VIEW..=VIEW).flat_map(|x| (-VIEW..=VIEW).map(move |z| ChunkPos::new(x, z)));
+    level.chunks.flush_light();
+    while around().any(|pos| level.chunks.relight_reaches(pos)) {
+        std::thread::sleep(Duration::from_millis(1));
+        level.chunks.flush_light();
+    }
+    let round = level.chunks.light_round() - 1;
+    for (_, player) in level.entities.all_players_mut() {
+        for pos in around() {
+            player.connection.chunks.note_unlit(pos, true, round);
+        }
+    }
+}
+
+/// Light goes out in the tick of block changes it lacks: a client that draws both in one frame
+/// lights the blocks and then puts the light over that. The light of the blocks follows.
+#[test]
+fn light_beside_block_changes_is_followed_by_theirs() {
+    let mut watched = Watched::start("beside");
+    watched.server.in_world(|level| {
+        let set = |level: &mut soulshale_game::level::Level, state: BlockState, y| {
+            let set = level.set_section_blocks(ChunkPos::new(0, 0), y, |_| Some(state.0));
+            assert!(set.is_some(), "the chunk is loaded");
+        };
+        set(level, BlockState::AIR, 2);
+        set(level, BlockState::AIR, 3);
+        light_now(level);
+        set(level, block::STONE.default_state(), 3);
+    });
+    watched.check("lid");
+    watched.server.stop();
+    assert!(watched.wrong.is_empty(), "{:#?}", watched.wrong);
+}
+
+/// Light goes out in the tick of the block changes it belongs to: a client that draws a frame
+/// between the packets of the chunks ends with it as well.
+#[test]
+fn light_of_block_changes_goes_out_behind_them() {
+    let mut watched = Watched::start("behind");
+    watched.server.set(EDGE + 1, (-2, 4), BlockState::AIR);
+    watched.check("pit");
+    watched.clients[0].prompt = true;
+    watched.server.in_world(|level| {
+        for (x, z) in (-EDGE..=EDGE).flat_map(|x| (-EDGE..=EDGE).map(move |z| (x, z))) {
+            let stone = |_| Some(block::STONE.default_state().0);
+            let set = level.set_section_blocks(ChunkPos::new(x, z), 1, stone);
+            assert!(set.is_some(), "the chunk is loaded");
+        }
+        light_now(level);
+    });
+    watched.check("platform");
+    watched.server.stop();
+    assert!(watched.wrong.is_empty(), "{:#?}", watched.wrong);
 }

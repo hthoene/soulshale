@@ -172,6 +172,11 @@ thread_local! {
     static ON_WRITER: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Whether this thread is a writer thread.
+pub(crate) fn on_writer() -> bool {
+    ON_WRITER.get()
+}
+
 #[derive(Default)]
 struct KeptWrites {
     by_key: FxHashMap<String, KeptWrite>,

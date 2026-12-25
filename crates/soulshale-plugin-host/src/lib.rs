@@ -61,6 +61,7 @@ mod services;
 mod settings;
 mod sink;
 pub mod snapshot;
+mod stop;
 mod switch;
 mod timing;
 mod user;
@@ -109,6 +110,7 @@ use serial_lock::SerialLock;
 pub use server::{Handover, ServerHost};
 pub use settings::{Constants, Game, ServerJar, Settings};
 pub use snapshot::{GlobalSnapshot, GlobalWrite, Snapshot, SnapshotPlayer, SnapshotWorld, TextBuf};
+pub use stop::{HeldUp, StopLimits};
 pub use switch::{CHILD_MANAGER_SERVICE, SwitchReply, Switched, Target, TargetKind};
 
 /// A message for players.
@@ -296,14 +298,15 @@ impl Plugin {
         sha256: String,
         info: entry::Entry,
     ) -> Plugin {
+        let tag = crash::Tag::new(&manifest.id, &sha256);
         Plugin {
             local,
             abi_id,
             data_dir,
-            tag: crash::Tag::new(&manifest.id, &sha256),
+            tag,
             sha256,
             info,
-            serialized: info.serialized(&manifest).then(SerialLock::default),
+            serialized: info.serialized(&manifest).then(|| SerialLock::of(tag)),
             enabled: AtomicBool::new(true),
             stopped: CheckedMutex::new("host.stopped", None),
             panics: CheckedMutex::new("host.panics", Vec::new()),
@@ -358,6 +361,17 @@ impl Plugin {
             return status::DISABLED;
         }
         self.enter(what, None, false, (), |()| f())
+    }
+
+    /// [`Plugin::call`] of a chunk populator, without the lock of a serialized plugin: the thread
+    /// that holds it may wait for the very chunk, and populators are thread-safe by contract. It
+    /// may nest: that thread also runs chunk jobs itself while it waits.
+    pub(crate) fn call_populator(&self, f: impl FnOnce() -> Status) -> Status {
+        if !self.takes_calls() {
+            return status::DISABLED;
+        }
+        let event = Some((u32::MAX, true));
+        self.enter("a chunk populator", event, false, (), |()| f())
     }
 
     /// [`Plugin::call_in`] of an event handler of `kind`; it may nest into a call of the
@@ -428,6 +442,25 @@ impl Plugin {
             return status::DISABLED;
         }
         self.enter(what, None, true, ctx, f)
+    }
+
+    /// [`Plugin::call_in`] of a scheduled task. `background`: it may run long, which the console
+    /// tells of when others wait for the plugin's lock meanwhile; `locked`: it takes that lock.
+    pub(crate) fn call_task(
+        &self,
+        ctx: &mut context::CallCtx<'_, '_>,
+        background: bool,
+        locked: bool,
+        f: impl FnOnce(&mut context::CallCtx<'_, '_>) -> Status,
+    ) -> Status {
+        if !self.takes_calls() {
+            return status::DISABLED;
+        }
+        let serial = self.serialized.as_ref().filter(|_| background && locked);
+        self.enter("a scheduled task", None, locked, ctx, |ctx| {
+            let _marked = serial.map(SerialLock::mark_background);
+            f(ctx)
+        })
     }
 
     /// Drops a refused call, logged once per reason and event kind.
@@ -1038,48 +1071,6 @@ impl PluginHost {
         }
     }
 
-    /// Disables every plugin in reverse load order (shutdown) and drops their tasks. As in
-    /// `enable`, a plugin that asks for an exclusive lifecycle gets every world: Bukkit plugins
-    /// read chunks and blocks in their `onDisable` from the main thread.
-    pub fn disable_all(&self, worlds: &mut dyn GlobalWorlds) {
-        self.stopping();
-        let plugins = self
-            .inner
-            .plugins
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        let enabled = |p: &Plugin| p.enabled.load(Ordering::Acquire) && p.parent.is_none();
-        if plugins
-            .iter()
-            .any(|p| enabled(p) && p.info.exclusive_lifecycle())
-        {
-            worlds.lend();
-        }
-        let mut wait = switch::STOP_WAIT;
-        for plugin in plugins.iter().rev() {
-            if !enabled(plugin) {
-                continue;
-            }
-            self.inner.plugin_state(plugin, false);
-            log::info!("Disabling plugin {}", plugin.id());
-            if !plugin.call_last_disable(worlds, wait) {
-                // The worlds are not saved yet: the next one that hangs costs less time.
-                wait = switch::STOP_WAIT_NEXT;
-            }
-            plugin.enabled.store(false, Ordering::Release);
-            hang_report::remove_plugin(plugin.abi_id);
-            api::chunks::drop_captures(plugin.abi_id);
-        }
-        // What is dropped now is called without waiting for ever, too.
-        for plugin in &plugins {
-            plugin.give_up_after(wait);
-        }
-        self.inner.tasks.report_slow(true);
-        self.inner.clear_later_calls();
-        self.inner.tasks.clear(&self.inner);
-    }
-
     /// Development reload (`plugins.development`): loads the current build of a plugin under a
     /// fresh file name next to the old one, moves its state with `save_state`/`restore_state`
     /// and drops everything the old build registered, as when it is turned off, before the new one
@@ -1335,5 +1326,7 @@ fn canonical(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod permissions_tests;
+#[cfg(test)]
+mod refusal_tests;
 #[cfg(test)]
 mod tests;

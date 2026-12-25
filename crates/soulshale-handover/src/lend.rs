@@ -92,7 +92,8 @@
 //!    after its CAS AWAY → TAKEN (Acquire) under that mutex, until its Release store of AWAY;
 //!    the holder neither shuts the gate nor takes the entry off while it is TAKEN. So holder
 //!    and taker never use the world at the same time, and every write of one happens before
-//!    the other's next access. While its gate is shut, the holder may reach a world it opened
+//!    the other's next access. Inside that call the taker may take the holder's other open
+//!    worlds as well: the gate stays TAKEN by it until the outermost call ends. While its gate is shut, the holder may reach a world it opened
 //!    through the slot ([`Slot::call`]: a world it holds only by the borrow it opened, also one
 //!    a call on a frame of its own opened, which keeps that frame busy meanwhile). An
 //!    event handler ([`as_event`]) never opens its world as the whole world, and the taker

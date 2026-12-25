@@ -23,6 +23,19 @@ impl ServerWorld {
         }
     }
 
+    /// Saves the world and its players as they are, without an event, while a plugin holds up the
+    /// stop. `last`: the entities that still wait for their chunks are placed first, as in
+    /// [`ServerWorld::stop`]. Whether everything of the world is in the save.
+    pub(crate) fn save_held(&mut self, last: bool) -> bool {
+        if last {
+            let global = std::sync::Arc::clone(&self.frame.global);
+            self.place_waiting_arrivals(&global);
+        }
+        self.players.save_all(&self.level);
+        self.save_world_with(true, true);
+        !self.in_transit() && !self.level.chunks.saves_under_way()
+    }
+
     /// Stops the world without saving anything of it, its players included: after a crash it may
     /// be half a tick, with its entities or players missing. With the journal every world and
     /// player keeps the last common save then.
