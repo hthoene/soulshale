@@ -1229,6 +1229,9 @@ mod player_ping;
 #[path = "extra_worlds_tests/hidden_players.rs"]
 mod hidden_players;
 
+#[path = "extra_worlds_tests/item_tick_events.rs"]
+mod item_tick_events;
+
 #[path = "extra_worlds_tests/player_drops.rs"]
 mod player_drops;
 

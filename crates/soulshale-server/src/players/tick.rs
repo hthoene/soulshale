@@ -944,6 +944,9 @@ fn pick_up_items(
         soulshale_game::mob::arrow_pickup_take(level, reach, player, id, taken_arrows);
     }
     for item_id in near {
+        if level.entities.item_waits(item_id) {
+            continue;
+        }
         // Bukkit's `EntityPickupItemEvent` with what fits (cancelled, the item stays) or the
         // attempt to take an item the player cannot have.
         let mut removed = None;

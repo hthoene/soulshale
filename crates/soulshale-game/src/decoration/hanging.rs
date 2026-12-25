@@ -825,7 +825,6 @@ fn frame_change_event(
         entities: Some(ents),
         player: None,
         attributes: None,
-        held: None,
     };
     hooks.event(world, &mut ev);
     if ev.cancelled {

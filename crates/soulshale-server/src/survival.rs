@@ -754,7 +754,6 @@ impl WorldSurvival {
                     entities: None,
                     player: None,
                     attributes: None,
-                    held: None,
                 },
                 display_name: &names,
                 entity_team: &teams,

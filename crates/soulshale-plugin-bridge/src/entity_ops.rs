@@ -34,8 +34,7 @@ pub(super) fn entity_location(w: &impl ReadWorld, entity: u128) -> Result<Locati
         .store
         .get(any_entity(entities, entity)?)
         .ok_or(status::NOT_FOUND)?;
-    let pos = w.held(entity).map_or_else(|| e.pos(), |h| h.pos);
-    let rot = e.rot();
+    let (pos, rot) = (e.pos(), e.rot());
     Ok(Location {
         world: w.world_id(),
         pos: [pos.x, pos.y, pos.z],
@@ -50,7 +49,7 @@ pub(super) fn entity_velocity(w: &impl ReadWorld, entity: u128) -> Result<[f64; 
         .store
         .get(any_entity(entities, entity)?)
         .ok_or(status::NOT_FOUND)?;
-    let v = w.held(entity).map_or_else(|| e.velocity(), |h| h.velocity);
+    let v = e.velocity();
     Ok([v.x, v.y, v.z])
 }
 

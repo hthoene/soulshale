@@ -78,7 +78,6 @@ pub(super) fn stop_riding_in_walk(
             entities: None,
             player: None,
             attributes: None,
-            held: None,
         };
         riding::stop_riding(ents, &mut env, id);
     }

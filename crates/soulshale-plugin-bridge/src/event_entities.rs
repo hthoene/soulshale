@@ -28,6 +28,23 @@ impl LevelView<'_> {
         (entities.unadded.contains(&id) && entities.item(id).is_some()).then_some((entities, id))
     }
 
+    /// Removes the item entity `entity` at once, where the event lets it: one a drop event
+    /// announces, and a lying one in a damage event of a tick. Another entity may be in the
+    /// middle of its step there.
+    pub(super) fn remove_event_item(&mut self, entity: Uuid) -> Option<Result<()>> {
+        if let Some((entities, id)) = self.waiting_item(entity) {
+            entities.despawn_unspawned(id);
+            return Some(Ok(()));
+        }
+        let Some(DamageWorld::Split(level, entities)) = &mut self.damage else {
+            return None;
+        };
+        let id = entities.store.by_uuid(entity.to_u128())?;
+        entities.item(id)?;
+        let done = entity_ops::remove_in_event(entities, *level, entity.to_u128());
+        Some(done.map_err(Error::code))
+    }
+
     pub(super) fn merge_event_nbt(&mut self, entity: Uuid, nbt: &Compound) -> Result<()> {
         let (seeds, data) = (crate::seeds_of(self), crate::game_data_of(self));
         if let Some((entities, id)) = self.waiting_item(entity) {

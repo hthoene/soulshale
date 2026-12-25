@@ -248,10 +248,6 @@ impl ReadWorld for LevelView<'_> {
         }
     }
 
-    fn held(&self, entity: u128) -> Option<&soulshale_game::hooks::HeldEntity> {
-        self.world.held.filter(|h| h.uuid == entity)
-    }
-
     fn lent_play(&self, player: u128) -> Option<&dyn LentPlay> {
         self.play()
             .filter(|p| p.world().player.is_some_and(|(id, _)| id == player))

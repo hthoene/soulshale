@@ -120,6 +120,14 @@ impl Entities {
         }
     }
 
+    /// Whether nothing may merge with the item entity `id` or pick it up yet
+    /// ([`crate::hooks::GameHooks::item_waits`]).
+    pub fn item_waits(&self, id: EntityId) -> bool {
+        let uuid = |hooks| self.store.get(id).map(|e| (hooks, e.uuid()));
+        let waiting = self.hooks.0.as_ref().and_then(uuid);
+        waiting.is_some_and(|(hooks, uuid)| hooks.item_waits(uuid))
+    }
+
     /// [`Self::hooks_for`] the `REMOVE_FROM_WORLD` action of `id`, about to leave: also when no
     /// plugin listens to its kind but one watches the removal of this entity.
     pub fn removal_hooks(

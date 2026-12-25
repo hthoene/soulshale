@@ -5,47 +5,101 @@
     reason = "Vanilla's numeric casts: `as` truncates and saturates like Java's primitive conversions"
 )]
 
+use std::cell::RefCell;
+
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_world::entity::EntityId;
 
 use super::ItemData;
 use crate::state::damage::{DamageKind, DamageTypes};
 
-/// The place and the motion of the item.
-type Moving = (Vec3, Vec3);
-/// The damage that is left; `None` when cancelled.
-type Left = Option<f32>;
+/// An item entity in its tick, which keeps the data apart and the place and motion in locals.
+#[derive(Debug)]
+pub struct Moving<'a> {
+    pub data: &'a mut ItemData,
+    pub pos: Vec3,
+    pub v: &'a mut Vec3,
+}
+
+impl Moving<'_> {
+    /// The same item for one more call.
+    pub fn again(&mut self) -> Moving<'_> {
+        Moving {
+            data: self.data,
+            pos: self.pos,
+            v: self.v,
+        }
+    }
+}
 
 /// The damage plugins leave of an amount of a kind that a block (`None` for burning) deals to
-/// the item at a place with a motion ([`super::FireWorld::harm`]); `None` when cancelled.
-pub type DamageVeto<'a> = dyn Fn(Moving, DamageKind, f32, Option<BlockPos>) -> Left + 'a;
+/// the item ([`super::FireWorld::harm`]); `None` when cancelled. They may change the item.
+pub type DamageVeto<'a> = dyn Fn(Moving<'_>, DamageKind, f32, Option<BlockPos>) -> Option<f32> + 'a;
 
-/// The plugins' `ENTITY_DAMAGE` of the item entity `id` of `entities` during its tick, which
-/// keeps the item's data apart and its place and motion in locals until it ends: the handlers
-/// read `level`'s blocks and `entities`, their writes wait. `None` when no plugin listens.
-pub fn damage_veto<'a>(
+/// The world of the item entity `id` for the plugins' events of its tick. Their handlers write
+/// the entities at once, as on Paper: a write that waited would put back the stack from before
+/// the merge that ends the tick, and could not change what a destroyed item drops.
+#[derive(Debug)]
+pub struct Lent<'a> {
     level: &'a crate::state::Level,
-    entities: &'a crate::state::Entities,
-    types: &'a DamageTypes,
+    entities: RefCell<&'a mut crate::state::Entities>,
     id: EntityId,
-) -> Option<impl Fn(Moving, DamageKind, f32, Option<BlockPos>) -> Left + 'a> {
-    let hooks = entities.hooks_for(crate::hooks::EventKind::EntityDamage)?;
-    let uuid = entities.store.get(id)?.uuid();
-    Some(move |(pos, velocity), kind, amount, block| {
-        let held = crate::hooks::HeldEntity {
-            uuid,
-            pos,
-            velocity,
-        };
-        crate::mob::combat::read_damage(
-            crate::hooks::HookWorld::split(level, entities).with_held(&held),
-            &*hooks,
-            types,
+}
+
+impl<'a> Lent<'a> {
+    pub fn new(
+        level: &'a crate::state::Level,
+        entities: &'a mut crate::state::Entities,
+        id: EntityId,
+    ) -> Lent<'a> {
+        Lent {
+            level,
+            entities: RefCell::new(entities),
             id,
-            &crate::state::damage::DamageSource::of_block(kind, block),
-            amount,
-        )
-    })
+        }
+    }
+
+    /// Runs `event` with the item as its tick has it now in the entities, then takes over what
+    /// the handlers made of it. `None` when a handler removed the item: no event follows then.
+    fn event<R>(
+        &self,
+        item: Moving<'_>,
+        event: impl FnOnce(&crate::state::Level, &mut crate::state::Entities) -> R,
+    ) -> Option<R> {
+        let Moving { data, pos, v } = item;
+        let entities = &mut **self.entities.borrow_mut();
+        let mut entity = entities.store.get_mut(self.id)?;
+        entity.set_pos(pos);
+        entity.set_velocity(*v);
+        std::mem::swap(entities.item_mut(self.id)?, data);
+        let result = event(self.level, entities);
+        std::mem::swap(entities.item_mut(self.id)?, data);
+        *v = entities.store.get(self.id)?.velocity();
+        Some(result)
+    }
+
+    /// The plugins' `ENTITY_DAMAGE` ([`super::FireWorld::harm`]).
+    pub fn damage(
+        &self,
+        types: &DamageTypes,
+        item: Moving<'_>,
+        kind: DamageKind,
+        amount: f32,
+        block: Option<BlockPos>,
+    ) -> Option<f32> {
+        let source = crate::state::damage::DamageSource::of_block(kind, block);
+        self.event(item, |level, entities| {
+            crate::mob::combat::lent_damage(level, entities, types, self.id, &source, amount)
+        })?
+    }
+
+    /// Paper's `EntityInsideBlockEvent` in the block at `pos` ([`super::FireWorld::veto`]).
+    pub fn may_enter(&self, item: Moving<'_>, pos: BlockPos) -> bool {
+        self.event(item, |level, entities| {
+            crate::gameplay_actions::item_inside_allowed(level, entities, self.id, pos)
+        })
+        .unwrap_or(false)
+    }
 }
 
 /// `ItemEntity.hurtServer(source, amount)` of the item entity `target` outside its own tick (a

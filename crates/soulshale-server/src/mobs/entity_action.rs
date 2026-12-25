@@ -803,7 +803,6 @@ impl WorldMobs {
                     entities: None,
                     player: None,
                     attributes: None,
-                    held: None,
                 };
                 if let Some(paused) = resume.take() {
                     match paused {
