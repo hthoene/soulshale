@@ -211,15 +211,43 @@ fn a_restart_scheduled_while_paused_stops_the_server() {
     server.pause_test_step();
     assert_eq!(server.tick_count, paused_at, "an empty server pauses");
 
-    assert!(crate::operator::restart::schedule(
-        &server.global,
-        &server.frame,
-        0,
-        "test"
-    ));
+    assert!(crate::operator::restart::schedule(&mut server, 0, "test"));
     server.pause_test_step();
     assert!(!server.running, "the paused server stops for the restart");
     assert!(server.frame.operator.restart.restarting());
+    drop(server);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_pause_that_a_plugin_allows_late_saves_first() {
+    let dir = std::env::temp_dir().join(format!("soulshale-pause-late-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
+    fs::write(
+        dir.join("server.properties"),
+        "view-distance=2\nsimulation-distance=2\npause-when-empty-seconds=0\n",
+    )
+    .unwrap();
+    fs::write(dir.join(SOULSHALE_FILE), "profile = \"vanilla\"\n").unwrap();
+    let mut builder = ServerBuilder::new(&dir);
+    builder.vanilla_pack(VanillaPack::None).network(false);
+    builder.harness = true;
+    let mut server = builder.start().expect("server starts");
+    for _ in 0..30 {
+        server.pause_test_step();
+    }
+    // Empty for longer than the new time already: it pauses at once, and saves before.
+    server.set_pause_when_empty(1);
+    let (ticks, until_save) = (server.tick_count, server.ticks_until_autosave);
+    server.pause_test_step();
+    assert_eq!(server.tick_count, ticks, "the server pauses");
+    assert!(server.ticks_until_autosave > until_save, "the pause saves");
+    // Once per pause.
+    let until_save = server.ticks_until_autosave;
+    server.pause_test_step();
+    assert_eq!(server.ticks_until_autosave, until_save);
     drop(server);
     let _ = fs::remove_dir_all(&dir);
 }

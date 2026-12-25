@@ -1,10 +1,15 @@
 //! `soulshale.network` for plugins: packets and plugin messages of players.
 
+use std::borrow::Cow;
+
+use soulshale_abi::network::{packet_send, packet_state};
 use soulshale_abi::players::{ClientMod, ModProperty};
-use soulshale_abi::{Items, Str, Uuid, network::packet_send, status};
+use soulshale_abi::{Items, Str, Uuid, status};
 use soulshale_plugin_host::api::{Caller, Error, NetworkGlobal, Result};
+use soulshale_protocol::State;
 
 use super::Services;
+use super::packet_bridge::abi_state;
 
 /// The longest plugin message in bytes.
 const MAX_PLUGIN_MESSAGE: usize = 1 << 20;
@@ -109,37 +114,43 @@ impl Services {
             .ok_or_else(Error::wrong_phase)
     }
 
-    /// Notes the command in a packet a sandboxed plugin sends as `player` (0: not known): it
-    /// runs with the limits of that plugin.
-    fn note_command(&self, caller: Caller<'_>, player: u128, body: &[u8]) -> Result<()> {
-        if caller.limited()
-            && !self
-                .live()?
-                .plugin()
-                .plugins
-                .note_sent_command(player, body)
-        {
-            return Err(Error::new(
+    /// The body to send of a packet a plugin sends as `player` (0: not known). What a sandboxed
+    /// one makes the server run with it has the limits of that plugin.
+    fn noted(&self, caller: Caller<'_>, player: u128, body: &[u8]) -> Result<Vec<u8>> {
+        if !caller.limited() {
+            return Ok(body.to_vec());
+        }
+        let global = self.live()?;
+        let noted = global.plugin().plugins.note_sent_command(player, body);
+        noted.map(Cow::into_owned).ok_or_else(|| {
+            Error::new(
                 status::LIMIT,
                 "too many commands sent as packets within a minute",
-            ));
-        }
-        Ok(())
+            )
+        })
     }
 }
 
 impl NetworkGlobal for Services {
     fn send_connection(
         &self,
-        _caller: &Caller<'_>,
+        caller: &Caller<'_>,
         connection: u64,
         body: &[u8],
         flags: u32,
     ) -> Result<()> {
         skip_listeners(flags)?;
-        self.connections()?
-            .send(connection, body.to_vec())
-            .map_err(connection_error)
+        let connections = self.connections()?;
+        let sent = if caller.sandboxed() {
+            let state = connections.state(connection).map_err(connection_error)?;
+            let global = self.live()?;
+            let host = &global.plugin().plugins;
+            host.require_to_send(caller, abi_state(state), body)?;
+            connections.send_in(connection, state, body.to_vec())
+        } else {
+            connections.send(connection, body.to_vec())
+        };
+        sent.map_err(connection_error)
     }
 
     fn receive_connection(
@@ -150,9 +161,20 @@ impl NetworkGlobal for Services {
         flags: u32,
     ) -> Result<()> {
         skip_listeners(flags)?;
-        self.note_command(*caller, 0, body)?;
-        self.connections()?
-            .receive(connection, body.to_vec())
+        let connections = self.connections()?;
+        if caller.sandboxed() {
+            let state = connections.state(connection).map_err(connection_error)?;
+            let global = self.live()?;
+            let host = &global.plugin().plugins;
+            // Before play the packets say who the player is.
+            if state != State::Play {
+                let what = "a packet for a connection that is still logging in";
+                host.require_right(caller, "network.login", what)?;
+            }
+            host.require_to_receive(caller, abi_state(state), body)?;
+        }
+        connections
+            .receive(connection, self.noted(*caller, 0, body)?)
             .map_err(connection_error)
     }
 
@@ -181,10 +203,15 @@ impl NetworkGlobal for Services {
         each_mod(mods.as_ref(), out)
     }
 
-    fn send(&self, _caller: &Caller<'_>, player: Uuid, body: &[u8], flags: u32) -> Result<()> {
+    fn send(&self, caller: &Caller<'_>, player: Uuid, body: &[u8], flags: u32) -> Result<()> {
         let skip = skip_listeners(flags)?;
         if !super::packet_bridge::sendable(body) {
             return Err(Error::invalid("no clientbound play packet"));
+        }
+        if caller.sandboxed() {
+            let global = self.live()?;
+            let host = &global.plugin().plugins;
+            host.require_to_send(caller, packet_state::PLAY, body)?;
         }
         let (sink, _) = self
             .connection(player.to_u128())
@@ -206,14 +233,19 @@ impl NetworkGlobal for Services {
         if !super::packet_bridge::receivable(body) {
             return Err(Error::invalid("no serverbound play packet that decodes"));
         }
+        if caller.sandboxed() {
+            let global = self.live()?;
+            let host = &global.plugin().plugins;
+            host.require_to_receive(caller, packet_state::PLAY, body)?;
+        }
         let (sink, _) = self
             .connection(player.to_u128())
             .ok_or_else(|| Error::not_found("the player is offline"))?;
         if sink.is_closed() {
             return Err(Error::not_found("the player is offline"));
         }
-        self.note_command(*caller, player.to_u128(), body)?;
-        if sink.inject(body.to_vec(), skip) {
+        let body = self.noted(*caller, player.to_u128(), body)?;
+        if sink.inject(body, skip) {
             Ok(())
         } else {
             Err(Error::new(

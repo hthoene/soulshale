@@ -166,8 +166,9 @@ pub trait PluginFrame: CommandFrame {
     /// The message of the day as it is now, as a JSON text component.
     fn motd(&self) -> Arc<String>;
 
-    /// Sets the message of the day the server list shows (a plugin's).
-    fn set_motd(&self, motd: Component);
+    /// Sets the message of the day the server list shows (a plugin's); false, and nothing
+    /// changes, when it is too long for a status answer that clients can read.
+    fn set_motd(&self, motd: Component) -> bool;
 
     /// The offset from UTC in seconds at a Unix time in milliseconds, in the time zone of
     /// `schedule.timezone`; `None` for a time out of range.

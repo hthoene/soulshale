@@ -1301,13 +1301,14 @@ mod permission_provider;
 #[path = "extra_worlds_tests/operator_changes.rs"]
 mod operator_changes;
 
+#[path = "extra_worlds_tests/global_events.rs"]
+mod global_events;
+#[path = "extra_worlds_tests/late_plugins.rs"]
+mod late_plugins;
 #[path = "extra_worlds_tests/permission_lists.rs"]
 mod permission_lists;
 #[path = "extra_worlds_tests/whitelist_changes.rs"]
 mod whitelist_changes;
-
-#[path = "extra_worlds_tests/late_plugins.rs"]
-mod late_plugins;
 
 #[path = "extra_worlds_tests/plugin_limits.rs"]
 mod plugin_limits;

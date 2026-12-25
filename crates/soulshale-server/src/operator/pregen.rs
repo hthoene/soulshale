@@ -732,7 +732,7 @@ pub(crate) fn start(
         disk_before: spec.disk_before,
         source,
     });
-    if !super::events::pregen(&global, job.event(), None) {
+    if !super::events::pregen(server, job.event(), None) {
         return Err(StartError::Cancelled);
     }
     lock(&jobs.list).push(Arc::clone(&job));
@@ -1006,7 +1006,7 @@ fn finish(frame: &std::sync::Arc<crate::frame::Frame>, job: Arc<Job>, finished: 
             *lock(&jobs.idle_done) = Some((job.dimension.clone(), job.area));
         }
         jobs.save(frame.operator.dir());
-        super::events::pregen(&global, job.event(), Some(finished));
+        super::events::pregen(server, job.event(), Some(finished));
         let done = job.done.load(Ordering::Relaxed).min(job.total);
         let line = if finished {
             t(

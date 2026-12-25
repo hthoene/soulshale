@@ -558,17 +558,7 @@ impl Server {
         if pause_seconds > 0 && self.global.ticking.tick_rate().pause_allowed() {
             let threshold = pause_seconds * 20;
             if self.empty_ticks >= threshold {
-                if self.empty_ticks == threshold {
-                    log::info!("Server empty for {pause_seconds} seconds, pausing");
-                    // Vanilla's `autoSave`: the held ticks take the save round, so the server
-                    // thread does not wait for the disk.
-                    self.ticks_until_autosave = self.autosave_interval();
-                    self.save_everything(false, false, None);
-                }
-                self.global
-                    .plugin
-                    .paused
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                self.begin_pause(pause_seconds);
                 self.sleep_when_paused(threshold);
                 // The console stays responsive while paused, like Vanilla.
                 return self.held_tick(started, true);
@@ -872,12 +862,13 @@ impl Server {
         arrival.stats = records.stats;
         arrival.advancements = records.advancements;
         let name = arrival.profile.name.clone();
-        if let Some((dimension, pos, rot)) = crate::plugins::spawn_location(
-            &*self.frame,
-            arrival.uuid,
-            &name,
-            arrival.saved.as_mut(),
-        ) {
+        let frame = Arc::clone(&self.frame);
+        let mut place = None;
+        self.holding_worlds(|| {
+            let saved = arrival.saved.as_mut();
+            place = crate::plugins::spawn_location(&*frame, arrival.uuid, &name, saved);
+        });
+        if let Some((dimension, pos, rot)) = place {
             arrival.spawn_at = Some(crate::players::SpawnAt {
                 dimension,
                 pos,

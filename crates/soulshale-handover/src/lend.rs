@@ -147,6 +147,8 @@ mod handler;
 mod help;
 #[path = "open.rs"]
 mod open;
+#[path = "owned.rs"]
+mod owned;
 #[path = "turn.rs"]
 mod turn;
 
@@ -154,6 +156,7 @@ use handler::Kept;
 pub(crate) use open::Gate;
 pub use open::{Back, away, back, nested, open_inside, opens_worlds, withdraw};
 use open::{OpenWorld, Opened};
+pub use owned::Owned;
 use turn::{Point, Rests, TURN};
 
 /// The state of a world's slot shared by its owner and its callers.
@@ -183,6 +186,8 @@ struct State {
     loading: Vec<Arc<Doorbell>>,
     /// The doorbells of the threads owning the world outside of holds ([`Slot::own`]).
     owners: Vec<Arc<Doorbell>>,
+    /// Whether it had such an owner.
+    owned: bool,
     /// Wakes the owner when no hold has the world (a world thread between ticks).
     waker: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     /// Whether the waker ran and the owner did not serve between its ticks since
@@ -233,6 +238,9 @@ impl Core {
         let mut state = lock(&self.state);
         if state.closed {
             return Err(Refused::Closed);
+        }
+        if request.generator && state.is_unattended() {
+            return Err(Refused::Generator);
         }
         state.queue.push_back(Arc::clone(request));
         self.pending.store(true, Ordering::Relaxed);
@@ -969,7 +977,9 @@ impl Drop for Registered<'_> {
             // the owner's next wake-up, as if nobody had held the world.
             // (A hold for generator threads kept no request from it.)
             let left = !self.0.generators && state.holders.is_empty() && !state.queue.is_empty();
-            left.then(|| state.waker()).flatten()
+            let waker = left.then(|| state.waker()).flatten();
+            self.0.core.left(state);
+            waker
         };
         if let Some(waker) = waker {
             waker();
@@ -1156,7 +1166,10 @@ impl<L: Lend> Slot<L> {
     pub fn own(&self) -> Owned {
         local(|l| l.owned.borrow_mut().push(Arc::clone(&self.core)));
         let bell = bell::bell();
-        lock(&self.core.state).owners.push(Arc::clone(&bell));
+        let mut state = lock(&self.core.state);
+        state.owners.push(Arc::clone(&bell));
+        state.owned = true;
+        drop(state);
         Owned {
             core: Arc::clone(&self.core),
             bell,
@@ -1253,6 +1266,14 @@ impl<L: Lend> Slot<L> {
                 WAITING if self.is_here() && self.core.take_back(&request) => Check::Done(HERE),
                 // The world waits for a chunk job that needed a call only this thread could make.
                 WAITING if me.take_refused() && self.core.take_back(&request) => {
+                    Check::Done(DECLINED_CYCLE)
+                }
+                // Nobody has the world, and who would give it an owner may wait for this thread.
+                WAITING
+                    if me.awaited.load(Ordering::Relaxed) > 0
+                        && self.core.is_unattended()
+                        && self.core.take_back(&request) =>
+                {
                     Check::Done(DECLINED_CYCLE)
                 }
                 // A world its holder opened while it runs plugin code: taken at once.
@@ -1364,36 +1385,6 @@ fn run<L: Lend, R>(lease: &Request, f: impl for<'x> FnOnce(&'x mut L::World<'x>,
     // gate this thread holds TAKEN since its Acquire CAS, or one this thread opened itself
     // while its gate is shut (point 6); `L` is the slot's family (point 3).
     f(unsafe { world_of::<L>(world) }, whole)
-}
-
-/// A thread's ownership of a world outside of holds ([`Slot::own`]); it stays on the thread.
-#[derive(Debug)]
-#[must_use = "the thread owns the world only while the guard lives"]
-pub struct Owned {
-    core: Arc<Core>,
-    bell: Arc<Doorbell>,
-    thread: PhantomData<*const ()>,
-}
-
-impl Drop for Owned {
-    fn drop(&mut self) {
-        {
-            let mut state = lock(&self.core.state);
-            if let Some(at) = state
-                .owners
-                .iter()
-                .rposition(|b| Arc::ptr_eq(b, &self.bell))
-            {
-                state.owners.remove(at);
-            }
-        }
-        local(|l| {
-            let mut owned = l.owned.borrow_mut();
-            if let Some(at) = owned.iter().rposition(|c| Arc::ptr_eq(c, &self.core)) {
-                owned.remove(at);
-            }
-        });
-    }
 }
 
 /// Hands back every lease of this thread that is between calls: its callback ended, so the

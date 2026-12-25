@@ -5,7 +5,6 @@
 //! (`level.getServer().getCommands()`), synchronously inside the block tick like Vanilla.
 
 use soulshale_data::block::property::{CONDITIONAL, FACING};
-use soulshale_data::names;
 use std::sync::Arc;
 
 use soulshale_base::{BlockPos, Direction, Vec3};
@@ -18,6 +17,7 @@ use soulshale_world::entity::EntityId;
 
 use super::Editor;
 use crate::block::BlockBehaviour;
+use crate::command_marks::SANDBOXED;
 use crate::state::level::Level;
 use crate::state::level::block_entity::BlockEntity;
 
@@ -37,67 +37,6 @@ impl Default for BaseCommandBlock {
             last_execution: -1,
             sandboxed: false,
         }
-    }
-}
-
-/// The key of our own in the data of a command block, its minecart or a sign whose command a
-/// sandboxed plugin wrote ([`BaseCommandBlock::sandboxed`]), only there when it is set.
-pub(crate) const SANDBOXED: &str = "SoulshaleSandboxed";
-
-/// Whether `data` is that of a command block, its minecart or a sign that runs commands.
-fn has_command(data: &Compound) -> bool {
-    data.get("Command")
-        .and_then(Tag::as_str)
-        .is_some_and(|command| !command.is_empty())
-        || (data.get_bool_or("allow_op_features", false)
-            && (data.get("front_text").is_some() || data.get("back_text").is_some()))
-}
-
-/// Marks every command in `data`, which a sandboxed plugin wrote, at any depth (the block of a
-/// falling block, the entity of a spawner, passengers). What only plugins read stays as it is.
-pub fn mark_commands(data: &mut Compound) {
-    if has_command(data) {
-        data.insert(SANDBOXED, Tag::Byte(1));
-    }
-    for (key, value) in data.iter_mut() {
-        if !matches!(
-            key,
-            names::data_component_type::CUSTOM_DATA
-                | "custom_data"
-                | "PublicBukkitValues"
-                | "BukkitValues"
-        ) {
-            mark_in(value);
-        }
-    }
-}
-
-fn mark_in(tag: &mut Tag) {
-    match tag {
-        Tag::Compound(c) => mark_commands(c),
-        Tag::List(l) => l.0.iter_mut().for_each(mark_in),
-        _ => {}
-    }
-}
-
-/// Whether the command of a block or entity with this data is marked ([`mark_commands`]).
-pub fn is_marked(data: &Compound) -> bool {
-    data.get_bool_or(SANDBOXED, false)
-}
-
-/// Sets the mark of a block or entity whose data changes from `old` to `new`: the command
-/// belongs to whoever wrote it last, and one that stays the same stays whose it was.
-pub fn mark_changed(old: &Compound, new: &mut Compound, sandboxed: bool) {
-    let same = ["Command", "front_text", "back_text", "allow_op_features"]
-        .iter()
-        .all(|key| old.get(key) == new.get(key));
-    let was = old.get_bool_or(SANDBOXED, false);
-    if sandboxed {
-        mark_commands(new);
-    }
-    let keep = if same { was } else { sandboxed };
-    if !keep {
-        new.remove(SANDBOXED);
     }
 }
 

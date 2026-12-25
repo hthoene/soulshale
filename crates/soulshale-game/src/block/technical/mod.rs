@@ -59,6 +59,12 @@ impl Editor<'_> {
             .is_some_and(|hooks| hooks.sent_by_sandboxed(self.uuid, command))
     }
 
+    /// [`Self::sandboxed`] of a packet that makes the server run or place what it has.
+    pub fn sandboxed_packet(&self, packet: &impl std::fmt::Debug) -> bool {
+        self.hooks
+            .is_some_and(|hooks| hooks.sent_by_sandboxed(self.uuid, &sent_key(packet)))
+    }
+
     /// `sendSystemMessage`.
     pub fn message(&self, message: Component) {
         self.sink.send(&SystemChat {
@@ -66,6 +72,12 @@ impl Editor<'_> {
             overlay: false,
         });
     }
+}
+
+/// What a packet without a command line is known by among the commands sandboxed plugins sent
+/// ([`Editor::sandboxed`]).
+pub fn sent_key(packet: &impl std::fmt::Debug) -> String {
+    format!("{packet:?}")
 }
 
 /// `Player.canUseGameMasterBlocks`.

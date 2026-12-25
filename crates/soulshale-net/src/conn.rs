@@ -557,6 +557,7 @@ impl Conn {
 
     fn enter(&mut self, state: State, timeout: Option<Duration>) {
         self.state = state;
+        self.details.set_state(state);
         self.out.control(Out::State(state));
         self.source.set_state(state);
         self.out.sent_log().set_state(state);
