@@ -270,7 +270,7 @@ mod tests {
         new.flags = EntityFlags::ON_GROUND;
         let mut m = MobData::new(kind, 1);
         m.tick_count = 1000;
-        ents.spawn_mob(new, m)
+        ents.spawn_mob(None, new, m)
     }
 
     /// `per_block` mobs on each of the 10 × 10 blocks from (0, 0), row by row.
