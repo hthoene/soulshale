@@ -15,6 +15,7 @@ mod heads;
 mod hud;
 mod inventory;
 mod item_use;
+mod leftovers;
 mod mining;
 mod piston;
 mod play;
@@ -1019,6 +1020,7 @@ impl Session {
             w.skins.retain(|&u, _| u == self.uuid);
             w.names.clear();
             self.send(id::PLAYER_LIST, &bp::player_list_remove(&listed));
+            self.new_player();
             self.reset_world(layout, l.spawn.game_mode, true);
             return;
         }
@@ -1299,6 +1301,8 @@ impl Session {
                 self.blocks.insert(x, z, min_section, sections);
                 self.send(id::LEVEL_CHUNK, &body);
                 self.pistons.remember_chunk(&near_pistons);
+                let kept: Vec<_> = heads.iter().map(|h| h.pos).collect();
+                self.chunk_blocks_gone((x, z), &kept);
                 for h in &heads {
                     self.head_found(h.pos, h.state, &h.textures);
                 }

@@ -756,13 +756,28 @@ impl Session {
     /// The world was reset: the client dropped every actor.
     pub(super) fn combat_world_reset(&mut self) {
         self.combat.scaled.clear();
-        self.combat.rockets.clear();
-        self.combat.parrots.clear();
+        for rocket in std::mem::take(&mut self.combat.rockets) {
+            // The last one ends the boost.
+            self.combat.rockets.insert(rocket);
+            self.rocket_attached(rocket, None);
+        }
+        for parrot in std::mem::take(&mut self.combat.parrots).into_values() {
+            self.send(id::REMOVE_ACTOR, &bp::remove_actor(parrot));
+        }
         if self.combat.camera.is_some() {
             self.stop_camera();
         }
         self.combat.offhand = None;
         self.block_uses.clear();
+    }
+
+    /// The server made a new player: it uses nothing and has no effects.
+    pub(super) fn combat_new_player(&mut self) {
+        self.combat.using = None;
+        self.combat.air_use = None;
+        if self.combat.jump_boost.take().is_some() {
+            self.update_jump();
+        }
     }
 
     // ---- Firework boost ------------------------------------------------------------------

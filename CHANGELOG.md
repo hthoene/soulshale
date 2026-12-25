@@ -298,6 +298,9 @@ version shows its section.
   they show the air that is left.
 - **Bedrock players swim whenever their client does.** The server now also hears of a swim that starts
   or stops without a sprint, so they fit through low gaps under water.
+- **Player heads keep appearing for Bedrock players on long journeys.** Heads of unloaded chunks were
+  kept, and after 128 of them no new ones came. Golden hearts are up to date as well, and a rocket's
+  boost, fire or a song no longer goes on after a respawn or a change of worlds.
 - A chest or menu that a Bedrock client does not show, because the chat was open, no longer stays open
   on the server.
 

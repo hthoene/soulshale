@@ -630,12 +630,7 @@ impl Session {
                 self.own_use(u);
             }
         }
-        let air = data
-            .air
-            .filter(|a| own && self.world.as_ref().is_some_and(|w| w.air != *a));
-        if let (Some(a), Some(w)) = (air, &mut self.world) {
-            w.air = a;
-        }
+        let air = if own { self.own_vitals(&data) } else { None };
         let bed_changed = next.bed != e.bed;
         let (look_changed, gesture) = look_change(&e, &next, java_name);
         let changed = next.flags != e.flags
@@ -688,9 +683,6 @@ impl Session {
         if let Some(f) = frozen {
             m = m.float(meta::FREEZING_EFFECT_STRENGTH, f);
         }
-        if own && let Some(a) = data.absorption {
-            self.own_attribute("minecraft:absorption", a.clamp(0.0, 1024.0), 0.0);
-        }
         if own {
             // The own player: only the flags Bedrock shows to itself, and its new box.
             self.send(id::SET_ACTOR_DATA, &bp::set_actor_data(runtime, &m));
@@ -708,6 +700,17 @@ impl Session {
         if let Some(event) = gesture {
             self.send(id::ACTOR_EVENT, &bp::actor_event(runtime, event, 0));
         }
+    }
+
+    /// The own player's golden hearts and air; the air if it changed.
+    fn own_vitals(&mut self, data: &entity::Data) -> Option<i16> {
+        if let Some(a) = data.absorption {
+            self.own_attribute("minecraft:absorption", a.clamp(0.0, 1024.0), 0.0);
+        }
+        let w = self.world.as_mut()?;
+        let air = data.air.filter(|a| *a != w.air)?;
+        w.air = air;
+        Some(air)
     }
 
     /// One attribute of the own player (maximum 1024).
@@ -917,7 +920,7 @@ mod tests {
                 let mut entry = Vec::new();
                 m.write(&mut entry);
                 // Without the number of entries.
-                let entry = &entry[1..];
+                let entry = entry.get(1..).unwrap();
                 sent.iter().any(|(p, b)| {
                     *p == id::SET_ACTOR_DATA && b.windows(entry.len()).any(|w| w == entry)
                 })
