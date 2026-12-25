@@ -67,6 +67,7 @@ mod deaths;
 mod dialogs;
 mod entities;
 mod entity_actions;
+mod entity_effects;
 mod entity_gap_acts;
 mod entity_gaps;
 mod entity_lists;

@@ -254,7 +254,7 @@ fn effects_are_read_with_the_hidden_ones_and_can_be_given_back() {
             amplifier: e.amplifier,
             flags: e.flags,
         };
-        let effect = effect_instance(&spec).expect("an effect");
+        let effect = entity_effects::effect_instance(&spec).expect("an effect");
         assert!(soulshale_game::effect::add_in_level(
             None, &mut level, pig, effect
         ));
