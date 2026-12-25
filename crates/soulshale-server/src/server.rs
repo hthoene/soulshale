@@ -291,7 +291,7 @@ pub struct Server {
     /// Builds the worlds that load while the server runs.
     factory: crate::worlds::WorldFactory,
     /// The `session.lock` of each loaded extra world's folder.
-    extra_locks: soulshale_base::hash::FxHashMap<WorldId, WorldLock>,
+    extra_locks: soulshale_base::hash::FxHashMap<String, WorldLock>,
     /// The extra worlds being prepared on their own threads, by dimension key
     /// ([`Server::open_world_in_background`]).
     preparing: soulshale_base::hash::FxHashMap<String, WorldId>,
@@ -896,11 +896,11 @@ impl Server {
         }
         let saved = self.player_store.load(uuid).ok().flatten();
         // The same world and position as `place_new_player` and `ServerWorld::join_player`.
-        let world = saved
-            .as_ref()
-            .and_then(|s| self.global.world.dimensions.world(&s.dimension))
-            .unwrap_or(WorldId(0));
-        let pos = saved.map(|s| s.pos);
+        let last = saved.and_then(|s| {
+            let world = self.global.world.dimensions.world(&s.dimension)?;
+            Some((world, s.pos))
+        });
+        let (world, pos) = last.map_or((WorldId(0), None), |(world, pos)| (world, Some(pos)));
         self.run_in_world(
             world,
             Box::new(move |w: &mut ServerWorld| w.prepare_spawn(uuid, pos, connection)),
@@ -1321,6 +1321,7 @@ impl Server {
             self.run_in_world(world, Box::new(move |w| w.set_rules(rules, max_chained)));
         }
         self.config = new;
+        self.record_configured();
         self.apply_tunnel();
         log::info!("Reloaded {SOULSHALE_FILE}");
         Ok(report)
