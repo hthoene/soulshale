@@ -503,6 +503,8 @@ pub const EVENT_RECORDS: &[EventRecord] = &[
     record(event::STRUCTURE_GENERATE, "StructureGenerateEvent"),
     record(event::STRUCTURES_LOCATE, "StructuresLocateEvent"),
     record(event::WORLD_INIT, "WorldLoadEvent"),
+    record(event::WORLD_LOAD_FAILED, "WorldFailedEvent"),
+    record(event::WORLD_UNLOAD_FAILED, "WorldFailedEvent"),
     record(event::RAID_TRIGGER, "RaidEvent"),
     record(event::RAID_SPAWN_WAVE, "RaidEvent"),
     record(event::RAID_FINISH, "RaidEvent"),

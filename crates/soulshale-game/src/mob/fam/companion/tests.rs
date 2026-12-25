@@ -345,3 +345,38 @@ fn a_fox_uses_up_one_of_its_food() {
         assert_eq!(drops.iter().map(|d| d.count).sum::<i32>(), count - 1);
     }
 }
+
+/// `startUsingItem` of a plugin: a fox eats the apple in its off hand over the apple's use
+/// duration and uses up exactly one; an empty hand and a second start change nothing.
+#[test]
+fn a_mob_eats_what_a_plugin_made_it_use() {
+    use crate::mob::consume::{plugin_use_tick, start_hand};
+    use crate::state::using::Hand;
+    let apples = crate::mob::equipment::stack("minecraft:apple").with_count(2);
+    let mut level = crate::level::tests::flat_level();
+    level.set_game_data(Some(crate::menu::tests::install_data()));
+    let id = crate::mob::spawn::add_mob(
+        &mut level,
+        MobData::new(Kind::Fox, 5),
+        soulshale_base::Vec3::new(4.5, -60.0, 4.5),
+        0.0,
+        SpawnReason::Command,
+    );
+    crate::mob::brain::tests::with_tick(&mut level, id, 0, |t| {
+        let (data, id) = (t.level.game_data(), t.id);
+        t.mob().equipment.set(EquipmentSlot::OffHand, apples);
+        start_hand(t.ents, data, id, Hand::MainHand);
+        assert!(t.mob_ref().plugin_use.is_none());
+        start_hand(t.ents, data, id, Hand::OffHand);
+        assert_eq!(crate::mob::kinds::living_flags(t.mob_ref()), 3);
+        for _ in 0..31 {
+            plugin_use_tick(t);
+        }
+        start_hand(t.ents, data, id, Hand::OffHand);
+        let left = |t: &Tick<'_, '_>| t.mob_ref().equipment.get(EquipmentSlot::OffHand).count;
+        assert_eq!((left(t), t.mob_ref().using_item), (2, 0));
+        plugin_use_tick(t);
+        assert_eq!((left(t), t.mob_ref().using_item), (1, -1));
+        assert!(t.mob_ref().plugin_use.is_none());
+    });
+}

@@ -138,13 +138,13 @@ crate::props::prop_methods! {
     /// The hand (`hand`) whose item a living entity uses now, -1 while it uses none
     /// (read only).
     get item_use_hand: i64 = prop::ITEM_USE_HAND;
-    /// Ticks the item use still takes (0 while none goes on). Set (players): the use
+    /// Ticks the item use still takes (0 while none goes on). Set: the use
     /// going on ends that many ticks from now.
     get item_use_remaining: i64 = prop::ITEM_USE_REMAINING;
     /// Sets [`item_use_remaining`](Self::item_use_remaining).
     set set_item_use_remaining: i64 = prop::ITEM_USE_REMAINING;
     /// Setting it to a hand (`hand`) starts using the item in that hand as
-    /// `LivingEntity.startUsingItem` does (players; reads 0).
+    /// `LivingEntity.startUsingItem` does (reads 0).
     set set_item_use_start: i64 = prop::ITEM_USE_START;
     /// Setting it ends the item use as one of `item_use_end` says; mobs take only
     /// `STOP` (reads 0).

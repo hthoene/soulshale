@@ -1057,6 +1057,10 @@ fn merge_with_neighbours(
         let Some(to_data) = entities.item_mut(to) else {
             continue;
         };
+        // A handler may have changed or emptied either stack.
+        if !item_entity::are_mergable(&to_data.stack, &from_data.stack) {
+            continue;
+        }
         *to_data.stack = item_entity::merge_stacks(&to_data.stack, &mut from_data.stack);
         to_data.pickup_delay = to_data.pickup_delay.max(from_data.pickup_delay);
         to_data.age = to_data.age.min(from_data.age);

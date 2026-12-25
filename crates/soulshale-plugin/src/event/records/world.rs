@@ -591,6 +591,7 @@ impl<'a> GameRuleEvent<'a> {
     }
 
     ///  The new value as text.
+    ///  Later handlers read what earlier ones set.
     pub fn value(&self) -> &'a str {
         self.lent.str(self.raw.value)
     }
@@ -953,6 +954,7 @@ impl<'a> StructuresLocateEvent<'a> {
     }
 
     ///  The structures searched, e.g. `minecraft:stronghold`.
+    ///  Later handlers read what earlier ones set.
     pub fn structures(&self) -> &'a [abi::Key] {
         self.lent.items(self.raw.structures)
     }
@@ -1014,6 +1016,48 @@ impl<'a> StructuresLocateEvent<'a> {
     /// Changes `result_structure`.
     pub fn set_result_structure(&mut self, value: abi::Key) {
         self.raw.result_structure = value;
+    }
+}
+
+///  Since 1.80. `WORLD_LOAD_FAILED` and `WORLD_UNLOAD_FAILED`.
+///
+/// The record of [`WorldLoadFailed`](super::super::WorldLoadFailed), [`WorldUnloadFailed`](super::super::WorldUnloadFailed).
+#[derive(Debug)]
+pub struct WorldFailedEvent<'a> {
+    raw: &'a mut abi::events::WorldFailedEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for WorldFailedEvent<'a> {
+    type Raw = abi::events::WorldFailedEvent;
+
+    fn wrap(raw: &'a mut abi::events::WorldFailedEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> WorldFailedEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::WorldFailedEvent {
+        self.raw
+    }
+
+    ///  The world's dimension key.
+    pub fn dimension(&self) -> &'a str {
+        self.lent.str(self.raw.dimension)
+    }
+
+    ///  Why it failed, in English, for a log or an administrator; the wording may change.
+    pub fn reason(&self) -> &'a str {
+        self.lent.str(self.raw.reason)
     }
 }
 

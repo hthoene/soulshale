@@ -54,6 +54,7 @@ impl<'a> PlayerJoinEvent<'a> {
     }
 
     ///  The join or leave message as a JSON text component (empty for none).
+    ///  Later handlers read what earlier ones set.
     pub fn message(&self) -> &'a str {
         self.lent.str(self.raw.message)
     }
@@ -116,6 +117,7 @@ impl<'a> LoginEvent<'a> {
     }
 
     ///  The refusal message as a JSON text component; empty when not refused.
+    ///  Later handlers read what earlier ones set.
     pub fn message(&self) -> &'a str {
         self.lent.str(self.raw.message)
     }
@@ -134,6 +136,7 @@ impl<'a> LoginEvent<'a> {
     ///  Since 1.35. `PLAYER_PRE_LOGIN`: the properties of the profile the player logs in
     ///  with (its skin and cape), as the session server's JSON array
     ///  (`[{"name":…,"value":…,"signature":…}]`). Empty on `PLAYER_LOGIN`.
+    ///  Later handlers read what earlier ones set.
     pub fn properties(&self) -> &'a str {
         self.lent.str(self.raw.properties)
     }
@@ -198,6 +201,7 @@ impl<'a> PlayerTextEvent<'a> {
     }
 
     ///  The message, or the command line without `/`.
+    ///  Later handlers read what earlier ones set.
     pub fn text(&self) -> &'a str {
         self.lent.str(self.raw.text)
     }
@@ -716,6 +720,7 @@ impl<'a> KickEvent<'a> {
     }
 
     ///  The reason as a JSON text component.
+    ///  Later handlers read what earlier ones set.
     pub fn reason(&self) -> &'a str {
         self.lent.str(self.raw.reason)
     }
@@ -1178,6 +1183,7 @@ impl<'a> PlayerDeathEvent<'a> {
     }
 
     ///  The death message as a JSON text component; empty when none is shown.
+    ///  Later handlers read what earlier ones set.
     pub fn message(&self) -> &'a str {
         self.lent.str(self.raw.message)
     }
@@ -1208,7 +1214,8 @@ impl<'a> PlayerDeathEvent<'a> {
     }
 
     ///  Since 1.50. The stacks that drop: the inventory without what vanishes, none when
-    ///  the player keeps it.
+    ///  the player keeps it. Later handlers read what earlier ones set; one that lets
+    ///  the player keep the inventory empties it.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
         self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }

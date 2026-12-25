@@ -25,6 +25,9 @@ load.on::<event::BlockBreak>()
 - **Changing**: fields a handler may change have setters (`e.set_amount(..)` of a damage,
   `e.set_to(..)` of a move, `e.set_message(..)` of a join message, `e.set_drops(..)`). Item
   stacks of an event are lent for the call (`ItemRef`); copy one with `to_owned()` to keep it.
+- **Several handlers**: a handler reads what the ones before it set, also when they took everything
+  (an empty list, no message), whether they are native, WebAssembly or Bukkit plugins. So read,
+  change and set again: `e.drops()` holds only what still drops.
 - **Context**: the handler runs on the owner of the event's subject; `ctx` owns it.
 - **Nested events**: by default a handler does not run for an event the plugin's own call
   caused on the same thread; `nested()` lets it.
@@ -49,7 +52,8 @@ deaths, respawns, game modes, advancements, plugin messages, ...), entities (dam
 spawn, drops, targets, explosions, taming, breeding, portals, ...), projectiles, vehicles,
 blocks (break, place, drops, growth, fluids, fire, pistons, signs, dispensers, ...),
 inventories (open, click, drag, close, crafting, anvils, furnaces, hoppers, enchanting,
-brewing), worlds (chunks, saves, weather, time, portals, loading and unloading,
+brewing), worlds (chunks, saves, weather, time, portals, loading and unloading, since events 1.80
+also why that failed with `event::WorldLoadFailed` and `event::WorldUnloadFailed`,
 pregeneration) and the server's operator tools (restarts, backups, since events 1.74 the whitelist
 turned on or off with `event::WhitelistToggle`, since 1.78 who is put on it or taken off with the
 cancellable `event::WhitelistChange`;
@@ -57,7 +61,8 @@ they can also be used through `soulshale.server` 1.2) and the [voice chat plugin
 (`event::VoiceConnected`, `event::VoiceDisconnected`, `event::VoiceSpeak`, events 1.13; the plugin
 fires them with `events.fire_voice`, 1.33). Events 1.30
 add the server list ping (`event::ServerListPing`: MOTD, player counts and sample, icon,
-version; or no answer at all), whole-line suggestions (`event::TabComplete`), the tick's start
+version; or no answer at all; while its plugin is reloaded or crashed, and once the server stops,
+the answer names no players), whole-line suggestions (`event::TabComplete`), the tick's start
 and end (`event::TickStart`, `event::TickEnd`, with the tick's time), other plugins being
 enabled or disabled, reloaded data packs (`event::ResourcesReloaded`), the entities of a chunk
 loaded or about to unload (`event::EntitiesLoad`, `event::EntitiesUnload`), book edits,

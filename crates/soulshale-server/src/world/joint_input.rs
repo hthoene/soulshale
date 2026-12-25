@@ -24,6 +24,16 @@ impl ServerWorld {
         self.level.entities.player_by_uuid(uuid).is_some()
     }
 
+    /// The connection of the player `uuid`.
+    pub(crate) fn player_sink(
+        &self,
+        uuid: u128,
+    ) -> Option<Arc<dyn soulshale_game::player::PacketSink>> {
+        let id = self.level.entities.player_by_uuid(uuid)?;
+        let player = self.level.entities.player(id)?;
+        Some(Arc::clone(&player.connection.sink))
+    }
+
     /// The next chat request of the player `uuid` ([`crate::chat::next_joint_request`]).
     pub(crate) fn joint_request(
         &mut self,
@@ -196,6 +206,8 @@ fn sources(kind: u32) -> InputClass {
         | event::WORLD_INIT
         | event::WORLD_LOAD
         | event::WORLD_UNLOAD
+        | event::WORLD_LOAD_FAILED
+        | event::WORLD_UNLOAD_FAILED
         | event::PLUGIN_ENABLE
         | event::PLUGIN_DISABLE
         | event::RESOURCES_RELOADED
