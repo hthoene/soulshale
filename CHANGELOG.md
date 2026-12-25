@@ -7,6 +7,13 @@ version shows its section.
 
 ### Worlds
 
+- **A world copied into a folder that Soulshale has already used can be converted now.** Before,
+  `convert-world = true` did nothing there and `soulshale convert` said the world "is in the
+  soulshale format already". Now both convert the copied `.mca` files in all dimensions and keep
+  the originals in `world-format-backup/`. Parts of the world that exist in both formats stay
+  locked, and nothing in them is changed until you move one of the two copies away; the message
+  at startup names the files. It also tells you when the seed, `level.dat` or old folders of the
+  copied world are not used.
 - **Data packs that work in several worlds at once no longer lose command storage data or skip a
   world.** While one world changed a command storage (`/data modify storage`, `/execute store`), a
   command running in another world at that moment could find it empty: `/function ... with storage`
