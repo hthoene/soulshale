@@ -80,6 +80,7 @@ impl Readers {
 /// thread does.
 #[test]
 fn an_owner_gets_to_its_other_work_while_threads_read_without_a_pause() {
+    const ROUNDS: u64 = if cfg!(miri) { 10 } else { 100 };
     for count in [1, 4] {
         let slot = Arc::new(Slot::<Reads>::new("a"));
         let (mailbox, messages) = mpsc::channel();
@@ -90,7 +91,7 @@ fn an_owner_gets_to_its_other_work_while_threads_read_without_a_pause() {
         let readers = Readers::start(&slot, count).expect("the readers");
         let (mut world, mut ticks, mut turns) = (0, 0, 0);
         mailbox.send("tick").expect("the mailbox");
-        while ticks < 100 || turns < 100 {
+        while ticks < ROUNDS || turns < ROUNDS {
             let message = messages.recv_timeout(Duration::from_secs(20));
             if message.expect("the readers wake the owner") == "tick" {
                 ticks += 1;
@@ -177,13 +178,14 @@ fn a_new_turn_between_ticks_ends_the_rests() {
 
 #[test]
 fn a_host_call_gets_its_open_world_back_from_threads_that_read_without_a_pause() {
+    const HOST_CALLS: usize = if cfg!(miri) { 10 } else { 200 };
     let slot = Arc::new(Slot::<Reads>::new("a"));
     let readers = Readers::start(&slot, 4).expect("the readers");
     let mut world = 0;
     slot.open(&mut world, true, || {
         away(|| {
             readers.read_again();
-            for _ in 0..200 {
+            for _ in 0..HOST_CALLS {
                 let _host_call = back();
             }
             readers.read_again();
