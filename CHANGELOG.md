@@ -680,6 +680,9 @@ version shows its section.
   a plugin or `[extra-worlds]` loaded it. The first backup after the update can therefore be larger. The
   console names folders with a world that stay out, such as the original of an upgraded world.
   [Which worlds are in a backup](docs/worlds.md#backups).
+- **The empty server saves before every pause.** It did not when a plugin shortened
+  `pause-when-empty-seconds` below the time the server was already empty, or allowed the pause again
+  later: what had changed since the last autosave was only in memory until the next one or the stop.
 - **The server stops when a backup has only just started.** Before, it could wait for that backup
   forever and had to be killed. Everything was saved by then; only the backup is missing, and the
   console says so.
