@@ -103,6 +103,7 @@ pub use combat::{
     hurt as combat_hurt, mob_attack, own_type_name, source_names,
 };
 pub use common::{CommonGoal, target_anger_on_load, tell_neutral_mobs_player_died};
+pub use consume::start_hand;
 pub use entity_nbt::{
     get_float as nbt_get_float, get_int as nbt_get_int, last_hurt_by_mob_uuid, load_base,
     modifier_tag as nbt_modifier, motion as nbt_motion, rotation as nbt_rotation,
@@ -426,6 +427,7 @@ impl MobData {
             age_locked: false,
             age_lock_timer: 0,
             using_item: -1,
+            plugin_use: None,
             last_known_pos: None,
             known_speed: Vec3::ZERO,
             stabbed: Vec::new(),
