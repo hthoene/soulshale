@@ -38,6 +38,13 @@ version shows its section.
   ... kill`, `/ride`, `/execute if items`, and `/item` and `/loot replace` on a player in another
   world. `/execute store` writes to the block or entity of the world it was given in, and `/clone`
   between two worlds refuses areas that are not loaded.
+- **Data packs reach players in every dimension.** A function or command block line such as `execute
+  as @a at @s run ...` or `execute at @a ...` left out the players in the Nether, the End and other
+  worlds without a message. Now it acts on each of them, at their place and in their world. The same
+  goes for `positioned as`, `rotated as`, `facing entity` and `on`. With
+  `parallel-dimensions = true` (the default) this happens at the end of the tick; a following line
+  that reads such a player at once still sees the old state
+  ([configuration](docs/configuration.md)).
 - **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
   plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
   afterwards. It was only written once it unloaded.

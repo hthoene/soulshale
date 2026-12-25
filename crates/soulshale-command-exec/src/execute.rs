@@ -11,7 +11,7 @@ use soulshale_data::names;
 use std::sync::Arc;
 
 use crate::syntax::{
-    CommandId, CompareOp, DataKind, ExecuteCondition, ExecuteOp, NumType, Relation, StoreTarget,
+    CommandId, CompareOp, DataKind, ExecuteCondition, ExecuteOp, NumType, StoreTarget,
 };
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_command::error::CommandError;
@@ -25,6 +25,10 @@ use soulshale_game::level::Level;
 use soulshale_nbt::Tag;
 use soulshale_protocol::text::{Arg, Component};
 use soulshale_world::entity::{EntityId, NewEntity};
+
+mod targets;
+pub(crate) use targets::{Entity, modify_there};
+use targets::{located, on_relation, placed};
 
 use super::Env;
 use super::data::{self, DataTarget};
@@ -168,44 +172,6 @@ fn with_entity(source: &CommandSource, target: &Target) -> CommandSource {
     out
 }
 
-/// The targets of an `execute` modifier that uses their place: an entity of another world at
-/// hand (a player found by name from the console) is placed there, like Vanilla sees every
-/// level; one of a world not at hand keeps no place.
-fn located(
-    env: &Env<'_>,
-    source: &CommandSource,
-    args: &Args,
-) -> Result<Vec<Target>, CommandError> {
-    let mut targets = select::optional(env, source, selector(args, "targets")?)?;
-    for t in targets.iter_mut().filter(|t| t.place.is_none()) {
-        t.place = env.level_ref(t.world).and_then(|level| {
-            let id = select::find_uuid(&level.entities, t.uuid)?;
-            let e = level.entities.store.get(id)?;
-            Some((e.pos(), e.rot().y_rot, e.rot().x_rot))
-        });
-    }
-    Ok(targets)
-}
-
-/// `withLevel(e.level).withPosition(e.position).withRotation(e.getRotationVector())`.
-fn at_entity(source: &CommandSource, target: &Target) -> Option<CommandSource> {
-    let (pos, y_rot, x_rot) = target.place?;
-    let mut out = source.clone();
-    out.world = target.world;
-    out.pos = pos;
-    out.rot = (y_rot, x_rot);
-    Some(out)
-}
-
-/// `EntityAnchorArgument.Anchor.apply(entity)`.
-fn anchor_of(target: &Target, anchor: Anchor) -> Option<Vec3> {
-    let (pos, _, _) = target.place?;
-    Some(match anchor {
-        Anchor::Feet => pos,
-        Anchor::Eyes => pos + Vec3::new(0.0, f64::from(target.kind.info().eye_height), 0.0),
-    })
-}
-
 /// `Mth.wrapDegrees` for floats.
 fn wrap_degrees(v: f32) -> f32 {
     let w = v % 360.0;
@@ -323,12 +289,14 @@ fn objective<'a>(env: &Env<'_>, args: &'a Args, name: &str) -> Result<&'a String
     scores::objective(env, args, name)
 }
 
-/// Runs a redirect modifier for one source (`RedirectModifier.apply`).
-pub fn modify(
+/// Runs a redirect modifier for one source (`RedirectModifier.apply`). The entities it needs of
+/// worlds not at hand go to `away`: their sources are made there ([`modify_there`]).
+pub(crate) fn modify(
     modifier: CommandId,
     args: &Args,
     source: &CommandSource,
     env: &mut Env<'_>,
+    away: &mut Vec<Entity>,
 ) -> Result<Vec<CommandSource>, CommandError> {
     let CommandId::Execute(op) = modifier else {
         return Ok(vec![source.clone()]);
@@ -347,9 +315,12 @@ pub fn modify(
             .iter()
             .map(|t| with_entity(source, t))
             .collect()),
-        ExecuteOp::At => Ok(located(env, source, args)?
+        ExecuteOp::At
+        | ExecuteOp::PositionedAs
+        | ExecuteOp::RotatedAs
+        | ExecuteOp::FacingEntity => Ok(located(env, source, args, away)?
             .iter()
-            .filter_map(|t| at_entity(source, t))
+            .filter_map(|t| placed(op, args, source, t))
             .collect()),
         ExecuteOp::Positioned => {
             let c = args.coordinates("pos").ok_or_else(|| missing("pos"))?;
@@ -358,15 +329,6 @@ pub fn modify(
             out.anchor = Anchor::Feet;
             one(out)
         }
-        ExecuteOp::PositionedAs => Ok(located(env, source, args)?
-            .iter()
-            .filter_map(|t| {
-                let (pos, _, _) = t.place?;
-                let mut out = source.clone();
-                out.pos = pos;
-                Some(out)
-            })
-            .collect()),
         ExecuteOp::PositionedOver => {
             let Some(GameValue::Heightmap(kind)) = args.game("heightmap") else {
                 return Err(missing("heightmap"));
@@ -387,26 +349,10 @@ pub fn modify(
             out.rot = super::exec::resolve_rotation(source, c);
             one(out)
         }
-        ExecuteOp::RotatedAs => Ok(located(env, source, args)?
-            .iter()
-            .filter_map(|t| {
-                let (_, y, x) = t.place?;
-                let mut out = source.clone();
-                out.rot = (y, x);
-                Some(out)
-            })
-            .collect()),
         ExecuteOp::Facing => {
             let c = args.coordinates("pos").ok_or_else(|| missing("pos"))?;
             let at = super::exec::resolve_position(source, c);
             one(facing(source, at))
-        }
-        ExecuteOp::FacingEntity => {
-            let anchor = args.anchor("anchor").copied().unwrap_or(Anchor::Feet);
-            Ok(located(env, source, args)?
-                .iter()
-                .filter_map(|t| Some(facing(source, anchor_of(t, anchor)?)))
-                .collect())
         }
         ExecuteOp::Align => {
             let Some(GameValue::Swizzle(axes)) = args.game("axes") else {
@@ -442,95 +388,9 @@ pub fn modify(
             let target = summon(env, source, id, source.pos, &empty, true)?;
             one(with_entity(source, &target))
         }
-        ExecuteOp::On(relation) => Ok(on_relation(relation, source, env)),
+        ExecuteOp::On(relation) => Ok(on_relation(relation, source, env, away)),
         ExecuteOp::Store { target, result } => store_modifier(target, result, args, source, env),
     }
-}
-
-/// `execute on`: the related entity of the source's entity.
-fn on_relation(relation: Relation, source: &CommandSource, env: &Env<'_>) -> Vec<CommandSource> {
-    // `Entity.getPassengers` and the others reach into the entity's own level: an entity of
-    // another world at hand (`execute as` keeps the execution's level) is read there.
-    let Some(entity) = source.entity.as_ref() else {
-        return Vec::new();
-    };
-    let world = entity.world;
-    let Some(level) = env.level_ref(world) else {
-        return Vec::new();
-    };
-    let own = if world == env.world {
-        entity.id
-    } else {
-        select::find_uuid(&level.entities, entity.uuid)
-    };
-    let Some(own) = own else {
-        return Vec::new();
-    };
-    let related = match relation {
-        // `TraceableEntity.getOwner` of item entities: the thrower.
-        Relation::Origin => level
-            .entities
-            .item(own)
-            .and_then(|i| i.thrower)
-            .and_then(|u| select::find_uuid(&level.entities, u))
-            .into_iter()
-            .collect(),
-        // `OwnableEntity.getOwner`: tamed animals.
-        Relation::Owner => {
-            let ents = &level.entities;
-            ents.mob(own)
-                .and_then(|m| m.owner)
-                .and_then(|u| select::find_uuid(ents, u))
-                .into_iter()
-                .collect()
-        }
-        Relation::Leasher => level.entities.leash_holder(own).into_iter().collect(),
-        // `Targeting.getTarget`.
-        Relation::Target => level
-            .entities
-            .mob(own)
-            .and_then(|m| m.target)
-            .or_else(|| soulshale_game::decoration::display_target(&level.entities, own))
-            .into_iter()
-            .collect(),
-        // `LivingEntity.getLastAttacker`.
-        Relation::Attacker => {
-            let ents = &level.entities;
-            ents.mob(own)
-                .and_then(|m| m.last_hurt_by_mob)
-                .or_else(|| {
-                    ents.player(own)
-                        .and_then(|p| p.survival.last_hurt_by_mob)
-                        .and_then(|(id, _)| id)
-                })
-                .or_else(|| soulshale_game::decoration::last_attacker(ents, own))
-                .into_iter()
-                .collect()
-        }
-        Relation::Vehicle => level.entities.vehicle_of(own).into_iter().collect(),
-        // `getControllingPassenger`.
-        Relation::Controller => {
-            let ents = &level.entities;
-            ents.passengers_of(own)
-                .first()
-                .copied()
-                .filter(|&p| soulshale_game::riding::controls(ents, p, own))
-                .into_iter()
-                .collect()
-        }
-        Relation::Passengers => level.entities.passengers_of(own).to_vec(),
-    };
-    related
-        .into_iter()
-        .filter_map(|id| select::local(&level.entities, world, id))
-        // An entity of another world is known by its UUID there (`SourceEntity::id`).
-        .map(|mut t| {
-            if world != env.world {
-                t.entity = None;
-            }
-            with_entity(source, &t)
-        })
-        .collect()
 }
 
 /// `execute store`: the source with the store callback chained to its callback.

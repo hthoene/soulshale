@@ -101,7 +101,7 @@ These apply to the whole server.
 
 | Key | Kind | Restart | `vanilla` | `balanced` | `spigot` | `performance` | `crowd` | Description |
 |---|---|---|---|---|---|---|---|---|
-| `parallel-dimensions` | performance | yes | `false` | `true` | `true` | `true` | `true` | Dimensions tick in parallel, each on its own thread (decision D2). Cross-dimension effects then apply at the end of the tick instead of immediately: an entity entering a portal from the overworld arrives one tick later, `execute in` other dimensions runs at the end of the tick. `false` (the `vanilla` profile) ticks the dimensions one after another in Vanilla's exact order. Environment: `SOULSHALE_PERFORMANCE__TICK__PARALLEL_DIMENSIONS`. |
+| `parallel-dimensions` | performance | yes | `false` | `true` | `true` | `true` | `true` | Dimensions tick in parallel, each on its own thread (decision D2). Cross-dimension effects then apply at the end of the tick instead of immediately: an entity entering a portal from the overworld arrives one tick later, `execute in` other dimensions runs at the end of the tick, and so does a line of a function for its targets in other dimensions (`execute as @a at @s`). A following line that reads such a target at once still sees its old state. `false` (the `vanilla` profile) ticks the dimensions one after another in Vanilla's exact order. Environment: `SOULSHALE_PERFORMANCE__TICK__PARALLEL_DIMENSIONS`. |
 
 #### `[performance.threads]`
 

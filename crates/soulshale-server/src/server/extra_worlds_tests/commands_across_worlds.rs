@@ -9,6 +9,9 @@ use soulshale_storage::player_data::PlayerDataStore;
 
 use super::*;
 
+mod chains_across_worlds;
+mod targets_across_worlds;
+
 const TABLE: &str = r#"{"type":"minecraft:generic","pools":[{"rolls":1,"entries":[
     {"type":"minecraft:item","name":"minecraft:apple"}]}]}"#;
 /// An apple only for a diamond in the hand.
