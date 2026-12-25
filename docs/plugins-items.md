@@ -132,6 +132,10 @@ load.on::<event::InventoryClick>().handle(|_, ctx, e| {
 })?;
 ```
 
+The server translates a plugin's own text keys in a menu's title, but not in the names and lore of
+its items: players would see the key. Take those texts for the player's locale from
+`translations::pattern(key, locale)` ([Plugin translations](plugins.md#plugin-translations)).
+
 Clicks arrive as `event::InventoryClick`, drags as `event::InventoryDrag` (cancel either to keep
 the menu as it is), closing as `event::InventoryClose`. `LockedSlots` names the slots no click
 may change and cancels every click or drag that would: one on a locked slot, a number key swap

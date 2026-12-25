@@ -46,6 +46,9 @@ load.on::<event::BlockBreak>()
   while the chunk is in memory. For an entity a plugin made that is at least 10 seconds after a
   player left, and longer within 11 chunks of a loaded chunk: a plugin that takes its hologram away just
   after the last player left does not find it again when the chunk loads.
+  To change such an entity, `entities.open_unloaded` (1.36) puts it back into the world with its
+  passengers for a few calls and `entities.close_unloaded` stores it again; the Rust SDK has
+  `change_unloaded` for both.
 
 The smaller actions of entities share one record (`ActionEvent`, the kind `GAMEPLAY_ACTION`
 and a few own kinds for frequent ones); `event::action` has one kind per action

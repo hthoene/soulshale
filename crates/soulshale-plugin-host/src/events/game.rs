@@ -103,7 +103,7 @@ impl PluginHost {
     }
 
     /// [`Self::game_event`] while the global owner holds the worlds (shared menu actions, closed
-    /// connections).
+    /// connections, kicks of the joint input phase).
     pub fn menu_event(
         &self,
         worlds: &mut dyn crate::GlobalWorlds,

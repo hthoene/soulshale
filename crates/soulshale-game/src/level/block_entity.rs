@@ -1136,7 +1136,9 @@ impl Level {
     /// The chunk runtime's tick (`Chunks::tick`) with the block entities of chunks that unload
     /// written back first and those of chunks that became live loaded.
     pub fn tick_chunk_runtime(&mut self) {
+        self.close_all_unloaded();
         self.hold_unloaded();
+        let ended = self.linger();
         let mut chunks = std::mem::take(&mut self.chunk_scratch);
         chunks.clear();
         self.chunks.unloading_next_tick(&mut chunks);
@@ -1156,6 +1158,7 @@ impl Level {
         chunks.clear();
         self.finish_promotions(&mut chunks, crate::hooks::LentWrites::World);
         self.apply_visibility();
+        self.end_linger(&ended);
         self.chunk_scratch = chunks;
     }
 
@@ -1242,9 +1245,11 @@ impl Level {
     ///
     /// [`Chunks::apply_tickets_between_ticks`]: soulshale_world::chunks::Chunks::apply_tickets_between_ticks
     pub fn apply_tickets_between_ticks(&mut self) {
+        let ended = self.linger();
         self.chunks.apply_tickets_between_ticks();
         self.finish_promotions(&mut Vec::new(), crate::hooks::LentWrites::World);
         self.apply_visibility();
+        self.end_linger(&ended);
         self.post_process();
     }
 

@@ -183,6 +183,40 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
         check(&mut server, line, &[&format!("kick {cause} true")]);
     }
 
+    // The kicks of the server itself lend the world too.
+    set(server_setting::IDLE_TIMEOUT, 1).unwrap();
+    let mut change = |f: &dyn Fn(&mut soulshale_game::player::Connection)| {
+        super::travel::on(&mut server, WorldId(0), |w| {
+            let id = w.entities().player_by_uuid(2).unwrap();
+            f(&mut w.entities_mut().player_mut(id).unwrap().connection);
+        });
+        for _ in 0..3 {
+            server.step_once();
+        }
+        std::mem::take(&mut *HEARD.lock().unwrap())
+    };
+    let now = soulshale_platform::time::now;
+    let long_ago = now()
+        .checked_sub(std::time::Duration::from_secs(120))
+        .unwrap();
+    let heard = change(&|c| c.last_action = long_ago);
+    let idle = format!("kick {} true", kick_cause::IDLING);
+    assert_eq!(heard.first(), Some(&idle), "{heard:?}");
+    let heard = change(&|c| {
+        c.last_action = now();
+        c.chat.requests = (0..12)
+            .map(|_| soulshale_game::player::ChatRequest::Chat {
+                message: "hi".to_owned(),
+                timestamp: 0,
+                salt: 0,
+                signature: None,
+                last_seen: Vec::default(),
+            })
+            .collect();
+    });
+    let spam = format!("kick {} true", kick_cause::SPAM);
+    assert!(heard.contains(&spam), "{heard:?}");
+
     set(server_setting::MAX_PLAYERS, 7).unwrap();
     set(server_setting::IDLE_TIMEOUT, -5).unwrap();
     assert!(set(server_setting::MAX_PLAYERS, -1).is_err());

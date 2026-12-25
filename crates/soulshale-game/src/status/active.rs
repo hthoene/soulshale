@@ -274,6 +274,16 @@ impl ActiveEffects {
         }
     }
 
+    /// Keeps `new` behind the active instance when it is weaker and longer; clients hear of it
+    /// only once it shows.
+    fn hide(&mut self, new: &EffectInstance) {
+        if let Ok(i) = self.list.binary_search_by_key(&new.effect, |e| e.effect)
+            && let Some(current) = self.list.get_mut(i)
+        {
+            current.hide(new);
+        }
+    }
+
     /// The plugin cause (`effect_cause`) of the next added or removed effect; it is reset by
     /// that change.
     pub fn set_cause(&mut self, cause: u32) {
@@ -528,6 +538,7 @@ pub fn add(host: &mut dyn EffectHost, new: EffectInstance) -> bool {
 /// [`add`] with the entity that applies the effect (`addEffect(newEffect, source)`).
 pub fn add_from(host: &mut dyn EffectHost, new: EffectInstance, source: Option<EntityId>) -> bool {
     let cause = host.effects().take_cause();
+    let mut replace = true;
     if host.wants_effect_changes() {
         let old = host.effects().get(new.effect).cloned();
         let action = if old.is_some() {
@@ -544,13 +555,17 @@ pub fn add_from(host: &mut dyn EffectHost, new: EffectInstance, source: Option<E
         };
         match host.effect_change(change, source) {
             EffectVerdict::Cancelled => return false,
-            EffectVerdict::Go { replace: false } if old.is_some() => return false,
-            EffectVerdict::Go { .. } => {}
+            EffectVerdict::Go { replace: go } => replace = go || old.is_none(),
         }
     }
     let effect = new.effect;
     let amplifier = new.amplifier();
-    let (changed, added) = host.effects().merge(new, source);
+    let (changed, added) = if replace {
+        host.effects().merge(new, source)
+    } else {
+        host.effects().hide(&new);
+        (false, false)
+    };
     if added && let Some(sound) = effect.info().sound_on_added {
         host.play_sound(sound);
     }
@@ -860,11 +875,27 @@ mod tests {
         ticks: i32,
         exhaustion: f32,
         village: bool,
+        /// A plugin listens and changes nothing.
+        heard: bool,
     }
 
     impl EffectHost for Host {
         fn effects(&mut self) -> &mut ActiveEffects {
             &mut self.fx
+        }
+        fn wants_effect_changes(&self) -> bool {
+            self.heard
+        }
+        fn effect_change(
+            &mut self,
+            change: EffectChange<'_>,
+            _source: Option<EntityId>,
+        ) -> EffectVerdict {
+            let replace = match (change.old, change.new) {
+                (Some(old), Some(new)) => old.clone().update(new),
+                _ => change.new.is_none(),
+            };
+            EffectVerdict::Go { replace }
         }
         fn bad_omen_tick(&mut self, amplifier: i32) -> bool {
             if self.village {
@@ -925,6 +956,24 @@ mod tests {
             Some(EffectEvent::Update { blend: true, .. })
         ));
         assert_eq!(events.last(), Some(&EffectEvent::Remove(MobEffect::POISON)));
+    }
+
+    #[test]
+    fn a_weaker_longer_effect_is_hidden_with_a_listener_too() {
+        let kept = [false, true].map(|heard| {
+            let mut host = Host {
+                heard,
+                ..Host::default()
+            };
+            for (duration, amplifier) in [(100, 2), (900, 0), (50, 0), (1200, 0)] {
+                let speed = EffectInstance::new(MobEffect::SPEED, duration, amplifier);
+                add(&mut host, speed);
+            }
+            host.fx.get(MobEffect::SPEED).cloned().unwrap()
+        });
+        let hidden = kept[1].hidden.as_ref().map(|h| (h.duration, h.amplifier()));
+        assert_eq!((kept[1].duration, hidden), (100, Some((1200, 0))));
+        assert_eq!(kept[0], kept[1]);
     }
 
     #[test]

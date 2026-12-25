@@ -195,6 +195,11 @@ impl Prepared {
             .then_some(Prepared { command, stages })
     }
 
+    /// Whether the stage tests scores of plain names or of a plain `@s`.
+    pub(crate) fn tests_scores(&self, stage: usize) -> bool {
+        matches!(self.stages.get(stage), Some(Some(StageStep::Test(_))))
+    }
+
     /// Runs the command if its prepared step covers this run.
     pub fn run(&self, source: &CommandSource, env: &Env<'_>) -> Option<Result<i32, CommandError>> {
         let command = self.command.as_ref()?;

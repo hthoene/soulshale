@@ -88,7 +88,30 @@ dimensions) they take the step at once instead, as Vanilla does. A vehicle with 
 an entity on a lead always depart by the step: vehicle, its passengers and its players (also
 those riding its passengers) are taken and placed together. A plugin's teleport of an entity to another world
 (`entities.move_now`) takes and places the stack the same way, at once with both worlds lent;
-what rides a passenger comes along too and rides it again.
+what rides a passenger comes along too and rides it again. `entities.move_to` queues the same as a
+`Departure` (`Route::Passenger`), without an exclusive task: it holds the entity's id and nothing else.
+
+Before a stack is taken (`step_vehicle`, `travel/riders.rs`):
+
+- The vehicle is alive and the same entity, also after the handlers of the events and the writes
+  they queued: a dying mob stays in the store for a second, and its items may lie about already. A
+  dead rider stays behind; for `move_to` nothing moves then.
+- No entity of the target has a UUID of the stack. Vanilla removes the entity from its world and then
+  loses it (`addEntityUuid`). Here the whole stack stays, before an exit portal is built; an entity on
+  its own that left already goes back (`travel/refused.rs`).
+- Every riding player gets its `PlayerTeleportEvent`. For `move_to` all are asked while they still
+  ride: one cancelled or changed event and nothing moves. For portals and `move_now` it is as on
+  Paper: all get off first, a player whose event is cancelled stays alone, one sent to a third world
+  goes there alone.
+- Through a portal the vehicle itself and every other rider get their `EntityTeleportEvent`
+  (`ENTITY_TELEPORT`) too, the vehicle first, each rider before what rides it. A cancelled vehicle
+  stays with all on it; a cancelled rider gets off and keeps its own riders. A vehicle sent elsewhere
+  keeps its departure, which then waits for the chunks there and asks nobody twice
+  (`Departure::answered`). While a plugin listens, single entities take the step as well: the event
+  needs their landing while they are still here. A falling block that also landed here has no time to
+  wait and is asked only when its landing is known at once.
+- Through an End gateway (`ask_through_gateway`) the same events come, but the riders keep their seats:
+  only another world as destination changes something for them.
 
 ## Dupes and losses
 

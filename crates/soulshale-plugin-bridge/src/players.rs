@@ -572,7 +572,7 @@ impl PlayersGlobal for Services {
         let world = u32::from(entry.world.0);
         if let Some(reason) = super::player_kick(
             &global.plugin().plugins,
-            (world, None),
+            (world, soulshale_plugin_host::EventWorlds::Own(None)),
             player.to_u128(),
             component(reason),
             soulshale_abi::events::kick_cause::PLUGIN,

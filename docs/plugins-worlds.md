@@ -179,6 +179,9 @@ there. If the unload is refused, for example because a player is about to arrive
 A `World::unload` that saves waits until the chunks being generated right now are done with their
 current step.
 
+Delayed tasks of a player or another entity (`Owner::of_entity`) do not keep a world from unloading
+either: they go where the entity goes. Tasks of the world itself do.
+
 A chunk that is requested again before the world let it go was never unloaded: its entities are still
 there, and `ChunkLoad` and `EntitiesLoad` do not come again.
 
@@ -788,6 +791,16 @@ scheduler::run_async(move || {
 `ctx.entity(uuid)` on the entity's owner: `location`, `kind`, `teleport`, `set_velocity`,
 `remove`, properties, names, passengers, attributes and modifiers, effects, persistent data,
 equipment slots, and SNBT for import and export.
+
+`move_to_world(to, flags)` (`soulshale.entities` 1.37) sends an entity that is no player to another
+loaded world, with everything that rides it, players too. The call only queues the move: all stay
+where they are until the chunks there are loaded, then all move in one step, or nobody. Who got off or
+logged out by then stays. Nothing moves when the entity died or its chunk unloaded, the other world is
+gone, one of the UUIDs is in use there, or a plugin cancels or changes the `PLAYER_TELEPORT` of a
+riding player. No call tells you that a move was dropped: `ENTITY_WORLD_CHANGE` shows the arrival. A
+newer move of the same entity replaces the one that waits. `entities.move_now` moves at once, but
+needs an `Exclusive` task, in which every world stands still; there a rider whose `PLAYER_TELEPORT` is
+cancelled stays behind and the others go.
 
 The highest value of an attribute (`max_health` 1024) is the server's, `[attributes.max]` in
 `soulshale.toml`; `set_attribute_max` (`soulshale.data` 1.13, also in `load`) changes it until the

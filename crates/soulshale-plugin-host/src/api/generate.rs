@@ -548,7 +548,19 @@ macro_rules! shim {
         $crate::api::generate::shim!(@write_or_queue ChunksWrite ($s) $first load ($world, $x, $z) $types)
     }};
     (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident get ($entity:ident,$prop:ident) $ret:tt $types:tt) => {
-        $crate::api::generate::shim!(@overlaid $first $out (entity_prop $entity, $prop) EntitiesRead ($s) get ($entity, $prop) $ret)
+        {
+            let mut found = None;
+            $crate::api::read($first, $crate::api::Subject::Entity($entity), |world| {
+                found = Some(match $crate::api::write_behind::overlay::entity_prop(world, $entity, $prop) {
+                    Some(seen) => seen,
+                    None => <dyn $crate::api::WorldRead as EntitiesRead>::get(world, $entity, $prop),
+                }?);
+                Ok(())
+            })?;
+            let mut value = found.ok_or_else($crate::api::Error::unsupported)?;
+            $crate::api::flag_tags::as_asked($first, &[$prop], std::slice::from_mut(&mut value));
+            $crate::api::generate::Deliver::deliver(value, $out)
+        }
     };
     (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident location ($entity:ident) $ret:tt $types:tt) => {
         $crate::api::generate::shim!(@overlaid $first $out (entity_location $entity) EntitiesRead ($s) location ($entity) $ret)
@@ -596,6 +608,7 @@ macro_rules! shim {
             <dyn $crate::api::WorldRead as EntitiesRead>::get_many(world, $entity, $props, &mut *$values)?;
             $crate::api::write_behind::overlay::patch_props(world, $entity, $props, $values)
         })
+        .map(|()| $crate::api::flag_tags::as_asked($first, $props, $values))
     };
     (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident data_keys ($entity:ident) $ret:tt $types:tt) => {
         $crate::api::generate::each($out, |sink| {

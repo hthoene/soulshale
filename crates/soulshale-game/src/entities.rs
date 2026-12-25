@@ -476,6 +476,11 @@ impl Entities {
         self.player(id).map(|p| &p.survival.effects)
     }
 
+    /// Whether a living entity has active effects.
+    pub fn has_effects(&self, id: EntityId) -> bool {
+        self.effects(id).is_some_and(|e| !e.is_empty())
+    }
+
     /// The mob data of an entity.
     #[inline]
     pub fn mob(&self, id: EntityId) -> Option<&MobData> {

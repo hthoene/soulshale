@@ -1,9 +1,12 @@
 //! Entities plugins hold whose chunk is no longer loaded.
 
-use soulshale_base::{BlockPos, ChunkPos};
+use std::sync::Arc;
+
+use soulshale_base::{BlockPos, ChunkPos, Vec3};
 
 use super::Level;
 use super::tests::{flat_level, tick};
+use crate::hooks::GameHooks;
 
 /// What a plugin removes stays removed when the entity's chunk is no longer loaded: until the
 /// chunk leaves memory it goes out of the stored entities, once, with its passengers and
@@ -11,7 +14,6 @@ use super::tests::{flat_level, tick};
 /// the same one for the plugins while the chunk was in memory (#2608).
 #[test]
 fn a_plugin_removes_an_entity_whose_chunk_is_not_loaded() {
-    use crate::hooks::GameHooks;
     struct Watch;
     impl GameHooks for Watch {
         fn watches_removal(&self, uuid: u128) -> bool {
@@ -101,10 +103,203 @@ fn a_plugin_removes_an_entity_whose_chunk_is_not_loaded() {
     assert!(!level.is_back(uuid_of(2)), "another one with its UUID");
 }
 
-/// The chunk of an entity a plugin made and holds stays in memory longer than others, but its
-/// unload and load are told as without it (#2608).
+/// Hears every removal.
+struct WatchAll;
+impl GameHooks for WatchAll {
+    fn watches_removal(&self, _: u128) -> bool {
+        true
+    }
+}
+
+fn uuid(n: u128) -> u128 {
+    n << 96 | n << 64 | n << 32 | n
+}
+
+/// A chest minecart with diamonds at `x`, ridden by an armor stand.
+fn cart(n: u32, x: i32) -> soulshale_nbt::Compound {
+    let id = |n: u32| format!("UUID:[I;{n},{n},{n},{n}]");
+    let snbt = format!(
+        "{{id:\"minecraft:chest_minecart\",Pos:[{x}.5d,-60.0d,4.5d],{},\
+         Items:[{{Slot:3b,id:\"minecraft:diamond\",count:7}}],\
+         Passengers:[{{id:\"minecraft:armor_stand\",Pos:[{x}.5d,-60.0d,4.5d],{}}}]}}",
+        id(n),
+        id(n + 1),
+    );
+    soulshale_nbt::snbt::parse_compound(&snbt).expect("snbt")
+}
+
+/// How often `uuid` is in the level and in the stored entities of `chunks`.
+fn copies(level: &Level, uuid: u128, chunks: &[ChunkPos]) -> (usize, usize) {
+    let live = level.entities.store.ids();
+    let live = live.filter(|&id| {
+        level
+            .entities
+            .store
+            .get(id)
+            .is_some_and(|e| e.uuid() == uuid)
+    });
+    // an int array of four
+    let bytes = [&[0, 0, 0, 4], &uuid.to_be_bytes()[..]].concat();
+    let stored = chunks
+        .iter()
+        .flat_map(|&c| level.chunks.stored_entities(c).to_vec())
+        .map(|r| r.windows(20).filter(|w| *w == bytes).count());
+    (live.count(), stored.sum())
+}
+
+/// The stored data of the root entity `uuid` of `chunk`.
+fn record(level: &Level, chunk: ChunkPos, uuid: u128) -> soulshale_nbt::Compound {
+    let stored = level.chunks.stored_entities(chunk);
+    let read = |r: &Arc<[u8]>| {
+        let budget = &mut soulshale_nbt::Budget::record(r.len());
+        match soulshale_nbt::read::read_network(&mut &r[..], budget) {
+            Ok(Some(soulshale_nbt::Tag::Compound(nbt))) => nbt,
+            other => panic!("not an entity: {other:?}"),
+        }
+    };
+    let mut found = stored.iter().map(read);
+    found
+        .find(|nbt| nbt.get_uuid("UUID") == Some(uuid))
+        .expect("stored")
+}
+
+/// A flat level whose carts 1 (ridden by 2) and 3 (ridden by 4) are stored with a hidden chunk.
+fn hidden_carts() -> (Level, ChunkPos) {
+    let mut level = flat_level();
+    level.set_hooks(Arc::new(WatchAll));
+    let far = ChunkPos::new(40, 0);
+    let ticket = level.chunks.add_ticket(far, 32);
+    for _ in 0..4 {
+        tick(&mut level);
+    }
+    assert!(level.load_entity(cart(1, 640)) && level.load_entity(cart(3, 642)));
+    level.chunks.remove_ticket(ticket);
+    tick(&mut level);
+    level.chunks.hold_unload(far, 1000);
+    assert_eq!(copies(&level, uuid(1), &[far]), (0, 1));
+    (level, far)
+}
+
+/// What a plugin changes in an entity whose chunk is not loaded is stored with it, also when a
+/// save comes in the middle, the chunk loads meanwhile or nobody ends the change: the entity,
+/// its passenger and its items are there exactly once all the time (#2621).
 #[test]
-fn a_held_chunk_not_loaded_tells_its_unload_and_load() {
+fn a_change_of_an_unloaded_entity_is_stored_once() {
+    let (mut level, far) = hidden_carts();
+    let once = |level: &Level, expected: (usize, usize), what: &str| {
+        for n in [1, 2] {
+            assert_eq!(copies(level, uuid(n), &[far]), expected, "{n} {what}");
+        }
+        assert_eq!(copies(level, uuid(3), &[far]), (0, 1), "3 {what}");
+    };
+    assert!(!level.open_unloaded(uuid(9)), "there is no such entity");
+    level.close_unloaded(uuid(9));
+
+    assert!(level.open_unloaded(uuid(1)));
+    assert!(!level.open_unloaded(uuid(2)), "it is open with its vehicle");
+    once(&level, (1, 0), "during the change");
+    let id = level.entities.store.by_uuid(uuid(1)).expect("open");
+    let up = Vec3::new(640.5, -50.0, 4.5);
+    level.entities.store.get_mut(id).expect("open").set_pos(up);
+    level.close_unloaded(uuid(1));
+    once(&level, (0, 1), "after the change");
+    let nbt =
+        soulshale_nbt::snbt::to_string(&soulshale_nbt::Tag::Compound(record(&level, far, uuid(1))));
+    assert!(nbt.contains("-50.0d") && nbt.contains("diamond"), "{nbt}");
+    assert_eq!(level.unloaded_in(uuid(2)), Some(far), "still the same one");
+
+    // A save in the middle stores it; ending the change then stores nothing again.
+    assert!(level.open_unloaded(uuid(2)));
+    level.save(false);
+    once(&level, (0, 1), "saved in the middle");
+    level.close_unloaded(uuid(2));
+    once(&level, (0, 1), "ended after the save");
+
+    // A change nobody ends ends with the next tick.
+    assert!(level.open_unloaded(uuid(1)));
+    level.close_all_unloaded();
+    once(&level, (0, 1), "ended by the tick");
+
+    // The chunk loads in the middle: the entities stay in the level, as the same ones.
+    assert!(level.open_unloaded(uuid(1)));
+    let simulation = level.chunks.player_simulation_level();
+    level.chunks.add_ticket(far, 31);
+    level.chunks.add_simulation_ticket(far, simulation);
+    for _ in 0..8 {
+        tick(&mut level);
+    }
+    level.close_unloaded(uuid(1));
+    for n in [1, 2, 3, 4] {
+        assert_eq!(copies(&level, uuid(n), &[]).0, 1, "{n} loaded");
+        assert!(level.is_back(uuid(n)), "{n} is the same one");
+    }
+}
+
+/// An entity a plugin moves or removes while its chunk is not loaded is in one place or none.
+#[test]
+fn an_unloaded_entity_moves_and_goes_once() {
+    let (mut level, far) = hidden_carts();
+    let (near, other) = (ChunkPos::new(0, 0), ChunkPos::new(41, 0));
+    let all = [near, far, other];
+    let ticket = level.chunks.add_ticket(other, 33);
+    tick(&mut level);
+    level.chunks.remove_ticket(ticket);
+    tick(&mut level);
+    level.chunks.hold_unload(other, 1000);
+    let to = |level: &mut Level, n: u128, x: f64| {
+        assert!(level.open_unloaded(uuid(n)));
+        for n in [n, n + 1] {
+            let id = level.entities.store.by_uuid(uuid(n)).expect("open");
+            let mut e = level.entities.store.get_mut(id).expect("open");
+            e.set_pos(Vec3::new(x, -60.0, 4.5));
+        }
+        level.close_unloaded(uuid(n));
+    };
+    // into another chunk that is not loaded
+    to(&mut level, 1, 660.5);
+    assert_eq!(copies(&level, uuid(1), &all), (0, 1));
+    assert_eq!(level.chunks.stored_entities(other).len(), 1);
+    // into a loaded one: it is in the level from then on
+    level.chunks.add_ticket(near, 31);
+    for _ in 0..4 {
+        tick(&mut level);
+    }
+    to(&mut level, 3, 4.5);
+    for n in [3, 4] {
+        assert_eq!(copies(&level, uuid(n), &all), (1, 0));
+        assert!(level.is_back(uuid(n)));
+    }
+
+    // One such entity gets on another: both are stored once and stay the same ones.
+    let (mut level, far) = hidden_carts();
+    assert!(level.open_unloaded(uuid(4)) && level.open_unloaded(uuid(1)));
+    let id = |level: &Level, n| level.entities.store.by_uuid(uuid(n)).expect("open");
+    let (rider, cart) = (id(&level, 4), id(&level, 1));
+    level.entities.remove_passenger(rider);
+    level.entities.add_passenger(rider, cart, true);
+    level.close_unloaded(uuid(1));
+    level.close_unloaded(uuid(4));
+    for n in [1, 2, 3, 4] {
+        assert_eq!(copies(&level, uuid(n), &[far]), (0, 1), "{n}");
+        assert!(level.unloaded_in(uuid(n)).is_some(), "{n}");
+    }
+
+    // Removed during the change; its passenger stays, once.
+    let (mut level, far) = hidden_carts();
+    assert!(level.open_unloaded(uuid(1)));
+    let id = level.entities.store.by_uuid(uuid(1)).expect("open");
+    level.entities.despawn(id);
+    level.close_unloaded(uuid(1));
+    assert_eq!(copies(&level, uuid(1), &[far]), (0, 0));
+    assert_eq!(copies(&level, uuid(2), &[far]), (0, 1));
+    assert!(!level.still_unloaded(uuid(1)) && level.still_unloaded(uuid(2)));
+}
+
+/// The chunk of an entity a plugin made and holds stays loaded for 10 seconds after the last
+/// player left it and then in memory near a loaded one; its unload and load are told once
+/// (#2608, #2621).
+#[test]
+fn a_held_chunk_lingers_and_tells_its_unload_and_load() {
     use crate::hooks::{Event, EventKind, GameHooks, LentLevel};
     use std::sync::Mutex;
 
@@ -128,6 +323,8 @@ fn a_held_chunk_not_loaded_tells_its_unload_and_load() {
     let told = std::sync::Arc::new(Told::default());
     let far = ChunkPos::new(40, 0);
     level.set_hooks(told.clone());
+    // Far enough that `far` is not loaded with it, near enough that it stays in memory.
+    level.chunks.add_ticket(ChunkPos::new(48, 0), 33);
     let visit = |level: &mut Level| {
         let ticket = level.chunks.add_ticket(far, 31);
         for _ in 0..8 {
@@ -135,7 +332,7 @@ fn a_held_chunk_not_loaded_tells_its_unload_and_load() {
         }
         level.chunks.remove_ticket(ticket);
     };
-    let ticket = level.chunks.add_ticket(far, 31);
+    let ticket = level.chunks.add_player_ticket(far);
     for _ in 0..8 {
         tick(&mut level);
     }
@@ -146,18 +343,26 @@ fn a_held_chunk_not_loaded_tells_its_unload_and_load() {
     let reason = crate::hooks::codes::spawn_reason::PLUGIN;
     level.entities.record_spawn(id, reason);
     level.chunks.remove_ticket(ticket);
-    for _ in 0..150 {
+    let kinds = || std::mem::take(&mut *told.0.lock().expect("told"));
+    for _ in 0..195 {
         tick(&mut level);
     }
-    let kinds = || std::mem::take(&mut *told.0.lock().expect("told"));
-    assert_eq!(kinds(), [EventKind::ChunkLoad, EventKind::ChunkUnload]);
+    assert_eq!(kinds(), [EventKind::ChunkLoad], "it is still loaded");
+    assert_eq!(level.entities.store.by_uuid(uuid), Some(id), "and valid");
+    for _ in 0..10 {
+        tick(&mut level);
+    }
+    assert_eq!(kinds(), [EventKind::ChunkUnload]);
     assert!(level.unloaded_in(uuid).is_some(), "still in memory");
     visit(&mut level);
     assert_eq!(kinds(), [EventKind::ChunkLoad]);
     assert!(level.is_back(uuid), "the same entity");
+    tick(&mut level);
+    let hidden = level.unloaded_in(uuid).is_some();
+    assert!(hidden, "it lingers for players, not for plugins' tickets");
     for _ in 0..260 {
         tick(&mut level);
     }
     assert_eq!(kinds(), [EventKind::ChunkUnload]);
-    assert!(!level.chunks.is_loaded_full(far) && level.unloaded_in(uuid).is_none());
+    assert!(level.unloaded_in(uuid).is_some(), "still in memory");
 }
