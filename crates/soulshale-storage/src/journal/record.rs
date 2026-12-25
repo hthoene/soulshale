@@ -7,7 +7,10 @@ use sha2::{Digest, Sha256};
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Component;
 
-const MAGIC: &[u8; 8] = b"SSWAL\0\0\x01";
+/// The last byte is the version: 2 since own-format files are named `.swr`. A server that only
+/// knows `.vwr` must refuse the log: it replays it before it looks at the world's format.
+const MAGIC: &[u8; 8] = b"SSWAL\0\0\x02";
+const OLD_NAMES_MAGIC: &[u8; 8] = b"SSWAL\0\0\x01";
 const FOOTER: u64 = 48;
 
 pub(super) fn invalid() -> io::Error {
@@ -120,6 +123,8 @@ pub(super) struct Log {
     end: u64,
     /// The length at which to look for replaced versions again.
     compact_at: u64,
+    /// Written while own-format files were named `.vwr`.
+    pub old_names: bool,
     pub entries: FxHashMap<Key, Blob>,
 }
 
@@ -135,6 +140,7 @@ impl Log {
             file: Arc::new(file),
             end: 0,
             compact_at: COMPACT_FROM,
+            old_names: false,
             entries: FxHashMap::default(),
         })
     }
@@ -219,7 +225,9 @@ impl Log {
         input.seek(SeekFrom::Start(footer))?;
         let end = u64::from_le_bytes(take(&mut input)?);
         let expected = take::<32>(&mut input)?;
-        if take::<8>(&mut input)? != *MAGIC || end > footer {
+        let magic = take::<8>(&mut input)?;
+        let old_names = magic == *OLD_NAMES_MAGIC;
+        if (magic != *MAGIC && !old_names) || end > footer {
             return Err(invalid());
         }
         input.seek(SeekFrom::Start(end))?;
@@ -271,6 +279,7 @@ impl Log {
             file,
             end,
             compact_at: u64::MAX,
+            old_names,
             entries,
         })
     }

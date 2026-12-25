@@ -2,6 +2,7 @@
 //! records that ownership after the last deletion, including through compaction.
 
 use super::{IoPool, RegionStore, StoreSettings};
+use crate::swr::{OLD_EXTENSION, current_name};
 use crate::{
     AnvilCodec, Compression, KeepUnreadable, OldChunks, OwnCodec, WorldFormat, upgrade::Upgrades,
 };
@@ -49,10 +50,19 @@ impl Routes {
         } = scan(dir, &|_| false)?;
         let mut routes = Self::default();
         for (region, group) in groups {
-            if group.anvil.is_empty() && group.lost.is_none() {
+            // A store only opens `.swr` files: it would find this region empty.
+            let not_renamed = persist && group.own.iter().any(|p| old_name(p));
+            if group.anvil.is_empty() && group.lost.is_none() && !not_renamed {
                 continue;
             }
-            let locked = group.locked(dir);
+            let locked = group.locked(dir).or_else(|| {
+                not_renamed.then(|| {
+                    format!(
+                        "{}: region {region:?} still has .vwr files; restart the server",
+                        dir.display()
+                    )
+                })
+            });
             // Doubled regions are listed together, with what to do, when the world opens.
             if let Some(reason) = &locked
                 && !group.doubled()
@@ -83,7 +93,7 @@ impl Routes {
 pub(crate) struct Group {
     /// Anvil's, with its external chunks (`c.<x>.<z>.mcc`).
     pub(crate) anvil: BTreeSet<PathBuf>,
-    /// The own format's.
+    /// The own format's, also those that still have their old name (`.vwr`).
     pub(crate) own: BTreeSet<PathBuf>,
     /// Why the region is locked although it has one format.
     lost: Option<String>,
@@ -105,7 +115,7 @@ impl Group {
                 .map(|p| p.display().to_string())
                 .collect();
             return Some(format!(
-                "{}: this part of the world exists twice, as .mca and as .vwr files ({}); \
+                "{}: this part of the world exists twice, as .mca and as .swr files ({}); \
                  it stays locked until the files of one kind are moved out of the world folder",
                 dir.display(),
                 files.join(", ")
@@ -115,7 +125,14 @@ impl Group {
     }
 
     fn has(&self, path: &Path) -> bool {
-        self.anvil.contains(path) || self.own.contains(path)
+        self.anvil.contains(path) || self.own.iter().any(|p| current_name(p) == path)
+    }
+
+    /// A file that is there with its old and its new name: somebody copied an old file in.
+    fn twice(&self) -> Option<&PathBuf> {
+        self.own
+            .iter()
+            .find(|p| old_name(p) && self.own.contains(&current_name(p)))
     }
 
     /// Whether the operator chose between the two formats this region had when `known` was
@@ -135,6 +152,11 @@ impl Group {
             && kept.iter().all(|p| self.has(p))
             && (terrain(&kept) || !terrain(&gone))
     }
+}
+
+/// Whether `path` is an own-format file with the name from before the rename.
+fn old_name(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == OLD_EXTENSION)
 }
 
 struct Scan {
@@ -179,7 +201,7 @@ fn scan(dir: &Path, ours: &dyn Fn(&Path) -> bool) -> io::Result<Scan> {
                 continue;
             };
             let region = match (kind, ext) {
-                ("r", "mca" | "vwr") => (x, z),
+                ("r", "mca" | "swr" | OLD_EXTENSION) => (x, z),
                 ("c", "mcc") => ChunkPos::new(x, z).region(),
                 _ => continue,
             };
@@ -194,13 +216,13 @@ fn scan(dir: &Path, ours: &dyn Fn(&Path) -> bool) -> io::Result<Scan> {
             }
             let relative = Path::new(folder).join(name);
             if kind == "r" {
-                ledger.insert((region, relative.clone()));
+                ledger.insert((region, current_name(&relative)));
             }
             let group = groups.entry(region).or_default();
-            if ext == "vwr" {
-                group.own.insert(relative);
-            } else {
+            if ext == "mca" || ext == "mcc" {
                 group.anvil.insert(relative);
+            } else {
+                group.own.insert(relative);
             }
         }
     }
@@ -212,12 +234,23 @@ fn scan(dir: &Path, ours: &dyn Fn(&Path) -> bool) -> io::Result<Scan> {
                     .contains(&path.with_file_name(format!("r.{rx}.{rz}.mca")))
         });
         group.lost = alone.map(|path| format!("{} has no region file", dir.join(path).display()));
+        if let Some(old) = group.twice() {
+            group.lost = Some(format!(
+                "{}: {} and {} are the same part of the world, the first one with the file name of \
+                 older versions. The server cannot know which one you want, so this part stays \
+                 locked. Stop the server, move the one you do not want out of the world folder, \
+                 and start it again",
+                dir.display(),
+                old.display(),
+                current_name(old).display()
+            ));
+        }
     }
     if let Some(bytes) = &previous {
         let mut known = BTreeMap::<(i32, i32), BTreeSet<PathBuf>>::new();
         for (region, path) in serde_json::from_slice::<Inventory>(bytes)? {
             if !ours(&dir.join(&path)) {
-                known.entry(region).or_default().insert(path);
+                known.entry(region).or_default().insert(current_name(&path));
             }
         }
         for (region, paths) in known {

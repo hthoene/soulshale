@@ -154,7 +154,11 @@
 # 300: + the call that asks a generator whether a chunk is populated (`GeneratorInstance::populates`).
 # 303: + `marked_blocks` reads the masks of `chunks.update_blocks` (the function, the read of a
 # plugin's list) and its test.
-"crates/soulshale-plugin-host" = 303
+# 307: + the refresh of a record's inputs between two handlers (`settle`, its call per record
+# and the block that now ends before the handlers run, so that no caller's code is inside it).
+# 309: + the C function of the providers in the test of `may` (`api/services/tests.rs`): it reads
+# the record it is lent, also as a provider built before `soulshale.services` 1.3 knows it.
+"crates/soulshale-plugin-host" = 309
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an

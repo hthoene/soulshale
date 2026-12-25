@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 
 use soulshale_abi::commands::{self as cmd, permission_default};
 use soulshale_abi::hosting::{ChildPlugin, HostedPlugin};
+use soulshale_abi::slots::{self, GeneratorSpec};
 use soulshale_abi::{Items, PluginId, Str, size_of, status};
 use soulshale_platform::fs;
 
@@ -215,6 +216,27 @@ fn a_child_sets_defaults_only_of_nodes_nobody_else_has() {
 }
 
 #[test]
+fn saving_a_config_keeps_the_owners_comments() {
+    let hosted = Hosted::new("comments");
+    let config = hosted.dir.join("config.toml");
+    let text = "# Careful!\nopen = false # closed\n\n[prices]\napple = 1\n";
+    assert!(hosted.layer.config_load(text).is_ok());
+    let changed = fs::write(&config, text.replace("closed", "closed until May"));
+    assert!(changed.is_ok(), "the owner edits the file meanwhile");
+    assert!(hosted.layer.config_set("open", "true").is_ok());
+    assert!(hosted.layer.config_set("prices.pear", "2").is_ok());
+    assert!(hosted.layer.config_save().is_ok());
+    let saved = "# Careful!\nopen = true # closed until May\n\n[prices]\napple = 1\npear = 2\n";
+    let read = || fs::read_to_string(&config).unwrap_or_default();
+    assert_eq!(read(), saved);
+    assert_eq!(files(&hosted.dir), ["config.toml"]);
+    // A file that is gone comes back.
+    assert!(fs::remove_file(&config).is_ok());
+    assert!(hosted.layer.config_save().is_ok());
+    assert_eq!(read(), saved);
+}
+
+#[test]
 fn a_child_config_is_a_file_of_its_folder() {
     let hosted = Hosted::new("config");
     let guest = hosted.child("notes");
@@ -349,4 +371,62 @@ fn a_child_that_is_turned_off_does_not_load_until_it_is_turned_on() {
     }
     assert!(inner.remove_child(&hosted.layer, again.abi_id).is_ok());
     assert!(hosted.host.find_targets("chat").iter().any(|t| !t.running));
+}
+
+extern "C" fn no_generator(
+    _: *mut std::ffi::c_void,
+    _: *const slots::GenWorld,
+    _: *mut *mut std::ffi::c_void,
+) -> soulshale_abi::Status {
+    status::OK
+}
+
+extern "C" fn destroy(_: *mut std::ffi::c_void) {}
+
+extern "C" fn steps(_: *mut std::ffi::c_void, _: *mut slots::GenStepMask) -> soulshale_abi::Status {
+    status::OK
+}
+
+extern "C" fn run_step(
+    _: *mut std::ffi::c_void,
+    _: u32,
+    _: Items<slots::GenChunk>,
+) -> soulshale_abi::Status {
+    status::OK
+}
+
+/// The generator of a removed child makes no chunks: a child that takes its id does not own it.
+#[test]
+fn a_generator_goes_with_its_child() {
+    let hosted = Hosted::new("generator");
+    let child = hosted.child("plots");
+    let inner = &hosted.host.inner;
+    let spec = GeneratorSpec {
+        size: size_of::<GeneratorSpec>(),
+        name: Str::new("plots"),
+        flags: 0,
+        user: std::ptr::null_mut(),
+        create: no_generator,
+        destroy,
+        steps,
+        run_step,
+        biomes: None,
+        populate: None,
+        populate_with_data: None,
+        densities: None,
+        features: None,
+        spawn: None,
+        feature_factors: None,
+        carvers: None,
+        populates: None,
+    };
+    assert!(inner.add_generator(&child, "plots", &spec).is_ok());
+    let owner = || {
+        let named = hosted.host.named_generator("plots");
+        named.map(|g| g.plugin().to_owned())
+    };
+    assert_eq!(owner().as_deref(), Some("plots"));
+    assert!(inner.remove_child(&hosted.layer, child.abi_id).is_ok());
+    let _again = hosted.child("plots");
+    assert_eq!(owner(), None);
 }

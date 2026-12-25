@@ -320,6 +320,48 @@ const ANSWERS: [Option<(bool, bool)>; 4] = [
     Some((true, true)),
 ];
 
+/// `onUseTick` sees the ticks before the one it runs in: a held crossbow loads in the 26th tick, one
+/// released after 25 in the release (`useOnRelease`), one released earlier not at all.
+#[test]
+fn crossbow_loads_in_vanillas_tick() {
+    use soulshale_data::item::ids;
+    for (ticks, released, loaded) in [
+        (24, true, false),
+        (25, false, false),
+        (25, true, true),
+        (26, false, true),
+        (26, true, true),
+    ] {
+        let mut level = crate::level::tests::flat_level();
+        let id =
+            crate::block::spawner_tests::add_player(&mut level, Vec3::ZERO, GameMode::Survival);
+        let p = level.entities.player_mut(id).expect("player");
+        p.inventory.set(0, ItemStack::new(ids::CROSSBOW.0, 1));
+        p.inventory.set(9, ItemStack::new(ids::ARROW.0, 5));
+        crate::mob::brain::tests::with_tick(&mut level, id, 0, |t| {
+            let network_ids = t.level.network_ids();
+            start(t.ents, t.env, network_ids, id, Hand::MainHand);
+            for _ in 0..ticks {
+                assert!(tick(t.ents, t.env, id).is_none());
+            }
+            if released {
+                let mut site = Lent {
+                    ents: t.ents,
+                    env: t.env,
+                };
+                release(&mut site, network_ids, id);
+            }
+        });
+        let p = level.entities.player(id).expect("player");
+        let case = (ticks, released);
+        assert_eq!(p.survival.using_item.is_none(), released, "{case:?}");
+        let charged = crate::crossbow::charged(p.inventory.get(0));
+        assert_eq!(charged.len(), usize::from(loaded), "{case:?}");
+        let left = p.inventory.get(9).count;
+        assert_eq!(left, 5 - i32::from(loaded), "{case:?}");
+    }
+}
+
 /// A player's load uses up one arrow or rocket at most, and none when a plugin cancels it or
 /// lets it cost nothing.
 #[test]

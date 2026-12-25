@@ -44,6 +44,8 @@ decl! {
             MAX_HOLDS = 512,
             /// Since 1.9. The most blocks one `update_blocks` call updates (16 whole sections).
             MAX_UPDATE_BLOCKS = 65536,
+            /// Since 1.10. The most chunks one `on_disk` call answers for.
+            MAX_ON_DISK_BATCH = 1024,
         }
         /// Since 1.9. What `update_blocks` runs.
         pub mod block_update_flag: u32 {
@@ -155,7 +157,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 9), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 10), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -314,6 +316,41 @@ interface! {
         /// unknown flag, a mask without 64 words, a section named twice or outside the world's
         /// height. Nothing runs when it fails. Events answer as for `write`.
         fn update_blocks(ctx: Ctx, world: WorldHandle, x: i32, z: i32, sections: Items<SectionMask>, flags: u32) -> u64 [write(world)];
+        /// Since 1.10. Whether each of `chunks` (packed as [`Chunks::force_loaded`] packs them)
+        /// is on disk with everything that changed in it up to this call, its blocks, block
+        /// entities and entities, so it survives a kill of the server; loaded or not, also when
+        /// only entities changed. Writes non-zero or 0 for each to `out`, which has the same
+        /// length. For a plugin that keeps data of its own until the world has a change: ask
+        /// every few seconds until it is non-zero.
+        ///
+        /// 0 while something of the chunk is unsaved or waits for its write, also while a full
+        /// disk refuses it and for a chunk that cannot be saved. Each call answers for the
+        /// chunk as it is then: what changes afterwards takes no answer back, but the next call
+        /// is 0 again until that is saved too. The call saves nothing (the autosave, a commit,
+        /// `/save-all` and unloading do; after `/save-off` the answer can stay 0) and never
+        /// waits for the disk. A chunk nobody changed, or that was never generated, has
+        /// nothing to save: non-zero.
+        ///
+        /// Of an entity counts that it is there, in this chunk, its stacks, its riders, and all
+        /// that plugins, players' interactions and `/data` set. What the game changes on its own
+        /// or by other commands and holds no item (where it stands within the chunk, its motion,
+        /// health, age and timers) may be on disk as of a moment before; so may the timers of a
+        /// block entity. Not in the answer: players and a vehicle with exactly one player aboard,
+        /// which are in the player's data (`players.data_on_disk`), and light, which is computed
+        /// again.
+        ///
+        /// Ask in a task. Inside an event all answers can be 0: while a step has the world's
+        /// entities or a write of a plugin waits for its end, nobody can tell.
+        ///
+        /// On disk means written to the world's files. That survives a crash or a kill of the
+        /// server; a power loss or a crash of the operating system only with
+        /// `sync-chunk-writes`. 0 in a world that is never saved, and with a chunk store of an
+        /// embedder that does not tell.
+        ///
+        /// At most [`chunk_limits::MAX_ON_DISK_BATCH`] chunks ([`status::LIMIT`]);
+        /// [`status::INVALID_ARGUMENT`] for a chunk outside the world's coordinate limits or
+        /// `out` of another length.
+        fn on_disk(ctx: Ctx, world: WorldHandle, chunks: Items<i64>, out: ItemsMut<Bool>) [read(world)];
     }
 }
 

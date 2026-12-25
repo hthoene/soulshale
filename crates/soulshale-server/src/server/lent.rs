@@ -11,6 +11,7 @@ use soulshale_game::level::Level;
 use soulshale_game::menu::remote::{Between, Ticked};
 use soulshale_handover::{Owned, PollingWait, Wait, Waker};
 use soulshale_platform::thread::mailbox;
+use soulshale_plugin_host::api::{Error, Result as ApiResult};
 use soulshale_plugin_host::{GlobalWorlds, PluginHost, WorldCreator};
 
 mod fake_players;
@@ -231,9 +232,9 @@ impl<'a> LentWorlds<'a> {
 
     /// Opens an extra world now; its `WORLD_LOAD` event waits for the next global phase (the
     /// plugin that opens it is in a call).
-    fn open_now(&mut self, creator: &WorldCreator<'_>, create: bool) -> Result<u32, Status> {
+    fn open_now(&mut self, creator: &WorldCreator<'_>, create: bool) -> ApiResult<u32> {
         let spec = crate::worlds::WorldSpec::from_creator(creator)?;
-        let key = crate::worlds::dimension_key(&spec.name).map_err(|_| status::INVALID_ARGUMENT)?;
+        let key = crate::worlds::dimension_key(&spec.name).map_err(Error::invalid)?;
         if !create {
             let dir = &self.server.dir;
             let saved = crate::worlds::world_folder(
@@ -245,10 +246,10 @@ impl<'a> LentWorlds<'a> {
             .and_then(|folder| crate::worlds::saved_world(&folder.path, &key, spec.environment))
             .map_err(|e| {
                 log::warn!("Cannot load the world {}: {e}", spec.name);
-                status::INVALID_ARGUMENT
+                Error::invalid(e.to_string())
             })?;
             if saved.is_none() {
-                return Err(status::NOT_FOUND);
+                return Err(Error::not_found(format!("there is no world {}", spec.name)));
             }
         }
         if let Some(id) = self.global.world.dimensions.world(&key)
@@ -257,8 +258,8 @@ impl<'a> LentWorlds<'a> {
         {
             // Its changes are still written before it unloads: it opens again from its files.
             self.global.world.dimensions.set_closing(id, false);
-            if let Err(status) = self.unload_checked(handle, true) {
-                log::warn!("Cannot unload world {} (status {status})", id.0);
+            if let Err(e) = self.unload_checked(handle, true) {
+                self.server.unload_failed(id, &e);
             }
         }
         let was_loaded = self
@@ -271,7 +272,7 @@ impl<'a> LentWorlds<'a> {
         soulshale_handover::withdraw();
         let id = self.open_holding_lent(&spec, create).map_err(|e| {
             log::error!("Cannot load the world {}: {e}", spec.name);
-            status::ERROR
+            Error::new(status::ERROR, e.to_string())
         })?;
         if !was_loaded {
             let generation = self.global.world.dimensions.generation(id);
@@ -420,11 +421,11 @@ impl GlobalWorlds for LentWorlds<'_> {
             .unwrap_or(status::NOT_FOUND)
     }
 
-    fn save_now(&mut self, world: soulshale_abi::WorldHandle, flush: bool) -> Result<(), Status> {
+    fn save_now(&mut self, world: soulshale_abi::WorldHandle, flush: bool) -> ApiResult<()> {
         self.save_checked(world, flush, false)
     }
 
-    fn unload_now(&mut self, world: soulshale_abi::WorldHandle, save: bool) -> Result<(), Status> {
+    fn unload_now(&mut self, world: soulshale_abi::WorldHandle, save: bool) -> ApiResult<()> {
         self.unload_checked(world, save)
     }
 
@@ -580,7 +581,7 @@ impl GlobalWorlds for LentWorlds<'_> {
         u32::try_from(id).map_err(|_| status::ERROR)
     }
 
-    fn open_world(&mut self, creator: &WorldCreator<'_>, create: bool) -> Result<u32, Status> {
+    fn open_world(&mut self, creator: &WorldCreator<'_>, create: bool) -> ApiResult<u32> {
         self.open_now(creator, create)
     }
 

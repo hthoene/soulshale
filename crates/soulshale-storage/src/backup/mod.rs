@@ -399,7 +399,9 @@ fn walk(
 
 /// Whether `name` is a region file, which changes in place.
 fn is_region(name: &str) -> bool {
-    has_ext(name, "mca") || has_ext(name, "vwr")
+    ["mca", "swr", crate::swr::OLD_EXTENSION]
+        .iter()
+        .any(|ext| has_ext(name, ext))
 }
 
 /// Whether the file `name` has the extension `ext`, in any case.

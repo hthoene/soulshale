@@ -21,7 +21,7 @@ use soulshale_base::{BlockPos, ChunkPos, Vec3};
 use soulshale_game::block;
 use soulshale_game::mob;
 use soulshale_game::player::PlayerData;
-use soulshale_game::portal::{self, EntryPortal, PearlArrival};
+use soulshale_game::portal::{self, EntryPortal, ExitSearch, PearlArrival};
 
 use soulshale_protocol::packets::play::clientbound::relative;
 use soulshale_world::chunks::{FULL_LEVEL, TicketId};
@@ -148,7 +148,8 @@ enum Route {
         scaled: Vec3,
         /// `scaled` clamped to this world's border, set on arrival.
         approx: BlockPos,
-        to_nether: bool,
+        /// How the exit is found or built there.
+        search: ExitSearch,
         entry: EntryPortal,
     },
     /// Through an End portal into the End: onto the obsidian platform.
@@ -319,6 +320,7 @@ impl ServerWorld {
             cause: soulshale_abi::events::portal_kind::END_GATEWAY,
             from: soulshale_game::hooks::Place::looking(entity.pos(), rot.y_rot, rot.x_rot),
             to: soulshale_game::hooks::Place::at(to),
+            flags: 1,
             ..soulshale_game::hooks::Event::new(soulshale_game::hooks::EventKind::EntityPortal)
         };
         hooks.event(soulshale_game::hooks::HookWorld::of(&self.level), &mut ev);
@@ -509,9 +511,7 @@ impl ServerWorld {
 /// the End platform, the place of a teleport command.
 fn arrival_area(route: &Route) -> Option<(ChunkPos, i32)> {
     match route {
-        Route::NetherPortal {
-            approx, to_nether, ..
-        } => Some((approx.chunk(), portal::search_chunk_radius(*to_nether))),
+        Route::NetherPortal { approx, search, .. } => Some((approx.chunk(), search.chunk_radius())),
         Route::EndPlatform => Some((
             portal::END_SPAWN_POINT.chunk(),
             portal::PORTAL_TICKET_RADIUS,

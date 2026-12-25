@@ -91,6 +91,7 @@ use crate::block::weather::Climate;
 use crate::block::{self, Behaviours};
 use crate::state::Entities;
 
+pub use crate::state::level::spawning::Spawning;
 pub use crate::state::level::values::WorldValues;
 pub use crate::state::level::{EntitySession, OwnSpawn};
 pub use block_entity::{BlockEntities, BlockEntity, stored_block_entity};
@@ -432,6 +433,7 @@ impl Level {
             updater: NeighborUpdater::new(settings.max_chained_neighbor_updates),
             settings,
             values: Arc::default(),
+            spawning: std::sync::Mutex::default(),
             behaviours,
             game_data: None,
             seeds: crate::seeds::Seeds::default(),
@@ -940,6 +942,13 @@ impl Level {
     /// (`ServerLevel.tick`), `false` while players' packets are handled.
     pub fn set_handling_tick(&mut self, handling: bool) {
         self.handling_tick = handling;
+    }
+
+    /// The world's mob caps and spawn intervals, locked for one read or change.
+    pub fn spawning(&self) -> std::sync::MutexGuard<'_, Spawning> {
+        self.spawning
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Lowest block Y.

@@ -239,7 +239,7 @@ pub fn save_mob(
             out.insert("ForcedAge", m.forced_age);
             out.insert("AgeLocked", m.age_locked);
             out.insert("InLove", m.in_love);
-            if let Some(cause) = m.love_cause {
+            if let Some(&cause) = m.love_cause.as_deref() {
                 out.insert("LoveCause", Tag::uuid(cause));
             }
             if m.kind == Kind::Sheep {
@@ -523,7 +523,7 @@ fn read_mob(m: &mut MobData, tag: &Compound) {
             m.age = int(tag, "Age").unwrap_or(0);
             m.baby = m.age < 0;
             m.in_love = int(tag, "InLove").unwrap_or(0);
-            m.love_cause = tag.get_uuid("LoveCause");
+            m.love_cause = tag.get_uuid("LoveCause").map(Box::new);
             m.forced_age = int(tag, "ForcedAge").unwrap_or(0);
             m.age_locked = tag.get_bool_or("AgeLocked", false);
             if kind == Kind::Sheep {

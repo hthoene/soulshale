@@ -34,8 +34,9 @@
 //!
 //! Each function is open or restricted ([`function_access`]); one whose provider does not say is
 //! restricted. That concerns sandboxed callers only (child plugins, `hosting.add_child`): a
-//! restricted function needs the right `plugins.call.<id of the provider>`, and so does an open
-//! one of a sandboxed provider that has a right its caller lacks (`hosting.set_child_rights`).
+//! restricted function needs the right `plugins.call.<name of the API>` or, for all APIs of the
+//! provider, `plugins.call.<id of the provider>`. So does an open one of a sandboxed provider
+//! that has a right its caller lacks (`hosting.set_child_rights`).
 
 use super::prelude::*;
 
@@ -78,7 +79,8 @@ decl! {
             /// Every plugin may call it. Only for what gives a caller no power: it reads what
             /// everyone may know, or does what the caller could do itself.
             OPEN = 1,
-            /// A sandboxed plugin needs the right `plugins.call.<id of the provider>`.
+            /// A sandboxed plugin needs the right `plugins.call.<name of the API>` or
+            /// `plugins.call.<id of the provider>`.
             RESTRICTED = 2,
         }
         /// Flags of a function ([`FunctionSpec::flags`]).

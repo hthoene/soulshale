@@ -40,6 +40,12 @@ fn start_in(dir: &Path, toml: &str) -> Server {
 
 /// [`start_in`]; `at_once`: a chunk ticket loads its chunks before the tick goes on.
 fn start_loading(dir: &Path, toml: &str, at_once: bool) -> Server {
+    write_config(dir, toml);
+    start_with(dir, at_once, |_| {}).expect("server starts")
+}
+
+/// Writes the configuration of a test server into its folder `dir`.
+fn write_config(dir: &Path, toml: &str) {
     fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
     // The watchdog's limit above `WAIT`: a synchronous world open under heavy parallel test
     // load can take longer than the default 60 s tick, and the watchdog would end the whole
@@ -57,7 +63,6 @@ fn start_loading(dir: &Path, toml: &str, at_once: bool) -> Server {
         format!("profile = \"vanilla\"\n{toml}"),
     )
     .unwrap();
-    start_with(dir, at_once, |_| {}).expect("server starts")
 }
 
 /// Starts the server of the prepared folder `dir`, its builder changed by `change`.
@@ -1009,7 +1014,8 @@ fn global_callbacks_use_every_world_and_open_worlds_at_once() {
                 name: "missing",
                 ..creator
             };
-            assert_eq!(worlds.open_world(&missing, false), Err(status::NOT_FOUND));
+            let refused = worlds.open_world(&missing, false).map_err(|e| e.code);
+            assert_eq!(refused, Err(status::NOT_FOUND));
         }
         // The worlds tick again after they were given back.
         for _ in 0..2 {
@@ -1175,6 +1181,9 @@ fn load_test_can_read_each_tick_before_the_next_one() {
 #[path = "extra_worlds_tests/console.rs"]
 mod console;
 
+#[path = "extra_worlds_tests/converted_worlds.rs"]
+mod converted_worlds;
+
 #[path = "extra_worlds_tests/own_values.rs"]
 mod own_values;
 
@@ -1183,6 +1192,8 @@ mod tracking;
 
 #[path = "extra_worlds_tests/respawn.rs"]
 mod respawn;
+#[path = "extra_worlds_tests/respawn_points.rs"]
+mod respawn_points;
 
 #[path = "extra_worlds_tests/world_init.rs"]
 mod world_init;
@@ -1204,6 +1215,9 @@ mod travel;
 
 #[path = "extra_worlds_tests/refused_portals.rs"]
 mod refused_portals;
+
+#[path = "extra_worlds_tests/portal_values.rs"]
+mod portal_values;
 
 #[path = "extra_worlds_tests/player_ping.rs"]
 mod player_ping;
@@ -1265,8 +1279,14 @@ mod command_writes;
 #[path = "extra_worlds_tests/command_ports.rs"]
 mod command_ports;
 
+#[path = "extra_worlds_tests/later_handlers.rs"]
+mod later_handlers;
+
 #[path = "extra_worlds_tests/joint_input.rs"]
 mod joint_input;
+
+#[path = "extra_worlds_tests/join_input.rs"]
+mod join_input;
 
 #[path = "extra_worlds_tests/join_placement.rs"]
 mod join_placement;
@@ -1279,6 +1299,9 @@ mod trim_generators;
 
 #[path = "extra_worlds_tests/deleted_worlds.rs"]
 mod deleted_worlds;
+
+#[path = "extra_worlds_tests/trim_own_generator_tests.rs"]
+mod trim_own_generator_tests;
 
 /// With the worlds ticking in parallel, another world can get to its tick before the overworld
 /// advanced the shared game time: it still runs on the advanced time, like after the overworld in

@@ -196,6 +196,17 @@ pub(super) fn player_data(
     Ok((writer, players))
 }
 
+/// Loads the plugin of `ServerBuilder::linked`, if any.
+#[cfg(test)]
+pub(super) fn load_linked(
+    plugins: &soulshale_plugin_host::PluginHost,
+    linked: Option<(&str, soulshale_abi::EntryFn)>,
+) -> Result<(), StartError> {
+    linked.map_or(Ok(()), |(manifest, entry)| {
+        plugins.load_linked(manifest, entry).map_err(StartError::Io)
+    })
+}
+
 /// The commands of the server and its plugins, without what `blocked` lists.
 pub(in crate::server) fn command_tree(
     config: &soulshale_config::Config,

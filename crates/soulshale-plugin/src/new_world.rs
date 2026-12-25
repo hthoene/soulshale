@@ -97,7 +97,8 @@ impl<'a> NewWorld<'a> {
     }
 
     /// Creates or loads it; it is ready in the next tick
-    /// ([`event::WorldLoad`](crate::event::WorldLoad)).
+    /// ([`event::WorldLoad`](crate::event::WorldLoad)), or when its files are converted;
+    /// [`event::WorldLoadFailed`](crate::event::WorldLoadFailed) tells why it could not be loaded.
     pub fn create(&self) -> Result<World> {
         // SAFETY: every pointer in the record is borrowed for the call.
         unsafe { raw::worlds::create(&self.raw()) }.map(World)
