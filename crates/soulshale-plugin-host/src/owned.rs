@@ -59,6 +59,7 @@ impl Inner {
             data_packs: _,
             deferred_packs: _,
             // No plugin's own.
+            searches: _,
             announced_permissions: _,
             index: _,
             dir: _,

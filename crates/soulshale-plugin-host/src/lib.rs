@@ -60,6 +60,7 @@ mod registry;
 mod required;
 mod restart;
 mod scheduler;
+mod searches;
 mod serial_lock;
 mod server;
 mod services;
@@ -633,6 +634,8 @@ pub(crate) struct Inner {
     pub(crate) density_functions: CheckedMutex<Vec<density::DensityType>>,
     /// Chunks generated apart from their worlds (`soulshale.worldgen`, `area_*`).
     pub(crate) areas: areas::Areas,
+    /// The searches for structures and biomes that run beside the worlds.
+    pub(crate) searches: searches::Searches,
     /// Generators that failed while their worlds are loaded (#714).
     pub(crate) generator_failures: CheckedMutex<Vec<generator::GeneratorFailure>>,
     /// Chunk populators in registration order.
@@ -824,6 +827,7 @@ impl PluginHost {
             named_generators: CheckedMutex::new("host.named_generators", Vec::new()),
             density_functions: CheckedMutex::new("host.density_functions", Vec::new()),
             areas: areas::Areas::default(),
+            searches: searches::Searches::default(),
             generator_failures: CheckedMutex::new("host.generator_failures", Vec::new()),
             populators: CheckedMutex::new("host.populators", Vec::new()),
             player_data: CheckedMutex::new("host.player_data", None),

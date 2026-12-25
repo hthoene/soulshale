@@ -47,7 +47,8 @@ of Paper's API:
 | `Player.playSound`, `World.playSound`, `stopSound`, `setResourcePack`, `addResourcePack` | `Player::play_sound`, `World::play_sound`, `Player::stop_sound`, `push_resource_pack`, `pop_resource_pack` |
 | `Player.spawnParticle`, `World.spawnParticle` | `Player::show_particles`, `World::show_particles` |
 | `Bukkit.addRecipe`, `getRecipe`, `removeRecipe`, `discoverRecipe` | `Recipe` with `add`, `get` and `remove`, `ctx.player(p).discover_recipe` ([Recipes](plugins-items.md#recipes)) |
-| `World.generateTree`, `locateNearestBiome` | `Feature` with `ctx.world(w).place_feature`, `locate_biome` |
+| `World.generateTree` | `Feature` with `ctx.world(w).place_feature` |
+| `World.locateNearestStructure`, `locateNearestBiome` | `World::locate_structure`, `World::locate_biome` |
 | `MapRenderer`, `MapCanvas` | `raw::maps::set_plugin_drawn`, `PlayerView::map` with `MapCanvas` |
 | `RegistryEntryAddEvent` | `load.modify_registry` |
 | `Jukebox`, `JukeboxSong`, custom music discs | A data pack `jukebox_song` in the plugin package, the item's `minecraft:jukebox_playable` component, the sound in a resource pack ([Custom music discs](plugins-items.md#custom-music-discs)) |

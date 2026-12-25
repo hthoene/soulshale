@@ -158,6 +158,37 @@ pub(crate) fn strike_lightning_or_draft(
     )
 }
 
+/// `worlds.locate_structure`: on what the world publishes, without the world, when it can. A
+/// search that marks what it finds (`skip_known`) is a write.
+pub(crate) fn locate_structure_beside(
+    raw: Ctx,
+    world: WorldHandle,
+    from: BlockPos,
+    structure: &str,
+    radius: i32,
+    skip_known: bool,
+) -> Result<StructureHit> {
+    let subject = super::Subject::World(world);
+    let mut hit = None;
+    let mut search = |w: &mut dyn super::World| {
+        let found = WorldsWrite::locate_structure(w, world, from, structure, radius, skip_known)?;
+        hit = Some(found);
+        Ok(())
+    };
+    super::with_context(raw, |ctx| {
+        if !skip_known
+            && let Some(result) = super::route::search_published(ctx, &subject, &mut search)
+        {
+            return result;
+        }
+        ctx.plugin
+            .writes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        super::on_owner(ctx, &subject, &mut search)
+    })?;
+    hit.ok_or_else(Error::unsupported)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

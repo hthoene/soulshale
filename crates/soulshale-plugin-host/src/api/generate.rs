@@ -542,6 +542,11 @@ macro_rules! shim {
             $crate::api::generate::shim!(@call [<dyn $crate::api::WorldRead as WorldsRead>::locate_biome] (world) $out ($world, $search) $ret)
         })
     };
+    // So does a structure search that marks nothing.
+    (@owner [$g:ident $r:ident WorldsWrite $h:ident] [write ($s:ident)] $first:ident $out:ident locate_structure ($world:ident,$from:ident,$structure:ident,$radius:ident,$skip_known:ident) $ret:tt $types:tt) => {
+        $crate::api::worlds::locate_structure_beside($first, $world, $from, $structure, $radius, $skip_known)
+            .and_then(|hit| $crate::api::generate::Deliver::deliver(hit, $out))
+    };
     // A chunk load from a thread without a world waits for the chunk without the world first.
     (@owner [$g:ident $r:ident ChunksWrite $h:ident] [write ($s:ident)] $first:ident $out:ident load ($world:ident,$x:ident,$z:ident) [] $types:tt) => {{
         $crate::api::chunks::await_off_owner($first, $world, $x, $z);

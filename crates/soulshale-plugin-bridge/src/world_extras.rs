@@ -120,14 +120,62 @@ pub(super) fn locate_structure_in(
     radius: i32,
     skip_known: bool,
 ) -> Result<StructureHit> {
+    let origin = structure_search_origin(from, radius)?;
+    let found =
+        soulshale_command_exec::plugin_locate(level, tags, structure, origin, radius, skip_known);
+    structure_hit(found)
+}
+
+/// [`locate_structure`] without `skip_known` on what a world publishes, without the world and
+/// the search's event.
+pub(crate) fn locate_structure_published(
+    terrain: &crate::world_slots::PublishedTerrain,
+    tags: &soulshale_command_exec::systems::RegistryTags,
+    from: AbiPos,
+    structure: &str,
+    radius: i32,
+) -> Result<StructureHit> {
+    let origin = structure_search_origin(from, radius)?;
+    let found = soulshale_command_exec::plugin_locate_in(
+        terrain.generation.as_ref(),
+        terrain.heights,
+        tags,
+        structure,
+        origin,
+        radius,
+    );
+    if found.is_none() {
+        still_loaded(terrain)?;
+    }
+    structure_hit(found)
+}
+
+/// Refuses the empty result of a search on what a world publishes when the world was unloaded
+/// meanwhile, which ends its searches.
+fn still_loaded(terrain: &crate::world_slots::PublishedTerrain) -> Result<()> {
+    if terrain
+        .generation
+        .as_ref()
+        .is_some_and(|g| g.shared.stopped())
+    {
+        return Err(Error::new(
+            soulshale_abi::status::NOT_LOADED,
+            "the world was unloaded during the search",
+        ));
+    }
+    Ok(())
+}
+
+fn structure_search_origin(from: AbiPos, radius: i32) -> Result<soulshale_base::BlockPos> {
     super::bounds::valid_block(from)?;
     if radius < 0 {
         return Err(Error::invalid("invalid search"));
     }
-    let origin = soulshale_base::BlockPos::new(from.x, from.y, from.z);
-    let (pos, name) =
-        soulshale_command_exec::plugin_locate(level, tags, structure, origin, radius, skip_known)
-            .ok_or_else(|| Error::not_found("no such structure nearby"))?;
+    Ok(soulshale_base::BlockPos::new(from.x, from.y, from.z))
+}
+
+fn structure_hit(found: Option<(soulshale_base::BlockPos, String)>) -> Result<StructureHit> {
+    let (pos, name) = found.ok_or_else(|| Error::not_found("no such structure nearby"))?;
     Ok(StructureHit {
         size: soulshale_abi::size_of::<StructureHit>(),
         pos: AbiPos {
@@ -147,8 +195,21 @@ pub(super) fn locate_biome(w: &PluginWorld<'_>, search: &BiomeSearch) -> Result<
     locate_biome_in(level.generation.as_ref(), heights, &tags, search)
 }
 
+/// [`locate_biome`] on what a world publishes, without the world.
+pub(crate) fn locate_biome_published(
+    terrain: &crate::world_slots::PublishedTerrain,
+    tags: &soulshale_command_exec::systems::RegistryTags,
+    search: &BiomeSearch,
+) -> Result<BiomeHit> {
+    let found = locate_biome_in(terrain.generation.as_ref(), terrain.heights, tags, search);
+    if (found.as_ref()).is_err_and(|e| e.code == soulshale_abi::status::NOT_FOUND) {
+        still_loaded(terrain)?;
+    }
+    found
+}
+
 /// [`locate_biome`] on a world's generator and build heights, without the world.
-pub(crate) fn locate_biome_in(
+fn locate_biome_in(
     generation: Option<&soulshale_game::level::Generation>,
     heights: (i32, i32),
     tags: &soulshale_command_exec::systems::RegistryTags,

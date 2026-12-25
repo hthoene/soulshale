@@ -94,6 +94,33 @@ load.on::<event::WorldSnapshotFinish>().handle(|_, _, e| {
 - `Unsupported` means that a plugin stores the chunks or the players' data itself. Then there is no
   common save to copy from.
 
+### Search for structures and biomes
+
+`locate_structure` finds the nearest structure and `locate_biome` the nearest biome, as `/locate`
+does (`soulshale.worlds` 1.29). A search can take 100 ms and more, so start it in a background task:
+the world ticks on meanwhile.
+
+```rust
+scheduler::run_concurrent(move || {
+    if let Ok((pos, village)) = world.locate_structure(from, &["#minecraft:village"], 100) {
+        // `pos.y` is not the ground: /locate shows no height for structures either.
+    }
+})?;
+```
+
+- **Radius:** for biomes in blocks, at most 6400. For structures it counts steps of the grid they are
+  placed on, for villages 34 chunks each; `/locate` takes 100. A smaller radius ends sooner when
+  there is nothing.
+- **Errors:** `NotFound` when there is none in reach or the world was not loaded; `NotLoaded` when it
+  was unloaded during the search. Unloading does not wait for a search, it ends it.
+- **Many at once:** at most half as many searches run as the server has chunk workers; the others wait
+  on their own thread. Worlds whose generation calls plugins are not counted.
+- **When the world still waits:** if a plugin listens to `event::StructuresLocate`, structure searches
+  run in the world as before, because its handlers belong there. So do those with `skip_known`
+  (`raw::worlds::locate_structure`), which mark what they find.
+- **A plugin's generator** is asked on the thread that searches. While a callback of your plugin waits
+  for that thread, a plugin with its own biomes or density functions can block itself.
+
 ## Blocks
 
 ```rust

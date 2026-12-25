@@ -50,7 +50,7 @@ As before, a plugin needs a server that is at least as new as the SDK it was bui
 | `raw::entities::spawn`, `spawn_prepared`, `drop_slot` | `WorldMut::spawn`, `WorldMut::spawn_prepared`, `PlayerMut::drop_slot` |
 | `raw::ai::add_goal`, `add_context_goal`, `spawn_npc`, `raw::fakeplayers::place` | `Goal`, `ContextGoal`, `Npc`, `FakePlayer` |
 | `raw::worlds::create`, `open` | `NewWorld` |
-| `raw::worlds::place_feature`, `plan_feature`, `locate_biome` | `Feature`, `WorldMut::place_feature`, `WorldMut::locate_biome` |
+| `raw::worlds::place_feature`, `plan_feature`, `locate_biome`, `locate_structure` | `Feature`, `WorldMut::place_feature`, `World::locate_biome`, `World::locate_structure` ([Searches](plugins-worlds.md#search-for-structures-and-biomes)) |
 | `raw::worldgen::transform` | `transform_blocks` and `transform_entities` of the `StructureGenerate` event |
 | `raw::worldgen::area_*` | `World::open_area`, `WorldMut::copy_area` and `Area` ([Generating chunks apart from a world](plugins-worlds.md#generating-chunks-apart-from-a-world), [Planning features](plugins-worlds.md#planning-features)) |
 | `raw::recipes::add` | `Recipe` |

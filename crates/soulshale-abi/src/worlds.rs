@@ -584,7 +584,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 28), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 29), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
@@ -716,7 +716,18 @@ interface! {
         /// structures found before and marks the one found (an explorer map's search).
         /// [`status::NOT_FOUND`] when there is none, the world generates no structures or the
         /// structure is unknown. Since 1.15 `structure` may name several, separated by spaces:
-        /// one search for all of them (one `STRUCTURES_LOCATE` event).
+        /// one search for all of them (one `STRUCTURES_LOCATE` event). It reads what the
+        /// generator gives, not the stored chunks. In a world whose climate a plugin computes it
+        /// is [`status::NOT_FOUND`] too while the strongholds are still searched for.
+        ///
+        /// Since 1.29, without `skip_known`, in a callback that does not have the world and on a
+        /// thread of the plugin, it runs on the calling thread and the world ticks on. Not while
+        /// a plugin listens to `STRUCTURES_LOCATE`: the search then holds up the world as in
+        /// a callback of the world. [`status::NOT_LOADED`] when the world is unloaded
+        /// during the search, which ends it.
+        ///
+        /// At most half as many searches as the server has chunk workers run at once in worlds
+        /// whose generation calls no plugin; a caller that has no world waits for its turn.
         fn locate_structure(ctx: Ctx, world: WorldHandle, from: BlockPos, structure: Str, radius: i32, skip_known: Bool) -> StructureHit [write(world)];
         /// Since 1.5. The state of the world's dragon fight; [`status::NOT_FOUND`] in a world
         /// without one.
@@ -727,7 +738,10 @@ interface! {
         /// Since 1.6. The nearest of the biomes of `search` around its start, as `/locate biome`
         /// finds it (`BiomeSource.findClosestBiome3d`; Paper's `locateNearestBiome`).
         /// [`status::NOT_FOUND`] when there is none in reach or the world has no generator;
-        /// [`status::INVALID_ARGUMENT`] for a start beyond the world's 30 million blocks.
+        /// [`status::INVALID_ARGUMENT`] for a start beyond the world's 30 million blocks. In a
+        /// callback that does not have the world and on a thread of the plugin it runs on the
+        /// calling thread and the world ticks on; since 1.29 with the limit and the
+        /// [`status::NOT_LOADED`] of `locate_structure`.
         fn locate_biome(ctx: Ctx, world: WorldHandle, search: In<BiomeSearch>) -> BiomeHit [read(world)];
         /// Since 1.8. A property of the world ([`world_prop`]).
         fn prop(ctx: Ctx, world: WorldHandle, prop: u32) -> Value [read(world)];
