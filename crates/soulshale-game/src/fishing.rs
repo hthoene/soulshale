@@ -706,7 +706,7 @@ fn find_hit(t: &mut MissileTick<'_, '_>, d: &MissileData, pos: Vec3, v: Vec3, aa
     let to = pos + v;
     let block_hit = physics::clip(t.level as &dyn Blocks, pos, to);
     let end = block_hit.map_or(to, |(_, p)| p);
-    let m = missile::margin(d.life);
+    let m = missile::margin(d.tick_count);
     let area = aabb.expand_towards(v.x, v.y, v.z).inflate(1.0, 1.0, 1.0);
     let mut candidates = std::mem::take(&mut t.cx.ids);
     candidates.clear();

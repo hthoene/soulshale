@@ -126,6 +126,7 @@ const GAME_LAYERS: &[(&str, &[&str])] = &[
             "durability",
             "edge",
             "entity_data",
+            "entity_fields",
             "entity_fire",
             "equip",
             "gameplay_actions",

@@ -31,9 +31,11 @@ fn segment_box(from: Vec3, to: Vec3, b: &Aabb) -> Option<f64> {
 /// `WitherSkull.tick` (`AbstractHurtingProjectile.tick`).
 pub fn tick_skull(t: &mut SpecialTick<'_, '_>) {
     let id = t.id;
-    let Some(SpecialData::WitherSkull(skull)) = t.ents.special(id) else {
+    let Some(SpecialData::WitherSkull(skull)) = t.ents.special_mut(id) else {
         return;
     };
+    // `tickNonPassenger`: counted before the tick, whose events read the entity.
+    skull.tick_count += 1;
     let mut skull = (**skull).clone();
     let Some(e) = t.ents.store.get(id) else {
         return;
@@ -42,7 +44,6 @@ pub fn tick_skull(t: &mut SpecialTick<'_, '_>) {
     let mut velocity = e.velocity();
     let mut rot = e.rot();
     let aabb = e.aabb();
-    skull.tick_count += 1;
     let block = BlockPos::containing(pos.x, pos.y, pos.z);
     // `applyInertia`; `isInWater()`: what the last tick's `baseTick` saw.
     let inertia = if skull.fluids.in_water {

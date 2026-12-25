@@ -39,6 +39,8 @@ pub struct KnotData {
     pub held: bool,
     /// `ticksSinceLastCheck`.
     pub since_check: i32,
+    /// `tickCount` (not saved).
+    pub tick_count: i32,
 }
 
 /// The kind data of a `falling_block` (`FallingBlockEntity`).
@@ -112,6 +114,12 @@ pub struct EntityExtra {
     pub death_loot_seed: i64,
     /// The `attributes` a mob was given by NBT or a base value change, which its save keeps.
     pub attributes: crate::state::mob::entity_nbt::NbtAttributes,
+    /// `getCustomName` as network NBT, `isSilent`, `ticksFrozen` and `fallDistance` of a kind
+    /// without a field for it ([`crate::entity_fields`]).
+    pub custom_name: Option<Box<[u8]>>,
+    pub silent: bool,
+    pub ticks_frozen: i32,
+    pub fall_distance: f64,
 }
 
 /// How long [`Entities::look_candidate`] knows a removed player or mob: the longest a mob walks

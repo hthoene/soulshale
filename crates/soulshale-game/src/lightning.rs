@@ -180,6 +180,7 @@ fn make_in(
         NewEntity::new(ids::LIGHTNING_BOLT, network_id, uuid, pos),
         LightningData {
             life: 2,
+            tick_count: 0,
             seed,
             flashes,
             visual_only,
@@ -336,7 +337,10 @@ pub fn tick(level: &mut Level, id: EntityId, hits: &mut Vec<EntityId>) {
     let Some(pos) = level.entities.store.get(id).map(|e| e.pos()) else {
         return;
     };
-    let Some(first) = level.entities.bolt_mut(id).map(|b| b.life == 2) else {
+    let Some(first) = level.entities.bolt_mut(id).map(|b| {
+        b.tick_count = b.tick_count.wrapping_add(1);
+        b.life == 2
+    }) else {
         return;
     };
     if first {

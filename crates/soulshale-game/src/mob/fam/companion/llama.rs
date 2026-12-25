@@ -232,7 +232,7 @@ pub fn spit_tick(t: &mut MissileTick<'_, '_>) {
     let to = pos + velocity;
     let block_hit = physics::clip(t.level as &dyn Blocks, pos, to);
     let end = block_hit.map_or(to, |(_, p)| p);
-    let margin = crate::mob::missile::margin(d.life);
+    let margin = crate::mob::missile::margin(d.tick_count);
     let hit = first_entity_hit(
         t.ents, t.id, d.owner, left_owner, pos, end, aabb, velocity, margin,
     );

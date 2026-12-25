@@ -74,6 +74,9 @@ fn set_in_ground_time(d: &mut MissileData, v: i32) {
 }
 
 fn sound(t: &mut MissileTick<'_, '_>, pos: Vec3, s: &str, volume: f32, pitch: f32) {
+    if crate::entity_fields::silent(t.ents, t.id) {
+        return;
+    }
     let seed = crate::output::sound_seed(&t.level.seeds);
     play_sound(
         t.env.out,
@@ -458,7 +461,7 @@ fn find_hit(
         let Some(oe) = t.ents.store.get(other) else {
             return;
         };
-        let m = crate::mob::missile::margin(d.life);
+        let m = crate::mob::missile::margin(d.tick_count);
         let grown = oe.aabb().inflate(m, m, m);
         if let Some(f) = segment_box(from, to, &grown) {
             let hit = from + (to - from) * f;

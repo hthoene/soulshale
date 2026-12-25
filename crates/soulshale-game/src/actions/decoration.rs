@@ -54,7 +54,6 @@ pub(crate) trait ArmorStand {
 
 pub(crate) trait DecorationActions {
     fn break_in_level(level: &mut Level, id: EntityId);
-    fn custom_name(ents: &Entities, id: EntityId) -> Option<&[u8]>;
     fn decoration_data_2d(d: Direction) -> i32;
     fn is_display_kind(kind: EntityTypeId) -> bool;
     fn comparator_frame(level: &Level, pos: BlockPos, direction: Direction) -> Option<i32>;
