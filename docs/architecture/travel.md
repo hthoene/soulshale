@@ -60,8 +60,9 @@ world) reaches the world it is in, like any other player's.
    - *Take and place:* `take_player` in the source (menu close, bed, untrack events and the
      removal event while it is still there, then the plugin writes that wait; for a rider before
      its vehicle is copied, so nothing moves out of a copy), then `place` in the target at once. No plugin event runs between the two.
-     Events after placement run in the target, the source held: `PlayerChangedWorldEvent`
-     first, then the rest of a portal's player tick (its portal events in the target). A
+     Events after placement run in the target, the source held: the event of its arrival
+     (`ADD_TO_WORLD`, Paper's `EntityAddToWorldEvent`) before the level info and the inventory are
+     sent, `PlayerChangedWorldEvent` or the respawn event after them, then the rest of a portal's player tick (its portal events in the target). A
      command tree held back for plugins goes out in the next server tick, as on Paper.
    - *Menus over the slots of a player that respawns after a death* stay open, as on Paper, and
      move no item: they only name the new entity. Menus in the same world do it in `place`

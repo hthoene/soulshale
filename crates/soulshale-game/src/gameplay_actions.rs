@@ -793,6 +793,21 @@ pub fn player_leaves_world(level: &mut crate::state::Level, id: soulshale_world:
     }
 }
 
+/// [`added_to_world`] of the player `id`, in `level` with all it has: what the handlers change of
+/// it applies at once. They may also remove it from there: the caller looks it up again.
+pub fn player_enters_world(level: &mut crate::state::Level, id: soulshale_world::entity::EntityId) {
+    let hooks = (level.entities.hooks.0.as_ref())
+        .filter(|h| h.wants(EventKind::EntityWorldChange))
+        .map(std::sync::Arc::clone);
+    let Some(hooks) = hooks else {
+        return;
+    };
+    if let Some(a) = Action::of(&level.entities, action::ADD_TO_WORLD, id) {
+        let mut ev = a.ev;
+        hooks.event_level(&mut crate::hooks::LentLevel::with_entities(level), &mut ev);
+    }
+}
+
 fn leaves_world(
     level: Option<&crate::state::Level>,
     entities: &crate::state::Entities,

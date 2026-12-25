@@ -32,6 +32,9 @@ impl GameHooks for Teleports {
 #[path = "vehicle_moves.rs"]
 mod vehicle_moves;
 
+#[path = "arrival_events.rs"]
+mod arrival_events;
+
 const UUID: u128 = 0x1885;
 
 /// Runs `f` on the world `id`, lent between ticks.
