@@ -1083,6 +1083,17 @@ impl PluginHost {
             .collect()
     }
 
+    /// Whether an enabled plugin asks for values per world (`separate-values` in its
+    /// `plugin.toml`).
+    pub fn wants_separate_values(&self) -> bool {
+        self.inner
+            .plugins
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|p| p.enabled.load(Ordering::Acquire) && p.manifest.separate_values)
+    }
+
     /// Every plugin for `/plugins`, `/version` and Query: the native plugins in load order
     /// (disabled ones too), then the plugins they host, as reported. A hosted plugin counts as
     /// disabled while its host is. A plugin whose world generator failed carries the reason.

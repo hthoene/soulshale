@@ -245,7 +245,6 @@ fn a_vehicle_stack_with_a_player_travels_whole_and_saves_jointly() {
         "the stack is built"
     );
     let main = handle(&server.services(), WorldId(0));
-    let end_handle = handle(&server.services(), end);
     let disk = PlayerDataStore::files(level.data.dir());
     let on_disk = || {
         let saved = disk.load(UUID).unwrap().unwrap();
@@ -279,29 +278,13 @@ fn a_vehicle_stack_with_a_player_travels_whole_and_saves_jointly() {
         "nothing stayed behind"
     );
     assert_eq!(logs(&mut server, end), Some(5));
-    // A crash between the worlds' saves: neither saves alone, in either order.
+    assert_eq!(on_disk(), before);
+    // Either world's save takes the other one with it: a crash now recovers the stack once.
     {
         let mut worlds = lent::LentWorlds::new(&mut server);
         worlds.lend();
-        assert_eq!(
-            worlds.save_now(main, true).map_err(|e| e.code),
-            Err(status::DENIED)
-        );
-        assert_eq!(
-            worlds.save_now(end_handle, true).map_err(|e| e.code),
-            Err(status::DENIED)
-        );
+        worlds.save_now(main, true).unwrap();
     }
-    assert_eq!(
-        on_disk(),
-        before,
-        "a crash now recovers the stack once, at home"
-    );
-    // The joint save the refusals asked for.
-    level
-        .auto_save
-        .store(true, std::sync::atomic::Ordering::Relaxed);
-    server.commit_transfers(false);
     assert!(level.writer().barrier());
     assert!(journal.independent(0).is_ok());
     assert!(journal.independent(end.0).is_ok());

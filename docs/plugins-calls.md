@@ -101,7 +101,8 @@ let price: Option<f64> = answer.get("price")?;
   comes to a function of yours, exactly once, after 30 seconds at the latest.
 - `SHOP.has("price")` says whether the function is there. After a reload of the other plugin the SDK
   finds the function again by itself.
-- `calls::apis()` lists everything the plugins of the server offer.
+- `calls::apis()` lists everything the plugins of the server offer. `PluginApi::named` takes a name
+  from there; `PluginApi::new` takes one that is fixed in the code.
 
 ### When a call fails
 

@@ -134,24 +134,32 @@ impl Merger {
             ),
             _ if changes.is_empty() => {}
             _ => {
-                let data = self.apply(uuid, saved, changes).to_nbt();
-                let written = save_record(
-                    self.writer.as_ref(),
-                    Arc::clone(&self.records),
-                    &self.unsaved,
-                    (uuid, None),
-                    UnsavedRecord::Data(Arc::new(data)),
-                );
-                if let Err(e) = written {
-                    log::error!(
-                        "Failed to save the data of player {}: {e}",
-                        uuid_string(uuid)
-                    );
+                let before = changes.iter().all(|c| c.recovery).then(|| saved.clone());
+                let data = self.apply(uuid, saved, changes);
+                // Its newest record holds the same.
+                if before.flatten().as_ref() != Some(&data) {
+                    self.write(uuid, &data);
                 }
             }
         }
         self.lock().remove(&uuid);
         Ok(())
+    }
+
+    fn write(&self, uuid: u128, data: &PlayerData) {
+        let written = save_record(
+            self.writer.as_ref(),
+            Arc::clone(&self.records),
+            &self.unsaved,
+            (uuid, None),
+            UnsavedRecord::Data(Arc::new(data.to_nbt())),
+        );
+        if let Err(e) = written {
+            log::error!(
+                "Failed to save the data of player {}: {e}",
+                uuid_string(uuid)
+            );
+        }
     }
 
     /// The waiting changes; the entry stays.
@@ -232,7 +240,7 @@ impl Merger {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use soulshale_nbt::{Compound, List, Tag};
 
@@ -243,6 +251,7 @@ mod tests {
     struct Flaky {
         files: PlayerFiles,
         blocked: AtomicBool,
+        writes: AtomicUsize,
     }
 
     impl PlayerRecordStore for Flaky {
@@ -253,6 +262,7 @@ mod tests {
             self.files.read_data(uuid)
         }
         fn write_data(&self, uuid: u128, data: &Compound) -> io::Result<()> {
+            self.writes.fetch_add(1, Ordering::SeqCst);
             self.files.write_data(uuid, data)
         }
         fn read_json(&self, kind: JsonFile, uuid: u128) -> io::Result<Option<String>> {
@@ -285,6 +295,37 @@ mod tests {
         data.other.get(key).and_then(Tag::as_i64)
     }
 
+    /// A plugin that saves many worlds in a row writes every player into each joint save.
+    #[test]
+    fn a_player_that_did_not_change_is_written_once_in_a_row_of_saves() {
+        let dir = temp("row");
+        let counted = Arc::new(Flaky {
+            files: PlayerFiles::new(&dir),
+            blocked: false.into(),
+            writes: 0.into(),
+        });
+        let writer = FileWriter::start().unwrap();
+        let store = PlayerDataStore::new(Arc::clone(&counted) as Arc<dyn PlayerRecordStore>)
+            .with_writer(writer.clone());
+        store.joined(7, None, "Steve");
+        let row = |diamonds: i32| {
+            store.checkpoint(7, set("diamonds", diamonds));
+            assert!(writer.barrier());
+            counted.writes.load(Ordering::SeqCst)
+        };
+        // Read back, a new player's first record has its `DataVersion` too.
+        row(3);
+        // A slow machine may take longer than such a row does.
+        let started = soulshale_platform::time::now();
+        let first = row(3);
+        let again = (0..5).fold(first, |_, _| row(3));
+        assert!(again == first || started.elapsed().as_millis() >= 1000);
+        assert_eq!(row(4), again + 1);
+        let saved = store.load(7).unwrap().unwrap();
+        assert_eq!(int(&saved, "diamonds"), Some(4));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A player leaves while its file cannot be read: the whole state, the pearls of every
     /// world and what a plugin changes afterwards are written together once it can.
     #[test]
@@ -293,6 +334,7 @@ mod tests {
         let flaky = Arc::new(Flaky {
             files: PlayerFiles::new(&dir),
             blocked: false.into(),
+            writes: 0.into(),
         });
         let writer = FileWriter::start().unwrap();
         let store = PlayerDataStore::new(Arc::clone(&flaky) as Arc<dyn PlayerRecordStore>)

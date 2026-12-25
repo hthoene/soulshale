@@ -19,22 +19,8 @@ use crate::text::str;
 use crate::value::Value;
 
 /// A loaded world, usable from any thread. A handle of an unloaded world answers `NotFound`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct World(pub WorldHandle);
-
-impl PartialEq for World {
-    fn eq(&self, other: &World) -> bool {
-        (self.0.index, self.0.generation) == (other.0.index, other.0.generation)
-    }
-}
-
-impl Eq for World {}
-
-impl std::hash::Hash for World {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        (self.0.index, self.0.generation).hash(state);
-    }
-}
 
 impl World {
     /// Every loaded world.
@@ -76,6 +62,20 @@ impl World {
     /// (`world/dimensions/minecraft/arena`): for a name to show use [`World::dimension`].
     pub fn folder(&self) -> Result<String> {
         self.text(|info| info.folder)
+    }
+
+    /// The folder of its chunks (`region/`, `entities/`, `poi/`, `data/`), relative to the server
+    /// folder: `world/dimensions/minecraft/overworld`. Empty before the world was first loaded and
+    /// on a server before `soulshale.worlds` 1.16.
+    pub fn dimension_dir(&self) -> Result<String> {
+        const END: usize = std::mem::offset_of!(WorldInfo, dimension_dir) + size_of::<abi::Str>();
+        self.text(|info| {
+            if info.size as usize >= END {
+                info.dimension_dir
+            } else {
+                abi::Str::EMPTY
+            }
+        })
     }
 
     fn text(self, field: impl Fn(&WorldInfo) -> abi::Str) -> Result<String> {
@@ -305,12 +305,16 @@ impl<'c> WorldMut<'c> {
         raw::worlds::tick_time_left(self.ctx, self.world).map(std::time::Duration::from_nanos)
     }
 
-    /// The block state at a position ([`BlockState::NONE`] outside loaded chunks).
+    /// The block state at a position. Fails with
+    /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) outside loaded chunks, also when the
+    /// chunk was unloaded before a delayed task runs; [`WorldMut::blocks`] reads
+    /// [`BlockState::NONE`] there.
     pub fn block(&self, pos: BlockPos) -> Result<BlockState> {
         raw::blocks::get(self.ctx, self.world, pos).map(BlockState)
     }
 
-    /// Sets a block with Vanilla's updates; whether it changed.
+    /// Sets a block with Vanilla's updates; whether it changed. Fails with
+    /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) outside loaded chunks.
     pub fn set_block(&self, pos: BlockPos, state: BlockState) -> Result<bool> {
         raw::blocks::set(
             self.ctx,
@@ -322,6 +326,7 @@ impl<'c> WorldMut<'c> {
     }
 
     /// Sets a block without physics (no updates of neighbours, no `onPlace` of the new block).
+    /// Fails with [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) outside loaded chunks.
     pub fn set_block_quietly(&self, pos: BlockPos, state: BlockState) -> Result<bool> {
         raw::blocks::set(
             self.ctx,
@@ -413,7 +418,7 @@ impl<'c> WorldMut<'c> {
         raw::commands::run(self.ctx, self.world, &sender, line)
     }
 
-    /// The states of a box, x fastest, then z, then y.
+    /// The states of a box, x fastest, then z, then y; [`BlockState::NONE`] outside loaded chunks.
     pub fn blocks(&self, area: BlockBox) -> Result<Vec<abi::BlockState>> {
         let volume = area_volume(area);
         let mut out = vec![abi::block_state::NONE; volume];
@@ -421,8 +426,8 @@ impl<'c> WorldMut<'c> {
         Ok(out)
     }
 
-    /// Sets the states of a box (order as [`WorldMut::blocks`]); how many changed.
-    /// [`WorldMut::set_blocks_as`] names the edit.
+    /// Sets the states of a box (order as [`WorldMut::blocks`]); how many changed. Positions
+    /// outside loaded chunks are skipped. [`WorldMut::set_blocks_as`] names the edit.
     pub fn set_blocks(&self, area: BlockBox, states: &[abi::BlockState]) -> Result<u64> {
         raw::blocks::set_box(
             self.ctx,
@@ -506,7 +511,10 @@ impl<'c> WorldMut<'c> {
     /// The entities of a box with their whole data and passengers as one list (binary NBT, form
     /// and limits at [`raw::entities::read_box`](crate::raw::entities::read_box)), for a copy, a
     /// move or an undo. An error instead of a part of them: `Limit` above `max` entities or
-    /// 16 MiB, `NotLoaded` while a chunk or its entities are missing.
+    /// 16 MiB, `NotLoaded` while a chunk or its entities are missing. `WrongOwner` in an event
+    /// while the world ticks, such as [`ChunkLoad`](crate::event::ChunkLoad), although
+    /// [`WorldMut::spawn`] works there: run a task of the world
+    /// ([`scheduler::run_on`](crate::scheduler::run_on)).
     pub fn read_entity_list(&self, area: Aabb, max: u32) -> Result<Vec<u8>> {
         raw::entities::read_box(self.ctx, self.world, area, max)
     }
@@ -514,6 +522,8 @@ impl<'c> WorldMut<'c> {
     /// Spawns the entities of a list moved by whole blocks and tells what became of each
     /// ([`abi::entities::spawn_result`]). They get new UUIDs, or with
     /// [`KEEP_UUIDS`](abi::entities::spawn_list_flag::KEEP_UUIDS) those of the list.
+    /// `WrongOwner` in a [`ChunkLoad`](crate::event::ChunkLoad) handler, as for
+    /// [`WorldMut::read_entity_list`].
     pub fn spawn_entity_list(
         &self,
         list: &[u8],
@@ -525,7 +535,8 @@ impl<'c> WorldMut<'c> {
 
     /// Removes entities; how many there were. With
     /// [`DISCARD_CONTENTS`](abi::entities::remove_list_flag::DISCARD_CONTENTS) chest minecarts
-    /// and chest boats drop nothing: what they hold is in the list read before.
+    /// and chest boats drop nothing: what they hold is in the list read before. `WrongOwner` in a
+    /// [`ChunkLoad`](crate::event::ChunkLoad) handler, as for [`WorldMut::read_entity_list`].
     pub fn remove_entity_list(&self, entities: &[Uuid], flags: u32) -> Result<u32> {
         raw::entities::remove_list(self.ctx, self.world, entities, flags)
     }

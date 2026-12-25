@@ -378,6 +378,7 @@ pub(crate) fn plugin_named(
         authors: Vec::new(),
         website: String::new(),
         sleep_safe: false,
+        separate_values: false,
     };
     let abi_id = (u32::from(inner.index) << 16) | local;
     let info = entry::Entry::child(0);

@@ -1,4 +1,4 @@
-abi 1.23
+abi 1.24
 const world_prop::VOID_DAMAGE: u32 = 1
 const world_prop::VOID_DAMAGE_AMOUNT: u32 = 2
 const world_prop::VOID_DAMAGE_OFFSET: u32 = 3
@@ -47,6 +47,7 @@ const world_flag::LOADED: u32 = 1
 const world_flag::EXTRA: u32 = 2
 const world_flag::FLAT: u32 = 4
 const world_flag::CONFIGURED: u32 = 8
+const world_flag::SEPARATE_VALUES: u32 = 16
 const explode_flag::BREAK_BLOCKS: u32 = 1
 const explode_flag::FIRE: u32 = 2
 const raytrace_flag::BLOCKS: u32 = 1

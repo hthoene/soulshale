@@ -293,6 +293,7 @@ players join.
 ## Game rules, weather, time and difficulty
 
 In Vanilla all worlds share these. On Paper each world has its own, and Java plugins expect that.
+Some native plugins, such as world managers, need it too and say so.
 Soulshale can do both, with one option in `soulshale.toml`:
 
 ```toml
@@ -303,9 +304,13 @@ separate-time = "auto"     # false: own rules, weather and difficulty, but the t
 
 | `separate-values` | What happens |
 |---|---|
-| `"auto"` (default) | All worlds share the values, as in Vanilla. As soon as there are Java plugins (Paper or Spigot plugins in `plugins/`), each world has its own. |
+| `"auto"` (default) | All worlds share the values, as in Vanilla. As soon as there are Java plugins (Paper or Spigot plugins in `plugins/`) or a native plugin that asks for it, each world has its own. |
 | `true` | Each world has its own, with or without plugins. |
-| `false` | All worlds share the values, also with Java plugins. |
+| `false` | All worlds share the values, whatever the plugins ask for. |
+
+A native plugin asks with `separate-values = true` in its
+[`plugin.toml`](plugins.md#packages-and-plugintoml). A plugin added while the server runs counts
+from the next start.
 
 **When each world has its own values**, a command changes the world it runs in: for a player the
 world they are in, for the console the main world. Use `/execute in` to reach another world:
@@ -327,10 +332,10 @@ time (`/time query gametime`), hardcore, the difficulty lock and `/schedule` sta
 starts with a copy of the values used until then. If a world still had other values in its files
 (for example from an earlier time on Paper), the log names them with the command that sets them
 again, and the old files are kept in the world's folder in `data/soulshale/values_before_<game time>/`.
-If Paper was the last server that used the folder and there are Java plugins, each world keeps its
+If Paper was the last server that used the folder and the worlds are separate, each world keeps its
 values from Paper.
 
-With `"auto"` the worlds stay separate when the last Java plugin is removed later. Set `false` to
+With `"auto"` the worlds stay separate when the last of these plugins is removed later. Set `false` to
 share the values again: all worlds then use those of the main world.
 
 ## World generators
@@ -426,6 +431,10 @@ at the start) stops the start.
 - **Small files** (`level.dat`, player data, `data/`) are written to a temporary file, synced
   and renamed over the old one; `level.dat_old` and `<uuid>.dat_old` keep the previous version
   as in Vanilla.
+- **A plugin that saves one world** (Bukkit's `World.save()`) saves what changed in all worlds and the
+  players with it, so that after a crash no item is in two worlds or in none. All worlds saved in one
+  tick share one save. `World.save(true)` returns when that world's files are written and the changes
+  of the others are safe in the journal.
 - `save-all` and backups wait up to 10 seconds while a player or an entity is on its way between two
   worlds, so that both worlds are saved together. If that is not enough, the answer names the
   reason.

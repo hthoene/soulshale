@@ -111,9 +111,12 @@
 # callback and the write of the answer.
 # 388: + `WorldMut::update_blocks` passes its masks as records that borrow them.
 # 389: + `data.block_state_facts` (`data.rs`), whose record holds two arrays borrowed for the call.
-# 391: + the source of a bulk edit in `edit.rs`: the call of `blocks.set_box_as`, whose record borrows
+# 395: + `BLOCK_PHYSICS` in batches (`event/batched.rs`): the C callback with the reads of its
+# records, its subscription, and the single event it passes on or makes of an entry.
+# 396: + the test of a batch's outcome (`event/batched.rs`) lends its own record.
+# 398: + the source of a bulk edit in `edit.rs`: the call of `blocks.set_box_as`, whose record borrows
 # its label, and the sections of a chunk in the lent record of `BLOCKS_EDITED`.
-"crates/soulshale-plugin" = 391
+"crates/soulshale-plugin" = 398
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.

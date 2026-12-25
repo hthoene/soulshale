@@ -568,6 +568,7 @@ decl! {
         /// A UUID as two big-endian halves (`hi` holds the first 8 bytes). Players and entities
         /// are identified by it; a UUID that is no longer present fails with
         /// [`status::NOT_FOUND`].
+        #[derive(PartialEq, Eq, Hash)]
         pub struct Uuid {
             /// Most significant bits.
             pub hi: u64,
@@ -575,6 +576,7 @@ decl! {
             pub lo: u64,
         }
         /// A block position.
+        #[derive(PartialEq, Eq, Hash)]
         pub struct BlockPos {
             /// X.
             pub x: i32,
@@ -628,6 +630,7 @@ decl! {
         }
         /// A world: its index and the generation of that index. A handle of a world that was
         /// unloaded is refused with [`status::NOT_FOUND`], also when the index is used again.
+        #[derive(PartialEq, Eq, Hash)]
         pub struct WorldHandle {
             /// The index.
             pub index: u32,
