@@ -6,14 +6,15 @@
 //! threads) the worlds tick in, as Vanilla's levels see the players after the previous
 //! connection tick.
 
-use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, PoisonError};
 
 use soulshale_base::Vec3;
 use soulshale_protocol::packets::play::serverbound::Hand;
 
 pub use crate::state::presence::{
-    Elsewhere, PLAYER_PROPS, PlayerValues, PlayersElsewhere, Presence, RemotePlayer, Told, life,
+    Elsewhere, PLAYER_PROPS, PlayerValues, PlayersElsewhere, Presence, RemotePlayer, SentTag, Told,
+    life,
 };
 
 pub use soulshale_world::tracking::may_see;
@@ -174,6 +175,49 @@ impl Presence {
         self.transit.store(transit, Ordering::Release);
     }
 
+    /// The player's command tags changed in its world.
+    pub fn set_tags(&self, tags: &[String]) {
+        let mut seen = self.tags.lock().unwrap_or_else(PoisonError::into_inner);
+        tags.clone_into(&mut seen.tags);
+    }
+
+    /// Whether the player has the command tag `tag` (`""`: no tag at all) for a command of
+    /// another world, with what `/tag` sent it before.
+    pub fn has_tag(&self, tag: &str) -> bool {
+        let seen = self.tags.lock().unwrap_or_else(PoisonError::into_inner);
+        let has = |tag: &str| {
+            let sent = seen.sent.iter().rev().find(|s| s.2 == tag);
+            sent.map_or_else(|| seen.tags.iter().any(|t| t == tag), |s| s.1)
+        };
+        if tag.is_empty() {
+            let sent = seen.sent.iter().map(|s| &s.2);
+            return !seen.tags.iter().chain(sent).any(|t| has(t));
+        }
+        has(tag)
+    }
+
+    /// A `/tag` command of another world leaves for the player's.
+    pub fn send_tag(self: &Arc<Self>, add: bool, tag: &str) -> SentTag {
+        let mut seen = self.tags.lock().unwrap_or_else(PoisonError::into_inner);
+        let number = seen.next;
+        seen.next = seen.next.wrapping_add(1);
+        seen.sent.push((number, add, tag.to_owned()));
+        SentTag {
+            presence: Arc::clone(self),
+            number,
+        }
+    }
+
+    /// The player's experience level changed in its world.
+    pub fn set_level(&self, level: i32) {
+        self.level.store(level, Ordering::Release);
+    }
+
+    /// The player's experience level as its world published it last.
+    pub fn level(&self) -> i32 {
+        self.level.load(Ordering::Acquire)
+    }
+
     /// The player as it is at the end of server tick `tick`.
     pub fn publish(&self, tick: u64, player: RemotePlayer) {
         self.positions
@@ -245,6 +289,17 @@ impl Presence {
     }
 }
 
+impl Drop for SentTag {
+    fn drop(&mut self) {
+        let mut seen = self
+            .presence
+            .tags
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        seen.sent.retain(|s| s.0 != self.number);
+    }
+}
+
 impl std::fmt::Debug for Elsewhere {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(if self.0.is_some() {
@@ -307,6 +362,7 @@ pub fn publish(entities: &crate::state::Entities, world: u16, tick: u64) {
         } else {
             Vec3::ZERO
         };
+        p.connection.presence.set_level(p.survival.xp.level);
         p.connection.presence.publish(
             tick,
             RemotePlayer {
@@ -355,6 +411,24 @@ mod tests {
         assert_eq!(p.told(7), Some(true));
         assert_eq!(p.withdraw(1).len(), 2);
         assert!(!p.has_told());
+    }
+
+    /// Tags a command of another world sent count for it at once and until they are applied, also
+    /// while the first of them is.
+    #[test]
+    fn tags_on_their_way_count_in_their_order() {
+        let p = Arc::new(Presence::default());
+        assert!(p.has_tag("") && !p.has_tag("a"));
+        let add = p.send_tag(true, "a");
+        assert!(p.has_tag("a") && !p.has_tag(""));
+        let remove = p.send_tag(false, "a");
+        assert!(!p.has_tag("a") && p.has_tag(""));
+        p.set_tags(&["a".to_owned()]);
+        drop(add);
+        assert!(!p.has_tag("a") && p.has_tag(""));
+        p.set_tags(&[]);
+        drop(remove);
+        assert!(!p.has_tag("a") && p.has_tag(""));
     }
 
     /// A reader in tick 5 sees what was published in tick 4, whether the owner's world

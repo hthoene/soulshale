@@ -226,6 +226,7 @@ pub fn self_target(env: &Env<'_>, source: &CommandSource) -> Result<Target, Comm
                     kind: own.kind,
                     custom: None,
                     type_name: None,
+                    seen: None,
                 })
             }),
     };

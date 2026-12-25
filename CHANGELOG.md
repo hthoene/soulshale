@@ -118,6 +118,12 @@ The complete list follows.
   ... kill`, `/ride`, `/execute if items`, and `/item` and `/loot replace` on a player in another
   world. `/execute store` writes to the block or entity of the world it was given in, and `/clone`
   between two worlds refuses areas that are not loaded.
+- **Selectors see the tags and levels of players in other dimensions.** With
+  `parallel-dimensions = true` (the default), `@a[tag=...]` in a data pack or command block treated
+  a player in another dimension as if they had no tags, and `level` did not match. A command such as
+  `give @a[tag=!paid] ...` could therefore reach the wrong players. Commands from the console now
+  also check `nbt`, `predicate` and `advancements` there. What data packs still cannot find is in
+  [Selectors and other dimensions](docs/configuration.md#selectors-and-other-dimensions).
 - **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
   plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
   afterwards. It was only written once it unloaded.

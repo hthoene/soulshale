@@ -101,7 +101,7 @@ These apply to the whole server.
 
 | Key | Kind | Restart | `vanilla` | `balanced` | `spigot` | `performance` | `crowd` | Description |
 |---|---|---|---|---|---|---|---|---|
-| `parallel-dimensions` | performance | yes | `false` | `true` | `true` | `true` | `true` | Dimensions tick in parallel, each on its own thread (decision D2). Cross-dimension effects then apply at the end of the tick instead of immediately: an entity entering a portal from the overworld arrives one tick later, `execute in` other dimensions runs at the end of the tick. `false` (the `vanilla` profile) ticks the dimensions one after another in Vanilla's exact order. Environment: `SOULSHALE_PERFORMANCE__TICK__PARALLEL_DIMENSIONS`. |
+| `parallel-dimensions` | performance | yes | `false` | `true` | `true` | `true` | `true` | Dimensions tick in parallel, each on its own thread (decision D2). Cross-dimension effects then apply at the end of the tick instead of immediately: an entity entering a portal from the overworld arrives one tick later, `execute in` other dimensions runs at the end of the tick. What selectors find in other dimensions is under "Selectors and other dimensions". `false` (the `vanilla` profile) ticks the dimensions one after another in Vanilla's exact order. Environment: `SOULSHALE_PERFORMANCE__TICK__PARALLEL_DIMENSIONS`. |
 
 #### `[performance.threads]`
 
@@ -710,6 +710,19 @@ generate-structures = true
 | `generator` | `normal` | `normal`, `flat`, `void`, `amplified`, `large_biomes`, a dimension key, `plugin:<name>[:<id>]`, `bukkit:<Plugin>[:<id>]` | The terrain of a new world; a dimension key takes that dimension's generator, a plugin generator is stored in the world like `generation.generator`. |
 | `seed` | (empty) | text | The seed of a new world, like `level-seed`; empty for a random one. |
 | `generate-structures` | `true` | `true`, `false` | Whether a new world gets structures. |
+
+### Selectors and other dimensions
+
+As in Vanilla, `@a`, `@e` and a UUID also mean the players and mobs of other dimensions, unless the selector has `x`, `y`, `z`, `dx`, `dy`, `dz` or `distance`. Commands from the console find them as in Vanilla. With `parallel-dimensions = true`, functions, command blocks and commands of players cannot look into a dimension that ticks at the same time. For them this differs:
+
+| In another dimension | What the selector sees |
+|---|---|
+| `tag` of players | Up to date, with the `tag` commands the same function has already run. |
+| `level`, `x_rotation` and `y_rotation` of players | As at the end of the last tick. |
+| `nbt`, `predicate` and `advancements` of players | The player never matches, also not with `nbt=!{...}`. |
+| Mobs and other entities | Not found. |
+
+Data packs that need these across dimensions work with `parallel-dimensions = false`.
 
 ### Attribute limits
 

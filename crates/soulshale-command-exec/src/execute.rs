@@ -1199,6 +1199,7 @@ fn made(env: &Env<'_>, kind: EntityTypeId, uuid: u128) -> Target {
         kind,
         custom: None,
         type_name: None,
+        seen: None,
     }
 }
 

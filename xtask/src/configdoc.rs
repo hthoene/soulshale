@@ -42,6 +42,22 @@ pub fn check(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The section on selectors with `parallel-dimensions`, after the extra worlds.
+const SELECTORS: &str = "\n\
+         ### Selectors and other dimensions\n\n\
+         As in Vanilla, `@a`, `@e` and a UUID also mean the players and mobs of other dimensions, \
+         unless the selector has `x`, `y`, `z`, `dx`, `dy`, `dz` or `distance`. Commands from the \
+         console find them as in Vanilla. With `parallel-dimensions = true`, functions, command \
+         blocks and commands of players cannot look into a dimension that ticks at the same time. \
+         For them this differs:\n\n\
+         | In another dimension | What the selector sees |\n|---|---|\n\
+         | `tag` of players | Up to date, with the `tag` commands the same function has already run. |\n\
+         | `level`, `x_rotation` and `y_rotation` of players | As at the end of the last tick. |\n\
+         | `nbt`, `predicate` and `advancements` of players | The player never matches, also not with \
+         `nbt=!{...}`. |\n\
+         | Mobs and other entities | Not found. |\n\n\
+         Data packs that need these across dimensions work with `parallel-dimensions = false`.\n";
+
 /// The section on `[attributes.max]`, after the extra worlds.
 fn attribute_maxima() -> String {
     let mut out = String::from(
@@ -300,7 +316,7 @@ pub fn render() -> String {
          | `seed` | (empty) | text | The seed of a new world, like `level-seed`; empty for a random one. |\n\
          | `generate-structures` | `true` | `true`, `false` | Whether a new world gets structures. |\n",
     );
-    out.push_str(&attribute_maxima());
+    out.push_str(&(SELECTORS.to_owned() + &attribute_maxima()));
     out.push_str(STAND_IN_BLOCKS);
     out.push_str(VERSION_PACKS);
     out
