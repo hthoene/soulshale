@@ -195,6 +195,12 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   it, so what the cut left out may be published for this dimension alone
   (`Journal::publish_dimension`), once the cut itself is on the disk. A kill in between loses only
   what is made again: light and chunks being generated.
+- `unload_now` returns while the writer still brings the other worlds and the players up to date from
+  the published journal. Its caller may delete or replace the folder at once, so
+  `soulshale/transfer.done` first names the folders that journal no longer counts for
+  (`journal/let_go.rs`): a start after a kill replays the rest and leaves those alone. The file
+  holds the journal's checksum and means nothing beside any other one. If it cannot be written, the
+  unload waits for the whole group.
 - A command for another world that is not at hand (`execute in` of a plugin's command line) runs
   between the ticks of that world. `HeldCommands` keeps it until then, and a save point waits for it
   for up to 5 ticks, so that it never parts what the caller changed from what the command changes.

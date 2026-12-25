@@ -776,7 +776,8 @@ interface! {
         /// Without flush, success confirms acceptance. With flush, it confirms the writes.
         fn save_now(ctx: Ctx, world: WorldHandle, flush: Bool) [host];
         /// Since 1.19. Removes this extra world during an exclusive global callback.
-        /// With save, all writes must succeed first. Failure leaves the world loaded.
+        /// With save, all writes of this world must succeed first. Failure leaves the world loaded.
+        /// Its folder is free then: nothing writes into it any more, also not after a crash.
         fn unload_now(ctx: Ctx, world: WorldHandle, save: Bool) [host];
         /// Since 1.22. The nanoseconds this callback should use at most from now on, so that the
         /// tick of `world` does not get too long: a plugin that slices long work asks before each

@@ -135,7 +135,7 @@ impl Journal {
         if let Some(left) = sealed.as_ref() {
             group.take_over(left)?;
         }
-        group.log.as_ref().ok_or_else(invalid)?.seal()?;
+        group.log.as_mut().ok_or_else(invalid)?.seal()?;
         fs::rename(&tmp, &p)?;
         // Not the records taken over: the open group may hold a newer version of them.
         open.forget(&own);

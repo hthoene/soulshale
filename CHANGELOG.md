@@ -69,8 +69,9 @@ version shows its section.
   appeared in the main world at the coordinates of the other world, sometimes inside the ground.
 - **Worlds open and close without lag.** When a plugin created, loaded or closed an extra world, the
   whole server paused: up to 170 ms for opening, and seconds for closing on a slow disk with many
-  players. Now this work happens in the background while the server ticks on. Several worlds also need
-  less memory.
+  players. Now this work happens in the background while the server ticks on. Java plugins, whose
+  `unloadWorld` has to wait, wait for the files of that world only. Several worlds also need less
+  memory.
 - **Converting a world no longer freezes the server.** With `storage.convert-world = true`, a Paper or
   Vanilla world that a plugin loads while the server runs is converted in the background. Before, all
   worlds stood still until it was done.

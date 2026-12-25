@@ -659,6 +659,114 @@ fn a_foreign_journal_does_not_touch_other_worlds() {
     }
 }
 
+/// A world that goes is told as soon as its own files are written. After that neither the rest of
+/// the publication, a failed file of another world, nor a start after a kill writes into its folder.
+#[test]
+fn a_world_that_goes_is_let_go_first() {
+    use crate::{
+        journal::{First, Staging, recover},
+        writer::FileWriter,
+    };
+    use soulshale_platform::fs;
+    for format in [WorldFormat::Anvil, WorldFormat::Soulshale] {
+        let base = temp_dir(&format!("let-go-{}", format.name()));
+        let level = base.join("world");
+        let pool = IoPool::new(1).unwrap();
+        let mut writer = FileWriter::start().unwrap();
+        writer.enable_journal(&base, &level);
+        let folder = |name: &str| Path::new("world/dimensions/minecraft").join(name);
+        let open = |base: &Path, name: &str| {
+            let dir = base.join(folder(name));
+            RegionStore::new(dir, format, StoreSettings::default(), pool.clone())
+        };
+        let staged = |name: &str| {
+            let mut store = open(&base, name);
+            let dir = base.join(folder(name));
+            let dimension = format!("minecraft:{name}");
+            store.staging = Staging::new(store.clone(), &writer, &dir, &dimension).unwrap();
+            store
+        };
+        let (gone, stays) = (staged("gone"), staged("stays"));
+        let (first, second) = (ChunkPos::new(0, 0), ChunkPos::new(40, 0));
+        let put = |store: &RegionStore, pos, n| {
+            for result in blocking::put(store, vec![(key(pos), record(pos, n))]) {
+                result.unwrap();
+            }
+        };
+        let region = format!("region/r.1.0.{}", format.extension());
+        fs::create_dir_all(base.join(folder("stays")).join(&region)).unwrap();
+        put(&gone, first, 1);
+        put(&stays, first, 2);
+        put(&stays, second, 3);
+        let image = base.join("image");
+        let (from, to, extra) = (
+            level.clone(),
+            image.join("world"),
+            base.join(folder("gone")),
+        );
+        let (send, told) = std::sync::mpsc::channel();
+        let publish = |leaves| {
+            let (from, to, extra) = (from.clone(), to.clone(), extra.clone());
+            let send = send.clone();
+            let done = move |ok| {
+                // Its owner deletes it, then the server is killed.
+                let written = extra.exists();
+                if leaves {
+                    fs::remove_dir_all(&extra).unwrap();
+                    fs::create_dir_all(to.join("soulshale")).unwrap();
+                    for file in ["soulshale/transfer.redo", "soulshale/transfer.done"] {
+                        fs::copy(from.join(file), to.join(file)).unwrap();
+                    }
+                }
+                send.send(ok && written).unwrap();
+            };
+            let first = First {
+                dimension: "minecraft:gone".to_owned(),
+                leaves,
+                done: Box::new(done),
+            };
+            let (ended, end) = std::sync::mpsc::channel();
+            writer.publish_when(
+                || true,
+                || {},
+                Some(first),
+                move |ok| ended.send(ok).unwrap(),
+            );
+            end.recv().unwrap()
+        };
+        assert!(!publish(true), "a file of the other world is blocked");
+        assert_eq!(told.recv(), Ok(true), "{format:?}");
+        assert!(!base.join(folder("gone")).exists(), "{format:?}");
+        // The log was rewritten without it: the note is of no use any more.
+        assert!(level.join("soulshale/transfer.redo").exists());
+        assert!(!level.join("soulshale/transfer.done").exists());
+
+        let of = |base: &Path, name: &str, pos| {
+            let store = open(base, name);
+            blocking::get(&store, &[key(pos)]).pop().unwrap().unwrap()
+        };
+        recover(&image, &image.join("world")).unwrap();
+        assert!(!image.join(folder("gone")).exists(), "{format:?}");
+        assert!(!image.join("world/soulshale/transfer.done").exists());
+        assert_eq!(of(&image, "stays", first), Some(record(first, 2)));
+        assert_eq!(of(&image, "stays", second), Some(record(second, 3)));
+
+        // A new world in the same folder is not the old one.
+        drop(gone);
+        let gone = staged("gone");
+        put(&gone, first, 4);
+        fs::remove_dir(base.join(folder("stays")).join(&region)).unwrap();
+        assert!(publish(false));
+        assert_eq!(told.recv(), Ok(true), "{format:?}");
+        assert_eq!(of(&base, "gone", first), Some(record(first, 4)));
+        assert_eq!(of(&base, "stays", second), Some(record(second, 3)));
+        assert!(!level.join("soulshale/transfer.redo").exists());
+        drop((gone, stays));
+        pool.shutdown();
+        fs::remove_dir_all(&base).unwrap();
+    }
+}
+
 /// A file that cannot be written holds back its own records only: the others are published, also
 /// later ones, its newest record waits in the journal, and recovery or the next group writes it.
 #[test]

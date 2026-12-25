@@ -16753,7 +16753,8 @@ struct SoulWorlds {
     SoulStatus (*save_now)(SoulContext *ctx, SoulWorldHandle world, SoulBool flush);
     /**
      * Since 1.19. Removes this extra world during an exclusive global callback.
-     * With save, all writes must succeed first. Failure leaves the world loaded.
+     * With save, all writes of this world must succeed first. Failure leaves the world loaded.
+     * Its folder is free then: nothing writes into it any more, also not after a crash.
      */
     SoulStatus (*unload_now)(SoulContext *ctx, SoulWorldHandle world, SoulBool save);
     /**

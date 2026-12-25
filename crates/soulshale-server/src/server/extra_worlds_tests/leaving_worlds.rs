@@ -5,7 +5,7 @@ use std::sync::mpsc;
 
 use soulshale_plugin_host::GlobalWorlds;
 
-use super::unload_transfers::{DIAMOND, after_a_kill, fill, open as open_gone};
+use super::unload_transfers::{DIAMOND, after_a_kill, diamonds, fill, killed, open as open_gone};
 use super::unload_writes::{creator, open_with_block};
 use super::*;
 
@@ -205,5 +205,71 @@ fn worlds_leave_and_open_in_a_row() {
         assert!(dims.is_loaded(id), "round {round}");
     }
     server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Makes the world `Gone`, whose folder was deleted, and returns its index.
+fn made_again(server: &mut Server) -> u32 {
+    let mut worlds = lent::LentWorlds::new(server);
+    worlds.lend();
+    worlds.open_world(&creator("Gone"), true).unwrap()
+}
+
+/// Bukkit's `unloadWorld` waits for the files of its own world only, and the plugin may delete the
+/// folder at once: a kill before the other worlds are written brings nothing of it back, and the
+/// diamond that went into it is in no other world.
+#[test]
+fn an_unload_at_once_waits_for_its_own_files_only() {
+    use soulshale_plugin_host::api::{BlocksWrite, ChunksWrite};
+
+    let chest = u32::from(soulshale_data::block::ids::CHEST.default_state().0);
+    let (dir, mut server) = start("unload-first", "");
+    server.run_console_command("save-off");
+    let writer = server.global.world.level.writer().clone();
+    let mut worlds = lent::LentWorlds::new(&mut server);
+    worlds.lend();
+    let gone = open_with_block(&mut worlds, chest);
+    fill(&mut worlds, 0, DIAMOND);
+    assert!(worlds.capture_group() && writer.publish_now());
+    fill(&mut worlds, gone.index, DIAMOND);
+    fill(&mut worlds, 0, "");
+    worlds.with_world(0, &mut |w| {
+        let world = w.handle();
+        ChunksWrite::load(w, world, -1, 0).unwrap();
+        let at = soulshale_abi::BlockPos { x: -8, y: 80, z: 8 };
+        BlocksWrite::set(w, world, at, chest, 0).unwrap();
+        status::OK
+    });
+    // The first file of the overworld cannot be written until this drops.
+    let held = soulshale_storage::region::gate("r.-1.0.swr");
+    worlds.unload_now(gone, true).unwrap();
+    drop(worlds);
+    let log = dir.join("world/soulshale/transfer.redo");
+    assert!(log.exists(), "the overworld is not written yet");
+    let kept = killed(&dir, "kept");
+    fs::remove_dir_all(dir.join("world/dimensions/minecraft/gone")).unwrap();
+    let deleted = killed(&dir, "deleted");
+    let writing = log.exists();
+    drop(held);
+    assert!(writing, "it was written meanwhile");
+    for (image, found) in [(kept, [0, 1]), (deleted, [0, 0])] {
+        let mut server = start_in(&image, "");
+        assert!(!image.join("world/soulshale/transfer.redo").exists());
+        assert!(!image.join("world/soulshale/transfer.done").exists());
+        let folder = image.join("world/dimensions/minecraft/gone");
+        assert_eq!(folder.exists(), found[1] == 1, "nothing brings it back");
+        let gone = if found[1] == 1 {
+            open_gone(&mut server)
+        } else {
+            made_again(&mut server)
+        };
+        assert_eq!(diamonds(&mut server, gone), found);
+        server.shutdown();
+        let _ = fs::remove_dir_all(&image);
+    }
+    let gone = made_again(&mut server);
+    assert_eq!(diamonds(&mut server, gone), [0, 0]);
+    server.shutdown();
+    assert!(!dir.join("world/soulshale/transfer.done").exists());
     let _ = fs::remove_dir_all(&dir);
 }

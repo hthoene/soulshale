@@ -431,6 +431,13 @@ impl Chunks {
         }
     }
 
+    /// After a joint cut that is on the disk: whether it took every chunk along. The commit of
+    /// the cut's round waits behind the files of the other worlds and is not waited for.
+    pub fn settle_cut(&mut self) -> bool {
+        self.wait_until(|chunks, _| chunks.save.is_idle());
+        self.save.has_all()
+    }
+
     /// Finishes the saves under way before this world goes without a save: every chunk handed to
     /// the encoders is written and committed. The chunks its save round did not reach yet are
     /// captured too with `round`, else their changes are dropped.

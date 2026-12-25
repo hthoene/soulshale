@@ -346,7 +346,9 @@ On a machine with fewer than two cores, background work and disk writers run bet
    world. Once the cut is on the disk, a "Close world" thread writes what it left out (light, chunks
    that were not finished) into the world's own files. Until these are free, nobody opens or deletes
    the folder. A write that fails attaches the world again. A stop, a synchronous load and a backup
-   wait for that thread, which needs nothing from the server thread.
+   wait for that thread, which needs nothing from the server thread. Bukkit's `unloadWorld`
+   (`worlds.unload_now`) has to be done when it returns: it takes the same cut, waits until the
+   journal and the files of its own world are on the disk, and leaves the other files to the writer.
 6. What is slow before an extra world is built happens on a preparation thread
    (`server/world_convert.rs`): its files, if `storage.convert-world` may convert them, then the
    built-in generator (`MadeAhead`). That thread owns the folder's lock meanwhile and needs

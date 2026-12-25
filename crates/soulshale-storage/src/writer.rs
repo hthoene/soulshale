@@ -411,8 +411,8 @@ impl FileWriter {
         }
         let Some(j) = self.journal() else {
             let written = self.kept.lock().by_key.is_empty();
-            if let Some((_, done)) = first {
-                done(written);
+            if let Some(first) = first {
+                (first.done)(written);
             }
             return written;
         };

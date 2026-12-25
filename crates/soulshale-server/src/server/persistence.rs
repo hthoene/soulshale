@@ -200,11 +200,13 @@ impl LentWorlds<'_> {
 
     /// The joint cut of the worlds `include` picks, safe from a kill when this returns. With
     /// `only` the files of that dimension are written then, those of the others follow from the
-    /// journal. The calling thread helps to encode it.
+    /// journal. If that world also `leaves`, nothing writes into its folder any more.
+    /// The calling thread helps to encode it.
     fn publish_group_now(
         &mut self,
         include: impl Fn(WorldId) -> bool,
         only: Option<String>,
+        leaves: bool,
     ) -> Result<(), NotSaved> {
         if !self.lent_all || !self.server.crashed.is_empty() {
             return Err(NotSaved::Failed);
@@ -223,11 +225,12 @@ impl LentWorlds<'_> {
         }
         let (send, wait) = std::sync::mpsc::channel();
         let told = send.clone();
-        let first = only.map(|dimension| -> soulshale_storage::journal::First {
-            let done = move |ok| {
+        let first = only.map(|dimension| soulshale_storage::journal::First {
+            dimension,
+            leaves,
+            done: Box::new(move |ok| {
                 let _ = told.send(ok);
-            };
-            (dimension, Box::new(done))
+            }),
         });
         self.publish_group(&begun, first, move |ok| {
             let _ = send.send(ok);
@@ -304,6 +307,17 @@ impl LentWorlds<'_> {
         Err(denied(why))
     }
 
+    /// Whether the joint cut of [`LentWorlds::save_checked`] took everything of the closing world
+    /// `id` with it. Then nothing writes into its folder any more, and nobody has to wait until the
+    /// writer is done with the other worlds and the players.
+    fn left_with_cut(&mut self, id: WorldId) -> bool {
+        let joint = self.global.world.level.writer().journal().is_some();
+        joint
+            && self.world(id.index()).is_some_and(|world| {
+                world.level_mut().chunks.settle_cut() && !world.data.writes.pending()
+            })
+    }
+
     /// Ends every write of the closing world `id`, so that nothing touches its folder once it
     /// is unloaded: its owner may delete the folder at once. Writes under way are finished,
     /// with a save a plugin asked for before; changes no save took yet are dropped. A write
@@ -320,7 +334,7 @@ impl LentWorlds<'_> {
         // Its records belong to one cut with those of the other worlds or stay where they are: an
         // item can have changed worlds on ways the journal knows nothing of.
         if writer.holds_world(&name) {
-            match self.publish_group_now(|other| other != id, None) {
+            match self.publish_group_now(|other| other != id, None, false) {
                 Err(NotSaved::Failed) if self.server.crashed.is_empty() => {}
                 Err(_) => {
                     if let Some(j) = writer.journal() {
@@ -412,16 +426,9 @@ impl LentWorlds<'_> {
             // Always every world: an item can have come from another one on ways the journal
             // knows nothing of (a command, block entity data).
             if flush {
-                ok = if unloading {
-                    self.capture_group()
-                        && level.writer().publish_now()
-                        && self.world(id.index()).is_some_and(|world| {
-                            world.level_mut().chunks.wait_for_commit();
-                            world.level().chunks.unconfirmed_commit().is_none()
-                        })
-                } else {
-                    self.publish_group_now(|_| true, Some(name.clone())).is_ok()
-                };
+                ok = self
+                    .publish_group_now(|_| true, Some(name.clone()), unloading)
+                    .is_ok();
                 if ok {
                     self.server.pending_world_saves.clear();
                 }
@@ -457,7 +464,9 @@ impl LentWorlds<'_> {
         if save {
             self.save_checked(handle, true, true)?;
         }
-        self.settle_writes(id)?;
+        if !save || !self.left_with_cut(id) {
+            self.settle_writes(id)?;
+        }
         self.removable(handle)?;
         // The world goes: the worlds this callback opened are its alone from now on.
         soulshale_handover::withdraw();
