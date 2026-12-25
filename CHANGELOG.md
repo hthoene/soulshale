@@ -175,6 +175,9 @@ version shows its section.
   [The block and the kind of entity](docs/plugins-providers.md#the-block-and-the-kind-of-entity).
 - **Plugins learn who is put on the whitelist or taken off**, and may refuse it:
   `WHITELIST_CHANGE` (`soulshale.events` 1.78). A kick for floating in a vehicle has its own cause.
+- **Events between plugins with data of their own format can be protected against forging.** The
+  publisher uses `publish_raw`, and a listener with `.genuine()` hears only what the plugin named in
+  the event really fired (Rust SDK; before only for events with named fields).
 - **Hoppers cost less while a plugin watches item movements**, as most protection plugins do. A
   hopper with nothing to move rests although a plugin listens, and the event no longer turns the
   item into text and back. A move that finds no room is asked about once per transfer cooldown (8
@@ -192,6 +195,8 @@ version shows its section.
   starts or is broken off. The new field `kind` tells it from a nether portal. Only plugins built
   for `soulshale.events` 1.77 or newer are asked, so one that refuses nether portals does not take
   the way out of the End away by mistake.
+- **Plugins in Rust set the whole chat line with `set_line`** (`PlayerChat`), name and all. Before,
+  that took unsafe code. The message stays signed.
 - TNT that another explosion would light stays where it is when a plugin cancels its event. Before,
   the block was gone without an explosion.
 - Plugin events name more: the stem of a melon or pumpkin that grows, the player who used a spawn
@@ -260,6 +265,12 @@ version shows its section.
   contents of chest minecarts and chest boats go along, once. More in
   [Many entities at once](docs/plugins-worlds.md#many-entities-at-once). WebAssembly plugins get this
   with a later version of their layer.
+- Small additions to the Rust SDK for plugins:
+  - `.batched()` takes the `BlockPhysics` events of one changed block in one call of the server; the
+    handler stays the same.
+  - `World::dimension_dir` names the folder of a world's region files.
+  - `PluginApi::named` calls functions of a plugin whose name is known only while the server runs.
+  - `Uuid`, `BlockPos` and `WorldHandle` can be compared and used as keys of a map.
 - Plugins can ask what is hidden from a player, for example so that a live map leaves out a vanished
   player (`Player::can_see`, `Player::hidden`, plugin ABI `soulshale.players` 1.27). WebAssembly
   plugins get this with the next version of their layer.

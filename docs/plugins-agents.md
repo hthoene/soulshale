@@ -430,7 +430,8 @@ if ctx.fire(kind, &purchase.encode())? { return Ok(()); } // an addon cancelled 
 ```
 
 With `ctx.publish("myshop:sold", data!({ .. }))` and `load.on_plugin_event("myshop:sold", ..)` the
-event has named fields instead of bytes of your own, and nobody else can fire it.
+event has named fields instead of bytes of your own, and nobody else can fire it. To keep bytes of
+your own, use `ctx.publish_raw` and `load.on_custom(..)?.genuine()`.
 
 Document the payload format of each event in the README and keep it backward compatible.
 
