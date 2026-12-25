@@ -191,7 +191,7 @@ fn copied_under_load(parallel: bool) {
         fine("minecraft:overworld", "main_copy"),
     ];
     assert_eq!(told, want);
-    assert!(staged(&dir).is_empty());
+    assert_eq!(staged(&dir), [] as [PathBuf; 0]);
     let last = n;
     // A server without Vanilla's data does not store the main world's: it has another one later.
     let seeds = [WorldId(0), WorldId(u16::try_from(gone.index).unwrap())]
@@ -280,21 +280,22 @@ fn an_unfinished_copy_leaves_nothing() {
     // Lets the copy go on once the server stops.
     let (held, holds) = std::sync::mpsc::channel();
     let frame = Arc::clone(server.frame());
-    let holder = std::thread::spawn(move || {
+    let hold = move || {
         let _gate = soulshale_storage::region::gate(HELD);
         held.send(()).unwrap();
         while !frame.operator.copies.stopping.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(1));
+            soulshale_platform::thread::sleep(Duration::from_millis(1));
         }
-    });
+    };
+    let holder = soulshale_platform::thread::named("holder".to_owned()).spawn(hold);
     holds.recv().unwrap();
     snapshot(&server, gone, "late").unwrap();
     step_until_held_back(&dir, &mut server);
     write_state(&mut server, gone.index, 9);
     server.shutdown();
-    holder.join().unwrap();
+    holder.unwrap().join().unwrap();
     assert!(!folder(&dir, "late").exists());
-    assert!(staged(&dir).is_empty());
+    assert_eq!(staged(&dir), [] as [PathBuf; 0]);
     let mut server = start_in(&dir, "");
     let gone = open_gone(&mut server);
     assert_eq!(read_state(&mut server, gone), [9; 3]);

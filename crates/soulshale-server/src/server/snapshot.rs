@@ -98,7 +98,7 @@ impl Server {
                 Err(why) => log::warn!("Cannot copy the world {source} to {name}: {why}"),
             }
             handle.run_global(move |server| {
-                let copied = copied.as_ref().map(|()| ()).map_err(String::as_str);
+                let copied = copied.as_ref().copied().map_err(String::as_str);
                 crate::operator::events::snapshot_finish(server, &source, &name, copied);
             });
         };

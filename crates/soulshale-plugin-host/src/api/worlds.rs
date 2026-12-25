@@ -181,6 +181,8 @@ mod tests {
             spawn_yaw: 4.0,
             generator_settings: Str::new("{}"),
         };
+        // SAFETY: the strings are literals.
+        let read = |spec: &WorldCreate| unsafe { crate::WorldCreator::of_record(spec) };
         let spawn = Some(([1.0, 2.0, 3.0], 4.0));
         for (size, dimension_type, spawn, generator_settings) in [
             (64, "", None, ""),
@@ -191,15 +193,13 @@ mod tests {
             (144, "a:type", spawn, "{}"),
         ] {
             spec.size = size;
-            // SAFETY: the strings are literals.
-            let world = unsafe { crate::WorldCreator::of_record(&spec) }.unwrap();
+            let world = read(&spec).unwrap();
             let found = (world.dimension_type, world.spawn, world.generator_settings);
             let expected = (dimension_type, spawn, generator_settings);
             assert_eq!(found, expected, "{size}");
             assert_eq!((world.name, world.seed), ("Arena", Some(7)), "{size}");
         }
         spec.size = 63;
-        // SAFETY: the strings are literals.
-        assert!(unsafe { crate::WorldCreator::of_record(&spec) }.is_err());
+        assert!(read(&spec).is_err());
     }
 }
