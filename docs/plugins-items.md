@@ -113,6 +113,9 @@ On the owner of a player or entity (`ctx.player(uuid)`, `ctx.entity(uuid)`):
 - `slot("weapon.mainhand")`, `set_slot(..)` with the slot names of `/item`
   (`armor.head`, `container.5`, `enderchest.0`, ...).
 - `give(&stack)` gives a copy (dropped when the inventory is full).
+- What you put into the inventory of a dead player is gone after the respawn, unless the player keeps
+  its inventory (`keep_inventory`): check that `health()` is above 0, or wait for
+  `event::PlayerRespawn`. On a server with Java plugins it stays, as on Paper.
 
 ## Menus
 

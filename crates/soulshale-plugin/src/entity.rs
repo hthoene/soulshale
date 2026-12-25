@@ -287,6 +287,9 @@ impl<'c> EntityMut<'c> {
     }
 
     /// Puts a copy of a stack into a slot.
+    ///
+    /// What a dead player gets into its inventory is lost at the respawn, as with
+    /// [`PlayerMut::give`](crate::PlayerMut::give).
     pub fn set_slot(&self, slot: &str, stack: &ItemStack) -> Result<()> {
         raw::inventories::set_slot(self.ctx, self.uuid, slot, stack.handle())
     }

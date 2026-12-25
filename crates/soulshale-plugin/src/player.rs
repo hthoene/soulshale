@@ -703,6 +703,9 @@ impl<'c> PlayerMut<'c> {
     }
 
     /// Gives it a copy of a stack (dropped when the inventory is full).
+    ///
+    /// A dead player loses it at the respawn, unless it keeps its inventory: check `health()` first
+    /// or wait for [`PlayerRespawn`](crate::event::PlayerRespawn).
     pub fn give(&self, stack: &ItemStack) -> Result<()> {
         raw::inventories::give(self.ctx, self.uuid, stack.handle())
     }
