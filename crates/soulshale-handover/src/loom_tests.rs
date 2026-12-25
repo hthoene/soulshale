@@ -187,6 +187,44 @@ fn loom_a_lock_waiter_hands_its_call_to_the_holder() {
     });
 }
 
+/// A holder opens two worlds; a host call on the one fires an event whose handler has the other
+/// open too. A caller takes it there or around the host call, and the holder's own calls on it
+/// never meet the caller's.
+#[test]
+fn loom_a_caller_takes_the_other_world_of_a_handler_in_a_host_call() {
+    use crate::{away, back};
+    model(|| {
+        let (a, b) = (Slot::<Num>::new("a"), Arc::new(Slot::<Num>::new("b")));
+        let done = Arc::new(AtomicBool::new(false));
+        let holder = waker();
+        let caller = {
+            let (b, done) = (Arc::clone(&b), Arc::clone(&done));
+            loom::thread::spawn(move || {
+                b.call(false, |w, _| *w += 1).expect("taken or lent");
+                end_leases();
+                done.store(true, Ordering::Release);
+                holder.wake();
+            })
+        };
+        let (mut world_a, mut world_b) = (0, 0);
+        a.open(&mut world_a, true, || {
+            b.open(&mut world_b, true, || {
+                away(|| {
+                    let _host_call = back();
+                    a.call(false, |w, _| a.open(w, false, || away(|| ())))
+                        .expect("its own open world");
+                    b.call(false, |w, _| *w += 10).expect("its own open world");
+                });
+            });
+        });
+        b.hold(&mut world_b, true, || {
+            owner_wait(Wait::Receive, || done.load(Ordering::Acquire).then_some(()));
+        });
+        caller.join().expect("caller");
+        assert_eq!(world_b, 11);
+    });
+}
+
 /// A holder opens its world and runs plugin code that makes one host call; a caller takes the
 /// open world, or waits for the holder's next safe point when it finds the gate shut.
 #[test]

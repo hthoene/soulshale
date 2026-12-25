@@ -587,6 +587,9 @@ version shows its section.
 
 ### Performance
 
+- **Events that a plugin's own call sets off cost less again.** Since 0.1.0-beta.39 the server
+  opened every world anew for each such event, for example when a plugin damages a mob and another
+  plugin listens. With many worlds this cost the most.
 - **Huge mob crowds in one place cost far less.** Goats, frogs, axolotls, villagers and other such
   mobs no longer look through the whole crowd for a player every tick; this changes nothing in the
   game and helps every profile.
