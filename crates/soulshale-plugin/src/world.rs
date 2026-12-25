@@ -305,12 +305,16 @@ impl<'c> WorldMut<'c> {
         raw::worlds::tick_time_left(self.ctx, self.world).map(std::time::Duration::from_nanos)
     }
 
-    /// The block state at a position ([`BlockState::NONE`] outside loaded chunks).
+    /// The block state at a position. Fails with
+    /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) outside loaded chunks, also when the
+    /// chunk was unloaded before a delayed task runs; [`WorldMut::blocks`] reads
+    /// [`BlockState::NONE`] there.
     pub fn block(&self, pos: BlockPos) -> Result<BlockState> {
         raw::blocks::get(self.ctx, self.world, pos).map(BlockState)
     }
 
-    /// Sets a block with Vanilla's updates; whether it changed.
+    /// Sets a block with Vanilla's updates; whether it changed. Fails with
+    /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) outside loaded chunks.
     pub fn set_block(&self, pos: BlockPos, state: BlockState) -> Result<bool> {
         raw::blocks::set(
             self.ctx,
@@ -322,6 +326,7 @@ impl<'c> WorldMut<'c> {
     }
 
     /// Sets a block without physics (no updates of neighbours, no `onPlace` of the new block).
+    /// Fails with [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) outside loaded chunks.
     pub fn set_block_quietly(&self, pos: BlockPos, state: BlockState) -> Result<bool> {
         raw::blocks::set(
             self.ctx,
@@ -413,7 +418,7 @@ impl<'c> WorldMut<'c> {
         raw::commands::run(self.ctx, self.world, &sender, line)
     }
 
-    /// The states of a box, x fastest, then z, then y.
+    /// The states of a box, x fastest, then z, then y; [`BlockState::NONE`] outside loaded chunks.
     pub fn blocks(&self, area: BlockBox) -> Result<Vec<abi::BlockState>> {
         let volume = area_volume(area);
         let mut out = vec![abi::block_state::NONE; volume];
@@ -421,7 +426,8 @@ impl<'c> WorldMut<'c> {
         Ok(out)
     }
 
-    /// Sets the states of a box (order as [`WorldMut::blocks`]); how many changed.
+    /// Sets the states of a box (order as [`WorldMut::blocks`]); how many changed. Positions
+    /// outside loaded chunks are skipped.
     pub fn set_blocks(&self, area: BlockBox, states: &[abi::BlockState]) -> Result<u64> {
         raw::blocks::set_box(
             self.ctx,
