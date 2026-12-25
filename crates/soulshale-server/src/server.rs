@@ -974,16 +974,19 @@ impl Server {
     /// The world phase and the cross-world hand-offs of G2, applied in world order. `outboxes`:
     /// what the joint input phase queued ([`Server::input_and_plugin_tasks`]).
     fn tick_worlds(&mut self, mut outboxes: Vec<Vec<(WorldId, WorldTask)>>) {
-        let tick = self.tick_count;
-        let packet_time = self.global.world.level.game_time();
-        let runs_normally = self.global.ticking.tick_rate().runs_normally();
-        let deadline = self.next_tick;
+        let times = world_thread::TickTimes {
+            tick: self.tick_count,
+            packet_time: self.global.world.level.game_time(),
+            runs_normally: self.global.ticking.tick_rate().runs_normally(),
+            deadline: self.next_tick,
+        };
         self.global.ticking.worlds_began();
         // Worlds the plugins' tasks opened since get their slots.
         let slots = self.new_outboxes().len();
         if outboxes.len() < slots {
             outboxes.resize_with(slots, Vec::new);
         }
+        self.functions_ahead(times, &mut outboxes);
         match &mut self.worlds {
             Worlds::Sequential(worlds) => {
                 let _owned = crate::plugins::own_worlds(&self.global, worlds.iter().flatten());
@@ -1001,17 +1004,8 @@ impl Server {
                     self.global.ticking.tick_left.set_to_come(to_come);
                     // The other worlds wait for their turn: the tick and this thread's plugin
                     // calls reach them, one use at a time.
-                    let mut ctx = TickContext::new(
-                        world.id(),
-                        tick,
-                        packet_time,
-                        runs_normally,
-                        deadline,
-                        &self.compute,
-                        &self.global,
-                        &self.frame,
-                        outbox,
-                    );
+                    let shared = (&self.compute, &*self.global, &self.frame);
+                    let mut ctx = times.context(world.id(), shared, outbox);
                     if world.tick_at_rest(&mut ctx) {
                         continue;
                     }
@@ -1023,7 +1017,7 @@ impl Server {
             Worlds::Parallel(threads) => {
                 let mut remaining = world_thread::start_ticks(
                     threads,
-                    (tick, packet_time, runs_normally, deadline),
+                    times,
                     (&self.compute, &self.global, &self.frame),
                 );
                 while remaining > 0 {
@@ -1440,6 +1434,7 @@ pub(crate) mod backup;
 mod backup_due;
 mod builder;
 mod console;
+mod functions_ahead;
 #[path = "server/idle.rs"]
 mod idle;
 mod save;

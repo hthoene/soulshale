@@ -10,6 +10,7 @@ use soulshale_storage::player_data::PlayerDataStore;
 use super::*;
 
 mod chains_across_worlds;
+mod targets_across_worlds;
 mod turns_across_worlds;
 
 const TABLE: &str = r#"{"type":"minecraft:generic","pools":[{"rolls":1,"entries":[
@@ -356,12 +357,15 @@ fn count(name: &str, parallel: bool) {
     let global = Arc::clone(&server.global);
     let mut wrong = Vec::new();
     for case in &CASES {
-        for alone in [false, true] {
+        for by in ["console", "alone", "schedule"] {
             reset(&mut server);
             assert_eq!(state(&mut server), expected(&[], &[]), "{name}: the start");
             let line = format!("function t:{}", case.name);
             let mut feedback = Feedback::default();
-            if alone {
+            if by == "schedule" {
+                let function = format!("t:{}", case.name);
+                targets_across_worlds::scheduled(&mut server, &function);
+            } else if by == "alone" {
                 let mut worlds = lent::LentWorlds::new(&mut server);
                 worlds.lend();
                 feedback = run_alone(&mut worlds, &global, &line);
@@ -373,7 +377,7 @@ fn count(name: &str, parallel: bool) {
             if now != right {
                 let told = feedback.lock().unwrap().join("\n");
                 wrong.push(format!(
-                    "{} (alone: {alone}):\n{now:#?}\nnot {right:#?}\n{told}",
+                    "{} ({by}):\n{now:#?}\nnot {right:#?}\n{told}",
                     case.name
                 ));
             }

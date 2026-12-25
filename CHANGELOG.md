@@ -3,6 +3,15 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## Unreleased after 0.1.0-beta.40
+
+- **Data packs reach players in every dimension.** Functions that run every tick, on load or with
+  `/schedule` left out the players in the Nether, the End and other worlds in lines such as `execute
+  as @a at @s run ...`. Now each line acts on all of them, at their place and in their world, and the
+  next line sees the result, as in Vanilla. Functions that a command block, a player, an advancement
+  or a plugin starts still leave out players of other worlds, unless `parallel-dimensions` is `false`
+  ([configuration](docs/configuration.md)).
+
 ## Unreleased
 
 - Bundles the Open Bukkit Layer 0.1.55 and the WebAssembly plugin layer 0.1.5.
