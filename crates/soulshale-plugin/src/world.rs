@@ -128,6 +128,29 @@ impl World {
         raw::worlds::delete_world(name)
     }
 
+    /// Copies this loaded world to the new extra world `name` while it ticks on with its players:
+    /// one single point in time of its chunks, entities and data. Returns at once;
+    /// [`WorldSnapshotFinish`](crate::event::WorldSnapshotFinish) tells that the copy is complete,
+    /// so that [`World::create`] can open it, or why there is none. `Denied`, with the reason,
+    /// when there is a world `name` and while a backup runs; `Unsupported` while a plugin stores
+    /// the chunks or the players' data. Since `soulshale.worlds` 1.26.
+    pub fn snapshot(&self, name: &str) -> Result<()> {
+        raw::worlds::snapshot(self.0, name)
+    }
+
+    /// Gives an extra world that is not loaded another name, for example to keep it instead of
+    /// deleting it: `World::move_to("arena", "arena-kept")`, and back with the names swapped. Both
+    /// are names as for [`World::create`], which also opens it under the new one. Its UUID, its
+    /// generator and what `/trim undo` can put back stay. The places of players, maps, lodestone
+    /// compasses and the server's configuration keep the old name.
+    ///
+    /// `Denied`, with the reason, where [`World::delete`] refuses one of the names and when there
+    /// is something called `to` already. It waits for the disk a few times: call it in
+    /// [`scheduler::run_async`](crate::scheduler::run_async). Since `soulshale.worlds` 1.27.
+    pub fn move_to(name: &str, to: &str) -> Result<()> {
+        raw::worlds::move_world(name, to)
+    }
+
     /// Its time of day in ticks.
     pub fn time(&self) -> Result<i64> {
         raw::worlds::time(self.0)
@@ -667,6 +690,30 @@ impl<'c> WorldMut<'c> {
         Ok(out.into_iter().map(|on_disk| on_disk != 0).collect())
     }
 
+    /// A mark of this moment for [`chunks_on_disk_since`](Self::chunks_on_disk_since), for this
+    /// world until it unloads (`soulshale.chunks` 1.15).
+    pub fn save_mark(&self) -> Result<SaveMark> {
+        raw::chunks::save_mark(self.ctx, self.world).map(SaveMark)
+    }
+
+    /// Whether each of `chunks` (x and z, loaded or not) is on disk as it was at `mark` or later,
+    /// so it survives a kill of the server. Unlike [`chunks_on_disk`](Self::chunks_on_disk) it also
+    /// gets `true` for a chunk that changes all the time, such as one with a redstone clock. A
+    /// plugin takes the mark after its own change and asks every few seconds until all are `true`.
+    /// Answers at once and saves nothing. At most
+    /// [`abi::chunks::chunk_limits::MAX_ON_DISK_BATCH`] chunks per call.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for a mark of another world
+    /// or from before this one loaded.
+    pub fn chunks_on_disk_since(&self, mark: SaveMark, chunks: &[(i32, i32)]) -> Result<Vec<bool>> {
+        let mut out = vec![0; chunks.len()];
+        let packed = pack_chunks(chunks);
+        raw::chunks::on_disk_since(self.ctx, self.world, mark.0, &packed, &mut out)?;
+        Ok(out.into_iter().map(|on_disk| on_disk != 0).collect())
+    }
+
     /// Whether a loaded chunk is saved (`soulshale.chunks` 1.11): with `false` nothing writes it any
     /// more, neither autosave, `/save-all`, its unload, the world's unload nor the server's stop,
     /// for terrain that its generator makes again at any time. It ends when the chunk unloads, not
@@ -692,6 +739,25 @@ impl<'c> WorldMut<'c> {
     /// Another call sets the time anew, for all plugins together; 0 or unloading the chunk ends it.
     pub fn keep_chunk_loaded(&self, x: i32, z: i32, ticks: u32) -> Result<()> {
         raw::chunks::keep_loaded(self.ctx, self.world, x, z, ticks)
+    }
+
+    /// Leaves a loaded chunk out of the saves until something in it changes
+    /// (`soulshale.chunks` 1.16), for terrain that its generator makes again at any time. From the
+    /// first change on it is saved as always, whole and in the same save as the change: a block, a
+    /// container, an entity in the chunk, what a plugin writes. Only light does not count, and what
+    /// changed before the call. So call it in the [`ChunkLoad`](crate::event::ChunkLoad) that
+    /// generated the chunk, before writing there. Not for generators whose terrain reaches into
+    /// neighbouring chunks: a tree can be cut at the border of a saved chunk after an update.
+    ///
+    /// `Ok(false)`, and no change: as with [`set_chunk_persistent`](Self::set_chunk_persistent), or
+    /// the chunk changed since an earlier call, started with animals or was generated before this
+    /// tick.
+    ///
+    /// # Errors
+    ///
+    /// As [`set_chunk_persistent`](Self::set_chunk_persistent).
+    pub fn save_chunk_from_first_change(&self, x: i32, z: i32) -> Result<bool> {
+        raw::chunks::save_from_first_change(self.ctx, self.world, x, z)
     }
 
     /// Captures a chunk for reading on another thread ([`ChunkCapture::read`]): a loaded one
@@ -786,6 +852,11 @@ impl Drop for ChunkHold {
         let _ = raw::chunks::release(self.0, false);
     }
 }
+
+/// A moment of a world ([`World::save_mark`]) for [`World::chunks_on_disk_since`]. It is worth
+/// nothing after the world unloaded or the server stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SaveMark(u64);
 
 /// A captured chunk ([`WorldMut::capture_chunk`], [`World::capture_chunks`]): read its sections
 /// on any thread, as often as needed, with [`ChunkCapture::read`], or complete it with

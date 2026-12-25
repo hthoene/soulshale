@@ -1061,6 +1061,59 @@ impl<'a> WorldFailedEvent<'a> {
     }
 }
 
+///  Since 1.90. `WORLD_SNAPSHOT_FINISH`.
+///
+/// The record of [`WorldSnapshotFinish`](super::super::WorldSnapshotFinish).
+#[derive(Debug)]
+pub struct WorldSnapshotEvent<'a> {
+    raw: &'a mut abi::events::WorldSnapshotEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for WorldSnapshotEvent<'a> {
+    type Raw = abi::events::WorldSnapshotEvent;
+
+    fn wrap(raw: &'a mut abi::events::WorldSnapshotEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> WorldSnapshotEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::WorldSnapshotEvent {
+        self.raw
+    }
+
+    ///  The dimension key of the world that was copied.
+    pub fn dimension(&self) -> &'a str {
+        self.lent.str(self.raw.dimension)
+    }
+
+    ///  The name of the copy, as given to `worlds.snapshot`: `worlds.create` opens it.
+    pub fn name(&self) -> &'a str {
+        self.lent.str(self.raw.name)
+    }
+
+    ///  Whether the copy is there, complete.
+    pub fn ok(&self) -> bool {
+        self.raw.ok != 0
+    }
+
+    ///  Why there is none, in English, for a log or an administrator; the wording may
+    ///  change. Empty when `ok`.
+    pub fn reason(&self) -> &'a str {
+        self.lent.str(self.raw.reason)
+    }
+}
+
 ///  `ENTITIES_LOAD` and `ENTITIES_UNLOAD`. Since 1.30.
 ///
 /// The record of [`EntitiesLoad`](super::super::EntitiesLoad), [`EntitiesUnload`](super::super::EntitiesUnload).

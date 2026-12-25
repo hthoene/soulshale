@@ -182,6 +182,26 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/soulshale-server/src/server/shutdown.rs",
+        "copies.join()",
+        "the stop, after the worlds stopped",
+    ),
+    (
+        "crates/soulshale-server/src/server/snapshot.rs",
+        "thread.join()",
+        "the stop, after the worlds stopped: the copies end with their next file",
+    ),
+    (
+        "crates/soulshale-server/src/server/snapshot.rs",
+        "copied.recv()",
+        "the file writer: the copying thread answers, which waits for no owner",
+    ),
+    (
+        "crates/soulshale-server/src/server/snapshot.rs",
+        "saved.recv()",
+        "the copying thread: the file writer answers, which waits for no owner",
+    ),
+    (
+        "crates/soulshale-server/src/server/shutdown.rs",
         "backup.join()",
         "the stop, after the worlds stopped",
     ),
@@ -198,6 +218,16 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     (
         "crates/soulshale-server/src/server/extra_worlds_tests/leaving_worlds.rs",
         ".recv",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
+        "crates/soulshale-server/src/server/extra_worlds_tests/world_copies.rs",
+        "holds.recv()",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
+        "crates/soulshale-server/src/server/extra_worlds_tests/world_copies.rs",
+        "holder.unwrap().join()",
         "test code (`#[cfg(test)]`)",
     ),
     (

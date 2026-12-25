@@ -41,6 +41,19 @@ fn set_persistent(
         .ok_or_else(|| Error::new(status::NOT_LOADED, "the chunk is not loaded"))
 }
 
+/// Leaves a loaded chunk out of the saves until its first change; whether it is so now.
+fn save_from_first_change(
+    level: &mut soulshale_game::level::Level,
+    x: i32,
+    z: i32,
+) -> Result<bool> {
+    valid_chunk(x, z)?;
+    level
+        .chunks
+        .save_from_first_change(soulshale_base::ChunkPos::new(x, z))
+        .ok_or_else(|| Error::new(status::NOT_LOADED, "the chunk is not loaded"))
+}
+
 /// The structures reaching into a loaded chunk.
 fn structures(
     level: &soulshale_game::level::Level,
@@ -121,10 +134,8 @@ fn packet_data(level: &soulshale_game::level::Level, x: i32, z: i32) -> Result<V
     Ok(out)
 }
 
-/// Whether each of `chunks` is on the disk as it is now; none while a plugin's write to the world
-/// waits for the end of the step.
-fn on_disk<W: ReadWorld + Owned>(w: &W, chunks: &[i64], out: &mut [Bool]) -> Result<()> {
-    let level = w.level()?;
+/// The chunks of a call with one answer in `out` for each.
+fn asked(chunks: &[i64], out: &[Bool]) -> Result<Vec<soulshale_base::ChunkPos>> {
     if chunks.len() > chunk_limits::MAX_ON_DISK_BATCH as usize {
         return Err(Error::new(status::LIMIT, "too many chunks for one call"));
     }
@@ -137,11 +148,45 @@ fn on_disk<W: ReadWorld + Owned>(w: &W, chunks: &[i64], out: &mut [Bool]) -> Res
         valid_chunk(pos.x, pos.z)?;
         positions.push(pos);
     }
+    Ok(positions)
+}
+
+/// Whether each of `chunks` is on the disk as it is now; none while a plugin's write to the world
+/// waits for the end of the step.
+fn on_disk<W: ReadWorld + Owned>(w: &W, chunks: &[i64], out: &mut [Bool]) -> Result<()> {
+    let level = w.level()?;
+    let positions = asked(chunks, out)?;
     if w.write_behind().is_some_and(WriteBehind::is_pending) {
         out.fill(Bool::from(false));
         return Ok(());
     }
     for (out, on_disk) in out.iter_mut().zip(level.chunks_on_disk(&positions)) {
+        *out = Bool::from(on_disk);
+    }
+    Ok(())
+}
+
+/// Whether each of `chunks` is on the disk as it was at `mark` or later.
+fn on_disk_since<W: ReadWorld + Owned>(
+    w: &W,
+    mark: u64,
+    chunks: &[i64],
+    out: &mut [Bool],
+) -> Result<()> {
+    let level = w.level()?;
+    let positions = asked(chunks, out)?;
+    if !level.chunks.knows_mark(mark) {
+        return Err(Error::invalid("not a save mark of this world"));
+    }
+    // A write that waits for the end of the step is newer than the disk, but not than the mark's
+    // next save.
+    if w.write_behind().is_some_and(WriteBehind::is_pending) {
+        for (out, &chunk) in out.iter_mut().zip(&positions) {
+            *out = Bool::from(level.chunks.on_disk_since(mark, chunk));
+        }
+        return Ok(());
+    }
+    for (out, on_disk) in (out.iter_mut()).zip(level.chunks_on_disk_since(mark, &positions)) {
         *out = Bool::from(on_disk);
     }
     Ok(())
@@ -332,6 +377,20 @@ macro_rules! chunks_read {
                 on_disk(self, chunks, out)
             }
 
+            fn save_mark(&self, _world: WorldHandle) -> Result<u64> {
+                Ok(self.level()?.chunks.save_mark())
+            }
+
+            fn on_disk_since(
+                &self,
+                _world: WorldHandle,
+                mark: u64,
+                chunks: &[i64],
+                out: &mut [Bool],
+            ) -> Result<()> {
+                on_disk_since(self, mark, chunks, out)
+            }
+
             fn entities_loaded(&self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
                 valid_chunk(x, z)?;
                 Ok(entity_lists::is_loaded(
@@ -427,6 +486,10 @@ impl ChunksWrite for PluginWorld<'_> {
         set_persistent(self.0.level_mut(), x, z, persistent)
     }
 
+    fn save_from_first_change(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
+        save_from_first_change(self.0.level_mut(), x, z)
+    }
+
     fn refresh(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
         valid_chunk(x, z)?;
         let pos = soulshale_base::ChunkPos::new(x, z);
@@ -496,6 +559,10 @@ impl ChunksWrite for LevelView<'_> {
         persistent: bool,
     ) -> Result<bool> {
         set_persistent(super::LevelWrite::level_mut(self)?, x, z, persistent)
+    }
+
+    fn save_from_first_change(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
+        save_from_first_change(super::LevelWrite::level_mut(self)?, x, z)
     }
 
     fn read(&mut self, _world: WorldHandle, data: &mut ChunkData) -> Result<()> {

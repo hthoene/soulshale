@@ -59,7 +59,8 @@ impl Plugin for Reader {
     fn load(load: &mut Load<Self>) -> soulshale_plugin::Result<Self> {
         listen!(load: ServerRestartSchedule ServerRestartCancel ServerBackupStart
             ServerBackupFinish WorldPregenStart WorldPregenFinish WorldLoadFailed
-            WorldUnloadFailed WorldInit WorldLoad PermissionsChanged PluginEnable PluginDisable);
+            WorldUnloadFailed WorldInit WorldLoad WorldSnapshotFinish PermissionsChanged
+            PluginEnable PluginDisable);
         load.on::<event::WorldLoadFailed>().handle(|_, _, e| {
             *REASON.lock().unwrap() = e.reason().to_owned();
             Ok(())
@@ -158,6 +159,9 @@ fn handlers_use_worlds(name: &str, parallel: bool) {
     expect(&mut server, &["ServerBackupStart", "ServerBackupFinish"]);
     services.start_pregen(&caller, lobby, 0, 0, 1).unwrap();
     expect(&mut server, &["WorldPregenStart", "WorldPregenFinish"]);
+
+    services.snapshot(&caller, lobby, "copy").unwrap();
+    expect(&mut server, &["WorldSnapshotFinish"]);
 
     services.unload(&caller, lobby, true).unwrap();
     expect(&mut server, &["WorldUnloadFailed"]);

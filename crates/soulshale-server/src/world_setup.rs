@@ -23,7 +23,7 @@ use soulshale_worldgen::{DimensionSpec, TerrainGenerator, VanillaChunkGenerator}
 
 mod debug_generator;
 mod executor;
-mod flat_settings;
+pub(crate) mod flat_settings;
 mod spawn_table;
 use crate::server::StartError;
 use debug_generator::DebugGenerator;
@@ -148,6 +148,30 @@ impl WorldGen {
         Ok(None)
     }
 
+    /// Gives the dimension `from` in the settings [`WorldGen::load`] finds in `level_dir` the key
+    /// `to`; nothing without it.
+    pub(crate) fn rename_dimension(level_dir: &Path, from: &str, to: &str) -> std::io::Result<()> {
+        use soulshale_nbt::Tag;
+        use soulshale_storage::files;
+        let overworld = soulshale_storage::dimension_dir(level_dir, names::dimension::OVERWORLD);
+        for dir in [level_dir, overworld.as_path()] {
+            let path = soulshale_storage::saved_data_path(dir, WORLD_GEN_SETTINGS);
+            let Some(mut root) = files::read_gzip_nbt(&path)? else {
+                continue;
+            };
+            if let Some(Tag::Compound(data)) = root.get_mut("data")
+                && let Some(Tag::Compound(dimensions)) = data.get_mut("dimensions")
+                && let Some(stem) = dimensions.remove(from)
+            {
+                dimensions.insert(to, stem);
+                files::write_gzip_nbt(&path, &root, false)?;
+                files::sync_parent(&path)?;
+            }
+            return Ok(());
+        }
+        Ok(())
+    }
+
     /// No saved settings: seed 0, no saved dimensions.
     pub(crate) fn empty() -> Self {
         Self {
@@ -248,7 +272,7 @@ impl WorldGen {
         };
         let mut dimensions = dimensions;
         if preset == names::worldgen::world_preset::FLAT
-            && let Some(generator) = flat_settings::flat_generator(&generator_settings, &|r, id| {
+            && let Some(generator) = flat_settings::lenient(&generator_settings, &|r, id| {
                 flat_settings::registry_has(packs, r, id)
             })
             && let Some(serde_json::Value::Object(overworld)) =

@@ -281,9 +281,10 @@ decl! {
             pub name: Str,
             /// One of [`environment`] (not `CUSTOM`).
             pub environment: u32,
-            /// `normal`, `flat`, `void`, `amplified`, `large_biomes`, the key of a dimension
-            /// whose generator it takes, or a named plugin generator (`plugin:<name>[:<id>]`);
-            /// empty for `normal`.
+            /// `normal`, `flat`, `void`, `amplified`, `large_biomes`, since 1.28
+            /// `single_biome_surface` (Vanilla's preset: plains in the overworld), the key of a
+            /// dimension whose generator it takes, or a named plugin generator
+            /// (`plugin:<name>[:<id>]`); empty for `normal`.
             pub generator: Str,
             /// The seed with [`world_create_flag::SEED`].
             pub seed: i64,
@@ -298,6 +299,24 @@ decl! {
             pub spawn: Vec3,
             /// Since 1.9. The spawn's yaw in degrees with [`world_create_flag::SPAWN`].
             pub spawn_yaw: f32,
+            /// Since 1.28. The settings of a new world's `generator`, a JSON object; empty or
+            /// `{}` for those of its preset.
+            ///
+            /// With `flat` (also [`world_create_flag::FLAT_BASE`]) they are Vanilla's
+            /// `generator-settings` (Bukkit's `WorldCreator.generatorSettings`): `layers` from
+            /// the bottom up (`[{"block": "minecraft:stone", "height": 3}]`, 4064 blocks at
+            /// most), and optionally `biome` (else plains), `features`, `lakes` and
+            /// `structure_overrides` (structure sets; without it every set of the biome). With
+            /// `single_biome_surface` they are `{"biome": "minecraft:desert"}`: the terrain of
+            /// `environment` with this biome everywhere. As on Paper, a plugin generator leaves
+            /// `structure_overrides` out.
+            ///
+            /// Any mistake in them is [`status::INVALID_ARGUMENT`] with the reason before a file
+            /// is written: no JSON object or more than 1 MiB, an unknown field, block, biome or
+            /// structure set, a wrong type or height, or a generator without settings. The world
+            /// keeps them in its `world_gen_settings.dat` as Vanilla does. A world created before
+            /// keeps its own; they are not read then.
+            pub generator_settings: Str,
         }
         /// What `info` tells about a world.
         pub struct WorldInfo {
@@ -565,7 +584,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 25), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 28), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
@@ -812,6 +831,41 @@ interface! {
         /// dimensions, for a world of the server's configuration ([`world_flag::CONFIGURED`]) and
         /// for a folder with links or another world in it.
         fn delete_world(plugin: PluginId, name: Str) [global];
+        /// Since 1.26. Copies the loaded world `world`, any one, to the new extra world `name` (as
+        /// `create` takes it) while the worlds tick on and players are in it. The copy shows one
+        /// single point in time between two ticks: chunks, entities, points of interest and the
+        /// world's own data. It gets a UUID of its own, has no players, and is not loaded:
+        /// `create` opens it.
+        ///
+        /// The call returns at once. The event `WORLD_SNAPSHOT_FINISH` (events 1.90) tells that
+        /// the copy is complete, or why there is none. An error, a stop or a crash leaves no part
+        /// of it under `name`. Until the event no world unloads (`unload` answers as during a
+        /// backup) and a save with `flush` waits for the copy.
+        ///
+        /// [`status::INVALID_ARGUMENT`] for an invalid name, [`status::NOT_FOUND`] for a world
+        /// that is not loaded. [`status::DENIED`], with the reason in the error, for the name of
+        /// a world that is there, loaded or not, and while a backup reads the worlds.
+        /// [`status::UNSUPPORTED`] while a plugin stores the chunks or the players' data itself.
+        fn snapshot(plugin: PluginId, world: WorldHandle, name: Str) [global];
+        /// Since 1.27. Gives an extra world that is not loaded the name `to`; both are names as
+        /// `create` takes them. It stays an ordinary world, which `create` opens under the new
+        /// name; the way back is the same call with the names swapped. It keeps its folder's
+        /// place (one of its own, or in the default world), its UUID, its generator and the undo
+        /// stores of its trims. Handles of the world are refused afterwards and the name `name`
+        /// is free. After an error it is there as before; after a crash the next start finishes
+        /// the move, so that it is whole under exactly one of the names.
+        ///
+        /// What names the world elsewhere keeps the old name: rules of the server's
+        /// configuration, the places and respawn points of players, maps, lodestone compasses.
+        ///
+        /// It waits for the disk a few times: call it from a background task.
+        ///
+        /// [`status::NOT_FOUND`] when no folder holds the world `name`. [`status::DENIED`], with
+        /// the reason in the error, where `delete_world` refuses one of the two names, when there
+        /// is something at `to` in either place a world can lie, for a world in a folder of its
+        /// own and a `to` with a namespace, and for a world that could not be opened either.
+        /// [`status::INVALID_ARGUMENT`] when both names are the same world.
+        fn move_world(plugin: PluginId, name: Str, to: Str) [global];
     }
 }
 

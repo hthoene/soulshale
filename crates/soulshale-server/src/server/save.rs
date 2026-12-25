@@ -23,10 +23,25 @@ const CUT_WAIT: Duration = Duration::from_secs(10);
 /// The time between two tries meanwhile.
 const CUT_RETRY: Duration = Duration::from_millis(250);
 
+/// Runs while all worlds are at the point in time of a joint cut, before it is published: the
+/// small files it queues belong to that cut.
+pub(crate) type AtCut = Box<dyn FnOnce(&mut LentWorlds<'_>) + Send>;
+
 /// Who waits for a joint cut ([`Server::publish_worlds`]).
 pub(super) struct WaitingSave {
     until: Instant,
+    at_cut: Option<AtCut>,
     done: AfterSave,
+}
+
+impl WaitingSave {
+    fn new(done: AfterSave) -> Self {
+        Self {
+            until: soulshale_platform::time::now() + CUT_WAIT,
+            at_cut: None,
+            done,
+        }
+    }
 }
 
 /// How many ticks in a row a joint cut waits for the commands that wait for their turn in another
@@ -77,7 +92,7 @@ impl SaveDone {
         // Also when a chunk could not be saved: the others are published without it.
         if let Some(handle) = self.group.clone() {
             handle.run_global(move |server| {
-                server.publish_worlds(Some(Box::new(move |saved| self.finish(saved))));
+                server.publish_soon(Box::new(move |saved| self.finish(saved)));
             });
             return;
         }
@@ -177,9 +192,39 @@ impl Server {
     /// [`soulshale_world::chunks::SaveFence`] keeps every later chunk record out of this group.
     /// `done` waits up to [`CUT_WAIT`] while something is on its way between two worlds.
     pub(crate) fn publish_worlds(&mut self, done: Option<AfterSave>) {
-        let until = soulshale_platform::time::now() + CUT_WAIT;
-        let waiting = done.map(|done| WaitingSave { until, done });
-        self.publish_for(waiting.into_iter().collect());
+        self.publish_for(done.map(WaitingSave::new).into_iter().collect());
+    }
+
+    /// [`Server::publish_worlds`] that does not wait for a cut still being written: its turn
+    /// comes in a later tick then.
+    pub(super) fn publish_after_cut(&mut self, done: AfterSave) {
+        self.publish_when_free(WaitingSave::new(done));
+    }
+
+    /// [`Server::publish_worlds`], but not while a backup or the copy of a world may hold up the
+    /// previous cut for minutes: the ticks must not wait for it ([`Server::publish_after_cut`]).
+    pub(crate) fn publish_soon(&mut self, done: AfterSave) {
+        if self.backup_running() || self.global.world.dimensions.copies_worlds() {
+            self.publish_after_cut(done);
+        } else {
+            self.publish_worlds(Some(done));
+        }
+    }
+
+    /// [`Server::publish_after_cut`] that runs `at_cut` with the cut.
+    pub(crate) fn publish_with(&mut self, at_cut: AtCut, done: AfterSave) {
+        self.publish_when_free(WaitingSave {
+            at_cut: Some(at_cut),
+            ..WaitingSave::new(done)
+        });
+    }
+
+    fn publish_when_free(&mut self, save: WaitingSave) {
+        if !self.factory.save_fence.holding() {
+            return self.publish_for(vec![save]);
+        }
+        self.waiting_saves.saves.push(save);
+        self.waiting_saves.next = Some(soulshale_platform::time::now());
     }
 
     /// Tries again for the saves that wait for a joint cut.
@@ -192,7 +237,7 @@ impl Server {
         }
     }
 
-    fn publish_for(&mut self, waiting: Vec<WaitingSave>) {
+    fn publish_for(&mut self, mut waiting: Vec<WaitingSave>) {
         let writer = self.global.world.level.writer().clone();
         let global = Arc::clone(&self.global);
         let may_wait = self.waiting_saves.for_commands < COMMAND_WAIT;
@@ -217,6 +262,9 @@ impl Server {
             self.waiting_saves.for_commands = 0;
             self.wait_for_cut(waiting, why);
             return;
+        }
+        for at_cut in waiting.iter_mut().filter_map(|save| save.at_cut.take()) {
+            at_cut(&mut worlds);
         }
         worlds.publish_group(&begun, None, move |ok| {
             for save in waiting {

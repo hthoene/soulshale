@@ -95,6 +95,31 @@ pub(crate) fn world_failed(server: &mut Server, kind: u32, key: &str, reason: &s
     }
 }
 
+/// `WORLD_SNAPSHOT_FINISH` of the copy `name` of the world `key`, or why there is none.
+pub(crate) fn snapshot_finish(
+    server: &mut Server,
+    key: &str,
+    name: &str,
+    copied: Result<(), &str>,
+) {
+    if wants(server, slot::WORLD_SNAPSHOT_FINISH) {
+        let reason = copied
+            .err()
+            .map_or_else(String::new, |why| world_error(server, why));
+        fire(
+            server,
+            GameEvent {
+                kind: slot::WORLD_SNAPSHOT_FINISH,
+                key,
+                state: name,
+                value: i64::from(copied.is_ok()),
+                text: &reason,
+                ..GameEvent::default()
+            },
+        );
+    }
+}
+
 /// What a pregeneration event tells.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Pregen {

@@ -1,4 +1,4 @@
-abi 1.14
+abi 1.16
 const chunk_state::UNLOADED: u32 = 0
 const chunk_state::FULL: u32 = 1
 const chunk_state::BLOCK_TICKING: u32 = 2
@@ -45,7 +45,7 @@ struct SectionMask size=24 align=8
   size: u32 @0
   y: i32 @4
   blocks: Items<u64> @8
-struct Chunks size=264 align=8
+struct Chunks size=288 align=8
   state(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->u32 [read(world)] @8
   load(ctx:Ctx,world:WorldHandle,x:i32,z:i32) [write(world)] @16
   set_force_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32,loaded:Bool) [write(world)] @24
@@ -78,3 +78,6 @@ struct Chunks size=264 align=8
   write_as(ctx:Ctx,world:WorldHandle,data:InOut<ChunkData>,source:In<EditSource>) [write(world)] @240
   write_as_queued(plugin:PluginId,world:WorldHandle,data:InOut<ChunkData>,source:In<EditSource>) [host] @248
   capture_share(plugin:PluginId,capture:u64)->u64 [host] @256
+  save_mark(ctx:Ctx,world:WorldHandle)->u64 [read(world)] @264
+  on_disk_since(ctx:Ctx,world:WorldHandle,mark:u64,chunks:Items<i64>,out:ItemsMut<Bool>) [read(world)] @272
+  save_from_first_change(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->Bool [write(world)] @280

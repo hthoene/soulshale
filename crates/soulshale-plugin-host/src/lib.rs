@@ -146,6 +146,8 @@ pub struct WorldCreator<'a> {
     pub structures: bool,
     /// Whether a new world gets a bonus chest near its searched spawn.
     pub bonus_chest: bool,
+    /// The settings of a new world's generator (JSON); empty for its preset's.
+    pub generator_settings: &'a str,
     /// The dimension type key of a new world (a data pack's); empty for the environment's.
     pub dimension_type: &'a str,
     /// The spawn of a new world instead of the search (position, yaw).

@@ -13,7 +13,7 @@
 use soulshale_data::names;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use serde_json::Value;
 use soulshale_base::hash::{FxHashMap, FxHashSet};
@@ -115,6 +115,8 @@ struct Changes {
     reserved: FxHashMap<String, u32>,
     /// The keys whose files are being deleted ([`Deleting`]).
     deleting: FxHashSet<String>,
+    /// The keys worlds are being copied to ([`Copying`]).
+    copies: FxHashSet<String>,
     /// Since when the slots without a loaded world rest.
     since: FxHashMap<usize, Instant>,
     /// The keys of the worlds of `[extra-worlds]`.
@@ -129,8 +131,31 @@ struct Registry {
     /// Slots used so far.
     len: AtomicUsize,
     changes: Mutex<Changes>,
-    /// Alive while the worlds' folders are copied ([`Dimensions::copying`]).
-    copying: Mutex<Weak<()>>,
+    folders: Mutex<Folders>,
+    /// Told when [`Folders::moving`] reaches 0.
+    settled: Condvar,
+}
+
+/// Who reads all worlds' folders and who takes some away.
+#[derive(Debug, Default)]
+struct Folders {
+    /// Alive while they are copied ([`Dimensions::copying`]).
+    copying: Weak<()>,
+    /// How many are being taken away or moved ([`Dimensions::unless_copying`]).
+    moving: usize,
+}
+
+/// Ends one of [`Folders::moving`].
+struct Moving<'a>(&'a Registry);
+
+impl Drop for Moving<'_> {
+    fn drop(&mut self) {
+        let mut folders = self.0.folders();
+        folders.moving -= 1;
+        if folders.moving == 0 {
+            self.0.settled.notify_all();
+        }
+    }
 }
 
 /// Whether the world `inner` is `key` or lies in its folder (`iris:a/b` in `iris:a`).
@@ -160,6 +185,10 @@ impl Registry {
 
     fn changes(&self) -> MutexGuard<'_, Changes> {
         self.changes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn folders(&self) -> MutexGuard<'_, Folders> {
+        self.folders.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Puts dimension `number` (`None`: no world) into the slot `index`: handles of the world
@@ -200,7 +229,7 @@ impl Drop for Reserved {
     }
 }
 
-/// Holds the key of a world whose files are being deleted: it cannot be opened meanwhile.
+/// Holds the key of a world whose files are being deleted or moved: it cannot be opened meanwhile.
 #[derive(Debug)]
 #[must_use]
 pub struct Deleting {
@@ -224,6 +253,21 @@ impl Deleting {
 impl Drop for Deleting {
     fn drop(&mut self) {
         self.dimensions.0.changes().deleting.remove(&self.key);
+    }
+}
+
+/// Holds the key a running world is being copied to: nobody opens or deletes a world there until
+/// the copy has its place.
+#[derive(Debug)]
+#[must_use]
+pub struct Copying {
+    dimensions: Dimensions,
+    key: String,
+}
+
+impl Drop for Copying {
+    fn drop(&mut self) {
+        self.dimensions.0.changes().copies.remove(&self.key);
     }
 }
 
@@ -318,7 +362,8 @@ impl Dimensions {
             slots: (0..MAX_WORLDS).map(|_| Slot::default()).collect(),
             len: AtomicUsize::new(0),
             changes: Mutex::default(),
-            copying: Mutex::default(),
+            folders: Mutex::default(),
+            settled: Condvar::new(),
         }));
         for (id, kind, seed) in dimensions {
             let _ = this
@@ -360,7 +405,10 @@ impl Dimensions {
         }
         let mut changes = self.0.changes();
         if let Some(gone) = changes.deleting.iter().find(|gone| within(key, gone)) {
-            return Err(format!("world {gone} is being deleted"));
+            return Err(format!("world {gone} is being deleted or moved"));
+        }
+        if changes.copies.contains(key) {
+            return Err(format!("world {key} is still being copied"));
         }
         *changes.reserved.entry(key.to_owned()).or_default() += 1;
         Ok(Reserved {
@@ -497,8 +545,9 @@ impl Dimensions {
         Ok(number)
     }
 
-    /// Reserves the key of an extra world whose files are about to be deleted. Fails while it, or
-    /// a world in its folder, is loaded, being opened or being deleted already.
+    /// Reserves the key of an extra world whose files are about to be deleted, or one of the two of
+    /// a world about to be moved. Fails while it, or a world in its folder, is loaded, being
+    /// opened, deleted or moved already.
     pub fn begin_delete(&self, key: &str) -> Result<Deleting, String> {
         let mut changes = self.0.changes();
         let loaded = (0..self.len())
@@ -516,13 +565,53 @@ impl Dimensions {
             .iter()
             .find(|k| within(k, key) || within(key, k))
         {
-            return Err(format!("world {other} is being deleted already"));
+            return Err(format!("world {other} is being deleted or moved already"));
+        }
+        if let Some(copy) = changes
+            .copies
+            .iter()
+            .find(|k| within(k, key) || within(key, k))
+        {
+            return Err(format!("world {copy} is still being copied"));
         }
         changes.deleting.insert(key.to_owned());
         Ok(Deleting {
             dimensions: self.clone(),
             key: key.to_owned(),
         })
+    }
+
+    /// Reserves the key of the world a running one is about to be copied to. Fails while it is
+    /// loaded, being opened, deleted or copied to already.
+    pub fn begin_copy(&self, key: &str) -> Result<Copying, String> {
+        let mut changes = self.0.changes();
+        let loaded = |d: &Dimension| d.folder.is_none() || d.loaded.load(Ordering::Acquire);
+        if changes.reserved.contains_key(key)
+            || changes.copies.contains(key)
+            || self
+                .index_of(key)
+                .and_then(|i| self.slot(i))
+                .is_some_and(loaded)
+        {
+            return Err(format!("there is a world {key} already"));
+        }
+        if let Some(gone) = changes
+            .deleting
+            .iter()
+            .find(|gone| within(key, gone) || within(gone, key))
+        {
+            return Err(format!("world {gone} is being deleted or moved"));
+        }
+        changes.copies.insert(key.to_owned());
+        Ok(Copying {
+            dimensions: self.clone(),
+            key: key.to_owned(),
+        })
+    }
+
+    /// Whether a running world is being copied ([`Dimensions::begin_copy`]).
+    pub fn copies_worlds(&self) -> bool {
+        !self.0.changes().copies.is_empty()
     }
 
     /// Records the keys of the worlds the server's configuration names (`[extra-worlds]`).
@@ -536,27 +625,34 @@ impl Dimensions {
     }
 
     /// Tells that the worlds' folders are copied until the returned value drops: none is taken
-    /// away meanwhile ([`Dimensions::unless_copying`]).
+    /// away meanwhile ([`Dimensions::unless_copying`]). Waits for those that are.
     pub fn copying(&self) -> Arc<()> {
-        let mut copying = self
-            .0
-            .copying
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let copy = copying.upgrade().unwrap_or_default();
-        *copying = Arc::downgrade(&copy);
+        let mut folders = self.0.folders();
+        while folders.moving > 0 {
+            let settled = self.0.settled.wait(folders);
+            folders = settled.unwrap_or_else(PoisonError::into_inner);
+        }
+        let copy = folders.copying.upgrade().unwrap_or_default();
+        folders.copying = Arc::downgrade(&copy);
         copy
     }
 
     /// Runs `f`, which takes a world's folder away; `None` while the folders are copied. A copy
-    /// that starts meanwhile waits for it.
+    /// that starts meanwhile waits for it, other worlds' folders do not.
     pub fn unless_copying<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
-        let copying = self
-            .0
-            .copying
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        (copying.strong_count() == 0).then(f)
+        let mut folders = self.0.folders();
+        if folders.copying.strong_count() > 0 {
+            return None;
+        }
+        folders.moving += 1;
+        drop(folders);
+        let _moving = Moving(&self.0);
+        Some(f())
+    }
+
+    /// Whether the worlds' folders are copied now.
+    pub fn is_copying(&self) -> bool {
+        self.0.folders().copying.strong_count() > 0
     }
 
     /// Whether the world is loaded or about to be ([`Dimensions::reserve`]).
@@ -1330,9 +1426,39 @@ mod tests {
         assert!(dims.reserve("iris:ab/c").is_err() && dims.reserve("iris:a").is_ok());
         drop((inner, deleting));
 
+        let copy = dims.begin_copy("iris:a/copy").unwrap();
+        for taken in ["iris:a/copy", "minecraft:the_end"] {
+            assert!(dims.begin_copy(taken).is_err() && dims.begin_delete(taken).is_err());
+        }
+        assert!(dims.reserve("iris:a/copy").is_err() && dims.copies_worlds());
+        assert!(dims.begin_delete("iris:a").is_err());
+        assert!(dims.begin_delete("iris:a/copy/b").is_err());
+        drop(copy);
+        let moved = dims.begin_delete("iris:a/copy/b").unwrap();
+        assert!(dims.begin_copy("iris:a/copy").is_err());
+        drop(moved);
+        dims.begin_delete("iris:a").unwrap().done();
         let copy = dims.copying();
         assert_eq!(dims.unless_copying(|| ()), None);
+        assert!(dims.is_copying());
         drop(copy);
-        assert_eq!(dims.unless_copying(|| ()), Some(()));
+        // Worlds that open or go do not wait for each other, a copy waits for them.
+        let copy = dims.unless_copying(|| {
+            assert_eq!(dims.unless_copying(|| dims.is_copying()), Some(false));
+            let ((copied, hears), dims) = (std::sync::mpsc::channel(), dims.clone());
+            let copy = soulshale_platform::thread::named("copy".to_owned()).spawn(move || {
+                let _copy = dims.copying();
+                copied.send(()).unwrap();
+            });
+            assert!(
+                hears
+                    .recv_timeout(std::time::Duration::from_millis(50))
+                    .is_err()
+            );
+            (copy.unwrap(), hears)
+        });
+        let (copy, copied) = copy.unwrap();
+        copied.recv().unwrap();
+        copy.join().unwrap();
     }
 }

@@ -112,7 +112,7 @@ impl LivePort for Chunks {
         // changes nothing there.
         let change = LightChange::within(&old, light);
         let noted = !change.is_empty() || !old.same_layers(light);
-        holder.touch(pos, &mut self.changed);
+        holder.touch_made_again(pos, &mut self.changed);
         if noted {
             note_light(&mut self.light_changes, &mut self.light_stamp, pos, &change);
         }
@@ -160,18 +160,18 @@ impl LivePort for Chunks {
                     *Arc::make_mut(current).chunk.light_mut() = light;
                 }
                 if layers {
-                    holder.touch(pos, &mut self.changed);
+                    holder.touch_made_again(pos, &mut self.changed);
                     note_light(&mut self.light_changes, &mut self.light_stamp, pos, change);
                 }
             }
             Some(change) => {
                 *Arc::make_mut(current).chunk.light_mut() = light;
-                holder.touch(pos, &mut self.changed);
+                holder.touch_made_again(pos, &mut self.changed);
                 note_light(&mut self.light_changes, &mut self.light_stamp, pos, change);
             }
             None => {
                 *Arc::make_mut(current).chunk.light_mut() = light;
-                holder.touch(pos, &mut self.changed);
+                holder.touch_made_again(pos, &mut self.changed);
             }
         }
     }
@@ -180,8 +180,8 @@ impl LivePort for Chunks {
         note_light(&mut self.light_changes, &mut self.light_stamp, pos, change);
     }
 
-    fn touch(&mut self, pos: ChunkPos) {
-        self.holders.touch(pos, &mut self.changed);
+    fn touch_light(&mut self, pos: ChunkPos) {
+        self.holders.touch_light(pos, &mut self.changed);
     }
 
     fn note_changed(&mut self, pos: ChunkPos) {

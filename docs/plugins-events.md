@@ -59,9 +59,10 @@ spawn, drops, targets, explosions, taming, breeding, portals, ...), projectiles,
 blocks (break, place, drops, growth, fluids, fire, pistons, signs, dispensers, ...),
 inventories (open, click, drag, close, crafting, anvils, furnaces, hoppers, enchanting,
 brewing), worlds (chunks, saves, weather, time, portals, loading and unloading, since events 1.80
-also why that failed with `event::WorldLoadFailed` and `event::WorldUnloadFailed`,
-pregeneration) and the server's operator tools (restarts, backups, since events 1.89 also
-why one failed with `event::ServerBackupFinish`, since 1.74 the whitelist
+also why that failed with `event::WorldLoadFailed` and `event::WorldUnloadFailed`, since 1.90
+the end of a world's copy with `event::WorldSnapshotFinish`, pregeneration) and the server's
+operator tools (restarts, backups, since events 1.89 also why one failed with
+`event::ServerBackupFinish`, since 1.74 the whitelist
 turned on or off with `event::WhitelistToggle`, since 1.78 who is put on it or taken off with the
 cancellable `event::WhitelistChange`;
 they can also be used through `soulshale.server` 1.2) and the [voice chat plugin](voice.md)

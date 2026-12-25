@@ -215,6 +215,26 @@ pub trait PluginFrame: CommandFrame {
         level_name: &str,
     ) -> soulshale_plugin_host::api::Result<()>;
 
+    /// Copies the loaded world `world` to a new world `name` in the server folder `dir` with the
+    /// default world `level_name`: saved in the next global phase, written in the background.
+    fn snapshot_world(
+        &self,
+        world: WorldId,
+        name: &str,
+        dir: &Path,
+        level_name: &str,
+    ) -> soulshale_plugin_host::api::Result<()>;
+
+    /// Gives the extra world of the first of `names`, which is not loaded, the second one, in the
+    /// server folder `dir` with the default world `level_name` for `plugin`.
+    fn move_world(
+        &self,
+        names: (&str, &str),
+        plugin: &str,
+        dir: &Path,
+        level_name: &str,
+    ) -> soulshale_plugin_host::api::Result<()>;
+
     /// [`PluginPorts::restore_saved`] on the level of a step, where the world has no point in time
     /// to save: `WouldBlock`, with a joint save requested, unless the player's items are on disk
     /// as they are.

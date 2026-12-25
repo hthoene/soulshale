@@ -236,7 +236,7 @@ impl Server {
             packs,
             world_gen,
             threads: self.compute.scheduler().workers(),
-            copied: dims.unless_copying(|| ()).is_none(),
+            copied: dims.is_copying(),
         };
         let opening = Opening {
             id,

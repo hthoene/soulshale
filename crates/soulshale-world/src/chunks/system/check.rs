@@ -338,6 +338,8 @@ impl ChunkSystem {
                 holder.saved.entities_stored = true;
                 holder.touch(pos, port);
                 holder.touch_entities(pos, port);
+                // Its save may have failed for the POI alone, and is not tried again now.
+                holder.touch_poi(pos, port);
             }
             if full {
                 self.hand_over(pos, port);

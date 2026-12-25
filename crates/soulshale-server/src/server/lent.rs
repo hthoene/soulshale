@@ -19,6 +19,7 @@ pub(in crate::server) mod input;
 mod joint_input;
 mod persistence;
 pub(in crate::server) use persistence::Unloads;
+pub(crate) mod snapshot;
 
 use super::{Route, Server, ServerMsg, WorldMsg, Worlds};
 use crate::global::Global;
@@ -240,7 +241,11 @@ impl<'a> LentWorlds<'a> {
             // Before its folder is read: its thread still writes there.
             self.server.settle_leaving(id);
         }
-        if !create {
+        // The settings of a new world are refused before it gets a folder.
+        let known = self.server.preparing.contains_key(&key)
+            || (self.global.world.dimensions.world(&key))
+                .is_some_and(|w| self.global.world.dimensions.is_loaded(w));
+        if !create || !(known || spec.generator_settings.is_empty()) {
             let dir = &self.server.dir;
             let saved = crate::worlds::settled_folder(
                 &self.global.world.dimensions,
@@ -258,7 +263,14 @@ impl<'a> LentWorlds<'a> {
                 ))
             })?;
             if saved.is_none() {
-                return Err(Error::not_found(format!("there is no world {}", spec.name)));
+                if !create {
+                    return Err(Error::not_found(format!("there is no world {}", spec.name)));
+                }
+                spec.own_settings(self.server.factory.packs.as_deref())
+                    .map_err(|e| {
+                        log::warn!("Cannot create the world {}: {e}", spec.name);
+                        Error::invalid(e)
+                    })?;
             }
         }
         if let Some(id) = self.global.world.dimensions.world(&key)

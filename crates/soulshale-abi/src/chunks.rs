@@ -160,7 +160,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 14), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 16), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -402,6 +402,56 @@ interface! {
         /// [`chunk_limits::MAX_SHARED_CAPTURES`] of them, [`status::NOT_FOUND`] for an unknown
         /// handle, one of another plugin and a lent one after its handler.
         fn capture_share(plugin: PluginId, capture: u64) -> u64 [host];
+        /// Since 1.15. A mark of this moment for [`Chunks::on_disk_since`]: everything that
+        /// changed in the world up to this call counts, also what a plugin wrote before it in
+        /// the same task. The mark is for this world alone and ends when it unloads, so also
+        /// with the server; it needs no release. Marks can be equal. The first one of a world
+        /// makes its saves note their chunks, until then they do not.
+        fn save_mark(ctx: Ctx, world: WorldHandle) -> u64 [read(world)];
+        /// Since 1.15. Whether each of `chunks` is on disk as it was at `mark`
+        /// ([`Chunks::save_mark`]) or later, so that a server killed now starts with it. For
+        /// chunks that change all the time (a redstone clock, a hopper), for which
+        /// [`Chunks::on_disk`] is hardly ever non-zero: here changes after the mark do not matter.
+        /// Take a mark after the change that must not get lost, then ask every few seconds until
+        /// all are non-zero.
+        ///
+        /// Non-zero also when [`Chunks::on_disk`] is, so for a chunk without any change. What
+        /// counts as in the chunk, what "on disk" means, the packing, the limits and the errors are
+        /// those of [`Chunks::on_disk`]. 0 until a save that began after the mark is on disk: a
+        /// save under way at the mark may have taken the chunk before it. 0 for a chunk that is
+        /// left out of the saves ([`Chunks::set_persistent`]), and for one that cannot be saved
+        /// until a later save has it; the others do not wait for it. What was non-zero for a mark
+        /// stays true, but the answer can be 0 again for a moment while the chunk unloads or a
+        /// chunk that shares its region file is written.
+        ///
+        /// [`status::INVALID_ARGUMENT`] also for a mark that is not of this world, or of before it
+        /// loaded: the marks of an earlier run tell nothing.
+        fn on_disk_since(ctx: Ctx, world: WorldHandle, mark: u64, chunks: Items<i64>, out: ItemsMut<Bool>) [read(world)];
+        /// Since 1.16. Leaves a loaded chunk out of the saves like [`Chunks::set_persistent`] with
+        /// 0, but only until something in it changes. For terrain that its generator makes again
+        /// at any time: only chunks that differ from it take space on the disk, and nothing that
+        /// happens in one is lost. With the first change the chunk is saved as always, whole, in
+        /// the same save as the change.
+        ///
+        /// A change is everything but light, which comes also from the chunks around it, and the
+        /// marks of the generator for blocks that settle after it (the blocks that change then do
+        /// count): a block or biome, a container, an entity that is in the chunk when it is saved
+        /// or unloads, POI, a scheduled tick, what a plugin writes. Not the time players spent in
+        /// it. What changed before the call does not count, so call it in the `CHUNK_LOAD` that
+        /// generated the chunk, before anything is written there.
+        ///
+        /// Answers 1 when the chunk is as asked. Answers 0, and changes nothing, where
+        /// [`Chunks::set_persistent`] does, for a chunk that changed since an earlier call, for one
+        /// that started with animals (a new one would have others), and for one that was generated
+        /// before this tick: what players did there since would be lost. It ends with the first
+        /// change, with [`Chunks::set_persistent`] and when the chunk unloads. [`Chunks::on_disk`]
+        /// is non-zero while nothing changed: a server that starts again has the same chunk.
+        ///
+        /// Only for a generator whose terrain does not reach into neighbouring chunks. Of a tree
+        /// that stands in two chunks, a saved one keeps its half as it is, and the other half
+        /// comes from the generator as it is then: after a new version of it the tree is cut at
+        /// the border. [`status::NOT_LOADED`] for a chunk that is not loaded.
+        fn save_from_first_change(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> Bool [write(world)];
     }
 }
 

@@ -10,6 +10,8 @@ use super::*;
 
 #[path = "backed_up_worlds.rs"]
 mod backed_up_worlds;
+#[path = "moved_worlds.rs"]
+mod moved_worlds;
 
 fn delete(services: &crate::plugins::Services, name: &str) -> Result<(), i32> {
     let deleted = services.delete_world(&Caller::server(), name);
@@ -140,6 +142,7 @@ fn plugins_delete_worlds_whose_creation_failed() {
             z: 0.0,
         },
         spawn_yaw: 0.0,
+        generator_settings: Str::new(""),
     };
     services.create(&Caller::server(), &spec).unwrap();
     assert_eq!(delete(&services, "bad"), Err(status::DENIED), "opening");
@@ -150,6 +153,14 @@ fn plugins_delete_worlds_whose_creation_failed() {
         server.step_once();
     }
     assert!(marker.is_file() && !folder.join("level.dat").exists());
+
+    // It is no world to move, and no copy takes its place.
+    let moved = services.move_world(&Caller::server(), "bad", "good");
+    assert_eq!(moved.map_err(|e| e.code), Err(status::NOT_FOUND));
+    let main = handle(&services, WorldId(0));
+    let copied = services.snapshot(&Caller::server(), main, "bad");
+    assert_eq!(copied.map_err(|e| e.code), Err(status::DENIED));
+    assert!(marker.is_file());
 
     // Another one inside is not deleted along with it.
     fs::create_dir_all(folder.join("inner")).unwrap();

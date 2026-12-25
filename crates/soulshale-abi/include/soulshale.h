@@ -220,6 +220,7 @@ typedef struct SoulTimeSkipEvent SoulTimeSkipEvent;
 typedef struct SoulPortalCreateEvent SoulPortalCreateEvent;
 typedef struct SoulWorldLoadEvent SoulWorldLoadEvent;
 typedef struct SoulWorldFailedEvent SoulWorldFailedEvent;
+typedef struct SoulWorldSnapshotEvent SoulWorldSnapshotEvent;
 typedef struct SoulOverloadEvent SoulOverloadEvent;
 typedef struct SoulSpawnChangeEvent SoulSpawnChangeEvent;
 typedef struct SoulDifficultyEvent SoulDifficultyEvent;
@@ -7896,6 +7897,33 @@ struct SoulWorldFailedEvent {
 };
 
 /**
+ * Since 1.90. `WORLD_SNAPSHOT_FINISH`.
+ */
+struct SoulWorldSnapshotEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * The dimension key of the world that was copied.
+     */
+    SoulStr dimension;
+    /**
+     * The name of the copy, as given to `worlds.snapshot`: `worlds.create` opens it.
+     */
+    SoulStr name;
+    /**
+     * Whether the copy is there, complete.
+     */
+    SoulBool ok;
+    /**
+     * Why there is none, in English, for a log or an administrator; the wording may
+     * change. Empty when `ok`.
+     */
+    SoulStr reason;
+};
+
+/**
  * `WORLD_OVERLOAD`.
  */
 struct SoulOverloadEvent {
@@ -10628,9 +10656,10 @@ struct SoulWorldCreate {
      */
     uint32_t environment;
     /**
-     * `normal`, `flat`, `void`, `amplified`, `large_biomes`, the key of a dimension
-     * whose generator it takes, or a named plugin generator (`plugin:<name>[:<id>]`);
-     * empty for `normal`.
+     * `normal`, `flat`, `void`, `amplified`, `large_biomes`, since 1.28
+     * `single_biome_surface` (Vanilla's preset: plains in the overworld), the key of a
+     * dimension whose generator it takes, or a named plugin generator
+     * (`plugin:<name>[:<id>]`); empty for `normal`.
      */
     SoulStr generator;
     /**
@@ -10656,6 +10685,26 @@ struct SoulWorldCreate {
      * Since 1.9. The spawn's yaw in degrees with `world_create_flag::SPAWN`.
      */
     float spawn_yaw;
+    /**
+     * Since 1.28. The settings of a new world's `generator`, a JSON object; empty or
+     * `{}` for those of its preset.
+     *
+     * With `flat` (also `world_create_flag::FLAT_BASE`) they are Vanilla's
+     * `generator-settings` (Bukkit's `WorldCreator.generatorSettings`): `layers` from
+     * the bottom up (`[{"block": "minecraft:stone", "height": 3}]`, 4064 blocks at
+     * most), and optionally `biome` (else plains), `features`, `lakes` and
+     * `structure_overrides` (structure sets; without it every set of the biome). With
+     * `single_biome_surface` they are `{"biome": "minecraft:desert"}`: the terrain of
+     * `environment` with this biome everywhere. As on Paper, a plugin generator leaves
+     * `structure_overrides` out.
+     *
+     * Any mistake in them is `status::INVALID_ARGUMENT` with the reason before a file
+     * is written: no JSON object or more than 1 MiB, an unknown field, block, biome or
+     * structure set, a wrong type or height, or a generator without settings. The world
+     * keeps them in its `world_gen_settings.dat` as Vanilla does. A world created before
+     * keeps its own; they are not read then.
+     */
+    SoulStr generator_settings;
 };
 
 /**
@@ -14859,7 +14908,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 89
+#define SOUL_EVENTS_MINOR 90
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -16589,7 +16638,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 25
+#define SOUL_WORLDS_MINOR 28
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -16956,6 +17005,45 @@ struct SoulWorlds {
      * for a folder with links or another world in it.
      */
     SoulStatus (*delete_world)(SoulPluginId plugin, SoulStr name);
+    /**
+     * Since 1.26. Copies the loaded world `world`, any one, to the new extra world `name` (as
+     * `create` takes it) while the worlds tick on and players are in it. The copy shows one
+     * single point in time between two ticks: chunks, entities, points of interest and the
+     * world's own data. It gets a UUID of its own, has no players, and is not loaded:
+     * `create` opens it.
+     *
+     * The call returns at once. The event `WORLD_SNAPSHOT_FINISH` (events 1.90) tells that
+     * the copy is complete, or why there is none. An error, a stop or a crash leaves no part
+     * of it under `name`. Until the event no world unloads (`unload` answers as during a
+     * backup) and a save with `flush` waits for the copy.
+     *
+     * `status::INVALID_ARGUMENT` for an invalid name, `status::NOT_FOUND` for a world
+     * that is not loaded. `status::DENIED`, with the reason in the error, for the name of
+     * a world that is there, loaded or not, and while a backup reads the worlds.
+     * `status::UNSUPPORTED` while a plugin stores the chunks or the players' data itself.
+     */
+    SoulStatus (*snapshot)(SoulPluginId plugin, SoulWorldHandle world, SoulStr name);
+    /**
+     * Since 1.27. Gives an extra world that is not loaded the name `to`; both are names as
+     * `create` takes them. It stays an ordinary world, which `create` opens under the new
+     * name; the way back is the same call with the names swapped. It keeps its folder's
+     * place (one of its own, or in the default world), its UUID, its generator and the undo
+     * stores of its trims. Handles of the world are refused afterwards and the name `name`
+     * is free. After an error it is there as before; after a crash the next start finishes
+     * the move, so that it is whole under exactly one of the names.
+     *
+     * What names the world elsewhere keeps the old name: rules of the server's
+     * configuration, the places and respawn points of players, maps, lodestone compasses.
+     *
+     * It waits for the disk a few times: call it from a background task.
+     *
+     * `status::NOT_FOUND` when no folder holds the world `name`. `status::DENIED`, with
+     * the reason in the error, where `delete_world` refuses one of the two names, when there
+     * is something at `to` in either place a world can lie, for a world in a folder of its
+     * own and a `to` with a namespace, and for a world that could not be opened either.
+     * `status::INVALID_ARGUMENT` when both names are the same world.
+     */
+    SoulStatus (*move_world)(SoulPluginId plugin, SoulStr name, SoulStr to);
 };
 
 /**
@@ -17255,7 +17343,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 14
+#define SOUL_CHUNKS_MINOR 16
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -17575,6 +17663,62 @@ struct SoulChunks {
      */
     /* Tier: extension. */
     SoulStatus (*capture_share)(SoulPluginId plugin, uint64_t capture, uint64_t *out);
+    /**
+     * Since 1.15. A mark of this moment for `Chunks::on_disk_since`: everything that
+     * changed in the world up to this call counts, also what a plugin wrote before it in
+     * the same task. The mark is for this world alone and ends when it unloads, so also
+     * with the server; it needs no release. Marks can be equal. The first one of a world
+     * makes its saves note their chunks, until then they do not.
+     */
+    SoulStatus (*save_mark)(SoulContext *ctx, SoulWorldHandle world, uint64_t *out);
+    /**
+     * Since 1.15. Whether each of `chunks` is on disk as it was at `mark`
+     * (`Chunks::save_mark`) or later, so that a server killed now starts with it. For
+     * chunks that change all the time (a redstone clock, a hopper), for which
+     * `Chunks::on_disk` is hardly ever non-zero: here changes after the mark do not matter.
+     * Take a mark after the change that must not get lost, then ask every few seconds until
+     * all are non-zero.
+     *
+     * Non-zero also when `Chunks::on_disk` is, so for a chunk without any change. What
+     * counts as in the chunk, what "on disk" means, the packing, the limits and the errors are
+     * those of `Chunks::on_disk`. 0 until a save that began after the mark is on disk: a
+     * save under way at the mark may have taken the chunk before it. 0 for a chunk that is
+     * left out of the saves (`Chunks::set_persistent`), and for one that cannot be saved
+     * until a later save has it; the others do not wait for it. What was non-zero for a mark
+     * stays true, but the answer can be 0 again for a moment while the chunk unloads or a
+     * chunk that shares its region file is written.
+     *
+     * `status::INVALID_ARGUMENT` also for a mark that is not of this world, or of before it
+     * loaded: the marks of an earlier run tell nothing.
+     */
+    SoulStatus (*on_disk_since)(SoulContext *ctx, SoulWorldHandle world, uint64_t mark, SoulItems_i64 chunks, SoulItemsMut_Bool out);
+    /**
+     * Since 1.16. Leaves a loaded chunk out of the saves like `Chunks::set_persistent` with
+     * 0, but only until something in it changes. For terrain that its generator makes again
+     * at any time: only chunks that differ from it take space on the disk, and nothing that
+     * happens in one is lost. With the first change the chunk is saved as always, whole, in
+     * the same save as the change.
+     *
+     * A change is everything but light, which comes also from the chunks around it, and the
+     * marks of the generator for blocks that settle after it (the blocks that change then do
+     * count): a block or biome, a container, an entity that is in the chunk when it is saved
+     * or unloads, POI, a scheduled tick, what a plugin writes. Not the time players spent in
+     * it. What changed before the call does not count, so call it in the `CHUNK_LOAD` that
+     * generated the chunk, before anything is written there.
+     *
+     * Answers 1 when the chunk is as asked. Answers 0, and changes nothing, where
+     * `Chunks::set_persistent` does, for a chunk that changed since an earlier call, for one
+     * that started with animals (a new one would have others), and for one that was generated
+     * before this tick: what players did there since would be lost. It ends with the first
+     * change, with `Chunks::set_persistent` and when the chunk unloads. `Chunks::on_disk`
+     * is non-zero while nothing changed: a server that starts again has the same chunk.
+     *
+     * Only for a generator whose terrain does not reach into neighbouring chunks. Of a tree
+     * that stands in two chunks, a saved one keeps its half as it is, and the other half
+     * comes from the generator as it is then: after a new version of it the tree is cut at
+     * the border. `status::NOT_LOADED` for a chunk that is not loaded.
+     */
+    SoulStatus (*save_from_first_change)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulBool *out);
 };
 
 /**
@@ -20071,6 +20215,7 @@ struct SoulInterop {
 #define SOUL_EVENT_WORLD_INIT 1818u
 #define SOUL_EVENT_WORLD_LOAD_FAILED 1819u
 #define SOUL_EVENT_WORLD_UNLOAD_FAILED 1820u
+#define SOUL_EVENT_WORLD_SNAPSHOT_FINISH 1821u
 #define SOUL_EVENT_RAID_TRIGGER 2049u
 #define SOUL_EVENT_RAID_SPAWN_WAVE 2050u
 #define SOUL_EVENT_RAID_FINISH 2051u
