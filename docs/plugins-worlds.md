@@ -42,6 +42,9 @@ if w.block(pos)? == BlockState::parse("minecraft:dirt")? {
 ```
 
 - `set_block_quietly` sets a block without updating its neighbours.
+- Outside loaded chunks `block`, `set_block` and `set_block_quietly` fail with `NotLoaded`. In a
+  delayed task the chunk may have been unloaded meanwhile: handle the error there, since `?` ends
+  the task.
 - `blocks(area)` and `set_blocks(area, states)` read and write a whole box in one call (x
   fastest, then z, then y); positions outside loaded chunks read as `BlockState::NONE` and are
   skipped when written. Keep boxes moderate and split [large edits](#large-edits) into slices.
