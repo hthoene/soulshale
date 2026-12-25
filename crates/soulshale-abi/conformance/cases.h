@@ -502,6 +502,7 @@ static void conf_fill_DamageSpec(ConfCall *c, SoulDamageSpec *r);
 static void conf_fill_DataValue(ConfCall *c, SoulDataValue *r);
 static void conf_fill_DensityFunctionSpec(ConfCall *c, SoulDensityFunctionSpec *r);
 static void conf_fill_EconomySpec(ConfCall *c, SoulEconomySpec *r);
+static void conf_fill_EditSource(ConfCall *c, SoulEditSource *r);
 static void conf_fill_EffectSpec(ConfCall *c, SoulEffectSpec *r);
 static void conf_fill_EntityBarState(ConfCall *c, SoulEntityBarState *r);
 static void conf_fill_EquipmentItem(ConfCall *c, SoulEquipmentItem *r);
@@ -920,6 +921,15 @@ static void conf_fill_EconomySpec(ConfCall *c, SoulEconomySpec *r) {
     r->balance = conf_cb_EconomyBalanceFn;
     r->change = conf_cb_EconomyChangeFn;
     r->text = conf_cb_EconomyTextFn;
+}
+static void conf_fill_EditSource(ConfCall *c, SoulEditSource *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->cause = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    r->id = conf_uuid(c);
+    r->player = conf_uuid(c);
+    r->of = conf_uuid(c);
+    r->label = conf_str(c);
 }
 static void conf_fill_EffectSpec(ConfCall *c, SoulEffectSpec *r) {
     memset(r, 0, sizeof *r);
@@ -5857,6 +5867,28 @@ static SoulStatus conf_call_Blocks_neighbor_changed(ConfCall *c, const void *tab
     return conf_done(c, t->neighbor_changed(conf_ctx(c), a1, a2, a3, a4, a5));
 }
 
+static SoulStatus conf_call_Blocks_set_box_as(ConfCall *c, const void *table) {
+    const SoulBlocks *t = (const SoulBlocks *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    SoulBlockBox a2;
+    conf_fill_BlockBox(c, &a2);
+    SoulItems_BlockState a3;
+    { SoulBlockState *e5 = (SoulBlockState *)conf_alloc(c, 1 * sizeof *e5);
+    e5[0] = conf_state(c);
+    a3.ptr = e5; a3.len = conf_count(c, 1); }
+    uint32_t a4;
+    a4 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    const SoulEditSource *a5;
+    { SoulEditSource *p11 = (SoulEditSource *)conf_alloc(c, sizeof *p11);
+    conf_fill_EditSource(c, &(*p11));
+    a5 = p11; }
+    struct { uint64_t v; uint8_t canary[CONF_CANARY]; } o;
+    uint64_t *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->set_box_as(conf_ctx(c), a1, a2, a3, a4, a5, out));
+}
+
 static SoulStatus conf_call_Chunks_state(ConfCall *c, const void *table) {
     const SoulChunks *t = (const SoulChunks *)table;
     SoulWorldHandle a1;
@@ -6222,6 +6254,46 @@ static SoulStatus conf_call_Chunks_keep_loaded(ConfCall *c, const void *table) {
     uint32_t a4;
     a4 = (uint32_t)conf_uint(c, sizeof(uint32_t));
     return conf_done(c, t->keep_loaded(conf_ctx(c), a1, a2, a3, a4));
+}
+
+static SoulStatus conf_call_Chunks_write_as(ConfCall *c, const void *table) {
+    const SoulChunks *t = (const SoulChunks *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    SoulChunkData *a2;
+    { SoulChunkData *p3 = (SoulChunkData *)conf_alloc(c, sizeof *p3);
+    conf_fill_ChunkData(c, &(*p3));
+    a2 = p3; }
+    const SoulEditSource *a3;
+    { SoulEditSource *p7 = (SoulEditSource *)conf_alloc(c, sizeof *p7);
+    conf_fill_EditSource(c, &(*p7));
+    a3 = p7; }
+    return conf_done(c, t->write_as(conf_ctx(c), a1, a2, a3));
+}
+
+static SoulStatus conf_call_Chunks_write_as_queued(ConfCall *c, const void *table) {
+    const SoulChunks *t = (const SoulChunks *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    SoulChunkData *a2;
+    { SoulChunkData *p3 = (SoulChunkData *)conf_alloc(c, sizeof *p3);
+    conf_fill_ChunkData(c, &(*p3));
+    a2 = p3; }
+    const SoulEditSource *a3;
+    { SoulEditSource *p7 = (SoulEditSource *)conf_alloc(c, sizeof *p7);
+    conf_fill_EditSource(c, &(*p7));
+    a3 = p7; }
+    return conf_done(c, t->write_as_queued(c->plugin, a1, a2, a3));
+}
+
+static SoulStatus conf_call_Chunks_capture_share(ConfCall *c, const void *table) {
+    const SoulChunks *t = (const SoulChunks *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    struct { uint64_t v; uint8_t canary[CONF_CANARY]; } o;
+    uint64_t *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->capture_share(c->plugin, a1, out));
 }
 
 static SoulStatus conf_call_Items_create(ConfCall *c, const void *table) {
@@ -9731,6 +9803,7 @@ static const ConfFunction conf_functions[] = {
     {11, "upgrade_state", offsetof(SoulBlocks, upgrade_state), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Blocks_upgrade_state},
     {11, "update_neighbors", offsetof(SoulBlocks, update_neighbors), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Blocks_update_neighbors},
     {11, "neighbor_changed", offsetof(SoulBlocks, neighbor_changed), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Blocks_neighbor_changed},
+    {11, "set_box_as", offsetof(SoulBlocks, set_box_as), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Blocks_set_box_as},
     {12, "state", offsetof(SoulChunks, state), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_state},
     {12, "load", offsetof(SoulChunks, load), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_load},
     {12, "set_force_loaded", offsetof(SoulChunks, set_force_loaded), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_set_force_loaded},
@@ -9760,6 +9833,9 @@ static const ConfFunction conf_functions[] = {
     {12, "set_persistent", offsetof(SoulChunks, set_persistent), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_set_persistent},
     {12, "entities_loaded", offsetof(SoulChunks, entities_loaded), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_entities_loaded},
     {12, "keep_loaded", offsetof(SoulChunks, keep_loaded), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_keep_loaded},
+    {12, "write_as", offsetof(SoulChunks, write_as), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_write_as},
+    {12, "write_as_queued", offsetof(SoulChunks, write_as_queued), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_WORLD_IN, conf_call_Chunks_write_as_queued},
+    {12, "capture_share", offsetof(SoulChunks, capture_share), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Chunks_capture_share},
     {13, "create", offsetof(SoulItems, create), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Items_create},
     {13, "from_snbt", offsetof(SoulItems, from_snbt), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Items_from_snbt},
     {13, "to_snbt", offsetof(SoulItems, to_snbt), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STACK_IN | CONF_F_STR_OUT, conf_call_Items_to_snbt},

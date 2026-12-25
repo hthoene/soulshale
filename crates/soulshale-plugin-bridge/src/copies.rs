@@ -416,6 +416,17 @@ impl api::BlocksWrite for Probe<'_> {
         self.refused()
     }
 
+    fn set_box_as(
+        &mut self,
+        world: WorldHandle,
+        area: BlockBox,
+        states: &[BlockState],
+        mode: u32,
+        _source: &soulshale_abi::blocks::EditSource,
+    ) -> Result<u64> {
+        self.set_box(world, area, states, mode)
+    }
+
     fn update_state(&mut self, _: WorldHandle, _: BlockPos, spec: &BlockUpdate) -> Result<bool> {
         self.block(spec.state);
         self.refused()

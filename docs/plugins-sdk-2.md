@@ -42,6 +42,7 @@ As before, a plugin needs a server that is at least as new as the SDK it was bui
 | `raw::chunks::read`, `write`, `read_queued`, `write_queued` | `WorldMut::read_chunk`, `write_chunk`, `World::read_chunk_queued`, `write_chunk_queued` ([Whole sections](plugins-worlds.md#reading-and-writing-whole-sections)) |
 | `raw::chunks::update_blocks` | `WorldMut::update_blocks` with `SectionMask` ([Updates](plugins-worlds.md#updates-for-blocks-that-are-already-there)) |
 | `raw::chunks::set_persistent` | `WorldMut::set_chunk_persistent` ([Chunks that are not saved](plugins-worlds.md#chunks-that-are-not-saved)) |
+| `raw::chunks::write_as`, `write_as_queued`, `raw::blocks::set_box_as` | `ChunkWrite::source`, `WorldMut::set_blocks_as` ([Bulk edits](plugins-events.md#bulk-edits)) |
 | `raw::entities::set`, `act`, `set_data`, `add_modifier` | The functions of `EntityMut`, `DataHolder::put_data` |
 | `raw::entities::spawn`, `spawn_prepared`, `drop_slot` | `WorldMut::spawn`, `WorldMut::spawn_prepared`, `PlayerMut::drop_slot` |
 | `raw::ai::add_goal`, `add_context_goal`, `spawn_npc`, `raw::fakeplayers::place` | `Goal`, `ContextGoal`, `Npc`, `FakePlayer` |

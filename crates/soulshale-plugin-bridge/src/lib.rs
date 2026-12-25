@@ -49,6 +49,7 @@ mod body_props;
 mod bossbars;
 mod bounds;
 mod builtin_entries;
+mod bulk_edits;
 mod chunk_batch;
 pub mod chunk_generator;
 mod chunk_requests;
@@ -445,7 +446,7 @@ pub trait ReadWorld {
 /// implementation for [`PluginWorld`] (tasks, always) and [`LevelView`] (only while a hook site
 /// lends its level writable, else `WRONG_OWNER`). Every write counts on
 /// [`Level::plugin_writes`], so the lending site knows the world changed under its action.
-pub trait LevelWrite: ReadWorld + blocks::HeldStacks {
+pub trait LevelWrite: ReadWorld + blocks::HeldStacks + bulk_edits::ReportsEdits {
     /// A synchronous break with exclusive access to both participants.
     fn break_as_player(
         &mut self,
@@ -649,6 +650,8 @@ pub struct LevelView<'a> {
     tags: Option<&'a soulshale_command_exec::systems::SharedTags>,
     /// The world's queue of plugin writes the view cannot make at once (write-behind).
     behind: Option<&'a soulshale_plugin_host::api::write_behind::WriteBehind>,
+    /// The hooks the view is of, which tell the plugins of bulk edits made through it.
+    hooks: Option<&'a Hooks<'a>>,
     /// The entity the game takes after the event ([`soulshale_plugin_host::api::Owned::taking`]).
     taking: Option<u128>,
     /// The server's frame when a plugin's command has the view ([`Hooks::command_view`]).
@@ -680,6 +683,7 @@ impl<'a> LevelView<'a> {
             values: None,
             tags: None,
             behind: None,
+            hooks: None,
             taking: None,
             command: None,
         }
@@ -832,6 +836,7 @@ impl<'a> Hooks<'a> {
         view.values = Some(self.values);
         view.tags = Some(self.tags);
         view.behind = self.slot.get().map(|s| &s.writes);
+        view.hooks = Some(self);
         view
     }
 

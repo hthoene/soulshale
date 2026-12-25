@@ -43,6 +43,19 @@ pub(super) fn chunk_capture(w: &impl ReadWorld, x: i32, z: i32) -> Result<Arc<dy
     Ok(Arc::new(Captured::of(w.level()?, ChunkPos::new(x, z))))
 }
 
+/// The loaded chunk at `pos` as it is now, for a reader of the sections `sections` takes: the
+/// block entities of the others are not copied, so it gives no chunk NBT.
+pub(super) fn captured_sections(
+    level: &Level,
+    pos: ChunkPos,
+    sections: impl Fn(i32) -> bool,
+) -> Arc<dyn ChunkCaptured> {
+    Arc::new(Captured {
+        partial: true,
+        ..Captured::with(level, level.capture_sections_for_reader(pos, sections))
+    })
+}
+
 /// A captured chunk and its world's names and ids (for Vanilla's chunk NBT).
 struct Captured {
     capture: ChunkCapture,
@@ -50,14 +63,21 @@ struct Captured {
     /// sees the same chunk; `None` in it for one that was never generated.
     record: OnceLock<Option<Arc<ProtoChunk>>>,
     info: soulshale_chunk::slots::WorldInfo,
+    /// Whether block entities are left out ([`captured_sections`]).
+    partial: bool,
 }
 
 impl Captured {
     fn of(level: &Level, pos: ChunkPos) -> Self {
+        Captured::with(level, level.capture_for_reader(pos))
+    }
+
+    fn with(level: &Level, capture: ChunkCapture) -> Self {
         Captured {
-            capture: level.capture_for_reader(pos),
+            capture,
             record: OnceLock::new(),
             info: level.chunks.info().clone(),
+            partial: false,
         }
     }
 
@@ -129,6 +149,10 @@ impl ChunkCaptured for Captured {
     }
 
     fn nbt(&self) -> Result<Option<Vec<u8>>> {
+        // Whoever restored the chunk from it would lose the block entities left out.
+        if self.partial {
+            return Err(status::UNSUPPORTED);
+        }
         let chunk = match &self.capture {
             ChunkCapture::Live(live) => live.to_chunk(),
             ChunkCapture::Stored {
@@ -562,6 +586,7 @@ mod tests {
             capture: chunks.capture_for_reader(ChunkPos::new(x, 2)),
             record: OnceLock::new(),
             info: info.clone(),
+            partial: false,
         };
         let first = |captured: &Captured, may_wait: bool| {
             section(-4, |read| captured.read(read, may_wait)).map(|s| (s.states[0], s.pos))

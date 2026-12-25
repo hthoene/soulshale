@@ -443,7 +443,7 @@ impl<'c> WorldMut<'c> {
     }
 
     /// Sets the states of a box (order as [`WorldMut::blocks`]); how many changed. Positions
-    /// outside loaded chunks are skipped.
+    /// outside loaded chunks are skipped. [`WorldMut::set_blocks_as`] names the edit.
     pub fn set_blocks(&self, area: BlockBox, states: &[abi::BlockState]) -> Result<u64> {
         raw::blocks::set_box(
             self.ctx,
@@ -794,6 +794,11 @@ impl Drop for ChunkHold {
 pub struct ChunkCapture(u64);
 
 impl ChunkCapture {
+    /// The capture of a handle the plugin got for itself.
+    pub(crate) fn own(handle: u64) -> ChunkCapture {
+        ChunkCapture(handle)
+    }
+
     /// The capture's handle for [`raw::chunks::capture_read`]; [`ChunkCapture::read`] is the safe
     /// call. It is valid while `self` lives.
     pub fn handle(&self) -> u64 {

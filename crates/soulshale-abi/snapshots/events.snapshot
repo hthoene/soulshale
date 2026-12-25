@@ -1,4 +1,4 @@
-abi 1.87
+abi 1.88
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -182,6 +182,7 @@ const event::BLOCK_DESTROY: u32 = 1328
 const event::COMPOST_ITEM: u32 = 1329
 const event::BLOCK_PHYSICS_BATCH: u32 = 1330
 const event::GROWTH_BLOCKS: u32 = 1331
+const event::BLOCKS_EDITED: u32 = 1332
 const event::INVENTORY_OPEN: u32 = 1537
 const event::INVENTORY_CLICK: u32 = 1538
 const event::INVENTORY_DRAG: u32 = 1539
@@ -669,6 +670,12 @@ const lightning_cause::TRIDENT: u32 = 2
 const lightning_cause::COMMAND: u32 = 3
 const lightning_cause::TRAP: u32 = 4
 const lightning_cause::CUSTOM: u32 = 5
+const edit_cause::EDIT: u32 = 0
+const edit_cause::UNDO: u32 = 1
+const edit_cause::REDO: u32 = 2
+const edit_cause::ROLLBACK: u32 = 3
+const edit_limits::MAX_LABEL: u32 = 256
+const edit_limits::MAX_CHUNKS: u32 = 1024
 const weather_cause::NATURAL: u32 = 0
 const weather_cause::COMMAND: u32 = 1
 const weather_thunder::BEFORE: u32 = 1
@@ -1938,6 +1945,29 @@ struct ChunksSavedEvent size=40 align=8
   header: EventHeader @0
   world: WorldHandle @12
   chunks: Items<i64> @24
+struct EditSource size=72 align=8
+  size: u32 @0
+  cause: u32 @4
+  id: Uuid @8
+  player: Uuid @24
+  of: Uuid @40
+  label: Str @56
+struct EditedChunk size=32 align=8
+  x: i32 @0
+  z: i32 @4
+  sections: Items<i32> @8
+  before: u64 @24
+struct BlocksEditedEvent size=136 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  number: u64 @24
+  plugin: Str @32
+  cause: u32 @48
+  edit: Uuid @56
+  claimed_player: Uuid @72
+  of: Uuid @88
+  label: Str @104
+  chunks: Items<EditedChunk> @120
 struct WorldEvent size=20 align=4
   header: EventHeader @0
   world: WorldHandle @12

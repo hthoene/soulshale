@@ -710,6 +710,12 @@ macro_rules! shim {
             |answer| $crate::api::generate::Deliver::deliver(answer, $out),
         )
     };
+    // Never queued, as `write`: it takes an `InOut` record. So its other record is not copied.
+    (@owner [$g:ident $r:ident ChunksWrite $h:ident] [write ($s:ident)] $first:ident $out:ident write_as ($($p:ident),*) [] $types:tt) => {
+        $crate::api::write($first, $crate::api::Subject::from($s), |world| {
+            <dyn $crate::api::World as ChunksWrite>::write_as(world, $($p),*)
+        })
+    };
     (@owner [$g:ident $r:ident $w:ident $h:ident] [write ($($s:ident),+)] $first:ident $out:ident $f:ident ($($p:ident),*) [] $types:tt) => {
         $crate::api::generate::shim!(@write_or_queue $w ($($s),+) $first $f ($($p),*) $types)
     };

@@ -53,13 +53,12 @@
 //! # }
 //! ```
 
-use std::marker::PhantomData;
-
 use soulshale_abi::chunks::{
     ChunkData, ChunkSection as Record, SectionMask as MaskRecord, batch_flag, block_update_flag,
 };
 use soulshale_abi::{self as abi, ByteSink, Bytes, Items, ItemsMut};
 
+use crate::edit::EditSource;
 use crate::error::{Error, ErrorCode, Result};
 use crate::nbt::{Compound, Nbt};
 use crate::raw;
@@ -127,11 +126,11 @@ impl ChunkRead {
     }
 }
 
-/// How a chunk is written. The lifetime is that of what an option borrows; none does yet.
+/// How a chunk is written.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChunkWrite<'a> {
     flags: u32,
-    _borrowed: PhantomData<&'a ()>,
+    source: Option<EditSource<'a>>,
 }
 
 impl<'a> ChunkWrite<'a> {
@@ -140,7 +139,7 @@ impl<'a> ChunkWrite<'a> {
     pub const fn new() -> ChunkWrite<'a> {
         ChunkWrite {
             flags: 0,
-            _borrowed: PhantomData,
+            source: None,
         }
     }
 
@@ -173,6 +172,15 @@ impl<'a> ChunkWrite<'a> {
     #[must_use]
     pub const fn replace_block_entities(self) -> ChunkWrite<'a> {
         self.with(batch_flag::REPLACE_BLOCK_ENTITIES)
+    }
+
+    /// Names the edit for the plugins that hear of it
+    /// ([`BlocksEdited`](crate::event::BlocksEdited)), such as a block log; a write without a
+    /// source reports too, as an edit nobody knows more about than its plugin.
+    #[must_use]
+    pub const fn source(mut self, source: EditSource<'a>) -> ChunkWrite<'a> {
+        self.source = Some(source);
+        self
     }
 }
 
@@ -525,6 +533,20 @@ impl ChunkSections {
         result
     }
 
+    /// Reads sections of the capture `handle`.
+    pub(crate) fn read_capture(
+        &mut self,
+        handle: u64,
+        sections: impl IntoIterator<Item = i32>,
+        read: ChunkRead,
+    ) -> Result<()> {
+        // The host sets the position: it is the capture's.
+        self.read((0, 0), sections, read, |data| {
+            // SAFETY: `ChunkSections` built the record from buffers it lends for the call.
+            unsafe { raw::chunks::capture_read(handle, data) }
+        })
+    }
+
     /// Lets `call` write the sections; how many blocks changed. The contents stay as they are.
     fn write(
         &mut self,
@@ -712,7 +734,8 @@ impl WorldMut<'_> {
     /// [`ErrorCode::NotLoaded`] for a chunk that is not loaded (without [`ChunkWrite::load`]),
     /// [`ErrorCode::InvalidArgument`] for a block state or biome this server does not have, an
     /// index outside its palette, a section outside the world's height or, with
-    /// [`ChunkWrite::replace_block_entities`], data without a position inside the chunk; nothing
+    /// [`ChunkWrite::replace_block_entities`], data without a position inside the chunk, or a
+    /// [`ChunkWrite::source`] whose label is too long or has control characters; nothing
     /// is written then. Block entity data that cannot be merged ends the call after the blocks
     /// were written.
     pub fn write_chunk(
@@ -724,7 +747,14 @@ impl WorldMut<'_> {
     ) -> Result<u32> {
         sections.write((x, z), write, |data| {
             // SAFETY: `ChunkSections` built the record from buffers it lends for the call.
-            unsafe { raw::chunks::write(self.ctx, self.world, data) }
+            unsafe {
+                match write.source {
+                    None => raw::chunks::write(self.ctx, self.world, data),
+                    Some(source) => {
+                        raw::chunks::write_as(self.ctx, self.world, data, &source.record())
+                    }
+                }
+            }
         })
     }
 
@@ -807,7 +837,12 @@ impl World {
     ) -> Result<u32> {
         sections.write((x, z), write, |data| {
             // SAFETY: `ChunkSections` built the record from buffers it lends for the call.
-            unsafe { raw::chunks::write_queued(self.0, data) }
+            unsafe {
+                match write.source {
+                    None => raw::chunks::write_queued(self.0, data),
+                    Some(source) => raw::chunks::write_as_queued(self.0, data, &source.record()),
+                }
+            }
         })
     }
 }
@@ -836,11 +871,7 @@ impl ChunkCapture {
         read: ChunkRead,
         out: &mut ChunkSections,
     ) -> Result<()> {
-        // The host sets the position: it is the capture's.
-        out.read((0, 0), sections, read, |data| {
-            // SAFETY: `ChunkSections` built the record from buffers it lends for the call.
-            unsafe { raw::chunks::capture_read(self.handle(), data) }
-        })
+        out.read_capture(self.handle(), sections, read)
     }
 }
 

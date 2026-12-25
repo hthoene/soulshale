@@ -23,6 +23,7 @@ use soulshale_abi::events::{self as ev, event};
 
 use crate::api::events::convert::Conv;
 use crate::context::CallCtx;
+use crate::events::edits::LentCaptures;
 use crate::user::UserData;
 use crate::{Inner, Plugin};
 
@@ -951,8 +952,9 @@ thread_local! {
     static OUT_WRITES: Cell<u64> = const { Cell::new(0) };
 }
 
-/// A handler's event state on its thread ([`take_stages`], the changes it made), which a call
-/// handed to the holder of the plugin's lock takes along (`Plugin::enter`).
+/// A handler's event state on its thread ([`take_stages`], the changes it made, the captures
+/// lent to it), which a call handed to the holder of the plugin's lock takes along
+/// (`Plugin::enter`).
 #[derive(Clone, Debug)]
 pub(crate) struct CallState {
     take: Take,
@@ -961,6 +963,8 @@ pub(crate) struct CallState {
     generates: bool,
     /// The dispatch of a structure event it belongs to.
     placing: Option<Arc<crate::api::worldgen::Placing>>,
+    /// The captures its event lends it.
+    lent: LentCaptures,
 }
 
 impl CallState {
@@ -971,6 +975,7 @@ impl CallState {
             writes: 0,
             generates: soulshale_handover::generating(),
             placing: crate::api::worldgen::placing_now(),
+            lent: LentCaptures::current(),
         }
     }
 
@@ -986,6 +991,7 @@ impl CallState {
 pub(crate) fn with_call_state<R>(state: CallState, f: impl FnOnce() -> R) -> (R, CallState) {
     let take = TAKE.replace(state.take);
     let writes = OUT_WRITES.get();
+    let lent = state.lent.enter();
     let result = crate::api::worldgen::in_placing(state.placing.clone(), || {
         if state.generates {
             soulshale_handover::as_generator(f)
@@ -996,6 +1002,7 @@ pub(crate) fn with_call_state<R>(state: CallState, f: impl FnOnce() -> R) -> (R,
     let after = CallState {
         take: TAKE.replace(take),
         writes: OUT_WRITES.get().wrapping_sub(writes),
+        lent: lent.enter(),
         ..state
     };
     OUT_WRITES.set(writes);

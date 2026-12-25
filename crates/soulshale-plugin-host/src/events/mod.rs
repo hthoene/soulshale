@@ -15,6 +15,7 @@ use crate::{Inner, PluginHost};
 
 pub(crate) mod bus;
 mod chat;
+pub(crate) mod edits;
 mod exit_portal;
 pub(crate) mod failure;
 mod game;
@@ -31,6 +32,7 @@ pub use bus::BatchTaker;
 use bus::record;
 pub(crate) use bus::{Events, Slot};
 pub use chat::{ChatLine, ChatRenderer};
+pub use edits::{EditSource, EditedChunk};
 pub use game::{GameEvent, PlannedBlocks};
 pub use packs::{ConfiguringPlayer, OfferedPack, check_resource_pack};
 pub use server_events::PingStatus;

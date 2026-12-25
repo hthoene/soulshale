@@ -1,6 +1,7 @@
 //! `soulshale.blocks`: blocks of a world on their owner: states, boxes of states, block
 //! entities, biomes and light.
 
+pub use super::events::EditSource;
 use super::prelude::*;
 
 decl! {
@@ -256,7 +257,7 @@ interface! {
     /// Blocks on their owner. States are numeric ([`BlockState`]); `parse_state` and
     /// `state_text` convert them from and to text. Block arrays over a [`BlockBox`] are indexed
     /// `((y - min.y) * size_z + (z - min.z)) * size_x + (x - min.x)`.
-    pub interface Blocks = "soulshale.blocks" (1, 19), export soulshale_blocks {
+    pub interface Blocks = "soulshale.blocks" (1, 20), export soulshale_blocks {
         /// The state of a text (`minecraft:stone`, `minecraft:oak_log[axis=x]`).
         /// Also in `load`.
         fn parse_state(plugin: PluginId, text: Str) -> BlockState [global];
@@ -436,6 +437,11 @@ interface! {
         /// stands there when its turn comes; `moved` tells it that a piston moved `source` (only
         /// with a `state`). Order and chunks as for `update_neighbors`.
         fn neighbor_changed(ctx: Ctx, world: WorldHandle, pos: BlockPos, source: BlockState, state: BlockState, moved: Bool) [write(world, pos)];
+        /// Since 1.20. `set_box` that names its edit for the plugins that hear of it
+        /// ([`BLOCKS_EDITED`](crate::events::event::BLOCKS_EDITED), which `set_box` fires too).
+        /// [`status::INVALID_ARGUMENT`] for an unknown [`EditSource::cause`] or a label that is
+        /// too long or has control characters; nothing is set then.
+        fn set_box_as(ctx: Ctx, world: WorldHandle, area: BlockBox, states: Items<BlockState>, mode: u32, source: In<EditSource>) -> u64 [write(world)];
     }
 }
 

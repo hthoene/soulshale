@@ -305,6 +305,28 @@ of a chunk, you can call `raw::chunks::refresh` right after it, in the same task
 chunk once as a whole, which is much less data. You do not have to: a player whose connection falls
 behind gets the changed chunks as a whole anyway.
 
+**What other plugins get.** Plugins that log or map the world hear of every bulk write
+([Bulk edits](plugins-events.md#bulk-edits)). Name your edits, so that a log says who made them and
+which writes belong together (`soulshale.chunks` 1.14, `soulshale.blocks` 1.20):
+
+```rust
+use soulshale_plugin::edit::EditSource;
+
+// `edit` is a random UUID: the same one in every call of the edit, also in other worlds.
+let source = EditSource::edit(edit).player(player).label("/set stone");
+w.write_chunk(x, z, &mut buf, ChunkWrite::new().source(source))?; // also write_chunk_queued
+w.set_blocks_as(area, &states, &source)?;
+// Its undo is an edit of its own that names the first one; `redo` and `rollback` do the same.
+let source = EditSource::undo(undo, edit).player(player).label("/undo");
+```
+
+- The label is at most 256 bytes without control characters. A label that is not is refused with
+  `INVALID_ARGUMENT` before anything is written.
+- The server does not check the player and keeps nothing of the source. Other plugins get the player as
+  `claimed_player()`.
+- Do not hold a lock of your own during a write if your event handlers take the same lock: another
+  plugin's handler runs inside the write, and so can yours.
+
 ### Reading and writing whole sections
 
 World editors, terrain tools and rollbacks read whole 16×16×16 sections, change them and write
@@ -453,7 +475,8 @@ other is read from storage at the first `read`, which answers `WRONG_OWNER` insi
 background task may wait for it), and is then as it was last saved at that moment. A capture keeps
 the blocks it shares in memory once the world changes them, up to 8 KiB per section, so free it
 when you are done. A plugin reads only its own captures, and those it still holds are freed when it
-is disabled.
+is disabled. The captures an event lends its handler
+([Bulk edits](plugins-events.md#bulk-edits)) are read the same way, but only in the handler.
 
 A capture is a copy, no items move. Writing it to a world creates the items in its containers (and
 the bees in its hives) a second time wherever the first ones still exist:

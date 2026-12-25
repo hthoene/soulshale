@@ -1303,3 +1303,86 @@ impl<'a> GrowthBlocksEvent<'a> {
         self.lent.items_mut(self.raw.keep)
     }
 }
+
+///  `BLOCKS_EDITED`. Since 1.88.
+///
+/// The record of [`BlocksEdited`](super::super::BlocksEdited).
+#[derive(Debug)]
+pub struct BlocksEditedEvent<'a> {
+    raw: &'a mut abi::events::BlocksEditedEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for BlocksEditedEvent<'a> {
+    type Raw = abi::events::BlocksEditedEvent;
+
+    fn wrap(raw: &'a mut abi::events::BlocksEditedEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> BlocksEditedEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::BlocksEditedEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  Counts the events of this kind in the world, from 1 when it loads. After a jump
+    ///  the handler missed events: its plugin could not be called, or its own edit fired
+    ///  one and it is not subscribed with `NESTED`. Nothing is counted while no handler
+    ///  is armed.
+    pub fn number(&self) -> u64 {
+        self.raw.number
+    }
+
+    ///  The id of the plugin that made the call, set by the server. The fields from
+    ///  `cause` to `label` are what that plugin says, unchecked.
+    pub fn plugin(&self) -> &'a str {
+        self.lent.str(self.raw.plugin)
+    }
+
+    ///  One of `edit_cause`.
+    pub fn cause(&self) -> u32 {
+        self.raw.cause
+    }
+
+    ///  The edit (`EditSource::id`); `Uuid::NIL` for a call that named none.
+    pub fn edit(&self) -> abi::Uuid {
+        self.raw.edit
+    }
+
+    ///  The player the plugin says it is made for (`EditSource::player`);
+    ///  `Uuid::NIL` for none. The server does not check it.
+    pub fn claimed_player(&self) -> abi::Uuid {
+        self.raw.claimed_player
+    }
+
+    ///  The edit an undo, redo or rollback is about; `Uuid::NIL` for none.
+    pub fn of(&self) -> abi::Uuid {
+        self.raw.of
+    }
+
+    ///  What the plugin calls the edit; may be empty.
+    pub fn label(&self) -> &'a str {
+        self.lent.str(self.raw.label)
+    }
+
+    ///  The chunks in which the call changed something, at most
+    ///  `edit_limits::MAX_CHUNKS`.
+    pub fn chunks(&self) -> &'a [abi::events::EditedChunk] {
+        self.lent.items(self.raw.chunks)
+    }
+}

@@ -4,6 +4,7 @@
 use soulshale_abi::chunks::{ChunkData, SectionMask, StructureRef, chunk_limits};
 use soulshale_abi::{BlockPos as AbiPos, Bool, WorldHandle, status};
 use soulshale_chunk::LightNibbles;
+use soulshale_plugin_host::EditSource;
 use soulshale_plugin_host::api::{
     Caller, ChunksGlobal, ChunksRead, ChunksWrite, Error, Owned, Result, chunks as host_chunks,
     write_behind::WriteBehind,
@@ -258,6 +259,31 @@ impl ChunksGlobal for Services {
     }
 }
 
+/// A batch write through an event's view of a plugin's running call.
+fn write_view(w: &mut LevelView<'_>, data: &mut ChunkData, source: &EditSource<'_>) -> Result<()> {
+    // SAFETY: the record comes from the plugin's call, its pointers valid for it.
+    unsafe {
+        host_chunks::write_batch(data, |write| {
+            Ok(chunk_batch::write_loaded(w, write, source)?)
+        })
+    }
+}
+
+/// A batch write of a plugin's running call.
+fn write(w: &mut PluginWorld<'_>, data: &mut ChunkData, source: &EditSource<'_>) -> Result<()> {
+    // SAFETY: the record comes from the plugin's call, its pointers valid for it.
+    unsafe {
+        host_chunks::write_batch(data, |write| {
+            Ok(chunk_batch::write_chunk(
+                w,
+                |w| Ok(w.0.level_mut()),
+                write,
+                source,
+            )?)
+        })
+    }
+}
+
 macro_rules! chunks_read {
     ($ty:ty) => {
         impl ChunksRead for $ty {
@@ -427,10 +453,17 @@ impl ChunksWrite for PluginWorld<'_> {
     }
 
     fn write(&mut self, _world: WorldHandle, data: &mut ChunkData) -> Result<()> {
+        write(self, data, &EditSource::NONE)
+    }
+
+    fn write_as(
+        &mut self,
+        _world: WorldHandle,
+        data: &mut ChunkData,
+        source: &soulshale_abi::chunks::EditSource,
+    ) -> Result<()> {
         // SAFETY: as in `read`.
-        unsafe {
-            host_chunks::write_batch(data, |write| Ok(chunk_batch::write_chunk(self, write)?))
-        }
+        write(self, data, &unsafe { EditSource::of(source) }?)
     }
 
     fn update_blocks(
@@ -471,10 +504,17 @@ impl ChunksWrite for LevelView<'_> {
     }
 
     fn write(&mut self, _world: WorldHandle, data: &mut ChunkData) -> Result<()> {
+        write_view(self, data, &EditSource::NONE)
+    }
+
+    fn write_as(
+        &mut self,
+        _world: WorldHandle,
+        data: &mut ChunkData,
+        source: &soulshale_abi::chunks::EditSource,
+    ) -> Result<()> {
         // SAFETY: as in `read`.
-        unsafe {
-            host_chunks::write_batch(data, |write| Ok(chunk_batch::write_loaded(self, write)?))
-        }
+        write_view(self, data, &unsafe { EditSource::of(source) }?)
     }
 
     fn update_blocks(

@@ -88,6 +88,20 @@ impl Level {
     ///
     /// [`Chunks::capture_for_reader`]: soulshale_world::chunks::Chunks::capture_for_reader
     pub fn capture_for_reader(&self, chunk: ChunkPos) -> ChunkCapture {
+        self.capture_with(chunk, |_| true)
+    }
+
+    /// [`Level::capture_for_reader`] with only the block entities in the sections whose Ys
+    /// `sections` takes: the others cost nothing, and are missing in a live chunk's capture.
+    pub fn capture_sections_for_reader(
+        &self,
+        chunk: ChunkPos,
+        sections: impl Fn(i32) -> bool,
+    ) -> ChunkCapture {
+        self.capture_with(chunk, |pos| sections(pos.y >> 4))
+    }
+
+    fn capture_with(&self, chunk: ChunkPos, wanted: impl Fn(BlockPos) -> bool) -> ChunkCapture {
         let mut capture = self.chunks.capture_for_reader(chunk);
         let ChunkCapture::Live(live) = &mut capture else {
             return capture;
@@ -95,8 +109,10 @@ impl Level {
         let Some(mut list) = self.stored_only(chunk) else {
             return capture;
         };
+        list.retain(|data| wanted(data.pos));
         let mut copies = Vec::new();
-        for (pos, entity) in self.block_entities.in_chunk(chunk) {
+        let live_ones = self.block_entities.in_chunk(chunk);
+        for (pos, entity) in live_ones.filter(|(pos, _)| wanted(*pos)) {
             let state = self.block(pos);
             // Their saved data names entities of the level.
             if let BlockEntity::SculkSensor(_) | BlockEntity::SculkShrieker(_) = entity {

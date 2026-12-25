@@ -435,6 +435,88 @@ spawn limits and flags, distances and the world border set there hold from the f
 new world's spawn is searched afterwards and replaces one set here. `event::WorldLoad` follows when
 the world is loaded.
 
+## Bulk edits
+
+`event::BlocksEdited` (events 1.88) tells of blocks that a plugin changed in bulk, with each chunk
+as it was before. It is made for logs, rollbacks and maps. The server fires it inside the call, once
+the call has changed something:
+
+| Reports | Does not report |
+|---|---|
+| `write_chunk`, `write_chunk_queued` (`chunks.write`, `write_queued`, `write_as`, `write_as_queued`) | single blocks (`set_block`, `destroy`, ...) and single block entities |
+| `set_blocks`, `set_blocks_as` (`blocks.set_box`, `set_box_as`) | `set_biome`, structure templates (`structures.place`, `place_part`) |
+| | `update_blocks` (`chunks.update_blocks`) and what it sets off |
+| | what players, commands and the game itself change, and what an edit sets off (updates in other blocks, drops) |
+
+```rust
+use soulshale_plugin::chunk::{ChunkRead, ChunkSections};
+
+load.on::<event::BlocksEdited>().nested().handle(|this, ctx, e| {
+    let world = ctx.world(e.world());
+    for chunk in e.edited() {
+        let sections = || chunk.sections().iter().copied();
+        let read = ChunkRead::new().block_entities();
+        let mut now = ChunkSections::new();
+        world.read_chunk(chunk.x(), chunk.z(), sections(), read, &mut now)?;
+        // The old state is a capture: it goes to the plugin's own thread, which compares.
+        this.log(e.plugin(), e.edit(), e.label(), chunk.before().share()?, now);
+    }
+    Ok(())
+})?;
+```
+
+**What it says**
+
+- `plugin()` is the id of the plugin that made the call, set by the server. Edits of Paper plugins
+  come through the Open Bukkit Layer and have its id, `openbukkit`.
+- `edit()`, `claimed_player()`, `cause()`, `of()` and `label()` are what that plugin says about the
+  edit ([how it names one](plugins-worlds.md#large-edits)). The server checks none of them: a log
+  should show the player as named by the plugin, not as a fact. A call that names nothing reports too,
+  with empty values.
+- `edited()` has the chunks in which blocks, biomes or block entity data changed. `sections()` of a
+  chunk are those the call wrote, also those it wrote only block entity data in; compare them to see
+  which blocks differ. A call that fails after its first change reports as well.
+- One call is one event for one world. An edit of more than 1024 chunks in one call comes in several
+  events, and an edit in several calls as several events with the same `edit()`.
+- `number()` counts the events of this kind in the world, from 1 when it loads. A jump means that the
+  handler missed some.
+
+**Miss nothing**
+
+- Write the listener as a [concurrent plugin](plugins-concepts.md) (`export_plugin!(concurrent MyPlugin)`).
+  An event for a serialized plugin whose lock cannot be had without a deadlock is dropped, and the
+  plugin sees only the jump in `number()`. The subscription flag `CONCURRENT` of the C ABI does not
+  change that: it has no effect for events of a world.
+- Subscribe with `nested()`, or the handler does not hear of the plugin's own edits (it always hears
+  of its `write_chunk_queued`, which runs on the world's thread).
+
+**In the handler**
+
+- The world is as the edit left it, and read-only. Single block writes wait until the
+  edit's call is over, or the world's step when the edit is made in an event. Bulk writes answer `WRONG_OWNER`: make them in a task on the world.
+- A handler runs inside the edit, so its time is taken from the editing plugin and the tick. Share
+  the captures and do the work on another thread.
+- `chunk.before()` is valid only in the handler. `read` reads it at once, and `share` keeps it as a
+  capture of the plugin's own ([reading captures](plugins-worlds.md#reading-chunks-on-other-threads)).
+- `chunk.before()` has the block entities of `chunk.sections()`; those of other sections may be
+  missing, so compare only these sections. It is no whole chunk to restore: `nbt()` of a shared one
+  answers `UNSUPPORTED`.
+- All captures of a call stay in memory until its events are done. A plugin may hold 1024 shared ones
+  (`chunk_limits::MAX_SHARED_CAPTURES`), then `share` answers `LIMIT`: read the chunk in the handler
+  instead. Captures of 1024 chunks with 24 replaced sections each hold about 200 MB of old blocks
+  (8 KiB per section), and their block entities on top.
+
+**A rollback can duplicate items.** The event and the captures move no items, but writing old block
+entities back creates their items again. Two cases are easy to miss:
+
+- somebody took items out of a container after the edit, and the rollback puts them back in,
+- the edit had `updates()`, so the containers it replaced dropped their contents, and the undo
+  restores them as well.
+
+Without a handler the event costs one check per call: nothing is captured or counted. With
+one, each call copies the block entities of the sections it writes. So an editor sets many blocks in
+one call: a call per block is slow in a section full of chests.
+
 ## Click callbacks
 
 `soulshale_plugin::click_callback(uses, ttl_seconds, player, f)` (players 1.22, Paper's

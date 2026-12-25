@@ -634,3 +634,18 @@ impl EventKind for GrowthBlocks {
     const KIND: u32 = abi::events::event::GROWTH_BLOCKS;
     type Event<'a> = GrowthBlocksEvent<'a>;
 }
+
+///  Since 1.88. A plugin changed blocks, biomes or block entity data in bulk
+///  (`BlocksEditedEvent`): fired by the server
+///  inside each call of `write`, `write_queued`, `write_as` and `write_as_queued` of
+///  `soulshale.chunks` and of `set_box` and `set_box_as` of `soulshale.blocks` that
+///  changed something, also when the call then fails. Not cancellable. Runs on the
+///  world's owner, read-only: block writes of a handler wait until the call is
+///  over or for the world's next apply point, and bulk writes are `crate::status::WRONG_OWNER`.
+#[derive(Debug)]
+pub enum BlocksEdited {}
+
+impl EventKind for BlocksEdited {
+    const KIND: u32 = abi::events::event::BLOCKS_EDITED;
+    type Event<'a> = BlocksEditedEvent<'a>;
+}
