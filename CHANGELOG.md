@@ -648,6 +648,12 @@ version shows its section.
 
 ### Performance
 
+- **Potion effects of Java plugins cost much less time** (with the next Open Bukkit Layer). Giving a
+  mob an effect and taking it away again takes about 2 µs instead of 41 µs. Healing and teleporting
+  take about a fifth to a quarter less time. Plugins also see the weaker effect that is hidden behind
+  a stronger one, as on Paper.
+- **Plugins see effects they give or take in an event at once** when they list an entity's effects,
+  also while the change still waits for the end of the event.
 - **More plugins leave the handling of walking players on several threads.** A plugin that listened to
   joins and also to world borders, permissions, saves, backups, furnaces, brewing or another
   plugin's API made one thread handle every step of every player. These events never come of a
