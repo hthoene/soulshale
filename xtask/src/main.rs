@@ -84,6 +84,7 @@ mod idlecpu;
 mod joinstall;
 mod keys;
 mod layer_check;
+mod layer_methods;
 mod lightcheck;
 mod lints;
 mod loadtest;

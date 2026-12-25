@@ -104,6 +104,9 @@ These calls use static dispatch on the owning world thread.
 The layer check rejects cycles both between top-level game modules and between domains in
 `state`. It follows explicit production paths and named imports at each graph root.
 Keep those modules in separate files so dependencies have an unambiguous owner.
+It also rejects a call of a method that only a higher layer defines, such as one of an
+`impl Level` in `menu`. The calls from before that rule are listed in `xtask/src/layer_methods.rs`;
+the methods in `entities` do not count yet.
 
 The other crates use `soulshale-game` through its facade: the top-level modules. A top-level
 module keeps its child modules `pub(crate)` and re-exports by name what the other crates use, so
