@@ -9,7 +9,7 @@ use soulshale_abi::events as ev;
 use soulshale_abi::events::event as s;
 use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Uuid, Vec3};
 
-use super::convert::{Conv, from_location};
+use super::convert::{Conv, NO_PLACE, from_location};
 use super::text::{positions, positions_text};
 use crate::events::bus::{Handlers, record};
 use crate::events::{GameEvent, NewText, PlannedBlocks, TextSlot};
@@ -851,7 +851,12 @@ fn block_more(
                     hand: 0,
                     experience: 0,
                     drop_items: 1,
-                    item: soulshale_abi::item_stack::EMPTY
+                    item: soulshale_abi::item_stack::EMPTY,
+                    spawn_cause: 0,
+                    spawn_forced: 0,
+                    spawn_notify: 0,
+                    spawn: NO_PLACE,
+                    spawn_message_out: std::ptr::null(),
                 }
             );
         }

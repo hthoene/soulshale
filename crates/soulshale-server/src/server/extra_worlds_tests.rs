@@ -1187,6 +1187,8 @@ mod tracking;
 
 #[path = "extra_worlds_tests/respawn.rs"]
 mod respawn;
+#[path = "extra_worlds_tests/respawn_points.rs"]
+mod respawn_points;
 
 #[path = "extra_worlds_tests/world_init.rs"]
 mod world_init;

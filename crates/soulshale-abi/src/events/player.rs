@@ -59,6 +59,17 @@ decl! {
             /// Since 1.78. Floating for too long in a vehicle (before: `FLYING`).
             FLYING_VEHICLE = 9,
         }
+        /// Since 1.81. What sets a player's respawn point ([`PlayerBlockEvent::spawn_cause`]).
+        pub mod spawn_change_cause: u32 {
+            /// None of the others.
+            OTHER = 0,
+            /// The player uses a bed.
+            BED = 1,
+            /// The player uses a respawn anchor.
+            RESPAWN_ANCHOR = 2,
+            /// `/spawnpoint`.
+            COMMAND = 3,
+        }
         /// What a player does with an item frame ([`ItemFrameChangeEvent::action`]). Since 1.30.
         pub mod item_frame_action: u32 {
             /// Puts an item into the empty frame.
@@ -635,6 +646,22 @@ decl! {
             pub experience: i32,
             /// Since 1.34. `BLOCK_BREAK`: drop items and fire `BLOCK_DROP`, changeable.
             pub drop_items: Bool,
+            /// Since 1.81. `PLAYER_SPAWN_CHANGE`: what sets the point, one of
+            /// [`spawn_change_cause`]. For `/spawnpoint`, `world` and `pos` are the new point and
+            /// `state` is the block there ([`crate::block_state::NONE`] where it is not loaded).
+            pub spawn_cause: u32,
+            /// Since 1.81. `PLAYER_SPAWN_CHANGE`: the player respawns there also without a bed or
+            /// respawn anchor; changeable.
+            pub spawn_forced: Bool,
+            /// Since 1.81. `PLAYER_SPAWN_CHANGE`: the player is told ("Respawn point set", or the
+            /// text of `spawn_message_out`); changeable.
+            pub spawn_notify: Bool,
+            /// Since 1.81. `PLAYER_SPAWN_CHANGE`: the new point, the corner of its block;
+            /// changeable, also to another loaded world. A place that does not exist is ignored.
+            pub spawn: Location,
+            /// Since 1.81. `PLAYER_SPAWN_CHANGE`: replaces the text the player is told; null for
+            /// the other kinds.
+            pub spawn_message_out: *const TextOut,
         }
         /// `PLAYER_DEATH`.
         pub struct PlayerDeathEvent {
