@@ -7,6 +7,11 @@ version shows its section.
 
 ### Worlds
 
+- **Data packs that work in several worlds at once no longer lose command storage data or skip a
+  world.** While one world changed a command storage (`/data modify storage`, `/execute store`), a
+  command running in another world at that moment could find it empty: `/function ... with storage`
+  did nothing there for that tick. When both changed it, one of the changes or other data in it could
+  be lost. Now each change is one step.
 - **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
   plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
   afterwards. It was only written once it unloaded.
