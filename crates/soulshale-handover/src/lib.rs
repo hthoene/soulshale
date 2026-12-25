@@ -129,6 +129,8 @@ pub enum Wait {
     /// For a chunk a thread that holds no world requested from a world's chunk pipeline, which
     /// loads it while the world ticks on.
     ChunkRequest,
+    /// For the files of a world that another thread converts before it opens.
+    Conversion,
     /// For the other world threads at a phase barrier.
     Barrier,
     /// For a message.
@@ -144,7 +146,7 @@ impl Wait {
             Wait::Join => Duration::from_micros(200),
             Wait::ChunkLoad | Wait::Receive => Duration::from_millis(1),
             Wait::Barrier => Duration::from_millis(10),
-            Wait::ChunkRequest => Duration::from_millis(100),
+            Wait::ChunkRequest | Wait::Conversion => Duration::from_millis(100),
         }
     }
 
@@ -152,9 +154,10 @@ impl Wait {
     /// for a lent world: the borrower runs plugin code as long as it needs (a plugin's
     /// `onEnable` at the start), the waiting thread holds nothing meanwhile, and a stuck
     /// borrower shows in its own waits and the watchdog. Nor one for a requested chunk: it
-    /// generates as long as it takes while its world ticks on, and the thread holds nothing.
+    /// generates as long as it takes while its world ticks on, and the thread holds nothing. Nor
+    /// one for a conversion: it works on files alone and takes as long as the world is large.
     fn reported(self) -> bool {
-        !matches!(self, Wait::Lent | Wait::ChunkRequest)
+        !matches!(self, Wait::Lent | Wait::ChunkRequest | Wait::Conversion)
     }
 
     /// What the thread waits for, in the wait chains.
@@ -166,6 +169,7 @@ impl Wait {
             Wait::Join => "the parts of a parallel phase",
             Wait::ChunkLoad => "the chunk jobs of a synchronous load or save",
             Wait::ChunkRequest => "a chunk it requested",
+            Wait::Conversion => "the conversion of a world's files",
             Wait::Barrier => "the other worlds at a phase barrier",
             Wait::Receive => "a message",
         }

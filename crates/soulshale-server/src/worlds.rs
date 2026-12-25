@@ -46,10 +46,12 @@ use crate::server::StartError;
 use crate::world::{ServerWorld, WorldId};
 use crate::world_setup::WorldGen;
 
+mod deleting;
 mod hidden_folders;
 mod old_plugin_folders;
 pub(crate) mod world_uid;
 
+pub(crate) use deleting::{clear_deleted, delete};
 pub(crate) use hidden_folders::uncover_own_folder_worlds;
 pub(crate) use old_plugin_folders::adopt_old_plugin_world;
 
@@ -286,6 +288,8 @@ fn level_settings(
 pub(crate) struct WorldPlace<'a> {
     /// The dimension folder (`region/`, `entities/`, `poi/`, `data/`).
     pub(crate) dir: PathBuf,
+    /// The folder of all files of an extra world, that of the default world for its dimensions.
+    pub(crate) root: PathBuf,
     pub(crate) seed: i64,
     pub(crate) format: WorldFormat,
     pub(crate) upgrades: Arc<Upgrades>,
@@ -304,6 +308,7 @@ impl WorldPlace<'_> {
     /// Records what plugins learn of the place of the world `id` when it is built.
     fn record(&self, dims: &crate::dimensions::Dimensions, id: WorldId, dimension: &str) {
         dims.set_dir(id, &self.dir);
+        dims.set_root(id, &self.root);
         dims.set_generator(id, &self.generator);
         dims.set_flat(id, self.world_gen.has_flat_generator(dimension));
     }
@@ -370,7 +375,8 @@ impl WorldFactory {
             soulshale_game::level::GenerationSpawns::new(table, place.seed, legacy_random)
         });
         let mut mobs = crate::mobs::WorldMobs::new(table, place.seed, rules);
-        mobs.plugin.bonus_chest = world_gen.bonus_chest;
+        mobs.configure_spawning(level);
+        level.spawning().bonus_chest = world_gen.bonus_chest;
         mobs.structure_mobs = structure_mobs(level, global, dimension);
         mobs
     }
@@ -985,6 +991,11 @@ impl ExtraSpawn {
             move || {
                 use soulshale_storage::files;
                 let path = folder.join("level.dat");
+                // Unreadable for a while, not damaged: the older version must not replace it.
+                match files::read_limited(&path, files::MAX_FILE) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                }
                 let mut root = files::read_gzip_nbt_or_old(&path)?
                     .ok_or_else(|| std::io::Error::other("missing level.dat for extra world"))?;
                 let Some(soulshale_nbt::Tag::Compound(data)) = root.get_mut("Data") else {

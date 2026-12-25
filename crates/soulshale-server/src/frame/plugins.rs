@@ -117,61 +117,59 @@ impl PluginFrame for Frame {
         create: bool,
         dir: &Path,
         level_name: &str,
-    ) -> Result<u32, Status> {
+    ) -> ApiResult<u32> {
         let spec = crate::worlds::WorldSpec::from_creator(creator)?;
         let global = &self.global;
-        let key = crate::worlds::dimension_key(&spec.name).map_err(|_| status::INVALID_ARGUMENT)?;
+        let key = crate::worlds::dimension_key(&spec.name).map_err(Error::invalid)?;
+        let refused = |e: &dyn std::fmt::Display| {
+            log::warn!("Cannot load the world {}: {e}", spec.name);
+            Error::invalid(e.to_string())
+        };
         if let Some(world) = global.world.dimensions.world(&key) {
             if global.world.dimensions.is_closing(world) {
-                self.on_server(move |server| {
-                    if let Err(e) = server.open_world_in_background(&spec, create) {
-                        log::error!("Cannot load the world {}: {e}", spec.name);
-                    }
-                });
+                self.on_server(move |server| server.open_requested(&spec, create, &key));
             }
             return Ok(u32::from(world.0));
         }
-        crate::worlds::adopt_old_plugin_world(dir, &dir.join(level_name), &key).map_err(|e| {
-            log::warn!("Cannot load the world {}: {e}", spec.name);
-            status::INVALID_ARGUMENT
-        })?;
-        let refused = |e| {
-            log::warn!("Cannot load the world {}: {e}", spec.name);
-            status::INVALID_ARGUMENT
-        };
-        let mut folder =
-            crate::worlds::world_folder(dir, level_name, &spec.name, &key).map_err(refused)?;
-        let saved =
-            crate::worlds::saved_world(&folder.path, &key, spec.environment).map_err(refused)?;
+        // Until it is open: nobody deletes it, and no other world gets its slot.
+        let reserved = global
+            .world
+            .dimensions
+            .reserve(&key)
+            .map_err(|e| refused(&e))?;
+        crate::worlds::adopt_old_plugin_world(dir, &dir.join(level_name), &key)
+            .map_err(|e| refused(&e))?;
+        let mut folder = crate::worlds::world_folder(dir, level_name, &spec.name, &key)
+            .map_err(|e| refused(&e))?;
+        let saved = crate::worlds::saved_world(&folder.path, &key, spec.environment)
+            .map_err(|e| refused(&e))?;
         let kind = match &saved {
             Some(saved) => saved.kind.clone(),
-            None if !create => return Err(status::NOT_FOUND),
+            None if !create => {
+                return Err(Error::not_found(format!("there is no world {}", spec.name)));
+            }
             None => spec
                 .kind(global.systems.packs.loaded().map(|p| &**p))
-                .map_err(|e| {
-                    log::warn!("Cannot create world {}: {e}", spec.name);
-                    status::INVALID_ARGUMENT
-                })?
+                .map_err(|e| refused(&e))?
                 .to_owned(),
         };
         let seed = saved.as_ref().map_or(0, |s| s.world_gen.seed);
         let world = global
             .world
             .dimensions
-            .register(
-                &key,
+            .open(
+                &reserved,
                 &kind,
                 Some(spec.name.as_str()),
                 global.systems.packs.loaded().map(|p| &**p),
                 seed,
             )
-            .map_err(|e| {
-                log::warn!("Cannot load world {}: {e}", spec.name);
-                status::INVALID_ARGUMENT
-            })?;
-        let handle = self.handle.get().ok_or(status::WRONG_PHASE)?;
+            .map_err(|e| refused(&e))?;
+        let handle = self.handle.get().ok_or_else(Error::wrong_phase)?;
         if saved.is_none() {
-            folder.begin(global.world.level.writer()).map_err(refused)?;
+            folder
+                .begin(global.world.level.writer())
+                .map_err(|e| refused(&e))?;
         }
         // Plugins ask for it before the world is built.
         let files = saved.as_ref().map_or(key.as_str(), |s| s.files.as_str());
@@ -182,14 +180,23 @@ impl PluginFrame for Frame {
             &folder.dimension_dir(files),
             saved.is_none(),
         )
-        .map_err(refused)?;
+        .map_err(|e| refused(&e))?;
         global.world.dimensions.set_uid(world, uid);
         handle.run_global(move |server| {
-            if let Err(e) = server.open_world_in_background(&spec, create) {
-                log::error!("Cannot load the world {}: {e}", spec.name);
-            }
+            let _reserved = reserved;
+            server.open_requested(&spec, create, &key);
         });
         Ok(u32::from(world.0))
+    }
+
+    fn delete_world(
+        &self,
+        name: &str,
+        plugin: &str,
+        dir: &Path,
+        level_name: &str,
+    ) -> ApiResult<()> {
+        crate::worlds::delete(&self.global, dir, level_name, name, plugin)
     }
 
     fn plugin_key_dir(&self, level_dir: &Path, key: &str) -> Option<PathBuf> {
@@ -426,10 +433,6 @@ impl PluginPorts for ServerWorld {
         &self.mobs
     }
 
-    fn mobs_mut(&mut self) -> &mut dyn MobPorts {
-        &mut self.mobs
-    }
-
     fn boss_bar_mut(
         &mut self,
         id: EntityId,
@@ -498,43 +501,7 @@ impl PluginPorts for ServerWorld {
 }
 
 impl MobPorts for WorldMobs {
-    fn spawn_limit(&self, category: usize) -> Option<i32> {
-        WorldMobs::spawn_limit(self, category)
-    }
-
-    fn set_spawn_limit(&mut self, category: usize, limit: Option<i32>) -> bool {
-        WorldMobs::set_spawn_limit(self, category, limit)
-    }
-
-    fn ticks_per_spawn(&self, category: usize) -> Option<u32> {
-        WorldMobs::ticks_per_spawn(self, category)
-    }
-
-    fn set_ticks_per_spawn(&mut self, category: usize, ticks: Option<u32>) -> bool {
-        WorldMobs::set_ticks_per_spawn(self, category, ticks)
-    }
-
-    fn spawn_flags(&self) -> u32 {
-        WorldMobs::spawn_flags(self)
-    }
-
-    fn set_spawn_flags(&mut self, flags: u32) {
-        WorldMobs::set_spawn_flags(self, flags);
-    }
-
-    fn bonus_chest(&self) -> bool {
-        self.plugin.bonus_chest
-    }
-
     fn boss_bar(&self, id: EntityId) -> Option<&BossBar> {
         WorldMobs::boss_bar(self, id)
-    }
-
-    fn max_tnt_per_tick(&self) -> Option<u32> {
-        WorldMobs::max_tnt_per_tick(self)
-    }
-
-    fn set_max_tnt_per_tick(&mut self, limit: Option<u32>) {
-        WorldMobs::set_max_tnt_per_tick(self, limit);
     }
 }

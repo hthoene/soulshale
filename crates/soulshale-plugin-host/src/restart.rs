@@ -242,6 +242,7 @@ impl PluginHost {
                 status: None,
             });
         }
+        inner.withhold_names(&plugin);
         worlds.lend();
         inner.plugin_state(&plugin, false);
         log::info!("Disabling plugin {id} for a reload");

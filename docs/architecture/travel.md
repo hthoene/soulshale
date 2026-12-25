@@ -20,9 +20,10 @@ world) reaches the world it is in, like any other player's.
 
 1. **Request** (source world, its tick or a task sent to it): the route and the plugins' event
    that may redirect or cancel it (`EntityPortalEvent`, `PlayerTeleportEvent` of commands and
-   pearls) as today. The source records a `Departure`; a newer request for the same player
-   replaces it (its ticket goes). Requests from another world (a pearl landing there) go to the
-   source as a task.
+   pearls) as today. For a nether portal it also sets how the exit is searched and built
+   (`ExitSearch`), which the route carries. The source records a `Departure`; a newer request for
+   the same player replaces it (its ticket goes). Requests from another world (a pearl landing
+   there) go to the source as a task.
 2. **Wait** (target): the area of the route gets a ticket. Meanwhile the player is ticked,
    saved, tracked and reachable in the source like any player, except that it enters no
    portal (no `EntityPortalEnterEvent`: Vanilla's teleport takes no time).

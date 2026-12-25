@@ -604,7 +604,7 @@ pub fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
         let uuid = super::player_uuid(ix);
         if let Some(m) = ix.ents.mob_mut(ix.target) {
             m.in_love = 600;
-            m.love_cause = uuid;
+            m.love_cause = uuid.map(Box::new);
         }
         super::event(ix, 18);
         return Interaction::Success;

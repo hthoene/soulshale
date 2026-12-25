@@ -255,9 +255,9 @@ fn killed_while_saving() {
 /// A damaged index cannot be replaced by an empty region.
 #[test]
 fn damaged_own_files_stay_in_place() {
-    let dir = temp_dir("store-damaged-vwr");
+    let dir = temp_dir("store-damaged-swr");
     soulshale_platform::fs::create_dir_all(dir.join("region")).unwrap();
-    let path = dir.join("region").join("r.0.0.vwr");
+    let path = dir.join("region").join("r.0.0.swr");
     soulshale_platform::fs::write(&path, vec![7u8; 100_000]).unwrap();
     let pool = IoPool::new(1).unwrap();
     let store = RegionStore::new(
@@ -609,7 +609,7 @@ fn a_foreign_journal_does_not_touch_other_worlds() {
     let other = Path::new("other/dimensions/minecraft/other");
     let pool = IoPool::new(1).unwrap();
     let open = |dir: PathBuf| RegionStore::new(dir, format, StoreSettings::default(), pool.clone());
-    let blocked = home.join(other).join("region/r.0.0.vwr");
+    let blocked = home.join(other).join("region/r.0.0.swr");
     fs::create_dir_all(&blocked).unwrap();
     fs::write(home.join("other/session.lock"), "").unwrap();
     let mut writer = FileWriter::start().unwrap();
@@ -815,8 +815,10 @@ fn players_are_published_without_the_worlds() {
         assert_eq!((saved(2), players.on_disk(2)), (Some(2), true));
         assert_eq!(writer.health().unwritten(), 0);
         assert!(!region.exists(), "{format:?}");
+        assert!(!store.on_disk(pos), "{format:?}: only in the open group");
 
         assert!(writer.publish_now());
+        assert!(store.on_disk(pos), "{format:?}");
         assert!(region.exists(), "{format:?}");
         drop(store);
         pool.shutdown();
@@ -957,4 +959,68 @@ fn deleted_terrain_is_absent_at_every_stage() {
     drop(store);
     pool.shutdown();
     soulshale_platform::fs::remove_dir_all(&home).unwrap();
+}
+
+/// A journal that a version before the rename to `.swr` left is replayed into the old files,
+/// which get their new names later; nothing is split over two files.
+#[test]
+fn an_old_journal_goes_into_the_old_files() {
+    use crate::{journal, writer::FileWriter};
+    use soulshale_platform::fs;
+    let base = temp_dir("journal-old-names");
+    let level = base.join("world");
+    let dir = level.join("dimensions/minecraft/overworld");
+    let region = dir.join("region");
+    let pool = IoPool::new(1).unwrap();
+    let store = || {
+        let (dir, pool) = (dir.clone(), pool.clone());
+        RegionStore::new(dir, WorldFormat::Soulshale, StoreSettings::default(), pool)
+    };
+    let (kept, saved, new) = (
+        ChunkPos::new(1, 0),
+        ChunkPos::new(0, 0),
+        ChunkPos::new(40, 0),
+    );
+    let first = store();
+    blocking::put(
+        &first,
+        vec![(key(kept), record(kept, 1)), (key(saved), record(saved, 1))],
+    );
+    blocking::commit(&first).unwrap();
+    drop(first);
+    let (now, before) = (region.join("r.0.0.swr"), region.join("r.0.0.vwr"));
+    fs::rename(&now, &before).unwrap();
+    // The journal waits, because the regions cannot be written.
+    let far = region.join("r.1.0.swr");
+    for blocked in [&now, &far] {
+        fs::create_dir(blocked).unwrap();
+    }
+    let mut writer = FileWriter::start().unwrap();
+    writer.enable_journal(&base, &level);
+    let mut staged = store();
+    staged.staging =
+        journal::Staging::new(staged.clone(), &writer, &dir, "minecraft:overworld").unwrap();
+    blocking::put(
+        &staged,
+        vec![(key(saved), record(saved, 2)), (key(new), record(new, 2))],
+    );
+    assert!(!writer.publish_now());
+    let redo = level.join("soulshale/transfer.redo");
+    let mut log = fs::read(&redo).unwrap();
+    assert_eq!(log.pop(), Some(2));
+    log.push(1);
+    fs::write(&redo, log).unwrap();
+    for blocked in [&now, &far] {
+        fs::remove_dir(blocked).unwrap();
+    }
+
+    journal::recover(&base, &level).unwrap();
+    assert!(!now.exists() && !far.exists());
+    fs::rename(&before, &now).unwrap();
+    fs::rename(far.with_extension("vwr"), &far).unwrap();
+    let read = blocking::get(&store(), &[key(kept), key(saved), key(new)]);
+    let read: Vec<_> = read.into_iter().map(|r| r.unwrap().unwrap()).collect();
+    assert_eq!(read, [record(kept, 1), record(saved, 2), record(new, 2)]);
+    pool.shutdown();
+    fs::remove_dir_all(&base).unwrap();
 }

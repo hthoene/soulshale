@@ -14,6 +14,21 @@ creates or loads an extra world with its own folder; `unload` unloads it. `unloa
 world's changes first while the server ticks on, so the world is gone some ticks later: wait until
 `World::find` no longer knows it before you use its files or open it again.
 
+- When a world cannot be loaded or unloaded, the error of the call says why. `create` and `unload`
+  do their work after the call: if that fails, `event::WorldLoadFailed` and
+  `event::WorldUnloadFailed` (events 1.80) name the world's dimension key and the reason, for example
+  that a backup is running or that a plugin cancelled `event::WorldUnload`. The console shows it too.
+- With `storage.convert-world = true` a world in the other format is converted first. Loaded with
+  `create`, that happens in the background and `event::WorldLoad` comes when it is done. `open` waits
+  for it, and the server with it.
+- `World::delete("arena")` deletes a world that is not loaded, by the name it was created with. An
+  error says why it was refused; see [Extra worlds](worlds.md#extra-worlds).
+- `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use
+  `dimension`.
+- A world of `[extra-worlds]` in `soulshale.toml` has `world_flag::CONFIGURED` in `info`.
+- A handle belongs to one load of a world. Old handles are refused, also when another world got the
+  place of an unloaded one.
+
 On the world's owner, `ctx.world(world)` reaches its blocks, entities and chunks.
 
 ## Blocks
@@ -60,6 +75,26 @@ if w.block(pos)? == BlockState::parse("minecraft:dirt")? {
 - `biome`, `set_biome`, `light`.
 - Explosions (`explode`), ray traces (`raytrace`), the border (`border`, `set_border`) and the
   spawn point (`spawn_point`, `set_spawn_point`).
+
+### Light and map colour of block states
+
+What a plugin wants to know of every block state, it reads once, best in `load`:
+
+```rust
+let opacity = light_opacities()?; // Vec<u8>, by state id: how much light a state takes, 0 to 15
+let colors = map_colors()?;       // Vec<Option<Color>>: its colour on maps
+let stone = BlockState::parse("minecraft:stone")?;
+assert_eq!(opacity[stone.0 as usize], 15);
+```
+
+`BlockState::light_opacity()` and `map_color()` ask for one state. All of them are one function of
+the ABI, `data.block_state_facts` (`soulshale.data` 1.11), which fills arrays for a range of states.
+
+- **Light:** stone is 15, water and leaves are 1, air and glass 0. For blocks whose light depends on
+  their shape (slabs, stairs, snow layers) the number says what light loses through the open sides,
+  not which sides are closed: a single slab is 0, although no light passes its flat side.
+- **Colour:** the base colour of the state's map colour. Maps make it lighter or darker by height and
+  water depth. States that maps look through, such as air and glass, have none.
 
 ## Chunks
 
@@ -365,6 +400,44 @@ world lie in its folder (`World::info`), which tells which regions exist.
 with changed blocks (autosave, `/save-all`, unloading): what a map or an index needs to bring
 up to date. Without a handler the world does not track them.
 
+### Knowing that chunks are on disk
+
+`event::ChunksSaved` comes when the server hands chunks to its storage. If the server is killed
+in the seconds after it, they can still be as before. A plugin that keeps data of its own to
+repair chunks after a crash (a building it moves from one place to another) asks before it deletes
+that data (`soulshale.chunks` 1.10):
+
+```rust
+// In a task on the world, every few seconds while the plugin still has the data:
+if ctx.world(world).chunks_on_disk(&chunks)?.iter().all(|on_disk| *on_disk) {
+    // A server killed from now on starts with the moved building.
+}
+```
+
+- `true` means that everything that changed in the chunk up to the call is in the world's files:
+  blocks, block entities and entities, also when only entities changed and when the chunk is not
+  loaded. A chunk nobody changed has nothing to save and is `true` as well.
+- `false` means that something still waits, also because the disk is full or refuses the write.
+- Each call answers for the chunk as it is then. When something changes later, the next call says
+  `false` until that is saved too. While players build or hoppers run in a chunk, it can say
+  `false` most of the time: keep others out of the place until the answer is there.
+- The call saves nothing and never waits. Changes are written with the next commit
+  (`storage.commit-interval`, 30 seconds). After `/save-off` they wait for a `/save-all`.
+- Ask in a task. Inside an event the answer can be `false` for every chunk, because the event's step
+  is not finished.
+- Up to 1024 chunks per call. One call for many chunks is much cheaper than many calls. A server
+  that no plugin asks does nothing for it.
+
+What it does not cover:
+
+- **Power loss:** the files survive a crash or a kill of the server. A power loss or a crash of the
+  operating system they survive only with `sync-chunk-writes`.
+- **What the game changes on its own without items:** an entity is in the right chunk with its items,
+  riders, plugin data and everything a plugin set. Where it stands in the chunk, its motion, health,
+  age and timers can be a moment older.
+- **Players** and a vehicle with exactly one player aboard are saved with the player's data:
+  `OfflinePlayer::data_on_disk`.
+
 ## Entities
 
 `ctx.entity(uuid)` on the entity's owner: `location`, `kind`, `teleport`, `set_velocity`,
@@ -652,7 +725,7 @@ colours of its own for that map, and the plugin sends its pixels and cursors wit
 
 ## Trimming chunks
 
-`raw::trim` (`soulshale.trim` 1.1) is the world storage side of removing barely visited
+`raw::trim` (`soulshale.trim` 1.2) is the world storage side of removing barely visited
 chunks; the trim plugin (`soulshale-trim`) is its user. A plugin never writes region
 files: `scan_region` judges the stored chunks of a region (time players spent near them, block
 entities and entities of players, unknown or unreadable data) and gives each a fingerprint of
@@ -665,7 +738,8 @@ player near and were not saved meanwhile. `restore` puts an undo file back where
 holds no chunk now, each chunk once; `run_create`, `runs`, `run_read`, `run_write` and
 `run_remove` keep a trim's state (`run.json`), `backup` makes a named backup, `busy` tells when
 ticks are slow. A trim belongs to the plugin that made it: no other plugin sees, restores or
-deletes it. Worlds of plugin generators are refused.
+deletes it. Worlds of plugin generators are refused, except for
+[the generator's own plugin](#worlds-of-your-own-generator).
 
 ### Removing chosen chunks
 
@@ -700,6 +774,20 @@ loaded, puts the chunk, entity and POI records into the undo store and then dele
 - **A crash or a stop in the middle (`gone`) loses and doubles nothing.** The world is saved before
   the undo store is written. A chunk that is in both afterwards is taken out of the undo store when
   the world opens again, before anybody can change it.
+
+### Worlds of your own generator
+
+Since `soulshale.trim` 1.2 `run_create` and `remove_chosen` also work in a world whose generator
+(`plugin:<name>[:<id>]`) your plugin registered itself: it knows which chunks nobody needs and what
+its generator makes in their place, e.g. the unclaimed plots of a plot world. Ask for 1.2 before you
+offer the command; older servers answer `UNSUPPORTED`. `UNSUPPORTED` stays the answer
+
+- for `remove` in every world of a plugin generator: its rules keep what players left, but not a
+  building of plain blocks;
+- for the generator of another plugin and for every `bukkit:` generator;
+- while the generator is missing or has failed in that world: the chunks would stay holes.
+
+`TrimWorld::plugin_generator` is set in these worlds as before.
 
 ## AI
 

@@ -31,12 +31,16 @@ use crate::lockcheck::CheckedMutex;
 use crate::user::UserData;
 use crate::{Inner, Plugin, loader};
 
-/// The right that lets a sandboxed plugin call every function of a plugin, before its id.
+/// The right that lets a sandboxed plugin call every function of an API, before its name, or of
+/// a plugin, before its id. The name of an API begins with its plugin's id, and no id has a `:`,
+/// so the two never mean different plugins.
 const CALL_RIGHT: &str = "plugins.call.";
 /// The longest part of an API's name after the plugin's id, and the longest function name.
 const MAX_NAME: usize = 64;
-/// The longest name of a right.
-const MAX_RIGHT: usize = 128;
+/// The longest name of a right: that of an API with the longest id and name fits.
+const MAX_RIGHT: usize = 160;
+/// Of how many APIs the console tells that one caller was refused.
+const MAX_REFUSALS: usize = 256;
 /// The bits of a function's number that hold its index in its API.
 const INDEX_BITS: u32 = 16;
 
@@ -84,10 +88,20 @@ impl Who {
         same && Arc::ptr_eq(&self.plugin, &other.plugin)
     }
 
-    /// Whether it runs: its functions can be called, and it takes replies.
+    /// Whether it is in its `load`, where it calls nobody.
+    fn loads(&self) -> bool {
+        self.plugin.loading.load(Ordering::Acquire) && !self.plugin.enabling.load(Ordering::Acquire)
+    }
+
+    /// Whether it runs: its functions can be called.
     fn runs(&self) -> bool {
+        !self.plugin.loading.load(Ordering::Acquire) && self.takes_replies()
+    }
+
+    /// Whether it gets the answers to its calls: it runs or is being enabled.
+    fn takes_replies(&self) -> bool {
         self.plugin.takes_calls()
-            && !self.plugin.loading.load(Ordering::Acquire)
+            && !self.loads()
             && self
                 .hosted
                 .as_ref()
@@ -149,10 +163,26 @@ struct Directory {
 #[derive(Default)]
 struct Rights {
     all: HashSet<String>,
-    /// The plugins it may call, out of `all`.
+    /// The plugins and APIs it may call, out of `all`.
     calls: HashSet<String>,
     /// The command that gives it a right.
     grant: String,
+}
+
+impl Rights {
+    /// Whether they let it call the API `name`: by its own name or by its plugin's id.
+    fn may_call(&self, name: &str) -> bool {
+        let plugin = name.split_once(':').map_or(name, |(id, _)| id);
+        self.calls.contains(name) || self.calls.contains(plugin)
+    }
+
+    /// Whether they include `right`: the right for a plugin includes those for its APIs.
+    fn include(&self, right: &str) -> bool {
+        self.all.contains(right)
+            || right
+                .strip_prefix(CALL_RIGHT)
+                .is_some_and(|n| self.may_call(n))
+    }
 }
 
 type Snapshot<T> = ArcSwap<T>;
@@ -165,7 +195,7 @@ pub(crate) struct Interop {
     rights: Snapshot<HashMap<u32, Arc<Rights>>>,
     /// Held while one of the snapshots is replaced; the last number of an API and an identity.
     writer: CheckedMutex<(u64, u32)>,
-    /// Refused callers the console was told of: the caller's local index and the provider's id.
+    /// Refused callers the console was told of: the caller's local index and the API's name.
     refused: CheckedMutex<HashSet<(u32, String)>>,
     later: later::Later,
 }
@@ -363,11 +393,11 @@ impl Interop {
         }
         let rights = self.rights.load();
         let mine = rights.get(&caller.plugin.local);
-        if mine.is_some_and(|r| r.calls.contains(provider.id())) {
+        if mine.is_some_and(|r| r.may_call(&target.api.name)) {
             return Ok(());
         }
         let theirs = rights.get(&provider.plugin.local);
-        let has = |right: &String| mine.is_some_and(|r| r.all.contains(right));
+        let has = |right: &String| mine.is_some_and(|r| r.include(right));
         let why = match theirs {
             _ if !open => "the function is restricted".to_owned(),
             None => format!("the rights of {} are not known", provider.id()),
@@ -390,7 +420,7 @@ impl Interop {
                 )
             }
         };
-        let right = format!("{CALL_RIGHT}{}", provider.id());
+        let right = format!("{CALL_RIGHT}{}", target.api.name);
         let allow = match mine.map(|r| r.grant.as_str()).filter(|g| !g.is_empty()) {
             Some(grant) => format!("{grant} {} {right}", caller.id()),
             None => format!("the right {right}"),
@@ -401,12 +431,7 @@ impl Interop {
             target.name(),
             provider.id()
         );
-        let first = self
-            .refused
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert((caller.plugin.local, provider.id().to_owned()));
-        if first {
+        if self.first_refusal(caller.plugin.local, &target.api.name) {
             log::warn!("{text}");
         }
         Err(Error::new(status::DENIED, text))
@@ -766,6 +791,16 @@ impl Inner {
 impl Interop {
     fn lock(&self) -> impl std::ops::DerefMut<Target = (u64, u32)> + '_ {
         self.writer.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the console was not told yet that `caller` may not call the API `name`. A
+    /// provider can offer new names again and again, so a caller gets only so many lines.
+    fn first_refusal(&self, caller: u32, name: &str) -> bool {
+        let mut refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+        let refusal = (caller, name.to_owned());
+        !refused.contains(&refusal)
+            && refused.iter().filter(|(by, _)| *by == caller).count() < MAX_REFUSALS
+            && refused.insert(refusal)
     }
 
     fn forget_refusals(&self, local: u32) {

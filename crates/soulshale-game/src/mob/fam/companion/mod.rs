@@ -259,7 +259,7 @@ pub fn save_ageable(m: &MobData, out: &mut Compound) {
         out.insert("AgeLocked", m.age_locked);
     }
     out.insert("InLove", m.in_love);
-    if let Some(c) = m.love_cause {
+    if let Some(&c) = m.love_cause.as_deref() {
         out.insert("LoveCause", Tag::uuid(c));
     }
 }
@@ -271,7 +271,7 @@ pub fn load_ageable(m: &mut MobData, tag: &Compound) {
     m.forced_age = int(tag, "ForcedAge").unwrap_or(0);
     m.age_locked = tag.get_bool_or("AgeLocked", false);
     m.in_love = int(tag, "InLove").unwrap_or(0);
-    m.love_cause = tag.get_uuid("LoveCause");
+    m.love_cause = tag.get_uuid("LoveCause").map(Box::new);
 }
 
 /// The `attributes` list of the base values a kind changes (horse stats, tame wolves).

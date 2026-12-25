@@ -40,14 +40,22 @@ fn start_in(dir: &Path, toml: &str) -> Server {
 
 /// [`start_in`]; `at_once`: a chunk ticket loads its chunks before the tick goes on.
 fn start_loading(dir: &Path, toml: &str, at_once: bool) -> Server {
+    write_config(dir, toml);
+    start_with(dir, at_once, |_| {}).expect("server starts")
+}
+
+/// Writes the configuration of a test server into its folder `dir`.
+fn write_config(dir: &Path, toml: &str) {
     fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
     // The watchdog's limit above `WAIT`: a synchronous world open under heavy parallel test
     // load can take longer than the default 60 s tick, and the watchdog would end the whole
-    // test process without a failure message.
+    // test process without a failure message. No pause without players: the ticks here follow
+    // each other at once, so the default would stop the worlds before slow saves are done.
     fs::write(
         dir.join("server.properties"),
         format!(
-            "view-distance=2\nsimulation-distance=2\nmax-tick-time={}\n",
+            "view-distance=2\nsimulation-distance=2\npause-when-empty-seconds=0\n\
+             max-tick-time={}\n",
             2 * WAIT.as_millis()
         ),
     )
@@ -57,7 +65,6 @@ fn start_loading(dir: &Path, toml: &str, at_once: bool) -> Server {
         format!("profile = \"vanilla\"\n{toml}"),
     )
     .unwrap();
-    start_with(dir, at_once, |_| {}).expect("server starts")
 }
 
 /// Starts the server of the prepared folder `dir`, its builder changed by `change`.
@@ -284,7 +291,9 @@ fn extra_worlds_load_move_players_and_unload() {
     assert_eq!(env, environment::NETHER);
     // The void generator is a flat one without layers.
     let flat_extra = world_flag::LOADED | world_flag::EXTRA | world_flag::FLAT;
-    assert_eq!((flags, info(&services, lobby).1), (flat_extra, flat_extra));
+    assert_eq!(flags, flat_extra);
+    let configured = flat_extra | world_flag::CONFIGURED;
+    assert_eq!(info(&services, lobby).1, configured);
     // Paper's World.getWorldFolder and getWorldPath: the dimension folder (Multiverse deletes
     // it), also the default world's overworld.
     assert_eq!(
@@ -1007,7 +1016,8 @@ fn global_callbacks_use_every_world_and_open_worlds_at_once() {
                 name: "missing",
                 ..creator
             };
-            assert_eq!(worlds.open_world(&missing, false), Err(status::NOT_FOUND));
+            let refused = worlds.open_world(&missing, false).map_err(|e| e.code);
+            assert_eq!(refused, Err(status::NOT_FOUND));
         }
         // The worlds tick again after they were given back.
         for _ in 0..2 {
@@ -1173,6 +1183,9 @@ fn load_test_can_read_each_tick_before_the_next_one() {
 #[path = "extra_worlds_tests/console.rs"]
 mod console;
 
+#[path = "extra_worlds_tests/converted_worlds.rs"]
+mod converted_worlds;
+
 #[path = "extra_worlds_tests/own_values.rs"]
 mod own_values;
 
@@ -1181,6 +1194,8 @@ mod tracking;
 
 #[path = "extra_worlds_tests/respawn.rs"]
 mod respawn;
+#[path = "extra_worlds_tests/respawn_points.rs"]
+mod respawn_points;
 
 #[path = "extra_worlds_tests/world_init.rs"]
 mod world_init;
@@ -1202,6 +1217,9 @@ mod travel;
 
 #[path = "extra_worlds_tests/refused_portals.rs"]
 mod refused_portals;
+
+#[path = "extra_worlds_tests/portal_values.rs"]
+mod portal_values;
 
 #[path = "extra_worlds_tests/player_ping.rs"]
 mod player_ping;
@@ -1263,8 +1281,14 @@ mod command_writes;
 #[path = "extra_worlds_tests/command_ports.rs"]
 mod command_ports;
 
+#[path = "extra_worlds_tests/later_handlers.rs"]
+mod later_handlers;
+
 #[path = "extra_worlds_tests/joint_input.rs"]
 mod joint_input;
+
+#[path = "extra_worlds_tests/join_input.rs"]
+mod join_input;
 
 #[path = "extra_worlds_tests/join_placement.rs"]
 mod join_placement;
@@ -1274,6 +1298,12 @@ mod chosen_chunks;
 
 #[path = "extra_worlds_tests/trim_generators.rs"]
 mod trim_generators;
+
+#[path = "extra_worlds_tests/deleted_worlds.rs"]
+mod deleted_worlds;
+
+#[path = "extra_worlds_tests/trim_own_generator_tests.rs"]
+mod trim_own_generator_tests;
 
 /// With the worlds ticking in parallel, another world can get to its tick before the overworld
 /// advanced the shared game time: it still runs on the advanced time, like after the overworld in

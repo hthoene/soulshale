@@ -7,7 +7,7 @@ are in the [configuration reference](configuration.md).
 
 | Format | Files | Used for |
 |---|---|---|
-| Own format (`soulshale`) | `region/r.<x>.<z>.vwr` (also for `entities/` and `poi/`), marker `<level>/soulshale/format` | New worlds (`storage.world-format = "soulshale"`, the default). |
+| Own format (`soulshale`) | `region/r.<x>.<z>.swr` (also for `entities/` and `poi/`), marker `<level>/soulshale/format` | New worlds (`storage.world-format = "soulshale"`, the default). |
 | Anvil (`anvil`) | `region/r.<x>.<z>.mca`, as Vanilla | Existing Vanilla, Paper and Spigot worlds; new worlds with `storage.world-format = "anvil"`. |
 
 `level.dat`, player data (`players/`) and the saved data in `data/` are Vanilla files in both
@@ -37,12 +37,32 @@ checksum that is checked on every read. Each file has two copies of its index: a
 new records next to the old ones and then the older index copy, so a crash at any point leaves
 the file as of its last completed save.
 
+#### Worlds with `.vwr` files
+
+Up to 0.1.0-beta.39 the files of the own format ended in `.vwr`. When a newer server opens such a
+world, it renames them to `.swr` by itself, before anything loads. Only the names change, so this
+is quick in large worlds too. If the start is interrupted, the next one goes on, and nothing is
+lost.
+
+- **There is no way back to 0.1.0-beta.39 or older.** Those versions refuse a renamed world at
+  startup ("unknown world format") and change nothing in it. To go back, restore a backup you made
+  before the update.
+- **Old backups keep working.** The world is renamed when it starts after the restore.
+- **A single old file** that you copy into a world is taken over at the next start. If the world
+  has a `.swr` file for the same region, the server uses neither of the two and that part of the
+  world stays locked: stop the server, move the one you do not want out of the world folder, and
+  start again. The message at startup names both files.
+- An extra world that a plugin loads for the first time after the update while a backup is running
+  is not loaded; load it again when the backup is finished.
+- A renamed world has a small file `<level>/vanillite/format`. It makes versions before
+  0.1.0-beta.6 refuse the world; please leave it there.
+
 ### Converting and exporting
 
 | How | What |
 |---|---|
 | `soulshale convert [--to soulshale\|anvil]` | Converts a stopped world into the given format (default: `storage.world-format`). |
-| `storage.convert-world = true` | The same at startup, before the world loads. |
+| `storage.convert-world = true` | The same before a world loads: at startup, and for an [extra world](#extra-worlds) that a plugin loads later while the other worlds go on. |
 | `soulshale export <folder> [--to anvil\|soulshale]` | Writes a copy of the world in the other format into `<folder>`: by default a Vanilla (Anvil) copy of an own-format world, with `--to soulshale` an own-format copy of an Anvil world. Every file is copied, every record verified; the world itself stays unchanged. |
 | `soulshale upgrade-world` | Rewrites every chunk of an own-format world that an older Minecraft version wrote (otherwise chunks are upgraded when they are saved). |
 
@@ -64,6 +84,9 @@ gets the light the server would compute for it when it loads, cell by cell the s
 stored as lit. Chunks at the edge of the generated area and chunks Vanilla stored as lit are
 converted as they are. The log line of the conversion counts the chunks it lit.
 
+While a plugin's world is converted, the server starts no backup, and while a backup copies the
+worlds, a world is not converted: it loads in its format and is converted the next time it loads.
+
 A conversion that stopped (killed, disk full, an unreadable chunk) is resumed by running it
 again: files that were already verified and whose original did not change since are kept. One
 that stopped after every file was verified is finished at the next start. Dimensions of the
@@ -72,6 +95,33 @@ folders the server does not load (those of a removed data pack) is not converted
 world](#extra-worlds) in a dimension folder (one with its own world settings) is not part of the
 default world: it is converted on its own when it loads, and `soulshale export` leaves it out
 like an extra world in a folder beside the default world.
+
+#### A world copied into a folder Soulshale has already used
+
+When you copy a Paper, Spigot or Vanilla world into a world folder in which Soulshale has already
+created its own world, the folder holds both kinds of files: `.mca` from the other server and
+`.swr` from Soulshale. The best way out is to start clean: stop the server, move the world folder
+away, and copy your world again into an empty one. If you want to keep the folder:
+
+- **`.mca` files whose region has no `.swr` file** are used as they are. `soulshale convert` and
+  `storage.convert-world = true` convert them like any other world: terrain, entities and points
+  of interest, in all dimensions. The originals go to `world-format-backup/`. If the conversion is
+  interrupted, the next one goes on.
+- **Regions that exist as `.mca` and as `.swr`** stay locked: the server uses neither, changes
+  neither and converts neither, because it cannot know which one you want. These parts of the
+  world stay empty. The message at startup names the files. Stop the server, move the files you
+  do not want out of the world folder (all files of that region in `region/`, `entities/` and
+  `poi/`), and start again.
+
+These files have the same name in both worlds, so the server uses the ones that are in the folder
+now:
+
+| File | Which one is used |
+|---|---|
+| `level.dat` (spawn point, time and more) | The one copied last. If your copy skipped existing files, it is Soulshale's; the message at startup says so. |
+| Player data (`players/`) | For each player the file copied last. |
+| Seed (`data/minecraft/world_gen_settings.dat`) | The one in the world folder. Paper keeps its own in `dimensions/minecraft/overworld/data/minecraft/`; it is ignored while the first file exists. The message at startup names both seeds. |
+| Folders from before Minecraft 26.1 (`region/`, `DIM-1/`, `DIM1/`, `playerdata/`, `<level>_nether/`, `<level>_the_end/`) | Not read when `level.dat` is from a newer version; the message at startup lists them. With the old `level.dat` the start stops and names the folders that are in the way; nothing is changed. |
 
 An own-format world written by an older Minecraft version is read by newer servers (block and
 entity ids are mapped by name); a world of a newer version is refused.
@@ -208,15 +258,29 @@ generate-structures = true
 existing world keeps what it was created with. A dimension key as generator (e.g.
 `minecraft:overworld` or a data pack's dimension) takes that dimension's generator.
 
-Plugins create, load and unload extra worlds while the server runs (`Server::create_world`,
-`load_world`, `unload_world`; events `on_world_load` and `on_world_unload`) and move players
-between worlds (`Server::move_player`). A world loads in the next global phase (the server
-thread waits for its spawn area, like Bukkit's `createWorld`); unloading saves it, releases its
+Plugins create, load, unload and delete extra worlds while the server runs (`World::create`,
+`World::find`, `unload`, `World::delete`; events `WorldLoad` and `WorldUnload`) and move players
+between worlds. Up to 1024 worlds can be loaded at the same time, the default world's dimensions
+included; how many different ones a server loads one after the other does not matter. A world loads
+in the next global phase (the server thread waits for its spawn area, like Bukkit's `createWorld`); unloading saves it, releases its
 folder and frees its memory, and is refused while players are in it. Unloading without saving
 drops the changes of loaded chunks, finishes the writes already under way and then never touches
-the folder again. A plugin that deletes an unloaded world (Multiverse's `/mv delete`) removes its
-folder. Each world ticks on its own thread with `performance.tick.parallel-dimensions`, like
+the folder again. A world that is unloaded with a save is gone some ticks later: a plugin that
+removes, renames or copies its folder itself waits in a global callback until `World::find` no longer
+knows the world (the event `WorldUnload` comes too early for that), and does not do it while a
+backup runs. Each world ticks on its own thread with `performance.tick.parallel-dimensions`, like
 every dimension.
+
+**Deleting a world:** `World::delete` removes the folder of a world that is not loaded, with what
+trims kept of it for undoing, for good. It refuses loaded worlds, the default world, the worlds of
+`[extra-worlds]` (they would be created again at the next start), folders with symbolic links or
+another world in them, and every world while a backup runs. The folder first moves as a whole to
+`.deleted-worlds/` (in the server folder or the default world) and its files are removed there, so a
+crash never leaves half a world. The name is free at once, also for a world of another environment.
+
+**Joining when the last world is not loaded:** the player joins at the default world's spawn, as on
+Paper, with its items and the vehicle it rode. Plugins get the key of the missing world in
+`PlayerSpawnLocation` and can choose another place.
 
 **Portals and respawns** work as on Spigot: a nether portal in an extra world leads to the
 default world's Nether (from a world of the `nether` environment to the Overworld), an end
@@ -351,7 +415,7 @@ at the start) stops the start.
   compression on the shared worker pool. `storage.max-pending-writes` bounds the memory of
   saves waiting for a slow disk.
 - With both built-in stores, the server saves inventories, chunks, block entities and
-  loose items together for Anvil and VWR. After a crash it can roll back to the last complete
+  loose items together for both formats. After a crash it can roll back to the last complete
   group. Keep `<level>/soulshale/transfer.redo` with the world and all its dimensions until
   recovery finishes. Startup and offline export replay this file under the session lock.
   If recovery reports an error, keep the journal, correct the disk problem or restore a
@@ -387,6 +451,10 @@ at the start) stops the start.
   data stays as it is, and the console names the chunk and the reason. A copy of an unreadable
   chunk, entity or POI record goes to `<dimension>/unreadable/`. A damaged `level.dat`, player,
   statistics, advancements or saved data file is kept as `<file>.corrupted-<hash>`.
+- **A player file that cannot be read** (a disk error, wrong file rights): the player's changes stay in
+  memory and are written once the file can be read again. Until then the player cannot join. If the
+  server stops first, it tries for 30 seconds, then saves the player's last state in place of the
+  file and keeps the file as `<uuid>.dat.unreadable-<time>`.
 - **Fresh terrain:** to generate terrain again, stop the server and delete the `region/` folder of
   the dimension, or single files in it. As in Vanilla, the animals, items and other entities in
   `entities/` stay, and newly generated animals join them. Delete the same files in `entities/` and

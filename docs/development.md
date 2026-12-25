@@ -564,6 +564,11 @@ first with its "release if changed" workflow when its code changed), and after a
 releases the four plugins for the candidate's head before the server is tagged.
 `scripts/release/publish.sh` verifies the downloads, signatures, attestations and embedded
 server commit before promotion. The server workflow repeats this check before publishing.
+It also stops when the pinned WebAssembly layer was built from a server with older plugin
+interfaces than the SDK of the release asks for, since plugins made with that SDK would not load.
+`scripts/release/wasm-layer-versions.sh <commit>` checks this at any time, with `main` as second
+argument for the layer's current source. When it fails, soulshale-wasm needs the release's server
+commit in its `Cargo.toml` and a new release.
 
 A release can also leave from a release branch `release/<version>` cut from dev, so dev does not
 have to wait. Its first commit sets the version as above and renames the `## Unreleased` section

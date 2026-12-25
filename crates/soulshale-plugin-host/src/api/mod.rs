@@ -256,6 +256,11 @@ impl Caller<'_> {
         self.plugin.map_or(0, |p| p.abi_id)
     }
 
+    /// [`Self::number`]; `None` for the server, as the first plugin has the number 0 too.
+    pub fn plugin_number(&self) -> Option<u32> {
+        self.plugin.map(|p| p.abi_id)
+    }
+
     /// Whether the calling thread may wait for slow work such as a request to a service: one
     /// outside plugin callbacks (a plugin's own thread) or a background task's.
     pub fn may_wait(&self) -> bool {
@@ -357,8 +362,9 @@ pub trait Owned {
     /// ticked before. Nothing runs when it cannot tell.
     fn last_tick(&self, _subject: &Subject, _visitor: &mut dyn FnMut(&mut dyn World)) {}
     /// A plugin's write to `entity` applied on this world: what [`Self::last_tick`] answers the
-    /// other worlds about it has the write from now on.
-    fn wrote(&self, _entity: Uuid) {}
+    /// other worlds about it has the write from now on, and its chunk is not on disk before the
+    /// entity is saved again (`chunks.on_disk`).
+    fn wrote(&mut self, _entity: Uuid) {}
     /// Whether this view answers for a player travelling between worlds ([`Self::last_tick`]):
     /// in no world, it misses no write a callback made into one.
     fn between_worlds(&self) -> bool {
@@ -508,6 +514,12 @@ super_traits! {
 /// queued write that applies now the plugin that made it, also when it was turned off since.
 pub fn calling_plugin_id() -> Option<String> {
     calling_build().map(|build| build.id.clone())
+}
+
+/// The number of the plugin of [`calling_plugin_id`] ([`Caller::plugin_number`]); `None` outside
+/// such a call.
+pub fn calling_plugin_number() -> Option<u32> {
+    crate::context::calling_plugin()
 }
 
 /// The build of the plugin of [`calling_plugin_id`].

@@ -19,7 +19,11 @@ pub(super) fn is_own_format(world_dir: &Path) -> bool {
             .into_iter()
             .flatten()
             .filter_map(Result::ok)
-            .any(|e| e.path().extension().is_some_and(|x| x == "vwr"))
+            .any(|e| {
+                e.path()
+                    .extension()
+                    .is_some_and(|x| x == "swr" || x == "vwr")
+            })
     })
 }
 

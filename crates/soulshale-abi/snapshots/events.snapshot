@@ -1,4 +1,4 @@
-abi 1.79
+abi 1.82
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -248,6 +248,8 @@ const event::CHUNKS_SAVED: u32 = 1813
 const event::STRUCTURE_GENERATE: u32 = 1814
 const event::STRUCTURES_LOCATE: u32 = 1815
 const event::WORLD_INIT: u32 = 1818
+const event::WORLD_LOAD_FAILED: u32 = 1819
+const event::WORLD_UNLOAD_FAILED: u32 = 1820
 const event::RAID_TRIGGER: u32 = 2049
 const event::RAID_SPAWN_WAVE: u32 = 2050
 const event::RAID_FINISH: u32 = 2051
@@ -303,6 +305,10 @@ const kick_cause::IDLING: u32 = 6
 const kick_cause::FLYING: u32 = 7
 const kick_cause::SPAM: u32 = 8
 const kick_cause::FLYING_VEHICLE: u32 = 9
+const spawn_change_cause::OTHER: u32 = 0
+const spawn_change_cause::BED: u32 = 1
+const spawn_change_cause::RESPAWN_ANCHOR: u32 = 2
+const spawn_change_cause::COMMAND: u32 = 3
 const item_frame_action::PLACE: u32 = 0
 const item_frame_action::REMOVE: u32 = 1
 const item_frame_action::ROTATE: u32 = 2
@@ -856,7 +862,7 @@ struct FishEvent size=88 align=8
   hand: u32 @72
   experience: i32 @76
   item: ItemStack @80
-struct PlayerBlockEvent size=88 align=8
+struct PlayerBlockEvent size=152 align=8
   header: EventHeader @0
   world: WorldHandle @12
   player: Uuid @24
@@ -867,6 +873,11 @@ struct PlayerBlockEvent size=88 align=8
   item: ItemStack @72
   experience: i32 @80
   drop_items: Bool @84
+  spawn_cause: u32 @88
+  spawn_forced: Bool @92
+  spawn_notify: Bool @96
+  spawn: Location @104
+  spawn_message_out: *constTextOut @144
 struct PlayerDeathEvent size=192 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -1141,12 +1152,15 @@ struct BreedEvent size=88 align=8
   father: Uuid @48
   breeder: Uuid @64
   experience: i32 @80
-struct PortalEvent size=120 align=8
+struct PortalEvent size=136 align=8
   header: EventHeader @0
   entity: Uuid @16
   portal: u32 @32
   from: Location @40
   to: Location @80
+  search_radius: i32 @120
+  creation_radius: i32 @124
+  may_create: Bool @128
 struct TransformEvent size=96 align=8
   header: EventHeader @0
   entity: Uuid @16
@@ -1941,6 +1955,10 @@ struct WorldLoadEvent size=64 align=8
   dimension: Str @24
   folder: Str @40
   save: Bool @56
+struct WorldFailedEvent size=48 align=8
+  header: EventHeader @0
+  dimension: Str @16
+  reason: Str @32
 struct OverloadEvent size=56 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -2051,12 +2069,14 @@ struct ConnectionCloseEvent size=64 align=8
   player: Uuid @16
   name: Str @32
   address: Str @48
-struct SpawnLocationEvent size=96 align=8
+struct SpawnLocationEvent size=120 align=8
   header: EventHeader @0
   player: Uuid @16
   name: Str @32
   new_player: Bool @48
   location: Location @56
+  saved_dimension: Str @96
+  not_loaded: Bool @112
 struct ServerCommandEvent size=64 align=8
   header: EventHeader @0
   sender: u32 @12

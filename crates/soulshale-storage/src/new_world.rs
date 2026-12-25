@@ -211,7 +211,7 @@ mod tests {
         let folder = dir.join("used");
         create(&folder);
         std::fs::create_dir_all(folder.join("region")).unwrap();
-        std::fs::write(folder.join("region/r.0.0.vwr"), b"x").unwrap();
+        std::fs::write(folder.join("region/r.0.0.swr"), b"x").unwrap();
         let level = folder.join("level.dat");
         std::fs::write(&level, b"").unwrap();
         recover(&folder).unwrap();

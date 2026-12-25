@@ -111,6 +111,7 @@ impl<'a> crate::Hooks<'a> {
                 world.and_then(|w| plugin.worlds.get(w, generation)),
             ),
             tags: &plugin.tags,
+            dimensions: &state.dimensions,
         }
     }
 }
@@ -193,7 +194,17 @@ pub trait PluginFrame: CommandFrame {
         create: bool,
         dir: &Path,
         level_name: &str,
-    ) -> Result<u32, soulshale_abi::Status>;
+    ) -> soulshale_plugin_host::api::Result<u32>;
+
+    /// Deletes the files of the extra world `name`, which is not loaded, in the server folder
+    /// `dir` with the default world `level_name` for `plugin`.
+    fn delete_world(
+        &self,
+        name: &str,
+        plugin: &str,
+        dir: &Path,
+        level_name: &str,
+    ) -> soulshale_plugin_host::api::Result<()>;
 
     /// [`PluginPorts::restore_saved`] on the level of a step, where the world has no point in time
     /// to save: `WouldBlock`, with a joint save requested, unless the player's items are on disk
@@ -381,11 +392,8 @@ pub trait PluginPorts: WorldPorts + PluginLevel {
     /// Sets the void damage of the players' survival (with the level's).
     fn set_void_damage(&mut self, damage: soulshale_game::level::VoidDamage);
 
-    /// The world's mob spawning and bosses.
+    /// The world's bosses.
     fn mobs(&self) -> &dyn MobPorts;
-
-    /// The world's mob spawning and bosses, to change.
-    fn mobs_mut(&mut self) -> &mut dyn MobPorts;
 
     /// The boss bar of the boss `id` (`uuid`, made from `seed` for a wither without one yet)
     /// to change, with the effects the world sends out with its next tick.
@@ -429,26 +437,8 @@ pub trait PluginPorts: WorldPorts + PluginLevel {
     fn save_players(&mut self);
 }
 
-/// A world's mob spawning settings and bosses as plugins change them.
+/// A world's bosses as plugins see them.
 pub trait MobPorts {
-    /// The spawn limit of `category`, `None` for an unknown one.
-    fn spawn_limit(&self, category: usize) -> Option<i32>;
-    /// Sets the spawn limit of `category` (`None`: the configured one).
-    fn set_spawn_limit(&mut self, category: usize, limit: Option<i32>) -> bool;
-    /// The ticks between spawn rounds of `category`, `None` for an unknown one.
-    fn ticks_per_spawn(&self, category: usize) -> Option<u32>;
-    /// Sets the ticks between spawn rounds of `category` (`None`: the configured ones).
-    fn set_ticks_per_spawn(&mut self, category: usize, ticks: Option<u32>) -> bool;
-    /// Which kinds of mobs spawn (`soulshale_abi::worlds::spawn_flag`).
-    fn spawn_flags(&self) -> u32;
-    /// Sets which kinds of mobs spawn.
-    fn set_spawn_flags(&mut self, flags: u32);
-    /// `world_gen_settings.dat`'s `bonus_chest`.
-    fn bonus_chest(&self) -> bool;
     /// The boss bar of the boss `id`, not of the dragon fight's dragon.
     fn boss_bar(&self, id: EntityId) -> Option<&soulshale_game::boss_bar::BossBar>;
-    /// The TNT limit per tick.
-    fn max_tnt_per_tick(&self) -> Option<u32>;
-    /// Sets the TNT limit per tick.
-    fn set_max_tnt_per_tick(&mut self, limit: Option<u32>);
 }

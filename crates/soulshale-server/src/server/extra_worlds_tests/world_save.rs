@@ -1,5 +1,7 @@
 use super::*;
 
+mod chunks_on_disk;
+
 #[test]
 fn explicit_world_saves_preserve_player_reloads_with_auto_save_off() {
     use soulshale_data::item::ids::OAK_LOG;
@@ -52,7 +54,10 @@ fn explicit_world_saves_preserve_player_reloads_with_auto_save_off() {
         set(worlds.world(0).unwrap(), 2);
         worlds.save_now(main, false).unwrap();
         journal.link(0);
-        assert_eq!(worlds.save_now(main, true), Err(status::DENIED));
+        assert_eq!(
+            worlds.save_now(main, true).map_err(|e| e.code),
+            Err(status::DENIED)
+        );
     }
     server.commit_transfers(false);
     assert!(level.writer().barrier());
@@ -372,7 +377,10 @@ fn failed_save_keeps_a_lent_world_and_its_generation() {
     {
         let mut worlds = lent::LentWorlds::new(&mut server);
         worlds.lend();
-        assert_eq!(worlds.unload_now(handle, true), Err(status::ERROR));
+        assert_eq!(
+            worlds.unload_now(handle, true).map_err(|e| e.code),
+            Err(status::ERROR)
+        );
         assert!(dims.is_loaded(id));
         assert_eq!(dims.generation(id), Some(generation));
         // Without a save the failed file, which is not the world's, does not keep it.
@@ -388,7 +396,10 @@ fn failed_save_keeps_a_lent_world_and_its_generation() {
         worlds.unload_now(handle, true).unwrap();
         assert!(!dims.is_loaded(id));
         assert_ne!(dims.generation(id), Some(generation));
-        assert_eq!(worlds.save_now(handle, true), Err(status::NOT_FOUND));
+        assert_eq!(
+            worlds.save_now(handle, true).map_err(|e| e.code),
+            Err(status::NOT_FOUND)
+        );
     }
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);

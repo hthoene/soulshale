@@ -1072,9 +1072,12 @@ pub fn after_hurt(
     }
 }
 
-/// Whether the ticking mob has its living flag "using item" (skeletons drawing their bow).
+/// The living flags of the ticking mob: using an item (skeletons drawing their bow) and the
+/// off hand.
 pub fn living_flags(m: &MobData) -> u8 {
-    fam::living_flags(m)
+    let off_hand = m.using_item >= 0
+        && (m.plugin_use.as_ref()).is_some_and(|u| u.hand == crate::state::using::Hand::OffHand);
+    fam::living_flags(m) | if off_hand { 2 } else { 0 }
 }
 
 /// The wool of each sheep colour (`DyeColor` order).

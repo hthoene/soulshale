@@ -308,10 +308,11 @@ pub fn toggle_of(
     toggle(&*hooks, world, e.uuid(), e.kind().name(), toggle_kind, on)
 }
 
-/// `ItemDespawnEvent` of the item entity `id`: whether it may despawn.
+/// `ItemDespawnEvent` of the item entity `id`: whether it may despawn. The handlers write the
+/// entities at once: the caller reads the item again.
 pub fn item_despawn(
     level: &crate::state::Level,
-    entities: &crate::state::Entities,
+    entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
 ) -> bool {
     let Some(hooks) = entities.hooks_for(EventKind::ItemDespawn) else {
@@ -326,15 +327,16 @@ pub fn item_despawn(
         to: Place::at(e.pos()),
         ..Event::new(EventKind::ItemDespawn)
     };
-    hooks.event(HookWorld::split(level, entities), &mut ev);
+    hooks.event_entities(Some(level), entities, &mut ev);
     !ev.cancelled
 }
 
 /// `ItemMergeEvent` and Paper's `ExperienceOrbMergeEvent`: `id` is about to merge into
-/// `target`. Whether it may.
+/// `target`. Whether it may. The handlers write the entities at once (a write that waited would
+/// put back what either held before the merge): the caller reads both again.
 pub fn merge(
     level: Option<&crate::state::Level>,
-    entities: &crate::state::Entities,
+    entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     target: soulshale_world::entity::EntityId,
 ) -> bool {
@@ -351,7 +353,7 @@ pub fn merge(
         other_type: t.kind().name().to_owned(),
         ..Event::new(EventKind::EntityMerge)
     };
-    hooks.event(HookWorld::split(level, entities), &mut ev);
+    hooks.event_entities(level, entities, &mut ev);
     !ev.cancelled
 }
 

@@ -10,7 +10,7 @@ use soulshale_protocol::packets::play::serverbound::{self as psb, DigAction, Han
 use soulshale_protocol::types::BlockPos;
 
 use super::item_use::{Click, placed_on_water, rotation_along};
-use super::{EYE, Kind, Session, f3, rid};
+use super::{EYE, Kind, Session, World, f3, rid};
 use crate::AttackIndicator as CooldownIndicator;
 use crate::entity;
 use crate::packets::{self as bp, id, meta};
@@ -721,8 +721,7 @@ impl Session {
         self.send(id::SET_ACTOR_DATA, &bp::set_actor_data(runtime, &m));
     }
 
-    /// The own player's scale and collision box: the box of its Java pose
-    /// (`Avatar.POSES`). Bedrock moves the own player with the box it was told last and keeps
+    /// The own player's flags, air, scale and collision box ([`Self::own_size`]). Bedrock moves the own player with the box it was told last and keeps
     /// the small dying box after a respawn, so a missing box lets it walk into blocks the
     /// server then rejects.
     pub(super) fn send_own_box(&mut self) {
@@ -730,15 +729,12 @@ impl Session {
             return;
         };
         let scale = self.scale_attribute(w.java_id);
-        let (width, height) = match w.me.pose {
-            entity::POSE_SLEEPING | entity::POSE_DYING => (0.2, 0.2),
-            entity::POSE_FALL_FLYING | entity::POSE_SWIMMING | entity::POSE_SPIN_ATTACK => {
-                (0.6 * scale, 0.6 * scale)
-            }
-            entity::POSE_CROUCHING => (0.6 * scale, 1.5 * scale),
-            _ => (0.6 * scale, 1.8 * scale),
-        };
+        let (width, height) = self.own_size();
+        let (flags, _) = self.own_flags(w);
         let m = bp::Metadata::default()
+            .long(meta::FLAGS, flags)
+            .short(meta::AIR, w.air)
+            .short(meta::AIR_MAX, entity::FULL_AIR)
             .float(meta::SCALE, scale)
             .float(meta::WIDTH, width)
             .float(meta::HEIGHT, height);
@@ -760,13 +756,28 @@ impl Session {
     /// The world was reset: the client dropped every actor.
     pub(super) fn combat_world_reset(&mut self) {
         self.combat.scaled.clear();
-        self.combat.rockets.clear();
-        self.combat.parrots.clear();
+        for rocket in std::mem::take(&mut self.combat.rockets) {
+            // The last one ends the boost.
+            self.combat.rockets.insert(rocket);
+            self.rocket_attached(rocket, None);
+        }
+        for parrot in std::mem::take(&mut self.combat.parrots).into_values() {
+            self.send(id::REMOVE_ACTOR, &bp::remove_actor(parrot));
+        }
         if self.combat.camera.is_some() {
             self.stop_camera();
         }
         self.combat.offhand = None;
         self.block_uses.clear();
+    }
+
+    /// The server made a new player: it uses nothing and has no effects.
+    pub(super) fn combat_new_player(&mut self) {
+        self.combat.using = None;
+        self.combat.air_use = None;
+        if self.combat.jump_boost.take().is_some() {
+            self.update_jump();
+        }
     }
 
     // ---- Firework boost ------------------------------------------------------------------
@@ -950,16 +961,19 @@ impl Session {
         self.send_own_position(pos);
     }
 
+    /// Both flag words of the own player.
+    fn own_flags(&self, w: &World) -> (i64, i64) {
+        let (one, two, _) = self.data_flags(w.java_id, &w.me, None, [true, true, false]);
+        (one, two)
+    }
+
     /// The flags of the own player again (gravity changed).
     fn send_own_flags(&mut self) {
         let Some(w) = &self.world else {
             return;
         };
         let runtime = rid(w.entity_id);
-        let mut flags = super::play::own_actor_flags(&w.me);
-        if self.combat.weightless {
-            flags &= !(1i64 << meta::FLAG_HAS_GRAVITY);
-        }
+        let (flags, _) = self.own_flags(w);
         let m = bp::Metadata::default().long(meta::FLAGS, flags);
         self.send(id::SET_ACTOR_DATA, &bp::set_actor_data(runtime, &m));
     }

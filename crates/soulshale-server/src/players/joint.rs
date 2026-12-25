@@ -73,8 +73,8 @@ impl WorldPlayers {
     }
 
     /// The chat requests of player `id`: run now; queued for the joint input phase where a
-    /// plugin listens to the event of one of them; outside that phase left in place for the
-    /// next tick's joint input phase.
+    /// plugin listens to the event of one of them, or the player's join event waits there and
+    /// comes first; outside that phase left in place for the next tick's joint input phase.
     pub(super) fn chat_requests(
         &mut self,
         level: &mut Level,
@@ -83,13 +83,19 @@ impl WorldPlayers {
         id: EntityId,
         world: crate::world::WorldId,
     ) {
-        let joint = level.entities.player(id).is_some_and(|p| {
-            p.connection
-                .chat
-                .requests
-                .iter()
-                .any(|r| listened(global, r))
-        });
+        let Some(uuid) = level.entities.store.get(id).map(|e| e.uuid()) else {
+            return;
+        };
+        let joins = (self.joint.queue.iter())
+            .any(|q| matches!(q, JointInput::Join { uuid: u, .. } if *u == uuid));
+        let joint = joins
+            || level.entities.player(id).is_some_and(|p| {
+                p.connection
+                    .chat
+                    .requests
+                    .iter()
+                    .any(|r| listened(global, r))
+            });
         if !joint {
             crate::chat::handle_requests(level, global, frame, id, world, &mut self.leaving);
             return;
@@ -98,9 +104,6 @@ impl WorldPlayers {
             crate::world::wait_for_joint_input(global);
             return;
         }
-        let Some(uuid) = level.entities.store.get(id).map(|e| e.uuid()) else {
-            return;
-        };
         let queued = self
             .joint
             .queue

@@ -199,6 +199,51 @@ impl PlayerRecordStore for PlayerFiles {
         files::write_gzip_nbt(&self.path(uuid), data, true)
     }
 
+    fn replace_unreadable(
+        &self,
+        uuid: u128,
+        merge: &mut dyn FnMut(Option<Compound>) -> Compound,
+    ) -> io::Result<()> {
+        // The last records of the worlds are written: this one goes straight into its file.
+        if !self.on_disk(uuid) {
+            return Err(io::Error::other("a newer record waits for the file"));
+        }
+        let direct = PlayerFiles {
+            journal: None,
+            ..self.clone()
+        };
+        if let Ok(data) = direct.read_data(uuid) {
+            return direct.write_data(uuid, &merge(data));
+        }
+        let path = self.path(uuid);
+        let mut base = read_file(&files::with_suffix(&path, "_old")).unwrap_or_default();
+        if let Some(base) = &mut base {
+            base.remove(set_aside::MARK);
+        }
+        let data = merge(base);
+        let aside = files::with_suffix(&path, &format!(".unreadable-{}", super::now_millis()));
+        let moved = match soulshale_platform::fs::rename(&path, &aside) {
+            Ok(()) => true,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+            Err(e) => return Err(e),
+        };
+        if let Err(e) = direct.write_data(uuid, &data) {
+            if moved {
+                soulshale_platform::fs::rename(&aside, &path)?;
+            }
+            return Err(e);
+        }
+        if moved {
+            log::warn!(
+                "{} could not be read until the end: the player's last state is saved in its \
+                 place, the file is kept as {}",
+                path.display(),
+                aside.display()
+            );
+        }
+        files::sync_parent(&path)
+    }
+
     fn on_disk(&self, uuid: u128) -> bool {
         self.journal.as_ref().is_none_or(|j| !j.staged_player(uuid))
     }

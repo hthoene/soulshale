@@ -86,11 +86,11 @@ decl! {
             /// The hand ([`hand`]) whose item a living entity uses now, -1 while it uses none
             /// (read only).
             ITEM_USE_HAND = 34,
-            /// Ticks the item use still takes (0 while none goes on). Set (players): the use
+            /// Ticks the item use still takes (0 while none goes on). Set: the use
             /// going on ends that many ticks from now.
             ITEM_USE_REMAINING = 35,
             /// Setting it to a hand ([`hand`]) starts using the item in that hand as
-            /// `LivingEntity.startUsingItem` does (players; reads 0).
+            /// `LivingEntity.startUsingItem` does (reads 0).
             ITEM_USE_START = 36,
             /// Setting it ends the item use as one of [`item_use_end`] says; mobs take only
             /// `STOP` (reads 0).
@@ -1200,7 +1200,10 @@ interface! {
         fn remove_effect(ctx: Ctx, entity: Uuid, effect: Key) [write(entity)];
         /// The entity's data as `/data get entity` shows it, as SNBT.
         fn nbt(ctx: Ctx, entity: Uuid) -> Str [read(entity)];
-        /// Merges SNBT into the entity's data as `/data merge entity` (not players).
+        /// Merges SNBT into the entity's data as `/data merge entity`. For players only `Tags`
+        /// (as `/tag`), `HasVisualFire` and `respawn` (the respawn point as saved: `dimension`,
+        /// `pos`, `yaw`, `pitch`, `forced`; an empty compound clears it); with any other key
+        /// nothing changes and it answers [`status::INVALID_ARGUMENT`].
         fn merge_nbt(ctx: Ctx, entity: Uuid, snbt: Str) [write(entity)];
         /// A persistent data value (one element); [`status::NOT_FOUND`] when there is none.
         /// Keys are `namespace:path`; without a namespace the plugin's id. Saved with the

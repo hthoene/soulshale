@@ -51,7 +51,8 @@ fn a_new_world_never_waits_for_the_disk() {
     {
         let mut worlds = lent::LentWorlds::new(&mut server);
         worlds.lend();
-        assert_eq!(worlds.open_world(&CREATOR, false), Err(status::NOT_FOUND));
+        let missing = worlds.open_world(&CREATOR, false).map_err(|e| e.code);
+        assert_eq!(missing, Err(status::NOT_FOUND));
         worlds.open_world(&CREATOR, true).unwrap();
     }
     server.shutdown();

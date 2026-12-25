@@ -121,7 +121,18 @@ fn portal_cooldown(entities: &Entities, id: EntityId) -> i32 {
 
 pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<f64> {
     let entities = w.entities()?;
-    let id = any_entity(entities, entity)?;
+    let Some(id) = entities.store.by_uuid(entity) else {
+        // The viewer of a menu here from another world: its entity is there, its data is lent here,
+        // where its handlers change it.
+        return match prop {
+            p::HEALTH | p::MAX_HEALTH | p::AIR | p::FIRE_TICKS
+                if w.lent_attributes(entity).is_some() =>
+            {
+                super::player_props::player_get(w, entity, prop)
+            }
+            _ => Err(status::NOT_FOUND),
+        };
+    };
     let entity_ref = entities.store.get(id).ok_or(status::NOT_FOUND)?;
     if let Some(r) = super::npcs::get(entities, id, prop) {
         return r;
@@ -208,10 +219,17 @@ pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<
                 m,
             )),
             p::TICKS_LIVED => f64::from(m.tick_count),
-            // Mobs use their bow or crossbow in the main hand.
-            p::ITEM_USE_HAND if m.using_item >= 0 => f64::from(hand::MAIN),
+            // The mobs' goals use the main hand, a plugin's use can be of the other one.
+            p::ITEM_USE_HAND if m.using_item >= 0 => match &m.plugin_use {
+                Some(u) if u.hand == Hand::OffHand => f64::from(hand::OFF),
+                _ => f64::from(hand::MAIN),
+            },
             p::ITEM_USE_HAND => -1.0,
-            p::ITEM_USE_END => 0.0,
+            p::ITEM_USE_REMAINING => match &m.plugin_use {
+                Some(u) if m.using_item >= 0 => f64::from(u.duration.saturating_sub(u.ticks)),
+                _ => 0.0,
+            },
+            p::ITEM_USE_START | p::ITEM_USE_END => 0.0,
             // `Entity.isInvulnerable`: the `Invulnerable` tag (`invulnerable_time` is not part of it).
             p::INVULNERABLE => flag(flags.contains(EntityFlags::INVULNERABLE)),
             p::CUSTOM_NAME_VISIBLE => flag(flags.contains(EntityFlags::NAME_VISIBLE)),
@@ -796,7 +814,7 @@ fn set_player(
 
 /// The item use of a player (`startUsingItem`, `stopUsingItem`, `releaseUsingItem`,
 /// `completeUsingItem`, `useItemRemaining`) with its effects as in the tick; a mob's use can
-/// only be stopped.
+/// be started and stopped.
 fn set_item_use(w: &mut PluginWorld<'_>, id: EntityId, prop: u32, value: f64) -> Result<()> {
     let arg = match prop {
         p::ITEM_USE_START => whole(value, 0..=1)?,
@@ -804,9 +822,21 @@ fn set_item_use(w: &mut PluginWorld<'_>, id: EntityId, prop: u32, value: f64) ->
         _ => whole(value, 0..=i32::MAX)?,
     };
     let code = u32::try_from(arg).map_err(|_| status::INVALID_ARGUMENT)?;
+    let data = crate::game_data_of(&*w);
     let entities = w.0.entities_mut();
     if entities.player(id).is_none() {
         let m = entities.mob_mut(id).ok_or(status::INVALID_ARGUMENT)?;
+        if prop == p::ITEM_USE_START {
+            let hand = use_hand(code);
+            soulshale_game::mob::start_hand(entities, data.as_deref(), id, hand);
+            return Ok(());
+        }
+        if prop == p::ITEM_USE_REMAINING
+            && let Some(u) = m.plugin_use.as_mut()
+        {
+            u.ticks = u.duration.saturating_sub(arg);
+            return Ok(());
+        }
         // A release or completion without an item in use only stops (nothing).
         if prop != p::ITEM_USE_END || (code != item_use_end::STOP && m.using_item >= 0) {
             return Err(status::UNSUPPORTED);
@@ -814,6 +844,7 @@ fn set_item_use(w: &mut PluginWorld<'_>, id: EntityId, prop: u32, value: f64) ->
         // `stopUsingItem` (`projectile::stop_using_item`).
         if m.using_item >= 0 {
             m.using_item = -1;
+            m.plugin_use = None;
             m.stabbed = Vec::new();
             if let Some(mut e) = entities.store.get_mut(id) {
                 e.mark_data_dirty();
@@ -847,17 +878,20 @@ fn set_item_use(w: &mut PluginWorld<'_>, id: EntityId, prop: u32, value: f64) ->
     }
     w_frame.with_entities(w_level, &dimension, |_, ents, env, _| {
         if prop == p::ITEM_USE_START {
-            let hand = if code == hand::OFF {
-                Hand::OffHand
-            } else {
-                Hand::MainHand
-            };
-            using::start_hand(ents, env, id, hand);
+            using::start_hand(ents, env, id, use_hand(code));
             return;
         }
         using::stop_current(ents, env, id);
     });
     Ok(())
+}
+
+fn use_hand(code: u32) -> Hand {
+    if code == hand::OFF {
+        Hand::OffHand
+    } else {
+        Hand::MainHand
+    }
 }
 
 /// The level around a use a plugin ends: its events get the whole level.
