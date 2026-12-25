@@ -17,6 +17,7 @@ use serde_json::Value;
 use soulshale_data::registry::{HolderSetRef, qualify};
 use soulshale_datapack::LoadedPacks;
 use soulshale_game::level::WorldValues;
+use soulshale_storage::level_dat::GeneratorRecord;
 
 use crate::WorldId;
 use crate::level::{DimensionFacts, DimensionTimelines};
@@ -43,6 +44,8 @@ struct Dimension {
     folder: Option<String>,
     /// The folder of its chunks (`region/`, `entities/`, `poi/`, `data/`), once it was built.
     dir: OnceLock<PathBuf>,
+    /// The generator it runs with, once it was built.
+    generator: arc_swap::ArcSwapOption<GeneratorRecord>,
     /// The UUID plugins know its world by, 0 before it was first built.
     uid: Mutex<u128>,
     /// Whether its built-in generator is the flat one, once it was built.
@@ -228,6 +231,7 @@ impl Dimensions {
             seed: AtomicI64::new(seed),
             folder: folder.map(str::to_owned),
             dir: OnceLock::new(),
+            generator: arc_swap::ArcSwapOption::empty(),
             uid: Mutex::new(0),
             flat: AtomicBool::new(false),
             loaded: AtomicBool::new(folder.is_none()),
@@ -448,6 +452,18 @@ impl Dimensions {
     pub fn set_dir(&self, world: WorldId, dir: &Path) {
         if let Some(d) = self.get(world) {
             let _ = d.dir.set(dir.to_owned());
+        }
+    }
+
+    /// The generator a world runs with; `None` before it was first built.
+    pub fn generator(&self, world: WorldId) -> Option<Arc<GeneratorRecord>> {
+        self.get(world)?.generator.load_full()
+    }
+
+    /// Records the generator of a world when it is built.
+    pub fn set_generator(&self, world: WorldId, generator: &GeneratorRecord) {
+        if let Some(d) = self.get(world) {
+            d.generator.store(Some(Arc::new(generator.clone())));
         }
     }
 

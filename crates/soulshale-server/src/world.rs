@@ -591,7 +591,7 @@ impl ServerWorld {
         &self,
         entity: soulshale_world::entity::EntityId,
     ) -> &[soulshale_world::entity::EntityId] {
-        crate::players::trackers_of(&self.level.entities, entity)
+        crate::players::trackers_of(&self.level, entity)
     }
 
     /// The entities of this world.

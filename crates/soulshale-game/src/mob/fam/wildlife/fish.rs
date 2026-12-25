@@ -629,6 +629,7 @@ pub(super) fn puffer_ai_step(t: &mut Tick<'_, '_>) {
             let me = t.id;
             add_effect(
                 t.level.game_data(),
+                Some(t.level),
                 t.ents,
                 id,
                 MobEffect::POISON,
@@ -841,10 +842,12 @@ mod school_tests {
         let mut ents = crate::state::Entities::default();
         let at = Vec3::new(0.0, 60.0, 0.0);
         let lead = ents.spawn_mob(
+            None,
             NewEntity::new(Kind::Cod.type_id(), NetworkId(1), 0, at),
             first,
         );
         let follow = ents.spawn_mob(
+            None,
             NewEntity::new(Kind::Cod.type_id(), NetworkId(2), 1, at),
             second,
         );

@@ -331,7 +331,7 @@ pub fn use_on(
     let yaw = (super::data_2d(super::from_y_rot(y_rot)) * 90) as f32;
     let network_ids = std::sync::Arc::clone(level.network_ids_arc());
     let uuid = crate::seeds::new_uuid(&level.seeds);
-    let id = super::spawn(
+    let id = super::make(
         level_data.as_deref(),
         &mut level.entities,
         &network_ids,
@@ -345,6 +345,7 @@ pub fn use_on(
         },
         decor,
     );
+    level.added(id);
     super::stand::apply_entity_data_component(
         level_data.as_deref(),
         &mut level.entities,

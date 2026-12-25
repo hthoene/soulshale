@@ -113,10 +113,7 @@ pub fn release(
     if riptide == 0.0
         && let Some(uuid) = ents.store.get(player).map(|e| e.uuid())
         && !env.hooks.projectile_launch(
-            crate::hooks::HookWorld {
-                level: env.hook_world.level,
-                ..crate::hooks::HookWorld::entities(ents)
-            },
+            crate::hooks::HookWorld::split(env.level, ents),
             uuid,
             names::entity_type::TRIDENT,
         )
@@ -215,6 +212,7 @@ pub fn release(
     let push = Vec3::new(f64::from(xd), f64::from(yd), f64::from(zd));
     // Bukkit's `PlayerRiptideEvent`: the launch may change.
     let push = crate::gameplay_actions::fire(
+        env.level,
         ents,
         crate::gameplay_actions::action::RIPTIDE,
         player,
@@ -344,6 +342,7 @@ pub fn check_spin_attack(
     let hit = hit.filter(|&target| {
         let all: &Entities = ents;
         crate::gameplay_actions::allowed(
+            level,
             all,
             crate::gameplay_actions::action::SPIN_ATTACK,
             player,

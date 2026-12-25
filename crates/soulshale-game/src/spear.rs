@@ -832,14 +832,14 @@ fn player_stab_attack(
         p.survival.last_hurt_mob = living.then_some((target, p.survival.tick_count));
     }
     // `itemAttackInteraction(target, weapon, source, wasHurt)`.
-    crate::mob::attack::weapon_used_stat(ents, a.id, weapon, target);
+    crate::mob::attack::weapon_used_stat(level, ents, a.id, weapon, target);
     if hurt {
         post_attack(level, ents, env, cx, target, &source, Some(weapon));
     }
     if ents.mob(target).is_some() || ents.player(target).is_some() {
         attack::hurt_weapon_in(ents, env, a.id, weapon, slot);
     }
-    attack::damage_stats_and_hearts(ents, cx, a.id, target, old_health);
+    attack::damage_stats_and_hearts(level, ents, cx, a.id, target, old_health);
     if let Some(p) = ents.player_mut(a.id) {
         crate::survival::player::cause_food_exhaustion(
             p,

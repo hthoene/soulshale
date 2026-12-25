@@ -30,6 +30,7 @@ pub(super) fn touch_orb(
     // (`PlayerExpCooldownChangeEvent`, which a plugin may change).
     let fired = player.lend_to(level, id, |level| {
         soulshale_game::gameplay_actions::fire(
+            &*level,
             &level.entities,
             soulshale_game::gameplay_actions::action::PICKUP_EXPERIENCE,
             id,

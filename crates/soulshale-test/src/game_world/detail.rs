@@ -10,7 +10,7 @@ use soulshale_game::level::Level;
 use soulshale_game::minecart::{self, MinecartKind};
 use soulshale_game::mob::{self, Environment, Kind, MobData, Slot};
 use soulshale_game::survival::Difficulty;
-use soulshale_game::vehicle::{BoatData, BoatKind, spawn_boat};
+use soulshale_game::vehicle::{BoatData, BoatKind, make_boat};
 use soulshale_world::entity::{EntityId, NetworkIds, Rotation};
 
 /// A scenario entity besides players like `ScenarioEntities.mob` makes it: a minecart, a boat,
@@ -31,7 +31,7 @@ pub(crate) fn spawn_mob(
             y_head_rot: spec.rot[0],
         };
         let pos = Vec3::new(spec.pos[0], spec.pos[1], spec.pos[2]);
-        let id = minecart::spawn(
+        let id = minecart::make(
             &mut level.entities,
             network_ids,
             spec.uuid(index),
@@ -46,7 +46,7 @@ pub(crate) fn spawn_mob(
     }
     if let Some(kind) = EntityTypeId::by_name(&spec.kind).and_then(BoatKind::of) {
         let pos = Vec3::new(spec.pos[0], spec.pos[1], spec.pos[2]);
-        let id = spawn_boat(
+        let id = make_boat(
             &mut level.entities,
             network_ids,
             spec.uuid(index),
@@ -110,6 +110,7 @@ pub(crate) fn spawn_mob(
     };
     let pos = Vec3::new(spec.pos[0], spec.pos[1], spec.pos[2]);
     let id = mob::spawn(
+        None,
         &mut level.entities,
         network_ids,
         spec.uuid(index),

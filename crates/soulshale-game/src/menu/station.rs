@@ -292,7 +292,7 @@ impl ContainerView<'_> {
             0,
             self.menu.player,
         );
-        self.level.award_experience_by(at, xp, cause);
+        self.lend_level(|level| level.award_experience_by(at, xp, cause));
         self.level.level_event(None, 1042, pos, 0);
     }
 
@@ -638,7 +638,7 @@ impl ContainerView<'_> {
             _ => false,
         };
         if changed {
-            crate::block::container::set_changed(self.level, pos);
+            self.lend_level(|level| crate::block::container::set_changed(level, pos));
             self.level.block_entities.touch(pos.chunk());
         }
     }
@@ -659,7 +659,7 @@ impl ContainerView<'_> {
         };
         match id {
             100.. => {
-                crate::block::lectern::set_page(self.level, pos, id - 100);
+                self.lend_level(|level| crate::block::lectern::set_page(level, pos, id - 100));
                 true
             }
             1 | 2 => {
@@ -670,7 +670,7 @@ impl ContainerView<'_> {
                 let Some(new) = self.lectern_event(EventKind::LecternPage, pos, p, new) else {
                     return false;
                 };
-                crate::block::lectern::set_page(self.level, pos, new);
+                self.lend_level(|level| crate::block::lectern::set_page(level, pos, new));
                 true
             }
             3 => {
@@ -686,8 +686,11 @@ impl ContainerView<'_> {
                     return false;
                 }
                 // The book as the handlers left it, none when they took it or the lectern.
-                let mut book = crate::block::lectern::remove_book(self.level, pos);
-                crate::block::container::set_changed(self.level, pos);
+                let mut book = self.lend_level(|level| {
+                    let book = crate::block::lectern::remove_book(level, pos);
+                    crate::block::container::set_changed(level, pos);
+                    book
+                });
                 if !book.is_empty() && !self.inv.add(None, &mut book, false) {
                     drops.push(Drop {
                         stack: book,

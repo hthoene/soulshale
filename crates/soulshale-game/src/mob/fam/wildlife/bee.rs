@@ -435,6 +435,7 @@ pub(super) fn sting(t: &mut Tick<'_, '_>, target: EntityId) -> bool {
             let me = t.id;
             super::add_effect(
                 t.level.game_data(),
+                Some(t.level),
                 t.ents,
                 target,
                 MobEffect::POISON,
@@ -470,6 +471,7 @@ pub(super) fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
         use_item(ix.ents, ix.player, ix.hand);
         super::add_effect(
             ix.level.game_data(),
+            Some(ix.level),
             ix.ents,
             ix.target,
             e,

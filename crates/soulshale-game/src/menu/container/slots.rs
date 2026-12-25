@@ -257,7 +257,7 @@ impl MenuSlots for ContainerView<'_> {
         }
         if let Some(Source::Container(_)) = self.menu.source(slot) {
             match self.menu.storage {
-                Storage::Block(pos) => blocks::set_changed(self.level, pos),
+                Storage::Block(pos) => self.lend_level(|level| blocks::set_changed(level, pos)),
                 Storage::Double(a, b) => {
                     if let Some(f) = &mut self.menu.fallback
                         && f.defer_signal
@@ -267,7 +267,7 @@ impl MenuSlots for ContainerView<'_> {
                     }
                     for pos in [a, b] {
                         if super::detached::can_stop(self.menu, self.level, pos) {
-                            blocks::set_changed(self.level, pos);
+                            self.lend_level(|level| blocks::set_changed(level, pos));
                         }
                     }
                 }

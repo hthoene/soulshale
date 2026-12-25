@@ -109,6 +109,7 @@ pub fn throw(
     data.random_state = own.state();
     let start = Vec3::new(pos.x, pos.y + eye - f64::from(0.1_f32), pos.z);
     let id = missile::spawn(
+        level,
         ents,
         network_ids,
         pearl_uuid,
@@ -511,7 +512,12 @@ pub const DIMENSION_TAG: &str = "ender_pearl_dimension";
 
 /// `saveEnderPearls` and `setRemoved(UNLOADED_WITH_PLAYER)` when `owner` leaves: its pearls in
 /// this world as entity NBT with their dimension, removed from the world.
-pub fn take_owned(ents: &mut Entities, owner: u128, dimension: &str) -> Vec<Compound> {
+pub fn take_owned(
+    level: Option<&crate::state::Level>,
+    ents: &mut Entities,
+    owner: u128,
+    dimension: &str,
+) -> Vec<Compound> {
     let ids: Vec<EntityId> = ents
         .all_missiles()
         .filter(|(_, d)| {
@@ -537,7 +543,7 @@ pub fn take_owned(ents: &mut Entities, owner: u128, dimension: &str) -> Vec<Comp
             tag.insert(DIMENSION_TAG, Tag::String(dimension.to_owned()));
             out.push(tag);
         }
-        ents.despawn(id);
+        ents.despawn_in(level, id, crate::gameplay_actions::remove_cause::DISCARD);
     }
     out
 }
@@ -561,13 +567,14 @@ pub fn arrived(ents: &mut Entities, id: EntityId, is_player: impl FnOnce(u128) -
 pub fn spawn_saved(
     seeds: &crate::seeds::Seeds,
     game_data: Option<&soulshale_gamedata::GameData>,
+    level: Option<&crate::state::Level>,
     ents: &mut Entities,
     network_ids: &NetworkIds,
     tag: &Compound,
 ) -> Option<ChunkPos> {
     let (e, mut data) = missile::load(seeds, game_data, tag)?;
     data.ints[1] = 1;
-    let id = missile::spawn(ents, network_ids, e.uuid, e.pos, e.velocity, e.rot, data);
+    let id = missile::make(ents, network_ids, e.uuid, e.pos, e.velocity, e.rot, data);
     if let Some(Tag::List(tags)) = tag.get("Tags") {
         let tags = tags.0.iter().filter_map(|t| t.as_str().map(str::to_owned));
         ents.set_tags(id, tags.collect());
@@ -576,6 +583,7 @@ pub fn spawn_saved(
         ents.set_persistent_data(id, Some(data.clone()));
     }
     ents.set_foreign_data(id, crate::state::entities::foreign_entity_data(tag));
+    crate::gameplay_actions::added_to_world(level, ents, id);
     let pos = ents.store.get(id)?.pos();
     Some(ChunkPos::new(
         soulshale_base::math::floor(pos.x) >> 4,
@@ -635,6 +643,7 @@ mod tests {
             d.owner_uuid = Some(OWNER);
             let network_ids = std::sync::Arc::clone(level.network_ids_arc());
             missile::spawn(
+                None,
                 &mut level.entities,
                 &network_ids,
                 7,
@@ -678,6 +687,7 @@ mod tests {
             d.random_state = LegacyRandom::new(i64::from(seed)).state();
             let network_ids = std::sync::Arc::clone(level.network_ids_arc());
             let pearl = missile::spawn(
+                None,
                 &mut level.entities,
                 &network_ids,
                 0x1000 + u128::from(seed),

@@ -568,7 +568,7 @@ fn prepare_attack(
     base_damage *= 0.2 + scale * scale * 0.8;
     // `onAttack`: `resetOnlyAttackStrengthTicker` (Paper's `PlayerAttackEntityCooldownResetEvent`
     // may keep the cooldown going).
-    if crate::gameplay_actions::attack_cooldown_reset(ents, attacker, target, scale)
+    if crate::gameplay_actions::attack_cooldown_reset(level, ents, attacker, target, scale)
         && let Some(p) = ents.player_mut(attacker)
     {
         p.survival.attack_ticker = 0;
@@ -885,7 +885,7 @@ fn finish_hit(
     if enemy && smash {
         mace_hurt_enemy(ents, env, cx, attacker, target, fall_distance);
     }
-    weapon_used_stat(ents, attacker, weapon, target);
+    weapon_used_stat(level, ents, attacker, weapon, target);
     post_attack(level, ents, env, cx, target, &source, Some(weapon));
     if enemy {
         hurt_weapon(ents, env, attacker, weapon);
@@ -894,8 +894,9 @@ fn finish_hit(
             crate::advancements::tracking::reset_fall_distance(p);
         }
     }
-    damage_stats_and_hearts(ents, cx, attacker, target, old_health);
+    damage_stats_and_hearts(level, ents, cx, attacker, target, old_health);
     crate::gameplay_events::exhaust_player(
+        Some(level),
         ents,
         attacker,
         0.1,
@@ -906,6 +907,7 @@ fn finish_hit(
 /// `Player.damageStatsAndHearts`: `DAMAGE_DEALT` of the health the living target lost, then
 /// dark hearts for more than one heart of damage.
 pub(crate) fn damage_stats_and_hearts(
+    level: &Level,
     ents: &mut Entities,
     cx: &mut MobContext,
     attacker: EntityId,
@@ -920,7 +922,7 @@ pub(crate) fn damage_stats_and_hearts(
         if let Some(p) = ents.player_mut(attacker) {
             let v = (damage * 10.0).round() as i32;
             p.stats.award(crate::stats::custom::DAMAGE_DEALT, v);
-            crate::gameplay_events::fire_player_stats(None, ents, attacker);
+            crate::gameplay_events::fire_player_stats(Some(level), ents, attacker);
         }
         if damage > 2.0
             && let Some(e) = ents.store.get(target)
@@ -1407,6 +1409,7 @@ pub fn ignite_mob(
 /// `ItemStack.hurtEnemy` on a living target: a player's weapon (an item with the `weapon`
 /// component) counts as used.
 pub fn weapon_used_stat(
+    level: &Level,
     ents: &mut Entities,
     attacker: EntityId,
     weapon: &ItemStack,
@@ -1422,7 +1425,7 @@ pub fn weapon_used_stat(
             1,
         );
         // As Paper: the statistic's event at once, before the weapon's durability event.
-        crate::gameplay_events::fire_player_stats(None, ents, attacker);
+        crate::gameplay_events::fire_player_stats(Some(level), ents, attacker);
     }
 }
 

@@ -937,6 +937,7 @@ mod tests {
         let net = level.network_ids().next();
         let item_at = Vec3::new(1.5, -60.0, 0.5);
         let item = level.entities.spawn_item(
+            None,
             net,
             7,
             item_at,

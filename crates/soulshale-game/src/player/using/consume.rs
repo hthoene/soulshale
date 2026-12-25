@@ -136,7 +136,7 @@ fn consume_asked(
     site.part(|ents, env| {
         let left = finish_consuming(ents, env, player, i, stack, c, pos);
         // The `use_cooldown` of the used stack.
-        crate::gameplay_actions::apply_use_cooldown(ents, player, stack);
+        crate::gameplay_actions::apply_use_cooldown(env.hook_world.level, ents, player, stack);
         left
     })
 }

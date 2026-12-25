@@ -27,68 +27,10 @@ use crate::state::advancements::progress::PlayerAdvancements;
 use crate::stats::StatsCounter;
 use crate::survival::Survival;
 
-/// The events whose handlers read the acting player from the level, or change it through the
-/// menu their event lends.
-const EVENTS: [EventKind; 53] = [
-    EventKind::InventoryOpen,
-    EventKind::InventoryClose,
-    EventKind::InventoryClick,
-    EventKind::InventoryDrag,
-    EventKind::MenuLock,
-    EventKind::CraftItem,
-    EventKind::CraftPrepare,
-    EventKind::ItemCrafted,
-    EventKind::AnvilPrepare,
-    EventKind::AnvilDamage,
-    EventKind::PrepareResult,
-    EventKind::EnchantPrepare,
-    EventKind::EnchantItem,
-    EventKind::TradeResultUpdate,
-    EventKind::TradeSelect,
-    EventKind::PlayerTrade,
-    EventKind::FurnaceExtract,
-    EventKind::MenuSelect,
-    EventKind::BeaconEffect,
-    EventKind::LecternTake,
-    EventKind::LecternInsert,
-    EventKind::LecternPage,
-    EventKind::GenericGameEvent,
-    EventKind::BlockReceiveGameEvent,
-    EventKind::GameplayAction,
-    EventKind::SignChange,
-    EventKind::EntityPotionEffect,
-    EventKind::EntitySpawn,
-    EventKind::EntityWorldChange,
-    EventKind::EntityChangeBlock,
-    EventKind::LootGenerate,
-    EventKind::BlockPhysics,
-    EventKind::BlockRedstone,
-    EventKind::BlockGrow,
-    EventKind::BlockSpread,
-    EventKind::BlockForm,
-    EventKind::BlockFade,
-    EventKind::BlockIgnite,
-    EventKind::BlockFertilize,
-    EventKind::StructureGrow,
-    EventKind::GrowthBlocks,
-    EventKind::CauldronLevelChange,
-    EventKind::CampfireStart,
-    EventKind::CompostItem,
-    EventKind::NotePlay,
-    EventKind::BellRing,
-    EventKind::TntPrime,
-    EventKind::PortalCreate,
-    EventKind::PlayerHarvestBlock,
-    EventKind::PlayerExpChange,
-    EventKind::PlayerItemMend,
-    EventKind::PlayerDropItem,
-    EventKind::RecipeDiscover,
-];
-
-/// Whether a plugin listens to an event the data of the acting player `id` is lent for. Not
-/// while it is there already.
+/// Whether the data of the acting player `id` is lent to its level: a plugin listens, whatever
+/// the event, and it is not there already.
 pub(crate) fn wanted(level: &Level, hooks: &dyn GameHooks, id: EntityId) -> bool {
-    vacant(level, id) && EVENTS.iter().any(|&kind| hooks.wants(kind))
+    vacant(level, id) && hooks.listens()
 }
 
 /// Whether the data of the acting player `id` is not in `level`.
@@ -150,6 +92,7 @@ impl Living<'_> {
             moved: std::mem::take(&mut self.moved),
             stood: self.stood.take(),
             outer,
+            home: crate::state::hooks::EntityHooks(None),
         }));
     }
 
@@ -207,6 +150,27 @@ impl PlayerData {
             }
             self.follow_action(level, id, changed.stood, changed.moved);
         }
+        result
+    }
+
+    /// Runs `f` with this player's living data and inventory's way ([`with_inventory`]) in
+    /// `target`, the level of another world whose menu it uses. `home`: the hooks of its own
+    /// level, which its entity stays in.
+    pub(crate) fn as_guest<R>(
+        &mut self,
+        target: &mut Level,
+        uuid: u128,
+        home: Option<std::sync::Arc<dyn GameHooks + Send>>,
+        f: impl FnOnce(&mut Self, &mut Level) -> R,
+    ) -> R {
+        let connection = LentConnection::new(&self.connection, self.survival.flying);
+        let id = crate::state::acting::guest_id();
+        self.living(id, uuid, connection).lend(target);
+        if let Some(acting) = target.entities.acting.as_deref_mut() {
+            acting.home.0 = home;
+        }
+        let result = f(self, target);
+        self.living(id, uuid, connection).back(target);
         result
     }
 
@@ -339,7 +303,11 @@ impl<T: ActingMenu + crate::hooks::LentMenu> crate::hooks::LentPlay for T {
     fn add_effect(&mut self, new: crate::effect::EffectInstance) -> Option<bool> {
         let menu_out = self.menu_out();
         let (level, inventory) = self.world_mut();
-        let id = level.entities.acting.as_deref()?.entity;
+        let acting = level.entities.acting.as_deref()?;
+        if acting.is_guest() {
+            return None;
+        }
+        let id = acting.entity;
         Some(with_inventory(inventory, level, menu_out, |level| {
             add_effect(level, id, new)
         }))
@@ -372,7 +340,8 @@ impl<T: ActingMenu + crate::hooks::LentMenu> crate::hooks::LentPlay for T {
     }
 
     fn sets_game_mode(&self) -> bool {
-        ActingMenu::world(self).0.entities.acting.is_some()
+        let acting = ActingMenu::world(self).0.entities.acting.as_deref();
+        acting.is_some_and(|acting| !acting.is_guest())
     }
 
     fn set_game_mode(
@@ -382,7 +351,8 @@ impl<T: ActingMenu + crate::hooks::LentMenu> crate::hooks::LentPlay for T {
         broadcast: &mut dyn FnMut(),
     ) -> bool {
         let level = self.world_mut().0;
-        let Some(id) = level.entities.acting.as_deref().map(|a| a.entity) else {
+        let acting = level.entities.acting.as_deref();
+        let Some(id) = acting.filter(|a| !a.is_guest()).map(|a| a.entity) else {
             return false;
         };
         let near_ground = mode != GameMode::Spectator && super::in_range_of_ground(level, id);
@@ -441,7 +411,9 @@ pub(crate) fn add_effect(
     new: crate::effect::EffectInstance,
 ) -> bool {
     let data = level.game_data_arc().cloned();
-    crate::effect::add_queued_by_plugin(data.as_deref(), &mut level.entities, id, new)
+    level.with_lent_entities(|level, ents| {
+        crate::effect::add_queued_by_plugin(data.as_deref(), Some(level), ents, id, new)
+    })
 }
 
 impl Level {

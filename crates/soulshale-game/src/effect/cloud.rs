@@ -398,14 +398,13 @@ fn linger(
     if listened {
         let hit = uuid_of(ents, b.entity);
         ents.unadded.push(cloud);
-        let fired =
-            crate::gameplay_actions::fire_split(level, ents, LINGERING_SPLASH, b.potion, |a| {
-                let a = a.other_of(ents, Some(cloud)).holder(hit);
-                match b.block {
-                    Some((pos, face)) => a.pos(pos).cause(face as u32).flags(1),
-                    None => a,
-                }
-            });
+        let fired = crate::gameplay_actions::fire(level, ents, LINGERING_SPLASH, b.potion, |a| {
+            let a = a.other_of(ents, Some(cloud)).holder(hit);
+            match b.block {
+                Some((pos, face)) => a.pos(pos).cause(face as u32).flags(1),
+                None => a,
+            }
+        });
         ents.unadded.pop();
         let cancelled = fired.is_some_and(|f| f.cancelled);
         let Some(filled) = ents.cloud(cloud).map(|c| c.contents.has_effects()) else {
@@ -693,7 +692,7 @@ pub fn spawn_cloud(
 /// The area effect cloud `id` of [`make_cloud`] joins the world.
 fn add_cloud(ents: &mut Entities, level: Option<&crate::state::Level>, id: EntityId) {
     let parent = ents.cloud(id).and_then(|c| c.owner_uuid).unwrap_or(0);
-    crate::gameplay_actions::added_to_world(ents, id);
+    crate::gameplay_actions::added_to_world(level, ents, id);
     ents.spawned(
         level,
         id,

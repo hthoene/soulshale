@@ -67,7 +67,7 @@ fn entity_action(
     let usable = ents
         .player(player)
         .is_some_and(|p| p.game_mode != GameMode::Spectator && !p.survival.is_dead_or_dying());
-    unknown_entity_event(env.hooks, ents, player, &action);
+    unknown_entity_event(env.hooks, level, ents, player, &action);
     match action {
         EntityAction::Attack {
             entity: network_id,
@@ -150,7 +150,7 @@ fn entity_action(
         }
         EntityAction::BindToFence(pos) => {
             if usable {
-                mob::bind_player_mobs(ents, Some(level), env, network_ids, player, pos);
+                mob::bind_player_mobs(ents, level, env, network_ids, player, pos);
             }
         }
         EntityAction::StartFallFlying => {
@@ -187,7 +187,7 @@ fn entity_action(
         }
         EntityAction::Spectate(network_id) => {
             if let Some(target) = in_reach_bordered(level, ents, player, network_id) {
-                soulshale_game::player::spectate(ents, &level.border, env.hooks, player, target);
+                soulshale_game::player::spectate(level, ents, env.hooks, player, target);
             }
         }
         EntityAction::PickItem {
@@ -422,7 +422,7 @@ fn interact_with(
     let r = if cooling || spectator && (knot || ents.decor(target).is_some()) {
         mob::Interaction::Pass
     } else if knot {
-        mob::knot_interact(ents, env, cx, player, target, hand, sneaking)
+        mob::knot_interact(level, ents, env, cx, player, target, hand, sneaking)
     } else if ents.decor(target).is_some() {
         soulshale_game::decoration::interact(level, ents, env, cx, player, target, hand, sneaking)
     } else if ents
@@ -846,7 +846,7 @@ impl WorldMobs {
                             .hooks
                             .wants(soulshale_game::hooks::EventKind::EntityDamage)
                     {
-                        unknown_entity_event(env.hooks, &ents, player, &action);
+                        unknown_entity_event(env.hooks, level, &ents, player, &action);
                         if ents.player(player).is_some_and(|p| {
                             p.game_mode != GameMode::Spectator && !p.survival.is_dead_or_dying()
                         }) && let Some(hit) = start_attack(
