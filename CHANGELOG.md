@@ -287,7 +287,8 @@ version shows its section.
   dragon fight places it: when the End is first entered, when the dragon dies, and when its respawn
   starts or is broken off. The new field `kind` tells it from a nether portal. Only plugins built
   for `soulshale.events` 1.77 or newer are asked, so one that refuses nether portals does not take
-  the way out of the End away by mistake.
+  the way out of the End away by mistake. WebAssembly plugins are asked from the next version of
+  their layer on.
 - **Plugins in Rust set the whole chat line with `set_line`** (`PlayerChat`), name and all. Before,
   that took unsafe code. The message stays signed.
 - TNT that another explosion would light stays where it is when a plugin cancels its event. Before,
