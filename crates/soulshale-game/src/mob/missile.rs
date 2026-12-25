@@ -308,6 +308,24 @@ pub fn spawn_from_rotation(
     y_offset: f32,
     pow: f32,
     uncertainty: f32,
+    data: MissileData,
+) -> Option<EntityId> {
+    let shot = (y_offset, pow, uncertainty);
+    let id = make_from_rotation(seeds, ents, network_ids, source, start, shot, data)?;
+    crate::gameplay_actions::added_to_world(level, ents, id);
+    // `spawnProjectile` → `addFreshEntity`: the spawn and launch events; cancelled, it is gone.
+    ents.launched(level, id, Some(source)).then_some(id)
+}
+
+/// The projectile of [`spawn_from_rotation`] (`shot`: its offset, power and uncertainty), whose
+/// launch plugins may still stop: the caller announces it.
+pub(crate) fn make_from_rotation(
+    seeds: &crate::seeds::Seeds,
+    ents: &mut Entities,
+    network_ids: &NetworkIds,
+    source: EntityId,
+    start: Vec3,
+    (y_offset, pow, uncertainty): (f32, f32, f32),
     mut data: MissileData,
 ) -> Option<EntityId> {
     let e = ents.store.get(source)?;
@@ -326,24 +344,23 @@ pub fn spawn_from_rotation(
     data.owner = Some(source);
     data.owner_uuid = Some(uuid);
     data.random_state = own.state();
-    let id = spawn(
-        level,
+    let shot_rot = Rotation {
+        y_head_rot: 0.0,
+        ..shot_rot
+    };
+    let id = make(
         ents,
         network_ids,
         projectile_uuid,
         start,
         velocity,
-        Rotation {
-            y_head_rot: 0.0,
-            ..shot_rot
-        },
+        shot_rot,
         data,
     );
     if let Some(mut e) = ents.store.get_mut(id) {
         e.set_flags(soulshale_world::entity::EntityFlags::HAS_IMPULSE, true);
     }
-    // `spawnProjectile` → `addFreshEntity`: the spawn and launch events; cancelled, it is gone.
-    ents.launched(level, id, Some(source)).then_some(id)
+    Some(id)
 }
 
 /// The direction of `shootFromRotation(xRot, yRot, yOffset)`.

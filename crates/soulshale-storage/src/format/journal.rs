@@ -19,8 +19,25 @@ pub(super) fn journal_path(level_dir: &Path) -> PathBuf {
     level_dir.join("soulshale").join("convert")
 }
 
+/// The suffix of the folder a file is converted in.
+const STAGING: &str = ".convert.tmp";
+/// The header of [`Journal::mixed`].
+const MIXED: &str = "to=soulshale mixed";
+
+/// The first line of a journal.
+pub(super) fn header(to: WorldFormat, mixed: bool) -> String {
+    if mixed {
+        format!("{MIXED}\n")
+    } else {
+        format!("to={}\n", to.name())
+    }
+}
+
 pub(super) struct Journal {
     pub(super) to: WorldFormat,
+    /// The remaining Anvil regions of an own-format world: the world is in the own format
+    /// before, during and after it, and regions the journal does not list stay as they are.
+    pub(super) mixed: bool,
     pub(super) committed: bool,
     pub(super) verified: HashMap<PathBuf, (String, String)>,
 }
@@ -43,13 +60,15 @@ pub(super) fn read_journal(level: &Path) -> io::Result<Option<Journal>> {
         Err(e) => return Err(e),
     };
     let mut lines = text.lines();
-    let to = match lines.next() {
-        Some("to=soulshale" | "to=vanillite") => WorldFormat::Soulshale,
-        Some("to=anvil") => WorldFormat::Anvil,
+    let (to, mixed) = match lines.next() {
+        Some("to=soulshale" | "to=vanillite") => (WorldFormat::Soulshale, false),
+        Some(MIXED) => (WorldFormat::Soulshale, true),
+        Some("to=anvil") => (WorldFormat::Anvil, false),
         _ => return Err(conflict(&path)),
     };
     let mut journal = Journal {
         to,
+        mixed,
         committed: false,
         verified: HashMap::new(),
     };
@@ -145,7 +164,7 @@ pub(super) fn staged(
     root: &Path,
 ) -> io::Result<ConvertStats> {
     let source = stamp(&job.source, job.region)?;
-    let dir = files::with_suffix(&job.target, ".convert.tmp");
+    let dir = files::with_suffix(&job.target, STAGING);
     // Left by a killed run: never verified, so nothing refers to it.
     match fs::remove_dir_all(&dir) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
@@ -231,8 +250,52 @@ fn remove_targets(root: &Path, level: &Path) -> io::Result<()> {
     files::sync_parent(&path)
 }
 
+/// Clears the staging folders a killed run left. A target it had linked but not yet listed in
+/// the journal is still the same as its staged copy: it is removed too and converted again.
+pub(super) fn clear_staged(
+    root: &Path,
+    dirs: &[PathBuf],
+    to: WorldFormat,
+    verified: &HashMap<PathBuf, (String, String)>,
+) -> io::Result<()> {
+    let suffix = format!(".{}{STAGING}", to.extension());
+    for dir in dirs {
+        for (_, folder) in STREAMS {
+            let dir = dir.join(folder);
+            let entries = match fs::read_dir(&dir) {
+                Ok(entries) => entries.collect::<io::Result<Vec<_>>>()?,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e),
+            };
+            for staged in entries {
+                let name = staged.file_name();
+                let Some(stem) = name.to_str().and_then(|n| n.strip_suffix(&suffix)) else {
+                    continue;
+                };
+                let target = dir.join(format!("{stem}.{}", to.extension()));
+                let source = target.with_extension(to.other().extension());
+                let listed = target
+                    .strip_prefix(root)
+                    .is_ok_and(|relative| verified.contains_key(relative));
+                if !listed && source.try_exists()? {
+                    for copy in fs::read_dir(staged.path())? {
+                        let copy = copy?;
+                        let linked = dir.join(copy.file_name());
+                        if linked.try_exists()? && digest(&linked)? == digest(&copy.path())? {
+                            fs::remove_file(&linked)?;
+                            files::sync_parent(&linked)?;
+                        }
+                    }
+                }
+                fs::remove_dir_all(staged.path())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The region coordinates of `r.<x>.<z>.<ext>`.
-fn region_of(path: &Path) -> Option<(i32, i32)> {
+pub(super) fn region_of(path: &Path) -> Option<(i32, i32)> {
     let mut parts = path.file_name()?.to_str()?.split('.');
     let (Some("r"), Some(x), Some(z)) = (parts.next(), parts.next(), parts.next()) else {
         return None;
@@ -260,7 +323,7 @@ pub(super) fn originals(
             for (source, _) in region_files(&dir, from)? {
                 let target = source.with_extension(to.extension());
                 let relative = target.strip_prefix(root).map_err(|_| conflict(&source))?;
-                if !journal.verified.contains_key(relative) {
+                if !journal.mixed && !journal.verified.contains_key(relative) {
                     return Err(conflict(&source));
                 }
             }

@@ -41,7 +41,8 @@ load.command(
   (no room) everywhere: the player would lose the stack at the respawn.
 - Arguments: `inv.string`, `int`, `float`, `bool`, `players`, `entities`, `block_pos`, `vec3`;
   `inv.sender()` tells who runs it (console, player, command block, entity), `inv.player()`
-  fails for anything but a player.
+  fails for anything but a player. A kind of sender that is newer than the SDK is
+  `Sender::Unknown` (SDK 2.0.1): it is not the console, so do not give it the console's rights.
 - Argument types follow Paper's and parse exactly like Vanilla's: besides words, strings,
   numbers, players, entities, positions, rotations, identifiers, block states, items, text,
   SNBT, game modes, durations and UUIDs there are `World`, `FinePosition`, `Resource(registry)`

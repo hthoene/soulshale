@@ -55,6 +55,8 @@ pub struct PlayerDeath {
     pub level_fate: u32,
     /// The drops as an SNBT list; what the plugins set in their place, else `None` afterwards.
     pub drops: Option<String>,
+    /// What drops as an SNBT list when a plugin takes back that the player keeps its inventory.
+    pub kept: String,
     /// The experience that drops.
     pub experience: i32,
     /// The level after the respawn.
@@ -124,6 +126,9 @@ impl PluginHost {
             &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
                 let (world, stacks) = (conv.world(victim.world), conv.items(&drops));
                 let items = conv.items_slot();
+                let mut keeps = d.keep_inventory;
+                // Whether a handler set the drops, and one after it that nothing drops.
+                let (mut set, mut kept) = (false, false);
                 let r = record!(
                     h,
                     c,
@@ -151,6 +156,28 @@ impl PluginHost {
                         revive_health: d.revive_health,
                         full_message: abi::Str::new(full),
                         screen_message_out: screen.out(),
+                    },
+                    later | r,
+                    _ | {
+                        if conv.set_component(&mut r.message, &slot) {
+                            r.full_message = r.message;
+                        }
+                        let fresh = conv.set_items(&mut r.drops, &items);
+                        let keep = r.keep_inventory != 0;
+                        if fresh {
+                            (set, kept) = (true, false);
+                        } else if keep && !keeps {
+                            // What drops and stays would exist twice, also what was set before.
+                            r.drops = Items::EMPTY;
+                            kept = true;
+                        } else if keeps && !keep && (!set || kept) {
+                            r.drops = if d.keep_inventory {
+                                conv.kept_items(&d.kept)
+                            } else {
+                                Items::new(&stacks)
+                            };
+                        }
+                        keeps = keep;
                     }
                 );
                 d.keep_inventory = r.keep_inventory != 0;
@@ -162,7 +189,7 @@ impl PluginHost {
                 d.revive_health = r.revive_health;
                 let heard = (r.sound_volume, r.sound_pitch);
                 d.sound.read(r.sound, r.sound_source, heard, r.play_sound);
-                d.drops = items.take().or(d.drops.take());
+                d.drops = items.take().filter(|_| !kept);
             },
         );
         d.message = slot.take();
@@ -210,6 +237,10 @@ impl PluginHost {
                         sound_pitch: d.sound.pitch,
                         play_sound: u32::from(d.sound.plays),
                         revive_health: d.revive_health,
+                    },
+                    later | r,
+                    _ | {
+                        conv.set_items(&mut r.drops, &items);
                     }
                 );
                 d.experience = r.experience;

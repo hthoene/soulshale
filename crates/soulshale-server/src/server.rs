@@ -295,6 +295,8 @@ pub struct Server {
     /// The extra worlds being prepared on their own threads, by dimension key
     /// ([`Server::open_world_in_background`]).
     preparing: soulshale_base::hash::FxHashMap<String, WorldId>,
+    /// Those of them whose files are looked at and converted first, before they are built.
+    converting: soulshale_base::hash::FxHashMap<String, world_convert::Converting>,
     /// How many of them run and which wait for their turn.
     preparations: world_prep::Preparations,
     /// [`Server::unload_world_later`]: the first one is being written.
@@ -1444,6 +1446,7 @@ use builder::GeneratorWrap;
 pub use builder::ServerBuilder;
 use world_thread::WorldMsg;
 mod harness;
+mod world_convert;
 mod world_lifecycle;
 pub use idle::Ended;
 use idle::START_RELEASE_TICKS;

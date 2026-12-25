@@ -116,6 +116,8 @@ pub struct Data {
     pub height: Option<f32>,
     /// The client flags of an armor stand (index 15: small, arms, no base plate, marker).
     pub stand_flags: Option<u8>,
+    /// `DATA_AIR_SUPPLY_ID` (index 1), 0 to [`FULL_AIR`].
+    pub air: Option<i16>,
     /// `DATA_NO_GRAVITY` (index 5).
     pub no_gravity: Option<bool>,
     /// `DATA_POSE` (index 6), the `Pose` id.
@@ -197,6 +199,9 @@ pub const POSE_SWIMMING: u8 = 3;
 
 /// `Pose.SLEEPING`.
 pub const POSE_SLEEPING: u8 = 2;
+
+/// `Entity.getMaxAirSupply`.
+pub const FULL_AIR: i16 = 300;
 
 /// `Pose.FALL_FLYING`.
 pub const POSE_FALL_FLYING: u8 = 1;
@@ -351,6 +356,9 @@ pub fn read_data(raw: &[u8], kind: &str) -> Data {
                 _ => seen(&mut d, i32::from(v)),
             }),
             serializer::INT => r.varint().map(|v| {
+                if index == 1 {
+                    d.air = i16::try_from(v.clamp(0, i32::from(FULL_AIR))).ok();
+                }
                 if index == 7 {
                     d.frozen = Some(v);
                 }

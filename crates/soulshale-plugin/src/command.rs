@@ -680,6 +680,9 @@ unsafe extern "C" fn suggest<P: Send + 'static, M: Mode<P>>(
 }
 
 /// Who runs a command.
+///
+/// Later versions add kinds. A plugin that decides by the sender lets the kinds it knows through
+/// and refuses the rest: `_` must not mean "the console".
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub enum Sender {
@@ -691,7 +694,13 @@ pub enum Sender {
     CommandBlock(WorldHandle, Vec3),
     /// An entity (`/execute as`).
     Entity(Uuid),
+    /// A sender of a kind this SDK does not know, with the ABI's number of it. It is not the
+    /// console and has no rights of its own; [`Invocation::reply`] works.
+    Unknown(u32),
 }
+
+/// The kind of a sender whose record the host left out or cut short.
+const NO_KIND: u32 = u32::MAX;
 
 /// The arguments of a command.
 trait Args {
@@ -723,12 +732,12 @@ trait Args {
             .find(|a| unsafe { str(a.name) } == name)
     }
 
-    /// The sender; an unknown one (the console's rights) when the host's record is too short.
+    /// The sender; one of no known kind when the host's record is missing or too short.
     fn sender_record(&self) -> cmd::Sender {
         let raw = self.raw_sender();
         let mut record = cmd::Sender {
             size: 0,
-            kind: cmd::sender::CONSOLE,
+            kind: NO_KIND,
             entity: Uuid::from_u128(0),
             world: WorldHandle::NONE,
             pos: Vec3 {
@@ -827,10 +836,11 @@ macro_rules! args_api {
             pub fn sender(&self) -> Sender {
                 let s = self.sender_record();
                 match s.kind {
+                    cmd::sender::CONSOLE => Sender::Console,
                     cmd::sender::PLAYER => Sender::Player(s.entity),
                     cmd::sender::COMMAND_BLOCK => Sender::CommandBlock(s.world, s.pos),
                     cmd::sender::ENTITY => Sender::Entity(s.entity),
-                    _ => Sender::Console,
+                    kind => Sender::Unknown(kind),
                 }
             }
 
@@ -882,7 +892,7 @@ impl Invocation<'_> {
     }
 
     /// Sends a text to the sender: a player gets it, an RCON client in the command's answer,
-    /// the console logs it.
+    /// for the others the console logs it.
     pub fn reply(&self, text: &Text) -> Result<()> {
         if let Sender::Player(uuid) = self.sender() {
             return raw::players::send_message(uuid, text);
@@ -1144,5 +1154,50 @@ mod tests {
 
         assert_eq!(slot.fill(Arc::new("large"), MAX_NUMBER), 0);
         assert_eq!(slot.fill(Arc::new("next"), 1), 0);
+    }
+
+    /// A sender of a later server never passes as the console, neither here nor when it is
+    /// handed on, and still gets its answer.
+    #[test]
+    fn an_unknown_sender_is_not_the_console() {
+        let sender = cmd::Sender {
+            size: abi::size_of::<cmd::Sender>(),
+            kind: 99,
+            entity: Uuid::from_u128(7),
+            world: WorldHandle::NONE,
+            pos: Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            answer: 0,
+        };
+        let short = cmd::Sender {
+            size: 4,
+            kind: cmd::sender::CONSOLE,
+            ..sender
+        };
+        for (sender, kind) in [
+            (&raw const sender, 99),
+            (&raw const short, NO_KIND),
+            (std::ptr::null(), NO_KIND),
+        ] {
+            let raw = cmd::CommandInvocation {
+                size: abi::size_of::<cmd::CommandInvocation>(),
+                command: 1,
+                sender,
+                line: abi::Str::EMPTY,
+                args: abi::Items::EMPTY,
+            };
+            let invocation = Invocation { raw: &raw };
+            let sender = invocation.sender();
+            assert!(matches!(sender, Sender::Unknown(k) if k == kind));
+            assert!(invocation.player().is_err());
+            assert!(invocation.reply(&Text::plain("answer")).is_ok());
+
+            let ctx = Ctx::new(std::ptr::null_mut());
+            let run = ctx.world(WorldHandle::NONE).run_command(sender, "stop");
+            assert_eq!(run.unwrap_err().code(), crate::ErrorCode::InvalidArgument);
+        }
     }
 }

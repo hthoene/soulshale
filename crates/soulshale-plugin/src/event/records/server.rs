@@ -299,6 +299,7 @@ impl<'a> ServerListPingEvent<'a> {
     }
 
     ///  The message of the day as a JSON text component.
+    ///  Later handlers read what earlier ones set.
     pub fn motd(&self) -> &'a str {
         self.lent.str(self.raw.motd)
     }
@@ -339,6 +340,7 @@ impl<'a> ServerListPingEvent<'a> {
     }
 
     ///  The players shown when hovering, as a JSON array of `{"name": ..., "id": ...}`.
+    ///  Later handlers read what earlier ones set.
     pub fn sample(&self) -> &'a str {
         self.lent.str(self.raw.sample)
     }
@@ -349,6 +351,7 @@ impl<'a> ServerListPingEvent<'a> {
     }
 
     ///  The icon as a `data:image/png;base64,` URL; empty for none.
+    ///  Later handlers read what earlier ones set.
     pub fn favicon(&self) -> &'a str {
         self.lent.str(self.raw.favicon)
     }
@@ -359,6 +362,7 @@ impl<'a> ServerListPingEvent<'a> {
     }
 
     ///  The version name shown.
+    ///  Later handlers read what earlier ones set.
     pub fn version(&self) -> &'a str {
         self.lent.str(self.raw.version)
     }

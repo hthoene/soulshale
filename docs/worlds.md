@@ -42,7 +42,7 @@ the file as of its last completed save.
 | How | What |
 |---|---|
 | `soulshale convert [--to soulshale\|anvil]` | Converts a stopped world into the given format (default: `storage.world-format`). |
-| `storage.convert-world = true` | The same at startup, before the world loads. |
+| `storage.convert-world = true` | The same before a world loads: at startup, and for an [extra world](#extra-worlds) that a plugin loads later while the other worlds go on. |
 | `soulshale export <folder> [--to anvil\|soulshale]` | Writes a copy of the world in the other format into `<folder>`: by default a Vanilla (Anvil) copy of an own-format world, with `--to soulshale` an own-format copy of an Anvil world. Every file is copied, every record verified; the world itself stays unchanged. |
 | `soulshale upgrade-world` | Rewrites every chunk of an own-format world that an older Minecraft version wrote (otherwise chunks are upgraded when they are saved). |
 
@@ -64,6 +64,9 @@ gets the light the server would compute for it when it loads, cell by cell the s
 stored as lit. Chunks at the edge of the generated area and chunks Vanilla stored as lit are
 converted as they are. The log line of the conversion counts the chunks it lit.
 
+While a plugin's world is converted, the server starts no backup, and while a backup copies the
+worlds, a world is not converted: it loads in its format and is converted the next time it loads.
+
 A conversion that stopped (killed, disk full, an unreadable chunk) is resumed by running it
 again: files that were already verified and whose original did not change since are kept. One
 that stopped after every file was verified is finished at the next start. Dimensions of the
@@ -72,6 +75,33 @@ folders the server does not load (those of a removed data pack) is not converted
 world](#extra-worlds) in a dimension folder (one with its own world settings) is not part of the
 default world: it is converted on its own when it loads, and `soulshale export` leaves it out
 like an extra world in a folder beside the default world.
+
+#### A world copied into a folder Soulshale has already used
+
+When you copy a Paper, Spigot or Vanilla world into a world folder in which Soulshale has already
+created its own world, the folder holds both kinds of files: `.mca` from the other server and
+`.vwr` from Soulshale. The best way out is to start clean: stop the server, move the world folder
+away, and copy your world again into an empty one. If you want to keep the folder:
+
+- **`.mca` files whose region has no `.vwr` file** are used as they are. `soulshale convert` and
+  `storage.convert-world = true` convert them like any other world: terrain, entities and points
+  of interest, in all dimensions. The originals go to `world-format-backup/`. If the conversion is
+  interrupted, the next one goes on.
+- **Regions that exist as `.mca` and as `.vwr`** stay locked: the server uses neither, changes
+  neither and converts neither, because it cannot know which one you want. These parts of the
+  world stay empty. The message at startup names the files. Stop the server, move the files you
+  do not want out of the world folder (all files of that region in `region/`, `entities/` and
+  `poi/`), and start again.
+
+These files have the same name in both worlds, so the server uses the ones that are in the folder
+now:
+
+| File | Which one is used |
+|---|---|
+| `level.dat` (spawn point, time and more) | The one copied last. If your copy skipped existing files, it is Soulshale's; the message at startup says so. |
+| Player data (`players/`) | For each player the file copied last. |
+| Seed (`data/minecraft/world_gen_settings.dat`) | The one in the world folder. Paper keeps its own in `dimensions/minecraft/overworld/data/minecraft/`; it is ignored while the first file exists. The message at startup names both seeds. |
+| Folders from before Minecraft 26.1 (`region/`, `DIM-1/`, `DIM1/`, `playerdata/`, `<level>_nether/`, `<level>_the_end/`) | Not read when `level.dat` is from a newer version; the message at startup lists them. With the old `level.dat` the start stops and names the folders that are in the way; nothing is changed. |
 
 An own-format world written by an older Minecraft version is read by newer servers (block and
 entity ids are mapped by name); a world of a newer version is refused.

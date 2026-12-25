@@ -10,7 +10,7 @@ use soulshale_protocol::packets::play::clientbound::SoundSource;
 use soulshale_protocol::packets::play::serverbound::Hand;
 use soulshale_world::entity::EntityId;
 
-use super::site::{UseSite, used_stack};
+use super::site::{UseSite, resend_inventory, used_stack};
 use super::{
     UsingItem, emit, finished_event, hand_index, held, item_consumable, player_game_event, random,
     spyglass_stop, stop_quietly, use_vibrations, with_host,
@@ -71,12 +71,7 @@ fn ask(
         site.fire(&mut event);
         if event.cancelled {
             // The client sees its inventory again.
-            site.part(|ents, _| {
-                if let Some(p) = ents.player_mut(player) {
-                    let sink = std::sync::Arc::clone(&p.connection.sink);
-                    p.inventory.broadcast_full_state(sink.as_ref());
-                }
-            });
+            site.part(|ents, _| resend_inventory(ents, player));
             return ItemStack::EMPTY;
         }
     }
@@ -122,19 +117,22 @@ fn consume_asked(
     });
     // As Paper: the statistic's event before the food's.
     fire_stats(site, player);
-    site.part(|ents, _| {
+    // What its handlers left of the stack is eaten: nothing of one they used up.
+    let eaten = site.part(|ents, _| {
+        let eaten = used_stack(ents, player, i, stack);
         if let Some(p) = ents.player_mut(player) {
             p.advancements.trigger_item(
                 crate::state::advancements::trigger::TriggerKind::CONSUME_ITEM,
-                stack,
+                &eaten,
             );
         }
+        eaten
     });
-    if let Some(food) = soulshale_item::consumable::food(stack) {
-        eat(site, player, stack, c, food, pos);
+    if let Some(food) = soulshale_item::consumable::food(&eaten).filter(|_| !eaten.is_empty()) {
+        eat(site, player, &eaten, c, food, pos);
     }
     site.part(|ents, env| {
-        let left = finish_consuming(ents, env, player, i, stack, c, pos);
+        let left = finish_consuming(ents, env, player, i, (stack, &eaten), c, pos);
         // The `use_cooldown` of the used stack.
         crate::gameplay_actions::apply_use_cooldown(env.hook_world.level, ents, player, stack);
         left
@@ -261,20 +259,21 @@ fn food_left(
     })
 }
 
-/// The rest of [`consume`] after the food; whether some of the stack is left.
+/// The rest of [`consume`] after the food, of the used stack and what plugins left of it; whether
+/// some of it is left.
 fn finish_consuming(
     ents: &mut Entities,
     env: &mut Env<'_>,
     player: EntityId,
     i: usize,
-    stack: &ItemStack,
+    (stack, eaten): (&ItemStack, &ItemStack),
     c: &Consumable,
     pos: Vec3,
 ) -> bool {
     let data = env.data;
     let kind = soulshale_data::entity::ids::PLAYER;
     with_host(ents, env, player, |host| {
-        crate::effect::consume::listeners(data, stack, kind, host, Some(player));
+        crate::effect::consume::listeners(data, eaten, kind, host, Some(player));
     });
     for effect in &c.effects {
         match effect {
@@ -323,7 +322,7 @@ fn finish_consuming(
     if !creative {
         use_up_consumed(ents, env, player, i, stack);
     }
-    creative || stack.count > 1
+    creative || eaten.count > 1
 }
 
 /// `completeUsingItem`: a consumable is consumed (`Item.finishUsingItem`), the client is told

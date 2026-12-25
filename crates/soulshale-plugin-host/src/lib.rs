@@ -180,8 +180,12 @@ impl GlobalWorlds for NoWorlds {
         soulshale_abi::status::NOT_FOUND
     }
 
-    fn open_world(&mut self, _creator: &WorldCreator<'_>, _create: bool) -> Result<u32, Status> {
-        Err(soulshale_abi::status::UNSUPPORTED)
+    fn open_world(
+        &mut self,
+        _creator: &WorldCreator<'_>,
+        _create: bool,
+    ) -> crate::api::Result<u32> {
+        Err(crate::api::Error::unsupported())
     }
 
     fn entity_world(&mut self, _entity: u128) -> Option<u32> {
@@ -257,7 +261,7 @@ pub(crate) struct Plugin {
     stopped: CheckedMutex<Option<String>>,
     /// Its event handlers that panicked.
     pub(crate) panics: CheckedMutex<events::failure::Panics>,
-    pub(crate) config: CheckedMutex<Option<toml::Table>>,
+    pub(crate) config: CheckedMutex<Option<api::data::Config>>,
     /// Refused calls already logged: (why, event kind or `u32::MAX`).
     refused: CheckedMutex<std::collections::HashSet<(crash::Refused, u32)>>,
     /// The time of its calls while the server measures.
@@ -1175,6 +1179,7 @@ impl PluginHost {
     /// `enable`, a plugin that asks for an exclusive lifecycle gets every world: Bukkit plugins
     /// read chunks and blocks in their `onDisable` from the main thread.
     pub fn disable_all(&self, worlds: &mut dyn GlobalWorlds) {
+        self.stopping();
         let plugins = self
             .inner
             .plugins
@@ -1300,6 +1305,7 @@ impl PluginHost {
                 },
             );
         }
+        self.inner.withhold_names(old);
         if old.enabled.load(Ordering::Acquire) {
             let mut ctx = context::CallCtx::new(None, old);
             // SAFETY: validated entry; the context lives for the call.
@@ -1356,6 +1362,7 @@ impl PluginHost {
                 "the new build's enable failed (status {enabled}); {id} is disabled"
             ));
         }
+        self.inner.release_names(&new.key());
         self.inner.tell_apis(new.local, true);
         log::info!(
             "Reloaded plugin {id} {} (SHA-256 {})",

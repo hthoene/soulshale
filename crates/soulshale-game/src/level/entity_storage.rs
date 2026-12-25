@@ -1024,7 +1024,7 @@ impl Level {
 
     /// The root vehicles of `chunk` that unload with it (`shouldBeSaved`, as in
     /// [`Level::entity_records`]).
-    fn unloading_roots(&self, chunk: ChunkPos) -> impl Iterator<Item = EntityId> + '_ {
+    pub(super) fn unloading_roots(&self, chunk: ChunkPos) -> impl Iterator<Item = EntityId> + '_ {
         let store = &self.entities.store;
         let ids = store.sections().in_chunk(chunk.x, chunk.z);
         ids.filter(move |&id| {
