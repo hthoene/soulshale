@@ -480,11 +480,8 @@ impl LentWorlds<'_> {
                 let world = self.world(id.index()).ok_or(status::WRONG_OWNER)?;
                 world.players.save_all(world.level());
             }
-            return global
-                .world
-                .level
-                .writer()
-                .publish_now()
+            let saved = global.world.level.writer().publish_now();
+            return (saved && !self.server.player_store.any_waits())
                 .then_some(())
                 .ok_or(status::ERROR);
         }
