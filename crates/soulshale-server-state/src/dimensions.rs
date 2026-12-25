@@ -1446,12 +1446,16 @@ mod tests {
         let copy = dims.unless_copying(|| {
             assert_eq!(dims.unless_copying(|| dims.is_copying()), Some(false));
             let ((copied, hears), dims) = (std::sync::mpsc::channel(), dims.clone());
-            let copy = std::thread::spawn(move || {
+            let copy = soulshale_platform::thread::named("copy".to_owned()).spawn(move || {
                 let _copy = dims.copying();
                 copied.send(()).unwrap();
             });
-            assert!(hears.recv_timeout(std::time::Duration::from_millis(50)).is_err());
-            (copy, hears)
+            assert!(
+                hears
+                    .recv_timeout(std::time::Duration::from_millis(50))
+                    .is_err()
+            );
+            (copy.unwrap(), hears)
         });
         let (copy, copied) = copy.unwrap();
         copied.recv().unwrap();

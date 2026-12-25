@@ -83,10 +83,15 @@ pub(crate) fn world_failed(server: &mut Server, kind: u32, key: &str, reason: &s
 }
 
 /// `WORLD_SNAPSHOT_FINISH` of the copy `name` of the world `key`, or why there is none.
-pub(crate) fn snapshot_finish(global: &Global, key: &str, name: &str, copied: Result<(), &str>) {
-    if wants(global, slot::WORLD_SNAPSHOT_FINISH) {
+pub(crate) fn snapshot_finish(
+    server: &mut Server,
+    key: &str,
+    name: &str,
+    copied: Result<(), &str>,
+) {
+    if wants(server, slot::WORLD_SNAPSHOT_FINISH) {
         fire(
-            global,
+            server,
             GameEvent {
                 kind: slot::WORLD_SNAPSHOT_FINISH,
                 key,

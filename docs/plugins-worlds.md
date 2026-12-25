@@ -86,6 +86,7 @@ load.on::<event::WorldSnapshotFinish>().handle(|_, _, e| {
   original, seed and generator come from the copy.
 - **No half copies:** after an error, a stop or a crash there is no world of that name, and you can
   copy again. The event does not come when the server stops.
+- **When it starts:** at once, or when the worlds that are being unloaded have left.
 - **While it copies** no world can be unloaded, and `save(true)` waits, both as during a backup. While a
   backup runs, `snapshot` is refused with `Denied`.
 - **Disk space:** the copy needs as much as the world. It fails if less than 1 GB would stay free.

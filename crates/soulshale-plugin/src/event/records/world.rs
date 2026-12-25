@@ -1061,7 +1061,7 @@ impl<'a> WorldFailedEvent<'a> {
     }
 }
 
-///  Since 1.87. `WORLD_SNAPSHOT_FINISH`.
+///  Since 1.90. `WORLD_SNAPSHOT_FINISH`.
 ///
 /// The record of [`WorldSnapshotFinish`](super::super::WorldSnapshotFinish).
 #[derive(Debug)]

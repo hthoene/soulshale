@@ -99,11 +99,12 @@ impl Server {
             }
             handle.run_global(move |server| {
                 let copied = copied.as_ref().map(|()| ()).map_err(String::as_str);
-                crate::operator::events::snapshot_finish(server.global(), &source, &name, copied);
+                crate::operator::events::snapshot_finish(server, &source, &name, copied);
             });
         };
         let gone = !dims.is_loaded(world) || dims.generation(world) != generation;
-        if gone || dims.closing(world).is_some() {
+        // An unload asked for since then is refused: a world is being copied.
+        if gone {
             return tell(Err("the world is not loaded any more".into()));
         }
         // The backup reads the files the writer would wait for.
@@ -125,8 +126,7 @@ impl Server {
             Err(e) => {
                 let why = format!("no thread for it: {e}");
                 log::error!("Cannot copy the world {}: {why}", names.0);
-                let global = self.global();
-                crate::operator::events::snapshot_finish(global, &names.0, &names.1, Err(&why));
+                crate::operator::events::snapshot_finish(self, &names.0, &names.1, Err(&why));
                 return;
             }
         }

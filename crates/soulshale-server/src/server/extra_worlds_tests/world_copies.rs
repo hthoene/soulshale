@@ -12,6 +12,9 @@ use super::unload_transfers::{after_a_kill_with, open as open_gone};
 use super::unload_writes::open_with_block;
 use super::*;
 
+#[path = "copies_and_moves.rs"]
+mod copies_and_moves;
+
 /// Chests in chunks of two region files.
 const CHESTS: [soulshale_abi::BlockPos; 2] = [
     soulshale_abi::BlockPos { x: 8, y: 80, z: 8 },

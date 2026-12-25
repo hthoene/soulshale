@@ -729,7 +729,7 @@ impl EventKind for WorldUnloadFailed {
     type Event<'a> = WorldFailedEvent<'a>;
 }
 
-///  Since 1.87. A copy a plugin asked for with `worlds.snapshot` is complete, or failed
+///  Since 1.90. A copy a plugin asked for with `worlds.snapshot` is complete, or failed
 ///  (`WorldSnapshotEvent`). Not when the server
 ///  stops meanwhile. Runs on the global owner.
 #[derive(Debug)]

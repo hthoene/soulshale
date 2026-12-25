@@ -7,7 +7,7 @@ use super::*;
 
 mod generator_settings;
 
-const CREATOR: WorldCreator<'static> = WorldCreator {
+pub(super) const CREATOR: WorldCreator<'static> = WorldCreator {
     name: "Arena",
     environment: environment::NORMAL,
     generator: "void",

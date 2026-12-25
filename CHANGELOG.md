@@ -186,20 +186,10 @@ version shows its section.
   still hid it. Plugins can now also take back what they said without showing anybody another plugin
   hides (`PlayerView::clear_entity`, `soulshale.players` 1.33). Java plugins need the next Open
   Bukkit Layer for it.
-- **Plugins can copy a running world while players are in it.** `World::snapshot`
-  (`soulshale.worlds` 1.26) copies any loaded world to a new one in the background, for example to
-  reset an arena or to try something out. The copy shows a single moment of the world.
-  `event::WorldSnapshotFinish` (events 1.90) tells when it is ready or why it failed. An error, a
-  stop or a crash leaves no half world. More in
-  [Copy a running world](docs/plugins-worlds.md#copy-a-running-world).
 - **Plugins can delete worlds.** `World::delete` (`soulshale.worlds` 1.23) removes a world that is not
   loaded as a whole, also when the server crashes meanwhile. It refuses the main world, the worlds of
   `[extra-worlds]` and every world while a backup runs. `world_flag::CONFIGURED` marks the worlds of
   `[extra-worlds]`.
-- **Plugins can give a world another name**, for example to keep a deleted world for some days and
-  bring it back. `World::move_to` (`soulshale.worlds` 1.27) moves a world that is not loaded with its
-  UUID, its generator and its trims, which `/trim undo` still puts back. If the server crashes
-  meanwhile, the next start finishes the move, so the world is always whole under one name.
 - **No doubled or lost items when the server is killed after a plugin saved one world.** Items that
   a plugin or a command had moved between two worlds could be in both of them or in neither after the
   restart. Now `World.save()` always saves all worlds together. When a plugin saves many worlds in a
@@ -307,15 +297,6 @@ version shows its section.
   moves buildings knows then when it can delete its own copy. More in
   [Knowing that chunks are on disk](docs/plugins-worlds.md#knowing-that-chunks-are-on-disk).
   WebAssembly plugins get this with a later version of their layer.
-- **Plugins can also ask this for chunks that change all the time**, such as one with a redstone
-  clock: whether everything from before a chosen moment is on disk (`World::save_mark` and
-  `World::chunks_on_disk_since`, plugin ABI `soulshale.chunks` 1.14). More in
-  [Chunks that change all the time](docs/plugins-worlds.md#chunks-that-change-all-the-time).
-- **Worlds whose terrain a plugin can make again take less space:** a chunk can stay out of the saves
-  until something in it changes, such as an empty plot. From the first block, item or mob on it is
-  saved whole (`WorldMut::save_chunk_from_first_change`, plugin ABI `soulshale.chunks` 1.15). More in
-  [Chunks that are saved from their first change on](docs/plugins-worlds.md#chunks-that-are-saved-from-their-first-change-on).
-  WebAssembly plugins get this with a later version of their layer.
 - **No more warning when a plugin causes an event it listens to.** With `skip_own()` (plugin ABI
   `soulshale.events` 1.84) a handler says that it does not want the events of its plugin's own
   actions. Before, the log said "was called again while in a call", which only the plugin's author
@@ -334,12 +315,6 @@ version shows its section.
 - **New worlds can have a bonus chest**, as in Vanilla: start with `soulshale run --bonusChest` when
   the world is created. Plugins set it with `NewWorld::bonus_chest` (plugin ABI `soulshale.worlds`
   1.25). Before, the server never placed one.
-- **Plugins can create flat worlds with their own layers, and worlds of a single biome**
-  (`NewWorld::generator_settings`, plugin ABI `soulshale.worlds` 1.28). The settings have the form of
-  Vanilla's `generator-settings` and are stored with the world, so it stays the same without the
-  plugin. A mistake in them is reported to the plugin, and no world is created. The log now also
-  names an unknown biome or structure set in `generator-settings` of `server.properties`; the server
-  still starts without it.
 - **Plugins can ask who leads an animal.** Mobs and boats have the entity property `LEASH_HOLDER`
   (`leash_holder`, plugin ABI `soulshale.entities` 1.34): the player, the entity or the knot on the
   fence that holds the leash.
@@ -803,6 +778,34 @@ version shows its section.
 - **Web pages of plugins on the game port work for many visitors behind a proxy.** All visitors that
   came through an address in `proxy.trusted-proxies` shared 8 connections. Now that limit no longer
   applies to these addresses, as the setting promises.
+
+### Worlds and chunks for plugins
+
+- **Plugins can copy a running world while players are in it.** `World::snapshot`
+  (`soulshale.worlds` 1.26) copies any loaded world to a new one in the background, for example to
+  reset an arena or to try something out. The copy shows a single moment of the world.
+  `event::WorldSnapshotFinish` (events 1.90) tells when it is ready or why it failed. An error, a
+  stop or a crash leaves no half world. More in
+  [Copy a running world](docs/plugins-worlds.md#copy-a-running-world).
+- **Plugins can give a world another name**, for example to keep a deleted world for some days and
+  bring it back. `World::move_to` (`soulshale.worlds` 1.27) moves a world that is not loaded with its
+  UUID, its generator and its trims, which `/trim undo` still puts back. If the server crashes
+  meanwhile, the next start finishes the move, so the world is always whole under one name.
+- **Plugins can ask whether chunks that change all the time are on disk**, such as one with a redstone
+  clock: whether everything from before a chosen moment is on disk (`World::save_mark` and
+  `World::chunks_on_disk_since`, plugin ABI `soulshale.chunks` 1.14). More in
+  [Chunks that change all the time](docs/plugins-worlds.md#chunks-that-change-all-the-time).
+- **Worlds whose terrain a plugin can make again take less space:** a chunk can stay out of the saves
+  until something in it changes, such as an empty plot. From the first block, item or mob on it is
+  saved whole (`WorldMut::save_chunk_from_first_change`, plugin ABI `soulshale.chunks` 1.15). More in
+  [Chunks that are saved from their first change on](docs/plugins-worlds.md#chunks-that-are-saved-from-their-first-change-on).
+  WebAssembly plugins get this with a later version of their layer.
+- **Plugins can create flat worlds with their own layers, and worlds of a single biome**
+  (`NewWorld::generator_settings`, plugin ABI `soulshale.worlds` 1.28). The settings have the form of
+  Vanilla's `generator-settings` and are stored with the world, so it stays the same without the
+  plugin. A mistake in them is reported to the plugin, and no world is created. The log now also
+  names an unknown biome or structure set in `generator-settings` of `server.properties`; the server
+  still starts without it.
 
 ## 0.1.0-beta.39
 

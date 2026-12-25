@@ -7776,7 +7776,7 @@ struct SoulWorldFailedEvent {
 };
 
 /**
- * Since 1.87. `WORLD_SNAPSHOT_FINISH`.
+ * Since 1.90. `WORLD_SNAPSHOT_FINISH`.
  */
 struct SoulWorldSnapshotEvent {
     /**
@@ -14778,7 +14778,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 87
+#define SOUL_EVENTS_MINOR 90
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -16881,7 +16881,7 @@ struct SoulWorlds {
      * world's own data. It gets a UUID of its own, has no players, and is not loaded:
      * `create` opens it.
      *
-     * The call returns at once. The event `WORLD_SNAPSHOT_FINISH` (events 1.87) tells that
+     * The call returns at once. The event `WORLD_SNAPSHOT_FINISH` (events 1.90) tells that
      * the copy is complete, or why there is none. An error, a stop or a crash leaves no part
      * of it under `name`. Until the event no world unloads (`unload` answers as during a
      * backup) and a save with `flush` waits for the copy.
@@ -16892,6 +16892,7 @@ struct SoulWorlds {
      * `status::UNSUPPORTED` while a plugin stores the chunks or the players' data itself.
      */
     SoulStatus (*snapshot)(SoulPluginId plugin, SoulWorldHandle world, SoulStr name);
+    /**
      * Since 1.27. Gives an extra world that is not loaded the name `to`; both are names as
      * `create` takes them. It stays an ordinary world, which `create` opens under the new
      * name; the way back is the same call with the names swapped. It keeps its folder's

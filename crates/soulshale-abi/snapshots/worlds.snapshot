@@ -193,7 +193,7 @@ struct Broadcast size=32 align=8
   size: u32 @0
   range: f64 @8
   except: Uuid @16
-struct Worlds size=480 align=8
+struct Worlds size=488 align=8
   list(plugin:PluginId)->Each<WorldHandle> [global] @8
   info(plugin:PluginId,world:WorldHandle)->Each<WorldInfo> [global] @16
   find(plugin:PluginId,name:Str)->WorldHandle [global] @24
@@ -253,4 +253,4 @@ struct Worlds size=480 align=8
   tick_time_left(ctx:Ctx,world:WorldHandle)->u64 [host] @456
   delete_world(plugin:PluginId,name:Str) [global] @464
   snapshot(plugin:PluginId,world:WorldHandle,name:Str) [global] @472
-  move_world(plugin:PluginId,name:Str,to:Str) [global] @472
+  move_world(plugin:PluginId,name:Str,to:Str) [global] @480
