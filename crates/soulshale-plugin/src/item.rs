@@ -89,7 +89,9 @@ impl ItemStack {
         raw::items::set_component(self.0, name, snbt)
     }
 
-    /// Sets its custom name.
+    /// Sets its custom name. The server does not translate a plugin's own keys on items: players
+    /// see the key, so take the text for the player's locale from
+    /// [`translations::pattern(key, locale)`](crate::translations::pattern).
     pub fn with_name(self, name: &Text) -> Result<ItemStack> {
         self.set_component("minecraft:custom_name", &meta::text_snbt(name))?;
         Ok(self)
