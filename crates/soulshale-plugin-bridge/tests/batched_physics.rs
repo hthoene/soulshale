@@ -11,9 +11,9 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-use soulshale_plugin::Concurrent;
 use soulshale_plugin::abi::events::PhysicsEntry;
 use soulshale_plugin::prelude::*;
+use soulshale_plugin::{Concurrent, Subscription};
 use soulshale_plugin_host::{NoWorlds, PluginHost};
 
 /// The state of the changed block, and of the blocks that react.
