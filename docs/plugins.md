@@ -144,7 +144,7 @@ same platform, one in each place, is refused. Libraries for another platform are
 
 | Key | Required | Meaning |
 |---|---|---|
-| `id` | yes | Unique id; the plugin's data folder is `plugins/<id>/`. |
+| `id` | yes | Unique id; the plugin's data folder is `plugins/<id>/`. The code asks for it with `soulshale_plugin::plugin_id()` (since `soulshale.lifecycle` 1.2), so a library need not be told. |
 | `name`, `version` | yes | Display name and the plugin's own version. |
 | `api` | yes | Plugin API version needed, `major.minor` (`1.0`). A plugin runs on servers with the same major version and at least that minor version. |
 | `library` | no | Base name of the library, without prefix and extension. Default: the id with `_` for `-`. |

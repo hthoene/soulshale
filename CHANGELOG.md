@@ -122,6 +122,8 @@ version shows its section.
 - **Plugins can ask whether the entities of a chunk are loaded** (`are_entities_loaded`, plugin ABI
   `soulshale.chunks` 1.11). They come a moment after the blocks, and a plugin could not tell a chunk
   without entities from one whose entities were still on their way.
+- **Plugins can ask for their own id** (`plugin_id`, plugin ABI `soulshale.lifecycle` 1.2), so a
+  library that names things after the plugin using it needs no second copy of the id.
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing

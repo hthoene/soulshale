@@ -32,7 +32,7 @@ output_by_pointer!(ServiceInfo);
 
 interface! {
     /// The plugin's folder, the other plugins and services.
-    pub interface Lifecycle = "soulshale.lifecycle" (1, 1), export soulshale_lifecycle {
+    pub interface Lifecycle = "soulshale.lifecycle" (1, 2), export soulshale_lifecycle {
         /// The plugin's data folder (`plugins/<id>/`), created by the host.
         fn data_dir(plugin: PluginId) -> Str [host];
         /// The enabled plugins in load order.
@@ -49,6 +49,10 @@ interface! {
         /// for work of a plugin that a sleep would interrupt (a running job), also of a plugin
         /// that is otherwise `sleep-safe`. A disabled plugin holds nothing.
         fn keep_awake(plugin: PluginId, awake: Bool) [host];
+        /// Since 1.2. The id of the plugin that calls, as its `plugin.toml` has it. For a library
+        /// that names things after the plugin it is built into (`<plugin id>:<name>`). Stays the
+        /// same while the server runs, and works in `load` too.
+        fn plugin_id(plugin: PluginId) -> Str [host];
     }
 }
 
