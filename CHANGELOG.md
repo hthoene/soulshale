@@ -97,6 +97,15 @@ version shows its section.
   a word. Entities near the place a player just left also stay valid for 10 seconds, as on Paper,
   instead of disappearing for plugins at once. Native plugins have `entities.open_unloaded` and
   `entities.close_unloaded` for it (`soulshale.entities` 1.36).
+- **An entity a Java plugin holds stays valid when its world is unloaded,** as on Paper (with the Open
+  Bukkit Layer of this version), until the plugin removes it. The plugin can still read its name,
+  equipment and other data. Before, `isValid()` was false at once and reading could fail. What a plugin
+  changes in such an entity does not come back with the world, as on Paper.
+- **Some questions of Java plugins about entities are answered faster:** whether a mob is on a lead
+  and who holds it, whether an animal is a baby, and whether a player sleeps. The server no longer
+  reads all data of the entity for them (with the Open Bukkit Layer of this version).
+- **Java plugins see the pause of the empty server as it is now,** also after a native plugin changed
+  it (`Server.getPauseWhenEmptyTime`, with the Open Bukkit Layer of this version).
 - **Plugins can send a vehicle with everyone on it to another world without stopping all worlds.** The
   riders stay where they are until the other side is loaded, then all of them move together, or nobody
   does. New in the plugin interface: `entities.move_to` (`soulshale.entities` 1.37), in the Rust SDK
