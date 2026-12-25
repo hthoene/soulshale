@@ -7,10 +7,11 @@ use crate::outbound::Outbound;
 use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use tokio::sync::{Notify, oneshot};
 
+use soulshale_protocol::State;
 use soulshale_protocol::packets::common::ClientInfo;
 use soulshale_protocol::packets::handshake::{plain_host, sent_host};
 use soulshale_protocol::text::Component;
@@ -188,11 +189,19 @@ pub struct ClientDetails {
     sent: Arc<crate::sent_log::SentLog>,
     /// [`ClientDetails::set_rate_exempt`].
     rate_exempt: AtomicBool,
-    /// The connection is in play ([`ClientDetails::in_play`]).
-    in_play: AtomicBool,
+    /// The connection's state ([`ClientDetails::state`]), as its place in [`STATES`].
+    state: AtomicU8,
     /// The tunnel connection the client came through ([`ClientDetails::tunnel`]).
     tunnel: AtomicU32,
 }
+
+const STATES: [State; 5] = [
+    State::Handshake,
+    State::Status,
+    State::Login,
+    State::Configuration,
+    State::Play,
+];
 
 impl ClientDetails {
     pub(crate) fn new(sent: Arc<crate::sent_log::SentLog>) -> Self {
@@ -205,18 +214,21 @@ impl ClientDetails {
             received: AtomicU64::new(0),
             sent,
             rate_exempt: AtomicBool::new(false),
-            in_play: AtomicBool::new(false),
+            state: AtomicU8::new(0),
             tunnel: AtomicU32::new(0),
         }
     }
 
-    pub(crate) fn set_in_play(&self, in_play: bool) {
-        self.in_play.store(in_play, Ordering::Release);
+    pub(crate) fn set_state(&self, state: State) {
+        let at = STATES.iter().position(|s| *s == state);
+        let at = at.and_then(|at| u8::try_from(at).ok()).unwrap_or(0);
+        self.state.store(at, Ordering::Release);
     }
 
-    /// Whether the connection is in play, past its login and configuration.
-    pub(crate) fn in_play(&self) -> bool {
-        self.in_play.load(Ordering::Acquire)
+    /// The state the connection is in.
+    pub(crate) fn state(&self) -> State {
+        let at = usize::from(self.state.load(Ordering::Acquire));
+        STATES.get(at).copied().unwrap_or(State::Handshake)
     }
 
     pub(crate) fn set_tunnel(&self, connection: u32) {
