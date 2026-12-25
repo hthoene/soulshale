@@ -55,6 +55,9 @@ version shows its section.
   1.3) adds a removed goal back with a new priority, and `take_vanilla_goal` removes exactly one.
 - **Plugins learn who is put on the whitelist or taken off**, and may refuse it:
   `WHITELIST_CHANGE` (`soulshale.events` 1.78). A kick for floating in a vehicle has its own cause.
+- **Events between plugins with data of their own format can no longer be forged.** The publisher uses
+  `publish_raw`, and a listener with `.genuine()` hears only what the plugin named in the event
+  really fired (Rust SDK; before only for events with named fields).
 - **Hoppers cost less while a plugin watches item movements**, as most protection plugins do. A
   hopper with nothing to move rests although a plugin listens, and the event no longer turns the
   item into text and back. A move that finds no room is asked about once per transfer cooldown (8
