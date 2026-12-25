@@ -616,6 +616,9 @@ version shows its section.
   [Bans, whitelist and operators](docs/plugins-items.md#bans-whitelist-and-operators).
 - An IP address a plugin bans in another spelling, such as `2001:DB8::1`, now also kicks the players who
   are online with it.
+- `/ban` and `/ban-ip` ban again who has a ban that is over, instead of answering that nothing changed.
+  An end before 1970 or after the year 9999 in the ban lists of another server no longer turns into a
+  ban for good.
 - Rust SDK 2.1.0: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
   passes as the console. No server has such a sender yet. A plugin that decides by the sender should
   refuse the kinds it does not know.

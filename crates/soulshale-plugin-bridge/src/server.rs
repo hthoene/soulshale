@@ -27,8 +27,8 @@ pub(super) fn access_get(
     match list {
         access_list::OPERATOR => Ok(access.op_level(player).is_some()),
         access_list::WHITELIST => Ok(access.is_whitelisted(player)),
-        access_list::BAN => Ok(access.ban_of(player).is_some()),
-        access_list::IP_BAN => Ok(access.ip_ban_of(name).is_some()),
+        access_list::BAN => Ok(access.is_banned(player)),
+        access_list::IP_BAN => Ok(access.is_ip_banned(name)),
         access_list::WHITELIST_ON => Ok(access.whitelist_enabled()),
         _ => Err(Error::invalid("unknown access list")),
     }

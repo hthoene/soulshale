@@ -3,6 +3,7 @@
 //! `server.access_write` do neither.
 
 use soulshale_abi::events::kick_cause;
+use soulshale_abi::events::login_reason::{ALLOWED, BANNED};
 use soulshale_abi::server::{AccessEntry, access_list, server_setting};
 use soulshale_plugin::{Event, Load, Plugin, event, raw};
 use soulshale_plugin_host::api::ServerGlobal;
@@ -114,16 +115,49 @@ fn bans_end_by_themselves_and_read_back_after_a_restart() {
         })
     };
 
-    // A ban that is over kicks nobody, one that runs does.
-    let line: Arc<dyn soulshale_game::player::PacketSink> = Arc::<join_input::Line>::default();
-    let _inbound = server.join_unread("Bob", 2, Some(Arc::clone(&line)), 2);
+    let mut join = |name, uuid| {
+        let line: Arc<dyn soulshale_game::player::PacketSink> = Arc::<join_input::Line>::default();
+        let inbound = server.join_unread(name, uuid, Some(Arc::clone(&line)), 2);
+        (line, inbound)
+    };
+    let (bob_line, _bob) = join("Bob", 2);
+    let _cat = join("Cat", 6);
+    let (dan_line, _dan) = join("Dan", 7);
     server.step_until_held(WorldId(0), 2);
+
+    // A ban that is over kicks nobody, one that runs does.
     for (expires, stays) in [(now - 5000, true), (now + 3_600_000, false)] {
         let bob = until(access_list::BAN, 2, "Bob", expires);
         ServerGlobal::access_set(&services, &caller, &bob, true).unwrap();
-        assert_eq!(line.is_closed(), !stays);
+        assert_eq!(bob_line.is_closed(), !stays);
         assert_eq!(banned(&services, access_list::BAN, 2, ""), !stays);
     }
+
+    // `/ban` bans again who has a ban that is over.
+    let mut cat = until(access_list::BAN, 6, "Cat", now - 5000);
+    ServerGlobal::access_set(&services, &caller, &cat, true).unwrap();
+    server.run_console_command("ban Cat");
+    server.step_once();
+    let ban = server.global.roster.access.ban_of(6).unwrap().ban;
+    assert_eq!((&*ban.source, ban.expires), ("Server", None));
+    cat.expires = 0;
+    ServerGlobal::access_set(&services, &caller, &cat, false).unwrap();
+
+    // Every spelling of an address is the same one, for the kick, the login and the pardon.
+    let login = |server: &Server| server.can_player_login(9, "::ffff:127.0.0.1", false).0;
+    for (expires, stays) in [(now - 5000, true), (now + 3_600_000, false)] {
+        let address = until(access_list::IP_BAN, 0, "::FFFF:7f00:1", expires);
+        ServerGlobal::access_set(&services, &caller, &address, true).unwrap();
+        assert_eq!(dan_line.is_closed(), !stays);
+        assert_eq!(login(&server), if stays { ALLOWED } else { BANNED });
+        assert_eq!(
+            banned(&services, access_list::IP_BAN, 0, "127.0.0.1"),
+            !stays
+        );
+    }
+    server.run_console_command("pardon-ip 127.0.0.1");
+    server.step_once();
+    assert!(!banned(&services, access_list::IP_BAN, 0, "127.0.0.1"));
 
     let write = |entry: &AccessEntry| ServerGlobal::access_write(&services, &caller, entry, true);
     write(&until(access_list::BAN, 3, "Over", now - 5000)).unwrap();
