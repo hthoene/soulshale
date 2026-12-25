@@ -366,6 +366,8 @@ pub(crate) fn prepare(
         // Checked by command arguments (`ResourceArgument`, `/locate structure`).
         names::registry::DAMAGE_TYPE,
         names::registry::WORLDGEN_STRUCTURE,
+        // Chosen by `/test`.
+        names::registry::TEST_INSTANCE,
         // Suggested by `/place`.
         names::registry::WORLDGEN_FEATURE,
         names::registry::WORLDGEN_TEMPLATE_POOL,
