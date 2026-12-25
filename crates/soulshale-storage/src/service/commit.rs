@@ -4,7 +4,10 @@ use std::io;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 
-use super::{FileKey, RegionStore, StoreInner, Work, lock};
+use soulshale_base::ChunkPos;
+use soulshale_chunk::store::Stream;
+
+use super::{FileKey, RegionStore, StoreInner, Work, lock, region};
 
 impl RegionStore {
     /// Writes and syncs everything submitted so far, on this thread. Returns the files whose
@@ -30,6 +33,21 @@ impl RegionStore {
 }
 
 impl StoreInner {
+    /// [`soulshale_chunk::store::ChunkStore::on_disk`] of the region files: no write of the
+    /// chunk waits, failed or was refused, and its files are committed.
+    pub(super) fn on_disk(&self, pos: ChunkPos) -> bool {
+        let (x, z) = pos.region();
+        let slot = region::slot(pos);
+        !self.blocked.refused(pos)
+            && Stream::ALL.into_iter().all(|stream| {
+                let key = (stream, x, z);
+                lock(&self.shard(key).state)
+                    .files
+                    .get(&key)
+                    .is_none_or(|file| !file.dirty && !file.writes.contains_key(&slot))
+            })
+    }
+
     pub(super) fn run_commit(self: &Arc<Self>, upto: u64) -> io::Result<()> {
         self.commit_round(upto).1.map_or(Ok(()), Err)
     }

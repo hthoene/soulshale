@@ -1087,6 +1087,9 @@ The complete list follows.
   `soulshale.entities` 1.31).
 - Plugins can ask whether the last save of a player is on disk, so that it survives a crash
   (`data_on_disk`, plugin ABI `soulshale.players` 1.29). Shops can confirm a payment after that.
+- Plugins can ask whether chunks are on disk with their blocks and entities, so that they survive a
+  crash (`on_disk`, plugin ABI `soulshale.chunks` 1.9). A plugin that moves buildings knows then
+  when it can delete its own copy.
 - Plugins can leave a data pack they put into the world folder at the start for the first reload
   (`defer_data_pack`, plugin ABI `soulshale.data` 1.10). A pack the world already uses still loads at
   the start.
