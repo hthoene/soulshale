@@ -13,8 +13,8 @@ use soulshale_plugin::abi::data::upgrade_kind;
 use soulshale_plugin::abi::structures::{mirror, rotation};
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{
-    BlockState, Concurrent, DataVersion, ErrorCode, Key, block_type, item_type, raw, server,
-    server_rule,
+    BlockState, Concurrent, DataVersion, ErrorCode, GeneratorType, Key, block_type, item_type, raw,
+    server, server_rule, upgrade_chunk,
 };
 use soulshale_plugin_bridge::VanillaJar;
 
@@ -116,6 +116,29 @@ fn upgrade_old_data() -> Result<()> {
         code(current.entity(&vec![0; largest + 1])),
         ErrorCode::Limit
     );
+
+    let chunk = |version: i32| {
+        let position = nothing().with("xPos", 3).with("zPos", -2);
+        record(position.with("DataVersion", version))
+    };
+    let upgrade = |nbt: &[u8]| upgrade_chunk("overworld", GeneratorType::Noise, nbt);
+    let now = chunk(current.0);
+    assert_eq!(upgrade(&now)?, now);
+    assert_ne!(upgrade(&chunk(3465))?, chunk(3465));
+    assert_eq!(code(upgrade(&chunk(1138))), ErrorCode::Unsupported);
+    assert_eq!(code(upgrade(&pig)), ErrorCode::Unsupported);
+    assert_eq!(
+        code(raw::data::upgrade_chunk("overworld", 3, &now)),
+        ErrorCode::Unsupported
+    );
+    assert_eq!(
+        code(upgrade(&record(nothing().with("DataVersion", current.0)))),
+        ErrorCode::InvalidArgument
+    );
+    let largest = usize::try_from(soulshale_plugin::abi::data::upgrade_chunk_limits::MAX_NBT)
+        .expect("a small number");
+    assert_eq!(largest, soulshale_storage::datafix::MAX_CHUNK_NBT);
+    assert_eq!(code(upgrade(&vec![0; largest + 1])), ErrorCode::Limit);
     Ok(())
 }
 

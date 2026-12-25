@@ -297,6 +297,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "game",
             "upgrade_nbt",
             "upgrade_biome",
+            "upgrade_chunk",
         ],
     ),
     (

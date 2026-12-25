@@ -6,6 +6,8 @@
 //! update would refuse. The fixes are those everything else takes ([`upgrade_entity`],
 //! [`upgrade_block_entity`], [`upgrade_item`]).
 
+mod chunk;
+
 use std::borrow::Cow;
 use std::fmt;
 use std::panic::resume_unwind;
@@ -19,6 +21,8 @@ use super::{
     Ctx, ensure_namespaced, get_str, is_old, number, pre120, upgrade_block_entity, upgrade_entity,
     upgrade_item, valid_path,
 };
+
+pub use chunk::{MAX_CHUNK_NBT, upgrade_chunk_record};
 
 /// The largest record in bytes.
 pub const MAX_NBT: usize = 1 << 21;
@@ -44,6 +48,8 @@ pub enum RecordKind {
 pub enum RecordError {
     /// The data version is not between [`pre120::OLDEST`] and the server's.
     Version(i32),
+    /// A chunk without a data version.
+    NoVersion,
     /// It does not have the form of its kind.
     Invalid(Cow<'static, str>),
     /// It, or what the fixes would make of it, is too large or nested too deep.
@@ -60,6 +66,7 @@ impl fmt::Display for RecordError {
                 "data version {version} is not between {} and {DATA_VERSION}",
                 pre120::OLDEST
             ),
+            Self::NoVersion => f.write_str("the chunk has no valid DataVersion"),
             Self::Invalid(why) => f.write_str(why),
             Self::Limit(what) => f.write_str(what),
             Self::Thread(why) => write!(f, "no thread for a deeply nested record: {why}"),
@@ -91,13 +98,21 @@ pub fn upgrade_record(
     if nbt.len() > MAX_NBT {
         return Err(RecordError::Limit("the record is larger than 2 MiB"));
     }
+    with_stack_for(nbt, || upgrade(kind, data_version, nbt))
+}
+
+/// Runs `upgrade` of `nbt` here, or for a deep record on a thread of its own.
+fn with_stack_for<'a>(
+    nbt: &[u8],
+    upgrade: impl FnOnce() -> Result<Cow<'a, [u8]>, RecordError> + Send,
+) -> Result<Cow<'a, [u8]>, RecordError> {
     if !is_deeper(nbt, SHALLOW) {
-        return upgrade(kind, data_version, nbt);
+        return upgrade();
     }
     let thread = soulshale_platform::thread::named("Record upgrade".to_owned());
     std::thread::scope(|scope| {
         let upgraded = thread
-            .spawn_scoped(scope, || upgrade(kind, data_version, nbt))
+            .spawn_scoped(scope, upgrade)
             .map_err(|e| RecordError::Thread(e.to_string()))?;
         upgraded.join().unwrap_or_else(|panic| resume_unwind(panic))
     })
@@ -124,7 +139,7 @@ fn is_deeper(nbt: &[u8], levels: u32) -> bool {
 
 fn upgrade(kind: RecordKind, data_version: i32, nbt: &[u8]) -> Result<Cow<'_, [u8]>, RecordError> {
     let version = i64::from(data_version);
-    let mut record = read(nbt)?;
+    let mut record = read(nbt, MAX_MEMORY)?;
     if get_str(&record, "id").is_none_or(str::is_empty) {
         return Err(RecordError::Invalid("the record has no id".into()));
     }
@@ -135,12 +150,7 @@ fn upgrade(kind: RecordKind, data_version: i32, nbt: &[u8]) -> Result<Cow<'_, [u
     {
         return Err(RecordError::Invalid("the item stack has no Count".into()));
     }
-    let mut left = MAX_COPIES;
-    if !charge_copies(&record, [0; COPIED.len()], &mut left) {
-        return Err(RecordError::Limit(
-            "the record nests entities and items so that upgrading it takes too much memory",
-        ));
-    }
+    check_copies(&record)?;
     if !is_old(version) {
         return Ok(Cow::Borrowed(nbt));
     }
@@ -162,11 +172,23 @@ fn upgrade(kind: RecordKind, data_version: i32, nbt: &[u8]) -> Result<Cow<'_, [u
     write(&record).map(Cow::Owned)
 }
 
-/// Reads a record within the limits.
-fn read(nbt: &[u8]) -> Result<Compound, RecordError> {
+/// Refuses a record whose copies would take more than [`MAX_COPIES`].
+fn check_copies(record: &Compound) -> Result<(), RecordError> {
+    let mut left = MAX_COPIES;
+    if charge_copies(record, [0; COPIED.len()], &mut left) {
+        Ok(())
+    } else {
+        Err(RecordError::Limit(
+            "the record nests entities and items so that upgrading it takes too much memory",
+        ))
+    }
+}
+
+/// Reads a record within the limits, of which `memory` is one.
+fn read(nbt: &[u8], memory: u64) -> Result<Compound, RecordError> {
     let mut input = nbt;
     let record =
-        read_named(&mut input, &mut Budget::new(MAX_MEMORY, MAX_DEPTH)).map_err(|e| match e {
+        read_named(&mut input, &mut Budget::new(memory, MAX_DEPTH)).map_err(|e| match e {
             Error::BudgetExceeded => RecordError::Limit("the record takes too much memory"),
             Error::DepthExceeded => RecordError::Limit("the record is nested too deep"),
             e => RecordError::Invalid(format!("NBT: {e}").into()),

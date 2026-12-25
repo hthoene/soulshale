@@ -374,7 +374,7 @@ round trip, one target per connection state for the serverbound packet decoders,
 with the registries of a running server, texts, and the multi-version layer: the packets of
 clients of every supported older version, translated and then decoded (`multiversion_serverbound`),
 the server's packets translated for them (`multiversion_clientbound`), and the upgrade of single
-records of older data versions (`record_upgrade`). An input that takes longer than 10 s fails too.
+records and chunks of older data versions (`record_upgrade`, `chunk_upgrade`). An input that takes longer than 10 s fails too.
 Committed seeds are in `fuzz/seeds/<target>`; the growing corpus (`fuzz/corpus`) and crashes
 (`fuzz/artifacts`) are not committed.
 

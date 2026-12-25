@@ -569,8 +569,8 @@ In other languages: `blocks.upgrade_state` (`soulshale.blocks` 1.18), `data.upgr
 `data.upgrade_biome` (`soulshale.data` 1.9). They work on any thread, also in `load`; only the
 `ItemStack` of `item` needs the running server.
 
-- **Versions**: from 1.12 (data version 1139) to the server's. Numeric block and item ids (1.12
-  schematics) are not covered; block states have the names 1.12 gave them
+- **Versions**: from 1.12 (data version 1139) to the server's. Numeric block ids (1.12 schematics)
+  are only covered [in a chunk](#chunks-of-older-versions); block states have the names 1.12 gave them
   (`minecraft:stone[variant=granite]`).
 - **Data of the server's own version** goes through the same checks and comes back as it was, so
   call these functions for every file and you find a mistake before the next Minecraft update does.
@@ -599,6 +599,48 @@ In other languages: `blocks.upgrade_state` (`soulshale.blocks` 1.18), `data.upgr
   (64 MiB by default); the time inside the server does not count towards its deadline, but a
   callback on a world thread ends after 10 seconds in all, and a plugin that holds up ticks for too
   long is stopped.
+
+### Chunks of older versions
+
+`upgrade_chunk` (`soulshale.data` 1.11) brings a whole chunk record to the server's version. It is
+for chunk data the plugin already has, such as its own backups or schematics (the numeric blocks
+of a 1.12 schematic, put into a chunk record). It does not convert worlds: the server
+[does that itself](worlds.md), and this function neither reads nor writes files.
+
+```rust
+scheduler::run_async(move || {
+    let chunk = upgrade_chunk("minecraft:overworld", GeneratorType::Noise, &nbt);
+    // ...
+})?;
+```
+
+- **The chunk** is binary NBT as in `region/` files, uncompressed, with its `DataVersion` (1139,
+  Minecraft 1.12, to the server's), its position (`xPos`, `zPos`) and the sections, block entities
+  and entities where its version has them. What single records cannot know is right here: beds,
+  banners, skulls, flower pots, note blocks and doors of 1.12 get their states.
+- **Dimension and generator** are those of the world the chunk was saved in, since some fixes depend
+  on them: chunks of the overworld from before 1.18 become 24 sections high, and only those of the
+  noise generator are marked to get terrain below Y 0. For a schematic take `Flat`: nothing is
+  to be generated below it.
+- **Success** means that every fix the server knows was applied, not that it knows everything in
+  the chunk. Blocks, entities and fields of mods come back unchanged, although the server refuses
+  to load a world with such a chunk.
+- **What is missing from the result**: the structures that worlds from before 1.13 keep in `data/`;
+  entities from 1.17 on and points of interest from 1.14 on, which are records of their own
+  (upgrade the entities with `DataVersion::entity`). Panes, fences, wires, stairs and double chests from
+  before 1.13 get their shapes from the blocks around them, which the server works out when it ticks
+  a chunk; the result only lists their places in `UpgradeData`.
+- **Errors**: as above. `UNSUPPORTED` also for a missing `DataVersion` or an unknown generator,
+  `INVALID_ARGUMENT` for a chunk without a position, for no valid dimension name and for a chunk that
+  does not have the form of its version. The message says where and why: `chunk 3, -2: ...`.
+- **Limits**: at most 4 MiB, 64 MiB in memory when it is read and 512 levels. What the fixes add is
+  limited too: 8 MiB for the copies some leave behind, 32 MiB for what old ticks, sections and carving
+  masks become. If a chunk has too many entities, take them out and upgrade them one by one.
+- **Time and memory**: the worst chunks within the limits take about 10 seconds and 350 MiB of
+  memory, longer on a slow or busy machine, and several at once add up. Call it only in
+  `scheduler::run_async`, one at a time unless you know that the chunks are small.
+- **The result can be larger than the chunk**, up to 35 MiB from 4 MiB in our measurements. A
+  WebAssembly plugin has 64 MiB of memory by default, and the chunk and the result both count.
 
 ## Maps
 

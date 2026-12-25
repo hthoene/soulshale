@@ -32,6 +32,7 @@ pub const AT_LOAD: &[(&str, &[&str])] = &[
             "attribute",
             "upgrade_nbt",
             "upgrade_biome",
+            "upgrade_chunk",
         ],
     ),
     ("Server", &["version", "resources"]),

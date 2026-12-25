@@ -1856,6 +1856,18 @@ static SoulStatus conf_call_Data_defer_data_pack(ConfCall *c, const void *table)
     return conf_done(c, t->defer_data_pack(c->plugin, a1));
 }
 
+static SoulStatus conf_call_Data_upgrade_chunk(ConfCall *c, const void *table) {
+    const SoulData *t = (const SoulData *)table;
+    SoulStr a1;
+    a1 = conf_str(c);
+    uint32_t a2;
+    a2 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    SoulBytes a3;
+    a3 = conf_bytes(c);
+    const SoulByteSink *out = conf_bytesink(c);
+    return conf_done(c, t->upgrade_chunk(c->plugin, a1, a2, a3, out));
+}
+
 static SoulStatus conf_call_Events_subscribe(ConfCall *c, const void *table) {
     const SoulEvents *t = (const SoulEvents *)table;
     const SoulSubscribeSpec *a1;
@@ -9053,6 +9065,7 @@ static const ConfFunction conf_functions[] = {
     {1, "upgrade_nbt", offsetof(SoulData, upgrade_nbt), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_BYTES_OUT, conf_call_Data_upgrade_nbt},
     {1, "upgrade_biome", offsetof(SoulData, upgrade_biome), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Data_upgrade_biome},
     {1, "defer_data_pack", offsetof(SoulData, defer_data_pack), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Data_defer_data_pack},
+    {1, "upgrade_chunk", offsetof(SoulData, upgrade_chunk), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_BYTES_OUT, conf_call_Data_upgrade_chunk},
     {2, "subscribe", offsetof(SoulEvents, subscribe), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Events_subscribe},
     {2, "unsubscribe", offsetof(SoulEvents, unsubscribe), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Events_unsubscribe},
     {2, "kind_of", offsetof(SoulEvents, kind_of), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Events_kind_of},
