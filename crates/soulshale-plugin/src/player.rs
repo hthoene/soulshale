@@ -461,12 +461,13 @@ impl<'c> PlayerMut<'c> {
         raw::players::spectator_target(self.ctx, self.uuid)
     }
 
-    /// A statistic (`minecraft:custom:minecraft:jump`).
+    /// A statistic by its scoreboard criteria name, with dots within the ids:
+    /// `minecraft.custom:minecraft.jump`, `minecraft.mined:minecraft.stone`.
     pub fn statistic(&self, name: &str) -> Result<i32> {
         raw::players::statistic(self.ctx, self.uuid, name)
     }
 
-    /// Sets a statistic.
+    /// Sets a statistic, named as in [`statistic`](Self::statistic).
     pub fn set_statistic(&self, name: &str, value: i32) -> Result<()> {
         raw::players::set_statistic(self.ctx, self.uuid, name, value)
     }

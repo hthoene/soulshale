@@ -315,6 +315,8 @@ version shows its section.
 - **Saving a plugin's settings keeps the comments in its `config.toml`.** `Config::set` and `save`
   change only the values that were set. Comments, order and formatting stay, and so does what the
   owner changed in the file while the server ran. Before, every comment was lost.
+- The documentation of `PlayerMut::statistic` names statistics the server knows
+  (`minecraft.custom:minecraft.jump`). Before, its example answered `NOT_FOUND`.
 
 ### Bedrock
 
