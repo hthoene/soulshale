@@ -13,6 +13,24 @@ use crate::api::{EntitiesRead, keys};
 
 const MOB: Uuid = Uuid::from_u128(7);
 
+/// A set flag.
+const FLAG: abi::Value = abi::Value {
+    tag: abi::value_tag::BOOL,
+    i: 1,
+    f: 0.0,
+    v: abi::Vec3 {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    },
+    uuid: Uuid::NIL,
+    key: abi::key::NONE,
+    text: abi::Str {
+        ptr: std::ptr::null(),
+        len: 0,
+    },
+};
+
 /// The data of every stack of the test server.
 pub(super) fn helmet() -> Vec<u8> {
     let mut out = Vec::new();
@@ -40,6 +58,15 @@ impl Owned for Mob<'_> {
 }
 
 impl EntitiesRead for Mob<'_> {
+    fn get(&self, _: Uuid, _: u32) -> Result<abi::Value> {
+        Ok(FLAG)
+    }
+
+    fn get_many(&self, _: Uuid, _: &[u32], out: &mut [abi::Value]) -> Result<()> {
+        out.fill(FLAG);
+        Ok(())
+    }
+
     fn name(&self, _: Uuid) -> Result<String> {
         Ok("\"Old\"".to_owned())
     }
@@ -301,4 +328,50 @@ fn a_sink_of_queued_data_may_call_the_server() {
         assert_eq!(handed, 1);
         assert!(mob.0.seen(&aspect("t:more"), |_| ()).is_some());
     });
+}
+
+/// Through the interface's table, as a plugin calls it.
+#[test]
+fn plugins_built_before_get_later_flags_as_numbers() {
+    use abi::entities::Entities;
+    use abi::value_tag::{BOOL, FLOAT};
+
+    const PROPS: [u32; 2] = [prop::TAMED, prop::SILENT];
+    let since = crate::api::flag_tags::SINCE;
+    let host = PluginHost::empty();
+    for (minor, tamed) in [(0, FLOAT), (since - 1, FLOAT), (since, BOOL)] {
+        let plugin = plugin_named(&host, "flags", None);
+        let found = crate::api::root::find(&plugin, Entities::NAME, 1, minor);
+        let (_, table) = found.expect("the interface");
+        // SAFETY: the host's own table of that name, which lives as long as the process.
+        let table = unsafe { &*table.cast::<Entities>() };
+        let behind = WriteBehind::new(Arc::new(AtomicBool::new(false)));
+        let mut mob = Mob(&behind);
+        let mut ctx = CallCtx::new(Some(&mut mob), &plugin);
+        let raw = ctx.as_raw();
+        let mut many = [abi::Value { tag: 99, ..FLAG }; 2];
+        let props = abi::Items {
+            ptr: PROPS.as_ptr(),
+            len: 2,
+        };
+        let out = abi::ItemsMut {
+            ptr: many.as_mut_ptr(),
+            len: 2,
+        };
+        // SAFETY: a live context, and as many values as properties.
+        let status = unsafe { (table.get_many)(raw, MOB, props, out) };
+        assert_eq!(status, status::OK);
+        let single = PROPS.map(|p| {
+            let mut one = abi::Value { tag: 99, ..FLAG };
+            // SAFETY: a live context and a value to write.
+            let status = unsafe { (table.get)(raw, MOB, p, &raw mut one) };
+            assert_eq!(status, status::OK);
+            one
+        });
+        for values in [many, single] {
+            assert_eq!(values.map(|v| v.tag), [tamed, BOOL], "1.{minor}");
+            let is = if tamed == BOOL { 1.0 } else { values[0].f };
+            assert!((is - 1.0).abs() < f64::EPSILON, "1.{minor}");
+        }
+    }
 }

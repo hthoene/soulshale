@@ -280,6 +280,8 @@ pub(crate) struct Plugin {
     /// The newest minor version of `soulshale.events` it asked for (0 for none): what its
     /// handlers know ([`events::bus::Subscriber::knows`]).
     pub(crate) events_minor: AtomicU16,
+    /// The newest minor version of `soulshale.entities` it asked for ([`api::flag_tags`]).
+    pub(crate) entities_minor: AtomicU16,
 }
 
 impl std::fmt::Debug for Plugin {
@@ -328,6 +330,7 @@ impl Plugin {
             keeps_awake: AtomicBool::new(false),
             new_keys: AtomicU32::new(0),
             events_minor: AtomicU16::new(0),
+            entities_minor: AtomicU16::new(0),
             manifest,
         }
     }
@@ -1300,11 +1303,12 @@ impl PluginHost {
             .chunk_requests_done(&self.inner, world, done);
     }
 
-    /// Ends the open chunk requests of world `world`, which goes, without their chunks: their
-    /// callbacks run in the next global phase. Call it while the world's queue is closed
-    /// ([`Self::close_world_queue`]), so that no request comes after it.
-    pub fn end_world_requests(&self, world: u32) {
-        self.inner.tasks.end_world_requests(world);
+    /// Lets go of world `world`, which goes: the waiting tasks of entities follow theirs, the
+    /// open chunk requests end without their chunks and their callbacks run in the next global
+    /// phase. Call it while the world's queue is closed ([`Self::close_world_queue`]), so that
+    /// none comes after it.
+    pub fn release_world(&self, world: u32) {
+        self.inner.tasks.release_world(&self.inner, world);
     }
 
     /// Runs `job` on a plugin thread (it runs plugin code that may wait); dropped when the

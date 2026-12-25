@@ -514,7 +514,8 @@ impl LentWorlds<'_> {
     }
 
     /// Takes the world `id` out of the server, with its thread, which ends without it. Nothing
-    /// refuses the unload any more, so the open chunk requests of plugins end here.
+    /// refuses the unload any more, so the plugins' tasks of entities leave the world and
+    /// their open chunk requests end here.
     fn take_out(&mut self, id: WorldId) -> ApiResult<(Box<ServerWorld>, Option<WorldThread>)> {
         let taken = match &mut self.server.worlds {
             Worlds::Sequential(worlds) => {
@@ -539,7 +540,7 @@ impl LentWorlds<'_> {
                 (world, slot.take())
             }
         };
-        self.global.plugin.plugins.end_world_requests(id.0.into());
+        self.global.plugin.plugins.release_world(id.0.into());
         Ok(taken)
     }
 

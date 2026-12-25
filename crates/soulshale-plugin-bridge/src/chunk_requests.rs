@@ -17,7 +17,7 @@
 //! per chunk at [`FULL_LEVEL`] (loaded, not ticking) stays until the last hold on it is released.
 //! Holds are no open requests: they do not keep an empty server from pausing. Neither keeps a
 //! world from unloading: its open requests end without their chunks
-//! (`PluginHost::end_world_requests`). The plugin host bounds them and releases those of a disabled plugin.
+//! (`PluginHost::release_world`). The plugin host bounds them and releases those of a disabled plugin.
 
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering;

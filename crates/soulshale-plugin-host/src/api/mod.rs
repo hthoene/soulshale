@@ -36,6 +36,7 @@ pub mod data;
 pub mod entities;
 pub mod events;
 pub mod fakeplayers;
+pub(crate) mod flag_tags;
 pub mod hosting;
 pub mod interop;
 pub mod inventories;

@@ -269,3 +269,101 @@ fn effects_are_read_with_the_hidden_ones_and_can_be_given_back() {
     assert!(saved(1).is_some());
     assert_eq!(saved(1), saved(2), "both are saved alike");
 }
+
+/// `get` and `get_many` tag every property as the SDK's getter types it: what a getter reads as
+/// a flag is no number, and no number is a flag.
+#[test]
+fn flags_are_tagged_as_the_getters_type_them() {
+    let getters = include_str!("../../soulshale-plugin/src/props/entity.rs");
+    let codes = include_str!("../../soulshale-abi/src/entities.rs");
+    let code = |name: &str| {
+        let line = |l: &&str| {
+            l.trim()
+                .strip_prefix(name)?
+                .strip_prefix(" = ")?
+                .strip_suffix(',')?
+                .parse()
+                .ok()
+        };
+        codes.lines().find_map(|l| line(&l)).expect(name)
+    };
+    let props: Vec<(&str, &str, u32)> = (getters.lines())
+        .filter_map(|l| l.trim().strip_prefix("get "))
+        .filter_map(|l| l.split_once(": ")?.1.split_once(" = prop::"))
+        .map(|(kind, name)| {
+            (
+                name.trim_end_matches(';'),
+                kind,
+                code(name.trim_end_matches(';')),
+            )
+        })
+        // -1 leaves it to the game, which a flag cannot say.
+        .filter(|&(name, ..)| name != "INCENDIARY")
+        .collect();
+    let codes: Vec<u32> = props.iter().map(|&(.., p)| p).collect();
+    let mut level = crate::test_level::flat_level();
+    let mut silent: Vec<&str> = (props.iter())
+        .filter(|&&(_, kind, _)| kind == "bool")
+        .map(|&(name, ..)| name)
+        .collect();
+    assert!(silent.len() > 70, "{} flags", silent.len());
+    for (uuid, kind) in (1..).zip(ENTITY_TYPES.iter()) {
+        let tag = parse_snbt(&format!(
+            "{{id:\"{}\",Pos:[0.5d,-50.0d,0.5d],Item:{{id:\"minecraft:stone\",count:1}}}}",
+            kind.name
+        ))
+        .expect("entity")
+        .with("UUID", Tag::uuid(uuid));
+        // Players and fishing hooks are not loaded from data.
+        if !level.load_entity(tag) || level.entities.store.by_uuid(uuid).is_none() {
+            continue;
+        }
+        let stacks = crate::items::Stacks::default();
+        let view = LevelView::new(soulshale_game::hooks::HookWorld::of(&level), 0, 0, &stacks);
+        let mut values = vec![tagged(prop::HEALTH, 0.0); codes.len()];
+        get_many(&view, Uuid::from_u128(uuid), &codes, &mut values).expect(kind.name);
+        for (&(name, getter, _), value) in props.iter().zip(&values) {
+            if value.tag == value_tag::NONE {
+                continue;
+            }
+            let (is, wanted) = (value.tag == value_tag::BOOL, getter == "bool");
+            assert_eq!(is, wanted, "{name} of {} is a flag", kind.name);
+            silent.retain(|&n| n != name);
+        }
+    }
+    // Of entities that are not loaded from data: NPCs, lightning and fishing hooks.
+    silent.retain(|n| {
+        !["NPC_", "LIGHTNING_", "HOOK_"]
+            .iter()
+            .any(|of| n.starts_with(of))
+    });
+    assert!(silent.is_empty(), "never answered: {silent:?}");
+}
+
+/// A fall distance below 0 spares a mob that much of its next fall, and is saved.
+#[test]
+fn a_fall_distance_below_zero_is_kept() {
+    let mut level = crate::test_level::flat_level();
+    let pig = parse_snbt(r#"{id:"minecraft:pig",Pos:[0.5d,-50.0d,0.5d]}"#).expect("pig");
+    assert!(level.load_entity(pig.with("UUID", Tag::uuid(1))));
+    let id = level.entities.store.by_uuid(1).expect("a pig");
+    let seeds = level.seeds.clone();
+    let set = entity_props::set_stored(
+        &mut level.entities,
+        &seeds,
+        None,
+        id,
+        prop::FALL_DISTANCE,
+        -7.5,
+    );
+    assert_eq!(set, Some(Ok(())));
+    let saved = level.save_entity(id).expect("saved");
+    assert_eq!(saved.get("fall_distance"), Some(&Tag::Double(-7.5)));
+    assert!(level.load_entity(saved.with("UUID", Tag::uuid(2))));
+    let again = level.entities.store.by_uuid(2).expect("loaded");
+    let kept = level.entities.mob(again).expect("a pig").fall_distance;
+    assert!((kept + 7.5).abs() < f64::EPSILON, "{kept}");
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(number(&tagged(prop::FALL_DISTANCE, value)).is_err());
+    }
+}

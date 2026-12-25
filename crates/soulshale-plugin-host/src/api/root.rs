@@ -87,6 +87,8 @@ pub(crate) fn find(
         })?;
     if name == abi::events::Events::NAME {
         plugin.events_minor.fetch_max(min_minor, Ordering::AcqRel);
+    } else if name == abi::entities::Entities::NAME {
+        plugin.entities_minor.fetch_max(min_minor, Ordering::AcqRel);
     }
     Ok((minor, table))
 }

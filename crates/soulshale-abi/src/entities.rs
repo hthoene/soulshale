@@ -8,7 +8,10 @@ decl! {
     consts {
         /// Properties of entities for `get` and `set` (players too; the `PLAYER_*` ones only
         /// players). Flags are [`value_tag::BOOL`], counts [`value_tag::INT`], the others
-        /// [`value_tag::FLOAT`] unless they say otherwise; `set` converts numbers.
+        /// [`value_tag::FLOAT`] unless they say otherwise; `set` converts numbers. Before 1.36
+        /// the flags `GLIDING`, `SWIMMING`, `TAMED`, `PLAYING_DEAD`, `SHIVERING` and `CHARGING`
+        /// were [`value_tag::FLOAT`] (0 or 1): a plugin that asked for an older version of this
+        /// interface still gets them so.
         pub mod prop: u32 {
             /// Health of a living entity (0 kills it).
             HEALTH = 1,
@@ -22,7 +25,8 @@ decl! {
             FREEZE_TICKS = 5,
             /// Air supply in ticks.
             AIR = 6,
-            /// Fall distance in blocks.
+            /// Fall distance in blocks. Since 1.36 it can be set below 0: that much of the next
+            /// fall does not count.
             FALL_DISTANCE = 7,
             /// Without gravity.
             NO_GRAVITY = 8,
@@ -1168,7 +1172,7 @@ output_by_pointer!(AttributeValue);
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (1, 35), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (1, 36), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.

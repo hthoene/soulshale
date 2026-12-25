@@ -106,6 +106,12 @@ fn prop_tag(p: u32) -> u32 {
         | prop::ON_GROUND
         | prop::SNEAKING
         | prop::SPRINTING
+        | prop::GLIDING
+        | prop::SWIMMING
+        | prop::TAMED
+        | prop::PLAYING_DEAD
+        | prop::SHIVERING
+        | prop::CHARGING
         | prop::NPC_AI
         | prop::NAVIGATING
         | prop::JUMP

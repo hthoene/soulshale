@@ -3,6 +3,20 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## Unreleased after 0.1.0-beta.40
+
+- **Extra worlds unload although a delayed plugin task of a player or mob still waits.** Before, a
+  task that a plugin had planned for a player kept the world the player had left from unloading
+  until it was due. Now it goes where the player goes and runs once, in the world the player is in
+  then. A task that is cancelled in the tick it is due no longer runs.
+- **Plugins can set a fall distance below 0, as in Vanilla,** to spare a player or mob part of the
+  next fall. Before, the server refused it.
+- **For plugin developers:** `get` and `get_many` answer `GLIDING`, `SWIMMING`, `TAMED`,
+  `PLAYING_DEAD`, `SHIVERING` and `CHARGING` as true or false (`Value::Bool`), as the other flags of
+  entities (`soulshale.entities` 1.36). Before, they came as the numbers 0 and 1. Plugins that are
+  already built still get the numbers. If your plugin matches on `Value::Float` for one of them,
+  change that when you build it with the new SDK. The typed getters such as `tamed()` read both.
+
 ## Unreleased
 
 - Bundles the Open Bukkit Layer 0.1.55 and the WebAssembly plugin layer 0.1.5.

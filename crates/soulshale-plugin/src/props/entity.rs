@@ -32,7 +32,8 @@ crate::props::prop_methods! {
     get air: i64 = prop::AIR;
     /// Sets [`air`](Self::air).
     set set_air: i64 = prop::AIR;
-    /// Fall distance in blocks.
+    /// Fall distance in blocks. Since 1.36 it can be set below 0: that much of the next
+    /// fall does not count.
     get fall_distance: f64 = prop::FALL_DISTANCE;
     /// Sets [`fall_distance`](Self::fall_distance).
     set set_fall_distance: f64 = prop::FALL_DISTANCE;
