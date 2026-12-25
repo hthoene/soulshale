@@ -173,7 +173,7 @@ pub struct MobData {
     pub order_to_sit: bool,
     pub in_sitting_pose: bool,
     /// `loveCause`: the player who fed it.
-    pub love_cause: Option<u128>,
+    pub love_cause: Option<Box<u128>>,
     /// `forcedAge` and `forcedAgeTimer` (babies fed to grow).
     pub forced_age: i32,
     pub forced_age_timer: i32,

@@ -484,7 +484,7 @@ fn fed_food(ix: &mut Interact<'_, '_>) -> Interaction {
         }
         if can_love {
             m.in_love = 600;
-            m.love_cause = player_uuid;
+            m.love_cause = player_uuid.map(Box::new);
         }
         if can_age_up {
             // `ageUp(10)`.
