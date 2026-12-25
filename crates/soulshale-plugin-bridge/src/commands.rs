@@ -47,12 +47,27 @@ impl CommandsGlobal for Services {
         ticks: u32,
     ) -> Result<u64> {
         let global = self.frame.upgrade().ok_or_else(Error::wrong_phase)?;
-        global
-            .plugin()
-            .plugins
-            .check_permission_node(caller, node)?;
-        global.plugin().plugins.check_grants(caller)?;
-        super::permission_grants::grant(&*global, caller.id(), player, node, value, ticks)
+        super::permission_grants::grant(&*global, *caller, player, &[node], value, ticks)
+    }
+
+    fn grant_many(
+        &self,
+        caller: &Caller<'_>,
+        player: Uuid,
+        nodes: &[Str],
+        value: bool,
+        ticks: u32,
+    ) -> Result<u64> {
+        use super::permission_grants::{MAX_NODES, grant};
+        let global = self.frame.upgrade().ok_or_else(Error::wrong_phase)?;
+        if nodes.is_empty() || nodes.len() > MAX_NODES {
+            return Err(Error::invalid("a grant has 1 to 4096 permission nodes"));
+        }
+        let nodes = nodes
+            .iter()
+            .map(|node| super::field_str(nodes, *node))
+            .collect::<Result<Vec<_>>>()?;
+        grant(&*global, *caller, player, &nodes, value, ticks)
     }
 
     fn revoke(&self, caller: &Caller<'_>, grant: u64) -> Result<()> {

@@ -110,7 +110,8 @@
 # 387: + the generator's answer whether a chunk is populated (`Generator::populates`): its C
 # callback and the write of the answer.
 # 388: + `WorldMut::update_blocks` passes its masks as records that borrow them.
-"crates/soulshale-plugin" = 388
+# 389: + `grant_many` passes its nodes as strings that borrow them.
+"crates/soulshale-plugin" = 389
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
@@ -154,7 +155,9 @@
 # 300: + the call that asks a generator whether a chunk is populated (`GeneratorInstance::populates`).
 # 303: + `marked_blocks` reads the masks of `chunks.update_blocks` (the function, the read of a
 # plugin's list) and its test.
-"crates/soulshale-plugin-host" = 303
+# 304: + the C event handler of the `PERMISSIONS_CHANGED` test, which reads the record it is lent
+# also as plugins built before events 1.80 know it.
+"crates/soulshale-plugin-host" = 304
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an

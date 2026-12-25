@@ -64,7 +64,8 @@ loaded or about to unload (`event::EntitiesLoad`, `event::EntitiesUnload`), book
 harvests of berry bushes and cave vines, item frame changes, cookie answers
 (`event::CookieResponse`) and permission changes (`event::PermissionsChanged`; since events 1.69
 with an empty node when the permission plugin says that any node of the player may have changed,
-since 1.72 also when the player's operator level changed, see
+since 1.72 also when the player's operator level changed, and since 1.80 with the list `nodes` when
+a plugin granted several at once, see
 [Permissions](plugins-commands.md#permissions)). Without a handler none of them costs more
 than a bit test.
 

@@ -295,13 +295,19 @@ impl PluginHost {
         true
     }
 
-    /// A player's permission `node` changed (`PERMISSIONS_CHANGED`, `change` one of
-    /// [`ev::permission_change`]). Runs on the global owner.
-    pub fn permissions_changed(&self, player: u128, node: &str, change: u32) {
+    /// A player's permission `nodes` changed (`PERMISSIONS_CHANGED`, `change` one of
+    /// [`ev::permission_change`]); none: any may have. The event has room for the name of one
+    /// node, so several are announced as any and named beside it. Runs on the global owner.
+    pub fn permissions_changed(&self, player: u128, nodes: &[String], change: u32) {
         let kind = event::PERMISSIONS_CHANGED;
         if !self.wants(kind) {
             return;
         }
+        let (node, change) = match nodes {
+            [node] => (node.as_str(), change),
+            _ => ("", ev::permission_change::ANNOUNCED),
+        };
+        let nodes: Vec<abi::Str> = nodes.iter().map(|n| abi::Str::new(n)).collect();
         self.inner.fire_kind(
             kind,
             None,
@@ -314,7 +320,8 @@ impl PluginHost {
                     ev::PermissionsEvent {
                         player: id(player),
                         node: abi::Str::new(node),
-                        change
+                        change,
+                        nodes: abi::Items::new(&nodes)
                     }
                 );
             },

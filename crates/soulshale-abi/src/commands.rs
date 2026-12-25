@@ -383,7 +383,7 @@ output_by_pointer!(CommandResult);
 
 interface! {
     /// Command trees, running commands and permissions.
-    pub interface Commands = "soulshale.commands" (1, 13), export soulshale_commands {
+    pub interface Commands = "soulshale.commands" (1, 14), export soulshale_commands {
         /// Adds a command tree, also after `load`: the server adds the trees registered during
         /// a tick at its next tick and sends every player its command tree again. A top-level
         /// name of a server command replaces it, also `stop` and `op` (the server's stays as
@@ -437,7 +437,8 @@ interface! {
         /// [`status::NOT_FOUND`] for a player who is offline.
         fn grant(plugin: PluginId, player: Uuid, node: Str, value: Bool, ticks: u32) -> u64 [global];
         /// Since 1.4. Ends a grant of the plugin (the player gets its command tree again and
-        /// `PERMISSIONS_CHANGED` fires); [`status::NOT_FOUND`] for one that ended already.
+        /// `PERMISSIONS_CHANGED` fires); [`status::NOT_FOUND`] for one that ended already. One of
+        /// [`Commands::grant_many`] ends as a whole, with one tree and one event.
         fn revoke(plugin: PluginId, grant: u64) [global];
         /// Since 1.4. Removes a top-level command the plugin added (a server command it
         /// replaced comes back under its name); every player gets its command tree again.
@@ -498,6 +499,19 @@ interface! {
         /// Nothing happens for a player who is offline. [`status::DENIED`] for a plugin that is
         /// not the registered permission provider.
         fn permissions_changed(plugin: PluginId, player: Opt<Uuid>, commands: Bool) [host];
+        /// Since 1.14. [`Commands::grant`] for 1 to 4096 nodes at once, all with the same `value`
+        /// and `ticks`: the player gets its command tree once and `PERMISSIONS_CHANGED` fires
+        /// once. Writes one handle for the whole list, which ends as one grant does (revoked, run
+        /// out, the player left, the plugin disabled), all its nodes together and again with one
+        /// tree and one event. A node listed twice counts once; a list of one node is the same as
+        /// [`Commands::grant`]. The event of several nodes has the change `ANNOUNCED` with an empty
+        /// node, which says that any node may have changed, and since `soulshale.events` 1.80 names
+        /// them in `nodes`. All or nothing: every node is checked before the first is granted.
+        /// [`status::INVALID`] for an empty list, one that is too long and a node that is empty,
+        /// longer than 256 bytes or not UTF-8; [`status::NOT_FOUND`] for a player who is offline.
+        /// For a plugin in a sandbox [`status::DENIED`] when a node belongs to somebody else and
+        /// [`status::LIMIT`] when it would have more than 4096 granted nodes.
+        fn grant_many(plugin: PluginId, player: Uuid, nodes: Items<Str>, value: Bool, ticks: u32) -> u64 [global];
     }
 }
 

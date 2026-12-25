@@ -250,34 +250,49 @@ impl crate::PluginHost {
         permission_answer(&self.inner, player, node, operator, at)
     }
 
-    /// Whether `caller` may decide who has the permission node `node`: a child plugin only
-    /// nodes of its own ([`check_node`]).
-    pub fn check_permission_node(&self, caller: &crate::api::Caller<'_>, node: &str) -> Result<()> {
-        caller
-            .plugin()
-            .map_or(Ok(()), |plugin| check_node(&self.inner, plugin, node))
+    /// Whether `caller` may decide who has the permission `nodes`: a child plugin only nodes of
+    /// its own ([`check_node`]).
+    pub fn check_permission_nodes(
+        &self,
+        caller: &crate::api::Caller<'_>,
+        nodes: &Nodes,
+    ) -> Result<()> {
+        let Some(plugin) = caller.plugin() else {
+            return Ok(());
+        };
+        // Only the first part of a node decides, and a list mostly has nodes of one plugin.
+        let mut allowed = None;
+        for node in nodes.as_slice() {
+            let first = node.split('.').next();
+            if allowed != Some(first) {
+                check_node(&self.inner, plugin, node)?;
+                allowed = Some(first);
+            }
+        }
+        Ok(())
     }
 
-    /// A plugin grants (`value`) or denies a node to a player until the server tick `until`
+    /// A plugin grants (`value`) or denies nodes to a player until the server tick `until`
     /// (`None`: until revoked), answered before the permission provider; the grant's handle.
-    pub fn grant_permission(
+    pub fn grant_permissions(
         &self,
         plugin: &str,
         player: u128,
-        node: &str,
+        nodes: Nodes,
         value: bool,
         until: Option<u64>,
     ) -> u64 {
-        self.inner.grants.add(plugin, player, node, value, until)
+        self.inner.grants.add(plugin, player, nodes, value, until)
     }
 
-    /// Whether `caller` may have one more grant ([`crate::PluginHost::grant_permission`]).
-    pub fn check_grants(&self, caller: &crate::api::Caller<'_>) -> Result<()> {
-        if caller.sandboxed() && self.inner.grants.count(caller.id()) >= crate::quota::GRANTS {
+    /// Whether `caller` may have `more` granted nodes ([`crate::PluginHost::grant_permissions`]).
+    pub fn check_grants(&self, caller: &crate::api::Caller<'_>, more: usize) -> Result<()> {
+        if caller.sandboxed() && self.inner.grants.count(caller.id()) + more > crate::quota::GRANTS
+        {
             return Err(Error::new(
                 abi::status::LIMIT,
                 format!(
-                    "a sandboxed plugin has at most {} grants at once",
+                    "a sandboxed plugin has at most {} granted nodes at once",
                     crate::quota::GRANTS
                 ),
             ));
@@ -411,13 +426,36 @@ impl Default for Announced {
     }
 }
 
-/// A permission a plugin granted or denied a player (`commands.grant`).
+/// The permission nodes of one grant, each once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Nodes(std::sync::Arc<[String]>);
+
+impl Nodes {
+    /// The nodes of a list, sorted and without duplicates.
+    pub fn new(nodes: &[&str]) -> Self {
+        let mut nodes = nodes.to_vec();
+        nodes.sort_unstable();
+        nodes.dedup();
+        Nodes(nodes.into_iter().map(str::to_owned).collect())
+    }
+
+    /// The nodes in order.
+    pub fn as_slice(&self) -> &[String] {
+        &self.0
+    }
+
+    fn contains(&self, node: &str) -> bool {
+        self.0.binary_search_by(|n| n.as_str().cmp(node)).is_ok()
+    }
+}
+
+/// Permissions a plugin granted or denied a player (`commands.grant`, `commands.grant_many`).
 #[derive(Debug, Clone)]
 struct Grant {
     id: u64,
     plugin: String,
     player: u128,
-    node: String,
+    nodes: Nodes,
     value: bool,
     /// The server tick it runs out at; `None`: until revoked.
     until: Option<u64>,
@@ -432,8 +470,8 @@ pub(crate) struct Grants {
     list: crate::lockcheck::CheckedRwLock<Vec<Grant>>,
 }
 
-/// A grant that ended: the player and the node.
-pub type EndedGrant = (u128, String);
+/// A grant that ended: the player and the nodes.
+pub type EndedGrant = (u128, Nodes);
 
 impl Default for Grants {
     fn default() -> Self {
@@ -455,7 +493,7 @@ impl Grants {
         let list = self.list.read().unwrap_or_else(PoisonError::into_inner);
         list.iter()
             .rev()
-            .find(|g| g.player == player && g.node == node)
+            .find(|g| g.player == player && g.nodes.contains(node))
             .map(|g| g.value)
     }
 
@@ -464,10 +502,11 @@ impl Grants {
             .store(!list.is_empty(), std::sync::atomic::Ordering::Release);
     }
 
-    /// How many grants a plugin has.
+    /// How many nodes a plugin's grants hold.
     pub(crate) fn count(&self, plugin: &str) -> usize {
         let list = self.list.read().unwrap_or_else(PoisonError::into_inner);
-        list.iter().filter(|g| g.plugin == plugin).count()
+        let own = list.iter().filter(|g| g.plugin == plugin);
+        own.map(|g| g.nodes.as_slice().len()).sum()
     }
 
     /// Adds a grant; its handle.
@@ -475,7 +514,7 @@ impl Grants {
         &self,
         plugin: &str,
         player: u128,
-        node: &str,
+        nodes: Nodes,
         value: bool,
         until: Option<u64>,
     ) -> u64 {
@@ -485,7 +524,7 @@ impl Grants {
             id,
             plugin: plugin.to_owned(),
             player,
-            node: node.to_owned(),
+            nodes,
             value,
             until,
         });
@@ -503,7 +542,7 @@ impl Grants {
         list.retain(|g| {
             let gone = drop(g);
             if gone {
-                ended.push((g.player, g.node.clone()));
+                ended.push((g.player, g.nodes.clone()));
             }
             !gone
         });

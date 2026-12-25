@@ -3463,6 +3463,11 @@ struct SoulPermissionsEvent {
      * One of `permission_change`.
      */
     uint32_t change;
+    /**
+     * Since 1.80. The nodes that changed, each once: the one of `node`, or all of a grant
+     * of several (`commands.grant_many`). Empty when any node may have changed.
+     */
+    SoulItems_Str nodes;
 };
 
 /**
@@ -14383,7 +14388,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 79
+#define SOUL_EVENTS_MINOR 80
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -14480,7 +14485,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 13
+#define SOUL_COMMANDS_MINOR 14
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -14555,7 +14560,8 @@ struct SoulCommands {
     SoulStatus (*grant)(SoulPluginId plugin, SoulUuid player, SoulStr node, SoulBool value, uint32_t ticks, uint64_t *out);
     /**
      * Since 1.4. Ends a grant of the plugin (the player gets its command tree again and
-     * `PERMISSIONS_CHANGED` fires); `status::NOT_FOUND` for one that ended already.
+     * `PERMISSIONS_CHANGED` fires); `status::NOT_FOUND` for one that ended already. One of
+     * `Commands::grant_many` ends as a whole, with one tree and one event.
      */
     SoulStatus (*revoke)(SoulPluginId plugin, uint64_t grant);
     /**
@@ -14637,6 +14643,21 @@ struct SoulCommands {
      * not the registered permission provider.
      */
     SoulStatus (*permissions_changed)(SoulPluginId plugin, const SoulUuid *player, SoulBool commands);
+    /**
+     * Since 1.14. `Commands::grant` for 1 to 4096 nodes at once, all with the same `value`
+     * and `ticks`: the player gets its command tree once and `PERMISSIONS_CHANGED` fires
+     * once. Writes one handle for the whole list, which ends as one grant does (revoked, run
+     * out, the player left, the plugin disabled), all its nodes together and again with one
+     * tree and one event. A node listed twice counts once; a list of one node is the same as
+     * `Commands::grant`. The event of several nodes has the change `ANNOUNCED` with an empty
+     * node, which says that any node may have changed, and since `soulshale.events` 1.80 names
+     * them in `nodes`. All or nothing: every node is checked before the first is granted.
+     * `status::INVALID` for an empty list, one that is too long and a node that is empty,
+     * longer than 256 bytes or not UTF-8; `status::NOT_FOUND` for a player who is offline.
+     * For a plugin in a sandbox `status::DENIED` when a node belongs to somebody else and
+     * `status::LIMIT` when it would have more than 4096 granted nodes.
+     */
+    SoulStatus (*grant_many)(SoulPluginId plugin, SoulUuid player, SoulItems_Str nodes, SoulBool value, uint32_t ticks, uint64_t *out);
 };
 
 /**

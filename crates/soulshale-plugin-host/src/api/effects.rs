@@ -12,7 +12,14 @@ pub(crate) const CHANGES: &[(&str, &[&str])] = &[
     ("Entities", &["move_now"]),
     (
         "Commands",
-        &["run_console", "grant", "revoke", "remove", "set_storage"],
+        &[
+            "run_console",
+            "grant",
+            "grant_many",
+            "revoke",
+            "remove",
+            "set_storage",
+        ],
     ),
     ("Data", &["modify_registry", "defer_data_pack"]),
     ("FakePlayers", &["place", "remove"]),

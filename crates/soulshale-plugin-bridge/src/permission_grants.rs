@@ -1,5 +1,5 @@
-//! `commands.grant`/`revoke` for plugins: grants the host answers before the permission
-//! provider. A change sends the player its command tree again and fires
+//! `commands.grant`/`grant_many`/`revoke` for plugins: grants the host answers before the
+//! permission provider. A change sends the player its command tree again and fires
 //! `PERMISSIONS_CHANGED` on the global owner. So does what the provider itself announces
 //! (`commands.permissions_changed`) and a changed operator level, once per tick.
 
@@ -7,8 +7,8 @@ use std::collections::{HashSet, VecDeque};
 
 use soulshale_abi::Uuid;
 use soulshale_abi::events::permission_change;
-use soulshale_plugin_host::EndedGrant;
-use soulshale_plugin_host::api::{Error, Result};
+use soulshale_plugin_host::api::{Caller, Error, Result};
+use soulshale_plugin_host::{EndedGrant, Nodes};
 
 use crate::PluginFrame;
 
@@ -19,16 +19,24 @@ const TREES_PER_TICK: usize = 8;
 /// The longest permission node in bytes.
 const MAX_NODE: usize = 256;
 
-/// A plugin's grant for an online player; its handle.
+/// The most nodes of one grant: as many as a sandboxed plugin may have at once.
+pub(super) const MAX_NODES: usize = 4096;
+
+/// A plugin's grant of all `nodes` for an online player; its handle.
 pub(super) fn grant(
     global: &dyn PluginFrame,
-    plugin: &str,
+    caller: Caller<'_>,
     player: Uuid,
-    node: &str,
+    nodes: &[&str],
     value: bool,
     ticks: u32,
 ) -> Result<u64> {
-    if node.is_empty() || node.len() > MAX_NODE {
+    let nodes = Nodes::new(nodes);
+    let plugins = &global.plugin().plugins;
+    plugins.check_permission_nodes(&caller, &nodes)?;
+    plugins.check_grants(&caller, nodes.as_slice().len())?;
+    let named = |node: &String| (1..=MAX_NODE).contains(&node.len());
+    if !nodes.as_slice().iter().all(named) {
         return Err(Error::invalid("a permission node has 1 to 256 bytes"));
     }
     let player = player.to_u128();
@@ -49,15 +57,8 @@ pub(super) fn grant(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .ticks();
     let until = (ticks > 0).then(|| now.saturating_add(u64::from(ticks)));
-    let id = global
-        .plugin()
-        .plugins
-        .grant_permission(plugin, player, node, value, until);
-    changed(
-        global,
-        &[(player, node.to_owned())],
-        permission_change::GRANTED,
-    );
+    let id = plugins.grant_permissions(caller.id(), player, nodes.clone(), value, until);
+    changed(global, &[(player, nodes)], permission_change::GRANTED);
     Ok(id)
 }
 
@@ -104,7 +105,7 @@ pub fn announced(global: &dyn PluginFrame, waiting: &mut VecDeque<u128>) {
             if tree == Some(true) && !already.contains(&player) {
                 waiting.push_back(player);
             }
-            plugins.permissions_changed(player, "", permission_change::ANNOUNCED);
+            plugins.permissions_changed(player, &[], permission_change::ANNOUNCED);
         }
     }
     let next: HashSet<u128> = waiting.drain(..waiting.len().min(TREES_PER_TICK)).collect();
@@ -122,7 +123,7 @@ pub(super) fn plugin_disabled(global: &dyn PluginFrame, plugin: &str) {
 }
 
 /// The players of `ended` get their command trees again; `PERMISSIONS_CHANGED` fires for each
-/// on the global owner.
+/// grant on the global owner.
 fn changed(global: &dyn PluginFrame, ended: &[EndedGrant], change: u32) {
     let mut players: Vec<u128> = ended.iter().map(|(p, _)| *p).collect();
     players.sort_unstable();
@@ -139,11 +140,11 @@ fn changed(global: &dyn PluginFrame, ended: &[EndedGrant], change: u32) {
     }
     let ended = ended.to_vec();
     global.queue_global(Box::new(move |global| {
-        for (player, node) in &ended {
+        for (player, nodes) in &ended {
             global
                 .plugin()
                 .plugins
-                .permissions_changed(*player, node, change);
+                .permissions_changed(*player, nodes.as_slice(), change);
         }
     }));
 }
