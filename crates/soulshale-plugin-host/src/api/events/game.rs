@@ -8,7 +8,7 @@ use soulshale_abi::events::{self as ev, event};
 use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Uuid, Vec3, item_stack};
 
 use super::convert::{Conv, ItemsSlot, NO_PLACE, from_location};
-use super::later::BlockDrops;
+use super::later::{BlockDrops, SignLines};
 use super::text::{json_numbers, json_strings, positions, positions_text};
 use crate::events::bus::{Handlers, record};
 use crate::events::{GameEvent, NewText, PlannedBlocks, TextSlot};
@@ -825,7 +825,7 @@ fn change_source(e: &GameEvent<'_>) -> soulshale_abi::BlockPos {
 
 fn block_more(
     e: &mut GameEvent<'_>,
-    text: &TextSlot,
+    text: &mut TextSlot,
     c: &mut bool,
     conv: &mut Conv,
     h: Handlers<'_>,
@@ -879,6 +879,7 @@ fn block_more(
         }
         k::SIGN_CHANGE => {
             let lines = json_strings(e.text);
+            let mut now = SignLines::new(&lines);
             let strs: Vec<soulshale_abi::Str> =
                 lines.iter().map(|l| soulshale_abi::Str::new(l)).collect();
             record!(
@@ -895,9 +896,12 @@ fn block_more(
                 },
                 later | r,
                 _ | {
-                    conv.set_lines(&mut r.lines, text);
+                    conv.set_lines(&mut r.lines, &mut now, text);
                 }
             );
+            if let Some(lines) = now.json() {
+                text.set(NewText::Json(lines));
+            }
         }
         k::BLOCK_DISPENSE => {
             let (state, item) = (conv.state_or(e.block_state, e.state), conv.item(e.item));

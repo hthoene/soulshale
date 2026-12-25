@@ -466,7 +466,9 @@ impl<'a> SignChangeEvent<'a> {
         self.lent.strs(self.raw.lines)
     }
 
-    ///  Replaces the lines: a JSON array of four texts (strings or components).
+    ///  Replaces the lines: a JSON array of four texts (strings or components). A
+    ///  component brings its own formatting; a string keeps the line's, also what an
+    ///  earlier handler set when it is the text read here.
     pub fn set_lines(&mut self, text: &crate::Text) {
         self.lent.set_text(self.raw.lines_out, text);
     }

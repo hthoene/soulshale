@@ -1205,6 +1205,48 @@ fn only_the_editor_writes_signs_and_wax_locks_them() {
     assert_eq!(text(&level), "ab");
 }
 
+/// A plugin that sets the lines of a changed sign (Bukkit's `SignChangeEvent.line`).
+struct SetSignLines;
+
+impl crate::hooks::GameHooks for SetSignLines {
+    fn wants(&self, kind: crate::hooks::EventKind) -> bool {
+        kind == crate::hooks::EventKind::SignChange
+    }
+
+    fn event(&self, _: crate::hooks::HookWorld<'_>, event: &mut crate::hooks::Event) {
+        assert_eq!(event.text, r#"["{\"text\":\"x\"}","b","",""]"#);
+        event.text_out = Some(crate::hooks::NewText::Json(
+            r#"["{\"text\":\"x\"}",{"text":"b","color":"red","bold":true},"\u00a7ac"]"#.to_owned(),
+        ));
+    }
+}
+
+#[test]
+fn sign_lines_of_a_plugin_keep_their_formatting() {
+    use soulshale_protocol::text::Component;
+    install_data();
+    let pos = BlockPos::new(0, 0, 0);
+    let mut level = level_with(pos, blocks::OAK_SIGN.default_state());
+    level.set_hooks(std::sync::Arc::new(SetSignLines));
+    if let Some(BlockEntity::Sign(s)) = level.block_entity_mut(pos) {
+        s.editor = Some(7);
+    }
+    // A component a player writes stays text.
+    let lines = [r#"{"text":"x"}"#, "\u{a7}cb", "", ""].map(str::to_owned);
+    crate::block::sign::update_text(&mut level, pos, 7, true, &lines);
+    let Some(BlockEntity::Sign(sign)) = level.block_entity(pos) else {
+        panic!("no sign");
+    };
+    let red = serde_json::json!({"text": "b", "color": "red", "bold": true});
+    let expected = [
+        Component::text(r#"{"text":"x"}"#),
+        Component::from_json(&red),
+        Component::text("\u{a7}ac"),
+        Component::text(""),
+    ];
+    assert_eq!(sign.front.messages, expected);
+}
+
 // --- Plugin click events ---------------------------------------------------------------------
 
 /// A plugin that puts a diamond into the clicked slot (Bukkit's `setCurrentItem`) without
