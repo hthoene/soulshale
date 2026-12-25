@@ -215,10 +215,16 @@ fn a_chain_of_three_owners_finishes() {
 /// Owners in a ring, each holding only the view of a step, ask the next one for its view and
 /// then for its whole world, over and over: lends nest in the waits, and a request that closes
 /// a cycle is declined at once, also after a nested lend ended inside the wait. No call waits
-/// until the wait is reported ([`crate::REPORT_AFTER`]).
+/// for half the time after which the wait is reported ([`crate::REPORT_AFTER`]).
 #[test]
 fn a_ring_of_owners_with_views_of_a_step_never_stalls() {
-    const ROUNDS: usize = 32;
+    const ROUNDS: usize = if cfg!(miri) { 4 } else { 32 };
+    // The interpreter needs seconds for a call that never sleeps: there the bound only shows a hang.
+    const LONGEST: std::time::Duration = if cfg!(miri) {
+        std::time::Duration::from_secs(30)
+    } else {
+        std::time::Duration::from_millis(500)
+    };
     let slots: Vec<_> = ["a", "b", "c"]
         .into_iter()
         .map(|n| Arc::new(Slot::<Log>::new(n)))
@@ -255,10 +261,7 @@ fn a_ring_of_owners_with_views_of_a_step_never_stalls() {
         .collect();
     for thread in threads {
         let longest = thread.join().expect("owner");
-        assert!(
-            longest < crate::REPORT_AFTER / 2,
-            "a call waited {longest:?}"
-        );
+        assert!(longest < LONGEST, "a call waited {longest:?}");
     }
 }
 
@@ -267,7 +270,7 @@ fn a_ring_of_owners_with_views_of_a_step_never_stalls() {
 /// waits instead of being declined.
 #[test]
 fn an_idle_lease_on_the_way_is_no_cycle() {
-    const ROUNDS: usize = 100_000;
+    const ROUNDS: usize = if cfg!(miri) { 20 } else { 100_000 };
     let first = Arc::new(Slot::<Log>::new("first"));
     let second = Arc::new(Slot::<Log>::new("second"));
     let done = Arc::new(AtomicBool::new(false));
