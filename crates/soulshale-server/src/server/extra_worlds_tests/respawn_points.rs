@@ -4,9 +4,15 @@
 use super::respawn::{UUID as DIES, die, install};
 use super::travel::on;
 use super::*;
+use soulshale_abi::players::RespawnPoint;
 use soulshale_base::BlockPos;
 use soulshale_data::names::dimension::{OVERWORLD, THE_NETHER};
 use soulshale_game::survival::RespawnConfig;
+use soulshale_plugin_host::GlobalWorlds;
+use soulshale_plugin_host::api::{PlayersRead, PlayersWrite, World};
+use soulshale_protocol::Inbound;
+use soulshale_protocol::packets::play::serverbound::SetCarriedItem;
+use soulshale_protocol::sets::ServerboundPlay;
 
 const UUID: u128 = 0x2533;
 
@@ -15,6 +21,8 @@ type Answer = Result<(), (i32, bool)>;
 
 /// Notes every change in `asked.txt` and answers with `to.txt`: cancelled, forced, world index,
 /// generation, x, y, z (no file keeps it). With `again.txt` it sets another point from the event.
+/// When the player selects a hotbar slot, `held.txt` gets its point; slot 1 then sets one, slot 2
+/// clears it.
 const PLUGIN: &str = r#"
 #include <stdio.h>
 #include <string.h>
@@ -55,6 +63,25 @@ static SoulStatus on_change(void *user, SoulContext *ctx, SoulEventHeader *heade
     return SOUL_STATUS_OK;
 }
 
+static void note(void *held, const SoulRespawnPoint *at) {
+    fprintf(held, "%.*s %d,%d,%d %g %g %u", (int)at->dimension.len, (const char *)at->dimension.ptr,
+        at->pos.x, at->pos.y, at->pos.z, at->yaw, at->pitch, at->forced);
+}
+
+static SoulStatus on_held(void *user, SoulContext *ctx, SoulEventHeader *header) {
+    SoulItemHeldEvent *e = (SoulItemHeldEvent *)header;
+    FILE *held = fopen(FOLDER "/held.txt", "a");
+    SoulListSink_RespawnPoint sink = { sizeof(sink), held, note };
+    fprintf(held, "slot %u: ", e->slot);
+    SoulStatus read = players->respawn_point(ctx, e->player, &sink);
+    SoulRespawnPoint point = { sizeof(point), str("minecraft:the_nether"), { 9, 72, 9 }, 30, 20, 1 };
+    SoulStatus written = e->slot == 1 ? players->set_respawn_point(ctx, e->player, &point)
+                                      : players->clear_respawn_point(ctx, e->player);
+    fprintf(held, " (%d %d)\n", read, written);
+    fclose(held);
+    return SOUL_STATUS_OK;
+}
+
 static SoulStatus load(const SoulHostRoot *host, SoulPluginId plugin) {
     uint16_t minor = 0;
     const SoulEvents *events =
@@ -68,6 +95,12 @@ static SoulStatus load(const SoulHostRoot *host, SoulPluginId plugin) {
         sizeof(SoulSubscribeSpec), SOUL_EVENT_PLAYER_SPAWN_CHANGE, 0, 0, on_change, NULL, NULL,
     };
     uint64_t handler = 0;
+    SoulStatus subscribed = events->subscribe(plugin, &spec, &handler);
+    if (subscribed != SOUL_STATUS_OK) {
+        return subscribed;
+    }
+    spec.kind = SOUL_EVENT_PLAYER_ITEM_HELD;
+    spec.run = on_held;
     return events->subscribe(plugin, &spec, &handler);
 }
 
@@ -214,14 +247,64 @@ fn a_plugin_keeps_or_moves_the_point_whose_bed_is_gone() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// What `f` answers in the overworld, the player's point afterwards and what the plugin was asked.
+fn call(
+    server: &mut Server,
+    dir: &Path,
+    f: &mut dyn FnMut(&mut dyn World) -> Answer,
+) -> (Answer, Option<RespawnConfig>, String) {
+    let asked = dir.join("asked.txt");
+    let _ = fs::remove_file(&asked);
+    let mut done = None;
+    let mut point = None;
+    let mut worlds = lent::LentWorlds::new(server);
+    worlds.lend();
+    worlds.with_world(0, &mut |w| {
+        done = Some(f(w));
+        let read = PlayersRead::respawn_point(w, Uuid::from_u128(UUID), &mut |at| {
+            let dimension = soulshale_plugin_bridge::field_str(at, at.dimension).unwrap();
+            point = Some(RespawnConfig {
+                dimension: dimension.to_owned(),
+                pos: BlockPos::new(at.pos.x, at.pos.y, at.pos.z),
+                yaw: at.yaw,
+                pitch: at.pitch,
+                forced: at.forced != 0,
+            });
+        });
+        read.unwrap();
+        status::OK
+    });
+    let asked = fs::read_to_string(&asked).unwrap_or_default();
+    (done.unwrap(), point, asked)
+}
+
+fn at(dimension: &'static str, x: i32, yaw: f32) -> RespawnPoint {
+    RespawnPoint {
+        size: soulshale_abi::size_of::<RespawnPoint>(),
+        dimension: Str::new(dimension),
+        pos: soulshale_abi::BlockPos { x, y: 70, z: -2 },
+        yaw,
+        pitch: 95.0,
+        forced: 1,
+    }
+}
+
+fn set(point: RespawnPoint) -> impl FnMut(&mut dyn World) -> Answer {
+    move |w| {
+        PlayersWrite::set_respawn_point(w, Uuid::from_u128(UUID), &point)
+            .map_err(|e| (e.code, e.is_cancelled()))
+    }
+}
+
+fn clear(w: &mut dyn World) -> Answer {
+    PlayersWrite::clear_respawn_point(w, Uuid::from_u128(UUID))
+        .map_err(|e| (e.code, e.is_cancelled()))
+}
+
 /// `respawn_point`, `set_respawn_point` and `clear_respawn_point`: the plugins are asked as for the
 /// command, and no chunk is loaded.
 #[test]
 fn a_plugin_reads_sets_and_clears_a_respawn_point() {
-    use soulshale_abi::players::RespawnPoint;
-    use soulshale_plugin_host::GlobalWorlds;
-    use soulshale_plugin_host::api::{PlayersRead, PlayersWrite, World};
-
     let dir = new_dir("spawnpoint-calls");
     if !install(&dir, PLUGIN) {
         return;
@@ -230,51 +313,9 @@ fn a_plugin_reads_sets_and_clears_a_respawn_point() {
     let _inbound = server.join_unread("Pointed", UUID, None, 2);
     server.step_until_held(WorldId(0), UUID);
     let nether = handle(&server.services(), WorldId(1)).generation;
-    let player = Uuid::from_u128(UUID);
-    let (asked, to) = (dir.join("asked.txt"), dir.join("to.txt"));
-    // What `f` answers, the point afterwards and what the plugin was asked.
-    let mut call = |f: &mut dyn FnMut(&mut dyn World) -> Answer| {
-        let _ = fs::remove_file(&asked);
-        let mut done = None;
-        let mut point = None;
-        let mut worlds = lent::LentWorlds::new(&mut server);
-        worlds.lend();
-        worlds.with_world(0, &mut |w| {
-            done = Some(f(w));
-            let read = PlayersRead::respawn_point(w, player, &mut |at| {
-                let dimension = soulshale_plugin_bridge::field_str(at, at.dimension).unwrap();
-                point = Some(RespawnConfig {
-                    dimension: dimension.to_owned(),
-                    pos: BlockPos::new(at.pos.x, at.pos.y, at.pos.z),
-                    yaw: at.yaw,
-                    pitch: at.pitch,
-                    forced: at.forced != 0,
-                });
-            });
-            read.unwrap();
-            status::OK
-        });
-        let asked = fs::read_to_string(&asked).unwrap_or_default();
-        (done.unwrap(), point, asked)
-    };
-    let at = |dimension: &'static str, x: i32, yaw: f32| RespawnPoint {
-        size: soulshale_abi::size_of::<RespawnPoint>(),
-        dimension: Str::new(dimension),
-        pos: soulshale_abi::BlockPos { x, y: 70, z: -2 },
-        yaw,
-        pitch: 95.0,
-        forced: 1,
-    };
-    let set = |point: RespawnPoint| {
-        move |w: &mut dyn World| {
-            PlayersWrite::set_respawn_point(w, player, &point)
-                .map_err(|e| (e.code, e.is_cancelled()))
-        }
-    };
-    let clear = |w: &mut dyn World| {
-        PlayersWrite::clear_respawn_point(w, player).map_err(|e| (e.code, e.is_cancelled()))
-    };
-    assert_eq!(call(&mut { clear }), (Ok(()), None, String::new()));
+    let to = dir.join("to.txt");
+    let mut call = |f: &mut dyn FnMut(&mut dyn World) -> Answer| call(&mut server, &dir, f);
+    assert_eq!(call(&mut clear), (Ok(()), None, String::new()));
 
     let nether_point = |pos: [i32; 3], yaw, forced| RespawnConfig {
         dimension: THE_NETHER.to_owned(),
@@ -305,7 +346,7 @@ fn a_plugin_reads_sets_and_clears_a_respawn_point() {
         (done, kept),
         (Err((status::INVALID_ARGUMENT, true)), far.clone())
     );
-    let (done, kept, asked) = call(&mut { clear });
+    let (done, kept, asked) = call(&mut clear);
     assert_eq!((done, kept), (Err((status::INVALID_ARGUMENT, true)), far));
     assert_eq!(asked, format!("{told} cleared\n"));
     // It moves the point.
@@ -315,7 +356,7 @@ fn a_plugin_reads_sets_and_clears_a_respawn_point() {
     assert_eq!((done, moved), (Ok(()), Some(expected)));
     fs::remove_file(&to).unwrap();
 
-    let (done, gone, asked) = call(&mut { clear });
+    let (done, gone, asked) = call(&mut clear);
     assert_eq!((done, gone), (Ok(()), None));
     assert!(asked.ends_with(" cleared\n"), "{asked}");
     let loaded = on(&mut server, WorldId(1), |w| {
@@ -348,4 +389,102 @@ fn a_plugin_reads_sets_and_clears_a_respawn_point() {
     );
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// The world of the point is unloaded: the point is still read and cleared, and a plugin can keep
+/// it, but nothing sets one there.
+#[test]
+fn a_point_in_an_unloaded_world_is_read_and_cleared() {
+    const GONE: &str = "minecraft:gone";
+    let dir = new_dir("spawnpoint-unloaded");
+    if !install(&dir, PLUGIN) {
+        return;
+    }
+    let mut server = start_in(&dir, "");
+    let _inbound = server.join_unread("Pointed", UUID, None, 2);
+    server.step_until_held(WorldId(0), UUID);
+    let mut worlds = lent::LentWorlds::new(&mut server);
+    worlds.lend();
+    let index = worlds
+        .open_world(&super::unload_writes::creator("Gone"), true)
+        .unwrap();
+    drop(worlds);
+    let point = Some(RespawnConfig {
+        dimension: GONE.to_owned(),
+        pos: BlockPos::new(3, 70, -2),
+        yaw: 15.0,
+        pitch: 90.0,
+        forced: true,
+    });
+    let asked = format!("0 10 {index}:3,70,-2 {index}:3,70,-2 15 90\n");
+    let done = call(&mut server, &dir, &mut set(at(GONE, 3, 15.0)));
+    assert_eq!(done, (Ok(()), point.clone(), asked));
+    let id = WorldId(u16::try_from(index).unwrap());
+    server.unload_later(id, false);
+    server.step_until_unloaded(id);
+
+    let done = call(&mut server, &dir, &mut |_| Ok(()));
+    assert_eq!(done, (Ok(()), point.clone(), String::new()), "read");
+    let done = call(&mut server, &dir, &mut set(at(GONE, 4, 0.0)));
+    let refused = Err((status::NOT_FOUND, false));
+    assert_eq!(done, (refused, point.clone(), String::new()), "set");
+    // The event has no index for that world and names the player's.
+    let asked = "0 10 0:3,70,-2 0:3,70,-2 15 90 cleared\n".to_owned();
+    fs::write(dir.join("to.txt"), "1 0 0 0 0 0 0").unwrap();
+    let done = call(&mut server, &dir, &mut clear);
+    let refused = Err((status::INVALID_ARGUMENT, true));
+    assert_eq!(done, (refused, point, asked.clone()), "a plugin keeps it");
+    fs::remove_file(dir.join("to.txt")).unwrap();
+    let done = call(&mut server, &dir, &mut clear);
+    assert_eq!(done, (Ok(()), None, asked), "cleared");
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// While the player's own packet is handled its data is out of the world: the calls read the point
+/// it has, and set and clear it afterwards.
+#[test]
+fn a_point_is_read_set_and_cleared_while_the_players_packet_is_handled() {
+    for (name, toml) in [
+        ("spawnpoint-packet", ""),
+        (
+            "spawnpoint-packet-parallel",
+            "[performance.tick]\nparallel-dimensions = true\n",
+        ),
+    ] {
+        let dir = new_dir(name);
+        if !install(&dir, PLUGIN) {
+            return;
+        }
+        let mut server = start_in(&dir, toml);
+        let inbound = server.join_unread("Pointed", UUID, None, 2);
+        let deadline = Instant::now() + WAIT;
+        while !on(&mut server, WorldId(0), |w| w.holds_player(UUID)) && Instant::now() < deadline {
+            server.step_once();
+        }
+        let mut select = |slot: i16| {
+            let packet = ServerboundPlay::SetCarriedItem(SetCarriedItem { slot });
+            assert!(inbound.try_send(Inbound { seq: 0, packet }));
+            server.step_once();
+            server.step_once();
+            let (_, point, _) = call(&mut server, &dir, &mut |_| Ok(()));
+            let held = dir.join("held.txt");
+            let noted = fs::read_to_string(&held).unwrap_or_default();
+            let _ = fs::remove_file(held);
+            (point, noted)
+        };
+        let point = RespawnConfig {
+            dimension: THE_NETHER.to_owned(),
+            pos: BlockPos::new(9, 72, 9),
+            yaw: 30.0,
+            pitch: 20.0,
+            forced: true,
+        };
+        let first = (Some(point), "slot 1:  (0 0)\n".to_owned());
+        assert_eq!(select(1), first, "{name}");
+        let noted = format!("slot 2: {THE_NETHER} 9,72,9 30 20 1 (0 0)\n");
+        assert_eq!(select(2), (None, noted), "{name}");
+        server.shutdown();
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
