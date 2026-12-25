@@ -581,6 +581,19 @@ impl PluginHost {
         out
     }
 
+    /// Whether plugin command `command` belongs to a plugin that runs others in a sandbox: with
+    /// it an operator manages them, so none of them may run it.
+    pub fn manages_sandbox(&self, command: u64) -> bool {
+        let Some((owner, ..)) = self.inner.commands.code(&self.inner, command >> 16) else {
+            return false;
+        };
+        let plugins = self.inner.plugins.read();
+        plugins
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|p| p.parent.as_ref().is_some_and(|q| q.local == owner.local))
+    }
+
     /// Runs plugin command `command` (the number given to the key mapping). `world` is the
     /// sender's world when the caller owns it. Returns the command's result, `None` when the
     /// plugin failed or is disabled. It may nest into a call of the plugin on this thread (the

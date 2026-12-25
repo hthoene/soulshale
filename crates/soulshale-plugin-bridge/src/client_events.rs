@@ -112,14 +112,15 @@ pub fn connection_close(
 }
 
 /// Bukkit's `ServerCommandEvent` and `RemoteServerCommandEvent` (`SERVER_COMMAND`): the
-/// command line that runs, `None` when a plugin cancelled it. `address` and `answer` are the
+/// command line that runs and whether a sandboxed plugin put it there, `None` when a plugin
+/// cancelled it. `address` and `answer` are the
 /// RCON client's address and the id of its answer.
 pub fn server_command<'a>(
     global: &dyn PluginFrame,
     sender: u32,
     (address, answer): (&str, u64),
     command: &'a str,
-) -> Option<Cow<'a, str>> {
+) -> Option<(Cow<'a, str>, bool)> {
     let ev = GameEvent {
         kind: event::SERVER_COMMAND,
         cause: sender,
@@ -133,13 +134,13 @@ pub fn server_command<'a>(
 /// Paper's `ServerCommandEvent` of a command block or command block minecart
 /// (`BaseCommandBlock.performCommand`; `BLOCK_COMMAND`) in `world`, whose level the handlers
 /// read: `pos` the block's corner or the minecart's position, `minecart` its UUID (0 for a
-/// block). The command line that runs, `None` when a plugin cancelled it.
+/// block). Answers like [`server_command`].
 pub fn block_command<'a>(
     global: &dyn PluginFrame,
     world: (&mut dyn soulshale_plugin_host::api::World, WorldId),
     (pos, minecart): ([f64; 3], u128),
     command: &'a str,
-) -> Option<Cow<'a, str>> {
+) -> Option<(Cow<'a, str>, bool)> {
     let (view, id) = world;
     let ev = GameEvent {
         kind: event::BLOCK_COMMAND,
@@ -160,10 +161,10 @@ fn fire_server_command<'a: 'b, 'b>(
     world: Option<&mut dyn soulshale_plugin_host::api::World>,
     mut ev: GameEvent<'b>,
     command: &'a str,
-) -> Option<Cow<'a, str>> {
+) -> Option<(Cow<'a, str>, bool)> {
     let host = &global.plugin().plugins;
     if !host.wants(ev.kind) {
-        return Some(Cow::Borrowed(command));
+        return Some((Cow::Borrowed(command), false));
     }
     ev.text = command;
     host.game_event(world, &mut ev);
@@ -171,10 +172,11 @@ fn fire_server_command<'a: 'b, 'b>(
         return None;
     }
     Some(match ev.text_out {
-        Some(NewText::Plain(s) | NewText::Json(s)) => {
-            Cow::Owned(s.trim().trim_start_matches('/').to_owned())
-        }
-        None => Cow::Borrowed(command),
+        Some(NewText::Plain(s) | NewText::Json(s)) => (
+            Cow::Owned(s.trim().trim_start_matches('/').to_owned()),
+            ev.text_sandboxed,
+        ),
+        None => (Cow::Borrowed(command), false),
     })
 }
 

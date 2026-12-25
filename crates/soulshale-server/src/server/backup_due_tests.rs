@@ -77,6 +77,21 @@ fn short_run(folder: &Folder) {
     server.shutdown();
 }
 
+/// The save a backup waits for is reported between ticks: a stop before that does not wait for it.
+#[test]
+fn a_stop_ends_with_a_backup_that_just_started() {
+    let folder = Folder::new("stop");
+    let mut server = folder.start();
+    server.handle().run_global(|server| {
+        server.start_backup(None);
+    });
+    server.wait_until_next_tick(0, true);
+    server.tick_server();
+    server.wait_until_next_tick(0, true);
+    assert!(server.backup.is_some());
+    server.shutdown();
+}
+
 #[test]
 fn the_first_backup_comes_despite_short_runs() {
     let folder = Folder::new("short-runs");

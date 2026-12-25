@@ -213,24 +213,25 @@ pub trait CommandFrame: Send + Sync + 'static {
 
     /// Bukkit's `ServerCommandEvent`/`RemoteServerCommandEvent` (`sender`:
     /// `soulshale_abi::events::command_sender`; `from`: the RCON client's address and the id
-    /// of its answer): the line that runs, `None` when cancelled.
+    /// of its answer): the line that runs and whether a sandboxed plugin put it there, `None`
+    /// when cancelled.
     fn server_command<'a>(
         &self,
         sender: u32,
         from: (&str, u64),
         command: &'a str,
-    ) -> Option<Cow<'a, str>>;
+    ) -> Option<(Cow<'a, str>, bool)>;
 
     /// Paper's `ServerCommandEvent` of a command block or command block minecart in `world`,
     /// whose level the handlers read: `pos` the block's corner or the minecart's position,
-    /// `minecart` its UUID (0 for a block). The line that runs, `None` when cancelled.
+    /// `minecart` its UUID (0 for a block). Answers like [`Self::server_command`].
     fn block_command<'a>(
         &self,
         _at: (&Level, WorldId),
         _sender: (soulshale_base::Vec3, u128),
         command: &'a str,
-    ) -> Option<Cow<'a, str>> {
-        Some(Cow::Borrowed(command))
+    ) -> Option<(Cow<'a, str>, bool)> {
+        Some((Cow::Borrowed(command), false))
     }
 
     /// Paper's `AsyncChatCommandDecorateEvent` of the `message` a command sends as `player`, in the
@@ -253,6 +254,11 @@ pub trait CommandFrame: Send + Sync + 'static {
         name: &str,
         command: &str,
     ) -> soulshale_plugin_host::TextDecision;
+
+    /// Whether the plugin command `command` manages sandboxed plugins: none of them may run it.
+    fn manages_sandbox(&self, _command: u64) -> bool {
+        false
+    }
 
     /// Runs the plugin command `command` with the command's world lent whole: its result,
     /// `None` when it failed.

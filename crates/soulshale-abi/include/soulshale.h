@@ -15747,6 +15747,7 @@ struct SoulServer {
      * Since 1.2. Schedules a restart in `seconds` with a countdown for the players, as
      * `/soulshale restart`: the server saves and exits with `restart.exit-code`. Replaces
      * a scheduled one. Applies with the next tick (after `SERVER_RESTART_SCHEDULE`).
+     * `status::DENIED` while `commands.blocked` has that command.
      */
     /* Tier: extension. */
     SoulStatus (*schedule_restart)(SoulPluginId plugin, uint32_t seconds, SoulStr reason);
@@ -15758,6 +15759,7 @@ struct SoulServer {
     /**
      * Since 1.2. Starts a backup of the worlds (`backup.*`), as `/soulshale backup now`;
      * `SERVER_BACKUP_FINISH` tells when it is written. Does nothing while one runs.
+     * `status::DENIED` while `commands.blocked` has that command.
      */
     /* Tier: extension. */
     SoulStatus (*start_backup)(SoulPluginId plugin);
@@ -15765,7 +15767,8 @@ struct SoulServer {
      * Since 1.2. Starts generating every chunk of the square of `2 * radius + 1` chunks
      * around chunk `center_x`, `center_z` of a world, as `/soulshale pregen`, in the
      * background without lag. `status::INVALID_ARGUMENT` for a radius below 1 or above
-     * 1875000, `status::LIMIT` when the world has one running.
+     * 1875000, `status::LIMIT` when the world has one running, `status::DENIED` while
+     * `commands.blocked` has that command.
      */
     /* Tier: extension. */
     SoulStatus (*start_pregen)(SoulPluginId plugin, SoulWorldHandle world, int32_t center_x, int32_t center_z, int32_t radius);

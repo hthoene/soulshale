@@ -145,6 +145,11 @@ fn may_change(path: &KeyPath, source: &CommandSource) -> Result<(), CommandError
             "config.file_only",
             "%s also binds the console, change it in soulshale.toml.",
         ))
+    } else if source.sandboxed && path.key().starts_with("plugins.") {
+        Some((
+            "config.sandboxed",
+            "%s is about plugins, a WebAssembly plugin cannot change it.",
+        ))
     } else if console(source) {
         None
     } else if path.secret() {

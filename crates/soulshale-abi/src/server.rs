@@ -191,16 +191,19 @@ interface! {
         /// Since 1.2. Schedules a restart in `seconds` with a countdown for the players, as
         /// `/soulshale restart`: the server saves and exits with `restart.exit-code`. Replaces
         /// a scheduled one. Applies with the next tick (after `SERVER_RESTART_SCHEDULE`).
+        /// [`status::DENIED`] while `commands.blocked` has that command.
         fn schedule_restart(plugin: PluginId, seconds: u32, reason: Str) [global];
         /// Since 1.2. Cancels a scheduled restart; whether one was scheduled.
         fn cancel_restart(plugin: PluginId) -> Bool [global];
         /// Since 1.2. Starts a backup of the worlds (`backup.*`), as `/soulshale backup now`;
         /// `SERVER_BACKUP_FINISH` tells when it is written. Does nothing while one runs.
+        /// [`status::DENIED`] while `commands.blocked` has that command.
         fn start_backup(plugin: PluginId) [global];
         /// Since 1.2. Starts generating every chunk of the square of `2 * radius + 1` chunks
         /// around chunk `center_x`, `center_z` of a world, as `/soulshale pregen`, in the
         /// background without lag. [`status::INVALID_ARGUMENT`] for a radius below 1 or above
-        /// 1875000, [`status::LIMIT`] when the world has one running.
+        /// 1875000, [`status::LIMIT`] when the world has one running, [`status::DENIED`] while
+        /// `commands.blocked` has that command.
         fn start_pregen(plugin: PluginId, world: WorldHandle, center_x: i32, center_z: i32, radius: i32) [global];
         /// Since 1.2. Cancels the chunk pregeneration of a world; whether one ran.
         fn cancel_pregen(plugin: PluginId, world: WorldHandle) -> Bool [global];
