@@ -313,3 +313,47 @@ fn a_host_call_that_waits_for_its_open_world_runs_the_takers_call() {
     assert_eq!(taker.join().expect("taker"), Ok(thread_token()));
     assert_eq!(world, ["taker's call", "host call"]);
 }
+
+#[test]
+fn a_call_handed_to_a_handler_does_not_reach_the_world_its_caller_took_there() {
+    // A handler inside a host call has the other open world lent to a thread whose call waits
+    // for the lock the handler holds: the handler runs that call, which still uses the world.
+    let (a, b) = (Slot::<Log>::new("a"), Arc::new(Slot::<Log>::new("b")));
+    let lock = Arc::new(HelpLock::default());
+    let took = Arc::new(AtomicBool::new(false));
+    lock.lock();
+    let holder = waker();
+    let taker = {
+        let (b, lock, took) = (Arc::clone(&b), Arc::clone(&lock), Arc::clone(&took));
+        spawn(move || {
+            b.call(false, |w, _| {
+                w.push("taker's call");
+                took.store(true, Ordering::Release);
+                lock.run(&holder, || assert!(!b.opened_here(), "the taker uses it"))
+            })
+        })
+    };
+    let (mut world_a, mut world_b) = (Vec::new(), Vec::new());
+    a.open(&mut world_a, true, || {
+        b.open(&mut world_b, true, || {
+            crate::away(|| {
+                let _host_call = crate::back();
+                a.call(false, |w, _| {
+                    a.open(w, false, || {
+                        crate::away(|| {
+                            while !took.load(Ordering::Acquire) {
+                                std::thread::yield_now();
+                            }
+                            let _host_call = crate::back();
+                            assert!(b.opened_here(), "back from the taker");
+                        });
+                    });
+                })
+                .expect("its own open world");
+            });
+        });
+    });
+    lock.unlock();
+    assert_eq!(taker.join().expect("taker"), Ok(thread_token()));
+    assert_eq!(world_b, ["taker's call"]);
+}

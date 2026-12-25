@@ -104,7 +104,10 @@
 //!    the world it opens is the one the host call lent it, borrowed until the handler returns.
 //!    The other worlds of the gate around it, which nobody uses during the host call, are open
 //!    through its own: the outer gate leads to it ([`Gate::inner`]), and a taker of a world
-//!    opened there follows. So a handler touches no slot but its own world's.
+//!    opened there follows. Where the thread had the handler's world open around the host call
+//!    as well, that entry stays in the slot, and the handler's gate names the address of its
+//!    borrow instead ([`Gate::own`]), written before the gate opens (Release) and read by a taker
+//!    after its CAS (Acquire). So such a handler touches no slot at all.
 //!    A host call that waits for a taker names the call that uses the world ([`Gate::taker`]).
 //!    When that call waits for a plugin's lock the holder has, it hands its own call over
 //!    (help, above); while it runs, the holder uses the taken world only through the frames
@@ -123,6 +126,7 @@
 //! The protocol is model-checked with loom (`RUSTFLAGS="--cfg loom" cargo test -p
 //! soulshale-handover --release`) and the thread tests run under Miri.
 
+use std::any::TypeId;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::marker::PhantomData;
@@ -148,8 +152,8 @@ mod turn;
 
 use handler::Kept;
 pub(crate) use open::Gate;
-use open::OpenWorld;
-pub use open::{Back, away, back, nested, opens_worlds, withdraw};
+pub use open::{Back, away, back, nested, open_inside, opens_worlds, withdraw};
+use open::{OpenWorld, Opened};
 use turn::{Point, Rests, TURN};
 
 /// The state of a world's slot shared by its owner and its callers.
@@ -157,6 +161,9 @@ use turn::{Point, Rests, TURN};
 pub(crate) struct Core {
     /// The world's name, for the wait chains.
     pub(crate) name: String,
+    /// What finds it among the worlds a thread has open ([`open_inside`]): the family of its
+    /// world's type and the key of its slot.
+    key: Option<(TypeId, u64)>,
     /// Whether requests wait: the owner's one relaxed load at a safe point.
     pending: AtomicBool,
     /// When a step of the owner's tick may find a request it can serve ([`Core::is_due`]).
@@ -551,8 +558,10 @@ struct Local {
     part: Cell<bool>,
     /// The gate of the worlds this thread opens ([`Slot::open`]), made at the first.
     gate: RefCell<Option<Arc<Gate>>>,
-    /// The slots of the worlds this thread has open now.
-    opened: RefCell<Vec<Arc<Core>>>,
+    /// The worlds this thread has open now.
+    opened: RefCell<Vec<Opened>>,
+    /// How many of `opened`, from the first on, are off their slots ([`withdraw`]).
+    withdrawn: Cell<usize>,
     /// Whether this thread runs plugin code with its worlds open ([`away`]).
     away: Cell<bool>,
     /// How many host calls this thread is in ([`back`]).
@@ -1006,9 +1015,20 @@ impl<L: Lend> std::fmt::Debug for Slot<L> {
 impl<L: Lend> Slot<L> {
     /// The slot of the world named `name` (for the wait chains).
     pub fn new(name: impl Into<String>) -> Slot<L> {
+        Slot::of(name.into(), None)
+    }
+
+    /// [`Slot::new`] for a world that [`open_inside`] finds by `key`, which no other world of
+    /// this type has while this one is loaded.
+    pub fn with_key(name: impl Into<String>, key: u64) -> Slot<L> {
+        Slot::of(name.into(), Some((TypeId::of::<L>(), key)))
+    }
+
+    fn of(name: String, key: Option<(TypeId, u64)>) -> Slot<L> {
         Slot {
             core: Arc::new(Core {
-                name: name.into(),
+                name,
+                key,
                 pending: AtomicBool::new(false),
                 look_at: AtomicU64::new(0),
                 born: now(),
