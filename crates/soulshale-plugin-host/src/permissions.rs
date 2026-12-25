@@ -250,54 +250,40 @@ impl crate::PluginHost {
         permission_answer(&self.inner, player, node, operator, at)
     }
 
-    /// Whether `caller` may decide who has the permission `nodes`: a child plugin only nodes of
-    /// its own ([`check_node`]).
-    pub fn check_permission_nodes(
-        &self,
-        caller: &crate::api::Caller<'_>,
-        nodes: &Nodes,
-    ) -> Result<()> {
-        let Some(plugin) = caller.plugin() else {
-            return Ok(());
-        };
-        // Only the first part of a node decides, and a list mostly has nodes of one plugin.
-        let mut allowed = None;
-        for node in nodes.as_slice() {
-            let first = node.split('.').next();
-            if allowed != Some(first) {
-                check_node(&self.inner, plugin, node)?;
-                allowed = Some(first);
-            }
-        }
-        Ok(())
-    }
-
-    /// A plugin grants (`value`) or denies nodes to a player until the server tick `until`
-    /// (`None`: until revoked), answered before the permission provider; the grant's handle.
+    /// `caller` grants (`value`) or denies nodes to a player until the server tick `until`
+    /// (`None`: until revoked), answered before the permission provider; the grant's handle. A
+    /// child plugin decides only over nodes of its own ([`check_node`]) and has at most
+    /// [`crate::quota::GRANTS`] granted nodes; one it may not have refuses them all.
     pub fn grant_permissions(
         &self,
-        plugin: &str,
+        caller: &crate::api::Caller<'_>,
         player: u128,
         nodes: Nodes,
         value: bool,
         until: Option<u64>,
-    ) -> u64 {
-        self.inner.grants.add(plugin, player, nodes, value, until)
-    }
-
-    /// Whether `caller` may have `more` granted nodes ([`crate::PluginHost::grant_permissions`]).
-    pub fn check_grants(&self, caller: &crate::api::Caller<'_>, more: usize) -> Result<()> {
-        if caller.sandboxed() && self.inner.grants.count(caller.id()) + more > crate::quota::GRANTS
-        {
-            return Err(Error::new(
-                abi::status::LIMIT,
-                format!(
-                    "a sandboxed plugin has at most {} granted nodes at once",
-                    crate::quota::GRANTS
-                ),
-            ));
+    ) -> Result<u64> {
+        let grants = &self.inner.grants;
+        if let Some(plugin) = caller.plugin().filter(|_| caller.sandboxed()) {
+            // Only the first part of a node decides, and a list mostly has nodes of one plugin.
+            let mut allowed = None;
+            for node in nodes.as_slice() {
+                let first = node.split('.').next();
+                if allowed != Some(first) {
+                    check_node(&self.inner, plugin, node)?;
+                    allowed = Some(first);
+                }
+            }
+            if grants.count(caller.id()) + nodes.as_slice().len() > crate::quota::GRANTS {
+                return Err(Error::new(
+                    status::LIMIT,
+                    format!(
+                        "a sandboxed plugin has at most {} granted nodes at once",
+                        crate::quota::GRANTS
+                    ),
+                ));
+            }
         }
-        Ok(())
+        Ok(grants.add(caller.id(), player, nodes, value, until))
     }
 
     /// Ends a plugin's grant; what it granted, `None` when it ended already.
@@ -426,17 +412,34 @@ impl Default for Announced {
     }
 }
 
+/// The longest permission node of a grant in bytes.
+const MAX_NODE: usize = 256;
+
+/// The most nodes of one grant: as many as a sandboxed plugin may have at once.
+const MAX_NODES: usize = crate::quota::GRANTS;
+
 /// The permission nodes of one grant, each once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Nodes(std::sync::Arc<[String]>);
 
 impl Nodes {
-    /// The nodes of a list, sorted and without duplicates.
-    pub fn new(nodes: &[&str]) -> Self {
+    /// The nodes of a list, sorted and without duplicates; `INVALID` for an empty or too long
+    /// list and for a node that is empty or too long. Nothing is copied before that is known.
+    pub fn new(nodes: &[&str]) -> Result<Self> {
+        if nodes.is_empty() || nodes.len() > MAX_NODES {
+            return Err(Error::invalid(format!(
+                "a grant has 1 to {MAX_NODES} permission nodes"
+            )));
+        }
+        if nodes.iter().any(|n| n.is_empty() || n.len() > MAX_NODE) {
+            return Err(Error::invalid(format!(
+                "a permission node has 1 to {MAX_NODE} bytes"
+            )));
+        }
         let mut nodes = nodes.to_vec();
         nodes.sort_unstable();
         nodes.dedup();
-        Nodes(nodes.into_iter().map(str::to_owned).collect())
+        Ok(Nodes(nodes.into_iter().map(str::to_owned).collect()))
     }
 
     /// The nodes in order.

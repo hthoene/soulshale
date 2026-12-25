@@ -15,6 +15,10 @@ use crate::{Nodes, PermissionCheck, PermissionProvider, PluginHost, Shared};
 
 const PLAYER: u128 = 1;
 
+fn nodes(list: &[&str]) -> Nodes {
+    Nodes::new(list).expect("valid nodes")
+}
+
 /// A provider with the wildcard `shop.*`, the denied node `shop.admin`, defaults of its own
 /// and nodes it fails for.
 unsafe extern "C" fn provide(
@@ -114,8 +118,8 @@ fn defaults_and_operators_are_not_set_but_grants_are() {
         assert_eq!(has(&host, node), granted, "{node}");
     }
     let grants = &host.inner.grants;
-    grants.add("kits", PLAYER, Nodes::new(&["kits.true"]), false, None);
-    grants.add("kits", PLAYER, Nodes::new(&["kits.false"]), true, None);
+    grants.add("kits", PLAYER, nodes(&["kits.true"]), false, None);
+    grants.add("kits", PLAYER, nodes(&["kits.false"]), true, None);
     assert_eq!(state(&host, "kits.true"), Ok(permission::DENY));
     assert_eq!(state(&host, "kits.false"), Ok(permission::ALLOW));
 }
@@ -152,10 +156,10 @@ fn only_the_provider_announces_and_a_tick_joins_its_announcements() {
 fn a_list_of_nodes_is_one_grant() {
     let host = PluginHost::empty();
     let grants = &host.inner.grants;
-    let list = Nodes::new(&["kit.c", "kit.a", "kit.b", "kit.a"]);
+    let list = nodes(&["kit.c", "kit.a", "kit.b", "kit.a"]);
     assert_eq!(list.as_slice(), ["kit.a", "kit.b", "kit.c"]);
     let many = grants.add("kits", PLAYER, list.clone(), true, None);
-    let one = grants.add("kits", PLAYER, Nodes::new(&["kit.b"]), false, Some(5));
+    let one = grants.add("kits", PLAYER, nodes(&["kit.b"]), false, Some(5));
     assert_eq!(grants.count("kits"), 4);
     let answers = || ["kit.a", "kit.b", "kit.c", "kit"].map(|n| grants.answer(PLAYER, n));
     let yes = Some(true);
@@ -163,11 +167,68 @@ fn a_list_of_nodes_is_one_grant() {
     assert_eq!(grants.answer(2, "kit.a"), None, "another player");
 
     assert_eq!(grants.revoke("other", many), None);
-    assert_eq!(grants.expire(5), [(PLAYER, Nodes::new(&["kit.b"]))]);
+    assert_eq!(grants.expire(5), [(PLAYER, nodes(&["kit.b"]))]);
     assert_eq!(answers(), [yes, yes, yes, None]);
     assert_eq!(grants.revoke("kits", one), None, "it ran out");
     assert_eq!(grants.revoke("kits", many), Some((PLAYER, list)));
     assert_eq!(answers(), [None; 4]);
+}
+
+#[test]
+fn lists_and_single_grants_that_share_a_node_end_in_any_order() {
+    // Each grant alone and the same nodes in lists: the answers agree after every step. A
+    // wildcard and a node with a minus are names like any other.
+    let names = ["kit.a", "kit.b", "kit.*", "-kit.a", "*"];
+    let steps = [
+        (&names[..3], true),
+        (&names[1..], false),
+        (&names[1..2], true),
+        (&names[..], false),
+    ];
+    for order in [[0, 1, 2, 3], [3, 2, 1, 0], [1, 3, 0, 2], [2, 0, 3, 1]] {
+        let (lists, singles) = (PluginHost::empty(), PluginHost::empty());
+        let (lists, singles) = (&lists.inner.grants, &singles.inner.grants);
+        let same = || {
+            for node in names.iter().chain(&["kit.c", "kit", "kit.a.b"]) {
+                let answer = lists.answer(PLAYER, node);
+                assert_eq!(answer, singles.answer(PLAYER, node), "{node}");
+            }
+        };
+        let handles = steps.map(|(list, value)| {
+            let many = lists.add("kits", PLAYER, nodes(list), value, None);
+            let one = |n: &&str| singles.add("kits", PLAYER, nodes(&[*n]), value, None);
+            let single: Vec<u64> = list.iter().map(one).collect();
+            same();
+            (many, single)
+        });
+        for step in order {
+            let (many, single) = &handles[step];
+            assert!(lists.revoke("kits", *many).is_some());
+            for one in single {
+                assert!(singles.revoke("kits", *one).is_some());
+            }
+            same();
+        }
+        assert_eq!(lists.count("kits"), 0);
+        assert!(names.iter().all(|n| lists.answer(PLAYER, n).is_none()));
+    }
+}
+
+#[test]
+fn lists_end_with_their_plugin_and_their_player() {
+    let host = PluginHost::empty();
+    let grants = &host.inner.grants;
+    let list = nodes(&["kit.a", "kit.b"]);
+    for plugin in ["kits", "kits", "shop"] {
+        grants.add(plugin, PLAYER, list.clone(), plugin == "kits", None);
+    }
+    grants.add("shop", 2, list.clone(), true, None);
+    let ended = [(PLAYER, list.clone()), (PLAYER, list)];
+    assert_eq!(host.drop_plugin_grants("kits"), ended);
+    let answers = |player| ["kit.a", "kit.b"].map(|n| grants.answer(player, n));
+    assert_eq!(answers(PLAYER), [Some(false); 2], "the other plugin's");
+    host.drop_player_grants(PLAYER);
+    assert_eq!((answers(PLAYER), answers(2)), ([None; 2], [Some(true); 2]));
 }
 
 /// The record as plugins built before events 1.80 know it.
@@ -224,15 +285,15 @@ fn a_list_is_any_node_for_an_old_listener_and_named_for_a_new_one() {
         user: std::ptr::null_mut(),
     };
     assert!(host.inner.events.add(&plugin, &spec).is_ok());
-    let (one, two) = (Nodes::new(&["kit.a"]), Nodes::new(&["kit.a", "kit.b"]));
-    for (nodes, change, node, seen) in [
+    let (one, two) = (nodes(&["kit.a"]), nodes(&["kit.a", "kit.b"]));
+    for (names, change, node, seen) in [
         (one.as_slice(), GRANTED, "kit.a", GRANTED),
         (two.as_slice(), GRANTED, "", ANNOUNCED),
         (&[], ANNOUNCED, "", ANNOUNCED),
     ] {
-        host.permissions_changed(PLAYER, nodes, change);
+        host.permissions_changed(PLAYER, names, change);
         let old = (node.to_owned(), seen, Vec::new());
-        let new = (node.to_owned(), seen, nodes.to_vec());
+        let new = (node.to_owned(), seen, names.to_vec());
         let heard = std::mem::take(&mut *HEARD.lock().expect("the list"));
         assert_eq!(heard, [[old, new]]);
     }

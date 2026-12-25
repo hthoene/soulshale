@@ -16,12 +16,6 @@ use crate::PluginFrame;
 /// asks the provider for every node, so everybody's at once would hold up a full server.
 const TREES_PER_TICK: usize = 8;
 
-/// The longest permission node in bytes.
-const MAX_NODE: usize = 256;
-
-/// The most nodes of one grant: as many as a sandboxed plugin may have at once.
-pub(super) const MAX_NODES: usize = 4096;
-
 /// A plugin's grant of all `nodes` for an online player; its handle.
 pub(super) fn grant(
     global: &dyn PluginFrame,
@@ -31,14 +25,7 @@ pub(super) fn grant(
     value: bool,
     ticks: u32,
 ) -> Result<u64> {
-    let nodes = Nodes::new(nodes);
-    let plugins = &global.plugin().plugins;
-    plugins.check_permission_nodes(&caller, &nodes)?;
-    plugins.check_grants(&caller, nodes.as_slice().len())?;
-    let named = |node: &String| (1..=MAX_NODE).contains(&node.len());
-    if !nodes.as_slice().iter().all(named) {
-        return Err(Error::invalid("a permission node has 1 to 256 bytes"));
-    }
+    let nodes = Nodes::new(nodes)?;
     let player = player.to_u128();
     if global
         .parts()
@@ -57,7 +44,8 @@ pub(super) fn grant(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .ticks();
     let until = (ticks > 0).then(|| now.saturating_add(u64::from(ticks)));
-    let id = plugins.grant_permissions(caller.id(), player, nodes.clone(), value, until);
+    let plugins = &global.plugin().plugins;
+    let id = plugins.grant_permissions(&caller, player, nodes.clone(), value, until)?;
     changed(global, &[(player, nodes)], permission_change::GRANTED);
     Ok(id)
 }
