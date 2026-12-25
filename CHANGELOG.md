@@ -203,6 +203,12 @@ version shows its section.
   plugins get `PlayerSpawnChangeEvent` and `PlayerSetSpawnEvent` with the cause `PLUGIN`.
 - **Plugins can ask for the language of a player at any time** (`Player::locale`, plugin ABI
   `soulshale.players` 1.35), not only when it changes.
+- **Shops can find out after a crash whether a payment was made.** `Economy::withdraw_once`,
+  `deposit_once` and `transfer_once` take a number and pay at most once, and `Economy::payment` tells
+  what became of it (plugin ABI `soulshale.services` 1.4). They name the economy plugin, so another one
+  never answers in its place. The economy plugin has to support it (`register_numbered_economy`);
+  without that nothing is paid. More in
+  [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
 
 ### WebAssembly plugins
 

@@ -321,10 +321,11 @@ conditions! {
     [$]
     kept {
         ApiSpec AudioSpec ChangeSpec ChunkRequestSpec ClickCallbackSpec CommandSpec ContextGoalSpec
-        DensityFunctionSpec EconomySpec GeneratorSpec GoalSpec GroupsListener GroupsSpec HangReport
-        HttpSpec JoinGate PacketSpec PermissionFn PermissionWithLocationFn PlaceholderSpec PlayerDataSpec
-        PopulatorSpec ProgramSender ProtectionAreaSpec ProtectionSpec RegistryModifierSpec
-        ReplySpec StructureTransformer SubscribeSpec TaskSpec TransactionSpec
+        DensityFunctionSpec EconomyPaymentsSpec EconomySpec GeneratorSpec GoalSpec GroupsListener
+        GroupsSpec HangReport HttpSpec JoinGate PacketSpec PermissionFn PermissionWithLocationFn
+        PlaceholderSpec PlayerDataSpec PopulatorSpec ProgramSender ProtectionAreaSpec
+        ProtectionSpec RegistryModifierSpec ReplySpec StructureTransformer SubscribeSpec TaskSpec
+        TransactionSpec
     }
 }
 

@@ -32,6 +32,7 @@ use crate::{Shared, no_wait};
 use soulshale_abi::interop::interop_status;
 
 mod area;
+mod payments;
 
 /// The longest text `placeholder_resolve` takes, in bytes.
 const MAX_TEXT: usize = 1 << 20;
@@ -82,13 +83,30 @@ fn player_ptr(player: Option<&Uuid>) -> *const Uuid {
     player.map_or(std::ptr::null(), std::ptr::from_ref)
 }
 
+fn no_economy() -> Error {
+    Error::not_found("no plugin provides an economy")
+}
+
+/// An amount no provider is asked for.
+fn invalid_amount(amount: f64) -> bool {
+    !amount.is_finite() || amount < 0.0
+}
+
+/// A payment refused before a provider was asked.
+fn refused(reason: u32) -> EconomyResult {
+    EconomyResult {
+        size: size_of::<EconomyResult>(),
+        reason,
+        balance: f64::NAN,
+    }
+}
+
 impl HostCall<'_> {
     fn economy(&self) -> Result<Called<EconomySpec>> {
-        self.inner
-            .contracts
-            .economy
-            .first(self.inner, None)
-            .ok_or_else(|| Error::not_found("no plugin provides an economy"))
+        let found = self.inner.contracts.economy.first(self.inner, None);
+        let Called { plugin, spec, user } = found.ok_or_else(no_economy)?;
+        let spec = spec.spec;
+        Ok(Called { plugin, spec, user })
     }
 
     fn groups(&self) -> Result<Called<GroupsSpec>> {
@@ -125,11 +143,7 @@ impl HostCall<'_> {
         currency: &str,
         amount: f64,
     ) -> Result<EconomyResult> {
-        let mut result = EconomyResult {
-            size: size_of::<EconomyResult>(),
-            reason: economy_reason::FAILED,
-            balance: f64::NAN,
-        };
+        let mut result = refused(economy_reason::FAILED);
         let s = economy.call(|spec, user| {
             // SAFETY: the provider's function with its data; the arguments are valid for the
             // call.
@@ -365,12 +379,8 @@ impl ServicesHost for HostCall<'_> {
             return Err(Error::invalid("the kind is not one of economy_change"));
         }
         let economy = self.economy()?;
-        if !amount.is_finite() || amount < 0.0 {
-            return Ok(EconomyResult {
-                size: size_of::<EconomyResult>(),
-                reason: economy_reason::INVALID_AMOUNT,
-                balance: f64::NAN,
-            });
+        if invalid_amount(amount) {
+            return Ok(refused(economy_reason::INVALID_AMOUNT));
         }
         match Self::change(&economy, kind, account, other, currency, amount) {
             Err(e) if kind == economy_change::TRANSFER && e.code == status::UNSUPPORTED => {
@@ -378,6 +388,39 @@ impl ServicesHost for HostCall<'_> {
             }
             result => result,
         }
+    }
+
+    fn economy_payments_register(&self, spec: &EconomyPaymentsSpec) -> Result<()> {
+        self.register_payments(spec)
+    }
+
+    fn economy_change_once(
+        &self,
+        id: Uuid,
+        kind: u32,
+        account: Uuid,
+        other: Uuid,
+        currency: &str,
+        amount: f64,
+    ) -> Result<EconomyResult> {
+        let other = if kind == economy_change::TRANSFER {
+            other
+        } else {
+            Uuid::from_u128(0)
+        };
+        self.pay(&EconomyPayment {
+            size: size_of::<EconomyPayment>(),
+            kind,
+            id,
+            account,
+            other,
+            currency: Str::new(currency),
+            amount,
+        })
+    }
+
+    fn economy_payment(&self, id: Uuid) -> Result<u32> {
+        self.payment(id)
     }
 
     fn economy_text(&self, kind: u32, currency: &str, amount: f64) -> Result<String> {

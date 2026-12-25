@@ -427,6 +427,8 @@ typedef struct SoulTrimRun SoulTrimRun;
 typedef struct SoulPlaceholderSpec SoulPlaceholderSpec;
 typedef struct SoulEconomySpec SoulEconomySpec;
 typedef struct SoulEconomyResult SoulEconomyResult;
+typedef struct SoulEconomyPayment SoulEconomyPayment;
+typedef struct SoulEconomyPaymentsSpec SoulEconomyPaymentsSpec;
 typedef struct SoulGroupsSpec SoulGroupsSpec;
 typedef struct SoulGroupsListener SoulGroupsListener;
 typedef struct SoulProtectionQuery SoulProtectionQuery;
@@ -1248,6 +1250,21 @@ typedef SoulStatus (*SoulEconomyBalanceFn)(void *user, SoulUuid account, SoulStr
  * does not offer.
  */
 typedef SoulStatus (*SoulEconomyChangeFn)(void *user, uint32_t kind, SoulUuid account, SoulUuid other, SoulStr currency, double amount, SoulEconomyResult *result);
+
+/**
+ * Since 1.4. Makes the payment with the number `EconomyPayment::id` unless it is made
+ * already, and writes the outcome to `result` (see `EconomyPaymentsSpec`).
+ * `status::OK` also for a refused payment; `status::INVALID_ARGUMENT` when a payment
+ * with this number is made and differs, `status::UNSUPPORTED` for a kind the provider
+ * cannot make under a number. Both without having changed anything.
+ */
+typedef SoulStatus (*SoulEconomyPayFn)(void *user, const SoulEconomyPayment *payment, SoulEconomyResult *result);
+
+/**
+ * Since 1.4. Writes what became of the payment with the number `id`, one of
+ * `payment_state`, to `out`.
+ */
+typedef SoulStatus (*SoulEconomyPaymentStateFn)(void *user, SoulUuid id, uint32_t *out);
 
 /**
  * Writes a text (`kind`, one of `economy_text`) to `out`: `amount` is read by
@@ -14497,6 +14514,77 @@ struct SoulEconomyResult {
 };
 
 /**
+ * Since 1.4. A payment with a number, as the provider gets it.
+ */
+struct SoulEconomyPayment {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * One of `economy_change`.
+     */
+    uint32_t kind;
+    /**
+     * The number, which the payer chose; the same for the whole server.
+     */
+    SoulUuid id;
+    /**
+     * The account.
+     */
+    SoulUuid account;
+    /**
+     * Who receives a transfer; all zero for the other kinds, whatever the caller gave.
+     */
+    SoulUuid other;
+    /**
+     * The currency; empty: the default.
+     */
+    SoulStr currency;
+    /**
+     * The amount: finite, not negative.
+     */
+    double amount;
+};
+
+/**
+ * Since 1.4. Payments with a number, of a plugin that is an economy provider
+ * (`economy_payments_register`). The provider keeps the numbers, the host does not. It
+ * promises:
+ *
+ * - A payment is made once. Finding the number, changing the balances and noting the
+ *   number are one step, also for two threads with the same number.
+ * - The number is saved in the same write as the balances: after a kill both are there or
+ *   neither is.
+ * - Kind, accounts, currency and amount are kept with the number, for at least 30 days.
+ *   The same number with others is refused.
+ * - A refused payment keeps no number, so it can be tried again.
+ * - A transfer is one step, or `status::UNSUPPORTED`.
+ */
+struct SoulEconomyPaymentsSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Passed to every function.
+     */
+    void *user;
+    /**
+     * Frees `user` when the payments go away; null: nothing to free.
+     */
+    SoulDropFn drop;
+    /**
+     * Makes a payment.
+     */
+    SoulEconomyPayFn pay;
+    /**
+     * What became of a payment.
+     */
+    SoulEconomyPaymentStateFn state;
+};
+
+/**
  * A groups provider: groups, prefixes, suffixes and meta values of players and groups.
  * It adds to the permission provider of `soulshale.slots`, which still answers
  * permission checks.
@@ -20255,7 +20343,7 @@ struct SoulTrim {
 /* Tier: common. */
 #define SOUL_SERVICES_NAME "soulshale.services"
 #define SOUL_SERVICES_MAJOR 1
-#define SOUL_SERVICES_MINOR 3
+#define SOUL_SERVICES_MINOR 4
 struct SoulServices {
     uint32_t size;
     uint16_t major;
@@ -20408,6 +20496,32 @@ struct SoulServices {
      * thread, never on a tick.
      */
     SoulStatus (*may_area)(SoulPluginId plugin, const SoulProtectionAreaQuery *query, SoulItemsMut_u64 denied, uint32_t *out);
+    /**
+     * Since 1.4. Adds payments with a number to the plugin's economy provider; replaces its
+     * earlier ones. They go away with the provider, also when `economy_register` replaces it.
+     * `status::DENIED` without an economy provider of the plugin.
+     */
+    SoulStatus (*economy_payments_register)(SoulPluginId plugin, const SoulEconomyPaymentsSpec *spec);
+    /**
+     * Since 1.4. `economy_change` with a number the caller chose, which makes the payment at
+     * most once: again with the same number it changes nothing and is refused with
+     * `economy_reason::ALREADY_DONE`. A number counts for the whole server; a refused
+     * payment leaves it free. Only the provider that answers is asked, for one step:
+     *
+     * - `status::UNSUPPORTED`: it has no numbers, or not for this kind. Nothing changed; the
+     *   host never makes a payment without a number instead, nor a transfer in two steps.
+     * - `status::INVALID_ARGUMENT`: a payment with this number is made and has another
+     *   kind, account, currency or amount. Nothing changed.
+     * - Another failure of the provider: ask `economy_payment` whether it is made.
+     */
+    SoulStatus (*economy_change_once)(SoulPluginId plugin, SoulUuid id, uint32_t kind, SoulUuid account, SoulUuid other, SoulStr currency, double amount, SoulEconomyResult *out);
+    /**
+     * Since 1.4. What became of the payment with the number `id` (one of
+     * `payment_state`), as the provider that answers knows it.
+     * `payment_state::UNKNOWN` also without a provider, for one without numbers and for one
+     * that fails. Providers keep numbers for at least 30 days: do not ask for older ones.
+     */
+    SoulStatus (*economy_payment)(SoulPluginId plugin, SoulUuid id, uint32_t *out);
 };
 
 /**
@@ -23442,6 +23556,15 @@ struct SoulInterop {
 #define SOUL_ECONOMY_REASON_INVALID_AMOUNT 3u
 #define SOUL_ECONOMY_REASON_LIMIT 4u
 #define SOUL_ECONOMY_REASON_FAILED 5u
+#define SOUL_ECONOMY_REASON_ALREADY_DONE 6u
+
+/**
+ * Since 1.4. What became of a payment with a number.
+ */
+#define SOUL_PAYMENT_STATE_UNKNOWN 0u
+#define SOUL_PAYMENT_STATE_NO 1u
+#define SOUL_PAYMENT_STATE_PENDING 2u
+#define SOUL_PAYMENT_STATE_SAVED 3u
 
 /**
  * Texts of an economy.
