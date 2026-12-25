@@ -4,7 +4,7 @@
 //! - [`service`] is the storage service (#47): the built-in `chunk-storage` slot
 //!   ([`RegionStore`]) on the disk IO threads ([`IoPool`]), for both world formats.
 //! - [`format`] knows the world formats (#25): Anvil and the own format, the default for new
-//!   worlds ([`vwr`] files, [`OwnCodec`]); it detects them and converts, exports and upgrades
+//!   worlds ([`swr`] files, [`OwnCodec`]); it detects them and converts, exports and upgrades
 //!   worlds; [`upgrade`] maps the ids of records written by older Minecraft versions.
 //! - [`AnvilCodec`] turns chunks into Anvil records and back on the compute pool.
 //! - [`blocking`] waits for store results on the calling thread (tools, tests, import).
@@ -49,10 +49,10 @@ pub mod region;
 pub mod saved_data;
 pub mod service;
 mod set_aside;
+pub mod swr;
 pub mod trim;
 pub mod unreadable;
 pub mod upgrade;
-pub mod vwr;
 
 pub use soulshale_datafix as datafix;
 

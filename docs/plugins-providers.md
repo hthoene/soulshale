@@ -523,9 +523,13 @@ side can be turned off or reloaded at any time. With an SDK, use its safe API:
   thread follow the same rule, and the function sees the flag in `FunctionCall.flags`.
 - The provider learns from the server who calls; no plugin can pretend to be another one.
 - Each function is **open** or **restricted**. It matters for plugins in a sandbox (WebAssembly):
-  a restricted function needs the right `plugins.call.<id>`, and so does every function of
-  another sandboxed plugin that has rights the caller lacks. A refusal and the console name the
-  command that gives the right. A function whose plugin does not say what it is, is restricted.
+  a restricted function needs the right `plugins.call.<name of the API>` or, for all APIs of the
+  plugin, `plugins.call.<id>`. So does every function of another sandboxed plugin that has rights
+  the caller lacks. A refusal and the console name the command that gives the narrower right. A
+  function whose plugin does not say what it is, is restricted.
+- A layer that hosts plugins sets a child to `ENABLING` (hosting 1.6) before its `enable`. From then
+  on the child may call others; its own functions are called once it is `ENABLED`. An older server
+  refuses that state: the child stays `LOADING` and calls others only after its `enable`.
 
 `events.publish` (events 1.65) fires a plugin event whose name begins with the plugin's own id
 (`shop:sold`). A handler with the flag `GENUINE` hears only events the named plugin really fired.

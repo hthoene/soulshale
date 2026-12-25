@@ -232,6 +232,8 @@ pub struct Level {
     pub settings: LevelSettings,
     /// The world's game rules, weather, clocks and difficulty: the server's or its own.
     pub values: Arc<values::WorldValues>,
+    /// The world's natural spawning ([`Level::spawning`]); locked for one read or change.
+    pub(crate) spawning: std::sync::Mutex<spawning::Spawning>,
     pub(crate) behaviours: Arc<Behaviours>,
     /// The server's game data (loot tables, recipes, tags), replaced by `/reload`; `None`
     /// without data packs ([`Level::set_game_data`]).
@@ -424,6 +426,7 @@ pub(crate) mod neighbors;
 pub(crate) mod redstone_memo;
 pub(crate) mod searches;
 pub(crate) mod settings;
+pub(crate) mod spawning;
 pub(crate) mod structure_refs;
 pub(crate) mod timings;
 pub(crate) mod values;

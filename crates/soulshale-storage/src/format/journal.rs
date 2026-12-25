@@ -6,6 +6,7 @@ use super::{
     region_files,
 };
 use crate::files;
+use crate::swr::{OLD_EXTENSION, current_name};
 
 use soulshale_platform::fs;
 use std::{
@@ -21,16 +22,37 @@ pub(super) fn journal_path(level_dir: &Path) -> PathBuf {
 
 /// The suffix of the folder a file is converted in.
 const STAGING: &str = ".convert.tmp";
-/// The header of [`Journal::mixed`].
-const MIXED: &str = "to=soulshale mixed";
+/// At the end of the header: own-format files are named `.swr`. Servers that only know `.vwr`
+/// refuse such a journal.
+const NAMES: &str = " swr";
 
 /// The first line of a journal.
 pub(super) fn header(to: WorldFormat, mixed: bool) -> String {
-    if mixed {
-        format!("{MIXED}\n")
-    } else {
-        format!("to={}\n", to.name())
+    let mixed = if mixed { " mixed" } else { "" };
+    format!("to={}{mixed}{NAMES}\n", to.name())
+}
+
+/// Whether the world has a journal from before the files were renamed.
+pub(super) fn has_old_names(level: &Path) -> io::Result<bool> {
+    match fs::read_to_string(journal_path(level)) {
+        Ok(text) => Ok(!text.lines().next().is_some_and(|l| l.ends_with(NAMES))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
     }
+}
+
+/// Gives a journal from before the rename today's header. Its files are read by their new names
+/// either way ([`read_journal`]).
+pub(super) fn renew_header(level: &Path) -> io::Result<()> {
+    let Some(journal) = read_journal(level)? else {
+        return Ok(());
+    };
+    let path = journal_path(level);
+    let text = fs::read_to_string(&path)?;
+    let lines = text.split_once('\n').map_or("", |(_, lines)| lines);
+    let text = header(journal.to, journal.mixed) + lines;
+    files::write_atomic(&path, text.as_bytes(), false)?;
+    files::sync_parent(&path)
 }
 
 pub(super) struct Journal {
@@ -60,9 +82,9 @@ pub(super) fn read_journal(level: &Path) -> io::Result<Option<Journal>> {
         Err(e) => return Err(e),
     };
     let mut lines = text.lines();
-    let (to, mixed) = match lines.next() {
+    let (to, mixed) = match lines.next().map(|l| l.strip_suffix(NAMES).unwrap_or(l)) {
         Some("to=soulshale" | "to=vanillite") => (WorldFormat::Soulshale, false),
-        Some(MIXED) => (WorldFormat::Soulshale, true),
+        Some("to=soulshale mixed") => (WorldFormat::Soulshale, true),
         Some("to=anvil") => (WorldFormat::Anvil, false),
         _ => return Err(conflict(&path)),
     };
@@ -87,7 +109,7 @@ pub(super) fn read_journal(level: &Path) -> io::Result<Option<Journal>> {
             serde_json::from_str(line).map_err(|_| conflict(&path))?;
         if journal
             .verified
-            .insert(target, (source_hash, target_hash))
+            .insert(current_name(&target), (source_hash, target_hash))
             .is_some()
         {
             return Err(conflict(&path));
@@ -258,7 +280,10 @@ pub(super) fn clear_staged(
     to: WorldFormat,
     verified: &HashMap<PathBuf, (String, String)>,
 ) -> io::Result<()> {
-    let suffix = format!(".{}{STAGING}", to.extension());
+    let mut suffixes = vec![format!(".{}{STAGING}", to.extension())];
+    if to == WorldFormat::Soulshale {
+        suffixes.push(format!(".{OLD_EXTENSION}{STAGING}"));
+    }
     for dir in dirs {
         for (_, folder) in STREAMS {
             let dir = dir.join(folder);
@@ -269,7 +294,10 @@ pub(super) fn clear_staged(
             };
             for staged in entries {
                 let name = staged.file_name();
-                let Some(stem) = name.to_str().and_then(|n| n.strip_suffix(&suffix)) else {
+                let Some(stem) = name
+                    .to_str()
+                    .and_then(|n| suffixes.iter().find_map(|s| n.strip_suffix(s.as_str())))
+                else {
                     continue;
                 };
                 let target = dir.join(format!("{stem}.{}", to.extension()));
@@ -280,7 +308,7 @@ pub(super) fn clear_staged(
                 if !listed && source.try_exists()? {
                     for copy in fs::read_dir(staged.path())? {
                         let copy = copy?;
-                        let linked = dir.join(copy.file_name());
+                        let linked = current_name(&dir.join(copy.file_name()));
                         if linked.try_exists()? && digest(&linked)? == digest(&copy.path())? {
                             fs::remove_file(&linked)?;
                             files::sync_parent(&linked)?;

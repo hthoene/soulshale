@@ -208,8 +208,17 @@ async fn delete_confirmation_and_limit() {
 
 /// A world deleted while its first connection makes its folder: the deletion waits for the
 /// folder, and the connection does not go on to start a server.
-#[tokio::test]
-async fn deleting_a_world_that_is_being_made() {
+#[test]
+fn deleting_a_world_that_is_being_made() {
+    // The test holds the only thread that copies until the deletion has begun.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(delete_while_making());
+}
+
+async fn delete_while_making() {
     let dir = std::env::temp_dir().join(format!("soulshale-worlds-m-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -218,11 +227,18 @@ async fn deleting_a_world_that_is_being_made() {
     let now = Instant::now();
     // The folder is made first: the connection is refused all the same.
     worlds.home(me(1, "One"));
+    let (copy, held) = std::sync::mpsc::channel::<()>();
+    let holding = tokio::task::spawn_blocking(move || held.recv());
     let mut connection = std::pin::pin!(Arc::clone(&worlds).prepare(Uuid(1)));
     assert!(futures_poll(connection.as_mut()).await.is_none());
     worlds.ask_delete(me(1, "One"), now);
     assert!(worlds.begin_delete(me(1, "One"), now).is_ok());
-    let ((), made) = tokio::join!(worlds.settle_folder(Uuid(1)), connection);
+    let mut settled = std::pin::pin!(worlds.settle_folder(Uuid(1)));
+    assert!(futures_poll(settled.as_mut()).await.is_none());
+    assert!(!folder.exists());
+    copy.send(()).unwrap();
+    holding.await.unwrap().unwrap();
+    let ((), made) = tokio::join!(settled, connection);
     assert!(made.is_err());
     assert!(folder.exists(), "the deletion finds the whole folder");
     // The deletion comes first: nobody makes the folder any more.
@@ -236,6 +252,7 @@ async fn deleting_a_world_that_is_being_made() {
     }
     assert!(Arc::clone(&worlds).prepare(Uuid(1)).await.is_err());
     assert!(!folder.exists());
+    worlds.flush();
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

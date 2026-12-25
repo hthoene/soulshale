@@ -7,7 +7,7 @@ are in the [configuration reference](configuration.md).
 
 | Format | Files | Used for |
 |---|---|---|
-| Own format (`soulshale`) | `region/r.<x>.<z>.vwr` (also for `entities/` and `poi/`), marker `<level>/soulshale/format` | New worlds (`storage.world-format = "soulshale"`, the default). |
+| Own format (`soulshale`) | `region/r.<x>.<z>.swr` (also for `entities/` and `poi/`), marker `<level>/soulshale/format` | New worlds (`storage.world-format = "soulshale"`, the default). |
 | Anvil (`anvil`) | `region/r.<x>.<z>.mca`, as Vanilla | Existing Vanilla, Paper and Spigot worlds; new worlds with `storage.world-format = "anvil"`. |
 
 `level.dat`, player data (`players/`) and the saved data in `data/` are Vanilla files in both
@@ -36,6 +36,26 @@ records are zstd-compressed (`storage.compression-level`), and every record carr
 checksum that is checked on every read. Each file has two copies of its index: a save writes
 new records next to the old ones and then the older index copy, so a crash at any point leaves
 the file as of its last completed save.
+
+#### Worlds with `.vwr` files
+
+Up to 0.1.0-beta.39 the files of the own format ended in `.vwr`. When a newer server opens such a
+world, it renames them to `.swr` by itself, before anything loads. Only the names change, so this
+is quick in large worlds too. If the start is interrupted, the next one goes on, and nothing is
+lost.
+
+- **There is no way back to 0.1.0-beta.39 or older.** Those versions refuse a renamed world at
+  startup ("unknown world format") and change nothing in it. To go back, restore a backup you made
+  before the update.
+- **Old backups keep working.** The world is renamed when it starts after the restore.
+- **A single old file** that you copy into a world is taken over at the next start. If the world
+  has a `.swr` file for the same region, the server uses neither of the two and that part of the
+  world stays locked: stop the server, move the one you do not want out of the world folder, and
+  start again. The message at startup names both files.
+- An extra world that a plugin loads for the first time after the update while a backup is running
+  is not loaded; load it again when the backup is finished.
+- A renamed world has a small file `<level>/vanillite/format`. It makes versions before
+  0.1.0-beta.6 refuse the world; please leave it there.
 
 ### Converting and exporting
 
@@ -80,14 +100,14 @@ like an extra world in a folder beside the default world.
 
 When you copy a Paper, Spigot or Vanilla world into a world folder in which Soulshale has already
 created its own world, the folder holds both kinds of files: `.mca` from the other server and
-`.vwr` from Soulshale. The best way out is to start clean: stop the server, move the world folder
+`.swr` from Soulshale. The best way out is to start clean: stop the server, move the world folder
 away, and copy your world again into an empty one. If you want to keep the folder:
 
-- **`.mca` files whose region has no `.vwr` file** are used as they are. `soulshale convert` and
+- **`.mca` files whose region has no `.swr` file** are used as they are. `soulshale convert` and
   `storage.convert-world = true` convert them like any other world: terrain, entities and points
   of interest, in all dimensions. The originals go to `world-format-backup/`. If the conversion is
   interrupted, the next one goes on.
-- **Regions that exist as `.mca` and as `.vwr`** stay locked: the server uses neither, changes
+- **Regions that exist as `.mca` and as `.swr`** stay locked: the server uses neither, changes
   neither and converts neither, because it cannot know which one you want. These parts of the
   world stay empty. The message at startup names the files. Stop the server, move the files you
   do not want out of the world folder (all files of that region in `region/`, `entities/` and
@@ -273,6 +293,7 @@ players join.
 ## Game rules, weather, time and difficulty
 
 In Vanilla all worlds share these. On Paper each world has its own, and Java plugins expect that.
+Some native plugins, such as world managers, need it too and say so.
 Soulshale can do both, with one option in `soulshale.toml`:
 
 ```toml
@@ -283,9 +304,13 @@ separate-time = "auto"     # false: own rules, weather and difficulty, but the t
 
 | `separate-values` | What happens |
 |---|---|
-| `"auto"` (default) | All worlds share the values, as in Vanilla. As soon as there are Java plugins (Paper or Spigot plugins in `plugins/`), each world has its own. |
+| `"auto"` (default) | All worlds share the values, as in Vanilla. As soon as there are Java plugins (Paper or Spigot plugins in `plugins/`) or a native plugin that asks for it, each world has its own. |
 | `true` | Each world has its own, with or without plugins. |
-| `false` | All worlds share the values, also with Java plugins. |
+| `false` | All worlds share the values, whatever the plugins ask for. |
+
+A native plugin asks with `separate-values = true` in its
+[`plugin.toml`](plugins.md#packages-and-plugintoml). A plugin added while the server runs counts
+from the next start.
 
 **When each world has its own values**, a command changes the world it runs in: for a player the
 world they are in, for the console the main world. Use `/execute in` to reach another world:
@@ -307,10 +332,10 @@ time (`/time query gametime`), hardcore, the difficulty lock and `/schedule` sta
 starts with a copy of the values used until then. If a world still had other values in its files
 (for example from an earlier time on Paper), the log names them with the command that sets them
 again, and the old files are kept in the world's folder in `data/soulshale/values_before_<game time>/`.
-If Paper was the last server that used the folder and there are Java plugins, each world keeps its
+If Paper was the last server that used the folder and the worlds are separate, each world keeps its
 values from Paper.
 
-With `"auto"` the worlds stay separate when the last Java plugin is removed later. Set `false` to
+With `"auto"` the worlds stay separate when the last of these plugins is removed later. Set `false` to
 share the values again: all worlds then use those of the main world.
 
 ## World generators
@@ -395,7 +420,7 @@ at the start) stops the start.
   compression on the shared worker pool. `storage.max-pending-writes` bounds the memory of
   saves waiting for a slow disk.
 - With both built-in stores, the server saves inventories, chunks, block entities and
-  loose items together for Anvil and VWR. After a crash it can roll back to the last complete
+  loose items together for both formats. After a crash it can roll back to the last complete
   group. Keep `<level>/soulshale/transfer.redo` with the world and all its dimensions until
   recovery finishes. Startup and offline export replay this file under the session lock.
   If recovery reports an error, keep the journal, correct the disk problem or restore a
@@ -406,6 +431,10 @@ at the start) stops the start.
 - **Small files** (`level.dat`, player data, `data/`) are written to a temporary file, synced
   and renamed over the old one; `level.dat_old` and `<uuid>.dat_old` keep the previous version
   as in Vanilla.
+- **A plugin that saves one world** (Bukkit's `World.save()`) saves what changed in all worlds and the
+  players with it, so that after a crash no item is in two worlds or in none. All worlds saved in one
+  tick share one save. `World.save(true)` returns when that world's files are written and the changes
+  of the others are safe in the journal.
 - `save-all` and backups wait up to 10 seconds while a player or an entity is on its way between two
   worlds, so that both worlds are saved together. If that is not enough, the answer names the
   reason.

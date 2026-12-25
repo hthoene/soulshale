@@ -32,7 +32,7 @@ load.on::<event::BlockBreak>()
 - **Nested events**: by default a handler does not run for an event the plugin's own call
   caused on the same thread; `nested()` lets it. The server logs the first such event of a kind, in
   case the plugin expected it. A plugin that wants none of them says so with `skip_own()` (events
-  1.82), and nothing is logged.
+  1.83), and nothing is logged.
 - **Later**: through the C ABI (`events.subscribe`, `soulshale.events` 1.14) a handler can also
   be added while the plugin is enabled, from any thread; the next event of its kind reaches it.
 - **Resting**: `Subscription::set_armed` (`events.set_armed`, `soulshale.events` 1.40) rests a
@@ -255,10 +255,10 @@ Without a handler a join takes no extra step and no extra time.
 `event::PlayerChat` (events 1.36) carries the online players the message may go to
 (`e.recipients()`, Bukkit's recipients and Paper's viewers) and one flag per player
 (`e.receives()`): clear a flag to hide the message from that player. `e.set_text(..)` replaces
-what players see, `chat_format::CHAT_LINE` the whole line. `e.set_renderer(ctx, render)` sets a
-renderer like Paper's `ChatRenderer`: after the handlers the server calls it once per player who
-sees the message and once for the console, and each line it returns goes to that viewer as the
-whole line. The message stays signed in every case.
+what players see, `e.set_line(..)` the whole line with the name in it. The last one set wins.
+`e.set_renderer(ctx, render)` sets a renderer like Paper's `ChatRenderer`: after the handlers the
+server calls it once per player who sees the message and once for the console, and each line it
+returns goes to that viewer as the whole line. The message stays signed in every case.
 
 ```rust
 fn line(_ctx: &Ctx<'_>, msg: &ChatRender<'_>) -> Option<Text> {
@@ -329,6 +329,29 @@ fungus it is, for example `minecraft:fancy_oak`:
 - The list is made only while a plugin listens. Neighbour updates that follow, as after any change of
   a block, are not in it.
 
+## Block updates in batches
+
+`event::BlockPhysics` is very frequent: one changed block asks for each of its neighbours. With
+`.batched()` (events 1.69) the server hands those events over in one call, which saves most of what a
+handler costs that does little. The handler stays the same and runs once per event:
+
+```rust
+load.on::<event::BlockPhysics>().batched().handle(|this, _ctx, e| {
+    if this.frozen(e.pos()) {
+        e.cancel();
+    }
+    Ok(())
+})?;
+```
+
+- The server batches only while this is the only handler of the event. With another one, of your
+  plugin or of a different one, the events come one by one, and nothing changes for the handler. A
+  plugin with several rules checks them in one handler. A WebAssembly plugin always gets single
+  events.
+- The handler may change the world. The batch ends after that event, and the server asks again for
+  the rest.
+- Set the priority and `ignore_cancelled` before `.batched()`.
+
 ## Where players appear
 
 Two events decide where a player appears before anybody sees it there and before its client gets
@@ -362,6 +385,21 @@ at its usual place. A player that a handler kicks respawns first and leaves then
 through the exit portal without the credits is no respawn for the client: `event::PlayerTeleport`
 and `event::PlayerChangeWorld` follow instead of `event::PlayerRespawn`.
 
+## Setting a respawn point
+
+`event::PlayerSpawnChange` asks before a player's respawn point is set. Since events 1.81 it also
+comes for `/spawnpoint`, once per player, and says more:
+
+- `e.spawn_cause()` (`spawn_change_cause`): a bed, a respawn anchor or the command.
+- `e.spawn()` is the new point. `e.set_spawn(..)` moves it, also to another loaded world; a place
+  that does not exist is ignored with a warning in the log.
+- `e.spawn_forced()`: the player respawns there also without a bed or anchor (`/spawnpoint`).
+- `e.spawn_notify()`: the player is told "Respawn point set". `/spawnpoint` tells nobody. A handler
+  changes it, and the text.
+
+A cancelled event keeps the old point. The command counts only the players whose point was set.
+A plugin that sets the point itself gets no event for it.
+
 ## Setting up a world before its first chunk
 
 `event::WorldInit` (events 1.47) fires for an extra world that a plugin or the config opens, once
@@ -394,6 +432,16 @@ let cancelled = ctx.fire(kind, &payload)?;
 ```
 
 Handlers of a plugin event run on the firing context, so they may touch what it owns.
+
+Any plugin can fire any name this way. When it matters who did, the plugin `economy` publishes its
+event, and the others listen to genuine ones only. What another plugin fires under the name does not
+reach them:
+
+```rust
+load.on_custom("economy:payment")?.genuine().handle(|me, _ctx, e| me.paid(e.data()))?;
+// later, in the plugin `economy`:
+let cancelled = ctx.publish_raw("economy:payment", &payload)?;
+```
 
 `ctx.publish("economy:paid", data!({ "amount": 5 }))` and `load.on_plugin_event("economy:paid", ..)`
 do the same with named fields, for plugins of every kind, and only the plugin `economy` can publish

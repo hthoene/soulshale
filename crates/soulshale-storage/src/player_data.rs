@@ -548,9 +548,15 @@ impl PlayerDataStore {
         let online = self.lock_online().get(&uuid).cloned();
         let keys = self.keys;
         let apply = Box::new(move |data: &mut PlayerData| {
+            let last = PlayTimes::saved(data).last_seen;
             change(data);
             if let Some((times, name)) = online {
-                data.write_play_times(keys, &times, &name, now_millis());
+                let mut now = now_millis();
+                // Several saves in a row write a player that did not change once.
+                if recovery && (0..SAME_SAVE_MILLIS).contains(&now.saturating_sub(last)) {
+                    now = last;
+                }
+                data.write_play_times(keys, &times, &name, now);
             }
         });
         let merger = self.merger.clone();
@@ -1023,6 +1029,8 @@ pub enum PlayTimeKeys {
 /// The UUID of the player's world in Bukkit's keys, and the world's name in those of older
 /// versions.
 const PAPER_WORLD: [&str; 3] = ["WorldUUIDMost", "WorldUUIDLeast", "world"];
+/// A recovery point this soon after the player's last record keeps its time.
+const SAME_SAVE_MILLIS: i64 = 1000;
 /// Bukkit's compound in a player's file.
 const BUKKIT: &str = "bukkit";
 /// Paper's compound in a player's file.

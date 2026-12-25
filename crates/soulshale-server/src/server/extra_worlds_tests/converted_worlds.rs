@@ -102,7 +102,7 @@ fn worlds_convert_off_the_server_thread() {
             server.step_until_loaded(arena);
         }
         assert!(has_stone(&mut server, index));
-        assert!(!region.exists() && region.with_extension("vwr").is_file());
+        assert!(!region.exists() && region.with_extension("swr").is_file());
         assert!(anvil_files(&dir.join("world-format-backup")) > 0);
         // The thread's own end comes later when a plugin did not wait for its turn.
         let end = Instant::now() + WAIT;
@@ -133,7 +133,7 @@ fn worlds_survive_failed_and_stopped_conversions() {
     server.step_until_loaded(arena);
     server.shutdown();
     assert_eq!(fs::read(&region).unwrap(), damaged, "the original stays");
-    assert!(!region.with_extension("vwr").exists());
+    assert!(!region.with_extension("swr").exists());
 
     fs::write(&region, &intact).unwrap();
     let mut server = start_in(&dir, CONVERT);

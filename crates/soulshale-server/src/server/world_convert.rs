@@ -84,6 +84,16 @@ impl WorldFiles {
         let (config, dir) = (&self.config, self.dir.as_path());
         let relative = self.place.relative(dir);
         let dims = [self.dimension_dir()];
+        if self.copied
+            && format::has_old_names(&self.place.path, &dims)
+                .map_err(|e| StartError::io(&self.place.path, &e))?
+        {
+            return Err(StartError::Io(
+                "its files must be renamed once for this version, which cannot happen while a \
+                 backup copies them; load it again when the backup is finished"
+                    .into(),
+            ));
+        }
         let plan = self
             .place
             .write(|| crate::world_format::plan_in(config, dir, &relative, &dims))?;

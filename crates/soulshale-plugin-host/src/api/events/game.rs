@@ -7,7 +7,7 @@ use std::cell::Cell;
 use soulshale_abi::events::{self as ev, event};
 use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Uuid, Vec3, item_stack};
 
-use super::convert::{Conv, ItemsSlot, from_location};
+use super::convert::{Conv, ItemsSlot, NO_PLACE, from_location};
 use super::later::BlockDrops;
 use super::text::{json_numbers, json_strings, positions, positions_text};
 use crate::events::bus::{Handlers, record};
@@ -439,10 +439,16 @@ fn entity(
                     entity,
                     portal: e.cause,
                     from,
-                    to
+                    to,
+                    search_radius: int(e.value),
+                    creation_radius: int(e.extra),
+                    may_create: soulshale_abi::Bool::from(e.flags & 1 != 0),
                 }
             );
             e.to = from_location(r.to);
+            e.value = i64::from(r.search_radius);
+            e.extra = i64::from(r.creation_radius);
+            e.flags = u32::from(r.may_create != 0);
         }
         _ => return entity_more(e, c, conv, h),
     }
@@ -720,6 +726,11 @@ fn block(
                     item: soulshale_abi::item_stack::EMPTY,
                     experience: int(e.value),
                     drop_items: u32::from(e.flags != 0),
+                    spawn_cause: 0,
+                    spawn_forced: 0,
+                    spawn_notify: 0,
+                    spawn: NO_PLACE,
+                    spawn_message_out: std::ptr::null(),
                 }
             );
             e.value = i64::from(r.experience);
@@ -782,25 +793,6 @@ fn block(
                 }
             );
         }
-        k::BLOCK_FERTILIZE => {
-            let state = conv.state_or(e.block_state, e.state);
-            record!(
-                h,
-                c,
-                event::BLOCK_FERTILIZE,
-                ev::PlayerBlockEvent {
-                    world,
-                    player: u(e.player),
-                    pos: at,
-                    state,
-                    against: at,
-                    hand: 0,
-                    experience: 0,
-                    drop_items: 1,
-                    item: soulshale_abi::item_stack::EMPTY
-                }
-            );
-        }
         k::STRUCTURE_GROW => {
             let state = conv.state_or(e.key_state, e.key);
             record!(
@@ -841,6 +833,30 @@ fn block_more(
     use soulshale_abi::events::event as k;
     let (world, at) = (conv.world(e.world), pos(e.pos));
     match e.kind {
+        k::BLOCK_FERTILIZE => {
+            let state = conv.state_or(e.block_state, e.state);
+            record!(
+                h,
+                c,
+                event::BLOCK_FERTILIZE,
+                ev::PlayerBlockEvent {
+                    world,
+                    player: u(e.player),
+                    pos: at,
+                    state,
+                    against: at,
+                    hand: 0,
+                    experience: 0,
+                    drop_items: 1,
+                    item: soulshale_abi::item_stack::EMPTY,
+                    spawn_cause: 0,
+                    spawn_forced: 0,
+                    spawn_notify: 0,
+                    spawn: NO_PLACE,
+                    spawn_message_out: std::ptr::null(),
+                }
+            );
+        }
         k::BLOCK_PISTON => {
             let (state, all) = (conv.state_or(e.block_state, e.state), positions(e.text));
             // The game lists the moved blocks first, `extra` of them, then the broken ones.

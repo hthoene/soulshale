@@ -793,7 +793,7 @@ impl ServerWorld {
         self.level.chunks.set_max_relights(
             usize::try_from(rules.simulation.max_relights_per_tick).unwrap_or(usize::MAX),
         );
-        self.mobs.set_rules(&rules);
+        self.mobs.set_rules(&rules, &self.level);
         self.packets
             .set_anti_xray(&rules.anti_xray, &self.dimension);
         self.packets.set_rules(&rules.chunks);

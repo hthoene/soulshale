@@ -85,8 +85,8 @@ pub use entity_views::EntityView;
 pub use events::{
     BatchTaker, ChatLine, ChatRenderer, ConfiguringPlayer, DamageReductions, DamagedBy, DeathSound,
     EntityDying, EventWorlds, GameEvent, InteractTarget, LoginOutcome, NewText, OfferedPack,
-    PingStatus, PlaceFacts, PlannedBlocks, PlayerDeath, RespawnPlace, TextDecision, Victim,
-    check_resource_pack,
+    PingStatus, PlaceFacts, PlannedBlocks, PlayerDeath, RespawnPlace, SpawnPoint, TextDecision,
+    Victim, check_resource_pack,
 };
 pub use generator::{
     GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, Marks,
@@ -273,6 +273,9 @@ pub(crate) struct Plugin {
     /// It loads while the server runs (a child plugin in
     /// [`abi::hosting::child_state::LOADING`], a native one that is turned on): it may register.
     pub(crate) loading: AtomicBool,
+    /// A child in its `enable` (`child_state::ENABLING`): still `loading`, but it may call the
+    /// functions of other plugins.
+    pub(crate) enabling: AtomicBool,
     /// What it asked for in such a `load` that only a server start gives.
     pub(crate) needs_start: OnceLock<String>,
     /// A removed plugin (a child, or one that was turned off): its id is refused and nothing
@@ -331,6 +334,7 @@ impl Plugin {
             parent: None,
             group: None,
             loading: AtomicBool::new(false),
+            enabling: AtomicBool::new(false),
             needs_start: OnceLock::new(),
             removed: AtomicBool::new(false),
             threads: AtomicBool::new(false),
@@ -1077,6 +1081,17 @@ impl PluginHost {
             .filter(|p| p.enabled.load(Ordering::Acquire) && !p.manifest.sleep_safe)
             .map(|p| p.id().to_owned())
             .collect()
+    }
+
+    /// Whether an enabled plugin asks for values per world (`separate-values` in its
+    /// `plugin.toml`).
+    pub fn wants_separate_values(&self) -> bool {
+        self.inner
+            .plugins
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|p| p.enabled.load(Ordering::Acquire) && p.manifest.separate_values)
     }
 
     /// Every plugin for `/plugins`, `/version` and Query: the native plugins in load order

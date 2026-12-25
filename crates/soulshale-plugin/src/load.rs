@@ -72,7 +72,8 @@ impl<P: Send + 'static, M: Mode<P>> Load<P, M> {
     }
 
     /// Subscribes to a plugin event by name (`myplugin:thing`), fired by any plugin with
-    /// [`Ctx::fire`]. For events published with [`Ctx::publish`] take [`Load::on_plugin_event`].
+    /// [`Ctx::fire`]. For events published with [`Ctx::publish`] take [`Load::on_plugin_event`],
+    /// for those published with [`Ctx::publish_raw`] add [`On::genuine`].
     pub fn on_custom(&mut self, name: &str) -> Result<On<'_, P, M, Custom>> {
         let kind = self.event_kind(name)?;
         Ok(On {
@@ -147,8 +148,8 @@ type LoadOf<'l, P, M, E> = (&'l mut Load<P, M>, fn() -> E);
 #[must_use = "a subscription does nothing until `handle` registers it"]
 pub struct On<'l, P, M, E> {
     kind: u32,
-    priority: i32,
-    flags: u32,
+    pub(crate) priority: i32,
+    pub(crate) flags: u32,
     _load: PhantomData<LoadOf<'l, P, M, E>>,
 }
 
@@ -228,7 +229,7 @@ impl<P: Send + 'static, M: Mode<P>, E: EventKind> On<'_, P, M, E> {
     /// Leaves out the events of the plugin's own calls without a warning in the log: for a
     /// handler of `EntitySpawn` in a plugin that spawns entities itself. Without it such an event
     /// does not reach the handler either, but the first of a kind is logged. Not with
-    /// [`On::nested`]. A server before events 1.82 refuses such a handler.
+    /// [`On::nested`]. A server before events 1.83 refuses such a handler.
     pub fn skip_own(mut self) -> Self {
         self.flags |= abi::events::subscribe_flag::SKIP_OWN;
         self
@@ -238,12 +239,6 @@ impl<P: Send + 'static, M: Mode<P>, E: EventKind> On<'_, P, M, E> {
     /// [`Subscription::set_armed`] arms it. A server before events 1.67 refuses such a handler.
     pub fn rested(mut self) -> Self {
         self.flags |= abi::events::subscribe_flag::RESTED;
-        self
-    }
-
-    /// Adds flags of the ABI ([`abi::events::subscribe_flag`]).
-    pub(crate) fn with_flags(mut self, flags: u32) -> Self {
-        self.flags |= flags;
         self
     }
 
@@ -269,7 +264,10 @@ impl<P: Send + 'static, M: Mode<P>, E: EventKind> On<'_, P, M, E> {
     }
 }
 
-unsafe extern "C" fn run_event<P, M, E, F>(
+/// # Safety
+/// `user` is a handler `F` that outlives the call; `header` is null or begins a record of the kind
+/// the host lends for the call, `ctx` its context.
+pub(crate) unsafe extern "C" fn run_event<P, M, E, F>(
     user: *mut c_void,
     ctx: abi::Ctx,
     header: *mut EventHeader,
@@ -309,6 +307,16 @@ where
             M::with(|this| handler(this, &ctx, &mut event)),
         )
     })
+}
+
+impl<P: Send + 'static, M: Mode<P>> On<'_, P, M, Custom> {
+    /// Hears only the events the plugin named before the `:` really fired: `shop:sold` of the
+    /// plugin `shop`, not what another plugin fires under that name. A server before events 1.65
+    /// refuses such a handler.
+    pub fn genuine(mut self) -> Self {
+        self.flags |= abi::events::subscribe_flag::GENUINE;
+        self
+    }
 }
 
 /// How a permission node defaults when no provider decides.

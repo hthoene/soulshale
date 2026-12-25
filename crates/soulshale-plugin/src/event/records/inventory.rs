@@ -278,7 +278,7 @@ impl<'a> CraftPrepareEvent<'a> {
         self.raw.flags
     }
 
-    ///  Since 1.82. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
+    ///  Since 1.83. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
     ///  own inventory, `minecraft:crafting` for a crafting table, `minecraft:crafter_3x3`
     ///  for a crafter.
     pub fn menu_type(&self) -> &'a str {
@@ -347,7 +347,7 @@ impl<'a> CraftEvent<'a> {
         self.raw.action
     }
 
-    ///  Since 1.82. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
+    ///  Since 1.83. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
     ///  own inventory, `minecraft:crafting` for a crafting table.
     pub fn menu_type(&self) -> &'a str {
         self.lent.str(self.raw.menu_type)

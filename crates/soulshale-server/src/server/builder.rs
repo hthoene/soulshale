@@ -49,6 +49,10 @@ pub struct ServerBuilder {
     configure: Option<fn(&mut Config)>,
     /// [`ServerBuilder::safe_mode`].
     safe_mode: bool,
+    /// A plugin linked into the test, loaded with the others: what only counts at the start
+    /// (generators) needs it.
+    #[cfg(test)]
+    pub(super) linked: Option<(&'static str, soulshale_abi::EntryFn)>,
 }
 
 /// A wrapper around the provider that fills the `chunk-generator` slot.
@@ -90,6 +94,8 @@ impl ServerBuilder {
             events: crate::events::Events::default(),
             configure: None,
             safe_mode: false,
+            #[cfg(test)]
+            linked: None,
             version: format!(
                 "Soulshale {} (Minecraft {})",
                 env!("CARGO_PKG_VERSION"),
@@ -295,6 +301,8 @@ impl ServerBuilder {
             crate::plugins::load(&dir, &config, self.vanilla_pack.server_jar(), || {
                 crate::net::VanillaRoot::start(&self.vanilla_pack, &dir)
             });
+        #[cfg(test)]
+        setup::load_linked(&plugins, self.linked)?;
         phases.lap("plugins");
         let (compute, workers) = start_compute(self.scheduler, memory, &config, &budget, &dir)?;
         let mut starting = setup::Starting(Some(compute.clone()));
@@ -328,7 +336,6 @@ impl ServerBuilder {
         let chat = chat_settings(&config, services_keys);
         phases.lap("layout");
         let level_setup = level_setup::level_setup(env, &prepared.worlds, &dimensions, &plugins);
-        let world_players = prepared.worlds.into_iter();
         let packs = prepared.packs.map(Arc::new);
         let pack_set = packs.as_deref();
         let selected = prepared.selected;
@@ -400,7 +407,7 @@ impl ServerBuilder {
             seed,
             format: world_format,
             dimensions: &dimensions,
-            world_players,
+            world_players: prepared.worlds.into_iter(),
             world_gen: &world_gen,
             upgrades: &upgrades,
             spawn_known,
