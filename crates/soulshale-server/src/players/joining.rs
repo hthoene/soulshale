@@ -321,6 +321,8 @@ impl WorldPlayers {
             &crate::survival::full_time_sync(&global.world, info.world),
             info.weather,
         );
+        let players = &global.roster.players;
+        players.told_spawn(crate::player_list::Uuid(info.uuid), &self.level);
         crate::client_views::joined(&**frame, info.sink.as_ref(), info.uuid);
         if !listeners {
             crate::client_views::listed(&**frame, info.sink.as_ref(), info.uuid);

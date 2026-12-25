@@ -32,6 +32,7 @@ use super::source::{CommandSource, SourceKind};
 use super::{Env, exec};
 use crate::Parts;
 use crate::WorldId;
+use crate::player_list::CompassTarget;
 use crate::tick_rate::SprintReport;
 
 fn dimension_name<'a>(global: &Parts<'a>, world: WorldId) -> &'a str {
@@ -245,7 +246,9 @@ fn wrap_degrees(v: f32) -> f32 {
 }
 
 /// `MinecraftServer.setRespawnData`: `level.dat`, the server's command position, every world's
-/// spawn and the clients (`/setworldspawn`, plugins' `world_set_spawn`).
+/// spawn and the clients (`/setworldspawn`, plugins' `world_set_spawn`). A plugin
+/// (`by_plugin`) leaves the compass targets plugins chose for players: on Paper only the
+/// command tells the clients.
 pub fn set_respawn(
     global: &Parts<'_>,
     (frame, level): (&dyn crate::CommandFrame, Option<&Level>),
@@ -253,6 +256,7 @@ pub fn set_respawn(
     pos: BlockPos,
     yaw: f32,
     pitch: f32,
+    by_plugin: bool,
 ) {
     let spawn = Spawn {
         dimension: dimension.to_owned(),
@@ -309,14 +313,26 @@ pub fn set_respawn(
         for index in global.world.dimensions.worlds().map(|w| w.0) {
             frame.run_in_world(WorldId(index), move |w| w.set_spawn(at, yaw));
         }
+        let world = global.world.dimensions.world(dimension);
         if let Ok(dimension) = Identifier::new(dimension) {
-            global.roster.players.broadcast(
+            let target = CompassTarget {
+                world: world.unwrap_or(WorldId(0)),
+                pos,
+                yaw,
+                pitch,
+                own: false,
+            };
+            // Paper's worlds have their own spawns: its command tells the players there.
+            let there = global.world.level.separate_values() && !by_plugin;
+            global.roster.players.broadcast_spawn(
                 &SetDefaultSpawnPosition {
                     pos: GlobalPos { dimension, pos },
                     yaw,
                     pitch,
                 },
-                None,
+                target,
+                by_plugin,
+                |w| !there || world == Some(w),
             );
         }
     }
@@ -342,6 +358,7 @@ pub fn set_world_spawn(
         pos,
         yaw,
         pitch,
+        false,
     );
     // Paper: also the world's own spawn (`World.getSpawnLocation`); its save keeps it.
     if global.world.level.separate_values() && source.world != WorldId(0) {

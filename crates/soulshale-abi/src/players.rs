@@ -441,7 +441,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 30), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 31), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -756,6 +756,24 @@ interface! {
         /// while a `set_entity_hidden` of it waits for the player's world; `can_see` has the
         /// outcome of all. [`status::NOT_FOUND`] when the viewer is not online.
         fn told_by_others(plugin: PluginId, viewer: Uuid, entity: Uuid) -> i32 [global];
+        /// Since 1.31. Where the online player's compass points (Bukkit's
+        /// `Player.getCompassTarget`): what its client was last told, the server's spawn or a
+        /// plugin's `set_compass_target`. `pos` is a block position. A lodestone compass points
+        /// to its lodestone instead. [`status::NOT_FOUND`] for a player that is not online or
+        /// whose client was not told yet (before its join event), and when the target's world
+        /// is not loaded any more.
+        fn compass_target(plugin: PluginId, player: Uuid) -> Location [global];
+        /// Since 1.31. Points the online player's compass to the block of `to` at once
+        /// (Bukkit's `Player.setCompassTarget`); in another world than `to.world` the compass
+        /// spins. Not saved. As on Paper it lasts until the client is told the spawn again: when
+        /// the player respawns or changes its world, with `refresh`, and with
+        /// `/setworldspawn`. Set it again in the events of those.
+        /// [`status::INVALID_ARGUMENT`] for a location that is not finite or whose world is not
+        /// loaded, [`status::NOT_FOUND`] for a player that is not online.
+        fn set_compass_target(plugin: PluginId, player: Uuid, to: In<Location>) [global];
+        /// Since 1.31. Points the online player's compass to the server's spawn again.
+        /// [`status::NOT_FOUND`] for a player that is not online.
+        fn reset_compass_target(plugin: PluginId, player: Uuid) [global];
     }
 }
 

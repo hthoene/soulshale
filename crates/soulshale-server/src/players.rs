@@ -1013,6 +1013,7 @@ pub(crate) fn player_entry(
         presence: Arc::default(),
         own_time: None,
         own_weather: None,
+        compass: None,
         listed: false,
         chat_name: None,
         fake: false,

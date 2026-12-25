@@ -526,6 +526,7 @@ impl ServerGlobal for Services {
                 pos,
                 spawn.yaw,
                 spawn.pitch,
+                true,
             );
         });
         Ok(())
