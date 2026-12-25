@@ -230,7 +230,8 @@ pub(crate) fn finish_move(dir: &Path, level_dir: &Path) -> std::result::Result<(
     let error = |e: &io::Error| {
         StartError::Io(format!(
             "cannot finish moving a world to another name, noted in {}: {e}. Start again once that \
-             is solved, or delete that file to leave the world as it is",
+             is solved. Without that file the world stays half moved: it can lack its generator, its \
+             UUID and its trims",
             level_dir.join(NOTE).display()
         ))
     };
@@ -267,19 +268,34 @@ pub(crate) fn move_world(
 ) -> Result<()> {
     let level_dir = dir.join(level_name);
     let held = Held::begin(global, level_name, names)?;
-    let done = global.world.dimensions.unless_copying(|| {
-        let planned = plan(global, dir, &level_dir, &held)?;
+    let dims = &global.world.dimensions;
+    let copied = || denied("a backup reads the worlds now, try again later");
+    if dims.is_copying() {
+        return Err(copied());
+    }
+    // It may bring the files of an old version up to date: a backup that starts does not wait for
+    // that, only for the move itself.
+    let planned = plan(global, dir, &level_dir, &held)?;
+    let done = dims.unless_copying(|| {
         let note = level_dir.join(NOTE);
-        planned
-            .note(&level_dir)
-            .map_err(|e| failed(status::ERROR, &note, &e))?;
+        // Moves are done one after the other, so this one is of a move that failed.
+        if note.exists() {
+            return Err(denied(
+                "the next start has to finish the move of another world first",
+            ));
+        }
+        if let Err(e) = planned.note(&level_dir) {
+            // Nothing has moved, so the next start must not either.
+            let _ = fs::remove_file(&note);
+            return Err(failed(status::ERROR, &note, &e));
+        }
         Ok(planned
             .finish(dir, &level_dir)
             .map_err(|e| (e, put_back(&planned, dir, &level_dir))))
     });
     let (name, to) = names;
     match done {
-        None => Err(denied("a backup reads the worlds now, try again later")),
+        None => Err(copied()),
         Some(Err(refused)) => Err(refused),
         Some(Ok(Ok(()))) => {
             log::info!("{plugin} moved world {name} to {to} ({})", held.to.key);
@@ -363,11 +379,6 @@ impl Held {
 /// What the move of the world `held` takes; refuses one that could not be opened afterwards.
 fn plan(global: &Global, dir: &Path, level_dir: &Path, held: &Held) -> Result<Move> {
     let (from, to) = (&held.from, &held.to);
-    if level_dir.join(NOTE).exists() {
-        return Err(denied(
-            "the next start has to finish the move of another world first",
-        ));
-    }
     let (base, inner) = find(dir, level_dir, &from.name, &from.key)?;
     let own = base == dir;
     check_free(dir, level_dir, to, own)?;

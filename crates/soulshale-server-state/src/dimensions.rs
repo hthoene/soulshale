@@ -13,7 +13,7 @@
 use soulshale_data::names;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError, Weak};
 
 use serde_json::Value;
 use soulshale_base::hash::{FxHashMap, FxHashSet};
@@ -558,6 +558,16 @@ impl Dimensions {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         (copying.strong_count() == 0).then(f)
+    }
+
+    /// Whether the worlds' folders are copied now. Does not wait for one that is being taken away
+    /// ([`Dimensions::unless_copying`]): no copy runs meanwhile.
+    pub fn is_copying(&self) -> bool {
+        match self.0.copying.try_lock() {
+            Ok(copying) => copying.strong_count() > 0,
+            Err(TryLockError::Poisoned(copying)) => copying.into_inner().strong_count() > 0,
+            Err(TryLockError::WouldBlock) => false,
+        }
     }
 
     /// Whether the world is loaded or about to be ([`Dimensions::reserve`]).
@@ -1346,7 +1356,9 @@ mod tests {
 
         let copy = dims.copying();
         assert_eq!(dims.unless_copying(|| ()), None);
+        assert!(dims.is_copying());
         drop(copy);
-        assert_eq!(dims.unless_copying(|| ()), Some(()));
+        // A world that opens meanwhile does not wait for the one whose folder goes.
+        assert_eq!(dims.unless_copying(|| dims.is_copying()), Some(false));
     }
 }

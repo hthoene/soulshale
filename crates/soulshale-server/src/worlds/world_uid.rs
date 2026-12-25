@@ -15,6 +15,7 @@
 use std::collections::BTreeMap;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use soulshale_nbt::{Compound, Tag};
 use soulshale_platform::fs;
@@ -184,6 +185,14 @@ fn read_kept(folder: &Path) -> io::Result<Option<KeptWorlds>> {
         kept.insert(key.clone(), entry);
     }
     Ok(Some(kept))
+}
+
+/// Held while a world's note changes: a world can move on a plugin's thread while another one opens,
+/// and both may be in the default world's file.
+static CHANGES: Mutex<()> = Mutex::new(());
+
+fn changes() -> MutexGuard<'static, ()> {
+    CHANGES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn write_kept(folder: &Path, kept: &KeptWorlds) -> io::Result<()> {
@@ -402,6 +411,7 @@ pub(super) fn before_move(
 /// Gives the UUID that the world folder `folder` notes for the world `from`, whose file has
 /// `paper`, to `to`; nothing without one.
 pub(super) fn rename_kept(folder: &Path, from: &str, to: &str, paper: u128) -> io::Result<()> {
+    let _changes = changes();
     let Some(mut kept) = read_kept(folder)? else {
         return Ok(());
     };
@@ -435,6 +445,7 @@ pub(crate) fn of_extra_world(
         let kept = settle(path, [world]).map_err(|e| error(&e))?;
         // Paper moves the world into the default world and drops the rest of its folder.
         if let Some(entry) = kept.get(key) {
+            let _changes = changes();
             let mut level = read_kept(level_dir)
                 .map_err(|e| StartError::io(level_dir, &e))?
                 .unwrap_or_default();
