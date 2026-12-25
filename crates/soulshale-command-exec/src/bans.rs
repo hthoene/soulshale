@@ -71,7 +71,7 @@ fn reason(
 fn ban(
     parsed: &Parsed<CommandId>,
     source: &CommandSource,
-    env: &Env<'_>,
+    env: &mut Env<'_>,
 ) -> Result<i32, CommandError> {
     let global = env.global;
     let access = &global.roster.access;
@@ -118,7 +118,7 @@ fn ban(
 fn ban_ip(
     parsed: &Parsed<CommandId>,
     source: &CommandSource,
-    env: &Env<'_>,
+    env: &mut Env<'_>,
 ) -> Result<i32, CommandError> {
     let global = env.global;
     let access = &global.roster.access;

@@ -1260,7 +1260,7 @@ pub fn switch_whitelist(
 /// `whitelist on|off`.
 pub fn whitelist_switch(
     source: &CommandSource,
-    env: &Env<'_>,
+    env: &mut Env<'_>,
     on: bool,
 ) -> Result<i32, CommandError> {
     let global = env.global;
@@ -1347,7 +1347,7 @@ pub fn change_whitelist(
 /// `whitelist add|remove`.
 pub fn whitelist_change(
     source: &CommandSource,
-    env: &Env<'_>,
+    env: &mut Env<'_>,
     profiles: &[Profile],
     add: bool,
 ) -> Result<i32, CommandError> {
