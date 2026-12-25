@@ -37,6 +37,8 @@ pub struct Line {
     pub signed: Option<Arc<SignedArguments>>,
     /// The steps prepared on load ([`Line::prepared`]).
     pub prepared: Option<Arc<Prepared>>,
+    /// Known on load to need no world but those of its source and its source's entity.
+    pub own_worlds: bool,
 }
 
 impl Line {
@@ -44,6 +46,7 @@ impl Line {
     pub fn prepared(parsed: Arc<Parsed<CommandId>>) -> Line {
         let prepared = Prepared::of(&parsed).map(Arc::new);
         Line {
+            own_worlds: waits::own_worlds(&parsed),
             parsed,
             signed: None,
             prepared,
@@ -588,12 +591,7 @@ impl Engine {
                     }
                     if line.parsed.stages.is_empty()
                         && !is_custom_command(line.parsed.command)
-                        && !self.needs_world(
-                            &line.parsed,
-                            Some(0),
-                            std::slice::from_ref(&*source),
-                            env,
-                        )
+                        && !self.needs_world(line, Some(0), std::slice::from_ref(&*source), env)
                     {
                         self.cost();
                         run_command(line, &source, Mods::default(), env);
@@ -747,7 +745,7 @@ impl Engine {
         let parsed = &line.parsed;
         loop {
             self.settle(&mut sources, mods, env);
-            if self.needs_world(parsed, Some(stage), &sources, env) {
+            if self.needs_world(line, Some(stage), &sources, env) {
                 self.waits = true;
                 self.queue(
                     frame,
@@ -910,7 +908,7 @@ impl Engine {
                 st.modifier
                     .is_none_or(|m| matches!(m, CommandId::Execute(ExecuteOp::Test { .. })))
             })
-            || self.needs_world(parsed, None, std::slice::from_ref(source), env)
+            || self.needs_world(line, None, std::slice::from_ref(source), env)
         {
             return false;
         }

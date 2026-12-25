@@ -411,6 +411,7 @@ fn run_silent(world: &mut ServerWorld, global: &Global, line: &str, prepare: boo
         parsed: Arc::new(parsed),
         signed: None,
         prepared,
+        own_worlds: false,
     };
     engine.queue_command(line, source, callback);
     engine.run(&mut env);

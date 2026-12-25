@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use soulshale_command::Parsed;
 
-use super::{Engine, Mods, handle_error};
+use super::{Engine, Line, Mods, handle_error};
 use crate::functions::Instantiated;
 use crate::source::CommandSource;
 use crate::syntax::CommandId;
@@ -29,6 +29,23 @@ impl Engine {
     /// any part of it. The outermost function remembers it ([`functions::Crossed`]), also from an
     /// execution that waited before and has all worlds now.
     pub(super) fn needs_world(
+        &mut self,
+        line: &Line,
+        stage: Option<usize>,
+        sources: &[CommandSource],
+        env: &Env<'_>,
+    ) -> bool {
+        // Nearly every line of a function: it reaches nothing beyond this world.
+        let here = |source: &CommandSource| {
+            source.world == env.world && source.entity.as_ref().is_none_or(|e| e.world == env.world)
+        };
+        if line.own_worlds && !self.waited && sources.iter().all(here) {
+            return false;
+        }
+        self.reaches_out(&line.parsed, stage, sources, env)
+    }
+
+    fn reaches_out(
         &mut self,
         parsed: &Parsed<CommandId>,
         stage: Option<usize>,

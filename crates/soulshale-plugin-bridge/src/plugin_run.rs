@@ -316,6 +316,7 @@ fn run_as(
         parsed: Arc::new(parsed),
         signed: None,
         prepared: None,
+        own_worlds: false,
     };
     let changing = soulshale_command_exec::Changing::of(&line, &source, &env);
     engine.queue_command(line, source, Callback::Empty);

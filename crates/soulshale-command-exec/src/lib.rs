@@ -919,6 +919,7 @@ pub fn finish_player_command(
                 parsed: Arc::new(parsed),
                 signed: Some(Arc::new(signed_arguments)),
                 prepared: None,
+                own_worlds: false,
             };
             run_line(&mut env, line, source);
         }
@@ -1061,6 +1062,7 @@ pub fn run_command_on_level(
             parsed: Arc::new(parsed),
             signed: None,
             prepared: None,
+            own_worlds: false,
         },
         source,
     );
@@ -1291,6 +1293,7 @@ fn run_server_command_at(
                 parsed: Arc::new(parsed),
                 signed: None,
                 prepared: None,
+                own_worlds: false,
             };
             let id = world.id();
             let mut run = Some((line, source));

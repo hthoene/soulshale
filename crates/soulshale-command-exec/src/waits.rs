@@ -98,6 +98,23 @@ impl Reads {
     }
 }
 
+/// Whether a line names no entity but its source's and no world: it then only waits when its source
+/// or that entity is away ([`Reach::ends_before`] is false otherwise).
+pub(crate) fn own_worlds(parsed: &Parsed<CommandId>) -> bool {
+    let own = |args: &Args| {
+        args.iter().all(|arg| match &arg.value {
+            ArgValue::Entity(s)
+            | ArgValue::Game(GameValue::ScoreHolder(ScoreHolderArg::Selector(s))) => {
+                s.current_entity
+            }
+            _ => true,
+        })
+    };
+    !matches!(parsed.command, CommandId::Clone { .. })
+        && own(&parsed.args)
+        && parsed.stages.iter().all(|st| own(&st.args))
+}
+
 /// The worlds an execution reaches: those at hand, or only `home` to know whether it needs others.
 #[derive(Clone, Copy)]
 pub(crate) struct Reach<'e, 'l> {

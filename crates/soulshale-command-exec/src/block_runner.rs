@@ -130,6 +130,7 @@ impl soulshale_game::block::CommandRunner for BlockCommands {
                         parsed: Arc::new(parsed),
                         signed: None,
                         prepared: None,
+                        own_worlds: false,
                     },
                     source,
                 ),
