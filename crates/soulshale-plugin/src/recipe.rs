@@ -350,6 +350,7 @@ impl Recipe {
             cooking_time: self.cooking_time,
             show_notification: abi::Bool::from(self.show_notification),
             trim_pattern: abi::Str::new(&self.trim_pattern),
+            incomplete: 0,
         })
     }
 
@@ -358,13 +359,15 @@ impl Recipe {
     /// namespace names the `minecraft` one. A recipe a plugin adds is loaded at the next tick.
     ///
     /// It is what the server loaded, not the text of the recipe file: a tag reads as the items
-    /// it had then, and the symbols of a pattern are `A`, `B` and so on. Of a transmute recipe,
-    /// how many of the material it takes and the components of its result are not told.
+    /// it had then, and the symbols of a pattern are `A`, `B` and so on.
     ///
     /// Fails with [`ErrorCode::NotFound`] when there is no such recipe, and with
     /// [`ErrorCode::Unsupported`] for one that is loaded but that this type cannot describe:
-    /// special recipes (fireworks, repairing, copying a book) and brewing that asks for a
-    /// certain potion.
+    /// special recipes (fireworks, repairing, copying a book), brewing that asks for a certain
+    /// potion, and a transmute recipe with a material count (copying a map) or with components
+    /// of its result. So a recipe that was read can be added again without losing anything.
+    /// Servers before `soulshale.recipes` 1.5 do not tell which transmute recipes these are:
+    /// there it fails for all of them.
     ///
     /// ```no_run
     /// # use soulshale_plugin::{Recipe, prelude::*};
@@ -382,7 +385,7 @@ impl Recipe {
         read.ok_or(ErrorCode::NotFound)?.ok_or_else(|| {
             Error::new(
                 ErrorCode::Unsupported,
-                format!("the recipe {key} is of a kind that only the server knows"),
+                format!("the recipe {key} has rules that a `Recipe` cannot describe"),
             )
         })
     }
@@ -393,6 +396,14 @@ impl Recipe {
         // First, so it is released in any case.
         let result = ItemStack::from_handle(raw.result);
         if !(recipe_type::SHAPED..=recipe_type::BREWING).contains(&raw.recipe_type) {
+            return None;
+        }
+        let incomplete = if raw.size >= abi::size_of::<raw_recipes::Recipe>() {
+            raw.incomplete != 0
+        } else {
+            raw.recipe_type == recipe_type::TRANSMUTE
+        };
+        if incomplete {
             return None;
         }
         // SAFETY: the host's lists are valid during the push that hands them over.
@@ -599,6 +610,24 @@ mod tests {
             let other = Recipe::new(kind, "other", Vec::new(), none());
             assert!(other.with_raw(Recipe::from_raw).is_none());
         }
+        let dyeing = Recipe::transmute("dyeing", "bundle", "red_dye", none());
+        assert!(dyeing.with_raw(Recipe::from_raw).is_some());
+        let part = |raw: &raw_recipes::Recipe| {
+            Recipe::from_raw(&raw_recipes::Recipe {
+                incomplete: 1,
+                ..*raw
+            })
+        };
+        assert!(dyeing.with_raw(part).is_none());
+        let older = |raw: &raw_recipes::Recipe| {
+            Recipe::from_raw(&raw_recipes::Recipe {
+                size: raw.size - 8,
+                ..*raw
+            })
+        };
+        assert!(dyeing.with_raw(older).is_none());
+        assert!(recipe.with_raw(older).is_some());
+
         let mut later = Recipe::shapeless("later", none()).ingredient("stone");
         later.ingredients[0].choices[0].0 = choice_kind::STACK + 1;
         assert!(later.with_raw(Recipe::from_raw).is_none());

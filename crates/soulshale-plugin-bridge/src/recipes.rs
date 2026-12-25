@@ -312,6 +312,7 @@ struct Described {
     experience: f32,
     cooking_time: i32,
     trim_pattern: String,
+    incomplete: bool,
 }
 
 /// An ingredient's choices: its items, or its exact stacks.
@@ -379,8 +380,10 @@ fn describe_crafting(kind: &Crafting) -> Described {
         Crafting::Transmute {
             input,
             material,
+            min,
+            max,
+            add_material_count,
             result,
-            ..
         } => {
             let item = result
                 .item()
@@ -390,6 +393,8 @@ fn describe_crafting(kind: &Crafting) -> Described {
                 kind: recipe_type::TRANSMUTE,
                 result: ItemStack::new(item, result.count()),
                 ingredients: vec![names(input), names(material)],
+                incomplete: (*min, *max, *add_material_count) != (1, 1, false)
+                    || !result.is_plain(),
                 ..Described::default()
             }
         }
@@ -454,6 +459,11 @@ fn describe(recipes: &Recipes, id: &str) -> Option<Described> {
                 .into_iter()
                 .map(|i| i.as_ref().map(names).unwrap_or_default())
                 .collect(),
+            // Without choices it reads as a slot that stays empty, but it takes no item at all.
+            incomplete: [template, base, addition]
+                .into_iter()
+                .flatten()
+                .any(Ingredient::is_empty),
             ..Described::default()
         },
         Smithing::Trim {
@@ -537,6 +547,7 @@ fn info(
         cooking_time: d.cooking_time,
         show_notification: u32::from(info.is_none_or(|i| i.notify)),
         trim_pattern: Str::new(&d.trim_pattern),
+        incomplete: u32::from(d.incomplete),
     });
     Ok(())
 }
@@ -562,7 +573,7 @@ impl RecipesGlobal for Services {
     }
 
     fn add(&self, caller: &Caller<'_>, recipe: &Recipe) -> Result<bool> {
-        if (recipe.size as usize) < size_of::<Recipe>() {
+        if (recipe.size as usize) < std::mem::offset_of!(Recipe, incomplete) {
             return Err(Error::invalid("the recipe record is too small"));
         }
         // SAFETY: the plugin's key is valid for the call.

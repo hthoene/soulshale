@@ -630,8 +630,9 @@ version shows its section.
   as `blocks.update_neighbors` and `blocks.neighbor_changed` (`soulshale.blocks` 1.19).
 - **Native plugins can read recipes.** `Recipe::get` in the Rust SDK tells what a recipe is made of,
   also one of a data pack or of another plugin, for example for a recipe book or a shop. Brewing
-  recipes can be read too now; before, the server answered that they do not exist. More in
-  [Recipes](docs/plugins-items.md#recipes).
+  recipes can be read too now; before, the server answered that they do not exist. In
+  `soulshale.recipes` 1.5 the field `incomplete` marks a recipe that has more than the record tells.
+  More in [Recipes](docs/plugins-items.md#recipes).
 - **A plugin can no longer make the server list answer longer than players' clients can read**
   (32,767 characters, the icon included). `server::set_motd` refuses such a text and the old one
   stays. When a `ServerListPing` handler sets one, the text is left out, with one warning in the log.

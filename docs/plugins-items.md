@@ -120,9 +120,9 @@ for (symbol, ingredient) in recipe.symbols() {
 
 The recipe is a copy: `rows` and `symbols` of a shaped recipe, `ingredients` of the other kinds,
 `result`, `cooking_ticks` and `experience_given`. It is what the server loaded, so a tag reads as
-its items. Special recipes (fireworks, repairing, copying a book) and brewing that asks for a certain
-potion follow rules a `Recipe` cannot hold: they fail with `ErrorCode::Unsupported`, a key without a
-recipe with `ErrorCode::NotFound`. `with_key` gives a recipe another key, for example to change a
+its items. Some recipes follow rules a `Recipe` cannot hold: special ones (fireworks, repairing, copying
+a book or a map) and brewing that asks for a certain potion. They fail with `ErrorCode::Unsupported`,
+a key without a recipe with `ErrorCode::NotFound`. So no part of a recipe that was read is missing. `with_key` gives a recipe another key, for example to change a
 copy and add it.
 
 ## Inventories

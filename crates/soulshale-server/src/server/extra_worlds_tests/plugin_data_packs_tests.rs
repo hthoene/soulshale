@@ -236,9 +236,9 @@ extern "C" fn cook() -> *const abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Cook>>()
 }
 
-/// The recipe files of the test's data pack: one of each kind of station, then two a `Recipe`
-/// cannot describe.
-const RECIPES: [(&str, &str); 8] = [
+/// The recipe files of the test's data pack: one of each kind of station, then those a
+/// `Recipe` cannot describe.
+const RECIPES: [(&str, &str); 14] = [
     (
         "shaped",
         r##"{"type": "crafting_shaped", "category": "equipment", "group": "clubs",
@@ -278,6 +278,36 @@ const RECIPES: [(&str, &str); 8] = [
             "output": {"id": "honey_bottle"}}"#,
     ),
     ("repair", r#"{"type": "crafting_special_repairitem"}"#),
+    (
+        "transmute",
+        r#"{"type": "crafting_transmute", "input": "bundle", "material": "red_dye",
+            "result": {"id": "red_bundle", "count": 2}}"#,
+    ),
+    (
+        "counted",
+        r#"{"type": "crafting_transmute", "input": "bundle", "material": "red_dye",
+            "material_count": 2, "result": {"id": "red_bundle"}}"#,
+    ),
+    (
+        "added",
+        r#"{"type": "crafting_transmute", "input": "bundle", "material": "red_dye",
+            "add_material_count_to_result": true, "result": {"id": "red_bundle"}}"#,
+    ),
+    (
+        "components",
+        r#"{"type": "crafting_transmute", "input": "bundle", "material": "red_dye",
+            "result": {"id": "red_bundle", "components": {"!custom_name": {}}}}"#,
+    ),
+    (
+        "same_item",
+        r#"{"type": "crafting_transmute", "input": "bundle", "material": "red_dye",
+            "result": {"count": 2}}"#,
+    ),
+    (
+        "empty_tag",
+        r##"{"type": "smithing_transform", "template": "#kitchen:nothing", "base": "iron_sword",
+            "addition": "diamond", "result": {"id": "diamond_sword"}}"##,
+    ),
 ];
 
 /// Everything of a recipe but its key.
@@ -326,6 +356,7 @@ fn plugins_read_loaded_recipes() {
     fs::write(pack.join("pack.mcmeta"), meta).unwrap();
     let wood = r#"{"values": ["minecraft:oak_log", "minecraft:birch_log"]}"#;
     fs::write(tags.join("wood.json"), wood).unwrap();
+    fs::write(tags.join("nothing.json"), r#"{"values": []}"#).unwrap();
     for (name, json) in RECIPES {
         fs::write(recipes.join(format!("{name}.json")), json).unwrap();
     }
@@ -392,6 +423,10 @@ fn plugins_read_loaded_recipes() {
     assert_eq!(brewing.kind(), recipe_type::BREWING);
     assert_eq!(ingredients(&brewing), [["glass_bottle"], ["honeycomb"]]);
 
+    let transmute = get("transmute");
+    assert_eq!(transmute.kind(), recipe_type::TRANSMUTE);
+    assert_eq!(ingredients(&transmute), [["bundle"], ["red_dye"]]);
+
     // A plugin's own: exact stacks, whose components stay.
     let own = Recipe::shapeless("own", ItemStack::of("minecraft:cookie", 2).unwrap())
         .ingredient(Ingredient::exact([shaped.result()]).unwrap());
@@ -410,6 +445,7 @@ fn plugins_read_loaded_recipes() {
         stonecutting,
         smithing,
         brewing,
+        transmute,
         own,
     ] {
         let before = content(&recipe);
@@ -425,8 +461,18 @@ fn plugins_read_loaded_recipes() {
             .unwrap()
             .contains(&"kitchen:repair".to_owned())
     );
-    assert_eq!(code("kitchen:repair"), ErrorCode::Unsupported);
-    assert_eq!(code("kitchen:potion"), ErrorCode::Unsupported);
+    for name in [
+        "repair",
+        "potion",
+        "counted",
+        "added",
+        "components",
+        "same_item",
+        "empty_tag",
+    ] {
+        let code = code(&format!("kitchen:{name}"));
+        assert_eq!(code, ErrorCode::Unsupported, "{name}");
+    }
     assert_eq!(code("kitchen:none"), ErrorCode::NotFound);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
