@@ -12,7 +12,6 @@ use soulshale_protocol::types::BlockPos;
 use super::item_use::{Click, placed_on_water, rotation_along};
 use super::{EYE, Kind, Session, f3, rid};
 use crate::AttackIndicator as CooldownIndicator;
-use crate::entity;
 use crate::packets::{self as bp, id, meta};
 
 /// Java's default title times (fade in, stay, fade out).
@@ -721,8 +720,7 @@ impl Session {
         self.send(id::SET_ACTOR_DATA, &bp::set_actor_data(runtime, &m));
     }
 
-    /// The own player's scale and collision box: the box of its Java pose
-    /// (`Avatar.POSES`). Bedrock moves the own player with the box it was told last and keeps
+    /// The own player's scale and collision box ([`Self::own_size`]). Bedrock moves the own player with the box it was told last and keeps
     /// the small dying box after a respawn, so a missing box lets it walk into blocks the
     /// server then rejects.
     pub(super) fn send_own_box(&mut self) {
@@ -730,14 +728,7 @@ impl Session {
             return;
         };
         let scale = self.scale_attribute(w.java_id);
-        let (width, height) = match w.me.pose {
-            entity::POSE_SLEEPING | entity::POSE_DYING => (0.2, 0.2),
-            entity::POSE_FALL_FLYING | entity::POSE_SWIMMING | entity::POSE_SPIN_ATTACK => {
-                (0.6 * scale, 0.6 * scale)
-            }
-            entity::POSE_CROUCHING => (0.6 * scale, 1.5 * scale),
-            _ => (0.6 * scale, 1.8 * scale),
-        };
+        let (width, height) = self.own_size();
         let m = bp::Metadata::default()
             .float(meta::SCALE, scale)
             .float(meta::WIDTH, width)

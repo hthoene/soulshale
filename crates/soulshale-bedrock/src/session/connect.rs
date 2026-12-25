@@ -1,6 +1,6 @@
 //! Login, the Java connection and the player input.
 
-use super::{EYE, JavaState, Link, Phase, Session, vehicle};
+use super::{EYE, JavaState, Link, PendingTeleport, Phase, Session, vehicle};
 use crate::budget::Budget;
 use crate::login::{self, field};
 use crate::packets::{self as bp, id, input, status};
@@ -25,6 +25,31 @@ const SMALL_SKIN: usize = 128 * 128 * 4;
 const LARGE_SKINS_PER_PLAYER: usize = 512 * 512 * 4;
 /// ... and all players together this many at once and per second.
 const LARGE_SKINS: (usize, usize) = (32 << 20, 128 << 10);
+
+/// Client ticks after which a client near a teleport's target counts as there: twice the time
+/// after which Java sends the teleport again.
+const TELEPORT_PATIENCE: u32 = 40;
+
+/// Input flags that say what the client starts and stops: a start or stop that comes while a
+/// teleport is on its way still counts.
+const SWITCHES: [(u32, u32); 3] = [
+    (input::START_SPRINTING, input::STOP_SPRINTING),
+    (input::START_SNEAKING, input::STOP_SNEAKING),
+    (input::START_FLYING, input::STOP_FLYING),
+];
+
+/// `newer` flags with the switches of `older` they do not change again.
+fn with_switches(older: u128, newer: u128) -> u128 {
+    let bit = |b: u32| 1u128.wrapping_shl(b);
+    SWITCHES.iter().fold(newer, |flags, &(start, stop)| {
+        let both = bit(start) | bit(stop);
+        if newer & both == 0 {
+            flags | older & both
+        } else {
+            flags
+        }
+    })
+}
 
 /// Recent logins of a player.
 #[derive(Debug)]
@@ -297,46 +322,66 @@ impl Session {
         });
     }
 
+    /// Confirms the pending teleport once the client is there and returns the position of the
+    /// input, whose flags then hold the switches of the inputs before it; `None` while the
+    /// client still has to follow.
+    fn confirm_teleport(&mut self, i: &mut bp::AuthInput, feet: [f64; 3]) -> Option<[f64; 3]> {
+        let w = self.world.as_mut()?;
+        let Some(t) = &mut w.pending_teleport else {
+            return Some(feet);
+        };
+        t.waited = t.waited.saturating_add(1);
+        t.flags = with_switches(t.flags, i.flags);
+        let PendingTeleport {
+            id,
+            target,
+            waited,
+            flags,
+        } = *t;
+        // Only a position at the target confirms: a looser match takes a client that has not
+        // seen a small correction yet as arrived, and its next move fails again. A client that
+        // still says nothing after [`TELEPORT_PATIENCE`] has seen it: near is enough then.
+        let arrived = super::footing::arrived(feet, target);
+        let near = waited > TELEPORT_PATIENCE
+            && feet.iter().zip(target).all(|(a, b)| (a - b).abs() < 0.1);
+        if !(arrived || near || i.has(input::HANDLED_TELEPORT)) {
+            return None;
+        }
+        i.flags = with_switches(flags, i.flags);
+        w.pending_teleport = None;
+        w.pos = target;
+        let (yaw, pitch) = (w.yaw, w.pitch);
+        self.java_send(&psb::AcceptTeleportation {
+            id,
+            x: target[0],
+            y: target[1],
+            z: target[2],
+            y_rot: yaw,
+            x_rot: pitch,
+        });
+        Some(if arrived { target } else { feet })
+    }
+
     pub(super) fn auth_input(&mut self, i: &bp::AuthInput, vehicle_rotation: Option<[f32; 2]>) {
         self.draw_border();
         self.piston_tick();
         self.ask_suggestions();
-        let Some(w) = &mut self.world else {
+        let i = &mut { *i };
+        let eye = i.position.map(f64::from);
+        let Some(feet) = self.confirm_teleport(i, [eye[0], eye[1] - EYE, eye[2]]) else {
+            self.java_send(&psb::ClientTickEnd);
             return;
         };
-        let eye = i.position.map(f64::from);
-        let feet = [eye[0], eye[1] - EYE, eye[2]];
-        if let Some((tid, target)) = w.pending_teleport {
-            // Only a position at the target confirms: a looser match takes a client that has
-            // not seen a small correction yet as arrived, and its next move fails again. Java
-            // sends an unconfirmed teleport again after 20 ticks.
-            let near = feet.iter().zip(target).all(|(a, b)| (a - b).abs() < 0.1);
-            if !(i.has(input::HANDLED_TELEPORT) || near) {
-                self.java_send(&psb::ClientTickEnd);
-                return;
-            }
-            w.pending_teleport = None;
-            let (yaw, pitch) = (w.yaw, w.pitch);
-            self.java_send(&psb::AcceptTeleportation {
-                id: tid,
-                x: target[0],
-                y: target[1],
-                z: target[2],
-                y_rot: yaw,
-                x_rot: pitch,
-            });
-            let Some(w) = &mut self.world else {
-                return;
-            };
-            w.pos = target;
-        }
         let Some(from) = self.world.as_ref().map(|w| w.pos) else {
             return;
         };
         let mut feet = feet;
-        if !self.riding()
-            && let Some(stop) = self.border_stop(from, feet)
-        {
+        let riding = self.riding();
+        let size = self.own_size();
+        if !riding {
+            feet = self.blocks.unrounded(feet, size);
+        }
+        if !riding && let Some(stop) = self.border_stop(from, feet) {
             // The border stops the player: correct the client, send the server the stop.
             feet = stop;
             self.send_own_position(stop);
@@ -352,7 +397,9 @@ impl Session {
         let Some(w) = &mut self.world else {
             return;
         };
-        let on_ground = i.has(input::VERTICAL_COLLISION) && i.delta[1] <= 0.0;
+        // A step up collides with the ground while it moves up; so does a head with a ceiling.
+        let on_ground = i.has(input::VERTICAL_COLLISION)
+            && (i.delta[1] <= 0.0 || self.blocks.carries(feet, size.0));
         self.mining.on_ground = on_ground;
         let mut commands: Vec<psb::PlayerAction> = Vec::new();
         if i.has(input::START_SNEAKING) {

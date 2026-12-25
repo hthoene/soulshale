@@ -10,6 +10,7 @@ mod combat;
 mod config;
 mod container;
 mod dialog;
+mod footing;
 mod heads;
 mod hud;
 mod inventory;
@@ -205,6 +206,17 @@ struct Entity {
     gesture: bool,
 }
 
+/// A Java teleport the client has not confirmed yet.
+#[derive(Debug, Clone, Copy)]
+struct PendingTeleport {
+    id: i32,
+    target: [f64; 3],
+    /// Client ticks since the server first sent the player there.
+    waited: u32,
+    /// Input flags of those ticks ([`connect`] keeps what they start and stop).
+    flags: u128,
+}
+
 /// The player's world on the Java side, after the Java `login`.
 #[derive(Debug)]
 #[allow(
@@ -229,7 +241,7 @@ struct World {
     pos: [f64; 3],
     yaw: f32,
     pitch: f32,
-    pending_teleport: Option<(i32, [f64; 3])>,
+    pending_teleport: Option<PendingTeleport>,
     entities: FxHashMap<i32, Entity>,
     names: FxHashMap<u128, String>,
     listed: FxHashSet<u128>,
@@ -1113,7 +1125,14 @@ impl Session {
             });
             return;
         }
-        w.pending_teleport = Some((p.teleport_id, target));
+        // Java sends an unconfirmed teleport again with a new id.
+        let old = w.pending_teleport;
+        w.pending_teleport = Some(PendingTeleport {
+            id: p.teleport_id,
+            target,
+            waited: old.filter(|t| t.target == target).map_or(0, |t| t.waited),
+            flags: old.map_or(0, |t| t.flags),
+        });
         let switching = w.pending_dimension.is_some();
         if switching {
             w.pos = target;

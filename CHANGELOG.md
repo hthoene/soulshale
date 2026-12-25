@@ -290,6 +290,11 @@ version shows its section.
 - World generators can plan a tree on blocks that are in no world yet (`Feature::plan`) also with the
   Rust SDK 2.0.0. Before, the server refused the call. The Rust SDK 2.0.1 also works with older servers.
 
+### Bedrock
+
+- **Bedrock players are no longer pulled back when they jump under a low ceiling or walk up slabs and
+  stairs.** Rounding in the position a Bedrock client sends looked like a move into the ceiling.
+
 ### Fixes
 
 - **Many lingering potions at one spot no longer slow the server down so much.** Every potion cloud
