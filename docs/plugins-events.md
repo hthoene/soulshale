@@ -293,7 +293,8 @@ returns goes to that viewer as the whole line. The message stays signed in every
 `e.signature()` (events 1.93) is the message's signature, empty when it is unsigned. Keep it to
 delete the message later: `raw::players::delete_chat(player, signature)` removes it from that
 player's chat, so call it for every player who got it. Do so after the event, since the message is
-sent only then. The signature stays the same when a plugin replaces the text. Messages of clients
+sent only then. The signature stays the same when a plugin replaces the text; `e.timestamp()` and
+`e.salt()` are the time and the random number the client signed with it. Messages of clients
 without chat signing have none, and with `profile = "vanilla"` a line that a plugin sets or renders
 goes out as a system message, which cannot be deleted.
 

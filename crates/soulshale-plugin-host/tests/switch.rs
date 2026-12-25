@@ -69,8 +69,14 @@ impl Test {
     }
 
     fn chat(&self, message: &str) {
-        self.host
-            .player_chat(EventWorlds::Own(None), 1, "Alex", message, &[], &[1]);
+        self.host.player_chat(
+            EventWorlds::Own(None),
+            1,
+            "Alex",
+            message,
+            soulshale_plugin_host::ChatSignature::default(),
+            &[1],
+        );
     }
 
     fn tick(&mut self) {
@@ -441,7 +447,14 @@ fn a_native_plugin_is_turned_off_and_on() {
         let host = test.host.clone();
         #[allow(clippy::disallowed_methods, reason = "a test thread")]
         std::thread::spawn(move || {
-            host.player_chat(EventWorlds::Own(None), 1, "Alex", "slow", &[], &[1]);
+            host.player_chat(
+                EventWorlds::Own(None),
+                1,
+                "Alex",
+                "slow",
+                soulshale_plugin_host::ChatSignature::default(),
+                &[1],
+            );
         })
     };
     while test.calls().is_empty() {

@@ -5,7 +5,7 @@
 
 use soulshale_plugin::Concurrent;
 use soulshale_plugin::prelude::*;
-use soulshale_plugin_host::{EventWorlds, NewText, NoWorlds, PluginHost};
+use soulshale_plugin_host::{ChatSignature, EventWorlds, NewText, NoWorlds, PluginHost};
 
 struct Format;
 
@@ -23,6 +23,7 @@ impl ConcurrentPlugin for Format {
                     // Another text keeps the message's own signature.
                     e.set_text(&Text::plain("other"));
                     assert_eq!(e.signature(), [7; 256]);
+                    assert_eq!((e.timestamp(), e.salt()), (5, -3));
                 }
                 text => e.set_line(&Text::plain(format!("Alex: {text}"))),
             }
@@ -48,7 +49,15 @@ fn a_handler_replaces_the_whole_line_of_chat_only() {
     host.load_linked(manifest, entry).expect("it loads");
     host.enable_all(&mut NoWorlds);
     let chat = |text| {
-        let signature: &[u8] = if text == "signed" { &[7; 256] } else { &[] };
+        let signature = if text == "signed" {
+            ChatSignature {
+                bytes: &[7; 256],
+                timestamp: 5,
+                salt: -3,
+            }
+        } else {
+            ChatSignature::default()
+        };
         let said = host.player_chat(EventWorlds::Own(None), 1, "Alex", text, signature, &[1]);
         (said.text, said.line)
     };

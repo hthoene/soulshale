@@ -746,7 +746,7 @@ struct ResourcePacksOut size=24 align=8
   size: u32 @0
   state: *mutc_void @8
   add: ResourcePackAddFn @16
-struct PlayerTextEvent size=128 align=8
+struct PlayerTextEvent size=144 align=8
   header: EventHeader @0
   player: Uuid @16
   name: Str @32
@@ -756,6 +756,8 @@ struct PlayerTextEvent size=128 align=8
   receives: ItemsMut<Bool> @88
   renderer_out: *constChatRendererOut @104
   signature: Bytes @112
+  timestamp: i64 @128
+  salt: i64 @136
 struct ChatRendererOut size=24 align=8
   size: u32 @0
   state: *mutc_void @8

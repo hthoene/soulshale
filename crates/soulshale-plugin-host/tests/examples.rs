@@ -373,7 +373,14 @@ fn examples_and_conformance_load_through_the_abi() {
     );
 
     // A handler the conformance plugin added in `enable` (events 1.14) gets the event.
-    host.player_chat(EventWorlds::Own(None), 1, "Alex", "hi", &[], &[1]);
+    host.player_chat(
+        EventWorlds::Own(None),
+        1,
+        "Alex",
+        "hi",
+        soulshale_plugin_host::ChatSignature::default(),
+        &[1],
+    );
 
     // The resource pack it offers a client in configuration (events 1.44).
     let packs = host.player_configure(&ConfiguringPlayer {

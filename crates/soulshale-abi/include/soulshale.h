@@ -2470,6 +2470,16 @@ struct SoulPlayerTextEvent {
      * cancelled message, so there is nothing to delete then.
      */
     SoulBytes signature;
+    /**
+     * Since 1.93. When the client signed the message, in milliseconds since 1970;
+     * 0 when `signature` is empty. Part of what `signature` signs, like `salt`.
+     */
+    int64_t timestamp;
+    /**
+     * Since 1.93. The client's random number in the signature, may be negative; 0 when
+     * `signature` is empty.
+     */
+    int64_t salt;
 };
 
 /**

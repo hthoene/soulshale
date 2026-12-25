@@ -234,6 +234,18 @@ impl<'a> PlayerTextEvent<'a> {
     pub fn signature(&self) -> &'a [u8] {
         self.lent.bytes(self.raw.signature)
     }
+
+    ///  Since 1.93. When the client signed the message, in milliseconds since 1970;
+    ///  0 when `signature` is empty. Part of what `signature` signs, like `salt`.
+    pub fn timestamp(&self) -> i64 {
+        self.raw.timestamp
+    }
+
+    ///  Since 1.93. The client's random number in the signature, may be negative; 0 when
+    ///  `signature` is empty.
+    pub fn salt(&self) -> i64 {
+        self.raw.salt
+    }
 }
 
 ///  `PLAYERS_MOVED`: all moves of one world in one tick.

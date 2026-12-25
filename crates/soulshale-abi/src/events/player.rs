@@ -362,6 +362,12 @@ decl! {
             /// and stays with the message when a handler replaces `text`. Nobody gets a
             /// cancelled message, so there is nothing to delete then.
             pub signature: Bytes,
+            /// Since 1.93. When the client signed the message, in milliseconds since 1970;
+            /// 0 when `signature` is empty. Part of what `signature` signs, like `salt`.
+            pub timestamp: i64,
+            /// Since 1.93. The client's random number in the signature, may be negative; 0 when
+            /// `signature` is empty.
+            pub salt: i64,
         }
         /// Since 1.36. Where a `PLAYER_CHAT` handler sets the message's renderer.
         pub struct ChatRendererOut {

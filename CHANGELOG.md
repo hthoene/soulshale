@@ -110,8 +110,8 @@ version shows its section.
   side.** This can happen after a world was copied or restored in part. In Vanilla it disappears. Now
   it stays on this side, together with its vehicle and riders, and the console says why.
 - **Plugins can delete chat messages of players.** The chat event now has the message's signature
-  (`signature`, plugin ABI `soulshale.events` 1.93), which `players.delete_chat` needs. It is empty
-  for unsigned messages. More in [Chat](docs/plugins-events.md#chat).
+  (`signature`, plugin ABI `soulshale.events` 1.93), which `players.delete_chat` needs, and the time
+  and salt it was signed with. It is empty for unsigned messages. More in [Chat](docs/plugins-events.md#chat).
 - **Java plugins can delete chat messages of players** (with the Open Bukkit Layer of this version),
   for example with a delete button for moderators. `deleteMessage` now works with the message of
   `AsyncChatEvent` and `ChatEvent`, also later and when a plugin changed the text, the format or who

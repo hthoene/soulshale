@@ -31,7 +31,7 @@ pub(crate) mod server_events;
 pub use bus::BatchTaker;
 use bus::record;
 pub(crate) use bus::{Events, Slot};
-pub use chat::{ChatLine, ChatRenderer};
+pub use chat::{ChatLine, ChatRenderer, ChatSignature};
 pub use edits::{EditSource, EditedChunk};
 pub use game::{GameEvent, PlannedBlocks};
 pub use packs::{ConfiguringPlayer, OfferedPack, check_resource_pack};
@@ -318,15 +318,15 @@ impl PluginHost {
 
     /// A player sends a chat message to `recipients` (the online players): whether a plugin
     /// cancelled it, the text players see instead (the message's unsigned content), who sees
-    /// it and the renderer of its lines ([`Self::render_chat`]). `signature`: the message's, empty
-    /// when it is unsigned. `world`: the worlds the handlers use.
+    /// it and the renderer of its lines ([`Self::render_chat`]). `signature`: the message's, the
+    /// default when it is unsigned. `world`: the worlds the handlers use.
     pub fn player_chat(
         &self,
         world: EventWorlds<'_>,
         player: u128,
         name: &str,
         message: &str,
-        signature: &[u8],
+        signature: ChatSignature<'_>,
         recipients: &[u128],
     ) -> TextDecision {
         self.player_text(
@@ -353,7 +353,7 @@ impl PluginHost {
             world,
             player,
             (name, command),
-            &[],
+            ChatSignature::default(),
             &[],
         )
     }
@@ -364,7 +364,7 @@ impl PluginHost {
         world: EventWorlds<'_>,
         player: u128,
         (name, text): (&str, &str),
-        signature: &[u8],
+        signature: ChatSignature<'_>,
         recipients: &[u128],
     ) -> TextDecision {
         if !self.wants(kind) {
@@ -406,7 +406,9 @@ impl PluginHost {
                         recipients: abi::Items::new(&recipient_ids),
                         receives: receives_raw,
                         renderer_out,
-                        signature: abi::Bytes::new(signature),
+                        signature: abi::Bytes::new(signature.bytes),
+                        timestamp: signature.timestamp,
+                        salt: signature.salt,
                     },
                     later | r,
                     _ | {

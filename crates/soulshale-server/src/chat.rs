@@ -11,7 +11,7 @@ use soulshale_world::entity::EntityId;
 use crate::commands::BookAt;
 use crate::global::Global;
 use crate::player_list::Uuid;
-use soulshale_plugin_host::EventWorlds;
+use soulshale_plugin_host::{ChatSignature, EventWorlds};
 
 /// Handles the queued chat requests of a player in order. Players to kick are added to
 /// `leaving`.
@@ -309,7 +309,14 @@ pub(crate) fn deliver(
             uuid,
             name,
             &message.decorated_content().plain(),
-            message.signature.as_ref().map_or(&[], |s| s.0.as_slice()),
+            message
+                .signature
+                .as_ref()
+                .map_or_else(ChatSignature::default, |s| ChatSignature {
+                    bytes: s.0.as_slice(),
+                    timestamp: message.body.timestamp,
+                    salt: message.body.salt,
+                }),
             &recipients,
         );
         if decision.cancelled {
