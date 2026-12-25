@@ -277,6 +277,13 @@ impl<'a> CraftPrepareEvent<'a> {
     pub fn flags(&self) -> u32 {
         self.raw.flags
     }
+
+    ///  Since 1.84. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
+    ///  own inventory, `minecraft:crafting` for a crafting table, `minecraft:crafter_3x3`
+    ///  for a crafter.
+    pub fn menu_type(&self) -> &'a str {
+        self.lent.str(self.raw.menu_type)
+    }
 }
 
 ///  `CRAFT_ITEM`.
@@ -338,6 +345,12 @@ impl<'a> CraftEvent<'a> {
     ///  Since 1.65. One of `click_action`, see `ClickEvent::action`.
     pub fn action(&self) -> u32 {
         self.raw.action
+    }
+
+    ///  Since 1.84. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
+    ///  own inventory, `minecraft:crafting` for a crafting table.
+    pub fn menu_type(&self) -> &'a str {
+        self.lent.str(self.raw.menu_type)
     }
 }
 

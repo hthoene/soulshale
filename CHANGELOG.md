@@ -29,6 +29,9 @@ version shows its section.
 - **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
   plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
   afterwards. It was only written once it unloaded.
+- **A damaged chunk of 1.13 to 1.17 can no longer use up all memory when it is upgraded.** A few
+  kilobytes of broken block data asked for gigabytes. Such a chunk is refused now, with its reason
+  in the log.
 - **Deleting only the `region/` folder gives fresh terrain everywhere, as in Vanilla.** Before,
   chunks with stored animals or items stayed gaps. Now they are generated and keep their animals
   and items. The same holds for single chunks that were deleted, for example with a map editor, and
@@ -45,7 +48,9 @@ version shows its section.
   almost no computing time.
 - **Trims leave extra worlds made by a plugin's generator alone.** Only the main world was
   protected. In an extra world such chunks could be removed, and the plugin may not make them the
-  same way again.
+  same way again. The same now holds for all worlds, the main world too, when a plugin replaces the
+  server's own generator. Such a plugin can also no longer be turned off while the server runs: its
+  worlds would have got no new chunks.
 - **Plugins can load any number of different worlds one after the other.** Before, the server refused
   new worlds after 1,024 different ones until a restart, even if only a few were loaded. Now only the
   worlds loaded at the same time count. The name of an unloaded world can also come back with another
@@ -77,6 +82,8 @@ version shows its section.
   a plugin or a command had moved between two worlds could be in both of them or in neither after the
   restart. Now `World.save()` always saves all worlds together. When a plugin saves many worlds in a
   row, they share one save. `World.save(true)` also no longer fails after a player or an item changed
+  worlds. The same holds for a plugin's `execute in <world> run ...`, for `Player.saveData()` and for
+  `unloadWorld(world, false)`.
   worlds.
 - **Native plugins can ask for separate game rules, weather, time and difficulty per world.** With
   `separate-values = true` in its `plugin.toml` a plugin counts like a Java plugin for
@@ -100,6 +107,9 @@ version shows its section.
   fall back afterwards. Health now also reads as just set while the click is handled.
 - **Plugins that look at the world at the start or end of a tick or after `/reload` no longer freeze
   a server with the `vanilla` profile.**
+- **Plugins can upgrade whole chunks they saved with an older Minecraft version**, back to 1.12, such
+  as their own backups or old schematics with numeric blocks: `upgrade_chunk` (`soulshale.data`
+  1.11). More in [Chunks of older versions](docs/plugins-worlds.md#chunks-of-older-versions).
 - **Plugins that change the same event no longer undo each other's changes.** A plugin now reads what
   the plugins before it set: the drops of blocks, mobs and players, loot, chat, commands, sign lines,
   kick, join, leave, login and death messages, and more. Before, it read the first value. When one
@@ -154,6 +164,26 @@ version shows its section.
   moves buildings knows then when it can delete its own copy. More in
   [Knowing that chunks are on disk](docs/plugins-worlds.md#knowing-that-chunks-are-on-disk).
   WebAssembly plugins get this with a later version of their layer.
+- **No more warning when a plugin causes an event it listens to.** With `skip_own()` (plugin ABI
+  `soulshale.events` 1.84) a handler says that it does not want the events of its plugin's own
+  actions. Before, the log said "was called again while in a call", which only the plugin's author
+  could do something about.
+- **The two crafting events tell in which menu somebody crafts:** a crafting table, a crafter or the
+  small grid of the inventory (`menu_type` of `CRAFT_PREPARE` and `CRAFT_ITEM`, plugin ABI
+  `soulshale.events` 1.84).
+- **Plugins can ask who leads an animal.** Mobs and boats have the entity property `LEASH_HOLDER`
+  (`leash_holder`, plugin ABI `soulshale.entities` 1.34): the player, the entity or the knot on the
+  fence that holds the leash.
+- **Plugins can read the effects of players and mobs** with level, time left and flags, also the
+  weaker ones hidden behind a stronger one (`effects`, plugin ABI `soulshale.entities` 1.34). So a
+  plugin can take an effect away for a while and give it back as it was.
+- **Plugins can ask whether the entities of a chunk are loaded** (`are_entities_loaded`, plugin ABI
+  `soulshale.chunks` 1.12). They come a moment after the blocks, and a plugin could not tell a chunk
+  without entities from one whose entities were still on their way.
+- **Plugins can ask for their own id** (`plugin_id`, plugin ABI `soulshale.lifecycle` 1.2), so a
+  library that names things after the plugin using it needs no second copy of the id.
+- **Plugins can show a title without changing its times** (`title_keeping_times`, plugin ABI
+  `soulshale.players` 1.32), so the times an operator set with `/title times` stay.
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
@@ -164,6 +194,9 @@ version shows its section.
   again, and they can be put back as usual. Other plugins and `/trim` still leave such worlds alone.
 - **Plugins can give a mob back a Vanilla goal they took away.** `add_vanilla_goal` (`soulshale.ai`
   1.3) adds a removed goal back with a new priority, and `take_vanilla_goal` removes exactly one.
+- **Plugins can grant many permissions at once.** `grant_many` (`soulshale.commands` 1.14) gives a
+  player up to 4096 nodes with one command tree and one event, and one `revoke` takes them back
+  together. `PERMISSIONS_CHANGED` names them in `nodes` (`soulshale.events` 1.83).
 - **Plugins can ask how much light a block takes and which colour it has on maps**, for all block
   states at once and already while they load (`light_opacities`, `map_colors`, plugin ABI
   `soulshale.data` 1.11). More in
@@ -185,6 +218,10 @@ version shows its section.
   Vanilla.
 - **Plugins learn which cart or boat with a chest a hopper fills or empties**
   (`INVENTORY_MOVE_ITEM`: `from_entity` and `to_entity`, plugin ABI `soulshale.events` 1.76).
+- **Java plugins notice who steers a horse, a boat or another mount** (with the next Open Bukkit
+  Layer): `PlayerMoveEvent` comes for each step, as on Paper. Before, riders got past the entry bans of
+  region plugins such as WorldGuard. Cancelling the event does not stop the vehicle, on Paper neither:
+  a plugin has to take the rider off or send both elsewhere, as WorldGuard does.
 - **Eating and shooting go on with a stack a Java plugin changes in the event,** as on Paper. After
   `setAmount` on the stack in the hand one item is still used up, and a renamed bow still wears.
   Before, the player ate for free. `clearActiveItem` in `PlayerItemConsumeEvent` now stops the use,
@@ -454,6 +491,11 @@ version shows its section.
 
 ### Fixes
 
+- **The server always stops, also when a plugin's background task never returns.** A task that waited
+  on a dead connection, for example, kept the process running after `stop` until it was killed. With
+  most plugins the worlds were not even saved then. Now the server waits up to 10 seconds for such a
+  plugin, saves everything, waits up to 10 seconds for tasks that still run, and ends. The console
+  names the plugin. [What plugin developers should know](docs/plugins-scheduler.md#background-tasks).
 - **A player's last changes survive when the player file cannot be read for a while.** If the disk or
   the file rights kept the server from reading the file while the player left, everything since the
   last save was lost, although the console said that every kept record is saved. Now items, position

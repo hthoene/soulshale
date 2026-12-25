@@ -181,15 +181,24 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
 - A redo log with records outside the level folder is replayed only for the server that wrote it:
   the server folder and the world hold the same id then (`journal::owner`), so a copied world
   never writes into the other worlds of the server it was copied to.
-- Synchronous plugin saves can commit an independent world. While a transfer links owners,
-  `save_player_data` and `restore_saved` return `DENIED` and request a joint save. Keep
-  the source and receipt. After a successful global player save or world flush, retry the
-  call with the same receipt. The server never executes a rejected request later. A plugin's
-  command runs inside a step, where the world has no point in time to save: `restore_saved`
-  commits there only for a player whose record on disk has the items it has now, else it is
-  `DENIED` the same way. A dead player has no room for a returned stack.
+- No plugin call commits one world alone: an item can have come from another one on ways the
+  journal knows nothing of (a command, block entity data). `save_player_data` and
+  `restore_saved` write a player's file at once only while its record on disk has the items it
+  has now and no transfer links its world. Otherwise `save_player_data` puts the live state into a
+  joint save right after the tick, and `restore_saved` returns `DENIED` and requests one. Keep the
+  source and receipt then and retry the call with the same receipt after it. The server never
+  executes a rejected request later. A dead player has no room for a returned stack.
+- An unload without a save drops what no save took. Records its world already has in the open group
+  are written with those of the other worlds; while something is between two worlds the unload is
+  refused.
+- A command for another world that is not at hand (`execute in` of a plugin's command line) runs
+  between the ticks of that world. `HeldCommands` keeps it until then, and a save point waits for it
+  for up to 5 ticks, so that it never parts what the caller changed from what the command changes.
+  A save that must be on disk at once, and one that waited 5 ticks, runs the waiting commands
+  itself, in their order.
 - Shutdown (Ctrl-C, SIGTERM, `stop`): stops ticking, saves every world with flush on its
-  owner thread, joins the world threads, drains the compute pool, releases `session.lock`
+  owner thread, joins the world threads, drains the compute pool (code of a plugin that does not
+  return is left behind after 10 s and ends with the process), releases `session.lock`
   (held with an OS file lock so a second server cannot open the same world).
 - After a panic the crashed world is not saved, after one of the server thread none is: the unwind
   may have dropped what a phase had taken out of a world. With the journal all worlds and players

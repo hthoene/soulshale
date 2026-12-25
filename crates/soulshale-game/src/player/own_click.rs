@@ -53,7 +53,7 @@ impl<'a> OwnClick<'a> {
             self.hooks,
             self.player,
             &mut self.menu,
-            0,
+            (menu::INVENTORY, 0),
             |menu| {
                 let inventory = &*menu.inventory;
                 (&inventory.craft_result, (&inventory.craft[..], 2, 2))

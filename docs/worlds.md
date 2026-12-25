@@ -435,6 +435,8 @@ at the start) stops the start.
   players with it, so that after a crash no item is in two worlds or in none. All worlds saved in one
   tick share one save. `World.save(true)` returns when that world's files are written and the changes
   of the others are safe in the journal.
+- **`Player.saveData()`** writes the player's file at once if the player still has the items of the last
+  save. If not, the player is saved right after the tick, together with all worlds.
 - `save-all` and backups wait up to 10 seconds while a player or an entity is on its way between two
   worlds, so that both worlds are saved together. If that is not enough, the answer names the
   reason.
@@ -564,7 +566,8 @@ nothing of players:
 - its records are still the ones the scan looked at: a chunk saved after the scan stays.
 
 Pregenerated chunks nobody visited are removed as well. Worlds of plugin generators are not
-trimmed: they may not generate removed chunks the same way again.
+trimmed, also when the plugin replaces the server's generator for all worlds: they may not generate
+removed chunks the same way again.
 
 ```text
 /trim start minecraft:overworld

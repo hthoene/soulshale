@@ -329,7 +329,9 @@ impl GameWorld {
                 );
             }
             for (player, input) in inputs {
-                soulshale_server::player_vehicle_input(level, ents, env, cx, player, input);
+                let asked =
+                    soulshale_server::player_vehicle_input(level, ents, env, cx, player, input);
+                debug_assert!(asked.is_none(), "no plugins listen here");
             }
         });
         self.apply_actions();

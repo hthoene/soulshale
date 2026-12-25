@@ -258,6 +258,30 @@ enum Paused {
     Hit(Box<Hit>),
     Interact(Box<Interacting>),
     Use(Option<Box<LevelUse>>),
+    Steer(Box<super::Steering>),
+}
+
+impl Paused {
+    /// The rest of the action after its event.
+    fn finish(
+        self,
+        level: &Level,
+        ents: &mut Entities,
+        env: &mut soulshale_game::survival::Env<'_>,
+        cx: &mut MobContext,
+    ) {
+        match self {
+            Paused::Hit(asked) => {
+                let (hit, saved) = *asked;
+                hit.finish(level, ents, env, cx);
+                saved.restore(ents);
+            }
+            Paused::Interact(asked) => asked.finish(level, ents, env, cx),
+            Paused::Steer(asked) => asked.finish(level, ents, env),
+            // It ran whole; its projectiles' enchantments follow.
+            Paused::Use(_) => {}
+        }
+    }
 }
 
 /// An interaction of a player with an entity in its reach, up to its event.
@@ -803,21 +827,9 @@ impl WorldMobs {
                     entities: None,
                     player: None,
                     attributes: None,
-                    held: None,
                 };
                 if let Some(paused) = resume.take() {
-                    match paused {
-                        Paused::Hit(asked) => {
-                            let (hit, saved) = *asked;
-                            hit.finish(level, &mut ents, &mut env, &mut self.cx);
-                            saved.restore(&mut ents);
-                        }
-                        Paused::Interact(asked) => {
-                            asked.finish(level, &mut ents, &mut env, &mut self.cx);
-                        }
-                        // It ran whole; its projectiles' enchantments follow.
-                        Paused::Use(_) => {}
-                    }
+                    paused.finish(level, &mut ents, &mut env, &mut self.cx);
                     mob::run_projectile_spawned(level, &mut ents, &mut env, &mut self.cx);
                 }
                 while !todo.is_empty() {
@@ -829,15 +841,17 @@ impl WorldMobs {
                     packet_at = next.as_ref().and_then(|(_, a)| a.attacked_at());
                     env.packet_at = packet_at;
                     let Some((player, action)) = next else {
-                        if let Some((player, input)) = todo.inputs.next() {
-                            player_vehicle_input(
+                        if let Some((player, input)) = todo.inputs.next()
+                            && let Some(asked) = player_vehicle_input(
                                 level,
                                 &mut ents,
                                 &mut env,
                                 &mut self.cx,
                                 player,
                                 input,
-                            );
+                            )
+                        {
+                            break 'actions Some(Paused::Steer(asked));
                         }
                         continue;
                     };
@@ -893,6 +907,7 @@ impl WorldMobs {
             match &mut paused {
                 Paused::Hit(asked) => asked.0.ask(level, &hooks, &state.damage_types),
                 Paused::Interact(asked) => asked.ask(level, &hooks),
+                Paused::Steer(asked) => asked.ask(level, &hooks),
                 Paused::Use(use_) => {
                     let mut site = LevelSite {
                         level,

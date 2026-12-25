@@ -188,7 +188,9 @@ decl! {
             pub title: Text,
             /// The subtitle; empty for none.
             pub subtitle: Text,
-            /// Ticks to fade in.
+            /// Ticks to fade in. Since 1.32: when this, `stay_ticks` and `fade_out_ticks` are all
+            /// negative, no times are sent and the client keeps those it has, from an earlier
+            /// title of any plugin or `/title times`, else 10, 70 and 20.
             pub fade_in_ticks: i32,
             /// Ticks to stay.
             pub stay_ticks: i32,
@@ -441,7 +443,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 31), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 32), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -632,9 +634,9 @@ interface! {
         /// Since 1.14. Writes the online player's data file from its live state now (Paper's
         /// `Player.saveData`, `PlayerDataStorage.save`): position, rotation, game mode and
         /// what [`load_data`](Self::load_data) reads; statistics and advancements are not part
-        /// of it. Returns after the data file has been written; while the player's world shares
-        /// unsaved changes with another world the state goes into the next joint save, which this
-        /// call requests.
+        /// of it. Returns after the data file has been written; if the player's items changed
+        /// since its last save, or its world shares unsaved changes with another one, the state
+        /// goes into a joint save of all worlds right after the tick, which this call requests.
         /// [`status::NOT_FOUND`] for a player not in this world.
         fn save_live(ctx: Ctx, player: Uuid) [write(player)];
 

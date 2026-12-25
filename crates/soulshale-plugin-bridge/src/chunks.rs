@@ -10,7 +10,7 @@ use soulshale_plugin_host::api::{
 };
 
 use super::bounds::valid_chunk;
-use super::{LevelView, PluginWorld, ReadWorld, Services, chunk_batch, chunk_state};
+use super::{LevelView, PluginWorld, ReadWorld, Services, chunk_batch, chunk_state, entity_lists};
 
 /// A loaded chunk of a level; [`status::NOT_LOADED`] otherwise.
 fn loaded_chunk(
@@ -177,6 +177,33 @@ mod tests {
             assert_eq!((get(0), get(half)), level.light(at), "{at:?}");
         }
     }
+
+    /// The blocks of a chunk are there before its entities, and a chunk that is not loaded has
+    /// none.
+    #[test]
+    fn entities_of_a_chunk_can_come_after_its_blocks() {
+        let mut level = super::super::test_level::flat_level();
+        let near = ChunkPos::new(0, 0);
+        let ask = |level: &soulshale_game::level::Level, x: i32, z: i32| {
+            let stacks = super::super::items::Stacks::default();
+            let world = soulshale_game::hooks::HookWorld::of(level);
+            let view = LevelView::new(world, 0, 0, &stacks);
+            let handle = WorldHandle {
+                index: 0,
+                generation: 0,
+            };
+            let loaded = view.state(handle, x, z).map_err(|e| e.code)?
+                != soulshale_abi::chunks::chunk_state::UNLOADED;
+            let entities = view.entities_loaded(handle, x, z).map_err(|e| e.code)?;
+            Ok((loaded, entities))
+        };
+        level.chunks.set_entities_loaded(near, false);
+        assert_eq!(ask(&level, 0, 0), Ok((true, false)));
+        level.chunks.set_entities_loaded(near, true);
+        assert_eq!(ask(&level, 0, 0), Ok((true, true)));
+        assert_eq!(ask(&level, 100, 0), Ok((false, false)));
+        assert_eq!(ask(&level, i32::MAX, 0), Err(status::INVALID_ARGUMENT));
+    }
 }
 
 /// `CHUNKS_SAVED`: the chunks the world handed to storage with changed blocks since its last
@@ -277,6 +304,14 @@ macro_rules! chunks_read {
 
             fn on_disk(&self, _world: WorldHandle, chunks: &[i64], out: &mut [Bool]) -> Result<()> {
                 on_disk(self, chunks, out)
+            }
+
+            fn entities_loaded(&self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
+                valid_chunk(x, z)?;
+                Ok(entity_lists::is_loaded(
+                    self.level()?,
+                    soulshale_base::ChunkPos::new(x, z),
+                ))
             }
 
             fn loaded(&self, _world: WorldHandle, out: &mut dyn FnMut(&i64)) -> Result<()> {

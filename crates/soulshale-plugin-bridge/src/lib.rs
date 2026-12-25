@@ -67,6 +67,7 @@ mod deaths;
 mod dialogs;
 mod entities;
 mod entity_actions;
+mod entity_effects;
 mod entity_gap_acts;
 mod entity_gaps;
 mod entity_lists;
@@ -428,11 +429,6 @@ pub trait ReadWorld {
     }
     /// The global state when this world reaches it (not during a hook of its level).
     fn global(&self) -> Option<&dyn PluginFrame> {
-        None
-    }
-    /// The current place and motion of `entity` when the hook site holds them outside the
-    /// store ([`HookWorld::held`]).
-    fn held(&self, _entity: u128) -> Option<&soulshale_game::hooks::HeldEntity> {
         None
     }
 }
@@ -860,14 +856,13 @@ impl<'a> Hooks<'a> {
             entities: None,
             player: lent.player,
             attributes: lent.attributes,
-            held: None,
         };
         let mut view = self.view(world);
-        if lent.writes == LentWrites::WorldAndEntities {
+        view.writes = lent.writes;
+        if let LentWrites::WorldAndEntities | LentWrites::Released = lent.writes {
             view.damage = Some(soulshale_game::hooks::DamageWorld::Level(lent.level));
         } else {
             view.level_mut = Some(&mut *lent.level);
-            view.writes = lent.writes;
         }
         view
     }
@@ -1161,6 +1156,10 @@ impl GameHooks for Hooks<'_> {
         self.slot
             .get()
             .is_some_and(|slot| slot.writes.removal_waits(entity))
+    }
+
+    fn item_waits(&self, entity: u128) -> bool {
+        (self.slot.get()).is_some_and(|slot| slot.writes.item_waits(entity))
     }
 
     fn slots_wait(&self, pos: soulshale_base::BlockPos) -> bool {

@@ -419,8 +419,8 @@ impl PlayerDataStore {
         Ok(())
     }
 
-    /// A synchronous player save completed through a local journal publication.
-    pub fn player_saved(&self, uuid: u128) {
+    /// The player's record is written: `loadData` reads that one again.
+    fn player_saved(&self, uuid: u128) {
         self.merger
             .reload
             .lock()

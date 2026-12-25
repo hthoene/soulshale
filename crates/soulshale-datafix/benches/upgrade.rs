@@ -1,5 +1,6 @@
 //! Upgrading single records of older versions ([`upgrade_record`], what `data.upgrade_nbt` of the
-//! plugin API runs), and the slowest records its limits allow.
+//! plugin API runs) and chunks ([`upgrade_chunk_record`], `data.upgrade_chunk`), and the slowest
+//! ones their limits allow.
 
 #![allow(
     clippy::unwrap_used,
@@ -8,9 +9,9 @@
 
 use microbench::{Bench, bench_group, bench_main, black_box};
 use soulshale_datafix::RecordKind::{BlockEntity, Entity, Item};
-use soulshale_datafix::{RecordKind, upgrade_block_state, upgrade_record};
+use soulshale_datafix::{RecordKind, upgrade_block_state, upgrade_chunk_record, upgrade_record};
 use soulshale_nbt::write::write_named;
-use soulshale_nbt::{Compound, List, snbt};
+use soulshale_nbt::{Compound, List, Tag, snbt};
 
 const V1_12_2: i32 = 1343;
 const V1_16_5: i32 = 2586;
@@ -164,5 +165,54 @@ fn worst(c: &mut Bench) {
     group.finish();
 }
 
-bench_group!(benches, upgrade, worst);
+/// A full chunk of 1.12, and the slowest one found among those just below 4 MiB and 64 MiB of
+/// memory, the largest `data.upgrade_chunk` of the plugin API takes.
+fn chunk(c: &mut Bench) {
+    let section = |y: i8| {
+        // Stone, dirt, grass, sand and gravel.
+        let blocks = [1i8, 3, 2, 12, 13].into_iter().cycle().take(4096);
+        Tag::Compound(
+            Compound::new()
+                .with("Y", y)
+                .with("Blocks", Tag::ByteArray(blocks.collect()))
+                .with("Data", Tag::ByteArray(vec![0; 2048])),
+        )
+    };
+    let chunk = |entities: List| {
+        let level = Compound::new()
+            .with("xPos", 0)
+            .with("zPos", 0)
+            .with("TerrainPopulated", true)
+            .with("LightPopulated", true)
+            .with("Biomes", Tag::ByteArray(vec![1; 256]))
+            .with("Sections", List((0..16).map(section).collect()))
+            .with("TileEntities", entities);
+        bytes(
+            &Compound::new()
+                .with("DataVersion", V1_12_2)
+                .with("Level", level),
+        )
+    };
+    let count = if cfg!(debug_assertions) { 100 } else { 80_000 };
+    let sign = r#"{id:"sign",Count:1b,tag:{BlockEntityTag:{}}}"#;
+    let signs = Compound::new()
+        .with("id", "chest")
+        .with("Items", List(vec![snbt::parse(sign).unwrap(); count]));
+    let mut group = c.benchmark_group("upgrade_chunk");
+    for (name, nbt) in [
+        ("blocks_1.12.2", chunk(List::new())),
+        ("worst_1.12.2", chunk(List(vec![Tag::Compound(signs)]))),
+    ] {
+        group.bench_function(name, |b| {
+            b.iter(|| {
+                upgrade_chunk_record("minecraft:overworld", "minecraft:noise", black_box(&nbt))
+                    .unwrap()
+                    .len()
+            });
+        });
+    }
+    group.finish();
+}
+
+bench_group!(benches, upgrade, worst, chunk);
 bench_main!(benches);

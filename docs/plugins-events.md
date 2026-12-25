@@ -30,7 +30,9 @@ load.on::<event::BlockBreak>()
   change and set again: `e.drops()` holds only what still drops.
 - **Context**: the handler runs on the owner of the event's subject; `ctx` owns it.
 - **Nested events**: by default a handler does not run for an event the plugin's own call
-  caused on the same thread; `nested()` lets it.
+  caused on the same thread; `nested()` lets it. The server logs the first such event of a kind, in
+  case the plugin expected it. A plugin that wants none of them says so with `skip_own()` (events
+  1.84), and nothing is logged.
 - **Later**: through the C ABI (`events.subscribe`, `soulshale.events` 1.14) a handler can also
   be added while the plugin is enabled, from any thread; the next event of its kind reaches it.
 - **Resting**: `Subscription::set_armed` (`events.set_armed`, `soulshale.events` 1.40) rests a
@@ -69,7 +71,8 @@ loaded or about to unload (`event::EntitiesLoad`, `event::EntitiesUnload`), book
 harvests of berry bushes and cave vines, item frame changes, cookie answers
 (`event::CookieResponse`) and permission changes (`event::PermissionsChanged`; since events 1.69
 with an empty node when the permission plugin says that any node of the player may have changed,
-since 1.72 also when the player's operator level changed, see
+since 1.72 also when the player's operator level changed, and since 1.83 with the list `nodes` when
+a plugin granted several at once, see
 [Permissions](plugins-commands.md#permissions)). Without a handler none of them costs more
 than a bit test.
 
@@ -171,7 +174,9 @@ load.on::<event::VehicleSteer>().handle(|this, _ctx, e| {
 - **Cancelled**, it is as if Vanilla refused the step: the client gets the old place back, and
   the vehicle keeps only its turn, so a boat can turn round at a border. The client's packets on their
   way ask again, from the same place.
-- `to` is read-only. To send a vehicle elsewhere, cancel the event and teleport it.
+- `to` is read-only. To send a vehicle elsewhere, teleport it in the handler. A handler may change the
+  whole world: when it moves or removes the vehicle or takes the rider off, that counts at once and
+  the step is dropped.
 - `PlayersCarried` lists who rode at the start or the end of the tick and is not where the tick's packets
   left it: `from` goes on where the `to` of `PlayersMoved` ended. `vehicle` and `root` (the lowest one)
   are nil for who got off in this tick. Who changed worlds is not in it.

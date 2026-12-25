@@ -36,6 +36,43 @@ pub(crate) fn is_plugin(record: &GeneratorRecord) -> bool {
     matches!(plugin_generator(&record.generator), Some(Ok(_)))
 }
 
+/// What [`running`] names a world's generator by when the plugin after it makes the chunks from
+/// the `chunk-generator` slot. No value of a configuration or a `level.dat`: there such a world
+/// has the server's generator, whoever fills the slot.
+const SLOT: &str = "chunk-generator:";
+
+/// The generator a world of the choice `record` runs with, now that `generator` was made for it:
+/// `chunk-generator:<plugin>` when that is the one of the plugin in the slot, else the choice.
+pub(crate) fn running(
+    plugins: &PluginHost,
+    record: &GeneratorRecord,
+    generator: &dyn ChunkGenerator,
+) -> GeneratorRecord {
+    let mut running = record.clone();
+    // The plugin may leave the world to the built-in generator.
+    if record.generator.is_empty()
+        && generator.runs_plugin_code()
+        && let Some(slot) = plugins.chunk_generator()
+    {
+        running.generator = format!("{SLOT}{}", slot.plugin());
+    }
+    running
+}
+
+/// Whether `plugin` provides `generator` (as [`running`] names it). Never for the Open Bukkit
+/// Layer's: it stands for every Bukkit plugin.
+pub(crate) fn provides(plugins: &PluginHost, plugin: &str, generator: &str) -> bool {
+    let provider = if generator.starts_with(SLOT) {
+        plugins.chunk_generator()
+    } else {
+        match plugin_generator(generator) {
+            Some(Ok((name, _))) if name != "bukkit" => plugins.named_generator(name),
+            _ => None,
+        }
+    };
+    provider.is_some_and(|g| g.plugin() == plugin)
+}
+
 /// What the configuration asks for: an extra world's `generator` when it names a plugin
 /// generator, else `generation.generator`, else the plugin generator a Bukkit server gave the
 /// world in its `bukkit.yml` (`bukkit`, see [`bukkit_yml`]), with `generation.engine`.

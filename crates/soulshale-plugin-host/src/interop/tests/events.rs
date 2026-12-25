@@ -87,6 +87,36 @@ fn only_the_owner_of_a_name_publishes_it_and_genuine_handlers_hear_only_that() {
     assert_eq!(refused.map_err(|e| e.code), Err(status::LIMIT));
 }
 
+/// An event that fires inside a call of the plugin skips its `SKIP_OWN` handler silently; one
+/// without the flag is dropped with a warning. Outside of its calls both hear it.
+#[test]
+fn a_handler_can_skip_the_events_of_its_own_calls_silently() {
+    let host = running();
+    let shop = plugin_named(&host, "shop", None);
+    let gui = plugin_named(&host, "gui", None);
+    let other = plugin_named(&host, "other", None);
+    let kind = on(&host, &gui).kind_of("shop:sold").expect("a kind");
+    let warned = || !gui.refused.lock().expect("the set").is_empty();
+    let sell = || {
+        let sold = on(&host, &shop).publish(NO_CTX, 0, kind, b"");
+        assert_eq!(sold.map_err(|e| e.code), Ok(false));
+        status::OK
+    };
+    let silent = listen(&host, &gui, kind, subscribe_flag::SKIP_OWN);
+    let beside = listen(&host, &other, kind, 0);
+    sell();
+    assert_eq!(taken(&silent), ["shop"]);
+    assert_eq!(gui.call("a command", sell), status::OK);
+    assert_eq!(taken(&silent), [] as [String; 0]);
+    assert_eq!(taken(&beside), ["shop", "shop"]);
+    assert!(!warned());
+
+    let plain = listen(&host, &gui, kind, 0);
+    assert_eq!(gui.call("a command", sell), status::OK);
+    assert_eq!(taken(&plain), [] as [String; 0]);
+    assert!(warned());
+}
+
 #[test]
 fn others_hear_of_an_api_once_when_it_comes_and_when_it_goes() {
     let host = running();

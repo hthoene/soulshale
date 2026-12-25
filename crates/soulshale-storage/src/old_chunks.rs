@@ -62,9 +62,9 @@ impl OldChunks {
         let context = ChunkContext {
             dimension,
             generator,
+            room: pre120::WORLD_ROOM,
         };
-        pre120::upgrade_chunk(root, context)?;
-        datafix::upgrade_chunk(root, dimension);
+        datafix::upgrade_chunk_of_any_version(root, context)?;
         check_chunk(root)
     }
 }
@@ -204,6 +204,77 @@ mod tests {
         assert!(reason(refusing.read(POS, &grass)).contains("upgrade-old-worlds"));
         assert!(reason(codec.read(POS, &chunk(922, "minecraft:stone"))).contains("922"));
         assert!(reason(codec.read(POS, &chunk(3337, "mod:ore"))).contains("mod:ore"));
+    }
+
+    /// A chunk a plugin upgrades itself is the one a world loads; one with content the server
+    /// does not know a plugin keeps, while the world refuses it.
+    #[test]
+    fn plugins_get_the_chunk_a_world_loads() {
+        let codec = codec(&[]).with_old_chunks(OldChunks::upgraded([]));
+        let nbt = |root: &Compound| {
+            let mut nbt = Vec::new();
+            soulshale_nbt::write::write_named("", root, &mut nbt).unwrap();
+            nbt
+        };
+        let upgrade = |root: &Compound| {
+            let generator = names::worldgen::chunk_generator::NOISE;
+            datafix::upgrade_chunk_record(&codec.info().dimension, generator, &nbt(root))
+                .unwrap()
+                .into_owned()
+        };
+        let named = |name: &str| Tag::Compound(Compound::new().with("Name", name));
+        let numeric = Compound::new()
+            .with("Y", 4_i8)
+            .with("Blocks", Tag::ByteArray(vec![2; 4096]))
+            .with("Data", Tag::ByteArray(vec![0; 2048]));
+        let mut states = vec![0_i64; 256];
+        states[7] = 1;
+        let paletted = |names: [&str; 2]| {
+            Compound::new()
+                .with("Y", 4_i8)
+                .with("Palette", List(names.map(named).to_vec()))
+                .with("BlockStates", states.clone())
+        };
+        let in_level = |version: i32, section: Compound| {
+            let cow = Compound::new().with("id", "minecraft:cow");
+            let level = Compound::new()
+                .with("xPos", POS.x)
+                .with("zPos", POS.z)
+                .with("Status", "full")
+                .with("Entities", List(vec![Tag::Compound(cow)]))
+                .with("Sections", List(vec![Tag::Compound(section)]));
+            Compound::new()
+                .with("DataVersion", version)
+                .with("Level", level)
+        };
+        let path = ["minecraft:grass_path", "minecraft:grass_block"];
+        for old in [
+            in_level(1343, numeric),
+            in_level(1631, paletted(path)),
+            in_level(2586, paletted(path)),
+            chunk(3337, "minecraft:grass_block"),
+            chunk(3465, "minecraft:grass_block"),
+        ] {
+            let upgraded = upgrade(&old);
+            let mut as_loaded = old.clone();
+            let dimension = &codec.info().dimension;
+            OldChunks::upgraded([])
+                .upgrade(POS, &mut as_loaded, dimension)
+                .unwrap();
+            assert_eq!(upgraded, nbt(&as_loaded));
+            let from_plugin = codec.read_bytes(POS, &upgraded).unwrap();
+            let from_world = codec.read_bytes(POS, &nbt(&old)).unwrap();
+            assert!(from_world.upgraded && !from_plugin.upgraded);
+            assert_eq!(
+                nbt(&codec.write(&from_plugin.value).unwrap()),
+                nbt(&codec.write(&from_world.value).unwrap())
+            );
+        }
+
+        let modded = in_level(2586, paletted(["minecraft:stone", "mod:ore"]));
+        let kept = upgrade(&modded);
+        assert!(kept.windows(7).any(|w| w == b"mod:ore"));
+        assert!(reason(codec.read(POS, &modded)).contains("mod:ore"));
     }
 
     /// Entities of a mod refuse an old record; an old POI record gets the fixes, also without

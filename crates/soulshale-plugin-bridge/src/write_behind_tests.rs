@@ -1035,3 +1035,48 @@ fn slot_write_replaces_the_item_that_wore_in_its_event() {
         assert_eq!(ids(&mut level), expected);
     }
 }
+
+/// A plugin's new stack of an item entity that waits is dropped when the game changed the stack
+/// after the event (a merge, a partial pickup), so the stack from before never comes back; later
+/// edits of the entity without its stack still apply. Without a change every write applies.
+#[test]
+fn stack_writes_of_items_lose_to_the_game() {
+    use soulshale_plugin_host::api::EntitiesRead;
+    use soulshale_plugin_host::api::write_behind::{Queued, edits};
+    let stacks = Stacks::default();
+    let item = Uuid::from_u128(ITEM);
+    for merged in [false, true] {
+        let mut level = level_with(&[(ITEM, names::entity_type::ITEM)]);
+        let id = level.entities.store.by_uuid(ITEM).expect("item");
+        let behind = WriteBehind::new(Arc::new(AtomicBool::new(false)));
+        let whole = |count: i32| -> Queued {
+            let view = LevelView::new(HookWorld::of(&level), 0, 0, &stacks);
+            let data = EntitiesRead::nbt(&view, item).expect("data");
+            let data = data.replace("count:1", &format!("count:{count}"));
+            let mut nbt = Vec::new();
+            soulshale_nbt::write::write_named("", &parse_snbt(&data).expect("data"), &mut nbt)
+                .expect("NBT");
+            let seen = edits::seen_of_bytes(item, &nbt, true).expect("seen");
+            (None, seen, Box::new(move |w| w.load_nbt_bytes(item, &nbt)))
+        };
+        let tag: Queued = (
+            None,
+            edits::seen_of_merge(item, "{Tags:[\"seen\"]}").expect("seen"),
+            Box::new(move |w| w.merge_nbt(item, "{Tags:[\"seen\"]}")),
+        );
+        let writes = [whole(7), whole(9), tag];
+        for write in writes {
+            let view = LevelView::new(HookWorld::of(&level), 0, 0, &stacks);
+            (behind.queue(&view, Subject::Entity(item), "", write)).expect("queue");
+        }
+        assert!(behind.item_waits(ITEM), "it merges with nothing until then");
+        if merged {
+            level.entities.item_mut(id).expect("item").stack.count = 20;
+        }
+        apply(&mut level, &stacks, &behind, None);
+        assert!(!behind.item_waits(ITEM));
+        let count = level.entities.item(id).expect("item").stack.count;
+        assert_eq!(count, if merged { 20 } else { 9 });
+        assert_eq!(level.entities.tags_of(id), ["seen"]);
+    }
+}

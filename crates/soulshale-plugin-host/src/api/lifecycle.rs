@@ -137,4 +137,23 @@ impl LifecycleHost for HostCall<'_> {
         self.plugin.keeps_awake.store(awake, Ordering::Relaxed);
         Ok(())
     }
+
+    fn plugin_id(&self) -> Result<String> {
+        Ok(self.plugin.id().to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::interop::tests::on;
+
+    #[test]
+    fn each_plugin_is_told_its_own_id() {
+        let host = crate::PluginHost::empty();
+        for id in ["shop", "bank"] {
+            let plugin = crate::api::route::tests::plugin_named(&host, id, None);
+            assert_eq!(on(&host, &plugin).plugin_id().ok().as_deref(), Some(id));
+        }
+    }
 }

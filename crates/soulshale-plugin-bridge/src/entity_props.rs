@@ -1193,7 +1193,7 @@ pub(super) fn attribute_of(
 
 /// The attributes of a player whose data is out of the level, when the hook lends them (the
 /// acting player during the events of its own packets).
-fn lent_player<'w>(
+pub(super) fn lent_player<'w>(
     w: &'w impl ReadWorld,
     entities: &Entities,
     id: EntityId,

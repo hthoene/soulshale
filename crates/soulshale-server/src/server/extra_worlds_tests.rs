@@ -1229,6 +1229,9 @@ mod player_ping;
 #[path = "extra_worlds_tests/hidden_players.rs"]
 mod hidden_players;
 
+#[path = "extra_worlds_tests/item_tick_events.rs"]
+mod item_tick_events;
+
 #[path = "extra_worlds_tests/player_drops.rs"]
 mod player_drops;
 
@@ -1268,6 +1271,9 @@ mod permission_provider;
 
 #[path = "extra_worlds_tests/operator_changes.rs"]
 mod operator_changes;
+
+#[path = "extra_worlds_tests/permission_lists.rs"]
+mod permission_lists;
 #[path = "extra_worlds_tests/whitelist_changes.rs"]
 mod whitelist_changes;
 
@@ -1288,6 +1294,8 @@ mod later_handlers;
 
 #[path = "extra_worlds_tests/joint_input.rs"]
 mod joint_input;
+#[path = "extra_worlds_tests/joint_saves.rs"]
+mod joint_saves;
 
 #[path = "extra_worlds_tests/join_input.rs"]
 mod join_input;
@@ -1309,6 +1317,9 @@ mod unsaved_chunks;
 
 #[path = "extra_worlds_tests/trim_own_generator_tests.rs"]
 mod trim_own_generator_tests;
+
+#[path = "extra_worlds_tests/trim_slot_generator_tests.rs"]
+mod trim_slot_generator_tests;
 
 /// With the worlds ticking in parallel, another world can get to its tick before the overworld
 /// advanced the shared game time: it still runs on the advanced time, like after the overworld in

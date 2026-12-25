@@ -45,7 +45,7 @@ impl CommandFrame for Frame {
     }
 
     fn queue_in_world(&self, world: WorldId, task: WorldTask) -> bool {
-        self.run_in_world(world, move |w: &mut ServerWorld| task(w))
+        self.run_held(world, move |w: &mut ServerWorld| task(w))
     }
 
     fn save_all(&self, flush: bool, then: AfterSave) -> bool {
