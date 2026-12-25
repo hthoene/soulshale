@@ -23,8 +23,8 @@ use soulshale_storage::{
 use super::step_tests::{Blank, NoLight};
 use crate::chunks::{ChunkSettings, ChunkSlots, Chunks, FULL_LEVEL, InlineExecutor};
 
-/// A 1.19.4 chunk (data version 3337) with `block` in it: a region record.
-fn old_record(block: &str) -> Vec<u8> {
+/// A 1.19.4 chunk (data version 3337) with `block` in it.
+fn old_chunk(block: &str) -> Compound {
     let mut root = Compound::new();
     root.insert("DataVersion", 3337_i32);
     root.insert("xPos", 0_i32);
@@ -37,8 +37,32 @@ fn old_record(block: &str) -> Vec<u8> {
         .with("Y", 0_i32)
         .with("block_states", Compound::new().with("palette", palette));
     root.insert("sections", List(vec![Tag::Compound(section)]));
+    root
+}
+
+/// A damaged 1.16.5 chunk: its two block states have data of 31 bits a block, which stands for a
+/// palette of a billion entries.
+fn chunk_that_grows() -> Compound {
+    let palette = ["minecraft:stone", "minecraft:dirt"]
+        .map(|name| Tag::Compound(Compound::new().with("Name", name)));
+    let section = Compound::new()
+        .with("Y", 0_i8)
+        .with("Palette", List(palette.to_vec()))
+        .with("BlockStates", vec![0_i64; 1984]);
+    let level = Compound::new()
+        .with("xPos", 0_i32)
+        .with("zPos", 0_i32)
+        .with("Status", "full")
+        .with("Sections", List(vec![Tag::Compound(section)]));
+    Compound::new()
+        .with("DataVersion", 2586_i32)
+        .with("Level", level)
+}
+
+/// The region record of a chunk.
+fn region_record(root: &Compound) -> Vec<u8> {
     let mut nbt = Vec::new();
-    soulshale_nbt::write::write_named("", &root, &mut nbt).expect("nbt");
+    soulshale_nbt::write::write_named("", root, &mut nbt).expect("nbt");
     let mut record = vec![Compression::Deflate.id()];
     record.extend(Compression::Deflate.compress(&nbt).expect("deflate"));
     record
@@ -46,26 +70,42 @@ fn old_record(block: &str) -> Vec<u8> {
 
 #[test]
 fn chunks_older_than_1_20_are_never_generated_or_saved() {
-    refused("minecraft:stone", OldChunks::default());
+    refused(
+        "off",
+        &old_chunk("minecraft:stone"),
+        OldChunks::default(),
+        "upgrade-old-worlds",
+    );
 }
 
 #[test]
 fn old_chunks_with_blocks_of_a_mod_are_never_generated_or_saved() {
-    refused("mod:ore", OldChunks::upgraded([]));
+    refused(
+        "mod",
+        &old_chunk("mod:ore"),
+        OldChunks::upgraded([]),
+        "mod:ore",
+    );
 }
 
-fn refused(block: &str, old_chunks: OldChunks) {
+#[test]
+fn old_chunks_that_take_too_much_memory_are_never_generated_or_saved() {
+    refused(
+        "memory",
+        &chunk_that_grows(),
+        OldChunks::upgraded([]),
+        "too much memory",
+    );
+}
+
+fn refused(name: &str, chunk: &Compound, old_chunks: OldChunks, reason: &str) {
     soulshale_chunk::facts::install_vanilla(&[], &[], 1);
-    let dir = std::env::temp_dir().join(format!(
-        "soulshale-refused-{}-{}",
-        std::process::id(),
-        block.replace(':', "-")
-    ));
+    let dir = std::env::temp_dir().join(format!("soulshale-refused-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("region")).expect("dir");
     let pos = ChunkPos::new(0, 0);
     let file = dir.join("region/r.0.0.mca");
-    let record = old_record(block);
+    let record = region_record(chunk);
     let mut region = RegionFile::open(&file, true).expect("open").expect("file");
     region.write_record(pos, &record).expect("write");
     region.sync().expect("sync");
@@ -80,11 +120,12 @@ fn refused(block: &str, old_chunks: OldChunks) {
     let error = codec
         .decode(pos, &RecordMeta::default(), &record)
         .expect_err("refused");
+    let old = TooOldRecord::of(&error).expect("an old record");
     assert_eq!(
-        TooOldRecord::of(&error).map(|old| old.data_version),
-        Some(3337),
-        "{error}"
+        Some(&Tag::Int(i32::try_from(old.data_version).expect("version"))),
+        chunk.get("DataVersion")
     );
+    assert!(old.reason.contains(reason), "{error}");
 
     let (mut chunks, io) = world_in(info, codec);
     let ticket = chunks.add_ticket(pos, FULL_LEVEL);
