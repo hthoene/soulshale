@@ -268,7 +268,10 @@ In the Rust SDK these are methods of `PlayerView` ([Client views](plugins-packet
 - `set_list_name` and `set_list_order` change the player's entry in everyone's player list,
   also for players that join later. A player hidden with `set_entity_hidden` also leaves the
   viewer's player list. The hide ends when that player quits: hide it again when it joins, before
-  its entry goes out (in the join event).
+  its entry goes out (in the join event). Every plugin has its own say, Bukkit plugins included: a
+  player stays hidden while any plugin hides it, and what a plugin said ends when it is turned off
+  or reloaded. `told_by_others` tells what the other plugins said (both since `soulshale.players`
+  1.30).
 - `can_see` tells whether a player may see another player or an entity, as Bukkit's
   `Player.canSee`, and `hidden_from` lists everything hidden from a player in one call (since
   `soulshale.players` 1.27; `Player::can_see` and `Player::hidden` in the Rust SDK). Both work
