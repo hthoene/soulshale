@@ -482,7 +482,7 @@ impl Session {
     }
 
     /// The actor flags (both words) of `next` and its frozen overlay strength.
-    pub(super) fn data_flags(
+    pub(in crate::session) fn data_flags(
         &self,
         entity_id: i32,
         next: &Entity,
@@ -507,6 +507,15 @@ impl Session {
         }
         if own && self.combat.weightless {
             fl &= !1i64.wrapping_shl(meta::FLAG_HAS_GRAVITY);
+        }
+        // Bedrock draws the air bubbles of a player who does not breathe.
+        if own
+            && self
+                .world
+                .as_ref()
+                .is_some_and(|w| w.air < entity::FULL_AIR)
+        {
+            fl &= !1i64.wrapping_shl(meta::FLAG_BREATHING);
         }
         // The Java client caps the frozen overlay at 140 ticks.
         let frozen = frozen.map(|t| f32_of(f64::from(t.clamp(0, 140)) / 140.0));
@@ -621,6 +630,7 @@ impl Session {
                 self.own_use(u);
             }
         }
+        let air = if own { self.own_vitals(&data) } else { None };
         let bed_changed = next.bed != e.bed;
         let (look_changed, gesture) = look_change(&e, &next, java_name);
         let changed = next.flags != e.flags
@@ -631,6 +641,7 @@ impl Session {
             || next.tame != e.tame
             || next.owner != e.owner
             || next.collar != e.collar
+            || air.is_some()
             || bed_changed;
         if let Some(w) = &mut self.world {
             if let Some(ent) = w.entities.get_mut(&d.entity_id) {
@@ -666,11 +677,11 @@ impl Session {
                 m = m.byte(meta::PLAYER_FLAGS, sleep);
             }
         }
+        if let Some(a) = air {
+            m = m.short(meta::AIR, a).short(meta::AIR_MAX, entity::FULL_AIR);
+        }
         if let Some(f) = frozen {
             m = m.float(meta::FREEZING_EFFECT_STRENGTH, f);
-        }
-        if own && let Some(a) = data.absorption {
-            self.own_attribute("minecraft:absorption", a.clamp(0.0, 1024.0), 0.0);
         }
         if own {
             // The own player: only the flags Bedrock shows to itself, and its new box.
@@ -689,6 +700,17 @@ impl Session {
         if let Some(event) = gesture {
             self.send(id::ACTOR_EVENT, &bp::actor_event(runtime, event, 0));
         }
+    }
+
+    /// The own player's golden hearts and air; the air if it changed.
+    fn own_vitals(&mut self, data: &entity::Data) -> Option<i16> {
+        if let Some(a) = data.absorption {
+            self.own_attribute("minecraft:absorption", a.clamp(0.0, 1024.0), 0.0);
+        }
+        let w = self.world.as_mut()?;
+        let air = data.air.filter(|a| *a != w.air)?;
+        w.air = air;
+        Some(air)
     }
 
     /// One attribute of the own player (maximum 1024).
@@ -864,5 +886,57 @@ mod tests {
         assert_eq!(added(&mut s), 0);
         s.expire_spawn();
         assert_eq!(added(&mut s), 1);
+    }
+
+    /// Encodes the entity data the server sends for the own player (id 1).
+    fn own_data(s: &mut Session, items: &[u8]) -> Vec<(u32, Vec<u8>)> {
+        s.held.clear();
+        s.java_packet(
+            SharedPacket::of(&SetEntityData {
+                entity_id: 1,
+                items: RawBytes([items, &[0xff]].concat()),
+            })
+            .body(),
+        );
+        std::mem::take(&mut s.held)
+    }
+
+    #[test]
+    fn the_air_bubbles_follow_the_server() {
+        let mut s = super::super::super::skins::tests::session();
+        // Whether the own entity data sent holds this air and the matching breathing flag.
+        let holds = |sent: &[(u32, Vec<u8>)], air: i16, breathing: bool| {
+            let mut flags = bp::entity_flags(false, false);
+            if !breathing {
+                flags &= !(1 << meta::FLAG_BREATHING);
+            }
+            [
+                bp::Metadata::default().long(meta::FLAGS, flags),
+                bp::Metadata::default().short(meta::AIR, air),
+                bp::Metadata::default().short(meta::AIR_MAX, 300),
+            ]
+            .iter()
+            .all(|m| {
+                let mut entry = Vec::new();
+                m.write(&mut entry);
+                // Without the number of entries.
+                let entry = entry.get(1..).unwrap();
+                sent.iter().any(|(p, b)| {
+                    *p == id::SET_ACTOR_DATA && b.windows(entry.len()).any(|w| w == entry)
+                })
+            })
+        };
+        s.held.clear();
+        s.send_own_box();
+        let sent = std::mem::take(&mut s.held);
+        assert!(holds(&sent, 300, true), "dry land");
+        // `DATA_AIR_SUPPLY_ID` (index 1, an int): 100, below zero, full again.
+        let sent = own_data(&mut s, &[1, 1, 100]);
+        assert!(holds(&sent, 100, false), "under water");
+        assert!(own_data(&mut s, &[1, 1, 100]).is_empty(), "no change");
+        let sent = own_data(&mut s, &[1, 1, 0xec, 0xff, 0xff, 0xff, 0x0f]);
+        assert!(holds(&sent, 0, false), "drowning");
+        let sent = own_data(&mut s, &[1, 1, 0xac, 0x02]);
+        assert!(holds(&sent, 300, true), "surfaced");
     }
 }
