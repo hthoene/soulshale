@@ -64,6 +64,12 @@ static SoulStatus conf_cb_AudioUpdateFn(void *user, uint64_t channel, const Soul
     conf_callback(user, "AudioUpdateFn");
     return SOUL_STATUS_OK;
 }
+static SoulStatus conf_cb_ChangeFn(void *user, SoulContext *ctx, const SoulPluginChange *end) {
+    (void)ctx;
+    (void)end;
+    conf_callback(user, "ChangeFn");
+    return SOUL_STATUS_OK;
+}
 static SoulStatus conf_cb_ClickCallbackFn(void *user, SoulContext *ctx, SoulUuid player, SoulStr payload) {
     (void)ctx;
     (void)player;
@@ -445,6 +451,7 @@ static void conf_push_ObjectiveInfo(void *state, const SoulObjectiveInfo *item) 
 static void conf_push_PathPoint(void *state, const SoulPathPoint *item) { conf_pushed(state, item); }
 static void conf_push_PlayerPosition(void *state, const SoulPlayerPosition *item) { conf_pushed(state, item); }
 static void conf_push_PluginEntry(void *state, const SoulPluginEntry *item) { conf_pushed(state, item); }
+static void conf_push_PluginStatus(void *state, const SoulPluginStatus *item) { conf_pushed(state, item); }
 static void conf_push_PoiHit(void *state, const SoulPoiHit *item) { conf_pushed(state, item); }
 static void conf_push_RaidInfo(void *state, const SoulRaidInfo *item) { conf_pushed(state, item); }
 static void conf_push_Recipe(void *state, const SoulRecipe *item) { conf_pushed(state, item); }
@@ -491,6 +498,7 @@ static void conf_fill_BorderInfo(ConfCall *c, SoulBorderInfo *r);
 static void conf_fill_BossBarState(ConfCall *c, SoulBossBarState *r);
 static void conf_fill_Broadcast(ConfCall *c, SoulBroadcast *r);
 static void conf_fill_CallRequest(ConfCall *c, SoulCallRequest *r);
+static void conf_fill_ChangeSpec(ConfCall *c, SoulChangeSpec *r);
 static void conf_fill_ChatSpec(ConfCall *c, SoulChatSpec *r);
 static void conf_fill_ChildPlugin(ConfCall *c, SoulChildPlugin *r);
 static void conf_fill_ChildRights(ConfCall *c, SoulChildRights *r);
@@ -790,6 +798,13 @@ static void conf_fill_CallRequest(ConfCall *c, SoulCallRequest *r) {
     r->function = (uint64_t)conf_uint(c, sizeof(uint64_t));
     r->data = conf_bytes(c);
     r->flags = (uint32_t)conf_uint(c, sizeof(uint32_t));
+}
+static void conf_fill_ChangeSpec(ConfCall *c, SoulChangeSpec *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->done = conf_cb_ChangeFn;
+    r->drop = conf_drop;
+    r->user = conf_user(c);
 }
 static void conf_fill_ChatSpec(ConfCall *c, SoulChatSpec *r) {
     memset(r, 0, sizeof *r);
@@ -1689,6 +1704,37 @@ static SoulStatus conf_call_Lifecycle_plugin_id(ConfCall *c, const void *table) 
     const SoulLifecycle *t = (const SoulLifecycle *)table;
     SoulStrBuf *out = conf_strbuf(c);
     return conf_done(c, t->plugin_id(c->plugin, out));
+}
+
+static SoulStatus conf_call_Lifecycle_all_plugins(ConfCall *c, const void *table) {
+    const SoulLifecycle *t = (const SoulLifecycle *)table;
+    SoulListSink_PluginStatus sink = {(uint32_t)sizeof sink, c, conf_push_PluginStatus};
+    const SoulListSink_PluginStatus *out = &sink;
+    return conf_done(c, t->all_plugins(c->plugin, out));
+}
+
+static SoulStatus conf_call_Lifecycle_set_plugin_enabled(ConfCall *c, const void *table) {
+    const SoulLifecycle *t = (const SoulLifecycle *)table;
+    SoulStr a1;
+    a1 = conf_str(c);
+    SoulBool a2;
+    a2 = conf_bool(c);
+    const SoulChangeSpec *a3;
+    { SoulChangeSpec *p5 = (SoulChangeSpec *)conf_alloc(c, sizeof *p5);
+    conf_fill_ChangeSpec(c, &(*p5));
+    a3 = p5; }
+    return conf_done(c, t->set_plugin_enabled(c->plugin, a1, a2, a3));
+}
+
+static SoulStatus conf_call_Lifecycle_load_plugin(ConfCall *c, const void *table) {
+    const SoulLifecycle *t = (const SoulLifecycle *)table;
+    SoulStr a1;
+    a1 = conf_str(c);
+    const SoulChangeSpec *a2;
+    { SoulChangeSpec *p3 = (SoulChangeSpec *)conf_alloc(c, sizeof *p3);
+    conf_fill_ChangeSpec(c, &(*p3));
+    a2 = p3; }
+    return conf_done(c, t->load_plugin(c->plugin, a1, a2));
 }
 
 static SoulStatus conf_call_Data_config_load(ConfCall *c, const void *table) {
@@ -9652,6 +9698,9 @@ static const ConfFunction conf_functions[] = {
     {0, "find_service", offsetof(SoulLifecycle, find_service), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Lifecycle_find_service},
     {0, "keep_awake", offsetof(SoulLifecycle, keep_awake), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Lifecycle_keep_awake},
     {0, "plugin_id", offsetof(SoulLifecycle, plugin_id), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_OUT, conf_call_Lifecycle_plugin_id},
+    {0, "all_plugins", offsetof(SoulLifecycle, all_plugins), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_LIST_OUT, conf_call_Lifecycle_all_plugins},
+    {0, "set_plugin_enabled", offsetof(SoulLifecycle, set_plugin_enabled), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Lifecycle_set_plugin_enabled},
+    {0, "load_plugin", offsetof(SoulLifecycle, load_plugin), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Lifecycle_load_plugin},
     {1, "config_load", offsetof(SoulData, config_load), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Data_config_load},
     {1, "config_string", offsetof(SoulData, config_string), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Data_config_string},
     {1, "config_int", offsetof(SoulData, config_int), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Data_config_int},

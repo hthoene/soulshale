@@ -28,7 +28,7 @@ use crate::world::{ServerWorld, WorldId};
 impl Frame {
     /// Runs `task` on the server thread with the next tick; false when the server does not
     /// run.
-    fn on_server(&self, task: impl FnOnce(&mut Server) + Send + 'static) -> bool {
+    pub(crate) fn on_server(&self, task: impl FnOnce(&mut Server) + Send + 'static) -> bool {
         let Some(handle) = self.handle.get() else {
             return false;
         };
@@ -352,6 +352,15 @@ impl PluginFrame for Frame {
 
     fn recipes_changed(&self) {
         crate::plugin_recipes::changed(&self.global, &self.shared());
+    }
+
+    fn change_plugin(
+        &self,
+        change: soulshale_plugin_host::Change<'_>,
+        caller: &str,
+        reply: soulshale_plugin_host::ChangeReply,
+    ) -> ApiResult<()> {
+        crate::operator::plugin_change::for_plugin(self, change, caller, reply)
     }
 
     fn schedule_restart(&self, seconds: u64, reason: String) -> bool {

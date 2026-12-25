@@ -22,6 +22,9 @@ use soulshale_protocol::{Inbound, InboundSender};
 
 use super::*;
 
+#[path = "plugin_switching.rs"]
+mod plugin_switching;
+
 /// How often the command of the plugin that runs others ran.
 static MANAGED: AtomicU32 = AtomicU32::new(0);
 

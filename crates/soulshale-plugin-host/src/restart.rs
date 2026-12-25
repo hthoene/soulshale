@@ -1,5 +1,4 @@
-//! Restarting a plugin that hosts plugins while the server runs (`soulshale plugins reload`),
-//! and the plugin manager such a plugin offers as the service [`MANAGER_SERVICE`].
+//! Restarting a plugin that hosts plugins while the server runs (`soulshale plugins reload`).
 //!
 //! A restart disables the plugin on the global owner, drops what it registered (event
 //! handlers, packet listeners, tasks, services, channels, its hosted plugins, the permission
@@ -13,51 +12,9 @@ use soulshale_platform::time::{Duration, Instant};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 
-use soulshale_abi::{self as abi, Status, status};
+use soulshale_abi::{Status, status};
 
-use crate::{GlobalWorlds, Inner, Plugin, PluginHost, Sender};
-
-/// Name of the service a plugin that hosts plugins offers to manage them (version 1:
-/// [`ManagerTable`]). Offering it also tells the server that the plugin can be restarted.
-pub const MANAGER_SERVICE: &str = "soulshale.plugin-manager";
-
-/// The table of [`MANAGER_SERVICE`] (version 1).
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-pub struct ManagerTable {
-    /// Size of this record in bytes.
-    pub size: u32,
-    /// Starts an operation of [`manager_op`] on a hosted plugin, from any thread. The plugin
-    /// answers the sender itself, also later; it returns [`status::OK`] once it took the
-    /// request, an error status when it cannot.
-    pub run: unsafe extern "C" fn(request: *const ManagerRequest) -> Status,
-}
-
-/// A request to the plugin manager; valid for the call.
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-pub struct ManagerRequest {
-    /// Size of this record in bytes.
-    pub size: u32,
-    /// One of [`manager_op`].
-    pub op: u32,
-    /// The hosted plugin's name, or the file name of a jar for [`manager_op::LOAD`].
-    pub name: abi::Str,
-    /// Who asked; the plugin answers it.
-    pub sender: *const abi::commands::Sender,
-}
-
-/// The operations of [`ManagerRequest::op`].
-pub mod manager_op {
-    /// Enables a disabled plugin (loads it first when it is not loaded).
-    pub const ENABLE: u32 = 1;
-    /// Disables a plugin and the plugins that need it.
-    pub const DISABLE: u32 = 2;
-    /// Loads a plugin, and the plugins that need it, anew from disk.
-    pub const RELOAD: u32 = 3;
-    /// Loads and enables a plugin file that is not loaded yet.
-    pub const LOAD: u32 = 4;
-}
+use crate::{GlobalWorlds, Inner, Plugin, PluginHost};
 
 /// A finished restart.
 #[derive(Debug)]
@@ -123,86 +80,6 @@ impl PluginHost {
     /// The folder the plugins are loaded from.
     pub fn dir(&self) -> &std::path::Path {
         &self.inner.dir
-    }
-
-    /// The id of the enabled plugin that offers [`MANAGER_SERVICE`], if any.
-    pub fn plugin_manager(&self) -> Option<String> {
-        let local = self.manager_table().map(|(local, _)| local)?;
-        self.inner.plugin(local).map(|p| p.id().to_owned())
-    }
-
-    fn manager_table(&self) -> Option<(u32, ManagerTable)> {
-        self.manager_named(MANAGER_SERVICE, None)
-    }
-
-    /// The manager an enabled plugin (`local`, when given) offers as the service `name`.
-    pub(crate) fn manager_named(
-        &self,
-        name: &str,
-        local: Option<u32>,
-    ) -> Option<(u32, ManagerTable)> {
-        let services = self
-            .inner
-            .services
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        let service = services.iter().find(|s| {
-            s.name == name && s.version >= 1 && local.is_none_or(|local| s.plugin == local)
-        })?;
-        let plugin = self.inner.plugin(service.plugin)?;
-        if !plugin.enabled.load(Ordering::Acquire) {
-            return None;
-        }
-        // SAFETY: the plugin offers a table of this layout under this name and version; the
-        // size is checked before the function is read.
-        let size = unsafe { service.table.0.cast::<u32>().read() };
-        if (size as usize) < size_of::<ManagerTable>() {
-            return None;
-        }
-        // SAFETY: as above, the table is large enough.
-        let table = unsafe { service.table.0.cast::<ManagerTable>().read() };
-        Some((service.plugin, table))
-    }
-
-    /// Hands an operation of [`manager_op`] on the hosted plugin (or jar file) `name` to the
-    /// plugin manager; the manager answers `sender` itself.
-    ///
-    /// # Errors
-    /// When no plugin offers the manager or it refused the request.
-    pub fn manage(&self, op: u32, name: &str, sender: &Sender) -> Result<(), String> {
-        let manager = self
-            .manager_table()
-            .ok_or("no plugin manages plugins on this server")?;
-        self.ask_manager(manager, op, name, sender)
-    }
-
-    pub(crate) fn ask_manager(
-        &self,
-        (local, table): (u32, ManagerTable),
-        op: u32,
-        name: &str,
-        sender: &Sender,
-    ) -> Result<(), String> {
-        let plugin = self
-            .inner
-            .plugin(local)
-            .ok_or("the plugin manager is gone")?;
-        let raw_sender = crate::commands::encode_sender(&self.inner, sender);
-        let request = ManagerRequest {
-            size: abi::size_of::<ManagerRequest>(),
-            op,
-            name: abi::Str::new(name),
-            sender: &raw const raw_sender,
-        };
-        // SAFETY: the plugin's function with a request that lives for the call.
-        let result = plugin.call("the plugin manager", || unsafe {
-            (table.run)(&raw const request)
-        });
-        if result == status::OK {
-            Ok(())
-        } else {
-            Err(format!("the plugin manager refused it (status {result})"))
-        }
     }
 
     /// Starts a restart of plugin `id` on the global owner: disables it and drops its
@@ -308,6 +185,7 @@ impl PluginHost {
             plugin.stop(e.clone());
             inner.drop_registrations(plugin.local);
         }
+        self.manager_restarted(plugin.local, &result);
         Some(RestartDone {
             plugin: id,
             result,

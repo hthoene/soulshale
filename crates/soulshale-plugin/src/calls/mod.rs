@@ -109,7 +109,7 @@ pub enum PluginKind {
 }
 
 impl PluginKind {
-    fn from_raw(kind: u32) -> PluginKind {
+    pub(crate) fn from_raw(kind: u32) -> PluginKind {
         match kind {
             plugin_kind::SANDBOXED => PluginKind::Sandboxed,
             plugin_kind::HOSTED => PluginKind::Hosted,

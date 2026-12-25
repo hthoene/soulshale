@@ -248,6 +248,8 @@ until you enable it.
 - The data pack of a native plugin stays on when the plugin is turned off (`/datapack disable`), and
   one that was off at the start loads its pack at the next start.
 - If the list cannot be read, the server starts with all plugins and the console says so.
+- Native plugins can list, turn on, turn off and load plugins too:
+  [Managing other plugins](plugins-concepts.md#managing-other-plugins).
 
 Some native plugins stay on while the server runs. The answer names the reason:
 

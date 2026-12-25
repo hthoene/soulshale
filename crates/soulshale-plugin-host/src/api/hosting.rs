@@ -130,7 +130,15 @@ pub(crate) unsafe fn copy_hosted(records: &[HostedPlugin]) -> Option<Vec<crate::
             return None;
         }
         let authors = text(raw.authors, LONG)?;
+        let enabled = raw.enabled != 0;
         entries.push(crate::PluginEntry {
+            id: name.clone(),
+            kind: crate::TargetKind::Hosted,
+            state: if enabled {
+                crate::PluginState::Running
+            } else {
+                crate::PluginState::Disabled
+            },
             group: Some(text(raw.group, SHORT)?).filter(|g| !g.is_empty()),
             name,
             version: text(raw.version, SHORT)?,
@@ -141,8 +149,9 @@ pub(crate) unsafe fn copy_hosted(records: &[HostedPlugin]) -> Option<Vec<crate::
                 .map(str::to_owned)
                 .collect(),
             website: text(raw.website, SHORT)?,
-            enabled: raw.enabled != 0,
+            enabled,
             reason: String::new(),
+            file: String::new(),
         });
     }
     Some(entries)

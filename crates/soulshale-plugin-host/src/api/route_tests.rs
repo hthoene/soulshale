@@ -162,6 +162,8 @@ pub(crate) struct Server {
     unloaded: AtomicBool,
     /// [`OTHER`] has a current handle too.
     two_worlds: bool,
+    /// Who waits for the changes of plugins taken ([`ServerHost::change_plugin`]).
+    pub(crate) changes: CheckedMutex<Vec<crate::ChangeReply>>,
 }
 
 impl Handover for Server {
@@ -268,6 +270,20 @@ impl ServerHost for Server {
             .lock()
             .expect("requests")
             .push(request.token);
+        Ok(())
+    }
+
+    /// Refuses a change of the plugin that asks itself.
+    fn change_plugin(
+        &self,
+        caller: &Caller<'_>,
+        change: crate::Change<'_>,
+        reply: crate::ChangeReply,
+    ) -> Result<()> {
+        if change == crate::Change::Off(caller.id()) {
+            return Err(Error::new(status::DENIED, "itself"));
+        }
+        self.changes.lock().expect("changes").push(reply);
         Ok(())
     }
 
