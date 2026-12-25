@@ -72,7 +72,8 @@ impl<P: Send + 'static, M: Mode<P>> Load<P, M> {
     }
 
     /// Subscribes to a plugin event by name (`myplugin:thing`), fired by any plugin with
-    /// [`Ctx::fire`]. For events published with [`Ctx::publish`] take [`Load::on_plugin_event`].
+    /// [`Ctx::fire`]. For events published with [`Ctx::publish`] take [`Load::on_plugin_event`],
+    /// for those published with [`Ctx::publish_raw`] add [`On::genuine`].
     pub fn on_custom(&mut self, name: &str) -> Result<On<'_, P, M, Custom>> {
         let kind = self.event_kind(name)?;
         Ok(On {
@@ -232,12 +233,6 @@ impl<P: Send + 'static, M: Mode<P>, E: EventKind> On<'_, P, M, E> {
         self
     }
 
-    /// Adds flags of the ABI ([`abi::events::subscribe_flag`]).
-    pub(crate) fn with_flags(mut self, flags: u32) -> Self {
-        self.flags |= flags;
-        self
-    }
-
     /// Registers the handler. An error it returns is logged under the plugin's name; a panic
     /// cancels the event if it can be cancelled.
     pub fn handle<F>(self, handler: F) -> Result<Subscription>
@@ -300,6 +295,16 @@ where
             M::with(|this| handler(this, &ctx, &mut event)),
         )
     })
+}
+
+impl<P: Send + 'static, M: Mode<P>> On<'_, P, M, Custom> {
+    /// Hears only the events the plugin named before the `:` really fired: `shop:sold` of the
+    /// plugin `shop`, not what another plugin fires under that name. A server before events 1.65
+    /// refuses such a handler.
+    pub fn genuine(mut self) -> Self {
+        self.flags |= abi::events::subscribe_flag::GENUINE;
+        self
+    }
 }
 
 /// How a permission node defaults when no provider decides.

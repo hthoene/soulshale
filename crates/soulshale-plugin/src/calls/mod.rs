@@ -79,7 +79,6 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, PoisonError};
 
-use soulshale_abi::events::subscribe_flag;
 use soulshale_abi::interop::{
     CallReply, CallRequest, ReplySpec, call_flag, function_access, plugin_kind,
 };
@@ -416,8 +415,18 @@ impl Ctx<'_> {
     /// [`ErrorCode::Denied`] for a name that does not begin with the plugin's id,
     /// [`ErrorCode::Limit`] for more than 1 MiB.
     pub fn publish(&self, name: &str, data: impl Into<Data>) -> Result<bool> {
+        self.publish_raw(name, &data.into().encode()?)
+    }
+
+    /// [`Ctx::publish`] with bytes in a format of your own. Plugins listen to it with
+    /// [`Load::on_custom`] and [`On::genuine`](crate::On::genuine), and nobody else can fire it for
+    /// them: `load.on_custom("shop:sold")?.genuine().handle(|me, _ctx, e| me.read(e.data()))`.
+    ///
+    /// # Errors
+    /// As [`Ctx::publish`].
+    pub fn publish_raw(&self, name: &str, data: &[u8]) -> Result<bool> {
         let kind = raw::events::kind_of(name)?;
-        raw::events::publish(self, 0, kind, &data.into().encode()?)
+        raw::events::publish(self, 0, kind, data)
     }
 }
 
@@ -437,7 +446,7 @@ impl<P: Send + 'static, M: Mode<P>> Load<P, M> {
             + 'static,
     {
         self.on_custom(name)?
-            .with_flags(subscribe_flag::GENUINE)
+            .genuine()
             .handle(move |this, ctx, event| {
                 let data = Data::decode(event.data())?;
                 handler(this, ctx, &mut PluginEvent { event, data })

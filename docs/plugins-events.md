@@ -408,6 +408,16 @@ let cancelled = ctx.fire(kind, &payload)?;
 
 Handlers of a plugin event run on the firing context, so they may touch what it owns.
 
+Any plugin can fire any name this way. When it matters who did, the plugin `economy` publishes its
+event, and the others listen to genuine ones only. What another plugin fires under the name does not
+reach them:
+
+```rust
+load.on_custom("economy:payment")?.genuine().handle(|me, _ctx, e| me.paid(e.data()))?;
+// later, in the plugin `economy`:
+let cancelled = ctx.publish_raw("economy:payment", &payload)?;
+```
+
 `ctx.publish("economy:paid", data!({ "amount": 5 }))` and `load.on_plugin_event("economy:paid", ..)`
 do the same with named fields, for plugins of every kind, and only the plugin `economy` can publish
 that event: [Functions other plugins call](plugins-calls.md#tell-other-plugins-that-something-happened).
