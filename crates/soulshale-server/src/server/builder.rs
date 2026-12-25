@@ -303,12 +303,8 @@ impl ServerBuilder {
         // Plugins load first: they register commands, events and slot providers. The Vanilla
         // data pack (downloaded and unpacked on the first start) is prepared meanwhile, once
         // the Open Bukkit Layer and its Java runtime are installed.
-        let jar = self.vanilla_pack.server_jar();
-        let limits = setup::attribute_limits(&config);
-        let (plugins, net_hooks, vanilla) =
-            crate::plugins::load(&dir, &config, phases.started, limits.clone(), jar, || {
-                crate::net::VanillaRoot::start(&self.vanilla_pack, &dir)
-            });
+        let (limits, (plugins, net_hooks, vanilla)) =
+            setup::load_plugins(&dir, &config, phases.started, &self.vanilla_pack);
         #[cfg(test)]
         setup::load_linked(&plugins, self.linked)?;
         phases.lap("plugins");

@@ -16,6 +16,7 @@ use soulshale_protocol::packets::play::serverbound::Hand;
 use super::sink::PacketSink;
 use crate::advancements::trigger::{Event, TriggerKind};
 use crate::block::place::BlockReader;
+use crate::effect::Operation;
 use crate::effect::attribute::{Attribute, Modifiers};
 use crate::inventory::{Drop, PlayerInventory};
 use crate::item::{self, ItemStack};
@@ -119,7 +120,6 @@ pub fn mining_limits(own: &Modifiers) -> [(f64, f64); 3] {
 /// The [`OwnMining`] of a player's own attribute modifiers (`AttributeMap` without the
 /// equipment), `None` when none of the mining attributes has a base value or modifier.
 pub fn own_mining(own: &Modifiers) -> Option<OwnMining> {
-    use crate::effect::Operation;
     if own.is_empty() {
         return None;
     }
@@ -161,7 +161,14 @@ pub fn interaction_ranges(
         let name = attribute.name();
         let mut modifiers: Vec<(u8, f64)> = own
             .of(attribute)
-            .map(|m| (m.operation as u8, m.amount))
+            .map(|m| {
+                let operation = match m.operation {
+                    Operation::AddValue => 0,
+                    Operation::AddMultipliedBase => 1,
+                    Operation::AddMultipliedTotal => 2,
+                };
+                (operation, m.amount)
+            })
             .collect();
         for slot in super::encode::EQUIPMENT_SLOTS {
             item::attribute_modifiers(data, inventory.equipment(slot), slot, name, &mut modifiers);

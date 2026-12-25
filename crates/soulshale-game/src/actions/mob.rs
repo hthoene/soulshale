@@ -1,5 +1,4 @@
 use crate::contact_blocks::{BlockFacts, FluidContact};
-use crate::effect::limits::AttributeLimits;
 use crate::item::{EquipmentSlot, ItemStack};
 use crate::mob_kind::Kind;
 use crate::output::{Effect, GameEventContext};
@@ -35,6 +34,7 @@ use soulshale_data::tags::BlockTag;
 use soulshale_gamedata::GameData;
 use soulshale_gamedata::enchant::EnchantContext;
 use soulshale_gamedata::predicate::EntityTags;
+use soulshale_item::effect::limits::AttributeLimits;
 use soulshale_nbt::{Compound, Tag};
 use soulshale_protocol::packets::play::clientbound::SoundSource;
 use soulshale_protocol::text::Component;

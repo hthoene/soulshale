@@ -37,7 +37,9 @@ use crate::survival::player::{self, Env};
 use crate::survival::{Effect, play_sound};
 mod add;
 mod equipment;
+mod limited;
 mod state_modifiers;
+
 pub use add::add_detached;
 pub use add::add_detached_by;
 pub use add::add_in_level;
@@ -50,6 +52,7 @@ pub use add::add_to_entity_by;
 pub use add::add_to_player;
 pub use add::{remove_detached_by, remove_queued};
 pub use equipment::{player_equipment_modifiers, player_equipment_update};
+pub(crate) use limited::enter_world;
 pub use state_modifiers::player_range_update;
 pub(super) use state_modifiers::state_modifier;
 
@@ -882,49 +885,6 @@ fn attr_field(attrs: &mut Attrs, a: Attribute) -> Option<&mut f64> {
     })
 }
 
-/// The attributes with a field in [`Attrs`].
-const FIELDS: [Attribute; 19] = [
-    Attribute::AIR_DRAG_MODIFIER,
-    Attribute::ARMOR_TOUGHNESS,
-    Attribute::ATTACK_KNOCKBACK,
-    Attribute::EXPLOSION_KNOCKBACK_RESISTANCE,
-    Attribute::FLYING_SPEED,
-    Attribute::FRICTION_MODIFIER,
-    Attribute::MOVEMENT_EFFICIENCY,
-    Attribute::STEP_HEIGHT,
-    Attribute::WATER_MOVEMENT_EFFICIENCY,
-    Attribute::MOVEMENT_SPEED,
-    Attribute::ATTACK_DAMAGE,
-    Attribute::MAX_HEALTH,
-    Attribute::SAFE_FALL_DISTANCE,
-    Attribute::FOLLOW_RANGE,
-    Attribute::KNOCKBACK_RESISTANCE,
-    Attribute::ARMOR,
-    Attribute::GRAVITY,
-    Attribute::JUMP_STRENGTH,
-    Attribute::FALL_DAMAGE_MULTIPLIER,
-];
-
-/// `attrs` with every value in its attribute's range.
-fn clamped(attrs: &Attrs, limits: &attribute::Modifiers) -> Attrs {
-    let mut out = *attrs;
-    for a in FIELDS {
-        if let Some(field) = attr_field(&mut out, a) {
-            *field = limits.sanitize(a, *field);
-        }
-    }
-    out
-}
-
-/// A mob gets the highest attribute values of the server when it is loaded or enters a world;
-/// where they are below what it started with, its values and its health follow.
-pub(crate) fn enter_world(m: &mut crate::state::MobData, limits: &super::limits::AttributeLimits) {
-    m.effects.modifiers.set_limits(limits);
-    if m.base_attrs.is_none() && clamped(&m.attrs, &m.effects.modifiers) != m.attrs {
-        apply_mob_modifiers(m, &FIELDS);
-    }
-}
-
 fn attr_field_ref(attrs: &Attrs, a: Attribute) -> Option<f64> {
     let mut copy = *attrs;
     attr_field(&mut copy, a).map(|v| *v)
@@ -1009,7 +969,7 @@ pub fn apply_mob_modifiers(m: &mut crate::state::MobData, dirty: &[Attribute]) -
     if m.effects.modifiers.is_empty()
         && let Some(b) = m.base_attrs.take()
     {
-        m.attrs = clamped(&b, &m.effects.modifiers);
+        m.attrs = limited::clamped(&b, &m.effects.modifiers);
         // A base beyond the attribute's range stays as it was set.
         if m.attrs != *b {
             m.base_attrs = Some(b);

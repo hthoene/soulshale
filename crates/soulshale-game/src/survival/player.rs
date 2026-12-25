@@ -29,11 +29,11 @@ use super::damage::{DamageKind, DamageSource, tag};
 use super::food::{FoodAction, FoodData, exhaustion};
 use super::rules::{Difficulty, Rule};
 use super::{Effect, play_sound};
-use crate::effect::limits::AttributeLimits;
 use crate::item::EquipmentSlot;
 use crate::scoreboard::CriteriaKind;
 use crate::state::PlayerData;
 use crate::stats::custom;
+use soulshale_item::effect::limits::AttributeLimits;
 
 use crate::advancements::tracking::reset_fall_distance;
 

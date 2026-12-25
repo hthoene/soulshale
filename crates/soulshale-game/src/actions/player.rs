@@ -1,4 +1,3 @@
-use crate::effect::attribute::Modifiers;
 use crate::event::Place;
 use crate::item::ItemStack;
 use crate::mob_kind::Kind;
@@ -12,6 +11,7 @@ use soulshale_config::GameMode;
 use soulshale_data::block::BlockState;
 use soulshale_data::item::ItemId;
 use soulshale_gamedata::GameData;
+use soulshale_item::effect::attribute::Modifiers;
 use soulshale_protocol::packets::play::serverbound::Hand;
 use soulshale_world::entity::EntityId;
 
