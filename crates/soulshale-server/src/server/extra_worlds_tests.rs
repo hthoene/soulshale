@@ -1254,8 +1254,8 @@ mod plugin_builds;
 #[path = "extra_worlds_tests/event_write_tests.rs"]
 mod event_write_tests;
 
-#[path = "extra_worlds_tests/background_tasks.rs"]
-mod background_tasks;
+#[path = "extra_worlds_tests/background_task_tests.rs"]
+mod background_task_tests;
 
 #[path = "extra_worlds_tests/used_items.rs"]
 mod used_items;
