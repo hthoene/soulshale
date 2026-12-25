@@ -771,6 +771,10 @@ version shows its section.
 - **Web pages of plugins on the game port work for many visitors behind a proxy.** All visitors that
   came through an address in `proxy.trusted-proxies` shared 8 connections. Now that limit no longer
   applies to these addresses, as the setting promises.
+- **A stop signal in the moment the server falls asleep or wakes up is no longer lost.** With
+  `performance.sleep`, a SIGTERM (systemd, `docker stop`) or Ctrl-C at exactly that time was
+  forgotten, and the process ran on until it was killed. The worlds were saved already, so nothing
+  was lost. A restart with `restart.keep-players` had the same gap.
 
 ## 0.1.0-beta.39
 
