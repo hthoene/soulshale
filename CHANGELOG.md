@@ -51,6 +51,11 @@ version shows its section.
 - **Many worlds no longer freeze the server.** When a plugin creates hundreds of worlds in a row,
   only a few are prepared at a time. Worlds without players, loaded chunks and waiting work cost
   almost no computing time.
+- **`/trim undo` no longer brings back chunks of an earlier world with the same name.** When a
+  world's folder was moved away and a new world got its name, the old trims were still offered
+  there. Now each trim belongs to the world it was made in and works again when that world is back.
+  Trims made before this version stay usable as before. Empty trim folders that a crash left are
+  removed when the world opens.
 - **Trims leave extra worlds made by a plugin's generator alone.** Only the main world was
   protected. In an extra world such chunks could be removed, and the plugin may not make them the
   same way again. The same now holds for all worlds, the main world too, when a plugin replaces the

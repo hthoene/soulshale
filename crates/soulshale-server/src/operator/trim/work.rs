@@ -7,6 +7,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use soulshale_base::ChunkPos;
+use soulshale_protocol::types::Uuid;
 use soulshale_storage::trim::run::{Change, Owned};
 use soulshale_storage::trim::{Guard, Keep, Target};
 use soulshale_world::chunks::ChunkCapture;
@@ -17,6 +18,8 @@ use crate::world::{ServerWorld, WorldId};
 
 /// What the world thread tells a trim besides its store.
 pub(super) struct Facts {
+    /// The world's UUID.
+    pub(super) uuid: Uuid,
     /// The world's view distance in chunks.
     pub(super) view_distance: i32,
     /// The chunks of the players in it now.
@@ -59,6 +62,7 @@ pub(super) fn target(frame: &Frame, world: WorldId) -> Option<(Target, Facts)> {
         } = w.chunks().capture_for_reader(far)
         {
             let facts = Facts {
+                uuid: Uuid(w.level().settings.uid),
                 view_distance: w.chunks().settings().view_distance,
                 players: player_chunks(w),
             };

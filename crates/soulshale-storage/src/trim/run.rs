@@ -900,9 +900,10 @@ fn keys(dimension: DimensionId, pos: ChunkPos) -> [RecordKey; 3] {
 }
 
 /// Settles what a crash or a stop left of the trims of `dimension` (its runs are in the trim
-/// folder `root` under `name`), before the world of `store` loads its first chunk: a chunk that
-/// was on its way out of the world or back into it and is in the world leaves the undo file.
-/// Later nobody could tell a chunk that was never removed from new terrain in its place.
+/// folder `root` under `name`), before the world of `store`, whose UUID is `world`, loads its
+/// first chunk: a chunk that was on its way out of the world or back into it and is in the world
+/// leaves the undo file. Later nobody could tell a chunk that was never removed from new terrain
+/// in its place. The runs of another world that had the name wait for that one to open again.
 ///
 /// # Errors
 /// When a file cannot be read or written: no chunk may be removed or put back then.
@@ -911,8 +912,15 @@ pub fn settle(
     dimension: DimensionId,
     root: &Path,
     name: &str,
+    world: &str,
 ) -> io::Result<()> {
+    trash::remove_unfinished(root, name);
+    let mut others = Vec::new();
     for run in RunDir::list(root, name) {
+        if !run.is_of(world)? {
+            others.push(run.id());
+            continue;
+        }
         for file in run.in_doubt()? {
             let positions: Vec<ChunkPos> = trash::doubted(&file)?.into_iter().collect();
             let with_chunk: FxHashSet<ChunkPos> = match trash::read_batch(&file) {
@@ -961,6 +969,17 @@ pub fn settle(
                 positions.len().saturating_sub(in_world.len())
             );
         }
+    }
+    if !others.is_empty() {
+        log::warn!(
+            "The trims {} in {} were made in another world that had the name {name}: they stay, \
+             and can be undone when that world is back. If they are from this world (its UUID \
+             changed, now {world}), remove \"{}\" from their {} and restart the server",
+            others.join(", "),
+            trash::dimension_dir(root, name).display(),
+            trash::WORLD_KEY,
+            trash::RUN_FILE
+        );
     }
     Ok(())
 }

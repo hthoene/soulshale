@@ -32,9 +32,12 @@ const ENTRY_HEAD: usize = 1 + 4 + 4 + 4 + 4 + 4 + 1 + 1 + 4;
 pub const RUN_FILE: &str = "run.json";
 /// The extension of the notes beside batch files ([`mark_doubt`]).
 const DOUBT: &str = "doubt";
-/// The keys of `run.json` only the server writes: the world format of the records and the
-/// plugin that made the run.
-pub const SERVER_KEYS: [&str; 2] = ["format", "plugin"];
+/// The key of `run.json` with the UUID of the world the records are from; runs of older servers
+/// have none. The folder only has the world's name, which another world can get.
+pub const WORLD_KEY: &str = "world-uuid";
+/// The keys of `run.json` only the server writes: the world format of the records, the plugin
+/// that made the run and its world.
+pub const SERVER_KEYS: [&str; 3] = ["format", "plugin", WORLD_KEY];
 
 /// A removed record.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -217,6 +220,22 @@ impl RunDir {
         out
     }
 
+    /// Whether it was made in the world with the UUID `world`, or nobody knows in which one of
+    /// its name (runs of older servers, a damaged `run.json`).
+    ///
+    /// # Errors
+    /// When `run.json` cannot be read.
+    pub fn is_of(&self, world: &str) -> io::Result<bool> {
+        match self.read_meta() {
+            Ok(meta) => Ok(meta
+                .get(WORLD_KEY)
+                .and_then(serde_json::Value::as_str)
+                .is_none_or(|w| w == world)),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => Ok(true),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Its id (the folder name).
     pub fn id(&self) -> String {
         self.path
@@ -329,6 +348,45 @@ impl RunDir {
     }
 }
 
+/// Removes the run folders of `dimension` that a crash left before their `run.json` was written:
+/// no list has them, so nobody else could. One that holds anything but the unfinished
+/// `run.json` stays.
+pub(crate) fn remove_unfinished(root: &Path, dimension: &str) {
+    let Ok(entries) = fs::read_dir(dimension_dir(root, dimension)) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let path = entry.path();
+        if let Err(e) = remove_if_unfinished(&path) {
+            log::warn!("Cannot remove the unfinished trim {}: {e}", path.display());
+        }
+    }
+}
+
+fn remove_if_unfinished(run: &Path) -> io::Result<()> {
+    let mut left = Vec::new();
+    for entry in fs::read_dir(run)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let unfinished = name
+            .to_str()
+            .and_then(|n| n.strip_prefix(RUN_FILE))
+            .is_some_and(|n| n.starts_with('.') && n.ends_with(".tmp"));
+        if !unfinished || !entry.file_type()?.is_file() {
+            return Ok(());
+        }
+        left.push(entry.path());
+    }
+    for file in left {
+        fs::remove_file(file)?;
+    }
+    // Not with its contents: it is empty now, or somebody else's.
+    fs::remove_dir(run)
+}
+
 /// Writes `entries` as the batch file `path`, durably (synced, renamed, folder synced); the file
 /// stays when it holds none any more, since the files of a run are counted.
 ///
@@ -405,6 +463,43 @@ pub fn read_batch(path: &Path) -> io::Result<Vec<Entry>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A crash before `run.json` leaves a folder no list has: it goes, but nothing that holds
+    /// data does.
+    #[test]
+    fn only_empty_run_folders_are_removed() {
+        let dir = std::env::temp_dir().join(format!("soulshale-unfinished-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let name = "minecraft:overworld";
+        let run = |files: &[&str]| {
+            let run = RunDir::create(&dir, name).unwrap();
+            for file in files {
+                fs::write(run.path.join(file), "x").unwrap();
+            }
+            run.path
+        };
+        let gone = [run(&[]), run(&["run.json.2191777-1.tmp"])];
+        let kept = [
+            run(&["run.json"]),
+            run(&["r.0.0.trash"]),
+            run(&["r.0.0.doubt", "run.json.2191777-1.tmp"]),
+            run(&["r.0.0.trash.2191777-2.tmp"]),
+        ];
+        remove_unfinished(&dir, name);
+        assert_eq!(gone.map(|p| p.exists()), [false; 2]);
+        for path in kept {
+            let files = fs::read_dir(&path).unwrap().count();
+            assert_eq!(
+                files,
+                if path.join("r.0.0.doubt").exists() {
+                    2
+                } else {
+                    1
+                }
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn batches_round_trip_and_refuse_damage() {
