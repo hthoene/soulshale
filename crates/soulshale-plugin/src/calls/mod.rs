@@ -44,8 +44,9 @@
 //!   know, or doing what the caller could do itself. *Asking for a price.*
 //! - **Restricted**: for everything else. *Giving money, changing a price, running a command,
 //!   telling where a player lives.* A WebAssembly plugin can call it only after the server's owner
-//!   ran `/wasm grant <plugin> plugins.call.<your id>`. Native and Paper plugins have no sandbox and
-//!   can always call it.
+//!   ran `/wasm grant <plugin> plugins.call.<your id>`, or for one API
+//!   `plugins.call.<your id>:<name>`. Native and Paper plugins have no sandbox and can always call
+//!   it.
 //!
 //! Not sure? Take restricted: opening a function later breaks nobody.
 //!
@@ -59,6 +60,11 @@
 //! | [`Limit`](ErrorCode::Limit), [`InvalidArgument`](ErrorCode::InvalidArgument), [`WrongPhase`](ErrorCode::WrongPhase) | No | Change the call |
 //! | [`Unclear`](ErrorCode::Unclear) | **Maybe** | **Do not call again**: it could happen twice. Ask the other plugin what happened |
 //! | [`Other`](ErrorCode::Other) | Yes | The function answered an error; its text says why |
+//!
+//! `Busy` is also what a WebAssembly plugin answers while it is in a call: when it calls you and you
+//! call it back, it is still busy with the first call. That is intended, and no flag of the
+//! function changes it. Take [`PluginApi::call_later`] for the way back, or let the caller send
+//! along what you need.
 //!
 //! The SDK and the server never repeat a call. For money, send a number of your own with each
 //! order, which the other plugin remembers: then you can ask what became of it.
