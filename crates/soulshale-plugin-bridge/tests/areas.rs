@@ -529,7 +529,7 @@ fn an_area_has_what_the_populators_add() {
     };
     assert_eq!(at(&updates.marks), [(128, 0, -16)]);
     assert_eq!(at(&updates.fluid_ticks), [(129, 0, -16)]);
-    assert!(updates.block_ticks.is_empty());
+    assert_eq!(at(&updates.block_ticks), at(&[]));
 }
 
 #[test]
