@@ -19,6 +19,8 @@ const CHEST_AT: BlockPos = BlockPos::new(8, 100, 8);
 /// In a chunk of its own.
 const GLASS_AT: BlockPos = BlockPos::new(24, 100, 8);
 const PLAYERS: [u128; 2] = [0x61, 0x62];
+/// Never online: only an entry of this player changes.
+const AWAY: u128 = 0xa3a7;
 
 /// The stacks of a container or inventory list: full shulker boxes.
 fn stacks() -> List {
@@ -204,8 +206,6 @@ fn a_failed_file_holds_nothing_else_back() {
     for id in PLAYERS {
         server.step_until_held(WorldId(0), id);
     }
-    // Nobody online: only an entry of this player changes.
-    const AWAY: u128 = 0xa3a7;
     let [broken, away] = [PLAYERS[0], AWAY].map(|id| {
         dir.join("world/players/data").join(format!(
             "{}.dat",
