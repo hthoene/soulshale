@@ -253,10 +253,10 @@ Without a handler a join takes no extra step and no extra time.
 `event::PlayerChat` (events 1.36) carries the online players the message may go to
 (`e.recipients()`, Bukkit's recipients and Paper's viewers) and one flag per player
 (`e.receives()`): clear a flag to hide the message from that player. `e.set_text(..)` replaces
-what players see, `chat_format::CHAT_LINE` the whole line. `e.set_renderer(ctx, render)` sets a
-renderer like Paper's `ChatRenderer`: after the handlers the server calls it once per player who
-sees the message and once for the console, and each line it returns goes to that viewer as the
-whole line. The message stays signed in every case.
+what players see, `e.set_line(..)` the whole line with the name in it. The last one set wins.
+`e.set_renderer(ctx, render)` sets a renderer like Paper's `ChatRenderer`: after the handlers the
+server calls it once per player who sees the message and once for the console, and each line it
+returns goes to that viewer as the whole line. The message stays signed in every case.
 
 ```rust
 fn line(_ctx: &Ctx<'_>, msg: &ChatRender<'_>) -> Option<Text> {
