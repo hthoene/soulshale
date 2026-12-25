@@ -116,6 +116,8 @@ pub(crate) fn fire(
         | s::SERVER_RESTART_CANCEL
         | s::SERVER_BACKUP_START
         | s::SERVER_BACKUP_FINISH
+        | s::WORLD_LOAD_FAILED
+        | s::WORLD_UNLOAD_FAILED
         | s::WHITELIST_TOGGLE
         | s::WHITELIST_CHANGE => server(e, kind, c, conv, h),
         _ => return block(e, kind, text, c, conv, h) || block_more(e, kind, c, conv, h),
@@ -185,7 +187,7 @@ fn player_entity(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv
 }
 
 /// The operator tools' events (`/soulshale`): `value` is the switch, the seconds or the
-/// chunks done, `text` the reason or the archive; a pregeneration's center is `pos` x and z,
+/// chunks done, `text` the reason or the archive, `key` the world that failed; a pregeneration's center is `pos` x and z,
 /// its radius `pos` y, `extra` whether it finished.
 fn server(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) {
     let on = u32::from(e.value != 0);
@@ -214,6 +216,18 @@ fn server(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Ha
                 kind,
                 ev::RestartEvent {
                     seconds: u32::try_from(e.value).unwrap_or(0),
+                    reason: text
+                }
+            );
+        }
+        s::WORLD_LOAD_FAILED | s::WORLD_UNLOAD_FAILED => {
+            let dimension = soulshale_abi::Str::new(e.key);
+            record!(
+                h,
+                c,
+                kind,
+                ev::WorldFailedEvent {
+                    dimension,
                     reason: text
                 }
             );

@@ -14,6 +14,13 @@ creates or loads an extra world with its own folder; `unload` unloads it. `unloa
 world's changes first while the server ticks on, so the world is gone some ticks later: wait until
 `World::find` no longer knows it before you use its files or open it again.
 
+- When a world cannot be loaded or unloaded, the error of the call says why. `create` and `unload`
+  do their work after the call: if that fails, `event::WorldLoadFailed` and
+  `event::WorldUnloadFailed` (events 1.80) name the world's dimension key and the reason, for example
+  that a backup is running or that a plugin cancelled `event::WorldUnload`. The console shows it too.
+- With `storage.convert-world = true` a world in the other format is converted first. Loaded with
+  `create`, that happens in the background and `event::WorldLoad` comes when it is done. `open` waits
+  for it, and the server with it.
 - `World::delete("arena")` deletes a world that is not loaded, by the name it was created with. An
   error says why it was refused; see [Extra worlds](worlds.md#extra-worlds).
 - `World::folder` can be a path (`world/dimensions/minecraft/arena`). For a name to show use

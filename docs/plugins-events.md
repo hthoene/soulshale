@@ -52,7 +52,8 @@ deaths, respawns, game modes, advancements, plugin messages, ...), entities (dam
 spawn, drops, targets, explosions, taming, breeding, portals, ...), projectiles, vehicles,
 blocks (break, place, drops, growth, fluids, fire, pistons, signs, dispensers, ...),
 inventories (open, click, drag, close, crafting, anvils, furnaces, hoppers, enchanting,
-brewing), worlds (chunks, saves, weather, time, portals, loading and unloading,
+brewing), worlds (chunks, saves, weather, time, portals, loading and unloading, since events 1.80
+also why that failed with `event::WorldLoadFailed` and `event::WorldUnloadFailed`,
 pregeneration) and the server's operator tools (restarts, backups, since events 1.74 the whitelist
 turned on or off with `event::WhitelistToggle`, since 1.78 who is put on it or taken off with the
 cancellable `event::WhitelistChange`;

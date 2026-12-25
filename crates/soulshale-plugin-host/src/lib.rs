@@ -180,8 +180,12 @@ impl GlobalWorlds for NoWorlds {
         soulshale_abi::status::NOT_FOUND
     }
 
-    fn open_world(&mut self, _creator: &WorldCreator<'_>, _create: bool) -> Result<u32, Status> {
-        Err(soulshale_abi::status::UNSUPPORTED)
+    fn open_world(
+        &mut self,
+        _creator: &WorldCreator<'_>,
+        _create: bool,
+    ) -> crate::api::Result<u32> {
+        Err(crate::api::Error::unsupported())
     }
 
     fn entity_world(&mut self, _entity: u128) -> Option<u32> {
