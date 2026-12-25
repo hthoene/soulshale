@@ -272,6 +272,39 @@ ctx.world(world).set_chunk_persistent(x, z, true)?;
 - `ChunksSaved` does not name such chunks, `chunks_on_disk` answers `false` for them while they are
   loaded, and a map or an index finds no record of them.
 
+#### Chunks that are saved from their first change on
+
+`WorldMut::save_chunk_from_first_change(x, z)` (since `soulshale.chunks` 1.15) leaves a chunk out of the
+saves only until something in it changes. The plugin need not know who builds or drops something where,
+and nothing gets lost:
+
+```rust
+load.on::<event::ChunkLoad>().handle(|_, ctx, e| {
+    if e.generated() {
+        ctx.world(e.world()).save_chunk_from_first_change(e.x(), e.z())?;
+    }
+    Ok(())
+})?;
+```
+
+- **Everything in the chunk counts as a change:** a block or biome, something in a chest, an item on the
+  ground, a mob that is in the chunk when it is saved or unloads, a scheduled tick, what a plugin
+  writes. The chunk is then saved whole, in the same save as the change and as the items of the players
+  who caused it.
+- **Light does not count**, because it is computed again; neither does the time players spent in the
+  chunk (`InhabitedTime`). A chest or a mob that the generator itself puts there does.
+- **Only what changes after the call counts.** Call it in the `ChunkLoad` that generated the chunk,
+  before you write there. It has to be set again in each `ChunkLoad`.
+- It answers `false` in the same cases as `set_chunk_persistent`, and when the chunk changed since an
+  earlier call. `set_chunk_persistent` ends it: `true` saves the chunk at once, `false` never.
+- **It also answers `false` when the chunk was generated before this tick**, because what players did
+  there since would be lost, and when it started with animals. Such a chunk is saved as always. A plugin
+  that starts later gets this answer for the chunks that are loaded already.
+- `chunks_on_disk` answers `true` while nothing changed: the next start has the same chunk.
+- **Only for terrain that does not reach into neighbouring chunks.** A saved chunk keeps its half of a
+  tree. The other half comes from the generator as it is at that time, so after an update of the
+  generator the tree can be cut at the border.
+
 ### Large edits
 
 Which call fits depends on how many blocks you change. The costs are a rough order, from one
@@ -539,7 +572,7 @@ if ctx.world(world).chunks_on_disk(&chunks)?.iter().all(|on_disk| *on_disk) {
   loaded chunk that is [left out of the saves](#chunks-that-are-not-saved) is always `false`.
 - Each call answers for the chunk as it is then. When something changes later, the next call says
   `false` until that is saved too. While players build or hoppers run in a chunk, it can say
-  `false` most of the time: keep others out of the place until the answer is there.
+  `false` most of the time: ask [with a mark](#chunks-that-change-all-the-time) then.
 - The call saves nothing and never waits. Changes are written with the next commit
   (`storage.commit-interval`, 30 seconds). After `/save-off` they wait for a `/save-all`.
 - Ask in a task. Inside an event the answer can be `false` for every chunk, because the event's step
@@ -553,9 +586,41 @@ What it does not cover:
   operating system they survive only with `sync-chunk-writes`.
 - **What the game changes on its own without items:** an entity is in the right chunk with its items,
   riders, plugin data and everything a plugin set. Where it stands in the chunk, its motion, health,
-  age and timers can be a moment older.
+  age and timers can be a moment older. So can which beds and workplaces villagers have claimed.
 - **Players** and a vehicle with exactly one player aboard are saved with the player's data:
   `OfflinePlayer::data_on_disk`.
+
+#### Chunks that change all the time
+
+A redstone clock or a hopper keeps `chunks_on_disk` at `false`, although the change the plugin waits
+for was saved long ago. With a mark, only what happened before it counts (`soulshale.chunks` 1.14):
+
+```rust
+// In the task that moves the building, after its last change:
+let mark = ctx.world(world).save_mark()?;
+
+// In a task on the world, every few seconds while the plugin still has its data:
+if ctx.world(world).chunks_on_disk_since(mark, &chunks)?.iter().all(|on_disk| *on_disk) {
+    // A server killed from now on starts with the moved building, or with a later state of it.
+}
+```
+
+- `true` means that the chunk is on disk as it was at the mark or at some moment after it. It is also
+  `true` whenever `chunks_on_disk` is, so for a chunk without any change too.
+- Each chunk has its own answer. One that cannot be saved stays `false` until a later save has it, and
+  the others do not wait for it.
+- A save under way at the mark may have taken the chunk before it. So the answer comes with the next
+  save that begins after the mark.
+- The chunks are not all from the same moment. Ask for every chunk the plugin changed, also for the
+  one it moved an entity out of.
+- A mark belongs to its world and ends when the world unloads or the server stops. An older one fails
+  with `ErrorCode::InvalidArgument`: do not store it, take a new one after the start.
+- While a chunk unloads, or one that shares its region file is written, the answer can be `false`
+  again for a moment. What was `true` once for a mark stays true, so a plugin can tick off its chunks
+  one by one.
+- Everything else is as with `chunks_on_disk`: the limit, what is not covered, and `false` for chunks
+  that are [left out of the saves](#chunks-that-are-not-saved). Until a plugin takes the first mark
+  of a world, its saves do nothing for them.
 
 ## Entities
 

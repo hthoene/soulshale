@@ -319,6 +319,7 @@ impl Chunks {
             let Some(mut holder) = self.holders.remove(pos) else {
                 continue;
             };
+            self.marks.forget(pos);
             self.ticking_epoch += 1;
             self.idle.unloaded += 1;
             system.note_unloaded(now, pos);
@@ -331,7 +332,7 @@ impl Chunks {
             if let Some(chunk) = holder.chunk.as_mut() {
                 let blocks = self.block_ticks.remove_container(pos, self.game_time);
                 let fluids = self.fluid_ticks.remove_container(pos, self.game_time);
-                if holder.dirty && !holder.unsaveable {
+                if holder.dirty && holder.saving != Saving::Never {
                     let chunk = Arc::make_mut(chunk);
                     chunk.inhabited_time = chunk.inhabited_time.saturating_add(holder.inhabited);
                     if !holder.unpromoted {
@@ -356,6 +357,7 @@ impl Chunks {
                         && (holder.entities_stored || !chunk.entities.is_empty()),
                     poi: holder.poi_dirty,
                     blocks: holder.dirty,
+                    moment: 0,
                     chunk,
                 });
             }

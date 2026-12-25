@@ -7,7 +7,7 @@ use std::sync::Arc;
 use soulshale_base::ChunkPos;
 
 use super::cold::Slot;
-use super::{Chunks, FULL_LEVEL, MAX_LEVEL, TicketShape};
+use super::{Chunks, FULL_LEVEL, MAX_LEVEL, Saving, TicketShape};
 
 /// Ticks without a chunk job after which the slots' job buffers are freed (30 s), and again
 /// every such interval while no job runs.
@@ -80,7 +80,7 @@ impl Chunks {
         if holder.level <= MAX_LEVEL {
             return false;
         }
-        if !save && !holder.unsaveable {
+        if !save && holder.saving != Saving::Never {
             holder.dirty = false;
         }
         holder.unload_at = Some(holder.unload_at.map_or(at, |due| due.min(at)));

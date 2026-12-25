@@ -142,6 +142,18 @@ impl ChunkSystem {
         }
     }
 
+    /// The light of a generated chunk was initialised: chunks around it that were lit before then
+    /// (it is made again beside them, as it was never saved) carried theirs into the chunk it was,
+    /// so its light step gathers it. Where all are new, none is lit before.
+    pub(super) fn gather_light_of_before(&mut self, pos: ChunkPos, port: &impl LivePort) {
+        if around(pos).any(|at| at != pos && self.light_done(at, port))
+            && let Some(chunk) = self.protos.get_mut(&pos).and_then(|h| h.chunk.as_mut())
+        {
+            let light = Arc::make_mut(chunk).chunk.light_mut();
+            light.set_gathers_lit_neighbours(true);
+        }
+    }
+
     /// Gives back the sky light sources the chunks around `center`, whose light step was just
     /// applied, keep for the light steps around them ([`soulshale_chunk::Chunk::sky_sources`]):
     /// those whose neighbours are all lit need them no more.
