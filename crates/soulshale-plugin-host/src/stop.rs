@@ -319,5 +319,6 @@ impl PluginHost {
         self.inner.tasks.report_slow(true);
         self.inner.clear_later_calls();
         self.inner.tasks.clear(&self.inner);
+        self.inner.join_gates.clear();
     }
 }

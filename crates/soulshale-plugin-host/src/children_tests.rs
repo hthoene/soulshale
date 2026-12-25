@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use soulshale_abi::commands::{self as cmd, permission, permission_default, permission_flag};
-use soulshale_abi::hosting::{ChildPlugin, HostedPlugin, child_flag};
+use soulshale_abi::hosting::{ChildPlugin, HostedPlugin, JoinGate, child_flag, child_state};
 use soulshale_abi::slots::{self, GeneratorSpec};
 use soulshale_abi::{Items, PluginId, Str, Uuid, size_of, status};
 use soulshale_platform::fs;
@@ -543,4 +543,44 @@ fn a_generator_goes_with_its_child() {
     assert!(inner.remove_child(&hosted.layer, child.abi_id).is_ok());
     let _again = hosted.child("plots");
     assert_eq!(owner(), None);
+}
+
+extern "C" fn never(_: *mut std::ffi::c_void) -> soulshale_abi::Bool {
+    0
+}
+
+/// A join gate holds joins while its child runs, and goes with the child.
+#[test]
+fn a_join_gate_ends_with_its_child() {
+    static DROPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    extern "C" fn count(_: *mut std::ffi::c_void) {
+        DROPS.fetch_add(1, Ordering::SeqCst);
+    }
+    let hosted = Hosted::new("join-gate");
+    let on = HostCall {
+        inner: &hosted.host.inner,
+        plugin: &hosted.layer,
+    };
+    let gate = JoinGate {
+        size: size_of::<JoinGate>(),
+        ready: never,
+        drop: Some(count),
+        user: std::ptr::null_mut(),
+    };
+    let child = hosted.child("guest").abi_id;
+    assert!(hosted.host.joins_ready());
+    assert!(on.set_join_gate(child, Some(&gate)).is_ok());
+    assert!(!hosted.host.joins_ready());
+    // A new one replaces it.
+    assert!(on.set_join_gate(child, Some(&gate)).is_ok());
+    assert_eq!(DROPS.load(Ordering::SeqCst), 1);
+    assert!(on.set_child_state(child, child_state::DISABLED).is_ok());
+    assert!(hosted.host.joins_ready());
+    assert!(on.set_child_state(child, child_state::ENABLED).is_ok());
+    assert!(!hosted.host.joins_ready());
+    assert!(on.remove_child(child).is_ok());
+    assert_eq!(DROPS.load(Ordering::SeqCst), 2);
+    assert!(hosted.host.joins_ready());
+    assert!(on.set_join_gate(child, Some(&gate)).is_err());
+    assert_eq!(DROPS.load(Ordering::SeqCst), 2);
 }

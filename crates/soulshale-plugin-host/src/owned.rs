@@ -42,6 +42,7 @@ impl Inner {
             service_users,
             channels,
             tasks,
+            join_gates,
             // The server's part; it ends the grants too (`PluginHost::drop_plugin_grants`).
             server: _,
             grants: _,
@@ -94,6 +95,7 @@ impl Inner {
         packets.forget_plugin(local);
         tasks.drop_plugin(self, local);
         clicks.drop_plugin(local);
+        join_gates.remove_plugin(local);
         services
             .write()
             .unwrap_or_else(PoisonError::into_inner)

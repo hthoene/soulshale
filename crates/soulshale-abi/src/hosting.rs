@@ -11,6 +11,8 @@ decl! {
         /// Since 1.4. A step of a wait for a lock (see [`HostedLock`]): 1 when it did what it is
         /// for, else 0.
         pub type HostedLockFn = unsafe extern "C" fn(user: *mut c_void) -> Bool;
+        /// Since 1.8. Whether a child can take a join event now (see `set_join_gate`).
+        pub type JoinGateFn = unsafe extern "C" fn(user: *mut c_void) -> Bool;
     }
     consts {
         /// Limits of hosting.
@@ -156,6 +158,17 @@ decl! {
             /// (`/wasm grant`): refusals tell it to the operator. At most 64 bytes; empty: none.
             pub grant: Str,
         }
+        /// Since 1.8. Tells whether a child can take a join event now (`set_join_gate`).
+        pub struct JoinGate {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// 0 while the child is busy and the server would have to wait for it.
+            pub ready: JoinGateFn,
+            /// Frees `user` when the gate is replaced, cleared or the child removed.
+            pub drop: Option<DropFn>,
+            /// Passed to `ready` and `drop`.
+            pub user: *mut c_void,
+        }
     }
 }
 
@@ -168,7 +181,7 @@ interface! {
     /// its id) and drops what it registered when it is removed. The hosting plugin calls into
     /// the host with the child's id and passes the contexts the host hands to the child's
     /// callbacks; it runs the child's lifecycle itself.
-    pub interface Hosting = "soulshale.hosting" (1, 7), export soulshale_hosting {
+    pub interface Hosting = "soulshale.hosting" (1, 8), export soulshale_hosting {
         /// Replaces the plugins this plugin hosts (at most
         /// [`hosting_limits::MAX_HOSTED_PLUGINS`]; none clears them), from any thread. On
         /// [`status::INVALID_ARGUMENT`] (bad UTF-8, too long, too many) the previous list stays.
@@ -234,6 +247,22 @@ interface! {
         /// Since 1.5. Tells the host the rights of a child, replacing what it was told before.
         /// Until then the child has none, and no other child may call its functions.
         fn set_child_rights(plugin: PluginId, child: PluginId, rights: In<ChildRights>) [host];
+        /// Since 1.8. Sets the join gate of a child, which replaces its earlier one (whose `drop`
+        /// runs); null clears it. From any thread. For a child that listens to `PLAYER_JOIN` and
+        /// can be busy outside the ticks.
+        ///
+        /// Before a world places a joining player, it asks the gate of every enabled child. While
+        /// one says 0, that player waits and the gates are asked again in the next tick; the world
+        /// goes on. The wait ends 10 seconds after the player arrived: then it is placed as
+        /// without a gate, and the event waits for the child. A waiting player is in no world: it
+        /// cannot be hit, changed or saved, and when its connection ends, there is neither a join
+        /// nor a leave event.
+        ///
+        /// `ready` answers at once, without waiting for anything or calling the host; several
+        /// threads may ask at the same time. For a moment after a question the child should begin
+        /// no new work that keeps it busy, or the event finds it busy again. `drop` may run on any
+        /// thread, after the last `ready` returned.
+        fn set_join_gate(plugin: PluginId, child: PluginId, gate: Opt<JoinGate>) [host];
     }
 }
 

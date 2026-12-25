@@ -269,6 +269,10 @@ version shows its section.
 - **WebAssembly plugins can call other plugins while they are enabled.** Before, such a call in
   `enable` failed with `WrongPhase`, although it was documented and worked for native plugins. This
   needs a later version of the WebAssembly layer (plugin ABI `soulshale.hosting` 1.6).
+- **A joining player no longer stops the world while a WebAssembly plugin is busy.** When a plugin
+  that listens to joins ran a background task at that moment, everybody waited for it, for up to 30
+  seconds. Now only the joining player waits, on the loading screen and for 10 seconds at most. This
+  needs a later version of the WebAssembly layer (plugin ABI `soulshale.hosting` 1.8).
 - **WebAssembly plugins get the new functions of native plugins.** This needs the next version of the
   WebAssembly layer. Plugins that are already built keep running.
   - Without your approval: neighbour updates without a block change (`update_neighbors`,

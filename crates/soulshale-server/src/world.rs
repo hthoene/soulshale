@@ -171,9 +171,8 @@ pub struct ServerWorld {
     updates: WorldUpdates,
     /// The centre chunk of every player with tickets.
     player_tickets: FxHashMap<EntityId, ChunkPos>,
-    /// Joins waiting for the chunks around their spawn (`PrepareSpawnTask`), with the ticket
-    /// that loads them.
-    spawn_waiting: Vec<(TicketId, ChunkPos, crate::players::Arrival)>,
+    /// Joins waiting for the chunks around their spawn (`PrepareSpawnTask`) or a busy plugin.
+    spawn_waiting: Vec<joining::WaitingJoin>,
     /// Spawn tickets of logins still configuring.
     spawn_prepared: Vec<PreparedSpawn>,
     /// The players' chunk ticket and simulation ticket at each centre chunk with the number
@@ -653,7 +652,8 @@ impl ServerWorld {
                 ticket
             }
         };
-        self.spawn_waiting.push((ticket, chunk, arrival));
+        self.spawn_waiting
+            .push(joining::WaitingJoin::new(ticket, chunk, arrival));
         self.update_urgent_spawns();
         if !global
             .plugin

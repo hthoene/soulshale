@@ -11,6 +11,9 @@ use soulshale_protocol::{Inbound, InboundSender};
 
 use super::*;
 
+#[path = "waiting_joins.rs"]
+mod waiting_joins;
+
 const PLAYER: u128 = 0x2531;
 static KICK: AtomicBool = AtomicBool::new(false);
 static LOG: Mutex<Vec<&str>> = Mutex::new(Vec::new());

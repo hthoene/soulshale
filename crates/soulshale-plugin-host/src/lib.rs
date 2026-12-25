@@ -40,6 +40,7 @@ pub mod hang_report;
 mod hosted_lock;
 pub mod http;
 mod interop;
+mod join_gates;
 mod list;
 pub mod loader;
 pub mod lockcheck;
@@ -540,6 +541,8 @@ pub(crate) struct Inner {
     /// Changes of registry entries (`modify_registry`); before `plugins`, so they are freed
     /// while their plugins are still there.
     pub(crate) registry_modifiers: registry::Modifiers,
+    /// The children's join gates (`hosting.set_join_gate`), before `plugins` as well.
+    pub(crate) join_gates: join_gates::JoinGates,
     pub(crate) plugins: CheckedRwLock<Vec<Arc<Plugin>>>,
     /// The first plugins of `plugins`, each since its first call ([`Self::with_plugin`]). After
     /// `plugins`, so both are dropped before the handlers' data.
@@ -755,6 +758,7 @@ impl PluginHost {
             dir,
             settings,
             registry_modifiers: registry::Modifiers::default(),
+            join_gates: join_gates::JoinGates::default(),
             plugins: CheckedRwLock::new("host.plugins", Vec::new()),
             called: [const { OnceLock::new() }; CALLED],
             phase: AtomicU8::new(LOADING),
