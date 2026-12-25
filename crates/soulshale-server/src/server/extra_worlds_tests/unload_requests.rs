@@ -149,7 +149,7 @@ fn check(parallel: bool) {
         let read = worlds.with_world(gone.0.index, &mut |w| {
             use soulshale_plugin_host::api::ChunksWrite;
             let world = w.handle();
-            ChunksWrite::load(w, world, 100, 100).map_or_else(|e| e.code, |_| status::OK)
+            ChunksWrite::load(w, world, 100, 100).map_or_else(|e| e.code, |()| status::OK)
         });
         assert_eq!(read, status::OK, "{case}");
     }

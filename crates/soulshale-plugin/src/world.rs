@@ -29,12 +29,12 @@ impl World {
             .into_iter()
             .map(World)
             .collect();
-        worlds.retain(World::is_loaded);
+        worlds.retain(|world| world.is_loaded());
         Ok(worlds)
     }
 
     /// [`raw::worlds::list`] names the unloaded worlds too.
-    fn is_loaded(&self) -> bool {
+    fn is_loaded(self) -> bool {
         let mut loaded = false;
         self.info(|info| loaded = info.flags & abi::worlds::world_flag::LOADED != 0)
             .is_ok()
