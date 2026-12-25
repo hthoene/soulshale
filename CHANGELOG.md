@@ -310,6 +310,16 @@ version shows its section.
   call always answered `UNSUPPORTED`.
 - World generators can plan a tree on blocks that are in no world yet (`Feature::plan`) also with the
   Rust SDK 2.0.0. Before, the server refused the call. The Rust SDK 2.0.1 also works with older servers.
+- **Hidden players stay out of the server list while a plugin reloads or the server stops.** If a
+  plugin answers the server list (`ServerListPing`), the server shows no player names from the
+  moment that plugin is reloaded or crashes until it runs again, and from the beginning of a stop.
+  The number of players stays visible. Before, the list named everybody for a moment, also hidden
+  players. Servers without such a plugin answer as before.
+- **Saving a plugin's settings keeps the comments in its `config.toml`.** `Config::set` and `save`
+  change only the values that were set. Comments, order and formatting stay, and so does what the
+  owner changed in the file while the server ran. Before, every comment was lost.
+- The documentation of `PlayerMut::statistic` names statistics the server knows
+  (`minecraft.custom:minecraft.jump`). Before, its example answered `NOT_FOUND`.
 
 ### Bedrock
 

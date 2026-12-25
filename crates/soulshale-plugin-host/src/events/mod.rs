@@ -21,6 +21,9 @@ mod game;
 #[cfg(test)]
 mod listeners_tests;
 mod packs;
+mod ping_names;
+#[cfg(test)]
+mod ping_names_tests;
 pub(crate) mod removal_watch;
 mod server_events;
 

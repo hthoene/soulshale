@@ -50,7 +50,7 @@ pub(crate) struct Subscriber {
     /// The handler's id for `events.unsubscribe`.
     pub(crate) id: u64,
     /// Whether the handler makes its kind wanted (`events.set_armed`); shared by the snapshots.
-    armed: Arc<AtomicBool>,
+    pub(crate) armed: Arc<AtomicBool>,
 }
 
 /// Where a subscription is kept.
@@ -180,6 +180,8 @@ pub(crate) struct Events {
     next_id: AtomicU64,
     /// Entities whose removal event plugins want while no handler is armed.
     pub(crate) removal_watch: super::removal_watch::RemovalWatch,
+    /// Whether the server list's answer has player names.
+    pub(crate) ping_names: super::ping_names::PingNames,
 }
 
 impl Events {
