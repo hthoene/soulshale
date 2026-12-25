@@ -192,10 +192,10 @@ pub trait CommandFrame: Send + Sync + 'static {
 
     /// Bukkit's `PlayerKickEvent`: the reason to kick with, `None` when a plugin kept the
     /// player. `cause`: a `soulshale_abi::events::kick_cause`; `level`: the player's level when
-    /// the command has it at hand, which the handlers read.
+    /// the command has it at hand, which the handlers read and change as a plugin's command does.
     fn player_kick(
         &self,
-        at: (WorldId, Option<&Level>),
+        at: (WorldId, Option<&mut Level>),
         player: u128,
         reason: Component,
         cause: u32,

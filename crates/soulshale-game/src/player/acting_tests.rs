@@ -153,6 +153,42 @@ fn nested_breaks_leave_both_players_readable() {
 }
 
 #[test]
+fn putting_on_armour_leaves_the_player_readable() {
+    let (mut level, hooks, [me, _]) = world();
+    let mut taken = level.entities.take_player(me).expect("the player");
+    let connection = LentConnection::new(&taken.data.connection, false);
+    let player = &mut taken.data;
+    let boots = ItemStack::new(soulshale_data::item::ids::IRON_BOOTS.0, 1);
+    let slot = crate::item::EquipmentSlot::Feet;
+    (player.inventory.equips).push((slot, ItemStack::EMPTY, boots));
+    let mut level = TestLevel::of(level);
+    let data = GameData::default();
+    let mut ctx = PlayContext {
+        hooks: &*hooks,
+        survival: Some(&mut player.survival),
+        recipe_book: Some(&mut player.recipe_book),
+        level: &mut level,
+        inventory: &mut player.inventory,
+        actor: super::Actor {
+            entity: Some(me),
+            ..actor(None, GameMode::Survival)
+        },
+        data: &data,
+        spawn_protected: &|_| false,
+        drops: &mut Vec::new(),
+        swings: &mut Vec::new(),
+        stats: Some(std::cell::RefCell::new(&mut player.stats)),
+        advancements: None,
+        connection: Some(connection),
+        moved: Vec::new(),
+        stood: None,
+    };
+    super::flush_equips(&mut ctx);
+    assert_eq!(hooks.seen(EventKind::GenericGameEvent), 1);
+    assert_eq!(*hooks.missing.lock().unwrap(), []);
+}
+
+#[test]
 fn the_menu_of_a_chest_minecart_leaves_the_players_readable() {
     let (mut level, hooks, [me, _]) = world();
     let cart = soulshale_nbt::snbt::parse_compound(
