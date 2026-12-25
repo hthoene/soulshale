@@ -264,6 +264,49 @@ before the write, which then needs `load()` too. [`hold_chunk`](#keeping-a-chunk
 
 WebAssembly plugins have no threads of their own, so the queued calls are of no use to them.
 
+### Updates for blocks that are already there
+
+`write_chunk` without `updates()` leaves a fence unconnected and water still. `update_blocks`
+(`soulshale.chunks` 1.9) runs the game's updates for such blocks afterwards, when all their
+neighbours are in place:
+
+```rust
+use soulshale_plugin::chunk::{BlockUpdates, ChunkSection, SectionMask};
+
+// In a task on the world, after everything is written. Marks the blocks of one section.
+let mut mask = SectionMask::new(y >> 4);
+mask.insert(ChunkSection::index(x, y, z)); // SectionMask::full(y >> 4) marks them all
+let changed = ctx.world(world).update_blocks(x >> 4, z >> 4, &[mask], BlockUpdates::Both)?;
+```
+
+| `BlockUpdates` | What it runs for each marked block | What follows, for example |
+|---|---|---|
+| `Shapes` | It takes its shape from its six neighbours | Fences, walls, stairs and chests connect, water and sand start to move, a torch without support drops |
+| `Neighbors` | A neighbour update for it and for its six neighbours, comparators included | Redstone, lamps and pistons react, a rail without support drops |
+| `Both` | `Shapes` for all blocks of the call, then `Neighbors` | |
+
+- **Several chunks:** call it with `Shapes` for all of them first, then with `Neighbors` for all.
+- **Order:** the sections as given, the blocks of each by y, z and x. Every block is read when its
+  turn comes, so what an earlier update or an event handler changed counts.
+- **The answer** is how many marked blocks changed their own shape or broke when their turn came. A
+  marked block that an earlier one already changed through its updates is not counted: a full section
+  of unconnected fences answers 16, not 4,096, although all of them connect. What `Neighbors` changed
+  is not counted either. So 0 means that `Shapes` had nothing to do, but the number is not the size
+  of the change.
+- **It is not a placement:** rails do not reconnect. A marked observer pulses with `Shapes`, whether
+  the block it watches changed or not.
+- **Neighbour chunks:** a marked block at the side of its chunk needs the chunk beside it, else the
+  call answers `NotLoaded` and nothing runs. Updates can run on further and then load chunks, which
+  holds up the world: [hold](#keeping-a-chunk-loaded) the 3×3 chunks around.
+- **Limit:** 65,536 marked blocks per call (16 whole sections). What they set off comes on top, so
+  look at `tick_time_left` between the calls ([Large edits](#large-edits)).
+- **Protection:** a fence that connects fires only `BLOCK_PHYSICS`, after the change and without a
+  player. Ask `may_area` before the call, for the marked blocks and one block around them.
+- **Undo:** the updates fire their usual events, but no event lists all changes. An undo that
+  restores only the marked blocks does not cover what they set off.
+
+It may be called where `write_chunk` may be.
+
 ### Reading chunks on other threads
 
 Work that reads many chunks (rendering, indexing, exports) belongs on the plugin's own threads,

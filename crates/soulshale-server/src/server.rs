@@ -593,10 +593,8 @@ impl Server {
         );
         self.global.ticking.tick_rate().tick();
         if self.global.plugin.plugins.wants_ticks() {
-            self.global
-                .plugin
-                .plugins
-                .tick_event(false, self.tick_count, 0, 0);
+            let tick = self.tick_count;
+            self.fire_global(|plugins| plugins.tick_event(false, tick, 0, 0));
         }
         // `/soulshale profile`: the laps are taken only while a profile runs.
         let profiling = self.global.diagnostics.stats.profiler.is_active();
@@ -630,10 +628,8 @@ impl Server {
             let interval = self.global.ticking.tick_rate().nanos_per_tick();
             let remaining = i64::try_from(interval).unwrap_or(i64::MAX)
                 - i64::try_from(elapsed_nanos).unwrap_or(i64::MAX);
-            self.global
-                .plugin
-                .plugins
-                .tick_event(true, self.tick_count, elapsed_nanos, remaining);
+            let tick = self.tick_count;
+            self.fire_global(|p| p.tick_event(true, tick, elapsed_nanos, remaining));
         }
         if let (Some(before), Some(after)) = (before_worlds, after_worlds) {
             let nanos = Duration::from_nanos;

@@ -482,8 +482,7 @@ impl WorldPlayers {
                 soulshale_game::survival::stop_sleep_in_bed(level, id, false, true, &hooks);
             }
         }
-        let entities = &mut level.entities;
-        send_swings(entities, swings);
+        send_swings(level, swings);
         for id in std::mem::take(&mut self.chatting) {
             self.chat_requests(level, global, frame, id, world);
         }
@@ -957,8 +956,9 @@ fn idle_timeout(
 }
 
 /// Hand swings go to the players that see the swinging one (`sendToTrackingPlayers`).
-fn send_swings(entities: &mut Entities, swings: Vec<(EntityId, (Hand, Swing))>) {
+fn send_swings(level: &mut Level, swings: Vec<(EntityId, (Hand, Swing))>) {
     for (id, (hand, swing)) in swings {
+        let entities = &mut level.entities;
         let Some(network_id) = entities.store.get(id).map(|e| e.network_id().0) else {
             continue;
         };
@@ -971,14 +971,14 @@ fn send_swings(entities: &mut Entities, swings: Vec<(EntityId, (Hand, Swing))>) 
             kind,
             duration,
         });
-        for viewer in super::trackers_of(entities, id) {
-            if let Some(p) = entities.player(*viewer) {
+        for viewer in super::trackers_of(level, id) {
+            if let Some(p) = level.entities.player(*viewer) {
                 p.connection.sink.send_shared(&packet);
             }
         }
         // `sendToTrackingPlayersAndSelf` for a `SUCCESS_SERVER` use.
         if swing == Swing::UseServer
-            && let Some(p) = entities.player(id)
+            && let Some(p) = level.entities.player(id)
         {
             p.connection.sink.send_shared(&packet);
         }

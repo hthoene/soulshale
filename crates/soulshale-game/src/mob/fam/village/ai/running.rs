@@ -484,7 +484,7 @@ fn celebrate_tick(t: &mut Tick<'_, '_>) {
         let p = t.pos();
         let at = soulshale_base::Vec3::new(p.x, t.eye_y(), p.z);
         let me = t.id;
-        Game::spawn_rocket(
+        let rocket = Game::make_rocket(
             &t.level.seeds,
             t.ents,
             t.level.network_ids(),
@@ -494,6 +494,7 @@ fn celebrate_tick(t: &mut Tick<'_, '_>) {
             None,
             None,
         );
+        crate::gameplay_actions::added_to_world(t.level, t.ents, rocket);
     }
 }
 

@@ -818,7 +818,24 @@ fn unscaled_eye_height(mob: &MobData) -> f64 {
 }
 
 /// Adds a mob to the entities (`addFreshEntity` without `finalizeSpawn`).
-pub fn spawn(
+pub fn spawn<'a>(
+    level: impl Into<Option<&'a crate::state::Level>>,
+    entities: &mut Entities,
+    network_ids: &NetworkIds,
+    uuid: u128,
+    pos: Vec3,
+    rot: Rotation,
+    mob: MobData,
+) -> EntityId {
+    let level = level.into();
+    let id = make(entities, network_ids, uuid, pos, rot, mob);
+    crate::gameplay_actions::added_to_world(level, entities, id);
+    id
+}
+
+/// [`spawn`] before the mob is announced as added to the world
+/// ([`crate::state::Level::added`]).
+pub fn make(
     entities: &mut Entities,
     network_ids: &NetworkIds,
     uuid: u128,
@@ -841,7 +858,7 @@ pub fn spawn(
     new.rot = rot;
     let dims = kinds::mob_dimensions(&mob);
     let decor = mob.kind.family() == Family::Decor;
-    let id = entities.spawn_mob(new, mob);
+    let id = entities.make_mob(new, mob);
     if let Some(mut e) = entities.store.get_mut(id)
         && e.as_ref().dims() != dims
     {

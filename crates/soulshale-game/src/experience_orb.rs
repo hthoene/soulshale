@@ -228,7 +228,7 @@ pub(crate) fn spawn(
     let mut data = ExperienceOrbData::new(value);
     data.random_state = random_state;
     data.fresh = true;
-    let id = entities.spawn_experience_orb(new, data);
+    let id = entities.spawn_experience_orb(level, new, data);
     entities.record_orb(id);
     entities.spawned(level, id, crate::hooks::codes::spawn_reason::DEFAULT, 0);
     id
@@ -386,7 +386,9 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     }
     if data.tick_count % 20 == 1 {
         let radius = level.settings.xp_merge_radius;
-        scan_for_merges(&mut level.entities, id, aabb, radius);
+        level.with_lent_entities(|level, ents| {
+            scan_for_merges(Some(level), ents, id, aabb, radius);
+        });
     }
     let following = follow_nearby_player(level, id, pos, &mut v);
     let needs_sync = following.is_none()
@@ -1020,7 +1022,13 @@ pub(crate) fn lava_current_scale(level: &Level) -> f64 {
 
 /// `scanForMerges`: orbs of the same value and merge group within `radius` (Vanilla half a
 /// block) join this one.
-fn scan_for_merges(entities: &mut Entities, id: EntityId, aabb: Aabb, radius: f64) {
+fn scan_for_merges(
+    level: Option<&crate::state::Level>,
+    entities: &mut Entities,
+    id: EntityId,
+    aabb: Aabb,
+    radius: f64,
+) {
     let Some(this) = entities.experience_orb(id).copied() else {
         return;
     };
@@ -1040,7 +1048,7 @@ fn scan_for_merges(entities: &mut Entities, id: EntityId, aabb: Aabb, radius: f6
             continue;
         };
         // Paper's `ExperienceOrbMergeEvent`.
-        if !crate::gameplay_events::merge(entities, other, id) {
+        if !crate::gameplay_events::merge(level, entities, other, id) {
             continue;
         }
         if let Some(d) = entities.experience_orb_mut(id) {
@@ -1049,7 +1057,7 @@ fn scan_for_merges(entities: &mut Entities, id: EntityId, aabb: Aabb, radius: f6
         }
         // The other orb's experience moves into this one's record (maybe of another chunk).
         entities.cut_mark(id);
-        entities.despawn_for(other, crate::gameplay_actions::remove_cause::MERGE);
+        entities.despawn_in(level, other, crate::gameplay_actions::remove_cause::MERGE);
     }
 }
 
@@ -1078,6 +1086,7 @@ fn follow_nearby_player(
         // orb is not pulled this tick.
         cancelled = following.is_some()
             && !crate::mob::goals::target_event(
+                &*level,
                 entities,
                 id,
                 old,

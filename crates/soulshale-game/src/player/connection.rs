@@ -1348,7 +1348,7 @@ fn who(play: &PlayContext<'_>, infinite: bool) -> crate::menu::container::Opener
         spectator: play.actor.game_mode == soulshale_config::GameMode::Spectator,
         infinite,
         disconnected: false,
-        dead: false,
+        dead: (play.survival.as_ref()).is_some_and(|s| s.is_dead_or_dying()),
         enchantment_seed: 0,
         luck: 0.0,
     }
@@ -1408,6 +1408,11 @@ fn close_container(play: &mut PlayContext<'_>, sink: &dyn PacketSink) {
                     crate::menu::container::close_opened(inventory, level, who, drops, sink);
                 }
             });
+        } else if let who = who(play, infinite)
+            && who.dead
+        {
+            // A handler killed the player.
+            crate::menu::container::drop_inventory_menu(play.inventory, who, play.drops);
         } else {
             play.inventory.close(infinite, play.drops);
         }

@@ -1054,9 +1054,11 @@ impl Digging {
                 ctx.lend_level(|level| level.set_block(target, new_state, update::ALL_IMMEDIATE));
             }
             Some(existing) => {
-                if let Some(level) = ctx.level.level_mut() {
-                    level.finish_placement(target, existing);
-                }
+                ctx.lend_level(|level| {
+                    if let Some(level) = level.level_mut() {
+                        level.finish_placement(target, existing);
+                    }
+                });
             }
         }
         // `BLOCK_PLACE` at the clicked block for fire, `BLOCK_CHANGE` for a lit block.

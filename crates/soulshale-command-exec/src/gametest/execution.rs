@@ -640,7 +640,7 @@ fn succeed(info: &mut Info, level: &mut Level) {
         .for_each_non_player_in(&area, |id| found.push(id));
     for id in found {
         if level.entities.player(id).is_none() {
-            level.entities.despawn(id);
+            level.despawn(id);
         }
     }
 }

@@ -226,6 +226,7 @@ impl Interact<'_, '_> {
     /// into `bucket`: whether it may.
     pub fn bucket_allowed(&self, bucket: &ItemStack) -> bool {
         crate::gameplay_actions::allowed(
+            self.level,
             self.ents,
             crate::gameplay_actions::action::BUCKET_ENTITY,
             self.player,

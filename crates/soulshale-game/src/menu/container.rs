@@ -36,6 +36,7 @@ pub(crate) use closing::close_opened;
 use closing::give_back;
 pub use closing::{close, close_as};
 mod leave;
+pub(crate) use leave::drop_inventory_menu;
 pub use leave::{close_dead, close_leaving, close_on_leave};
 mod kind;
 pub mod plugin;
@@ -222,6 +223,12 @@ fn slot_item<'a>(
 }
 
 impl ContainerView<'_> {
+    /// Runs `f` with the player's inventory in the level next to its living data, where the
+    /// handlers of the events `f` fires read it; this menu itself stays out of it.
+    pub(super) fn lend_level<R>(&mut self, f: impl FnOnce(&mut Level) -> R) -> R {
+        crate::hooks::acting::with_inventory(self.inv, self.level, true, f)
+    }
+
     /// The player's experience ([`Self::xp`], or in the level: [`Self::acting`]).
     pub(super) fn experience(&self) -> Option<&crate::state::survival::player::Experience> {
         match self.level.entities.acting.as_deref() {
@@ -611,8 +618,10 @@ impl ContainerView<'_> {
             EventKind::BlockExp
         };
         let Some(hooks) = self.level.hooks_for(kind) else {
-            self.level.with_orb_cause(cause, |level| {
-                crate::block::furnace::award_experience(level, pos, at);
+            self.lend_level(|level| {
+                level.with_orb_cause(cause, |level| {
+                    crate::block::furnace::award_experience(level, pos, at);
+                });
             });
             return;
         };
@@ -631,7 +640,7 @@ impl ContainerView<'_> {
             } else {
                 super::crafting::block_exp(&*hooks, self, reward)
             };
-            self.level.award_experience_by(at, xp, cause);
+            self.lend_level(|level| level.award_experience_by(at, xp, cause));
         }
     }
 }
@@ -663,6 +672,19 @@ pub struct Opener {
     pub enchantment_seed: i32,
     /// `Player.getLuck()`, for the loot table of what it opens.
     pub luck: f32,
+}
+
+impl Opener {
+    fn of(p: &crate::state::PlayerData) -> Opener {
+        Opener {
+            spectator: p.game_mode == soulshale_config::GameMode::Spectator,
+            infinite: p.game_mode == soulshale_config::GameMode::Creative,
+            disconnected: false,
+            dead: p.survival.is_dead_or_dying(),
+            enchantment_seed: p.survival.xp.seed,
+            luck: crate::mob::attack::luck(&p.survival),
+        }
+    }
 }
 
 /// `ServerPlayer.openMenu`: closes the open menu, opens the requested one and sends it.
@@ -1085,14 +1107,7 @@ fn with_player<R>(
     let mut taken = level.entities.take_player(player)?;
     let p = &mut taken.data;
     let mut drops = Vec::new();
-    let who = Opener {
-        spectator: p.game_mode == soulshale_config::GameMode::Spectator,
-        infinite: p.game_mode == soulshale_config::GameMode::Creative,
-        disconnected: false,
-        dead: p.survival.is_dead_or_dying(),
-        enchantment_seed: p.survival.xp.seed,
-        luck: crate::mob::attack::luck(&p.survival),
-    };
+    let who = Opener::of(p);
     let sink = std::sync::Arc::clone(&p.connection.sink);
     let result = p.acting(level, player, |p, level| {
         f(&mut p.inventory, level, who, pos, &mut drops, sink.as_ref())

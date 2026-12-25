@@ -173,7 +173,7 @@ impl Arena {
                 at,
             );
             let crystal = SpecialData::EndCrystal(Box::default());
-            self.w.level.entities.spawn_special(new, crystal);
+            self.w.level.entities.spawn_special(None, new, crystal);
         }
         self.fight.try_respawn(&mut self.w.level);
         assert_eq!(self.fight.respawn_stage, Some(RespawnStage::Start));

@@ -893,7 +893,7 @@ fn give_loot(env: &mut Env<'_>, id: EntityId, tables: &[String]) {
         }
     }
     if changed {
-        crate::commands::items::sync_inventory(&mut env.level.entities, id);
+        crate::commands::items::sync_inventory(env.level, id);
     }
 }
 

@@ -1,7 +1,7 @@
 use super::*;
 use soulshale_plugin_host::GlobalWorlds;
 
-fn creator(name: &str) -> WorldCreator<'_> {
+pub(super) fn creator(name: &str) -> WorldCreator<'_> {
     WorldCreator {
         name,
         environment: environment::NORMAL,
@@ -14,10 +14,10 @@ fn creator(name: &str) -> WorldCreator<'_> {
     }
 }
 
-const POS: soulshale_abi::BlockPos = soulshale_abi::BlockPos { x: 8, y: 80, z: 8 };
+pub(super) const POS: soulshale_abi::BlockPos = soulshale_abi::BlockPos { x: 8, y: 80, z: 8 };
 
 /// Opens the world `Gone` and sets a block in it.
-fn open_with_block(worlds: &mut lent::LentWorlds<'_>, block: u32) -> WorldHandle {
+pub(super) fn open_with_block(worlds: &mut lent::LentWorlds<'_>, block: u32) -> WorldHandle {
     open_named(worlds, "Gone", block)
 }
 

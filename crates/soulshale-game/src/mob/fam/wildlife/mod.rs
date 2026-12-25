@@ -134,8 +134,10 @@ use crate::seeds::Seeds;
 use soulshale_gamedata::GameData;
 
 /// Adds a status effect to a mob or player, applied by `source`.
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub(crate) fn add_effect(
     data: Option<&GameData>,
+    level: Option<&crate::state::Level>,
     ents: &mut crate::state::Entities,
     target: EntityId,
     effect: soulshale_item::effect::MobEffect,
@@ -145,6 +147,7 @@ pub(crate) fn add_effect(
 ) {
     effects::living::add_detached_by(
         data,
+        level,
         ents,
         target,
         EffectInstance::new(effect, duration, i32::from(amplifier)),

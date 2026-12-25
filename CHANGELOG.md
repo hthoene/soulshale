@@ -7,6 +7,9 @@ version shows its section.
 
 ### Worlds
 
+- **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
+  plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
+  afterwards. It was only written once it unloaded.
 - **Deleting only the `region/` folder gives fresh terrain everywhere, as in Vanilla.** Before,
   chunks with stored animals or items stayed gaps. Now they are generated and keep their animals
   and items. The same holds for single chunks that were deleted, for example with a map editor, and
@@ -26,12 +29,20 @@ version shows its section.
 - **Trims leave extra worlds made by a plugin's generator alone.** Only the main world was
   protected. In an extra world such chunks could be removed, and the plugin may not make them the
   same way again.
+- **Unloading a world with a save no longer holds up the other worlds.** When a plugin asks for it
+  with `unload(true)`, the changes are written while the server ticks on and the world is gone some
+  ticks later.
 - When you change the generator of an extra world, `/soulshale config` and
   `/soulshale reload config` say that it applies when the world is loaded the next time. Before,
   they asked for a restart or answered "Nothing changed".
 
 ### Plugins
 
+- **Plugins can read blocks, entities and players in every event of a world.** Before, reads failed
+  in some events, for example when an animal was tamed, a boat or minecart was pushed, or a player
+  was changing worlds or used a chest in another world.
+- **Plugins that look at the world at the start or end of a tick or after `/reload` no longer freeze
+  a server with the `vanilla` profile.**
 - **Plugins see players who ride, and can stop them.** Region plugins can refuse each step of a horse,
   boat, camel, pig, strider or happy ghast a player steers (`VEHICLE_STEER`): it stays where it is and
   its rider with it. All players their vehicles carried in a tick, minecarts included, come in one list
@@ -44,6 +55,13 @@ version shows its section.
   creeper names the player. A transformation by lightning names the bolt and who threw the trident
   (`soulshale.events` 1.75). The event of a painting, item frame or cushion that breaks names the arrow or
   the TNT itself in `holder`, beside who is behind it.
+- **World editors can let blocks react after an edit.** `WorldMut::update_blocks` (plugin ABI
+  `soulshale.chunks` 1.9) runs the game's updates for blocks that are already there: fences, walls
+  and chests connect also across chunk borders, water and sand start to move, redstone reacts. More
+  in [Updates for blocks that are already there](docs/plugins-worlds.md#updates-for-blocks-that-are-already-there).
+  WebAssembly plugins get this with a later version of their layer.
+- **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
+  or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
   and breaking a cushion, each item a copper golem moves, honeycomb from a dispenser, and TNT hit by
   a burning arrow without a shooter. Turtles, frogs and sniffers that mate fire the breed event.
@@ -265,6 +283,9 @@ version shows its section.
 
 ### Fixes
 
+- **Many lingering potions at one spot no longer slow the server down so much.** Every potion cloud
+  looked at every other cloud it touched, so a few thousand of them cost most of a tick. Now a cloud
+  looks only for players and mobs. What the clouds do has not changed.
 - **Dispensers follow the item component `minecraft:dispense_behavior`, as in Vanilla.** An item with
   it can be placed as a block, shot with its own speed and sound, dropped or kept, also with the
   entries of a data pack. Before, the dispenser looked only at the kind of the item. A spawn egg that

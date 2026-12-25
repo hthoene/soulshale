@@ -18,6 +18,12 @@ impl BlockMask {
     /// No block.
     pub const EMPTY: Self = Self([0; 64]);
 
+    /// The blocks whose bits are set: bit `i & 63` of word `i >> 6` for the block at `i`.
+    #[inline]
+    pub const fn from_words(words: [u64; 64]) -> Self {
+        Self(words)
+    }
+
     /// The index of `pos` in its section, below 4096.
     #[inline]
     pub fn index(pos: BlockPos) -> usize {

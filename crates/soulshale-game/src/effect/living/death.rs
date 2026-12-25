@@ -60,7 +60,7 @@ pub fn player_death_effects(level: &mut Level, id: EntityId, cramming: i32) {
                     let seed_yaw = Game::constructor_y_rot(seed);
                     slime.y_body_rot = seed_yaw;
                     let y_rot = level.random().next_float() * 360.0;
-                    let slime_id = Game::spawn_mob(
+                    let slime_id = Game::make_mob(
                         &mut level.entities,
                         &network_ids,
                         crate::seeds::new_uuid(&level.seeds),
@@ -72,6 +72,7 @@ pub fn player_death_effects(level: &mut Level, id: EntityId, cramming: i32) {
                         },
                         slime,
                     );
+                    level.added(slime_id);
                     level.spawned(slime_id, crate::hooks::codes::spawn_reason::TRIGGERED, 0);
                 }
             }

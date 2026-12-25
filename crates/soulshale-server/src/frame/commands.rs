@@ -125,14 +125,9 @@ impl CommandFrame for Frame {
         level: Option<&Level>,
         event: &mut soulshale_game::hooks::Event,
     ) {
-        let Some(level) = level else {
-            return crate::plugins::fire_detached(&self.global, world, event);
-        };
-        let wanted = soulshale_plugin_bridge::game_codes::abi_kind(event.kind);
-        if self.global.plugin.plugins.wants(wanted) {
-            let hooks = crate::plugins::hooks_of_world(&self.global, world);
-            let mut view = hooks.view(soulshale_game::hooks::HookWorld::of(level));
-            hooks.event_in(Some(&mut view), event);
+        match level {
+            Some(level) => crate::plugins::fire_in(&self.global, world, level, event),
+            None => crate::plugins::fire_detached(&self.global, world, event),
         }
     }
 
