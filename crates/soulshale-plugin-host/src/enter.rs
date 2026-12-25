@@ -24,13 +24,14 @@ pub(crate) enum NotRun {
 
 impl Plugin {
     /// A call that runs also while the plugin is disabled.
-    pub(crate) fn enter_always(
+    pub(crate) fn enter_always<H: context::Held>(
         &self,
         what: &str,
         event: Option<(u32, bool)>,
-        f: impl FnOnce() -> Status,
+        held: H,
+        f: impl FnOnce(H) -> Status,
     ) -> Status {
-        self.enter_if(|_| true, what, event, true, (), |()| f())
+        self.enter_if(|_| true, what, event, true, held, f)
     }
 
     /// A call that runs only while the plugin takes calls.

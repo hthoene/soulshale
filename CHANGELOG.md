@@ -133,6 +133,10 @@ version shows its section.
 - **The server no longer hangs while it makes new worlds if a plugin looks at the world in
   `StructureGenerate`.** At the first start, the Nether and the End are prepared at the same time. If
   a `serialized` plugin read one of them just when it was done, the start could stop there forever.
+- **A plugin that handles `StructureGenerate` is no longer turned off by chance at the start.** If its
+  handler read a world at the moment the server turned the plugin on, its `enable` failed, and the
+  plugin and its commands were missing until the next start. When the server stopped, its `disable`
+  could be left out in the same way.
 - **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
   (with the next Open Bukkit Layer release). When a plugin removed a hologram, an armour stand or
   another entity shortly after the last player had left, nothing happened, and it stood there again

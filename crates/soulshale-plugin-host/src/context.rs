@@ -222,6 +222,14 @@ impl Held for () {
     }
 }
 
+/// The worlds lent for a plugin's `enable` or `disable`: a handler of the plugin on another
+/// thread may wait for one of them with the plugin's lock.
+impl Held for &mut (dyn GlobalWorlds + '_) {
+    fn hold(&mut self, wait: &mut dyn FnMut()) {
+        GlobalWorlds::hold(&mut **self, wait);
+    }
+}
+
 impl Held for &mut CallCtx<'_, '_> {
     fn hold(&mut self, wait: &mut dyn FnMut()) {
         if let Some(worlds) = self.worlds.as_deref_mut() {
