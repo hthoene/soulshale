@@ -46,6 +46,15 @@ pub(crate) fn unless_busy<T>(
     if !crate::no_wait::active() || inner.grants.answer(player, node).is_some() {
         return check();
     }
+    provider_unless_busy(inner, check)
+}
+
+/// Runs `check`, which asks the permission provider; in a call that must not wait as
+/// [`unless_busy`] does.
+fn provider_unless_busy<T>(inner: &Inner, check: impl FnOnce() -> Result<T>) -> Result<T> {
+    if !crate::no_wait::active() {
+        return check();
+    }
     let provider = inner
         .permission
         .read()
@@ -66,8 +75,35 @@ pub(crate) fn unless_busy<T>(
 
 /// Whether a node was allowed or denied on purpose: one of [`abi::commands::permission`].
 pub(crate) fn permission_state(inner: &Inner, player: u128, node: &str) -> Result<u32> {
+    state(provider_answer(inner, player, node, None))
+}
+
+/// [`permission_state`] of each node of a list, an error when it fails for one. The grants of the
+/// plugin `without` do not count. In a call that must not wait it is `BUSY`, and nobody was asked,
+/// when a node needs the provider and another thread holds its lock.
+pub(crate) fn permission_states(
+    inner: &Inner,
+    player: u128,
+    nodes: &[&str],
+    without: Option<&str>,
+) -> Result<Vec<u32>> {
+    let granted = inner.grants.answers(player, nodes, without);
+    let check = || {
+        let answer = |(node, granted): (&&str, &Option<bool>)| {
+            state(granted.map_or_else(|| asked(inner, player, node, None), Answer::Set))
+        };
+        nodes.iter().zip(&granted).map(answer).collect()
+    };
+    if granted.iter().all(Option::is_some) {
+        return check();
+    }
+    provider_unless_busy(inner, check)
+}
+
+/// An answer as one of [`abi::commands::permission`]; a default is not set on purpose.
+fn state(answer: Answer) -> Result<u32> {
     use abi::commands::permission;
-    match provider_answer(inner, player, node, None) {
+    match answer {
         Answer::Set(true) => Ok(permission::ALLOW),
         Answer::Set(false) => Ok(permission::DENY),
         Answer::ByDefault(_) | Answer::Undefined => Ok(permission::UNDEFINED),
@@ -101,13 +137,18 @@ pub(crate) fn permission_answer(
         .or_else(|| registered_default(inner, node, operator))
 }
 
-/// What the grants, else the permission provider answer. A `soulshale.command.<sub>`
-/// node it does not decide falls back to the node of the old name, `vanillite.command.<sub>`
-/// (#480), so existing permission setups keep working.
+/// What the grants, else the permission provider answer.
 fn provider_answer(inner: &Inner, player: u128, node: &str, at: Option<Location>) -> Answer {
-    if let Some(granted) = inner.grants.answer(player, node) {
-        return Answer::Set(granted);
-    }
+    inner
+        .grants
+        .answer(player, node)
+        .map_or_else(|| asked(inner, player, node, at), Answer::Set)
+}
+
+/// What the permission provider answers. A `soulshale.command.<sub>` node it does not decide
+/// falls back to the node of the old name, `vanillite.command.<sub>` (#480), so existing
+/// permission setups keep working.
+fn asked(inner: &Inner, player: u128, node: &str, at: Option<Location>) -> Answer {
     match provider_answer_exact(inner, player, node, at) {
         Answer::Undefined => node
             .strip_prefix("soulshale.command.")
@@ -443,11 +484,31 @@ impl Default for Announced {
     }
 }
 
-/// The longest permission node of a grant in bytes.
+/// The longest permission node of a list in bytes.
 const MAX_NODE: usize = 256;
 
-/// The most nodes of one grant: as many as a sandboxed plugin may have at once.
+/// The most nodes of one list: as many as a sandboxed plugin may have granted at once.
 const MAX_NODES: usize = crate::quota::GRANTS;
+
+/// `INVALID` for an empty or too long list of nodes.
+pub(crate) fn check_count(nodes: usize) -> Result<()> {
+    if nodes == 0 || nodes > MAX_NODES {
+        return Err(Error::invalid(format!(
+            "a list has 1 to {MAX_NODES} permission nodes"
+        )));
+    }
+    Ok(())
+}
+
+/// `INVALID` for a node that is empty or too long.
+pub(crate) fn check_names(nodes: &[&str]) -> Result<()> {
+    if nodes.iter().any(|n| n.is_empty() || n.len() > MAX_NODE) {
+        return Err(Error::invalid(format!(
+            "a permission node has 1 to {MAX_NODE} bytes"
+        )));
+    }
+    Ok(())
+}
 
 /// The permission nodes of one grant, each once.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -457,16 +518,8 @@ impl Nodes {
     /// The nodes of a list, sorted and without duplicates; `INVALID` for an empty or too long
     /// list and for a node that is empty or too long. Nothing is copied before that is known.
     pub fn new(nodes: &[&str]) -> Result<Self> {
-        if nodes.is_empty() || nodes.len() > MAX_NODES {
-            return Err(Error::invalid(format!(
-                "a grant has 1 to {MAX_NODES} permission nodes"
-            )));
-        }
-        if nodes.iter().any(|n| n.is_empty() || n.len() > MAX_NODE) {
-            return Err(Error::invalid(format!(
-                "a permission node has 1 to {MAX_NODE} bytes"
-            )));
-        }
+        check_count(nodes.len())?;
+        check_names(nodes)?;
         let mut nodes = nodes.to_vec();
         nodes.sort_unstable();
         nodes.dedup();
@@ -529,6 +582,18 @@ impl Grants {
             .rev()
             .find(|g| g.player == player && g.nodes.contains(node))
             .map(|g| g.value)
+    }
+
+    /// [`Self::answer`] for each node of a list, without the grants of the plugin `without`.
+    fn answers(&self, player: u128, nodes: &[&str], without: Option<&str>) -> Vec<Option<bool>> {
+        if !self.any.load(Ordering::Acquire) {
+            return vec![None; nodes.len()];
+        }
+        let list = self.list.read().unwrap_or_else(PoisonError::into_inner);
+        let counts = |g: &&Grant| g.player == player && Some(g.plugin.as_str()) != without;
+        let newest: Vec<&Grant> = list.iter().rev().filter(counts).collect();
+        let answer = |node: &&str| newest.iter().find(|g| g.nodes.contains(node));
+        nodes.iter().map(|n| answer(n).map(|g| g.value)).collect()
     }
 
     fn changed(&self, list: &[Grant]) {
