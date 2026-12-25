@@ -474,7 +474,7 @@ pub fn ai_step_start(t: &mut Tick<'_, '_>) {
     if can_eat {
         if since > 600 {
             st_mut(t.mob()).eating = true;
-            crate::mob::consume::finish_using_item(t, None);
+            crate::mob::consume::finish_using_item(t, EquipmentSlot::MainHand, None);
             if !t.exists() {
                 return;
             }

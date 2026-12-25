@@ -318,6 +318,7 @@ impl<'a> EntityDropsEvent<'a> {
     }
 
     ///  The drops (a player's: its inventory).
+    ///  Later handlers read what earlier ones set.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
         self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }

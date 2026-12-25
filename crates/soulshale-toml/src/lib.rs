@@ -6,7 +6,11 @@
 //! [`parse`] or [`document`] (`cargo xtask lints` checks it), and an error about a value names
 //! its type ([`kind`]), not the value.
 
+mod edit;
+
 use std::ops::Range;
+
+pub use edit::set;
 
 use toml::{Table, Value};
 use toml_edit::DocumentMut;

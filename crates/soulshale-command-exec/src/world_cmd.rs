@@ -16,10 +16,10 @@ use soulshale_command::error::CommandError;
 use soulshale_command::{Arg as ErrArg, Args};
 use soulshale_data::block::BlockState;
 use soulshale_data::names;
-use soulshale_game::hooks::{SpawnChange, codes::spawn_change_cause};
+use soulshale_game::hooks::codes::spawn_change_cause;
 use soulshale_game::level::Level;
 use soulshale_game::player::display_name;
-use soulshale_game::survival::{Difficulty, RespawnConfig, apply_spawn_change};
+use soulshale_game::survival::{Difficulty, RespawnConfig, apply_spawn_change, spawn_change};
 use soulshale_protocol::packets::play::clientbound::SetDefaultSpawnPosition;
 use soulshale_protocol::text::{Arg, Component};
 use soulshale_protocol::types::{GlobalPos, Identifier};
@@ -396,13 +396,7 @@ pub fn spawn_point(
         .flatten();
     let mut set = Vec::with_capacity(targets.len());
     for target in targets {
-        let mut change = SpawnChange {
-            cause: spawn_change_cause::COMMAND,
-            state,
-            config: config.clone(),
-            notify: false,
-            message: None,
-        };
+        let mut change = spawn_change(spawn_change_cause::COMMAND, state, config.clone(), false);
         let (uuid, world) = (target.uuid, target.world);
         // `None`: the player's world is not at hand (worlds that tick in parallel). It asks when
         // it sets the point, and the player counts already.

@@ -58,12 +58,15 @@ impl<'a> BlockDropEvent<'a> {
         self.raw.state
     }
 
-    ///  The drops.
+    ///  What drops, as the handlers before left it: without those one of them took out
+    ///  of `add`, removed or left out of the list it set. At the start one per entry of
+    ///  `entities`.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
         self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }
 
-    ///  Replaces the drops.
+    ///  Replaces the drops: the item entities left in `add` get the stacks in order,
+    ///  those without one leave `add`.
     pub fn set_drops(&mut self, items: &[abi::ItemStack]) {
         self.lent.set_items(self.raw.drops_out, items);
     }
@@ -83,7 +86,7 @@ impl<'a> BlockDropEvent<'a> {
         self.lent.str(self.raw.block_entity)
     }
 
-    ///  Since 1.48. The item entity of each entry of `drops`, made but not yet in the
+    ///  Since 1.48. The item entity of each entry `drops` had at the start, made but not yet in the
     ///  world: a handler reads and changes them (their stacks too) with the entity
     ///  functions, and one it removes does not drop. Entity queries leave them out. What
     ///  is left joins the world after the event.
@@ -458,6 +461,7 @@ impl<'a> SignChangeEvent<'a> {
     }
 
     ///  The four lines as plain text.
+    ///  Later handlers read what earlier ones set.
     pub fn lines(&self) -> Vec<&'a str> {
         self.lent.strs(self.raw.lines)
     }

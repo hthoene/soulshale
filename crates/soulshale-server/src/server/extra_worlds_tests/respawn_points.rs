@@ -83,14 +83,16 @@ fn a_plugin_refuses_or_moves_the_point_of_the_spawnpoint_command() {
 }
 
 fn ask(name: &str, toml: &str) {
-    let dir = std::env::temp_dir().join(format!("soulshale-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let dir = new_dir(name);
     if !install(&dir, PLUGIN) {
         return;
     }
     let mut server = start_in(&dir, toml);
     let _inbound = server.join_unread("Pointed", UUID, None, 2);
-    server.step_until_held(WorldId(0), UUID);
+    let deadline = Instant::now() + WAIT;
+    while !on(&mut server, WorldId(0), |w| w.holds_player(UUID)) && Instant::now() < deadline {
+        server.step_once();
+    }
     let nether = handle(&server.services(), WorldId(1));
     let mut run = |command: &str, answer: Option<String>| {
         let (asked, to) = (dir.join("asked.txt"), dir.join("to.txt"));

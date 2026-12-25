@@ -1,7 +1,6 @@
 use crate::event::{Death, Dying, Event, FishCatch, GoalAction, GoalMob, PhysicsEntry, codes};
 use crate::event::{EventKind, item_snbt};
 use crate::state::callback::{World, WorldTypes};
-use crate::state::survival::player::RespawnConfig;
 use soulshale_base::BlockPos;
 use soulshale_data::block::BlockState;
 use soulshale_data::names;
@@ -14,8 +13,16 @@ pub struct SpawnChange {
     pub cause: u32,
     /// The block there, `None` where it is not loaded.
     pub state: Option<BlockState>,
+    /// The dimension of the new point.
+    pub dimension: String,
     /// The new point.
-    pub config: RespawnConfig,
+    pub pos: BlockPos,
+    /// The yaw there, wrapped to -180..180.
+    pub yaw: f32,
+    /// The pitch there, -90..90.
+    pub pitch: f32,
+    /// It holds also without a bed or respawn anchor.
+    pub forced: bool,
     /// The player is told.
     pub notify: bool,
     /// What the player is told in place of `block.minecraft.set_spawn`.

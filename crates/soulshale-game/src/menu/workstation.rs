@@ -756,19 +756,16 @@ impl ContainerView<'_> {
                 if !self.menu.placeless {
                     self.grindstone_reward(game_data);
                 }
-                self.set_local(0, ItemStack::EMPTY);
-                self.set_local(1, ItemStack::EMPTY);
-                self.workstation_changed(game_data);
+                // Each `Container.setItem` prepares the result, also of an empty slot.
+                for i in 0..2 {
+                    self.set_local(i, ItemStack::EMPTY);
+                    self.workstation_changed(game_data);
+                }
             }
             MenuKind::Smithing => {
                 for i in 0..3 {
-                    let mut s = self.local(i);
-                    if !s.is_empty() {
-                        s.shrink(1);
-                        self.set_local(i, s);
-                    }
+                    self.use_up_input(game_data, i);
                 }
-                self.workstation_changed(game_data);
                 self.level.level_event(None, 1044, pos, 0);
             }
             _ => {}

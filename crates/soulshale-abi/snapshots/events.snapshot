@@ -248,6 +248,8 @@ const event::CHUNKS_SAVED: u32 = 1813
 const event::STRUCTURE_GENERATE: u32 = 1814
 const event::STRUCTURES_LOCATE: u32 = 1815
 const event::WORLD_INIT: u32 = 1818
+const event::WORLD_LOAD_FAILED: u32 = 1819
+const event::WORLD_UNLOAD_FAILED: u32 = 1820
 const event::RAID_TRIGGER: u32 = 2049
 const event::RAID_SPAWN_WAVE: u32 = 2050
 const event::RAID_FINISH: u32 = 2051
@@ -1953,6 +1955,10 @@ struct WorldLoadEvent size=64 align=8
   dimension: Str @24
   folder: Str @40
   save: Bool @56
+struct WorldFailedEvent size=48 align=8
+  header: EventHeader @0
+  dimension: Str @16
+  reason: Str @32
 struct OverloadEvent size=56 align=8
   header: EventHeader @0
   world: WorldHandle @12

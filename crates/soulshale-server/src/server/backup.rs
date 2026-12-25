@@ -203,6 +203,11 @@ impl Server {
             log::warn!("Skipping a backup: the previous one is still running");
             return refuse(then, "the previous backup is still running");
         }
+        if let Some(key) = self.converting.keys().next() {
+            // Its files change place meanwhile: the backup would miss some.
+            log::warn!("Skipping a backup: the files of the world {key} are being converted");
+            return refuse(then, "the files of a world are being converted");
+        }
         if !crate::operator::events::backup_start(&self.global) {
             log::info!("A plugin cancelled the backup");
             return refuse(then, "a plugin cancelled the backup");

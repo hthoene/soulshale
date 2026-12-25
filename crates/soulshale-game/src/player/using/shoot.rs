@@ -405,10 +405,8 @@ pub fn release(site: &mut impl UseSite, network_ids: &NetworkIds, player: Entity
     let was_using = site.part(|ents, _| stop_quietly(ents, player));
     let mut stack = stack;
     if stack.item == u.item && crate::trident::is_trident(&stack) {
-        stack = site.part(|ents, env| {
-            crate::trident::release(ents, env, network_ids, player, i, u.ticks);
-            held(ents, player, u.hand)
-        });
+        super::throw::release(site, network_ids, player, i, u.ticks);
+        stack = site.part(|ents, _| held(ents, player, u.hand));
     } else {
         shoot_bow(site, network_ids, player, u, i, &stack);
     }

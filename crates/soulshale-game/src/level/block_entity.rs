@@ -435,13 +435,21 @@ impl BlockEntities {
     /// what one keeps set. Scans the change sequence of every block entity.
     pub(crate) fn cut_chunks(&self) -> Vec<ChunkPos> {
         let mut out: Vec<ChunkPos> = self.touched.iter().copied().collect();
-        for (chunk, entries) in &self.chunks {
-            let written = self.written_seq.get(chunk).copied().unwrap_or(0);
-            if !self.touched.contains(chunk) && entries.values().any(|e| e.changed > written) {
-                out.push(*chunk);
-            }
-        }
+        out.extend(
+            self.chunks
+                .keys()
+                .filter(|c| !self.touched.contains(c) && self.unwritten(**c)),
+        );
         out
+    }
+
+    /// Whether the block entities of `chunk` changed since they were last written
+    /// ([`Self::cut_chunks`]).
+    pub(crate) fn unwritten(&self, chunk: ChunkPos) -> bool {
+        let written = self.written_seq.get(&chunk).copied().unwrap_or(0);
+        self.touched.contains(&chunk)
+            || (self.chunks.get(&chunk))
+                .is_some_and(|entries| entries.values().any(|e| e.changed > written))
     }
 }
 

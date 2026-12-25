@@ -700,13 +700,7 @@ fn set_respawn_position(
         .respawn
         .as_ref()
         .is_some_and(|r| r.dimension == config.dimension && r.pos == config.pos);
-    let mut change = SpawnChange {
-        cause,
-        state: Some(state),
-        config,
-        notify: !same,
-        message: None,
-    };
+    let mut change = spawn_change(cause, Some(state), config, !same);
     if !hooks.spawn_change(HookWorld::of(level), uuid, &mut change) {
         return false;
     }
@@ -715,6 +709,28 @@ fn set_respawn_position(
     };
     apply_spawn_change(p, change);
     true
+}
+
+/// `config` about to become a player's respawn point, set by `cause`
+/// ([`spawn_change_cause`]), for [`GameHooks::spawn_change`]; `state` is the block there and
+/// `notify` whether the player is told.
+pub fn spawn_change(
+    cause: u32,
+    state: Option<BlockState>,
+    config: RespawnConfig,
+    notify: bool,
+) -> SpawnChange {
+    SpawnChange {
+        cause,
+        state,
+        dimension: config.dimension,
+        pos: config.pos,
+        yaw: config.yaw,
+        pitch: config.pitch,
+        forced: config.forced,
+        notify,
+        message: None,
+    }
 }
 
 /// Sets the respawn point plugins left ([`GameHooks::spawn_change`]) and tells the player.
@@ -728,7 +744,13 @@ pub fn apply_spawn_change(player: &mut PlayerData, change: SpawnChange) {
             overlay: false,
         });
     }
-    player.survival.respawn = Some(change.config);
+    player.survival.respawn = Some(RespawnConfig {
+        dimension: change.dimension,
+        pos: change.pos,
+        yaw: change.yaw,
+        pitch: change.pitch,
+        forced: change.forced,
+    });
 }
 
 /// `RespawnAnchorBlock.useWithoutItem` for a player whose respawn point is elsewhere.

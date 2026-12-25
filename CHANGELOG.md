@@ -48,6 +48,9 @@ version shows its section.
 - **Unloading a world with a save no longer holds up the other worlds.** When a plugin asks for it
   with `unload(true)`, the changes are written while the server ticks on and the world is gone some
   ticks later.
+- **Converting a world no longer freezes the server.** With `storage.convert-world = true`, a Paper or
+  Vanilla world that a plugin loads while the server runs is converted in the background. Before, all
+  worlds stood still until it was done.
 - When you change the generator of an extra world, `/soulshale config` and
   `/soulshale reload config` say that it applies when the world is loaded the next time. Before,
   they asked for a restart or answered "Nothing changed".
@@ -58,14 +61,25 @@ version shows its section.
   loaded as a whole, also when the server crashes meanwhile. It refuses the main world, the worlds of
   `[extra-worlds]` and every world while a backup runs. `world_flag::CONFIGURED` marks the worlds of
   `[extra-worlds]`.
+- **Plugins learn why a world was not loaded or unloaded.** A refused call says the reason, and
+  `WORLD_LOAD_FAILED` and `WORLD_UNLOAD_FAILED` (`soulshale.events` 1.80) tell what failed after the
+  call. The console names the reason too, instead of `status 8`.
 - **`World::find` no longer finds unloaded worlds**, as its documentation says.
 - **Plugins learn that the last world of a joining player is not loaded**, and which one it was
   (`SpawnLocationEvent`, `soulshale.events` 1.79).
 - **Plugins can read blocks, entities and players in every event of a world.** Before, reads failed
   in some events, for example when an animal was tamed, a boat or minecart was pushed, or a player
   was changing worlds or used a chest in another world.
+- **What a plugin sets of a player who uses a menu of another world stays.** A Java plugin that set
+  the food level in a click on a chest minecart in the Nether, for a player in the overworld, saw it
+  fall back afterwards. Health now also reads as just set while the click is handled.
 - **Plugins that look at the world at the start or end of a tick or after `/reload` no longer freeze
   a server with the `vanilla` profile.**
+- **Plugins that change the same event no longer undo each other's changes.** A plugin now reads what
+  the plugins before it set: the drops of blocks, mobs and players, loot, chat, commands, sign lines,
+  kick, join, leave, login and death messages, and more. Before, it read the first value. When one
+  plugin took the drops and another one changed them, the items were there twice. This also works for
+  plugins built for older betas.
 - **Plugins see players who ride, and can stop them.** Region plugins can refuse each step of a horse,
   boat, camel, pig, strider or happy ghast a player steers (`VEHICLE_STEER`): it stays where it is and
   its rider with it. All players their vehicles carried in a tick, minecarts included, come in one list
@@ -76,7 +90,7 @@ version shows its section.
   in [Spears](docs/plugins-events.md#spears).
 - **Plugins hear about `/spawnpoint`.** They learn what sets a player's respawn point (a bed, a
   respawn anchor or the command) and can refuse it, move it, or change what the player is told, in
-  Java with `PlayerSpawnChangeEvent` and `PlayerSetSpawnEvent` (`soulshale.events` 1.80). A bed the
+  Java with `PlayerSpawnChangeEvent` and `PlayerSetSpawnEvent` (`soulshale.events` 1.81). A bed the
   player already respawns at asks again, as on Paper.
 - **Plugins decide how the exit of a nether portal is found.** `setSearchRadius`,
   `setCreationRadius` and `setCanCreatePortal` of `PlayerPortalEvent` and `EntityPortalEvent` did
@@ -95,6 +109,11 @@ version shows its section.
   `soulshale.chunks` 1.9) runs the game's updates for blocks that are already there: fences, walls
   and chests connect also across chunk borders, water and sand start to move, redstone reacts. More
   in [Updates for blocks that are already there](docs/plugins-worlds.md#updates-for-blocks-that-are-already-there).
+  WebAssembly plugins get this with a later version of their layer.
+- **Plugins can ask whether chunks are safely on disk**, with their blocks and entities, so that they
+  survive a crash (`WorldMut::chunks_on_disk`, plugin ABI `soulshale.chunks` 1.10). A plugin that
+  moves buildings knows then when it can delete its own copy. More in
+  [Knowing that chunks are on disk](docs/plugins-worlds.md#knowing-that-chunks-are-on-disk).
   WebAssembly plugins get this with a later version of their layer.
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
@@ -316,6 +335,19 @@ version shows its section.
   call always answered `UNSUPPORTED`.
 - World generators can plan a tree on blocks that are in no world yet (`Feature::plan`) also with the
   Rust SDK 2.0.0. Before, the server refused the call. The Rust SDK 2.0.1 also works with older servers.
+- **Hidden players stay out of the server list while a plugin reloads or the server stops.** If a
+  plugin answers the server list (`ServerListPing`), the server shows no player names from the
+  moment that plugin is reloaded or crashes until it runs again, and from the beginning of a stop.
+  The number of players stays visible. Before, the list named everybody for a moment, also hidden
+  players. Servers without such a plugin answer as before.
+- **Saving a plugin's settings keeps the comments in its `config.toml`.** `Config::set` and `save`
+  change only the values that were set. Comments, order and formatting stay, and so does what the
+  owner changed in the file while the server ran. Before, every comment was lost.
+- The documentation of `PlayerMut::statistic` names statistics the server knows
+  (`minecraft.custom:minecraft.jump`). Before, its example answered `NOT_FOUND`.
+- Rust SDK 2.0.1: a command sender of a kind the SDK does not know is `Sender::Unknown` and no longer
+  passes as the console. No server has such a sender yet. A plugin that decides by the sender should
+  refuse the kinds it does not know.
 
 ### Bedrock
 

@@ -253,9 +253,9 @@ impl EventKind for PlayerBedLeave {
     type Event<'a> = PlayerBlockEvent<'a>;
 }
 
-///  A bed, a respawn anchor or, since 1.80, `/spawnpoint` is about to set a player's
+///  A bed, a respawn anchor or, since 1.81, `/spawnpoint` is about to set a player's
 ///  respawn point (`PlayerBlockEvent`); cancellable.
-///  Since 1.80 also when a bed sets the same point again.
+///  Since 1.81 also when a bed sets the same point again.
 #[derive(Debug)]
 pub enum PlayerSpawnChange {}
 

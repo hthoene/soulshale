@@ -194,7 +194,7 @@ pub trait PluginFrame: CommandFrame {
         create: bool,
         dir: &Path,
         level_name: &str,
-    ) -> Result<u32, soulshale_abi::Status>;
+    ) -> soulshale_plugin_host::api::Result<u32>;
 
     /// Deletes the files of the extra world `name`, which is not loaded, in the server folder
     /// `dir` with the default world `level_name` for `plugin`.

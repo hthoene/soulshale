@@ -815,8 +815,10 @@ fn players_are_published_without_the_worlds() {
         assert_eq!((saved(2), players.on_disk(2)), (Some(2), true));
         assert_eq!(writer.health().unwritten(), 0);
         assert!(!region.exists(), "{format:?}");
+        assert!(!store.on_disk(pos), "{format:?}: only in the open group");
 
         assert!(writer.publish_now());
+        assert!(store.on_disk(pos), "{format:?}");
         assert!(region.exists(), "{format:?}");
         drop(store);
         pool.shutdown();

@@ -1044,13 +1044,16 @@ fn scan_for_merges(
             }
         });
     for other in near {
-        let Some(that) = entities.experience_orb(other).copied() else {
-            continue;
-        };
         // Paper's `ExperienceOrbMergeEvent`.
         if !crate::gameplay_events::merge(level, entities, other, id) {
             continue;
         }
+        if entities.experience_orb(id).is_none() {
+            return;
+        }
+        let Some(that) = entities.experience_orb(other).copied() else {
+            continue;
+        };
         if let Some(d) = entities.experience_orb_mut(id) {
             d.count = d.count.saturating_add(that.count);
             d.age = d.age.min(that.age);

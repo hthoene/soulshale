@@ -24,21 +24,20 @@ impl Hooks<'_> {
         {
             return true;
         }
-        let config = &mut change.config;
         let asked = Location {
             world: self
                 .dimensions
-                .world(&config.dimension)
+                .world(&change.dimension)
                 .map_or(self.world, |w| u32::from(w.0)),
-            pos: [config.pos.x, config.pos.y, config.pos.z].map(f64::from),
-            yaw: config.yaw,
-            pitch: config.pitch,
+            pos: [change.pos.x, change.pos.y, change.pos.z].map(f64::from),
+            yaw: change.yaw,
+            pitch: change.pitch,
         };
         let mut point = SpawnPoint {
             cause: change.cause,
             state: change.state.map(|s| s.0),
             location: asked,
-            forced: config.forced,
+            forced: change.forced,
             notify: change.notify,
             message: None,
         };
@@ -48,7 +47,7 @@ impl Hooks<'_> {
         {
             return false;
         }
-        config.forced = point.forced;
+        change.forced = point.forced;
         change.notify = point.notify;
         change.message = point
             .message
@@ -68,10 +67,10 @@ impl Hooks<'_> {
                     && to.yaw.is_finite()
                     && to.pitch.is_finite() =>
             {
-                name.clone_into(&mut config.dimension);
-                config.pos = BlockPos::new(floor(x), floor(y), floor(z));
-                config.yaw = wrap_degrees_f(to.yaw);
-                config.pitch = to.pitch.clamp(-90.0, 90.0);
+                name.clone_into(&mut change.dimension);
+                change.pos = BlockPos::new(floor(x), floor(y), floor(z));
+                change.yaw = wrap_degrees_f(to.yaw);
+                change.pitch = to.pitch.clamp(-90.0, 90.0);
             }
             _ => log::warn!(
                 "A plugin set a respawn point at a place that does not exist ({:?} in world {}): \

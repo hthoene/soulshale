@@ -260,6 +260,7 @@ decl! {
             /// The damage type that kills it.
             pub damage_type: Key,
             /// What it drops.
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces the drops (none for no drops).
             pub drops_out: *const ItemsOut,
@@ -312,6 +313,7 @@ decl! {
             /// The damage type.
             pub damage_type: Key,
             /// The drops (a player's: its inventory).
+            /// Later handlers read what earlier ones set.
             pub drops: Items<ItemStack>,
             /// Replaces the drops (none for no drops).
             pub drops_out: *const ItemsOut,
