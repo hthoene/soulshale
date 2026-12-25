@@ -25,19 +25,17 @@ use soulshale_platform::time::{Duration, Instant};
 use crate::loader::{self, Manifest};
 use crate::lockcheck::CheckedMutex;
 use crate::{
-    GlobalWorlds, Inner, LOADED, MANAGER_SERVICE, Plugin, PluginEntry, PluginHost, Sender, Service,
-    canonical, context, crash, entry, manager_op, off, pins,
+    CHILD_MANAGER_SERVICE, GlobalWorlds, Inner, LOADED, MANAGER_SERVICE, Plugin, PluginEntry,
+    PluginHost, PluginState, Sender, Service, canonical, context, crash, entry, manager_op, off,
+    pins,
 };
-
-/// Name of the service a plugin that runs child plugins offers to turn them on and off
-/// (version 1: [`crate::ManagerTable`] with [`manager_op::ENABLE`], which loads or resumes the
-/// child, and [`manager_op::DISABLE`], which stops and removes it). The name of a request is
-/// the child's id.
-pub const CHILD_MANAGER_SERVICE: &str = "soulshale.child-manager";
 
 /// Why a plugin that was turned off does not run.
 pub(crate) const TURNED_OFF: &str =
     "it was turned off (/soulshale plugins enable turns it on again)";
+
+/// Why a plugin that provides something read only at the start does not run.
+const NEXT_START: &str = "it starts with the next start of the server";
 
 /// How long the answer waits for the plugin's last calls to end.
 const LAST_CALLS: Duration = Duration::from_secs(10);
@@ -65,12 +63,14 @@ pub enum Switched {
 }
 
 /// Gets the end of a [`PluginHost::turn_off`] or [`PluginHost::turn_on`], on the global owner.
+/// Of a [`PluginHost::switch_child`] or [`PluginHost::manage`] on any thread.
 pub type SwitchReply = Box<dyn FnOnce(Switched) + Send>;
 
 /// What a plugin is, for who turns it on or off.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TargetKind {
     /// A native plugin.
+    #[default]
     Native,
     /// A child plugin of a hosting layer (`hosting.add_child`).
     Child,
@@ -187,11 +187,22 @@ impl Inner {
 
     /// Lists a plugin that is not loaded, with the reason; replaces its earlier entry.
     pub(crate) fn list_off(&self, manifest: &Manifest, group: Option<&str>, reason: &str) {
+        let state = match reason {
+            TURNED_OFF => PluginState::Disabled,
+            NEXT_START => PluginState::NextStart,
+            _ => PluginState::Failed,
+        };
         let mut failed = self.failed.write().unwrap_or_else(PoisonError::into_inner);
         failed.retain(|(id, e)| *id != manifest.id || e.group.as_deref() != group);
         failed.push((
             manifest.id.clone(),
             PluginEntry {
+                id: manifest.id.clone(),
+                kind: match group {
+                    None => TargetKind::Native,
+                    Some(_) => TargetKind::Child,
+                },
+                state,
                 group: group.map(str::to_owned),
                 name: manifest.name.clone(),
                 version: manifest.version.clone(),
@@ -200,6 +211,7 @@ impl Inner {
                 website: manifest.website.clone(),
                 enabled: false,
                 reason: reason.to_owned(),
+                file: String::new(),
             },
         ));
     }
@@ -396,7 +408,8 @@ impl Inner {
         Ok(copy)
     }
 
-    fn switching(&self, id: &str) -> bool {
+    /// Whether the native plugin `id` is being turned on or off.
+    pub(crate) fn switching(&self, id: &str) -> bool {
         self.switches
             .list
             .lock()
@@ -447,6 +460,15 @@ impl PluginHost {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(package.manifest.id.clone(), package.clone());
+    }
+
+    /// The packages found at the start, by id.
+    pub(crate) fn packages(&self) -> Vec<loader::Package> {
+        let packages = self.inner.packages.lock();
+        let packages = packages.unwrap_or_else(PoisonError::into_inner);
+        let mut all: Vec<loader::Package> = packages.values().cloned().collect();
+        all.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
+        all
     }
 
     fn package(&self, id: &str) -> Option<loader::Package> {
@@ -529,6 +551,19 @@ impl PluginHost {
                     running: false,
                     key: key.clone(),
                 })
+            }));
+        }
+        if all.is_empty() {
+            // It never loaded: only its layer knows it.
+            let mut children = self.overview();
+            children.retain(|e| e.kind == TargetKind::Child);
+            children.retain(|e| is(&e.key()) || is(&e.id) || is(&e.name));
+            all.extend(children.into_iter().map(|e| Target {
+                kind: e.kind,
+                key: e.key(),
+                id: e.id,
+                name: e.name,
+                running: e.enabled,
             }));
         }
         all
@@ -683,8 +718,9 @@ impl PluginHost {
     }
 
     /// Goes on with the plugins that are being turned on or off. Call once per tick from the
-    /// global phase; one atomic load while there are none.
+    /// global phase; two atomic loads while there are none.
     pub fn finish_switches(&self, worlds: &mut dyn GlobalWorlds) {
+        self.finish_managed();
         let switches = &self.inner.switches;
         if !switches.active.load(Ordering::Acquire) {
             return;
@@ -788,10 +824,7 @@ impl PluginHost {
             Err(why) => (why.clone(), Switched::Failed(why)),
             Ok(plugin) => {
                 if let Some(what) = plugin.needs_start.get() {
-                    (
-                        "it starts with the next start of the server".to_owned(),
-                        Switched::NextStart(what.clone()),
-                    )
+                    (NEXT_START.to_owned(), Switched::NextStart(what.clone()))
                 } else {
                     plugin.loading.store(false, Ordering::Release);
                     plugin.set_stopped(None);
@@ -822,7 +855,8 @@ impl PluginHost {
     }
 
     /// Turns the child plugin `target` on or off, also for the next starts, through the plugin
-    /// that runs it, which answers `sender`. `Ok` with a text as in [`Self::turn_off`].
+    /// that runs it, which answers `sender`. `reply` and `Ok` are as in [`Self::manage`] and
+    /// [`Self::turn_off`].
     ///
     /// # Errors
     /// When it runs (or is off) already or its hosting plugin cannot do it; nothing changed
@@ -832,6 +866,7 @@ impl PluginHost {
         target: &Target,
         on: bool,
         sender: &Sender,
+        reply: Option<SwitchReply>,
     ) -> Result<Option<String>, String> {
         let inner = &self.inner;
         let (id, key) = (target.id.as_str(), target.key.as_str());
@@ -852,6 +887,9 @@ impl PluginHost {
         let manager = self
             .manager_named(CHILD_MANAGER_SERVICE, host)
             .ok_or("the layer that runs it is not running, or too old for this: update it")?;
+        if inner.managed.busy(manager.local, id) {
+            return Err(BUSY.to_owned());
+        }
         let was_off = inner.off.contains(key);
         let unsaved = inner.off.set(key, !on).err();
         let op = if on {
@@ -859,7 +897,7 @@ impl PluginHost {
         } else {
             manager_op::DISABLE
         };
-        if let Err(e) = self.ask_manager(manager, op, id, sender) {
+        if let Err(e) = self.ask_manager(manager, op, id, sender, reply) {
             let _ = inner.off.set(key, was_off);
             return Err(e);
         }
@@ -871,6 +909,7 @@ impl PluginHost {
             for (id, e) in failed.iter_mut() {
                 if off::key(e.group.as_deref(), id) == key {
                     TURNED_OFF.clone_into(&mut e.reason);
+                    e.state = PluginState::Disabled;
                 }
             }
         }
@@ -878,7 +917,7 @@ impl PluginHost {
     }
 }
 
-const BUSY: &str = "it is being turned on or off right now";
+pub(crate) const BUSY: &str = "it is being turned on or off right now";
 
 /// Up to three names, then how many more.
 fn some_of(names: &[String]) -> String {

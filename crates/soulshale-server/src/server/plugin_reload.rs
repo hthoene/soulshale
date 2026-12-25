@@ -23,6 +23,13 @@ impl Server {
         if self.plugin_reload.is_some() {
             return Err("a reload is running already".into());
         }
+        self.start_reload(reply, log).inspect_err(|e| {
+            // One the manager asked for itself, to load a plugin.
+            self.global.plugin.plugins.manager_not_restarted(e);
+        })
+    }
+
+    fn start_reload(&mut self, reply: Reply, log: bool) -> Result<(), String> {
         self.hosted_jars_pinned()?;
         let global = Arc::clone(&self.global);
         let id = global

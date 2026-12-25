@@ -21,6 +21,7 @@
 pub mod api;
 mod audio;
 mod blocks;
+mod change;
 mod children;
 mod click;
 mod commands;
@@ -43,6 +44,7 @@ mod interop;
 mod list;
 pub mod loader;
 pub mod lockcheck;
+mod manager;
 mod no_wait;
 mod off;
 mod owned;
@@ -78,6 +80,7 @@ use soulshale_abi::{self as abi, Status, status};
 
 pub use api::fakeplayers::FakePlayer;
 pub use blocks::{BlockBox, SetMode};
+pub use change::{Change, ChangeEnd, ChangeReply};
 pub use click::CLICK_CALLBACK_PREFIX;
 pub use commands::{
     Arg, ArgValue, CommandNode, CommandTree, SUGGEST_PREFIX, Sender, Suggested, TypedArg,
@@ -96,22 +99,26 @@ pub use generator::{
 };
 pub use global_worlds::GlobalWorlds;
 pub use goals::PluginGoal;
-pub use list::PluginEntry;
+pub use list::{PluginEntry, PluginState};
 pub use loader::{Manifest, Threading};
+pub use manager::{
+    CHILD_MANAGER_SERVICE, MANAGER_SERVICE, ManagedPlugin, ManagerEnd, ManagerRequest,
+    ManagerTable, PushManaged, manager_end, manager_op,
+};
 pub use packets::{
     Around, PacketInterest, PacketProtocol, PacketStage, Peer, Protocol, Verdict, packet_id,
 };
 pub use permissions::{EndedGrant, Nodes};
 pub use player_data::{PlayerDataProvider, PlayerRecord};
 pub use required::{Admission, MissingPlugin};
-pub use restart::{MANAGER_SERVICE, ManagerRequest, ManagerTable, RestartDone, manager_op};
+pub use restart::RestartDone;
 pub use scheduler::{ChunkRequest, ChunkRequestDone};
 use serial_lock::SerialLock;
 pub use server::{Handover, ServerHost};
 pub use settings::{Constants, Game, ServerJar, Settings};
 pub use snapshot::{GlobalSnapshot, GlobalWrite, Snapshot, SnapshotPlayer, SnapshotWorld, TextBuf};
 pub use stop::{HeldUp, StopLimits};
-pub use switch::{CHILD_MANAGER_SERVICE, SwitchReply, Switched, Target, TargetKind};
+pub use switch::{SwitchReply, Switched, Target, TargetKind};
 
 /// A message for players.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -585,6 +592,8 @@ pub(crate) struct Inner {
     packages: CheckedMutex<HashMap<String, loader::Package>>,
     /// The native plugins that are being turned on or off.
     switches: switch::Switches,
+    /// What the managers of hosted and child plugins are asked to do.
+    managed: manager::Managed,
     /// The plugins that asked for a service of another one (`find_service`): the calls into its
     /// table do not pass the host.
     service_users: CheckedMutex<Vec<switch::ServiceUser>>,
@@ -779,6 +788,7 @@ impl PluginHost {
             failed: CheckedRwLock::new("host.failed", Vec::new()),
             packages: CheckedMutex::new("host.packages", HashMap::new()),
             switches: switch::Switches::default(),
+            managed: manager::Managed::default(),
             service_users: CheckedMutex::new("host.service_users", Vec::new()),
             required,
             channels: CheckedRwLock::new("host.channels", Vec::new()),

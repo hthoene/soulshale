@@ -94,6 +94,15 @@ version shows its section.
   Java plugins can also read events of other plugins that have no named fields (`PluginEvent.bytes()`),
   and a plugin that depends on a name another plugin provides (`provides` in `plugin.yml`) finds that
   plugin's libraries, as on Paper.
+- **Plugins can list, turn on, turn off and load other plugins,** for example for a control panel
+  (`plugins::all`, `plugins::set_enabled` and `plugins::load`, plugin ABI `soulshale.lifecycle` 1.3).
+  The list names every native, WebAssembly and Java plugin with its state, the reason it does not
+  run and its file. The same rules as for `/soulshale plugins` hold, `commands.blocked` too, and the
+  plugin hears how it ended. WebAssembly plugins cannot do it. For Java and WebAssembly plugins this
+  needs the next version of the Open Bukkit Layer and of the WebAssembly layer.
+- **`/soulshale plugins` shows more of plugins that do not run:** whether they were turned off, failed
+  or start with the next start of the server, and on hover the reason and the file. A WebAssembly
+  plugin that failed to load can be started again with `/soulshale plugins enable`.
 - **WebAssembly plugins can no longer manage plugins with commands.** `/wasm` and the settings under
   `[plugins]` are refused for them now, like `/soulshale plugins enable` and `disable` before. They
   can no longer add, change or run scheduled tasks that run a command. Other tasks work as before,

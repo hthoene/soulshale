@@ -267,6 +267,15 @@ pub trait PluginFrame: CommandFrame {
 
     // --- Operator tools (`/soulshale`) ---
 
+    /// Turns a plugin on or off or loads one for the plugin `caller`, in the next global phase
+    /// and as `/soulshale plugins` does; `reply` gets the end unless this fails.
+    fn change_plugin(
+        &self,
+        change: soulshale_plugin_host::Change<'_>,
+        caller: &str,
+        reply: soulshale_plugin_host::ChangeReply,
+    ) -> soulshale_plugin_host::api::Result<()>;
+
     /// Schedules a restart in `seconds`; false when the server does not run.
     fn schedule_restart(&self, seconds: u64, reason: String) -> bool;
 

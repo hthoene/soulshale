@@ -319,7 +319,7 @@ macro_rules! kept_condition {
 conditions! {
     [$]
     kept {
-        ApiSpec AudioSpec ChunkRequestSpec ClickCallbackSpec CommandSpec ContextGoalSpec
+        ApiSpec AudioSpec ChangeSpec ChunkRequestSpec ClickCallbackSpec CommandSpec ContextGoalSpec
         DensityFunctionSpec EconomySpec GeneratorSpec GoalSpec GroupsListener GroupsSpec HangReport
         HttpSpec PacketSpec PermissionFn PermissionWithLocationFn PlaceholderSpec PlayerDataSpec
         PopulatorSpec ProtectionAreaSpec ProtectionSpec RegistryModifierSpec ReplySpec

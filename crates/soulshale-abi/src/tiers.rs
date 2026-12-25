@@ -57,6 +57,10 @@ const EXTENSION: &[&str] = &[
 /// The functions of [`Tier::Extension`] in interfaces of the other tiers.
 const EXTENSION_FUNCTIONS: &[(&str, &[&str])] = &[
     (
+        "soulshale.lifecycle",
+        &["all_plugins", "set_plugin_enabled", "load_plugin"],
+    ),
+    (
         "soulshale.server",
         &[
             "maintenance",

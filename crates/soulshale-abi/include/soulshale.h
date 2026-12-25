@@ -35,6 +35,9 @@ typedef struct SoulPluginInfo SoulPluginInfo;
 typedef struct SoulHostRoot SoulHostRoot;
 typedef struct SoulPluginEntry SoulPluginEntry;
 typedef struct SoulServiceInfo SoulServiceInfo;
+typedef struct SoulPluginStatus SoulPluginStatus;
+typedef struct SoulPluginChange SoulPluginChange;
+typedef struct SoulChangeSpec SoulChangeSpec;
 typedef struct SoulRegistryModifierSpec SoulRegistryModifierSpec;
 typedef struct SoulEntityTypeInfo SoulEntityTypeInfo;
 typedef struct SoulAttributeInfo SoulAttributeInfo;
@@ -736,6 +739,9 @@ typedef struct SoulListSink_PlayerPosition { uint32_t size; void *state; void (*
 typedef struct SoulListSink_PluginEntry { uint32_t size; void *state; void (*push)(void *state, const SoulPluginEntry *item); } SoulListSink_PluginEntry;
 
 /** Receives a list one element after another. */
+typedef struct SoulListSink_PluginStatus { uint32_t size; void *state; void (*push)(void *state, const SoulPluginStatus *item); } SoulListSink_PluginStatus;
+
+/** Receives a list one element after another. */
 typedef struct SoulListSink_PoiHit { uint32_t size; void *state; void (*push)(void *state, const SoulPoiHit *item); } SoulListSink_PoiHit;
 
 /** Receives a list one element after another. */
@@ -841,6 +847,12 @@ typedef void (*SoulTextSetFn)(void *state, SoulStr text, uint32_t format);
  * Replaces a list of item stacks (the host copies the stacks before it returns).
  */
 typedef void (*SoulItemsSetFn)(void *state, SoulItems_ItemStack items);
+
+/**
+ * Since 1.3. Takes how a change of a plugin ended (`ChangeSpec::done`), on the global
+ * owner.
+ */
+typedef SoulStatus (*SoulChangeFn)(void *user, SoulContext *ctx, const SoulPluginChange *end);
 
 /**
  * Since 1.7. Changes an entry of a data-driven registry while the server loads its data
@@ -1749,6 +1761,97 @@ struct SoulServiceInfo {
      * The table (any `repr(C)` record the plugins agree on).
      */
     const void *table;
+};
+
+/**
+ * Since 1.3. A plugin, whether it runs or not (`all_plugins`).
+ */
+struct SoulPluginStatus {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * One of `plugin_kind`.
+     */
+    uint32_t kind;
+    /**
+     * One of `plugin_state`.
+     */
+    uint32_t state;
+    /**
+     * Its id; the name of a hosted plugin.
+     */
+    SoulStr id;
+    /**
+     * Names it for `set_plugin_enabled` also when another kind has a plugin of the same
+     * id: `native:<id>`, `wasm:<id>` or `java:<name>`.
+     */
+    SoulStr key;
+    /**
+     * Its name.
+     */
+    SoulStr name;
+    /**
+     * Its version.
+     */
+    SoulStr version;
+    /**
+     * The section `/plugins` lists it under (`WASM`, `Bukkit`, `Paper`); empty for a
+     * native plugin.
+     */
+    SoulStr group;
+    /**
+     * Why it does not run, or what of a running one failed (its world generator); empty
+     * when nothing is known.
+     */
+    SoulStr reason;
+    /**
+     * Its file or folder, as a path in the plugins folder; empty when it is not known.
+     */
+    SoulStr file;
+};
+
+/**
+ * Since 1.3. How a change of a plugin ended (`ChangeFn`).
+ */
+struct SoulPluginChange {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * One of `change_result`.
+     */
+    uint32_t result;
+    /**
+     * What the operator would be told beside the result: the reason after
+     * `change_result::FAILED`, else what to know about it (its data pack stays on, only
+     * operators can join); may be empty.
+     */
+    SoulStr text;
+};
+
+/**
+ * Since 1.3. Who gets the end of a change (`set_plugin_enabled`, `load_plugin`).
+ */
+struct SoulChangeSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Runs once with the end; not when the calling plugin or the server stops before.
+     */
+    SoulChangeFn done;
+    /**
+     * Frees `user` after `done`, or without it.
+     */
+    SoulDropFn drop;
+    /**
+     * Passed to `done` and `drop`.
+     */
+    void *user;
 };
 
 /**
@@ -14430,7 +14533,7 @@ struct SoulApiInfo {
 /* Tier: core. */
 #define SOUL_LIFECYCLE_NAME "soulshale.lifecycle"
 #define SOUL_LIFECYCLE_MAJOR 1
-#define SOUL_LIFECYCLE_MINOR 2
+#define SOUL_LIFECYCLE_MINOR 3
 struct SoulLifecycle {
     uint32_t size;
     uint16_t major;
@@ -14469,6 +14572,35 @@ struct SoulLifecycle {
      * same while the server runs, and works in `load` too.
      */
     SoulStatus (*plugin_id)(SoulPluginId plugin, SoulStrBuf *out);
+    /**
+     * Since 1.3. Every plugin, whether it runs or not: native plugins, the plugins of the
+     * WebAssembly layer and the Java plugins. What `/soulshale plugins` shows.
+     */
+    /* Tier: extension. */
+    SoulStatus (*all_plugins)(SoulPluginId plugin, const SoulListSink_PluginStatus *out);
+    /**
+     * Since 1.3. Turns a plugin on or off, also for the next starts, as
+     * `/soulshale plugins enable` and `disable` do. `id` is an id, a name or a
+     * `PluginStatus::key`. It happens between two ticks, after the current call ended;
+     * `done` gets the end.
+     *
+     * Refused at once, without a call of `done` or `drop`: `status::DENIED` for a plugin
+     * that turns itself off, for a WebAssembly plugin and while `commands.blocked` has the
+     * command; `status::NOT_FOUND` for an unknown plugin (`done` gets it where Java plugins
+     * run: their files are looked through first); `status::INVALID_ARGUMENT` when several
+     * plugins have the name.
+     */
+    /* Tier: extension. */
+    SoulStatus (*set_plugin_enabled)(SoulPluginId plugin, SoulStr id, SoulBool on, const SoulChangeSpec *spec);
+    /**
+     * Since 1.3. Loads and enables the jar `file` of the plugins folder (`Shop.jar`, a file
+     * name without a folder), as `/soulshale plugins load` does. Only for Java plugins: a new
+     * native plugin loads at the next start. Else as `set_plugin_enabled`, with
+     * `status::INVALID_ARGUMENT` for anything that is no name of a jar and
+     * `status::UNSUPPORTED` when nothing runs Java plugins.
+     */
+    /* Tier: extension. */
+    SoulStatus (*load_plugin)(SoulPluginId plugin, SoulStr file, const SoulChangeSpec *spec);
 };
 
 /**
@@ -19565,6 +19697,23 @@ struct SoulInterop {
  */
 #define SOUL_LIMITS_MAX_CALL_DEPTH 8u
 #define SOUL_LIMITS_MAX_SNBT 2097152u
+
+/**
+ * Since 1.3. What a plugin does (`PluginStatus::state`).
+ */
+#define SOUL_PLUGIN_STATE_RUNNING 0u
+#define SOUL_PLUGIN_STATE_DISABLED 1u
+#define SOUL_PLUGIN_STATE_FAILED 2u
+#define SOUL_PLUGIN_STATE_NEXT_START 3u
+#define SOUL_PLUGIN_STATE_STARTING 4u
+
+/**
+ * Since 1.3. How a change of a plugin ended (`PluginChange::result`).
+ */
+#define SOUL_CHANGE_RESULT_OFF 0u
+#define SOUL_CHANGE_RESULT_ON 1u
+#define SOUL_CHANGE_RESULT_NEXT_START 2u
+#define SOUL_CHANGE_RESULT_FAILED 3u
 
 /**
  * Flags of `BlockTypeInfo`.

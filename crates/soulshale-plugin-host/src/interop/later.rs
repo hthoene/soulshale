@@ -145,6 +145,11 @@ fn task(owner: abi::Owner, run: TaskFn, drop: abi::DropFn, user: *mut c_void) ->
     }
 }
 
+/// The global owner.
+pub(crate) fn global_owner() -> abi::Owner {
+    owner(abi::owner::GLOBAL)
+}
+
 fn owner(kind: u32) -> abi::Owner {
     abi::Owner {
         kind,
@@ -155,7 +160,7 @@ fn owner(kind: u32) -> abi::Owner {
 }
 
 /// Schedules `data` as a task of `plugin`; given back when the scheduler refuses it.
-fn schedule<T>(
+pub(crate) fn schedule<T>(
     inner: &Inner,
     plugin: &Plugin,
     owner: abi::Owner,
@@ -176,9 +181,9 @@ fn schedule<T>(
 }
 
 /// Runs `f`, the host's part of a task, without letting a panic of it into the scheduler.
-fn contained(f: impl FnOnce() -> Status) -> Status {
+pub(crate) fn contained(f: impl FnOnce() -> Status) -> Status {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
-        log::error!("A call between plugins failed inside the server");
+        log::error!("A call of a plugin failed inside the server");
         status::ERROR
     })
 }
@@ -350,7 +355,7 @@ impl Inner {
                 // Its world is gone.
                 Err((_, back)) if to.kind != abi::owner::GLOBAL => {
                     reply = back;
-                    to = owner(abi::owner::GLOBAL);
+                    to = global_owner();
                 }
                 Err(_) => return,
             }

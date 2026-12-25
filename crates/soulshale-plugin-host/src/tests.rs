@@ -1,6 +1,8 @@
 //! Plugin host tests: hosted plugin records, plugin listing and permissions.
 
 use super::*;
+use crate::list::PluginState;
+use crate::switch::TargetKind;
 
 fn record(name: &'static str, authors: &'static str) -> abi::hosting::HostedPlugin {
     abi::hosting::HostedPlugin {
@@ -30,6 +32,9 @@ fn hosted_plugins_are_copied_and_checked() {
     assert_eq!(
         entries,
         vec![PluginEntry {
+            id: "Essentials".into(),
+            kind: TargetKind::Hosted,
+            state: PluginState::Running,
             group: Some("Bukkit".into()),
             name: "Essentials".into(),
             version: "1.2".into(),
@@ -38,6 +43,7 @@ fn hosted_plugins_are_copied_and_checked() {
             website: String::new(),
             enabled: true,
             reason: String::new(),
+            file: String::new(),
         }]
     );
     assert_eq!(copy(&[]), Some(Vec::new()));

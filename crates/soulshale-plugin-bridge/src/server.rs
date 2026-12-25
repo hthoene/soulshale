@@ -587,7 +587,7 @@ impl ServerGlobal for Services {
 
 impl Services {
     /// `DENIED` when `commands.blocked` has `command`, which does the same as the call.
-    fn not_blocked(&self, caller: Caller<'_>, command: &str) -> Result<()> {
+    pub(super) fn not_blocked(&self, caller: Caller<'_>, command: &str) -> Result<()> {
         let frame = self.live()?;
         let systems = frame.parts().systems;
         let commands = systems.commands();

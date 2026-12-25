@@ -5,6 +5,7 @@
 pub(crate) mod dump;
 pub(crate) mod events;
 pub(crate) mod generator_notices;
+pub(crate) mod plugin_change;
 pub(crate) mod pregen;
 pub(crate) mod restart;
 pub(crate) mod retired;

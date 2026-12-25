@@ -71,6 +71,7 @@ impl Inner {
             off: _,
             packages: _,
             switches: _,
+            managed: _, // `finish_managed`
             required: _,
             generator_failures: _,
             tick: _,

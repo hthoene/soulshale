@@ -1,6 +1,7 @@
 //! What the plugin host needs from the server beyond the plugin API.
 
-use soulshale_plugin_host::{ServerHost, WorldTask};
+use soulshale_plugin_host::api::{Caller, Error};
+use soulshale_plugin_host::{Change, ChangeReply, ServerHost, WorldTask};
 
 use super::{Services, chunk_state};
 
@@ -39,6 +40,27 @@ impl ServerHost for Services {
                 global.recipes_changed();
             }
         }
+    }
+
+    fn change_plugin(
+        &self,
+        caller: &Caller<'_>,
+        change: Change<'_>,
+        reply: ChangeReply,
+    ) -> soulshale_plugin_host::api::Result<()> {
+        if caller.sandboxed() || soulshale_plugin_host::api::calling_sandboxed() {
+            return Err(Error::new(
+                soulshale_abi::status::DENIED,
+                "a WebAssembly plugin cannot turn plugins on or off or load them",
+            ));
+        }
+        let (command, name) = match change {
+            Change::On(name) => ("enable", name),
+            Change::Off(name) => ("disable", name),
+            Change::Load(file) => ("load", file),
+        };
+        self.not_blocked(*caller, &format!("soulshale plugins {command} {name}"))?;
+        self.live()?.change_plugin(change, caller.id(), reply)
     }
 
     fn request_chunk(
