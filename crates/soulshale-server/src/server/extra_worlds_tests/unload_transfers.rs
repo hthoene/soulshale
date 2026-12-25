@@ -14,8 +14,16 @@ fn copy_all(from: &Path, to: &Path) {
         if entry.file_type().unwrap().is_dir() {
             copy_all(&entry.path(), &target);
         } else {
-            fs::copy(entry.path(), target).unwrap();
+            copy_file(&entry.path(), &target);
         }
+    }
+}
+
+/// The server goes on writing meanwhile: a file it has just removed stays out.
+fn copy_file(from: &Path, to: &Path) {
+    match fs::copy(from, to) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        copied => drop(copied.unwrap()),
     }
 }
 
@@ -58,6 +66,13 @@ pub(super) fn after_a_kill_with<R>(
 ) -> (R, [usize; 2]) {
     let image = dir.with_extension("image");
     let _ = fs::remove_dir_all(&image);
+    // A kill leaves all files as they are at one moment, a copy takes one after the other. The
+    // journal goes only once every file has its records: copied first, it still has what a file
+    // copied before its write lacks.
+    let journal = Path::new("world/soulshale");
+    fs::create_dir_all(image.join(journal)).unwrap();
+    let log = journal.join("transfer.redo");
+    copy_file(&dir.join(&log), &image.join(&log));
     copy_all(dir, &image);
     let mut server = start_in(&image, toml);
     let gone = open(&mut server);
