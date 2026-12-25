@@ -1,6 +1,7 @@
 //! Chat and command requests of players, handled on their world thread after their packets
 //! (Vanilla's `ServerGamePacketListenerImpl.handleChat` and friends, `PlayerList.broadcastChatMessage`).
 
+use soulshale_command_exec::CommandFrame as _;
 use soulshale_game::player::{ChatMessage, ChatRequest, MessageBody, now_millis};
 use soulshale_protocol::chat::{ChatSessionData, ChatTypeBound};
 use soulshale_protocol::packets::play::clientbound::{PlayerInfoUpdate, info_action};
@@ -35,13 +36,7 @@ pub(crate) fn handle_requests(
         // The spam kicks; a plugin may keep the player.
         if let Some(reason) = kicked.and_then(|r| {
             let cause = soulshale_abi::events::kick_cause::SPAM;
-            crate::plugins::player_kick(
-                &global.plugin.plugins,
-                (u32::from(world.0), None),
-                uuid,
-                r,
-                cause,
-            )
+            frame.player_kick((world, Some(&mut *level)), uuid, r, cause)
         }) {
             leaving.push((id, Some(Box::new(reason))));
             return;

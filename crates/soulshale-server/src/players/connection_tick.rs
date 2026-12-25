@@ -1,5 +1,6 @@
 //! The connection tick of a world's players (`ServerGamePacketListenerImpl.tick`).
 
+use soulshale_command_exec::CommandFrame as _;
 use soulshale_data::names;
 use soulshale_game::level::Level;
 use soulshale_game::player::{self, Body};
@@ -205,13 +206,9 @@ impl WorldPlayers {
             } else {
                 soulshale_abi::events::kick_cause::FLYING
             };
-            if let Some(reason) = crate::plugins::player_kick(
-                &global.plugin.plugins,
-                (u32::from(world.0), None),
-                uuid,
-                *reason,
-                cause,
-            ) {
+            if let Some(reason) =
+                frame.player_kick((world, Some(&mut *level)), uuid, *reason, cause)
+            {
                 if global
                     .plugin
                     .plugins
