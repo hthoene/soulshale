@@ -232,6 +232,10 @@ decl! {
             pub result: ItemStack,
             /// Since 1.43. Bits of [`craft_prepare`].
             pub flags: u32,
+            /// Since 1.80. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
+            /// own inventory, `minecraft:crafting` for a crafting table, `minecraft:crafter_3x3`
+            /// for a crafter.
+            pub menu_type: Str,
         }
         /// `CRAFT_ITEM`.
         pub struct CraftEvent {
@@ -249,6 +253,9 @@ decl! {
             pub button: i32,
             /// Since 1.65. One of [`click_action`], see [`ClickEvent::action`].
             pub action: u32,
+            /// Since 1.80. The menu type: `minecraft:inventory` for the 2 × 2 grid of the player's
+            /// own inventory, `minecraft:crafting` for a crafting table.
+            pub menu_type: Str,
         }
         /// `ANVIL_PREPARE`.
         pub struct AnvilPrepareEvent {

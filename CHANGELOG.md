@@ -110,6 +110,9 @@ version shows its section.
   `soulshale.events` 1.80) a handler says that it does not want the events of its plugin's own
   actions. Before, the log said "was called again while in a call", which only the plugin's author
   could do something about.
+- **The two crafting events tell in which menu somebody crafts:** a crafting table, a crafter or the
+  small grid of the inventory (`menu_type` of `CRAFT_PREPARE` and `CRAFT_ITEM`, plugin ABI
+  `soulshale.events` 1.80).
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing

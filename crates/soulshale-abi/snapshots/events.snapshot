@@ -1664,13 +1664,14 @@ struct DragEvent size=112 align=8
   flags: u32 @80
   results: Items<ItemStack> @88
   rest: ItemStack @104
-struct CraftPrepareEvent size=64 align=8
+struct CraftPrepareEvent size=80 align=8
   header: EventHeader @0
   player: Uuid @16
   recipe: Str @32
   result: ItemStack @48
   flags: u32 @56
-struct CraftEvent size=72 align=8
+  menu_type: Str @64
+struct CraftEvent size=88 align=8
   header: EventHeader @0
   player: Uuid @16
   recipe: Str @32
@@ -1678,6 +1679,7 @@ struct CraftEvent size=72 align=8
   click: u32 @56
   button: i32 @60
   action: u32 @64
+  menu_type: Str @72
 struct AnvilPrepareEvent size=64 align=8
   header: EventHeader @0
   player: Uuid @16

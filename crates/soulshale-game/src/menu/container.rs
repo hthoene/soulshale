@@ -483,12 +483,13 @@ impl ContainerView<'_> {
             return result;
         };
         self.menu.preparing = true;
+        let menu = (self.menu.kind.name(), 0);
         let new = super::craft_prepare_event_lent(
             game_data,
             &*hooks,
             self.menu.player,
             self,
-            0,
+            menu,
             |view| {
                 let menu = &*view.menu;
                 (

@@ -214,3 +214,67 @@ fn a_throw_in_steps_makes_one_stack_each() {
     assert_eq!((drops.len(), inv.item(1).count), (2, 1));
     assert!(drops.iter().all(|d| d.stack == stack("oak_planks", 4)));
 }
+
+/// Both craft events name the menu: a crafting table or the player's own inventory.
+#[test]
+fn craft_events_name_their_menu() {
+    #[derive(Default)]
+    struct Menus(Mutex<Vec<(EventKind, String)>>);
+    impl GameHooks for Menus {
+        fn wants(&self, kind: EventKind) -> bool {
+            matches!(kind, EventKind::CraftPrepare | EventKind::CraftItem)
+        }
+
+        fn event(&self, _: HookWorld<'_>, event: &mut Event) {
+            let mut seen = self.0.lock().expect("seen");
+            seen.push((event.kind, event.text.clone()));
+        }
+
+        fn event_lent(&self, w: HookWorld<'_>, event: &mut Event, _: u128, _: &mut dyn LentMenu) {
+            self.event(w, event);
+        }
+    }
+    let data = install_data();
+    let data = Some(&*data);
+    let pos = BlockPos::new(0, 0, 0);
+    let mut level = level_with(pos, blocks::CRAFTING_TABLE.default_state());
+    let hooks = Arc::new(Menus::default());
+    let seen = || std::mem::take(&mut *hooks.0.lock().expect("seen"));
+    let both = |menu: &str| {
+        [EventKind::CraftPrepare, EventKind::CraftItem].map(|kind| (kind, menu.to_owned()))
+    };
+
+    let mut inv = PlayerInventory::default();
+    inv.set_item(data, 1, stack("oak_log", 1));
+    let _ = inv.craft_prepared(data, &*hooks, HookWorld::NONE, 1);
+    assert!(crate::inventory::click_events(
+        &mut inv,
+        data,
+        &*hooks,
+        1,
+        (0, 0, Pickup)
+    ));
+    assert_eq!(seen(), both("minecraft:inventory"));
+    let menu = OwnMenu {
+        inventory: &mut inv,
+        level: &mut level,
+    };
+    OwnClick::new(menu, &*hooks, 1).prepare(data);
+    assert_eq!(seen(), both("minecraft:inventory")[..1]);
+
+    level.set_hooks(hooks.clone());
+    let menu = request(
+        MenuKind::Crafting,
+        Storage::Local,
+        pos,
+        blocks::CRAFTING_TABLE,
+    );
+    open(&mut inv, &mut level, menu);
+    seen();
+    super::container::with_view(&mut inv, &mut level, Vec3::default(), None, None, |view| {
+        view.set_item(data, 1, stack("oak_log", 1));
+        assert!(view.click_events(data, &*hooks, 1, 0, 0, Pickup));
+    })
+    .expect("view");
+    assert_eq!(seen(), both("minecraft:crafting"));
+}
