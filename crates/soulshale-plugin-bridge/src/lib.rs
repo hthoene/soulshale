@@ -934,10 +934,8 @@ impl Hooks<'_> {
         world: Option<&mut dyn soulshale_plugin_host::api::World>,
         event: &mut soulshale_game::hooks::Event,
     ) {
-        if !self
-            .host
-            .wants_game_event(game_codes::abi_kind(event.kind), event.entity, event.flags)
-        {
+        let kind = game_codes::abi_kind(event.kind);
+        if !self.host.wants_game_event(kind, event.entity, event.flags) {
             return;
         }
         let mut blocks = game_codes::planned_blocks(&event.blocks);
@@ -946,7 +944,7 @@ impl Hooks<'_> {
             self.stacks.insert(stack).unwrap_or(item_stack::EMPTY)
         });
         let mut e = soulshale_plugin_host::GameEvent {
-            kind: game_codes::abi_kind(event.kind),
+            kind,
             cancelled: event.cancelled,
             world: self.world,
             entity: event.entity,
@@ -1033,10 +1031,8 @@ impl GameHooks for Hooks<'_> {
     }
 
     fn event(&self, world: HookWorld<'_>, event: &mut soulshale_game::hooks::Event) {
-        if !self
-            .host
-            .wants_game_event(game_codes::abi_kind(event.kind), event.entity, event.flags)
-        {
+        let kind = game_codes::abi_kind(event.kind);
+        if !self.host.wants_game_event(kind, event.entity, event.flags) {
             return;
         }
         let mut view = self.view(world);
@@ -1131,7 +1127,8 @@ impl GameHooks for Hooks<'_> {
     }
 
     fn event_level(&self, lent: &mut LentLevel<'_>, event: &mut soulshale_game::hooks::Event) {
-        if !self.host.wants(game_codes::abi_kind(event.kind)) {
+        let kind = game_codes::abi_kind(event.kind);
+        if !self.host.wants_game_event(kind, event.entity, event.flags) {
             return;
         }
         let mut view = self.lent_view(lent);

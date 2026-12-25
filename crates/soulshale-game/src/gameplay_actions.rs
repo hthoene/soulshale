@@ -760,6 +760,18 @@ pub fn moved_from_world<'a>(
     leaves_world(level.into(), entities, id, remove_cause::UNLOAD, 1);
 }
 
+/// [`moved_from_world`] of the player `id`, still in `level`: what the handlers change of it goes
+/// along. They may also remove it from there: the caller looks it up again.
+pub fn player_leaves_world(level: &mut crate::state::Level, id: soulshale_world::entity::EntityId) {
+    let Some(hooks) = level.entities.removal_hooks(id) else {
+        return;
+    };
+    if let Some(a) = Action::of(&level.entities, action::REMOVE_FROM_WORLD, id) {
+        let mut ev = a.cause(remove_cause::UNLOAD).flags(1).ev;
+        hooks.event_level(&mut crate::hooks::LentLevel::with_entities(level), &mut ev);
+    }
+}
+
 fn leaves_world(
     level: Option<&crate::state::Level>,
     entities: &crate::state::Entities,
