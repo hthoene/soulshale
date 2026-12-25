@@ -61,6 +61,26 @@ if w.block(pos)? == BlockState::parse("minecraft:dirt")? {
 - Explosions (`explode`), ray traces (`raytrace`), the border (`border`, `set_border`) and the
   spawn point (`spawn_point`, `set_spawn_point`).
 
+### Light and map colour of block states
+
+What a plugin wants to know of every block state, it reads once, best in `load`:
+
+```rust
+let opacity = light_opacities()?; // Vec<u8>, by state id: how much light a state takes, 0 to 15
+let colors = map_colors()?;       // Vec<Option<Color>>: its colour on maps
+let stone = BlockState::parse("minecraft:stone")?;
+assert_eq!(opacity[stone.0 as usize], 15);
+```
+
+`BlockState::light_opacity()` and `map_color()` ask for one state. All of them are one function of
+the ABI, `data.block_state_facts` (`soulshale.data` 1.11), which fills arrays for a range of states.
+
+- **Light:** stone is 15, water and leaves are 1, air and glass 0. For blocks whose light depends on
+  their shape (slabs, stairs, snow layers) the number says what light loses through the open sides,
+  not which sides are closed: a single slab is 0, although no light passes its flat side.
+- **Colour:** the base colour of the state's map colour. Maps make it lighter or darker by height and
+  water depth. States that maps look through, such as air and glass, have none.
+
 ## Chunks
 
 `chunk_state`, `is_chunk_loaded`, `load_chunk` (loads or generates a chunk now),

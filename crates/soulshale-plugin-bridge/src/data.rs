@@ -4,13 +4,14 @@
 use std::borrow::Cow;
 
 use soulshale_abi::data::{
-    AttributeInfo, BlockStateInfo, BlockTypeInfo, EntityTypeInfo, ItemTypeInfo, block_state_flag,
-    block_type_flag, entity_type_flag, item_type_flag, mob_category, push_reaction, upgrade_kind,
+    AttributeInfo, BlockStateFacts, BlockStateInfo, BlockTypeInfo, EntityTypeInfo, ItemTypeInfo,
+    block_state_flag, block_type_flag, entity_type_flag, item_type_flag, map_rgb, mob_category,
+    push_reaction, upgrade_kind,
 };
 use soulshale_abi::{BlockState, Key, Str, status};
 use soulshale_command_exec::systems::RegistryTags;
 use soulshale_config::{RuleSet as _, ServerRules, WorldRules};
-use soulshale_data::block::{BlockId, BlockKind, PushReaction, flags, ids};
+use soulshale_data::block::{BlockId, BlockKind, PushReaction, STATE_COUNT, flags, ids};
 use soulshale_data::item::{ItemId, Rarity};
 use soulshale_plugin_host::PluginHost;
 use soulshale_plugin_host::api::{Caller, DataGlobal, Error, Result, keys};
@@ -95,6 +96,21 @@ fn collides(info: &soulshale_data::block::BlockInfo) -> bool {
             .collision_shape()
             .is_empty()
     })
+}
+
+/// The states `first` to `first + len - 1`; an error when not all of them exist.
+fn state_range(
+    first: BlockState,
+    len: usize,
+) -> Result<impl Iterator<Item = soulshale_data::block::BlockState>> {
+    let first = usize::try_from(first).unwrap_or(usize::MAX);
+    let end = first
+        .checked_add(len)
+        .filter(|&end| len == 0 || end <= STATE_COUNT)
+        .ok_or_else(|| Error::invalid("the range reaches past the last block state"))?;
+    Ok((first..end)
+        .map_while(|id| u16::try_from(id).ok())
+        .map(soulshale_data::block::BlockState))
 }
 
 /// Whether a rule holds a password or a shared key.
@@ -354,6 +370,30 @@ impl DataGlobal for Constants {
             hit_sound: sound_key(sound.hit_sound)?,
             fall_sound: sound_key(sound.fall_sound)?,
         })
+    }
+
+    fn block_state_facts(&self, _caller: &Caller<'_>, facts: &mut BlockStateFacts) -> Result<()> {
+        if facts.size < size_of_record::<BlockStateFacts>() {
+            return Err(Error::invalid("the record is too short"));
+        }
+        // SAFETY: the plugin's arrays are valid for the call and its own (the contract of the ABI).
+        let (opacity, rgb) = unsafe {
+            (
+                facts.light_opacity.as_mut_slice(),
+                facts.map_rgb.as_mut_slice(),
+            )
+        };
+        // Both ranges are checked before anything is written.
+        let opacity_states = state_range(facts.first, opacity.len())?;
+        let rgb_states = state_range(facts.first, rgb.len())?;
+        for (out, state) in opacity.iter_mut().zip(opacity_states) {
+            *out = state.light_dampening();
+        }
+        for (out, state) in rgb.iter_mut().zip(rgb_states) {
+            *out = state.map_rgb().unwrap_or(map_rgb::NONE);
+        }
+        facts.total = u32::try_from(STATE_COUNT).unwrap_or(u32::MAX);
+        Ok(())
     }
 
     fn entity_type(&self, _caller: &Caller<'_>, kind: Key) -> Result<EntityTypeInfo> {

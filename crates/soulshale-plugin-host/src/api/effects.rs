@@ -282,6 +282,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "block_type",
             "item_type",
             "block_state_info",
+            "block_state_facts",
             "entity_type",
             "attribute",
             "config_load",

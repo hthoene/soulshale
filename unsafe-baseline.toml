@@ -110,14 +110,17 @@
 # 387: + the generator's answer whether a chunk is populated (`Generator::populates`): its C
 # callback and the write of the answer.
 # 388: + `WorldMut::update_blocks` passes its masks as records that borrow them.
-"crates/soulshale-plugin" = 388
+# 389: + `data.block_state_facts` (`data.rs`), whose record holds two arrays borrowed for the call.
+"crates/soulshale-plugin" = 389
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
 # 30: + `chunks.capture_read` reads the plugin's record through `read_batch`, as `chunks.read`.
 # 31: + `chunks.write` through an event's view (`chunks.rs`): the host's `write_batch`, as for a world.
 # 32: + `chunks.update_blocks` reads the plugin's masks through the host's `marked_blocks`.
-"crates/soulshale-plugin-bridge" = 32
+# 34: + the two arrays of a plugin's `data.block_state_facts` record (`data.rs`), and in the test
+# (`tests/constants_in_load.rs`) the raw call with a record that is refused.
+"crates/soulshale-plugin-bridge" = 34
 # 157: + the calls into a plugin's player data store and the push of its player list
 # (`player_data.rs`).
 # 166: + the calls into a plugin's density functions (create, sample, destroy), the call of a
