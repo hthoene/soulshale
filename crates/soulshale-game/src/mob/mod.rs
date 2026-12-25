@@ -81,7 +81,7 @@ pub use animal::{
 };
 pub use arrow_pickup::take as arrow_pickup_take;
 pub use attack::{
-    PacketAttack, SavedPose, attack_strength_delay, attack_strength_scale,
+    PacketAttack, SavedPose, attack_allowed, attack_strength_delay, attack_strength_scale,
     equipment as attack_equipment, facts as attack_facts, hit_block_effects, player_attack,
     step_player_hurt, survival_attack_strength, with_attack_pose,
 };

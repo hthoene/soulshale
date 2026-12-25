@@ -1260,6 +1260,8 @@ mod ridden_vehicles;
 /// Many blocks of a section written at once.
 mod section_write;
 
+mod spear_events;
+
 /// Microbenchmark of a TNT chain like `cargo xtask bench`'s `tnt` scenario: a 16 × 10 × 16
 /// block of TNT ignited once; prints the tick times. Run with
 /// `cargo test --release -p soulshale-game tnt_chain_bench -- --ignored --nocapture`.

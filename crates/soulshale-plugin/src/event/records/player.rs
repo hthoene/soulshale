@@ -516,7 +516,7 @@ impl<'a> InteractEntityEvent<'a> {
         self.raw.entity
     }
 
-    ///  One of `hand` (the main hand for attacks).
+    ///  One of `hand` (the main hand for attacks, but for a spear charged in the off hand).
     pub fn hand(&self) -> u32 {
         self.raw.hand
     }
@@ -529,6 +529,14 @@ impl<'a> InteractEntityEvent<'a> {
     ///  The point clicked on the entity (interactions).
     pub fn point(&self) -> abi::Vec3 {
         self.raw.point
+    }
+
+    ///  Since 1.79. Attacks: whether the player's attack hits the entity. Not for
+    ///  paintings, item frames, cushions and interactions, which react to it themselves,
+    ///  nor where the player may not touch an armor stand; cancelled, nothing happens to
+    ///  these either.
+    pub fn will_attack(&self) -> bool {
+        self.raw.will_attack != 0
     }
 }
 
