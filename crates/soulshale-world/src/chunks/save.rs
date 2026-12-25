@@ -24,14 +24,14 @@ impl Chunks {
     /// disk, loaded or not ([`soulshale_chunk::slots::ChunkStore::on_disk`]). Never waits.
     pub fn on_disk(&self, pos: ChunkPos) -> bool {
         // In the order a change moves on. Inside a step of the chunk system its chunks are not
-        // seen: such a chunk counts as unsaved.
+        // seen: such a chunk counts as unsaved. So does a refused one, which is never saved.
         let unsaved = match self.holders.get(&pos) {
             Some(holder) => holder.unsaved(),
             None => self.system.as_ref().is_none_or(|system| {
                 system
                     .protos
                     .get(&pos)
-                    .is_some_and(system::ProtoHolder::unsaved)
+                    .is_some_and(|holder| holder.refused || holder.unsaved())
             }),
         };
         !unsaved && !self.save.is_encoding(pos) && self.slots.store.on_disk(pos)

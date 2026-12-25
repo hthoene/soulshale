@@ -34,11 +34,12 @@ impl RegionStore {
 
 impl StoreInner {
     /// [`soulshale_chunk::store::ChunkStore::on_disk`] of the region files: no write of the
-    /// chunk waits, failed or was refused, and its files are committed.
+    /// chunk waits, failed or was refused, none would be, and its files are committed.
     pub(super) fn on_disk(&self, pos: ChunkPos) -> bool {
         let (x, z) = pos.region();
         let slot = region::slot(pos);
         !self.blocked.refused(pos)
+            && self.check(pos).is_ok()
             && Stream::ALL.into_iter().all(|stream| {
                 let key = (stream, x, z);
                 lock(&self.shard(key).state)

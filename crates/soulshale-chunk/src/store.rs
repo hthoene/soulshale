@@ -301,10 +301,10 @@ pub trait ChunkStore: Send + Sync {
 
     /// Whether every `Put` and `Delete` of the chunk's records submitted so far is on the disk,
     /// so a kill of the process keeps it: not while one waits, failed or is not committed. Asked
-    /// on a tick: answers at once, never waits for IO. Default: `true`, the store took them;
-    /// durability is then the provider's own, as with [`ChunkStore::commit`].
+    /// on a tick: answers at once, never waits for IO. Default: `false`, the provider does not
+    /// tell.
     fn on_disk(&self, _pos: ChunkPos) -> bool {
-        true
+        false
     }
 
     /// Gives back what the store keeps for speed (open files, records read ahead); nobody
@@ -507,10 +507,6 @@ impl ChunkStore for NullStore {
     }
 
     fn cancel(&self, _: Token) {}
-
-    fn on_disk(&self, _: ChunkPos) -> bool {
-        false
-    }
 }
 
 /// A store that keeps its records in memory (tests and scenario worlds): writes take effect
@@ -553,10 +549,6 @@ impl ChunkStore for MemoryStore {
     }
 
     fn cancel(&self, _: Token) {}
-
-    fn on_disk(&self, _: ChunkPos) -> bool {
-        false
-    }
 }
 
 /// The codec of [`NullStore`] worlds: encodes nothing, decodes nothing.

@@ -3,7 +3,8 @@
 use super::travel::on;
 use super::*;
 use soulshale_abi::chunks::{chunk_limits, chunk_state};
-use soulshale_base::ChunkPos;
+use soulshale_abi::Uuid;
+use soulshale_base::{ChunkPos, Vec3};
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::{BlocksRead, BlocksWrite, ChunksRead, ChunksWrite, Result, World};
 
@@ -211,6 +212,52 @@ fn each_chunk_gets_its_answer_within_the_limits() {
     assert_eq!(refused(&chunks, 2), status::INVALID_ARGUMENT);
     let outside = ChunkPos::new(i32::MAX, 0).as_long();
     assert_eq!(refused(&[outside], 1), status::INVALID_ARGUMENT);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// What the marks of a journal cut do not tell: a plugin's write without items, entities a step
+/// has out of the world, and an entity that only crossed a chunk nobody loaded.
+#[test]
+fn no_answer_comes_too_early() {
+    let (dir, mut server) = start("on-disk-early", LOBBY);
+    server.set_pause_when_empty(0);
+    hold(&mut server, PLOT, true);
+    until_on_disk(&mut server, PLOT);
+    summon_stand(&mut server, PLOT);
+    until_on_disk(&mut server, PLOT);
+
+    let lobby = lobby(&server);
+    let stand = on(&mut server, lobby, |w| {
+        let store = &w.entities().store;
+        let id = store.ids().next().unwrap();
+        (id, store.get(id).unwrap().uuid())
+    });
+    plugin(&mut server, |w, _| w.wrote(Uuid::from_u128(stand.1)));
+    assert!(!on_disk(&mut server, PLOT), "a plugin's write");
+    until_on_disk(&mut server, PLOT);
+
+    let lent = on(&mut server, lobby, |w| {
+        let level = w.level_mut();
+        let entities = level.lend_entities();
+        let answers = level.chunks_on_disk(&[PLOT, UNTOUCHED]);
+        level.return_entities(entities);
+        answers
+    });
+    assert_eq!(lent, [false, false], "a step has the entities");
+    assert!(on_disk(&mut server, PLOT));
+
+    let mut go = |to: ChunkPos| {
+        let at = block_of(to);
+        on(&mut server, lobby, |w| {
+            let mut stand = w.entities_mut().store.get_mut(stand.0).unwrap();
+            stand.set_pos(Vec3::new(f64::from(at.x), 101.0, f64::from(at.z)));
+        });
+        on_disk(&mut server, UNTOUCHED)
+    };
+    assert!(!go(UNTOUCHED), "it is there now");
+    assert!(go(PLOT), "it only passed");
+    assert!(!on_disk(&mut server, PLOT));
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

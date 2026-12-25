@@ -135,6 +135,23 @@ impl Entities {
         }
     }
 
+    /// A plugin set something of the entity `uuid`: its chunk does not count as on disk before
+    /// its record is written again, also when the write changed no item.
+    pub fn touch(&mut self, uuid: u128) {
+        if let Some(id) = self.store.by_uuid(uuid).filter(|&id| !self.cut_is_player(id)) {
+            self.cut.touched.insert(id);
+        }
+    }
+
+    /// The chunks of [`Entities::cut_chunks`] and those of touched entities
+    /// ([`Entities::touch`]).
+    pub(crate) fn unwritten_chunks(&self) -> FxHashSet<ChunkPos> {
+        let mut out = self.cut_chunks();
+        let touched = self.cut.touched.iter();
+        out.extend(touched.filter_map(|&id| self.record_chunk(id)));
+        out
+    }
+
     /// The chunk whose entity record holds `id` now: its root vehicle's.
     pub(crate) fn record_chunk(&self, id: EntityId) -> Option<ChunkPos> {
         let root = crate::mob::root_vehicle(self, id);
@@ -189,6 +206,7 @@ impl Entities {
             return;
         };
         self.cut.entities.remove(&id);
+        self.cut.touched.remove(&id);
         self.leashes.clean(&id);
         if let Some(store) = KindStore::of(loc.kind) {
             self.kinds.clean(id, store, loc.kind_row);
@@ -214,6 +232,7 @@ impl Entities {
         let store = &self.store;
         let keep = |id: &EntityId| store.loc(*id).is_some_and(|l| l.kind != ids::PLAYER);
         self.cut.entities.retain(keep);
+        self.cut.touched.retain(keep);
         self.leashes.retain_changed(keep);
         self.kinds.retain_changed(keep);
     }

@@ -80,6 +80,11 @@ version shows its section.
   and chests connect also across chunk borders, water and sand start to move, redstone reacts. More
   in [Updates for blocks that are already there](docs/plugins-worlds.md#updates-for-blocks-that-are-already-there).
   WebAssembly plugins get this with a later version of their layer.
+- **Plugins can ask whether chunks are safely on disk**, with their blocks and entities, so that they
+  survive a crash (`WorldMut::chunks_on_disk`, plugin ABI `soulshale.chunks` 1.10). A plugin that
+  moves buildings knows then when it can delete its own copy. More in
+  [Knowing that chunks are on disk](docs/plugins-worlds.md#knowing-that-chunks-are-on-disk).
+  WebAssembly plugins get this with a later version of their layer.
 - **Long redstone chains cost less while a plugin watches block updates** (`BLOCK_PHYSICS`) one by one,
   or several plugins do.
 - **More actions ask plugins first:** the teleport of a chorus fruit and of the dragon egg, placing
@@ -1087,9 +1092,6 @@ The complete list follows.
   `soulshale.entities` 1.31).
 - Plugins can ask whether the last save of a player is on disk, so that it survives a crash
   (`data_on_disk`, plugin ABI `soulshale.players` 1.29). Shops can confirm a payment after that.
-- Plugins can ask whether chunks are on disk with their blocks and entities, so that they survive a
-  crash (`on_disk`, plugin ABI `soulshale.chunks` 1.9). A plugin that moves buildings knows then
-  when it can delete its own copy.
 - Plugins can leave a data pack they put into the world folder at the start for the first reload
   (`defer_data_pack`, plugin ABI `soulshale.data` 1.10). A pack the world already uses still loads at
   the start.

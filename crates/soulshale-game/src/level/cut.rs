@@ -59,20 +59,33 @@ impl Level {
         self.chunks.save_all(false);
     }
 
-    /// Whether each of `chunks` is on the disk with everything a journal cut now would write of
-    /// it (its blocks, the block entities and entities whose items, chunk membership or riding
-    /// changed), so a kill of the server keeps it. Loaded or not; never waits.
+    /// Whether each of `chunks` is on the disk with everything that changed in it: its blocks,
+    /// its block entities, and of its entities what a journal cut would write now and what plugins
+    /// set ([`crate::state::Entities::touch`]). A kill of the server keeps it then. Loaded or not;
+    /// never waits.
     pub fn chunks_on_disk(&self, chunks: &[ChunkPos]) -> Vec<bool> {
+        // The marks are with the entities: while a step has them, nobody can tell.
+        if self.entities.dimension.is_empty() {
+            return vec![false; chunks.len()];
+        }
         let mut on_disk: Vec<bool> = chunks.iter().map(|&c| self.chunks.on_disk(c)).collect();
-        // The marks are looked through once, and only if they still decide something.
         if on_disk.contains(&true) {
-            let mut unwritten = self.entities.cut_chunks();
-            unwritten.extend(self.block_entities.cut_chunks());
-            for (on_disk, chunk) in on_disk.iter_mut().zip(chunks) {
-                *on_disk &= !unwritten.contains(chunk);
+            let unwritten = self.entities.unwritten_chunks();
+            for (on_disk, &chunk) in on_disk.iter_mut().zip(chunks) {
+                *on_disk = *on_disk
+                    && !self.block_entities.unwritten(chunk)
+                    && !(unwritten.contains(&chunk) && self.has_entity_records(chunk));
             }
         }
         on_disk
+    }
+
+    /// Whether a mark of `chunk` can mean a record to write. An entity that crossed a hidden chunk
+    /// and left it leaves a mark, but nothing to write: the stored entities are as they were.
+    fn has_entity_records(&self, chunk: ChunkPos) -> bool {
+        self.chunks.visibility(chunk) != Visibility::Hidden
+            || self.chunks.entities_loaded(chunk)
+            || self.unloading_roots(chunk).next().is_some()
     }
 
     /// The block entity chunks with a change since their records were last written.

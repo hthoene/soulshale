@@ -378,7 +378,7 @@ up to date. Without a handler the world does not track them.
 `event::ChunksSaved` comes when the server hands chunks to its storage. If the server is killed
 in the seconds after it, they can still be as before. A plugin that keeps data of its own to
 repair chunks after a crash (a building it moves from one place to another) asks before it deletes
-that data (`soulshale.chunks` 1.9):
+that data (`soulshale.chunks` 1.10):
 
 ```rust
 // In a task on the world, every few seconds while the plugin still has the data:
@@ -396,6 +396,8 @@ if ctx.world(world).chunks_on_disk(&chunks)?.iter().all(|on_disk| *on_disk) {
   `false` most of the time: keep others out of the place until the answer is there.
 - The call saves nothing and never waits. Changes are written with the next commit
   (`storage.commit-interval`, 30 seconds). After `/save-off` they wait for a `/save-all`.
+- Ask in a task. Inside an event the answer can be `false` for every chunk, because the event's step
+  is not finished.
 - Up to 1024 chunks per call. One call for many chunks is much cheaper than many calls. A server
   that no plugin asks does nothing for it.
 
@@ -403,8 +405,9 @@ What it does not cover:
 
 - **Power loss:** the files survive a crash or a kill of the server. A power loss or a crash of the
   operating system they survive only with `sync-chunk-writes`.
-- **Position and timers of entities:** an entity is in the right chunk with its items, riders and
-  plugin data, but where it stands in the chunk, its motion, age and timers can be a moment older.
+- **What the game changes on its own without items:** an entity is in the right chunk with its items,
+  riders, plugin data and everything a plugin set. Where it stands in the chunk, its motion, health,
+  age and timers can be a moment older.
 - **Players** and a vehicle with exactly one player aboard are saved with the player's data:
   `OfflinePlayer::data_on_disk`.
 
