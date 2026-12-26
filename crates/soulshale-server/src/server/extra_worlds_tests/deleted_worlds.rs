@@ -145,6 +145,7 @@ fn plugins_delete_worlds_whose_creation_failed() {
         },
         spawn_yaw: 0.0,
         generator_settings: Str::new(""),
+        replaces: Str::new(""),
     };
     services.create(&Caller::server(), &spec).unwrap();
     assert_eq!(delete(&services, "bad"), Err(status::DENIED), "opening");

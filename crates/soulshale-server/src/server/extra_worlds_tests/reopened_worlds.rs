@@ -70,6 +70,7 @@ fn a_copy_of_a_world_opens_under_another_name() {
     let stored = GeneratorRecord {
         generator: String::new(),
         engine: "from later".to_owned(),
+        replaced: String::new(),
     };
     level.set_generator(older, &stored);
     level.write(&copy).unwrap();

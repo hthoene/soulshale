@@ -158,14 +158,8 @@ impl PluginFrame for Frame {
             log::warn!("Cannot load the world {}: {e}", spec.name);
             Error::invalid(e.to_string())
         };
-        crate::worlds::validate_replace_generator(&spec).map_err(Error::invalid)?;
         if let Some(world) = global.world.dimensions.world_or_leaving(&key) {
-            if spec.replace_generator {
-                return Err(Error::invalid(format!(
-                    "unload world {} before replacing its generator",
-                    spec.name
-                )));
-            }
+            spec.refuse_open()?;
             if global.world.dimensions.closing(world).is_some() {
                 self.on_server(move |server| server.open_requested(&spec, create, &key));
             }

@@ -62,14 +62,9 @@ impl<'a> GenWorldView<'a> {
         unsafe { crate::event::strs(self.raw.biomes) }
     }
 
-    /// The world's UUID (`WorldInfo::uid`); nil when unavailable or on hosts before
-    /// `soulshale.slots` 1.15.
+    /// The world's UUID (`WorldInfo::uid`).
     pub fn uid(&self) -> Uuid {
-        if (self.raw.size as usize) >= std::mem::offset_of!(GenWorld, uid) + size_of::<Uuid>() {
-            self.raw.uid
-        } else {
-            Uuid::NIL
-        }
+        self.raw.uid
     }
 }
 
@@ -1082,12 +1077,22 @@ type Populate = dyn Fn(&GenWorldView<'_>, &mut [GenChunkView<'_>]) -> Result<()>
 
 type PopulatorFilter = dyn Fn(&GenWorldView<'_>) -> bool + Send + Sync;
 
+/// What the functions of a registered populator get.
 struct PopulatorState {
     populate: Box<Populate>,
     filter: Option<Box<PopulatorFilter>>,
 }
 
-/// Builder for a chunk populator (`soulshale.slots` 1.17), optionally limited to selected worlds.
+/// A chunk populator to register, for every world or for those [`Populator::when`] chooses.
+///
+/// ```no_run
+/// # use soulshale_plugin::{abi::slots::gen_stage, prelude::*, slots::Populator};
+/// # fn f() -> Result<()> {
+/// Populator::at(gen_stage::AFTER_FEATURES)
+///     .when(|world| world.name() == "plots")
+///     .register(|_world, _chunks| Ok(()))?;
+/// # Ok(()) }
+/// ```
 #[must_use = "a populator does nothing until `register` registers it"]
 pub struct Populator {
     stage: u32,
@@ -1104,7 +1109,7 @@ impl std::fmt::Debug for Populator {
 }
 
 impl Populator {
-    /// Creates a populator running after `stage` ([`abi::slots::gen_stage`]).
+    /// One that runs after `stage` ([`abi::slots::gen_stage`]).
     pub fn at(stage: u32) -> Self {
         Populator {
             stage,
@@ -1112,15 +1117,16 @@ impl Populator {
         }
     }
 
-    /// Runs this populator only in worlds for which `f` returns `true`. Asked once when the
-    /// world's generator is built; [`GenWorldView::biomes`] is empty in this call. On hosts
-    /// before `soulshale.slots` 1.17 the filter is ignored and the populator runs in every world.
+    /// It runs only in the worlds `f` answers `true` for (`soulshale.slots` 1.19). `f` is asked
+    /// once each time a world loads, before its first chunk ([`GenWorldView::biomes`] is empty
+    /// then); when it panics the populator does not run in that world. The other worlds generate
+    /// as if there were no populator.
     pub fn when(mut self, f: impl Fn(&GenWorldView<'_>) -> bool + Send + Sync + 'static) -> Self {
         self.filter = Some(Box::new(f));
         self
     }
 
-    /// Registers the populator (`load` only).
+    /// Registers it (`load` only); `f` changes the blocks of new chunks.
     pub fn register(
         self,
         f: impl Fn(&GenWorldView<'_>, &mut [GenChunkView<'_>]) -> Result<()> + Send + Sync + 'static,
@@ -1192,6 +1198,7 @@ impl Populator {
 
 /// Provides a populator that runs after a stage of every world's generation
 /// ([`abi::slots::gen_stage`]), in worlds of plugin generators after the generator's own parts.
+/// [`Populator`] is one for chosen worlds.
 pub fn populator(
     stage: u32,
     f: impl Fn(&GenWorldView<'_>, &mut [GenChunkView<'_>]) -> Result<()> + Send + Sync + 'static,

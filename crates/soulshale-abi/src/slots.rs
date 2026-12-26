@@ -173,10 +173,10 @@ decl! {
             chunk_z: i32,
             out: *mut u32,
         ) -> Status;
-        /// Since 1.17. Whether a chunk populator runs in `world`: writes 0 to `out` (prefilled
-        /// with 1) to skip this world. Asked once when the world's generator is built; when no
-        /// populator matches, the world's generator is left unwrapped. A failure logs a warning
-        /// and skips the populator for that world.
+        /// Since 1.19. Whether a chunk populator runs in `world`: writes 0 to `out` (prefilled
+        /// with 1) to leave it out, which then costs that world nothing. Asked once each time the
+        /// world loads, before its first chunk, with an empty `biomes`. After a failure the
+        /// populator does not run there, and the console says so.
         pub type PopulatorAppliesFn = unsafe extern "C" fn(
             user: *mut c_void,
             world: *const GenWorld,
@@ -184,7 +184,8 @@ decl! {
         ) -> Status;
     }
     consts {
-        /// When a chunk populator runs ([`PopulatorSpec::stage`]), in every world: also in one of
+        /// When a chunk populator runs ([`PopulatorSpec::stage`]), in every world it
+        /// [`applies`](PopulatorSpec::applies) to: also in one of
         /// a plugin generator, after the generator's own parts of the stage and whichever built-in
         /// parts it runs.
         pub mod gen_stage: u32 {
@@ -556,8 +557,7 @@ decl! {
             pub user: *mut c_void,
             /// Populates a batch of chunks.
             pub populate: PopulateFn,
-            /// Since 1.17. Optional predicate choosing which worlds this populator runs in; null
-            /// runs in every world. Records before 1.17 end before it.
+            /// Since 1.19. Chooses the worlds it runs in; null for every world.
             pub applies: Option<PopulatorAppliesFn>,
         }
         /// Since 1.2. The world whose players a player data store keeps (one per server).

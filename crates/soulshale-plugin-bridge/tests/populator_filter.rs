@@ -1,8 +1,7 @@
-//! Per-world populator filtering (`soulshale.slots` 1.17 `PopulatorSpec::applies`): runs in its
-//! own test binary because linked plugins allow one plugin per process.
+//! Populators for chosen worlds (`PopulatorSpec::applies`), in a test binary of its own: a process
+//! links one plugin.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use soulshale_abi::slots::gen_stage;
 use soulshale_base::ChunkPos;
@@ -15,10 +14,6 @@ use soulshale_plugin_host::PluginHost;
 
 const MARK: u16 = 7;
 const SKIPPED: u16 = 6;
-
-static SAW_MATCH: AtomicBool = AtomicBool::new(false);
-static SAW_POPULATE: AtomicBool = AtomicBool::new(false);
-static SKIP_CALLED: AtomicBool = AtomicBool::new(false);
 
 fn put_mark(chunk: &mut GenChunkView<'_>, z: usize, block: u16) {
     let w = chunk.width();
@@ -48,30 +43,17 @@ impl ConcurrentPlugin for Filtered {
     fn load(_load: &mut Load<Self, Concurrent>) -> Result<Self> {
         slots::Populator::at(gen_stage::AFTER_FEATURES)
             .when(|w| {
-                let matched = w.dimension() == "test:world"
-                    && w.name() == "chosen"
-                    && w.uid() == Uuid::from_u128(77);
-                if matched {
-                    SAW_MATCH.store(true, Ordering::Relaxed);
-                }
-                matched
+                (w.dimension(), w.name(), w.uid()) == ("test:world", "chosen", Uuid::from_u128(77))
             })
             .register(|w, chunks| {
-                assert_eq!(w.dimension(), "test:world");
-                assert_eq!(w.name(), "chosen");
-                assert_eq!(w.uid(), Uuid::from_u128(77));
-                SAW_POPULATE.store(true, Ordering::Relaxed);
+                assert_eq!((w.name(), w.uid()), ("chosen", Uuid::from_u128(77)));
                 for chunk in chunks {
                     put_mark(chunk, 1, MARK);
                 }
                 Ok(())
             })?;
         slots::Populator::at(gen_stage::AFTER_SURFACE)
-            .when(|w| {
-                assert_eq!(w.dimension(), "test:world");
-                SKIP_CALLED.store(true, Ordering::Relaxed);
-                false
-            })
+            .when(|_| false)
             .register(|_, chunks| {
                 for chunk in chunks {
                     put_mark(chunk, 2, SKIPPED);
@@ -131,7 +113,7 @@ fn generate_marks(generator: &Arc<dyn ChunkGenerator>) -> (u16, u16) {
 }
 
 #[test]
-fn populators_filter_by_world_name_and_uid_and_keep_non_matching_unwrapped() {
+fn populators_run_in_the_worlds_they_choose() {
     let host = PluginHost::empty();
     host.load_linked(MANIFEST, entry)
         .expect("filtered plugin loads");
@@ -143,11 +125,8 @@ fn populators_filter_by_world_name_and_uid_and_keep_non_matching_unwrapped() {
         ("other", 99),
         host.chunk_populators(),
     );
-    assert!(other.generates_groups(), "unwrapped generator keeps groups");
-    assert!(
-        !other.plugins_write_blocks(),
-        "unwrapped generator does not mark plugin writes"
-    );
+    assert!(other.generates_groups(), "not wrapped");
+    assert!(!other.plugins_write_blocks(), "not wrapped");
     assert_eq!(generate_marks(&other), (0, 0));
 
     let chosen = with_populators(
@@ -159,12 +138,4 @@ fn populators_filter_by_world_name_and_uid_and_keep_non_matching_unwrapped() {
     assert!(!chosen.generates_groups());
     assert!(chosen.plugins_write_blocks());
     assert_eq!(generate_marks(&chosen), (MARK, 0));
-    assert!(SAW_MATCH.load(Ordering::Relaxed));
-    assert!(SAW_POPULATE.load(Ordering::Relaxed));
-    assert!(SKIP_CALLED.load(Ordering::Relaxed));
-    assert_eq!(
-        std::mem::offset_of!(soulshale_abi::slots::PopulatorSpec, applies),
-        24
-    );
-    assert_eq!(size_of::<soulshale_abi::slots::PopulatorSpec>(), 32);
 }

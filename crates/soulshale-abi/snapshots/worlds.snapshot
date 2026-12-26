@@ -1,4 +1,4 @@
-abi 1.31
+abi 1.32
 const world_prop::VOID_DAMAGE: u32 = 1
 const world_prop::VOID_DAMAGE_AMOUNT: u32 = 2
 const world_prop::VOID_DAMAGE_OFFSET: u32 = 3
@@ -75,7 +75,7 @@ const distance_limits::MIN: i32 = 2
 const distance_limits::MAX: i32 = 32
 const query_limits::MAX_EXTENT: u32 = 64
 const query_limits::MAX_POI_RADIUS: u32 = 256
-struct WorldCreate size=128 align=8
+struct WorldCreate size=144 align=8
   size: u32 @0
   name: Str @8
   environment: u32 @24
@@ -86,6 +86,7 @@ struct WorldCreate size=128 align=8
   spawn: Vec3 @80
   spawn_yaw: f32 @104
   generator_settings: Str @112
+  replaces: Str @128
 struct WorldInfo size=120 align=8
   size: u32 @0
   world: WorldHandle @4

@@ -403,7 +403,9 @@ generator = "bukkit:VoidGen"           # a Bukkit plugin's getDefaultWorldGenera
   loaded the next time, the default world after a restart); new chunks then come from
   the new one and do not fit at the border to the old chunks (steps, cut caves). A world from
   Vanilla, Paper or an older Soulshale has no stored choice: it keeps the exact engine and takes
-  the configured generator (so an imported Bukkit world keeps its plugin generator).
+  the configured generator (so an imported Bukkit world keeps its plugin generator). A plugin can
+  also [take a world over](plugins-worlds.md#take-over-a-world) that is not loaded, if it names the
+  generator the world has; the console says so.
 - `world_gen_settings.dat` of a world with a plugin generator keeps Vanilla's terrain, so
   Vanilla and other servers can open it.
 

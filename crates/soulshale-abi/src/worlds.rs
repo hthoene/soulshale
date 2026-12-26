@@ -158,12 +158,16 @@ decl! {
             /// Since 1.25. A new world gets a bonus chest near its spawn, as Bukkit's
             /// `WorldCreator.bonusChest`; none with `SPAWN`.
             BONUS_CHEST = 128,
-            /// Since 1.26. When opening an existing, unloaded world, replace its stored generator
-            /// in `level.dat` with `generator` (which must be a valid plugin generator:
-            /// `plugin:<name>[:<id>]` or `bukkit:<Plugin>[:<id>]`). Existing chunks and
-            /// `world_gen_settings.dat` are untouched, and `level.dat` is updated only after the
-            /// new generator instantiates cleanly. Fails with [`status::INVALID_ARGUMENT`] for
-            /// non-plugin generators or already-loaded worlds.
+            /// Since 1.32. `generator`, which has to be a plugin's (else
+            /// [`status::INVALID_ARGUMENT`]), takes a world its folder holds over from the
+            /// generator stored for it: from the one [`WorldCreate::replaces`] names, or from a
+            /// missing one. The world does not open with any other, and the reason names it.
+            /// [`status::DENIED`] for a world that is loaded, loading or still unloading.
+            ///
+            /// The saved chunks stay as they are, new ones come from `generator`. It is stored
+            /// once it was made for the world: when that fails, nothing about the world has
+            /// changed. `trim` lets no plugin remove chunks of such a world, since `generator`
+            /// did not make all of them.
             REPLACE_GENERATOR = 256,
         }
         /// Flags of [`WorldInfo`].
@@ -324,6 +328,11 @@ decl! {
             /// keeps them in its `world_gen_settings.dat` as Vanilla does. A world created before
             /// keeps its own; they are not read then.
             pub generator_settings: Str,
+            /// Since 1.32. With [`world_create_flag::REPLACE_GENERATOR`] the generator the world
+            /// has until now, as it is stored: `bukkit:<Plugin>[:<id>]`, `plugin:<name>[:<id>]`,
+            /// or `server` for the server's own. Empty: only a generator that is missing, since
+            /// no plugin registered it, is replaced.
+            pub replaces: Str,
         }
         /// What `info` tells about a world.
         pub struct WorldInfo {

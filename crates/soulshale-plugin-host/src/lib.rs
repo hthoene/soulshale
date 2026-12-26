@@ -169,9 +169,9 @@ pub struct WorldCreator<'a> {
     /// The world type a plugin generator's built-in parts are (`flat`, `amplified`,
     /// `large_biomes`); empty for `normal`.
     pub base: &'a str,
-    /// When opening an existing, unloaded world, replace its stored generator with `generator`
-    /// (`soulshale.worlds` 1.26 `REPLACE_GENERATOR`).
-    pub replace_generator: bool,
+    /// The generator `generator` takes an existing world over from; empty for a missing one.
+    /// `None`: the world keeps its own.
+    pub replaces: Option<&'a str>,
 }
 
 /// Where an entity is.

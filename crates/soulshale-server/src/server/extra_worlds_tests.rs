@@ -216,6 +216,7 @@ fn open_in(
         },
         spawn_yaw: 0.0,
         generator_settings: Str::new(""),
+        replaces: Str::new(""),
     };
     services
         .create(&Caller::server(), &spec)
@@ -726,7 +727,7 @@ fn arena_void_creator() -> WorldCreator<'static> {
         dimension_type: "",
         spawn: Some(([0.0, 80.0, 0.0], 0.0)),
         base: "",
-        replace_generator: false,
+        replaces: None,
     }
 }
 
@@ -803,7 +804,7 @@ fn new_worlds_prepare_off_the_server_thread() {
         dimension_type: None,
         spawn: None,
         base: String::new(),
-        replace_generator: false,
+        replaces: None,
     };
     let void = server.open_world_in_background(&spec, true).unwrap();
     assert!(!server.global.world.dimensions.is_loaded(void));
@@ -941,7 +942,7 @@ fn global_callbacks_use_every_world_and_open_worlds_at_once() {
             dimension_type: "",
             spawn: None,
             base: "",
-            replace_generator: false,
+            replaces: None,
         };
         {
             let mut worlds = lent::LentWorlds::new(&mut server);
@@ -1260,6 +1261,9 @@ mod held_stops;
 
 #[path = "extra_worlds_tests/trim_own_generator_tests.rs"]
 mod trim_own_generator_tests;
+
+#[path = "extra_worlds_tests/taken_over_worlds.rs"]
+mod taken_over_worlds;
 
 #[path = "extra_worlds_tests/trim_slot_generator_tests.rs"]
 mod trim_slot_generator_tests;

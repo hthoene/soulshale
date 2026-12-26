@@ -46,6 +46,9 @@ take the new one from `event::WorldLoad`.
   `lakes` and `structure_overrides`. With `generator("single_biome_surface")` they name the biome of
   the whole world: `{"biome": "desert"}`. A mistake in them is an error with its reason and creates
   nothing. The world keeps its settings: they are not needed, and not read, when it is opened again.
+- `NewWorld::replace_generator` lets your generator take over an existing world, for example one of a
+  plugin the server no longer has (`soulshale.worlds` 1.32); see
+  [Take over a world](#take-over-a-world).
 - A world of `[extra-worlds]` in `soulshale.toml` has `world_flag::CONFIGURED` in `info`.
 - Worlds share their game rules, weather, time and difficulty, or each has its own
   ([`worlds.separate-values`](worlds.md#game-rules-weather-time-and-difficulty)). Since
@@ -60,6 +63,34 @@ take the new one from `event::WorldLoad`.
   place of an unloaded one.
 
 On the world's owner, `ctx.world(world)` reaches its blocks, entities and chunks.
+
+### Take over a world
+
+A world keeps the generator it was created with, whatever `NewWorld::generator` names when it is
+opened again. `replace_generator` changes that (`soulshale.worlds` 1.32):
+
+```rust
+NewWorld::new("plots")
+    .generator("plugin:myplots")
+    .replace_generator("bukkit:OldPlots")
+    .flags(world_create_flag::EXISTING)
+    .create()?;
+```
+
+- **Name the generator the world has now**, so that no world changes by mistake: `bukkit:<Plugin>[:<id>]`,
+  `plugin:<name>[:<id>]`, or `server` for the server's own. With an empty name only a generator that
+  is missing is replaced. `bukkit:` generators count as missing when the Open Bukkit Layer is not
+  there, so name them. If the name is wrong the world stays closed, and the reason says which
+  generator it has.
+- **The world must not be loaded**, loading or still unloading (`DENIED`), and the new generator must
+  be a plugin's (`INVALID_ARGUMENT`).
+- **Saved chunks stay as they are.** Only new ones come from your generator, so make sure that they fit
+  at the border. The world's `level.dat` changes only once your generator was made for the world; when
+  that fails, or the server stops before, the world still has its old one.
+- **You cannot [trim](#worlds-of-your-own-generator) such a world**, since your generator did not make
+  all of its chunks.
+- A world that was never opened by Soulshale has no stored generator yet: it takes the one you name
+  without this call.
 
 ### Copy a running world
 
@@ -1274,6 +1305,9 @@ servers answer `UNSUPPORTED`. `UNSUPPORTED` stays the answer
 - for `remove` in every world of a plugin generator: its rules keep what players left, but not a
   building of plain blocks;
 - for the generator of another plugin and for every `bukkit:` generator;
+- in a world that had another generator before yours, since yours would not make those chunks the
+  same way again: one [taken over](#take-over-a-world), or one from before Soulshale stored its
+  generator. Where the server's owner switched the generator (`generation.switch = true`), it works;
 - while the generator is missing or has failed in that world: the chunks would stay holes.
 
 `TrimWorld::plugin_generator` is set in these worlds as before. `generator` names a `replace`

@@ -258,66 +258,6 @@ impl Inner {
 
 impl SlotsHost for HostCall<'_> {
     fn generator(&self, spec: &GeneratorSpec) -> Result<()> {
-        // Records of plugins built before `biomes` end before it.
-        let size = spec.size as usize;
-        if size < std::mem::offset_of!(GeneratorSpec, biomes) {
-            return Err(Error::invalid("the generator spec is too small"));
-        }
-        let spec = &GeneratorSpec {
-            size: soulshale_abi::size_of::<GeneratorSpec>(),
-            name: spec.name,
-            flags: spec.flags,
-            user: spec.user,
-            create: spec.create,
-            destroy: spec.destroy,
-            steps: spec.steps,
-            run_step: spec.run_step,
-            biomes: if size >= std::mem::offset_of!(GeneratorSpec, populate) {
-                spec.biomes
-            } else {
-                None
-            },
-            populate: if size >= std::mem::offset_of!(GeneratorSpec, populate_with_data) {
-                spec.populate
-            } else {
-                None
-            },
-            populate_with_data: if size >= std::mem::offset_of!(GeneratorSpec, densities) {
-                spec.populate_with_data
-            } else {
-                None
-            },
-            densities: if size >= std::mem::offset_of!(GeneratorSpec, features) {
-                spec.densities
-            } else {
-                None
-            },
-            features: if size >= std::mem::offset_of!(GeneratorSpec, spawn) {
-                spec.features
-            } else {
-                None
-            },
-            spawn: if size >= std::mem::offset_of!(GeneratorSpec, feature_factors) {
-                spec.spawn
-            } else {
-                None
-            },
-            feature_factors: if size >= std::mem::offset_of!(GeneratorSpec, carvers) {
-                spec.feature_factors
-            } else {
-                None
-            },
-            carvers: if size >= std::mem::offset_of!(GeneratorSpec, populates) {
-                spec.carvers
-            } else {
-                None
-            },
-            populates: if size >= size_of::<GeneratorSpec>() {
-                spec.populates
-            } else {
-                None
-            },
-        };
         if spec.flags & generator_flag::REPLACE != 0 {
             self.inner.provide_generator(self.plugin, spec)
         } else {
@@ -328,22 +268,7 @@ impl SlotsHost for HostCall<'_> {
     }
 
     fn populator(&self, spec: &PopulatorSpec) -> Result<()> {
-        let size = spec.size as usize;
-        if size < std::mem::offset_of!(PopulatorSpec, applies) {
-            return Err(Error::invalid("the populator spec is too small"));
-        }
-        let spec = PopulatorSpec {
-            size: soulshale_abi::size_of::<PopulatorSpec>(),
-            stage: spec.stage,
-            user: spec.user,
-            populate: spec.populate,
-            applies: if size >= size_of::<PopulatorSpec>() {
-                spec.applies
-            } else {
-                None
-            },
-        };
-        self.inner.add_populator(self.plugin, &spec)
+        self.inner.add_populator(self.plugin, spec)
     }
 
     fn permissions(&self, provider: PermissionFn, user: Ptr) -> Result<()> {

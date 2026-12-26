@@ -875,32 +875,31 @@ impl PluginPopulator {
         self.plugin.id()
     }
 
-    /// Whether this populator runs in `world` (`PopulatorSpec::applies`; defaults to `true` when
-    /// unset). On error, logs a warning and skips this populator for `world`.
+    /// Whether it runs in `world` ([`PopulatorSpec::applies`]). Not when the plugin fails to
+    /// answer: a populator must not write into a world it may not be meant for.
     pub fn applies(&self, world: &GeneratorWorld<'_>) -> bool {
         let Some(applies) = self.spec.applies else {
             return true;
         };
         let info = gen_world(world, &[]);
-        let mut keep: u32 = 1;
+        let mut runs: u32 = 1;
         let user = self.spec.user;
-        let s = soulshale_handover::as_generator(|| {
+        let answered = soulshale_handover::as_generator(|| {
             self.plugin.call_populator(|| {
                 // SAFETY: the plugin's function and user data live as long as its library; `info`
-                // and `keep` are valid for the call.
-                unsafe { applies(user, &raw const info, &raw mut keep) }
+                // and `runs` are valid for the call.
+                unsafe { applies(user, &raw const info, &raw mut runs) }
             })
         });
-        if s == status::OK {
-            keep != 0
-        } else {
+        if answered != status::OK {
             log::warn!(
-                "Populator of plugin {} failed when asked about world {}: skipping",
+                "Plugin {} failed to say whether its chunk populator runs in {}: it does not",
                 self.plugin.id(),
-                world.name
+                world.dimension
             );
-            false
+            return false;
         }
+        runs != 0
     }
 
     /// Populates chunks: `chunks` holds per chunk its position (x, z) and its block state ids
@@ -1105,6 +1104,11 @@ pub(crate) fn valid_generator_name(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::c_void;
+
+    use soulshale_abi::Status;
+    use soulshale_abi::slots::gen_stage;
+
     use super::*;
 
     #[test]
@@ -1141,5 +1145,73 @@ mod tests {
         let marked: Vec<_> = marked.iter().map(|(i, p)| (*i, p.x, p.y)).collect();
         assert_eq!(marked, [(0, 0, -64), (0, 15, 319), (1, 32, 0), (1, 79, 0)]);
         assert!(mark_post_processing(&records[0], &[at(0, 0, 0)]).is_err());
+    }
+
+    /// A populator from before `applies` runs in every world, one that fails to answer in none.
+    #[test]
+    fn a_populator_runs_where_it_applies() {
+        unsafe extern "C" fn fails(_: *mut c_void, _: *const GenWorld, _: *mut u32) -> Status {
+            status::ERROR
+        }
+
+        unsafe extern "C" fn populate(
+            _: *mut c_void,
+            _: *const GenWorld,
+            _: Items<GenChunk>,
+        ) -> Status {
+            status::OK
+        }
+
+        /// [`PopulatorSpec`] before 1.19.
+        #[repr(C)]
+        struct Shorter {
+            size: u32,
+            stage: u32,
+            user: *mut c_void,
+            populate: slots::PopulateFn,
+        }
+
+        let shorter = Shorter {
+            size: abi::size_of::<Shorter>(),
+            stage: gen_stage::AFTER_FEATURES,
+            user: std::ptr::null_mut(),
+            populate,
+        };
+        let read = |size: u32| {
+            let record = Shorter { size, ..shorter };
+            // SAFETY: the record has the bytes its size says; `applies` may be zero.
+            unsafe {
+                crate::api::generate::grown_arg::<PopulatorSpec>(
+                    std::ptr::from_ref(&record).cast(),
+                    std::mem::offset_of!(PopulatorSpec, applies),
+                )
+            }
+        };
+        let old = read(shorter.size).unwrap();
+        assert_eq!((old.stage, old.applies.is_none()), (shorter.stage, true));
+        assert!(read(shorter.size - 1).is_err());
+
+        let host = PluginHost::empty();
+        let plugin = crate::api::route::tests::plugin_named(&host, "filter", None);
+        let failing = PopulatorSpec {
+            applies: Some(fails),
+            ..old
+        };
+        for spec in [old, failing] {
+            host.inner.add_populator(&plugin, &spec).unwrap();
+        }
+        let world = GeneratorWorld {
+            dimension: "minecraft:overworld",
+            min_y: 0,
+            height: 16,
+            seed: 0,
+            biomes: &[],
+            name: "arena",
+            uid: 7,
+            id: "",
+        };
+        let populators = host.chunk_populators();
+        let runs: Vec<_> = populators.iter().map(|p| p.applies(&world)).collect();
+        assert_eq!(runs, [true, false]);
     }
 }
