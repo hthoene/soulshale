@@ -175,6 +175,8 @@ jobs:
       # Release scripts push only dev to main and the release tag, never into other repositories
       # such as the website (which shows versions by itself); under 1 s.
       - run: bash scripts/release-guard.sh
+      # The plugin guides install the build tool of the pinned WebAssembly layer; under 1 s.
+      - run: bash scripts/release/wasm-tool-tag.sh --test && bash scripts/release/wasm-tool-tag.sh --check
       # No commit undoes commits that already landed without `git revert` (a commit made on a
       # stale working tree); about 1 s. Compares the pushed commits or the pull request. main and
       # release branches take over commits that were compared when they landed on dev: there it
