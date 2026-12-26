@@ -666,7 +666,9 @@ pub fn map_item_data(map_id: i64, u: &MapUpdate<'_>) -> Vec<u8> {
             }
             out.push(1);
             io::write_len(&mut out, colors.len());
-            for &c in colors {            
+            for &c in colors {
+                // Pixels are RGBA on the wire, unlike the decoration colours above (ARGB as a
+                // little-endian integer).
                 let [b, g, r, a] = c.to_le_bytes();
                 out.extend_from_slice(&[r, g, b, a]);
             }

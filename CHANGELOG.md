@@ -29,6 +29,7 @@ version shows its section.
   `stop`. More in [Worlds](docs/worlds.md).
 - **Bedrock players see the server list text that a plugin sets.** Before, their list always showed
   `motd` from `server.properties`. It shows the first line, up to 64 characters.
+- **Maps and map paintings have the right colours for Bedrock players.** Red and blue were swapped.
 - **More Bedrock players can join at once through a proxy or a shared address.** Addresses in
   `proxy.trusted-proxies` are now also exempt from the Bedrock limits per address. The limits for
   the whole server stay.
