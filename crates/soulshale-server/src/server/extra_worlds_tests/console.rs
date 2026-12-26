@@ -8,6 +8,8 @@ mod items_across_worlds;
 mod later_replies;
 #[path = "log_lines.rs"]
 mod log_lines;
+#[path = "pushed_on_client.rs"]
+mod pushed_on_client;
 
 /// Vanilla runs console input after the levels ticked (`tickConnection`): the tick ends with the
 /// rain time `weather rain` gave, the weather cycle counts it down only from the next tick on.
