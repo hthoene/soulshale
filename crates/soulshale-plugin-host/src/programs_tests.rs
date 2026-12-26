@@ -364,6 +364,7 @@ fn only_allow_and_undefined_give_a_node() {
             "a.deny" => permission::DENY,
             "a.broken" => 99,
             "a.by_default" => permission::ALLOW_BY_DEFAULT,
+            "a.cannot_tell" => permission::UNKNOWN,
             _ => permission::UNDEFINED,
         })
     };
@@ -387,6 +388,7 @@ fn only_allow_and_undefined_give_a_node() {
             ("a.op", operator, Some(operator), false),
             ("a.not_op", !operator, Some(!operator), false),
             ("a.unknown", operator, None, false),
+            ("a.cannot_tell", operator, None, false),
         ] {
             let line = run(&host, &plugin, id).expect("it runs");
             let got = (

@@ -1,4 +1,4 @@
-abi 1.18
+abi 1.19
 type CommandFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,invocation:*constCommandInvocation,result:*muti32,)->Status
 type SuggestFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constSuggestRequest,sink:*constListSink<Str>,)->Status
 type ProgramPermissionFn = unsafeextern"C"fn(user:*mutc_void,node:Str)->u32
@@ -65,7 +65,9 @@ const permission::ALLOW: u32 = 1
 const permission::UNDEFINED: u32 = 2
 const permission::ALLOW_BY_DEFAULT: u32 = 3
 const permission::DENY_BY_DEFAULT: u32 = 4
+const permission::UNKNOWN: u32 = 5
 const permission_flag::WITHOUT_OWN_GRANTS: u32 = 1
+const permission_flag::KNOWN: u32 = 2
 const command_flag::ASYNC_SUGGEST: u32 = 1
 const command_flag::PROGRAMS: u32 = 2
 const program_output::MESSAGE: u32 = 0

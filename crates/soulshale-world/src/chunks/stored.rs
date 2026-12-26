@@ -96,6 +96,19 @@ impl Chunks {
         self.holders.contains_key(&pos)
     }
 
+    /// The full chunk nearest to `pos` that saves take, `pos` left out; the lower x, then z, of
+    /// two as near. Looks at every full chunk.
+    pub fn nearest_saved(&self, pos: ChunkPos) -> Option<ChunkPos> {
+        let left_out = self.save.left_out();
+        let saved = self.holders.iter().filter(|&(&at, holder)| {
+            at != pos && holder.saving == Saving::Always && !left_out.contains_key(&at)
+        });
+        saved.map(|(&at, _)| at).min_by_key(|at| {
+            let (dx, dz) = (i64::from(at.x - pos.x), i64::from(at.z - pos.z));
+            (dx * dx + dz * dz, at.x, at.z)
+        })
+    }
+
     /// Whether memory holds the chunk generated to the end, loaded or not: a chunk that unloaded
     /// is in no holder and, until its save is encoded, not in the store either; one that is lit
     /// again after loading was full before.

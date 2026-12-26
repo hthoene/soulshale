@@ -272,7 +272,7 @@ impl Program {
         self.leave(&mut state);
         match answer {
             Some(permission::ALLOW) if !closed => Answer::Allow,
-            Some(permission::UNDEFINED) if !closed => Answer::Undefined,
+            Some(permission::UNDEFINED | permission::UNKNOWN) if !closed => Answer::Undefined,
             _ => Answer::Deny,
         }
     }

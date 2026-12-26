@@ -34,6 +34,8 @@ unsafe extern "C" fn provide(
         "kit.on" => permission::ALLOW_BY_DEFAULT,
         "kit.off" | "soulshale.command.kept" => permission::DENY_BY_DEFAULT,
         "vanillite.command.old" | "vanillite.command.kept" => permission::ALLOW,
+        "away.node" | "soulshale.command.away" | "soulshale.command.old_set" => permission::UNKNOWN,
+        "vanillite.command.old_set" => permission::DENY,
         "broken.answer" => 99,
         "broken.call" => return status::ERROR,
         _ if node.starts_with("shop.") => permission::ALLOW,
@@ -75,6 +77,8 @@ fn only_what_somebody_set_is_allowed_or_denied() {
             permission::UNDEFINED,
             (true, true),
         ),
+        // A provider that cannot tell leaves it to the default as well.
+        ("away.node", permission::UNDEFINED, (false, true)),
         ("kit.on", permission::UNDEFINED, (true, true)),
         ("kit.off", permission::UNDEFINED, (false, false)),
         // The node's old name counts only where the provider does not know the new one.
@@ -138,7 +142,7 @@ fn a_plugin_may_ask_for_a_list_without_its_own_grants() {
         "shop.admin",
     ];
     let ask = |list: &[&str], without| {
-        permission_states(&host.inner, PLAYER, list, without).map_err(|e| e.code)
+        permission_states(&host.inner, PLAYER, list, without, false).map_err(|e| e.code)
     };
     let set = [DENY, UNDEFINED, ALLOW, UNDEFINED, ALLOW, DENY];
     assert_eq!(ask(&list, None), Ok(set.to_vec()));
@@ -166,6 +170,52 @@ fn a_plugin_may_ask_for_a_list_without_its_own_grants() {
         assert_eq!(ask(&list, Some("kits")), Err(status::ERROR), "{broken}");
         assert_eq!(ask(&list, None), Ok(vec![ALLOW; 3]), "{broken}");
     }
+}
+
+#[test]
+fn what_the_provider_cannot_tell_is_unknown_for_who_asks_for_it() {
+    use permission::{ALLOW, DENY, UNDEFINED, UNKNOWN};
+    let list = [
+        "away.node",
+        "other.node",
+        "kit.on",
+        "shop.buy",
+        "soulshale.command.away",
+        "soulshale.command.old_set",
+    ];
+    let ask = |host: &PluginHost, list: &[&str], known| {
+        let states = permission_states(&host.inner, PLAYER, list, Some("kits"), known);
+        states.map_err(|e| e.code)
+    };
+    let host = host_with_provider();
+    let states = [UNKNOWN, UNDEFINED, UNDEFINED, ALLOW, UNKNOWN, DENY];
+    assert_eq!(ask(&host, &list, true), Ok(states.to_vec()));
+    let states = [UNDEFINED, UNDEFINED, UNDEFINED, ALLOW, UNDEFINED, DENY];
+    assert_eq!(ask(&host, &list, false), Ok(states.to_vec()));
+    let failed = ask(&host, &["away.node", "broken.call"], true);
+    assert_eq!(failed, Err(status::ERROR));
+
+    // What the server knows itself still counts, but not a grant that is left out.
+    let grants = &host.inner.grants;
+    for value in [true, false] {
+        grants.add("events", PLAYER, nodes(&["away.node"]), value, None);
+        let known = if value { ALLOW } else { DENY };
+        assert_eq!(ask(&host, &["away.node"], true), Ok(vec![known]));
+        assert_eq!(has(&host, "away.node"), (value, value));
+    }
+    grants.add(
+        "kits",
+        PLAYER,
+        nodes(&["soulshale.command.away"]),
+        true,
+        None,
+    );
+    let left_out = ask(&host, &["soulshale.command.away"], true);
+    assert_eq!(left_out, Ok(vec![UNKNOWN]));
+
+    // Nobody to ask: nobody set it.
+    let empty = PluginHost::empty();
+    assert_eq!(ask(&empty, &["away.node"], true), Ok(vec![UNDEFINED]));
 }
 
 #[test]
