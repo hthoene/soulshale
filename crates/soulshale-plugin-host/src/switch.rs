@@ -24,6 +24,7 @@ use soulshale_platform::time::{Duration, Instant};
 
 use crate::loader::{self, Manifest};
 use crate::lockcheck::CheckedMutex;
+use crate::serial_lock::SerialLock;
 use crate::{
     CHILD_MANAGER_SERVICE, GlobalWorlds, Inner, LOADED, MANAGER_SERVICE, Plugin, PluginEntry,
     PluginHost, PluginState, Sender, Service, canonical, context, crash, entry, manager_op, off,
@@ -153,6 +154,7 @@ impl Plugin {
             worlds.hold(&mut || inner.programs.close_all(self));
         }
         self.enter_always("disable", None, worlds, |worlds| {
+            let _last = self.serialized.as_ref().map(SerialLock::mark_last);
             let mut result = status::NOT_FOUND;
             context::CallCtx::lifecycle(worlds, self, &mut |ctx| {
                 result = context::open_call(ctx, |raw| {
