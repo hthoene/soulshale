@@ -10,6 +10,9 @@
 //!             return Ok(());
 //!         };
 //!         let backup = newest.open()?;
+//!         if !backup.has_world("minecraft:overworld")? {
+//!             return Ok(());
+//!         }
 //!         if let Some(nbt) = backup.chunk_nbt("minecraft:overworld", 4, -2)? {
 //!             let chunk = Compound::from_bytes(&nbt)?;
 //!             soulshale_plugin::info!("The status was {:?}", chunk.get("Status"));
@@ -27,7 +30,7 @@
 //! Everything here reads the disk: it works only in
 //! [`scheduler::run_concurrent`](crate::scheduler::run_concurrent) and on threads of the plugin's
 //! own, and answers [`ErrorCode::WrongOwner`](crate::ErrorCode::WrongOwner) elsewhere. It needs
-//! `soulshale.backups` 1.0; an older server answers
+//! `soulshale.backups` 1.0, and [`OpenBackup::has_world`] 1.1; an older server answers
 //! [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported).
 
 use soulshale_abi::backups::{BackupInfo, backup_format};
@@ -124,8 +127,12 @@ impl OpenBackup {
     /// was not generated then.
     ///
     /// # Errors
-    /// `NotFound` when the world is not loaded or not in the backup, or the backup is not open any
-    /// more. `Other` when the chunk cannot be read, for example a damaged one.
+    /// - `NotFound`: the backup is not open any more. Open it again.
+    /// - `NotLoaded`: the world is not loaded.
+    /// - `InvalidArgument`: the backup does not have the world ([`Self::has_world`]).
+    /// - `Unsupported`: the chunk is from before 1.20, and `storage.upgrade-old-worlds` is off.
+    /// - `Limit`: too little free disk space on the server.
+    /// - `Other`: anything else, for example a damaged chunk.
     pub fn chunk_nbt(&self, dimension: &str, x: i32, z: i32) -> Result<Option<Vec<u8>>> {
         raw::backups::chunk_nbt(self.0, dimension, x, z).map(stored)
     }
@@ -135,8 +142,19 @@ impl OpenBackup {
     ///
     /// They have the UUIDs they had: remove one that is still in the world before its copy comes,
     /// or it and what it carries is there twice.
+    ///
+    /// # Errors
+    /// As for [`Self::chunk_nbt`], but never `Unsupported`: old entities are always upgraded.
     pub fn entities_nbt(&self, dimension: &str, x: i32, z: i32) -> Result<Option<Vec<u8>>> {
         raw::backups::entities_nbt(self.0, dimension, x, z).map(stored)
+    }
+
+    /// Whether the backup has the world `dimension`. Quick: it reads no chunk.
+    ///
+    /// # Errors
+    /// `NotLoaded` when the world is not loaded, `NotFound` when the backup is not open any more.
+    pub fn has_world(&self, dimension: &str) -> Result<bool> {
+        raw::backups::has_world(self.0, dimension)
     }
 }
 

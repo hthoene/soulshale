@@ -37,6 +37,11 @@ impl OldChunks {
         }
     }
 
+    /// Whether old chunks are upgraded.
+    pub(crate) fn on(&self) -> bool {
+        self.generators.is_some()
+    }
+
     /// Upgrades the chunk record `root` from before 1.20 to this version, or refuses it.
     pub(crate) fn upgrade(
         &self,

@@ -4,9 +4,12 @@ use std::sync::Mutex;
 use std::sync::mpsc;
 
 use soulshale_abi::backups::backup_limits;
+use soulshale_abi::status;
 use soulshale_plugin::backups::{self, BackupFormat, OpenBackup};
 use soulshale_plugin::nbt::Compound;
 use soulshale_plugin::{Command, ErrorCode, Load, Plugin, Result, scheduler};
+use soulshale_plugin_bridge::{BackupPorts, ChunkPart};
+use soulshale_storage::backup::ReadError;
 
 use super::*;
 
@@ -98,7 +101,8 @@ fn a_plugin_reads_chunks_of_a_backup() {
         assert_eq!(id.as_str(), Some("minecraft:armor_stand"));
         assert_eq!(open.chunk_nbt(overworld, 500, 500).unwrap(), None);
         let unknown = open.chunk_nbt("minecraft:nowhere", 0, 0);
-        assert_eq!(code(unknown), Some(ErrorCode::NotFound));
+        assert_eq!(code(unknown), Some(ErrorCode::NotLoaded));
+        assert_eq!(open.has_world(overworld), Ok(true));
         open
     });
 
@@ -142,6 +146,85 @@ fn a_plugin_reads_chunks_of_a_backup() {
     while state.open_count() > 0 {
         assert!(Instant::now() < deadline, "the plugin ends");
         server.step_once();
+    }
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Each reason for which a chunk cannot be read has a status of its own, and `has_world` answers
+/// for the worlds that are loaded.
+#[test]
+fn every_failure_has_its_own_status() {
+    let (dir, mut server) = start(
+        "backup-statuses",
+        "[extra-worlds.plots]\ngenerator = \"void\"\n\n[extra-worlds.late]\ngenerator = \"void\"\n",
+    );
+    let (overworld, plots, late) = ("minecraft:overworld", "minecraft:plots", "minecraft:late");
+    let dims = server.global.world.dimensions.clone();
+    let late_id = dims.world(late).unwrap();
+    server.unload_world(late_id, false).unwrap();
+    // The backup is made without this one.
+    for entry in fs::read_dir(&dir).unwrap().flatten() {
+        if entry.file_name() == "late" {
+            fs::remove_dir_all(entry.path()).unwrap();
+        }
+    }
+    server.run_console_command("forceload add 0 0");
+    server.run_console_command("execute in minecraft:plots run forceload add 0 0");
+    for _ in 0..5 {
+        server.step_once();
+    }
+    back_up(&mut server);
+    let mut configs = server.config.extra_worlds.iter();
+    let config = configs.find(|w| w.name == "late").unwrap();
+    let spec = crate::worlds::WorldSpec::from_config(config).unwrap();
+    let late_id = server.open_world(&spec, true).unwrap();
+    server.step_until_loaded(late_id);
+
+    let frame = Arc::clone(&server.frame);
+    let ports: &dyn BackupPorts = &*frame;
+    let id = ports.list().unwrap().remove(0).id;
+    let (mine, other) = (Some(1), Some(2));
+    let backup = ports.open(mine, &id).unwrap();
+    let read = |plugin, world: &str| {
+        let part = ChunkPart::Terrain;
+        let read = ports.read(plugin, backup, part, world, (0, 0));
+        read.map(|nbt| nbt.is_some()).map_err(|e| e.code)
+    };
+    let has = |plugin, world: &str| ports.has_world(plugin, backup, world).map_err(|e| e.code);
+    for world in [overworld, plots] {
+        assert_eq!((read(mine, world), has(mine, world)), (Ok(true), Ok(true)));
+    }
+    assert_eq!(read(mine, late), Err(status::INVALID_ARGUMENT));
+    assert_eq!(has(mine, late), Ok(false));
+    assert_eq!(read(other, overworld), Err(status::NOT_FOUND));
+    assert_eq!(has(other, overworld), Err(status::NOT_FOUND));
+    // Also for a world that was read before it was unloaded.
+    server
+        .unload_world(dims.world(plots).unwrap(), true)
+        .unwrap();
+    assert_eq!(read(mine, plots), Err(status::NOT_LOADED));
+    assert_eq!(has(mine, plots), Err(status::NOT_LOADED));
+
+    // A file the backup lists and does not have is damage. The first opening has it unpacked.
+    let damaged = ports.open(mine, &id).unwrap();
+    let (backups, _) = frame.operator.backups.location().unwrap();
+    fs::remove_dir_all(backups.join(soulshale_storage::backup::OBJECTS)).unwrap();
+    let part = ChunkPart::Terrain;
+    let lost = ports.read(mine, damaged, part, overworld, (0, 0));
+    assert_eq!(lost.map_err(|e| e.code), Err(status::ERROR));
+
+    ports.close(mine, backup).unwrap();
+    assert_eq!(read(mine, overworld), Err(status::NOT_FOUND));
+    assert_eq!(has(mine, overworld), Err(status::NOT_FOUND));
+
+    let missing = || std::io::Error::from(std::io::ErrorKind::NotFound);
+    for (error, code) in [
+        (ReadError::OldChunksOff(missing()), status::UNSUPPORTED),
+        (ReadError::NoSpace(missing()), status::LIMIT),
+        (ReadError::Failed(missing()), status::ERROR),
+    ] {
+        assert_eq!(crate::operator::open_backups::read_error(&error).code, code);
     }
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);

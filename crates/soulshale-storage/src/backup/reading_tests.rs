@@ -344,6 +344,94 @@ fn a_damaged_backup_is_an_error() {
     fs::remove_dir_all(server).unwrap();
 }
 
+/// What an operator can fix is told apart from what is lost.
+#[test]
+fn a_failed_read_says_why() {
+    let server = temp("reasons");
+    let (info, chunks) = anvil_world(&server);
+    let readers = Arc::new(Readers::default());
+    let folders = [Path::new(LEVEL).join("dimensions/minecraft/overworld")];
+    let pos = chunks[0];
+    let old = |version: i32| {
+        let root = Compound::new().with("DataVersion", version);
+        let mut nbt = Vec::new();
+        soulshale_nbt::write::write_named("", &root, &mut nbt).unwrap();
+        write(&info.dir, "region", pos, Compression::Deflate, &nbt);
+        OpenBackup::open(&back_up(&server, Format::Zip, &readers), &readers).unwrap()
+    };
+    let read = |backup: &OpenBackup, old_chunks: OldChunks| {
+        let world = backup.world(&info, &folders, Path::new(LEVEL), old_chunks);
+        backup.chunk_nbt(&world.unwrap().unwrap(), pos).unwrap_err()
+    };
+    let off = OldChunks::default;
+    // From 1.19.4: only the setting is in the way. From before 1.12: nothing upgrades it.
+    let error = read(&old(3337), off());
+    assert!(matches!(error, ReadError::OldChunksOff(_)), "{error:?}");
+    let error = read(&old(922), OldChunks::upgraded([]));
+    assert!(matches!(error, ReadError::Failed(_)), "{error:?}");
+    let mut backup = old(922);
+    backup.keep_free = u64::MAX;
+    let error = read(&backup, off());
+    assert!(matches!(error, ReadError::NoSpace(_)), "{error:?}");
+
+    let region = region_file(&info.dir, "region", pos);
+    fs::write(region.with_extension("swr"), b"").unwrap();
+    fs::write(region.with_extension("vwr"), b"").unwrap();
+    let path = back_up(&server, Format::Zip, &readers);
+    let error = read(&OpenBackup::open(&path, &readers).unwrap(), off());
+    assert!(matches!(error, ReadError::Failed(_)), "{error:?}");
+    assert!(error.to_string().contains("twice"), "{error}");
+
+    // An object the backup lists and does not have.
+    fs::remove_file(region.with_extension("swr")).unwrap();
+    fs::remove_file(region.with_extension("vwr")).unwrap();
+    let path = back_up(&server, Format::Incremental, &readers);
+    let backup = OpenBackup::open(&path, &readers).unwrap();
+    fs::remove_dir_all(server.join("backups").join(OBJECTS)).unwrap();
+    let error = read(&backup, off());
+    assert!(matches!(error, ReadError::Failed(_)), "{error:?}");
+
+    assert!(backup.has_world(&folders));
+    assert!(!backup.has_world(&[PathBuf::from("elsewhere"), PathBuf::from(LEVEL)]));
+    fs::remove_dir_all(server).unwrap();
+}
+
+/// A backup is found by its file name alone, and only one of this level.
+#[test]
+fn only_the_name_of_a_backup_finds_it() {
+    let server = temp("find");
+    let dir = server.join("backups");
+    fs::create_dir_all(&dir).unwrap();
+    let file = "world-2026-12-05_15-00-00.manifest";
+    let other = "other-2026-12-05_15-00-00.zip";
+    for name in [file, other, "world-notes.zip"] {
+        fs::write(dir.join(name), b"").unwrap();
+    }
+    let outside = "world-2026-12-05_16-00-00.zip";
+    fs::write(server.join(outside), b"").unwrap();
+    assert_eq!(find(&dir, LEVEL, file), Some(dir.join(file)));
+    let absolute = dir.join(file).to_string_lossy().into_owned();
+    for refused in [
+        "",
+        ".",
+        "..",
+        other,
+        "world-notes.zip",
+        outside,
+        &format!("../{outside}"),
+        &format!("./{file}"),
+        &format!("{file}/"),
+        &format!("../backups/{file}"),
+        &format!("world-2026-12-05_15-00-00-/../{file}"),
+        &absolute,
+    ] {
+        assert_eq!(find(&dir, LEVEL, refused), None, "{refused}");
+    }
+    // A level name with a folder in it does not lead out either.
+    assert_eq!(find(&dir, "../world", &format!("../{outside}")), None);
+    fs::remove_dir_all(server).unwrap();
+}
+
 /// The rotation leaves an open backup and its data alone, and takes it once nobody reads it.
 #[test]
 fn an_open_backup_is_not_rotated_away() {

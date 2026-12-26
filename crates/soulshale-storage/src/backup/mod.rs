@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
-pub use reading::{OpenBackup, Readers, StoredWorld, clear_unpacked};
+pub use reading::{OpenBackup, ReadError, Readers, StoredWorld, clear_unpacked};
 pub use restore::{
     PENDING_RESTORE, RestoreStats, UNFINISHED_RESTORE, apply_pending, cancel_pending, export,
     folders, pending, restore, schedule,
@@ -197,6 +197,14 @@ pub fn list(dir: &Path, name: &str) -> Vec<BackupEntry> {
         .collect();
     list.sort_by(|a, b| b.path.cmp(&a.path));
     list
+}
+
+/// The backup of `name` in `dir` whose file is called `file`, as [`list`] has it. Only a name the
+/// folder has is found, so `file` never becomes a path. Reads no manifest.
+pub fn find(dir: &Path, name: &str, file: &str) -> Option<PathBuf> {
+    archive_parts(file, name)?;
+    let mut entries = fs::read_dir(dir).ok()?.flatten();
+    entries.find(|e| e.file_name() == file).map(|e| e.path())
 }
 
 /// The backup of `name` that `arg` names: `latest`, its stamp, its label (the newest with it)

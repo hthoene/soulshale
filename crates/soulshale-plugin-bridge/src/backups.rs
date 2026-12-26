@@ -54,6 +54,8 @@ pub trait BackupPorts {
         dimension: &str,
         chunk: (i32, i32),
     ) -> Result<Option<Vec<u8>>>;
+    /// Whether a backup `plugin` has open holds the loaded world `dimension`.
+    fn has_world(&self, plugin: Option<u32>, backup: u64, dimension: &str) -> Result<bool>;
     /// Closes the backups of a disabled plugin.
     fn plugin_disabled(&self, plugin: u32);
 }
@@ -133,5 +135,12 @@ impl BackupsGlobal for Services {
         z: i32,
     ) -> Result<Vec<u8>> {
         self.read_backup(*caller, backup, ChunkPart::Entities, dimension, (x, z))
+    }
+
+    fn has_world(&self, caller: &Caller<'_>, backup: u64, dimension: &str) -> Result<bool> {
+        may_read_disk(*caller)?;
+        let frame = self.live()?;
+        let backups = frame.backups();
+        backups.has_world(caller.plugin_number(), backup, dimension)
     }
 }

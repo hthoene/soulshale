@@ -1276,7 +1276,7 @@ scheduler::run_concurrent(move || {
 
 A plugin can read single chunks out of the server's [backups](worlds.md#backups) while the server
 runs, for example to bring back a built-over area. Nothing has to be restored for it, and the plugin
-cannot change a backup (`soulshale.backups` 1.0).
+cannot change a backup (`soulshale.backups` 1.1).
 
 ```rust
 use soulshale_plugin::{backups, nbt::Compound, scheduler};
@@ -1287,6 +1287,7 @@ scheduler::run_concurrent(|| {
             soulshale_plugin::info!("{} {:?}", backup.id, backup.label);
         }
         let backup = backups::open(&id)?;
+        if !backup.has_world("minecraft:overworld")? { return Ok(()); }
         if let Some(nbt) = backup.chunk_nbt("minecraft:overworld", 4, -2)? {
             let chunk = Compound::from_bytes(&nbt)?;   // sections, block_entities, ...
         }
@@ -1301,9 +1302,19 @@ scheduler::run_concurrent(|| {
   backups and for both [world formats](worlds.md). Chunks of an older version are upgraded first;
   those from before 1.20 only with `storage.upgrade-old-worlds`, as in the world itself.
 - **`None` or an error:** `None` means that the chunk was not generated then (or had no entities). A
-  chunk that is there and cannot be read, for example from a damaged backup, is always an error.
-- **Which worlds:** those that are loaded now. For another one, or one the backup does not have, the
-  answer is `NotFound`.
+  chunk that is there and cannot be read is always an error, and its code says why:
+
+  | Code | What happened |
+  |---|---|
+  | `NotFound` | The backup is not open any more. Open it again. |
+  | `NotLoaded` | The world is not loaded. |
+  | `InvalidArgument` | The backup does not have this world. |
+  | `Unsupported` | The chunk is from before 1.20, and `storage.upgrade-old-worlds` is off. |
+  | `Limit` | The server has too little free disk space. |
+  | `Other` | The chunk or the backup is damaged, or the file cannot be read. |
+
+- **Which worlds:** those that are loaded now. `has_world` tells whether an open backup has one, without
+  reading a chunk.
 - **Only in a background task** (`scheduler::run_concurrent`) or on a thread of your own. Inside an event
   or a command the answer is `WrongOwner`: reading would hold up the tick.
 - **Read region by region.** The first chunk of a region (32 by 32 chunks) unpacks the region's file, the
