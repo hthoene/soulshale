@@ -1,6 +1,8 @@
 //! `/tp` and `/spreadplayers` of a ridden vehicle (`Entity.teleport`): what rides it comes along
 //! and keeps its seat.
 
+use std::fmt::Write as _;
+
 use super::super::unload_transfers::killed;
 use super::*;
 
@@ -141,14 +143,14 @@ fn stored(dir: &Path, toml: &str, home: soulshale_base::ChunkPos) -> [i32; 4] {
                 {
                     let mut nbt = w.level().save_entity(id).unwrap();
                     nbt.remove("Passengers");
-                    found += &format!("{nbt:?}");
+                    let _ = write!(found, "{nbt:?}");
                 }
             }
         });
     }
     let disk = PlayerDataStore::files(server.global.world.level.data.dir());
     let saved = disk.load(RIDER).unwrap().unwrap().other;
-    found += &format!("{:?}", saved.get("RootVehicle"));
+    let _ = write!(found, "{:?}", saved.get("RootVehicle"));
     let logs = soulshale_game::inventory::PlayerInventory::load(&saved);
     let logs = logs.items.iter().filter(|s| s.item == OAK_LOG.0);
     let logs = logs.map(|s| s.count).sum();
