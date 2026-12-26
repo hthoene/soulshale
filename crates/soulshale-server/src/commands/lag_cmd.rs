@@ -78,6 +78,20 @@ pub(super) fn run(
     }
 }
 
+/// Starts a measurement with the times of the plugins' calls and returns its number; `None` while
+/// another one runs or is being evaluated.
+pub(crate) fn start_measuring(
+    global: &Global,
+    source: CommandSource,
+    kind: Kind,
+    seconds: u32,
+) -> Option<u64> {
+    let stats = &global.diagnostics.stats;
+    let number = stats.profiler.start(source, kind, seconds)?;
+    global.plugin.plugins.start_timings();
+    Some(number)
+}
+
 /// `soulshale lag [<seconds>]`: starts a measurement.
 fn start(
     parsed: &Parsed<CommandId>,
@@ -86,12 +100,7 @@ fn start(
 ) -> Result<i32, CommandError> {
     let seconds = parsed.args.int("seconds").copied().unwrap_or(SECONDS);
     let seconds = u32::try_from(seconds).unwrap_or(1).max(1);
-    if !global
-        .diagnostics
-        .stats
-        .profiler
-        .start(source.clone(), Kind::Lag, seconds)
-    {
+    if start_measuring(global, source.clone(), Kind::Lag, seconds).is_none() {
         return Err(err_hint(
             t("lag.running", "A measurement is running already.", vec![]),
             t(
@@ -101,7 +110,6 @@ fn start(
             ),
         ));
     }
-    global.plugin.plugins.start_timings();
     source.answer(
         &global.parts(),
         [style::joined([
@@ -273,6 +281,7 @@ mod tests {
             );
         }
         let finished = Finished {
+            number: 1,
             source: (),
             kind: Kind::Lag,
             wall: Duration::from_secs(1),

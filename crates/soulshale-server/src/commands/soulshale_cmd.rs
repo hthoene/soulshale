@@ -772,15 +772,9 @@ fn profile(
         .copied()
         .unwrap_or(PROFILE_SECONDS);
     let seconds = u32::try_from(seconds).unwrap_or(1).max(1);
-    if !global
-        .diagnostics
-        .stats
-        .profiler
-        .start(source.clone(), Kind::Profile, seconds)
-    {
+    if super::start_measuring(global, source.clone(), Kind::Profile, seconds).is_none() {
         return Err(err("profile.running", "A profile is already running."));
     }
-    global.plugin.plugins.start_timings();
     source.answer(
         &global.parts(),
         [style::text(t(
@@ -1366,6 +1360,7 @@ mod tests {
     #[test]
     fn profile_summary_lists_phases_entities_and_the_file() {
         let report = Report {
+            number: 1,
             seconds: 10.0,
             ticks: 200,
             mspt: 4.0,

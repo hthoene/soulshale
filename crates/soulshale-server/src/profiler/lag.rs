@@ -76,6 +76,8 @@ pub(crate) struct LagRow {
 /// A finished lag measurement.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LagReport {
+    /// The number of the measurement ([`super::Profiler::start`]).
+    pub(crate) number: u64,
     pub(crate) seconds: f64,
     pub(crate) ticks: u64,
     /// The server's mean tick time in milliseconds.
@@ -261,6 +263,7 @@ pub(crate) fn report<S>(finished: &Finished<S>, worlds: &[(String, WorldProfile)
         });
     }
     LagReport {
+        number: finished.number,
         seconds: finished.wall.as_secs_f64(),
         ticks: finished.ticks,
         mspt,
@@ -299,6 +302,7 @@ mod tests {
             (Duration::from_millis(10), 20),
         );
         let finished = Finished {
+            number: 1,
             source: (),
             kind: Kind::Lag,
             wall: Duration::from_secs(1),

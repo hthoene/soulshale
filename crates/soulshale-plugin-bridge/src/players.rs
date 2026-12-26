@@ -658,7 +658,7 @@ impl PlayersGlobal for Services {
             .player_store
             .load_nbt(player)
             .map_err(|e| {
-                log::warn!("Cannot read the data of player {player:032x}: {e}");
+                self.player_store.log_unreadable(player, &e);
                 Error::new(status::ERROR, "cannot read the player's data")
             })?
             .ok_or_else(|| Error::not_found("the player has no saved data"))?;
@@ -747,7 +747,7 @@ impl PlayersGlobal for Services {
             .player_store
             .play_times(player)
             .map_err(|e| {
-                log::warn!("Cannot read the data of player {player:032x}: {e}");
+                self.player_store.log_unreadable(player, &e);
                 Error::new(status::ERROR, "cannot read the player's data")
             })?
             .ok_or_else(|| Error::not_found("the player never played"))?;
@@ -1342,10 +1342,8 @@ impl PlayersWrite for PluginWorld<'_> {
         match self.0.ports_mut()?.reload_player(player) {
             Ok(true) => Ok(()),
             Ok(false) => Err(Error::not_found("no such player in this world")),
-            Err(e) => {
-                log::warn!("Cannot read the data of player {player:032x}: {e}");
-                Err(Error::new(status::ERROR, "cannot read the player's data"))
-            }
+            // The world logged why.
+            Err(_) => Err(Error::new(status::ERROR, "cannot read the player's data")),
         }
     }
 

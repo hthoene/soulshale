@@ -169,6 +169,12 @@ fn field(out: &mut String, record: &str, f: &FieldLayout) {
     }
     doc(out, "    ", f.docs);
     match ty.as_str() {
+        "i64" if (record, f.name) == ("BanChangeEvent", "expires") => {
+            let _ = writeln!(
+                out,
+                "    ///\n    /// `None` in place of 0.\n    pub fn {name}(&self) -> Option<i64> {{\n        Some(self.raw.{name}).filter(|end| *end != 0)\n    }}\n"
+            );
+        }
         t if COPY.contains(&t) => {
             let t = abi_ty(t);
             let _ = writeln!(

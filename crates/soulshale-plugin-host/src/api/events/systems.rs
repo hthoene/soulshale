@@ -125,7 +125,9 @@ pub(crate) fn fire(
         | s::WORLD_UNLOAD_FAILED
         | s::WORLD_SNAPSHOT_FINISH
         | s::WHITELIST_TOGGLE
-        | s::WHITELIST_CHANGE => server(e, kind, c, conv, h),
+        | s::WHITELIST_CHANGE
+        | s::BAN_CHANGE
+        | s::REPORT_FINISH => server(e, kind, c, conv, h),
         _ => return block(e, kind, text, c, conv, h) || block_more(e, kind, c, conv, h),
     }
     true
@@ -271,6 +273,34 @@ fn server(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Ha
                     player,
                     name: text,
                     add: on
+                }
+            );
+        }
+        s::BAN_CHANGE => {
+            let player = soulshale_abi::Uuid::from_u128(e.entity);
+            record!(
+                h,
+                c,
+                kind,
+                ev::BanChangeEvent {
+                    list: e.cause,
+                    add: on,
+                    player,
+                    name: text,
+                    reason: soulshale_abi::Str::new(e.key),
+                    source: soulshale_abi::Str::new(e.other_type),
+                    expires: e.extra
+                }
+            );
+        }
+        s::REPORT_FINISH => {
+            record!(
+                h,
+                c,
+                kind,
+                ev::ReportEvent {
+                    kind: e.cause,
+                    number: u64::try_from(e.value).unwrap_or(0)
                 }
             );
         }

@@ -279,6 +279,11 @@ version shows its section.
   show them in a web panel (`server::report`, plugin ABI `soulshale.server` 1.20). Before, they had to
   read the text of the commands. Reading never holds up the server. More in [Performance reports as
   data](docs/plugins-items.md#performance-reports-as-data).
+- **Plugins can start a lag measurement** as `/soulshale lag` does (`server::start_lag`, plugin ABI
+  `soulshale.server` 1.21). `event::ReportFinish` (`soulshale.events` 1.103) tells when a measurement
+  ended, also one of a command.
+- **`/soulshale lag` and `/soulshale profile` work again after a world unloaded just when a measurement
+  ended.** Before, every further one was refused until a restart.
 - **Plugins can run commands for a program, such as an AI agent, a web panel or a chat bridge,** with
   a name, rights and an output of its own instead of those of the console (`NewProgram`, plugin ABI
   `soulshale.commands` 1.16). The program has only the rights its plugin gives it, also in functions
@@ -393,6 +398,11 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   name of a player who was never here. A plugin that asks whether somebody is banned gets "no" once
   the ban is over. More in
   [Bans, whitelist and operators](docs/plugins-items.md#bans-whitelist-and-operators).
+- **Plugins hear of every ban** that is added, changed or lifted (`event::BanChange`, plugin ABI
+  `soulshale.events` 1.103), by a command or by another plugin. In the Rust SDK `server::ban_of` and
+  `ip_ban_of` read a ban, and `Ban::created` keeps its date when a plugin changes it.
+- **Player data that cannot be read fills the log no longer** when a plugin asks for it again and again:
+  the log names each player once.
 - **Plugins can ask whether a player who is not online could join**: not banned, and let in by the
   whitelist (`OfflinePlayer::may_join` in the Rust SDK). `server::whitelist_on` tells whether the
   whitelist is on.

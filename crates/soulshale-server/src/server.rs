@@ -1378,6 +1378,12 @@ impl Server {
         finished.plugins = self.global.plugin.plugins.stop_timings();
         let global = Arc::clone(&self.global);
         let dir = self.dir.join("profiles");
+        let collecting = Collecting {
+            global: Arc::clone(&self.global),
+            handle: self.handle(),
+            kind: finished.kind,
+            number: finished.number,
+        };
         self.gather_worlds(super::world::ServerWorld::take_profile, move |worlds| {
             let worlds: Vec<_> = worlds.into_iter().flatten().collect();
             match finished.kind {
@@ -1388,7 +1394,7 @@ impl Server {
                     crate::commands::lag_finished(&global, &finished, &worlds);
                 }
             }
-            global.diagnostics.stats.profiler.collected();
+            drop(collecting);
         });
     }
 
@@ -1403,6 +1409,25 @@ impl Server {
                 .filter_map(|(i, _)| u16::try_from(i).ok().map(WorldId))
                 .collect(),
         }
+    }
+}
+
+/// Ends the collecting of a finished measurement when it is dropped: after its report, or
+/// without one when a world unloads before it gave its part. Then plugins hear of the end.
+struct Collecting {
+    global: Arc<Global>,
+    handle: ServerHandle,
+    kind: crate::profiler::Kind,
+    number: u64,
+}
+
+impl Drop for Collecting {
+    fn drop(&mut self) {
+        self.global.diagnostics.stats.profiler.collected();
+        let (kind, number) = (self.kind, self.number);
+        self.handle.run_global(move |server| {
+            crate::operator::events::report_finish(server, kind, number);
+        });
     }
 }
 

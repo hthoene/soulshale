@@ -573,6 +573,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "idle_timeout",
             "default_game_mode",
             "report",
+            "start_lag",
         ],
     ),
     (

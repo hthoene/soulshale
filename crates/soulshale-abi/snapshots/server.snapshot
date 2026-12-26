@@ -1,4 +1,4 @@
-abi 1.20
+abi 1.21
 const tick_flag::FROZEN: u32 = 1
 const tick_flag::SPRINTING: u32 = 2
 const tick_flag::STEPPING: u32 = 4
@@ -61,7 +61,7 @@ struct AccessEntry size=88 align=8
   expires: i64 @56
   source: Str @64
   created: i64 @80
-struct Server size=376 align=8
+struct Server size=384 align=8
   stats(plugin:PluginId)->ServerStats [global] @8
   set_motd(plugin:PluginId,motd:Text) [global] @16
   broadcast(plugin:PluginId,message:Text) [global] @24
@@ -108,3 +108,4 @@ struct Server size=376 align=8
   planned_restart(plugin:PluginId)->Each<PlannedRestart> [global] @352
   show_on_console(plugin:PluginId,text:Str,log:Str) [global] @360
   report(plugin:PluginId,kind:u32)->Str [global] @368
+  start_lag(plugin:PluginId,seconds:u32)->u64 [global] @376

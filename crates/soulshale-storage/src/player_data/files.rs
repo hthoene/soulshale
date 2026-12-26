@@ -49,6 +49,8 @@ struct WaitingFiles {
     own: FxHashSet<u128>,
     /// Of an earlier one, and not in the place of the player's file yet.
     left: FxHashSet<u128>,
+    /// Whose `.dat_old` is read in place of the file, which the log says once.
+    older: FxHashSet<u128>,
 }
 
 /// The state of a player whose file `path` cannot be read (`<uuid>.dat.waiting`). It is written
@@ -306,7 +308,10 @@ impl PlayerFiles {
             return files::decode_gzip_nbt(&path, &bytes).map(Some);
         }
         let current = match read_file(&path) {
-            Ok(Some(root)) => return Ok(Some(root)),
+            Ok(Some(root)) => {
+                self.waiting().older.remove(&uuid);
+                return Ok(Some(root));
+            }
             Ok(None) => None,
             Err(e) if DamagedRecord::is(&e) => Some(e),
             Err(e) => return Err(e),
@@ -314,16 +319,18 @@ impl PlayerFiles {
         let old = files::with_suffix(&path, "_old");
         match (read_file(&old), current) {
             (Ok(Some(root)), current) => {
-                log::warn!(
-                    "{} is {}, using {}",
-                    path.display(),
-                    if current.is_some() {
-                        "damaged"
-                    } else {
-                        "missing"
-                    },
-                    old.display()
-                );
+                if self.waiting().older.insert(uuid) {
+                    log::warn!(
+                        "{} is {}, using {}",
+                        path.display(),
+                        if current.is_some() {
+                            "damaged"
+                        } else {
+                            "missing"
+                        },
+                        old.display()
+                    );
+                }
                 Ok(Some(root))
             }
             (Ok(None), None) => Ok(None),

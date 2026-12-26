@@ -98,6 +98,12 @@ impl Ban {
             .is_some_and(|t| t <= unix_now())
     }
 
+    /// When it ends, in milliseconds since the Unix epoch; `None` for never.
+    pub fn expires_millis(&self) -> Option<i64> {
+        let secs = self.expires.as_deref().and_then(parse_date)?;
+        Some(i64::try_from(secs.saturating_mul(1000)).unwrap_or(i64::MAX))
+    }
+
     /// The expiry in `PlayerList.BAN_DATE_FORMAT` (`yyyy-MM-dd 'at' HH:mm:ss z`, local time), if
     /// any.
     pub fn expiry_text(&self) -> Option<String> {
@@ -492,54 +498,52 @@ impl Access {
     }
 
     /// `UserBanList.add`: replaces an existing ban of the player; one that says the same stays
-    /// with its date.
-    pub fn ban(&self, entry: UserBan) {
+    /// with its date. Whether the list changed.
+    pub fn ban(&self, entry: UserBan) -> bool {
         let mut lists = self.lock();
         match lists.bans.iter_mut().find(|b| b.uuid == entry.uuid) {
             Some(existing) if existing.name == entry.name && existing.ban.same(&entry.ban) => {
-                return;
+                return false;
             }
             Some(existing) => *existing = entry,
             None => lists.bans.push(entry),
         }
         self.save_bans(&lists);
+        true
     }
 
-    /// `UserBanList.remove`. `false` if the player was not banned.
-    pub fn pardon(&self, uuid: u128) -> bool {
+    /// `UserBanList.remove`: the ban it was; `None` if the player was not banned.
+    pub fn pardon(&self, uuid: u128) -> Option<UserBan> {
         let mut lists = self.lock();
-        let before = lists.bans.len();
+        let removed = lists.bans.iter().find(|b| b.uuid.0 == uuid).cloned()?;
+        // A file edited by hand may name it twice.
         lists.bans.retain(|b| b.uuid.0 != uuid);
-        let removed = lists.bans.len() != before;
-        if removed {
-            self.save_bans(&lists);
-        }
-        removed
+        self.save_bans(&lists);
+        Some(removed)
     }
 
-    /// `IpBanList.add`: replaces an existing ban of the address.
-    pub fn ban_ip(&self, mut entry: IpBan) {
+    /// `IpBanList.add`: replaces an existing ban of the address. Whether the list
+    /// changed.
+    pub fn ban_ip(&self, mut entry: IpBan) -> bool {
         entry.ip = canonical_ip(&entry.ip);
         let mut lists = self.lock();
         match lists.ip_bans.iter_mut().find(|b| b.ip == entry.ip) {
-            Some(existing) if existing.ban.same(&entry.ban) => return,
+            Some(existing) if existing.ban.same(&entry.ban) => return false,
             Some(existing) => *existing = entry,
             None => lists.ip_bans.push(entry),
         }
         self.save_ip_bans(&lists);
+        true
     }
 
-    /// `IpBanList.remove`. `false` if the address was not banned.
-    pub fn pardon_ip(&self, ip: &str) -> bool {
+    /// `IpBanList.remove`: the ban it was; `None` if the address was not banned.
+    pub fn pardon_ip(&self, ip: &str) -> Option<IpBan> {
         let ip = canonical_ip(ip);
         let mut lists = self.lock();
-        let before = lists.ip_bans.len();
+        let removed = lists.ip_bans.iter().find(|b| b.ip == ip).cloned()?;
         lists.ip_bans.retain(|b| b.ip != ip);
-        let removed = lists.ip_bans.len() != before;
-        if removed {
-            self.save_ip_bans(&lists);
-        }
-        removed
+        self.save_ip_bans(&lists);
+        Some(removed)
     }
 
     /// `PlayerList.isWhiteListed`: the whitelist is off, or the player is listed or an operator.
@@ -1029,9 +1033,9 @@ mod tests {
             Some("griefing".into())
         );
         assert!(reloaded.is_ip_banned("10.0.0.1"));
-        assert!(reloaded.pardon(7));
-        assert!(!reloaded.pardon(7));
-        assert!(reloaded.pardon_ip("10.0.0.1"));
+        assert!(reloaded.pardon(7).is_some());
+        assert!(reloaded.pardon(7).is_none());
+        assert!(reloaded.pardon_ip("10.0.0.1").is_some());
         soulshale_platform::fs::remove_dir_all(&dir).ok();
     }
 

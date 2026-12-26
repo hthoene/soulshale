@@ -332,6 +332,10 @@ pub trait PluginFrame: CommandFrame {
     /// The server's backups, only to read (`soulshale.backups`).
     fn backups(&self) -> &dyn crate::BackupPorts;
 
+    /// Starts a lag measurement of `seconds` that tells nobody and returns its number
+    /// (`soulshale.server`'s `start_lag`); `LIMIT` while a measurement runs.
+    fn start_lag(&self, seconds: u32) -> soulshale_plugin_host::api::Result<u64>;
+
     /// The latest performance report of a `report_kind` as JSON (`soulshale.server`'s `report`).
     fn report(&self, kind: u32) -> soulshale_plugin_host::api::Result<String>;
 }
