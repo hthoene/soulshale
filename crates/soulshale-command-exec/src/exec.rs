@@ -369,6 +369,7 @@ fn teleport_stack(
         None => level.entities.passengers_of(id).to_vec(),
     };
     for p in riders {
+        let seat = level.entities.store.get(p).map(|e| e.pos());
         soulshale_game::riding::position_rider(data.as_deref(), &mut level.entities, id, p);
         let store = &level.entities.store;
         let (Some(vehicle), Some(rider)) = (store.get(id), store.get(p)) else {
@@ -389,6 +390,7 @@ fn teleport_stack(
             x_rot + (rot.x_rot - turned.x_rot),
             Teleport::Passenger,
         );
+        level.rider_came_along(p, seat);
     }
     apply_teleport(level, id, pos, relatives, y_rot, x_rot, how)
 }
@@ -438,6 +440,9 @@ fn apply_teleport(
         && level.entities.vehicle_of(id).is_some()
     {
         soulshale_game::riding::remove_vehicle_in_level(level, id);
+    }
+    if how != Teleport::Passenger {
+        level.carried.itself(id);
     }
     let known = soulshale_game::spear::known_movement(&level.entities, id);
     let entities = &mut level.entities;

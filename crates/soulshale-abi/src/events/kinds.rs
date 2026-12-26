@@ -969,7 +969,8 @@ decl! {
             /// list after the entities ticked
             /// ([`PlayersCarriedEvent`](crate::events::PlayersCarriedEvent)): everybody who rode
             /// at the start or the end of the tick, minecarts included, and is not where the
-            /// tick's packets left it (`PLAYERS_MOVED`). To refuse the steps of a steered vehicle,
+            /// tick's packets left it (`PLAYERS_MOVED`), and whom the teleport of its vehicle
+            /// took along since the last list. To refuse the steps of a steered vehicle,
             /// use `VEHICLE_STEER`.
             PLAYERS_CARRIED = 0x149,
             /// Since 1.30. The entities of a chunk were loaded; not again for a chunk that is asked

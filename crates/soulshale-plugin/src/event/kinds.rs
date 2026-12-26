@@ -1369,7 +1369,8 @@ impl EventKind for PlayerPickupAttempt {
 ///  list after the entities ticked
 ///  (`PlayersCarriedEvent`): everybody who rode
 ///  at the start or the end of the tick, minecarts included, and is not where the
-///  tick's packets left it (`PLAYERS_MOVED`). To refuse the steps of a steered vehicle,
+///  tick's packets left it (`PLAYERS_MOVED`), and whom the teleport of its vehicle
+///  took along since the last list. To refuse the steps of a steered vehicle,
 ///  use `VEHICLE_STEER`.
 #[derive(Debug)]
 pub enum PlayersCarried {}

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use soulshale_game::level::{Phases, TileRun};
 use soulshale_game::survival::{Difficulty, Rule};
 
+use super::riders::Ways;
 use super::{ServerWorld, TickContext, effective_spawn, tickets};
 
 impl ServerWorld {
@@ -48,6 +49,7 @@ impl ServerWorld {
             self.level.settings.spawn_protection = protection;
         }
         self.noted.before_packets = positions;
+        self.noted.carried_before = self.level.carried.mark();
         self.level.set_game_time(ctx.packet_time);
         self.players
             .begin_input(&mut self.level, ctx.global, ctx.frame, self.id);
@@ -61,8 +63,9 @@ impl ServerWorld {
         self.handle_player_packets(ctx, false);
         // The callbacks below get the whole world, which does not show them the writes that wait.
         self.apply_plugin_writes(ctx);
-        self.note_riders(ctx.global);
-        self.players_moved(ctx, positions);
+        let [carried, by_packets] = self.level.carried.take(self.noted.carried_before);
+        self.note_riders(ctx.global, &carried);
+        self.players_moved(ctx, positions, &by_packets);
         lap!(self, NetworkIn);
         let frame = Arc::clone(&self.frame);
         crate::plugins::chunks::report_saved(self, &*frame);
@@ -155,12 +158,19 @@ impl ServerWorld {
         }
     }
 
-    /// The plugins' `PLAYERS_MOVED` of the players that moved since `before`.
-    fn players_moved(&mut self, ctx: &TickContext<'_>, before: Option<Vec<(u128, [f64; 3])>>) {
+    /// The plugins' `PLAYERS_MOVED` of the players that moved since `before`, without what
+    /// teleports of their vehicles since then did (`carried`).
+    fn players_moved(
+        &mut self,
+        ctx: &TickContext<'_>,
+        before: Option<Vec<(u128, [f64; 3])>>,
+        carried: &Ways,
+    ) {
         let Some(before) = before else {
             return;
         };
-        let moves = moves(&before, self.player_positions());
+        let mut moves = moves(&before, self.player_positions());
+        self.own_steps(&mut moves, carried);
         lap!(self, NetworkIn);
         let plugins = ctx.global.plugin.plugins.clone();
         let frame = Arc::clone(&self.frame);
@@ -212,10 +222,12 @@ impl ServerWorld {
             let moved = soulshale_abi::events::event::PLAYERS_MOVED;
             let positions = (self.noted.riders.is_some() || ctx.global.plugin.plugins.wants(moved))
                 .then(|| self.player_positions());
+            let mark = self.level.carried.mark();
             self.handle_player_packets(ctx, true);
             self.apply_plugin_writes(ctx);
-            self.riders_walked(positions.as_deref());
-            self.players_moved(ctx, positions);
+            let [_, carried] = self.level.carried.take(mark);
+            self.riders_walked(positions.as_deref(), &carried);
+            self.players_moved(ctx, positions, &carried);
             self.apply_player_actions_once(ctx);
         }
     }

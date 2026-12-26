@@ -459,7 +459,8 @@ decl! {
             /// The lowest vehicle below it, the one that moves by itself: `vehicle`, unless that
             /// rides something too ([`Uuid::NIL`] as above).
             pub root: Uuid,
-            /// Position after the tick's packets (the `to` of [`PlayerMove`]).
+            /// Position after the tick's packets (the `to` of [`PlayerMove`]), or the one before
+            /// a command or plugin teleported its vehicle, when that came earlier.
             pub from: Vec3,
             /// Position after the entities ticked.
             pub to: Vec3,
