@@ -35,6 +35,12 @@ use soulshale_nbt::json::to_nbt as json_to_nbt;
 use soulshale_nbt::json::{as_bool, reading};
 pub use spawn_table::spawn_table;
 
+/// The block tags the start cannot do without.
+pub(crate) const HEIGHTMAP_TAGS: [soulshale_data::tags::BlockTag; 2] = [
+    soulshale_data::tags::block::BLOCKS_MOTION_IN_HEIGHTMAP,
+    soulshale_data::tags::block::BLOCKS_MOTION_IN_HEIGHTMAP_NO_LEAVES,
+];
+
 /// Installs the per-state block facts the chunk format needs (once per process). Without data
 /// packs (tests) the heightmap tags are empty and there is one biome.
 pub(crate) fn install_facts(packs: Option<&LoadedPacks>) -> Result<(), StartError> {
@@ -42,17 +48,18 @@ pub(crate) fn install_facts(packs: Option<&LoadedPacks>) -> Result<(), StartErro
         soulshale_chunk::facts::install_vanilla(&[], &[], 1);
         return Ok(());
     };
-    let tag = |name: &str| {
+    let tag = |tag: soulshale_data::tags::BlockTag| {
         packs
-            .tag_ids(names::registry::BLOCK, name)
+            .tag_ids(names::registry::BLOCK, tag.name())
             .map_err(|e| StartError::Io(format!("data packs: {e:?}")))
     };
+    let [motion, no_leaves] = HEIGHTMAP_TAGS;
     let biomes = packs
         .registry(names::registry::WORLDGEN_BIOME)
         .map_or(0, |r| r.entries().len());
     soulshale_chunk::facts::install_vanilla(
-        &tag(soulshale_data::tags::block::BLOCKS_MOTION_IN_HEIGHTMAP.name())?,
-        &tag(soulshale_data::tags::block::BLOCKS_MOTION_IN_HEIGHTMAP_NO_LEAVES.name())?,
+        &tag(motion)?,
+        &tag(no_leaves)?,
         u32::try_from(biomes).unwrap_or(u32::MAX),
     );
     Ok(())
@@ -228,6 +235,11 @@ impl WorldGen {
         self.stems
             .sort_by(|a, b| rank(&a.id).cmp(&rank(&b.id)).then_with(|| a.id.cmp(&b.id)));
         self
+    }
+
+    /// The key and dimension type of each dimension.
+    pub(crate) fn stems(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.stems.iter().map(|s| (&*s.id, &*s.kind))
     }
 
     /// The dimensions of the world without the `closed` ones, in tick order.
@@ -652,6 +664,26 @@ enum Made {
 impl BuiltInGenerators {
     /// The slow part of [`ChunkGeneratorProvider::create_with`].
     fn make(&self, world: &WorldInfo, changes: &BuiltInChanges) -> Result<Made, String> {
+        let (made, memo) = self.make_without_memo(world, changes)?;
+        // Without a key (a plugin's density function has none) it is searched anew each start.
+        if let (Made::Terrain { terrain, .. }, Some(key)) = (&made, memo) {
+            terrain.persist_memo(world.dir.join("data").join("soulshale-memo.bin"), key);
+        }
+        Ok(made)
+    }
+
+    /// Whether the generator of `world` can be made; writes nothing.
+    pub(crate) fn check(&self, world: &WorldInfo) -> Result<(), String> {
+        self.make_without_memo(world, &BuiltInChanges::default())
+            .map(drop)
+    }
+
+    /// The generator and the key of the file with what its searches found.
+    fn make_without_memo(
+        &self,
+        world: &WorldInfo,
+        changes: &BuiltInChanges,
+    ) -> Result<(Made, Option<u64>), String> {
         let extra = self
             .extra
             .lock()
@@ -666,13 +698,11 @@ impl BuiltInGenerators {
         self.check_changes(world, kind, changes)?;
         match kind {
             Some(names::worldgen::chunk_generator::FLAT) if self.packs.is_none() => {
-                return Ok(Made::Other(Arc::new(flat_generator(
-                    world,
-                    generator.and_then(|g| g.get("settings")),
-                ))));
+                let flat = flat_generator(world, generator.and_then(|g| g.get("settings")));
+                return Ok((Made::Other(Arc::new(flat)), None));
             }
             Some(names::worldgen::chunk_generator::DEBUG) => {
-                return Ok(Made::Other(Arc::new(DebugGenerator::new(world))));
+                return Ok((Made::Other(Arc::new(DebugGenerator::new(world))), None));
             }
             _ => {}
         }
@@ -695,7 +725,7 @@ impl BuiltInGenerators {
                     world.dimension
                 );
             }
-            return Ok(Made::Other(Arc::new(FlatGenerator::classic(world))));
+            return Ok((Made::Other(Arc::new(FlatGenerator::classic(world))), None));
         };
         // A `worldgen/noise_settings` id or inline settings (`RegistryFileCodec`).
         let (noise_settings, biome_source) = if flat.is_some() {
@@ -782,11 +812,7 @@ impl BuiltInGenerators {
             height,
             &changes.densities,
         );
-        // Without a key (a plugin's density function has none) it is searched anew each start.
-        if let Some(key) = key {
-            terrain.persist_memo(world.dir.join("data").join("soulshale-memo.bin"), key);
-        }
-        Ok(Made::Terrain {
+        let made = Made::Terrain {
             terrain,
             // The world's feature seed belongs to its own seed only.
             other_tables: Box::new(move |other, changes| match other {
@@ -794,7 +820,8 @@ impl BuiltInGenerators {
                 None => build(seed, feature_seed, changes),
             }),
             structures: world_gen.generate_structures,
-        })
+        };
+        Ok((made, key))
     }
 
     /// The generator of `world` from what [`BuiltInGenerators::make`] made.

@@ -5,6 +5,7 @@
 
 use std::fmt::Write as _;
 
+use soulshale_abi::data::PackProblem;
 use soulshale_abi::events::{self as ev, event};
 use soulshale_abi::{self as abi};
 
@@ -244,21 +245,54 @@ impl PluginHost {
         );
     }
 
-    /// The data packs were reloaded (`RESOURCES_RELOADED`, `cause` one of
-    /// [`ev::reload_cause`]). Runs on the global owner.
-    pub fn resources_reloaded(&self, cause: u32) {
-        let kind = event::RESOURCES_RELOADED;
-        if !self.wants(kind) {
-            return;
+    /// The reload `number` of the data packs was applied (`RESOURCES_RELOADED`, then
+    /// `RESOURCES_RELOAD_FINISH`) or `failed` (only the latter); `cause` is one of
+    /// [`ev::reload_cause`]. Runs on the global owner.
+    pub fn resources_reload_ended(
+        &self,
+        failed: bool,
+        cause: u32,
+        number: u64,
+        problems: &[PackProblem],
+    ) {
+        if !failed {
+            self.resources_reloaded(cause);
         }
-        self.inner.fire_kind(
-            kind,
-            None,
-            false,
-            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
-                record!(h, c, kind, ev::ReloadEvent { cause });
-            },
-        );
+        let kind = event::RESOURCES_RELOAD_FINISH;
+        if self.wants(kind) {
+            self.inner.fire_kind(
+                kind,
+                None,
+                false,
+                &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                    record!(
+                        h,
+                        c,
+                        kind,
+                        ev::ReloadFinishEvent {
+                            cause,
+                            failed: u32::from(failed),
+                            number,
+                            problems: abi::Items::new(problems)
+                        }
+                    );
+                },
+            );
+        }
+    }
+
+    fn resources_reloaded(&self, cause: u32) {
+        let kind = event::RESOURCES_RELOADED;
+        if self.wants(kind) {
+            self.inner.fire_kind(
+                kind,
+                None,
+                false,
+                &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                    record!(h, c, kind, ev::ReloadEvent { cause });
+                },
+            );
+        }
     }
 
     /// Every save `players.save_soon` announced up to the number `upto` is on disk

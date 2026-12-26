@@ -95,6 +95,10 @@ advancements and functions are the new ones too. The registries (blocks, biomes,
 stay as they were at the start, as in Vanilla: `registry_entries` and `registry_entry` change only
 with a restart.
 
+`event::ResourcesReloadFinish` (since events 1.104) comes at the end of every reload, also of one that
+failed: with its number, whether it failed, and what was wrong in which file. See
+[Check, reload and switch data packs](plugins.md#check-reload-and-switch-data-packs).
+
 The crate
 documentation of `soulshale_plugin::event` lists every kind with its record.
 

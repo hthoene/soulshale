@@ -168,6 +168,66 @@ loot tables, recipes, advancements, structures, tags, ...) loads as the data pac
 is enabled at its first start and can be turned off with `/datapack disable "plugin/<id>"`;
 `/datapack list` shows it. Removing the plugin removes the pack at the next start.
 
+### Check, reload and switch data packs
+
+A plugin can do what `/reload` and `/datapack` do, and it learns how that ended. It can also ask
+first what would go wrong (`soulshale.data` 1.14, events 1.104).
+
+| Step | Call | What you get |
+| --- | --- | --- |
+| Check | `check_packs(change)` | a list of problems, empty when all is well. Nothing on the server changes. |
+| Reload or switch | `reload_packs(change)` | the number of the reload, at once. It loads beside the ticks. |
+| Result | `event::ResourcesReloadFinish` | the same number, whether the reload failed, and the problems |
+
+`change` says what to do:
+
+| `PackChange` | Meaning |
+| --- | --- |
+| `Reload` | read the selected packs again |
+| `Enable("file/my-pack")`, `Disable("file/my-pack")` | the selected packs with or without this one |
+| `EnableFile(path)` | only for a check: with a folder or zip file from anywhere on the disk, before you put it into the world's `datapacks` folder |
+
+As with `/reload`, packs that are new in the `datapacks` folder are taken in each time.
+
+```rust,ignore
+load.on::<event::ResourcesReloadFinish>().handle(|_, _, e| {
+    for problem in e.problems() {
+        log::warn!("{} {}: {}", problem.pack, problem.file, problem.message);
+    }
+    Ok(())
+})?;
+
+// In `scheduler::run_concurrent`: a check takes seconds.
+let problems = check_packs(PackChange::EnableFile(&new_pack))?;
+if problems.iter().any(|p| p.fails_reload() || p.fails_start()) {
+    return Ok(()); // keep the old pack
+}
+```
+
+Each problem names the pack, the file, the entry and the reason, as far as they are known, and what
+it leads to:
+
+| Method | Meaning |
+| --- | --- |
+| `fails_reload()` | the reload fails. The old data and the old selection stay, also in `level.dat`. |
+| `fails_start()` | the next start of the server fails. Only a check tells this. |
+| `is_left_out()` | only this function, tag or pack is missing, everything else works |
+
+- **Biomes, dimensions and world generation** are read only at a start, so a reload does not find
+  their mistakes, but a check does. For each dimension it finds the first mistake of the generator:
+  fix it, then check again.
+- **A check needs time and memory.** It takes about as long as a `/reload`. With packs that have
+  biomes, dimensions or world generation it takes as long as the start needs for them. Meanwhile there
+  is a second set of game data in memory. Run it with
+  [`scheduler::run_concurrent`](plugins-scheduler.md#background-tasks) or on a thread of your plugin; in
+  an event or a command it is refused with `WrongOwner`. One check runs at a time, a second one gets `Limit`.
+- **Not checked:** what plugins change in the registries at the start, generators of plugins, worlds
+  that are not dimensions of the main world, and saved chunks with a biome of a pack you turn off.
+- **The event can be faster than the call** when the call comes from your own thread. Hold a lock over
+  the call that the handler takes too, or call `reload_packs` on `Owner::Global`.
+- `reload_packs` is refused with `Denied` while `commands.blocked` has the command that does the same.
+- A reload the server's stop cuts off has no event. The selection from before it stays.
+
 ### Plugin translations
 
 The server translates a plugin's own text keys for each player, as Paper renders the

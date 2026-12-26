@@ -6,11 +6,13 @@ use std::sync::Arc;
 
 use soulshale_abi::server::report_kind;
 use soulshale_abi::{Status, status};
+use soulshale_command_exec::pack_problems::PackProblem;
+use soulshale_command_exec::packs::PackChange;
 use soulshale_game::boss_bar::BossBar;
 use soulshale_game::level::{Level, VoidDamage};
 use soulshale_plugin_bridge::{
-    GlobalTask, MobPorts, PluginFrame, PluginLevel, PluginParts, PluginPorts, PluginTask,
-    PluginTickets,
+    GlobalTask, MobPorts, PackSelection, PluginFrame, PluginLevel, PluginParts, PluginPorts,
+    PluginTask, PluginTickets,
 };
 use soulshale_plugin_host::api::{Error, Result as ApiResult};
 use soulshale_protocol::packets::play::clientbound::{GameEvent, SetTime};
@@ -461,6 +463,16 @@ impl PluginFrame for Frame {
         let kind = crate::profiler::Kind::Lag;
         crate::commands::start_measuring(&self.global, source, kind, seconds)
             .ok_or_else(|| Error::new(status::LIMIT, "a measurement is running already"))
+    }
+
+    fn change_packs(&self, change: PackChange<'_>) -> ApiResult<u64> {
+        self.handle.get().ok_or_else(Error::wrong_phase)?;
+        crate::packs::reload_changed(&self.shared(), change)
+            .map_err(|e| crate::packs::check::refused(&e))
+    }
+
+    fn check_packs(&self, packs: PackSelection<'_>) -> ApiResult<Vec<PackProblem>> {
+        crate::packs::check::check(&self.shared(), packs)
     }
 
     fn report(&self, kind: u32) -> ApiResult<String> {

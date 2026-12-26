@@ -1095,6 +1095,7 @@ const WORLDLESS: &[u32] = &[
     ev::event::BAN_CHANGE,
     // Of the server, fired by the global owner.
     ev::event::RESOURCES_RELOADED,
+    ev::event::RESOURCES_RELOAD_FINISH,
     ev::event::PLAYERS_SAVED,
     ev::event::REPORT_FINISH,
     ev::event::SERVER_RESTART_SCHEDULE,

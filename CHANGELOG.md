@@ -146,6 +146,12 @@ version shows its section.
 
 ### Events and SDK for plugins
 
+- **Plugins can check data packs before they switch to them, and learn how a reload ended.**
+  `check_packs` lists what a reload or the next start would fail for, with the pack, the file and the
+  reason, and changes nothing. It also finds mistakes in biomes, dimensions and world generation, which
+  only a start reads. `reload_packs` reloads, enables or disables packs and returns a number;
+  `event::ResourcesReloadFinish` has the result (`soulshale.data` 1.14, `soulshale.events` 1.104). More
+  in [Plugins](docs/plugins.md#check-reload-and-switch-data-packs).
 - **Permission plugins can say that they do not know** whether somebody set a node, for example for a
   player who is offline (`Permission::Unknown`, plugin ABI `soulshale.commands` 1.19). Checks go by the
   node's default as before, so nobody gets more or fewer rights. A plugin that needs the difference
@@ -500,6 +506,8 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 
 ### Fixes
 
+- **A server that stops during a reload of a broken data pack starts again.** `level.dat` got the new
+  selection of packs when the reload began. Now it gets it once the packs are loaded.
 - **Two backups in the same second no longer replace each other.** The second one gets the next second as
   its time.
 - **A backup is no longer skipped while a plugin opens or creates a world.** It starts when the world is

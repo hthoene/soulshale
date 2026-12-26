@@ -483,6 +483,7 @@ static void conf_push_ItemStack(void *state, const SoulItemStack *item) { conf_p
 static void conf_push_KnownPlayer(void *state, const SoulKnownPlayer *item) { conf_pushed(state, item); }
 static void conf_push_MerchantOffer(void *state, const SoulMerchantOffer *item) { conf_pushed(state, item); }
 static void conf_push_ObjectiveInfo(void *state, const SoulObjectiveInfo *item) { conf_pushed(state, item); }
+static void conf_push_PackProblem(void *state, const SoulPackProblem *item) { conf_pushed(state, item); }
 static void conf_push_PathPoint(void *state, const SoulPathPoint *item) { conf_pushed(state, item); }
 static void conf_push_PlannedRestart(void *state, const SoulPlannedRestart *item) { conf_pushed(state, item); }
 static void conf_push_PlayerPosition(void *state, const SoulPlayerPosition *item) { conf_pushed(state, item); }
@@ -588,6 +589,7 @@ static void conf_fill_NoWaitCall(ConfCall *c, SoulNoWaitCall *r);
 static void conf_fill_NpcSpec(ConfCall *c, SoulNpcSpec *r);
 static void conf_fill_ObjectiveSpec(ConfCall *c, SoulObjectiveSpec *r);
 static void conf_fill_Owner(ConfCall *c, SoulOwner *r);
+static void conf_fill_PackChange(ConfCall *c, SoulPackChange *r);
 static void conf_fill_PacketSpec(ConfCall *c, SoulPacketSpec *r);
 static void conf_fill_ParticleSpec(ConfCall *c, SoulParticleSpec *r);
 static void conf_fill_PatternKey(ConfCall *c, SoulPatternKey *r);
@@ -1372,6 +1374,13 @@ static void conf_fill_Owner(ConfCall *c, SoulOwner *r) {
     r->pos = conf_pos(c);
     r->entity = conf_uuid(c);
 }
+static void conf_fill_PackChange(ConfCall *c, SoulPackChange *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->action = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    r->flags = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    r->pack = conf_str(c);
+}
 static void conf_fill_PacketSpec(ConfCall *c, SoulPacketSpec *r) {
     memset(r, 0, sizeof *r);
     r->size = (uint32_t)sizeof *r;
@@ -2106,6 +2115,29 @@ static SoulStatus conf_call_Data_set_attribute_max(ConfCall *c, const void *tabl
     double a2;
     a2 = (double)conf_float(c);
     return conf_done(c, t->set_attribute_max(c->plugin, a1, a2));
+}
+
+static SoulStatus conf_call_Data_check_packs(ConfCall *c, const void *table) {
+    const SoulData *t = (const SoulData *)table;
+    const SoulPackChange *a1;
+    { SoulPackChange *p1 = (SoulPackChange *)conf_alloc(c, sizeof *p1);
+    conf_fill_PackChange(c, &(*p1));
+    a1 = p1; }
+    SoulListSink_PackProblem sink = {(uint32_t)sizeof sink, c, conf_push_PackProblem};
+    const SoulListSink_PackProblem *out = &sink;
+    return conf_done(c, t->check_packs(c->plugin, a1, out));
+}
+
+static SoulStatus conf_call_Data_reload_packs(ConfCall *c, const void *table) {
+    const SoulData *t = (const SoulData *)table;
+    const SoulPackChange *a1;
+    { SoulPackChange *p1 = (SoulPackChange *)conf_alloc(c, sizeof *p1);
+    conf_fill_PackChange(c, &(*p1));
+    a1 = p1; }
+    struct { uint64_t v; uint8_t canary[CONF_CANARY]; } o;
+    uint64_t *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->reload_packs(c->plugin, a1, out));
 }
 
 static SoulStatus conf_call_Events_subscribe(ConfCall *c, const void *table) {
@@ -10176,6 +10208,8 @@ static const ConfFunction conf_functions[] = {
     {1, "block_state_facts", offsetof(SoulData, block_state_facts), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Data_block_state_facts},
     {1, "upgrade_chunk", offsetof(SoulData, upgrade_chunk), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_BYTES_OUT, conf_call_Data_upgrade_chunk},
     {1, "set_attribute_max", offsetof(SoulData, set_attribute_max), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Data_set_attribute_max},
+    {1, "check_packs", offsetof(SoulData, check_packs), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Data_check_packs},
+    {1, "reload_packs", offsetof(SoulData, reload_packs), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, 0, conf_call_Data_reload_packs},
     {2, "subscribe", offsetof(SoulEvents, subscribe), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Events_subscribe},
     {2, "unsubscribe", offsetof(SoulEvents, unsubscribe), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Events_unsubscribe},
     {2, "kind_of", offsetof(SoulEvents, kind_of), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Events_kind_of},

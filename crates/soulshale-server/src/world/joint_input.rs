@@ -236,6 +236,7 @@ fn sources(kind: u32) -> InputClass {
         | event::PLUGIN_DISABLE
         | event::SERVER_LOG
         | event::RESOURCES_RELOADED
+        | event::RESOURCES_RELOAD_FINISH
         | event::PLAYERS_SAVED
         | event::REPORT_FINISH
         | event::PLAYERS_CARRIED

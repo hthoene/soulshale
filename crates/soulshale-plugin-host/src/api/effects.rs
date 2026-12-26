@@ -26,7 +26,12 @@ pub(crate) const CHANGES: &[(&str, &[&str])] = &[
     ),
     (
         "Data",
-        &["modify_registry", "defer_data_pack", "set_attribute_max"],
+        &[
+            "modify_registry",
+            "defer_data_pack",
+            "set_attribute_max",
+            "reload_packs",
+        ],
     ),
     ("FakePlayers", &["place", "remove"]),
     (
@@ -310,6 +315,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "tag_entries",
             "data_pack_dir",
             "data_packs",
+            "check_packs",
             "block_type",
             "item_type",
             "block_state_info",

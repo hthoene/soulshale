@@ -1065,6 +1065,11 @@ decl! {
             /// unloaded just then: compare the numbers. The next one may start from the handler.
             /// None at the server's stop. Runs on the global owner.
             REPORT_FINISH = 0xA14,
+            /// Since 1.104. A reload of the data packs ended
+            /// ([`ReloadFinishEvent`](crate::events::ReloadFinishEvent)), whoever started it:
+            /// after `RESOURCES_RELOADED` when the new data is in use, alone when the reload
+            /// failed. Not cancellable. Runs on the global owner.
+            RESOURCES_RELOAD_FINISH = 0xA15,
             /// The first kind `kind_of` hands out to plugin events ([`CustomEvent`](crate::events::CustomEvent)).
             FIRST_CUSTOM = 0x10000,
         }

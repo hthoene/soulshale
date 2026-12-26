@@ -74,7 +74,10 @@ const EXTENSION_FUNCTIONS: &[(&str, &[&str])] = &[
             "start_lag",
         ],
     ),
-    ("soulshale.data", &["server_rule"]),
+    (
+        "soulshale.data",
+        &["server_rule", "check_packs", "reload_packs"],
+    ),
     (
         "soulshale.events",
         &["take_stages", "fire_voice", "set_armed"],

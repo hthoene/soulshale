@@ -348,7 +348,8 @@ pub trait CommandFrame: Send + Sync + 'static {
     ) -> bool;
 
     /// `/reload` and `/datapack`: reloads the data packs `ids` (see `packs::reload` of the
-    /// server); `cause` is the plugins' `soulshale_abi::events::reload_cause`.
+    /// server); `cause` is the plugins' `soulshale_abi::events::reload_cause`. Its result comes
+    /// as an event.
     fn reload_packs(&self, ids: &[String], source: &CommandSource, cause: u32);
 
     // --- Game services of the server ---

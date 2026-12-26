@@ -1,12 +1,13 @@
 //! Event records of the server's operator tools: restarts, backups and chunk pregeneration
 //! (`/soulshale`).
 
+use crate::data::PackProblem;
 use crate::prelude::*;
 
 decl! {
     types {}
     consts {
-        /// What reloaded the server's data packs ([`ReloadEvent::cause`]).
+        /// What reloaded the server's data packs ([`ReloadEvent::cause`], [`ReloadFinishEvent::cause`]).
         pub mod reload_cause: u32 {
             /// `/reload` or `/datapack enable|disable`.
             COMMAND = 0,
@@ -258,6 +259,23 @@ decl! {
             pub header: EventHeader,
             /// One of [`reload_cause`].
             pub cause: u32,
+        }
+        /// `RESOURCES_RELOAD_FINISH`. Since 1.104.
+        pub struct ReloadFinishEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// One of [`reload_cause`].
+            pub cause: u32,
+            /// 1 when the reload failed: the data and the selection of the last reload that
+            /// worked stay. 0 when the new data is in use.
+            pub failed: u32,
+            /// The number of the reload: what `data.reload_packs` wrote.
+            pub number: u64,
+            /// What was left out and, when the reload `failed`, what it failed for
+            /// (`pack_effect::FAILS_RELOAD` of `soulshale.data`). At most 1,000, those it failed
+            /// for first; the last one then says how many more there are. The records are `size`
+            /// bytes apart.
+            pub problems: Items<PackProblem>,
         }
     }
 }

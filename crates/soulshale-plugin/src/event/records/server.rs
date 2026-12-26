@@ -899,3 +899,59 @@ impl<'a> ReportEvent<'a> {
         self.raw.number
     }
 }
+
+///  `RESOURCES_RELOAD_FINISH`. Since 1.104.
+///
+/// The record of [`ResourcesReloadFinish`](super::super::ResourcesReloadFinish).
+#[derive(Debug)]
+pub struct ReloadFinishEvent<'a> {
+    raw: &'a mut abi::events::ReloadFinishEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for ReloadFinishEvent<'a> {
+    type Raw = abi::events::ReloadFinishEvent;
+
+    fn wrap(raw: &'a mut abi::events::ReloadFinishEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ReloadFinishEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ReloadFinishEvent {
+        self.raw
+    }
+
+    ///  One of `reload_cause`.
+    pub fn cause(&self) -> u32 {
+        self.raw.cause
+    }
+
+    ///  1 when the reload failed: the data and the selection of the last reload that
+    ///  worked stay. 0 when the new data is in use.
+    pub fn failed(&self) -> u32 {
+        self.raw.failed
+    }
+
+    ///  The number of the reload: what `data.reload_packs` wrote.
+    pub fn number(&self) -> u64 {
+        self.raw.number
+    }
+
+    ///  What was left out and, when the reload `failed`, what it failed for
+    ///  (`pack_effect::FAILS_RELOAD` of `soulshale.data`). At most 1,000, those it failed
+    ///  for first; the last one then says how many more there are. The records are `size`
+    ///  bytes apart.
+    pub fn problems(&self) -> Vec<crate::PackProblem> {
+        self.lent.pack_problems(self.raw.problems)
+    }
+}

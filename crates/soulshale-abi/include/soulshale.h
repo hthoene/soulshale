@@ -46,6 +46,8 @@ typedef struct SoulItemTypeInfo SoulItemTypeInfo;
 typedef struct SoulGameInfo SoulGameInfo;
 typedef struct SoulBlockStateInfo SoulBlockStateInfo;
 typedef struct SoulBlockStateFacts SoulBlockStateFacts;
+typedef struct SoulPackChange SoulPackChange;
+typedef struct SoulPackProblem SoulPackProblem;
 typedef struct SoulSubscribeSpec SoulSubscribeSpec;
 typedef struct SoulCustomEvent SoulCustomEvent;
 typedef struct SoulPlayerJoinEvent SoulPlayerJoinEvent;
@@ -266,6 +268,7 @@ typedef struct SoulPlayersSavedEvent SoulPlayersSavedEvent;
 typedef struct SoulBanChangeEvent SoulBanChangeEvent;
 typedef struct SoulReportEvent SoulReportEvent;
 typedef struct SoulReloadEvent SoulReloadEvent;
+typedef struct SoulReloadFinishEvent SoulReloadFinishEvent;
 typedef struct SoulCommandNode SoulCommandNode;
 typedef struct SoulCommandSpec SoulCommandSpec;
 typedef struct SoulSender SoulSender;
@@ -605,6 +608,9 @@ typedef struct SoulItems_MerchantOffer { const SoulMerchantOffer *ptr; size_t le
 typedef struct SoulItems_ModProperty { const SoulModProperty *ptr; size_t len; } SoulItems_ModProperty;
 
 /** An array the caller passes. */
+typedef struct SoulItems_PackProblem { const SoulPackProblem *ptr; size_t len; } SoulItems_PackProblem;
+
+/** An array the caller passes. */
 typedef struct SoulItems_PatternKey { const SoulPatternKey *ptr; size_t len; } SoulItems_PatternKey;
 
 /** An array the caller passes. */
@@ -783,6 +789,9 @@ typedef struct SoulListSink_MerchantOffer { uint32_t size; void *state; void (*p
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_ObjectiveInfo { uint32_t size; void *state; void (*push)(void *state, const SoulObjectiveInfo *item); } SoulListSink_ObjectiveInfo;
+
+/** Receives a list one element after another. */
+typedef struct SoulListSink_PackProblem { uint32_t size; void *state; void (*push)(void *state, const SoulPackProblem *item); } SoulListSink_PackProblem;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_PathPoint { uint32_t size; void *state; void (*push)(void *state, const SoulPathPoint *item); } SoulListSink_PathPoint;
@@ -2251,6 +2260,64 @@ struct SoulBlockStateFacts {
      * `map_rgb::NONE` for a state without one.
      */
     SoulItemsMut_u32 map_rgb;
+};
+
+/**
+ * Since 1.14. A change of the selected data packs (`check_packs`, `reload_packs`).
+ */
+struct SoulPackChange {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * One of `pack_action`.
+     */
+    uint32_t action;
+    /**
+     * Bits of `pack_flag`.
+     */
+    uint32_t flags;
+    /**
+     * The id of the pack as `data_packs` names it (`file/my-pack`); empty for `RELOAD`.
+     */
+    SoulStr pack;
+};
+
+/**
+ * Since 1.14. Something wrong in the data packs. Without paths of the machine.
+ */
+struct SoulPackProblem {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Bits of `pack_effect`.
+     */
+    uint32_t effect;
+    /**
+     * The pack with the file (`file/my-pack`); empty when no single file is to blame.
+     */
+    SoulStr pack;
+    /**
+     * The file, relative to the pack (`data/shop/recipe/coin.json`, `pack.mcmeta`);
+     * empty when it is not known.
+     */
+    SoulStr file;
+    /**
+     * The registry (`minecraft:recipe`, `minecraft:function`, `minecraft:dimension`);
+     * empty when it is not known.
+     */
+    SoulStr registry;
+    /**
+     * The entry (`shop:coin`), `#shop:coins` for a tag; empty when it is not known.
+     */
+    SoulStr id;
+    /**
+     * Why, in English; at most 1 KiB.
+     */
+    SoulStr message;
 };
 
 /**
@@ -9342,6 +9409,36 @@ struct SoulReloadEvent {
 };
 
 /**
+ * `RESOURCES_RELOAD_FINISH`. Since 1.104.
+ */
+struct SoulReloadFinishEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * One of `reload_cause`.
+     */
+    uint32_t cause;
+    /**
+     * 1 when the reload failed: the data and the selection of the last reload that
+     * worked stay. 0 when the new data is in use.
+     */
+    uint32_t failed;
+    /**
+     * The number of the reload: what `data.reload_packs` wrote.
+     */
+    uint64_t number;
+    /**
+     * What was left out and, when the reload `failed`, what it failed for
+     * (`pack_effect::FAILS_RELOAD` of `soulshale.data`). At most 1,000, those it failed
+     * for first; the last one then says how many more there are. The records are `size`
+     * bytes apart.
+     */
+    SoulItems_PackProblem problems;
+};
+
+/**
  * One node of a command tree.
  */
 struct SoulCommandNode {
@@ -15724,7 +15821,7 @@ struct SoulLifecycle {
 /* Tier: core. */
 #define SOUL_DATA_NAME "soulshale.data"
 #define SOUL_DATA_MAJOR 1
-#define SOUL_DATA_MINOR 13
+#define SOUL_DATA_MINOR 14
 struct SoulData {
     uint32_t size;
     uint16_t major;
@@ -15968,6 +16065,58 @@ struct SoulData {
      * lowest value, which never changes. Any thread; also in `load`.
      */
     SoulStatus (*set_attribute_max)(SoulPluginId plugin, SoulKey attribute, double max);
+    /**
+     * Since 1.14. What a reload and the next start of the server would make of `change`;
+     * nothing for data packs without a mistake. Changes nothing: the packs in use and the
+     * selection stay, and nothing is written but a folder below `cache/`, which goes at the
+     * end. At most 1,000 problems, those that make something fail first; the last one then
+     * says how many more there are.
+     *
+     * A mistake can cause others: an entry that names a broken one is listed too. For each
+     * dimension only the first error of its generator is found; the problem has the
+     * dimension as `id` and names no file. Fix it, then check again.
+     *
+     * Not found: what plugins' generators and `modify_registry` make of the packs, which
+     * both run only at a start; mistakes, other than broken JSON, in what the start reads
+     * only where it is used (villager trades, a feature no biome has); and saved chunks
+     * with a biome that goes with a disabled pack.
+     *
+     * The caller waits until it is done, about as long as a `/reload`, and with packs that
+     * have biomes, dimensions or other data only a start reads, as long as the start needs
+     * for them. It needs the memory for a second set of game data meanwhile. So never from
+     * a callback: `status::WRONG_OWNER` where the caller must not wait, which is
+     * everywhere but in a background task or a thread of the plugin. One check at a time:
+     * `status::LIMIT` while another one runs.
+     *
+     * `status::NOT_FOUND`: no such pack; one whose `pack.mcmeta` is missing or broken is
+     * a problem of the list instead. `status::INVALID_ARGUMENT`: an unknown action or
+     * flag, a `pack` with `RELOAD`, a pack that needs features the world lacks, or a
+     * feature pack to disable. `status::WRONG_PHASE`: the server is not running.
+     */
+    /* Tier: extension. */
+    SoulStatus (*check_packs)(SoulPluginId plugin, const SoulPackChange *change, const SoulListSink_PackProblem *out);
+    /**
+     * Since 1.14. Starts a reload of the data packs with `change` and writes its number. It
+     * loads beside the ticks. `RESOURCES_RELOAD_FINISH` with that number tells whether the
+     * new data is in use and what was left out, or why not; then the data and the selection
+     * of the last reload that worked stay. Every reload has a number, also those of commands
+     * and other plugins. The event does not come for a reload the server's stop cuts off.
+     *
+     * Any thread. The event can come before the call returns when the call comes from a
+     * thread outside the global owner: call it on the global owner, or hold a lock over the
+     * call that the handler takes too.
+     *
+     * A disabled pack with dimensions or biomes of its own has them until the server
+     * restarts. After that such a dimension is not loaded; its files stay.
+     *
+     * `status::NOT_FOUND`: no such pack, or one whose `pack.mcmeta` is missing or broken;
+     * the message says why. `status::INVALID_ARGUMENT`: as `check_packs`, and
+     * `pack_flag::PATH`. `status::DENIED`: `commands.blocked` has `reload`, or
+     * `datapack enable` or `datapack disable` for these.
+     * `status::WRONG_PHASE`: the server is not running.
+     */
+    /* Tier: extension. */
+    SoulStatus (*reload_packs)(SoulPluginId plugin, const SoulPackChange *change, uint64_t *out);
 };
 
 /**
@@ -15976,7 +16125,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 103
+#define SOUL_EVENTS_MINOR 104
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -21623,6 +21772,25 @@ struct SoulInterop {
 #define SOUL_CHANGE_RESULT_FAILED 3u
 
 /**
+ * Since 1.14. What a `PackChange` does to the selected data packs.
+ */
+#define SOUL_PACK_ACTION_RELOAD 0u
+#define SOUL_PACK_ACTION_ENABLE 1u
+#define SOUL_PACK_ACTION_DISABLE 2u
+
+/**
+ * Since 1.14. Flags of `PackChange`.
+ */
+#define SOUL_PACK_FLAG_PATH 1u
+
+/**
+ * Since 1.14. Bits: what a `PackProblem` leads to.
+ */
+#define SOUL_PACK_EFFECT_FAILS_RELOAD 1u
+#define SOUL_PACK_EFFECT_FAILS_START 2u
+#define SOUL_PACK_EFFECT_LEFT_OUT 4u
+
+/**
  * Flags of `BlockTypeInfo`.
  */
 #define SOUL_BLOCK_TYPE_FLAG_AIR 1u
@@ -22003,6 +22171,7 @@ struct SoulInterop {
 #define SOUL_EVENT_PLAYERS_SAVED 2578u
 #define SOUL_EVENT_BAN_CHANGE 2579u
 #define SOUL_EVENT_REPORT_FINISH 2580u
+#define SOUL_EVENT_RESOURCES_RELOAD_FINISH 2581u
 #define SOUL_EVENT_FIRST_CUSTOM 65536u
 
 /**
@@ -22679,7 +22848,7 @@ struct SoulInterop {
 #define SOUL_COMMAND_SENDER_RCON 1u
 
 /**
- * What reloaded the server's data packs (`ReloadEvent::cause`).
+ * What reloaded the server's data packs (`ReloadEvent::cause`, `ReloadFinishEvent::cause`).
  */
 #define SOUL_RELOAD_CAUSE_COMMAND 0u
 #define SOUL_RELOAD_CAUSE_PLUGIN 1u

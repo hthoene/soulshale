@@ -1046,3 +1046,15 @@ impl EventKind for ReportFinish {
     const KIND: u32 = abi::events::event::REPORT_FINISH;
     type Event<'a> = ReportEvent<'a>;
 }
+
+///  Since 1.104. A reload of the data packs ended
+///  (`ReloadFinishEvent`), whoever started it:
+///  after `RESOURCES_RELOADED` when the new data is in use, alone when the reload
+///  failed. Not cancellable. Runs on the global owner.
+#[derive(Debug)]
+pub enum ResourcesReloadFinish {}
+
+impl EventKind for ResourcesReloadFinish {
+    const KIND: u32 = abi::events::event::RESOURCES_RELOAD_FINISH;
+    type Event<'a> = ReloadFinishEvent<'a>;
+}

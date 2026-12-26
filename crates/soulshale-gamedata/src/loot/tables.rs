@@ -88,12 +88,14 @@ impl LootTables {
                 );
             }
         }
-        let tag_of = |registry: &str, files: &BTreeMap<String, PathBuf>| {
+        let mut left_out = Vec::new();
+        let mut tag_of = |registry: &str, files: &BTreeMap<String, PathBuf>| {
             let (tags, warnings) =
                 soulshale_datapack::load_tags_of(roots, registry, |e| files.contains_key(e));
-            for w in warnings {
+            for w in &warnings {
                 log::warn!("loot tables: {w}");
             }
+            left_out.extend(warnings);
             tags.into_iter().collect::<HashMap<_, _>>()
         };
         let tags = LootTags {
@@ -124,6 +126,7 @@ impl LootTables {
             }
         }
         tables.slot_sources = slot_sources;
+        tables.left_out = left_out;
         tables.slot_source_tags = slot_tags;
         log::debug!(
             "loot tables: {} tables, {} predicates, {} item modifiers",
@@ -159,6 +162,12 @@ impl LootTables {
     #[inline]
     pub fn broken(&self) -> &[ElementError] {
         &self.broken
+    }
+
+    /// The tags of loot tables, predicates, item modifiers and slot sources that are left out
+    /// (already logged).
+    pub fn left_out(&self) -> &[soulshale_datapack::LeftOut] {
+        &self.left_out
     }
 
     /// The unsupported features the tables use, with the first file using each (already
@@ -842,6 +851,7 @@ impl LootTables {
             float_ids,
             predicate_json,
             broken,
+            left_out: Vec::new(),
             unsupported,
             block_tags: None,
             tags,
