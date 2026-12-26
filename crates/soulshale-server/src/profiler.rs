@@ -423,6 +423,17 @@ pub(crate) struct Report {
     pub(crate) waste: ChunkWaste,
 }
 
+impl Report {
+    /// Ticks per second during the profile.
+    pub(crate) fn tps(&self) -> f64 {
+        if self.seconds > 0.0 {
+            self.ticks as f64 / self.seconds
+        } else {
+            0.0
+        }
+    }
+}
+
 /// Rows of the report's top lists.
 const TOP: usize = 10;
 
@@ -649,11 +660,7 @@ pub(crate) fn report_text(report: &Report, version: &str) -> String {
         report.seconds,
         report.ticks,
         report.mspt,
-        if report.seconds > 0.0 {
-            report.ticks as f64 / report.seconds
-        } else {
-            0.0
-        }
+        report.tps()
     );
     let _ = writeln!(
         out,

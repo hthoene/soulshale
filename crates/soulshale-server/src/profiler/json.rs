@@ -2,130 +2,122 @@
 //! plugins (`soulshale.server`'s `report`), described in `docs/plugins-items.md`: a new field
 //! keeps the schema, a changed or removed one raises it.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use soulshale_base::ChunkPos;
 use soulshale_platform::limits::ProcessStats;
+use soulshale_platform::time::Duration;
 
 use super::lag::{LagReport, LagRow, View};
 use super::{Report, Row};
 use crate::commands::{ServerFacts, rest, tick_history_bytes};
 use crate::diagnostics::{WorldMemory, WorldSnapshot};
 
-/// Version of the JSON report schema.
-const SCHEMA_VERSION: u32 = 1;
+/// The version of the fields.
+const SCHEMA: u32 = 1;
 /// The most rows of a ranking of the lag report: the one of the chunks has every chunk with an
 /// entity or a block entity.
 const LAG_ROWS: usize = 100;
 
-fn chunk_json(chunk: Option<&(String, ChunkPos)>) -> Option<Value> {
-    chunk.map(|(dimension, pos)| json!({ "dimension": dimension, "x": pos.x, "z": pos.z }))
-}
-
-fn lag_row_json(row: &LagRow) -> Value {
-    let mut obj = json!({
-        "name": row.name,
-        "millis_per_tick": row.millis_per_tick,
-        "percent": row.percent,
-        "count": row.count,
-        "details": row.details,
+/// A row of either report; `chunk` only where it is one of a chunk.
+fn row_json(
+    (name, millis_per_tick, percent, count): (&str, f64, f64, u64),
+    chunk: Option<&(String, ChunkPos)>,
+) -> Value {
+    let mut row = json!({
+        "name": name,
+        "millis_per_tick": millis_per_tick,
+        "percent": percent,
+        "count": count,
     });
-    if let (Some(chunk), Some(map)) = (chunk_json(row.chunk.as_ref()), obj.as_object_mut()) {
-        map.insert("chunk".to_owned(), chunk);
+    if let Some((dimension, pos)) = chunk {
+        row["chunk"] = json!({ "dimension": dimension, "x": pos.x, "z": pos.z });
     }
-    obj
+    row
 }
 
-fn row_json(row: &Row) -> Value {
-    let mut obj = json!({
-        "name": row.name,
-        "millis_per_tick": row.millis_per_tick,
-        "percent": row.percent,
-        "count": row.count,
-    });
-    if let (Some(chunk), Some(map)) = (chunk_json(row.chunk.as_ref()), obj.as_object_mut()) {
-        map.insert("chunk".to_owned(), chunk);
-    }
-    obj
+fn profile_rows(rows: &[Row]) -> Value {
+    rows.iter()
+        .map(|r| {
+            let figures = (r.name.as_str(), r.millis_per_tick, r.percent, r.count);
+            row_json(figures, r.chunk.as_ref())
+        })
+        .collect()
 }
 
-fn rows_json(rows: &[Row]) -> Vec<Value> {
-    rows.iter().map(row_json).collect()
-}
-
-fn lag_rows_json(rows: &[LagRow]) -> Vec<Value> {
-    rows.iter().take(LAG_ROWS).map(lag_row_json).collect()
-}
-
-fn finite_or_zero(value: f64) -> f64 {
-    if value.is_finite() { value } else { 0.0 }
+fn lag_rows(rows: &[LagRow]) -> Value {
+    rows.iter()
+        .take(LAG_ROWS)
+        .map(|r| {
+            let figures = (r.name.as_str(), r.millis_per_tick, r.percent, r.count);
+            let mut row = row_json(figures, r.chunk.as_ref());
+            row["details"] = json!(r.details);
+            row
+        })
+        .collect()
 }
 
 /// A [`LagReport`] that finished at this uptime.
 pub(crate) fn lag_json(uptime_millis: u64, report: &LagReport) -> String {
+    let rankings: Map<String, Value> = View::ALL
+        .into_iter()
+        .map(|view| (view.word().to_owned(), lag_rows(report.rows(view))))
+        .collect();
     json!({
-        "schema": SCHEMA_VERSION,
+        "schema": SCHEMA,
         "kind": "lag",
         "uptime_millis": uptime_millis,
-        "seconds": finite_or_zero(report.seconds),
+        "seconds": report.seconds,
         "ticks": report.ticks,
-        "mspt": finite_or_zero(report.mspt),
-        "tps": finite_or_zero(report.tps()),
-        "rankings": {
-            "chunks": lag_rows_json(report.rows(View::Chunks)),
-            "entities": lag_rows_json(report.rows(View::Entities)),
-            "blocks": lag_rows_json(report.rows(View::Blocks)),
-            "worlds": lag_rows_json(report.rows(View::Worlds)),
-            "plugins": lag_rows_json(report.rows(View::Plugins)),
-        },
+        "mspt": report.mspt,
+        "tps": report.tps(),
+        "rankings": rankings,
     })
     .to_string()
 }
 
 /// A profile [`Report`] that finished at this uptime.
 pub(crate) fn profile_json(uptime_millis: u64, report: &Report) -> String {
-    let tps = if report.seconds > 0.0 {
-        finite_or_zero(report.ticks as f64 / report.seconds)
-    } else {
-        0.0
-    };
-    let w = &report.waste;
+    let (loads, load_time) = report.sync_loads;
+    let (relights, waste) = (&report.relights, &report.waste);
     json!({
-        "schema": SCHEMA_VERSION,
+        "schema": SCHEMA,
         "kind": "profile",
         "uptime_millis": uptime_millis,
-        "seconds": finite_or_zero(report.seconds),
+        "seconds": report.seconds,
         "ticks": report.ticks,
-        "mspt": finite_or_zero(report.mspt),
-        "tps": tps,
-        "sync_loads": {
-            "count": report.sync_loads.0,
-            "millis": u64::try_from(report.sync_loads.1.as_millis()).unwrap_or(u64::MAX),
-        },
+        "mspt": report.mspt,
+        "tps": report.tps(),
+        "sync_loads": { "count": loads, "millis": millis(load_time) },
         "relights": {
-            "computed": report.relights.computed,
-            "discarded": report.relights.discarded,
-            "millis": u64::try_from(report.relights.time.as_millis()).unwrap_or(u64::MAX),
+            "computed": relights.computed,
+            "discarded": relights.discarded,
+            "millis": millis(relights.time),
         },
         "waste": {
-            "made_full": w.made_full,
-            "steps_skipped": w.steps_skipped,
-            "loads_cancelled": w.loads_cancelled,
-            "done_unneeded": w.done_unneeded,
-            "unloaded_unfinished": w.unloaded_unfinished,
-            "unloaded_unsent": w.unloaded_unsent,
-            "reloaded": w.reloaded,
+            "made_full": waste.made_full,
+            "steps_skipped": waste.steps_skipped,
+            "loads_cancelled": waste.loads_cancelled,
+            "done_unneeded": waste.done_unneeded,
+            "unloaded_unfinished": waste.unloaded_unfinished,
+            "unloaded_unsent": waste.unloaded_unsent,
+            "reloaded": waste.reloaded,
         },
-        "phases": rows_json(&report.phases),
-        "unattributed": rows_json(&report.unattributed),
-        "entity_types": rows_json(&report.entity_types),
-        "chunks": rows_json(&report.chunks),
-        "plugins": rows_json(&report.plugins),
-        "block_work": rows_json(&report.block_work),
-        "spawning": rows_json(&report.spawning),
+        "phases": profile_rows(&report.phases),
+        "unattributed": profile_rows(&report.unattributed),
+        "entity_types": profile_rows(&report.entity_types),
+        "chunks": profile_rows(&report.chunks),
+        "plugins": profile_rows(&report.plugins),
+        "block_work": profile_rows(&report.block_work),
+        "spawning": profile_rows(&report.spawning),
     })
     .to_string()
 }
 
+fn millis(time: Duration) -> u64 {
+    u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// The parts of a world's memory, or of all worlds together.
 fn world_memory_json(m: &WorldMemory) -> Value {
     json!({
         "chunks_bytes": m.chunks,
@@ -156,18 +148,16 @@ pub(crate) fn memory_json(
             "queued_bytes": n.queued,
         })
     });
-    let rows: Vec<Value> = worlds
+    let rows: Value = worlds
         .iter()
         .map(|w| {
             let mut row = world_memory_json(&w.memory.unwrap_or_default());
-            if let Some(map) = row.as_object_mut() {
-                map.insert("dimension".to_owned(), json!(w.dimension));
-            }
+            row["dimension"] = json!(w.dimension);
             row
         })
         .collect();
     json!({
-        "schema": SCHEMA_VERSION,
+        "schema": SCHEMA,
         "kind": "memory",
         "uptime_millis": uptime_millis,
         "process_rss_bytes": process.rss,
