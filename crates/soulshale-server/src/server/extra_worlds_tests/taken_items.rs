@@ -20,8 +20,8 @@ use super::travel::on;
 use super::used_items::{Use, arrives, use_item};
 use super::*;
 
-/// Another player, who looks into the inventory of the first.
-const OTHER: u128 = 0x540a;
+/// Another player, who looks into the slots of the first.
+pub(super) const OTHER: u128 = 0x540a;
 
 /// How the plugin takes the diamond of a slot.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -142,15 +142,16 @@ extern "C" fn entry() -> *const abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Keeper>>()
 }
 
-struct Test {
+/// Two players and the plugin of a test.
+pub(super) struct Test {
     dir: PathBuf,
-    server: Server,
-    player: InboundSender,
+    pub(super) server: Server,
+    pub(super) player: InboundSender,
     other: InboundSender,
 }
 
 impl Test {
-    fn new(name: &str) -> Test {
+    pub(super) fn new(name: &str, entry: extern "C" fn() -> *const abi::PluginInfo) -> Test {
         let (dir, mut server, player) = with_plugin(name, "keeper", entry);
         arrives(&mut server, &player);
         let other = server.join_unread("Other", OTHER, None, 2);
@@ -164,7 +165,7 @@ impl Test {
     }
 
     /// Runs `f` with the inventory of a player.
-    fn inventory<R>(
+    pub(super) fn inventory<R>(
         &mut self,
         player: u128,
         f: impl FnOnce(&mut soulshale_game::inventory::PlayerInventory) -> R,
@@ -177,13 +178,14 @@ impl Test {
     }
 
     /// How many of an item are in the world: with both players and lying around.
-    fn count(&mut self, item: u16) -> i32 {
+    pub(super) fn count(&mut self, item: u16) -> i32 {
         let of = move |s: &Item| if s.item == item { s.count } else { 0 };
         let mut all = 0;
         for player in [PLAYER, OTHER] {
             all += self.inventory(player, |inventory| {
                 let own = (0..=40).map(|i| of(inventory.get(i))).sum::<i32>();
-                own + inventory.craft.iter().map(of).sum::<i32>() + of(inventory.carried())
+                let more = inventory.craft.iter().chain(&inventory.ender_chest);
+                own + more.map(of).sum::<i32>() + of(inventory.carried())
             });
         }
         let lying = on(&mut self.server, WorldId(0), |w| {
@@ -215,7 +217,7 @@ impl Test {
     }
 
     /// A player clicks a slot of its open menu.
-    fn clicks(&mut self, other: bool, slot: i16) {
+    pub(super) fn clicks(&mut self, other: bool, slot: i16) {
         let click = ContainerClick {
             container_id: self.open(if other { OTHER } else { PLAYER }),
             state_id: 0,
@@ -228,13 +230,13 @@ impl Test {
         self.sends(other, ServerboundPlay::ContainerClick(Box::new(click)));
     }
 
-    fn closes(&mut self) {
+    pub(super) fn closes(&mut self) {
         let container_id = self.open(PLAYER);
         let close = ContainerClose { container_id };
         self.sends(false, ServerboundPlay::ContainerClose(close));
     }
 
-    fn command(&mut self, line: &str) {
+    pub(super) fn command(&mut self, line: &str) {
         types(&mut self.server, &self.player, line);
     }
 
@@ -258,7 +260,7 @@ impl Test {
         assert_eq!(there, (1, 0), "{case}");
     }
 
-    fn ends(self) {
+    pub(super) fn ends(self) {
         self.server.shutdown();
         let _ = fs::remove_dir_all(&self.dir);
     }
@@ -271,7 +273,7 @@ fn the_crafting_result_goes_with_its_grid() {
     if !own_process::is_own(module_path!(), "the_crafting_result_goes_with_its_grid") {
         return;
     }
-    let mut test = Test::new("taken-items-grid");
+    let mut test = Test::new("taken-items-grid", entry);
     test.command("recipe");
     for taken in ["item", "clear", "plugin"] {
         test.command("grid");
@@ -299,7 +301,7 @@ fn a_slot_another_player_clicks_is_empty_once_a_plugin_took_its_item() {
     ) {
         return;
     }
-    let mut test = Test::new("taken-items-shown");
+    let mut test = Test::new("taken-items-shown", entry);
     for how in [
         How::Names(&["container.5"]),
         How::Names(&["hotbar.5"]),
@@ -326,7 +328,7 @@ fn the_cursor_is_empty_once_a_plugin_took_its_item() {
     ) {
         return;
     }
-    let mut test = Test::new("taken-items-cursor");
+    let mut test = Test::new("taken-items-cursor", entry);
     for (event, how) in [
         ("command", How::Cursor(2)),
         ("click", How::Cursor(2)),
@@ -365,7 +367,7 @@ fn an_item_a_waiting_write_takes_is_gone_at_once() {
     ) {
         return;
     }
-    let mut test = Test::new("taken-items-waiting");
+    let mut test = Test::new("taken-items-waiting", entry);
     for (slot, how) in [
         (Some(5), How::Names(&["hotbar.5", "container.5"])),
         (Some(12), How::Names(&["container.12", "inventory.3"])),
