@@ -8635,6 +8635,12 @@ struct SoulConnectionCloseEvent {
      * Its IP address.
      */
     SoulStr address;
+    /**
+     * Since 1.98. Whether the player joined with this login (`PLAYER_JOIN`). Without it the
+     * same player can still be online through another connection. Read it only when the
+     * header's size covers it: before 1.98 the event came only for players who joined.
+     */
+    SoulBool joined;
 };
 
 /**
@@ -15720,7 +15726,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 97
+#define SOUL_EVENTS_MINOR 98
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -18947,7 +18953,9 @@ struct SoulInventories {
      */
     SoulStatus (*set_menu_slot)(SoulContext *ctx, SoulUuid player, uint32_t slot, SoulItemStack stack);
     /**
-     * Closes the player's open menu.
+     * Closes the player's open menu. Without one it closes the player's own inventory, as
+     * Vanilla's `closeContainer` does: the stack on the cursor and the crafting grid go back
+     * into the inventory, and what has no room there drops.
      */
     SoulStatus (*close_menu)(SoulContext *ctx, SoulUuid player);
     /**

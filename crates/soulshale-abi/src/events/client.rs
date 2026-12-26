@@ -133,6 +133,10 @@ decl! {
             pub name: Str,
             /// Its IP address.
             pub address: Str,
+            /// Since 1.98. Whether the player joined with this login (`PLAYER_JOIN`). Without it the
+            /// same player can still be online through another connection. Read it only when the
+            /// header's size covers it: before 1.98 the event came only for players who joined.
+            pub joined: Bool,
         }
         /// `PLAYER_SPAWN_LOCATION`. Since 1.3.
         pub struct SpawnLocationEvent {

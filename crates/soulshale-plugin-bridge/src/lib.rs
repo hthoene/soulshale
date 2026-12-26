@@ -172,8 +172,8 @@ pub use bedrock_forms::BedrockForms;
 pub use chunk_requests::{between_ticks, tick_chunk_runtime};
 pub use chunk_state::PluginTickets;
 pub use client_events::{
-    block_command, command_message, connection_close, server_command, spawn_location,
-    unknown_command,
+    ClosedConnection, block_command, command_message, connection_close, server_command,
+    spawn_location, unknown_command,
 };
 pub use constants::{Constants, English};
 pub use data::registry_changes;

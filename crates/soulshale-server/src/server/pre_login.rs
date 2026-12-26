@@ -139,6 +139,28 @@ impl Server {
         }
     }
 
+    /// Tells the plugins of the logins that ended before their player was in the game
+    /// (`PLAYER_CONNECTION_CLOSE`): the client went away, or something refused it.
+    pub(super) fn close_logins(&mut self) {
+        let ended = self.global.roster.logins.take_ended();
+        let close = soulshale_abi::events::event::PLAYER_CONNECTION_CLOSE;
+        if ended.is_empty() || !self.global.plugin.plugins.wants(close) {
+            return;
+        }
+        let frame = Arc::clone(&self.frame);
+        self.holding_worlds(|| {
+            for login in &ended {
+                let closed = crate::plugins::ClosedConnection {
+                    player: login.player.0,
+                    name: &login.name,
+                    ip: &login.ip,
+                    joined: login.joined,
+                };
+                crate::plugins::connection_close(&*frame, &closed, None);
+            }
+        });
+    }
+
     /// Why the player may not join under `name` while names are not those of accounts
     /// (`security.unique-offline-names`): another player online has it, whatever the case.
     pub(super) fn name_refusal(
@@ -171,6 +193,9 @@ impl Server {
         self.global.roster.access.set_proxy_admin(uuid, admin);
         let connection = check.connection.clone();
         let ip = check.address.ip().to_string();
+        let player = soulshale_server_state::player_list::Uuid(uuid);
+        let logins = &self.global.roster.logins;
+        logins.began(player, &check.profile.name, &ip, connection.clone());
         let (reason, refusal) = self.can_player_login(uuid, &ip, check.memory);
         let decided = if self
             .global

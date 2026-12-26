@@ -303,8 +303,10 @@ impl ServerWorld {
                     ));
                 }
                 if let Some(entry) = global.roster.players.remove(uuid) {
+                    // It never came into the world.
+                    let closed = crate::players::closed(&entry, false);
                     crate::plugins::holding(global, self, || {
-                        crate::plugins::connection_close(&**frame, &entry, None);
+                        crate::plugins::connection_close(&**frame, &closed, None);
                     });
                 }
             }
