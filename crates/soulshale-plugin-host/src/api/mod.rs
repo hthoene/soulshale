@@ -278,6 +278,19 @@ impl Caller<'_> {
     pub fn may_wait(&self) -> bool {
         !crate::crash::in_plugin_call() || crate::scheduler::in_background()
     }
+
+    /// Whether the calling thread may wait for a task of a world: [`Self::may_wait`], and it
+    /// holds no plugin's lock, which the tick of that world may need first. A child plugin's code
+    /// always runs with the lock its hosting plugin has for it.
+    pub fn may_wait_for_world(&self) -> bool {
+        let holds_lock = || {
+            let inner = self
+                .plugin
+                .and_then(|p| crate::Inner::resolve_stopped(p.abi_id));
+            inner.is_some_and(|(inner, _)| inner.holds_lock_here())
+        };
+        self.may_wait() && !self.sandboxed() && !crate::crash::in_any_sandbox() && !holds_lock()
+    }
 }
 
 /// The subject of an owner-bound function: what the calling context must own.

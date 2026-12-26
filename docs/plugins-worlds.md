@@ -1349,6 +1349,21 @@ name later does not see it (trims of older servers note no UUID and go by the na
 Worlds of plugin generators are refused, except for
 [the generator's own plugin](#worlds-of-your-own-generator).
 
+**Where you may call it.** These functions read files and wait for the world. A plugin that holds its
+lock at that moment and a tick that needs the plugin would wait for each other, so the server refuses
+such calls with `WrongOwner` before anything happens:
+
+| Called from | `places`, `run_create`, `remove`, `remove_chosen`, `restore`, `backup` |
+| --- | --- |
+| a thread of your own, `scheduler::run_concurrent` | work |
+| `scheduler::run_async` of a `concurrent` plugin | work |
+| `scheduler::run_async` of a `serialized` plugin | `WrongOwner` |
+| an event, a command, any other callback | `WrongOwner` |
+| a WebAssembly plugin | `WrongOwner` |
+
+`regions`, `scan_region`, `poi_places` and `run_remove` are not refused, but use them in the same
+places: with the plugin's lock they can hold up a world for up to a minute.
+
 ### Removing chosen chunks
 
 `remove_chosen` (since 1.1) removes exactly the chunks an operator chose, so that new terrain is
@@ -1368,7 +1383,7 @@ loaded, puts the chunk, entity and POI records into the undo store and then dele
 
 - **The server asks nobody.** Give the command a permission of its own and a confirmation that
   shows the number of chunks.
-- **Call it from a thread of the plugin's own.** It waits for the world and the disk, some seconds
+- **Call it from a thread of the plugin's own** or in `run_concurrent`. It waits for the world and the disk, some seconds
   for a region of loaded chunks, which unload in small groups. It needs a server that ticks.
 - **Use one trim per command**, `run_remove` it when nobody will undo the command any more, and
   compare `world().free_bytes` with the size of the chunks (`scan_region`) first: the undo store is

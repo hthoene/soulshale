@@ -681,6 +681,15 @@ static LOADED: CheckedMutex<Vec<PathBuf>> = CheckedMutex::new("host.loaded", Vec
 static LINKED: AtomicBool = AtomicBool::new(false);
 
 impl Inner {
+    /// Whether this thread holds the lock of a serialized plugin.
+    pub(crate) fn holds_lock_here(&self) -> bool {
+        self.plugins
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|p| p.serialized.as_ref().is_some_and(SerialLock::held_here))
+    }
+
     /// The host and plugin of a plugin id from a C call.
     pub(crate) fn resolve(id: abi::PluginId) -> Option<(Arc<Inner>, Arc<Plugin>)> {
         Self::resolve_stopped(id).filter(|(_, plugin)| !plugin.removed.load(Ordering::Acquire))
