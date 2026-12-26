@@ -464,8 +464,6 @@ pub(crate) struct NetState {
     pub(crate) stand_ins: soulshale_multiversion::StandIns,
     /// The resource packs of single client versions (`multiversion-resource-packs.toml`).
     pub(crate) resource_packs: soulshale_net::ResourcePacks,
-    /// The certificate for HTTPS on the game port.
-    pub(crate) http_tls: soulshale_net::http::tls::SharedHttpTls,
 }
 
 impl NetState {
@@ -521,14 +519,9 @@ impl NetState {
         } else {
             (None, None)
         };
-        let http_tls = soulshale_net::http::tls::SharedHttpTls::default();
-        http_tls.set(
-            load_http_tls(config, dir)
-                .map_err(|e| StartError::Io(format!("soulshale.toml: {e}")))?,
-        );
         let net = NetConfig {
             http,
-            http_tls: http_tls.clone(),
+            http_tls: load_http_tls(config, dir).map_err(StartError::Io)?.into(),
             bind,
             io_threads,
             compression_level,
@@ -646,7 +639,6 @@ impl NetState {
             events: crate::events::Events::default(),
             stand_ins,
             resource_packs,
-            http_tls,
         };
         Ok(state)
     }

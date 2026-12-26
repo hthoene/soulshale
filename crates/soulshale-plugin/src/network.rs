@@ -468,20 +468,20 @@ mod tests {
             flags: abi::network::http_event_flag::TLS,
         };
         let new = event(std::mem::size_of::<abi::network::HttpEvent>());
-        // SAFETY: a whole record.
-        assert!(unsafe { HttpEvent::read(&raw const new) }.is_tls());
         // What a server before 1.8 gives: the record ends before `flags`.
         let short = event(FLAGS);
         let mut old = Box::new([0u64; FLAGS / 8]);
-        // SAFETY: both are `FLAGS` bytes long and aligned to 8.
-        let old = unsafe {
-            std::ptr::copy_nonoverlapping(
-                (&raw const short).cast::<u64>(),
-                old.as_mut_ptr(),
-                FLAGS / 8,
-            );
-            HttpEvent::read(old.as_ptr().cast())
+        // SAFETY: `new` is a whole record; `short` and `old` are at least `FLAGS` bytes long and
+        // aligned to 8, and `old` says that it is no longer.
+        let (new, old) = unsafe {
+            let from = (&raw const short).cast::<u64>();
+            std::ptr::copy_nonoverlapping(from, old.as_mut_ptr(), FLAGS / 8);
+            (
+                HttpEvent::read(&raw const new),
+                HttpEvent::read(old.as_ptr().cast()),
+            )
         };
+        assert!(new.is_tls());
         assert!(!old.is_tls());
         assert_eq!((old.kind(), old.connection().0), (0, 7));
         assert_eq!((old.address(), old.data()), ("192.0.2.1:5", &b"GET /"[..]));

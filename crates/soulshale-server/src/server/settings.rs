@@ -123,7 +123,7 @@ impl super::Server {
         match crate::net::load_http_tls(&self.config, &self.dir) {
             Ok(tls) => {
                 let on = tls.is_some();
-                net.http_tls.set(tls);
+                net.network.http_tls().set(tls);
                 on.then_some(Ok(()))
             }
             Err(e) => {

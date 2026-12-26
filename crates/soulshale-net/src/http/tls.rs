@@ -40,6 +40,12 @@ impl std::fmt::Debug for HttpTls {
 #[derive(Clone, Debug, Default)]
 pub struct SharedHttpTls(Arc<RwLock<Option<HttpTls>>>);
 
+impl From<Option<HttpTls>> for SharedHttpTls {
+    fn from(tls: Option<HttpTls>) -> Self {
+        Self(Arc::new(RwLock::new(tls)))
+    }
+}
+
 impl SharedHttpTls {
     /// Sets the certificate of the connections from now on; none turns HTTPS off.
     pub fn set(&self, tls: Option<HttpTls>) {

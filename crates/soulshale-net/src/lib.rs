@@ -670,6 +670,11 @@ impl Network {
         }
     }
 
+    /// [`NetConfig::http_tls`], to replace the certificate.
+    pub fn http_tls(&self) -> &http::tls::SharedHttpTls {
+        &self.shared.config.http_tls
+    }
+
     /// [`NetConfig::tick_gate`].
     pub fn tick_gate(&self) -> Option<&Arc<TickGate>> {
         self.shared.config.tick_gate.as_ref()

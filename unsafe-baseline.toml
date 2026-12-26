@@ -141,7 +141,9 @@
 # the reads of their arguments and the box taken back when the host refuses it, like the other
 # contracts, the call whose record borrows the currency, and in the test the calls of both callbacks
 # from several threads.
-"crates/soulshale-plugin" = 436
+# 439: + the event of an HTTP connection is copied field by field (`HttpEvent::read`), since the
+# record of an older server is shorter than the SDK's, and its test with such a record.
+"crates/soulshale-plugin" = 439
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
