@@ -100,6 +100,8 @@ typedef struct SoulEntityDamageEvent SoulEntityDamageEvent;
 typedef struct SoulEntityDeathEvent SoulEntityDeathEvent;
 typedef struct SoulEntityDyingEvent SoulEntityDyingEvent;
 typedef struct SoulEntitySpawnEvent SoulEntitySpawnEvent;
+typedef struct SoulEntityMoved SoulEntityMoved;
+typedef struct SoulEntitiesMovedEvent SoulEntitiesMovedEvent;
 typedef struct SoulEntityDropsEvent SoulEntityDropsEvent;
 typedef struct SoulEntityTargetEvent SoulEntityTargetEvent;
 typedef struct SoulExplodeEvent SoulExplodeEvent;
@@ -553,6 +555,9 @@ typedef struct SoulItems_CommandNode { const SoulCommandNode *ptr; size_t len; }
 
 /** An array the caller passes. */
 typedef struct SoulItems_EditedChunk { const SoulEditedChunk *ptr; size_t len; } SoulItems_EditedChunk;
+
+/** An array the caller passes. */
+typedef struct SoulItems_EntityMoved { const SoulEntityMoved *ptr; size_t len; } SoulItems_EntityMoved;
 
 /** An array the caller passes. */
 typedef struct SoulItems_EquipmentChange { const SoulEquipmentChange *ptr; size_t len; } SoulItems_EquipmentChange;
@@ -4081,6 +4086,48 @@ struct SoulEntitySpawnEvent {
      * uses a spawn egg (`SPAWN_ITEM_USE`; for a baby from an egg used on a mob that mob).
      */
     SoulUuid parent;
+};
+
+/**
+ * Since 1.99. One entity of `EntitiesMovedEvent`.
+ */
+struct SoulEntityMoved {
+    /**
+     * The entity.
+     */
+    SoulUuid entity;
+    /**
+     * Its type.
+     */
+    SoulKey kind;
+    /**
+     * The block its feet were in at the last tick; for a new entity the one it was added
+     * in.
+     */
+    SoulBlockPos from;
+    /**
+     * The block they are in now. It can be any number of blocks away.
+     */
+    SoulBlockPos to;
+};
+
+/**
+ * Since 1.99. `ENTITIES_MOVED`: all entities of one world that changed their block in one
+ * tick, each once.
+ */
+struct SoulEntitiesMovedEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * The world.
+     */
+    SoulWorldHandle world;
+    /**
+     * The entities, in no particular order. A handler before may have removed one since.
+     */
+    SoulItems_EntityMoved moves;
 };
 
 /**
@@ -15745,7 +15792,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 98
+#define SOUL_EVENTS_MINOR 99
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -17666,7 +17713,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 32
+#define SOUL_WORLDS_MINOR 33
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -21444,6 +21491,7 @@ struct SoulInterop {
 #define SOUL_EVENT_ENTITY_DYING 556u
 #define SOUL_EVENT_ENTITY_LOAD_CROSSBOW 557u
 #define SOUL_EVENT_EXPLOSION_BLOCKS 558u
+#define SOUL_EVENT_ENTITIES_MOVED 559u
 #define SOUL_EVENT_PROJECTILE_LAUNCH 769u
 #define SOUL_EVENT_PROJECTILE_HIT 770u
 #define SOUL_EVENT_POTION_SPLASH 771u
@@ -23141,6 +23189,7 @@ struct SoulInterop {
 #define SOUL_WORLD_CREATE_FLAG_LARGE_BIOMES_BASE 64u
 #define SOUL_WORLD_CREATE_FLAG_BONUS_CHEST 128u
 #define SOUL_WORLD_CREATE_FLAG_REPLACE_GENERATOR 256u
+#define SOUL_WORLD_CREATE_FLAG_ONLY_NEW 512u
 
 /**
  * Flags of `WorldInfo`.

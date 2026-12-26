@@ -235,8 +235,14 @@ impl<'a> LentWorlds<'a> {
     /// Opens an extra world now; its `WORLD_LOAD` event waits for the next global phase (the
     /// plugin that opens it is in a call).
     fn open_now(&mut self, creator: &WorldCreator<'_>, create: bool) -> ApiResult<u32> {
-        let spec = crate::worlds::WorldSpec::from_creator(creator)?;
+        let mut spec = crate::worlds::WorldSpec::from_creator(creator)?;
         let key = crate::worlds::dimension_key(&spec.name).map_err(Error::invalid)?;
+        spec.hold_new(
+            &self.global.world.dimensions,
+            &self.server.dir,
+            &self.server.config.properties.level_name,
+            &key,
+        )?;
         if self.server.has_open(&key) {
             spec.refuse_open()?;
         }

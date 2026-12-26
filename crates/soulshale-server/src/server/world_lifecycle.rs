@@ -174,7 +174,7 @@ impl Server {
         let level_name = &self.config.properties.level_name;
         let dims = &self.global.world.dimensions;
         // Before its folder is read: nobody deletes it until it is open.
-        let reserved = dims.reserve(&key).map_err(StartError::Io)?;
+        let reserved = spec.reserve(dims, &key).map_err(StartError::Io)?;
         let taken = dims
             .worlds()
             .filter(|&w| dims.folder(w).is_none())

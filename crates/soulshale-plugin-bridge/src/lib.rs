@@ -178,7 +178,7 @@ pub use client_events::{
 };
 pub use constants::{Constants, English};
 pub use data::registry_changes;
-pub use entities::teleport_relatives;
+pub use entities::{teleport_relatives, type_key as entity_type_key};
 pub use hosting::VanillaJar;
 pub use items::Stacks;
 pub use last_tick::player_values;

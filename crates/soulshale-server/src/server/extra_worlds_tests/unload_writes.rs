@@ -14,6 +14,7 @@ pub(super) fn creator(name: &str) -> WorldCreator<'_> {
         spawn: Some(([0.0, 80.0, 0.0], 0.0)),
         base: "",
         replaces: None,
+        only_new: false,
     }
 }
 

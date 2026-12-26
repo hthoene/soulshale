@@ -154,9 +154,10 @@ impl PluginFrame for Frame {
         dir: &Path,
         level_name: &str,
     ) -> ApiResult<u32> {
-        let spec = crate::worlds::WorldSpec::from_creator(creator)?;
+        let mut spec = crate::worlds::WorldSpec::from_creator(creator)?;
         let global = &self.global;
         let key = crate::worlds::dimension_key(&spec.name).map_err(Error::invalid)?;
+        spec.hold_new(&global.world.dimensions, dir, level_name, &key)?;
         let refused = |e: &dyn std::fmt::Display| {
             log::warn!("Cannot load the world {}: {e}", spec.name);
             Error::invalid(e.to_string())
@@ -169,10 +170,8 @@ impl PluginFrame for Frame {
             return Ok(u32::from(world.0));
         }
         // Until it is open: nobody deletes it, and no other world gets its slot.
-        let reserved = global
-            .world
-            .dimensions
-            .reserve(&key)
+        let reserved = spec
+            .reserve(&global.world.dimensions, &key)
             .map_err(|e| refused(&e))?;
         let dims = &global.world.dimensions;
         let mut folder = crate::worlds::settled_folder(dims, dir, level_name, &spec.name, &key)
