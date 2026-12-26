@@ -416,11 +416,7 @@ pub(crate) fn pushed_by_golem(t: &mut Tick<'_, '_>, cube: EntityId) {
 
 /// `dealDamage`: within melee range and in sight.
 fn deal_damage(t: &mut Tick<'_, '_>, target: EntityId) {
-    let Some(o) = t.other(target) else {
-        return;
-    };
-    let reach = f64::from(2.04_f32).sqrt() - f64::from(0.6_f32);
-    if !t.aabb().inflate(reach, 0.0, reach).intersects(&o.aabb) {
+    if !crate::mob::goals::within_melee_range(t, target) {
         return;
     }
     if !crate::mob::living::direct_sight(t, target) {
