@@ -103,14 +103,33 @@ impl Server {
         }
     }
 
-    /// The server stops: a backup that still waits is not made.
-    pub(super) fn drop_waiting_backup(&mut self) {
-        let Some(waiting) = self.waiting_backup.take() else {
+    /// The server stops: plugins hear of the backup that still waits while they can cancel it.
+    pub(super) fn announce_waiting_backup(&mut self) {
+        if self.waiting_backup.is_some() && !crate::operator::events::backup_start(self) {
+            log::info!("A plugin cancelled the backup");
+            self.refuse_waiting_backup(&NotStarted::Cancelled);
+        }
+    }
+
+    /// Makes the backup that still waits from the worlds the stop has `saved`.
+    pub(super) fn finish_waiting_backup(&mut self, saved: bool) {
+        if self.waiting_backup.is_none() {
             return;
-        };
-        let why = NotStarted::Stopped.to_string();
-        log::warn!("No backup: {why}");
-        if let Some(then) = waiting.then {
+        }
+        if !saved || self.backup_must_wait(true) {
+            log::warn!("No backup: {}", NotStarted::Stopped);
+            self.refuse_waiting_backup(&NotStarted::Stopped);
+        } else if let Some(waiting) = self.waiting_backup.take() {
+            log::info!("Making the backup that waited before the server ends");
+            // An error is told already.
+            let _ = self.copy_worlds(waiting.label, waiting.then, true);
+        }
+    }
+
+    fn refuse_waiting_backup(&mut self, why: &NotStarted) {
+        let then = self.waiting_backup.take().and_then(|w| w.then);
+        let why = why.to_string();
+        if let Some(then) = then {
             then(Err(why.clone()));
         }
         self.frame.operator.backups.not_started(&why);

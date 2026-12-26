@@ -169,6 +169,7 @@ impl Server {
         let skip_chunks = !force && !self.global.world.level.auto_save.load(Ordering::Relaxed);
         self.global.systems.game.save(&self.global.world.level);
         self.global.world.level.save();
+        self.level_saved = Some(self.tick_count / self.commit_ticks());
         let loaded = self.loaded_worlds();
         let done = Arc::new(SaveDone {
             group: (!skip_chunks && self.global.world.level.writer().journal().is_some())
@@ -248,7 +249,23 @@ impl Server {
         }
     }
 
+    /// The ticks between two joint cuts (`storage.commit-interval`).
+    fn commit_ticks(&self) -> u64 {
+        u64::from(self.config.server.storage.commit_interval).max(1) * 20
+    }
+
+    /// The first joint cut of each commit interval takes `level.dat` and the main world's rules,
+    /// time and weather with it: without them a crash would put them back to the last autosave.
+    fn save_level_with_cut(&mut self) {
+        let interval = Some(self.tick_count / self.commit_ticks());
+        if self.level_saved != interval {
+            self.level_saved = interval;
+            self.global.world.level.save_with_cut();
+        }
+    }
+
     fn publish_for(&mut self, mut waiting: Vec<WaitingSave>) {
+        self.save_level_with_cut();
         let writer = self.global.world.level.writer().clone();
         let global = Arc::clone(&self.global);
         let players = self.player_store.clone();
@@ -384,7 +401,7 @@ impl Server {
             }
             return;
         }
-        let interval = u64::from(self.config.server.storage.commit_interval).max(1) * 20;
+        let interval = self.commit_ticks();
         if j.take_request() || (advanced && self.tick_count.is_multiple_of(interval) && j.pending())
         {
             self.publish_worlds(None);

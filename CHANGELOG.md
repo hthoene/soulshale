@@ -406,6 +406,15 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   open, and after a world is converted. A world that takes longer than a minute to create is left out,
   and the console names it. `/soulshale backup` now gives the real reason when a backup does not start;
   before, it always blamed a plugin.
+- **A new world keeps its spawn point and time when the server is killed soon after its creation.**
+  `level.dat` is written as soon as the spawn is known, as in Vanilla before `Done`; before, only the
+  first full save wrote it, after up to 5 minutes.
+- **After a crash the spawn point, game rules, time, weather, difficulty and world border fit the saved
+  chunks.** They are now saved together with the chunks (`storage.commit-interval`, 30 seconds);
+  before, they went back to the last autosave. The game rules, time and weather of an extra world with
+  values of its own still come with the autosave.
+- **A backup that waits for a world is made when the server stops.** Before, the stop dropped it. If
+  the worlds could not be saved, the console says that there is no backup.
 - **An automatic backup that is due while another backup or its upload still runs is made right after
   it.** Before, it was left out for a whole `backup.interval`. The interval now also counts from a backup
   without a name that you start yourself.

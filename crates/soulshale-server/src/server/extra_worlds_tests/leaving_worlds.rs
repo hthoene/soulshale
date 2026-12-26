@@ -138,6 +138,28 @@ fn a_stop_and_a_load_wait_for_a_leaving_world() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// A backup that waits for a leaving world is made by the stop, with all of that world in it.
+#[test]
+fn a_stop_makes_the_backup_that_waits() {
+    use soulshale_storage::backup;
+    let (dir, mut server, _, release) = leaving("leaving-backup", "");
+    let (told, archive) = mpsc::channel();
+    let then = Box::new(move |result| told.send(result).unwrap());
+    let began = server.start_backup_then(Some("kept".to_owned()), Some(then));
+    assert_eq!(began, Ok(crate::server::backup::Began::Waits));
+    drop(release);
+    server.shutdown();
+    let archive = archive.recv_timeout(WAIT).unwrap().expect("it is made");
+    let image = dir.with_extension("restored");
+    let _ = fs::remove_dir_all(&image);
+    backup::restore(&archive, &image, false).unwrap();
+    assert_eq!(
+        super::unload_transfers::found_in(&image, "", |_| ()).1,
+        [0, 1]
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// A world whose files cannot be written stays loaded with all its changes, and leaves once they
 /// can.
 #[test]

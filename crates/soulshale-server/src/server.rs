@@ -261,6 +261,8 @@ pub struct Server {
     waiting_saves: save::WaitingSaves,
     /// The saves plugins asked for.
     asked_saves: save::AskedSaves,
+    /// The commit interval in which `level.dat` was saved last ([`Server::save_level_with_cut`]).
+    level_saved: Option<u64>,
     average_tick_nanos: f64,
     /// `lastTickNanos`: when the last full tick (tick and wait) ended.
     last_tick_nanos: u64,

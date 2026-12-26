@@ -40,6 +40,7 @@ impl Server {
         self.begin_stop();
         // One that could not be written is loaded again and saved with the others.
         self.settle_all_leaving();
+        self.announce_waiting_backup();
         self.frame.operator.pregen.save(self.frame.operator.dir());
         crate::operator::trim::stop(&self.frame);
         // As at `enable`: the worlds are lent to the plugins' `disable` (between ticks), and
@@ -159,7 +160,7 @@ impl Server {
         self.io.shutdown();
         tell_end(&self.global, saved, &unsaved);
         self.frame.operator.copies.join();
-        self.drop_waiting_backup();
+        self.finish_waiting_backup(saved);
         if let Some(backup) = self.backup.take()
             && !backup.is_finished()
         {

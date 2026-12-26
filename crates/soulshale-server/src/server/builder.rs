@@ -1257,8 +1257,8 @@ fn create_worlds(
         )?);
         phases.lap("build world");
     }
-    // An existing world stores its choice at once; a new one with its first save, which
-    // also writes its spawn (`level.dat` without a spawn makes the next start search one).
+    // An existing world stores its choice at once; a new one once its spawn is known
+    // (`level.dat` without a spawn makes the next start search one).
     if generators_stored && spawn_known {
         global.world.level.save_level_dat();
     }
@@ -1269,6 +1269,16 @@ fn create_worlds(
             world_gen.flat_spawn_height(),
             plugin_overworld,
         );
+        // Queued ahead of the first chunks and players: after a crash the world keeps its spawn.
+        global.world.level.save_level_dat();
+        // The next start places no bonus chest any more: its chunk is saved with the first tick.
+        if worlds
+            .first()
+            .is_some_and(|w| w.level().spawning().bonus_chest)
+            && let Some(journal) = env.writer.journal()
+        {
+            journal.request();
+        }
     }
     phases.lap("initial spawn");
     startup::prepare_dimensions(&mut worlds, global);
@@ -1394,6 +1404,7 @@ impl Server {
             pending_world_saves: soulshale_base::hash::FxHashMap::default(),
             waiting_saves: super::save::WaitingSaves::default(),
             asked_saves: super::save::AskedSaves::default(),
+            level_saved: None,
             average_tick_nanos: 0.0,
             last_tick_nanos: 0,
             tick_log: open_tick_log(),

@@ -466,7 +466,7 @@ impl LentWorlds<'_> {
             return Ok(Vec::new());
         }
         let global = Arc::clone(&self.global);
-        global.world.level.save_level_dat();
+        global.world.level.save_with_cut();
         let (begun, ready) = self.cut_worlds(|_| true);
         if ready.is_err() {
             self.finish_group(&begun);

@@ -474,7 +474,10 @@ at the start) stops the start.
   (`storage.journal-cut`).
 - **Small files** (`level.dat`, player data, `data/`) are written to a temporary file, synced
   and renamed over the old one; `level.dat_old` and `<uuid>.dat_old` keep the previous version
-  as in Vanilla.
+  as in Vanilla. A new world gets its `level.dat` as soon as its spawn is known. It is saved again
+  with the chunks (`storage.commit-interval`), and with it the main world's game rules, time and
+  weather, and the border and spawn of each world. Everything else, such as scoreboards and maps,
+  comes with the autosave.
 - **A plugin that saves one world** (Bukkit's `World.save()`) saves what changed in all worlds and the
   players with it, so that after a crash no item is in two worlds or in none. All worlds saved in one
   tick share one save. `World.save(true)` returns when that world's files are written and the changes
@@ -671,7 +674,8 @@ version whose files have to be moved first is not loaded; load it again when the
 
 A backup waits until the worlds that plugins are opening, creating or unloading at that moment are
 done. A world that takes longer than a minute to open does not hold it up: a new one is left out,
-and the console names it; the files of an existing one are in the backup.
+and the console names it; the files of an existing one are in the backup. If the server stops
+meanwhile, the backup is made at the end of the stop.
 
 The interval counts from the newest backup without a name, also while the server is off or asleep;
 before the first one it counts from the first start with an interval (kept in

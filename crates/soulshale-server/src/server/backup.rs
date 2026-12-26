@@ -34,7 +34,7 @@ pub(crate) enum Began {
 pub(crate) enum NotStarted {
     Running,
     Cancelled,
-    /// The server stopped before the worlds it waited for were done.
+    /// The server stopped, and not every world was saved or a conversion still moved files.
     Stopped,
     /// The system gives no thread for it.
     Thread(String),
@@ -284,6 +284,16 @@ impl Server {
             log::info!("A plugin cancelled the backup");
             return refuse(then, NotStarted::Cancelled);
         }
+        self.copy_worlds(label, then, false)
+    }
+
+    /// The backup itself; `saved`: the worlds are on the disk already (the server stops).
+    pub(super) fn copy_worlds(
+        &mut self,
+        label: Option<String>,
+        then: Option<BackupDone>,
+        saved: bool,
+    ) -> Result<Began, NotStarted> {
         self.frame.operator.backups.started();
         let settings = settings(&self.config, &self.dir);
         let remote = remote(&self.config);
@@ -314,14 +324,15 @@ impl Server {
                 sources.push(dir);
             }
         }
-        let (saved, wait) = mpsc::channel();
-        self.save_everything(
-            false,
-            false,
-            Some(Box::new(move |ok| {
-                let _ = saved.send(ok);
-            })),
-        );
+        let (told, wait) = mpsc::channel();
+        if saved {
+            let _ = told.send(Ok(()));
+        } else {
+            let told = Box::new(move |ok| {
+                let _ = told.send(ok);
+            });
+            self.save_everything(false, false, Some(told));
+        }
         let writer = self.global.world.level.writer().clone();
         let frame = Arc::clone(&self.frame);
         let automatic = label.is_none();
