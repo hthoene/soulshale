@@ -334,9 +334,9 @@ fn flags_are_tagged_as_the_getters_type_them() {
             silent.retain(|&n| n != name);
         }
     }
-    // Of entities that are not loaded from data: NPCs, lightning and fishing hooks.
+    // Of entities that are not loaded from data: NPCs, lightning, fishing hooks and players.
     silent.retain(|n| {
-        !["NPC_", "LIGHTNING_", "HOOK_"]
+        !["NPC_", "LIGHTNING_", "HOOK_", "PUSHED_ON_CLIENT"]
             .iter()
             .any(|of| n.starts_with(of))
     });
