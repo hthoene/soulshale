@@ -7,6 +7,7 @@ use soulshale_plugin_host::api::{BlocksRead, BlocksWrite, ChunksWrite};
 
 use super::*;
 use crate::server::backup::Began;
+use crate::server::world_convert::Converting;
 
 const AT: soulshale_abi::BlockPos = soulshale_abi::BlockPos { x: 8, y: 80, z: 8 };
 const ANVIL: &str = "[storage]\nworld-format = \"anvil\"\n";
@@ -96,7 +97,11 @@ fn worlds_convert_off_the_server_thread() {
         assert!(!server.global.world.dimensions.is_loaded(arena));
         assert_eq!(server.converting.len(), 1);
         assert_eq!(server.start_backup(None), Ok(Began::Waits));
-        // However long the conversion takes.
+        // However long the conversion takes. One that no thread has begun leaves the files alone.
+        let end = Instant::now() + WAIT;
+        while !server.converting.values().all(Converting::moving) && Instant::now() < end {
+            std::thread::yield_now();
+        }
         server.waiting_backup.as_mut().unwrap().until = Instant::now();
         let backups = || soulshale_storage::backup::list(&dir.join("backups"), "world");
         assert!(backups().is_empty(), "files change their place");

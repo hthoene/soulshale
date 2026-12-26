@@ -189,8 +189,9 @@ fn a_kill_before_the_first_save_keeps_the_spawn_and_settings() {
         assert!(Instant::now() < deadline, "level.dat comes with the chunks");
         server.run_console_command("setblock 0 80 0 stone");
         server.step_once();
+        // Ticks here take far less time than the writes: without it many pass after the cut.
+        assert!(server.global.world.level.writer().barrier());
     }
-    assert!(server.global.world.level.writer().barrier());
     let time = server.global.world.level.game_time();
     let image = super::unload_transfers::killed(&dir, "changed");
     let mut again = start_in(&image, toml);
