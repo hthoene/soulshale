@@ -650,7 +650,7 @@ fn structures_are_laid_out_by_the_built_in_parts() {
     // One without such parts, and one whose answers they need but may not have here.
     for name in ["lands", "closed", "closed_biomes"] {
         let refused = failure(&named(name), 0);
-        assert_eq!(refused, Err(ErrorCode::Unsupported), "{name}");
+        assert_eq!(refused, Err(ErrorCode::WorldUnsupported), "{name}");
     }
     let biomes = named("biomes");
     assert_eq!(failure(&biomes, 0), Ok(3));
@@ -817,9 +817,13 @@ fn a_plugin_places_structures_on_an_area() {
         let start = world.structure_start(structure, chunk);
         start.expect_err("refused").code()
     };
-    assert_eq!(refused("minecraft:hut", (0, 0)), ErrorCode::NotFound);
+    assert_eq!(refused("minecraft:hut", (0, 0)), ErrorCode::UnknownKey);
     assert_eq!(refused("igloo", (i32::MAX, 0)), ErrorCode::InvalidArgument);
-    assert_eq!(refused("monument", (0, 0)), ErrorCode::Other, "no ocean");
+    assert_eq!(
+        refused("monument", (0, 0)),
+        ErrorCode::CannotStart,
+        "no ocean"
+    );
 
     // The world unloads between the two steps.
     let start = temple();

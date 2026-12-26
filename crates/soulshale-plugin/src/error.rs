@@ -50,6 +50,8 @@ pub enum ErrorCode {
     WorldUnsupported,
     /// The data packs have nothing with this key ([`crate::area`]).
     UnknownKey,
+    /// The structure cannot start in this chunk; another one may do ([`crate::area`]).
+    CannotStart,
     /// A status code this SDK does not know.
     Unknown(Status),
 }
@@ -73,6 +75,7 @@ impl ErrorCode {
             interop_status::UNCLEAR => ErrorCode::Unclear,
             area_status::WORLD_UNSUPPORTED => ErrorCode::WorldUnsupported,
             area_status::UNKNOWN_KEY => ErrorCode::UnknownKey,
+            area_status::CANNOT_START => ErrorCode::CannotStart,
             other => ErrorCode::Unknown(other),
         }
     }
@@ -95,6 +98,7 @@ impl ErrorCode {
             ErrorCode::Unclear => interop_status::UNCLEAR,
             ErrorCode::WorldUnsupported => area_status::WORLD_UNSUPPORTED,
             ErrorCode::UnknownKey => area_status::UNKNOWN_KEY,
+            ErrorCode::CannotStart => area_status::CANNOT_START,
             ErrorCode::Unknown(code) => code,
         }
     }

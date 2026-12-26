@@ -42,12 +42,19 @@ version shows its section.
   thread of its own, and can check, mask and undo them (`WorldMut::copy_area`, `Area::feature`,
   plugin ABI `soulshale.worldgen` 1.2). It works in void and plot worlds too. More in [Planning
   features](docs/plugins-worlds.md#planning-features).
+- **Plugins can plan any structure of the game and of data packs before it is placed**, from an igloo
+  to a trial chamber: first where it would stand, then its blocks, containers and entities as data
+  (`World::structure_start`, `Area::structure`, plugin ABI `soulshale.worldgen` 1.3). The world changes
+  only by what the plugin writes. More in [Planning
+  structures](docs/plugins-worlds.md#planning-structures).
 - **Plugins can search for structures and biomes while the world ticks on.** `World::locate_structure`
   and `World::locate_biome` (`soulshale.worlds` 1.29) search in a background task and find what
   `/locate` finds. Before, finding a village could hold up a tick by 100 ms. If the world is unloaded
   meanwhile, the plugin gets an answer at once. Java plugins that search for a structure on a thread
   of their own no longer hold up the world either. More in
   [Search for structures and biomes](docs/plugins-worlds.md#search-for-structures-and-biomes).
+- A plugin can no longer read, change or free the chunk captures, containers and structure templates
+  of another plugin with a handle that is not its own.
 - **Worlds of plugin generators can take less space:** a generator can say that none of its chunks
   reaches into another (`slots::Generator::standalone_chunks`, plugin ABI `soulshale.slots` 1.18).
   The unfinished chunks around the visited area are then no longer saved. More in
@@ -1336,21 +1343,6 @@ The complete list follows.
   `soulshale.events` 1.67), so that it costs nothing until it is needed.
 - `PlayerBucketEmptyEvent` only fires when the bucket can be emptied there, and plugins that handle a
   click see where the player looks at that moment.
-- **Plugins can have terrain generated again without touching the world.** A world editor can restore
-  an area as it was generated, or show another seed, on a thread of its own while the world goes on
-  (`World::open_area`, plugin ABI `soulshale.worldgen` 1.1). Worlds with a plugin's generator take
-  part when that generator allows it. More in [Generating chunks apart from a
-  world](docs/plugins-worlds.md#generating-chunks-apart-from-a-world).
-- **Plugins can plan any feature of the game and of data packs before it is placed.** An editor or
-  a brush gets the blocks, containers and entities of a geode, an ore or a dungeon as data, on a
-  thread of its own, and can check, mask and undo them (`WorldMut::copy_area`, `Area::feature`,
-  plugin ABI `soulshale.worldgen` 1.2). It works in void and plot worlds too. More in [Planning
-  features](docs/plugins-worlds.md#planning-features).
-- **Plugins can plan any structure of the game and of data packs before it is placed**, from an igloo
-  to a trial chamber: first where it would stand, then its blocks, containers and entities as data
-  (`World::structure_start`, `Area::structure`, plugin ABI `soulshale.worldgen` 1.3). The world changes
-  only by what the plugin writes. More in [Planning
-  structures](docs/plugins-worlds.md#planning-structures).
 - A menu a plugin opens over another player's inventory or ender chest stays open when that player
   dies and respawns, also in another world, as on Paper. Items put into the inventory on the death
   screen are kept.

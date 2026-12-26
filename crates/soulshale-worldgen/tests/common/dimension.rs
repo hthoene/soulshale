@@ -13,6 +13,7 @@ use soulshale_datapack::LoadedPacks;
 use soulshale_nbt::Tag;
 use soulshale_world::area::ChunkArea;
 use soulshale_worldgen::feature::region::FarBlocks;
+use soulshale_worldgen::parts::SharedParts;
 use soulshale_worldgen::slot::{FeaturePlan, FeaturePlanner, FeatureRequest, PlanError};
 use soulshale_worldgen::template::StructureTemplateManager;
 use soulshale_worldgen::{
@@ -137,7 +138,8 @@ impl Dimension {
 
 fn flat(packs: &LoadedPacks, settings: &FlatSettings) -> TerrainGenerator {
     let templates = Arc::new(StructureTemplateManager::new(packs));
-    TerrainGenerator::flat_with_templates(packs, settings, -64, 384, true, SEED, templates)
+    let parts = SharedParts::new(templates);
+    TerrainGenerator::flat_with_parts(packs, settings, -64, 384, true, SEED, &parts)
         .expect("generator")
 }
 

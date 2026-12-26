@@ -73,8 +73,7 @@ impl StructureStart {
 
     /// Moves a start no chunk has yet up or down with all its pieces.
     pub fn move_vertically(&mut self, dy: i32) {
-        let pieces = (self.pieces.get_mut()).unwrap_or_else(PoisonError::into_inner);
-        for piece in pieces {
+        for piece in &mut self.pieces {
             piece.move_by(0, dy, 0);
         }
         self.bounding_box.translate(0, dy, 0);

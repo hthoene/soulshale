@@ -114,10 +114,11 @@
 //! |---|---|
 //! | [`Unsupported`](crate::ErrorCode::Unsupported) | the server is too old: update it |
 //! | [`WorldUnsupported`](crate::ErrorCode::WorldUnsupported) | not in this world |
-//! | [`NotFound`](crate::ErrorCode::NotFound) | the world or the area is gone |
-//! | [`UnknownKey`](crate::ErrorCode::UnknownKey) | the data packs have no such feature |
+//! | [`NotFound`](crate::ErrorCode::NotFound) | the world, the area or the start is gone |
+//! | [`UnknownKey`](crate::ErrorCode::UnknownKey) | the data packs have no such feature or structure |
+//! | [`CannotStart`](crate::ErrorCode::CannotStart) | the structure cannot start in this chunk: try another |
 //! | [`Limit`](crate::ErrorCode::Limit) | too much for one call, never possible: ask for less |
-//! | [`Busy`](crate::ErrorCode::Busy) | too many areas are open now, or another call works on this one: try again later |
+//! | [`Busy`](crate::ErrorCode::Busy) | too many areas or structure starts are open now, or they need too much memory, or another call works on this one: try again later |
 //! | [`NotLoaded`](crate::ErrorCode::NotLoaded) | chunks or contents the call needs are not loaded or not in the area |
 //! | [`WrongPhase`](crate::ErrorCode::WrongPhase) | the area is not finished |
 //! | [`Other`](crate::ErrorCode::Other) | it failed |

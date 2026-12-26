@@ -731,22 +731,27 @@ areas have ended before it runs, and `generate` answers `NotFound`.
 
 - **Limits:** 32 chunks on a side; per plugin 64 open areas with 2048 chunks together; on the whole
   server 4096 chunks and 2 other seeds (a world whose generator is a plugin's with `biomes_at`,
-  density functions or `feature_factors` counts as one). At most half as many `generate` calls work
-  at once as the server has chunk workers; others wait within their time and then return the
-  progress unchanged, so keep calling.
+  density functions or `feature_factors` counts as one).
+- **Memory:** all areas of the server share an eighth of its memory limit, at least 64 and at most
+  256 MiB. An unfinished area counts with all it needs while it generates (9 MiB for one chunk,
+  24 MiB for 16×16, 57 MiB for 32×32), a finished one and a copy with 36 KiB per chunk. A server
+  with 1 GB has room for 14 unfinished areas of one chunk. Beyond that a new area answers `Busy`.
+- **Threads:** at most half as many `generate` calls work at once as the server has chunk workers;
+  others wait within their time and then return the progress unchanged, so keep calling.
 - **Errors** mean the same in every function of an area, so a plugin can tell people what to do:
 
   | Code | Meaning | What helps |
   |---|---|---|
   | `Unsupported` | The server is too old. | Update the server. |
   | `WorldUnsupported` | Not in this world: a debug world, a plugin's generator that does not allow it ([`.areas()`](plugins-providers.md#chunk-generators)) or gets another seed, a world without data packs. | Another world, or its own seed. |
-  | `NotFound` | The world or the area is gone. | Open a new area once the world is loaded. |
-  | `UnknownKey` | The data packs have no such feature. | Another key. |
+  | `NotFound` | The world, the area or the structure start is gone. | A new one once the world is loaded. |
+  | `UnknownKey` | The data packs have no such feature or structure. | Another key. |
+  | `CannotStart` | The structure cannot start in this chunk. | Another chunk. |
   | `Limit` | Too much for one call: more than 32 chunks on a side, a copy of more than 400 chunks or 4096 block entities. It never works. | Ask for less. |
-  | `Busy` | Too many areas, chunks or other seeds are open now, or another call works on the area. | Drop areas you no longer need, try again later. |
+  | `Busy` | Too many areas, chunks, structure starts or other seeds are open now, the areas need too much memory, or another call works on the area. | Drop areas you no longer need, try again later. |
   | `NotLoaded` | A chunk is not loaded, or the area does not have the chunk or the contents the call needs. | Load the chunks, or copy more. |
   | `WrongPhase` | The area is not finished. | `generate` until it is. |
-  | `Other` | It failed. | After `generate`: a new area. After `feature` the area is as before. |
+  | `Other` | It failed. | After `generate`: a new area. After `feature` or `structure` the area is as before. |
 
 - **Failures:** a step that fails ends its area, not the world: `generate` and the readers then
   answer `Other`. When the world unloads, its areas end first and every call answers `NotFound`.
@@ -842,12 +847,12 @@ let plan = area.structure(start, seed, 0)?;
   mansion takes some ten to place, and large structures of data packs or the first use of a world's
   generator can take more than half a second. WebAssembly plugins use a background task.
 - **The layout** is the same for the same chunk, and is that of the world's generator, in every
-  biome. `Other` means that the structure cannot start in this chunk; try another. The `seed` decides
+  biome. `CannotStart` means that the structure cannot start in this chunk; try another. The `seed` decides
   what the placement draws: damaged blocks, loot, equipment.
 - **The area** belongs to the same world, is finished, and has every chunk of the box
   (`InvalidArgument` otherwise). `start.chunks()` has one more on each side: with them the edges are as
   in the world. Of what the structure would write beyond the area the rest is dropped; if it reads
-  beyond it, the call answers `Other` and the area is unchanged.
+  beyond it, the call answers `NotLoaded` and the area is unchanged.
 - **A start is placed once:** `area.structure` uses it up, also when it fails. A plugin holds at most
   64 at once; they end when they are dropped, with the plugin and with their world.
 - **Some look for the ground** only while they are placed (`start.settles()`: desert and jungle
@@ -862,8 +867,8 @@ let plan = area.structure(start, seed, 0)?;
   data pack may not (`Limit`). `area.place_structure` gives no lists: `area.read_chunk` and
   `area.entities` then have the result, which is quicker for a mansion.
 - **Worlds:** those with a built-in generator, also flat and void ones. Debug worlds and plugins'
-  generators without built-in parts answer `Unsupported`. Where a plugin's generator gives the biomes or heights,
-  it takes part if it allows [areas](plugins-providers.md), and then only on a thread of your own.
+  generators without built-in parts answer `WorldUnsupported`. Where a plugin's generator gives the
+  biomes or heights, it takes part if it allows [areas](plugins-providers.md), and then only on a thread of your own.
 - **Place a plan once,** as a feature's: every write gives new loot, new villagers and another elytra.
   To undo one, remove the entities it spawned too; what players took from its chests stays with them.
 - **It is no structure to the world:** `/locate` does not find it, no pillagers or wither skeletons

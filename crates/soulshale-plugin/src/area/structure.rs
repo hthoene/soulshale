@@ -84,15 +84,15 @@ impl World {
     ///
     /// # Errors
     ///
-    /// [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) for a structure the data packs do not
-    /// have. [`ErrorCode::Other`](crate::ErrorCode::Other) when it cannot start in this chunk; try
-    /// another one. [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) in a world without
-    /// a built-in generator, such as a debug world, and where a plugin's generator gives
-    /// biomes or heights without allowing it
+    /// [`ErrorCode::UnknownKey`](crate::ErrorCode::UnknownKey) for a structure the data packs do not
+    /// have. [`ErrorCode::CannotStart`](crate::ErrorCode::CannotStart) when it cannot start in this
+    /// chunk; try another one. [`ErrorCode::WorldUnsupported`](crate::ErrorCode::WorldUnsupported)
+    /// in a world without a built-in generator, such as a debug one, and where a plugin's
+    /// generator gives biomes or heights without allowing it
     /// ([`Generator::areas`](crate::slots::Generator::areas)); with such a one
     /// [`ErrorCode::WrongOwner`](crate::ErrorCode::WrongOwner) in a callback, as for
-    /// [`Area::generate`]. [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 64 starts
-    /// at once.
+    /// [`Area::generate`]. [`ErrorCode::Busy`](crate::ErrorCode::Busy) for more than 64 starts at
+    /// once.
     pub fn structure_start(&self, structure: &str, (x, z): (i32, i32)) -> Result<StructureStart> {
         let spec = abi::StructureSpec {
             size: soulshale_abi::size_of::<abi::StructureSpec>(),
@@ -132,7 +132,8 @@ impl Area {
     /// the area, the start is another world's, the offset moves it out of the world, or it
     /// [settles](StructureStart::settles) and has an offset.
     /// [`ErrorCode::WrongPhase`](crate::ErrorCode::WrongPhase) before the area is finished.
-    /// [`ErrorCode::Other`](crate::ErrorCode::Other) when the structure reads beyond the area.
+    /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) when the structure reads a chunk the
+    /// area does not have.
     /// [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) when the world was unloaded.
     #[expect(clippy::needless_pass_by_value, reason = "a start is placed once")]
     pub fn structure(

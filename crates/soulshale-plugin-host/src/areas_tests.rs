@@ -396,6 +396,7 @@ fn a_spec_is_checked_before_the_generator_sees_it() {
 #[test]
 fn the_limits_count_per_plugin_and_for_the_server() {
     let test = Test::new();
+    test.areas().lock().max_memory = u64::MAX;
     let [other, third] = ["other", "third"].map(|id| plugin_named(&test.host, id, None));
     let handles: Vec<u64> = (0..area_limits::MAX_OPEN)
         .map(|_| test.open(&chunks(1, 1)).expect("an area"))
@@ -425,6 +426,38 @@ fn the_limits_count_per_plugin_and_for_the_server() {
         .expect("released");
     test.open_as(&third, &whole)
         .expect("what was released is free");
+}
+
+/// The areas of all plugins share a memory that follows the server's limit; one that is finished
+/// needs less of it.
+#[test]
+fn the_memory_of_the_areas_is_limited() {
+    let test = Test::new();
+    let other = plugin_named(&test.host, "other", None);
+    let areas = |limit| {
+        test.host.set_area_memory(limit);
+        let opened: Vec<u64> = std::iter::from_fn(|| test.open(&chunks(1, 1)).ok()).collect();
+        for &area in &opened {
+            test.areas()
+                .release(test.plugin.abi_id, area)
+                .expect("released");
+        }
+        opened.len()
+    };
+    assert_eq!(areas(Some(256 << 20)), 7, "64 MiB at least");
+    assert_eq!(areas(Some(1 << 30)), 14);
+    assert_eq!(areas(Some(64 << 30)), areas(None), "256 MiB at most");
+
+    test.host.set_area_memory(Some(0));
+    let largest = test
+        .open(&chunks(32, 32))
+        .expect("each area is possible alone");
+    let small = test.open_as(&other, &chunks(4, 4));
+    let refused = small.expect_err("the server's memory");
+    assert_eq!(refused.code, area_status::BUSY);
+    assert_eq!(test.generate(largest, 1000), Ok(STEPS));
+    test.open_as(&other, &chunks(4, 4))
+        .expect("a finished area needs less");
 }
 
 #[test]
@@ -763,7 +796,7 @@ fn starts_have_limits_and_a_place_in_the_world() {
     let starts: Vec<u64> = (0..area_limits::MAX_STARTS)
         .map(|_| test.lay_out().expect("a start"))
         .collect();
-    assert_eq!(test.lay_out(), Err(status::LIMIT));
+    assert_eq!(test.lay_out(), Err(area_status::BUSY));
     let other = plugin_named(&test.host, "other", None);
     test.lay_out_as(&other, [0, 0]).expect("a limit of its own");
     let release = test.areas().release_start(test.plugin.abi_id, starts[0]);
@@ -781,12 +814,12 @@ fn starts_have_limits_and_a_place_in_the_world() {
     for seed in [1, 2] {
         test.open(&seeded(seed)).expect("an area");
     }
-    assert_eq!(test.lay_out(), Err(status::LIMIT));
+    assert_eq!(test.lay_out(), Err(area_status::BUSY));
     test.areas().drop_plugin(test.plugin.abi_id);
     test.lay_out().expect("a start");
     test.open(&seeded(1)).expect("the other one");
     test.open(&seeded(SEED)).expect("the start's tables");
-    assert_eq!(test.open(&seeded(2)), Err(status::LIMIT));
+    assert_eq!(test.open(&seeded(2)), Err(area_status::BUSY));
     let callback = crate::crash::enter(test.plugin.tag, false).expect("a callback");
     assert_eq!(test.lay_out(), Err(status::WRONG_OWNER));
     drop(callback);

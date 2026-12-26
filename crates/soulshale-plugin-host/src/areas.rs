@@ -39,6 +39,24 @@ const WORLD_CHUNKS: std::ops::Range<i32> = -1_875_000..1_875_000;
 /// may itself wait for a lock the unloading thread holds.
 const UNLOAD_WAIT: Duration = Duration::from_secs(2);
 
+/// The memory all areas together may need, without a memory limit of the server and at most.
+const MAX_MEMORY: u64 = 256 << 20;
+/// The least that memory is, which every single area fits into.
+const MIN_MEMORY: u64 = 64 << 20;
+
+/// What an area counts as until it is finished: the chunks it holds at most while it generates,
+/// about 20 columns with the 11 chunks around its sides that its structures need, at 20 KiB each,
+/// besides its own finished ones.
+fn working_bytes(width: u32, depth: u32) -> u64 {
+    20 * (u64::from(depth) + 22) * (20 << 10) + finished_bytes(width * depth)
+}
+
+/// What a finished area or a copy counts as; a copy shares its blocks with the world only until the
+/// world changes or unloads them.
+fn finished_bytes(chunks: u32) -> u64 {
+    u64::from(chunks) * (36 << 10)
+}
+
 /// What an area is opened with.
 #[derive(Clone, Copy, Debug)]
 pub struct AreaRequest<'a> {
@@ -138,6 +156,8 @@ struct Table {
     /// The structures laid out and not placed yet.
     starts: FxHashMap<u64, structures::Start>,
     places: Places,
+    /// The most memory the areas may need together.
+    max_memory: u64,
 }
 
 /// How many calls may work at the same time.
@@ -154,6 +174,8 @@ struct Entry {
     world: u32,
     source: Arc<dyn AreaSource>,
     chunks: u32,
+    /// What it counts as ([`working_bytes`], [`finished_bytes`]).
+    bytes: u64,
     /// The seed of the tables it uses, when they are not the world's.
     tables: Option<i64>,
     state: State,
@@ -200,6 +222,7 @@ impl Default for Areas {
                     waiting: VecDeque::new(),
                     last: 0,
                 },
+                max_memory: MAX_MEMORY,
             },
         ))
     }
@@ -252,6 +275,7 @@ impl Areas {
             world: world.index,
             source,
             chunks: spec.width * spec.depth,
+            bytes: working_bytes(spec.width, spec.depth),
             tables,
             state: State::Idle(area),
         };
@@ -287,7 +311,7 @@ impl Areas {
             let source = table.sources.get(&world.index).map(Arc::clone);
             let source = source.ok_or_else(|| Error::not_found("the world is not loaded"))?;
             // Before the world's owner copies anything: a refused copy is tried again.
-            table.check_limits(plugin.abi_id, chunks)?;
+            table.check_limits(plugin.abi_id, chunks, finished_bytes(chunks))?;
             source
         };
         let entry = Entry {
@@ -295,6 +319,7 @@ impl Areas {
             world: world.index,
             source,
             chunks,
+            bytes: finished_bytes(chunks),
             tables: None,
             state: State::Finished(Arc::from(copy()?)),
         };
@@ -305,7 +330,7 @@ impl Areas {
     fn insert(&self, plugin: &Plugin, entry: Entry) -> Result<u64> {
         let mut table = self.lock();
         table.check_open(plugin, entry.world, &entry.source)?;
-        table.check_limits(entry.plugin, entry.chunks)?;
+        table.check_limits(entry.plugin, entry.chunks, entry.bytes)?;
         table.check_tables(entry.world, entry.tables)?;
         table.last += 1;
         let handle = table.last;
@@ -541,6 +566,11 @@ impl Areas {
     fn put(&self, handle: u64, state: State) -> Option<State> {
         match self.lock().open.get_mut(&handle) {
             Some(entry) => {
+                match state {
+                    State::Finished(_) => entry.bytes = finished_bytes(entry.chunks),
+                    State::Failed => entry.bytes = 0,
+                    State::Idle(_) | State::Working(_) => {}
+                }
                 entry.state = state;
                 None
             }
@@ -642,7 +672,7 @@ impl Table {
     }
 
     /// Whether `plugin` may open an area of `chunks` besides those there are ([`area_limits`]).
-    fn check_limits(&self, plugin: PluginId, chunks: u32) -> Result<()> {
+    fn check_limits(&self, plugin: PluginId, chunks: u32, bytes: u64) -> Result<()> {
         let own = || self.open.values().filter(|e| e.plugin == plugin);
         if own().count() >= area_limits::MAX_OPEN as usize {
             return Err(full("a plugin has at most 64 open areas: release some"));
@@ -656,6 +686,20 @@ impl Table {
         if all + chunks > area_limits::MAX_SERVER_CHUNKS {
             return Err(full(
                 "the server's areas have at most 4096 chunks: try again later",
+            ));
+        }
+        let held = self.open.values().map(|e| e.bytes).sum::<u64>();
+        if held + bytes > self.max_memory {
+            let mib = |bytes: u64| bytes.div_ceil(1 << 20);
+            return Err(Error::new(
+                area_status::BUSY,
+                format!(
+                    "the server's areas may need {} MiB of memory together: {} are taken, this one \
+                     needs {}; finish or release some, or try again later",
+                    mib(self.max_memory),
+                    mib(held),
+                    mib(bytes)
+                ),
             ));
         }
         Ok(())
@@ -824,6 +868,14 @@ impl PluginHost {
     pub fn set_area_places(&self, places: usize) {
         self.inner.areas.lock().places.free = places.max(1);
         self.inner.searches.set_places(places);
+    }
+
+    /// Lets all areas together need an eighth of the server's memory `limit`, within
+    /// [`MIN_MEMORY`] and [`MAX_MEMORY`]. Before the first call.
+    pub fn set_area_memory(&self, limit: Option<u64>) {
+        self.inner.areas.lock().max_memory = limit.map_or(MAX_MEMORY, |limit| {
+            (limit / 8).clamp(MIN_MEMORY, MAX_MEMORY)
+        });
     }
 }
 

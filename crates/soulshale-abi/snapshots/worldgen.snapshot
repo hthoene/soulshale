@@ -10,6 +10,7 @@ const area_feature_flag::DISCARD: u32 = 4
 const area_status::BUSY: Status = 13
 const area_status::WORLD_UNSUPPORTED: Status = 16
 const area_status::UNKNOWN_KEY: Status = 17
+const area_status::CANNOT_START: Status = 18
 const structure_plan_flag::SETTLES: u32 = 1
 const area_limits::MAX_SIDE: u32 = 32
 const area_limits::MAX_OPEN: u32 = 64

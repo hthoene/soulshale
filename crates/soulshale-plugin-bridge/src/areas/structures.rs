@@ -4,6 +4,7 @@ use std::any::Any;
 use std::sync::Arc;
 
 use soulshale_abi::status;
+use soulshale_abi::worldgen::area_status;
 use soulshale_chunk::slots::LayoutError;
 use soulshale_plugin_host::api::{Error, Result};
 use soulshale_plugin_host::areas::{LaidOut, Layout, StructurePlacing, StructureRequest};
@@ -34,11 +35,15 @@ pub(super) fn lay_out(
         .generator
         .lay_out(request.structure, ChunkPos::new(x, z), request.plugin)
         .map_err(|why| match why {
-            LayoutError::Unsupported(why) => Error::new(status::UNSUPPORTED, why),
-            LayoutError::Unknown => Error::not_found("the data packs have no such structure"),
-            LayoutError::NoStart => {
-                Error::new(status::ERROR, "the structure cannot start in this chunk")
-            }
+            LayoutError::Unsupported(why) => Error::new(area_status::WORLD_UNSUPPORTED, why),
+            LayoutError::Unknown => Error::new(
+                area_status::UNKNOWN_KEY,
+                "the data packs have no such structure",
+            ),
+            LayoutError::NoStart => Error::new(
+                area_status::CANNOT_START,
+                "the structure cannot start in this chunk",
+            ),
             LayoutError::Failed => {
                 Error::new(status::ERROR, "the world's generator failed in the layout")
             }
@@ -98,7 +103,10 @@ pub(super) fn place(
     }
     let plan = start.place(placing.seed, offset, &|pos| chunks.chunk(pos));
     plan.map_err(|why| match why {
-        PlanError::OutOfReach => Error::new(status::ERROR, "the structure reads beyond the area"),
+        PlanError::OutOfReach => Error::new(
+            status::NOT_LOADED,
+            "the structure reads a chunk the area does not have",
+        ),
         PlanError::Unknown | PlanError::Invalid(_) => {
             Error::new(status::ERROR, "the structure cannot be placed")
         }

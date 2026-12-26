@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, sync_channel};
 use soulshale_abi::worldgen::area_limits;
 use soulshale_abi::{BlockPos, PluginId, WorldHandle, status};
 
-use super::{AreaSource, Areas, FeatureResult, Table, WORLD_CHUNKS, limit, reason};
+use super::{AreaSource, Areas, FeatureResult, Table, WORLD_CHUNKS, full, reason};
 use crate::api::{Error, Result};
 use crate::{Inner, Plugin};
 
@@ -98,7 +98,9 @@ impl Areas {
             table.check_open(plugin, world.index, &source)?;
             let own = table.starts.values().filter(|s| s.plugin == plugin.abi_id);
             if own.count() >= area_limits::MAX_STARTS as usize {
-                return Err(limit("a plugin has at most 64 open structure starts"));
+                return Err(full(
+                    "a plugin has at most 64 open structure starts: release some",
+                ));
             }
             let tables = own_tables.then(|| source.seed());
             table.check_tables(world.index, tables)?;
