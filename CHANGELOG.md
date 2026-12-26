@@ -5,6 +5,9 @@ version shows its section.
 
 ## Unreleased
 
+- **`/save-all flush` no longer takes twice as long now and then.** Only the chunks whose light is
+  still being computed wait for it, all others are saved at once.
+
 ## 0.1.0-beta.40
 
 - Bundles the Open Bukkit Layer 0.1.55 and the WebAssembly plugin layer 0.1.5.
