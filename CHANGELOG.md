@@ -12,6 +12,15 @@ version shows its section.
   [Close the Nether or the End](docs/worlds.md#close-the-nether-or-the-end).
 - **No more error at the start because of extra files in the world folder**, such as those a mod left
   in the world's `data` folder.
+- **Explosions take one entity after the other for plugins, as on Paper:** first its damage, then its
+  push, then the next entity. An entity whose damage a plugin cancels is no longer pushed, and one
+  that a plugin moves away or removes in between is no longer hit. Nothing changes without a plugin
+  that listens to one of the two.
+- **Armor stands, item frames, paintings and cushions ignore the explosions they ignore in Vanilla.**
+  An invisible armor stand is no longer pushed by any explosion, and a visible one no longer by wind
+  charges, nor by creepers while `mob_griefing` is off. TNT in water no longer breaks item frames,
+  paintings and cushions. Plugins hear nothing about entities that ignore an explosion.
+- **Explosions break leash knots, as in Vanilla.** Before, they stayed on their fence.
 
 ## Unreleased
 

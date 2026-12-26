@@ -164,6 +164,8 @@ pub struct WriteBehind {
     pending: AtomicBool,
     /// The world's flag of due apply points, set with each queued write.
     due: Arc<AtomicBool>,
+    /// Whether [`Self::apply`] runs.
+    applying: AtomicBool,
     queue: CheckedMutex<PluginWrites>,
 }
 
@@ -173,6 +175,7 @@ impl WriteBehind {
         WriteBehind {
             pending: AtomicBool::new(false),
             due,
+            applying: AtomicBool::new(false),
             queue: CheckedMutex::new("the plugin writes of a world", PluginWrites::default()),
         }
     }
@@ -450,7 +453,14 @@ impl WriteBehind {
     /// point with the whole world. So do the writes to `held`, an entity the step still holds
     /// out of the world (the player whose packets are handled), and every write after them.
     pub fn apply(&self, world: &mut dyn World, whole: bool, held: Option<u128>) {
+        let outer = self.applying.swap(true, Ordering::Relaxed);
         self.apply_for(world, whole, held, None);
+        self.applying.store(outer, Ordering::Relaxed);
+    }
+
+    /// Whether [`Self::apply`] runs: what it applies fired the event of the caller.
+    pub fn is_applying(&self) -> bool {
+        self.applying.load(Ordering::Relaxed)
     }
 
     /// Applies the queued writes on the view of an event that lends the inventory of `player`,

@@ -334,6 +334,8 @@ pub struct Level {
     /// The block phase of the last explosion, waiting for the entities it hit to take their
     /// damage ([`Level::finish_explosion`]).
     pub(crate) pending_blast: Option<explosion::PendingBlast>,
+    /// The rest of the last explosion's entities, while plugins listen.
+    pub(crate) blast_walk: Option<Box<explosion::BlastWalk>>,
     /// Reused buffers of the explosions and their per-tick exposure cache.
     pub(crate) explosion_scratch: explosion::Scratch,
     /// The navigating mobs' path checks while a [`Level::block_batch`] runs.
