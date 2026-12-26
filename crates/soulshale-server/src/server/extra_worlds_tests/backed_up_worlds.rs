@@ -159,3 +159,27 @@ fn backups_wait_for_worlds_that_are_being_created() {
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A backup asked for right before the stop is made from the worlds the stop saves, whether its
+/// save has begun or not.
+#[test]
+fn a_stop_makes_the_backup_asked_right_before() {
+    for (parallel, begun) in [(false, false), (true, false), (false, true), (true, true)] {
+        let toml = format!("[performance.tick]\nparallel-dimensions = {parallel}\n");
+        let (dir, mut server) = start(&format!("backup-then-stop-{parallel}-{begun}"), &toml);
+        server.set_pause_when_empty(0);
+        server.step_once();
+        if begun {
+            assert_eq!(server.start_backup(None), Ok(Began::Now));
+        } else {
+            server.handle().run_global(|server| {
+                assert_eq!(server.start_backup(None), Ok(Began::Now));
+            });
+        }
+        server.handle().stop();
+        assert_eq!(server.run(), 0);
+        let archive = backup::resolve(&dir.join("backups"), "world", "latest");
+        assert!(archive.is_some(), "parallel {parallel}, begun {begun}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

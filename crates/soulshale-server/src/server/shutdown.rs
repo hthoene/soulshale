@@ -167,8 +167,12 @@ impl Server {
             log::info!("Waiting for the running backup to finish");
             self.frame.operator.backups.stop_upload();
             // The save it waits for may be a message nobody handles any more: dropped, the
-            // backup ends without it.
+            // backup takes the worlds the stop saved.
+            self.global_queue.clear();
             while self.receiver.try_recv().is_ok() {}
+            if let Some(at_stop) = self.backup_at_stop.take() {
+                let _ = at_stop.send(if saved { Ok(()) } else { Err(NotSaved::Failed) });
+            }
             let _ = backup.join();
         }
         if let Some(net) = self.net.take() {
@@ -190,6 +194,19 @@ impl Server {
             );
         }
         (package, saved)
+    }
+
+    /// Runs the global tasks that came in before the stop, such as the backup of
+    /// `soulshale backup` right before `stop`: the next tick they waited for does not come.
+    pub(super) fn run_asked_before_stop(&mut self) {
+        if !self.crashed.is_empty() {
+            return;
+        }
+        for msg in std::mem::take(&mut self.global_queue) {
+            if let ServerMsg::Global(task) = msg {
+                task(self);
+            }
+        }
     }
 
     /// Tells everyone that the server stops.

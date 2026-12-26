@@ -413,8 +413,9 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   chunks.** They are now saved together with the chunks (`storage.commit-interval`, 30 seconds);
   before, they went back to the last autosave. The game rules, time and weather of an extra world with
   values of its own still come with the autosave.
-- **A backup that waits for a world is made when the server stops.** Before, the stop dropped it. If
-  the worlds could not be saved, the console says that there is no backup.
+- **A backup asked for before a stop is always made**, also with `soulshale backup` and `stop` right
+  after each other, and while it waits for a world. Before, the stop could drop it, sometimes without
+  a word. If the worlds could not be saved, the console says that there is no backup.
 - **An automatic backup that is due while another backup or its upload still runs is made right after
   it.** Before, it was left out for a whole `backup.interval`. The interval now also counts from a backup
   without a name that you start yourself.

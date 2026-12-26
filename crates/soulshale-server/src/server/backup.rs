@@ -333,6 +333,8 @@ impl Server {
             });
             self.save_everything(false, false, Some(told));
         }
+        let (at_stop, stopped) = mpsc::channel();
+        self.backup_at_stop = Some(at_stop);
         let writer = self.global.world.level.writer().clone();
         let frame = Arc::clone(&self.frame);
         let automatic = label.is_none();
@@ -342,7 +344,14 @@ impl Server {
         let thread = soulshale_platform::thread::named("Backup".to_owned()).spawn(move || {
             let copying = copying;
             let mut sources = sources;
-            let saved = wait.recv().unwrap_or(Err(NotSaved::Failed));
+            let saved = wait.recv().unwrap_or_else(|_| {
+                // A stop drops the save that was under way and saves everything itself.
+                if writer.health().stopping() {
+                    stopped.recv().unwrap_or(Err(NotSaved::Failed))
+                } else {
+                    Err(NotSaved::Failed)
+                }
+            });
             let started = soulshale_platform::time::now();
             let archive = if let Err(why) = saved {
                 Err(why.to_string())
