@@ -235,6 +235,43 @@ fn inventory_criteria_by_item_miss_none() {
     assert!(found > 1000, "{found}");
 }
 
+/// The criteria looked up by the unlocked recipe are those a test of every criterion finds.
+#[test]
+fn recipe_criteria_by_id_miss_none() {
+    let pack = pack();
+    let set = Advancements::load(&json_files(&pack.join("data/minecraft/advancement")));
+    let tags = Tags::load(&pack);
+    let world = Overworld(&tags);
+    let player = EntityView::new("minecraft:player", Vec3::ZERO);
+    let inventory = PlayerInventory::default();
+    let ctx = TriggerContext::new(&world, &player, &inventory);
+    let unlocked: Vec<(u32, u16)> = set
+        .iter()
+        .flat_map(|(a, adv)| (0u16..).zip(&adv.criteria).map(move |(c, k)| (a, c, k)))
+        .filter(|(_, _, k)| k.trigger == TriggerKind::RECIPE_UNLOCKED)
+        .map(|(a, c, _)| (a, c))
+        .collect();
+    let recipes: std::collections::BTreeSet<String> = set
+        .iter()
+        .flat_map(|(_, a)| a.rewards.recipes.iter().cloned())
+        .chain(["minecraft:no_such_recipe".to_owned()])
+        .collect();
+    let mut found = 0;
+    for recipe in recipes {
+        let event = Event::RecipeUnlocked(recipe.clone());
+        let meets = |&(a, c): &(u32, u16)| {
+            let criterion = &set.get(a).unwrap().criteria[usize::from(c)];
+            criterion.conditions.matches(None, &event, &ctx)
+        };
+        let all: Vec<(u32, u16)> = unlocked.iter().copied().filter(meets).collect();
+        let mut possible = set.recipe_criteria().possible(&recipe);
+        possible.retain(meets);
+        assert_eq!(possible, all, "{recipe}");
+        found += all.len();
+    }
+    assert!(found > 1000, "{found}");
+}
+
 /// Combat: kills and blocked arrows.
 fn combat_events(data: Option<&soulshale_gamedata::GameData>, run: &mut Run, at: Vec3) {
     let player = || Some(entity("minecraft:player", at));

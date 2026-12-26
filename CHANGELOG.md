@@ -536,6 +536,9 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   still loading at that moment.
 - **Items in item frames keep their direction with Axiom.** In Beta.40, a frame that was placed with
   Axiom and then moved or turned with it could show its item upside down.
+- **Less lag when many players get their first items at the same moment**, such as a start kit: the
+  server finds the advancements of the newly unlocked recipes directly instead of testing all of
+  them for each recipe.
 
 ## 0.1.0-beta.40
 

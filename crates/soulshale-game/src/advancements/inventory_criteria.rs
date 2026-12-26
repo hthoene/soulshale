@@ -1,13 +1,15 @@
-//! [`InventoryCriteria`]: the `inventory_changed` criteria a changed stack can meet.
+//! [`InventoryCriteria`]: the `inventory_changed` criteria a changed stack can meet, and
+//! [`RecipeCriteria`]: the `recipe_unlocked` criteria a recipe can meet.
 
+use soulshale_base::math::java_string_hash;
 use soulshale_data::names;
 use soulshale_data::registry::ITEM;
 
-use super::predicate::World;
+use super::predicate::{IdSet, World};
 use super::trigger::TriggerKind;
 use crate::item::ItemStack;
 use crate::state::advancements::Advancements;
-use crate::state::advancements::progress::InventoryCriteria;
+use crate::state::advancements::progress::{InventoryCriteria, RecipeCriteria};
 use crate::state::advancements::trigger::Data;
 
 impl Advancements {
@@ -26,6 +28,52 @@ impl Advancements {
             all.by_item.dedup();
             all
         })
+    }
+
+    /// The `recipe_unlocked` criteria of the set by the recipe they ask for.
+    pub(crate) fn recipe_criteria(&self) -> &RecipeCriteria {
+        self.recipe_criteria.get_or_init(|| {
+            let mut all = RecipeCriteria::default();
+            for (index, a) in self.iter() {
+                for (c, criterion) in (0u16..).zip(&a.criteria) {
+                    if criterion.trigger != TriggerKind::RECIPE_UNLOCKED {
+                        continue;
+                    }
+                    let entry = (index, c);
+                    match &criterion.conditions.data {
+                        Data::Recipes {
+                            recipes: IdSet::Ids(ids),
+                            ..
+                        } => {
+                            let ids = ids.iter().map(|id| (java_string_hash(id), entry));
+                            all.by_id.extend(ids);
+                        }
+                        _ => all.any.push(entry),
+                    }
+                }
+            }
+            all.by_id.sort_unstable();
+            all.by_id.dedup();
+            all.by_id.shrink_to_fit();
+            all
+        })
+    }
+}
+
+impl RecipeCriteria {
+    /// The criteria the unlocked `recipe` can meet, in order; the others it does not.
+    pub(crate) fn possible(&self, recipe: &str) -> Vec<(u32, u16)> {
+        let hash = java_string_hash(recipe);
+        let from = self.by_id.partition_point(|(id, _)| *id < hash);
+        let named = self.by_id.iter().skip(from);
+        let mut out = self.any.clone();
+        out.extend(
+            named
+                .take_while(|(id, _)| *id == hash)
+                .map(|(_, entry)| *entry),
+        );
+        out.sort_unstable();
+        out
     }
 }
 
