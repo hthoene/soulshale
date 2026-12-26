@@ -1055,8 +1055,7 @@ fn new_global(
             .set_tags(crate::packs::registry_tags(packs));
     }
     let services = crate::plugins::services(&frame, env.compute, config, dir, env.player_store);
-    let memory_limit = env.budget.limits().memory;
-    crate::plugins::connect(&global, services, env.compute, memory_limit);
+    crate::plugins::connect(&global, services, env.compute, env.budget.limits().memory);
     phases.lap("registry tags");
     global.systems.game.set_spawn(parts.level_setup.spawn.0);
     if let Some(table) = parts.spawn_table {
