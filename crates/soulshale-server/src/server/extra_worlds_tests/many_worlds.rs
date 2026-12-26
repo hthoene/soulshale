@@ -33,6 +33,8 @@ fn worlds_created_in_a_row_prepare_a_few_at_a_time() {
                     spawn: None,
                     base: String::new(),
                     replaces: None,
+                    only_new: false,
+                    held: None,
                 };
                 server.open_world_in_background(&spec, true).unwrap()
             })

@@ -1187,6 +1187,24 @@ impl EventKind for ExplosionBlocks {
     type Event<'a> = ExplosionBlocksEvent<'a>;
 }
 
+///  Since 1.99. The entities of a world that are in another block than at the last tick
+///  (`EntitiesMovedEvent`); batched, not
+///  cancellable, at most once per tick, after the entities and block entities ticked.
+///  Mobs, items, vehicles, projectiles and every other kind, whatever moved them: also a
+///  piston, a vehicle they ride or a teleport inside the world.
+///
+///  Not for players (`PLAYERS_MOVED`, `PLAYERS_CARRIED`), and not for who comes or goes:
+///  spawns, removals, loaded and unloaded chunks and changes of world
+///  (`ENTITY_WORLD_CHANGE`). A new entity is compared with the block it was added in. The
+///  first tick after the first handler came, or after a rest, only notes the blocks.
+#[derive(Debug)]
+pub enum EntitiesMoved {}
+
+impl EventKind for EntitiesMoved {
+    const KIND: u32 = abi::events::event::ENTITIES_MOVED;
+    type Event<'a> = EntitiesMovedEvent<'a>;
+}
+
 ///  A projectile is launched (`ProjectileLaunchEvent`); cancellable: it is removed.
 #[derive(Debug)]
 pub enum ProjectileLaunch {}

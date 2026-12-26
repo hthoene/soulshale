@@ -22,6 +22,7 @@ const ARENA: WorldCreator<'static> = WorldCreator {
     spawn: None,
     base: "",
     replaces: None,
+    only_new: false,
 };
 
 fn stone() -> u32 {

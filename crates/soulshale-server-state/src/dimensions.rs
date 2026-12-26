@@ -27,6 +27,10 @@ use crate::WorldId;
 use crate::level::{DimensionFacts, DimensionTimelines};
 use crate::tick_left::WorldClock;
 
+mod held;
+
+pub use held::{Copying, Deleting, Reserved};
+
 /// The slots of the registry: so many worlds can be loaded at the same time.
 pub const MAX_WORLDS: usize = 1024;
 
@@ -113,6 +117,8 @@ struct Changes {
     known: FxHashMap<String, u32>,
     /// How many [`Reserved`]s each key has.
     reserved: FxHashMap<String, u32>,
+    /// The reserved keys of worlds only one caller may create ([`Dimensions::reserve_new`]).
+    new: FxHashSet<String>,
     /// The keys whose files are being deleted ([`Deleting`]).
     deleting: FxHashSet<String>,
     /// The keys worlds are being copied to ([`Copying`]).
@@ -201,73 +207,6 @@ impl Registry {
         slot.tenant.fetch_add(1, Ordering::AcqRel);
         slot.dimension
             .store(number.map_or(0, |n| n + 1), Ordering::Release);
-    }
-}
-
-/// Holds the key of a world while it is being opened: its files are not deleted and no other
-/// world gets its slot meanwhile. Dropped without the world loaded, the slot rests and is free
-/// again.
-#[derive(Debug)]
-#[must_use]
-pub struct Reserved {
-    dimensions: Dimensions,
-    key: String,
-}
-
-impl Drop for Reserved {
-    fn drop(&mut self) {
-        let mut changes = self.dimensions.0.changes();
-        if let Some(n) = changes.reserved.get_mut(&self.key) {
-            *n -= 1;
-            if *n == 0 {
-                changes.reserved.remove(&self.key);
-            }
-        }
-        if let Some(index) = self.dimensions.index_of(&self.key) {
-            changes.since.insert(index, now());
-        }
-    }
-}
-
-/// Holds the key of a world whose files are being deleted or moved: it cannot be opened meanwhile.
-#[derive(Debug)]
-#[must_use]
-pub struct Deleting {
-    dimensions: Dimensions,
-    key: String,
-}
-
-impl Deleting {
-    /// Its folder is gone: nothing finds the world any more, its handles are refused, and a new
-    /// world of its key starts afresh.
-    pub fn done(self) {
-        let mut changes = self.dimensions.0.changes();
-        changes.known.remove(&self.key);
-        if let Some(index) = self.dimensions.index_of(&self.key) {
-            self.dimensions.0.put(index, None);
-            changes.since.insert(index, now());
-        }
-    }
-}
-
-impl Drop for Deleting {
-    fn drop(&mut self) {
-        self.dimensions.0.changes().deleting.remove(&self.key);
-    }
-}
-
-/// Holds the key a running world is being copied to: nobody opens or deletes a world there until
-/// the copy has its place.
-#[derive(Debug)]
-#[must_use]
-pub struct Copying {
-    dimensions: Dimensions,
-    key: String,
-}
-
-impl Drop for Copying {
-    fn drop(&mut self) {
-        self.dimensions.0.changes().copies.remove(&self.key);
     }
 }
 
@@ -397,26 +336,6 @@ impl Dimensions {
         (0..self.len()).find(|&i| self.slot(i).is_some_and(|d| d.id == key))
     }
 
-    /// Reserves the key of a world that is about to be opened, before its folder is read. Fails
-    /// for an invalid key and while the world is being deleted.
-    pub fn reserve(&self, key: &str) -> Result<Reserved, String> {
-        if !soulshale_storage::valid_dimension_key(key) {
-            return Err(format!("{key:?} is not a valid dimension key"));
-        }
-        let mut changes = self.0.changes();
-        if let Some(gone) = changes.deleting.iter().find(|gone| within(key, gone)) {
-            return Err(format!("world {gone} is being deleted or moved"));
-        }
-        if changes.copies.contains(key) {
-            return Err(format!("world {key} is still being copied"));
-        }
-        *changes.reserved.entry(key.to_owned()).or_default() += 1;
-        Ok(Reserved {
-            dimensions: self.clone(),
-            key: key.to_owned(),
-        })
-    }
-
     /// Takes the slot of a reserved dimension that is about to load (the default world's,
     /// `folder` `None`, count as loaded at once): the one its key has already, else an unused
     /// one, else that of the world unloaded longest ago. A world that has another dimension type
@@ -543,70 +462,6 @@ impl Dimensions {
         changes.dimensions = number + 1;
         changes.known.insert(id.to_owned(), number);
         Ok(number)
-    }
-
-    /// Reserves the key of an extra world whose files are about to be deleted, or one of the two of
-    /// a world about to be moved. Fails while it, or a world in its folder, is loaded, being
-    /// opened, deleted or moved already.
-    pub fn begin_delete(&self, key: &str) -> Result<Deleting, String> {
-        let mut changes = self.0.changes();
-        let loaded = (0..self.len())
-            .filter_map(|i| self.slot(i))
-            .filter(|d| d.folder.is_none() || d.loaded.load(Ordering::Acquire))
-            .find(|d| within(&d.id, key));
-        if let Some(loaded) = loaded {
-            return Err(format!("world {} is loaded", loaded.id));
-        }
-        if let Some(opening) = changes.reserved.keys().find(|k| within(k, key)) {
-            return Err(format!("world {opening} is being opened or closed"));
-        }
-        if let Some(other) = changes
-            .deleting
-            .iter()
-            .find(|k| within(k, key) || within(key, k))
-        {
-            return Err(format!("world {other} is being deleted or moved already"));
-        }
-        if let Some(copy) = changes
-            .copies
-            .iter()
-            .find(|k| within(k, key) || within(key, k))
-        {
-            return Err(format!("world {copy} is still being copied"));
-        }
-        changes.deleting.insert(key.to_owned());
-        Ok(Deleting {
-            dimensions: self.clone(),
-            key: key.to_owned(),
-        })
-    }
-
-    /// Reserves the key of the world a running one is about to be copied to. Fails while it is
-    /// loaded, being opened, deleted or copied to already.
-    pub fn begin_copy(&self, key: &str) -> Result<Copying, String> {
-        let mut changes = self.0.changes();
-        let loaded = |d: &Dimension| d.folder.is_none() || d.loaded.load(Ordering::Acquire);
-        if changes.reserved.contains_key(key)
-            || changes.copies.contains(key)
-            || self
-                .index_of(key)
-                .and_then(|i| self.slot(i))
-                .is_some_and(loaded)
-        {
-            return Err(format!("there is a world {key} already"));
-        }
-        if let Some(gone) = changes
-            .deleting
-            .iter()
-            .find(|gone| within(key, gone) || within(gone, key))
-        {
-            return Err(format!("world {gone} is being deleted or moved"));
-        }
-        changes.copies.insert(key.to_owned());
-        Ok(Copying {
-            dimensions: self.clone(),
-            key: key.to_owned(),
-        })
     }
 
     /// Whether a running world is being copied ([`Dimensions::begin_copy`]).
@@ -1219,6 +1074,41 @@ mod tests {
     fn register(dims: &Dimensions, name: &str, kind: &str) -> Result<WorldId, String> {
         let reserved = dims.reserve(&format!("minecraft:{name}"))?;
         dims.open(&reserved, &format!("minecraft:{kind}"), Some(name), None, 0)
+    }
+
+    /// Of all who want to create a world one gets it, and only when it is not there.
+    #[test]
+    fn a_new_world_has_one_creator() {
+        let dims = Dimensions::vanilla();
+        assert!(dims.reserve_new("minecraft:overworld").is_err());
+        let opening = dims.reserve("minecraft:a").unwrap();
+        assert!(dims.reserve_new("minecraft:a").is_err());
+        drop(opening);
+        let start = std::sync::Barrier::new(8);
+        let won: Vec<Reserved> = std::thread::scope(|s| {
+            let ask = || {
+                start.wait();
+                dims.reserve_new("minecraft:a").ok()
+            };
+            let asked: Vec<_> = (0..8).map(|_| s.spawn(ask)).collect();
+            asked
+                .into_iter()
+                .filter_map(|t| t.join().unwrap())
+                .collect()
+        });
+        let [only] = &won[..] else {
+            panic!("{} creators", won.len());
+        };
+        assert!(dims.reserve("minecraft:a").is_err());
+        let again = only.again();
+        drop(won);
+        assert!(dims.reserve_new("minecraft:a").is_err());
+        assert!(dims.reserve("minecraft:a").is_ok());
+        drop(again);
+        let world = register(&dims, "a", "overworld").unwrap();
+        assert!(dims.reserve_new("minecraft:a").is_ok(), "it never loaded");
+        dims.set_loaded(world, true);
+        assert!(dims.reserve_new("minecraft:a").is_err());
     }
 
     /// Lets the slot of an unloaded world rest long enough for another world.

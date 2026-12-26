@@ -221,6 +221,7 @@ fn sources(kind: u32) -> InputClass {
         | event::RESOURCES_RELOADED
         | event::PLAYERS_SAVED
         | event::PLAYERS_CARRIED
+        | event::ENTITIES_MOVED
         // Of the global owner, between the worlds' ticks.
         | event::PERMISSIONS_CHANGED
         | event::HANDLERS_CHANGED
