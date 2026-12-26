@@ -82,13 +82,21 @@ const NO_JOINT_SAVE: &str = "the worlds cannot be saved together now: players or
 impl LentWorlds<'_> {
     /// Unloads the entities of the hidden chunks of `ids` before the first of these worlds is
     /// captured ([`soulshale_game::level::Level::unload_hidden`]): every world answers the
-    /// listeners' calls meanwhile.
+    /// listeners' calls meanwhile. A cut that waits no longer for chunks that are still loading
+    /// ([`ServerWorld::awaits_entities`]) stores what moved into them here too.
     fn unload_hidden(&mut self, ids: impl IntoIterator<Item = WorldId>) {
         if !self.lent_all || !self.server.crashed.is_empty() {
             return;
         }
+        let journal = self.global.world.level.writer().journal();
+        let overdue = journal.is_some_and(|j| j.overdue());
         for id in ids {
-            self.visit_world(id.index(), |w| w.level_mut().unload_hidden());
+            self.visit_world(id.index(), |w| {
+                w.level_mut().unload_hidden();
+                if overdue {
+                    w.level_mut().store_waiting_entities();
+                }
+            });
         }
     }
 

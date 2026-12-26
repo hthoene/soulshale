@@ -54,6 +54,9 @@ pub use crate::random_sequences::RandomSequences;
 
 mod block_changes;
 mod block_level;
+mod stranded;
+#[cfg(test)]
+mod stranded_tests;
 mod travelled;
 mod unloaded;
 #[cfg(test)]

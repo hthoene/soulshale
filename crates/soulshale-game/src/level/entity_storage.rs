@@ -1117,8 +1117,8 @@ impl Level {
     /// `processChunkUnload` of a hidden chunk at a save: entities moved into it (a teleport, a
     /// plugin) join its stored entities, which load first like Vanilla's `requestChunkLoad`
     /// of a fresh chunk, and are written back and removed with them. A chunk that is not
-    /// loaded loads here (Vanilla reads only its entity record); one that cannot load keeps
-    /// them live.
+    /// loaded loads here (Vanilla reads only its entity record); those of one that cannot load
+    /// are stored with another ([`Level::store_stranded`]).
     pub(crate) fn unload_hidden_entities(&mut self, chunk: ChunkPos) {
         if self.unloading_roots(chunk).next().is_none() {
             return;
@@ -1126,6 +1126,7 @@ impl Level {
         if !self.chunks.is_loaded_full(chunk) {
             self.load_chunk(chunk);
             if !self.chunks.is_loaded_full(chunk) {
+                self.store_stranded(chunk);
                 return;
             }
         }
