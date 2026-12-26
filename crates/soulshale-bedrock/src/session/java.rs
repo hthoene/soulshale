@@ -98,7 +98,10 @@ impl Session {
                     payload: None,
                 });
             }
-            ClientboundPlay::LevelChunkWithLight(c) => self.chunk(c.x, c.z, &c.data.0),
+            ClientboundPlay::LevelChunkWithLight(c) => {
+                self.chunk(c.x, c.z, &c.data.0);
+                self.show_chunk_frames((c.x, c.z));
+            }
             ClientboundPlay::ChunkBatchFinished(_) => {
                 if let Some(w) = &mut self.world {
                     w.batch_ack_due = true;

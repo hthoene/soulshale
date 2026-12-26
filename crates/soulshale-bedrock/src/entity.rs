@@ -107,6 +107,8 @@ pub struct Data {
     pub frame_item: Option<ItemStack>,
     /// The item rotation of an item frame (index 10, 0-7).
     pub frame_rotation: Option<i32>,
+    /// The Java 3D direction of an item frame (index 8).
+    pub frame_direction: Option<u8>,
     /// The `painting_variant` id of a painting (index 9).
     pub painting: Option<i32>,
     /// The text of a text display (index 23), plain.
@@ -501,8 +503,13 @@ pub fn read_data(raw: &[u8], kind: &str) -> Data {
             serializer::FIRST_VARIANT..=serializer::LAST_VARIANT
             | serializer::FIRST_STATE..=serializer::LAST_STATE
             | serializer::DYE_COLOR
-            | serializer::DIRECTION
             | serializer::OPTIONAL_BLOCK_STATE => r.varint().map(|v| seen(&mut d, v)),
+            serializer::DIRECTION => r.varint().map(|v| {
+                if index == 8 && is_frame {
+                    d.frame_direction = u8::try_from(v).ok().filter(|&v| v < 6);
+                }
+                seen(&mut d, v);
+            }),
             serializer::BLOCK_STATE | serializer::HUMANOID_ARM => r.varint().map(|_| ()),
             _ => break,
         };
