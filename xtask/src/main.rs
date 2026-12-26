@@ -281,7 +281,7 @@ pub const USAGE: &str = "usage:
       equal synthetic scenarios fast parity scenarios (scenarios/fluid_fuzz_<seed>.json)
       with their goldens.
   cargo xtask parity coverage [--jobs N] [--heap SIZE] [--fuzz-minutes N] [--report-only]
-                              [--history FILE] [<scenario>...]
+                              [--history FILE] [--part K/N] [<scenario>...]
   cargo xtask parity coverage --trend [FILE]
       Which Vanilla code the parity scenarios exercise (#257): the recorder plays every
       Vanilla-recorded scenario (fast and bulk) on the pinned jar under the JaCoCo agent
@@ -293,6 +293,8 @@ pub const USAGE: &str = "usage:
       names record just those. --heap sets each recorder JVM's -Xmx (default 4g). --history
       appends the run's gameplay and per-system figures (instructions/branches %) as one JSON
       line to FILE; --trend prints that history as Markdown (default FILE target/parity-coverage/history.jsonl).
+      --part records part K (from 0) of N and reports it with the other parts' last recordings
+      on the same jar; no figures until every part is there.
   cargo xtask roundtrip [--legs a,b] [--jobs N] [--release] [--compare-only]
       World round trips (#476): a test world built from xtask/roundtrip/seed.commands (block
       entities, entities, items with components, a player, game rules, saved data, PDC) goes
