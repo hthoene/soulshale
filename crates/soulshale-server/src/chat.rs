@@ -300,7 +300,7 @@ pub(crate) fn deliver(
     // stays. A whole line (a plugin's chat format) goes with the raw chat type, like Paper;
     // so do the lines of a renderer (Paper's `ChatRenderer`), one per viewer.
     let (mut chat_type, mut log_key) = (global.roster.chat_types.chat, "chat.type.text");
-    let (mut audience, mut renderer) = (None, None);
+    let (mut audience, mut renderer, mut logged) = (None, None, true);
     let plugins = &global.plugin.plugins;
     if plugins.wants(soulshale_abi::events::event::PLAYER_CHAT) {
         let recipients: Vec<u128> = global.roster.players.uuids().iter().map(|u| u.0).collect();
@@ -323,12 +323,15 @@ pub(crate) fn deliver(
             return false;
         }
         (audience, renderer) = (decision.recipients, decision.renderer);
+        logged = !decision.unlogged;
         if let Some(text) = decision.text {
             let text = crate::plugins::new_component(&text);
             if decision.line && renderer.is_none() {
                 let Some(raw) = global.roster.chat_types.raw else {
                     // The `vanilla` profile has no raw chat type: the line as a system message.
-                    log::info!("{}", global.edge.console_text(&text));
+                    if logged {
+                        log::info!("{}", global.edge.console_text(&text));
+                    }
                     match &audience {
                         None => global.roster.players.broadcast_system(text, false, None),
                         Some(to) => {
@@ -356,11 +359,25 @@ pub(crate) fn deliver(
         (Some(renderer), audience) => {
             let to = audience
                 .unwrap_or_else(|| global.roster.players.uuids().iter().map(|u| u.0).collect());
-            render_chat(global, &renderer, (name, uuid), (&message, &chat_type), &to);
+            let sender = (name, uuid);
+            render_chat(
+                global,
+                &renderer,
+                sender,
+                (&message, &chat_type),
+                &to,
+                logged,
+            );
         }
-        (None, None) => broadcast_chat(global, &message, &chat_type, log_key),
+        (None, None) if logged => broadcast_chat(global, &message, &chat_type, log_key),
+        (None, None) => {
+            let max = global.roster.chat.max_pending_messages;
+            (global.roster.players).broadcast_chat(&message, &chat_type, max);
+        }
         (None, Some(to)) => {
-            log_chat(global, &message, &chat_type, log_key);
+            if logged {
+                log_chat(global, &message, &chat_type, log_key);
+            }
             let max = global.roster.chat.max_pending_messages;
             for viewer in to {
                 global
@@ -375,13 +392,14 @@ pub(crate) fn deliver(
 
 /// A chat message whose lines a plugin's renderer makes, one per viewer and one for the log:
 /// a line goes as the message's unsigned content with the raw chat type (the signature stays),
-/// a viewer without one gets the message as it is.
+/// a viewer without one gets the message as it is. Without `logged` the log gets nothing.
 fn render_chat(
     global: &Global,
     renderer: &soulshale_plugin_host::ChatRenderer,
     (name, uuid): (&str, u128),
     (message, chat_type): (&ChatMessage, &ChatTypeBound),
     to: &[u128],
+    logged: bool,
 ) {
     let plugins = &global.plugin.plugins;
     let (message_json, display_name) = (
@@ -395,8 +413,9 @@ fn render_chat(
         display_name: &display_name,
         message: &message_json,
     };
-    match plugins.render_chat(renderer, &line(None)) {
-        Some(text) => {
+    match logged.then(|| plugins.render_chat(renderer, &line(None))) {
+        None => {}
+        Some(Some(text)) => {
             let text = global
                 .edge
                 .console_text(&crate::plugins::new_component(&text));
@@ -406,7 +425,7 @@ fn render_chat(
                 log::info!("[Not Secure] {text}");
             }
         }
-        None => log_chat(global, message, chat_type, "chat.type.text"),
+        Some(None) => log_chat(global, message, chat_type, "chat.type.text"),
     }
     let max = global.roster.chat.max_pending_messages;
     let players = &global.roster.players;

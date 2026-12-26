@@ -246,6 +246,18 @@ impl<'a> PlayerTextEvent<'a> {
     pub fn salt(&self) -> i64 {
         self.raw.salt
     }
+
+    ///  Since 1.101. Changeable. `PLAYER_CHAT`: whether the server leaves the message out
+    ///  of its log; a renderer is not asked for the console's line then. 0 at first. It
+    ///  has no effect on what players see.
+    pub fn unlogged(&self) -> bool {
+        self.raw.unlogged != 0
+    }
+
+    /// Changes `unlogged`.
+    pub fn set_unlogged(&mut self, value: bool) {
+        self.raw.unlogged = abi::Bool::from(value);
+    }
 }
 
 ///  `PLAYERS_MOVED`: all moves of one world in one tick.

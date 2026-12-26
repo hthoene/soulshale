@@ -402,6 +402,10 @@ decl! {
             /// Since 1.93. The client's random number in the signature, may be negative; 0 when
             /// `signature` is empty.
             pub salt: i64,
+            /// Since 1.101. Changeable. `PLAYER_CHAT`: whether the server leaves the message out
+            /// of its log; a renderer is not asked for the console's line then. 0 at first. It
+            /// has no effect on what players see.
+            pub unlogged: Bool,
         }
         /// Since 1.36. Where a `PLAYER_CHAT` handler sets the message's renderer.
         pub struct ChatRendererOut {

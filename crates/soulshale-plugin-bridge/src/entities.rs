@@ -246,17 +246,11 @@ fn in_box(
     Ok(())
 }
 
-/// Players, mobs and vehicles are indexed by their network id, the others are looked through.
 fn by_network_id(w: &impl ReadWorld, id: i32) -> Result<Uuid> {
     let entities = w.entities()?;
-    let store = &entities.store;
     entities
-        .by_network_id(id)
-        .and_then(|e| store.get(e))
-        .or_else(|| {
-            let mut all = store.ids().filter_map(|e| store.get(e));
-            all.find(|e| e.network_id().0 == id && !entities.unadded.contains(&e.id()))
-        })
+        .any_by_network_id(id)
+        .and_then(|e| entities.store.get(e))
         .map(|e| Uuid::from_u128(e.uuid()))
         .ok_or_else(|| Error::not_found("no entity has this network id"))
 }

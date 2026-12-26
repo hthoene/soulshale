@@ -390,12 +390,13 @@ impl PluginHost {
         } else {
             std::ptr::null()
         };
+        let mut unlogged = false;
         let cancelled = self.inner.fire_kind_in(
             kind,
             world,
             false,
             &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
-                record!(
+                let r = record!(
                     h,
                     c,
                     kind,
@@ -410,6 +411,7 @@ impl PluginHost {
                         signature: abi::Bytes::new(signature.bytes),
                         timestamp: signature.timestamp,
                         salt: signature.salt,
+                        unlogged: 0,
                     },
                     later | r,
                     _ | {
@@ -420,6 +422,7 @@ impl PluginHost {
                         }
                     }
                 );
+                unlogged = r.unlogged != 0;
             },
         );
         let sandboxed = slot.sandboxed();
@@ -439,6 +442,7 @@ impl PluginHost {
             line,
             recipients,
             renderer: renderer.take(),
+            unlogged,
         }
     }
 
@@ -882,6 +886,8 @@ pub struct TextDecision {
     pub recipients: Option<Vec<u128>>,
     /// Chat only: the renderer a handler set ([`PluginHost::render_chat`]).
     pub renderer: Option<ChatRenderer>,
+    /// Chat only: the server leaves the message out of its log.
+    pub unlogged: bool,
 }
 
 /// What the plugins decided about a login.

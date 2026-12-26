@@ -1,6 +1,7 @@
 //! Plugin events of a player's interactions with entities.
 
 use soulshale_base::Vec3;
+use soulshale_config::GameMode;
 use soulshale_data::names;
 use soulshale_game::entities::Entities;
 use soulshale_game::level::Level;
@@ -62,6 +63,7 @@ pub(super) fn entity_event(
 
 /// Paper's `PlayerUseUnknownEntityEvent`: the player attacked or used an entity id no entity
 /// of the world has (`PLAYER_USE_UNKNOWN_ENTITY`), e.g. one a plugin only sent to the client.
+/// Not from the dead or sleeping, nor for what spectators attack.
 pub(super) fn unknown_entity_event(
     hooks: &dyn soulshale_game::hooks::GameHooks,
     level: &Level,
@@ -80,7 +82,14 @@ pub(super) fn unknown_entity_event(
         } => (*entity, false, *hand, *location),
         _ => return,
     };
-    if !hooks.wants(kind) || ents.by_network_id(network_id).is_some() {
+    if !hooks.wants(kind)
+        || !ents.player(player).is_some_and(|p| {
+            !p.survival.is_dead_or_dying()
+                && p.survival.sleeping_pos.is_none()
+                && !(attack && p.game_mode == GameMode::Spectator)
+        })
+        || ents.any_by_network_id(network_id).is_some()
+    {
         return;
     }
     let Some(uuid) = ents.store.get(player).map(|p| p.uuid()) else {

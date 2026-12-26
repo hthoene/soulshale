@@ -16,11 +16,11 @@ use soulshale_protocol::chat::{ChatTypeBound, MessageSignature};
 use soulshale_protocol::client::{ClientError, TestClient};
 use soulshale_protocol::packets::handshake::Intent;
 use soulshale_protocol::packets::play::serverbound::{
-    Attack, ChatCommand, Hand, MoveFlags, MovePlayerPos, PlayerLoaded, SetCarriedItem,
+    Attack, ChatCommand, Hand, Interact, MoveFlags, MovePlayerPos, PlayerLoaded, SetCarriedItem,
 };
 use soulshale_protocol::sets::{ClientboundPlay, ServerboundPlay};
 use soulshale_protocol::text::Component;
-use soulshale_protocol::types::Uuid as WireUuid;
+use soulshale_protocol::types::{LpVec3, Uuid as WireUuid};
 
 use super::travel::on;
 use super::*;
@@ -28,6 +28,8 @@ use super::*;
 /// The cause of each kick since the last look, and whether the handler could read the player's
 /// world and another one.
 static HEARD: Mutex<Vec<(u32, bool)>> = Mutex::new(Vec::new());
+/// The ids of the unknown entities players used.
+static UNKNOWN: Mutex<Vec<i32>> = Mutex::new(Vec::new());
 /// Whether the plugin cancels the kicks.
 static KEEP: AtomicBool = AtomicBool::new(false);
 
@@ -49,6 +51,11 @@ impl Plugin for Hears {
                 if KEEP.load(Ordering::Relaxed) {
                     e.cancel();
                 }
+                Ok(())
+            })?;
+        load.on::<event::PlayerUseUnknownEntity>()
+            .handle(|_, _, e| {
+                UNKNOWN.lock().unwrap().push(e.entity_id());
                 Ok(())
             })?;
         Ok(Self)
@@ -331,6 +338,27 @@ fn invalid_attacks(server: &mut Server) {
     });
     assert_eq!(heard(), [(kick_cause::INVALID_ENTITY_ATTACKED, true)]);
     assert!(server.holds_player(WorldId(0), 4));
+
+    // Using an item does nothing, and it is no unknown entity.
+    let interact = |entity_id| {
+        ServerboundPlay::Interact(Interact {
+            entity_id,
+            hand: Hand::MainHand,
+            location: LpVec3(soulshale_protocol::types::Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            }),
+            using_secondary_action: false,
+        })
+    };
+    UNKNOWN.lock().unwrap().clear();
+    send(interact(item_at_dora(server, 97)));
+    send(interact(1_000_000));
+    until(server, "the use of an unknown entity is heard", |_| {
+        !UNKNOWN.lock().unwrap().is_empty()
+    });
+    assert_eq!(*UNKNOWN.lock().unwrap(), [1_000_000]);
 
     KEEP.store(false, Ordering::Relaxed);
     send(attack(item_at_dora(server, 99)));

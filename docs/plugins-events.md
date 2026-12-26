@@ -357,6 +357,8 @@ what players see, `e.set_line(..)` the whole line with the name in it. The last 
 `e.set_renderer(ctx, render)` sets a renderer like Paper's `ChatRenderer`: after the handlers the
 server calls it once per player who sees the message and once for the console, and each line it
 returns goes to that viewer as the whole line. The message stays signed in every case.
+`e.set_unlogged(true)` (events 1.101) keeps the message out of the server's log, for example for a
+private channel; players still get it.
 
 `e.signature()` (events 1.93) is the message's signature, empty when it is unsigned. Keep it to
 delete the message later: `raw::players::delete_chat(player, signature)` removes it from that

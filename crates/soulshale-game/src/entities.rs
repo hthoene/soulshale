@@ -530,6 +530,16 @@ impl Entities {
             .filter(|&id| self.store.contains(id))
     }
 
+    /// The entity of the world with a network id, whatever it is: those [`Self::by_network_id`]
+    /// does not know (items, arrows, experience orbs) are looked through one by one.
+    pub fn any_by_network_id(&self, network_id: i32) -> Option<EntityId> {
+        self.by_network_id(network_id).or_else(|| {
+            let mut all = self.store.ids().filter_map(|id| self.store.get(id));
+            all.find(|e| e.network_id().0 == network_id && !self.unadded.contains(&e.id()))
+                .map(|e| e.id())
+        })
+    }
+
     /// The area effect cloud data of an entity.
     #[inline]
     pub fn cloud(&self, id: EntityId) -> Option<&crate::effect::cloud::CloudData> {

@@ -192,7 +192,12 @@ version shows its section.
 - **Java plugins can delete chat messages of players** (with the Open Bukkit Layer of this version),
   for example with a delete button for moderators. `deleteMessage` now works with the message of
   `AsyncChatEvent` and `ChatEvent`, also later and when a plugin changed the text, the format or who
-  sees it. If a plugin also hides the message from the console, it still cannot be deleted.
+  sees it or hides it from the console.
+- **Plugins can keep a chat message out of the server's log** (`set_unlogged` of the chat event, plugin
+  ABI `soulshale.events` 1.101), for example for a private channel.
+- **Java plugins get `PlayerUseUnknownEntityEvent` only where Paper has it:** for entities the server
+  does not know, no longer for a click on an item, an arrow or an experience orb, nor from players who
+  are dead, sleep or attack as spectators.
 - **Block data can be written back as they were read.** `WorldMut::set_block_with_data` ignores `id`,
   `x`, `y` and `z` and fills in what is missing, for example the colour of a sign. Data the block
   would not keep now give an error that names the entry; before, the answer was only `false`.

@@ -2531,6 +2531,12 @@ struct SoulPlayerTextEvent {
      * `signature` is empty.
      */
     int64_t salt;
+    /**
+     * Since 1.101. Changeable. `PLAYER_CHAT`: whether the server leaves the message out
+     * of its log; a renderer is not asked for the console's line then. 0 at first. It
+     * has no effect on what players see.
+     */
+    SoulBool unlogged;
 };
 
 /**
@@ -15873,7 +15879,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 100
+#define SOUL_EVENTS_MINOR 101
 struct SoulEvents {
     uint32_t size;
     uint16_t major;

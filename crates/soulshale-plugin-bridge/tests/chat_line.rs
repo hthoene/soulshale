@@ -19,6 +19,7 @@ impl ConcurrentPlugin for Format {
                     e.set_line(&Text::plain("Alex: message"));
                     e.set_text(&Text::plain("message"));
                 }
+                "quiet" => e.set_unlogged(true),
                 "signed" => {
                     // Another text keeps the message's own signature.
                     e.set_text(&Text::plain("other"));
@@ -73,6 +74,16 @@ fn a_handler_replaces_the_whole_line_of_chat_only() {
     assert_eq!(chat("message"), (message, false));
     let other = Some(NewText::Plain("other".to_owned()));
     assert_eq!(chat("signed"), (other, false));
+
+    let quiet = |text| {
+        let none = ChatSignature::default();
+        let said = host.player_chat(EventWorlds::Own(None), 1, "Alex", text, none, &[1]);
+        (said.unlogged, said.cancelled)
+    };
+    assert_eq!(
+        (quiet("quiet"), quiet("json")),
+        ((true, false), (false, false))
+    );
 
     let run = host.player_command(EventWorlds::Own(None), 1, "Alex", "spawn");
     assert_eq!((run.text, run.line), (None, false));
