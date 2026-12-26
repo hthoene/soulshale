@@ -49,7 +49,7 @@ fn entities_in_another_block_come_once_a_tick() {
         server.step_once();
         std::mem::take(&mut *SEEN.lock().unwrap())
     };
-    let of = |kind: &str, from, to| (format!("minecraft:{kind}"), from, to);
+    let of = |kind: &str, from, to| (soulshale_data::ident::qualify(kind).into_owned(), from, to);
     server.run_console_command("gamerule spawn_mobs false");
     server.run_console_command("kill @e[type=!player]");
     for (kind, x) in [("zombie", 2), ("item", 4), ("minecart", 6), ("arrow", 8)] {

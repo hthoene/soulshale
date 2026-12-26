@@ -7,7 +7,10 @@ use super::unload_writes::creator;
 use super::*;
 
 /// Every file (its contents and time) and folder below `dir`.
-type Tree = Vec<(PathBuf, Option<(Vec<u8>, std::time::SystemTime)>)>;
+type Tree = Vec<(
+    PathBuf,
+    Option<(Vec<u8>, soulshale_platform::time::SystemTime)>,
+)>;
 
 fn tree(dir: &Path) -> Tree {
     let mut found = Vec::new();

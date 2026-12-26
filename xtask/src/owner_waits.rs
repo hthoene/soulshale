@@ -226,6 +226,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "test code (`#[cfg(test)]`)",
     ),
     (
+        "crates/soulshale-server/src/server/extra_worlds_tests/held_stops.rs",
+        "handed.recv_timeout(WAIT)",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
         "crates/soulshale-server/src/server/extra_worlds_tests/joined_workers.rs",
         "start.recv()",
         "test code (`#[cfg(test)]`)",
@@ -248,6 +253,16 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     (
         "crates/soulshale-server/src/server/extra_worlds_tests/leaving_worlds.rs",
         ".recv",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
+        "crates/soulshale-server/src/server/extra_worlds_tests/only_new_worlds.rs",
+        "c.join()",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
+        "crates/soulshale-server/src/server/extra_worlds_tests/read_backups.rs",
+        "rx.recv_timeout(WAIT)",
         "test code (`#[cfg(test)]`)",
     ),
     (
