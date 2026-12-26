@@ -137,6 +137,27 @@ fn a_paused_server_backs_up_a_used_world_once() {
     server.shutdown();
 }
 
+/// One that is due while a world is being opened starts right after, not an interval later.
+#[test]
+fn a_backup_starts_when_the_world_being_opened_is_there() {
+    let folder = Folder::new("opening");
+    let mut server = folder.start();
+    let config = soulshale_config::ExtraWorld::new("arena");
+    let spec = crate::worlds::WorldSpec::from_config(&config).unwrap();
+    server.open_world_in_background(&spec, true).unwrap();
+    assert!(server.opens_worlds());
+    server.backup_due.next = Instant::now();
+    server.tick_backups(false);
+    assert!(server.backup.is_none() && server.backup_due.left().is_zero());
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while folder.backups() == 0 {
+        assert!(Instant::now() < deadline, "the backup is made");
+        run(&mut server, 1);
+    }
+    assert!(server.backup_due.left() > Duration::from_secs(23 * HOUR));
+    server.shutdown();
+}
+
 #[test]
 fn the_interval_counts_from_the_newest_backup() {
     let hours = |h: u64| Duration::from_secs(h * HOUR);

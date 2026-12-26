@@ -225,7 +225,15 @@ fn backup_now(
                 vec![],
             ))
         } else {
-            let line = t("backup.prevented", "A plugin prevented the backup.", vec![]);
+            let line = if server.opens_worlds() {
+                t(
+                    "backup.opening",
+                    "A world is being opened or converted, try again shortly.",
+                    vec![],
+                )
+            } else {
+                t("backup.prevented", "A plugin prevented the backup.", vec![])
+            };
             reply(source, style::error(line));
             return;
         };
