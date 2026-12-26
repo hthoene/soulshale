@@ -39,6 +39,7 @@ mod advancements;
 mod ai;
 pub mod areas;
 mod attribute_writes;
+mod backups;
 mod bedrock;
 mod bedrock_forms;
 mod biomes_light;
@@ -169,6 +170,7 @@ mod worlds;
 #[cfg(test)]
 mod write_behind_tests;
 
+pub use backups::{BackupFileInfo, BackupItem, BackupPorts, BackupRootInfo};
 pub use bedrock_forms::BedrockForms;
 pub use chunk_requests::{between_ticks, tick_chunk_runtime};
 pub use chunk_state::PluginTickets;

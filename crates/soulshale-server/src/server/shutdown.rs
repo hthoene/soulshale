@@ -25,7 +25,7 @@ const RETRY: soulshale_platform::time::Duration = soulshale_platform::time::Dura
 impl Server {
     /// Vanilla's `stopServer`: save everything with flush, stop the threads, release the world.
     #[cfg(test)]
-    pub(super) fn shutdown(self) {
+    pub(crate) fn shutdown(self) {
         let _ = self.shutdown_keeping(false);
     }
 

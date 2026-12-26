@@ -339,6 +339,7 @@ impl api::AiGlobal for Server {}
 impl api::EntitiesGlobal for Server {}
 impl api::StructuresGlobal for Server {}
 impl api::TranslationsGlobal for Server {}
+impl api::BackupsGlobal for Server {}
 impl api::TrimGlobal for Server {}
 
 /// A host with one plugin (a child entry: nothing to load) and the test server.

@@ -9,6 +9,9 @@
 //! Every backup is a complete snapshot: [`restore`] puts it back, [`export`] writes an
 //! incremental one as a zip archive, and [`remote`] mirrors the backups to S3-compatible storage.
 
+pub mod read;
+#[cfg(test)]
+mod read_tests;
 pub mod remote;
 mod restore;
 mod store;
@@ -23,6 +26,9 @@ use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
+pub use read::{
+    BackupFile, MAX_READ_BYTES, list_files, list_roots, read_file_range, resolve_by_name,
+};
 pub use restore::{
     PENDING_RESTORE, RestoreStats, UNFINISHED_RESTORE, apply_pending, cancel_pending, export,
     folders, pending, restore, schedule,
@@ -159,16 +165,20 @@ pub fn list(dir: &Path, name: &str) -> Vec<BackupEntry> {
         .filter_map(|e| {
             let file = e.file_name().into_string().ok()?;
             let (stamp, label) = archive_parts(&file, name)?;
-            let meta = e.metadata().ok()?;
+            let path = e.path();
+            let meta = fs::symlink_metadata(&path).ok()?;
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return None;
+            }
             let format = format_of(&file);
             let (size, added) = match format {
                 Format::Zip => (meta.len(), meta.len()),
-                Format::Incremental => store::read_head(&e.path())
+                Format::Incremental => store::read_head(&path)
                     .map(|h| (h.size, h.added_bytes))
                     .unwrap_or_default(),
             };
             Some(BackupEntry {
-                path: e.path(),
+                path,
                 stamp: stamp.to_owned(),
                 label: label.map(str::to_owned),
                 format,
@@ -273,7 +283,27 @@ pub fn create_backup(
     sources: &[PathBuf],
     settings: &BackupSettings,
 ) -> io::Result<PathBuf> {
+    create_backup_with_cleanup_lock(name, label, base, sources, settings, || ())
+}
+
+/// Like [`create_backup`], but acquires `lock_cleanup` around `prune` and `collect_garbage` so
+/// concurrent backup readers never lose incremental manifests or objects mid-read.
+pub fn create_backup_with_cleanup_lock<G>(
+    name: &str,
+    label: Option<&str>,
+    base: &Path,
+    sources: &[PathBuf],
+    settings: &BackupSettings,
+    lock_cleanup: impl FnOnce() -> G,
+) -> io::Result<PathBuf> {
     let path = write_backup(name, label, base, sources, settings)?;
+    let _guard = lock_cleanup();
+    cleanup_backups(base, name, settings)?;
+    Ok(path)
+}
+
+/// Prunes unnamed backups beyond `settings.keep` and collects unreferenced incremental objects.
+pub fn cleanup_backups(base: &Path, name: &str, settings: &BackupSettings) -> io::Result<()> {
     prune(
         &settings.directory,
         name,
@@ -285,11 +315,11 @@ pub fn create_backup(
     {
         log::warn!("Cannot delete unused backup data: {e}");
     }
-    Ok(path)
+    Ok(())
 }
 
 /// Writes a backup without deleting old ones.
-fn write_backup(
+pub fn write_backup(
     name: &str,
     label: Option<&str>,
     base: &Path,

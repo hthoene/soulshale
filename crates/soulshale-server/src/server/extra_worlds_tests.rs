@@ -142,7 +142,7 @@ impl Server {
         }
     }
 
-    fn services(&self) -> crate::plugins::Services {
+    pub(crate) fn services(&self) -> crate::plugins::Services {
         crate::plugins::services(
             &self.frame,
             &self.compute,

@@ -94,6 +94,7 @@ tables! {
     client: client::Client [optional];
     structures: structures::Structures [optional];
     trim: trim::Trim [optional];
+    backups: backups::Backups [optional];
     services: services::Services [optional];
     audio: audio::Audio [optional];
     menu_targets: menu_targets::MenuTargets [optional];

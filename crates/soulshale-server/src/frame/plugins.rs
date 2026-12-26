@@ -443,6 +443,10 @@ impl PluginFrame for Frame {
         self
     }
 
+    fn backups(&self) -> &dyn soulshale_plugin_bridge::BackupPorts {
+        self
+    }
+
     fn report(&self, kind: u32) -> ApiResult<String> {
         let stats = &self.global.diagnostics.stats;
         match kind {

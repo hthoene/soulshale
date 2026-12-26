@@ -430,6 +430,9 @@ typedef struct SoulTrimArea SoulTrimArea;
 typedef struct SoulTrimRemoved SoulTrimRemoved;
 typedef struct SoulTrimRestored SoulTrimRestored;
 typedef struct SoulTrimRun SoulTrimRun;
+typedef struct SoulBackupInfo SoulBackupInfo;
+typedef struct SoulBackupRoot SoulBackupRoot;
+typedef struct SoulBackupFile SoulBackupFile;
 typedef struct SoulPlaceholderSpec SoulPlaceholderSpec;
 typedef struct SoulEconomySpec SoulEconomySpec;
 typedef struct SoulEconomyResult SoulEconomyResult;
@@ -489,6 +492,7 @@ typedef struct SoulWorldgen SoulWorldgen;
 typedef struct SoulClient SoulClient;
 typedef struct SoulStructures SoulStructures;
 typedef struct SoulTrim SoulTrim;
+typedef struct SoulBackups SoulBackups;
 typedef struct SoulServices SoulServices;
 typedef struct SoulAudio SoulAudio;
 typedef struct SoulFakePlayers SoulFakePlayers;
@@ -711,6 +715,15 @@ typedef struct SoulListSink_AreaUpdate { uint32_t size; void *state; void (*push
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_AttributeModifier { uint32_t size; void *state; void (*push)(void *state, const SoulAttributeModifier *item); } SoulListSink_AttributeModifier;
+
+/** Receives a list one element after another. */
+typedef struct SoulListSink_BackupFile { uint32_t size; void *state; void (*push)(void *state, const SoulBackupFile *item); } SoulListSink_BackupFile;
+
+/** Receives a list one element after another. */
+typedef struct SoulListSink_BackupInfo { uint32_t size; void *state; void (*push)(void *state, const SoulBackupInfo *item); } SoulListSink_BackupInfo;
+
+/** Receives a list one element after another. */
+typedef struct SoulListSink_BackupRoot { uint32_t size; void *state; void (*push)(void *state, const SoulBackupRoot *item); } SoulListSink_BackupRoot;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_BedrockPlayer { uint32_t size; void *state; void (*push)(void *state, const SoulBedrockPlayer *item); } SoulListSink_BedrockPlayer;
@@ -14598,6 +14611,84 @@ struct SoulTrimRun {
 };
 
 /**
+ * Metadata for a backup in the server's backup directory (`Backups::list`).
+ */
+struct SoulBackupInfo {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * One of `backup_format`.
+     */
+    uint32_t format;
+    /**
+     * Logical size of the backed-up files (incremental) or archive size (zip).
+     */
+    uint64_t bytes;
+    /**
+     * Bytes this backup added to the folder (archive size or newly stored objects).
+     */
+    uint64_t added_bytes;
+    /**
+     * Modification time in Unix seconds (`0` when unavailable).
+     */
+    uint64_t modified_secs;
+    /**
+     * Exact backup file name (`<level>-<stamp>[-<label>].zip|.manifest`).
+     */
+    SoulStr id;
+    /**
+     * UTC timestamp (`YYYY-MM-DD_HH-MM-SS`).
+     */
+    SoulStr stamp;
+    /**
+     * Optional label (empty for unnamed backups).
+     */
+    SoulStr label;
+};
+
+/**
+ * A declared root folder inside a backup (`Backups::roots`).
+ */
+struct SoulBackupRoot {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Prefix of file paths inside the backup.
+     */
+    SoulStr top;
+    /**
+     * Folder relative to the server directory (`/`-separated).
+     */
+    SoulStr rel;
+};
+
+/**
+ * Metadata for a single file inside a backup (`Backups::files`).
+ */
+struct SoulBackupFile {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Uncompressed file size in bytes.
+     */
+    uint64_t bytes;
+    /**
+     * Modification time in Unix nanoseconds (`0` when unavailable, e.g. zip entries).
+     */
+    uint64_t modified_ns;
+    /**
+     * Validated `/`-separated path inside the backup.
+     */
+    SoulStr path;
+};
+
+/**
  * A placeholder namespace.
  */
 struct SoulPlaceholderSpec {
@@ -20673,6 +20764,48 @@ struct SoulTrim {
 };
 
 /**
+ * Read-only inspection of the server's local backups.
+ *
+ * Every function is `[global]` and may block on disk I/O (reading manifests, zip headers,
+ * or decompressing zstd objects): call from a plugin background thread, not a world tick
+ * callback. Works even when `backup.interval` is unset.
+ */
+/* Tier: extension. */
+#define SOUL_BACKUPS_NAME "soulshale.backups"
+#define SOUL_BACKUPS_MAJOR 1
+#define SOUL_BACKUPS_MINOR 0
+struct SoulBackups {
+    uint32_t size;
+    uint16_t major;
+    uint16_t minor;
+    /**
+     * Lists backups for the server's primary level, newest first (empty if the backup
+     * directory does not exist).
+     */
+    SoulStatus (*list)(SoulPluginId plugin, const SoulListSink_BackupInfo *out);
+    /**
+     * Lists the declared roots of backup `id`, sorted by `top`. Fails with
+     * `status::INVALID_ARGUMENT` for invalid ids or `status::NOT_FOUND` when missing.
+     */
+    SoulStatus (*roots)(SoulPluginId plugin, SoulStr id, const SoulListSink_BackupRoot *out);
+    /**
+     * Lists validated files in backup `id` matching optional path-segment `prefix` (empty
+     * lists all files), sorted by path. Fails with `status::INVALID_ARGUMENT` for invalid
+     * ids or unsafe prefixes, or `status::NOT_FOUND` when missing.
+     */
+    SoulStatus (*files)(SoulPluginId plugin, SoulStr id, SoulStr prefix, const SoulListSink_BackupFile *out);
+    /**
+     * Reads at most `max_len` bytes (must not exceed `backup_limits::MAX_READ_BYTES`;
+     * larger values fail with `status::INVALID_ARGUMENT`) starting at `offset` from `path`
+     * inside backup `id`. Uncompressed incremental objects seek directly; compressed zstd and
+     * zip entries reject offsets above 256 MiB with `status::INVALID_ARGUMENT`. Fails with
+     * `status::INVALID_ARGUMENT` for invalid ids, unsafe or out-of-root paths, or oversized
+     * `max_len`; `status::NOT_FOUND` when the backup or file does not exist.
+     */
+    SoulStatus (*read_file)(SoulPluginId plugin, SoulStr id, SoulStr path, uint64_t offset, uint32_t max_len, const SoulByteSink *out);
+};
+
+/**
  * Standard contracts between plugins: placeholders, economy, groups, protection.
  */
 /* Tier: common. */
@@ -23887,6 +24020,17 @@ struct SoulInterop {
  */
 #define SOUL_TRIM_FORMAT_ANVIL 0u
 #define SOUL_TRIM_FORMAT_SOULSHALE 1u
+
+/**
+ * Storage format of a backup (`BackupInfo::format`).
+ */
+#define SOUL_BACKUP_FORMAT_INCREMENTAL 0u
+#define SOUL_BACKUP_FORMAT_ZIP 1u
+
+/**
+ * Limits enforced by `soulshale.backups`.
+ */
+#define SOUL_BACKUP_LIMITS_MAX_READ_BYTES 16777216u
 
 /**
  * The order of providers of a contract, as Bukkit's `ServicePriority`: the highest

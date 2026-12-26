@@ -19,7 +19,7 @@ pub(crate) static ROOT: abi::HostRoot = abi::HostRoot {
 };
 
 /// Every interface: its name, version and table.
-fn tables() -> [(&'static str, u16, u16, *const c_void); 36] {
+fn tables() -> [(&'static str, u16, u16, *const c_void); 37] {
     macro_rules! entry {
         ($module:ident :: $table:ident) => {
             (
@@ -62,6 +62,7 @@ fn tables() -> [(&'static str, u16, u16, *const c_void); 36] {
         entry!(client::Client),
         entry!(structures::Structures),
         entry!(trim::Trim),
+        entry!(backups::Backups),
         entry!(services::Services),
         entry!(audio::Audio),
         entry!(fakeplayers::FakePlayers),
