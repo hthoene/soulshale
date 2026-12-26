@@ -56,7 +56,8 @@ impl SavePoints {
 
     /// The time from the beginning of one save point to the next, longer while they fail.
     pub fn pause(&self) -> Duration {
-        SHORTEST * (1 << self.failed.load(Ordering::Relaxed).min(MOST_DOUBLINGS))
+        let failed = self.failed.load(Ordering::Relaxed).min(MOST_DOUBLINGS);
+        SHORTEST.saturating_mul(1_u32.wrapping_shl(failed))
     }
 
     /// A joint save begins: its number if somebody waits for one. Before anything of it is
