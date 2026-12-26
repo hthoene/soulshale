@@ -152,6 +152,12 @@ The driver writes a 1.20 world: every record leaves it at data version 3463 and 
 further like any 1.20 world. For the codec check, a copy of each chunk is carried through the
 existing fixers to the current version first.
 
+One difference from Vanilla: sections of 1,025 to 2,048 different block states keep their blocks.
+`ChunkHeightAndBiomeFix` works out the bits per block as `longs / 64`, which gives 12 for 11-bit
+data, and fills the palette up to that size. Whoever takes the bits from the palette, as the format
+says, then reads the wrong blocks. `optimized_container` (`pre120/chunk/height.rs`) leaves the
+palette as it is when the data has exactly the length the palette needs.
+
 ## The depth below old overworld chunks
 
 A chunk from before 1.18 leaves the upgrade as Vanilla's fixers leave it: at the status `empty`,
