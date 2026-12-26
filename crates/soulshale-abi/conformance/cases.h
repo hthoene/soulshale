@@ -5611,6 +5611,16 @@ static SoulStatus conf_call_Worlds_respawn_position_loaded(ConfCall *c, const vo
     return conf_done(c, t->respawn_position_loaded(conf_ctx(c), a1, a2, a3, out));
 }
 
+static SoulStatus conf_call_Worlds_tick_time(ConfCall *c, const void *table) {
+    const SoulWorlds *t = (const SoulWorlds *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    struct { double v; uint8_t canary[CONF_CANARY]; } o;
+    double *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->tick_time(c->plugin, a1, out));
+}
+
 static SoulStatus conf_call_Blocks_parse_state(ConfCall *c, const void *table) {
     const SoulBlocks *t = (const SoulBlocks *)table;
     SoulStr a1;
@@ -10315,6 +10325,7 @@ static const ConfFunction conf_functions[] = {
     {10, "snapshot", offsetof(SoulWorlds, snapshot), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_WORLD_IN, conf_call_Worlds_snapshot},
     {10, "move_world", offsetof(SoulWorlds, move_world), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Worlds_move_world},
     {10, "respawn_position_loaded", offsetof(SoulWorlds, respawn_position_loaded), CONF_TIER_CORE, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Worlds_respawn_position_loaded},
+    {10, "tick_time", offsetof(SoulWorlds, tick_time), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_WORLD_IN, conf_call_Worlds_tick_time},
     {11, "parse_state", offsetof(SoulBlocks, parse_state), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Blocks_parse_state},
     {11, "state_text", offsetof(SoulBlocks, state_text), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_OUT, conf_call_Blocks_state_text},
     {11, "state_type", offsetof(SoulBlocks, state_type), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Blocks_state_type},

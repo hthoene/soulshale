@@ -673,6 +673,9 @@ impl Dimensions {
     /// Marks an extra world loaded or unloaded.
     pub fn set_loaded(&self, world: WorldId, loaded: bool) {
         let mut changes = self.0.changes();
+        if loaded && let Some(d) = self.get(world) {
+            d.tick_left.loaded();
+        }
         if let (Some(d), Some(slot)) = (self.get(world), self.0.slots.get(world.index()))
             && d.loaded.swap(loaded, Ordering::AcqRel)
             && !loaded

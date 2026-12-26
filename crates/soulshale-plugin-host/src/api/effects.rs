@@ -629,6 +629,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "move_world",
             "save_now",
             "tick_time_left",
+            "tick_time",
             "time",
             "weather",
             "game_rule",

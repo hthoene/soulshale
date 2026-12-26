@@ -53,6 +53,9 @@ take the new one from `event::WorldLoad`.
   `set_game_rule`, `set_weather` and `set_time` change all worlds. A plugin that needs separate values
   sets `separate-values = true` in its `plugin.toml`; the server's owner can still refuse it, so check
   the flag.
+- `World::tick_time` (`soulshale.worlds` 1.31) tells which world takes the time of the ticks: the mean
+  milliseconds of its last 100 ticks, 0 while nobody and nothing is in it. Worlds can tick at the same
+  time, so the values do not add up to the server's `mspt`.
 - A handle belongs to one load of a world. Old handles are refused, also when another world got the
   place of an unloaded one.
 

@@ -584,7 +584,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 30), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 31), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
@@ -886,6 +886,17 @@ interface! {
         /// loaded, [`status::NOT_LOADED`] while one of them is not. Request those first
         /// (`chunks.request`).
         fn respawn_position_loaded(ctx: Ctx, world: WorldHandle, at: In<Location>, forced: Bool) -> Location [read(world)];
+        /// Since 1.31. How long the ticks of the loaded world `world` take: the mean milliseconds
+        /// of its last 100 ticks, or of those since it last rested or was loaded. 0 before the
+        /// first of them and while it rests, with nobody and nothing in it. Never waits for the
+        /// world's tick.
+        ///
+        /// Worlds can tick at the same time (`performance.tick.parallel-dimensions`) and the
+        /// server works outside of them too, so the values do not add up to `mspt` of the server's
+        /// information. While the server is paused they stay as they were.
+        ///
+        /// [`status::NOT_FOUND`] for a world that is not loaded.
+        fn tick_time(plugin: PluginId, world: WorldHandle) -> f64 [global];
     }
 }
 

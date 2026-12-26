@@ -323,6 +323,21 @@ impl WorldsGlobal for Services {
             .move_world((name, to), caller.id(), &self.dir, &self.level_name)
     }
 
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "tick durations stay far below 2^52 nanoseconds"
+    )]
+    fn tick_time(&self, _caller: &Caller<'_>, world: WorldHandle) -> Result<f64> {
+        let global = global(self)?;
+        let id = current(&*global, world)?;
+        let dimensions = &global.parts().world.dimensions;
+        dimensions
+            .tick_left(id)
+            .filter(|_| dimensions.is_loaded(id))
+            .map(|clock| clock.recent() as f64 / 1e6)
+            .ok_or_else(|| Error::not_found("the world is not loaded"))
+    }
+
     fn time(&self, _caller: &Caller<'_>, world: WorldHandle) -> Result<i64> {
         let global = global(self)?;
         let id = current(&*global, world)?;

@@ -17539,7 +17539,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 30
+#define SOUL_WORLDS_MINOR 31
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -17967,6 +17967,19 @@ struct SoulWorlds {
      * (`chunks.request`).
      */
     SoulStatus (*respawn_position_loaded)(SoulContext *ctx, SoulWorldHandle world, const SoulLocation *at, SoulBool forced, SoulLocation *out);
+    /**
+     * Since 1.31. How long the ticks of the loaded world `world` take: the mean milliseconds
+     * of its last 100 ticks, or of those since it last rested or was loaded. 0 before the
+     * first of them and while it rests, with nobody and nothing in it. Never waits for the
+     * world's tick.
+     *
+     * Worlds can tick at the same time (`performance.tick.parallel-dimensions`) and the
+     * server works outside of them too, so the values do not add up to `mspt` of the server's
+     * information. While the server is paused they stay as they were.
+     *
+     * `status::NOT_FOUND` for a world that is not loaded.
+     */
+    SoulStatus (*tick_time)(SoulPluginId plugin, SoulWorldHandle world, double *out);
 };
 
 /**
