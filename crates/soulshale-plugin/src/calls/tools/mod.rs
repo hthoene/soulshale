@@ -534,7 +534,7 @@ impl ToolAnswer {
     /// Answers the call, from any thread.
     ///
     /// # Errors
-    /// As [`Answer::send`]: [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) when nobody waits any
+    /// As [`Answer::send`]: [`ErrorCode::NotFound`] when nobody waits any
     /// more.
     pub fn send(self, reply: Result<Reply>) -> Result<()> {
         let orders = self.orders;
@@ -743,7 +743,7 @@ impl<P: Send + 'static, M: Mode<P>> ToolOffer<'_, P, M> {
     /// Offers the tools, in place of those this plugin offered before.
     ///
     /// # Errors
-    /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for a description agents
+    /// [`ErrorCode::InvalidArgument`] for a description agents
     /// cannot read; the text names the tool, the field and what is wrong. Return it from `load`, so
     /// that you see it at the first start. Otherwise as [`ApiOffer::register`].
     pub fn register(self) -> Result<ApiHandle> {
