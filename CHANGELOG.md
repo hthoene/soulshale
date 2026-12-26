@@ -5,6 +5,8 @@ version shows its section.
 
 ## Unreleased
 
+## 0.1.0-beta.40
+
 - Bundles the Open Bukkit Layer 0.1.55 and the WebAssembly plugin layer 0.1.5.
 
 **The most important changes**
@@ -46,7 +48,8 @@ version shows its section.
 
 **Before you update**
 
-- **Make a backup of your worlds.** World files now end in `.swr` instead of `.vwr`. The server
+- **Make a backup of your worlds.** If you use `/soulshale backup`, stop the server only after it says
+  `Backup written`. World files now end in `.swr` instead of `.vwr`. The server
   renames them by itself at the first start. Afterwards, 0.1.0-beta.39 and older cannot open the
   world any more: the only way back is your backup. Tools that look for `.vwr` files need the new
   ending. More in [Worlds with `.vwr` files](docs/worlds.md#worlds-with-vwr-files).
@@ -771,6 +774,8 @@ The complete list follows.
 - Players who come near a dead player that has not respawned yet no longer see the body appear again.
 - **After a respawn a player stands at the end of the player list, as in Vanilla.** `@a` and
   everything else that goes through all players keeps that order, also after leaving the End.
+- **Mobs hit players in minecarts, in boats or on animals only from the height at which they sit**, as
+  in Vanilla. Before, a mob that stood below, such as a spider in the water, reached them too.
 - **Experience orbs slide down honey blocks and get caught at the corner of a cobweb, as in Vanilla.**
   Boats and falling blocks now also touch the same blocks as in Vanilla when they move diagonally
   past a corner. Villagers without a bed no longer walk to mud when they look for a place inside.
@@ -811,8 +816,6 @@ The complete list follows.
 - `/loot`, `/place feature`, `/place jigsaw`, `/item modify` and `/execute if predicate` suggest the
   loot tables, features, pools, item modifiers and predicates of the server and its data packs, as in
   Vanilla. Before, these lists were empty for every version.
-- Items a plugin drops right after it removed an entity in an event (a projectile that hit, a potion,
-  TNT, falling sand, a destroyed minecart) are no longer lost.
 - Cushions next to another block on their south or east side fall when the block below them goes, also
   at negative coordinates, and they can be placed directly west or north of the zero line.
 - Explorer maps use the tags of the data packs after `/reload` to find their structure. Before, they
