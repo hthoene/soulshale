@@ -98,7 +98,7 @@ pub(super) fn size(w: &impl ReadWorld, stacks: &Stacks, h: &Holder) -> Result<us
         }
         holder::BLOCK_ENTITY if lectern(w.level()?, h).is_some() => 1,
         holder::BLOCK | holder::BLOCK_ENTITY => block(w.level()?, h)?.size(w.level()?),
-        holder::CONTAINER => stacks.containers.get(h.container)?.size(),
+        holder::CONTAINER => stacks.containers.called(h.container)?.size(),
         holder::MENU => menu::open_menu_size(w.entities()?, player(w.entities()?, h.entity)?)
             .ok_or_else(|| Error::not_found("no such player in this world"))?,
         holder::OWN_MENU => own_menu(w.entities()?, h)?.slot_count(),
@@ -164,7 +164,7 @@ pub(super) fn read(
             slots.map(|i| c.get(level, i)).collect()
         }
         holder::CONTAINER => {
-            let shared = stacks.containers.get(h.container)?;
+            let shared = stacks.containers.called(h.container)?;
             slots.map(|i| shared.get(i).unwrap_or_default()).collect()
         }
         holder::OWN_MENU => {
@@ -360,7 +360,7 @@ pub(super) fn write(
             }
         },
         holder::CONTAINER => {
-            let shared = stacks.containers.get(h.container)?;
+            let shared = stacks.containers.called(h.container)?;
             for (i, mut stack) in slots.zip(new) {
                 stack.count = stack.count.min(shared.room_for(&stack));
                 if stack.is_empty() {
@@ -580,7 +580,7 @@ fn sized(level: &Level, h: &Holder) -> Result<ContainerRef> {
 /// (`holder_max_stack`).
 pub(super) fn max_stack(level: &Level, stacks: &Stacks, h: &Holder) -> Result<u32> {
     if h.kind == holder::CONTAINER {
-        return Ok(stacks.containers.get(h.container)?.max_stack());
+        return Ok(stacks.containers.called(h.container)?.max_stack());
     }
     sized(level, h)?
         .plugin_max_stack(level)

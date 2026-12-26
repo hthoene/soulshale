@@ -65,11 +65,28 @@ decl! {
             WORLD_UNSUPPORTED = 16,
             /// The data packs have nothing with the key the call names.
             UNKNOWN_KEY = 17,
+            /// Since 1.3. The structure cannot start in this chunk (`structure_start`), as when
+            /// `/place structure` fails there; in another one it may.
+            CANNOT_START = 18,
+        }
+        /// Since 1.3. Bits of [`StructurePlan::flags`].
+        pub mod structure_plan_flag: u32 {
+            /// At least one piece looks for the ground only while it is placed (desert and jungle
+            /// temples, swamp huts, igloos, shipwrecks, ocean ruins, buried treasure): the heights
+            /// of the box are the layout's, the structure can end up at others.
+            SETTLES = 1,
         }
         /// Since 1.1. The limits of areas. An area that is beyond one by itself is never possible
         /// ([`crate::status::LIMIT`]); one that is beyond it with the areas there are is possible
-        /// once some are released ([`area_status::BUSY`]). How many of the server's `area_generate` calls work at the
-        /// same time is limited too: at most half as many as it has chunk workers, at least one.
+        /// once some are released ([`area_status::BUSY`]).
+        ///
+        /// The memory of all areas together is limited too, by an eighth of the server's memory
+        /// limit, but at least 64 and at most 256 MiB ([`area_status::BUSY`]). An area counts from
+        /// `area_open` with what it needs while it generates, about 9 MiB for one chunk, 24 MiB for
+        /// 16 × 16 and 57 MiB for 32 × 32; finished or copied with 36 KiB per chunk.
+        ///
+        /// How many of the server's `area_generate` calls work at the same time is limited as well:
+        /// at most half as many as it has chunk workers, at least one.
         pub mod area_limits: u32 {
             /// The most chunks an area has on each side.
             MAX_SIDE = 32,
@@ -91,6 +108,8 @@ decl! {
             /// Since 1.2. The most block entities the chunks of one `area_copy` with
             /// [`area_flag::BLOCK_ENTITIES`] have: it copies them on the world's owner, in its tick.
             MAX_COPY_BLOCK_ENTITIES = 4096,
+            /// Since 1.3. The most structure starts a plugin holds at once.
+            MAX_STARTS = 64,
         }
         /// Since 1.1. What a finished chunk of an area leaves to the live world
         /// ([`AreaUpdate::kind`]).
@@ -140,6 +159,49 @@ decl! {
             /// Receives the entities it added in the form of `area_entities`; null to skip.
             pub entities_out: *const ByteSink,
         }
+        /// Since 1.3. A structure to lay out (`structure_start`).
+        pub struct StructureSpec {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// 0.
+            pub flags: u32,
+            /// The structure's key (`minecraft:worldgen/structure`).
+            pub structure: Str,
+            /// The X of the chunk it starts in.
+            pub x: i32,
+            /// The Z of that chunk.
+            pub z: i32,
+        }
+        /// Since 1.3. A structure laid out (`structure_start`).
+        pub struct StructurePlan {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Bits of [`structure_plan_flag`].
+            pub flags: u32,
+            /// The start's handle, for `area_structure` or `structure_release`.
+            pub start: u64,
+            /// The number of its pieces.
+            pub pieces: u32,
+            /// The lowest block of the box around them.
+            pub min: BlockPos,
+            /// The highest block of that box.
+            pub max: BlockPos,
+        }
+        /// Since 1.3. How a structure is placed on an area (`area_structure`).
+        pub struct AreaStructure {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// [`area_feature_flag::DISCARD`] or 0.
+            pub flags: u32,
+            /// The seed of its random.
+            pub seed: i64,
+            /// Blocks the pieces are moved up (negative: down).
+            pub offset_y: i32,
+            /// As [`AreaFeature::block_entities_out`].
+            pub block_entities_out: *const ByteSink,
+            /// As [`AreaFeature::entities_out`].
+            pub entities_out: *const ByteSink,
+        }
         /// Since 1.1. How far an area is (`area_generate`).
         pub struct AreaProgress {
             /// Size of this record in bytes.
@@ -176,6 +238,7 @@ decl! {
 }
 
 output_by_pointer!(AreaProgress);
+output_by_pointer!(StructurePlan);
 
 interface! {
     /// Callbacks into a plugin while chunks generate, and chunks generated apart from a world.
@@ -188,23 +251,25 @@ interface! {
     /// is unloaded, its areas are gone before its generator is.
     ///
     /// Since 1.2 an area can also be a copy of loaded chunks (`area_copy`), and features can be
-    /// planned on either kind (`area_feature`).
+    /// planned on either kind (`area_feature`); since 1.3 structures too (`structure_start`,
+    /// `area_structure`).
     ///
-    /// The answers of the `area_` functions mean the same in each of them, so that a plugin can
+    /// The answers of the functions for areas and structure starts mean the same in each of them, so that a plugin can
     /// tell people what to do:
     ///
     /// - [`status::UNSUPPORTED`]: the server is too old for the function. Nothing else.
     /// - [`area_status::WORLD_UNSUPPORTED`]: the server has the function, but not for this
     ///   world.
-    /// - [`status::NOT_FOUND`]: the world or the area is not there (any more).
+    /// - [`status::NOT_FOUND`]: the world, the area or the start is not there (any more).
     /// - [`area_status::UNKNOWN_KEY`]: the world is there, the data packs have no such key.
+    /// - [`area_status::CANNOT_START`]: a structure cannot start in the chunk; another may do.
     /// - [`status::LIMIT`]: too much for one call; it never succeeds as it is.
     /// - [`area_status::BUSY`]: too much together with what is open or working now; try later.
     /// - [`status::NOT_LOADED`]: chunks or contents the call needs are missing: those of the world
     ///   (`area_copy`) or of the area.
     /// - [`status::WRONG_PHASE`]: the area is not finished yet.
     /// - [`status::ERROR`]: it failed.
-    pub interface Worldgen = "soulshale.worldgen" (1, 2), export soulshale_worldgen {
+    pub interface Worldgen = "soulshale.worldgen" (1, 3), export soulshale_worldgen {
         /// Adds transformers to the structure part whose `STRUCTURE_GENERATE` event the
         /// calling handler runs for, after those added before (each gets what the earlier
         /// made); [`status::WRONG_PHASE`] outside such a handler. The part is placed with them
@@ -294,6 +359,57 @@ interface! {
         /// have: a larger area helps. [`area_status::WORLD_UNSUPPORTED`] in a world without data
         /// packs. [`status::ERROR`] when the feature's definition cannot be read or it failed.
         fn area_feature(plugin: PluginId, area: u64, spec: In<AreaFeature>) -> Each<FeatureBlock> [host];
+        /// Since 1.3. Lays out any structure of the data packs with the generator of `world`, as
+        /// `/place structure` does in the chunk (`spec.x`, `spec.z`) and in every biome, and gives
+        /// its box and a start for `area_structure`. Thread-safe; the world is not touched, no
+        /// event fires, and `/locate` will not find it.
+        ///
+        /// It cannot be broken off: a village or a trial chamber takes a few milliseconds, the
+        /// first use of a world's generator and very large ones of data packs longer. Call it on a
+        /// thread of the plugin or in a background task, never in a tick.
+        ///
+        /// A start belongs to the plugin and the world and holds the structure's pieces in memory
+        /// until it is placed or released, and at the latest until the plugin's `disable` or the
+        /// world's unloading.
+        ///
+        /// [`area_status::UNKNOWN_KEY`] for a structure the data packs do not have,
+        /// [`area_status::CANNOT_START`] when it cannot start in this chunk (an end city without
+        /// land, a fossil without room): try another one. [`area_status::WORLD_UNSUPPORTED`] in a
+        /// world without a built-in generator (debug worlds, plugins' generators without built-in
+        /// parts) and where the built-in parts ask a plugin's generator without
+        /// [`crate::slots::generator_flag::AREAS`] for biomes or heights. Where it has the flag,
+        /// [`status::WRONG_OWNER`] in a plugin callback, as `area_generate`.
+        /// [`area_status::BUSY`] beyond [`area_limits::MAX_STARTS`] or, where the starts need tables
+        /// of their own, [`area_limits::MAX_SERVER_SEEDS`]. [`status::NOT_FOUND`] for an unknown
+        /// world, [`status::INVALID_ARGUMENT`] for a flag or a chunk outside the world's coordinate
+        /// limits, [`status::ERROR`] when the layout failed.
+        fn structure_start(plugin: PluginId, world: WorldHandle, spec: In<StructureSpec>) -> StructurePlan [host];
+        /// Since 1.3. Places a structure on a finished area of its world, on the calling thread,
+        /// moved up by `spec.offset_y`, and gives each block it changed once, with its state after.
+        /// The start is used up by every call, also by one that fails: lay it out again. The area
+        /// keeps the changes; after an error it is unchanged. The world is not touched.
+        ///
+        /// The area must hold every chunk of the structure's box, moved as asked. Pieces read and
+        /// decorate up to 2 chunks around it as far as the area has them: with one chunk more on
+        /// each side a structure is the same as in the world. Blocks beyond the area or the
+        /// world's height are dropped. The water of a moved ocean monument still ends at the world's
+        /// sea level; above it the monument is dry. Mobs have their start values already.
+        ///
+        /// It cannot be broken off either; a woodland mansion takes some ten milliseconds. The
+        /// list can be long: an empty sink is allowed, `area_read` then gives the result.
+        ///
+        /// [`status::INVALID_ARGUMENT`] for an unknown flag, a box that is not in the area, a
+        /// start of another world, an `offset_y` that moves the whole box out of the world's
+        /// height, and any but 0 for a structure with [`structure_plan_flag::SETTLES`], which
+        /// looks for the ground itself. [`status::NOT_FOUND`] for a start that was used or
+        /// released and for an unknown area. [`status::WRONG_PHASE`] before the area is finished,
+        /// [`area_status::BUSY`] while another call uses it. [`status::NOT_LOADED`] when the
+        /// structure reads a chunk the area does not have: a larger area helps. [`status::ERROR`]
+        /// when placing it failed.
+        fn area_structure(plugin: PluginId, area: u64, start: u64, spec: In<AreaStructure>) -> Each<FeatureBlock> [host];
+        /// Since 1.3. Frees a structure start that is not placed. [`status::NOT_FOUND`] for an
+        /// unknown one.
+        fn structure_release(plugin: PluginId, start: u64) [host];
     }
 }
 

@@ -28,7 +28,7 @@ impl ServerHost for Services {
             crate::client_views::plugin_disabled(&*global, plugin);
             super::players::plugin_disabled(&*global, number);
             super::permission_grants::plugin_disabled(&*global, plugin);
-            super::structures::plugin_disabled(self, plugin);
+            super::structures::plugin_disabled(self, plugin, number);
             global.parts().systems.answers.plugin_disabled(plugin);
             self.stacks.drafts.plugin_disabled(plugin);
             let parts = global.parts();

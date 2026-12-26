@@ -198,7 +198,8 @@ interface! {
         fn close_menu(ctx: Ctx, player: Uuid) [write(player)];
         /// Since 1.1. Creates a container of `size` empty slots (at most 54) that plugin menus
         /// show (`MenuSpec::container`): every viewer's menu shows and changes the same slots,
-        /// and they stay when the menus close. Returns its handle; it lives until released.
+        /// and they stay when the menus close. Returns its handle; it lives until released and is
+        /// this plugin's alone ([`status::NOT_FOUND`] for another one).
         fn create_container(plugin: PluginId, size: u32) -> u64 [global];
         /// Since 1.1. Releases a container: menus open over it keep it until they close.
         fn release_container(plugin: PluginId, container: u64) [global];

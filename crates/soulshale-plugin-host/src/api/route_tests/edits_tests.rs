@@ -241,6 +241,8 @@ fn an_edit_tells_its_source_and_lends_the_chunks_before_it() {
     assert_eq!(foreign.map_err(|e| e.code), Err(status::NOT_FOUND));
     assert!(held_capture(editor.abi_id, own).is_none());
     assert_eq!(Arc::strong_count(&shared), 2);
+    let foreign = test.call(&editor).release_capture(own);
+    assert_eq!(foreign.map_err(|e| e.code), Err(status::NOT_FOUND));
     assert!(call.release_capture(own).is_ok());
     assert!(held_capture(logger.abi_id, again).is_some());
     assert!(held_capture(logger.abi_id, other).is_some());

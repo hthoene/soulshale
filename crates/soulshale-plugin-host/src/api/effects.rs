@@ -613,6 +613,9 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "area_entities",
             "area_release",
             "area_feature",
+            "structure_start",
+            "area_structure",
+            "structure_release",
         ],
     ),
     (

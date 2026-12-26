@@ -11,8 +11,8 @@ use std::sync::Arc;
 use soulshale_abi::slots::gen_stage;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{
-    Apart, ChunkGenerator, ChunkStatus, CustomBiomes, FeatureSteps, Neighbours, ProtoChunk,
-    StructureHook, TerrainHook, TerrainSteps, WorldInfo,
+    Apart, ChunkGenerator, ChunkStatus, CustomBiomes, FeatureSteps, LayoutError, Neighbours,
+    ProtoChunk, StructureHook, StructureLayout, TerrainHook, TerrainSteps, WorldInfo,
 };
 use soulshale_data::block::BlockState;
 use soulshale_plugin_host::PluginPopulator;
@@ -148,6 +148,15 @@ impl ChunkGenerator for Populating {
             },
             for_area: true,
         }))
+    }
+
+    fn lay_out(
+        &self,
+        structure: &str,
+        chunk: ChunkPos,
+        plugin: &str,
+    ) -> Result<StructureLayout, LayoutError> {
+        self.inner.lay_out(structure, chunk, plugin)
     }
 
     fn plugins_write_blocks(&self) -> bool {

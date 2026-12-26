@@ -20,12 +20,15 @@
 //! `plan/<feature>`: a feature planned on a finished area and discarded (`area_feature`): the 3 × 3
 //! chunks are copied by section, the feature runs, and what it changed is compared.
 //!
+//! `structure/<structure>/start` and `.../place`: a structure laid out in one chunk
+//! (`structure_start`), and placed on a finished area and discarded (`area_structure`).
+//!
 //! Needs the Vanilla data pack (`$SOULSHALE_CACHE`, default `<workspace>/target/vanilla-cache`,
 //! extracted from the pinned server jar on first use).
 
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use microbench::{BatchSize, Bench, bench_group, bench_main};
 use serde_json::json;
@@ -38,7 +41,7 @@ use soulshale_world::area::ChunkArea;
 use soulshale_worldgen::density::{DensityCompiler, DensityParser, FnId, Program, SamplerContext};
 use soulshale_worldgen::parts::SharedParts;
 use soulshale_worldgen::settings::NoiseGeneratorSettings;
-use soulshale_worldgen::slot::{FeaturePlanner, FeatureRequest, prepare_plans};
+use soulshale_worldgen::slot::{FeaturePlanner, FeatureRequest, LaidStructure, prepare_plans};
 use soulshale_worldgen::template::StructureTemplateManager;
 use soulshale_worldgen::volume::DensityVolume;
 use soulshale_worldgen::{
@@ -416,5 +419,32 @@ fn plans(c: &mut Bench) {
     group.finish();
 }
 
-bench_group!(benches, worldgen, areas, plans, packet_levels);
+fn structures(c: &mut Bench) {
+    let mut group = c.benchmark_group("structure");
+    // Built by the first benchmark the filter lets through.
+    let world = LazyLock::new(|| {
+        let live = live(&packs());
+        let (area, _) = generate_area(&live, 0);
+        (live, area)
+    });
+    let middle = ChunkPos::new(8, 8);
+    for structure in ["village_plains", "trial_chambers", "mansion"] {
+        let lay_out = || world.0.lay_out(structure, middle, "").unwrap();
+        group.bench_function(format!("{structure}/start"), |b| {
+            LazyLock::force(&world);
+            b.iter(lay_out);
+        });
+        group.bench_function(format!("{structure}/place"), |b| {
+            let area = &world.1;
+            b.iter_batched_ref(
+                || lay_out().start.downcast::<LaidStructure>().ok(),
+                |laid| laid.take().unwrap().place(1, 0, &|pos| area.chunk(pos)),
+                BatchSize::SmallInput,
+            );
+        });
+    }
+    group.finish();
+}
+
+bench_group!(benches, worldgen, areas, plans, structures, packet_levels);
 bench_main!(benches);

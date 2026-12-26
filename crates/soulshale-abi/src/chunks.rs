@@ -178,7 +178,7 @@ interface! {
         fn capture(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u64 [read(world)];
         /// Completes a capture: the chunk as Vanilla's chunk NBT, as a region file holds it (a
         /// named root with an empty name, uncompressed); [`status::NOT_FOUND`] for a chunk
-        /// that was never saved or an unknown handle. Frees the handle, also on failure. From
+        /// that was never saved, an unknown handle or another plugin's. Frees the handle, also on failure. From
         /// any thread but a world's owner: it may wait for storage.
         fn capture_nbt(plugin: PluginId, capture: u64) -> Bytes [global];
         /// Reads whole sections of a chunk ([`ChunkData`]: blocks as palette and indices,
@@ -259,7 +259,8 @@ interface! {
         /// coordinate limits or `out` of another length; [`status::WRONG_OWNER`] from a
         /// callback, as `read_queued`. Nothing is captured when it fails.
         fn capture_queued(plugin: PluginId, world: WorldHandle, chunks: Items<i64>, out: ItemsMut<u64>) [host];
-        /// Since 1.4. Frees a capture without completing it; nothing for an unknown handle.
+        /// Since 1.4. Frees a capture without completing it; nothing for an unknown handle,
+        /// [`status::NOT_FOUND`] for another plugin's.
         fn release_capture(plugin: PluginId, capture: u64) [host];
         /// Since 1.6. The chunk part of Vanilla's `level_chunk_with_light` packet of a loaded
         /// chunk (`ClientboundLevelChunkPacketData`): heightmaps, section data and block

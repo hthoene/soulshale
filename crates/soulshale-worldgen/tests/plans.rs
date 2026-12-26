@@ -4,30 +4,25 @@
 
 mod common;
 
-use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
 
+use common::dimension::{Dimension, SEED, given, made, square, tiles};
 use serde_json::{Value, json};
 use soulshale_base::random::{DecorationRandom, LegacyRandom};
 use soulshale_base::{BlockPos, ChunkPos};
-use soulshale_chunk::slots::{
-    Apart, BlockEntityData, ChunkGenerator, ChunkStatus, ProtoChunk as Stored, WorldInfo,
-};
-use soulshale_chunk::{HeightmapKind, Section};
-use soulshale_data::block::{BlockId, BlockState, ids};
+use soulshale_chunk::HeightmapKind;
+use soulshale_chunk::slots::{BlockEntityData, ChunkStatus};
+use soulshale_data::block::ids;
 use soulshale_data::registry::BLOCK_ENTITY_TYPE;
 use soulshale_datapack::LoadedPacks;
 use soulshale_nbt::Tag;
-use soulshale_world::area::ChunkArea;
-use soulshale_worldgen::feature::region::FarBlocks;
+use soulshale_worldgen::ProtoChunk;
 use soulshale_worldgen::feature::{FeatureContext, place_placed};
 use soulshale_worldgen::place::CommandFeature;
 use soulshale_worldgen::slot::{
     FeaturePlan, FeaturePlanner, FeatureRequest, PlanError, PlannerWorld, prepare_plans,
 };
-use soulshale_worldgen::{DimensionSpec, ProtoChunk, TerrainGenerator, VanillaChunkGenerator};
 
-const SEED: i64 = 372;
 /// Chunks along each side of an area; the features start in its middle chunk.
 const SIDE: i32 = 5;
 
@@ -71,119 +66,8 @@ static PACKS: LazyLock<Arc<LoadedPacks>> = LazyLock::new(|| {
     Arc::new(packs)
 });
 
-/// The generator of a dimension with an area of its chunks around chunk 0, 0.
-struct Dimension {
-    generator: VanillaChunkGenerator,
-    area: ChunkArea,
-    planner: FeaturePlanner,
-}
-
-impl Dimension {
-    fn new(name: &str) -> Self {
-        let preset = |p: &str| json!({"type": "minecraft:multi_noise", "preset": p});
-        let (noise_settings, source, min_y, height) = match name {
-            "overworld" => (
-                "minecraft:overworld",
-                preset("minecraft:overworld"),
-                -64,
-                384,
-            ),
-            "the_nether" => ("minecraft:nether", preset("minecraft:nether"), 0, 256),
-            _ => (
-                "minecraft:end",
-                json!({"type": "minecraft:the_end"}),
-                0,
-                256,
-            ),
-        };
-        let spec = DimensionSpec {
-            noise_settings,
-            biome_source: &source,
-            min_y,
-            height,
-            has_sky_light: name == "overworld",
-        };
-        let terrain = TerrainGenerator::new(&PACKS, spec, SEED).expect("generator");
-        let biomes = terrain.biomes();
-        let info = WorldInfo {
-            dimension: format!("minecraft:{name}"),
-            dir: std::env::temp_dir(),
-            min_y,
-            height: height.cast_unsigned(),
-            seed: SEED,
-            has_sky_light: name == "overworld",
-            default_biome: biomes.id_of("minecraft:plains").expect("plains"),
-            biomes: biomes.all().iter().map(|b| b.name.clone()).collect(),
-            air: 0,
-        };
-        let generator = VanillaChunkGenerator::new(terrain, info);
-        let apart = Apart {
-            seed: None,
-            structures: true,
-            plugin: "test",
-            own: None,
-        };
-        let corner = ChunkPos::new(-SIDE / 2, -SIDE / 2);
-        let size = SIDE.cast_unsigned();
-        let mut area = ChunkArea::new(generator.detached(&apart).unwrap(), corner, (size, size));
-        while !area.finished() {
-            area.advance().expect("does not fail");
-        }
-        let planner = FeaturePlanner::for_generator(Arc::clone(&PACKS), generator.shared());
-        Dimension {
-            generator,
-            area,
-            planner,
-        }
-    }
-
-    fn chunk(&self, pos: ChunkPos) -> &Stored {
-        self.area.chunk(pos).expect("a chunk of the area")
-    }
-
-    fn plan(&self, request: &FeatureRequest<'_>) -> Result<Option<FeaturePlan>, PlanError> {
-        self.planner.plan(request, &|pos| self.area.chunk(pos))
-    }
-
-    /// The chunks of a square around chunk 0, 0 (`dz` outer), as `/place` copies them.
-    fn protos(&self, radius: i32) -> Vec<ProtoChunk> {
-        let square = square(radius);
-        let copy = |pos: ChunkPos| {
-            let chunk = &self.chunk(pos).chunk;
-            ProtoChunk::from_sections(pos, chunk.min_y(), chunk.sections().to_vec(), true)
-        };
-        square.map(copy).collect()
-    }
-
-    fn set(&mut self, pos: BlockPos, block: BlockId) {
-        let chunk = self.area.chunk_mut(pos.chunk()).expect("in the area");
-        let [x, z] = [pos.x, pos.z].map(|c| (c & 15).cast_unsigned());
-        chunk.chunk.set_block(x, pos.y, z, block.default_state().0);
-    }
-
-    fn take_over(&mut self, plan: FeaturePlan) {
-        for chunk in plan.chunks {
-            let pos = chunk.pos;
-            *self.area.chunk_mut(pos).expect("in the area") = chunk;
-        }
-    }
-}
-
-impl FarBlocks for Dimension {
-    fn far_block(&self, pos: BlockPos) -> Option<BlockState> {
-        let [x, z] = [pos.x, pos.z].map(|c| (c & 15).cast_unsigned());
-        let chunk = self.area.chunk(pos.chunk())?;
-        Some(
-            chunk
-                .chunk
-                .block(x, pos.y, z)
-                .map_or(BlockState::AIR, BlockState),
-        )
-    }
-}
-
-fn square(radius: i32) -> impl Iterator<Item = ChunkPos> {
-    (-radius..=radius).flat_map(move |z| (-radius..=radius).map(move |x| ChunkPos::new(x, z)))
+fn overworld() -> Dimension {
+    Dimension::new("overworld", &PACKS, SIDE)
 }
 
 fn random(seed: i64) -> DecorationRandom {
@@ -205,84 +89,6 @@ fn placed(feature: &str, min_y: i32, seed: i64) -> FeatureRequest<'_> {
         placed: true,
         ..configured(feature, BlockPos::new(0, min_y, 0), seed)
     }
-}
-
-type Blocks = BTreeSet<(i32, i32, i32, u16)>;
-
-/// The blocks of `chunk` that are others than in `before`.
-fn changes(before: &Stored, sections: &[Arc<Section>], out: &mut Blocks) {
-    let min_y = before.chunk.min_y();
-    let (mut old, mut new) = ([0; 4096], [0; 4096]);
-    for ((was, is), section) in before.chunk.sections().iter().zip(sections).zip(0..) {
-        if Arc::ptr_eq(was, is) {
-            continue;
-        }
-        was.blocks().copy_to(&mut old);
-        is.blocks().copy_to(&mut new);
-        for ((was, is), at) in old.iter().zip(&new).zip(0..) {
-            if was != is {
-                let (x, z) = (
-                    before.pos.x * 16 + (at & 15),
-                    before.pos.z * 16 + (at >> 4 & 15),
-                );
-                out.insert((x, min_y + section * 16 + (at >> 8), z, *is));
-            }
-        }
-    }
-}
-
-/// What the plan gives, checked against its own chunks.
-fn given(dimension: &Dimension, plan: &FeaturePlan) -> Blocks {
-    let list: Blocks = (plan.blocks.iter().map(|(p, s)| (p.x, p.y, p.z, s.0))).collect();
-    assert_eq!(list.len(), plan.blocks.len(), "a block is given once");
-    let mut made = Blocks::new();
-    for chunk in &plan.chunks {
-        changes(
-            dimension.chunk(chunk.pos),
-            chunk.chunk.sections(),
-            &mut made,
-        );
-    }
-    assert_eq!(list, made, "the plan's chunks have its blocks");
-    list
-}
-
-/// What generation left in chunks of its own: the blocks, where block entities are new, and how
-/// many entities the chunks hold.
-fn made(
-    dimension: &Dimension,
-    protos: &[ProtoChunk],
-) -> (Blocks, BTreeSet<(i32, i32, i32)>, usize) {
-    let (mut blocks, mut tiles, mut entities) = (Blocks::new(), BTreeSet::new(), 0);
-    for proto in protos {
-        let pos = proto.pos();
-        if pos.x.abs().max(pos.z.abs()) > 1 {
-            continue;
-        }
-        let before = dimension.chunk(pos);
-        changes(before, proto.sections(), &mut blocks);
-        entities += proto.entities().len();
-        for (at, data) in proto.block_entities() {
-            let [x, z] = [at.x, at.z].map(|c| (c & 15).cast_unsigned());
-            let was = BlockState(before.chunk.block(x, at.y, z).unwrap_or(0)).block();
-            let dummy = data.get("id").and_then(Tag::as_str) == Some("DUMMY");
-            if !dummy || was != proto.block(at.x, at.y, at.z).block() {
-                tiles.insert((at.x, at.y, at.z));
-            }
-        }
-    }
-    (blocks, tiles, entities)
-}
-
-fn tiles(plan: &FeaturePlan) -> BTreeSet<(i32, i32, i32)> {
-    for data in &plan.block_entities {
-        assert!(data.kind.is_some(), "a type and no placeholder");
-    }
-    (plan
-        .block_entities
-        .iter()
-        .map(|b| (b.pos.x, b.pos.y, b.pos.z)))
-    .collect()
 }
 
 fn names(registry: &str) -> Vec<String> {
@@ -325,7 +131,8 @@ fn check_configured(dimension: &Dimension) {
             let Some(plan) = plan else {
                 continue;
             };
-            let (blocks, new_tiles, _) = made(dimension, &protos);
+            let (blocks, new_tiles, _) =
+                made(dimension, &protos, |pos| pos.x.abs().max(pos.z.abs()) <= 1);
             assert_eq!(given(dimension, &plan), blocks, "{name} at {origin:?}");
             assert_eq!(tiles(&plan), new_tiles, "{name} at {origin:?}");
             assert_eq!(plan.entities.len(), entities, "{name} at {origin:?}");
@@ -363,7 +170,8 @@ fn check_placed(dimension: &Dimension) {
             drop(region);
             assert_eq!(did, plan.is_some(), "{name}");
             if let Some(plan) = plan {
-                let (blocks, new_tiles, entities) = made(dimension, &protos);
+                let (blocks, new_tiles, entities) =
+                    made(dimension, &protos, |pos| pos.x.abs().max(pos.z.abs()) <= 1);
                 assert_eq!(given(dimension, &plan), blocks, "{name}");
                 assert_eq!(tiles(&plan), new_tiles, "{name}");
                 assert_eq!(plan.entities.len(), entities, "{name}");
@@ -383,28 +191,28 @@ fn check_placed(dimension: &Dimension) {
 
 #[test]
 fn overworld_features_equal_place_and_the_pipeline() {
-    let dimension = Dimension::new("overworld");
+    let dimension = overworld();
     check_configured(&dimension);
     check_placed(&dimension);
 }
 
 #[test]
 fn nether_features_equal_place_and_the_pipeline() {
-    let dimension = Dimension::new("the_nether");
+    let dimension = Dimension::new("the_nether", &PACKS, SIDE);
     check_configured(&dimension);
     check_placed(&dimension);
 }
 
 #[test]
 fn end_features_equal_place_and_the_pipeline() {
-    let dimension = Dimension::new("the_end");
+    let dimension = Dimension::new("the_end", &PACKS, SIDE);
     check_configured(&dimension);
     check_placed(&dimension);
 }
 
 #[test]
 fn a_dungeon_has_its_spawner_and_chests_and_no_other_ones() {
-    let mut dimension = Dimension::new("overworld");
+    let mut dimension = overworld();
     // Block entities that are there already, around where the rooms are.
     let kind = BLOCK_ENTITY_TYPE.id("minecraft:chest").expect("chest");
     for x in 0..16 {
@@ -453,7 +261,7 @@ fn a_dungeon_has_its_spawner_and_chests_and_no_other_ones() {
 /// The next feature starts from what the last one left; the chunks given stay as they are.
 #[test]
 fn features_see_each_other_and_only_a_plan_changes() {
-    let mut dimension = Dimension::new("overworld");
+    let mut dimension = overworld();
     let at = BlockPos::new(8, 200, 8);
     let gold = configured("test:gold", at, 0);
     let first = dimension.plan(&gold).unwrap().expect("placed");
@@ -495,7 +303,7 @@ fn features_see_each_other_and_only_a_plan_changes() {
 
 #[test]
 fn a_placed_feature_asks_its_own_biome_rule() {
-    let dimension = Dimension::new("overworld");
+    let dimension = overworld();
     // Only in mountains, of which there is none.
     let emeralds = |any_biome| {
         let plans = (0..16).filter_map(|seed| {
@@ -513,7 +321,7 @@ fn a_placed_feature_asks_its_own_biome_rule() {
 
 #[test]
 fn a_plan_reads_the_area_and_not_beyond() {
-    let mut dimension = Dimension::new("overworld");
+    let mut dimension = overworld();
     let y = 200;
     let look = |dimension: &Dimension, name: &str| dimension.plan(&placed(name, y, 0));
     // Inside the 3×3 chunks and in the area's ring around them.
@@ -563,7 +371,7 @@ fn a_plan_reads_the_area_and_not_beyond() {
 /// A world without a built-in generator plans with tables of its own, and the same.
 #[test]
 fn a_world_without_a_generator_plans_the_same() {
-    let dimension = Dimension::new("overworld");
+    let dimension = overworld();
     let generator = dimension.generator.generator();
     let world = PlannerWorld {
         biomes: Arc::new(generator.biomes().clone()),

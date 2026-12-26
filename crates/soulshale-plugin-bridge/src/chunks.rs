@@ -277,8 +277,8 @@ pub fn report_saved(world: &mut dyn crate::PluginPorts, global: &dyn crate::Plug
 }
 
 impl ChunksGlobal for Services {
-    fn capture_nbt(&self, _caller: &Caller<'_>, capture: u64) -> Result<Vec<u8>> {
-        let capture = host_chunks::take_capture(capture)
+    fn capture_nbt(&self, caller: &Caller<'_>, capture: u64) -> Result<Vec<u8>> {
+        let capture = host_chunks::take_capture(caller.number(), capture)?
             .ok_or_else(|| Error::not_found("no such chunk capture"))?;
         capture
             .nbt()?

@@ -357,9 +357,12 @@ impl ConcurrentPlugin for Editor {
         );
         // The chunk before the first edit, long after it.
         let kept = self.kept.lock().expect("kept");
+        let plugin = soulshale_plugin::raw::plugin_id().expect("loaded");
         let before = kept.iter().map(|kept| {
             // `capture_read` is the server's, which this test has none of.
-            let kept = host_chunks::take_capture(kept.handle()).expect("held");
+            let kept = host_chunks::take_capture(plugin, kept.handle())
+                .expect("its own")
+                .expect("held");
             was(&*kept, CHEST)
         });
         let of = |name| (state(name), 0);

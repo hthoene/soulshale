@@ -103,6 +103,7 @@ impl ChunksHost for crate::api::HostCall<'_> {
             return Ok(());
         }
         let positions = chunks.to_vec();
+        let plugin = self.plugin.abi_id;
         // The captures are the plugin's, not of what the owner runs; none is made for a build that
         // stops before the owner gets there.
         let caller = crate::context::Caller::of(self.plugin, 0).queued();
@@ -118,7 +119,7 @@ impl ChunksHost for crate::api::HostCall<'_> {
                     Ok(handle) => handles.push(handle),
                     Err(e) => {
                         for handle in handles {
-                            drop(take_capture(handle));
+                            drop(take_capture(plugin, handle));
                         }
                         return Err(e);
                     }
@@ -142,8 +143,7 @@ impl ChunksHost for crate::api::HostCall<'_> {
                 "a capture an event lends is not the plugin's to free",
             ));
         }
-        drop(take_capture(capture));
-        Ok(())
+        take_capture(self.plugin.abi_id, capture).map(drop)
     }
 }
 
@@ -708,13 +708,13 @@ pub fn held_capture(plugin: PluginId, handle: u64) -> Option<Arc<dyn ChunkCaptur
     if crate::events::edits::is_lent(handle) {
         return LentCaptures::find(handle);
     }
-    CAPTURES
+    let (owner, capture) = CAPTURES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
         .and_then(|captures| captures.open.get(&handle))
-        .filter(|held| held.plugin == plugin)
-        .map(|held| Arc::clone(&held.capture))
+        .map(|held| (held.plugin, Arc::clone(&held.capture)))?;
+    crate::api::may_use_handle(Some(plugin), Some(owner)).then_some(capture)
 }
 
 /// Frees the captures of a plugin that is disabled.
@@ -736,14 +736,30 @@ pub(crate) fn drop_captures(plugin: PluginId) {
     drop(freed);
 }
 
-/// Takes a capture by its handle.
-pub fn take_capture(handle: u64) -> Option<Arc<dyn ChunkCaptured>> {
-    CAPTURES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+/// Takes a capture `plugin` holds by its handle: `None` when there is none (any more), an error for
+/// another plugin's.
+pub fn take_capture(
+    plugin: PluginId,
+    handle: u64,
+) -> crate::api::Result<Option<Arc<dyn ChunkCaptured>>> {
+    let captures = || {
+        CAPTURES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    // Checked outside the lock: a handle is never given out again.
+    let owner = (captures().as_ref())
+        .and_then(|captures| captures.open.get(&handle))
+        .map(|held| held.plugin);
+    if owner.is_some_and(|owner| !crate::api::may_use_handle(Some(plugin), Some(owner))) {
+        return Err(crate::api::Error::not_found(
+            "no such chunk capture of the plugin",
+        ));
+    }
+    let taken = captures()
         .as_mut()
-        .and_then(|captures| captures.take(handle))
-        .map(|held| held.capture)
+        .and_then(|captures| captures.take(handle));
+    Ok(taken.map(|held| held.capture))
 }
 
 /// One section of a batch read ([`ChunksWrite::read`]), filled by the world.
