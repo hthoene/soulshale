@@ -238,6 +238,8 @@ pub struct ServerWorld {
     pub(crate) phase: Arc<crate::watchdog::WorldPhase>,
     /// Time spent on input already handled while all worlds were idle.
     input_time: Option<Duration>,
+    /// The overworld already ran this tick's functions ([`ServerWorld::functions_ahead`]).
+    functions_ran: bool,
     /// When the joint input phase started the world's input, between its two parts.
     input_started: Option<soulshale_platform::time::Instant>,
     /// The short ticks left before the next whole one while the world is at rest ([`rest`]).
@@ -431,6 +433,7 @@ impl ServerWorld {
             pregen: None,
             phase: Arc::default(),
             input_time: None,
+            functions_ran: false,
             rested_ticks: 0,
             input_started: None,
             noted: riders::Noted::default(),
@@ -826,11 +829,7 @@ impl ServerWorld {
             }
             (soulshale_platform::time::now(), elapsed)
         } else {
-            self.phase.start();
-            let started = self.tick_network_in(ctx);
-            self.tick_actions(ctx);
-            self.plugin_phase_end(ctx);
-            (started, Duration::ZERO)
+            (self.tick_input(ctx), Duration::ZERO)
         };
         self.tick_level_state(ctx);
         self.plugin_phase_end(ctx);

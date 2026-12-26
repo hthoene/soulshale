@@ -317,6 +317,7 @@ fn teleport_to_entity(
                 other,
                 pos,
                 Some((rot.y_rot, rot.x_rot)),
+                0,
                 Some(soulshale_abi::events::teleport_cause::SPECTATE),
             );
         });

@@ -59,8 +59,12 @@ impl Drop for Closing {
     }
 }
 
-/// How many waiting commands one save point runs itself: each may send the next one.
+/// How many commands [`LentWorlds::run_held_commands`] runs beside those that wait: each may send
+/// the next one.
 const MAX_COMMANDS: usize = 1000;
+
+/// How many commands it runs for each one that waits: a line may read in other worlds first.
+const PER_COMMAND: usize = 16;
 
 /// Why no world can be saved now: an item on its way would be in none of them.
 const NO_JOINT_SAVE: &str = "the worlds cannot be saved together now: players or entities are \
@@ -81,15 +85,25 @@ impl LentWorlds<'_> {
 
     /// Runs the commands that wait for their turn in another world, in their order: a save point
     /// that cannot wait for them has what they change too, like what their callers changed.
-    pub(super) fn run_held_commands(&mut self) {
+    /// So do the data pack functions, which come after the commands of the players' input. What
+    /// handlers of a command's events changed in its world is there before the next one.
+    pub(in crate::server) fn run_held_commands(&mut self) {
         if !self.lent_all || !self.server.crashed.is_empty() {
             return;
         }
-        for _ in 0..MAX_COMMANDS {
-            let Some((world, command)) = self.global.held_commands.take_first() else {
+        let global = Arc::clone(&self.global);
+        let waiting = global.held_commands.count();
+        for _ in 0..waiting
+            .saturating_mul(PER_COMMAND)
+            .saturating_add(MAX_COMMANDS)
+        {
+            let Some((world, command)) = global.held_commands.take_first() else {
                 return;
             };
-            self.visit_world(world.index(), command);
+            self.visit_world(world.index(), |w| {
+                command(w);
+                w.apply_waiting_writes(&global);
+            });
         }
     }
 

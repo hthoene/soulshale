@@ -258,6 +258,15 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    server thread, or each on its own thread at the same time
    (`performance.tick.parallel-dimensions`). What a world asks of another world is collected
    and runs after the phase, in world order.
+   **Data pack functions** (`server/functions_ahead.rs`): functions share storages and scores and
+   reach every world, so they never run beside a ticking world. When `#minecraft:tick`,
+   `#minecraft:load` or a scheduled function is due and the worlds tick in parallel, every world
+   first handles its input on its own thread (stage 1 below) and lends itself to the server thread
+   (`LentWorlds`). That thread runs the overworld's tick up to the scheduled functions with the
+   other worlds at hand (`IdleWorlds`), as sequential dimensions do. Then the worlds go back and
+   tick, the overworld from there. Commands that wait for another world (`held_commands.rs`) run
+   between the input and the functions; with sequential dimensions the overworld's input comes
+   ahead for them. Without functions due the phase costs one check.
    A world at rest (`world/rest.rs`: nobody in it, nothing loaded, nothing waiting) only moves
    its clocks, on the server thread, and takes a whole tick every 20 ticks. New work that a world
    without players and chunks must do each tick belongs in `at_rest`.
@@ -289,7 +298,7 @@ One world tick (`ServerWorld::tick`, the phases in `soulshale-server/src/world/t
 on the world's owner thread:
 
 1. **Network in**: the players' decoded packets are handled; spawns that are ready are placed.
-2. **Level state**: player actions and travel, data pack functions (overworld), time sync, world
+2. **Level state**: player actions and travel, data pack functions (overworld, see step 5), time sync, world
    border, weather, game rules, night skip, scheduled commands, scheduled block and fluid ticks,
    raids.
 3. **Chunk source**: player tickets, ticket timeouts, plugin chunk work, post-processing of new

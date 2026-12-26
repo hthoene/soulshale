@@ -15,7 +15,8 @@ execute as @a at @s run function t:put"#;
 const EITHER: &str = "execute as @a at @s run return run scoreboard players add either t 1
 scoreboard players add either t 1";
 const TICK: &str = r#"{"values":["t:both"]}"#;
-const BOTH: &str = "execute as Visitor at @s run function t:far
+const BOTH: &str = "scoreboard players add runs t 1
+execute as Visitor at @s run function t:far
 function t:home";
 
 /// Sets a storage value and reads it back, often.
@@ -76,6 +77,11 @@ fn an_item_in_a_shared_storage_goes_to_no_second_player() {
         sticks.is_empty() || sticks == ["far item: 1 stick"],
         "{state:#?}"
     );
+    targets_across_worlds::scheduled(&mut server, "t:hand_on");
+    let state = self::state(&mut server);
+    for item in ["far item: 1 apple", "far item: 1 stick"] {
+        assert_eq!(state.iter().filter(|s| *s == item).count(), 1, "{state:#?}");
+    }
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
@@ -85,6 +91,8 @@ fn a_line_that_returns_does_not_run_beside_the_lines_after_it() {
     let (dir, mut server, _inbound) = start_turns("turns-return");
     alone(&mut server, "function t:either");
     assert_eq!(score(&server, "either"), Some(1));
+    targets_across_worlds::scheduled(&mut server, "t:either");
+    assert_eq!(score(&server, "either"), Some(2));
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
@@ -100,6 +108,7 @@ fn functions_for_players_of_two_worlds_do_not_run_side_by_side() {
     settle(&mut server);
     let mixed = ["home", "far"].map(|n| score(&server, n));
     assert_eq!(mixed, [None, None]);
+    assert!(score(&server, "runs") >= Some(39));
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

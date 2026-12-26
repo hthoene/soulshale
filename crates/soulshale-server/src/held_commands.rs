@@ -38,6 +38,11 @@ impl HeldCommands {
         Turn { held, id }
     }
 
+    /// How many commands wait.
+    pub(crate) fn count(&self) -> usize {
+        self.lock().commands.len()
+    }
+
     /// Whether a command waits.
     pub(crate) fn waiting(&self) -> bool {
         !self.lock().commands.is_empty()

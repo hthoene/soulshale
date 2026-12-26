@@ -80,6 +80,49 @@ fn riders_come_along_when_a_command_teleports_their_vehicle() {
 }
 
 #[test]
+fn a_ridden_vehicle_keeps_its_motion_along_relative_axes() {
+    for parallel in [false, true] {
+        let toml = format!("[performance.tick]\nparallel-dimensions = {parallel}\n");
+        let mut scene = scene_with(&format!("tp-motion-{parallel}"), Answer::Go, &toml);
+        // A boat has no motion on the server while a player steers it; the pig is not steered.
+        for line in [
+            format!("ride {THE_PIG} dismount"),
+            "ride Rider dismount".to_owned(),
+            format!("ride Rider mount {THE_PIG}"),
+        ] {
+            scene.server.run_console_command(&line);
+        }
+        scene.hold_far();
+        let far = soulshale_base::ChunkPos::new(250, 0);
+        let loaded = |s: &mut Server| on(s, NETHER, |w| w.level().entities_loaded(far));
+        assert!(step_until(&mut scene.server, loaded));
+        on(&mut scene.server, HOME, |w| {
+            let store = &mut w.entities_mut().store;
+            let id = store.by_uuid(PIG).unwrap();
+            let motion = soulshale_base::Vec3::new(0.5, 0.0, 0.5);
+            store.get_mut(id).unwrap().set_velocity(motion);
+        });
+        let to = "execute in minecraft:the_nether positioned 4000.5 100 8.5 run tp";
+        let line = format!("{to} {THE_PIG} 4000.5 ~ ~");
+        scene.server.run_console_command(&line);
+        let there =
+            |s: &mut Server| on(s, NETHER, |w| w.entities().player_by_uuid(RIDER).is_some());
+        assert!(step_until(&mut scene.server, there), "the rider arrives");
+        let motion = on(&mut scene.server, NETHER, |w| {
+            let entities = w.entities();
+            let pig = entities.store.by_uuid(PIG).unwrap();
+            let player = entities.player_by_uuid(RIDER).unwrap();
+            assert_eq!(entities.vehicle_of(player), Some(pig));
+            entities.store.get(pig).unwrap().velocity()
+        });
+        assert!(motion.x.abs() < 0.01 && motion.z > 0.2, "{motion:?}");
+        assert_eq!(scene.count(HOME), [1, 0, 0]);
+        assert_eq!(scene.count(NETHER), [0, 1, 1]);
+        scene.end();
+    }
+}
+
+#[test]
 fn who_may_not_go_or_is_teleported_too_leaves_the_vehicle() {
     // On Paper only the rider whose event is cancelled stays.
     let mut refused = scene("tp-refused", Answer::Cancel);

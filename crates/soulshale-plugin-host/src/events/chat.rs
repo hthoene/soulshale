@@ -9,6 +9,7 @@ use soulshale_abi::{self as abi, status};
 
 use super::{NewText, TextSlot};
 use crate::context::CallCtx;
+use crate::held::Held;
 use crate::{PluginHost, Shared};
 
 /// The renderer of a chat message: a function of the plugin whose handler set it.
@@ -58,13 +59,13 @@ pub struct ChatSignature<'a> {
 /// The renderer set during one dispatch.
 pub(super) struct RendererSlot {
     record: ev::ChatRendererOut,
-    renderer: Box<Option<ChatRenderer>>,
+    renderer: Held<Option<ChatRenderer>>,
 }
 
 impl RendererSlot {
     pub(super) fn new() -> Self {
-        let mut renderer = Box::new(None);
-        let state = std::ptr::from_mut::<Option<ChatRenderer>>(&mut *renderer).cast();
+        let renderer = Held::new(None);
+        let state = renderer.as_ptr().cast();
         RendererSlot {
             record: ev::ChatRendererOut {
                 size: abi::size_of::<ev::ChatRendererOut>(),
@@ -81,7 +82,7 @@ impl RendererSlot {
     }
 
     pub(super) fn take(self) -> Option<ChatRenderer> {
-        *self.renderer
+        self.renderer.into_inner()
     }
 }
 

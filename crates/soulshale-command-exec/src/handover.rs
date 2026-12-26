@@ -302,11 +302,15 @@ pub(crate) fn read_away(
     if parts.iter().all(|p| env.has(p.world)) {
         return false;
     }
+    let mut source = source.clone();
+    if matches!(wanted, Wanted::Victim(_)) {
+        source.killer = loot_cmd::killer(&source, env);
+    }
     let mut trip = Trip {
         line: line.clone(),
         stage: line.parsed.stages.len(),
         mods,
-        source: source.clone(),
+        source,
         parts,
         hops: 0,
     };
@@ -346,7 +350,11 @@ pub(crate) fn forward_remote(
     };
     let left = line.parsed.stages.get(stage..).unwrap_or_default();
     let wanted = Wanted::of(&line.parsed).filter(|w| w.settled(left));
+    let kills = matches!(Wanted::of(&line.parsed), Some(Wanted::Victim(_)));
     for mut source in remote {
+        if kills {
+            source.killer = loot_cmd::killer(&source, env);
+        }
         let mut parts = Vec::new();
         match wanted.filter(|_| source.read.is_none()) {
             Some(Wanted::Storage) => {

@@ -237,7 +237,10 @@
 # 389: + `grown_arg` (`api/generate.rs`), which copies a record that may be shorter than its type
 # today (an older plugin's) instead of lending it: its two blocks and its one call; the call of a
 # populator's `applies`, and in the test of both its C callbacks and the shorter record.
-"crates/soulshale-plugin-host" = 389
+# 395: + the owner of the state lent to handlers (`held.rs`): the two reads of its value and the
+# two ways to free it (a `Box` ends the pointers taken from it when it moves), and the two writes
+# through a lent pointer in its test.
+"crates/soulshale-plugin-host" = 395
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an

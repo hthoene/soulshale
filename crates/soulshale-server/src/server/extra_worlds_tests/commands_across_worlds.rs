@@ -9,17 +9,26 @@ use soulshale_storage::player_data::PlayerDataStore;
 
 use super::*;
 
+mod attackers_across_worlds;
 mod chains_across_worlds;
+mod payments_across_worlds;
+mod selectors_across_worlds;
+mod targets_across_worlds;
 mod turns_across_worlds;
 
 const TABLE: &str = r#"{"type":"minecraft:generic","pools":[{"rolls":1,"entries":[
     {"type":"minecraft:item","name":"minecraft:apple"}]}]}"#;
 /// An apple only for a diamond in the hand.
 const MINED: &str = r#"{"type":"minecraft:block","pools":[{"rolls":1,"entries":[
-    {"type":"minecraft:item","name":"minecraft:apple"}],"conditions":[
-    {"condition":"minecraft:match_tool","predicate":{"items":"minecraft:diamond"}}]}]}"#;
+    {"type":"minecraft:item","name":"minecraft:apple"}],"condition":
+    {"type":"minecraft:match_tool","predicate":{"items":"minecraft:diamond"}}}]}"#;
 const KILLED: &str = r#"{"type":"minecraft:entity","pools":[{"rolls":1,"entries":[
     {"type":"minecraft:item","name":"minecraft:apple"}]}]}"#;
+/// An apple only from a player.
+const BY_PLAYER: &str = r#"{"type":"minecraft:entity","pools":[{"rolls":1,"entries":[
+    {"type":"minecraft:item","name":"minecraft:apple"}],"condition":
+    {"type":"minecraft:entity_properties","entity":"attacker",
+     "predicate":{"minecraft:entity_type":"minecraft:player"}}}]}"#;
 const TWO: &str = r#"{"type":"minecraft:set_count","count":2}"#;
 
 /// Beside the chests: a chest with [`iron`] and a gold block in the overworld, stone in the Nether.
@@ -320,10 +329,19 @@ fn start_cases(name: &str, parallel: bool) -> (PathBuf, Server, soulshale_protoc
         ("data/t/item_modifier/two.json", TWO),
         ("data/minecraft/loot_table/blocks/stone.json", MINED),
         ("data/minecraft/loot_table/entities/player.json", KILLED),
+        ("data/minecraft/loot_table/entities/pig.json", BY_PLAYER),
     ]);
     let (dir, mut server, inbound) = start_across(name, parallel, &files);
-    // A server without Vanilla's data pack loads no loot data: the test's, then the functions
-    // that name it.
+    load_loot(&dir, &mut server, "t:loot-give");
+    // Away from the chests: it picks up nothing.
+    console(&mut server, "gamemode creative Visitor");
+    console(&mut server, "tp Visitor 12 120 12");
+    (dir, server, inbound)
+}
+
+/// A server without Vanilla's data pack loads no loot data: the test's, then the functions
+/// that name it, among them `function`.
+fn load_loot(dir: &Path, server: &mut Server, function: &str) {
     let loot = soulshale_gamedata::loot::LootTables::load(&[dir.join("world/datapacks/t")]);
     server
         .global
@@ -332,23 +350,19 @@ fn start_cases(name: &str, parallel: bool) -> (PathBuf, Server, soulshale_protoc
             loot: Arc::new(loot),
             ..Default::default()
         }));
-    console(&mut server, "reload");
+    console(server, "reload");
     let deadline = Instant::now() + WAIT;
     while server
         .global
         .systems
         .game
         .functions()
-        .get("t:loot-give")
+        .get(function)
         .is_none()
     {
         assert!(Instant::now() < deadline, "the functions load");
         server.step_once();
     }
-    // Away from the chests: it picks up nothing.
-    console(&mut server, "gamemode creative Visitor");
-    console(&mut server, "tp Visitor 12 120 12");
-    (dir, server, inbound)
 }
 
 fn count(name: &str, parallel: bool) {
@@ -356,12 +370,15 @@ fn count(name: &str, parallel: bool) {
     let global = Arc::clone(&server.global);
     let mut wrong = Vec::new();
     for case in &CASES {
-        for alone in [false, true] {
+        for by in ["console", "alone", "schedule"] {
             reset(&mut server);
             assert_eq!(state(&mut server), expected(&[], &[]), "{name}: the start");
             let line = format!("function t:{}", case.name);
             let mut feedback = Feedback::default();
-            if alone {
+            if by == "schedule" {
+                let function = format!("t:{}", case.name);
+                targets_across_worlds::scheduled(&mut server, &function);
+            } else if by == "alone" {
                 let mut worlds = lent::LentWorlds::new(&mut server);
                 worlds.lend();
                 feedback = run_alone(&mut worlds, &global, &line);
@@ -373,7 +390,7 @@ fn count(name: &str, parallel: bool) {
             if now != right {
                 let told = feedback.lock().unwrap().join("\n");
                 wrong.push(format!(
-                    "{} (alone: {alone}):\n{now:#?}\nnot {right:#?}\n{told}",
+                    "{} ({by}):\n{now:#?}\nnot {right:#?}\n{told}",
                     case.name
                 ));
             }

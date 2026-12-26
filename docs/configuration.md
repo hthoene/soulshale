@@ -101,7 +101,7 @@ These apply to the whole server.
 
 | Key | Kind | Restart | `vanilla` | `balanced` | `spigot` | `performance` | `crowd` | Description |
 |---|---|---|---|---|---|---|---|---|
-| `parallel-dimensions` | performance | yes | `false` | `true` | `true` | `true` | `true` | Dimensions tick in parallel, each on its own thread (decision D2). Cross-dimension effects then apply at the end of the tick instead of immediately: an entity entering a portal from the overworld arrives one tick later, `execute in` other dimensions runs at the end of the tick. `false` (the `vanilla` profile) ticks the dimensions one after another in Vanilla's exact order. Environment: `SOULSHALE_PERFORMANCE__TICK__PARALLEL_DIMENSIONS`. |
+| `parallel-dimensions` | performance | yes | `false` | `true` | `true` | `true` | `true` | Dimensions tick in parallel, each on its own thread (decision D2). Cross-dimension effects then apply at the end of the tick instead of immediately: an entity entering a portal from the overworld arrives one tick later, `execute in` other dimensions runs at the end of the tick. Tick functions, load functions and scheduled functions of data packs are not affected: they run before the dimensions tick and reach every dimension at once, line by line, as in Vanilla. What functions that a command block, a player, an advancement or a plugin starts leave out is under "Commands and other dimensions". `false` (the `vanilla` profile) ticks the dimensions one after another in Vanilla's exact order. Environment: `SOULSHALE_PERFORMANCE__TICK__PARALLEL_DIMENSIONS`. |
 
 #### `[performance.threads]`
 
@@ -712,6 +712,31 @@ generate-structures = true
 | `generator` | `normal` | `normal`, `flat`, `void`, `amplified`, `large_biomes`, a dimension key, `plugin:<name>[:<id>]`, `bukkit:<Plugin>[:<id>]` | The terrain of a new world; a dimension key takes that dimension's generator, a plugin generator is stored in the world like `generation.generator`. |
 | `seed` | (empty) | text | The seed of a new world, like `level-seed`; empty for a random one. |
 | `generate-structures` | `true` | `true`, `false` | Whether a new world gets structures. |
+
+### Commands and other dimensions
+
+As in Vanilla, `@a`, `@e` and a UUID also mean the players and mobs of other dimensions, unless the selector has `x`, `y`, `z`, `dx`, `dy`, `dz` or `distance`. With `parallel-dimensions = false` this is so for every command. With `parallel-dimensions = true` it depends on what starts the command:
+
+| Started by | What it reaches in other dimensions |
+|---|---|
+| Tick functions (`#minecraft:tick`), load functions (`#minecraft:load`), functions of `/schedule`, the console | Everything, as in Vanilla. Every selector option works, and each line sees what the lines before it did. |
+| Command blocks, commands of players, functions of advancements, commands of plugins | Not everything, see below. |
+
+The commands of the second row run while the other dimensions tick, and cannot look into them:
+
+| In another dimension | What these commands do |
+|---|---|
+| Lines with `execute as @a at @s` or `execute at @a` | Leave out the players there. |
+| `execute in` | Runs at the end of the tick. The next line does not see the result yet. |
+| `tag` of players | Up to date, with the `tag` commands the same function has already run. |
+| `level`, `x_rotation` and `y_rotation` of players | As at the end of the last tick. |
+| `nbt`, `predicate` and `advancements` of players | The player never matches, also not with `nbt=!{...}`. |
+| Mobs and other entities | Not found. |
+| `/item modify`, and slots from an item source, of players | Report one change for each player at once. What really changed follows as a second message. `execute store` keeps the first result. |
+| `/loot ... kill`, run as a player there | Drops as without an attacker: no Looting, for example. |
+| Lines that wait for the other dimension | Count as 0 successes for the plugin that ran them, also when they succeed later. |
+
+If a data pack needs one of these, let the command block or the advancement start the function with `/schedule function <name> 1t`: it then runs in the next tick and reaches everything. It runs without the player or block that started it, so mark the player with a tag first.
 
 ### Attribute limits
 

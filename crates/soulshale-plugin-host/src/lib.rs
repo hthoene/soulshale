@@ -39,6 +39,7 @@ mod generator;
 mod global_worlds;
 mod goals;
 pub mod hang_report;
+mod held;
 mod hosted_lock;
 pub mod http;
 mod interop;
