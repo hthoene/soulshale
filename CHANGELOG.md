@@ -285,6 +285,11 @@ version shows its section.
   and with `/execute as`. It reaches commands of plugins that allow programs, and those of Java
   plugins (with the Open Bukkit Layer of this version) when it has `soulshale.program.<command>`.
   More in [Commands for programs](docs/plugins-commands.md#commands-for-programs).
+- **Commands of plugins that read their line as text can use selectors** such as `@a[distance=..5]`,
+  with the position and rights of whoever runs them (`Ctx::select_players`, `Ctx::select_entities`,
+  plugin ABI `soulshale.commands` 1.18). More in
+  [Select players from text](docs/plugins-commands.md#select-players-from-text). WebAssembly plugins
+  get this with a later version of their layer.
 - **Plugins can tell whether a command was typed at the server console** or only runs as the console,
   such as from RCON, a scheduled task, a function or another plugin (`Invocation::attended` and
   `ServerCommandEvent::attended`, plugin ABI `soulshale.commands` 1.17 and `soulshale.events` 1.95). More in

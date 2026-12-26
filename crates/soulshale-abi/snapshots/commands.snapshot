@@ -1,4 +1,4 @@
-abi 1.17
+abi 1.18
 type CommandFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,invocation:*constCommandInvocation,result:*muti32,)->Status
 type SuggestFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constSuggestRequest,sink:*constListSink<Str>,)->Status
 type ProgramPermissionFn = unsafeextern"C"fn(user:*mutc_void,node:Str)->u32
@@ -167,7 +167,7 @@ struct ProgramOutput size=72 align=8
   flags: u32 @24
   message: Text @32
   result: CommandResult @56
-struct Commands size=208 align=8
+struct Commands size=216 align=8
   add(plugin:PluginId,spec:In<CommandSpec>) [host] @8
   run_console(plugin:PluginId,line:Str) [global] @16
   update(plugin:PluginId,player:Uuid) [global] @24
@@ -193,3 +193,4 @@ struct Commands size=208 align=8
   close_sender(plugin:PluginId,sender:u64) [host] @184
   sender_name(plugin:PluginId,sender:u64)->Str [host] @192
   sender_has_permission(plugin:PluginId,sender:u64,node:Str)->Bool [host] @200
+  select(ctx:Ctx,kind:u32,text:Str)->Each<Uuid> [host] @208

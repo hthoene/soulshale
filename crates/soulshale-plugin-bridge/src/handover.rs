@@ -3,6 +3,8 @@
 //! and the world's owner lends the world at its next safe point
 //! (`docs/architecture/plugin-world-access.md`).
 
+use soulshale_command_exec::{LeftLevels, OtherLevels};
+use soulshale_game::level::Level;
 use soulshale_handover::Refused;
 use soulshale_plugin_host::api::write_behind::WriteBehind;
 use soulshale_plugin_host::api::{Subject, World};
@@ -292,6 +294,56 @@ fn open_again(slots: &[std::sync::Arc<WorldSlot>], f: &mut dyn FnMut()) {
     if opened.is_err() && !ran {
         open_again(rest, f);
     }
+}
+
+/// Runs `f`, which must not wait, with the levels `others` of the other worlds a command of this
+/// thread has at hand, also those that are open while the plugin's code runs: they are taken back
+/// until `f` returns. A world some other call uses stays out, as for the command itself.
+///
+/// It never waits, neither for a world nor for a lock: nobody else gets the worlds it took before
+/// it ends. So it takes only those that are this thread's to use at once, and no plugin code runs
+/// inside: the writes that wait for these worlds stay in their queues, as for a declared argument.
+pub(crate) fn with_open_levels(
+    frame: &dyn crate::PluginFrame,
+    others: OtherLevels<'_>,
+    f: &mut dyn FnMut(OtherLevels<'_>),
+) {
+    take_open_levels(frame, others, 0, f);
+}
+
+/// [`with_open_levels`] for the worlds from index `from` on.
+fn take_open_levels(
+    frame: &dyn crate::PluginFrame,
+    others: OtherLevels<'_>,
+    from: usize,
+    f: &mut dyn FnMut(OtherLevels<'_>),
+) {
+    for index in from..others.world_count() {
+        if !others.has(index) || others.level(index).is_some() {
+            continue;
+        }
+        let Ok(id) = u16::try_from(index).map(WorldId) else {
+            break;
+        };
+        let slot = slot_in(frame, u32::from(id.0));
+        let Some(slot) = slot.filter(|slot| slot.handover.is_free_here()) else {
+            continue;
+        };
+        let mut ran = false;
+        // Not asked for whole: a call for more than what is open here would wait for an owner.
+        let _ = slot.handover.call(false, |world, _| {
+            let level = world.level_mut().and_then(|l| l.downcast_mut::<Level>());
+            if let Some(level) = level {
+                ran = true;
+                let levels = LeftLevels::new(id, level, others);
+                take_open_levels(frame, OtherLevels::new(&levels), index + 1, f);
+            }
+        });
+        if ran {
+            return;
+        }
+    }
+    f(others);
 }
 
 /// Runs `f` while this thread holds the worlds of `slots`, which it opened and reaches only
