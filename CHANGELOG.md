@@ -51,7 +51,8 @@ version shows its section.
   still being computed wait for it, all others are saved at once.
 - **Very detailed old builds survive the move to a new version.** A 16×16×16 section with 1,025 to
   2,048 different block states keeps every block when a chunk from before Minecraft 1.18 is upgraded.
-  Before, such a chunk could not be loaded, and plugins got it with its blocks mixed up.
+  Before, such a chunk could not be loaded, and plugins got it with its blocks mixed up. In worlds
+  that were already upgraded these chunks load again, with every block in its place.
 ### Worlds and chunks for plugins
 
 - **Plugins can copy a running world while players are in it.** `World::snapshot`

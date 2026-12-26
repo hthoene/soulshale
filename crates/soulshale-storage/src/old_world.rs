@@ -29,7 +29,7 @@ use soulshale_nbt::{Compound, Tag};
 use crate::datafix::pre120::{self, ChunkContext, LegacyStructures, Refusal};
 use crate::datafix::{self, data_version};
 use crate::files;
-use crate::old_chunks::{check_chunk, check_entities, list, poi_version};
+use crate::old_chunks::{check_chunk, check_entities, check_section_data, list, poi_version};
 use crate::region::RegionFile;
 
 /// Written into a copy once every file is in it; the copy may then replace the original.
@@ -555,7 +555,8 @@ impl Job {
                 pre120::upgrade_chunk(root, context)?;
                 let mut current = root.clone();
                 datafix::upgrade_chunk(&mut current, &task.dimension);
-                check_chunk(&current)
+                check_chunk(&current)?;
+                check_section_data(&current)
             }
             Kind::Entities => {
                 pre120::upgrade_entity_chunk(root)?;
