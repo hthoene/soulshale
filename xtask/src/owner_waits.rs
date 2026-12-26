@@ -81,7 +81,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/soulshale-plugin-host/src/api/chunks.rs",
-        "rx.recv()",
+        "rx.recv_timeout(LOOK)",
         "refused inside callbacks: only threads without a world wait here",
     ),
     (
@@ -193,6 +193,26 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     (
         "crates/soulshale-server/src/server/extra_worlds_tests/held_stops.rs",
         "ended.recv_timeout(WAIT)",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
+        "crates/soulshale-server/src/server/extra_worlds_tests/joined_workers.rs",
+        "start.recv()",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
+        "crates/soulshale-server/src/server/extra_worlds_tests/joined_workers.rs",
+        "disable.recv()",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
+        "crates/soulshale-server/src/server/extra_worlds_tests/joined_workers.rs",
+        "thread.join()",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
+        "crates/soulshale-server/src/server/extra_worlds_tests/joined_workers.rs",
+        "end.recv_timeout(WAIT)",
         "test code (`#[cfg(test)]`)",
     ),
     (

@@ -74,7 +74,7 @@ fn held_stack_stamp(stacks: &crate::Stacks, handle: soulshale_abi::ItemStack) ->
 
 /// The stamp of a slot that holds `stack`.
 pub(super) fn item_stamp(stack: &soulshale_game::item::ItemStack) -> u64 {
-    soulshale_base::hash::FxBuildHasher.hash_one(stack)
+    soulshale_plugin_host::stamp::keyed(stack)
 }
 
 /// The damage event of `stack`: the writes its handlers queue for the slot wait for the item to

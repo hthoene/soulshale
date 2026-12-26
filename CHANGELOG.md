@@ -30,11 +30,16 @@ version shows its section.
 - **Huge crowds of mobs in one place slow the server down far less.** In the profiles `balanced` and
   `performance`, mobs in the middle of such a crowd take turns. `crowd-interval = 1` under
   `[performance.mobs]` turns that off.
-- **Commands work across worlds as in Vanilla:** `/item`, `/loot`, `/data`, `/ride` and
+- **More commands work across worlds:** `/item`, `/loot`, `/data`, `/ride` and
   `/execute if items` find players and mobs in other worlds.
 - **`true` and `false` count in conditions written in a command.** A check for rain always passed
   before.
 - **No more black patches** after very large building changes.
+- **Thrown potions show their colour again.** They looked like water while flying, in every Minecraft
+  version.
+- **A plugin that sends joining players to another world no longer blocks the world they had left,**
+  and the vehicle they rode comes along. When a Java plugin does it, the vehicle stays at its old
+  place, as on Paper.
 - All messages of Soulshale itself have one look now. Vanilla's messages stay as they are.
 
 **Before you update**
@@ -216,6 +221,11 @@ The complete list follows.
   `commands.watch`) or cookies, and it can no longer send packets that kick or transfer a player, use
   cookies, go to the proxy or start and end the configuration. The console names the missing right and
   the command that gives it. Native and Java plugins work as before.
+- **Specially made items can no longer be mistaken for each other.** To see whether a slot has
+  changed, the server and plugins compare a short number per item. That number could be worked out in
+  advance, so two different items could be made to share it, and a plugin's change could then double
+  or lose one. Now it depends on a secret that is new after every start of the server
+  (`player_stamps`, and the check before a plugin's waiting change).
 - **`/test run` finds the tests of data packs.** Before, it answered "No matches for selector" for
   every test.
 - **`commands.blocked` now also stops plugins.** With `soulshale restart`, `soulshale backup` or
@@ -772,6 +782,10 @@ The complete list follows.
   the players in its own database and no longer answers does not stop the worlds from being saved
   either: the players' last state is then kept in files, and the console says where.
   [What happens at a stop](docs/plugins-concepts.md#when-the-server-stops).
+- **A stop, a restart or turning off a plugin no longer hangs when the plugin waits for its own
+  threads** while these read or write chunks. `/soulshale restart` could stay at "Disabling plugin
+  soulshale-distant". The threads now get their chunks while the plugin is being disabled, and every
+  write still runs exactly once.
 - **A player's last changes survive when the player file cannot be read for a while.** If the disk or
   the file rights kept the server from reading the file while the player left, everything since the
   last save was lost, although the console said that every kept record is saved. Now items, position
@@ -815,6 +829,11 @@ The complete list follows.
   was lost. A restart with `restart.keep-players` had the same gap.
 - A player killed while moving leaves its items where the hit found it, as in Vanilla. An unhappy
   panda without bamboo looks at the nearest player.
+- **A plugin that sends joining players to another world, such as a lobby, no longer blocks the world
+  they had left.** That world could not be unloaded, deleted or replaced as long as the player was
+  online. A player who left while riding now also arrives at the chosen place, together with the
+  vehicle, its riders and its items. Before, all of them stood at the old coordinates in the new
+  world. When a Java plugin chooses the place, that is still so, as on Paper.
 
 ## 0.1.0-beta.39
 

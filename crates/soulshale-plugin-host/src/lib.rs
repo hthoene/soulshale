@@ -61,6 +61,7 @@ mod services;
 mod settings;
 mod sink;
 pub mod snapshot;
+pub mod stamp;
 mod stop;
 mod switch;
 mod timing;
