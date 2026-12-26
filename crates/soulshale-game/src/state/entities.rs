@@ -361,7 +361,8 @@ pub fn java_hash_order_sized<T>(items: &mut [T], entries: usize, hash_code: impl
         let h = u32::from_ne_bytes(h.to_ne_bytes());
         usize::try_from(h ^ (h >> 16)).unwrap_or(0) & (capacity - 1)
     };
-    items.sort_by_key(|item| bucket(hash_code(item)));
+    // Once per item: hashing the strings again in every comparison took most of a long sort.
+    items.sort_by_cached_key(|item| bucket(hash_code(item)));
 }
 
 impl Entities {

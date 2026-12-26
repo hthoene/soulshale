@@ -787,13 +787,13 @@ fix it and release the next version signed.
 
 `.github/workflows/ci.yml` runs on every push and pull request: format, clippy (`cargo xtask lints`), cargo-deny, the
 binary size check (`cargo xtask size`, see "Binary size"), the
-doc tests with the codegen, egg and golden checks, and the tests in four jobs, all in parallel
+doc tests with the codegen, egg and golden checks, and the tests in five jobs, all in parallel
 with Rust and toolchain caches written by `dev`. The tests are split by crate: the world
 generation goldens (`-p soulshale-worldgen`), the game and world crates (`-p soulshale-game -p
 soulshale-world`, the menu fuzz and chunk level tests), the test harness with the parity
-scenarios (`-p soulshale-test`, built with the world crate at opt-level 1, in three parts by
-`SOULSHALE_SCENARIO_SHARD=<k>/3`) and all
-other crates (`--workspace` with those four excluded, in three parts). A crate added to the
+scenarios (`-p soulshale-test`, in three parts by `SOULSHALE_SCENARIO_SHARD=<k>/3`), the server
+crate (`-p soulshale-server`, whose tests start whole servers, in three parts) and all
+other crates (`--workspace` with those five excluded, in two parts). A crate added to the
 workspace lands in the last job by itself. The proxy and the plugins of a development build
 compile in a job of their own (`dev-builds`), so that they take no CPU from the server's build in
 the `size` job; `dev-binaries` puts both together for the test servers.

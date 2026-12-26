@@ -86,6 +86,16 @@ pub(crate) struct InventoryCriteria {
     pub(crate) by_tag: Vec<(String, Vec<(u32, u16)>)>,
 }
 
+/// The `recipe_unlocked` criteria (advancement, criterion) of the data packs by the recipe they
+/// ask for: Vanilla has one for each of its more than a thousand recipes.
+#[derive(Debug, Default)]
+pub(crate) struct RecipeCriteria {
+    /// Those that do not name recipes by id.
+    pub(crate) any: Vec<(u32, u16)>,
+    /// Those that do, by the hash of the id, sorted.
+    pub(crate) by_id: Vec<(i32, (u32, u16))>,
+}
+
 /// A player's advancement progress.
 #[derive(Debug)]
 pub struct PlayerAdvancements {

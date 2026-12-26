@@ -223,6 +223,15 @@ opt-level = 3
 [profile.dev.package.soulshale-nbt]
 opt-level = 3
 
+# The chunk system and the game logic run in every test that starts a server: lightly optimised
+# they take a third less processor time, and the crates compile no slower than without. Debug
+# assertions and overflow checks stay on.
+[profile.dev.package.soulshale-world]
+opt-level = 1
+
+[profile.dev.package.soulshale-game]
+opt-level = 1
+
 # No `overflow-checks`: their cost could not be told apart from the noise of the measurement. The
 # crates that read foreign data deny `clippy::arithmetic_side_effects` instead.
 [profile.release]

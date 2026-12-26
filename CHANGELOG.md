@@ -540,6 +540,9 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   Java. Before, every frame was empty. Walls of up to 512 maps keep their pictures.
 - **Bedrock players see what is in shelves, vaults and trial spawners,** and the item that comes out
   of suspicious sand and gravel while someone brushes it. Before, all of them looked empty.
+- **Less lag when many players get their first items at the same moment**, such as a start kit: the
+  server finds the advancements of the newly unlocked recipes directly instead of testing all of
+  them for each recipe.
 
 ## 0.1.0-beta.40
 
