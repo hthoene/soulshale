@@ -243,9 +243,9 @@
 # 395: + the owner of the state lent to handlers (`held.rs`): the two reads of its value and the
 # two ways to free it (a `Box` ends the pointers taken from it when it moves), and the two writes
 # through a lent pointer in its test.
-# 397: + `ChatPiecesOut::add` with its reads of the plugin's text (`events/chat.rs`), and in its tests
+# 399: + `ChatPiecesOut::add` with its reads of the plugin's text (`events/chat.rs`), and in its tests
 # the C event handler, which reads the record it is lent, and its call.
-"crates/soulshale-plugin-host" = 397
+"crates/soulshale-plugin-host" = 399
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an
