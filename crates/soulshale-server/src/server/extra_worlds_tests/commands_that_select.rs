@@ -1,6 +1,8 @@
 //! `commands.select`: a plugin's command that reads its line as text finds whom a declared
 //! argument in its place would, as the same source and with the same worlds at hand.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{Concurrent, ConcurrentPlugin, ErrorCode, abi, event, raw, target_list};
 use soulshale_plugin_bridge::world_slots::WorldSlot;
@@ -33,15 +35,21 @@ fn beside_a_thread(ctx: &Ctx<'_>) -> Result<Vec<Uuid>> {
     slot.writes.push(Subject::Any, None, Vec::new(), nothing);
     let first = ctx.select_entities("@e[tag=mob]")?;
     assert!(slot.writes.is_pending(), "no write applies in a selection");
+    let lent = AtomicUsize::new(0);
     std::thread::scope(|scope| {
-        let asks = || (0..200).all(|_| slot.handover.call(true, |_, _| ()).is_ok());
-        let other = scope.spawn(asks);
+        scope.spawn(|| {
+            for _ in 0..200 {
+                let got = slot.handover.call(true, |_, _| ());
+                lent.fetch_add(usize::from(got.is_ok()), Ordering::Relaxed);
+            }
+        });
         for _ in 0..200 {
             assert_eq!(ctx.select_entities("@e[tag=mob]")?, first);
         }
-        assert!(other.join().unwrap(), "the other thread gets the Nether");
-        Ok(first)
-    })
+        Ok::<_, Error>(())
+    })?;
+    assert_eq!(lent.into_inner(), 200, "the other thread gets the Nether");
+    Ok(first)
 }
 
 fn found(selected: Result<Vec<Uuid>>) -> Found {
