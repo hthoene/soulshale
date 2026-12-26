@@ -32,6 +32,7 @@ JOBS = {
     "Dependencies": ("lint",),
     "Doc tests and codegen": ("lint", "tests"),
     "Tests (all other crates": ("tests",),
+    "Tests (server": ("tests",),
     "Tests (game and world": ("tests",),
     "Tests (parity scenarios": ("tests",),
     "Tests (world generation": ("tests",),
