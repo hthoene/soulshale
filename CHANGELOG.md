@@ -66,6 +66,9 @@ version shows its section.
   is gone (`NewWorld::replace_generator`, plugin ABI `soulshale.worlds` 1.32). It has to name the
   generator the world has. The saved chunks stay as they are, and nothing changes when the new generator
   is missing or fails. More in [Take over a world](docs/plugins-worlds.md#take-over-a-world).
+- **Plugins can create a world only if it is new** (`NewWorld::only_new`, plugin ABI
+  `soulshale.worlds` 1.33). When there is already a world or a folder of that name, the call fails and
+  nothing there is touched. Of several calls at the same moment one creates the world.
 - **Plugins can add decorations only in chosen worlds** (`slots::Populator::when`, plugin ABI
   `soulshale.slots` 1.19). The other worlds generate exactly as without the plugin, and as fast.
 - **A plugin can no longer trim a world of its own generator that had another generator before:** its
@@ -74,6 +77,11 @@ version shows its section.
 
 ### Events and SDK for plugins
 
+- **Plugins can follow entities from block to block.** `event::EntitiesMoved` (`soulshale.events`
+  1.99) lists the mobs, items, minecarts, projectiles and other entities of a world that entered
+  another block, once per tick. A plot plugin no longer has to search for entities that leave a plot.
+  It costs nothing while no plugin listens. More in [Entities that enter another
+  block](docs/plugins-events.md#entities-that-enter-another-block).
 - **Plugins hear when a login ends before the player joins**, such as a client that goes away while it
   loads resource packs. `event::PlayerConnectionClose` (plugin ABI `soulshale.events` 1.98) now comes
   once for every login that passed `event::PlayerPreLogin`, as on Paper, and `joined` tells whether the
@@ -226,7 +234,8 @@ version shows its section.
   SDK 2.2.0): what it is for, what it takes and whether it changes something. The SDK writes the
   description agents read and refuses one they could not use. An agent can be bound to what a player
   may do, to an area or to a number of blocks: a function says which of these limits it keeps to, and
-  a call with any other limit is refused before the function runs. Java plugins have
+  a call with any other limit, also one of a later version, is refused before the function runs.
+  Java plugins have
   `PluginApis.offerTools`. More in
   [Functions for AI agents](docs/plugins-calls.md#functions-for-ai-agents).
 - **Plugins can list, turn on, turn off and load other plugins,** for example for a control panel

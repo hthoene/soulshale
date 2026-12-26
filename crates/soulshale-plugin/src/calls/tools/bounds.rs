@@ -6,8 +6,8 @@ use super::{BY, Reply};
 use crate::calls::Data;
 use crate::error::{Error, ErrorCode, Result};
 
-/// The fields of `_by` that bound nothing.
-const NO_BOUNDS: [&str; 3] = ["agent", "confirmed", "preview"];
+/// The field of `_by` that holds the bounds of later versions.
+const BOUNDS: &str = "bounds";
 
 /// Something a call can be bound to ([`Tool::heeds`](super::Tool::heeds)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -99,31 +99,30 @@ pub(super) fn blocks(by: &Data) -> Result<Option<u64>> {
     })
 }
 
-/// The refusal when a call is bound to something the tool would pass over. What is not known here
-/// may be a bound of a later version, so only a tool that every plugin may call passes over it.
-pub(super) fn refusal(by: &Data, heeds: &[Bound], open: bool) -> Option<Reply> {
-    let known = Bound::words(heeds);
-    let is_bound = |name: &str| Bound::ALL.iter().any(|(_, word)| *word == name);
-    let passes_over = |name: &str| {
-        !NO_BOUNDS.contains(&name) && !known.contains(&name) && (is_bound(name) || !open)
+/// The refusal when a call is bound to something the tool would pass over. What later versions add to
+/// the bounds stands in `bounds`, and none of it is known here; every other new field is information.
+pub(super) fn refusal(by: &Data, heeds: &[Bound]) -> Result<Option<Reply>> {
+    let is_set = |value: Option<&Data>| value.is_some_and(|value| *value != Data::Null);
+    let known = Bound::ALL.iter();
+    let known = known
+        .filter(|(bound, word)| !heeds.contains(bound) && is_set(by.field(word)))
+        .map(|(_, word)| (*word).to_owned())
+        .next();
+    let later = match by.field(BOUNDS) {
+        None | Some(Data::Null) => None,
+        Some(Data::Fields(bounds)) => bounds
+            .iter()
+            .find(|(_, value)| **value != Data::Null)
+            .map(|(word, _)| format!("{BOUNDS}.{word}")),
+        Some(_) => {
+            let why = format!("the field {BY}.{BOUNDS}: it has no fields");
+            return Err(Error::new(ErrorCode::InvalidArgument, why));
+        }
     };
-    let of_area = |name: &str| !open && !["world", "from", "to"].contains(&name);
-    let name = first(by, passes_over)
-        .map(str::to_owned)
-        .or_else(|| first(by.field("area")?, of_area).map(|name| format!("area.{name}")))?;
-    let text = format!(
-        "This function cannot keep to the limit {BY}.{name} of the call. Nothing has changed."
-    );
-    Some(Reply::refused("not-heeded", text))
-}
-
-/// The first field that is set and that `is` holds for.
-fn first(data: &Data, is: impl Fn(&str) -> bool) -> Option<&str> {
-    let Data::Fields(fields) = data else {
-        return None;
-    };
-    fields
-        .iter()
-        .find(|(name, value)| **value != Data::Null && is(name))
-        .map(|(name, _)| name.as_str())
+    Ok(known.or(later).map(|name| {
+        let text = format!(
+            "This function cannot keep to the limit {BY}.{name} of the call. Nothing has changed."
+        );
+        Reply::refused("not-heeded", text)
+    }))
 }

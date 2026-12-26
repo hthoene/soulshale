@@ -1,8 +1,9 @@
-//! The players their vehicles carry, for the plugins' `PLAYERS_CARRIED`.
+//! The players their vehicles carry and the entities that enter blocks, for the plugins'
+//! `PLAYERS_CARRIED` and `ENTITIES_MOVED`.
 
 use std::sync::Arc;
 
-use soulshale_abi::events::{CarriedMove, event};
+use soulshale_abi::events::{CarriedMove, EntityMoved, event};
 use soulshale_abi::{Uuid, Vec3 as AbiVec3};
 use soulshale_base::Vec3;
 use soulshale_base::hash::FxHashMap;
@@ -18,6 +19,8 @@ pub(super) struct Noted {
     pub(super) before_packets: Option<Vec<(u128, [f64; 3])>>,
     /// After them, for `PLAYERS_CARRIED`.
     pub(super) riders: Option<Vec<Rider>>,
+    /// The room of the last `ENTITIES_MOVED`, for the next; `None` while no plugin listens.
+    entities: Option<Vec<EntityMoved>>,
 }
 
 /// A player after the tick's packets, also one that may only get on a vehicle in this tick.
@@ -100,6 +103,43 @@ impl ServerWorld {
         let plugins = global.plugin.plugins.clone();
         let frame = Arc::clone(&self.frame);
         plugins.players_carried(&mut crate::plugins::PluginWorld(self, &*frame), &moves);
+        lap!(self, Plugins);
+    }
+
+    /// The plugins' `ENTITIES_MOVED`, after the entities and block entities ticked. Without a
+    /// listener it only asks for one.
+    pub(super) fn entities_moved(&mut self, global: &Global) {
+        if !global.plugin.plugins.wants(event::ENTITIES_MOVED) {
+            if self.noted.entities.take().is_some() {
+                self.level.entities.store.forget_blocks();
+            }
+            return;
+        }
+        let mut moves = self.noted.entities.take().unwrap_or_default();
+        moves.clear();
+        let block = |b: soulshale_base::BlockPos| soulshale_abi::BlockPos {
+            x: b.x,
+            y: b.y,
+            z: b.z,
+        };
+        self.level
+            .entities
+            .store
+            .sweep_blocks(|entities, row, from, to| {
+                let kind = entities.kind[row];
+                if kind != soulshale_data::entity::ids::PLAYER {
+                    moves.push(EntityMoved {
+                        entity: Uuid::from_u128(entities.uuid[row]),
+                        kind: soulshale_plugin_bridge::entity_type_key(u32::from(kind.0)),
+                        from: block(from),
+                        to: block(to),
+                    });
+                }
+            });
+        let plugins = global.plugin.plugins.clone();
+        let frame = Arc::clone(&self.frame);
+        plugins.entities_moved(&mut crate::plugins::PluginWorld(self, &*frame), &moves);
+        self.noted.entities = Some(moves);
         lap!(self, Plugins);
     }
 }

@@ -298,6 +298,28 @@ decl! {
             /// uses a spawn egg (`SPAWN_ITEM_USE`; for a baby from an egg used on a mob that mob).
             pub parent: Uuid,
         }
+        /// Since 1.99. One entity of [`EntitiesMovedEvent`].
+        pub struct EntityMoved {
+            /// The entity.
+            pub entity: Uuid,
+            /// Its type.
+            pub kind: Key,
+            /// The block its feet were in at the last tick; for a new entity the one it was added
+            /// in.
+            pub from: BlockPos,
+            /// The block they are in now. It can be any number of blocks away.
+            pub to: BlockPos,
+        }
+        /// Since 1.99. `ENTITIES_MOVED`: all entities of one world that changed their block in one
+        /// tick, each once.
+        pub struct EntitiesMovedEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The entities, in no particular order. A handler before may have removed one since.
+            pub moves: Items<EntityMoved>,
+        }
         /// `ENTITY_DROPS`.
         pub struct EntityDropsEvent {
             /// Header (not cancellable).

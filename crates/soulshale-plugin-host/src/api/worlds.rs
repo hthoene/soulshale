@@ -82,6 +82,12 @@ impl crate::WorldCreator<'_> {
         // SAFETY: guaranteed by the caller.
         let text = |s: Str| unsafe { crate::api::record_str(s) };
         let flag = |flag: u32| spec.flags & flag != 0;
+        let only_new = flag(world_create_flag::ONLY_NEW);
+        if only_new && flag(world_create_flag::EXISTING | world_create_flag::REPLACE_GENERATOR) {
+            return Err(Error::invalid(
+                "ONLY_NEW creates a world, EXISTING and REPLACE_GENERATOR open one that is there",
+            ));
+        }
         Ok(crate::WorldCreator {
             name: text(spec.name)?,
             environment: spec.environment,
@@ -119,6 +125,7 @@ impl crate::WorldCreator<'_> {
             } else {
                 Some("")
             },
+            only_new,
             base: Self::base_of(spec.flags),
         })
     }
@@ -242,6 +249,22 @@ mod tests {
             assert_eq!(found, expected, "{size}");
             assert_eq!((world.name, world.seed), ("Arena", Some(7)), "{size}");
             assert_eq!(world.replaces, Some(replaces), "{size}");
+        }
+        // Creating only what is new and opening what is there exclude each other.
+        for (flags, only_new) in [
+            (world_create_flag::SEED, Some(false)),
+            (world_create_flag::ONLY_NEW, Some(true)),
+            (
+                world_create_flag::ONLY_NEW | world_create_flag::EXISTING,
+                None,
+            ),
+            (
+                world_create_flag::ONLY_NEW | world_create_flag::REPLACE_GENERATOR,
+                None,
+            ),
+        ] {
+            spec.flags = flags;
+            assert_eq!(read(&spec).ok().map(|w| w.only_new), only_new, "{flags}");
         }
         spec.size = 63;
         assert!(read(&spec).is_err());

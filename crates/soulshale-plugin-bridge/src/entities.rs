@@ -62,7 +62,7 @@ fn to_vec3([x, y, z]: [f64; 3]) -> Vec3 {
 }
 
 /// The key of an entity type by its registry index.
-fn type_key(kind: u32) -> Key {
+pub fn type_key(kind: u32) -> Key {
     static KEYS: OnceLock<Box<[Key]>> = OnceLock::new();
     let all = KEYS.get_or_init(|| {
         ENTITY_TYPES

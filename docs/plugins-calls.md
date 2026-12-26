@@ -347,6 +347,9 @@ In Java: `.heeds(Bound.AREA, Bound.BLOCKS)`. Without the SDK: `"heeds": ["area",
 
 - **In Rust and Java you cannot forget a limit.** A call with a limit your tool does not name, or with one of
   a later version, is answered with `{ "refused": "not-heeded" }`. Your tool does not run.
+- **Limits of later versions** stand in `_by.bounds`, such as `"bounds": { "height": 5 }`. Without the SDK,
+  refuse with `not-heeded` when a name in it is unknown to you, also in a function that only reads. Ignore
+  every other field of `_by` you do not know: it is information.
 - **`Tool::read` keeps to `area` and `blocks` by itself,** because it changes nothing.
 - **A tool that changes no blocks,** such as `set_price`, can name `blocks`. It must not name `area` when its
   change counts outside of the area, too.

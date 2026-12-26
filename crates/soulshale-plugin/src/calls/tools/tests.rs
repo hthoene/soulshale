@@ -275,22 +275,26 @@ fn a_limit_the_tool_does_not_heed_is_refused() {
         assert!(Rules::default().admit(call).is_ok_and(|call| call.is_err()));
     }
 
-    // A limit of a later version, also one inside a limit that is known.
+    // A limit of a later version is refused by every tool, also under a word that is known.
     let all = fill().heeds([Bound::Player, Bound::Area, Bound::Blocks]);
-    let later = by("height", 5.into());
-    assert_eq!(refused(&all, &later), not_heeded);
-    assert_eq!(refused(&Tool::read("count", "Counts."), &later), None);
-    let mut round = area.clone();
-    if let Data::Fields(fields) = &mut round {
-        fields.insert("shape".to_owned(), "ball".into());
+    let read = Tool::read("count", "Counts.");
+    for later in [data!({ "height": 5 }), data!({ "blocks": 5 })] {
+        let later = by("bounds", later);
+        assert_eq!(refused(&all, &later), not_heeded);
+        assert_eq!(refused(&read, &later), not_heeded);
     }
-    assert_eq!(refused(&all, &by("area", round)), not_heeded);
+    // Every other field that is not known is information.
+    for tool in [&all, &read, &fill()] {
+        assert_eq!(refused(tool, &by("model", "x".into())), None);
+        assert_eq!(refused(tool, &by("bounds", data!({}))), None);
+    }
     // What is not set is no limit, and one that cannot be read is an error.
     assert_eq!(refused(&fill(), &by("area", Data::Null)), None);
     for broken in [
         by("blocks", (-1).into()),
         by("area", data!({ "world": "w" })),
         by("player", "Steve".into()),
+        by("bounds", 5.into()),
         call(PluginKind::Native, data!({ "_by": "Claude" })),
     ] {
         let e = all.rules().admit(&broken).expect_err("it cannot be read");
