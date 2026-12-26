@@ -299,6 +299,9 @@ pub trait PluginFrame: CommandFrame {
 
     /// The world storage of trims (`soulshale.trim`).
     fn trim(&self) -> &dyn crate::TrimPorts;
+
+    /// Read-only inspection of local backups (`soulshale.backups`).
+    fn backups(&self) -> &dyn crate::BackupPorts;
 }
 
 impl std::fmt::Debug for dyn PluginFrame {

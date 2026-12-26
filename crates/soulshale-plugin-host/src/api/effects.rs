@@ -554,6 +554,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
         "Structures",
         &["load", "save", "find", "info", "release", "place_release"],
     ),
+    ("Backups", &["list", "roots", "files", "read_file"]),
     (
         "Trim",
         &[

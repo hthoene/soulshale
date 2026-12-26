@@ -2,6 +2,7 @@
 //! pregeneration and bug report dumps. While nobody uses them they cost one flag test per tick
 //! (a pending restart).
 
+pub(crate) mod backups_api;
 pub(crate) mod dump;
 pub(crate) mod events;
 pub(crate) mod generator_notices;
@@ -14,7 +15,7 @@ pub(crate) mod trim;
 use soulshale_platform::time::{Duration, SystemTime};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -87,6 +88,9 @@ pub(crate) type BackupWaiter = Box<dyn FnOnce(&BackupResult) + Send>;
 #[derive(Default)]
 pub(crate) struct Backups {
     state: Mutex<BackupState>,
+    /// Read guard held by backup inspection calls; write guard held around `prune` and
+    /// `collect_garbage` so incremental manifests and objects stay intact during reads.
+    io: RwLock<()>,
     /// Set when the server stops: a running upload ends after its current request.
     pub(crate) stop: AtomicBool,
 }
@@ -160,6 +164,16 @@ impl Backups {
     /// Ends a running upload after its current request (the server stops).
     pub(crate) fn stop_upload(&self) {
         self.stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Acquires the backup I/O lock for reading (shared across concurrent readers).
+    pub(crate) fn read_guard(&self) -> RwLockReadGuard<'_, ()> {
+        self.io.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Acquires the backup I/O lock for pruning and garbage collection.
+    pub(crate) fn write_guard(&self) -> RwLockWriteGuard<'_, ()> {
+        self.io.write().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// A backup started.

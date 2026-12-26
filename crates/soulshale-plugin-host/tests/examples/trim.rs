@@ -61,6 +61,7 @@ fn world(handle: WorldHandle) -> Result<()> {
     }
 }
 
+impl api::BackupsGlobal for TrimServer {}
 impl api::TrimGlobal for TrimServer {
     fn world(&self, _: &Caller<'_>, w: WorldHandle) -> Result<TrimWorld> {
         world(w)?;

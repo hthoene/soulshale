@@ -26,6 +26,7 @@ pub mod ai;
 mod at_load;
 pub use at_load::AT_LOAD;
 pub mod audio;
+pub mod backups;
 pub mod bedrock;
 pub mod blocks;
 pub mod bossbars;
@@ -65,6 +66,7 @@ pub mod write_behind;
 
 pub use advancements::{AdvancementsGlobal, AdvancementsRead};
 pub use ai::{AiGlobal, AiRead, AiWrite};
+pub use backups::BackupsGlobal;
 pub use bedrock::BedrockGlobal;
 pub use blocks::{BlocksGlobal, BlocksRead, BlocksWrite};
 pub use bossbars::{BossBarsGlobal, BossBarsRead, BossBarsWrite};
@@ -505,7 +507,7 @@ super_traits! {
     Server: Send, Sync, AdvancementsGlobal, AiGlobal, BedrockGlobal, BlocksGlobal, BossBarsGlobal,
         ChunksGlobal, ClientGlobal, CommandsGlobal, DataGlobal, EntitiesGlobal, HostingGlobal, InventoriesGlobal, ItemsGlobal, MenuStorageGlobal,
         MapsGlobal, NetworkGlobal, PlayersGlobal, RecipesGlobal, SchedulerGlobal, ScoreboardGlobal,
-        ServerGlobal, StructuresGlobal, TrimGlobal, WorldsGlobal, WorldHandles
+        ServerGlobal, StructuresGlobal, TrimGlobal, BackupsGlobal, WorldsGlobal, WorldHandles
 }
 
 super_traits! {

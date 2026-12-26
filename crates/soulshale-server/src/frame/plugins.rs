@@ -380,6 +380,10 @@ impl PluginFrame for Frame {
     fn trim(&self) -> &dyn soulshale_plugin_bridge::TrimPorts {
         self
     }
+
+    fn backups(&self) -> &dyn soulshale_plugin_bridge::BackupPorts {
+        self
+    }
 }
 
 impl PluginLevel for ServerWorld {

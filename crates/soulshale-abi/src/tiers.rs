@@ -51,6 +51,7 @@ const EXTENSION: &[&str] = &[
     "soulshale.hosting",
     "soulshale.bedrock",
     "soulshale.trim",
+    "soulshale.backups",
     "soulshale.audio",
 ];
 

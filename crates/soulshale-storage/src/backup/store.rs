@@ -203,15 +203,31 @@ fn write(path: &Path, manifest: &Manifest) -> io::Result<()> {
         .sync_all()
 }
 
-/// The stored object of `hash` in the backup folder `dir`, if it is there.
+fn is_real_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir())
+}
+
+fn is_real_file(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| !m.file_type().is_symlink() && m.is_file())
+}
+
+/// The stored object of `hash` in the backup folder `dir`, if it is a regular non-symlink file
+/// inside non-symlink `objects/<aa>/` directories.
 pub(super) fn object_path(dir: &Path, hash: &str) -> Option<PathBuf> {
-    let folder = dir.join(OBJECTS).join(hash.get(..2)?);
+    let objects = dir.join(OBJECTS);
+    if !is_real_dir(&objects) {
+        return None;
+    }
+    let folder = objects.join(hash.get(..2)?);
+    if !is_real_dir(&folder) {
+        return None;
+    }
     let packed = folder.join(format!("{hash}.zst"));
-    if packed.is_file() {
+    if is_real_file(&packed) {
         return Some(packed);
     }
     let plain = folder.join(hash);
-    plain.is_file().then_some(plain)
+    is_real_file(&plain).then_some(plain)
 }
 
 /// The content of the object of `hash`, unpacked.
@@ -223,6 +239,28 @@ pub(super) fn open_object(dir: &Path, hash: &str) -> io::Result<Box<dyn Read>> {
         Ok(Box::new(zstd::stream::read::Decoder::new(file)?))
     } else {
         Ok(Box::new(io::BufReader::new(file)))
+    }
+}
+
+/// Opens the object of `hash` positioned at `offset` when uncompressed.
+/// Returns `(reader, sought)` where `sought == true` means `offset` was already applied via `Seek`.
+pub(super) fn open_object_at(
+    dir: &Path,
+    hash: &str,
+    offset: u64,
+) -> io::Result<(Box<dyn Read>, bool)> {
+    let path = object_path(dir, hash)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("object {hash}")))?;
+    let mut file = File::open(&path)?;
+    if path.extension().is_some_and(|e| e == "zst") {
+        Ok((Box::new(zstd::stream::read::Decoder::new(file)?), false))
+    } else {
+        let len = file.metadata()?.len();
+        if offset > len {
+            return Err(invalid("backup entry truncated before offset"));
+        }
+        file.seek(io::SeekFrom::Start(offset))?;
+        Ok((Box::new(io::BufReader::new(file)), true))
     }
 }
 
