@@ -1,6 +1,7 @@
 //! What `save-all flush` promises: one moment of the worlds, also when they change while it saves.
 
 use super::travel::on;
+use super::unload_transfers::copy_all;
 use super::*;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_block::StateExt;
@@ -19,19 +20,6 @@ const PROBES: [ChunkPos; 3] = [
 fn lobby(server: &Server) -> WorldId {
     let dimensions = &server.global.world.dimensions;
     dimensions.world("minecraft:lobby").unwrap()
-}
-
-fn copy(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let from = entry.unwrap().path();
-        let to = to.join(from.file_name().unwrap());
-        if from.is_dir() {
-            copy(&from, &to);
-        } else {
-            fs::copy(&from, &to).unwrap();
-        }
-    }
 }
 
 /// Loads `chunks` with their entities and keeps them loaded.
@@ -171,7 +159,7 @@ fn a_flush_saves_one_moment_of_changing_chunks() {
         };
         assert!(saved, "{format}");
         let killed = new_dir(&format!("save-moment-{format}-killed"));
-        copy(&dir.join("world"), &killed.join("world"));
+        copy_all(&dir.join("world"), &killed.join("world"));
         server.shutdown();
 
         let step = step_in(&killed, &toml, last);

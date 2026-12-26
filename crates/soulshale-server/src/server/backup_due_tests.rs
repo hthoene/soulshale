@@ -83,7 +83,7 @@ fn a_stop_ends_with_a_backup_that_just_started() {
     let folder = Folder::new("stop");
     let mut server = folder.start();
     server.handle().run_global(|server| {
-        server.start_backup(None);
+        server.start_backup(None).unwrap();
     });
     server.wait_until_next_tick(0, true);
     server.tick_server();
@@ -137,18 +137,25 @@ fn a_paused_server_backs_up_a_used_world_once() {
     server.shutdown();
 }
 
-/// One that is due while a world is being opened starts right after, not an interval later.
+/// One that is due while another backup still runs is made right after it, not an interval later.
 #[test]
-fn a_backup_starts_when_the_world_being_opened_is_there() {
-    let folder = Folder::new("opening");
+fn a_backup_that_could_not_start_comes_soon() {
+    let folder = Folder::new("soon");
     let mut server = folder.start();
-    let config = soulshale_config::ExtraWorld::new("arena");
-    let spec = crate::worlds::WorldSpec::from_config(&config).unwrap();
-    server.open_world_in_background(&spec, true).unwrap();
-    assert!(server.opens_worlds());
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let running = soulshale_platform::thread::named("Backup".to_owned())
+        .spawn(move || {
+            let _ = wait.recv();
+        })
+        .unwrap();
+    server.backup = Some(running);
     server.backup_due.next = Instant::now();
-    server.tick_backups(false);
-    assert!(server.backup.is_none() && server.backup_due.left().is_zero());
+    for _ in 0..3 {
+        server.wait_until_next_tick(0, true);
+        server.tick_server();
+    }
+    assert!(server.backup_due.left().is_zero(), "it is still due");
+    drop(release);
     let deadline = Instant::now() + Duration::from_secs(120);
     while folder.backups() == 0 {
         assert!(Instant::now() < deadline, "the backup is made");

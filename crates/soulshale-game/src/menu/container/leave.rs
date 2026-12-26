@@ -50,6 +50,7 @@ pub fn close_on_leave(
         infinite: false,
         disconnected: true,
         dead: false,
+        drops_all: false,
         enchantment_seed: 0,
         luck: 0.0,
     };
@@ -57,7 +58,7 @@ pub fn close_on_leave(
     drop_inventory_menu(inv, who, drops);
 }
 
-/// The carried stack and the crafting grid of the inventory menu drop.
+/// `InventoryMenu.removed`: the carried stack and the crafting grid drop or go back.
 pub(crate) fn drop_inventory_menu(inv: &mut PlayerInventory, who: Opener, drops: &mut Vec<Drop>) {
     let carried = std::mem::take(&mut inv.menu.carried);
     give_back(inv, carried, who, drops);

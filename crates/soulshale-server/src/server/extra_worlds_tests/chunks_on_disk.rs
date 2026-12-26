@@ -1,6 +1,7 @@
 //! `chunks.on_disk`: whether everything that changed in a chunk survives a kill of the server.
 
 use super::travel::on;
+use super::unload_transfers::copy_all;
 use super::*;
 use soulshale_abi::Uuid;
 use soulshale_abi::chunks::{chunk_limits, chunk_state};
@@ -114,19 +115,6 @@ fn stands(server: &mut Server) -> usize {
     on(server, lobby, |w| w.entities().store.ids().count())
 }
 
-fn copy(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let from = entry.unwrap().path();
-        let to = to.join(from.file_name().unwrap());
-        if from.is_dir() {
-            copy(&from, &to);
-        } else {
-            fs::copy(&from, &to).unwrap();
-        }
-    }
-}
-
 /// A block, then an entity alone: 0 from the change on, 1 once a server killed then has it.
 #[test]
 fn a_chunk_on_the_disk_survives_a_kill() {
@@ -146,7 +134,7 @@ fn a_chunk_on_the_disk_survives_a_kill() {
         until_on_disk(&mut server, PLOT);
 
         let killed = new_dir(&format!("on-disk-{format}-killed"));
-        copy(&dir, &killed);
+        copy_all(&dir, &killed);
         // The next change takes the answer back for the next call.
         summon_stand(&mut server, PLOT);
         assert!(!on_disk(&mut server, PLOT), "{format}: one more entity");

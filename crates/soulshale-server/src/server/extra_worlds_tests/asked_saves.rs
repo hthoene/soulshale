@@ -208,6 +208,12 @@ fn plugins_hear_of_a_save_that_a_plugins_store_took() {
         server.step_once();
     }
     assert!(*TAKEN.lock().unwrap() > taken, "the store has the player");
+    let dimensions = &server.global.world.dimensions;
+    assert!(
+        dimensions
+            .last_save(WorldId(0))
+            .is_some_and(|millis| millis > 0)
+    );
     let image = IMAGE.lock().unwrap().take().unwrap();
     assert!(glass_is_saved(&image));
     let _ = fs::remove_dir_all(&image);

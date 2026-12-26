@@ -330,7 +330,7 @@ impl PlayerHurt {
         &mut self,
         hooks: &dyn crate::hooks::GameHooks,
         types: &crate::state::damage::DamageTypes,
-        world: crate::hooks::DamageWorld<'_>,
+        mut world: crate::hooks::DamageWorld<'_>,
     ) {
         let damage_type = &types.get(self.source.kind).id;
         let (uuid, (attacker, _)) = (self.uuid, self.attackers);
@@ -342,7 +342,7 @@ impl PlayerHurt {
                     let state_at = |at| level.map(|l| l.block(at));
                     let by = crate::hooks::DamagedBy::of(&self.source, self.attackers, state_at);
                     *damage = hooks.entity_damage(
-                        world,
+                        world.lend(),
                         uuid,
                         names::entity_type::PLAYER,
                         damage_type,
@@ -350,6 +350,9 @@ impl PlayerHurt {
                         &reductions,
                         &by,
                     );
+                    if damage.is_none() {
+                        world.refused(uuid);
+                    }
                 }
             }
             HurtStage::Totem { hand, revive, .. } => {

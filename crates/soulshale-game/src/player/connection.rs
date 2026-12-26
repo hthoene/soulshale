@@ -1337,20 +1337,9 @@ impl Connection {
     }
 }
 
-/// The player of `play` as one that closes a menu.
-fn who(play: &PlayContext<'_>, infinite: bool) -> crate::menu::container::Opener {
-    crate::menu::container::Opener {
-        spectator: play.actor.game_mode == soulshale_config::GameMode::Spectator,
-        infinite,
-        disconnected: false,
-        dead: (play.survival.as_ref()).is_some_and(|s| s.is_dead_or_dying()),
-        enchantment_seed: 0,
-        luck: 0.0,
-    }
-}
-
 /// `handleContainerClose`.
 fn close_container(play: &mut PlayContext<'_>, sink: &dyn PacketSink) {
+    use crate::menu::container::Opener;
     // `doCloseContainer`: whatever menu is open (Vanilla does not check the id).
     let opened = play.inventory.container_counter;
     let infinite = play.actor.game_mode == soulshale_config::GameMode::Creative;
@@ -1360,7 +1349,7 @@ fn close_container(play: &mut PlayContext<'_>, sink: &dyn PacketSink) {
         {
             return;
         }
-        let who = who(play, infinite);
+        let who = play.closing(infinite);
         play.acting(|play| {
             if let Some(level) = play.level.level_mut() {
                 crate::menu::container::close(play.inventory, level, who, play.drops, None);
@@ -1373,6 +1362,7 @@ fn close_container(play: &mut PlayContext<'_>, sink: &dyn PacketSink) {
             });
         }
     } else {
+        let was_dead = play.is_dead();
         // Bukkit's `InventoryCloseEvent` of the player's own inventory.
         play.acting(|play| {
             let Some(level) = play.level.level_mut() else {
@@ -1394,22 +1384,21 @@ fn close_container(play: &mut PlayContext<'_>, sink: &dyn PacketSink) {
         });
         // Read live: a handler may have changed the game mode.
         let infinite = play.actor.game_mode == soulshale_config::GameMode::Creative;
+        // A handler that killed the player dropped its inventory: the rest goes after it.
+        let who = Opener {
+            drops_all: !was_dead && play.is_dead(),
+            ..play.closing(infinite)
+        };
         if play.inventory.container.is_some() {
             // A handler opened a menu: that one closes, the inventory menu keeps what it holds.
-            let who = who(play, infinite);
             play.acting(|play| {
                 if let Some(level) = play.level.level_mut() {
                     let (inventory, drops) = (&mut *play.inventory, &mut *play.drops);
                     crate::menu::container::close_opened(inventory, level, who, drops, sink);
                 }
             });
-        } else if let who = who(play, infinite)
-            && who.dead
-        {
-            // A handler killed the player.
-            crate::menu::container::drop_inventory_menu(play.inventory, who, play.drops);
         } else {
-            play.inventory.close(infinite, play.drops);
+            crate::menu::container::drop_inventory_menu(play.inventory, who, play.drops);
         }
     }
     play.slot_changes();

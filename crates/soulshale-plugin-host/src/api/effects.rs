@@ -297,6 +297,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "close_sender",
             "sender_name",
             "sender_has_permission",
+            "select",
         ],
     ),
     (
@@ -638,6 +639,8 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "save_now",
             "tick_time_left",
             "tick_time",
+            "generators",
+            "last_save",
             "time",
             "weather",
             "game_rule",

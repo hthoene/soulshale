@@ -550,7 +550,7 @@ impl WorldPlayers {
         level: &Level,
         global: Option<&Global>,
         id: EntityId,
-    ) -> Option<(u128, impl FnOnce(&mut SavedPlayer) + Send + use<>)> {
+    ) -> Option<(u128, impl FnOnce(&mut SavedPlayer) + Clone + Send + use<>)> {
         super::record::data_change(self.level.dimension.as_str(), level, global, id, None)
     }
 
@@ -1193,7 +1193,8 @@ fn tick_inventory(
                 spectator: player.game_mode == GameMode::Spectator,
                 infinite: player.game_mode == GameMode::Creative,
                 disconnected: false,
-                dead,
+                dead: player.survival.is_dead_or_dying(),
+                drops_all: dead,
                 enchantment_seed: 0,
                 luck: 0.0,
             };

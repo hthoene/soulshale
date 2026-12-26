@@ -667,9 +667,12 @@ pub struct Opener {
     pub infinite: bool,
     /// The player left: what the menu holds drops instead of going back into the inventory.
     pub disconnected: bool,
-    /// The player is dead: what the menu holds drops too, as its emptied inventory goes with the
-    /// dead body at the respawn.
+    /// The player is dead: what it pays a merchant drops, the rest goes back into the emptied
+    /// inventory of the body.
     pub dead: bool,
+    /// The player died in the close event or a plugin closes the menu of a dead one: everything
+    /// the menu holds drops, as the inventory goes with the dead body at the respawn.
+    pub drops_all: bool,
     /// The player's `enchantmentSeed`, which an enchanting table's menu starts with.
     pub enchantment_seed: i32,
     /// `Player.getLuck()`, for the loot table of what it opens.
@@ -683,6 +686,7 @@ impl Opener {
             infinite: p.game_mode == soulshale_config::GameMode::Creative,
             disconnected: false,
             dead: p.survival.is_dead_or_dying(),
+            drops_all: p.survival.is_dead_or_dying(),
             enchantment_seed: p.survival.xp.seed,
             luck: crate::mob::attack::luck(&p.survival),
         }
@@ -1086,6 +1090,7 @@ pub fn open_requests(level: &mut Level, requests: Vec<MenuRequest>) {
             infinite: p.game_mode == soulshale_config::GameMode::Creative,
             disconnected: false,
             dead: false,
+            drops_all: false,
             enchantment_seed: p.survival.xp.seed,
             luck: crate::mob::attack::luck(&p.survival),
         };

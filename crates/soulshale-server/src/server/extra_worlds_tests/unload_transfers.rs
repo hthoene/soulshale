@@ -6,7 +6,7 @@ use super::*;
 use soulshale_plugin_host::GlobalWorlds;
 use soulshale_plugin_host::api::{BlocksRead, BlocksWrite, ChunksWrite};
 
-fn copy_all(from: &Path, to: &Path) {
+pub(super) fn copy_all(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();

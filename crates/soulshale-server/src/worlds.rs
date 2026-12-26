@@ -118,8 +118,8 @@ pub(crate) struct WorldSpec {
     pub(crate) bonus_chest: bool,
     /// A data pack's dimension type for a new world; `None`: the environment's.
     pub(crate) dimension_type: Option<String>,
-    /// The spawn of a new world (position, yaw) instead of the search; `None`: searched.
-    pub(crate) spawn: Option<([f64; 3], f32)>,
+    /// The spawn of a new world (position, yaw and pitch) instead of the search; `None`: searched.
+    pub(crate) spawn: Option<([f64; 3], [f32; 2])>,
     /// The world type (`flat`, `amplified`, `large_biomes`) a plugin generator's built-in
     /// parts are, as Bukkit's `WorldCreator.type` on Paper; empty for `normal`.
     pub(crate) base: String,
@@ -165,8 +165,9 @@ impl WorldSpec {
             dimension_type: (!world.dimension_type.is_empty())
                 .then(|| world.dimension_type.to_owned()),
             // a position inside the world's limits, else searched
-            spawn: world.spawn.filter(|(pos, yaw)| {
-                yaw.is_finite() && soulshale_plugin_bridge::valid_position(*pos)
+            spawn: world.spawn.filter(|(pos, turn)| {
+                turn.iter().all(|angle| angle.is_finite())
+                    && soulshale_plugin_bridge::valid_position(*pos)
             }),
             base: world.base.to_owned(),
             replaces: world.replaces.map(str::to_owned),
@@ -436,6 +437,7 @@ pub(crate) struct WorldFactory {
     /// The executor of worlds whose generator runs plugin code
     /// ([`soulshale_chunk::slots::ChunkGenerator::runs_plugin_code`]).
     pub(crate) plugin_executor: Arc<dyn Executor>,
+    pub(crate) compute: crate::compute::Compute,
     pub(crate) compression: Compression,
     pub(crate) own_level: i32,
     pub(crate) save: SaveSettings,
@@ -584,8 +586,10 @@ impl WorldFactory {
         let (store, watch) = soulshale_storage::trim::WatchedStore::wrap(store);
         crate::operator::trim::open(frame, (id, dimension), &*store, watch, place.format);
         // Plugins' structure events (`STRUCTURE_GENERATE`) of this world.
-        generator.set_structure_hook(Arc::new(crate::plugins::structure_hook::Hook(
+        let compute = self.compute.clone();
+        generator.set_structure_hook(Arc::new(crate::plugins::structure_hook::Hook::new(
             global.plugin.plugins.structure_hook(u32::from(id.0)),
+            Box::new(move |question| compute.at_normal_priority(question)),
         )));
         let everything = Arc::downgrade(global);
         let empty = move || (everything.upgrade()).is_none_or(|g| g.roster.players.count() == 0);

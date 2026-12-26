@@ -25,6 +25,7 @@ pub mod packet;
 pub mod section;
 pub mod sky_sources;
 pub mod slots;
+mod step_claim;
 pub mod store;
 pub mod wire;
 

@@ -25,6 +25,10 @@ Newer Paper builds of 26.4 move the settings of `bukkit.yml` and `spigot.yml` in
 worlds' `paper-world.yml` and delete the two files; the settings of the table are taken from there
 too.
 
+`misc.enable-nether` and `misc.enable-end` of `config/paper-global.yml`, `allow-nether` of
+`server.properties` and `settings.allow-end` of `bukkit.yml` are not copied: Soulshale reads them at
+every start (see [Close the Nether or the End](worlds.md#close-the-nether-or-the-end)).
+
 A value is written only where it differs from the profile (for a world: from the server's
 values), with a comment naming the file, the key and the value it came from. Per-world values
 go into `[worlds."<dimension>"]`: `minecraft:overworld`, `minecraft:the_nether` and
@@ -83,7 +87,7 @@ one on Paper, on Soulshale and back on Paper:
 |---|---|
 | Taken over from Paper or Spigot | The one in the file. |
 | New | A random one, written to the file. |
-| Ran on Soulshale before it read these files (up to Beta.36), no UUID in its folder | The one it had on Soulshale so far, written to the file. |
+| Saved by Soulshale before, no UUID in its folder | The one Soulshale derives from the world's name, which it had up to Beta.36, written to the file. Exception: extra worlds that lost their file, see below. |
 | The same, but the folder also has a UUID from Paper | The one it had on Soulshale so far. Paper's file is not changed. The log names the world at the first start. |
 
 The last row is for servers that already moved from Paper: their plugins have saved data with the
@@ -93,10 +97,20 @@ first start, and only for worlds that Soulshale saved last. They are listed in
 stop the server, remove the world's entry from that file (not the file itself) and start again. On
 Paper such a world has Paper's UUID again.
 
+**Extra worlds that lost their file:** since Beta.41, an extra world whose UUID is in its file notes
+that in its `level.dat` when it loads. If such a folder has no UUID file later, it counts as another
+world and gets a random UUID, as on Paper. This is what you want when you replace a map with a fresh
+copy again and again. Folders last loaded by an older version have no such note. Soulshale cannot tell
+them from worlds of Beta.36, so they get the UUID of their name, and plugins find their data again.
+For a template from an older version, load it once as an extra world, unload it, then remove
+`data/paper/metadata.dat` and `uid.dat` from it: each copy now gets its own UUID. The main world and
+its dimensions always get the UUID of their name when they have no file.
+
 **Copied worlds:** two loaded worlds cannot have the same UUID. As on Paper, a copied folder is not
 loaded as long as it has the original's file. Remove `data/paper/metadata.dat` and `uid.dat` from the
-copy and it gets its own UUID. Multiverse's `/mv clone` does this itself. A world that is deleted and
-created again is a new world with a new UUID.
+copy and it gets its own UUID (that of its name if the original was last loaded before Beta.41).
+Multiverse's `/mv clone` does this itself. A world that is deleted and created again is a new world
+with a new UUID.
 
 ## Back to Paper
 

@@ -27,6 +27,7 @@ pub struct NewWorld<'a> {
     dimension_type: &'a str,
     spawn: Vec3,
     spawn_yaw: f32,
+    spawn_pitch: f32,
     generator_settings: &'a str,
     replaces: &'a str,
 }
@@ -49,6 +50,7 @@ impl<'a> NewWorld<'a> {
                 z: 0.0,
             },
             spawn_yaw: 0.0,
+            spawn_pitch: 0.0,
             generator_settings: "",
             replaces: "",
         }
@@ -112,6 +114,21 @@ impl<'a> NewWorld<'a> {
         self.spawn = pos;
         self.spawn_yaw = yaw;
         self.flags |= world_create_flag::SPAWN;
+        self
+    }
+
+    /// The pitch at the spawn point of [`Self::spawn`]: -90 looks up, 90 down. Since
+    /// `soulshale.worlds` 1.34; older servers ignore it and look straight ahead.
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::{NewWorld, prelude::*};
+    /// # fn f(pos: Vec3) -> Result<()> {
+    /// NewWorld::new("arena").spawn(pos, 90.0).spawn_pitch(20.0).create()?;
+    /// # Ok(()) }
+    /// ```
+    #[must_use]
+    pub const fn spawn_pitch(mut self, pitch: f32) -> NewWorld<'a> {
+        self.spawn_pitch = pitch;
         self
     }
 
@@ -196,6 +213,7 @@ impl<'a> NewWorld<'a> {
             spawn_yaw: self.spawn_yaw,
             generator_settings: abi::Str::new(self.generator_settings),
             replaces: abi::Str::new(self.replaces),
+            spawn_pitch: self.spawn_pitch,
         }
     }
 }

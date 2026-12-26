@@ -145,7 +145,7 @@ fn copies_and_moves_keep_worlds_whole() {
     moved("spare", "other").unwrap();
     deleted("other").unwrap();
     // It waits for the copy, and gets it whole or not at all.
-    assert!(server.start_backup(None));
+    assert!(server.start_backup(None).is_ok());
     drop(gate);
     let deadline = Instant::now() + WAIT;
     while TOLD.lock().unwrap().is_empty() || server.backup_running() {

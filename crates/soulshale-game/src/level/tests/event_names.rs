@@ -92,6 +92,7 @@ fn an_explosion_names_who_pushes() {
         let keep = crate::level::explosion::BlockInteraction::Keep;
         let style = crate::level::explosion::ExplosionStyle::default();
         level.explode_with(Some(tnt), Some(lighter), AT, 4.0, keep, style);
+        level.finish_explosion();
         let mut seen = hooks.seen();
         seen.sort_by_key(|e| e.entity);
         assert_eq!(seen.iter().map(|e| e.entity).collect::<Vec<_>>(), [3, 4]);

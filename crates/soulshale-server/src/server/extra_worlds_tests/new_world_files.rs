@@ -16,7 +16,7 @@ pub(super) const CREATOR: WorldCreator<'static> = WorldCreator {
     structures: false,
     bonus_chest: false,
     dimension_type: "",
-    spawn: Some(([0.0, 80.0, 0.0], 0.0)),
+    spawn: Some(([0.0, 80.0, 0.0], [0.0; 2])),
     base: "",
     replaces: None,
     only_new: false,
@@ -121,6 +121,96 @@ fn a_new_world_gets_its_id_table_off_the_server_thread() {
         server.shutdown();
         assert!(files.iter().all(|f| f.is_file()), "{written} files written");
     }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A server killed before its first full save: the new world has its `level.dat` at once, and what
+/// is set afterwards is saved with the chunks.
+#[test]
+fn a_kill_before_the_first_save_keeps_the_spawn_and_settings() {
+    use soulshale_game::survival::Rule;
+    use soulshale_storage::level_dat::LevelData;
+
+    let toml = "[storage]\ncommit-interval = 5\n";
+    let (dir, mut server) = start("new-world-killed", toml);
+    let level = |server: &Server| {
+        let level = &server.global.world.level;
+        (
+            level.spawn(),
+            level.values().rules.bool(Rule::KEEP_INVENTORY),
+        )
+    };
+    assert!(server.global.world.level.writer().barrier());
+    let created = level(&server);
+    let image = super::unload_transfers::killed(&dir, "created");
+    let saved = LevelData::read(&image.join("world")).unwrap().unwrap();
+    assert!(saved.initialized && saved.spawn.is_some() && saved.spawn == created.0);
+    assert!(saved.generator("minecraft:overworld").is_some());
+    let again = start_in(&image, toml);
+    assert_eq!(level(&again), created);
+    again.shutdown();
+    fs::remove_dir_all(&image).unwrap();
+
+    let arena = {
+        let mut worlds = lent::LentWorlds::new(&mut server);
+        worlds.lend();
+        worlds.open_world(&CREATOR, true).unwrap()
+    };
+    // Past the first cut, which takes level.dat with it anyway.
+    for _ in 0..101 {
+        server.step_once();
+    }
+    {
+        // As a plugin sets it: the command moves the server's one spawn.
+        let mut worlds = lent::LentWorlds::new(&mut server);
+        worlds.lend();
+        let spawn = soulshale_game::hooks::Place {
+            pos: [9.0, 90.0, 9.0],
+            ..Default::default()
+        };
+        let arena = usize::try_from(arena).unwrap();
+        let arena = worlds.world(arena).unwrap().level();
+        arena.own_spawn.set(Some(spawn));
+    }
+    for line in [
+        "setworldspawn 50 100 50",
+        "gamerule keep_inventory true",
+        "worldborder set 300",
+        "execute in minecraft:arena run worldborder set 200",
+        "forceload add 0 0",
+    ] {
+        server.run_console_command(line);
+    }
+    // Only a cut can bring them, and that needs a changed chunk.
+    server.ticks_until_autosave = i64::MAX;
+    let on_disk = || LevelData::read(&dir.join("world")).unwrap().unwrap().spawn;
+    let deadline = Instant::now() + WAIT;
+    while on_disk().unwrap().pos != [50, 100, 50] {
+        assert!(Instant::now() < deadline, "level.dat comes with the chunks");
+        server.run_console_command("setblock 0 80 0 stone");
+        server.step_once();
+        // Ticks here take far less time than the writes: without it many pass after the cut.
+        assert!(server.global.world.level.writer().barrier());
+    }
+    let time = server.global.world.level.game_time();
+    let image = super::unload_transfers::killed(&dir, "changed");
+    let mut again = start_in(&image, toml);
+    let (spawn, keeps) = level(&again);
+    assert_eq!((spawn.unwrap().pos, keeps), ([50, 100, 50], true));
+    assert!(again.global.world.level.game_time() + 100 >= time);
+    let arena = {
+        let mut worlds = lent::LentWorlds::new(&mut again);
+        worlds.lend();
+        let arena = usize::try_from(worlds.open_world(&CREATOR, false).unwrap()).unwrap();
+        let size = |w: Option<&mut ServerWorld>| w.unwrap().level().border.size();
+        assert_eq!([0, arena].map(|i| size(worlds.world(i))), [300.0, 200.0]);
+        let spawn = worlds.world(arena).unwrap().level().own_spawn.get();
+        spawn.unwrap().pos.map(soulshale_base::math::floor)
+    };
+    assert_eq!(arena, [9, 90, 9]);
+    again.shutdown();
+    server.shutdown();
+    let _ = fs::remove_dir_all(&image);
     let _ = fs::remove_dir_all(&dir);
 }
 

@@ -121,6 +121,8 @@ struct Pending {
     /// The pending counts were given back (joined, dropped or evicted); set under the lock.
     released: AtomicBool,
     via: Via,
+    /// Of a trusted address: many clients share it, so it counts as one client by itself.
+    shared: bool,
     evict: tokio::sync::Notify,
 }
 
@@ -252,22 +254,52 @@ impl LimiterState {
     /// pending connection of the group that holds the most, if that group holds more than
     /// `key`'s and the connection is older than [`MIN_EVICT_AGE`]. Address groups that stall
     /// many connections lose them to clients that hold few.
-    fn evict_for(&mut self, key: IpAddr, now: Instant) -> bool {
-        let own = self.per_ip.get(&key).copied().unwrap_or(0);
-        let mut victim: Option<(u32, Arc<Pending>)> = None;
+    ///
+    /// The connections of trusted addresses (`shared`) are clients of their own, not one group.
+    /// They only give way while they hold more than half of the pool, and then after every
+    /// group that holds several; their newcomers evict nobody then. So neither a flood through
+    /// a proxy nor one around it takes the other side's half.
+    fn evict_for(&mut self, key: IpAddr, shared: bool, now: Instant) -> bool {
+        let own = if shared {
+            0
+        } else {
+            self.per_ip.get(&key).copied().unwrap_or(0)
+        };
+        let mut shared_pending = 0usize;
+        let mut oldest_shared = None;
+        let mut largest: Option<(u32, Arc<Pending>)> = None;
         for p in self.queue.iter().filter_map(Weak::upgrade) {
-            if p.released.load(Ordering::Relaxed)
-                || now.saturating_duration_since(p.since) < MIN_EVICT_AGE
+            if p.released.load(Ordering::Relaxed) {
+                continue;
+            }
+            if p.shared {
+                shared_pending = shared_pending.saturating_add(1);
+            }
+            if now.saturating_duration_since(p.since) < MIN_EVICT_AGE
                 || (p.via == Via::Socket && self.trusted.contains(&p.key))
             {
                 continue;
             }
+            if p.shared {
+                oldest_shared.get_or_insert(p);
+                continue;
+            }
             let held = self.per_ip.get(&p.key).copied().unwrap_or(0);
-            if held > own && victim.as_ref().is_none_or(|(most, _)| held > *most) {
-                victim = Some((held, p));
+            if held > own && largest.as_ref().is_none_or(|(most, _)| held > *most) {
+                largest = Some((held, p));
             }
         }
-        let Some((_, p)) = victim else {
+        let victim = if shared_pending <= self.pending / 2 {
+            largest.map(|(_, p)| p)
+        } else if shared {
+            None
+        } else {
+            largest
+                .filter(|(held, _)| *held > 1)
+                .map(|(_, p)| p)
+                .or(oldest_shared.filter(|_| own == 0))
+        };
+        let Some(p) = victim else {
             return false;
         };
         self.release(&p);
@@ -381,7 +413,7 @@ impl ConnectionLimiter {
             return Admission::Refused;
         }
         let room = s.has_room(limits, ip, trusted)
-            && (s.pending < limits.max_pending || s.evict_for(key, now));
+            && (s.pending < limits.max_pending || s.evict_for(key, trusted, now));
         if room {
             s.throttle(limits, ip, exempt, now, true);
             return Admission::Admitted(self.grant(s, (ip, via), trusted, now));
@@ -420,6 +452,7 @@ impl ConnectionLimiter {
             since: now,
             released: AtomicBool::new(false),
             via,
+            shared: trusted,
             evict: tokio::sync::Notify::new(),
         });
         if s.queue.len() >= limits.max_pending.saturating_mul(2).max(64) {
@@ -930,6 +963,59 @@ mod tests {
         assert!(second.is_some());
         drop((first, second));
         assert!(limiter.admit(proxy).is_some());
+    }
+
+    /// A full pool: the clients of a trusted proxy are not evicted as one group, and neither
+    /// a flood through the proxy nor one around it takes more than half from the other side.
+    #[test]
+    fn a_full_pool_spares_trusted_networks_up_to_half() {
+        const POOL: usize = 16;
+        let proxy = ip("10.0.0.1");
+        let direct = |i: usize| IpAddr::from([192, 0, 2, u8::try_from(i).unwrap_or(0)]);
+        let fill = |from: &dyn Fn(usize) -> IpAddr| {
+            let limiter = ConnectionLimiter::with_limits(ConnectionLimits {
+                max_pending: POOL,
+                ..ConnectionLimits::new(1000, 8)
+            });
+            limiter.set_trusted_networks(IpNet::parse("10.0.0.0/8").into_iter().collect());
+            let held: Vec<_> = (0..POOL).map_while(|i| limiter.admit(from(i))).collect();
+            assert_eq!(held.len(), POOL);
+            (limiter, held)
+        };
+        // Whether a newcomer gets in once everything there is old enough to be evicted.
+        let newcomer = |limiter: &ConnectionLimiter, ip: IpAddr| {
+            let later = soulshale_platform::time::now()
+                .checked_add(MIN_EVICT_AGE)
+                .expect("later");
+            let mut s = limiter.state.lock().expect("state");
+            let shared = s.is_trusted(ip, Via::Socket);
+            s.evict_for(ip_key(ip), shared, later)
+        };
+        let kept = |held: &[ConnectionGuard], shared: bool| {
+            held.iter()
+                .filter_map(|g| g.pending.as_ref())
+                .filter(|p| p.shared == shared && !p.released.load(Ordering::Relaxed))
+                .count()
+        };
+
+        // An attacker with several connections goes first, not the proxy that holds more.
+        let (limiter, held) = fill(&|i| if i < 3 { direct(1) } else { proxy });
+        assert!(newcomer(&limiter, direct(2)));
+        assert_eq!((kept(&held, true), kept(&held, false)), (13, 2));
+
+        // A flood through the proxy: the pool has no more room for it, a direct client still
+        // gets in, and the direct clients that are there stay.
+        let (limiter, held) = fill(&|i| if i < 13 { proxy } else { direct(i) });
+        assert!(limiter.admit(proxy).is_none());
+        assert!(!newcomer(&limiter, proxy));
+        assert!(newcomer(&limiter, direct(1)));
+        assert_eq!((kept(&held, true), kept(&held, false)), (12, 3));
+
+        // A flood from many addresses: a client behind the proxy gets in and stays.
+        let (limiter, held) = fill(&|i| if i == 0 { proxy } else { direct(i) });
+        assert!(newcomer(&limiter, proxy));
+        assert!(newcomer(&limiter, direct(100)));
+        assert_eq!((kept(&held, true), kept(&held, false)), (1, 13));
     }
 
     /// An address a tunnel relay named counts like any other, also when it is a loopback or a

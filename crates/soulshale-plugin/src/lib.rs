@@ -108,7 +108,8 @@ pub use block_entity::{BannerPattern, ProfileProperty, SignSide, SkullProfile, S
 pub use color::Color;
 pub use command::{
     ArgType, Command, Invocation, LaterReply, Sender, ServerCommand, SuggestRequest, TakenCommand,
-    grant_many, permissions_changed, run_console, server_commands, taken_commands, update,
+    grant_many, permissions_changed, run_console, server_commands, taken_commands, target_list,
+    update,
 };
 pub use container::Container;
 pub use context_goal::{ContextGoal, MobGoal};
@@ -159,7 +160,9 @@ pub use text::{
 };
 pub use value::Value;
 pub use view::{EquipmentSlot, FakeEntity, PlayerView, TabEntry};
-pub use world::{BlockState, ChunkCapture, ChunkHold, HeldChunks, SaveMark, World, WorldMut};
+pub use world::{
+    BlockState, ChunkCapture, ChunkHold, HeldChunks, RegisteredGenerator, SaveMark, World, WorldMut,
+};
 
 /// The usual imports of a plugin.
 pub mod prelude {

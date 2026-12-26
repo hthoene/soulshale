@@ -79,6 +79,22 @@ const FAN_OUT_VIEWERS_PER_JOB: usize = 64;
 /// Pairs (message, viewer) per fan-out job at least: fewer are copied on the world thread.
 const FAN_OUT_PAIRS_PER_JOB: usize = 64 * 1024;
 
+/// The rounds of a tick in which the tracker's messages are sent: each has its own usual size
+/// per viewer.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SendRound {
+    /// Entities added or removed during the tick, paired at once.
+    Pairing,
+    /// The tracker's update before the entities tick.
+    Tracking,
+    /// What the entities did this tick.
+    Changes,
+}
+
+impl SendRound {
+    const COUNT: usize = 3;
+}
+
 /// One job's batches and their sizes for a range of viewer slots.
 type BatchPart<'a> = (&'a mut [Vec<u8>], &'a mut [usize]);
 
@@ -104,8 +120,10 @@ pub(crate) struct FanOut {
     slot_of: Vec<(u32, u32)>,
     /// Batches per job, by viewer slot.
     batches: Vec<Vec<Vec<u8>>>,
-    /// Size of each batch at the last tick, by job and viewer slot: its capacity this tick.
-    last_sizes: Vec<Vec<usize>>,
+    /// Size of each batch when its round was last sent, by [`SendRound`], job and viewer slot:
+    /// its capacity this time. Kept per round: a round with few messages would else leave a
+    /// large one's batches to grow from nothing.
+    last_sizes: [Vec<Vec<usize>>; SendRound::COUNT],
     /// The synched data sent of each entity: `set_entity_data` carries only what changed.
     data: DataSync,
     /// The attribute changes due this tick by entity, for [`EntityUpdate::Attributes`].
@@ -141,6 +159,7 @@ impl FanOut {
         updates: &TrackerOutput,
         compute: &Compute,
         tap: &PacketTap,
+        round: SendRound,
     ) {
         let seen = entities.seen_by();
         for &id in updates.data_packed() {
@@ -167,7 +186,7 @@ impl FanOut {
             return;
         }
         let workers = compute.phase_threads();
-        let jobs = self.fill_batches(updates, seen, compute, workers, viewers_n, pairs);
+        let jobs = self.fill_batches(updates, seen, compute, round, viewers_n, pairs);
 
         // Queue each viewer's batches in job order, in parallel over ranges of viewers.
         let send_jobs = workers
@@ -179,7 +198,7 @@ impl FanOut {
         for (batches, sizes) in self
             .batches
             .iter_mut()
-            .zip(self.last_sizes.iter_mut())
+            .zip(self.last_sizes[round as usize].iter_mut())
             .take(jobs)
         {
             let chunks = batches[..viewers_n]
@@ -343,7 +362,7 @@ impl FanOut {
         updates: &TrackerOutput,
         seen: &SeenBy,
         compute: &Compute,
-        workers: usize,
+        round: SendRound,
         viewers_n: usize,
         pairs: usize,
     ) -> usize {
@@ -366,7 +385,10 @@ impl FanOut {
         };
 
         // Jobs over ranges of runs with about the same number of pairs.
-        let jobs = workers.min(pairs.div_ceil(FAN_OUT_PAIRS_PER_JOB)).max(1);
+        let jobs = compute
+            .phase_threads()
+            .min(pairs.div_ceil(FAN_OUT_PAIRS_PER_JOB))
+            .max(1);
         let per_job = pairs.div_ceil(jobs);
         let mut ranges = Vec::with_capacity(jobs);
         let (mut first, mut acc) = (0, 0);
@@ -384,9 +406,9 @@ impl FanOut {
         let jobs = ranges.len();
         self.batches
             .resize_with(jobs.max(self.batches.len()), Vec::new);
-        self.last_sizes
-            .resize_with(jobs.max(self.last_sizes.len()), Vec::new);
-        for (batches, sizes) in self.batches.iter_mut().zip(&mut self.last_sizes) {
+        let last_sizes = &mut self.last_sizes[round as usize];
+        last_sizes.resize_with(jobs.max(last_sizes.len()), Vec::new);
+        for (batches, sizes) in self.batches.iter_mut().zip(last_sizes.iter_mut()) {
             batches.resize_with(viewers_n, Vec::new);
             sizes.resize(viewers_n, 0);
         }
@@ -408,7 +430,7 @@ impl FanOut {
         let per_job = self
             .batches
             .iter_mut()
-            .zip(&self.last_sizes)
+            .zip(&*last_sizes)
             .zip(ranges.iter().cloned());
         if jobs == 1 {
             for ((batches, sizes), range) in per_job {
@@ -840,8 +862,9 @@ impl WorldPlayers {
         compute: &Compute,
         fan_out: &mut FanOut,
         tap: &PacketTap,
+        round: SendRound,
     ) {
-        fan_out.run(entities, updates, compute, tap);
+        fan_out.run(entities, updates, compute, tap, round);
     }
 }
 

@@ -41,7 +41,7 @@ fn code<T>(result: Result<T>) -> Option<ErrorCode> {
 }
 
 fn back_up(server: &mut Server) {
-    assert!(server.start_backup(None));
+    assert!(server.start_backup(None).is_ok());
     let deadline = Instant::now() + WAIT;
     while server.backup_running() {
         assert!(Instant::now() < deadline, "the backup ends");

@@ -676,6 +676,23 @@ impl Cx<'_, '_> {
                 out.push(angle(rot[1]));
                 out.push(on_ground);
             }
+            Cb::MoveMinecartAlongTrack if self.at(V1_21_2) => {
+                // `minecart_improvements` came with 1.21.2: a teleport to the last step
+                // (position, movement, rotation, weight).
+                let entity = r.varint()?;
+                let steps = io::len(r, 1 << 16, 54)?;
+                let Some(before) = steps.checked_sub(1) else {
+                    return Ok(Some(false));
+                };
+                r.skip(before.saturating_mul(54))?;
+                write_varint(out, self.old_id(Cb::TeleportEntity)?);
+                write_varint(out, entity);
+                io::bytes(r, out, 24)?;
+                r.skip(24)?;
+                io::bytes(r, out, 2)?;
+                r.skip(4)?;
+                out.push(1);
+            }
             Cb::AddEntity if self.old() < V1_21_5 => {
                 // Experience orbs were added with their own packet before 1.21.5.
                 let mut peek = r.clone();

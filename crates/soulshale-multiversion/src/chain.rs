@@ -245,10 +245,9 @@ impl ServerboundHalf {
         }
     }
 
-    /// Follows the client's answer `body` to `select_known_packs`. For a client that does not
-    /// confirm its core pack the server gets the answer of one that does: it then names its
-    /// built-in entries, and the clientbound half adds the data of the client's own version
-    /// ([`crate::builtin`]) instead of translating the newer version's.
+    /// Follows the client's answer `body` to `select_known_packs`: a client that does not
+    /// confirm its version's core pack gets the data of its built-in entries from the clientbound
+    /// half ([`crate::builtin`]).
     fn known_packs(&mut self, body: &[u8]) -> Result<()> {
         use ids::configuration::serverbound::SELECT_KNOWN_PACKS;
         if packet_id(self.translated())? != SELECT_KNOWN_PACKS {
@@ -260,9 +259,24 @@ impl ServerboundHalf {
         let confirmed = crate::common::packs(&mut r)?
             .iter()
             .any(|p| p.0 == "minecraft" && p.1 == "core" && names.contains(&p.2));
-        let mut packs = self.packs.lock().unwrap_or_else(PoisonError::into_inner);
-        packs.unconfirmed = !confirmed;
-        if !confirmed && let Some(offered) = &packs.offered {
+        self.packs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .unconfirmed = !confirmed;
+        self.confirm_offered()
+    }
+
+    /// Makes a translated answer to `select_known_packs` confirm every pack the server offered.
+    /// An older client never confirms them all: it does not know the feature packs
+    /// (`trade_rebalance`, ...) of the server's version. The server would then send every entry
+    /// with the contents of its own version, which the client cannot read.
+    fn confirm_offered(&mut self) -> Result<()> {
+        use ids::configuration::serverbound::SELECT_KNOWN_PACKS;
+        if packet_id(self.translated())? != SELECT_KNOWN_PACKS {
+            return Ok(());
+        }
+        let packs = self.packs.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(offered) = &packs.offered {
             self.held.clear();
             soulshale_protocol::codec::write_varint(&mut self.held, SELECT_KNOWN_PACKS);
             self.held.extend_from_slice(offered);
@@ -286,6 +300,7 @@ impl ServerboundHalf {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .pop_front()?;
+            let configuration = self.state == State::Configuration;
             match self.run(step.saturating_add(1), &body) {
                 Ok(true) => {
                     let main = self.translated().to_vec();
@@ -298,6 +313,9 @@ impl ServerboundHalf {
                     }
                     self.held = main;
                     self.last = HELD;
+                    if configuration && let Err(e) = self.confirm_offered() {
+                        log::debug!("multiversion: known packs: {e}");
+                    }
                     return Some(self.translated());
                 }
                 Ok(false) => {}

@@ -123,6 +123,21 @@ impl PluginHost {
             .map(|(n, _, _)| n.clone())
             .collect()
     }
+
+    /// The registered generators whose plugins run, by name in registration order.
+    pub fn generators(&self) -> Vec<(String, GeneratorProvider)> {
+        self.inner
+            .named_generators
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter_map(|(name, local, spec)| {
+                let provider = self.provider(*local, *spec)?;
+                let runs = provider.plugin.takes_calls();
+                runs.then(|| (name.clone(), provider))
+            })
+            .collect()
+    }
 }
 
 impl GeneratorProvider {

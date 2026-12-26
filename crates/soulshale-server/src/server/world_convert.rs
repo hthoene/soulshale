@@ -29,7 +29,7 @@ pub(super) struct Opening {
     pub(super) place: crate::worlds::WorldFolder,
     /// The generator and the spawn its creator gave.
     pub(super) generator: String,
-    pub(super) spawn: Option<([f64; 3], f32)>,
+    pub(super) spawn: Option<([f64; 3], [f32; 2])>,
     pub(super) new_world: bool,
     /// The generator a plugin takes it over from ([`crate::worlds::WorldSpec::replaces`]).
     pub(super) replaces: Option<String>,
@@ -99,6 +99,8 @@ type Job = Arc<Mutex<Option<(Opening, Work)>>>;
 /// A world some of whose work is done on a preparation thread.
 pub(super) struct Converting {
     job: Job,
+    /// Whether its files, which a backup would copy, may change their place.
+    moves_files: bool,
     done: Receiver<(Opening, Done)>,
 }
 
@@ -218,6 +220,24 @@ impl Work {
 }
 
 impl Converting {
+    /// Whether a thread may be moving the world's files now.
+    pub(super) fn moving(&self) -> bool {
+        let job = self.job.lock().unwrap_or_else(PoisonError::into_inner);
+        self.moves_files && job.is_none()
+    }
+
+    /// Has the files stay where they are because a backup copies them; `false` if a thread may
+    /// be moving them already.
+    pub(super) fn keep_files(&self) -> bool {
+        let mut job = self.job.lock().unwrap_or_else(PoisonError::into_inner);
+        match job.as_mut() {
+            Some((_, Work::Files(files))) => files.copied = true,
+            Some(_) => {}
+            None => return !self.moves_files,
+        }
+        true
+    }
+
     /// The world and what came of its work: waits for the thread that has it, or does it here
     /// when none took it yet.
     pub(super) fn wait(self) -> Result<(Opening, Done), StartError> {
@@ -242,9 +262,12 @@ impl Server {
         let key = files.key.clone();
         let (sender, done) = mpsc::channel();
         self.preparing.insert(key.clone(), opening.id);
+        // Those of a new world are not in a backup before it is open.
+        let moves_files = matches!(work, Work::Files(_)) && !opening.new_world;
         let job: Job = Arc::new(Mutex::new(Some((opening, work))));
         let converting = Converting {
             job: Arc::clone(&job),
+            moves_files,
             done,
         };
         self.converting.insert(key.clone(), converting);

@@ -1263,6 +1263,7 @@ impl ServerWorld {
             // One player that cannot be saved does not keep the others from it.
             self.players.checkpoint(&self.level, global, id);
         }
+        self.save_settings();
         self.level.save_cut(fork);
         !self.awaits_entities(global)
     }

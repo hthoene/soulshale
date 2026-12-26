@@ -119,7 +119,7 @@ pub(crate) fn lent_damage(
 }
 
 fn damage_event(
-    world: crate::hooks::DamageWorld<'_>,
+    mut world: crate::hooks::DamageWorld<'_>,
     hooks: &dyn crate::hooks::GameHooks,
     data: Option<&soulshale_gamedata::GameData>,
     types: &crate::state::damage::DamageTypes,
@@ -143,15 +143,19 @@ fn damage_event(
     );
     let level = world.read().level;
     let by = crate::hooks::DamagedBy::of(source, entities, |at| level.map(|l| l.block(at)));
-    hooks.entity_damage(
-        world,
+    let taken = hooks.entity_damage(
+        world.lend(),
         uuid,
         name,
         &types.get(source.kind).id,
         amount,
         &reductions,
         &by,
-    )
+    );
+    if taken.is_none() {
+        world.refused(uuid);
+    }
+    taken
 }
 
 /// `invulnerableTime > 10` with no more damage than the last hit (after a helmet's share): the

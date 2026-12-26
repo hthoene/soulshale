@@ -730,7 +730,7 @@ fn a_world_that_goes_is_let_go_first() {
                 || true,
                 || {},
                 Some(first),
-                move |ok| ended.send(ok).unwrap(),
+                move |(), ok| ended.send(ok).unwrap(),
             );
             end.recv().unwrap()
         };

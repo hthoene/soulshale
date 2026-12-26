@@ -67,7 +67,7 @@ impl Journal {
     /// Publishes the staged player records alone (automatic saving is off): the worlds'
     /// records stay in the open group, and no region file changes.
     pub(crate) fn publish_players(&self) -> io::Result<()> {
-        let player = |_: &Group, key: &Key| matches!(key, Key::Player(_));
+        let player = |_: &Group, key: &Key| matches!(key, Key::Player(_) | Key::Waiting(_));
         self.publish_part(player)?;
         // Those of an earlier group whose file could not be written.
         let _guard = lock(&self.publishing);
@@ -120,7 +120,7 @@ impl Journal {
             let b = log.entries.get(key).ok_or_else(invalid)?;
             local.put(key.clone(), b.meta, &b.read()?, b.token)?;
             match key {
-                Key::Player(id) => {
+                Key::Player(id) | Key::Waiting(id) => {
                     if let Some(owner) = open.owners.get(id) {
                         group.owners.insert(*id, owner.clone());
                     }

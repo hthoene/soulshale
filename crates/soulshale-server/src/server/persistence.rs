@@ -11,11 +11,20 @@ use soulshale_plugin_host::api::{Error, Result as ApiResult};
 
 use super::super::world_thread::WorldThread;
 use super::{LentWorlds, WorldId, Worlds};
+use crate::server::save::Taken;
 use crate::server::{Route, Routes};
 use crate::world::ServerWorld;
 
 mod leaving;
 pub(in crate::server) use leaving::Unloads;
+
+/// How a joint cut ended.
+#[derive(Clone, Copy)]
+pub(crate) struct CutEnd {
+    pub(crate) on_disk: bool,
+    /// It is on the disk with everything: a cut goes on without what cannot be saved.
+    pub(crate) whole: bool,
+}
 
 fn denied(why: &'static str) -> Error {
     Error::new(status::DENIED, why)
@@ -198,16 +207,25 @@ impl LentWorlds<'_> {
         &mut self,
         begun: &[WorldId],
         first: Option<soulshale_storage::journal::First>,
-        done: impl FnOnce(bool) + Send + 'static,
+        done: impl FnOnce(CutEnd) + Send + 'static,
     ) {
         let fence = Arc::clone(&self.server.factory.save_fence);
         fence.hold();
         let drained = Arc::clone(&fence);
-        self.global.world.level.writer().publish_when(
+        let writer = self.global.world.level.writer();
+        let health = writer.health().clone();
+        let taken = Taken::now(&self.global, begun);
+        writer.publish_when(
             move || drained.drained(),
             move || fence.release(),
             first,
-            done,
+            move |encoded, on_disk| {
+                let whole = on_disk && encoded && health.unwritten() == 0;
+                if whole {
+                    taken.is_saved();
+                }
+                done(CutEnd { on_disk, whole });
+            },
         );
         self.finish_group(begun);
     }
@@ -246,8 +264,8 @@ impl LentWorlds<'_> {
                 let _ = told.send(ok);
             }),
         });
-        self.publish_group(&begun, first, move |ok| {
-            let _ = send.send(ok);
+        self.publish_group(&begun, first, move |end| {
+            let _ = send.send(end.on_disk);
         });
         self.wait_for_fence();
         if wait.recv() == Ok(true) {
@@ -266,7 +284,8 @@ impl LentWorlds<'_> {
         }
     }
 
-    /// Waits until the previous cut's records are taken (see [`LentWorlds::begin_group`]).
+    /// Waits until the previous cut's records are taken (see [`LentWorlds::begin_group`]) and has
+    /// the worlds take back what it could not save.
     pub(crate) fn wait_for_fence(&mut self) {
         for id in self.server.loaded_worlds() {
             if let Some(world) = self.world(id.index()) {
@@ -296,7 +315,7 @@ impl LentWorlds<'_> {
         let mut menus = self.server.remote_menus.iter();
         let why = if self.global.world.dimensions.folder(id).is_none() {
             "the default world's dimensions stay loaded"
-        } else if self.server.backup_running() {
+        } else if self.server.backup_holds_worlds() {
             "a backup is running"
         } else if self.global.world.dimensions.copies_worlds() {
             "a world is being copied"
@@ -419,6 +438,7 @@ impl LentWorlds<'_> {
         if flush && !unloading {
             self.check_joint()?;
         }
+        let taken = Taken::now(&global, &[id]);
         let world = self.world(id.index()).ok_or_else(not_loaded)?;
         let data_errors = world.data.writes.failures();
         let level_errors = level.level_writes.failures();
@@ -466,6 +486,9 @@ impl LentWorlds<'_> {
                 status::ERROR,
                 "not all of its changes could be saved; the log has the cause",
             ));
+        }
+        if flush && level.writer().journal().is_none() {
+            taken.is_saved();
         }
         Ok(())
     }

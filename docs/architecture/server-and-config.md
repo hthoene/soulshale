@@ -61,8 +61,12 @@ in the order the server made them; reads run where Vanilla reads (a join on the 
 A join whose read fails is refused with a message, and nothing is written for that player
 until a join reads it: a player never plays without its saved data and then saves over it.
 Changes of a player whose record cannot be read wait in their order (`player_data/waiting.rs`) and
-are merged into it together once it can; joins are refused until then. At the end of a stop a
-waiting live state replaces the unreadable record, which is kept aside.
+are merged into it together once it can; joins are refused until then. Meanwhile the whole state
+they make of `<uuid>.dat_old` is in `<uuid>.dat.waiting`, a record of the same journal group as the
+worlds; the group with the player's next record deletes it, so while the file is there, it is the
+newest state. At the end of a stop, or at the start after a kill (`journal::recover`), it replaces the
+unreadable record, which is kept aside. The journal does not cover a plugin's store: what such a
+store fails to take goes to `soulshale/unconfirmed-players-<time>/` at once and is never read back.
 Damaged data of which the store kept a copy starts the player anew, like Vanilla. At shutdown
 the plugins are disabled, the players saved, the writes flushed, and only then the store is
 closed.
@@ -92,7 +96,11 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   (a synchronous load, a flush; `world_setup/executor.rs`) it runs queued jobs itself, the
   tick helpers are lent to it (one queued job per urgent turn), and the workers leave the jobs
   they would start to them until the wait ends: on a host whose other processes keep every core
-  busy, idle-class workers get next to no CPU and would hold the wait up. Chunk jobs a player
+  busy, idle-class workers get next to no CPU and would hold the wait up. A job a worker had
+  begun before is taken over after 50 ms (`chunks/system/job.rs`): its step is checked and started
+  again like a skipped one, and the worker's late result is dropped. So a step must change nothing
+  but the chunks it was given, or commit itself first (`slots::commit_step`: a structure piece
+  that notes what it placed, plugin code); a committed step is waited for. Chunk jobs a player
   waits for without a blocked thread (the urgent areas of joins and of travellers arriving from
   another world or through a portal, `Executor::spawn_awaited`) go to turns on the plugin
   threads at the normal priority instead of the workers, at most one thread less than the

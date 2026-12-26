@@ -209,7 +209,7 @@ impl PluginFrame for Frame {
         }
         // Plugins ask for it before the world is built.
         let files = saved.as_ref().map_or(key.as_str(), |s| s.files.as_str());
-        let uid = crate::worlds::world_uid::of_extra_world(
+        let (uid, _) = crate::worlds::world_uid::of_extra_world(
             &dir.join(level_name),
             &key,
             &folder,
@@ -384,7 +384,7 @@ impl PluginFrame for Frame {
 
     fn start_backup(&self) -> bool {
         self.on_server(|server| {
-            server.start_backup(None);
+            let _ = server.start_backup(None);
         })
     }
 

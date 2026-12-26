@@ -55,6 +55,7 @@ pub fn close_as(
         }
         plugin::pull(&mut menu);
         let player = menu.player;
+        let was_dead = acting_dead(level);
         let mut view = ContainerView::of(&mut menu, inv, level);
         // One of another world's slots closes in both worlds.
         view.may_change = view.menu.remote.is_none();
@@ -63,7 +64,10 @@ pub fn close_as(
         // `hasInfiniteMaterials` of what goes back is read live.
         if let Some(acting) = level.entities.acting.as_deref() {
             who.infinite = acting.game_mode() == soulshale_config::GameMode::Creative;
-            who.dead |= acting.survival.is_dead_or_dying();
+        }
+        if !was_dead && acting_dead(level) {
+            who.dead = true;
+            who.drops_all = true;
         }
         // As Paper, what closes now is what is open now: nothing where a handler closed the menu
         // itself, the menu it opened instead without another event.
@@ -72,6 +76,11 @@ pub fn close_as(
         }
     }
     close_quietly(inv, level, *menu, who, drops, sink);
+}
+
+/// Whether the player whose menu closes is dead.
+fn acting_dead(level: &Level) -> bool {
+    (level.entities.acting.as_deref()).is_some_and(|a| a.survival.is_dead_or_dying())
 }
 
 /// Closes the menu a handler opened inside the event of the client closing another one, or its own
@@ -143,8 +152,12 @@ fn close_quietly(
         }
     }
     // `MerchantMenu.removed`: the merchant stops trading, the payment goes back (drops when
-    // the player left).
+    // the player left or, unlike in other menus, is dead).
     if menu.kind == MenuKind::Merchant {
+        let who = Opener {
+            drops_all: who.drops_all || who.dead,
+            ..who
+        };
         crate::menu::merchant::removed(level, menu.storage, menu.opener);
         for stack in menu.local.drain(..).take(2) {
             give_back(inv, stack, who, drops);
@@ -186,7 +199,7 @@ pub(super) fn give_back(
     if stack.is_empty() {
         return;
     }
-    if who.disconnected || who.dead {
+    if who.disconnected || who.drops_all {
         drops.push(Drop {
             stack,
             thrown: false,

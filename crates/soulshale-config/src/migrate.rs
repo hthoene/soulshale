@@ -36,11 +36,11 @@ use crate::{
 };
 
 /// `bukkit.yml`.
-const BUKKIT_YML: &str = "bukkit.yml";
+pub(crate) const BUKKIT_YML: &str = "bukkit.yml";
 /// `spigot.yml`.
 const SPIGOT_YML: &str = "spigot.yml";
 /// Paper's server-wide configuration.
-const PAPER_GLOBAL: &str = "config/paper-global.yml";
+pub(crate) const PAPER_GLOBAL: &str = "config/paper-global.yml";
 /// Paper's defaults of every world.
 const PAPER_WORLD_DEFAULTS: &str = "config/paper-world-defaults.yml";
 /// Paper's per-world file, in a world's (Paper 26: a dimension's) folder.
@@ -1175,9 +1175,6 @@ const PAPER_WORLD_MAP: &[Mapping] = &[
     ),
 ];
 
-/// YAML paths that carry no setting.
-const IGNORED: &[&str] = &["_version", "config-version", "verbose", "settings.debug"];
-
 /// Collects the migrated values.
 struct Migrator {
     base_server: ServerRules,
@@ -1445,9 +1442,7 @@ impl Migrator {
         let used = self.used.get(file).cloned().unwrap_or_default();
         let entry = self.unmapped.entry(file.to_owned()).or_default();
         for leaf in leaves {
-            let ignored = IGNORED
-                .iter()
-                .any(|i| leaf == *i || leaf.ends_with(&format!(".{i}")));
+            let ignored = yaml::is_ignored(&leaf);
             // A section of spigot.yml for a world the server does not have stays unused.
             if !ignored && !used.contains(&leaf) {
                 entry.insert(leaf);

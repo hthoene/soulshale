@@ -652,7 +652,7 @@ impl TrimPorts for Frame {
                         }));
                 } else {
                     // A refused backup answers through `then` as well.
-                    server.start_backup_then(
+                    let _ = server.start_backup_then(
                         Some(label),
                         Some(Box::new(move |result| {
                             let _ = tx.send(done(result));
