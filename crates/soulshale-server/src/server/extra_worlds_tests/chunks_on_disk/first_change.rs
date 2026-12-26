@@ -129,7 +129,7 @@ fn only_changed_chunks_are_saved_and_with_all_that_changed() {
     assert!(on_disk(&mut server, LIT), "light alone");
 
     let killed = new_dir("first-change-killed");
-    copy(&dir, &killed);
+    copy_all(&dir, &killed);
     server.shutdown();
     assert!(!stored(&dir, LIT), "after the stop");
 
