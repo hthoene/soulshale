@@ -379,6 +379,10 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   a world), `plugins.list` (all plugins, with those that do not run), `server.log` (the lines of the
   console) and, for copying and renaming worlds, `worlds.manage`. Lines about issued commands also need
   `commands.watch`, lines with an IP address `players.addresses`.
+- **A WebAssembly plugin that other plugins keep busy no longer holds up the server.** When many
+  threads of other plugins called its functions all the time, a tick could wait for dozens of those
+  calls. Now it waits for the running one and a few others at most. Turning such a plugin off or
+  reloading it now only waits for the running call; the other callers get `DISABLED`.
 
 ### Web pages of plugins
 
