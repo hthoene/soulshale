@@ -42,8 +42,8 @@ pub struct Acting {
     pub(crate) advancements: Option<PlayerAdvancements>,
     /// The inventory, where the event's site does not lend it itself.
     pub(crate) inventory: Option<PlayerInventory>,
-    /// Whether that inventory's open menu is with the event's site.
-    pub(crate) menu_out: bool,
+    /// That inventory's open menu, where the event's site has it.
+    pub(crate) menu_out: Option<MenuOut>,
     pub(crate) game_mode: GameMode,
     pub(crate) selected: usize,
     pub(crate) on_ground: Option<bool>,
@@ -59,6 +59,15 @@ pub struct Acting {
     /// The hooks of the player's own world, when it acts in the menu of another one: its entity
     /// is not in this level ([`Self::is_guest`]).
     pub(crate) home: EntityHooks,
+}
+
+/// What the handlers of an event read of the open menu that the event's site keeps.
+#[derive(Clone, Debug)]
+pub struct MenuOut {
+    /// Its type (`minecraft:generic_9x3`).
+    pub kind: &'static str,
+    /// The stack on the cursor.
+    pub carried: ItemStack,
 }
 
 /// What no action of a player reads or changes: moved into its level

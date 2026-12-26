@@ -148,6 +148,13 @@ version shows its section.
 - **An animal or item no longer gets lost in a portal when its UUID is already in use on the other
   side.** This can happen after a world was copied or restored in part. In Vanilla it disappears. Now
   it stays on this side, together with its vehicle and riders, and the console says why.
+- **Plugins can read and write all slots of a player in one call,** with cursor, crafting grid and
+  ender chest (`all_slots`, `set_all_slots` and `ender_chest`, holder `PLAYER` of
+  `soulshale.inventories` 1.16). They can also ask which menu a player has open (`open_menu_type`).
+  More in [Slots of any holder](docs/plugins-items.md#slots-of-any-holder).
+- **Items can no longer be doubled when plugins name one slot of a player in two ways,** or when a
+  plugin takes an item out of another player's inventory or ender chest while somebody clicks it in a
+  menu. A crafting result also goes when a plugin or `/item` empties the crafting grid.
 - **Plugins can delete chat messages of players.** The chat event now has the message's signature
   (`signature`, plugin ABI `soulshale.events` 1.93), which `players.delete_chat` needs, and the time
   and salt it was signed with. It is empty for unsigned messages. More in [Chat](docs/plugins-events.md#chat).
