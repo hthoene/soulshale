@@ -2,25 +2,23 @@
 
 use soulshale_base::Vec3;
 use soulshale_base::hash::FxHashMap;
-use soulshale_world::entity::EntityId;
+use soulshale_world::entity::{EntityId, EntityStore};
 
 /// Teleports in their order since the world last took them: such a rider is at its new place at
 /// once, not only as the entities tick.
 #[derive(Debug, Default)]
 pub struct Carried(Vec<(EntityId, Option<(Vec3, Vec3)>)>);
 
-impl crate::state::level::Level {
-    /// The teleport of its vehicle took `rider` along, which was at `from`.
-    pub fn rider_came_along(&mut self, rider: EntityId, from: Option<Vec3>) {
-        if let (Some(from), Some(e)) = (from, self.entities.store.get(rider))
+impl Carried {
+    /// The teleport of its vehicle took `rider` along, which was at `from`; only players count.
+    pub fn came_along(&mut self, store: &EntityStore, rider: EntityId, from: Option<Vec3>) {
+        if let (Some(from), Some(e)) = (from, store.get(rider))
             && e.kind() == soulshale_data::entity::ids::PLAYER
         {
-            self.carried.0.push((rider, Some((from, e.pos()))));
+            self.0.push((rider, Some((from, e.pos()))));
         }
     }
-}
 
-impl Carried {
     /// `id` itself was teleported: what carried it before does not count any more.
     pub fn itself(&mut self, id: EntityId) {
         if !self.0.is_empty() {

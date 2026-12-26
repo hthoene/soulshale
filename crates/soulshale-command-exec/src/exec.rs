@@ -390,7 +390,7 @@ fn teleport_stack(
             x_rot + (rot.x_rot - turned.x_rot),
             Teleport::Passenger,
         );
-        level.rider_came_along(p, seat);
+        level.carried.came_along(&level.entities.store, p, seat);
     }
     apply_teleport(level, id, pos, relatives, y_rot, x_rot, how)
 }
