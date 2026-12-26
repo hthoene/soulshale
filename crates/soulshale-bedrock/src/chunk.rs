@@ -641,7 +641,14 @@ pub fn translate(
         (v, enchantments),
         &mut heads,
     );
-    stateful_blocks(&mut actors, x, z, layout.java_min_section, &java_blocks, (v, enchantments));
+    stateful_blocks(
+        &mut actors,
+        x,
+        z,
+        layout.java_min_section,
+        &java_blocks,
+        (v, enchantments),
+    );
     let near_pistons = near_pistons(x, z, layout.java_min_section, &java_blocks);
 
     // Sub-chunks up to the highest non-empty one; biomes for the whole dimension.
@@ -967,8 +974,18 @@ mod tests {
         let java = chunk(&sections);
         let table = BiomeTable::new(&["minecraft:plains".to_owned()]);
         let cache = ChunkCache::new(16);
-        let translated =
-            translate(Version::latest(), 3, -2, &java, layout, &table, 0, &cache, &Enchantments::default()).unwrap();
+        let translated = translate(
+            Version::latest(),
+            3,
+            -2,
+            &java,
+            layout,
+            &table,
+            0,
+            &cache,
+            &Enchantments::default(),
+        )
+        .unwrap();
         let out = translated.body;
         // The Java blocks for the block view: stone at y = 0 of the lowest section.
         let mut lowest = Container::default();
@@ -1011,9 +1028,19 @@ mod tests {
         assert_eq!(p.rest(), [[0xffu8; 23].as_slice(), &[0]].concat());
         // A second translation hits the cache.
         assert_eq!(
-            translate(Version::latest(), 3, -2, &java, layout, &table, 0, &cache, &Enchantments::default())
-                .unwrap()
-                .body,
+            translate(
+                Version::latest(),
+                3,
+                -2,
+                &java,
+                layout,
+                &table,
+                0,
+                &cache,
+                &Enchantments::default()
+            )
+            .unwrap()
+            .body,
             out
         );
     }

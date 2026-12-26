@@ -130,7 +130,14 @@ mod tests {
         let state = u32::from(state.0);
         assert!(needs_nbt(state));
         let enchantments = Enchantments::default();
-        translate([1, 2, 3], state, Some(nbt), Version::latest(), &enchantments).unwrap()
+        translate(
+            [1, 2, 3],
+            state,
+            Some(nbt),
+            Version::latest(),
+            &enchantments,
+        )
+        .unwrap()
     }
 
     fn stack(id: &str) -> JCompound {
@@ -138,9 +145,7 @@ mod tests {
     }
 
     fn at(actor: &[u8], text: &str) -> Option<usize> {
-        actor
-            .windows(text.len())
-            .position(|w| w == text.as_bytes())
+        actor.windows(text.len()).position(|w| w == text.as_bytes())
     }
 
     /// The encoded tag `write` adds.
@@ -174,7 +179,10 @@ mod tests {
         let sand = "minecraft:suspicious_sand";
         let hidden = JCompound::default().with("item", stack("minecraft:emerald"));
         let hit = hidden.clone().with("hit_direction", Tag::Byte(4));
-        assert_eq!(at(&actor(sand, &[("dusted", "2")], &hidden), "emerald"), None);
+        assert_eq!(
+            at(&actor(sand, &[("dusted", "2")], &hidden), "emerald"),
+            None
+        );
         assert_eq!(at(&actor(sand, &[("dusted", "0")], &hit), "emerald"), None);
         let brushed = actor(sand, &[("dusted", "2")], &hit);
         assert!(at(&brushed, "minecraft:emerald").is_some());
