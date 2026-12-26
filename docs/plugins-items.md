@@ -333,6 +333,9 @@ In the Rust SDK these are methods of `PlayerView` ([Client views](plugins-packet
   lasts until the player respawns or changes its world, or until `/setworldspawn`. Set it again
   after the player arrived (`PLAYER_RESPAWN`, `PLAYER_CHANGE_WORLD`). In another world than the
   target's the compass spins.
+- `COLLIDABLE` = 0 (`set_collidable`) works on the server's side only, as on Paper: a
+  player's client still moves its own player away from others, unless the collision rule of one of the
+  two teams forbids it (`/team modify <team> collisionRule never`).
 - `cooldown` and `set_cooldown` read and set item cooldowns by group (the `use_cooldown`
   group or the item id, e.g. `minecraft:ender_pearl`).
 - `open_book` opens a book's screen without touching the player's items; `open_sign` opens

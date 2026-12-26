@@ -1,11 +1,11 @@
-//! Chat renderers (Paper's `ChatRenderer`): set by a `PLAYER_CHAT` handler, called once per
-//! viewer of the message.
+//! What `PLAYER_CHAT` handlers do with the line beyond its text: renderers (Paper's
+//! `ChatRenderer`), called once per viewer of the message, and additions around the line.
 
 use std::ffi::c_void;
 use std::panic::{self, AssertUnwindSafe};
 
 use soulshale_abi::events as ev;
-use soulshale_abi::{self as abi, status};
+use soulshale_abi::{self as abi, Status, status};
 
 use super::{NewText, TextSlot};
 use crate::context::CallCtx;
@@ -109,6 +109,123 @@ unsafe extern "C" fn set_renderer(
             user: Shared(user),
         });
     }));
+}
+
+/// The most additions of one plugin to one message.
+const MAX_PIECES: usize = 16;
+
+/// The longest addition in bytes.
+const MAX_PIECE: usize = 8 * 1024;
+
+/// What the plugins add around a chat line, each side from left to right.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatPieces {
+    /// In front of the line.
+    pub before: Vec<NewText>,
+    /// Behind it.
+    pub after: Vec<NewText>,
+}
+
+impl ChatPieces {
+    /// Whether no plugin added anything.
+    pub fn is_empty(&self) -> bool {
+        self.before.is_empty() && self.after.is_empty()
+    }
+}
+
+/// One addition as a handler made it.
+struct Piece {
+    side: u32,
+    order: i32,
+    plugin: String,
+    text: NewText,
+}
+
+/// The additions made during one dispatch.
+pub(super) struct PiecesSlot {
+    record: ev::ChatPiecesOut,
+    pieces: Held<Vec<Piece>>,
+}
+
+impl PiecesSlot {
+    pub(super) fn new() -> Self {
+        let pieces = Held::new(Vec::new());
+        let state = pieces.as_ptr().cast();
+        PiecesSlot {
+            record: ev::ChatPiecesOut {
+                size: abi::size_of::<ev::ChatPiecesOut>(),
+                state,
+                add: add_piece,
+            },
+            pieces,
+        }
+    }
+
+    /// The record handlers add through.
+    pub(super) fn out(&self) -> *const ev::ChatPiecesOut {
+        &raw const self.record
+    }
+
+    pub(super) fn take(self) -> ChatPieces {
+        let mut pieces = self.pieces.into_inner();
+        // Stable: the additions of one plugin with the same order keep theirs.
+        pieces.sort_by(|a, b| (a.order, &a.plugin).cmp(&(b.order, &b.plugin)));
+        let (before, after): (Vec<_>, Vec<_>) = pieces
+            .into_iter()
+            .partition(|p| p.side == ev::chat_side::BEFORE);
+        let texts = |pieces: Vec<Piece>| pieces.into_iter().map(|p| p.text).collect();
+        ChatPieces {
+            before: texts(before),
+            after: texts(after),
+        }
+    }
+}
+
+/// The add function of a [`PiecesSlot`].
+unsafe extern "C" fn add_piece(
+    state: *mut c_void,
+    ctx: abi::Ctx,
+    side: u32,
+    order: i32,
+    text: abi::Str,
+    format: u32,
+) -> Status {
+    panic::catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: the host passes its own list as state for the dispatch; a handler passes its
+        // own context, live during its call (anything else is refused), and a text valid for it.
+        let (pieces, ctx, text) = unsafe {
+            (
+                state.cast::<Vec<Piece>>().as_mut(),
+                crate::context::ctx(ctx),
+                text.to_str(),
+            )
+        };
+        let (Some(pieces), Some(ctx), Some(text)) = (pieces, ctx, text) else {
+            return status::INVALID_ARGUMENT;
+        };
+        if !matches!(side, ev::chat_side::BEFORE | ev::chat_side::AFTER) {
+            return status::INVALID_ARGUMENT;
+        }
+        let new = match format {
+            abi::text_format::PLAIN => NewText::Plain,
+            abi::text_format::JSON => NewText::Json,
+            _ => return status::INVALID_ARGUMENT,
+        };
+        let plugin = ctx.plugin.id();
+        if text.len() > MAX_PIECE
+            || pieces.iter().filter(|p| p.plugin == plugin).count() >= MAX_PIECES
+        {
+            return status::LIMIT;
+        }
+        pieces.push(Piece {
+            side,
+            order,
+            plugin: plugin.to_owned(),
+            text: new(text.to_owned()),
+        });
+        status::OK
+    }))
+    .unwrap_or(status::PANICKED)
 }
 
 impl PluginHost {

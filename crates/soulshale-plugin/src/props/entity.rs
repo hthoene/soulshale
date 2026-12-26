@@ -212,7 +212,9 @@ crate::props::prop_methods! {
     /// Sets [`anger_end`](Self::anger_end).
     set set_anger_end: i64 = prop::ANGER_END;
     /// Since 1.7. Whether a living entity collides (Paper's `LivingEntity.collides`): 0, it
-    /// neither pushes nor is pushed. Not saved, as on Paper.
+    /// neither pushes nor is pushed. Not saved, as on Paper. This is the server's side only,
+    /// as on Paper: a player's client still moves its own player away from others, unless
+    /// the collision rule of one of the two teams forbids it.
     get collidable: bool = prop::COLLIDABLE;
     /// Sets [`collidable`](Self::collidable).
     set set_collidable: bool = prop::COLLIDABLE;

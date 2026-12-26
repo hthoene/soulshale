@@ -53,6 +53,7 @@ typedef struct SoulLoginEvent SoulLoginEvent;
 typedef struct SoulPlayerConfigureEvent SoulPlayerConfigureEvent;
 typedef struct SoulResourcePacksOut SoulResourcePacksOut;
 typedef struct SoulPlayerTextEvent SoulPlayerTextEvent;
+typedef struct SoulChatPiecesOut SoulChatPiecesOut;
 typedef struct SoulChatRendererOut SoulChatRendererOut;
 typedef struct SoulChatRenderRequest SoulChatRenderRequest;
 typedef struct SoulPlayerMove SoulPlayerMove;
@@ -940,6 +941,15 @@ typedef SoulStatus (*SoulChatRenderFn)(void *user, SoulContext *ctx, const SoulC
  * handler's context, `render` null removes it.
  */
 typedef void (*SoulChatRendererSetFn)(void *state, SoulContext *ctx, SoulChatRenderFn render, void *user);
+
+/**
+ * Since 1.105. Adds `text` to a chat line (`ChatPiecesOut`); `ctx` is the handler's
+ * context, `side` one of `chat_side`, `format` one of `text_format`. The host copies
+ * the text. `crate::status::INVALID_ARGUMENT` for an unknown side or format or a
+ * context that is not the handler's, `crate::status::LIMIT` for more than 16 additions
+ * of one plugin to one message or a text above 8 KiB.
+ */
+typedef SoulStatus (*SoulChatPieceAddFn)(void *state, SoulContext *ctx, uint32_t side, int32_t order, SoulStr text, uint32_t format);
 
 /**
  * Since 1.44. Offers a resource pack (`ResourcePacksOut`), with the fields of
@@ -2544,6 +2554,35 @@ struct SoulPlayerTextEvent {
      * has no effect on what players see.
      */
     SoulBool unlogged;
+    /**
+     * Since 1.105. `PLAYER_CHAT` (null for commands): adds texts in front of and behind
+     * the line, which several plugins can do for one message.
+     */
+    const SoulChatPiecesOut *pieces_out;
+};
+
+/**
+ * Since 1.105. Where a `PLAYER_CHAT` handler adds to the chat line. The additions stand
+ * around the finished line, whoever wrote it (the server, `text_out`, a renderer), and
+ * every viewer and the log get the same ones. On each side they stand from left to right
+ * by `order`, then by the id of their plugin, then in the order the plugin added them;
+ * the order of the handlers plays no part. The message stays signed, its text and
+ * signature do not change. With `profile = "vanilla"` such a line goes out as a system
+ * message. Handlers do not see each other's additions.
+ */
+struct SoulChatPiecesOut {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Passed to `add`.
+     */
+    void *state;
+    /**
+     * Adds one text.
+     */
+    SoulChatPieceAddFn add;
 };
 
 /**
@@ -15976,7 +16015,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 103
+#define SOUL_EVENTS_MINOR 105
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -22153,6 +22192,12 @@ struct SoulInterop {
  * `PLAYER_CHAT` only; hosts before 1.2 ignore them.
  */
 #define SOUL_CHAT_FORMAT_CHAT_LINE 2u
+
+/**
+ * Since 1.105. Where an addition to a chat line stands (`ChatPiecesOut`).
+ */
+#define SOUL_CHAT_SIDE_BEFORE 0u
+#define SOUL_CHAT_SIDE_AFTER 1u
 
 /**
  * Since 1.50. What becomes of a dead player's level and experience

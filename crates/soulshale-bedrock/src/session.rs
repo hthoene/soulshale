@@ -424,8 +424,8 @@ pub(crate) struct Session {
     banner_patterns: Vec<String>,
     banner_tags: FxHashMap<String, Vec<i32>>,
     dimension_types: Vec<String>,
-    /// The server's raw chat type ([`soulshale_protocol::chat::RAW_CHAT_TYPE`]), if it has one.
-    raw_chat_type: Option<i32>,
+    /// The server's `RAW_CHAT_TYPE` and `FRAMED_CHAT_TYPE` ([`soulshale_protocol::chat`]), if any.
+    added_chat_types: [Option<i32>; 2],
     /// Java enchantment ids -> Bedrock ids (`minecraft:enchantment` of the server).
     enchantments: crate::items::Enchantments,
     world: Option<World>,
@@ -587,7 +587,7 @@ impl Session {
             banner_patterns: Vec::new(),
             banner_tags: FxHashMap::default(),
             dimension_types: Vec::new(),
-            raw_chat_type: None,
+            added_chat_types: [None; 2],
             enchantments: crate::items::Enchantments::default(),
             world: None,
             chunk_radius,

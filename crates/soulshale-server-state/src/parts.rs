@@ -199,6 +199,10 @@ pub struct ChatTypes {
     /// ([`RAW_CHAT_TYPE`](soulshale_protocol::chat::RAW_CHAT_TYPE)), for plugin-formatted chat
     /// lines.
     pub raw: Option<i32>,
+    /// The chat type the server adds outside the `vanilla` profile
+    /// ([`FRAMED_CHAT_TYPE`](soulshale_protocol::chat::FRAMED_CHAT_TYPE)), for chat lines with
+    /// additions of plugins.
+    pub framed: Option<i32>,
 }
 
 /// A server's game data as [`WorldState::game`] hands it out. The game crate gets it

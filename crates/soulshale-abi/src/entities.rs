@@ -137,7 +137,9 @@ decl! {
             /// time not after the world's game time: not angry).
             ANGER_END = 50,
             /// Since 1.7. Whether a living entity collides (Paper's `LivingEntity.collides`): 0, it
-            /// neither pushes nor is pushed. Not saved, as on Paper.
+            /// neither pushes nor is pushed. Not saved, as on Paper. This is the server's side only,
+            /// as on Paper: a player's client still moves its own player away from others, unless
+            /// the collision rule of one of the two teams forbids it.
             COLLIDABLE = 51,
             /// Since 1.7. Whether a mob is aware (Paper's `Mob.aware`): 0, it runs no AI (goals,
             /// brain, navigation), only physics. Saved as Paper's `Bukkit.Aware`.

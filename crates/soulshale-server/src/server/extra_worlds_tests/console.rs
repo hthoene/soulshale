@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "chat_additions.rs"]
+mod chat_additions;
 #[path = "items_across_worlds.rs"]
 mod items_across_worlds;
 #[path = "later_replies.rs"]
