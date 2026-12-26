@@ -92,8 +92,13 @@ fn only_changed_chunks_are_saved_and_with_all_that_changed() {
     run(&mut server, &format!("setblock {} glass", at(BLOCK)));
     let items = "{Items:[{Slot:0b,id:\"minecraft:diamond\",count:3}]}";
     run(&mut server, &format!("setblock {} chest{items}", at(CHEST)));
-    let item = "{Item:{id:\"minecraft:diamond\",count:3},NoGravity:1b}";
+    // It never despawns: the light below may take more ticks than an item lives.
+    let item = "{Item:{id:\"minecraft:diamond\",count:3},NoGravity:1b,Age:-32768s}";
     run(&mut server, &format!("summon item {} {item}", at(ITEM)));
+    // Before the next step: from there on the server's own saves may write them.
+    for chunk in [BLOCK, CHEST, ITEM] {
+        assert!(!on_disk(&mut server, chunk), "{chunk:?} changed");
+    }
     summon_stand(&mut server, STABLE);
     // The border block of the chunk beside it.
     let lamp = BlockPos::new(LAMP.x * 16 + 15, 100, LAMP.z * 16 + 8);
@@ -118,9 +123,7 @@ fn only_changed_chunks_are_saved_and_with_all_that_changed() {
         let mut stand = store.get_mut(stand.unwrap()).unwrap();
         stand.set_pos(Vec3::new(f64::from(to.x), 101.0, f64::from(to.z)));
     });
-    for chunk in [BLOCK, CHEST, ITEM, MOB] {
-        assert!(!on_disk(&mut server, chunk), "{chunk:?} changed");
-    }
+    assert!(!on_disk(&mut server, MOB), "the mob came");
     save_flushed(&mut server);
     assert!(!stored(&dir, LIT), "light alone");
     assert!(on_disk(&mut server, LIT), "light alone");
