@@ -263,7 +263,10 @@ impl Server {
         if self.unloads.leaving.is_empty() {
             for (label, then) in std::mem::take(&mut self.unloads.backups) {
                 self.handle().run_global(move |server| {
-                    server.start_backup_then(label, then);
+                    let named = label.is_some();
+                    if !server.start_backup_then(label, then) && !named && server.opens_worlds() {
+                        server.owe_backup();
+                    }
                 });
             }
             for copy in std::mem::take(&mut self.unloads.copies) {

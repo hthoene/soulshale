@@ -9,7 +9,7 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
-use crate::actions::{ArmorStand, Game};
+use crate::actions::{ArmorStand, Game, RidingActions};
 
 use soulshale_base::random::RandomSource;
 use soulshale_base::{Aabb, BlockPos, Vec3};
@@ -915,7 +915,7 @@ pub(crate) fn within_melee_range(t: &Tick<'_, '_>, target: EntityId) -> bool {
     if t.mob_ref().kind == Kind::Ravager {
         b = b.inflate(-0.05, 0.0, -0.05);
     }
-    b.intersects(&o.aabb)
+    b.intersects(&Game::rider_hitbox(t.ents, target, o.aabb))
 }
 
 /// `Mob.getAttackBoundingBox`: a rider reaches as far as its mount does sideways.

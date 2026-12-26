@@ -205,6 +205,11 @@ impl Server {
         self.backup.as_ref().is_some_and(|b| !b.is_finished()) || self.unloads.holds_backup()
     }
 
+    /// Whether a world is being opened or converted: no backup starts meanwhile.
+    pub(crate) fn opens_worlds(&self) -> bool {
+        !self.converting.is_empty()
+    }
+
     /// Saves everything and archives the world on a background thread once the saves are
     /// written (`backup.*`), after `SERVER_BACKUP_START`; whether it started. A `label` names the
     /// archive and keeps it out of the `backup.keep` rotation.
@@ -234,8 +239,11 @@ impl Server {
         };
         if let Some(key) = self.converting.keys().next() {
             // Its files change place meanwhile: the backup would miss some.
-            log::warn!("Skipping a backup: the files of the world {key} are being converted");
-            return refuse(then, "the files of a world are being converted");
+            log::warn!("No backup now: the world {key} is being opened or converted");
+            return refuse(
+                then,
+                "a world is being opened or converted, try again shortly",
+            );
         }
         if !crate::operator::events::backup_start(self) {
             log::info!("A plugin cancelled the backup");

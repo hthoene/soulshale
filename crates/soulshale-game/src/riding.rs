@@ -932,6 +932,70 @@ pub fn position_rider(
     position_riders(data, ents, vehicle, Some(passenger));
 }
 
+/// `vehicle.getPassengerRidingPosition(passenger)`: the seat of `p`.
+fn passenger_riding_position(ents: &Entities, vehicle: EntityId, p: EntityId) -> Option<Vec3> {
+    let v = ents.store.get(vehicle)?;
+    let y_rot = v.rot().y_rot;
+    let height = v.dims().height;
+    let list = ents.passengers_of(vehicle);
+    let count = list.len();
+    let i = list.iter().position(|&o| o == p)?;
+    let attach = if let Some(b) = ents.boat(vehicle) {
+        let animal = ents.store.get(p).is_some_and(|e| is_animal(e.kind()));
+        Game::passenger_offset(b, y_rot, count, i, animal)
+    } else if ents.minecart(vehicle).is_some() {
+        Vec3::new(0.0, Game::passenger_height(ents, p), 0.0)
+    } else if let Some(m) = ents.mob(vehicle) {
+        // `getScale() * getAgeScale()`.
+        let attr = crate::effect::attribute_map::scale_of(&m.effects.modifiers);
+        let scale = attr as f32 * age_scale(m);
+        if matches!(m.kind, Kind::Camel | Kind::CamelHusk) {
+            let animal = ents.store.get(p).is_some_and(|e| is_animal(e.kind()));
+            let point = camel_passenger_point(m, i, count, animal, height, scale, ents.game_time);
+            turn_point(point, y_rot)
+        } else if let Some(size) = crate::mob::fam::undead::cubes::cube_size(m) {
+            // `AbstractCubeMob.getPassengerAttachmentPoint`.
+            Vec3::new(
+                0.0,
+                f64::from(height) - 0.015_625 * f64::from(size) * f64::from(scale),
+                0.0,
+            )
+        } else {
+            let base = turn_point(mob_passenger_point(m, i, height), y_rot);
+            if crate::mob::fam::companion::is_horse(m.kind) {
+                base + crate::mob::fam::companion::horse::rearing_offset(m, y_rot, scale)
+            } else {
+                base
+            }
+        }
+    } else {
+        Vec3::new(0.0, f64::from(height), 0.0)
+    };
+    Some(v.pos() + attach)
+}
+
+/// `LivingEntity.getHitbox`: mobs hit a rider only from the height of its seat up.
+pub(crate) fn hitbox(
+    ents: &Entities,
+    id: EntityId,
+    aabb: soulshale_base::Aabb,
+) -> soulshale_base::Aabb {
+    let seat = ents
+        .vehicle_of(id)
+        .and_then(|v| passenger_riding_position(ents, v, id));
+    match seat {
+        Some(seat) => soulshale_base::Aabb::new(
+            aabb.min_x,
+            seat.y.max(aabb.min_y),
+            aabb.min_z,
+            aabb.max_x,
+            aabb.max_y,
+            aabb.max_z,
+        ),
+        None => aabb,
+    }
+}
+
 /// `positionRider` of the passengers of `vehicle` (only `only` when given).
 fn position_riders(
     data: Option<&soulshale_gamedata::GameData>,
@@ -943,12 +1007,9 @@ fn position_riders(
     let Some(v) = ents.store.get(vehicle) else {
         return;
     };
-    let vpos = v.pos();
     let y_rot = v.rot().y_rot;
-    let height = v.dims().height;
     let v_width = v.dims().width;
     let count = list.len();
-    let now = ents.game_time;
     // `AbstractHorse.positionRider`: living passengers turn their body with the horse.
     let horse_body_rot = ents
         .mob(vehicle)
@@ -956,42 +1017,14 @@ fn position_riders(
     let boat = ents
         .boat(vehicle)
         .map(|b| (b.delta_rotation, b.kind.max_passengers()));
-    for (i, &p) in list.iter().enumerate() {
+    for &p in &list {
         if only.is_some_and(|o| o != p) {
             continue;
         }
-        let attach = if let Some(b) = ents.boat(vehicle) {
-            let animal = ents.store.get(p).is_some_and(|e| is_animal(e.kind()));
-            Game::passenger_offset(b, y_rot, count, i, animal)
-        } else if ents.minecart(vehicle).is_some() {
-            Vec3::new(0.0, Game::passenger_height(ents, p), 0.0)
-        } else if let Some(m) = ents.mob(vehicle) {
-            // `getScale() * getAgeScale()`.
-            let attr = crate::effect::attribute_map::scale_of(&m.effects.modifiers);
-            let scale = attr as f32 * age_scale(m);
-            if matches!(m.kind, Kind::Camel | Kind::CamelHusk) {
-                let animal = ents.store.get(p).is_some_and(|e| is_animal(e.kind()));
-                let point = camel_passenger_point(m, i, count, animal, height, scale, now);
-                turn_point(point, y_rot)
-            } else if let Some(size) = crate::mob::fam::undead::cubes::cube_size(m) {
-                // `AbstractCubeMob.getPassengerAttachmentPoint`.
-                Vec3::new(
-                    0.0,
-                    f64::from(height) - 0.015_625 * f64::from(size) * f64::from(scale),
-                    0.0,
-                )
-            } else {
-                let base = turn_point(mob_passenger_point(m, i, height), y_rot);
-                if crate::mob::fam::companion::is_horse(m.kind) {
-                    base + crate::mob::fam::companion::horse::rearing_offset(m, y_rot, scale)
-                } else {
-                    base
-                }
-            }
-        } else {
-            Vec3::new(0.0, f64::from(height), 0.0)
+        let Some(at) = passenger_riding_position(ents, vehicle, p) else {
+            continue;
         };
-        let target = vpos + attach - Vec3::new(0.0, vehicle_attachment(ents, p, v_width), 0.0);
+        let target = at - Vec3::new(0.0, vehicle_attachment(ents, p, v_width), 0.0);
         if let Some(mut e) = ents.store.get_mut(p) {
             e.set_pos(target);
         }

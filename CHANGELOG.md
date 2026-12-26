@@ -398,6 +398,18 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   dimension `/tp` and `/spreadplayers` move the riders at once too, and `/spreadplayers` takes a mob
   off what it rides.
 
+### Performance
+
+- **Events with items cost less while a plugin listens to them.** Drops, picked up items, furnaces,
+  dispensers, inventory clicks and wear hand the item to the plugin as it is. Before, the server wrote
+  it as text and read it again for each event. Plugins work as before.
+- **More plugins leave the handling of walking players on several threads.** A plugin that listened to
+  joins and also to world borders, permissions, saves, backups, furnaces, brewing or another
+  plugin's API made one thread handle every step of every player. These events never come of a
+  step, so they no longer do that.
+- **Potion clouds that change cost a little less:** the server no longer sets up new memory for each
+  one to find out what its viewers have to hear.
+
 ### Fixes
 
 - **Two backups in the same second no longer replace each other.** The second one gets the next second as
@@ -1101,18 +1113,11 @@ The complete list follows.
 
 ### Performance
 
+- **Pre-generating a world with the `vanilla` profile is about 10 % faster** on small
+  machines with 4 cores.
 - **Potion effects of Java plugins cost much less time** (with the Open Bukkit Layer of this
   version). Healing and teleporting cost less too. Plugins also see the weaker effect that is hidden
   behind a stronger one, as on Paper.
-- **Events with items cost less while a plugin listens to them.** Drops, picked up items, furnaces,
-  dispensers, inventory clicks and wear hand the item to the plugin as it is. Before, the server wrote
-  it as text and read it again for each event. Plugins work as before.
-- **More plugins leave the handling of walking players on several threads.** A plugin that listened to
-  joins and also to world borders, permissions, saves, backups, furnaces, brewing or another
-  plugin's API made one thread handle every step of every player. These events never come of a
-  step, so they no longer do that.
-- **Potion clouds that change cost a little less:** the server no longer sets up new memory for each
-  one to find out what its viewers have to hear.
 - **Events that a plugin's own call sets off cost less again.** Since 0.1.0-beta.39 the server
   opened every world anew for each such event, for example when a plugin damages a mob and another
   plugin listens. With many worlds this cost the most.
