@@ -349,6 +349,18 @@ for one. The flag `abi::commands::permission_flag::WITHOUT_OWN_GRANTS` leaves ou
 calling plugin; those of other plugins still count. For a WebAssembly plugin these are its own
 grants, not those of the layer or of other WebAssembly plugins.
 
+A permission plugin does not always know, for example when it has not loaded the data of a player who
+is offline. Its answer `Permission::Unknown` (commands 1.19) counts as `Undefined` everywhere. Only
+`permission_states` with the flag `permission_flag::KNOWN` tells the two apart:
+
+| Answer with `KNOWN` | Meaning |
+|---|---|
+| `Permission::Undefined` | Nobody set it, or the permission plugin does not make the difference |
+| `Permission::Unknown` | The permission plugin cannot tell: ask again later, or do not decide on it |
+
+Grants still answer first. Without a permission plugin the answer is `Undefined`. A server before
+commands 1.19 always says `Undefined`; the SDK leaves the flag out there.
+
 After a player's permissions change, `soulshale_plugin::update(player)` sends the player its
 command tree again.
 

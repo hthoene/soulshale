@@ -167,7 +167,7 @@ fn a_check_without_own_grants_is_refused_when_it_must_not_wait() {
     inner.grants.add("shop", player, nodes(&list), true, None);
     let ask = |list: &[&str], without| {
         no_wait(&host, &shop, || {
-            code(permission_states(inner, player, list, without))
+            code(permission_states(inner, player, list, without, false))
         })
     };
     in_a_circle(

@@ -171,3 +171,13 @@ fn options_offer_the_biome_lookup_and_population() {
         drop(Box::from_raw(factory));
     }
 }
+
+#[test]
+fn an_older_server_gets_undefined_for_unknown() {
+    use abi::commands::permission::{DENY, UNDEFINED, UNKNOWN};
+    let raw = |answer: Permission, knows| answer.raw_for(|| knows);
+    assert_eq!(raw(Permission::Unknown, true), UNKNOWN);
+    assert_eq!(raw(Permission::Unknown, false), UNDEFINED);
+    assert_eq!(raw(Permission::Deny, false), DENY);
+    assert_eq!(Permission::from_state(UNKNOWN), Permission::Unknown);
+}

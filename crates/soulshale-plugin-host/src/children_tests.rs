@@ -322,7 +322,7 @@ fn only_a_childs_own_grants_are_left_out_of_its_answers() {
         (&["a.b", &long], own, 2),
         (&list, own, 2),
         (&list, own, 4),
-        (&list, 2, 3),
+        (&list, 4, 3),
     ] {
         assert_eq!(
             ask(&guest, nodes, flags, room),

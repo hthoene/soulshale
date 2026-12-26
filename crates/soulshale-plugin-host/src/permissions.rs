@@ -19,6 +19,8 @@ enum Answer {
     ByDefault(bool),
     /// The provider does not decide it, or there is none.
     Undefined,
+    /// The provider cannot tell whether somebody set it.
+    Unknown,
     /// The provider refused the call, failed or answered something unknown.
     Failed,
 }
@@ -28,7 +30,7 @@ impl Answer {
     fn decided(self) -> Option<bool> {
         match self {
             Answer::Set(granted) | Answer::ByDefault(granted) => Some(granted),
-            Answer::Undefined => None,
+            Answer::Undefined | Answer::Unknown => None,
             Answer::Failed => Some(false),
         }
     }
@@ -75,22 +77,24 @@ fn provider_unless_busy<T>(inner: &Inner, check: impl FnOnce() -> Result<T>) -> 
 
 /// Whether a node was allowed or denied on purpose: one of [`abi::commands::permission`].
 pub(crate) fn permission_state(inner: &Inner, player: u128, node: &str) -> Result<u32> {
-    state(provider_answer(inner, player, node, None))
+    state(provider_answer(inner, player, node, None), false)
 }
 
 /// [`permission_state`] of each node of a list, an error when it fails for one. The grants of the
-/// plugin `without` do not count. In a call that must not wait it is `BUSY`, and nobody was asked,
+/// plugin `without` do not count. `known`: what the provider cannot tell is `UNKNOWN`. In a call that must not wait it is `BUSY`, and nobody was asked,
 /// when a node needs the provider and another thread holds its lock.
 pub(crate) fn permission_states(
     inner: &Inner,
     player: u128,
     nodes: &[&str],
     without: Option<&str>,
+    known: bool,
 ) -> Result<Vec<u32>> {
     let granted = inner.grants.answers(player, nodes, without);
     let check = || {
         let answer = |(node, granted): (&&str, &Option<bool>)| {
-            state(granted.map_or_else(|| asked(inner, player, node, None), Answer::Set))
+            let answer = granted.map_or_else(|| asked(inner, player, node, None), Answer::Set);
+            state(answer, known)
         };
         nodes.iter().zip(&granted).map(answer).collect()
     };
@@ -100,13 +104,15 @@ pub(crate) fn permission_states(
     provider_unless_busy(inner, check)
 }
 
-/// An answer as one of [`abi::commands::permission`]; a default is not set on purpose.
-fn state(answer: Answer) -> Result<u32> {
+/// An answer as one of [`abi::commands::permission`]; a default is not set on purpose, and what
+/// the provider cannot tell is `UNDEFINED` unless `known`.
+fn state(answer: Answer, known: bool) -> Result<u32> {
     use abi::commands::permission;
     match answer {
         Answer::Set(true) => Ok(permission::ALLOW),
         Answer::Set(false) => Ok(permission::DENY),
-        Answer::ByDefault(_) | Answer::Undefined => Ok(permission::UNDEFINED),
+        Answer::Unknown if known => Ok(permission::UNKNOWN),
+        Answer::ByDefault(_) | Answer::Undefined | Answer::Unknown => Ok(permission::UNDEFINED),
         Answer::Failed => Err(Error::new(status::ERROR, "the permission provider failed")),
     }
 }
@@ -149,13 +155,17 @@ fn provider_answer(inner: &Inner, player: u128, node: &str, at: Option<Location>
 /// falls back to the node of the old name, `vanillite.command.<sub>` (#480), so existing
 /// permission setups keep working.
 fn asked(inner: &Inner, player: u128, node: &str, at: Option<Location>) -> Answer {
-    match provider_answer_exact(inner, player, node, at) {
-        Answer::Undefined => node
-            .strip_prefix("soulshale.command.")
-            .map_or(Answer::Undefined, |sub| {
-                provider_answer_exact(inner, player, &format!("vanillite.command.{sub}"), at)
-            }),
-        answer => answer,
+    let answer = provider_answer_exact(inner, player, node, at);
+    if !matches!(answer, Answer::Undefined | Answer::Unknown) {
+        return answer;
+    }
+    let Some(sub) = node.strip_prefix("soulshale.command.") else {
+        return answer;
+    };
+    match provider_answer_exact(inner, player, &format!("vanillite.command.{sub}"), at) {
+        // Nobody set the old name, but somebody may have set the new one.
+        Answer::Undefined => answer,
+        old => old,
     }
 }
 
@@ -211,6 +221,7 @@ fn provider_answer_exact(inner: &Inner, player: u128, node: &str, at: Option<Loc
         abi::commands::permission::UNDEFINED => Answer::Undefined,
         abi::commands::permission::ALLOW_BY_DEFAULT => Answer::ByDefault(true),
         abi::commands::permission::DENY_BY_DEFAULT => Answer::ByDefault(false),
+        abi::commands::permission::UNKNOWN => Answer::Unknown,
         _ => Answer::Failed,
     }
 }
