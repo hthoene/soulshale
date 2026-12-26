@@ -1049,6 +1049,20 @@ fn world(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) 
     true
 }
 
+/// What the handlers of `INVENTORY_MOVE_ITEM` put in place of `item`. Only another stack counts:
+/// hoppers fire this too often to compare stacks.
+fn take_moved(
+    e: &mut GameEvent<'_>,
+    conv: &Conv,
+    item: soulshale_abi::ItemStack,
+    r: &ev::ItemMoveEvent,
+) {
+    if r.item != item {
+        e.item_out = conv.copy(r.item).map(|new| vec![new]);
+        e.flags = u32::from(r.takes_own != 0);
+    }
+}
+
 fn inventory(
     e: &mut GameEvent<'_>,
     text: &mut TextSlot,
@@ -1305,11 +1319,7 @@ fn furnace(
             );
             // What the last handler set.
             conv.set_item(&mut r.item, &slot);
-            // Only another stack counts: hoppers fire this too often to compare stacks.
-            if r.item != item {
-                e.item_out = conv.copy(r.item).map(|new| vec![new]);
-                e.flags = u32::from(r.takes_own != 0);
-            }
+            take_moved(e, conv, item, &r);
         }
         k::ENCHANT_ITEM => {
             let item = Conv::item(e.item);
