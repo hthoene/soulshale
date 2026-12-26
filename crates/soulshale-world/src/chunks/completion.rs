@@ -59,12 +59,14 @@ impl Chunks {
             Done::System(done) => system.apply_done(done, self),
             Done::Encoded {
                 round,
+                bytes,
                 chunks,
                 mut errors,
                 mut failed,
             } => {
                 self.drop_unsaveable(&mut errors, &mut failed);
-                self.save.encoded(round, chunks, errors, &mut self.dead);
+                self.save
+                    .encoded((round, bytes), chunks, errors, &mut self.dead);
                 self.keep_failed(failed, system);
             }
             Done::Packed { chunk, packing } => self.apply_packed(chunk, packing),

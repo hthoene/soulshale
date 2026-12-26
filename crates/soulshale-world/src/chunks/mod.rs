@@ -519,6 +519,8 @@ enum Done {
     Encoded {
         /// Captured for the save round.
         round: bool,
+        /// Bytes of the snapshots counted while the job waited.
+        bytes: usize,
         chunks: Vec<Snapshot>,
         errors: Vec<(ChunkPos, io::Error)>,
         /// The streams of each chunk that could not be encoded.

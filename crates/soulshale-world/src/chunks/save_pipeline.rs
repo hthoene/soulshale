@@ -154,6 +154,10 @@ pub(super) struct SavePipeline {
     behind: Vec<Weak<Waiting>>,
     /// Heap bytes of the unloaded chunks in `encoding` (their only copy).
     unloaded_bytes: usize,
+    /// Bytes of the snapshots in the encode jobs whose records are not submitted yet, but for
+    /// those of joint save points, which run first anyway. A chunk a save round captured may
+    /// unload before its job ran, and then the job holds its only copy as well.
+    waiting_bytes: usize,
     /// Unloaded chunks whose records could not be encoded: saved again with the next round.
     unsaved_unloaded: Vec<Snapshot>,
     /// Encode jobs of the save round whose records are not submitted yet.
@@ -204,6 +208,7 @@ impl SavePipeline {
             encode_jobs: 0,
             behind: Vec::new(),
             unloaded_bytes: 0,
+            waiting_bytes: 0,
             unsaved_unloaded: Vec::new(),
             round_jobs: 0,
             saved: None,
@@ -264,6 +269,14 @@ impl SavePipeline {
                     .spawn(FIRST, Box::new(move || run_waiting(&waiting)));
             }
         }
+    }
+
+    /// Sets the limit of the waiting snapshots and returns their bytes and the number of encode
+    /// jobs started behind generation so far.
+    #[cfg(test)]
+    pub(super) fn limit_waiting(&mut self, bytes: usize) -> (usize, usize) {
+        self.settings.max_unsaved_unloaded = bytes;
+        (self.waiting_bytes, self.behind.len())
     }
 
     /// The version of a chunk being saved, which a load must take.
@@ -493,12 +506,13 @@ impl SavePipeline {
     /// owner keeps what failed ([`SavePipeline::keep_unloaded`] for unloaded chunks).
     pub(super) fn encoded(
         &mut self,
-        round: bool,
+        (round, bytes): (bool, usize),
         chunks: Vec<Snapshot>,
         errors: Vec<(ChunkPos, io::Error)>,
         dead: &mut Dead,
     ) {
         self.encode_jobs -= 1;
+        self.waiting_bytes = self.waiting_bytes.saturating_sub(bytes);
         self.round_jobs -= usize::from(round);
         self.uncommitted = true;
         let failed: Vec<ChunkPos> = errors.iter().map(|(pos, _)| *pos).collect();
@@ -607,14 +621,7 @@ impl SavePipeline {
                 self.unloaded_bytes += snapshot.chunk.chunk.heap_bytes();
             }
         }
-        // Saving is due anyway; above the limit it goes first, so memory stays bounded.
-        let urgent = first || (!round && self.unloaded_bytes > self.settings.max_unsaved_unloaded);
         let per_job = self.slots.codec.chunks_per_job().max(1);
-        let priority = if urgent {
-            FIRST
-        } else {
-            job_priority(MAX_LEVEL + 1 + NOT_URGENT, MAX_LEVEL + 1, 0)
-        };
         self.release_held();
         let mut start = 0;
         while start < chunks.len() {
@@ -644,10 +651,18 @@ impl SavePipeline {
             let batch = &chunks[start..end];
             let submitted = &submitted[start..end];
             start = end;
+            self.waiting_bytes += bytes;
+            // Saving is due anyway; above the limit it goes first, so memory stays bounded.
+            let priority = if first || self.waiting_bytes > self.settings.max_unsaved_unloaded {
+                FIRST
+            } else {
+                job_priority(MAX_LEVEL + 1 + NOT_URGENT, MAX_LEVEL + 1, 0)
+            };
             let job = EncodeJob {
                 batch: batch.to_vec(),
                 submitted: submitted.to_vec(),
                 round,
+                bytes,
                 order: Arc::clone(&self.submit_order),
                 codec: Arc::clone(&self.slots.codec),
                 store: Arc::clone(&self.slots.store),
@@ -672,6 +687,8 @@ struct EncodeJob {
     batch: Vec<Snapshot>,
     submitted: Vec<Arc<Submitted>>,
     round: bool,
+    /// Its part of [`SavePipeline::waiting_bytes`].
+    bytes: usize,
     order: Arc<Mutex<()>>,
     codec: Arc<dyn ChunkCodec>,
     store: Arc<dyn ChunkStore>,
@@ -693,6 +710,7 @@ impl EncodeJob {
             batch,
             submitted,
             round,
+            bytes,
             order,
             codec,
             store,
@@ -785,6 +803,7 @@ impl EncodeJob {
         }
         tx.send(Done::Encoded {
             round,
+            bytes,
             chunks: batch,
             errors,
             failed,
