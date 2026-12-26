@@ -31,6 +31,8 @@ pub(super) struct BackupDue {
     kept: Kept,
     /// The worlds were used since the running automatic backup started.
     used_meanwhile: bool,
+    /// A backup without a name starts once no world is being opened or converted.
+    owed: bool,
     path: PathBuf,
 }
 
@@ -83,6 +85,7 @@ impl BackupDue {
                 used: true,
             },
             used_meanwhile: true,
+            owed: false,
             path: dir.join(STATE_FILE),
         }
     }
@@ -145,9 +148,22 @@ impl Server {
         }
     }
 
-    /// Starts the automatic backup once it is due; while the server is `paused` only if the
+    /// Makes a backup without a name once no world is being opened or converted.
+    pub(crate) fn owe_backup(&mut self) {
+        log::info!("The backup starts when no world is being opened or converted");
+        self.backup_due.owed = true;
+    }
+
+    /// Starts the automatic backup once it is due and no world is being opened or converted; while the server is `paused` only if the
     /// worlds were used since the last one.
     pub(super) fn tick_backups(&mut self, paused: bool) {
+        if self.opens_worlds() {
+            return;
+        }
+        if self.backup_due.owed && !self.backup_running() {
+            self.backup_due.owed = false;
+            self.start_backup(None);
+        }
         let Some(interval) = self.backup_interval() else {
             return;
         };

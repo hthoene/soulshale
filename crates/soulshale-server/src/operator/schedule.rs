@@ -376,6 +376,9 @@ pub(crate) fn run(
         Action::Backup => {
             if server.start_backup(None) {
                 Ok(())
+            } else if server.opens_worlds() && !server.backup_running() {
+                server.owe_backup();
+                Ok(())
             } else {
                 Err("a backup runs already, or a plugin cancelled it".to_owned())
             }
