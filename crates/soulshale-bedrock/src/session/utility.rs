@@ -419,6 +419,18 @@ mod tests {
         assert_eq!(map_pixel(0), 0);
         assert_eq!(map_pixel(3), 0);
         assert_eq!(decoration_image(-1), None);
+        let pixel = [map_pixel(6)];
+        let body = bp::map_item_data(
+            1,
+            &MapUpdate {
+                dimension: 0,
+                locked: true,
+                scale: 0,
+                decorations: None,
+                texture: Some((0, 0, 1, 1, &pixel)),
+            },
+        );
+        assert!(body.ends_with(&[0x7F, 0xB2, 0x38, 0xFF]));
     }
 
     #[test]
