@@ -329,8 +329,9 @@ fn emit_state(
 /// `notifyNeighbors(block, level, pos, direction)`: the hook and the block it hangs on.
 fn notify_neighbors(level: &mut Level, block: BlockId, pos: BlockPos, direction: Direction) {
     let front = direction.opposite();
-    level.update_neighbors_at(pos, block);
-    level.update_neighbors_at(pos.relative(front), block);
+    let orientation = level.initial_orientation(Some(front), Some(Direction::Up));
+    level.update_neighbors_oriented(pos, block, None, orientation);
+    level.update_neighbors_oriented(pos.relative(front), block, None, orientation);
 }
 
 /// `affectNeighborsAfterRemoval`.

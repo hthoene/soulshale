@@ -1,0 +1,1925 @@
+{
+  "description": "With the redstone_experiments experiment (ExperimentalRedstoneWireEvaluator): wire lines with branches, a loop with two sources, steps over blocks, levers and buttons on every face, torches, repeaters, comparators, observers and pistons (also two racing for one cell) around wire, switched on and off, wire that loses its ground, and a powered lectern, lightning rod and tripwire hook that are removed. The level random must match draw by draw.",
+  "tier": "fast",
+  "features": [
+    "minecraft:redstone_experiments"
+  ],
+  "level_rng": true,
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      20,
+      -56,
+      33
+    ]
+  ],
+  "ticks": 45,
+  "setup": [
+    {
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        2,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        3,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        4,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        5,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        6,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        7,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        9,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        10,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        11,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        12,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        13,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        14,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        15,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        5,
+        -60,
+        2
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        5,
+        -60,
+        3
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        9,
+        -60,
+        0
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        5,
+        -60,
+        4
+      ],
+      "block": "minecraft:redstone_lamp"
+    },
+    {
+      "op": "place",
+      "pos": [
+        10,
+        -60,
+        2
+      ],
+      "block": "minecraft:repeater[facing=north,delay=2]"
+    },
+    {
+      "op": "place",
+      "pos": [
+        10,
+        -60,
+        3
+      ],
+      "block": "minecraft:redstone_lamp"
+    },
+    {
+      "op": "place",
+      "pos": [
+        16,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_lamp"
+    },
+    {
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        7
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        8
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        9
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        10
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        11
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        2,
+        -60,
+        7
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        2,
+        -60,
+        11
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        3,
+        -60,
+        7
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        3,
+        -60,
+        11
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        4,
+        -60,
+        7
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        4,
+        -60,
+        11
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        5,
+        -60,
+        7
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        5,
+        -60,
+        11
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        6,
+        -60,
+        7
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        6,
+        -60,
+        11
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        7,
+        -60,
+        7
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        7,
+        -60,
+        8
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        7,
+        -60,
+        9
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        7,
+        -60,
+        10
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        7,
+        -60,
+        11
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        11,
+        -60,
+        9
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        12,
+        -60,
+        9
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        12,
+        -59,
+        9
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        13,
+        -60,
+        9
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        13,
+        -59,
+        9
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        13,
+        -58,
+        9
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        14,
+        -60,
+        9
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        14,
+        -59,
+        9
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        15,
+        -60,
+        9
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        16,
+        -60,
+        9
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        17,
+        -60,
+        9
+      ],
+      "block": "minecraft:sticky_piston[facing=up]"
+    },
+    {
+      "op": "place",
+      "pos": [
+        17,
+        -59,
+        9
+      ],
+      "block": "minecraft:slime_block"
+    },
+    {
+      "op": "place",
+      "pos": [
+        18,
+        -59,
+        9
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        2,
+        -60,
+        15
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        3,
+        -60,
+        15
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        4,
+        -60,
+        15
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        2,
+        -59,
+        15
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        2,
+        -60,
+        16
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        7,
+        -60,
+        15
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        15
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        6,
+        -60,
+        15
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        7,
+        -60,
+        16
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        12,
+        -59,
+        15
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        12,
+        -58,
+        15
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        13,
+        -60,
+        15
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        13,
+        -59,
+        15
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        13,
+        -58,
+        15
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        2,
+        -60,
+        20
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        2,
+        -59,
+        20
+      ],
+      "block": "minecraft:redstone_torch"
+    },
+    {
+      "op": "place",
+      "pos": [
+        3,
+        -60,
+        20
+      ],
+      "block": "minecraft:redstone_wall_torch[facing=east]"
+    },
+    {
+      "op": "place",
+      "pos": [
+        4,
+        -60,
+        20
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        5,
+        -60,
+        20
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        4,
+        -60,
+        19
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        4,
+        -60,
+        21
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        5,
+        -60,
+        19
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        9,
+        -60,
+        20
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        10,
+        -60,
+        20
+      ],
+      "block": "minecraft:comparator[facing=west]"
+    },
+    {
+      "op": "place",
+      "pos": [
+        11,
+        -60,
+        20
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        12,
+        -60,
+        20
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        11,
+        -60,
+        21
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        12,
+        -60,
+        19
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        13,
+        -60,
+        20
+      ],
+      "block": "minecraft:repeater[facing=west]"
+    },
+    {
+      "op": "place",
+      "pos": [
+        14,
+        -60,
+        20
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        15,
+        -60,
+        20
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        14,
+        -60,
+        21
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        14,
+        -59,
+        20
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        14,
+        -60,
+        19
+      ],
+      "block": "minecraft:redstone_lamp"
+    },
+    {
+      "op": "place",
+      "pos": [
+        9,
+        -60,
+        24
+      ],
+      "block": "minecraft:observer[facing=west]"
+    },
+    {
+      "op": "place",
+      "pos": [
+        10,
+        -60,
+        24
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        11,
+        -60,
+        24
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        10,
+        -60,
+        25
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        11,
+        -60,
+        23
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        12,
+        -60,
+        24
+      ],
+      "block": "minecraft:piston[facing=up]"
+    },
+    {
+      "op": "place",
+      "pos": [
+        12,
+        -59,
+        24
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        24
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        5,
+        -60,
+        24
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        25
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        5,
+        -60,
+        25
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        26
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        5,
+        -60,
+        26
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        2,
+        -60,
+        26
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        3,
+        -60,
+        26
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        4,
+        -60,
+        26
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        2,
+        -60,
+        24
+      ],
+      "block": "minecraft:sticky_piston[facing=east]"
+    },
+    {
+      "op": "place",
+      "pos": [
+        4,
+        -60,
+        24
+      ],
+      "block": "minecraft:sticky_piston[facing=west]"
+    },
+    {
+      "op": "place",
+      "pos": [
+        16,
+        -60,
+        24
+      ],
+      "block": "minecraft:sticky_piston[facing=up]"
+    },
+    {
+      "op": "place",
+      "pos": [
+        16,
+        -59,
+        24
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        17,
+        -60,
+        24
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        17,
+        -59,
+        24
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "op": "place",
+      "pos": [
+        18,
+        -60,
+        24
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        17,
+        -59,
+        25
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        17,
+        -58,
+        25
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        16,
+        -58,
+        25
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        12,
+        -60,
+        28
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        12,
+        -59,
+        28
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        13,
+        -60,
+        28
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        13,
+        -59,
+        28
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        14,
+        -60,
+        28
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        14,
+        -59,
+        28
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        15,
+        -60,
+        28
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        15,
+        -59,
+        28
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        16,
+        -60,
+        28
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        16,
+        -59,
+        28
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        17,
+        -60,
+        28
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        17,
+        -59,
+        28
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        31
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        2,
+        -60,
+        31
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        32
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        2,
+        -60,
+        32
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        4,
+        -60,
+        31
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        5,
+        -60,
+        31
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        4,
+        -60,
+        32
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        5,
+        -60,
+        32
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        8,
+        -59,
+        31
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        9,
+        -60,
+        31
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        32
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        9,
+        -60,
+        32
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        31
+      ],
+      "block": "minecraft:redstone_wire"
+    }
+  ],
+  "actions": [
+    {
+      "tick": 2,
+      "op": "place",
+      "pos": [
+        0,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 2,
+      "op": "place",
+      "pos": [
+        0,
+        -60,
+        9
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 2,
+      "op": "place",
+      "pos": [
+        10,
+        -60,
+        9
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 2,
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        20
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 2,
+      "op": "place",
+      "pos": [
+        3,
+        -60,
+        27
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 2,
+      "op": "place",
+      "pos": [
+        19,
+        -60,
+        24
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 2,
+      "op": "place",
+      "pos": [
+        11,
+        -59,
+        28
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 3,
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        15
+      ],
+      "block": "minecraft:lever[face=wall,facing=west,powered=true]"
+    },
+    {
+      "tick": 3,
+      "op": "place",
+      "pos": [
+        7,
+        -59,
+        15
+      ],
+      "block": "minecraft:lever[face=floor,facing=east,powered=true]"
+    },
+    {
+      "tick": 3,
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        20
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 3,
+      "op": "place",
+      "pos": [
+        1,
+        -59,
+        31
+      ],
+      "block": "minecraft:lectern[facing=west,has_book=true,powered=true]"
+    },
+    {
+      "tick": 3,
+      "op": "place",
+      "pos": [
+        4,
+        -59,
+        31
+      ],
+      "block": "minecraft:lightning_rod[facing=up,powered=true]"
+    },
+    {
+      "tick": 3,
+      "op": "place",
+      "pos": [
+        7,
+        -59,
+        31
+      ],
+      "block": "minecraft:tripwire_hook[facing=west,attached=true,powered=true]"
+    },
+    {
+      "tick": 4,
+      "op": "place",
+      "pos": [
+        12,
+        -60,
+        15
+      ],
+      "block": "minecraft:stone_button[face=ceiling,facing=north,powered=true]"
+    },
+    {
+      "tick": 4,
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        24
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "tick": 5,
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        8
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 5,
+      "op": "place",
+      "pos": [
+        11,
+        -59,
+        9
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "tick": 6,
+      "op": "place",
+      "pos": [
+        14,
+        -60,
+        28
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 7,
+      "op": "place",
+      "pos": [
+        19,
+        -60,
+        24
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 8,
+      "op": "place",
+      "pos": [
+        0,
+        -60,
+        1
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 8,
+      "op": "place",
+      "pos": [
+        11,
+        -59,
+        9
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 8,
+      "op": "place",
+      "pos": [
+        3,
+        -60,
+        27
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 9,
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        15
+      ],
+      "block": "minecraft:lever[face=wall,facing=west,powered=false]"
+    },
+    {
+      "tick": 9,
+      "op": "place",
+      "pos": [
+        7,
+        -59,
+        15
+      ],
+      "block": "minecraft:lever[face=floor,facing=east,powered=false]"
+    },
+    {
+      "tick": 9,
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        20
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 9,
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        24
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 9,
+      "op": "place",
+      "pos": [
+        14,
+        -60,
+        28
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "tick": 10,
+      "op": "place",
+      "pos": [
+        10,
+        -60,
+        9
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 10,
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        20
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 10,
+      "op": "place",
+      "pos": [
+        14,
+        -59,
+        28
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "tick": 11,
+      "op": "place",
+      "pos": [
+        12,
+        -60,
+        15
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 12,
+      "op": "place",
+      "pos": [
+        0,
+        -60,
+        9
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 12,
+      "op": "place",
+      "pos": [
+        3,
+        -60,
+        27
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 12,
+      "op": "place",
+      "pos": [
+        1,
+        -59,
+        31
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 12,
+      "op": "place",
+      "pos": [
+        4,
+        -59,
+        31
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 12,
+      "op": "place",
+      "pos": [
+        7,
+        -59,
+        31
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 13,
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        20
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 13,
+      "op": "place",
+      "pos": [
+        3,
+        -60,
+        27
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 14,
+      "op": "place",
+      "pos": [
+        0,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 14,
+      "op": "place",
+      "pos": [
+        15,
+        -59,
+        28
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 15,
+      "op": "place",
+      "pos": [
+        0,
+        -60,
+        1
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 15,
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        15
+      ],
+      "block": "minecraft:lever[face=wall,facing=west,powered=true]"
+    },
+    {
+      "tick": 15,
+      "op": "place",
+      "pos": [
+        19,
+        -60,
+        24
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 16,
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        8
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 16,
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        20
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 17,
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        24
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "tick": 17,
+      "op": "place",
+      "pos": [
+        15,
+        -59,
+        28
+      ],
+      "block": "minecraft:redstone_wire"
+    },
+    {
+      "tick": 18,
+      "op": "place",
+      "pos": [
+        10,
+        -60,
+        9
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 19,
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        15
+      ],
+      "block": "minecraft:lever[face=wall,facing=west,powered=false]"
+    },
+    {
+      "tick": 20,
+      "op": "place",
+      "pos": [
+        0,
+        -60,
+        9
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 20,
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        8
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 20,
+      "op": "place",
+      "pos": [
+        11,
+        -59,
+        9
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "tick": 20,
+      "op": "place",
+      "pos": [
+        3,
+        -60,
+        27
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 20,
+      "op": "place",
+      "pos": [
+        11,
+        -59,
+        28
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 21,
+      "op": "place",
+      "pos": [
+        0,
+        -60,
+        1
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "tick": 21,
+      "op": "place",
+      "pos": [
+        3,
+        -60,
+        27
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 22,
+      "op": "place",
+      "pos": [
+        10,
+        -60,
+        9
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 23,
+      "op": "place",
+      "pos": [
+        19,
+        -60,
+        24
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 24,
+      "op": "place",
+      "pos": [
+        11,
+        -59,
+        9
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 24,
+      "op": "place",
+      "pos": [
+        1,
+        -60,
+        20
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 26,
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        8
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 27,
+      "op": "place",
+      "pos": [
+        8,
+        -60,
+        20
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 28,
+      "op": "place",
+      "pos": [
+        0,
+        -60,
+        9
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "tick": 30,
+      "op": "place",
+      "pos": [
+        0,
+        -60,
+        1
+      ],
+      "block": "minecraft:air"
+    }
+  ]
+}

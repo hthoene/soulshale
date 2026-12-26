@@ -825,12 +825,12 @@ impl WorldFactory {
         id: WorldId,
     ) -> Arc<crate::commands::LentLevels> {
         level.chunks.share_save_fence(Arc::clone(&self.save_fence));
-        level.entities.minecart_improvements = global
-            .systems
-            .packs
-            .features
-            .iter()
-            .any(|f| f == "minecraft:minecart_improvements");
+        let features = &global.systems.packs.features;
+        let experiment = |name| features.iter().any(|f| f == name);
+        level.entities.minecart_improvements = experiment("minecraft:minecart_improvements");
+        if experiment("minecraft:redstone_experiments") {
+            level.set_redstone_experiments();
+        }
         level.set_maps(Arc::clone(&global.world.level.maps));
         level.entities.elsewhere = soulshale_game::presence::Elsewhere(Some(Arc::new(
             crate::world_elsewhere::WorldElsewhere::new(global, id),

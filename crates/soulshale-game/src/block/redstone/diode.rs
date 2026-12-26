@@ -339,8 +339,9 @@ pub(super) fn affect_neighbors_after_removal(
 fn update_neighbors_in_front(level: &mut Level, pos: BlockPos, state: BlockState) {
     let direction = facing(state);
     let front = pos.relative(direction.opposite());
-    level.neighbor_changed(front, state.block());
-    level.update_neighbors_at_except(front, state.block(), Some(direction));
+    let orientation = level.initial_orientation(Some(direction.opposite()), Some(Direction::Up));
+    level.neighbor_changed_oriented(front, state.block(), orientation);
+    level.update_neighbors_oriented(front, state.block(), Some(direction), orientation);
 }
 
 /// `DiodeBlock.setPlacedBy`: a diode placed with its input on ticks once. Call it after a

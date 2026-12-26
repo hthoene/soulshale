@@ -48,8 +48,14 @@ pub(super) fn attached_direct_signal(
 /// attached to.
 fn update_attached(level: &mut Level, state: BlockState, pos: BlockPos) {
     let front = connected_direction(state).opposite();
-    level.update_neighbors_at(pos, state.block());
-    level.update_neighbors_at(pos.relative(front), state.block());
+    let up = if matches!(front, Direction::Up | Direction::Down) {
+        facing(state)
+    } else {
+        Direction::Up
+    };
+    let orientation = level.initial_orientation(Some(front), Some(up));
+    level.update_neighbors_oriented(pos, state.block(), None, orientation);
+    level.update_neighbors_oriented(pos.relative(front), state.block(), None, orientation);
 }
 
 /// `affectNeighborsAfterRemoval` of levers and buttons.
@@ -94,8 +100,9 @@ pub(super) fn observer_tick(level: &mut Level, state: BlockState, pos: BlockPos)
 fn observer_update_front(level: &mut Level, pos: BlockPos, state: BlockState) {
     let direction = facing(state);
     let back = pos.relative(direction.opposite());
-    level.neighbor_changed(back, state.block());
-    level.update_neighbors_at_except(back, state.block(), Some(direction));
+    let orientation = level.initial_orientation(Some(direction.opposite()), None);
+    level.neighbor_changed_oriented(back, state.block(), orientation);
+    level.update_neighbors_oriented(back, state.block(), Some(direction), orientation);
 }
 
 /// `ObserverBlock.onPlace`: an observer placed powered without a pending tick turns off.
@@ -383,14 +390,20 @@ pub(super) fn lightning_rod_direct_signal(
     }
 }
 
+/// `LightningRodBlock.updateNeighbours`: around the block the rod stands on or hangs from.
+fn lightning_rod_update(level: &mut Level, state: BlockState, pos: BlockPos) {
+    let front = facing(state).opposite();
+    let orientation = level.initial_orientation(Some(front), None);
+    level.update_neighbors_oriented(pos.relative(front), state.block(), None, orientation);
+}
+
 /// `LightningRodBlock.onLightningStrike`: a pulse of 8 ticks into the block it stands on or
 /// hangs from.
 pub(super) fn lightning_rod_strike(level: &mut Level, state: BlockState, pos: BlockPos) {
     level.set_block_and_update(pos, state.set(POWERED, true));
-    let direction = facing(state);
-    level.update_neighbors_at(pos.relative(direction.opposite()), state.block());
+    lightning_rod_update(level, state, pos);
     level.schedule_block_tick(pos, state.block(), 8);
-    let axis = match direction {
+    let axis = match facing(state) {
         Direction::West | Direction::East => 0,
         Direction::Down | Direction::Up => 1,
         Direction::North | Direction::South => 2,
@@ -418,8 +431,7 @@ pub(super) fn lightning_rod_on_place(
 /// `LightningRodBlock.affectNeighborsAfterRemoval`.
 pub(super) fn lightning_rod_removal(level: &mut Level, state: BlockState, pos: BlockPos, _: bool) {
     if powered(state) {
-        let direction = facing(state);
-        level.update_neighbors_at(pos.relative(direction.opposite()), state.block());
+        lightning_rod_update(level, state, pos);
     }
 }
 
@@ -427,8 +439,7 @@ pub(super) fn lightning_rod_removal(level: &mut Level, state: BlockState, pos: B
 pub(super) fn lightning_rod_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
     let new = state.set(POWERED, false);
     level.set_block(pos, new, update::ALL);
-    let direction = facing(state);
-    level.update_neighbors_at(pos.relative(direction.opposite()), state.block());
+    lightning_rod_update(level, state, pos);
 }
 
 // --- Doors, trapdoors, fence gates --------------------------------------------------------------
