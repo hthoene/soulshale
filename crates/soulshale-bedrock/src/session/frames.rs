@@ -261,9 +261,10 @@ mod tests {
     }
 
     fn turned(actor: &[u8]) -> f32 {
-        let at = actor.windows(12).position(|w| w == b"ItemRotation");
-        let at = at.unwrap() + 12;
-        f32::from_le_bytes(actor[at..at + 4].try_into().unwrap())
+        let name = b"ItemRotation";
+        let at = actor.windows(12).position(|w| w == name).unwrap();
+        let value = actor[at..].strip_prefix(name).unwrap();
+        f32::from_le_bytes(*value.first_chunk().unwrap())
     }
 
     #[test]
