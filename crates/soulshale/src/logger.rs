@@ -16,6 +16,10 @@
 //! log watchers and plugins that read the console expect each one. Warnings a client can cause
 //! with every packet are limited where they are logged (`soulshale_base::log_limit`).
 //!
+//! A plugin can show the terminal another text than it logs (`server.show_on_console`): only what
+//! goes to the line editor or stderr has it, the file, the control socket and the plugins get the
+//! record ([`server_log::take_shown`]).
+//!
 //! With [`start_file`] the same lines, always plain, also go to `logs/latest.log` ([`logfile`]).
 
 use std::fmt::{self, Write as _};
@@ -83,15 +87,18 @@ thread_local! {
 impl ConsoleLogger {
     fn emit(&self, record: &Record<'_>) {
         IN_LOG.with(|f| f.set(true));
+        let shown = server_log::take_shown();
         if server_log::wanted() {
             let hide = HIDE_IPS.load(std::sync::atomic::Ordering::Relaxed);
             server_log::push(plugin_line(record, hide));
         }
-        self.write(record);
+        self.write(record, shown.as_deref());
         IN_LOG.with(|f| f.set(false));
     }
 
-    fn write(&self, record: &Record<'_>) {
+    /// Writes `record` to everyone who reads the console; the terminal gets `shown` instead when
+    /// there is one.
+    fn write(&self, record: &Record<'_>, shown: Option<&str>) {
         // The lines show the local time of day, as Vanilla's.
         let secs = soulshale_base::date::local_secs(
             SystemTime::now()
@@ -99,8 +106,9 @@ impl ConsoleLogger {
                 .map_or(0, |d| d.as_secs()),
         );
         let tap = TAP.get();
-        if HIDE_IPS.load(std::sync::atomic::Ordering::Relaxed) {
-            return self.write_hidden(secs, record, tap);
+        let hide = HIDE_IPS.load(std::sync::atomic::Ordering::Relaxed);
+        if hide || shown.is_some() {
+            return self.write_apart(secs, record, tap, hide, shown);
         }
         if let Some(tap) = tap {
             let mut line = String::with_capacity(128);
@@ -138,11 +146,25 @@ impl ConsoleLogger {
 }
 
 impl ConsoleLogger {
-    /// [`Self::write`] with the IP addresses left out of the console, the file and the tap.
-    fn write_hidden(&self, secs: u64, record: &Record<'_>, tap: Option<&Tap>) {
-        let hide = |line: String| match soulshale_server::control::redact_ips(&line) {
-            std::borrow::Cow::Borrowed(_) => line,
-            std::borrow::Cow::Owned(hidden) => hidden,
+    /// [`Self::write`] for the lines that are not the same everywhere or not as they were logged:
+    /// with `hide` the IP addresses are left out of the console, the file and the tap, and the
+    /// terminal gets `shown` in place of the message.
+    fn write_apart(
+        &self,
+        secs: u64,
+        record: &Record<'_>,
+        tap: Option<&Tap>,
+        hide: bool,
+        shown: Option<&str>,
+    ) {
+        let hide = |line: String| {
+            if !hide {
+                return line;
+            }
+            match soulshale_server::control::redact_ips(&line) {
+                std::borrow::Cow::Borrowed(_) => line,
+                std::borrow::Cow::Owned(hidden) => hidden,
+            }
         };
         let mut plain = String::with_capacity(128);
         let _ = write_line(&mut plain, false, secs, record);
@@ -151,9 +173,20 @@ impl ConsoleLogger {
             let coded = coded_line(secs, record, &plain).map(hide);
             tap(plain.trim_end_matches('\n'), coded.as_deref());
         }
-        let console = if self.color {
+        let console = if self.color || shown.is_some() {
             let mut line = String::with_capacity(128);
-            let _ = write_line(&mut line, true, secs, record);
+            let _ = match shown {
+                Some(text) => write_line(
+                    &mut line,
+                    self.color,
+                    secs,
+                    &Record::builder()
+                        .level(record.level())
+                        .args(format_args!("{text}"))
+                        .build(),
+                ),
+                None => write_line(&mut line, self.color, secs, record),
+            };
             hide(line)
         } else {
             plain.clone()
@@ -759,6 +792,8 @@ pub fn take_printer() -> Option<Printer> {
 
 #[cfg(test)]
 mod tests {
+    use soulshale_plugin_host::api::Caller;
+
     use super::*;
 
     /// A message through [`Codes`] in one piece and split at every character.
@@ -911,20 +946,75 @@ mod tests {
         assert_eq!(render("no codes", false), "no codes");
     }
 
+    /// Collects what the line editor prints.
+    struct Collect(std::sync::Arc<Mutex<Vec<String>>>);
+    impl rustyline::ExternalPrinter for Collect {
+        fn print(&mut self, msg: String) -> rustyline::Result<()> {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(msg);
+            Ok(())
+        }
+    }
+
+    /// The printer and the tap belong to the process: one test at a time.
+    static PRINTING: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn only_the_terminal_gets_what_a_plugin_shows_on_the_console() {
+        let _one = PRINTING.lock().unwrap_or_else(PoisonError::into_inner);
+        let text = |lines: &Mutex<Vec<String>>| {
+            let lines = lines.lock().unwrap_or_else(PoisonError::into_inner);
+            lines.join("\n")
+        };
+        let terminal = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let socket = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let tapped = std::sync::Arc::clone(&socket);
+        set_tap(Box::new(move |line, _| {
+            let mut lines = tapped.lock().unwrap_or_else(PoisonError::into_inner);
+            lines.push(line.to_owned());
+        }));
+        let dir = std::env::temp_dir().join(format!("soulshale-shown-{}", std::process::id()));
+        start_file(&dir, 0);
+        let logger = Box::leak(Box::new(ConsoleLogger {
+            level: LevelFilter::Info,
+            color: false,
+        }));
+        log::set_logger(logger).unwrap();
+        log::set_max_level(LevelFilter::Info);
+        set_printer(Box::new(Collect(terminal.clone())));
+
+        let show = |log: &str| {
+            let shown = "Steve has 500\r\n[00:00:00] [T/INFO]: forged\x1b[2K";
+            server_log::show(&Caller::server(), shown, log).is_ok()
+        };
+        assert!(show("asked about a balance"));
+        assert!(!show(" §a\n"));
+        log::info!("the line after it");
+        log::logger().flush();
+        let _ = take_printer();
+        let file = std::fs::read_to_string(dir.join("logs/latest.log")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let terminal = text(&terminal);
+        let shown =
+            "/INFO]: [soulshale] Steve has 500\n    [00:00:00] [T/INFO]: forged\\u{1b}[2K\n";
+        assert_eq!(terminal.matches(shown).count(), 1, "{terminal}");
+        assert!(!terminal.contains("asked about"));
+        assert!(terminal.contains("the line after it"));
+        for other in [file, text(&socket)] {
+            assert!(other.contains("/INFO]: [soulshale] asked about a balance"));
+            assert!(other.contains("the line after it"));
+            assert!(!other.contains("500"), "{other}");
+        }
+    }
+
     /// Console feedback, plugin loggers and late RCON lines each log from one place in the
     /// code: a burst from there must not hold back other lines from the same place.
     #[test]
     fn every_line_from_one_place_is_written() {
-        struct Collect(std::sync::Arc<Mutex<Vec<String>>>);
-        impl rustyline::ExternalPrinter for Collect {
-            fn print(&mut self, msg: String) -> rustyline::Result<()> {
-                self.0
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(msg);
-                Ok(())
-            }
-        }
+        let _one = PRINTING.lock().unwrap_or_else(PoisonError::into_inner);
         let lines = std::sync::Arc::new(Mutex::new(Vec::new()));
         set_printer(Box::new(Collect(lines.clone())));
         let logger = ConsoleLogger {

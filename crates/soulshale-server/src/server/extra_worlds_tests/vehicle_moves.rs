@@ -12,6 +12,8 @@ use soulshale_game::item::ItemStack;
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::EntitiesWrite;
 
+#[path = "vehicle_moves/commands.rs"]
+mod commands;
 #[path = "vehicle_moves/portal_events.rs"]
 mod portal_events;
 #[path = "vehicle_moves/waiting_tasks.rs"]
@@ -65,14 +67,19 @@ struct Scene {
 }
 
 fn scene(name: &str, answer: Answer) -> Scene {
-    let (dir, mut server) = start(&format!("vehicle-{name}"), "");
+    scene_with(name, answer, "")
+}
+
+fn scene_with(name: &str, answer: Answer, toml: &str) -> Scene {
+    let (dir, mut server) = start(&format!("vehicle-{name}"), toml);
     server.set_pause_when_empty(0);
     let inbound = server.join_unread("Rider", RIDER, None, 2);
-    server.step_until_held(HOME, RIDER);
     let ready = step_until(&mut server, |s| {
         on(s, HOME, |w| {
             let entities = w.entities();
-            let player = entities.player_by_uuid(RIDER).unwrap();
+            let Some(player) = entities.player_by_uuid(RIDER) else {
+                return false;
+            };
             let pos = entities.store.get(player).unwrap().pos();
             let at = soulshale_base::BlockPos::containing(pos.x, pos.y, pos.z);
             w.level().entities_loaded(at.chunk())
