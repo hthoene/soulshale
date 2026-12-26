@@ -83,6 +83,8 @@ pub struct Advancements {
     pub(crate) fresh_listeners: std::sync::OnceLock<Vec<progress::Listeners>>,
     /// The `inventory_changed` criteria by the item they ask for, made at the first such event.
     pub(crate) inventory_criteria: std::sync::OnceLock<progress::InventoryCriteria>,
+    /// The `recipe_unlocked` criteria by their recipe, made at the first such event.
+    pub(crate) recipe_criteria: std::sync::OnceLock<progress::RecipeCriteria>,
 }
 pub(crate) mod award;
 pub(crate) mod progress;

@@ -538,6 +538,9 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   Axiom and then moved or turned with it could show its item upside down.
 - **Bedrock players see what is in item frames and glow item frames:** the item or map, turned as on
   Java. Before, every frame was empty. Walls of up to 512 maps keep their pictures.
+- **Less lag when many players get their first items at the same moment**, such as a start kit: the
+  server finds the advancements of the newly unlocked recipes directly instead of testing all of
+  them for each recipe.
 
 ## 0.1.0-beta.40
 
