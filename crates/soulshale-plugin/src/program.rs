@@ -108,7 +108,7 @@ impl NewProgram {
     /// [`InvalidArgument`](crate::ErrorCode::InvalidArgument) for the name or the level,
     /// [`Limit`](crate::ErrorCode::Limit) for more than 256 open programs of the plugin,
     /// [`WrongPhase`](crate::ErrorCode::WrongPhase) before `enable` and from `disable` on,
-    /// [`Unsupported`](crate::ErrorCode::Unsupported) on a server before commands 1.16.
+    /// [`Unsupported`](crate::ErrorCode::Unsupported) in a WebAssembly plugin.
     pub fn open(self) -> Result<OpenProgram> {
         let user = Handover::new(self.user);
         let spec = cmd::ProgramSender {

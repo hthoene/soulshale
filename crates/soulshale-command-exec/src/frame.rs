@@ -264,8 +264,7 @@ pub trait CommandFrame: Send + Sync + 'static {
         false
     }
 
-    /// Runs the plugin command `command` of `source` with the command's world lent whole: its
-    /// result, `None` when it failed.
+    /// Runs the plugin command `command` of `source` with the command's world lent whole.
     fn plugin_command(
         &self,
         env: &mut crate::Env<'_>,
@@ -273,7 +272,7 @@ pub trait CommandFrame: Send + Sync + 'static {
         command: u64,
         input: &str,
         args: &[soulshale_plugin_host::Arg],
-    ) -> Option<i32>;
+    ) -> soulshale_plugin_host::CommandEnd;
 
     /// Whether a player has a plugin permission node (`operator`: whether it is an operator).
     fn has_permission(
@@ -348,7 +347,8 @@ pub trait CommandFrame: Send + Sync + 'static {
     ) -> bool;
 
     /// `/reload` and `/datapack`: reloads the data packs `ids` (see `packs::reload` of the
-    /// server); `cause` is the plugins' `soulshale_abi::events::reload_cause`.
+    /// server); `cause` is the plugins' `soulshale_abi::events::reload_cause`. Its result comes
+    /// as an event.
     fn reload_packs(&self, ids: &[String], source: &CommandSource, cause: u32);
 
     // --- Game services of the server ---

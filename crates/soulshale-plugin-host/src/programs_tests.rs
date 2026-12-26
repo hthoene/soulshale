@@ -667,6 +667,7 @@ fn only_a_command_for_programs_runs_for_one() {
         };
         let command = tree.root.executes.expect("it runs");
         host.execute_command(command, &sender, name, &[], None)
+            .result()
     };
     assert_eq!(run("closed", sender::CONSOLE), Some(5));
     assert_eq!(run("closed", sender::PROGRAM), None);

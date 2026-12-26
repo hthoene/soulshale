@@ -271,8 +271,9 @@ impl Player {
     }
 
     /// Shows a title with the times the client has: those of the last title that set some, also
-    /// of another plugin or `/title times`, else 10, 70 and 20 ticks. A server before
-    /// `soulshale.players` 1.32 sends the client negative times instead of none.
+    /// of another plugin or `/title times`, else 10, 70 and 20 ticks. In a WebAssembly
+    /// plugin a server before `soulshale.players` 1.32 sends the client negative times instead of
+    /// none.
     pub fn title_keeping_times(&self, title: &Text, subtitle: &Text) -> Result<()> {
         self.title(title, subtitle, -1, -1, -1)
     }
@@ -469,14 +470,15 @@ impl Player {
     /// what nobody has set sees whether somebody has set it since. With
     /// [`KNOWN`](soulshale_abi::commands::permission_flag::KNOWN) (commands 1.19) a node of which the
     /// permission plugin cannot tell whether somebody set it is [`Permission::Unknown`]; without the
-    /// flag, and on an older server, it is [`Permission::Undefined`] like one that nobody set.
+    /// flag, and in a WebAssembly plugin on an older server, it is [`Permission::Undefined`] like one
+    /// that nobody set.
     ///
     /// # Errors
     /// There is no answer at all then: when the permission plugin fails for one node (do not take
     /// it as undefined), [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for an
     /// empty or too long list, for a node that is empty or longer than 256 bytes and for unknown
-    /// flags, [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before
-    /// commands 1.15.
+    /// flags, [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) in a WebAssembly plugin on
+    /// a server before commands 1.15.
     pub fn permission_states(&self, nodes: &[&str], flags: u32) -> Result<Vec<Permission>> {
         let nodes: Vec<abi::Str> = nodes.iter().map(|n| abi::Str::new(n)).collect();
         let mut states = vec![0; nodes.len()];

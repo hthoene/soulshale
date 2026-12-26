@@ -40,6 +40,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "the thread of a reload owns no world; it waits for the reload started before it",
     ),
     (
+        "crates/soulshale-server/src/packs/check.rs",
+        ".join()",
+        "the bridge refuses a check of data packs on a thread that owns a world (`may_wait`)",
+    ),
+    (
         "crates/soulshale-server/src/server/extra_worlds_tests/failed_reloads.rs",
         "end.recv_timeout(WAIT)",
         "a test waits for the reload threads, which wait for no world",

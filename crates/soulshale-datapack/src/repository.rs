@@ -156,27 +156,28 @@ impl Pack {
         }
     }
 
-    /// `Pack.readMetaAndCreate`: `None` (logged) when `pack.mcmeta` is missing or invalid.
+    /// `Pack.readMetaAndCreate`: the reason (logged) when `pack.mcmeta` is missing or invalid.
     fn read(
         id: String,
         title: Value,
         source: PackSource,
         known_pack: Option<String>,
         location: Location,
-    ) -> Option<Pack> {
+    ) -> Result<Pack, String> {
+        let missing = || {
+            log::warn!("Missing metadata in pack {id}");
+            Err(NO_METADATA.to_owned())
+        };
         let text = match read_metadata(&location) {
             Ok(Some(text)) => text,
-            Ok(None) => {
-                log::warn!("Missing metadata in pack {id}");
-                return None;
-            }
+            Ok(None) => return missing(),
             Err(e) => {
                 log::warn!("Failed to read pack {id} metadata: {e}");
-                return None;
+                return Err(e.reason());
             }
         };
         match parse_metadata(&text) {
-            Ok(Some(meta)) => Some(Pack {
+            Ok(Some(meta)) => Ok(Pack {
                 id,
                 title,
                 description: meta.description,
@@ -188,13 +189,10 @@ impl Pack {
                 known_pack,
                 location,
             }),
-            Ok(None) => {
-                log::warn!("Missing metadata in pack {id}");
-                None
-            }
+            Ok(None) => missing(),
             Err(e) => {
                 log::warn!("Failed to read pack {id} metadata: {e}");
-                None
+                Err(e)
             }
         }
     }
@@ -239,13 +237,18 @@ impl DataPackConfig {
     }
 }
 
+/// Why a folder or zip file is no pack.
+const NO_METADATA: &str = "no pack.mcmeta, or one without a pack section";
+
 /// The packs the server can use and the selected ones (`PackRepository`).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PackRepository {
     vanilla: Option<PathBuf>,
     folder: PathBuf,
     plugins: Vec<(String, PathBuf)>,
     available: BTreeMap<String, Pack>,
+    /// The packs that are there but cannot be used, with the reason.
+    unusable: BTreeMap<String, String>,
     selected: Vec<String>,
     /// Names in `folder` the next [`configure`] does not find ([`PackRepository::defer`]).
     deferred: Vec<String>,
@@ -260,6 +263,7 @@ impl PackRepository {
             folder,
             plugins: Vec::new(),
             available: BTreeMap::new(),
+            unusable: BTreeMap::new(),
             selected: Vec::new(),
             deferred: Vec::new(),
         }
@@ -280,23 +284,79 @@ impl PackRepository {
     /// `reload`: discovers the packs again; selected packs that are gone are dropped.
     pub fn reload(&mut self) {
         let selected = std::mem::take(&mut self.selected);
-        self.available = self.discover();
+        (self.available, self.unusable) = self.discover();
         self.set_selected(&selected);
     }
 
-    fn discover(&self) -> BTreeMap<String, Pack> {
+    /// The packs that are there but cannot be used (no valid `pack.mcmeta`, a symbolic link in
+    /// it), each with the reason, as the last [`PackRepository::reload`] found them.
+    pub fn unusable(&self) -> &BTreeMap<String, String> {
+        &self.unusable
+    }
+
+    /// Adds the folder or zip file `path`, wherever it is, as if it were in the world's folder;
+    /// the pack there with its name is not used. Returns its id; it may be
+    /// [unusable](PackRepository::unusable). For a copy of the repository only.
+    ///
+    /// # Errors
+    /// When there is no such folder or zip file.
+    pub fn add_path(&mut self, path: &Path) -> Result<String, String> {
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("the path has no name")?;
+        let meta = soulshale_platform::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+        if !meta.is_dir() && !(meta.is_file() && is_zip_name(name)) {
+            return Err("neither a folder nor a .zip file".to_owned());
+        }
+        let id = format!("file/{name}");
+        self.available.remove(&id);
+        self.unusable.remove(&id);
+        let found = if meta.is_dir() {
+            check_tree(path)
+                .map(|()| Location::Dir(path.to_owned()))
+                .map_err(|e| relative_to(path, &e))
+        } else {
+            Ok(Location::Zip(path.to_owned()))
+        };
+        let pack = found.and_then(|location| {
+            let title = Value::String(name.to_owned());
+            Pack::read(id.clone(), title, PackSource::World, None, location)
+        });
+        match pack {
+            Ok(pack) => {
+                self.available.insert(id.clone(), pack);
+            }
+            Err(reason) => {
+                self.unusable.insert(id.clone(), reason);
+            }
+        }
+        Ok(id)
+    }
+
+    fn discover(&self) -> (BTreeMap<String, Pack>, BTreeMap<String, String>) {
         let mut found = BTreeMap::new();
+        let mut unusable = BTreeMap::new();
+        let mut add = |id: String, pack: Result<Pack, String>| match pack {
+            Ok(pack) => {
+                found.insert(id, pack);
+            }
+            Err(reason) => {
+                unusable.insert(id, reason);
+            }
+        };
         if let Some(vanilla) = &self.vanilla {
-            found.insert(VANILLA.to_owned(), Pack::vanilla(vanilla));
+            add(VANILLA.to_owned(), Ok(Pack::vanilla(vanilla)));
             // `BuiltInPackSource.listBundledPacks`: `data/minecraft/datapacks/*`.
             let bundled = vanilla.join("data").join("minecraft").join("datapacks");
             discover(&bundled, false, |name, location| {
                 let id = name.strip_suffix(".zip").unwrap_or(name).to_owned();
                 let title = Value::String(id.clone());
-                let pack = Pack::read(id.clone(), title, PackSource::Feature, Some(id), location);
-                if let Some(pack) = pack {
-                    found.insert(pack.id.clone(), pack);
-                }
+                let known = Some(id.clone());
+                let pack = location.and_then(|location| {
+                    Pack::read(id.clone(), title, PackSource::Feature, known, location)
+                });
+                add(id, pack);
             });
         }
         // `FolderRepositorySource.loadPacks`.
@@ -304,17 +364,12 @@ impl PackRepository {
             log::warn!("Failed to list packs in {}: {e}", self.folder.display());
         }
         discover(&self.folder, true, |name, location| {
+            let id = format!("file/{name}");
             let title = Value::String(name.to_owned());
-            let pack = Pack::read(
-                format!("file/{name}"),
-                title,
-                PackSource::World,
-                None,
-                location,
-            );
-            if let Some(pack) = pack {
-                found.insert(pack.id.clone(), pack);
-            }
+            let pack = location.and_then(|location| {
+                Pack::read(id.clone(), title, PackSource::World, None, location)
+            });
+            add(id, pack);
         });
         for (plugin, path) in &self.plugins {
             let id = format!("plugin/{plugin}");
@@ -324,11 +379,10 @@ impl PackRepository {
                 Location::Zip(path.clone())
             };
             let title = Value::String(id.clone());
-            if let Some(pack) = Pack::read(id, title, PackSource::Plugin, None, location) {
-                found.insert(pack.id.clone(), pack);
-            }
+            let pack = Pack::read(id.clone(), title, PackSource::Plugin, None, location);
+            add(id, pack);
         }
-        found
+        (found, unusable)
     }
 
     /// `setSelected` (`rebuildSelected`; no pack is required on a server): the available packs
@@ -341,12 +395,12 @@ impl PackRepository {
             .collect();
     }
 
-    /// The selected pack ids in load order.
     /// The world's `datapacks` folder.
     pub fn folder(&self) -> &Path {
         &self.folder
     }
 
+    /// The selected pack ids in load order.
     pub fn selected(&self) -> &[String] {
         &self.selected
     }
@@ -553,8 +607,9 @@ fn enable_forced_feature_packs(repository: &mut PackRepository, forced: &[String
 
 /// `FolderRepositorySource.discoverPacks`: folders with a `pack.mcmeta` and `.zip` files of
 /// `folder`, by file name. With `validate`, symbolic links are refused like Vanilla's default
-/// `DirectoryValidator`, inside pack folders too.
-fn discover(folder: &Path, validate: bool, mut found: impl FnMut(&str, Location)) {
+/// `DirectoryValidator`, inside pack folders too. `found` gets the reason in place of a pack that
+/// is refused or has no `pack.mcmeta`.
+fn discover(folder: &Path, validate: bool, mut found: impl FnMut(&str, Result<Location, String>)) {
     let Ok(read) = soulshale_platform::fs::read_dir(folder) else {
         return;
     };
@@ -572,6 +627,7 @@ fn discover(folder: &Path, validate: bool, mut found: impl FnMut(&str, Location)
                     "Ignoring potential pack entry: {}: symbolic links are not allowed",
                     path.display()
                 );
+                found(&name, Err("symbolic links are not allowed".to_owned()));
                 continue;
             }
             let Ok(target) = soulshale_platform::fs::metadata(&path) else {
@@ -582,17 +638,24 @@ fn discover(folder: &Path, validate: bool, mut found: impl FnMut(&str, Location)
         if meta.is_dir() {
             if validate && let Err(e) = check_tree(&path) {
                 log::warn!("Ignoring potential pack entry: {}: {e}", path.display());
+                found(&name, Err(relative_to(&path, &e)));
             } else if path.join("pack.mcmeta").is_file() {
-                found(&name, Location::Dir(path));
+                found(&name, Ok(Location::Dir(path)));
             } else {
                 log::info!("Found non-pack entry '{}', ignoring", path.display());
+                found(&name, Err(NO_METADATA.to_owned()));
             }
         } else if meta.is_file() && is_zip_name(&name) {
-            found(&name, Location::Zip(path));
+            found(&name, Ok(Location::Zip(path)));
         } else {
             log::info!("Found non-pack entry '{}', ignoring", path.display());
         }
     }
+}
+
+/// `message` with the paths below `dir` relative to it.
+fn relative_to(dir: &Path, message: &str) -> String {
+    message.replace(&format!("{}/", dir.display()), "")
 }
 
 /// `DirectoryValidator.validateKnownDirectory`: no symbolic links in a pack folder (bounded).
@@ -626,23 +689,24 @@ fn check_tree(dir: &Path) -> Result<(), String> {
 }
 
 /// The text of `pack.mcmeta`, at most [`MAX_METADATA`] bytes; `None` if there is none.
-fn read_metadata(location: &Location) -> Result<Option<String>, String> {
+fn read_metadata(location: &Location) -> Result<Option<String>, Error> {
+    let unknown = |e: std::io::Error| Error::Unknown(e.to_string());
     let text = match location {
         Location::Dir(dir) => {
             let Ok(file) = File::open(dir.join("pack.mcmeta")) else {
                 return Ok(None);
             };
-            crate::resource::read_text_from(file, MAX_METADATA).map_err(|e| e.to_string())?
+            crate::resource::read_text_from(file, MAX_METADATA).map_err(unknown)?
         }
         Location::Zip(file) => {
-            let mut zip = crate::vanilla::open_zip(file).map_err(|e| e.to_string())?;
+            let mut zip = crate::vanilla::open_zip(file)?;
             if zip.len() > MAX_FILES {
-                return Err(format!("more than {MAX_FILES} files"));
+                return Err(Error::Unknown(format!("more than {MAX_FILES} files")));
             }
             let Ok(entry) = zip.by_name("pack.mcmeta") else {
                 return Ok(None);
             };
-            crate::resource::read_text_from(entry, MAX_METADATA).map_err(|e| e.to_string())?
+            crate::resource::read_text_from(entry, MAX_METADATA).map_err(unknown)?
         }
     };
     Ok(Some(text))

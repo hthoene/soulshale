@@ -8,7 +8,11 @@
 use super::prelude::*;
 
 decl! {
-    types {}
+    types {
+        /// Since 1.3. Takes how a job ended ([`TrimJobSpec::done`]), on the global owner.
+        pub type TrimDoneFn =
+            unsafe extern "C" fn(user: *mut c_void, ctx: Ctx, done: *const TrimDone) -> Status;
+    }
     consts {
         /// Why a chunk stays ([`TrimChunk::keep`], [`TrimArea::keep`]).
         pub mod trim_keep: u32 {
@@ -56,6 +60,44 @@ decl! {
         }
     }
     structs {
+        /// Since 1.3. What became of a job of [`Trim::begin_remove_chosen`] or
+        /// [`Trim::begin_restore`].
+        pub struct TrimDone {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// [`status::OK`], or why the job ended early, as the blocking function would answer.
+            /// What was done before that stays done and is counted below.
+            pub status: Status,
+            /// The reason beside `status`; empty when it is OK.
+            pub message: Str,
+            /// The trim: the one given, or the one the job made. Empty when it came to none.
+            pub run: Str,
+            /// Of a removal, one [`trim_keep`] for each chunk, in the order given;
+            /// [`trim_keep::LOADED`] for one the job did not come to. Empty for an undo.
+            pub results: Items<u32>,
+            /// Chunks removed or put back.
+            pub changed: u64,
+            /// Of an undo: chunks left as they are ([`TrimRestored::present`]).
+            pub present: u64,
+            /// Of an undo: undo files that are damaged and were skipped.
+            pub damaged: u32,
+            /// Non-zero when the world or the server went away: `results` has no meaning, a chunk
+            /// may be in the world, in the undo store or in both, which the server settles when
+            /// the world opens again.
+            pub gone: Bool,
+        }
+        /// Since 1.3. Who gets the end of a job ([`Trim::begin_remove_chosen`],
+        /// [`Trim::begin_restore`]).
+        pub struct TrimJobSpec {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Runs once with the end; not when the calling plugin or the server stops before.
+            pub done: TrimDoneFn,
+            /// Frees `user` after `done`, or without it.
+            pub drop: Option<DropFn>,
+            /// Passed to `done` and `drop`.
+            pub user: *mut c_void,
+        }
         /// A world as a trim needs it ([`Trim::world`]).
         pub struct TrimWorld {
             /// Size of this record in bytes.
@@ -160,15 +202,18 @@ interface! {
     /// removal by the world's owner after the undo store has the chunks, the undo store, and
     /// the backup before a first trim.
     ///
-    /// Every function is `[global]` and may block for a long time (it reads and writes files
-    /// and waits for the world's owner): call it from a thread of the plugin's own or a background
-    /// task that runs without the plugin's lock (any of a concurrent plugin,
-    /// [`task_flag::CONCURRENT`](crate::scheduler::task_flag::CONCURRENT) in a serialized one),
-    /// never from another callback. [`Trim::places`], [`Trim::run_create`], [`Trim::remove`],
-    /// [`Trim::remove_chosen`], [`Trim::restore`] and [`Trim::backup`] answer
-    /// [`status::WRONG_OWNER`] at once anywhere else, and always to a plugin that another one hosts
-    /// (WebAssembly): the world's tick may wait for the plugin's lock while they wait for the
-    /// world. Servers up to 0.1.0-beta.40 could hang there.
+    /// Every function is `[global]`. [`Trim::places`], [`Trim::remove`], [`Trim::remove_chosen`],
+    /// [`Trim::restore`] and [`Trim::backup`] wait for the world, maybe for long: call them from a
+    /// thread of the plugin's own or a background task that runs without the plugin's lock (any of a
+    /// concurrent plugin, [`task_flag::CONCURRENT`](crate::scheduler::task_flag::CONCURRENT) in a
+    /// serialized one). Anywhere else they answer [`status::WRONG_OWNER`] at once, and always to a
+    /// plugin that another one hosts (WebAssembly): the world's tick may wait for the plugin's
+    /// lock while they wait for the world. Servers up to 0.1.0-beta.40 could hang there.
+    /// [`Trim::begin_remove_chosen`] and [`Trim::begin_restore`] do the same work without a wait,
+    /// from everywhere.
+    ///
+    /// The others wait for no world since 1.3, but read and write files: a background task is the
+    /// place for [`Trim::regions`], [`Trim::scan_region`] and [`Trim::poi_places`].
     ///
     /// The undo stores are `trim/` in the server folder, one folder per trim with
     /// the plugin's `run.json` (written through [`Trim::run_write`]) and the records the
@@ -177,7 +222,7 @@ interface! {
     /// plugin that registered the generator, by name or in the `chunk-generator` slot, may use
     /// the first and the last there, while the generator is neither missing nor failed;
     /// `bukkit:` generators stay refused.
-    pub interface Trim = "soulshale.trim" (1, 2), export soulshale_trim {
+    pub interface Trim = "soulshale.trim" (1, 3), export soulshale_trim {
         /// Facts about a world for a trim.
         fn world(plugin: PluginId, world: WorldHandle) -> TrimWorld [global];
         /// The id of the plugin generator that makes the world's chunks; empty for the
@@ -218,7 +263,11 @@ interface! {
         /// server keeps its own keys in it (`format`, `plugin`). [`status::INVALID_ARGUMENT`] for anything
         /// but a JSON object.
         fn run_write(plugin: PluginId, world: WorldHandle, run: Str, json: Bytes) [global];
-        /// Deletes a trim's undo store: its chunks can no longer be put back.
+        /// Deletes a trim's undo store: its chunks can no longer be put back. While a removal or
+        /// undo runs in the world, or a job that names the trim waits, it answers
+        /// [`interop_status::BUSY`](crate::interop::interop_status::BUSY) and deletes nothing: at
+        /// once where [`Trim::remove`] would be refused, else after up to a minute. Before 1.3 it
+        /// waited everywhere and answered [`status::ERROR`].
         fn run_remove(plugin: PluginId, world: WorldHandle, run: Str) [global];
         /// Removes `chunks` (all of one region, each packed as Vanilla's `ChunkPos.toLong`: x in
         /// the low 32 bits, z in the high ones) of the world into trim `run`: reads their
@@ -266,6 +315,31 @@ interface! {
         /// them). [`status::INVALID_ARGUMENT`] as for [`Trim::remove`], and for a chunk named
         /// twice or `results` of another length.
         fn remove_chosen(plugin: PluginId, world: WorldHandle, run: Str, chunks: Items<i64>, results: ItemsMut<u32>) -> TrimRemoved [global];
+        /// Since 1.3. [`Trim::remove_chosen`] that does not wait, from any thread and callback:
+        /// the server removes the chunks on a thread of its own, one job after another and region
+        /// by region, and `spec.done` gets the end. `chunks` may be of any regions, 1 to 16384.
+        /// With an empty `run` the job makes a new trim with `json` (a JSON object, or empty for
+        /// `{}`) as its `run.json`, which is on the disk before the first chunk goes: after a crash
+        /// or an update the plugin finds it with [`Trim::runs`] although `done` never came. With a
+        /// `run`, `json` is empty.
+        ///
+        /// The job runs even when the plugin is disabled meanwhile: its trim is in the undo store.
+        /// It belongs to the world it was asked for: when that is not loaded any more as the job
+        /// begins, `done` gets [`status::NOT_FOUND`] and nothing changes. When a region fails, the
+        /// job ends there.
+        ///
+        /// Refused at once, without a call of `done` or `drop`: [`status::INVALID_ARGUMENT`] for a
+        /// chunk named twice, no or too many chunks and `json` that is no object;
+        /// [`status::NOT_FOUND`] for an unknown world or trim; [`status::UNSUPPORTED`] as for
+        /// [`Trim::remove_chosen`]; [`status::LIMIT`] when 4 jobs of the plugin wait already;
+        /// [`status::WRONG_PHASE`] while the server stops.
+        fn begin_remove_chosen(plugin: PluginId, world: WorldHandle, run: Str, json: Bytes, chunks: Items<i64>, spec: In<TrimJobSpec>) [global];
+        /// Since 1.3. [`Trim::restore`] of all undo files of trim `run` that does not wait, else as
+        /// [`Trim::begin_remove_chosen`]. A damaged undo file is skipped and counted.
+        ///
+        /// What the plugin still has of a removed chunk (a capture, an area, a backup) must not be
+        /// written into the world after an undo: its containers would be there twice.
+        fn begin_restore(plugin: PluginId, world: WorldHandle, run: Str, spec: In<TrimJobSpec>) [global];
     }
 }
 

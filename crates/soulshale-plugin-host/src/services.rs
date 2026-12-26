@@ -239,6 +239,8 @@ pub(crate) struct Services {
     seq: AtomicU64,
     pub(crate) placeholders: List<PlaceholderSpec>,
     pub(crate) economy: List<Economy>,
+    /// The payments the economies saved since the last tick.
+    pub(crate) saved_payments: crate::api::services::SavedPayments,
     pub(crate) groups: List<GroupsSpec>,
     pub(crate) protection: List<Protection>,
     pub(crate) listeners: CheckedRwLock<Vec<Listener>>,
@@ -254,6 +256,7 @@ impl Services {
             seq: AtomicU64::new(0),
             placeholders: List::new("host.services.placeholders"),
             economy: List::new("host.services.economy"),
+            saved_payments: crate::api::services::SavedPayments::default(),
             groups: List::new("host.services.groups"),
             protection: List::new("host.services.protection"),
             listeners: CheckedRwLock::new("host.services.listeners", Vec::new()),

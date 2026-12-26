@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use soulshale_abi::{WorldHandle, trim::trim_keep};
 use soulshale_plugin::prelude::ConcurrentPlugin;
+use soulshale_plugin::trims::{self, TrimEnd, TrimTo};
 use soulshale_plugin::{Concurrent, ErrorCode, Load, Plugin, Result, event, raw, scheduler};
 
 use super::*;
@@ -52,8 +53,7 @@ fn code<T>(result: Result<T>) -> std::result::Result<T, ErrorCode> {
 /// Every call that waits, those with a time limit first: without the refusal the test then fails
 /// instead of hanging. The names of the ones that were not refused.
 fn not_refused() -> Vec<&'static str> {
-    let calls: [Call; 6] = [
-        ("run_create", || raw::trim::run_create(HOME).map(drop)),
+    let calls: [Call; 5] = [
         ("places", || raw::trim::places(HOME, 1, 1, &mut |_| ())),
         ("remove", || {
             raw::trim::remove(HOME, "x", &[NOWHERE], &[0], 0).map(drop)
@@ -94,6 +94,24 @@ fn trims() -> std::result::Result<u32, ErrorCode> {
     assert_eq!(backup, Err(ErrorCode::Unsupported), "not set up");
     code(raw::trim::run_remove(HOME, &run))?;
     Ok(results[0])
+}
+
+/// How the jobs of [`begin`] ended.
+static ENDS: Mutex<Vec<TrimEnd>> = Mutex::new(Vec::new());
+
+/// Begins a removal; refused only for what is wrong with it.
+fn begin() -> Result<()> {
+    let twice = [(40, 40), (40, 40)];
+    let refused = trims::remove_chosen(HOME, TrimTo::New("{}"), &twice, |_, _| Ok(()));
+    assert_eq!(code(refused), Err(ErrorCode::InvalidArgument));
+    let list = trims::remove_chosen(HOME, TrimTo::New("[]"), &[(40, 40)], |_, _| Ok(()));
+    assert_eq!(code(list), Err(ErrorCode::InvalidArgument));
+    let unknown = trims::restore(HOME, "none", |_, _| Ok(()));
+    assert_eq!(code(unknown), Err(ErrorCode::NotFound));
+    trims::remove_chosen(HOME, TrimTo::New("{}"), &[(40, 40)], |_, end| {
+        ENDS.lock().unwrap().push(end);
+        Ok(())
+    })
 }
 
 /// Ticks the server until `work`, which `begin` starts elsewhere, is done.
@@ -183,6 +201,53 @@ fn a_task_of_a_concurrent_plugin_trims() {
         scheduler::run_async(work).unwrap();
     });
     assert_eq!(done, Ok(trim_keep::MISSING));
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A plugin every tick waits for begins a removal while it holds its lock: the ticks go on and it
+/// hears the end once. One that is turned off meanwhile hears nothing, its trim is there.
+#[test]
+fn a_plugin_begins_a_removal_with_its_lock() {
+    let name = "a_plugin_begins_a_removal_with_its_lock";
+    if !own_process::is_own(module_path!(), name) {
+        return;
+    }
+    let (dir, mut server) = started("trim-begun", "serialized", serialized);
+    let begun = while_ticking(&mut server, begin, |work| {
+        scheduler::run_async(work).unwrap();
+    });
+    assert_eq!(code(begun), Ok(()));
+    let deadline = Instant::now() + WAIT;
+    while ENDS.lock().unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "the plugin hears the end");
+        server.step_once();
+    }
+    for _ in 0..5 {
+        server.step_once();
+    }
+    let ends = std::mem::take(&mut *ENDS.lock().unwrap());
+    assert_eq!(ends.len(), 1, "once");
+    assert!(ends[0].error.is_none() && !ends[0].gone);
+    assert_eq!(ends[0].results, [trim_keep::MISSING]);
+    code(raw::trim::run_remove(HOME, &ends[0].run)).unwrap();
+
+    begin().unwrap();
+    let host = server.global.plugin.plugins.clone();
+    host.disable_all(&mut lent::LentWorlds::new(&mut server));
+    let trims = |server: &Server| {
+        let frame = server.frame();
+        soulshale_plugin_bridge::TrimPorts::runs(&**frame, "trimmer", WorldId(0)).unwrap()
+    };
+    let deadline = Instant::now() + WAIT;
+    while trims(&server).is_empty() {
+        assert!(Instant::now() < deadline, "the job runs all the same");
+        server.step_once();
+    }
+    for _ in 0..20 {
+        server.step_once();
+    }
+    assert!(ENDS.lock().unwrap().is_empty(), "nobody is there to hear");
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

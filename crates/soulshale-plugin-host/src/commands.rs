@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 
 use soulshale_abi::commands::{self as cmd, arg, node, sender};
+use soulshale_abi::interop::interop_status;
 use soulshale_abi::{self as abi, status};
 
 use crate::api::Error;
@@ -620,8 +621,7 @@ impl PluginHost {
     }
 
     /// Runs plugin command `command` (the number given to the key mapping). `world` is the
-    /// sender's world when the caller owns it. Returns the command's result, `None` when the
-    /// plugin failed or is disabled. It may nest into a call of the plugin on this thread (the
+    /// sender's world when the caller owns it. It may nest into a call of the plugin on this thread (the
     /// plugin ran the line itself).
     pub fn execute_command(
         &self,
@@ -630,16 +630,21 @@ impl PluginHost {
         line: &str,
         args: &[Arg],
         world: Option<&mut dyn crate::api::World>,
-    ) -> Option<i32> {
-        let number = u32::try_from(command & 0xffff).ok()?;
+    ) -> CommandEnd {
+        let Ok(number) = u32::try_from(command & 0xffff) else {
+            return CommandEnd::Failed;
+        };
         // The server's tree keeps them away; the lines of a function were parsed for nobody.
         if sender.kind == cmd::sender::PROGRAM && !self.inner.commands.takes_programs(command >> 16)
         {
-            return None;
+            return CommandEnd::Failed;
         }
         // Copied out: no lock is held while the plugin runs (it may register commands, and
         // another thread may wait for it).
-        let (plugin, callbacks, user) = self.inner.commands.code(&self.inner, command >> 16)?;
+        let Some((plugin, callbacks, user)) = self.inner.commands.code(&self.inner, command >> 16)
+        else {
+            return CommandEnd::Failed;
+        };
         let mut result = 0;
         let mut ctx = CallCtx::new(world, &plugin);
         ctx.command = true;
@@ -669,7 +674,13 @@ impl PluginHost {
             })
         });
         drop(running);
-        (s == status::OK).then_some(result)
+        match s {
+            status::OK => CommandEnd::Done(result),
+            interop_status::BUSY if plugin.parent.is_some() => {
+                CommandEnd::Busy(plugin.id().to_owned())
+            }
+            _ => CommandEnd::Failed,
+        }
     }
 
     /// Answers a plugin's suggestion provider (`provider` as registered in the tree).
@@ -744,6 +755,27 @@ impl PluginHost {
             start,
             show_all: show_all != 0,
             list: out,
+        }
+    }
+}
+
+/// How a plugin's command ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandEnd {
+    /// It ran, with this result.
+    Done(i32),
+    /// The plugin failed or is disabled.
+    Failed,
+    /// The hosted plugin of this id did nothing: it is busy.
+    Busy(String),
+}
+
+impl CommandEnd {
+    /// The command's result if it ran.
+    pub fn result(self) -> Option<i32> {
+        match self {
+            CommandEnd::Done(result) => Some(result),
+            CommandEnd::Failed | CommandEnd::Busy(_) => None,
         }
     }
 }

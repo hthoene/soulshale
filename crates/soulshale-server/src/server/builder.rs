@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use crate::packs::check::CheckSettings;
 use crate::world_setup::GeneratorSlot;
 use soulshale_datapack::LoadedPacks;
 
@@ -1046,6 +1047,7 @@ fn new_global(
     });
     phases.lap("global");
     let frame = crate::frame::Frame::new(&global, operator, env.player_store.clone());
+    let _ = (frame.pack_check).set(CheckSettings::new(config, env.budget.memory_plan()));
     if let Some(packs) = packs {
         global
             .systems

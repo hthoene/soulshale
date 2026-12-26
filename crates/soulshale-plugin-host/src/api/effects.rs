@@ -26,7 +26,12 @@ pub(crate) const CHANGES: &[(&str, &[&str])] = &[
     ),
     (
         "Data",
-        &["modify_registry", "defer_data_pack", "set_attribute_max"],
+        &[
+            "modify_registry",
+            "defer_data_pack",
+            "set_attribute_max",
+            "reload_packs",
+        ],
     ),
     ("FakePlayers", &["place", "remove"]),
     (
@@ -90,7 +95,16 @@ pub(crate) const CHANGES: &[(&str, &[&str])] = &[
         ],
     ),
     ("Structures", &["store", "forget"]),
-    ("Trim", &["remove", "restore", "remove_chosen"]),
+    (
+        "Trim",
+        &[
+            "remove",
+            "restore",
+            "remove_chosen",
+            "begin_remove_chosen",
+            "begin_restore",
+        ],
+    ),
     ("Worldgen", &["transform"]),
     (
         "Worlds",
@@ -180,6 +194,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "economy_payments_register",
             "economy_change_once",
             "economy_payment",
+            "economy_payments_saved",
         ],
     ),
     ("Advancements", &["list", "info", "toast"]),
@@ -310,6 +325,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "tag_entries",
             "data_pack_dir",
             "data_packs",
+            "check_packs",
             "block_type",
             "item_type",
             "block_state_info",

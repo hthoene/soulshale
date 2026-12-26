@@ -19,9 +19,9 @@
 //! # }
 //! ```
 //!
-//! They need `soulshale.lifecycle` 1.3; on an older server they answer
-//! [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported). A WebAssembly plugin cannot turn
-//! plugins on or off or load them.
+//! A WebAssembly plugin cannot turn plugins on or off or load them, and on a server before
+//! `soulshale.lifecycle` 1.3 everything here answers it
+//! [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported).
 
 use std::ffi::c_void;
 use std::sync::{Mutex, PoisonError};

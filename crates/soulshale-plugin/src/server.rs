@@ -205,7 +205,8 @@ pub struct Ban {
     /// Who banned; empty: `Server`.
     pub source: String,
     /// When it was made, in milliseconds since the Unix epoch; `None`: now. For a changed ban that
-    /// keeps its date. Servers before `soulshale.server` 1.18 always take now.
+    /// keeps its date. In a WebAssembly plugin servers before `soulshale.server` 1.18 always take
+    /// now.
     pub created: Option<i64>,
 }
 

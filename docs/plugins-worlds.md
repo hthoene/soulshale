@@ -1420,7 +1420,7 @@ colours of its own for that map, and the plugin sends its pixels and cursors wit
 
 ## Trimming chunks
 
-`raw::trim` (`soulshale.trim` 1.2) is the world storage side of removing barely visited
+`raw::trim` (`soulshale.trim` 1.3) is the world storage side of removing barely visited
 chunks; the trim plugin (`soulshale-trim`) is its user. A plugin never writes region
 files: `scan_region` judges the stored chunks of a region (time players spent near them, block
 entities and entities of players, unknown or unreadable data) and gives each a fingerprint of
@@ -1442,7 +1442,7 @@ Worlds of plugin generators are refused, except for
 lock at that moment and a tick that needs the plugin would wait for each other, so the server refuses
 such calls with `WrongOwner` before anything happens:
 
-| Called from | `places`, `run_create`, `remove`, `remove_chosen`, `restore`, `backup` |
+| Called from | `places`, `remove`, `remove_chosen`, `restore`, `backup` |
 | --- | --- |
 | a thread of your own, `scheduler::run_concurrent` | work |
 | `scheduler::run_async` of a `concurrent` plugin | work |
@@ -1450,8 +1450,10 @@ such calls with `WrongOwner` before anything happens:
 | an event, a command, any other callback | `WrongOwner` |
 | a WebAssembly plugin | `WrongOwner` |
 
-`regions`, `scan_region`, `poi_places` and `run_remove` are not refused, but use them in the same
-places: with the plugin's lock they can hold up a world for up to a minute.
+`trims::remove_chosen` and `trims::restore` do not wait and work from every place
+([below](#removing-chosen-chunks-without-waiting)). The other functions read or write files and never
+wait for a world. `run_remove` answers `Busy` while a removal or an undo runs in that
+world or a waiting one names the trim.
 
 ### Removing chosen chunks
 
@@ -1486,6 +1488,34 @@ loaded, puts the chunk, entity and POI records into the undo store and then dele
 - **A crash or a stop in the middle (`gone`) loses and doubles nothing.** The world is saved before
   the undo store is written. A chunk that is in both afterwards is taken out of the undo store when
   the world opens again, before anybody can change it.
+
+### Removing chosen chunks without waiting
+
+Since `soulshale.trim` 1.3 a plugin can hand the whole work to the server and hear how it ended. That
+works from a command, an event and any task:
+
+```rust
+use soulshale_plugin::trims::{self, TrimTo};
+
+trims::remove_chosen(world, TrimTo::New("{}"), &[(40, 40), (41, 40)], |_ctx, end| {
+    soulshale_plugin::info!("{} chunks went into trim {}", end.changed, end.run);
+    Ok(())
+})?;
+```
+
+- `remove_chosen` takes up to 16384 chunks of any regions. They go into a new trim (`TrimTo::New` with
+  its `run.json`) or into one the plugin has (`TrimTo::Run`). `end.results` has the answer for each
+  chunk, as in the table above.
+- `trims::restore(world, run, done)` puts all chunks of a trim back where the world has none now.
+- `done` runs once, on the global owner. It does not run when the plugin or the server stops before.
+  The chunks go all the same when only the plugin stops: look for the trim with `runs` afterwards.
+- One job runs at a time. Four jobs of a plugin may wait, the next one gets `Limit`.
+- When the server stops, a job ends after the chunks it is at. Nothing is lost or doubled: start it
+  again.
+- **Do not write a copy of a chunk back that the plugin kept itself** when the undo already did: the
+  items in its containers would then be there twice.
+
+A WebAssembly plugin gets these two with a later version of its layer.
 
 ### Worlds of your own generator
 

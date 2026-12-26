@@ -5,6 +5,7 @@
 
 use std::fmt::Write as _;
 
+use soulshale_abi::data::PackProblem;
 use soulshale_abi::events::{self as ev, event};
 use soulshale_abi::{self as abi};
 
@@ -244,21 +245,54 @@ impl PluginHost {
         );
     }
 
-    /// The data packs were reloaded (`RESOURCES_RELOADED`, `cause` one of
-    /// [`ev::reload_cause`]). Runs on the global owner.
-    pub fn resources_reloaded(&self, cause: u32) {
-        let kind = event::RESOURCES_RELOADED;
-        if !self.wants(kind) {
-            return;
+    /// The reload `number` of the data packs was applied (`RESOURCES_RELOADED`, then
+    /// `RESOURCES_RELOAD_FINISH`) or `failed` (only the latter); `cause` is one of
+    /// [`ev::reload_cause`]. Runs on the global owner.
+    pub fn resources_reload_ended(
+        &self,
+        failed: bool,
+        cause: u32,
+        number: u64,
+        problems: &[PackProblem],
+    ) {
+        if !failed {
+            self.resources_reloaded(cause);
         }
-        self.inner.fire_kind(
-            kind,
-            None,
-            false,
-            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
-                record!(h, c, kind, ev::ReloadEvent { cause });
-            },
-        );
+        let kind = event::RESOURCES_RELOAD_FINISH;
+        if self.wants(kind) {
+            self.inner.fire_kind(
+                kind,
+                None,
+                false,
+                &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                    record!(
+                        h,
+                        c,
+                        kind,
+                        ev::ReloadFinishEvent {
+                            cause,
+                            failed: u32::from(failed),
+                            number,
+                            problems: abi::Items::new(problems)
+                        }
+                    );
+                },
+            );
+        }
+    }
+
+    fn resources_reloaded(&self, cause: u32) {
+        let kind = event::RESOURCES_RELOADED;
+        if self.wants(kind) {
+            self.inner.fire_kind(
+                kind,
+                None,
+                false,
+                &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                    record!(h, c, kind, ev::ReloadEvent { cause });
+                },
+            );
+        }
     }
 
     /// Every save `players.save_soon` announced up to the number `upto` is on disk
@@ -375,6 +409,27 @@ impl crate::Plugin {
 }
 
 impl crate::Inner {
+    /// The economy of the plugin `economy` has these payments on disk (`ECONOMY_PAYMENTS_SAVED`).
+    pub(crate) fn payments_saved(&self, economy: &str, payments: &[abi::Uuid]) {
+        let kind = event::ECONOMY_PAYMENTS_SAVED;
+        self.fire_kind(
+            kind,
+            None,
+            false,
+            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    kind,
+                    ev::PaymentsSavedEvent {
+                        economy: abi::Str::new(economy),
+                        payments: abi::Items::new(payments)
+                    }
+                );
+            },
+        );
+    }
+
     /// Tells the plugins for which plugin events the first armed handler of another plugin
     /// came or the last one went since the last call (`HANDLERS_CHANGED`). Runs on the global
     /// owner, once per tick; the handlers reach its `worlds`.

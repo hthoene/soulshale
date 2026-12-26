@@ -1367,7 +1367,8 @@ fn run_command(line: &Line, source: &CommandSource, mods: Mods, env: &mut Env<'_
             if mods.forked {
                 return;
             }
-            if is_own(line.parsed.command) {
+            let command = line.parsed.command;
+            if is_own(command) || dispatch::says_own(command, &e) {
                 source.refuse(env.global, super::error_message(&e));
             } else {
                 handle_error(source, env, &e, false);

@@ -22,8 +22,7 @@ pub enum Permission {
     /// The provider cannot tell whether somebody set it, for example because the data of an offline
     /// player is not loaded. The default decides as for `Undefined`; only
     /// [`Player::permission_states`](crate::Player::permission_states) with
-    /// [`KNOWN`](abi::commands::permission_flag::KNOWN) shows the difference. A server before
-    /// commands 1.19 gets `Undefined` instead.
+    /// [`KNOWN`](abi::commands::permission_flag::KNOWN) shows the difference.
     Unknown,
 }
 

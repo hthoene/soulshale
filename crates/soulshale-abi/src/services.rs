@@ -469,7 +469,7 @@ output_by_pointer!(EconomyResult);
 
 interface! {
     /// Standard contracts between plugins: placeholders, economy, groups, protection.
-    pub interface Services = "soulshale.services" (1, 4), export soulshale_services {
+    pub interface Services = "soulshale.services" (1, 5), export soulshale_services {
         /// Registers a placeholder namespace; replaces the plugin's earlier provider of it.
         fn placeholder_register(plugin: PluginId, spec: In<PlaceholderSpec>) [host];
         /// Removes the plugin's provider of a namespace.
@@ -595,6 +595,16 @@ interface! {
         /// has no economy now, has no numbers or fails. Providers keep numbers for at least 30
         /// days: do not ask for older ones.
         fn economy_payment(plugin: PluginId, economy: Str, id: Uuid) -> u32 [host];
+        /// Since 1.5. The plugin's economy tells that the payments with these numbers are
+        /// [`payment_state::SAVED`] now: only after the `fsync` or commit that wrote them, once for
+        /// each payment, and those of one write in one call. Plugins hear of it with
+        /// `ECONOMY_PAYMENTS_SAVED` (`soulshale.events`) in the next tick. From any thread, also
+        /// under the lock of the books and inside [`EconomyPaymentsSpec::pay`]: it only notes them,
+        /// and while nobody listens not even that.
+        ///
+        /// [`status::DENIED`] without an economy provider of the plugin, [`status::LIMIT`] when more
+        /// than 65,536 numbers of the plugin would wait for the tick: none of these is told then.
+        fn economy_payments_saved(plugin: PluginId, payments: Items<Uuid>) [host];
     }
 }
 

@@ -41,7 +41,8 @@
 # 104: + `EconomyPayFn` and `EconomyPaymentStateFn` of services 1.4's payments with a number, C ABI
 # callbacks the host calls.
 # 105: + the type of a populator's question whether it runs in a world (`PopulatorAppliesFn`).
-"crates/soulshale-abi" = 105
+# 106: + the type of the end of a trim job (`TrimDoneFn` of trim 1.3), a C ABI callback.
+"crates/soulshale-abi" = 106
 # 17: the floating point environment, prefetching and the FMA kernels (CPU instructions without a
 # safe function) and the counting allocator of the memory tests.
 "crates/soulshale-base" = 17
@@ -151,7 +152,10 @@
 # three, now also the chunks and block entities of generators; with its test.
 # 444: + the texts of a backup in the list of them (`backups.rs`), read during the push.
 # 445: + `slots::generator_ids`: its list of strings is borrowed for the call.
-"crates/soulshale-plugin" = 445
+# 455: + data packs (`packs.rs`): the read of a problem with its texts and the calls of
+# `check_packs` and `reload_packs`, whose records hold a path; the same read for the event. Trims
+# (`trims.rs`): the two calls that start a job and the C callback of its end with its two reads.
+"crates/soulshale-plugin" = 455
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
@@ -244,7 +248,10 @@
 # two ways to free it (a `Box` ends the pointers taken from it when it moves), and the two writes
 # through a lent pointer in its test.
 # 396: + reading the strings of the list a plugin gives `slots.generator_ids`.
-"crates/soulshale-plugin-host" = 396
+# 402: + the end of a piece of work for any kind of `done` (`told.rs`, taken out of `change.rs`): the
+# trait's function, and its two implementations with their call (`change.rs`, `trim_end.rs`); the C
+# event handler of the saved payments' test, which reads the record it is lent.
+"crates/soulshale-plugin-host" = 402
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an
@@ -263,7 +270,9 @@
 # (`server/extra_worlds_tests/plugin_switching.rs`): both ends are C callbacks without a safe wrapper.
 # 18: + a test plugin gives a child a join gate with the raw `hosting.set_join_gate`, which has no safe
 # call (`server/extra_worlds_tests/waiting_joins.rs`).
-"crates/soulshale-server" = 18
+# 25: + a test plugin that hosts a busy child (`server/extra_worlds_tests/busy_commands_tests.rs`):
+# the raw `hosting.add_child` and `commands.register`, and the C functions of both ends.
+"crates/soulshale-server" = 25
 # 2: reading a section a holder keeps alive through its raw pointer (`chunks/holders.rs`).
 "crates/soulshale-world" = 2
 # 2: the AVX2 noise kernel and its gather instruction (`noise/perlin.rs`).

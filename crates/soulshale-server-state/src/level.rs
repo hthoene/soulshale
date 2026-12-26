@@ -477,14 +477,6 @@ impl LevelState {
         lock(&self.level_data).spawn = Some(spawn);
     }
 
-    /// `getDataConfiguration().dataPacks().getDisabled()`.
-    pub fn disabled_packs(&self) -> Vec<String> {
-        lock(&self.level_data)
-            .data_packs()
-            .map(|(_, disabled)| disabled)
-            .unwrap_or_default()
-    }
-
     /// `getDataConfiguration().dataPacks()`; `None` before it is set.
     pub fn data_pack_config(&self) -> Option<soulshale_datapack::repository::DataPackConfig> {
         lock(&self.level_data)

@@ -325,7 +325,7 @@ conditions! {
         GroupsSpec HangReport HttpSpec JoinGate PacketSpec PermissionFn PermissionWithLocationFn
         PlaceholderSpec PlayerDataSpec PopulatorSpec ProgramSender ProtectionAreaSpec
         ProtectionSpec RegistryModifierSpec ReplySpec StructureTransformer SubscribeSpec TaskSpec
-        TransactionSpec
+        TransactionSpec TrimJobSpec
     }
 }
 

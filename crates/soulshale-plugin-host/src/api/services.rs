@@ -33,6 +33,7 @@ use soulshale_abi::interop::interop_status;
 
 mod area;
 mod payments;
+pub(crate) use payments::SavedPayments;
 
 /// The longest text `placeholder_resolve` takes, in bytes.
 const MAX_TEXT: usize = 1 << 20;
@@ -401,6 +402,10 @@ impl ServicesHost for HostCall<'_> {
 
     fn economy_payment(&self, economy: &str, id: Uuid) -> Result<u32> {
         self.payment(economy, id)
+    }
+
+    fn economy_payments_saved(&self, payments: &[Uuid]) -> Result<()> {
+        self.payments_saved(payments)
     }
 
     fn economy_text(&self, kind: u32, currency: &str, amount: f64) -> Result<String> {

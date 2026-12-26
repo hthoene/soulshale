@@ -553,6 +553,8 @@ pub const EVENT_RECORDS: &[EventRecord] = &[
     record(event::BAN_CHANGE, "BanChangeEvent"),
     record(event::REPORT_FINISH, "ReportEvent"),
     record(event::RESOURCES_RELOADED, "ReloadEvent"),
+    record(event::RESOURCES_RELOAD_FINISH, "ReloadFinishEvent"),
+    record(event::ECONOMY_PAYMENTS_SAVED, "PaymentsSavedEvent"),
     record(event::PLUGIN_API_ADDED, "PluginApiEvent"),
     record(event::PLUGIN_API_REMOVED, "PluginApiEvent"),
 ];

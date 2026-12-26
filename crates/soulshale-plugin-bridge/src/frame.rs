@@ -341,8 +341,31 @@ pub trait PluginFrame: CommandFrame {
     /// (`soulshale.server`'s `start_lag`); `LIMIT` while a measurement runs.
     fn start_lag(&self, seconds: u32) -> soulshale_plugin_host::api::Result<u64>;
 
+    /// Reloads the data packs with `change` and returns the number of the reload
+    /// (`soulshale.data`'s `reload_packs`).
+    fn change_packs(
+        &self,
+        change: soulshale_command_exec::packs::PackChange<'_>,
+    ) -> soulshale_plugin_host::api::Result<u64>;
+
+    /// What a reload and a start would make of `packs` (`soulshale.data`'s `check_packs`); waits
+    /// for it.
+    fn check_packs(
+        &self,
+        packs: PackSelection<'_>,
+    ) -> soulshale_plugin_host::api::Result<Vec<soulshale_command_exec::pack_problems::PackProblem>>;
+
     /// The latest performance report of a `report_kind` as JSON (`soulshale.server`'s `report`).
     fn report(&self, kind: u32) -> soulshale_plugin_host::api::Result<String>;
+}
+
+/// The data packs of a check ([`PluginFrame::check_packs`]).
+#[derive(Clone, Copy, Debug)]
+pub enum PackSelection<'a> {
+    /// Those a change of the selected packs selects.
+    Of(soulshale_command_exec::packs::PackChange<'a>),
+    /// The selected packs with the folder or zip file at this path.
+    WithFile(&'a std::path::Path),
 }
 
 /// A scheduled restart ([`PluginFrame::planned_restart`]).

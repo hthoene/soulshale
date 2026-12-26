@@ -462,8 +462,10 @@ Registry loading errors:
   disabled, so the next normal start or `/reload` enables them again.
 - **`/reload`**, `/datapack enable` and a plugin's `Bukkit.reloadData()` fail with "Reload
   failed; keeping old data": the packs, functions, loot tables, recipes and advancements loaded
-  before stay. The selection in `level.dat` stays as it was, so the next `/reload` tries the
-  pack again once it is fixed.
+  before stay. The selection in `level.dat` changes only when the new packs are loaded. So the next
+  `/reload` tries the pack again once it is fixed, and a server that stops during a reload starts with
+  the packs it had before. Plugins can
+  [check packs first](plugins.md#check-reload-and-switch-data-packs), also for the next start.
 
 A function file that does not parse only leaves out that function (`Failed to load function`),
 and a broken tag file only that tag, both logged, as in Vanilla. Broken JSON in the other

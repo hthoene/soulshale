@@ -7,15 +7,15 @@ use super::*;
 
 const META: &str = r#"{"pack": {"description": "T", "min_format": 100, "max_format": 9999}}"#;
 /// An advancement that does not load.
-const BROKEN: (&str, &[u8]) = ("data/trial/advancement/broken.json", b"{");
+pub(super) const BROKEN: (&str, &[u8]) = ("data/trial/advancement/broken.json", b"{");
 
 /// A server that loads its reloads on threads of their own, as outside of tests.
-fn start_reloading(dir: &Path) -> Server {
+pub(super) fn start_reloading(dir: &Path) -> Server {
     write_config(dir, "");
     start_with(dir, false, |_| {}).expect("server starts")
 }
 
-fn write_zip(file: &Path, files: &[(&str, &[u8])]) {
+pub(super) fn write_zip(file: &Path, files: &[(&str, &[u8])]) {
     let mut zip = zip::ZipWriter::new(fs::File::create(file).unwrap());
     let options = zip::write::SimpleFileOptions::default();
     for (path, bytes) in [("pack.mcmeta", META.as_bytes())].iter().chain(files) {
@@ -25,7 +25,7 @@ fn write_zip(file: &Path, files: &[(&str, &[u8])]) {
     zip.finish().unwrap();
 }
 
-fn write_folder(pack: &Path, files: &[(&str, &[u8])]) {
+pub(super) fn write_folder(pack: &Path, files: &[(&str, &[u8])]) {
     for (path, bytes) in [("pack.mcmeta", META.as_bytes())].iter().chain(files) {
         let file = pack.join(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -34,7 +34,7 @@ fn write_folder(pack: &Path, files: &[(&str, &[u8])]) {
 }
 
 /// Waits until every reload started so far has ended.
-fn finish_reloads(server: &mut Server) {
+pub(super) fn finish_reloads(server: &mut Server) {
     let (ended, end) = std::sync::mpsc::channel();
     let packs = &server.global.systems.packs;
     packs.spawn(move || ended.send(()).unwrap()).unwrap();
@@ -42,7 +42,7 @@ fn finish_reloads(server: &mut Server) {
     server.step_once();
 }
 
-fn selected(server: &Server) -> Vec<String> {
+pub(super) fn selected(server: &Server) -> Vec<String> {
     let packs = server.global.systems.packs.repository();
     packs.selected().to_vec()
 }
@@ -64,6 +64,7 @@ fn overlapping_failed_reloads_restore_the_packs_loaded_last() {
     write_folder(&packs.join("good"), &[]);
     server.run_console_command("reload");
     assert_eq!(selected(&server).len(), 3, "both new packs are selected");
+    assert_eq!(level(&server), at_start, "they are not saved unloaded");
     drop(hold);
     finish_reloads(&mut server);
     assert_eq!(global.systems.packs.applied(), 0);
@@ -74,19 +75,42 @@ fn overlapping_failed_reloads_restore_the_packs_loaded_last() {
     fs::remove_dir_all(packs.join("broken")).unwrap();
     let hold = global.systems.packs.serial();
     server.run_console_command("reload");
-    let loaded = level(&server);
     write_folder(&packs.join("broken"), &[BROKEN]);
     server.run_console_command("reload");
     drop(hold);
     finish_reloads(&mut server);
     assert_eq!(global.systems.packs.applied(), 1);
     assert_eq!(selected(&server), ["file/old", "file/good"]);
-    assert_eq!(level(&server), loaded);
+    let loaded = level(&server);
+    assert!(loaded.enabled.contains(&"file/good".to_owned()));
 
     server.shutdown();
     drop(global);
     let saved = LevelData::read(&dir.join("world")).unwrap().unwrap();
     assert_eq!(saved.data_packs(), Some((loaded.enabled, loaded.disabled)));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_stop_during_a_reload_keeps_the_packs_loaded_last() {
+    let dir = new_dir("stop-during-reload");
+    let packs = dir.join("world/datapacks");
+    write_folder(&packs.join("old"), &[]);
+    let mut server = start_reloading(&dir);
+    let at_start = server.global.world.level.data_pack_config().unwrap();
+    write_folder(&packs.join("broken"), &[BROKEN]);
+    let global = Arc::clone(&server.global);
+    let hold = global.systems.packs.serial();
+    server.run_console_command("reload");
+    server.shutdown();
+    let saved = LevelData::read(&dir.join("world")).unwrap().unwrap();
+    let at_start = (at_start.enabled, at_start.disabled);
+    assert_eq!(saved.data_packs(), Some(at_start));
+    drop(hold);
+    let (ended, end) = std::sync::mpsc::channel();
+    let ended = move || ended.send(()).unwrap();
+    global.systems.packs.spawn(ended).unwrap();
+    end.recv_timeout(WAIT).expect("the reload ends");
     let _ = fs::remove_dir_all(&dir);
 }
 

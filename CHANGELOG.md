@@ -152,6 +152,11 @@ version shows its section.
   stopped the server. Such calls now fail at once with `WrongOwner` and change nothing. Threads of the
   plugin's own, `run_concurrent` and concurrent plugins work as before. More in
   [Trimming chunks](docs/plugins-worlds.md#trimming-chunks).
+- **Plugins can remove chosen chunks and put them back without waiting** (`trims::remove_chosen` and
+  `trims::restore`, plugin ABI `soulshale.trim` 1.3). The server does the work and tells the plugin how
+  it ended, so this works from a command or an event too. Listing and reading trims no longer holds up
+  a world, and a trim cannot be deleted while chunks are removed into it or put back from it. More in
+  [Removing chosen chunks without waiting](docs/plugins-worlds.md#removing-chosen-chunks-without-waiting).
 - **Plugins can tell what keeps a world loaded** (`WorldMut::chunk_holds`, plugin ABI
   `soulshale.chunks` 1.17): force-loaded chunks, each plugin with its name, chunks kept for a time, and
   portals and ender pearls, with the number of chunks. More in
@@ -176,6 +181,12 @@ version shows its section.
 
 - **The console names the event when a plugin is called again inside its own call**, instead of only
   saying that an event handler was dropped.
+- **Plugins can check data packs before they switch to them, and learn how a reload ended.**
+  `check_packs` lists what a reload or the next start would fail for, with the pack, the file and the
+  reason, and changes nothing. It also finds mistakes in biomes, dimensions and world generation, which
+  only a start reads. `reload_packs` reloads, enables or disables packs and returns a number;
+  `event::ResourcesReloadFinish` has the result (`soulshale.data` 1.14, `soulshale.events` 1.104). More
+  in [Plugins](docs/plugins.md#check-reload-and-switch-data-packs).
 - **Permission plugins can say that they do not know** whether somebody set a node, for example for a
   player who is offline (`Permission::Unknown`, plugin ABI `soulshale.commands` 1.19). Checks go by the
   node's default as before, so nobody gets more or fewer rights. A plugin that needs the difference
@@ -411,6 +422,10 @@ version shows its section.
   never answers in its place. The economy plugin has to support it (`register_numbered_economy`);
   without that nothing is paid. WebAssembly plugins need a later version of their layer for it. More
   in [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
+- **Plugins are told when a payment is saved.** A shop no longer has to ask again and again:
+  `event::EconomyPaymentsSaved` (`soulshale.events` 1.106) names the payments that are safely on disk.
+  Economy plugins report them with `services::payments_saved` (`soulshale.services` 1.5). More in
+  [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
 - **Shops that take items as payment can wait until the items are really saved.**
   `Player::save_soon` (plugin ABI `soulshale.players` 1.36) saves the player soon without holding up
   the game, always together with all worlds and players, so an item is never saved in two places.
@@ -444,6 +459,9 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 - **A WebAssembly plugin can keep permissions granted to any number of players.** It may have 1,024
   granted permissions at once for each player. Before, the limit was 4,096 for all players together,
   so a plugin with 100 permissions per player reached it at about 40 players.
+- **A command of a busy WebAssembly plugin says so.** While a background task keeps the plugin busy, the
+  sender reads that the plugin is busy and to try again in a moment, instead of an error (plugin ABI
+  `soulshale.commands` 1.20). WebAssembly plugins get this with the next version of their layer.
 
 ### Web pages of plugins
 
@@ -537,6 +555,8 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   backup still holds all worlds and players as they were at one moment. While it runs it can need more
   space in `backup.directory`: files that change before it has read them are kept there. More in
   [Backups](docs/worlds.md#backups).
+- **A server that stops during a reload of a broken data pack starts again.** `level.dat` got the new
+  selection of packs when the reload began. Now it gets it once the packs are loaded.
 - **Two backups in the same second no longer replace each other.** The second one gets the next second as
   its time.
 - **A backup is no longer skipped while a plugin opens or creates a world.** It starts when the world is

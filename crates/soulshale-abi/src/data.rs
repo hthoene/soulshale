@@ -18,6 +18,33 @@ decl! {
         ) -> Status;
     }
     consts {
+        /// Since 1.14. What a [`PackChange`] does to the selected data packs.
+        pub mod pack_action: u32 {
+            /// As `/reload`: the selected packs and every new one in the folder that is not
+            /// disabled.
+            RELOAD = 0,
+            /// `RELOAD`, and selects the pack too, at the place it has by default. One that is
+            /// selected stays where it is.
+            ENABLE = 1,
+            /// `RELOAD` without the pack.
+            DISABLE = 2,
+        }
+        /// Since 1.14. Flags of [`PackChange`].
+        pub mod pack_flag: u32 {
+            /// `pack` is the path of a folder or zip file, not an id. Only for `check_packs` with
+            /// `ENABLE`. The pack is checked as if it were in the world's `datapacks` folder; one
+            /// there with the same file name is not used.
+            PATH = 1,
+        }
+        /// Since 1.14. Bits: what a [`PackProblem`] leads to.
+        pub mod pack_effect: u32 {
+            /// The reload fails, the data from before stays.
+            FAILS_RELOAD = 1,
+            /// The next start of the server stops with an error.
+            FAILS_START = 2,
+            /// The file, tag or pack is left out, the rest is used.
+            LEFT_OUT = 4,
+        }
         /// Flags of [`BlockTypeInfo`].
         pub mod block_type_flag: u32 {
             /// An air block.
@@ -304,6 +331,36 @@ decl! {
             /// [`map_rgb::NONE`] for a state without one.
             pub map_rgb: ItemsMut<u32>,
         }
+        /// Since 1.14. A change of the selected data packs (`check_packs`, `reload_packs`).
+        pub struct PackChange {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// One of [`pack_action`].
+            pub action: u32,
+            /// Bits of [`pack_flag`].
+            pub flags: u32,
+            /// The id of the pack as `data_packs` names it (`file/my-pack`); empty for `RELOAD`.
+            pub pack: Str,
+        }
+        /// Since 1.14. Something wrong in the data packs. Without paths of the machine.
+        pub struct PackProblem {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Bits of [`pack_effect`].
+            pub effect: u32,
+            /// The pack with the file (`file/my-pack`); empty when no single file is to blame.
+            pub pack: Str,
+            /// The file, relative to the pack (`data/shop/recipe/coin.json`, `pack.mcmeta`);
+            /// empty when it is not known.
+            pub file: Str,
+            /// The registry (`minecraft:recipe`, `minecraft:function`, `minecraft:dimension`);
+            /// empty when it is not known.
+            pub registry: Str,
+            /// The entry (`shop:coin`), `#shop:coins` for a tag; empty when it is not known.
+            pub id: Str,
+            /// Why, in English; at most 1 KiB.
+            pub message: Str,
+        }
     }
 }
 
@@ -317,7 +374,7 @@ output_by_pointer!(
 
 interface! {
     /// Configuration, rules, registries, tags, keys and data packs.
-    pub interface Data = "soulshale.data" (1, 13), export soulshale_data {
+    pub interface Data = "soulshale.data" (1, 14), export soulshale_data {
         /// Loads `config.toml` from the data folder; writes `defaults` there first when the
         /// file does not exist. Keys are read with the `config_*` functions.
         fn config_load(plugin: PluginId, defaults: Str) [host];
@@ -496,6 +553,52 @@ interface! {
         /// attribute, [`status::INVALID_ARGUMENT`] for a maximum that is not finite or below the
         /// lowest value, which never changes. Any thread; also in `load`.
         fn set_attribute_max(plugin: PluginId, attribute: Key, max: f64) [global];
+        /// Since 1.14. What a reload and the next start of the server would make of `change`;
+        /// nothing for data packs without a mistake. Changes nothing: the packs in use and the
+        /// selection stay, and nothing is written but a folder below `cache/`, which goes at the
+        /// end. At most 1,000 problems, those that make something fail first; the last one then
+        /// says how many more there are.
+        ///
+        /// A mistake can cause others: an entry that names a broken one is listed too. For each
+        /// dimension only the first error of its generator is found; the problem has the
+        /// dimension as `id` and names no file. Fix it, then check again.
+        ///
+        /// Not found: what plugins' generators and `modify_registry` make of the packs, which
+        /// both run only at a start; mistakes, other than broken JSON, in what the start reads
+        /// only where it is used (villager trades, a feature no biome has); and saved chunks
+        /// with a biome that goes with a disabled pack.
+        ///
+        /// The caller waits until it is done, about as long as a `/reload`, and with packs that
+        /// have biomes, dimensions or other data only a start reads, as long as the start needs
+        /// for them. It needs the memory for a second set of game data meanwhile. So never from
+        /// a callback: [`status::WRONG_OWNER`] where the caller must not wait, which is
+        /// everywhere but in a background task or a thread of the plugin. One check at a time:
+        /// [`status::LIMIT`] while another one runs.
+        ///
+        /// [`status::NOT_FOUND`]: no such pack; one whose `pack.mcmeta` is missing or broken is
+        /// a problem of the list instead. [`status::INVALID_ARGUMENT`]: an unknown action or
+        /// flag, a `pack` with `RELOAD`, a pack that needs features the world lacks, or a
+        /// feature pack to disable. [`status::WRONG_PHASE`]: the server is not running.
+        fn check_packs(plugin: PluginId, change: In<PackChange>) -> Each<PackProblem> [global];
+        /// Since 1.14. Starts a reload of the data packs with `change` and writes its number. It
+        /// loads beside the ticks. `RESOURCES_RELOAD_FINISH` with that number tells whether the
+        /// new data is in use and what was left out, or why not; then the data and the selection
+        /// of the last reload that worked stay. Every reload has a number, also those of commands
+        /// and other plugins. The event does not come for a reload the server's stop cuts off.
+        ///
+        /// Any thread. The event can come before the call returns when the call comes from a
+        /// thread outside the global owner: call it on the global owner, or hold a lock over the
+        /// call that the handler takes too.
+        ///
+        /// A disabled pack with dimensions or biomes of its own has them until the server
+        /// restarts. After that such a dimension is not loaded; its files stay.
+        ///
+        /// [`status::NOT_FOUND`]: no such pack, or one whose `pack.mcmeta` is missing or broken;
+        /// the message says why. [`status::INVALID_ARGUMENT`]: as `check_packs`, and
+        /// `pack_flag::PATH`. [`status::DENIED`]: `commands.blocked` has `reload`, or
+        /// `datapack enable` or `datapack disable` for these.
+        /// [`status::WRONG_PHASE`]: the server is not running.
+        fn reload_packs(plugin: PluginId, change: In<PackChange>) -> u64 [global];
     }
 }
 

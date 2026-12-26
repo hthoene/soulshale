@@ -253,6 +253,12 @@ fn field(out: &mut String, record: &str, f: &FieldLayout) {
                 "    pub fn {name}(&self) -> impl ExactSizeIterator<Item = crate::event::LogLine<'a>> + use<'a> {{\n        self.lent.log_lines(self.raw.{name})\n    }}\n"
             );
         }
+        "Items<PackProblem>" => {
+            let _ = writeln!(
+                out,
+                "    pub fn {name}(&self) -> Vec<crate::PackProblem> {{\n        self.lent.pack_problems(self.raw.{name})\n    }}\n"
+            );
+        }
         t if t.starts_with("Items<") => {
             let inner = element_ty(&t["Items<".len()..t.len() - 1]);
             let _ = writeln!(
