@@ -67,7 +67,12 @@ installed. While somebody holds a mark in a world, its cut also writes the entit
 `Level::save_cut`, between the ticks:
 
 1. The block entity chunks with a newer change are serialized on the pool and written back.
-2. Entities that moved into hidden chunks are unloaded, as in a full cut.
+2. Entities that moved into hidden chunks are unloaded, as in a full cut. If such a chunk cannot
+   load (an unreadable record), they are stored with the nearest chunk that can be saved
+   (`Level::store_stranded`): their data keeps their own position, and the unreadable record is not
+   touched. They come back with the chunk that stores them. A cut waits for a visible chunk whose
+   entities still load; after 60 seconds, and at the stop, what is in it joins its stored
+   entities instead (`Level::store_waiting_entities`).
 3. The marked entity chunks are serialized on the pool and written back. Their marks, and those
    of every entity in their records, are cleared.
 4. POI and the chunk capture follow as before. Dense chunks being generated are packed by their

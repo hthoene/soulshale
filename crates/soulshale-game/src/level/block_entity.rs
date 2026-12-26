@@ -1289,6 +1289,7 @@ impl Level {
     pub fn save_on(&mut self, flush: bool, fork: &Fork<'_>) {
         if flush {
             self.load_pending_entities();
+            self.store_waiting_entities();
         }
         self.write_records(fork);
         self.chunks.save_all(flush);

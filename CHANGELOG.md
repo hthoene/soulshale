@@ -506,6 +506,11 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 - **Structures of a data pack stay available after a failed reload.** When the zip file of a pack had
   changed and the reload failed, structures the server had not read yet were gone until the next
   start.
+- **Entities that get into an unreadable chunk are no longer lost.** Animals, items and minecarts with
+  their contents that moved or were teleported into a chunk whose saved data is damaged were missing
+  after the next stop or crash. Now they are saved with the nearest readable chunk and come back with
+  it. The damaged data stays untouched. A stop also no longer leaves out what is in a chunk that is
+  still loading at that moment.
 - **Items in item frames keep their direction with Axiom.** In Beta.40, a frame that was placed with
   Axiom and then moved or turned with it could show its item upside down.
 
