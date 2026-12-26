@@ -15,6 +15,9 @@
 //! until it is closed ([`MAX_TAKEN`] in total, [`MAX_TAKEN_PER_IP`] per address), so HTTP
 //! clients never take the place of players. A connection no handler takes goes to `NetherNet`
 //! with what was read, or is closed.
+//!
+//! With a certificate ([`tls`]) the same holds for connections that start with a TLS handshake;
+//! they count in the pool from their first byte, and one no handler takes is closed.
 
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
@@ -27,7 +30,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod tls;
 
 use crate::limits::{ConnectionLimits, IpNet, Via};
-use crate::{ConnectionGuard, ConnectionLimiter, Shared};
+use crate::{ConnectionGuard, ConnectionLimiter, Shared, time_left};
 
 /// Bytes of a request head at most.
 pub const MAX_HEAD: usize = 8192;
@@ -43,6 +46,12 @@ pub const MAX_TAKEN_PER_IP: u32 = 8;
 pub const MAX_TAKEN: usize = 512;
 /// Bytes a client has to take within [`IDLE`] while an answer waits for it.
 const MIN_WINDOW_BYTES: usize = 16 * 1024;
+
+/// TLS handshakes started per second at most, in total: each costs the network threads up to a few
+/// milliseconds (a large RSA key), which the players' connections need too. More wait their turn.
+const HANDSHAKES_PER_SECOND: u32 = 100;
+/// How often a connection asks again for its turn.
+const HANDSHAKE_RETRY: Duration = Duration::from_millis(50);
 
 /// The answer to a head over [`MAX_HEAD`].
 const TOO_LONG: &[u8] =
@@ -181,6 +190,28 @@ pub struct HttpPlugins {
     /// The places of taken connections (a taken one stays "pending" there, so it can be
     /// evicted).
     taken: Arc<ConnectionLimiter>,
+    handshakes: Handshakes,
+}
+
+/// Counts the TLS handshakes of the current second.
+#[derive(Default)]
+struct Handshakes(Mutex<Option<(tokio::time::Instant, u32)>>);
+
+impl Handshakes {
+    /// Whether one more may start now; counts it.
+    fn start(&self) -> bool {
+        let now = tokio::time::Instant::now();
+        let mut second = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (since, started) = second.get_or_insert((now, 0));
+        if now.saturating_duration_since(*since) >= Duration::from_secs(1) {
+            (*since, *started) = (now, 0);
+        }
+        if *started >= HANDSHAKES_PER_SECOND {
+            return false;
+        }
+        *started = started.saturating_add(1);
+        true
+    }
 }
 
 impl Default for HttpPlugins {
@@ -209,6 +240,7 @@ impl HttpPlugins {
             handlers: OnceLock::new(),
             conns: RwLock::default(),
             taken,
+            handshakes: Handshakes::default(),
         };
         plugins.trust(&[]);
         plugins
@@ -372,96 +404,108 @@ pub(crate) fn decline(
     }
 }
 
+/// A connection on its way to the handlers.
+pub(crate) struct Visit {
+    pub(crate) addr: SocketAddr,
+    pub(crate) via: Via,
+    /// Its place among the pending Java connections, until a handler takes it.
+    pub(crate) guard: ConnectionGuard,
+    /// When its request head has to be there (none: no limit), handshake included.
+    pub(crate) deadline: Option<tokio::time::Instant>,
+}
+
 /// Serves a connection that started with a plain HTTP request while handlers are there.
 pub(crate) async fn serve(
     shared: Arc<Shared>,
     socket: soulshale_platform::net::TcpStream,
-    from: (SocketAddr, Via),
-    guard: ConnectionGuard,
+    visit: Visit,
     plugins: Arc<HttpPlugins>,
-    timeout: Duration,
 ) {
-    if let Some((socket, read, guard)) =
-        serve_stream(&shared, socket, from, guard, plugins, timeout, false).await
-    {
-        decline(&shared, socket, from.0, read, guard);
+    let addr = visit.addr;
+    if let Some((socket, read, guard)) = serve_stream(&shared, socket, visit, plugins, None).await {
+        decline(&shared, socket, addr, read, guard);
     }
 }
 
-/// Serves a connection that started with a TLS `ClientHello` while handlers and TLS are configured.
+/// Serves a connection that started with a TLS handshake while handlers and a certificate are
+/// there. It counts as a taken connection from here on, so the limit per address holds before
+/// the handshake costs anything. `NetherNet` never gets it: it speaks plain HTTP.
 pub(crate) async fn serve_tls(
     shared: Arc<Shared>,
     socket: soulshale_platform::net::TcpStream,
-    from: (SocketAddr, Via),
-    guard: ConnectionGuard,
+    visit: Visit,
     plugins: Arc<HttpPlugins>,
     tls: tls::HttpTls,
-    timeout: Duration,
 ) {
-    let deadline = tokio::time::Instant::now().checked_add(timeout);
+    let Some(slot) = plugins.taken.admit_via(visit.addr.ip(), visit.via) else {
+        return;
+    };
+    let deadline = visit.deadline;
+    let handshake = async {
+        while !plugins.handshakes.start() {
+            tokio::time::sleep(HANDSHAKE_RETRY).await;
+        }
+        tls.accept(socket).await
+    };
     let accepted = tokio::select! {
-        res = tokio::time::timeout(timeout, tls.accept(socket)) => res,
-        () = guard.evicted() => return,
+        accepted = tokio::time::timeout(time_left(deadline), handshake) => accepted,
+        () = visit.guard.evicted() => return,
+        () = slot.evicted() => return,
     };
     let Ok(Ok(stream)) = accepted else {
         return;
     };
-    let left = deadline.map_or(timeout, |at| {
-        at.saturating_duration_since(tokio::time::Instant::now())
-    });
-    // Declined TLS connections send a bounded close_notify and close instead of forwarding
-    // ciphertext or decrypted bytes to plaintext NetherNet.
-    if let Some((mut stream, _read, guard)) =
-        serve_stream(&shared, stream, from, guard, plugins, left, true).await
-    {
-        let close_left = deadline.map_or(timeout, |at| {
-            at.saturating_duration_since(tokio::time::Instant::now())
-        });
+    let declined = serve_stream(&shared, stream, visit, plugins, Some(slot)).await;
+    if let Some((mut stream, _, guard)) = declined {
         tokio::select! {
-            _ = tokio::time::timeout(close_left, stream.shutdown()) => {}
+            _ = tokio::time::timeout(time_left(deadline), stream.shutdown()) => {}
             () = guard.evicted() => {}
         }
     }
 }
 
-/// Serves a plain or TLS stream for plugin HTTP handlers; returns the stream, bytes already read,
-/// and Java slot when no handler took the connection.
+/// Offers a connection to the handlers and serves it when one takes it; else the connection,
+/// what was read of it and its Java slot. `slot` is the place among the taken connections a TLS
+/// connection has already; a plain one gets it once its head is read.
 async fn serve_stream<S: AsyncRead + AsyncWrite + Unpin>(
     shared: &Shared,
     mut socket: S,
-    (addr, via): (SocketAddr, Via),
-    guard: ConnectionGuard,
+    visit: Visit,
     plugins: Arc<HttpPlugins>,
-    timeout: Duration,
-    is_tls: bool,
+    slot: Option<ConnectionGuard>,
 ) -> Option<(S, Vec<u8>, ConnectionGuard)> {
-    let deadline = tokio::time::Instant::now().checked_add(timeout);
+    let Visit {
+        addr,
+        via,
+        guard,
+        deadline,
+    } = visit;
+    let is_tls = slot.is_some();
     let Some(handlers) = plugins.handlers.get().cloned() else {
         return Some((socket, Vec::new(), guard));
     };
-    let head = tokio::select! {
-        head = tokio::time::timeout(timeout, read_head(&mut socket)) => head,
-        () = guard.evicted() => return None,
-    };
-    let (read, end) = match head {
-        Ok(Some(Head::Complete(read, end))) => (read, end),
-        Ok(Some(Head::TooLong)) => {
-            let left = deadline.map_or(timeout, |at| {
-                at.saturating_duration_since(tokio::time::Instant::now())
-            });
-            tokio::select! {
-                _ = tokio::time::timeout(left, async {
-                    if socket.write_all(TOO_LONG).await.is_ok() {
-                        let _ = socket.shutdown().await;
-                    }
-                }) => {}
-                () = guard.evicted() => {}
-            }
-            return None;
+    let evicted = async {
+        match &slot {
+            Some(slot) => slot.evicted().await,
+            None => std::future::pending().await,
         }
-        _ => return None,
     };
-    let Some(slot) = plugins.taken.admit_via(addr.ip(), via) else {
+    let head = async {
+        let head = read_head(&mut socket).await;
+        if matches!(head, Some(Head::TooLong)) && socket.write_all(TOO_LONG).await.is_ok() {
+            let _ = socket.shutdown().await;
+        }
+        head
+    };
+    let head = tokio::select! {
+        head = tokio::time::timeout(time_left(deadline), head) => head,
+        () = guard.evicted() => return None,
+        () = evicted => return None,
+    };
+    let Ok(Some(Head::Complete(read, end))) = head else {
+        return None;
+    };
+    let Some(slot) = slot.or_else(|| plugins.taken.admit_via(addr.ip(), via)) else {
         return Some((socket, read, guard));
     };
     let connection = shared.config.tap.next_connection();
@@ -558,6 +602,8 @@ async fn run<S: AsyncRead + AsyncWrite + Unpin>(
     let mut input = vec![0u8; 16 * 1024];
     let mut chunk: Vec<u8> = Vec::new();
     let mut sent = 0;
+    // TLS keeps encrypted bytes the socket had no room for until the next write or flush.
+    let mut unflushed = false;
     let mut deadline = idle_deadline(idle);
     // The client has to take `MIN_WINDOW_BYTES` until then while bytes wait for it.
     let mut pace: Option<(tokio::time::Instant, usize)> = None;
@@ -577,7 +623,8 @@ async fn run<S: AsyncRead + AsyncWrite + Unpin>(
             return shutdown_stream(&mut write, conn, idle).await;
         }
         let writing = sent < chunk.len();
-        let slow = match (writing, &mut pace) {
+        let flushing = !writing && unflushed;
+        let slow = match (writing || flushing, &mut pace) {
             (false, _) => {
                 pace = None;
                 idle_deadline(idle)
@@ -591,10 +638,20 @@ async fn run<S: AsyncRead + AsyncWrite + Unpin>(
         };
         tokio::select! {
             () = conn.wake.notified() => {}
-            written = write.write(chunk.get(sent..).unwrap_or_default()), if writing => {
+            written = async {
+                if flushing {
+                    return write.flush().await.map(|()| None);
+                }
+                write.write(chunk.get(sent..).unwrap_or_default()).await.map(Some)
+            }, if writing || flushing => {
                 match written {
-                    Ok(n) if n > 0 => {
+                    Ok(None) => {
+                        unflushed = false;
+                        deadline = idle_deadline(idle);
+                    }
+                    Ok(Some(n)) if n > 0 => {
                         sent = sent.saturating_add(n);
+                        unflushed = true;
                         if let Some((_, taken)) = &mut pace {
                             *taken = taken.saturating_add(n);
                         }

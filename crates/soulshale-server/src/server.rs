@@ -1321,6 +1321,7 @@ impl Server {
         self.config = new;
         self.record_configured();
         self.apply_tunnel();
+        report.https = self.reload_http_tls();
         log::info!("Reloaded {SOULSHALE_FILE}");
         Ok(report)
     }
@@ -1425,6 +1426,8 @@ pub(crate) struct ReloadReport {
     pub(crate) restart: Vec<String>,
     /// Keys that take effect when their world is loaded the next time.
     pub(crate) on_load: Vec<String>,
+    /// Whether the certificate for HTTPS was read again, or why the old one stays; none without.
+    pub(crate) https: Option<Result<(), String>>,
 }
 
 #[path = "server/backup.rs"]

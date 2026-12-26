@@ -1,18 +1,29 @@
-//! TLS termination for plugin HTTP handlers on the game port (`soulshale.network` 1.8).
+//! HTTPS for the plugins' HTTP handlers of the game port (`soulshale.network` 1.8): the
+//! operator's certificate and the handshake.
+//!
+//! [`SharedHttpTls`] holds the certificate new connections get; the server sets it at the start
+//! and at a config reload. Without one the game port does not know TLS at all.
+//!
+//! Errors never quote the key's file, nor the path set for it: somebody may have put the key
+//! itself there.
 
 use std::io::Read;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_rustls::rustls::pki_types::pem::PemObject;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio_rustls::rustls::{self, ServerConfig};
+use tokio_rustls::server::TlsStream;
 
-/// Maximum size of a PEM certificate chain or private key file loaded at startup (1 MiB).
-pub const MAX_PEM_BYTES: usize = 1 << 20;
+/// Bytes of a certificate or key file at most.
+pub const MAX_PEM_BYTES: u64 = 1 << 20;
+/// Encrypted bytes a connection keeps that the client has not taken yet: what it has to take
+/// within the idle time anyway, so the last of them are not cut off either.
+const MAX_UNSENT: usize = super::MIN_WINDOW_BYTES;
 
-/// TLS acceptor shared by the game port's listener tasks when `network.tls-cert` and
-/// `network.tls-key` are configured.
+/// A certificate with its key, ready for handshakes.
 #[derive(Clone)]
 pub struct HttpTls {
     acceptor: tokio_rustls::TlsAcceptor,
@@ -21,6 +32,26 @@ pub struct HttpTls {
 impl std::fmt::Debug for HttpTls {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HttpTls").finish_non_exhaustive()
+    }
+}
+
+/// The certificate the game port uses now, if any; clones share it. A connection keeps the one
+/// it started with.
+#[derive(Clone, Debug, Default)]
+pub struct SharedHttpTls(Arc<RwLock<Option<HttpTls>>>);
+
+impl SharedHttpTls {
+    /// Sets the certificate of the connections from now on; none turns HTTPS off.
+    pub fn set(&self, tls: Option<HttpTls>) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = tls;
+    }
+
+    /// The certificate of a new connection.
+    pub fn get(&self) -> Option<HttpTls> {
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -33,92 +64,71 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-fn read_pem(path: &Path, what: &str) -> Result<Vec<u8>, String> {
-    let limit = u64::try_from(MAX_PEM_BYTES).unwrap_or(u64::MAX);
-    // Check metadata before opening so a FIFO does not block startup; metadata() follows
-    // symlinks so certbot fullchain.pem / privkey.pem links continue to work.
-    let pre = soulshale_platform::fs::metadata(path)
-        .map_err(|e| format!("cannot inspect network.{what} ({}): {e}", path.display()))?;
-    if !pre.is_file() {
-        return Err(format!(
-            "network.{what} ({}) is not a regular file",
-            path.display()
-        ));
-    }
-    if pre.len() > limit {
-        return Err(format!(
-            "network.{what} ({}) exceeds {MAX_PEM_BYTES} bytes",
-            path.display()
-        ));
-    }
-    let file = soulshale_platform::fs::File::open(path)
-        .map_err(|e| format!("cannot open network.{what} ({}): {e}", path.display()))?;
-    let meta = file
-        .metadata()
-        .map_err(|e| format!("cannot inspect network.{what} ({}): {e}", path.display()))?;
+/// The content of the file `path`; links are followed (certbot's `live` folder).
+fn read_pem(path: &Path) -> Result<Vec<u8>, String> {
+    // Looked at before it is opened: opening a named pipe would wait for a writer.
+    let meta = soulshale_platform::fs::metadata(path).map_err(|e| e.to_string())?;
     if !meta.is_file() {
-        return Err(format!(
-            "network.{what} ({}) is not a regular file",
-            path.display()
-        ));
+        return Err("it is not a file".into());
     }
-    if meta.len() > limit {
-        return Err(format!(
-            "network.{what} ({}) exceeds {MAX_PEM_BYTES} bytes",
-            path.display()
-        ));
-    }
+    let file = soulshale_platform::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
-    file.take(limit.saturating_add(1))
+    file.take(MAX_PEM_BYTES.saturating_add(1))
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("cannot read network.{what} ({}): {e}", path.display()))?;
-    if bytes.len() > MAX_PEM_BYTES {
-        return Err(format!(
-            "network.{what} ({}) exceeds {MAX_PEM_BYTES} bytes",
-            path.display()
-        ));
+        .map_err(|e| e.to_string())?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_PEM_BYTES {
+        return Err(format!("it is larger than {MAX_PEM_BYTES} bytes"));
     }
     Ok(bytes)
 }
 
 impl HttpTls {
-    /// Loads a PEM certificate chain (`fullchain`) and matching private key from disk.
-    pub fn load_pem(cert_path: &Path, key_path: &Path) -> Result<Self, String> {
-        let cert_pem = read_pem(cert_path, "tls-cert")?;
-        let key_pem = read_pem(key_path, "tls-key")?;
+    /// Loads a certificate chain and its private key from PEM files.
+    pub fn load_pem(cert: &Path, key: &Path) -> Result<Self, String> {
+        let cert_pem = read_pem(cert).map_err(|e| {
+            format!(
+                "cannot read the certificate of network.tls-cert ({}): {e}",
+                cert.display()
+            )
+        })?;
+        let key_pem =
+            read_pem(key).map_err(|e| format!("cannot read the file of network.tls-key: {e}"))?;
         Self::from_pem_slices(&cert_pem, &key_pem)
     }
 
-    /// Builds a TLS acceptor from PEM-encoded certificate chain and private key bytes.
+    /// The same from the files' contents.
     pub(crate) fn from_pem_slices(cert_pem: &[u8], key_pem: &[u8]) -> Result<Self, String> {
-        let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(cert_pem)
-            .map(|res| {
-                res.map(CertificateDer::into_owned)
-                    .map_err(|e| format!("invalid network.tls-cert PEM: {e}"))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        // The parser's errors quote lines of the file, which may hold a key: not passed on.
+        let certs = CertificateDer::pem_slice_iter(cert_pem)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| "the file of network.tls-cert is not a valid PEM file".to_owned())?;
         if certs.is_empty() {
-            return Err("network.tls-cert contains no PEM certificates".into());
+            return Err("the file of network.tls-cert holds no PEM certificate".into());
         }
-        let key = PrivateKeyDer::from_pem_slice(key_pem)
-            .map_err(|e| format!("invalid network.tls-key PEM: {e}"))?;
+        let key = PrivateKeyDer::from_pem_slice(key_pem).map_err(|_| {
+            "the file of network.tls-key holds no PEM private key without a password".to_owned()
+        })?;
         let mut config = ServerConfig::builder_with_provider(provider())
             .with_safe_default_protocol_versions()
             .map_err(|e| format!("TLS configuration failed: {e}"))?
             .with_no_client_auth()
             .with_single_cert(certs, key)
-            .map_err(|e| format!("network.tls-cert and network.tls-key do not match: {e}"))?;
+            .map_err(|e| {
+                format!("network.tls-cert and network.tls-key cannot be used together: {e}")
+            })?;
         config.alpn_protocols = vec![b"http/1.1".to_vec()];
         Ok(Self {
             acceptor: tokio_rustls::TlsAcceptor::from(Arc::new(config)),
         })
     }
 
-    /// Completes the TLS handshake on an incoming game-port TCP stream.
-    pub(crate) async fn accept(
+    /// Completes the handshake on a connection of the game port.
+    pub(crate) async fn accept<S: AsyncRead + AsyncWrite + Unpin>(
         &self,
-        stream: soulshale_platform::net::TcpStream,
-    ) -> std::io::Result<tokio_rustls::server::TlsStream<soulshale_platform::net::TcpStream>> {
-        self.acceptor.accept(stream).await
+        stream: S,
+    ) -> std::io::Result<TlsStream<S>> {
+        self.acceptor
+            .accept_with(stream, |tls| tls.set_buffer_limit(Some(MAX_UNSENT)))
+            .await
     }
 }

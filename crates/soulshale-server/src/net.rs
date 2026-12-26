@@ -464,6 +464,8 @@ pub(crate) struct NetState {
     pub(crate) stand_ins: soulshale_multiversion::StandIns,
     /// The resource packs of single client versions (`multiversion-resource-packs.toml`).
     pub(crate) resource_packs: soulshale_net::ResourcePacks,
+    /// The certificate for HTTPS on the game port.
+    pub(crate) http_tls: soulshale_net::http::tls::SharedHttpTls,
 }
 
 impl NetState {
@@ -519,10 +521,14 @@ impl NetState {
         } else {
             (None, None)
         };
-        let http_tls = load_http_tls(config, dir)?;
+        let http_tls = soulshale_net::http::tls::SharedHttpTls::default();
+        http_tls.set(
+            load_http_tls(config, dir)
+                .map_err(|e| StartError::Io(format!("soulshale.toml: {e}")))?,
+        );
         let net = NetConfig {
             http,
-            http_tls,
+            http_tls: http_tls.clone(),
             bind,
             io_threads,
             compression_level,
@@ -640,6 +646,7 @@ impl NetState {
             events: crate::events::Events::default(),
             stand_ins,
             resource_packs,
+            http_tls,
         };
         Ok(state)
     }
@@ -962,33 +969,23 @@ pub(crate) fn load_stand_ins(
     warnings
 }
 
-/// Loads optional PEM certificate and key files for plugin HTTPS handlers on the game port.
-fn load_http_tls(
+/// The certificate for HTTPS on the game port (`network.tls-cert`, `network.tls-key`); none when
+/// neither is set.
+pub(crate) fn load_http_tls(
     config: &Config,
     dir: &Path,
-) -> Result<Option<soulshale_net::http::tls::HttpTls>, StartError> {
+) -> Result<Option<soulshale_net::http::tls::HttpTls>, String> {
     let cert = config.server.network.tls_cert.trim();
     let key = config.server.network.tls_key.trim();
     if cert.is_empty() && key.is_empty() {
         return Ok(None);
     }
     if cert.is_empty() || key.is_empty() {
-        return Err(StartError::Io(
-            "soulshale.toml network.tls-cert and network.tls-key must both be set (or both empty)"
-                .into(),
-        ));
+        return Err("network.tls-cert and network.tls-key must both be set (or both empty)".into());
     }
-    let resolve = |p: &str| {
-        let path = Path::new(p);
-        if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            dir.join(path)
-        }
-    };
-    let tls = soulshale_net::http::tls::HttpTls::load_pem(&resolve(cert), &resolve(key))
-        .map_err(StartError::Io)?;
-    log::info!("TLS enabled for plugin HTTP handlers on the game port");
+    let key = dir.join(key);
+    let tls = soulshale_net::http::tls::HttpTls::load_pem(&dir.join(cert), &key)?;
+    soulshale_config::warn_if_world_readable(&key, "the private key for HTTPS");
     Ok(Some(tls))
 }
 
@@ -1014,15 +1011,22 @@ mod tests {
 
         config.server.network.tls_cert = "cert.pem".into();
         let err = load_http_tls(&config, &dir).expect_err("cert without key");
-        assert!(err.to_string().contains("both be set"), "{err}");
+        assert!(err.contains("both be set"), "{err}");
 
         config.server.network.tls_cert.clear();
         config.server.network.tls_key = "key.pem".into();
         let err = load_http_tls(&config, &dir).expect_err("key without cert");
-        assert!(err.to_string().contains("both be set"), "{err}");
+        assert!(err.contains("both be set"), "{err}");
 
         config.server.network.tls_cert = "missing-cert.pem".into();
         let err = load_http_tls(&config, &dir).expect_err("missing files");
-        assert!(err.to_string().contains("missing-cert.pem"), "{err}");
+        assert!(err.contains("missing-cert.pem"), "{err}");
+
+        // The key itself instead of its file: never quoted.
+        std::fs::write(dir.join("cert.pem"), "").expect("write");
+        config.server.network.tls_cert = "cert.pem".into();
+        config.server.network.tls_key = "MIIEvQIBADANBg".into();
+        let err = load_http_tls(&config, &dir).expect_err("no such file");
+        assert!(err.contains("tls-key") && !err.contains("MIIEv"), "{err}");
     }
 }

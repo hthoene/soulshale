@@ -119,13 +119,15 @@ fn start_with_tls(
     http_tls: Option<super::tls::HttpTls>,
     max: usize,
 ) -> Network {
+    let shared = super::tls::SharedHttpTls::default();
+    shared.set(http_tls);
     let _ = recorder.plugins.set(Arc::downgrade(plugins));
     plugins.install(Arc::<Recorder>::clone(recorder));
     plugins.set_wanted(true);
     let config = NetConfig {
         bind: ([127, 0, 0, 1], 0).into(),
         http: nethernet,
-        http_tls,
+        http_tls: shared,
         http_plugins: Some(Arc::clone(plugins)),
         max_connections: max,
         status_timeout: Duration::from_millis(500),
@@ -475,6 +477,13 @@ fn to_pem(label: &str, der: &[u8]) -> String {
     out
 }
 
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("rt")
+}
+
 /// Builds a self-signed TLS acceptor and matching client connector for localhost tests.
 #[allow(
     deprecated,
@@ -536,10 +545,7 @@ fn a_taken_tls_request_is_answered() {
     let plugins = Arc::new(HttpPlugins::default());
     let network = start_with_tls(&recorder, &plugins, None, Some(server_tls), 1024);
     let sent = [HEAD, b"body"].concat();
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("rt");
+    let rt = runtime();
     let got = rt
         .block_on(async {
             tokio::time::timeout(
@@ -575,10 +581,7 @@ fn a_declined_tls_request_closes_without_nethernet() {
     let (tx, mut rx) = tokio::sync::mpsc::channel(4);
     let plugins = Arc::new(HttpPlugins::default());
     let network = start_with_tls(&recorder, &plugins, Some(tx), Some(server_tls), 1024);
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("rt");
+    let rt = runtime();
     let got = rt
         .block_on(async {
             tokio::time::timeout(
@@ -662,6 +665,16 @@ fn invalid_or_empty_pem_is_rejected() {
     assert!(super::tls::HttpTls::from_pem_slices(b"not a cert", key_a.as_bytes()).is_err());
     assert!(super::tls::HttpTls::from_pem_slices(cert_a.as_bytes(), b"not a key").is_err());
     assert!(super::tls::HttpTls::from_pem_slices(cert_a.as_bytes(), key_b.as_bytes()).is_err());
+    // A key on a single line, in either file: the error does not repeat it.
+    let one_line = "-----BEGIN PRIVATE KEY----- MIIEvQ";
+    for (cert, key) in [(cert_a.as_str(), one_line), (one_line, key_a.as_str())] {
+        let error = super::tls::HttpTls::from_pem_slices(cert.as_bytes(), key.as_bytes())
+            .expect_err("not PEM");
+        assert!(
+            !error.contains("MIIEvQ") && !error.contains("77, 73, 73"),
+            "{error}"
+        );
+    }
 }
 
 /// `HttpTls::load_pem` loads valid PEM files from disk and rejects directories or oversized files.
@@ -688,7 +701,11 @@ fn load_pem_reads_files_and_rejects_oversized_or_dir() {
         to_pem("PRIVATE KEY", &pair.signing_key.serialize_der()),
     )
     .expect("write key");
-    std::fs::write(&big_path, vec![b'a'; super::tls::MAX_PEM_BYTES + 1]).expect("write big");
+    std::fs::write(
+        &big_path,
+        vec![b'a'; usize::try_from(super::tls::MAX_PEM_BYTES).unwrap() + 1],
+    )
+    .expect("write big");
 
     assert!(super::tls::HttpTls::load_pem(&cert_path, &key_path).is_ok());
     assert!(super::tls::HttpTls::load_pem(&dir, &key_path).is_err());
@@ -752,10 +769,7 @@ fn tls_head_too_long_returns_431() {
     let network = start_with_tls(&recorder, &plugins, None, Some(server_tls), 1024);
     let mut long = b"GET /".to_vec();
     long.resize(super::MAX_HEAD + 100, b'a');
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("rt");
+    let rt = runtime();
     let got = rt
         .block_on(async {
             tokio::time::timeout(
@@ -770,37 +784,112 @@ fn tls_head_too_long_returns_431() {
     network.shutdown();
 }
 
-/// A TLS request refused because the taken pool is full closes cleanly without forwarding to
-/// `NetherNet`.
+/// A TLS connection takes its place among the taken ones before the handshake: without room it is
+/// closed at once.
 #[test]
-fn declined_tls_when_taken_pool_full_closes_without_nethernet() {
-    let (server_tls, connector) = test_tls_pair();
+fn a_tls_connection_counts_before_its_handshake() {
+    let (server_tls, _connector) = test_tls_pair();
+    let recorder = Arc::new(Recorder::default());
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+    let plugins = Arc::new(HttpPlugins::with_room(0));
+    let network = start_with_tls(&recorder, &plugins, Some(tx), Some(server_tls), 1024);
+    let started = std::time::Instant::now();
+    // Half a `ClientHello`: with room the server would wait for the rest.
+    assert_eq!(exchange(&network, &[0x16, 0x03, 0x01]), b"");
+    assert!(started.elapsed() < Duration::from_millis(400));
+    assert!(rx.try_recv().is_err(), "TLS must not go to NetherNet");
+    assert_eq!(recorder.seen().len(), 0);
+    network.shutdown();
+}
+
+/// Handshakes over the limit of a second have to wait.
+#[test]
+fn handshakes_are_limited_per_second() {
+    let handshakes = super::Handshakes::default();
+    let started = std::time::Instant::now();
+    let mut allowed = 0;
+    while allowed <= super::HANDSHAKES_PER_SECOND && started.elapsed() < Duration::from_secs(10) {
+        if handshakes.start() {
+            allowed += 1;
+        }
+    }
+    assert_eq!(allowed, super::HANDSHAKES_PER_SECOND + 1);
+    assert!(started.elapsed() >= Duration::from_millis(900));
+}
+
+/// A certificate set later is what the connections from then on get.
+#[test]
+fn a_renewed_certificate_is_used_at_once() {
+    let (first, _) = test_tls_pair();
+    let (second, connector) = test_tls_pair();
     let recorder = Arc::new(Recorder {
         take: true,
         answer: true,
         close: true,
         ..Recorder::default()
     });
-    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
-    let plugins = Arc::new(HttpPlugins::with_room(0));
-    let network = start_with_tls(&recorder, &plugins, Some(tx), Some(server_tls), 1024);
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("rt");
-    let got = rt
-        .block_on(async {
-            tokio::time::timeout(
-                Duration::from_secs(10),
-                tls_exchange(network.local_addr(), connector, HEAD),
-            )
+    let plugins = Arc::new(HttpPlugins::default());
+    let network = start_with_tls(&recorder, &plugins, None, Some(first), 1024);
+    network.shared.config.http_tls.set(Some(second));
+    let got = runtime().block_on(tls_exchange(network.local_addr(), connector, HEAD));
+    assert_eq!(got, ANSWER);
+    network.shutdown();
+}
+
+/// The tunnel carries Minecraft only: a TLS connection through it is left to Minecraft.
+#[test]
+fn there_is_no_tls_through_the_tunnel() {
+    use tokio_rustls::rustls::pki_types::ServerName;
+
+    let (server_tls, connector) = test_tls_pair();
+    let recorder = Arc::new(Recorder {
+        take: true,
+        ..Recorder::default()
+    });
+    let plugins = Arc::new(HttpPlugins::default());
+    let network = start_with_tls(&recorder, &plugins, None, Some(server_tls), 1024);
+    let shaken = runtime().block_on(async {
+        let relay = soulshale_platform::net::TcpListener::bind("127.0.0.1:0")
             .await
-        })
-        .expect("timeout");
-    assert_eq!(got, b"");
-    assert!(rx.try_recv().is_err(), "TLS must not go to NetherNet");
+            .expect("bind");
+        let addr = relay.local_addr().expect("addr");
+        let tcp = tokio::net::TcpStream::connect(addr).await.expect("connect");
+        let (socket, from) = relay.accept().await.expect("accept");
+        network.stream_acceptor().accept_tunnel(socket, from, 1);
+        let name = ServerName::try_from("localhost").expect("server name");
+        tokio::time::timeout(Duration::from_secs(10), connector.connect(name, tcp)).await
+    });
+    assert!(shaken.expect("closed in time").is_err());
     assert_eq!(recorder.seen().len(), 0);
     network.shutdown();
+}
+
+/// A client that reads slowly gets the end of an answer although nothing is written after it and
+/// the connection stays open.
+#[tokio::test]
+async fn the_end_of_a_tls_answer_does_not_wait_for_another_write() {
+    use tokio::io::AsyncReadExt;
+    use tokio_rustls::rustls::pki_types::ServerName;
+
+    const LEN: usize = 100_000;
+    let (server_tls, connector) = test_tls_pair();
+    // Takes less at once than a TLS record.
+    let (near, far) = tokio::io::duplex(4096);
+    let server = tokio::spawn(async move {
+        let stream = server_tls.accept(far).await.expect("handshake");
+        let conn = super::HttpConn::new();
+        conn.out().queue.push_back(vec![7; LEN]);
+        super::run(&conn, stream, b"", Duration::from_secs(20), &|_, _| {}).await
+    });
+    let name = ServerName::try_from("localhost").expect("server name");
+    let mut tls = connector.connect(name, near).await.expect("handshake");
+    let mut got = vec![0; LEN];
+    tokio::time::timeout(Duration::from_secs(5), tls.read_exact(&mut got))
+        .await
+        .expect("the end of the answer is missing")
+        .expect("read");
+    drop(tls);
+    assert!(!server.await.expect("server"));
 }
 
 /// A lone stalled `0x16` byte closes within the handshake timeout without leaking its Java
@@ -822,10 +911,7 @@ fn tls_split_first_byte_and_stalled_handshake() {
     assert!(started.elapsed() < Duration::from_millis(950));
     assert_eq!(recorder.seen().len(), 0);
 
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("rt");
+    let rt = runtime();
     let got = rt
         .block_on(async {
             use tokio::io::{AsyncReadExt, AsyncWriteExt};

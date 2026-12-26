@@ -918,7 +918,10 @@ fn start(
         .as_ref()
         .filter(|p| p.wanted())
         .cloned();
-    let http_tls = shared.config.http_tls.clone().filter(|_| plugins.is_some());
+    // Not through the tunnel: its relay carries Minecraft only.
+    let http_tls = (plugins.is_some() && tunnel == 0)
+        .then(|| shared.config.http_tls.get())
+        .flatten();
     if shared.config.http.is_none() && plugins.is_none() {
         let (read, out) = open_tcp(shared, socket, addr, guard.slot());
         let conn = conn::Conn::tcp(Arc::clone(shared), addr, read, out, guard, deadline);
@@ -933,27 +936,20 @@ fn start(
             sniff = sniff_first_bytes(&socket, time_left(deadline), tls_enabled) => sniff,
             () = guard.evicted() => return,
         };
+        let visit = |guard| http::Visit {
+            addr,
+            via: via(tunnel),
+            guard,
+            deadline,
+        };
         match sniff {
             Sniff::Http => match plugins {
-                Some(plugins) => {
-                    let from = (addr, via(tunnel));
-                    http::serve(shared, socket, from, guard, plugins, time_left(deadline)).await;
-                }
+                Some(plugins) => http::serve(shared, socket, visit(guard), plugins).await,
                 None => http::decline(&shared, socket, addr, Vec::new(), guard),
             },
             Sniff::Tls => {
                 if let (Some(plugins), Some(tls)) = (plugins, http_tls) {
-                    let from = (addr, via(tunnel));
-                    http::serve_tls(
-                        shared,
-                        socket,
-                        from,
-                        guard,
-                        plugins,
-                        tls,
-                        time_left(deadline),
-                    )
-                    .await;
+                    http::serve_tls(shared, socket, visit(guard), plugins, tls).await;
                 }
             }
             Sniff::Minecraft => {
@@ -969,7 +965,7 @@ fn start(
 /// The longest pause between two looks at a connection that sent only its first byte.
 const SNIFF_POLL_MAX: std::time::Duration = std::time::Duration::from_millis(250);
 
-/// Protocol detected from the first two bytes of a game-port connection.
+/// What the first two bytes of a connection to the game port say.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sniff {
     Minecraft,
@@ -977,9 +973,11 @@ enum Sniff {
     Tls,
 }
 
-/// Classifies the first two bytes of a connection without reading them. No Minecraft connection
-/// starts with `GE`, `HE`, `PO`, or (when TLS is enabled) `0x16 0x03`. A client that sends nothing
-/// in time is left to the Minecraft timeouts.
+/// Tells a connection that starts with `GET `, `HEAD` or `POST`, or with a TLS handshake (only
+/// looked for when `tls_enabled`), from a Minecraft one, without reading it. No Minecraft
+/// connection starts so: its second byte would be packet id 0x45, 0x4f or 0x03 of the handshake
+/// (0x00) or of the legacy ping (0xfe). A client that sends nothing in time is left to the
+/// Minecraft timeouts.
 async fn sniff_first_bytes(
     socket: &soulshale_platform::net::TcpStream,
     wait: std::time::Duration,
@@ -1015,14 +1013,6 @@ async fn sniff_first_bytes(
     tokio::time::timeout(wait, sniff)
         .await
         .unwrap_or(Sniff::Minecraft)
-}
-
-#[cfg(test)]
-async fn starts_with_http(
-    socket: &soulshale_platform::net::TcpStream,
-    wait: std::time::Duration,
-) -> bool {
-    sniff_first_bytes(socket, wait, false).await == Sniff::Http
 }
 
 #[cfg(test)]
@@ -1090,7 +1080,8 @@ mod tests {
             let (server, _) = listener.accept().await.unwrap();
             client.write_all(first).await.unwrap();
             assert_eq!(
-                super::starts_with_http(&server, Duration::from_secs(5)).await,
+                super::sniff_first_bytes(&server, Duration::from_secs(5), false).await
+                    == super::Sniff::Http,
                 http,
                 "{first:?}"
             );

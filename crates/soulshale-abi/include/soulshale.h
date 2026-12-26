@@ -12725,7 +12725,7 @@ struct SoulHttpEvent {
      */
     SoulBytes data;
     /**
-     * Since 1.8. `http_event_flag` bits (0 on older records).
+     * Since 1.8. `http_event_flag` bits. Read it only when `size` reaches over it.
      */
     uint32_t flags;
 };

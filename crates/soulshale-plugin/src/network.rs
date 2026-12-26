@@ -330,38 +330,65 @@ impl HttpConnection {
 /// What an HTTP handler sees ([`on_http`]).
 #[derive(Clone, Copy, Debug)]
 pub struct HttpEvent<'a> {
-    raw: &'a abi::network::HttpEvent,
+    kind: u32,
+    connection: u64,
+    address: abi::Str,
+    data: abi::Bytes,
+    flags: u32,
+    _call: std::marker::PhantomData<&'a abi::network::HttpEvent>,
 }
 
 impl HttpEvent<'_> {
+    /// Copies the record of a call. A server before `soulshale.network` 1.8 gives a shorter one,
+    /// so no reference to the whole record is made.
+    ///
+    /// # Safety
+    ///
+    /// `raw` points to a record as long as its `size` says that is valid for `'_`.
+    unsafe fn read(raw: *const abi::network::HttpEvent) -> Self {
+        const FLAGS_END: usize = std::mem::offset_of!(abi::network::HttpEvent, flags) + 4;
+        // SAFETY: the caller's; every server has the fields before `flags`, and `flags` is only
+        // read when the record is long enough.
+        unsafe {
+            let known = usize::try_from((*raw).size).is_ok_and(|size| size >= FLAGS_END);
+            Self {
+                kind: (*raw).kind,
+                connection: (*raw).connection,
+                address: (*raw).address,
+                data: (*raw).data,
+                flags: if known { (*raw).flags } else { 0 },
+                _call: std::marker::PhantomData,
+            }
+        }
+    }
+
     /// What happened ([`abi::network::http_event`]).
     pub fn kind(&self) -> u32 {
-        self.raw.kind
+        self.kind
     }
 
     /// The connection.
     pub fn connection(&self) -> HttpConnection {
-        HttpConnection(self.raw.connection)
+        HttpConnection(self.connection)
     }
 
     /// The remote address.
     pub fn address(&self) -> &str {
         // SAFETY: the host's string is valid during the handler.
-        unsafe { crate::text::str(self.raw.address) }
+        unsafe { crate::text::str(self.address) }
     }
 
     /// `REQUEST`: the head (request line and headers with the empty line); `DATA`: the bytes;
     /// else empty.
     pub fn data(&self) -> &[u8] {
         // SAFETY: the host's bytes are valid during the handler.
-        unsafe { self.raw.data.as_slice() }
+        unsafe { self.data.as_slice() }
     }
 
-    /// Whether the connection is encrypted with TLS (HTTPS on the game port).
-    /// Returns `false` against hosts older than `soulshale.network` 1.8.
+    /// Whether the connection is encrypted (HTTPS); always `false` on a server before
+    /// `soulshale.network` 1.8, which has none.
     pub fn is_tls(&self) -> bool {
-        self.raw.size >= abi::size_of::<abi::network::HttpEvent>()
-            && (self.raw.flags & abi::network::http_event_flag::TLS) != 0
+        self.flags & abi::network::http_event_flag::TLS != 0
     }
 }
 
@@ -373,12 +400,12 @@ unsafe extern "C" fn run_http(
     event: *const abi::network::HttpEvent,
 ) -> Status {
     guard(|| {
-        // SAFETY: `user` is the handler; the event is valid for the call.
-        let (f, event) = unsafe { (&*user.cast::<Box<HttpHandler>>(), event.as_ref()) };
-        let Some(raw) = event else {
+        if event.is_null() {
             return status::INVALID_ARGUMENT;
-        };
-        match f(&HttpEvent { raw }) {
+        }
+        // SAFETY: `user` is the handler; the event is valid for the call.
+        let (f, event) = unsafe { (&*user.cast::<Box<HttpHandler>>(), HttpEvent::read(event)) };
+        match f(&event) {
             Ok(true) => status::OK,
             Ok(false) => status::DENIED,
             Err(e) => {
@@ -429,28 +456,34 @@ pub fn send_transaction(player: Uuid) -> Result<i32> {
 mod tests {
     use super::*;
 
-    fn raw_event(size: u32, flags: u32) -> abi::network::HttpEvent {
-        abi::network::HttpEvent {
-            size,
-            kind: abi::network::http_event::REQUEST,
-            connection: 1,
-            address: abi::Str::new(""),
-            data: abi::Bytes::new(&[]),
-            flags,
-        }
-    }
-
     #[test]
-    fn http_event_is_tls_respects_size_and_flag() {
-        let full = abi::size_of::<abi::network::HttpEvent>();
-        let with_flag = raw_event(full, abi::network::http_event_flag::TLS);
-        assert!(HttpEvent { raw: &with_flag }.is_tls());
-
-        let without_flag = raw_event(full, 0);
-        assert!(!HttpEvent { raw: &without_flag }.is_tls());
-
-        let older_size = full.saturating_sub(8);
-        let older = raw_event(older_size, abi::network::http_event_flag::TLS);
-        assert!(!HttpEvent { raw: &older }.is_tls());
+    fn a_record_without_flags_is_not_read_past_its_end() {
+        const FLAGS: usize = std::mem::offset_of!(abi::network::HttpEvent, flags);
+        let event = |size: usize| abi::network::HttpEvent {
+            size: u32::try_from(size).unwrap(),
+            kind: abi::network::http_event::REQUEST,
+            connection: 7,
+            address: abi::Str::new("192.0.2.1:5"),
+            data: abi::Bytes::new(b"GET /"),
+            flags: abi::network::http_event_flag::TLS,
+        };
+        let new = event(std::mem::size_of::<abi::network::HttpEvent>());
+        // SAFETY: a whole record.
+        assert!(unsafe { HttpEvent::read(&raw const new) }.is_tls());
+        // What a server before 1.8 gives: the record ends before `flags`.
+        let short = event(FLAGS);
+        let mut old = Box::new([0u64; FLAGS / 8]);
+        // SAFETY: both are `FLAGS` bytes long and aligned to 8.
+        let old = unsafe {
+            std::ptr::copy_nonoverlapping(
+                (&raw const short).cast::<u64>(),
+                old.as_mut_ptr(),
+                FLAGS / 8,
+            );
+            HttpEvent::read(old.as_ptr().cast())
+        };
+        assert!(!old.is_tls());
+        assert_eq!((old.kind(), old.connection().0), (0, 7));
+        assert_eq!((old.address(), old.data()), ("192.0.2.1:5", &b"GET /"[..]));
     }
 }

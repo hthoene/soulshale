@@ -136,7 +136,8 @@ decl! {
         }
         /// Since 1.8. Flags of [`HttpEvent`].
         pub mod http_event_flag: u32 {
-            /// The connection is encrypted with TLS (HTTPS on the game port).
+            /// The connection is encrypted (HTTPS): `data` is what was decrypted, and what the
+            /// handler writes is encrypted.
             TLS = 1,
         }
         /// Since 1.5. Limits of HTTP connections on the game port.
@@ -284,7 +285,7 @@ decl! {
             pub address: Str,
             /// [`http_event::REQUEST`]: the head; [`http_event::DATA`]: the bytes; else empty.
             pub data: Bytes,
-            /// Since 1.8. [`http_event_flag`] bits (0 on older records).
+            /// Since 1.8. [`http_event_flag`] bits. Read it only when `size` reaches over it.
             pub flags: u32,
         }
     }

@@ -244,6 +244,15 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   console) and, for copying and renaming worlds, `worlds.manage`. Lines about issued commands also need
   `commands.watch`, lines with an IP address `players.addresses`.
 
+### Web pages of plugins
+
+- **Plugins can offer encrypted web pages (HTTPS) on the Minecraft port**, for example a resource pack
+  or a map. This helps when your host gives you a single port. Put your own certificate in
+  `soulshale.toml` (`network.tls-cert` and `network.tls-key`); without one everything stays as it was.
+  `/soulshale reload config` loads a renewed certificate without a restart. Plugins need no change;
+  `HttpEvent::is_tls` (`soulshale.network` 1.8) tells which requests came encrypted. Not through the
+  tunnel. More in [HTTPS](docs/plugins-packets.md#https).
+
 ### Bans, restarts, recipes and texts for plugins
 
 - **Plugins can ban for a time and say who banned** (`expires` and `source`, plugin ABI
