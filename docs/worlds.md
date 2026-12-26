@@ -682,7 +682,7 @@ while the server runs: the server saves, then a background thread reads the file
 never wait. The backup holds all worlds and players as they were at one moment, its start. The server
 goes on saving meanwhile: before a save changes a file that the backup has not read yet, it copies
 that file to `backup.directory/held.<number>.tmp/`, which is removed at the end of the backup. If the
-disk would have less than 1 GiB left after such a copy, the backup fails, never the save.
+disk would have less than 256 MiB left after such a copy, the backup fails, never the save.
 `/soulshale backup [<name>]` makes one at once; a backup with a name is
 never deleted by `backup.keep`, which limits the number of the others (the oldest go first).
 

@@ -572,17 +572,18 @@ impl Journal {
     }
 
     /// Holds the files `paths` for a backup or a copy of a world as they are now: until they are
-    /// read, whatever changes one first copies it into the new folder `aside`. They are of one
-    /// moment if the file writer stands still meanwhile ([`FileWriter::pause`]) and since they
-    /// were listed.
+    /// read, whatever changes one first copies it into the new folder `aside`, which fails where
+    /// less than `keep_free` bytes of the disk would stay free. They are of one moment if
+    /// the file writer stands still meanwhile ([`FileWriter::pause`]) and since they were listed.
     ///
     /// [`FileWriter::pause`]: crate::writer::FileWriter::pause
     pub fn hold_files<'a>(
         &self,
         aside: PathBuf,
+        keep_free: u64,
         paths: impl IntoIterator<Item = &'a Path>,
     ) -> io::Result<HeldFiles> {
-        self.installed(|| self.copies.hold(aside, paths))
+        self.installed(|| self.copies.hold(aside, keep_free, paths))
     }
 
     pub(crate) fn copies(&self) -> &Arc<held::Copies> {

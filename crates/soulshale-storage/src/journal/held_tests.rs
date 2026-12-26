@@ -4,6 +4,7 @@ use super::*;
 use crate::backup::{self, BackupSettings, Files, Format, Readers};
 use crate::compression::Compression;
 use crate::player_data::{PlayerFiles, PlayerRecordStore};
+use crate::world_copy;
 use crate::writer::FileWriter;
 use crate::{IoPool, StoreSettings, blocking};
 use soulshale_chunk::store::ChunkStore as _;
@@ -110,7 +111,7 @@ impl World {
         let files = Files::list(&self.base, sources, settings, &|_| false).unwrap();
         let journal = self.writer.journal().unwrap();
         let held = journal
-            .hold_files(Files::aside(settings), files.paths())
+            .hold_files(Files::aside(settings), backup::KEEP_FREE, files.paths())
             .unwrap();
         (files, held)
     }
@@ -302,18 +303,28 @@ fn a_failed_or_dropped_backup_lets_saves_go() {
     }
 }
 
-/// Files copied aside leave the disk space free that the rest of a backup does; without it the
-/// backup ends and the save goes on.
+/// Files copied aside leave disk space free, a backup less than a copy of a world, so that a small
+/// server can still make one; without it the backup ends and the save goes on.
 #[test]
 fn files_copied_aside_leave_disk_space_free() {
     let world = World::new("space", WorldFormat::Soulshale);
-    let copies = world.writer.journal().unwrap().copies().clone();
-    let keep_free = copies.keep_free.swap(u64::MAX, Ordering::Relaxed);
-    assert_eq!(keep_free, crate::world_copy::KEEP_FREE);
     world.put(&[0], 1);
     assert!(world.save());
     let settings = world.settings(Format::Incremental);
-    let (_, held) = world.list(&settings);
+    let (files, of_backup) = world.list(&settings);
+    let journal = world.writer.journal().unwrap();
+    let hold = |keep_free| {
+        let aside = Files::aside(&settings);
+        journal.hold_files(aside, keep_free, files.paths()).unwrap()
+    };
+    let of_copy = hold(world_copy::KEEP_FREE);
+    for (held, least) in [(&of_backup, 256 << 20), (&of_copy, 1 << 30)] {
+        assert!(held.held.has_room(least + 5, 5));
+        assert!(!held.held.has_room(least + 4, 5));
+    }
+    drop((of_backup, of_copy));
+
+    let held = hold(u64::MAX);
     world.put(&[0], 2);
     assert!(world.save());
     let failed = held.take(&world.region(0)).unwrap_err().to_string();
@@ -369,7 +380,7 @@ fn a_waiting_player_state_moves_during_a_backup() {
 #[test]
 fn values_set_aside_stay_as_they_were() {
     use crate::set_aside::{self, SetAside};
-    use crate::world_copy::{self, Pace, Progress};
+    use crate::world_copy::{Pace, Progress};
     let world = World::new("aside", WorldFormat::Soulshale);
     let copies = world.writer.journal().unwrap().copies().clone();
     let aside = SetAside::new(set_aside::folder(&world.dir)).asking(Some(copies));
@@ -397,7 +408,7 @@ fn values_set_aside_stay_as_they_were() {
     let paths = files.iter().map(|(path, _)| &**path);
     let journal = world.writer.journal().unwrap();
     let held = journal
-        .hold_files(world.base.join("held.tmp"), paths)
+        .hold_files(world.base.join("held.tmp"), world_copy::KEEP_FREE, paths)
         .unwrap();
     write(4);
     write(5);

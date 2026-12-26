@@ -6,32 +6,19 @@
 //! then, or was read already: it changes freely. If a file cannot be copied aside (a full disk),
 //! the copy fails and the save goes on.
 use super::{Arc, FxHashMap, Mutex, Path, PathBuf, fs, io, lock};
-use crate::world_copy::KEEP_FREE;
 use soulshale_platform::time::SystemTime;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, MutexGuard, PoisonError, RwLock};
 
 /// The lists of the running copies. The [`Journal`](super::Journal) owns them.
+#[derive(Default)]
 pub(crate) struct Copies {
     /// Whether there is one: all a save asks while nothing is copied.
     any: AtomicBool,
     running: Mutex<Vec<Arc<Held>>>,
     /// Held for reading by [`Copies::change`]: no list is made between its question and the change.
     changing: RwLock<()>,
-    /// Disk space that files copied aside leave free, in bytes ([`KEEP_FREE`]).
-    pub(super) keep_free: AtomicU64,
-}
-
-impl Default for Copies {
-    fn default() -> Self {
-        Copies {
-            any: AtomicBool::default(),
-            running: Mutex::default(),
-            changing: RwLock::default(),
-            keep_free: AtomicU64::new(KEEP_FREE),
-        }
-    }
 }
 
 thread_local! {
@@ -93,10 +80,12 @@ impl Copies {
     }
 
     /// Holds the files `paths` as they are now, while the caller keeps everybody from changing
-    /// them. What a save changes goes into the new folder `aside`.
+    /// them. What a save changes goes into the new folder `aside`, as long as `keep_free` bytes of
+    /// the disk stay free.
     pub(super) fn hold<'a>(
         self: &Arc<Self>,
         aside: PathBuf,
+        keep_free: u64,
         paths: impl IntoIterator<Item = &'a Path>,
     ) -> io::Result<HeldFiles> {
         let _still = (self.changing.write()).unwrap_or_else(PoisonError::into_inner);
@@ -119,7 +108,7 @@ impl Copies {
         }
         let held = Arc::new(Held {
             aside,
-            keep_free: self.keep_free.load(Ordering::Relaxed),
+            keep_free,
             next: AtomicU64::new(0),
             wanted: AtomicUsize::new(0),
             state: Mutex::new(State {
@@ -171,8 +160,9 @@ struct State {
     failed: Option<String>,
 }
 
-struct Held {
+pub(super) struct Held {
     aside: PathBuf,
+    /// Disk space that files copied aside leave free, in bytes.
     keep_free: u64,
     next: AtomicU64,
     /// The saves that wait for a file which is [`Place::Busy`].
@@ -244,6 +234,11 @@ impl Held {
         self.changed.notify_all();
     }
 
+    /// Whether a file of `len` bytes may be copied aside with `free` bytes of the disk free.
+    pub(super) fn has_room(&self, free: u64, len: u64) -> bool {
+        free >= len.saturating_add(self.keep_free)
+    }
+
     /// Copies `path` aside; `None` if it is gone.
     fn keep(&self, path: &Path) -> io::Result<Option<Kept>> {
         let meta = match fs::metadata(path) {
@@ -252,7 +247,7 @@ impl Held {
         };
         fs::create_dir_all(&self.aside)?;
         let free = fs::free_space(&self.aside).unwrap_or(u64::MAX);
-        if free < meta.len().saturating_add(self.keep_free) {
+        if !self.has_room(free, meta.len()) {
             return Err(io::Error::new(
                 io::ErrorKind::StorageFull,
                 format!("only {} MiB are free", free >> 20),
@@ -285,7 +280,7 @@ fn remove(path: &Path) {
 #[must_use]
 pub struct HeldFiles {
     copies: Arc<Copies>,
-    held: Arc<Held>,
+    pub(super) held: Arc<Held>,
 }
 
 impl std::fmt::Debug for HeldFiles {

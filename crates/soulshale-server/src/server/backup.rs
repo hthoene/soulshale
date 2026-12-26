@@ -11,7 +11,7 @@ use std::sync::mpsc;
 use soulshale_command_exec::NotSaved;
 use soulshale_config::{BackupFormat, Config};
 use soulshale_storage::backup::remote::Remote;
-use soulshale_storage::backup::{BackupSettings, Files, Format};
+use soulshale_storage::backup::{BackupSettings, Files, Format, KEEP_FREE};
 
 use super::backup_waits::half_created;
 use super::{Server, StartError};
@@ -371,7 +371,8 @@ impl Server {
                         // All files are of this moment. Saves go on once they are listed.
                         let _paused = writer.pause();
                         let files = list()?;
-                        let held = j.hold_files(Files::aside(&settings), files.paths())?;
+                        let aside = Files::aside(&settings);
+                        let held = j.hold_files(aside, KEEP_FREE, files.paths())?;
                         (files, Some(held))
                     } else {
                         log::warn!(

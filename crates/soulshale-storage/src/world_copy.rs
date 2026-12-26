@@ -64,7 +64,7 @@ impl Progress {
     }
 }
 
-/// Disk space that a backup or a copy of a running world leaves to the server, in bytes.
+/// Disk space that a copy of a running world leaves to the server, in bytes.
 pub const KEEP_FREE: u64 = 1 << 30;
 
 /// How fast a copy may be.
@@ -329,7 +329,9 @@ mod tests {
         let journal = crate::journal::Journal::new(&dir, &dir);
         let files = list_records(&from).unwrap();
         let paths = files.iter().map(|(path, _)| &**path);
-        let held = journal.hold_files(staged.join(ASIDE), paths).unwrap();
+        let held = journal
+            .hold_files(staged.join(ASIDE), KEEP_FREE, paths)
+            .unwrap();
         let copy = |stop| {
             let progress = Progress::default();
             let pace = Pace::new(0, 0);
@@ -374,7 +376,9 @@ mod tests {
         // Copies while `meanwhile` runs: how long that took, how it ended and how far it came.
         let copy = |to: &Path, limit: u64, meanwhile: &dyn Fn(&Progress)| {
             let paths = files.iter().map(|(path, _)| &**path);
-            let held = journal.hold_files(dir.join(ASIDE), paths).unwrap();
+            let held = journal
+                .hold_files(dir.join(ASIDE), KEEP_FREE, paths)
+                .unwrap();
             let progress = Progress::default();
             let mut pace = Pace::new(limit, 0);
             pace.clones = false;

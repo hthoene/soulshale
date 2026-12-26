@@ -294,6 +294,10 @@ fn zip_comment<'a>(roots: impl Iterator<Item = &'a Root> + Clone) -> Option<Stri
 /// running backup read them.
 const ASIDE: (&str, &str) = ("held.", ".tmp");
 
+/// Disk space that those files leave to the server, in bytes. Less than a copy of a world leaves
+/// ([`world_copy::KEEP_FREE`](crate::world_copy::KEEP_FREE)): small servers need backups too.
+pub const KEEP_FREE: u64 = 256 << 20;
+
 /// The files of a backup, listed at one moment.
 #[derive(Debug)]
 pub struct Files {

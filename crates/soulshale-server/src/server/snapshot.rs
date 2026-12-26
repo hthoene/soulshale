@@ -254,7 +254,8 @@ fn copy(
     let copied = || {
         let files = world_copy::list_records(&dir)?;
         let paths = files.iter().map(|(path, _)| &**path);
-        let records = journal.hold_files(staged.0.join(world_copy::ASIDE), paths)?;
+        let aside = staged.0.join(world_copy::ASIDE);
+        let records = journal.hold_files(aside, KEEP_FREE, paths)?;
         // Saves go on from here.
         drop(writer_waits);
         let pace = Pace::new(limit, KEEP_FREE);
