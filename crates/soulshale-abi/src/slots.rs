@@ -173,6 +173,15 @@ decl! {
             chunk_z: i32,
             out: *mut u32,
         ) -> Status;
+        /// Since 1.17. Whether a chunk populator runs in `world`: writes 0 to `out` (prefilled
+        /// with 1) to skip this world. Asked once when the world's generator is built; when no
+        /// populator matches, the world's generator is left unwrapped. A failure logs a warning
+        /// and skips the populator for that world.
+        pub type PopulatorAppliesFn = unsafe extern "C" fn(
+            user: *mut c_void,
+            world: *const GenWorld,
+            out: *mut u32,
+        ) -> Status;
     }
     consts {
         /// When a chunk populator runs ([`PopulatorSpec::stage`]), in every world: also in one of
@@ -527,10 +536,13 @@ decl! {
             pub size: u32,
             /// One of [`gen_stage`].
             pub stage: u32,
-            /// Passed to `populate`; never freed.
+            /// Passed to `populate` and `applies`; never freed.
             pub user: *mut c_void,
             /// Populates a batch of chunks.
             pub populate: PopulateFn,
+            /// Since 1.17. Optional predicate choosing which worlds this populator runs in; null
+            /// runs in every world. Records before 1.17 end before it.
+            pub applies: Option<PopulatorAppliesFn>,
         }
         /// Since 1.2. The world whose players a player data store keeps (one per server).
         pub struct PlayerDataWorld {
@@ -564,7 +576,7 @@ decl! {
 
 interface! {
     /// Providers of replaceable systems.
-    pub interface Slots = "soulshale.slots" (1, 16), export soulshale_slots {
+    pub interface Slots = "soulshale.slots" (1, 17), export soulshale_slots {
         /// Adds a chunk generator (`load` only); [`status::ERROR`] when the name or the slot is
         /// taken.
         fn generator(plugin: PluginId, spec: In<GeneratorSpec>) [host];

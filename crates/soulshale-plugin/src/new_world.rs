@@ -97,6 +97,14 @@ impl<'a> NewWorld<'a> {
         self
     }
 
+    /// Replaces the stored generator of an existing, unloaded world with [`Self::generator`]
+    /// (which must be a plugin generator). Since `soulshale.worlds` 1.26; older servers ignore it.
+    #[must_use]
+    pub const fn replace_generator(mut self) -> NewWorld<'a> {
+        self.flags |= world_create_flag::REPLACE_GENERATOR;
+        self
+    }
+
     /// Further flags of [`abi::worlds::world_create_flag`] (`NO_STRUCTURES`, `EXISTING`, …).
     #[must_use]
     pub const fn flags(mut self, flags: u32) -> NewWorld<'a> {

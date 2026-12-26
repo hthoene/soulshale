@@ -328,10 +328,22 @@ impl SlotsHost for HostCall<'_> {
     }
 
     fn populator(&self, spec: &PopulatorSpec) -> Result<()> {
-        if (spec.size as usize) < size_of::<PopulatorSpec>() {
+        let size = spec.size as usize;
+        if size < std::mem::offset_of!(PopulatorSpec, applies) {
             return Err(Error::invalid("the populator spec is too small"));
         }
-        self.inner.add_populator(self.plugin, spec)
+        let spec = PopulatorSpec {
+            size: soulshale_abi::size_of::<PopulatorSpec>(),
+            stage: spec.stage,
+            user: spec.user,
+            populate: spec.populate,
+            applies: if size >= size_of::<PopulatorSpec>() {
+                spec.applies
+            } else {
+                None
+            },
+        };
+        self.inner.add_populator(self.plugin, &spec)
     }
 
     fn permissions(&self, provider: PermissionFn, user: Ptr) -> Result<()> {

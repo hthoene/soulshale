@@ -360,6 +360,12 @@ static SoulStatus conf_cb_PopulateFn(void *user, const SoulGenWorld *world, Soul
     conf_callback(user, "PopulateFn");
     return SOUL_STATUS_OK;
 }
+static SoulStatus conf_cb_PopulatorAppliesFn(void *user, const SoulGenWorld *world, uint32_t *out) {
+    (void)world;
+    (void)out;
+    conf_callback(user, "PopulatorAppliesFn");
+    return SOUL_STATUS_OK;
+}
 static SoulStatus conf_cb_ProtectionAreaFn(void *user, const SoulProtectionAreaQuery *query, SoulProtectionAreaAnswer *answer) {
     (void)query;
     (void)answer;
@@ -1307,6 +1313,7 @@ static void conf_fill_PopulatorSpec(ConfCall *c, SoulPopulatorSpec *r) {
     r->stage = (uint32_t)conf_uint(c, sizeof(uint32_t));
     r->user = conf_user(c);
     r->populate = conf_cb_PopulateFn;
+    r->applies = conf_cb_PopulatorAppliesFn;
 }
 static void conf_fill_ProtectionAreaQuery(ConfCall *c, SoulProtectionAreaQuery *r) {
     memset(r, 0, sizeof *r);

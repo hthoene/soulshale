@@ -61,6 +61,16 @@ impl<'a> GenWorldView<'a> {
         // SAFETY: the host's list is valid during the call.
         unsafe { crate::event::strs(self.raw.biomes) }
     }
+
+    /// The world's UUID (`WorldInfo::uid`); nil when unavailable or on hosts before
+    /// `soulshale.slots` 1.15.
+    pub fn uid(&self) -> Uuid {
+        if (self.raw.size as usize) >= std::mem::offset_of!(GenWorld, uid) + size_of::<Uuid>() {
+            self.raw.uid
+        } else {
+            Uuid::NIL
+        }
+    }
 }
 
 /// A chunk (or a 3×3 area in the populate step) being generated.
@@ -1047,46 +1057,123 @@ pub fn density_function(
 
 type Populate = dyn Fn(&GenWorldView<'_>, &mut [GenChunkView<'_>]) -> Result<()> + Send + Sync;
 
+type PopulatorFilter = dyn Fn(&GenWorldView<'_>) -> bool + Send + Sync;
+
+struct PopulatorState {
+    populate: Box<Populate>,
+    filter: Option<Box<PopulatorFilter>>,
+}
+
+/// Builder for a chunk populator (`soulshale.slots` 1.17), optionally limited to selected worlds.
+#[must_use = "a populator does nothing until `register` registers it"]
+pub struct Populator {
+    stage: u32,
+    filter: Option<Box<PopulatorFilter>>,
+}
+
+impl std::fmt::Debug for Populator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Populator")
+            .field("stage", &self.stage)
+            .field("filtered", &self.filter.is_some())
+            .finish()
+    }
+}
+
+impl Populator {
+    /// Creates a populator running after `stage` ([`abi::slots::gen_stage`]).
+    pub fn at(stage: u32) -> Self {
+        Populator {
+            stage,
+            filter: None,
+        }
+    }
+
+    /// Runs this populator only in worlds for which `f` returns `true`. Asked once when the
+    /// world's generator is built; [`GenWorldView::biomes`] is empty in this call. On hosts
+    /// before `soulshale.slots` 1.17 the filter is ignored and the populator runs in every world.
+    pub fn when(mut self, f: impl Fn(&GenWorldView<'_>) -> bool + Send + Sync + 'static) -> Self {
+        self.filter = Some(Box::new(f));
+        self
+    }
+
+    /// Registers the populator (`load` only).
+    pub fn register(
+        self,
+        f: impl Fn(&GenWorldView<'_>, &mut [GenChunkView<'_>]) -> Result<()> + Send + Sync + 'static,
+    ) -> Result<()> {
+        unsafe extern "C" fn populate(
+            user: *mut c_void,
+            world: *const GenWorld,
+            chunks: abi::Items<GenChunk>,
+        ) -> Status {
+            guard(|| {
+                // SAFETY: `user` is the populator state; the records are valid for the call.
+                let (state, world, chunks) = unsafe {
+                    (
+                        &*user.cast::<PopulatorState>(),
+                        world.as_ref(),
+                        chunks.as_slice(),
+                    )
+                };
+                let Some(world) = world else {
+                    return status::INVALID_ARGUMENT;
+                };
+                let mut views: Vec<GenChunkView<'_>> =
+                    chunks.iter().map(|raw| GenChunkView { raw }).collect();
+                match (state.populate)(&GenWorldView { raw: world }, &mut views) {
+                    Ok(()) => status::OK,
+                    Err(e) => e.status(),
+                }
+            })
+        }
+        unsafe extern "C" fn applies(
+            user: *mut c_void,
+            world: *const GenWorld,
+            out: *mut u32,
+        ) -> Status {
+            guard(|| {
+                // SAFETY: `user` is the populator state; `world` and `out` are valid for the call.
+                let (state, world, out) = unsafe {
+                    (
+                        &*user.cast::<PopulatorState>(),
+                        world.as_ref(),
+                        out.as_mut(),
+                    )
+                };
+                let (Some(world), Some(out)) = (world, out) else {
+                    return status::INVALID_ARGUMENT;
+                };
+                if let Some(filter) = &state.filter {
+                    *out = u32::from(filter(&GenWorldView { raw: world }));
+                }
+                status::OK
+            })
+        }
+        let has_filter = self.filter.is_some();
+        let user: *mut PopulatorState = Box::into_raw(Box::new(PopulatorState {
+            populate: Box::new(f),
+            filter: self.filter,
+        }));
+        let spec = PopulatorSpec {
+            size: soulshale_abi::size_of::<PopulatorSpec>(),
+            stage: self.stage,
+            user: user.cast(),
+            populate,
+            applies: has_filter.then_some(applies),
+        };
+        // SAFETY: the functions match `user`, which is never freed.
+        unsafe { raw::slots::populator(&spec) }
+    }
+}
+
 /// Provides a populator that runs after a stage of every world's generation
 /// ([`abi::slots::gen_stage`]), in worlds of plugin generators after the generator's own parts.
 pub fn populator(
     stage: u32,
     f: impl Fn(&GenWorldView<'_>, &mut [GenChunkView<'_>]) -> Result<()> + Send + Sync + 'static,
 ) -> Result<()> {
-    unsafe extern "C" fn populate(
-        user: *mut c_void,
-        world: *const GenWorld,
-        chunks: abi::Items<GenChunk>,
-    ) -> Status {
-        guard(|| {
-            // SAFETY: `user` is the populator; the records are valid for the call.
-            let (f, world, chunks) = unsafe {
-                (
-                    &*user.cast::<Box<Populate>>(),
-                    world.as_ref(),
-                    chunks.as_slice(),
-                )
-            };
-            let Some(world) = world else {
-                return status::INVALID_ARGUMENT;
-            };
-            let mut views: Vec<GenChunkView<'_>> =
-                chunks.iter().map(|raw| GenChunkView { raw }).collect();
-            match f(&GenWorldView { raw: world }, &mut views) {
-                Ok(()) => status::OK,
-                Err(e) => e.status(),
-            }
-        })
-    }
-    let user: *mut Box<Populate> = Box::into_raw(Box::new(Box::new(f)));
-    let spec = PopulatorSpec {
-        size: soulshale_abi::size_of::<PopulatorSpec>(),
-        stage,
-        user: user.cast(),
-        populate,
-    };
-    // SAFETY: the functions match `user`, which is never freed.
-    unsafe { raw::slots::populator(&spec) }
+    Populator::at(stage).register(f)
 }
 
 /// A permission provider's answer.

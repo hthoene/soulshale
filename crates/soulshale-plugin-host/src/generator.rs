@@ -801,6 +801,34 @@ impl PluginPopulator {
         self.plugin.id()
     }
 
+    /// Whether this populator runs in `world` (`PopulatorSpec::applies`; defaults to `true` when
+    /// unset). On error, logs a warning and skips this populator for `world`.
+    pub fn applies(&self, world: &GeneratorWorld<'_>) -> bool {
+        let Some(applies) = self.spec.applies else {
+            return true;
+        };
+        let info = gen_world(world, &[]);
+        let mut keep: u32 = 1;
+        let user = self.spec.user;
+        let s = soulshale_handover::as_generator(|| {
+            self.plugin.call_populator(|| {
+                // SAFETY: the plugin's function and user data live as long as its library; `info`
+                // and `keep` are valid for the call.
+                unsafe { applies(user, &raw const info, &raw mut keep) }
+            })
+        });
+        if s == status::OK {
+            keep != 0
+        } else {
+            log::warn!(
+                "Populator of plugin {} failed when asked about world {}: skipping",
+                self.plugin.id(),
+                world.name
+            );
+            false
+        }
+    }
+
     /// Populates chunks: `chunks` holds per chunk its position (x, z) and its block state ids
     /// (`((y - min_y) * 16 + z) * 16 + x`), changed in place. Returns `false` when the plugin
     /// failed or is disabled (the chunks keep what it wrote before).

@@ -58,6 +58,12 @@ impl WorldsHost for HostCall<'_> {
                 crate::api::record_str(spec.generator)?,
             )
         };
+        let replace_generator = spec.flags & world_create_flag::REPLACE_GENERATOR != 0;
+        if replace_generator && generator.is_empty() {
+            return Err(Error::invalid(
+                "REPLACE_GENERATOR requires a plugin generator",
+            ));
+        }
         let mut creator = crate::WorldCreator {
             name,
             environment: spec.environment,
@@ -68,6 +74,7 @@ impl WorldsHost for HostCall<'_> {
             dimension_type: "",
             spawn: None,
             base: crate::WorldCreator::base_of(spec.flags),
+            replace_generator,
         };
         if spec.size as usize >= std::mem::offset_of!(WorldCreate, spawn) {
             // SAFETY: the plugin's string is valid for the call.

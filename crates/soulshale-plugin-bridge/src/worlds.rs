@@ -76,6 +76,12 @@ fn creator(spec: &WorldCreate) -> Result<(WorldCreator<'_>, bool)> {
     else {
         return Err(Error::invalid("a world name is not UTF-8"));
     };
+    let replace_generator = spec.flags & world_create_flag::REPLACE_GENERATOR != 0;
+    if replace_generator && generator.is_empty() {
+        return Err(Error::invalid(
+            "REPLACE_GENERATOR requires a plugin generator",
+        ));
+    }
     let creator = WorldCreator {
         name,
         environment: spec.environment,
@@ -89,6 +95,7 @@ fn creator(spec: &WorldCreate) -> Result<(WorldCreator<'_>, bool)> {
             && spec.flags & world_create_flag::SPAWN != 0)
             .then_some(([spec.spawn.x, spec.spawn.y, spec.spawn.z], spec.spawn_yaw)),
         base: WorldCreator::base_of(spec.flags),
+        replace_generator,
     };
     Ok((creator, spec.flags & world_create_flag::EXISTING == 0))
 }

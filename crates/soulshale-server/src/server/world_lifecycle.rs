@@ -47,9 +47,16 @@ impl Server {
         create: bool,
     ) -> Result<WorldId, StartError> {
         let key = crate::worlds::dimension_key(&spec.name).map_err(StartError::Io)?;
+        crate::worlds::validate_replace_generator(spec).map_err(|m| StartError::Io(m.into()))?;
         if let Some(id) = self.global.world.dimensions.world(&key)
             && self.global.world.dimensions.is_loaded(id)
         {
+            if spec.replace_generator {
+                return Err(StartError::Io(format!(
+                    "unload world {} before replacing its generator",
+                    spec.name
+                )));
+            }
             // Opened at once by a plugin in a global callback (`world_open`).
             return Ok(id);
         }
@@ -81,7 +88,14 @@ impl Server {
         create: bool,
     ) -> Result<WorldId, StartError> {
         let key = crate::worlds::dimension_key(&spec.name).map_err(StartError::Io)?;
+        crate::worlds::validate_replace_generator(spec).map_err(|m| StartError::Io(m.into()))?;
         if let Some(id) = self.global.world.dimensions.world_or_leaving(&key) {
+            if spec.replace_generator {
+                return Err(StartError::Io(format!(
+                    "unload world {} before replacing its generator",
+                    spec.name
+                )));
+            }
             // It opens again from its files.
             if self.open_after_leaving(id, spec, create) {
                 return Ok(id);
@@ -148,7 +162,13 @@ impl Server {
     ) -> Result<WorldId, StartError> {
         let name = spec.name.as_str();
         let key = crate::worlds::dimension_key(name).map_err(StartError::Io)?;
+        crate::worlds::validate_replace_generator(spec).map_err(|m| StartError::Io(m.into()))?;
         if let Some(&id) = self.preparing.get(&key) {
+            if spec.replace_generator {
+                return Err(StartError::Io(format!(
+                    "unload world {name} before replacing its generator"
+                )));
+            }
             if !background && let Some(converting) = self.converting.remove(&key) {
                 let done = converting.wait();
                 let (opening, done) = done.inspect_err(|_| self.forget_preparation(&key))?;
@@ -159,6 +179,11 @@ impl Server {
         if let Some(id) = self.global.world.dimensions.world_or_leaving(&key) {
             self.settle_leaving(id);
             if self.global.world.dimensions.is_loaded(id) {
+                if spec.replace_generator {
+                    return Err(StartError::Io(format!(
+                        "unload world {name} before replacing its generator"
+                    )));
+                }
                 return Ok(id);
             }
         }
@@ -244,6 +269,7 @@ impl Server {
             generator: spec.generator.clone(),
             spawn: spec.spawn,
             new_world,
+            replace_generator: spec.replace_generator,
             reserved,
             lock,
         };
@@ -569,7 +595,7 @@ impl Server {
                 crate::generator_choice::bukkit_yml(&self.dir, &name).as_deref(),
             ),
             new_world,
-            generation.switch,
+            generation.switch || opening.replace_generator,
         )
         .map_err(StartError::Io)?;
         Ok(Chosen {

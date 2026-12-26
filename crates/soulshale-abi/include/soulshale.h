@@ -1129,6 +1129,14 @@ typedef SoulStatus (*SoulGeneratorCarversFn)(void *instance, const SoulListSink_
 typedef SoulStatus (*SoulGeneratorPopulatesFn)(void *instance, int32_t chunk_x, int32_t chunk_z, uint32_t *out);
 
 /**
+ * Since 1.17. Whether a chunk populator runs in `world`: writes 0 to `out` (prefilled
+ * with 1) to skip this world. Asked once when the world's generator is built; when no
+ * populator matches, the world's generator is left unwrapped. A failure logs a warning
+ * and skips the populator for that world.
+ */
+typedef SoulStatus (*SoulPopulatorAppliesFn)(void *user, const SoulGenWorld *world, uint32_t *out);
+
+/**
  * Since 1.2. Writes a plugin's report about a hang into `sink` (see
  * `set_hang_report`).
  */
@@ -12541,13 +12549,18 @@ struct SoulPopulatorSpec {
      */
     uint32_t stage;
     /**
-     * Passed to `populate`; never freed.
+     * Passed to `populate` and `applies`; never freed.
      */
     void *user;
     /**
      * Populates a batch of chunks.
      */
     SoulPopulateFn populate;
+    /**
+     * Since 1.17. Optional predicate choosing which worlds this populator runs in; null
+     * runs in every world. Records before 1.17 end before it.
+     */
+    SoulPopulatorAppliesFn applies;
 };
 
 /**
@@ -16460,7 +16473,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 25
+#define SOUL_WORLDS_MINOR 26
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -18234,7 +18247,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 16
+#define SOUL_SLOTS_MINOR 17
 struct SoulSlots {
     uint32_t size;
     uint16_t major;
@@ -21397,6 +21410,7 @@ struct SoulInterop {
 #define SOUL_WORLD_CREATE_FLAG_AMPLIFIED_BASE 32u
 #define SOUL_WORLD_CREATE_FLAG_LARGE_BIOMES_BASE 64u
 #define SOUL_WORLD_CREATE_FLAG_BONUS_CHEST 128u
+#define SOUL_WORLD_CREATE_FLAG_REPLACE_GENERATOR 256u
 
 /**
  * Flags of `WorldInfo`.

@@ -275,7 +275,7 @@ pub(crate) fn create(
             ))
         }
         other => other.map(|generator| {
-            crate::plugins::with_populators(generator, info, plugins.chunk_populators())
+            crate::plugins::with_populators(generator, info, name, plugins.chunk_populators())
         }),
     }
 }

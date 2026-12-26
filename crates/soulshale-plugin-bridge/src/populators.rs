@@ -23,14 +23,17 @@ mod tests;
 /// Chunks per call of a populator: each brings a dense array of its blocks.
 const BATCH: usize = 4;
 
-/// `generator` of `world`, running `populators` after its stages; `generator` itself when there
-/// are none. Not for the built-in generator below a plugin's: the plugin's own parts would run
-/// after the populators.
+/// `generator` of `world`, running `populators` that apply to `(world, name)` after its stages;
+/// `generator` itself when none match. Not for the built-in generator below a plugin's: the
+/// plugin's own parts would run after the populators.
 pub fn with_populators(
     generator: Arc<dyn ChunkGenerator>,
     world: &WorldInfo,
-    populators: Vec<PluginPopulator>,
+    name: (&str, u128),
+    mut populators: Vec<PluginPopulator>,
 ) -> Arc<dyn ChunkGenerator> {
+    let gen_world = super::chunk_generator::generator_world(world, name, "");
+    populators.retain(|p| p.applies(&gen_world));
     if populators.is_empty() {
         return generator;
     }
@@ -38,6 +41,7 @@ pub fn with_populators(
         inner: generator,
         populators,
         world: world.clone(),
+        name: (name.0.to_owned(), name.1),
     })
 }
 
@@ -46,6 +50,7 @@ struct Populating {
     inner: Arc<dyn ChunkGenerator>,
     populators: Vec<PluginPopulator>,
     world: WorldInfo,
+    name: (String, u128),
 }
 
 #[deny(
@@ -201,7 +206,8 @@ impl Populating {
                 ([t.pos.x, t.pos.z], blocks)
             })
             .collect();
-        let world = super::chunk_generator::generator_world(&self.world, ("", 0), "");
+        let world =
+            super::chunk_generator::generator_world(&self.world, (&self.name.0, self.name.1), "");
         for populator in self.populators.iter().filter(|p| p.stage() == stage) {
             populator.populate(&world, &mut chunks);
         }
