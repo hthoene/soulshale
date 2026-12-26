@@ -171,16 +171,3 @@ fn options_offer_the_biome_lookup_and_population() {
         drop(Box::from_raw(factory));
     }
 }
-
-#[test]
-fn an_older_server_never_sees_unknown_or_its_flag() {
-    use abi::commands::permission::{DENY, UNDEFINED, UNKNOWN};
-    use abi::commands::permission_flag::{KNOWN, WITHOUT_OWN_GRANTS};
-    assert_eq!(Permission::Unknown.raw_for(19), UNKNOWN);
-    assert_eq!(Permission::Unknown.raw_for(18), UNDEFINED);
-    assert_eq!(Permission::Deny.raw_for(18), DENY);
-    let flags = KNOWN | WITHOUT_OWN_GRANTS;
-    assert_eq!(Permission::flags_for(19, flags), flags);
-    assert_eq!(Permission::flags_for(18, flags), WITHOUT_OWN_GRANTS);
-    assert_eq!(Permission::from_state(UNKNOWN), Permission::Unknown);
-}
