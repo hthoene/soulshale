@@ -135,9 +135,11 @@ flowchart TD
 - **Refused, never guessed.** A record is refused when it does not have the form of its version:
   data version older than 1139 or newer than the server, damaged NBT, a section without the
   arrays of its format, a block id or metadata `BlockStateData` does not know (a modded
-  world), a customized world (Vanilla refuses those too). Every upgraded chunk is also decoded
-  by the chunk codec; a block state the server does not know is refused there. All refusals of
-  the world are collected (positions, reason) and reported together.
+  world), a customized world (Vanilla refuses those too). Every upgraded chunk is also checked:
+  the server must know its blocks, block entities and entities (`check_chunk`), and the data of
+  each section must have the length its palette asks for and name only entries the palette has
+  (`check_section_data`). The chunk codec itself does not run here: it needs the data packs, which
+  load later. All refusals of the world are collected (positions, reason) and reported together.
 - **Streaming, low RAM.** One region file is open at a time for reading and one for writing; one
   chunk record is in memory at a time. Regions are processed by a small worker pool sized from
   the cores the server may use.
@@ -149,7 +151,7 @@ flowchart TD
   advancements are not upgraded.
 
 The driver writes a 1.20 world: every record leaves it at data version 3463 and is upgraded
-further like any 1.20 world. For the codec check, a copy of each chunk is carried through the
+further like any 1.20 world. For these checks, a copy of each chunk is carried through the
 existing fixers to the current version first.
 
 One difference from Vanilla: sections of 1,025 to 2,048 different block states keep their blocks.
@@ -157,6 +159,10 @@ One difference from Vanilla: sections of 1,025 to 2,048 different block states k
 data, and fills the palette up to that size. Whoever takes the bits from the palette, as the format
 says, then reads the wrong blocks. `optimized_container` (`pre120/chunk/height.rs`) leaves the
 palette as it is when the data has exactly the length the palette needs.
+
+Worlds upgraded by 0.1.0-beta.31 to beta.40 have such sections on disk with the palette filled up to
+2,049 entries. The chunk codec reads them with 11 bits when 12 bits lead outside the palette and the
+entries at its end are air (`without_padding`, `chunk_nbt.rs`), and the next save writes them right.
 
 ## The depth below old overworld chunks
 

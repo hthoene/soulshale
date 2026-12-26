@@ -10,7 +10,10 @@ use std::io;
 use std::sync::Arc;
 
 use soulshale_base::ChunkPos;
+use soulshale_chunk::bits::{self, Word};
+use soulshale_chunk::container::Strategy;
 use soulshale_chunk::store::TooOldRecord;
+use soulshale_chunk::{Biomes, BlockBiomes, BlockStates, facts};
 use soulshale_data::names;
 use soulshale_data::registry::{BLOCK, BLOCK_ENTITY_TYPE, ENTITY_TYPE};
 use soulshale_nbt::{Compound, Tag};
@@ -151,6 +154,54 @@ pub(crate) fn check_chunk(root: &Compound) -> Result<(), Refusal> {
     check_entities(list(root, "entities"))
 }
 
+/// Refuses a chunk of the current version with a section whose blocks or biomes the chunk codec
+/// could not read back: data that does not have the length its palette asks for, or that names
+/// entries the palette does not have. The upgrade of whole worlds asks this instead of the
+/// codec, which needs the data packs, and those load after it.
+pub(crate) fn check_section_data(root: &Compound) -> Result<(), Refusal> {
+    for section in list(root, "sections").iter().filter_map(Tag::as_compound) {
+        let checked = check_container::<BlockStates>(section, "block_states", 4)
+            .and_then(|()| check_container::<BlockBiomes>(section, "biomes", 0))
+            .and_then(|()| check_container::<Biomes>(section, "noise_biomes", 0));
+        if let Err(Refusal(reason)) = checked {
+            let y = section.get("Y").and_then(Tag::as_i64).unwrap_or(0);
+            return Err(Refusal(format!("section {y}: {reason}")));
+        }
+    }
+    Ok(())
+}
+
+/// Checks the container `key` of `section`, if it has one, as the chunk codec reads it.
+fn check_container<S: Strategy>(section: &Compound, key: &str, min_bits: u8) -> Fix {
+    let Some(container) = section.get(key).and_then(Tag::as_compound) else {
+        return Ok(());
+    };
+    let entries = u32::try_from(list(container, "palette").len()).unwrap_or(u32::MAX);
+    let data = match container.get("data") {
+        _ if entries == 1 => return Ok(()),
+        Some(Tag::LongArray(data)) if entries > 1 => data,
+        _ => return Err(Refusal(format!("{key} without a palette or data"))),
+    };
+    let bits = facts::ceil_log2(entries).max(min_bits);
+    if data.len() != bits::words_for(S::ENTRIES, bits) {
+        let longs = data.len();
+        return Err(Refusal(format!(
+            "{key}: {longs} longs of data do not fit a palette of {entries}"
+        )));
+    }
+    let words: Vec<Word> = data.iter().map(|long| long.to_be_bytes()).collect();
+    let mut highest = 0;
+    bits::for_each(&words, bits, S::ENTRIES, |_, index| {
+        highest = highest.max(index);
+    });
+    if highest >= entries {
+        return Err(Refusal(format!(
+            "{key}: the data names entry {highest} of a palette of {entries}"
+        )));
+    }
+    Ok(())
+}
+
 /// Refuses entities (with their passengers) of types this server does not know.
 pub(crate) fn check_entities(entities: &[Tag]) -> Result<(), Refusal> {
     for entity in entities.iter().filter_map(Tag::as_compound) {
@@ -283,39 +334,77 @@ mod tests {
         assert!(reason(codec.read(POS, &modded)).contains("mod:ore"));
     }
 
+    /// `n` different states, air among them at `air`.
+    fn many_states(n: usize, air: Option<usize>) -> Vec<BlockState> {
+        let mut states: Vec<BlockState> = (0..STATE_COUNT)
+            .map(|id| BlockState(u16::try_from(id).unwrap()))
+            .filter(|state| {
+                ["minecraft:redstone_wire", "minecraft:note_block"].contains(&state.block().name())
+            })
+            .take(n)
+            .collect();
+        assert_eq!(states.len(), n);
+        if let Some(air) = air {
+            states[air] = BlockState::AIR;
+        }
+        states
+    }
+
+    /// The states as a palette of before 26.2.
+    fn palette(states: &[BlockState]) -> List {
+        let entry = |state: &BlockState| {
+            let mut properties = Compound::new();
+            for (name, value) in state.properties() {
+                properties.insert(name, value);
+            }
+            let mut entry = Compound::new().with("Name", state.block().name());
+            if !properties.is_empty() {
+                entry.insert("Properties", properties);
+            }
+            Tag::Compound(entry)
+        };
+        List(states.iter().map(entry).collect())
+    }
+
+    /// The palette entry of each block; 2731 is prime, so all `n` are used.
+    fn entry_at(at: usize, n: usize) -> usize {
+        (at * 2731 + 7) % n
+    }
+
+    /// The data of a section with all `n` palette entries, at `bits` a block.
+    fn section_data(n: usize, bits: usize) -> Vec<i64> {
+        let per_long = 64 / bits;
+        let mut data = vec![0_i64; 4096_usize.div_ceil(per_long)];
+        for at in 0..4096 {
+            data[at / per_long] |=
+                i64::try_from(entry_at(at, n)).unwrap() << (at % per_long * bits);
+        }
+        data
+    }
+
+    fn assert_blocks(chunk: &soulshale_chunk::ProtoChunk, states: &[BlockState], what: &str) {
+        // The world starts at Y -64, so section 4 is the ninth.
+        let section = &chunk.chunk.sections()[8];
+        for at in 0..4096_u32 {
+            assert_eq!(
+                section.block(at & 15, at >> 8, at >> 4 & 15),
+                states[entry_at(at as usize, states.len())].0,
+                "{what}, block {at}"
+            );
+        }
+    }
+
     /// Sections of a world with more than 1,024 states load with every block in its place, also
     /// the 11-bit ones (1,025 to 2,048 states) that Vanilla's fixer scrambles.
     #[test]
     fn old_sections_of_very_many_states_load_unchanged() {
         let codec = codec(&[]).with_old_chunks(OldChunks::upgraded([]));
-        let states: Vec<BlockState> = (0..STATE_COUNT)
-            .map(|id| BlockState(u16::try_from(id).unwrap()))
-            .filter(|state| {
-                ["minecraft:redstone_wire", "minecraft:note_block"].contains(&state.block().name())
-            })
-            .collect();
         for (n, bits) in [(1024_usize, 10), (1025, 11), (2048, 11), (2049, 12)] {
-            let palette = states[..n].iter().map(|state| {
-                let mut properties = Compound::new();
-                for (name, value) in state.properties() {
-                    properties.insert(name, value);
-                }
-                let state = Compound::new()
-                    .with("Name", state.block().name())
-                    .with("Properties", properties);
-                Tag::Compound(state)
-            });
-            // 2731 is prime, so every state is used.
-            let index = |at: usize| (at * 2731 + 7) % n;
-            let per_long = 64 / bits;
-            let mut data = vec![0_i64; 4096_usize.div_ceil(per_long)];
-            for at in 0..4096 {
-                data[at / per_long] |= i64::try_from(index(at)).unwrap() << (at % per_long * bits);
-            }
+            let states = many_states(n, None);
             let section = Compound::new()
                 .with("Y", 4_i8)
-                .with("Palette", List(palette.collect()))
-                .with("BlockStates", data);
+                .with("Palette", palette(&states))
+                .with("BlockStates", section_data(n, bits));
             let level = Compound::new()
                 .with("xPos", POS.x)
                 .with("zPos", POS.z)
@@ -327,16 +416,54 @@ mod tests {
             let read = codec
                 .read(POS, &old)
                 .unwrap_or_else(|e| panic!("{n} states: {e}"));
-            // The world starts at Y -64, so section 4 is the ninth.
-            let section = &read.chunk.sections()[8];
-            for at in 0..4096_u32 {
-                assert_eq!(
-                    section.block(at & 15, at >> 8, at >> 4 & 15),
-                    states[index(at as usize)].0,
-                    "{n} states, block {at}"
-                );
+            assert_blocks(&read, &states, &format!("{n} states"));
+        }
+    }
+
+    /// A 1.20 chunk with one section, as the upgrade of whole worlds writes it.
+    fn many_state_chunk(palette: List, data: Vec<i64>) -> Compound {
+        let blocks = Compound::new().with("palette", palette).with("data", data);
+        let section = Compound::new().with("Y", 4_i8).with("block_states", blocks);
+        let mut root = chunk(3463, "minecraft:stone");
+        root.insert("sections", List(vec![Tag::Compound(section)]));
+        root
+    }
+
+    /// Sections of 1,025 to 2,048 states whose palettes beta.31 to beta.40 padded with air to
+    /// 2,049 entries load, are saved and load again with every block in its place. Real sections
+    /// of 2,049 states are still read by the format, wherever their air is, and one that fits
+    /// neither way stays unreadable.
+    #[test]
+    fn sections_padded_by_an_earlier_upgrade_load() {
+        let codec = codec(&[]);
+        let load_twice = |root: &Compound, states: &[BlockState], what: &str| {
+            let read = codec
+                .read(POS, root)
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_blocks(&read, states, what);
+            let again = codec.read(POS, &codec.write(&read).unwrap()).unwrap();
+            assert_blocks(&again, states, what);
+        };
+        for n in [1025_usize, 1500, 2048] {
+            for air in [None, Some(0), Some(n - 1)] {
+                let states = many_states(n, air);
+                let mut padded = states.clone();
+                padded.resize(2049, BlockState::AIR);
+                let root = many_state_chunk(palette(&padded), section_data(n, 11));
+                assert!(check_section_data(&root).is_err());
+                load_twice(&root, &states, &format!("{n} states, air at {air:?}"));
             }
         }
+        for air in [None, Some(0), Some(1500), Some(2048)] {
+            let states = many_states(2049, air);
+            let root = many_state_chunk(palette(&states), section_data(2049, 12));
+            check_section_data(&root).unwrap();
+            load_twice(&root, &states, &format!("2049 states, air at {air:?}"));
+        }
+        let mut padded = many_states(1500, Some(0));
+        padded.resize(2049, BlockState::AIR);
+        let damaged = many_state_chunk(palette(&padded), section_data(1501, 11));
+        assert!(codec.read(POS, &damaged).is_err());
     }
 
     /// Entities of a mod refuse an old record; an old POI record gets the fixes, also without

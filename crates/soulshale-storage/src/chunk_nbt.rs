@@ -1214,8 +1214,39 @@ fn blocks_section(
                 .map_err(|e| invalid(format!("{e:?}")));
         }
     }
-    let blocks = from_anvil::<BlockStates>(palette, data, 4)?;
+    let blocks = from_anvil::<BlockStates>(palette, data, 4).or_else(|error| {
+        without_padding(palette, data)
+            .and_then(|palette| from_anvil::<BlockStates>(palette, data, 4).ok())
+            .ok_or(error)
+    })?;
     Ok(Section::from_containers(blocks, biomes))
+}
+
+/// The palette of an 11-bit section without the air it was padded with.
+///
+/// The upgrade of whole worlds from before 1.18 ([`crate::old_world`]) in 0.1.0-beta.31 to beta.40
+/// filled the palettes of sections with 1,025 to 2,048 states with air up to 2,049 entries, but
+/// left the data at 11 bits a block (`optimized_container` in `soulshale-datafix`). 11 and 12 bits
+/// both take 820 longs, so only the indices tell. This is asked only after the 12 bits the format
+/// asks for led outside the palette: a section that reads by the format is never read otherwise.
+#[cold]
+fn without_padding<'a>(palette: &'a [u16], data: Option<&[u8]>) -> Option<&'a [u16]> {
+    const PADDED: usize = 2049;
+    let words = data?.as_chunks::<8>().0.len();
+    if palette.len() != PADDED || words != bits::words_for(BlockStates::ENTRIES, 11) {
+        return None;
+    }
+    let air = BlockState::AIR.0;
+    let blocks = palette.iter().rposition(|&state| state != air)?;
+    let mut states = blocks.saturating_add(1);
+    if !palette.iter().take(states).any(|&state| state == air) {
+        // The first air at the end may be a state of the section itself.
+        states = states.saturating_add(1);
+    }
+    // With all 2,049 entries the last one is the padding: 11 bits cannot name it.
+    let states = states.min(PADDED - 1);
+    (facts::ceil_log2(u32::try_from(states).ok()?) == 11 && palette.last() == Some(&air))
+        .then(|| palette.get(..states))?
 }
 
 /// A container from an Anvil palette and its packed indices (`bits = max(min_bits,
