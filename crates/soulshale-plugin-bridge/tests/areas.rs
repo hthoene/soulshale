@@ -738,6 +738,15 @@ fn containers(plan: &Placement) -> Vec<[i64; 3]> {
 
 #[test]
 fn a_plugin_places_structures_on_an_area() {
+    alone(
+        "SOULSHALE_AREAS_STRUCTURES",
+        "a_plugin_places_structures_on_an_area",
+        // The other tests give the whole process blocks without Vanilla's tags.
+        structures_on_an_area,
+    );
+}
+
+fn structures_on_an_area() {
     let generator = overworld();
     let world = load(&generator, false);
     let other_world = load(&generator, false);
