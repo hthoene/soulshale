@@ -626,6 +626,11 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 - **Less lag when many players get their first items at the same moment**, such as a start kit: the
   server finds the advancements of the newly unlocked recipes directly instead of testing all of
   them for each recipe.
+- **Redstone works as in Vanilla in worlds with the "Redstone Experiments" pack**
+  (`redstone_experiments`). Before, the pack could be turned on but redstone dust kept its normal
+  update order. Now dust, and everything it drives, updates in the order of the experiment. Worlds
+  without it stay the same. `performance.redstone.implementation = "alternate-current"` still
+  replaces the dust in these worlds too.
 
 ## 0.1.0-beta.40
 

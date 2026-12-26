@@ -1061,8 +1061,10 @@ fn openers_changed(
             }
             level.block_event(pos, state.block(), 1, current);
             if kind == Kind::TrappedChest && previous != current {
-                level.update_neighbors_at(pos, state.block());
-                level.update_neighbors_at(pos.below(), state.block());
+                let back = state.get(FACING).unwrap_or(Direction::North).opposite();
+                let orientation = level.initial_orientation(Some(back), Some(Direction::Up));
+                level.update_neighbors_oriented(pos, state.block(), None, orientation);
+                level.update_neighbors_oriented(pos.below(), state.block(), None, orientation);
             }
         }
         Kind::EnderChest => {

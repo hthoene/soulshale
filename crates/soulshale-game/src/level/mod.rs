@@ -33,6 +33,7 @@ pub(crate) use crate::locate;
 mod loads;
 pub(crate) mod mob_env;
 mod neighbors;
+mod oriented_updates;
 mod root_vehicle;
 pub(crate) use crate::particles;
 pub(crate) use crate::place_area as place;

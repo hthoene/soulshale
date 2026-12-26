@@ -359,14 +359,16 @@ impl Level {
         self.update_neighbors_at_except(pos, source, None);
     }
 
-    /// `updateNeighborsAtExceptFromFacing(pos, block, skip)`.
+    /// `updateNeighborsAtExceptFromFacing(pos, block, skip)`. With the `redstone_experiments`
+    /// experiment the updates get an orientation away from `skip`.
     pub fn update_neighbors_at_except(
         &mut self,
         pos: BlockPos,
         source: BlockId,
         skip: Option<Direction>,
     ) {
-        self.add_and_run(neighbors::Update::multi(pos, source, skip));
+        let orientation = self.initial_orientation(skip.map(Direction::opposite), None);
+        self.update_neighbors_oriented(pos, source, skip, orientation);
     }
 
     /// `neighborChanged(pos, block)`.

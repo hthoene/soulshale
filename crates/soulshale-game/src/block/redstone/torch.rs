@@ -71,8 +71,14 @@ fn has_neighbor_signal(level: &Level, pos: BlockPos, state: BlockState) -> bool 
 
 /// `notifyNeighbors`.
 fn notify_neighbors(level: &mut Level, pos: BlockPos, state: BlockState) {
+    // `randomOrientation`.
+    let front = is_wall(state)
+        .then(|| state.get(FACING).unwrap_or(Direction::North))
+        .map(Direction::opposite);
+    let orientation = level.initial_orientation(front, Some(Direction::Up));
     for direction in DIRECTIONS {
-        level.update_neighbors_at(pos.relative(direction), state.block());
+        let ahead = orientation.map(|o| o.with_front(direction));
+        level.update_neighbors_oriented(pos.relative(direction), state.block(), None, ahead);
     }
 }
 

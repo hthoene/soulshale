@@ -88,6 +88,8 @@ impl NeighborUpdater {
             own: None,
             own_passed: None,
             own_last: false,
+            oriented: false,
+            orientation: None,
         }
     }
 
@@ -130,6 +132,10 @@ impl Level {
         own: PhysicsEntry,
         source: BlockId,
     ) -> Option<bool> {
+        if self.updater.oriented {
+            self.update_neighbors_at(own.pos, source);
+            return None;
+        }
         self.updater.own = Some(own);
         self.updater.own_passed = None;
         self.queue_and_run(Update::multi(own.pos, source, None));
@@ -343,6 +349,12 @@ impl Level {
                         source_pos, source, ..
                     } if source == ids::REDSTONE_WIRE && !physics => {
                         self.neighbour_mask(source_pos)
+                    }
+                    Update::Oriented { .. } | Update::OrientedMulti { .. } => {
+                        if self.run_oriented_step() {
+                            continue;
+                        }
+                        break;
                     }
                     _ => None,
                 };
@@ -640,7 +652,7 @@ impl Level {
 
 /// The index in [`UPDATE_ORDER`] after `index` that a multi-neighbour update leaving out `skip`
 /// goes on with; the length of the order after its last one.
-fn after(index: usize, skip: Option<Direction>) -> usize {
+pub(super) fn after(index: usize, skip: Option<Direction>) -> usize {
     let next = index + 1;
     next + usize::from(next < UPDATE_ORDER.len() && Some(UPDATE_ORDER[next]) == skip)
 }
@@ -707,6 +719,8 @@ fn next_step(update: &mut Update) -> (Option<Step>, bool) {
                 *index < UPDATE_ORDER.len(),
             )
         }
+        // [`Level::run_oriented_step`] runs these.
+        Update::Oriented { .. } | Update::OrientedMulti { .. } => (None, false),
     }
 }
 
@@ -876,7 +890,10 @@ pub(super) fn is_plain(state: BlockState) -> bool {
 
 fn first_pos(update: &Update) -> BlockPos {
     match *update {
-        Update::Shape { pos, .. } | Update::Simple { pos, .. } | Update::Full { pos, .. } => pos,
-        Update::Multi { source_pos, .. } => source_pos,
+        Update::Shape { pos, .. }
+        | Update::Simple { pos, .. }
+        | Update::Full { pos, .. }
+        | Update::Oriented { pos, .. } => pos,
+        Update::Multi { source_pos, .. } | Update::OrientedMulti { source_pos, .. } => source_pos,
     }
 }

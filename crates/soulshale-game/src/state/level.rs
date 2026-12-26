@@ -431,6 +431,7 @@ pub(crate) mod generation;
 pub(crate) mod live;
 
 pub(crate) mod neighbors;
+pub(crate) mod orientation;
 pub(crate) mod redstone_memo;
 pub(crate) mod searches;
 pub(crate) mod settings;
