@@ -46,6 +46,7 @@ pub mod old_world;
 pub mod own_codec;
 pub mod player_data;
 pub mod region;
+pub mod save_points;
 pub mod saved_data;
 pub mod service;
 mod set_aside;

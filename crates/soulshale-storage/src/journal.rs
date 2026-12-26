@@ -458,7 +458,8 @@ impl Journal {
         })
     }
 
-    fn paused(&self) -> bool {
+    /// Whether the next group waits because the last ones could not be saved.
+    pub fn paused(&self) -> bool {
         lock(&self.pause)
             .until
             .is_some_and(|until| soulshale_platform::time::now() < until)

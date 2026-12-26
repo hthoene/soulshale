@@ -506,6 +506,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "client_mods",
             "locale",
             "data_on_disk",
+            "save_soon",
             "compass_target",
             "set_compass_target",
             "reset_compass_target",

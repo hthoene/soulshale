@@ -423,8 +423,9 @@ not be there yet. "Made" is `Saved` or `Pending`:
 | made | yes | Done. |
 | `Unknown` | either | Repeat nothing and tell the administrator. |
 
-For a sale it is the other way round: take the goods and store the number, wait until that is on disk,
-and only then call `deposit_once`.
+For a sale it is the other way round: take the goods and store the number, wait until that is on disk
+([`Player::save_soon`](plugins-events.md#know-when-a-player-is-saved)), and only then call
+`deposit_once`.
 
 **Before the economy plugin is removed, settle open payments.** Without it they stay `Unknown`. While it
 is installed it still answers for them, also when another economy has taken over. Economies keep numbers

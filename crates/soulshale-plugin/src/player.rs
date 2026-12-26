@@ -199,6 +199,19 @@ impl Player {
         raw::players::locale(self.0).map(|locale| (!locale.is_empty()).then_some(locale))
     }
 
+    /// Saves it soon, without waiting, for a change that must not be lost or undone (a payment in
+    /// items). Once [`PlayersSaved`](crate::event::PlayersSaved) has the returned number or a
+    /// higher one in `upto`, the player as it was at the call, or newer, survives a kill of the
+    /// server. All worlds and players are saved together at one moment, at most once a second for
+    /// all plugins, so an item taken from a chest is in one place. When the disk refuses the
+    /// write the server tries again and the number stays open.
+    ///
+    /// The numbers mean nothing after a restart. From any thread; on one of your own the event
+    /// may come before this returns, so keep the highest `upto` as well.
+    pub fn save_soon(&self) -> Result<u64> {
+        raw::players::save_soon(self.0)
+    }
+
     /// Its client: edition, protocol, version, brand, address, as the record of the plugin ABI,
     /// valid for the call of `f`. Its texts need `unsafe` to read: [`Player::client_details`] has
     /// them as `String`s.

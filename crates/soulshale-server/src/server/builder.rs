@@ -1391,6 +1391,7 @@ impl Server {
             ticks_until_autosave: 0,
             pending_world_saves: soulshale_base::hash::FxHashMap::default(),
             waiting_saves: super::save::WaitingSaves::default(),
+            asked_saves: super::save::AskedSaves::default(),
             average_tick_nanos: 0.0,
             last_tick_nanos: 0,
             tick_log: open_tick_log(),

@@ -261,6 +261,20 @@ impl PluginHost {
         );
     }
 
+    /// Every save `players.save_soon` announced up to the number `upto` is on disk
+    /// (`PLAYERS_SAVED`). Runs on the global owner.
+    pub fn players_saved(&self, upto: u64) {
+        let kind = event::PLAYERS_SAVED;
+        self.inner.fire_kind(
+            kind,
+            None,
+            false,
+            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                record!(h, c, kind, ev::PlayersSavedEvent { upto });
+            },
+        );
+    }
+
     /// Notes a cookie request a plugin sent to `player`'s client; false when too many are
     /// open (the request is then not sent).
     pub fn cookie_requested(&self, player: u128, key: &str) -> bool {

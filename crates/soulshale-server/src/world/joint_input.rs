@@ -219,6 +219,7 @@ fn sources(kind: u32) -> InputClass {
         | event::PLUGIN_DISABLE
         | event::SERVER_LOG
         | event::RESOURCES_RELOADED
+        | event::PLAYERS_SAVED
         | event::PLAYERS_CARRIED
         // Of the global owner, between the worlds' ticks.
         | event::PERMISSIONS_CHANGED

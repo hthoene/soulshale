@@ -260,6 +260,7 @@ typedef struct SoulWhitelistToggleEvent SoulWhitelistToggleEvent;
 typedef struct SoulWhitelistChangeEvent SoulWhitelistChangeEvent;
 typedef struct SoulLogLine SoulLogLine;
 typedef struct SoulServerLogEvent SoulServerLogEvent;
+typedef struct SoulPlayersSavedEvent SoulPlayersSavedEvent;
 typedef struct SoulReloadEvent SoulReloadEvent;
 typedef struct SoulCommandNode SoulCommandNode;
 typedef struct SoulCommandSpec SoulCommandSpec;
@@ -9156,6 +9157,21 @@ struct SoulServerLogEvent {
 };
 
 /**
+ * `PLAYERS_SAVED`. Since 1.97.
+ */
+struct SoulPlayersSavedEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * Every number `players.save_soon` returned up to this one is done: that state or a
+     * newer one is on disk. Numbers may be left out, so compare with `>=`.
+     */
+    uint64_t upto;
+};
+
+/**
  * `RESOURCES_RELOADED`. Since 1.30.
  */
 struct SoulReloadEvent {
@@ -15704,7 +15720,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 96
+#define SOUL_EVENTS_MINOR 97
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -16043,7 +16059,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 35
+#define SOUL_PLAYERS_MINOR 36
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -16563,6 +16579,37 @@ struct SoulPlayers {
      * none, such as a fake player.
      */
     SoulStatus (*locale)(SoulPluginId plugin, SoulUuid player, SoulStrBuf *out);
+    /**
+     * Since 1.36. Saves the player soon, without waiting, for a plugin that must know that
+     * a change is on disk (a payment in items). Returns a number: once the event
+     * `PLAYERS_SAVED` has it or a higher one in
+     * `upto`, the player as it was at the call, or newer, survives a kill of the server.
+     *
+     * Always all worlds and players are saved together, as they are at one moment, so an
+     * item that went from a chest to the player is in one of them. The save begins after
+     * the tick and at most once a second for all plugins; calls in between share the next
+     * one and may get the same number. It works after `/save-off` too. When the disk
+     * refuses the write no event comes: the server tries again in growing steps up to 32
+     * seconds, and a later number answers for this one. Statistics, advancements and the
+     * saved data of worlds are not part of it.
+     *
+     * From any thread. What a plugin changed on the player's or chest's world before the
+     * call is saved with it, not what still waits for its turn in another world or in a
+     * task. A player that just left is saved as it left; the call does not check that the
+     * player exists. On another thread than the server's the event may come before the
+     * call returns: keep the highest `upto` and compare with it as well.
+     *
+     * With a `player-data` store of a plugin there is no save at one moment: every world
+     * and player is saved on its own, and the event comes once the worlds are written and
+     * the store took the players. A kill before it can then leave an item twice or not at all.
+     *
+     * The numbers count from 1 at each start of the server and mean nothing after it. If
+     * the server stops or is killed before the event, the plugin sees none: a stop saves
+     * everything, after a kill the change may be there or not. So keep a note of your own
+     * before the change, a mark with the player (its persistent data), and compare both
+     * at the next start.
+     */
+    SoulStatus (*save_soon)(SoulPluginId plugin, SoulUuid player, uint64_t *out);
 };
 
 /**
@@ -21497,6 +21544,7 @@ struct SoulInterop {
 #define SOUL_EVENT_WHITELIST_TOGGLE 2575u
 #define SOUL_EVENT_WHITELIST_CHANGE 2576u
 #define SOUL_EVENT_SERVER_LOG 2577u
+#define SOUL_EVENT_PLAYERS_SAVED 2578u
 #define SOUL_EVENT_FIRST_CUSTOM 65536u
 
 /**

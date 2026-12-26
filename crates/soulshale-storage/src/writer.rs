@@ -254,6 +254,7 @@ pub struct FileWriter {
     journal: Option<Arc<crate::journal::Journal>>,
     jobs: Sender<Job>,
     kept: Arc<Kept>,
+    points: Arc<crate::save_points::SavePoints>,
 }
 
 impl std::fmt::Debug for FileWriter {
@@ -297,6 +298,7 @@ impl FileWriter {
             jobs,
             kept,
             journal: None,
+            points: Arc::default(),
         })
     }
 
@@ -309,6 +311,11 @@ impl FileWriter {
     /// Joint commit state for the built-in stores.
     pub fn journal(&self) -> Option<&Arc<crate::journal::Journal>> {
         self.journal.as_ref()
+    }
+
+    /// The joint saves plugins asked for.
+    pub fn save_points(&self) -> &Arc<crate::save_points::SavePoints> {
+        &self.points
     }
 
     /// Close the current group behind its writes. A later write always belongs to the next group.

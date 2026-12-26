@@ -216,6 +216,12 @@ version shows its section.
   never answers in its place. The economy plugin has to support it (`register_numbered_economy`);
   without that nothing is paid. WebAssembly plugins need a later version of their layer for it. More
   in [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
+- **Shops that take items as payment can wait until the items are really saved.**
+  `Player::save_soon` (plugin ABI `soulshale.players` 1.36) saves the player soon without holding up
+  the game, always together with all worlds and players, so an item is never saved in two places.
+  `event::PlayersSaved` (events 1.97) tells when it is on disk. WebAssembly plugins get this with a
+  later version of their layer. More in [Know when a player is
+  saved](docs/plugins-events.md#know-when-a-player-is-saved).
 
 ### WebAssembly plugins
 

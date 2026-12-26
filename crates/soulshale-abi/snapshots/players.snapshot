@@ -1,4 +1,4 @@
-abi 1.35
+abi 1.36
 type ClickCallbackFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,player:Uuid,payload:Str,)->Status
 const sound_source::MASTER: u32 = 0
 const sound_source::MUSIC: u32 = 1
@@ -173,7 +173,7 @@ struct RespawnPoint size=48 align=8
   yaw: f32 @36
   pitch: f32 @40
   forced: Bool @44
-struct Players size=616 align=8
+struct Players size=624 align=8
   online(plugin:PluginId)->Each<Uuid> [global] @8
   find(plugin:PluginId,name:Str)->Uuid [global] @16
   name(plugin:PluginId,player:Uuid)->Str [global] @24
@@ -250,3 +250,4 @@ struct Players size=616 align=8
   set_respawn_point(ctx:Ctx,player:Uuid,point:In<RespawnPoint>) [write(player)] @592
   clear_respawn_point(ctx:Ctx,player:Uuid) [write(player)] @600
   locale(plugin:PluginId,player:Uuid)->Str [global] @608
+  save_soon(plugin:PluginId,player:Uuid)->u64 [global] @616
