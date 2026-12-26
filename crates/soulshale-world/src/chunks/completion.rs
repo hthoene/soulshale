@@ -63,6 +63,7 @@ impl Chunks {
             Done::Step(done, _) => system.apply_done(done, self),
             Done::Encoded {
                 round,
+                bytes,
                 chunks,
                 mut errors,
                 mut failed,
@@ -74,7 +75,8 @@ impl Chunks {
                         marks.submitted(pos, batch, moment, store);
                     }
                 };
-                (self.save).encoded(round, chunks, errors, &mut self.dead, whole);
+                self.save
+                    .encoded((round, bytes), chunks, errors, &mut self.dead, whole);
                 self.keep_failed(failed, system);
             }
             Done::Packed { chunk, packing } => self.apply_packed(chunk, packing),
