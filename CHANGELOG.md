@@ -14,7 +14,8 @@ version shows its section.
   in none. Now all worlds and players are saved together.
 - **More ways to lose or double items are closed.** A trident stays when a plugin cancels its throw.
   A full chest that a Java plugin replaces drops its items. Two plugins that change the same drops
-  no longer double them.
+  no longer double them. An item that a native or WebAssembly plugin moves from one player to another
+  when somebody clicks in a menu no longer disappears.
 - **The server always stops.** A plugin that hangs no longer keeps it from stopping, and worlds and
   players are saved first. The same goes for a stop right after a backup has started.
 - **A player's last changes are no longer lost** when the player file cannot be read for a while.

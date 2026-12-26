@@ -450,7 +450,8 @@ impl WorldPlayers {
                 .iter()
                 .map(|(id, p)| (id, std::sync::Arc::clone(&p.connection.sink))),
         );
-        let peers = players.len() > 1 && self.in_joint();
+        let peers =
+            players.len() > 1 && (self.in_joint() || crate::world::hears_input_in_step(global));
         for row in 0..players.len() {
             let Some(&id) = players.rows().0.get(row) else {
                 continue;
