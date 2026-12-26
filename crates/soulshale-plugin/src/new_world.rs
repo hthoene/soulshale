@@ -28,6 +28,7 @@ pub struct NewWorld<'a> {
     spawn: Vec3,
     spawn_yaw: f32,
     generator_settings: &'a str,
+    replaces: &'a str,
 }
 
 impl<'a> NewWorld<'a> {
@@ -49,6 +50,7 @@ impl<'a> NewWorld<'a> {
             },
             spawn_yaw: 0.0,
             generator_settings: "",
+            replaces: "",
         }
     }
 
@@ -121,6 +123,28 @@ impl<'a> NewWorld<'a> {
         self
     }
 
+    /// [`Self::generator`], a plugin's, takes an existing world that is not loaded over from the
+    /// generator `from`, as the world stores it ([`WorldCreate::replaces`]): `bukkit:<Plugin>[:<id>]`,
+    /// `plugin:<name>[:<id>]`, or `server` for the server's own. An empty `from` replaces only a
+    /// generator that is missing. Since `soulshale.worlds` 1.32; older servers ignore it, and the
+    /// world keeps its generator.
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::{NewWorld, prelude::*};
+    /// # fn f() -> Result<()> {
+    /// NewWorld::new("plots")
+    ///     .generator("plugin:myplots")
+    ///     .replace_generator("bukkit:OldPlots")
+    ///     .create()?;
+    /// # Ok(()) }
+    /// ```
+    #[must_use]
+    pub const fn replace_generator(mut self, from: &'a str) -> NewWorld<'a> {
+        self.replaces = from;
+        self.flags |= world_create_flag::REPLACE_GENERATOR;
+        self
+    }
+
     /// Further flags of [`abi::worlds::world_create_flag`] (`NO_STRUCTURES`, `EXISTING`, …).
     #[must_use]
     pub const fn flags(mut self, flags: u32) -> NewWorld<'a> {
@@ -155,6 +179,7 @@ impl<'a> NewWorld<'a> {
             spawn: self.spawn,
             spawn_yaw: self.spawn_yaw,
             generator_settings: abi::Str::new(self.generator_settings),
+            replaces: abi::Str::new(self.replaces),
         }
     }
 }

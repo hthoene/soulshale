@@ -3,7 +3,7 @@
 //! [`crate::profiler`]); at its end the source gets a summary of every ranking, the full
 //! rankings stay for their pages until the next measurement. A click on a chunk fills in the teleport there.
 
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use soulshale_command::Parsed;
 use soulshale_command::error::CommandError;
@@ -59,9 +59,8 @@ pub(super) fn run(
                 .diagnostics
                 .stats
                 .lag
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone()
+                .get()
+                .map(|(_, report)| report)
                 .ok_or_else(|| {
                     err_hint(
                         t("lag.no_report", "There is no lag report yet.", vec![]),
@@ -128,12 +127,8 @@ pub(crate) fn lag_finished(
     worlds: &[(String, WorldProfile)],
 ) {
     let report = Arc::new(lag::report(finished, worlds));
-    *global
-        .diagnostics
-        .stats
-        .lag
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&report));
+    let stats = &global.diagnostics.stats;
+    stats.lag.set(stats.uptime_millis(), Arc::clone(&report));
     finished
         .source
         .answer(&global.parts(), summary_lines(&report));

@@ -173,9 +173,19 @@ decl! {
             chunk_z: i32,
             out: *mut u32,
         ) -> Status;
+        /// Since 1.19. Whether a chunk populator runs in `world`: writes 0 to `out` (prefilled
+        /// with 1) to leave it out, which then costs that world nothing. Asked once each time the
+        /// world loads, before its first chunk, with an empty `biomes`. After a failure the
+        /// populator does not run there, and the console says so.
+        pub type PopulatorAppliesFn = unsafe extern "C" fn(
+            user: *mut c_void,
+            world: *const GenWorld,
+            out: *mut u32,
+        ) -> Status;
     }
     consts {
-        /// When a chunk populator runs ([`PopulatorSpec::stage`]), in every world: also in one of
+        /// When a chunk populator runs ([`PopulatorSpec::stage`]), in every world it
+        /// [`applies`](PopulatorSpec::applies) to: also in one of
         /// a plugin generator, after the generator's own parts of the stage and whichever built-in
         /// parts it runs.
         pub mod gen_stage: u32 {
@@ -543,10 +553,12 @@ decl! {
             pub size: u32,
             /// One of [`gen_stage`].
             pub stage: u32,
-            /// Passed to `populate`; never freed.
+            /// Passed to `populate` and `applies`; never freed.
             pub user: *mut c_void,
             /// Populates a batch of chunks.
             pub populate: PopulateFn,
+            /// Since 1.19. Chooses the worlds it runs in; null for every world.
+            pub applies: Option<PopulatorAppliesFn>,
         }
         /// Since 1.2. The world whose players a player data store keeps (one per server).
         pub struct PlayerDataWorld {
@@ -580,7 +592,7 @@ decl! {
 
 interface! {
     /// Providers of replaceable systems.
-    pub interface Slots = "soulshale.slots" (1, 18), export soulshale_slots {
+    pub interface Slots = "soulshale.slots" (1, 19), export soulshale_slots {
         /// Adds a chunk generator (`load` only); [`status::ERROR`] when the name or the slot is
         /// taken.
         fn generator(plugin: PluginId, spec: In<GeneratorSpec>) [host];

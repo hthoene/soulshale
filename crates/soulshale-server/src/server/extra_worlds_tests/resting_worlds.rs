@@ -93,3 +93,7 @@ fn short_ticks_move_the_clocks_as_whole_ticks_do() {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+// Here because the list of `extra_worlds_tests.rs` is full.
+#[path = "broken_logins.rs"]
+mod broken_logins;

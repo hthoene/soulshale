@@ -229,6 +229,18 @@ called for a chunk that never enters the world, and again for one that is there 
 chunks a `serialized` plugin's populator does wait until no other code of the plugin runs.
 Declare `provides = ["chunk-generator"]` in `plugin.toml`.
 
+`slots::Populator` registers one for chosen worlds only (`soulshale.slots` 1.19):
+
+```rust
+Populator::at(gen_stage::AFTER_FEATURES)
+    .when(|world| world.name() == "plots")
+    .register(|_world, chunks| decorate(chunks))?;
+```
+
+`when` is asked once each time a world loads, before its first chunk, with the world's name,
+dimension, UUID and seed. All other worlds generate exactly as without the populator, and as fast.
+If the question fails, the populator does not run in that world, and the console says so.
+
 A chest, a sign or another block with a block entity that a generator or populator writes gets a new,
 empty one. To fill it, use `Population::block_entity`, or furnish the chunk when it is there: a
 handler of `ChunkLoad` writes blocks, block entities and entities at once, so add what needs no

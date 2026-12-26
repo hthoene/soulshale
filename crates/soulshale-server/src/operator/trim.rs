@@ -191,7 +191,8 @@ impl Frame {
     }
 
     /// [`Self::trim_target`] of a world a trim may change: none a plugin generator makes, unless
-    /// `chooser`, the plugin that chooses the chunks, registered it and it still generates.
+    /// `chooser`, the plugin that chooses the chunks, registered it and it still generates. Also
+    /// not when the world had another generator before: its chunks would come back different.
     fn trim_target_changeable(
         &self,
         world: WorldId,
@@ -201,6 +202,17 @@ impl Frame {
         if !generator.is_empty() {
             let plugins = &self.global.plugin.plugins;
             if chooser.is_some_and(|p| crate::generator_choice::provides(plugins, p, &generator)) {
+                let record = self.global.world.dimensions.generator(world);
+                if let Some(record) = record.filter(|r| !r.replaced.is_empty()) {
+                    return Err(Error::new(
+                        status::UNSUPPORTED,
+                        format!(
+                            "the world had another generator ({}) before {generator}, which \
+                             would not make its chunks the same way again",
+                            record.replaced
+                        ),
+                    ));
+                }
                 return self.trim_target_generated(world, &generator);
             }
             return Err(Error::new(

@@ -184,7 +184,8 @@ decl! {
             PLAYER_XP_LEVEL = 67,
             /// Players: progress to the next level, 0 to 1.
             PLAYER_XP_PROGRESS = 68,
-            /// Players: total experience points (read only).
+            /// Players: total experience points. Setting them changes neither the level nor the
+            /// progress.
             PLAYER_XP_TOTAL = 69,
             /// Players: game mode, one of [`game_mode`] (set: as `/gamemode`, with its event).
             PLAYER_GAME_MODE = 70,

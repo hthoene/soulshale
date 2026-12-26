@@ -1,4 +1,4 @@
-abi 1.18
+abi 1.19
 type GeneratorCreateFn = unsafeextern"C"fn(user:*mutc_void,world:*constGenWorld,instance:*mut*mutc_void,)->Status
 type GeneratorDestroyFn = unsafeextern"C"fn(instance:*mutc_void)
 type GeneratorStepsFn = unsafeextern"C"fn(instance:*mutc_void,out:*mutGenStepMask)->Status
@@ -23,6 +23,7 @@ type GeneratorFeaturesFn = unsafeextern"C"fn(instance:*mutc_void,out:*constListS
 type GeneratorFeatureFactorsFn = unsafeextern"C"fn(instance:*mutc_void,chunk_x:i32,chunk_z:i32,out:ItemsMut<f32>,)->Status
 type GeneratorCarversFn = unsafeextern"C"fn(instance:*mutc_void,out:*constListSink<GenCarverRule>,)->Status
 type GeneratorPopulatesFn = unsafeextern"C"fn(instance:*mutc_void,chunk_x:i32,chunk_z:i32,out:*mutu32,)->Status
+type PopulatorAppliesFn = unsafeextern"C"fn(user:*mutc_void,world:*constGenWorld,out:*mutu32,)->Status
 const gen_stage::AFTER_SURFACE: u32 = 1
 const gen_stage::AFTER_FEATURES: u32 = 2
 const gen_step::NOISE: u32 = 1
@@ -133,11 +134,12 @@ struct GenDensity size=40 align=8
   size: u32 @0
   target: Str @8
   function: Str @24
-struct PopulatorSpec size=24 align=8
+struct PopulatorSpec size=32 align=8
   size: u32 @0
   stage: u32 @4
   user: *mutc_void @8
   populate: PopulateFn @16
+  applies: Option<PopulatorAppliesFn> @24
 struct PlayerDataWorld size=40 align=8
   size: u32 @0
   name: Str @8

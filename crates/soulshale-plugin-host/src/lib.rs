@@ -169,6 +169,9 @@ pub struct WorldCreator<'a> {
     /// The world type a plugin generator's built-in parts are (`flat`, `amplified`,
     /// `large_biomes`); empty for `normal`.
     pub base: &'a str,
+    /// The generator `generator` takes an existing world over from; empty for a missing one.
+    /// `None`: the world keeps its own.
+    pub replaces: Option<&'a str>,
 }
 
 /// Where an entity is.

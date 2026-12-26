@@ -216,6 +216,7 @@ fn open_in(
         },
         spawn_yaw: 0.0,
         generator_settings: Str::new(""),
+        replaces: Str::new(""),
     };
     services
         .create(&Caller::server(), &spec)
@@ -714,17 +715,8 @@ mod kills;
 #[path = "extra_worlds_tests/nether_spawn.rs"]
 mod nether_spawn;
 
-/// An unload joins the world's thread while every world waits: the thread must end at once, not
-/// at the next poll of its wait for the world (a second later).
-#[test]
-fn unloading_a_world_ends_its_thread_at_once() {
-    use soulshale_plugin_host::GlobalWorlds;
-
-    let (dir, mut server) = start(
-        "unload-thread",
-        "[performance.tick]\nparallel-dimensions = true\n",
-    );
-    let creator = WorldCreator {
+fn arena_void_creator() -> WorldCreator<'static> {
+    WorldCreator {
         name: "Arena",
         environment: environment::NORMAL,
         generator: "void",
@@ -735,7 +727,21 @@ fn unloading_a_world_ends_its_thread_at_once() {
         dimension_type: "",
         spawn: Some(([0.0, 80.0, 0.0], 0.0)),
         base: "",
-    };
+        replaces: None,
+    }
+}
+
+/// An unload joins the world's thread while every world waits: the thread must end at once, not
+/// at the next poll of its wait for the world (a second later).
+#[test]
+fn unloading_a_world_ends_its_thread_at_once() {
+    use soulshale_plugin_host::GlobalWorlds;
+
+    let (dir, mut server) = start(
+        "unload-thread",
+        "[performance.tick]\nparallel-dimensions = true\n",
+    );
+    let creator = arena_void_creator();
     let mut fastest = Duration::MAX;
     for _ in 0..4 {
         let mut worlds = lent::LentWorlds::new(&mut server);
@@ -798,6 +804,7 @@ fn new_worlds_prepare_off_the_server_thread() {
         dimension_type: None,
         spawn: None,
         base: String::new(),
+        replaces: None,
     };
     let void = server.open_world_in_background(&spec, true).unwrap();
     assert!(!server.global.world.dimensions.is_loaded(void));
@@ -849,18 +856,7 @@ fn forced_chunk_has_live_block_entities_when_a_world_reopens() {
     use soulshale_plugin_host::api::{BlocksRead, BlocksWrite, ChunksRead, ChunksWrite};
 
     let (dir, mut server) = start("forced-sign", "");
-    let creator = WorldCreator {
-        name: "Arena",
-        environment: environment::NORMAL,
-        generator: "void",
-        generator_settings: "",
-        seed: Some(7),
-        structures: false,
-        bonus_chest: false,
-        dimension_type: "",
-        spawn: Some(([0.0, 80.0, 0.0], 0.0)),
-        base: "",
-    };
+    let creator = arena_void_creator();
     let pos = BlockPos {
         x: 16,
         y: 80,
@@ -946,6 +942,7 @@ fn global_callbacks_use_every_world_and_open_worlds_at_once() {
             dimension_type: "",
             spawn: None,
             base: "",
+            replaces: None,
         };
         {
             let mut worlds = lent::LentWorlds::new(&mut server);
@@ -1183,6 +1180,9 @@ mod structure_event_tests;
 #[path = "extra_worlds_tests/used_items.rs"]
 mod used_items;
 
+#[path = "extra_worlds_tests/whole_players.rs"]
+mod whole_players;
+
 #[path = "extra_worlds_tests/unload_events.rs"]
 mod unload_events;
 
@@ -1264,6 +1264,9 @@ mod held_stops;
 
 #[path = "extra_worlds_tests/trim_own_generator_tests.rs"]
 mod trim_own_generator_tests;
+
+#[path = "extra_worlds_tests/taken_over_worlds.rs"]
+mod taken_over_worlds;
 
 #[path = "extra_worlds_tests/trim_slot_generator_tests.rs"]
 mod trim_slot_generator_tests;

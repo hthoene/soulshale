@@ -25,11 +25,7 @@ pub struct Wearing {
 
 impl Wearing {
     fn is_slot(self, aspect: &Aspect) -> bool {
-        match aspect {
-            Aspect::Slot(entity, _) => *entity == self.owner.to_u128(),
-            Aspect::HolderSlot(holder, _) => holder.is_entity(self.owner),
-            _ => false,
-        }
+        aspect.slot_owner() == Some(self.owner.to_u128())
     }
 }
 

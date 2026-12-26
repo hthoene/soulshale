@@ -169,8 +169,12 @@ decl! {
             /// Since 1.3. A player opened, closed or filtered a recipe book
             /// ([`RecipeBookSettingsEvent`](crate::events::RecipeBookSettingsEvent)).
             PLAYER_RECIPE_BOOK_SETTINGS = 0x12F,
-            /// Since 1.3. A player's connection closed after it joined
-            /// ([`ConnectionCloseEvent`](crate::events::ConnectionCloseEvent)), after `PLAYER_LEAVE`.
+            /// Since 1.3. A player's connection closed
+            /// ([`ConnectionCloseEvent`](crate::events::ConnectionCloseEvent)), after `PLAYER_LEAVE`
+            /// for a player who joined. Since 1.98 also for a login that passed `PLAYER_PRE_LOGIN`
+            /// and ended before the player joined: the client went away, or the server or a plugin
+            /// refused it. Once per login, on the global owner. Not for a login refused in
+            /// `PLAYER_PRE_LOGIN` itself, and not when the server stops.
             PLAYER_CONNECTION_CLOSE = 0x130,
             /// Since 1.3. Where a joining player appears is decided
             /// ([`SpawnLocationEvent`](crate::events::SpawnLocationEvent)); runs on the global owner.

@@ -328,6 +328,9 @@ pub trait PluginFrame: CommandFrame {
 
     /// The world storage of trims (`soulshale.trim`).
     fn trim(&self) -> &dyn crate::TrimPorts;
+
+    /// The latest performance report of a `report_kind` as JSON (`soulshale.server`'s `report`).
+    fn report(&self, kind: u32) -> soulshale_plugin_host::api::Result<String>;
 }
 
 /// A scheduled restart ([`PluginFrame::planned_restart`]).

@@ -62,9 +62,27 @@ version shows its section.
 - **Plugins can show how long the ticks of each world take** (`World::tick_time`, plugin ABI
   `soulshale.worlds` 1.31): the mean of its last 100 ticks, 0 while nobody and nothing is in the
   world. Before, only the time of the whole server was known.
+- **A plugin can take over the generator of an existing world**, such as a plot world whose old plugin
+  is gone (`NewWorld::replace_generator`, plugin ABI `soulshale.worlds` 1.32). It has to name the
+  generator the world has. The saved chunks stay as they are, and nothing changes when the new generator
+  is missing or fails. More in [Take over a world](docs/plugins-worlds.md#take-over-a-world).
+- **Plugins can add decorations only in chosen worlds** (`slots::Populator::when`, plugin ABI
+  `soulshale.slots` 1.19). The other worlds generate exactly as without the plugin, and as fast.
+- **A plugin can no longer trim a world of its own generator that had another generator before:** its
+  old chunks would not come back the same way. Where you switched the generator yourself
+  (`generation.switch = true`), it still can.
 
 ### Events and SDK for plugins
 
+- **Plugins hear when a login ends before the player joins**, such as a client that goes away while it
+  loads resource packs. `event::PlayerConnectionClose` (plugin ABI `soulshale.events` 1.98) now comes
+  once for every login that passed `event::PlayerPreLogin`, as on Paper, and `joined` tells whether the
+  player joined. More in
+  [Logins that end before the join](docs/plugins-events.md#logins-that-end-before-the-join).
+- **Plugins can set the total experience points of a player** in the Rust SDK
+  (`PlayerMut::set_xp_total`). It changes neither the level nor the progress.
+- **Changed for native plugins:** `event::PlayerConnectionClose` also comes for players who never
+  joined. The same player can still be online through another connection: look at `joined` first.
 - **Block logs and map plugins hear of the blocks other plugins change in bulk.**
   `event::BlocksEdited` (plugin ABI `soulshale.events` 1.88) says which plugin made the edit and what
   each chunk was before. World editing plugins can name their edits for it, also undo and redo, and say
@@ -139,6 +157,13 @@ version shows its section.
 - **An animal or item no longer gets lost in a portal when its UUID is already in use on the other
   side.** This can happen after a world was copied or restored in part. In Vanilla it disappears. Now
   it stays on this side, together with its vehicle and riders, and the console says why.
+- **Plugins can read and write all slots of a player in one call,** with cursor, crafting grid and
+  ender chest (`all_slots`, `set_all_slots` and `ender_chest`, holder `PLAYER` of
+  `soulshale.inventories` 1.16). They can also ask which menu a player has open (`open_menu_type`).
+  More in [Slots of any holder](docs/plugins-items.md#slots-of-any-holder).
+- **Items can no longer be doubled when plugins name one slot of a player in two ways,** or when a
+  plugin takes an item out of another player's inventory or ender chest while somebody clicks it in a
+  menu. A crafting result also goes when a plugin or `/item` empties the crafting grid.
 - **Plugins can delete chat messages of players.** The chat event now has the message's signature
   (`signature`, plugin ABI `soulshale.events` 1.93), which `players.delete_chat` needs, and the time
   and salt it was signed with. It is empty for unsigned messages. More in [Chat](docs/plugins-events.md#chat).
@@ -168,6 +193,10 @@ version shows its section.
   the control socket get a second text, which the plugin has to give. Docker, systemd and many panels
   record the console themselves, though. More in [Show something only on the
   console](docs/plugins-events.md#show-something-only-on-the-console).
+- **Plugins can read the reports of `/soulshale lag`, `profile` and `memory` as data**, for example to
+  show them in a web panel (`server::report`, plugin ABI `soulshale.server` 1.20). Before, they had to
+  read the text of the commands. Reading never holds up the server. More in [Performance reports as
+  data](docs/plugins-items.md#performance-reports-as-data).
 - **Plugins can run commands for a program, such as an AI agent, a web panel or a chat bridge,** with
   a name, rights and an output of its own instead of those of the console (`NewProgram`, plugin ABI
   `soulshale.commands` 1.16). The program has only the rights its plugin gives it, also in functions

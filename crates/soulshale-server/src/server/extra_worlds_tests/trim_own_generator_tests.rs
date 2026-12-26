@@ -181,6 +181,7 @@ fn a_plugin_removes_chosen_chunks_of_its_own_generator() {
         let record = GeneratorRecord {
             generator: other.to_owned(),
             engine: own.engine.clone(),
+            replaced: String::new(),
         };
         dims.set_generator(lands, &record);
         assert_eq!(create(&mut server, PLOTS).map(drop), REFUSED, "{other}");

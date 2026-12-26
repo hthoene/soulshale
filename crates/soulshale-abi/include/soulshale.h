@@ -1193,6 +1193,14 @@ typedef SoulStatus (*SoulGeneratorCarversFn)(void *instance, const SoulListSink_
 typedef SoulStatus (*SoulGeneratorPopulatesFn)(void *instance, int32_t chunk_x, int32_t chunk_z, uint32_t *out);
 
 /**
+ * Since 1.19. Whether a chunk populator runs in `world`: writes 0 to `out` (prefilled
+ * with 1) to leave it out, which then costs that world nothing. Asked once each time the
+ * world loads, before its first chunk, with an empty `biomes`. After a failure the
+ * populator does not run there, and the console says so.
+ */
+typedef SoulStatus (*SoulPopulatorAppliesFn)(void *user, const SoulGenWorld *world, uint32_t *out);
+
+/**
  * Since 1.2. Writes a plugin's report about a hang into `sink` (see
  * `set_hang_report`).
  */
@@ -8635,6 +8643,12 @@ struct SoulConnectionCloseEvent {
      * Its IP address.
      */
     SoulStr address;
+    /**
+     * Since 1.98. Whether the player joined with this login (`PLAYER_JOIN`). Without it the
+     * same player can still be online through another connection. Read it only when the
+     * header's size covers it: before 1.98 the event came only for players who joined.
+     */
+    SoulBool joined;
 };
 
 /**
@@ -11173,6 +11187,13 @@ struct SoulWorldCreate {
      * keeps its own; they are not read then.
      */
     SoulStr generator_settings;
+    /**
+     * Since 1.32. With `world_create_flag::REPLACE_GENERATOR` the generator the world
+     * has until now, as it is stored: `bukkit:<Plugin>[:<id>]`, `plugin:<name>[:<id>]`,
+     * or `server` for the server's own. Empty: only a generator that is missing, since
+     * no plugin registered it, is replaced.
+     */
+    SoulStr replaces;
 };
 
 /**
@@ -11933,7 +11954,7 @@ struct SoulHolder {
      */
     uint32_t kind;
     /**
-     * The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`).
+     * The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`, `PLAYER`).
      */
     SoulUuid entity;
     /**
@@ -13198,13 +13219,17 @@ struct SoulPopulatorSpec {
      */
     uint32_t stage;
     /**
-     * Passed to `populate`; never freed.
+     * Passed to `populate` and `applies`; never freed.
      */
     void *user;
     /**
      * Populates a batch of chunks.
      */
     SoulPopulateFn populate;
+    /**
+     * Since 1.19. Chooses the worlds it runs in; null for every world.
+     */
+    SoulPopulatorAppliesFn applies;
 };
 
 /**
@@ -15724,7 +15749,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 97
+#define SOUL_EVENTS_MINOR 98
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -16793,7 +16818,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 19
+#define SOUL_SERVER_MINOR 20
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -17060,6 +17085,19 @@ struct SoulServer {
      * or written then.
      */
     SoulStatus (*show_on_console)(SoulPluginId plugin, SoulStr text, SoulStr log);
+    /**
+     * Since 1.20. The latest performance report of a `report_kind` as a JSON object:
+     * `schema` (1 now; new fields do not raise it), `kind`, `uptime_millis` (what
+     * `Server::uptime` was when it was made) and the figures the command shows.
+     *
+     * Never waits, so it may be called anywhere. `LAG` and `PROFILE` are the last finished
+     * measurement, which a command starts. `MEMORY` returns what was gathered last and, when
+     * that is over ten seconds old, has the server gather it anew: the first call of any
+     * plugin finds none, one a moment later does. `status::NOT_FOUND` while there is no
+     * report, `status::INVALID_ARGUMENT` for an unknown kind, `status::WRONG_PHASE`
+     * while the server does not run.
+     */
+    SoulStatus (*report)(SoulPluginId plugin, uint32_t kind, SoulStrBuf *out);
 };
 
 /**
@@ -17632,7 +17670,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 31
+#define SOUL_WORLDS_MINOR 32
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -18903,7 +18941,7 @@ struct SoulItems {
 /* Tier: common. */
 #define SOUL_INVENTORIES_NAME "soulshale.inventories"
 #define SOUL_INVENTORIES_MAJOR 1
-#define SOUL_INVENTORIES_MINOR 15
+#define SOUL_INVENTORIES_MINOR 16
 struct SoulInventories {
     uint32_t size;
     uint16_t major;
@@ -18938,7 +18976,9 @@ struct SoulInventories {
      */
     SoulStatus (*set_menu_slot)(SoulContext *ctx, SoulUuid player, uint32_t slot, SoulItemStack stack);
     /**
-     * Closes the player's open menu.
+     * Closes the player's open menu. Without one it closes the player's own inventory, as
+     * Vanilla's `closeContainer` does: the stack on the cursor and the crafting grid go back
+     * into the inventory, and what has no room there drops.
      */
     SoulStatus (*close_menu)(SoulContext *ctx, SoulUuid player);
     /**
@@ -19119,9 +19159,9 @@ struct SoulInventories {
      * slot are equal stacks, so a plugin that keeps a copy of them reads only the slots
      * whose stamp changed. `out[0..41]` are the slots of the inventory (`container.0` to
      * `35`, the armour from the feet up, the off hand), then the cursor, the 4 slots of the
-     * crafting grid and the 27 of the ender chest; `out` may be shorter. 0 for a slot that
-     * a queued write changes (read it with `slot`). `status::INVALID_ARGUMENT` for a
-     * longer `out`.
+     * crafting grid and the 27 of the ender chest (`holder::PLAYER`); `out` may be shorter.
+     * 0 for a slot that a queued write changes (read it with `slot`).
+     * `status::INVALID_ARGUMENT` for a longer `out`.
      */
     SoulStatus (*player_stamps)(SoulContext *ctx, SoulUuid player, SoulItemsMut_u64 out);
     /**
@@ -19161,6 +19201,12 @@ struct SoulInventories {
      * which such a use leaves alone. For a dead player as `set_slot`.
      */
     SoulStatus (*change_slot)(SoulContext *ctx, SoulUuid holder, SoulStr slot, SoulItemStack stack);
+    /**
+     * Since 1.16. The type of the menu the player has open, as `INVENTORY_OPEN` names it (such as
+     * `minecraft:generic_9x3`); empty without one. A client does not tell that it opened its own
+     * inventory, so that counts as none. `status::NOT_FOUND` for a player not in this world.
+     */
+    SoulStatus (*open_menu_type)(SoulContext *ctx, SoulUuid player, SoulStrBuf *out);
 };
 
 /**
@@ -19578,7 +19624,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 18
+#define SOUL_SLOTS_MINOR 19
 struct SoulSlots {
     uint32_t size;
     uint16_t major;
@@ -22565,6 +22611,13 @@ struct SoulInterop {
 #define SOUL_SERVER_SETTING_DEFAULT_GAME_MODE 4u
 
 /**
+ * Since 1.20. The performance reports of `Server::report`.
+ */
+#define SOUL_REPORT_KIND_LAG 0u
+#define SOUL_REPORT_KIND_PROFILE 1u
+#define SOUL_REPORT_KIND_MEMORY 2u
+
+/**
  * Properties of entities for `get` and `set` (players too; the `PLAYER_*` ones only
  * players). Flags are `value_tag::BOOL`, counts `value_tag::INT`, the others
  * `value_tag::FLOAT` unless they say otherwise; `set` converts numbers. Before 1.38
@@ -23091,6 +23144,7 @@ struct SoulInterop {
 #define SOUL_WORLD_CREATE_FLAG_AMPLIFIED_BASE 32u
 #define SOUL_WORLD_CREATE_FLAG_LARGE_BIOMES_BASE 64u
 #define SOUL_WORLD_CREATE_FLAG_BONUS_CHEST 128u
+#define SOUL_WORLD_CREATE_FLAG_REPLACE_GENERATOR 256u
 
 /**
  * Flags of `WorldInfo`.
@@ -23301,6 +23355,7 @@ struct SoulInterop {
 #define SOUL_HOLDER_CONTAINER 4u
 #define SOUL_HOLDER_MENU 5u
 #define SOUL_HOLDER_OWN_MENU 6u
+#define SOUL_HOLDER_PLAYER 7u
 
 /**
  * Since 1.13. What giving stacks to a player would do (`give_outcome`), as bits.
@@ -23452,7 +23507,8 @@ struct SoulInterop {
 #define SOUL_HTTP_LIMITS_IDLE_SECONDS 30u
 
 /**
- * When a chunk populator runs (`PopulatorSpec::stage`), in every world: also in one of
+ * When a chunk populator runs (`PopulatorSpec::stage`), in every world it
+ * `applies` to: also in one of
  * a plugin generator, after the generator's own parts of the stage and whichever built-in
  * parts it runs.
  */

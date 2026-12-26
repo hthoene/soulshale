@@ -1169,6 +1169,13 @@ impl<'a> ConnectionCloseEvent<'a> {
     pub fn address(&self) -> &'a str {
         self.lent.str(self.raw.address)
     }
+
+    ///  Since 1.98. Whether the player joined with this login (`PLAYER_JOIN`). Without it the
+    ///  same player can still be online through another connection. Read it only when the
+    ///  header's size covers it: before 1.98 the event came only for players who joined.
+    pub fn joined(&self) -> bool {
+        self.raw.joined != 0
+    }
 }
 
 ///  `PLAYER_SPAWN_LOCATION`. Since 1.3.

@@ -29,6 +29,10 @@ decl! {
             /// menu is open over it: 0 the crafting result, 1 to 4 its grid, 5 to 8 the armour from
             /// head to feet, 9 to 44 the inventory with the hotbar last, 45 the offhand.
             OWN_MENU = 6,
+            /// Since 1.16. All 73 slots of the player `Holder::entity`, numbered as `player_stamps`
+            /// numbers them: 0 to 40 as `ENTITY`, 41 the cursor, 42 to 45 the crafting grid of its own
+            /// inventory, 46 to 72 the ender chest. A write to the grid computes its result anew.
+            PLAYER = 7,
         }
         /// Since 1.13. What giving stacks to a player would do (`give_outcome`), as bits.
         pub mod give_effect: u32 {
@@ -46,7 +50,7 @@ decl! {
             pub size: u32,
             /// One of [`holder`].
             pub kind: u32,
-            /// The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`).
+            /// The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`, `PLAYER`).
             pub entity: Uuid,
             /// The block (`BLOCK`, `BLOCK_ENTITY`).
             pub pos: BlockPos,
@@ -176,7 +180,7 @@ interface! {
     /// Items of entities and menus. Slots of entities are named as `/item` names them
     /// (`container.0`, `weapon.mainhand`, `armor.head`, `enderchest.3`, ...); slots of menus
     /// are numbered as click events report them.
-    pub interface Inventories = "soulshale.inventories" (1, 15), export soulshale_inventories {
+    pub interface Inventories = "soulshale.inventories" (1, 16), export soulshale_inventories {
         /// A copy of the stack in a slot of an entity (the empty stack for an empty slot).
         fn slot(ctx: Ctx, holder: Uuid, slot: Str) -> ItemStack [read(holder)];
         /// Puts a copy of a stack into a slot of an entity ([`item_stack::EMPTY`] clears it).
@@ -194,7 +198,9 @@ interface! {
         fn menu_slot(ctx: Ctx, player: Uuid, slot: u32) -> ItemStack [read(player)];
         /// Puts a copy of a stack into a slot of the player's open menu.
         fn set_menu_slot(ctx: Ctx, player: Uuid, slot: u32, stack: ItemStack) [write(player)];
-        /// Closes the player's open menu.
+        /// Closes the player's open menu. Without one it closes the player's own inventory, as
+        /// Vanilla's `closeContainer` does: the stack on the cursor and the crafting grid go back
+        /// into the inventory, and what has no room there drops.
         fn close_menu(ctx: Ctx, player: Uuid) [write(player)];
         /// Since 1.1. Creates a container of `size` empty slots (at most 54) that plugin menus
         /// show (`MenuSpec::container`): every viewer's menu shows and changes the same slots,
@@ -315,9 +321,9 @@ interface! {
         /// slot are equal stacks, so a plugin that keeps a copy of them reads only the slots
         /// whose stamp changed. `out[0..41]` are the slots of the inventory (`container.0` to
         /// `35`, the armour from the feet up, the off hand), then the cursor, the 4 slots of the
-        /// crafting grid and the 27 of the ender chest; `out` may be shorter. 0 for a slot that
-        /// a queued write changes (read it with `slot`). [`status::INVALID_ARGUMENT`] for a
-        /// longer `out`.
+        /// crafting grid and the 27 of the ender chest ([`holder::PLAYER`]); `out` may be shorter.
+        /// 0 for a slot that a queued write changes (read it with `slot`).
+        /// [`status::INVALID_ARGUMENT`] for a longer `out`.
         fn player_stamps(ctx: Ctx, player: Uuid, out: ItemsMut<u64>) [read(player)];
         /// Since 1.10. [`slot_contents`](Self::slot_contents) for a plugin that wants the loot
         /// too: [`status::WRONG_PHASE`] while a container of the slots still has a loot table
@@ -346,6 +352,10 @@ interface! {
         /// eats, shoots with or wears the changed stack. `set_slot` puts another stack there,
         /// which such a use leaves alone. For a dead player as `set_slot`.
         fn change_slot(ctx: Ctx, holder: Uuid, slot: Str, stack: ItemStack) [write(holder)];
+        /// Since 1.16. The type of the menu the player has open, as `INVENTORY_OPEN` names it (such as
+        /// `minecraft:generic_9x3`); empty without one. A client does not tell that it opened its own
+        /// inventory, so that counts as none. [`status::NOT_FOUND`] for a player not in this world.
+        fn open_menu_type(ctx: Ctx, player: Uuid) -> Str [read(player)];
     }
 }
 

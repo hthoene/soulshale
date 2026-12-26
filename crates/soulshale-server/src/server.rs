@@ -767,6 +767,7 @@ impl Server {
         if self.holds_joins() {
             return;
         }
+        self.close_logins();
         self.take_logins();
         for (joined, since) in std::mem::take(&mut self.dupe_waiting) {
             self.accept_waiting(joined, since);

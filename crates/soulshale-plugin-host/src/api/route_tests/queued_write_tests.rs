@@ -108,7 +108,7 @@ fn a_write_over_a_slot_that_waits_is_queued_behind() {
         };
         let result = on_owner_or_queue(&mut ctx, &block, write, |_, _| {
             let write: QueuedWrite = Box::new(|_| Ok(()));
-            let seen = vec![(Aspect::HolderSlot((&chest).into(), slot), Seen::Block(7))];
+            let seen = vec![(Aspect::numbered(&chest, slot), Seen::Block(7))];
             Ok(((), (None, seen, write)))
         });
         assert!(result.is_ok());
@@ -258,7 +258,7 @@ fn a_move_to_a_place_out_of_reach_is_made_whole_or_not_at_all() {
                 Ok(())
             });
             let stack = args.stack(stack).expect("a copy");
-            let seen = vec![(Aspect::HolderSlot((&at).into(), 0), Seen::Stack(stack))];
+            let seen = vec![(Aspect::numbered(&at, 0), Seen::Stack(stack))];
             let take = Some(Take::Slots(at, 0, 1));
             behind
                 .queue(&step, Subject::from(&at), "", (take, seen, write))
