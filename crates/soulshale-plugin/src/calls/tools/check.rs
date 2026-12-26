@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{ASK, DESCRIBE, ORDER, REFUSED, Tool};
+use super::{ASK, Bound, DESCRIBE, HAPPENED, ORDER, REFUSED, Tool};
 use crate::calls::Data;
 use crate::data;
 use crate::error::{Error, ErrorCode, Result};
@@ -120,9 +120,9 @@ fn this_tool(tool: &Tool, orders: bool) -> Checked {
         "it has at most 40 of a-z, 0-9, `.`, `-` and `_` and begins with a letter",
     )?;
     check(
-        ![DESCRIBE, ORDER].contains(&name),
+        ![DESCRIBE, ORDER, HAPPENED].contains(&name),
         "name",
-        "`describe` and `order` are taken",
+        "`describe`, `order` and `happened` are taken",
     )?;
     text("text", &tool.text, MAX_TEXT)?;
     if let Some(title) = &tool.title {
@@ -133,8 +133,15 @@ fn this_tool(tool: &Tool, orders: bool) -> Checked {
         "gives_orders",
         "`ToolOffer::orders` is missing, which tells how far an order is",
     )?;
-    let taken = |name: &str| name.starts_with('_').then_some("names with `_` in front");
+    let for_players = tool.heeds.contains(&Bound::Player);
+    let taken = |name: &str| match name {
+        "for" if for_players => Some("`for` and other names of the plugin that calls"),
+        name => name.starts_with('_').then_some("names with `_` in front"),
+    };
     top("input", tool.input.as_ref(), taken)?;
+    if let Some(input) = &tool.input {
+        worlds(input).map_err(|e| e.within("input"))?;
+    }
     let answers = |name: &str| {
         [REFUSED, ASK, ORDER]
             .contains(&name)
@@ -241,4 +248,44 @@ fn this_word(of: &Data, word: &str, value: &Data, level: usize) -> Checked {
         ),
         _ => Ok(()),
     }
+}
+
+/// Checks that fields that name a world are where the plugin that calls looks for them.
+fn worlds(input: &Data) -> Checked {
+    let Some(Data::Fields(properties)) = input.field("properties") else {
+        return Ok(());
+    };
+    for (name, one) in properties {
+        let is_text = one.field("type") == Some(&Data::from("string"));
+        let good = if is_world(one) {
+            is_text
+        } else {
+            !hides_world(one)
+        };
+        check(
+            good,
+            name,
+            "a world is a text at the top of `input`; anywhere else its limits are not seen",
+        )
+        .map_err(|e| e.within("properties"))?;
+    }
+    Ok(())
+}
+
+fn is_world(schema: &Data) -> bool {
+    schema.field("format") == Some(&Data::from("world"))
+}
+
+/// Whether a schema inside of this one names a world.
+fn hides_world(schema: &Data) -> bool {
+    let inner = ["items", "additionalProperties"]
+        .into_iter()
+        .filter_map(|word| schema.field(word));
+    let properties = match schema.field("properties") {
+        Some(Data::Fields(all)) => Some(all.values()),
+        _ => None,
+    };
+    inner
+        .chain(properties.into_iter().flatten())
+        .any(|one| is_world(one) || hides_world(one))
 }
