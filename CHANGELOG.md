@@ -3,7 +3,7 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
-## Unreleased after 0.1.0-beta.40
+## Unreleased
 
 - **You can close the Nether and the End, with the same settings as on Paper:** `allow-nether=false`
   in `server.properties` and `allow-end: false` in `bukkit.yml`, or `enable-nether` and `enable-end`
@@ -46,8 +46,6 @@ version shows its section.
 - **Java plugins see a kill in the player's statistics before the death event**, as on Paper.
 - **The sky light below the bottom of the world is as in Vanilla**, in the End and in empty worlds. It
   was slightly too dark in rare places.
-
-## Unreleased
 
 ## 0.1.0-beta.40
 
