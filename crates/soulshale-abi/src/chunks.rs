@@ -49,6 +49,8 @@ decl! {
             MAX_ON_DISK_BATCH = 1024,
             /// Since 1.14. The most captures of `capture_share` a plugin holds at a time.
             MAX_SHARED_CAPTURES = 1024,
+            /// Since 1.19. The most chunks of a world that wait for `relight` at once.
+            MAX_RELIGHT = 1024,
         }
         /// Since 1.9. What `update_blocks` runs.
         pub mod block_update_flag: u32 {
@@ -199,7 +201,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 18), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 19), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -507,6 +509,22 @@ interface! {
         /// Ask in a task. [`status::WRONG_OWNER`] in an event or a command that lends only the
         /// world's level.
         fn holds(ctx: Ctx, world: WorldHandle) -> Each<ChunkHold> [read(world)];
+        /// Since 1.19. Computes the light of loaded chunks (packed as [`Chunks::force_loaded`]
+        /// packs them) anew from their blocks and those around them, whatever light they hold, to
+        /// repair wrong light. It runs in the background like the light of changed blocks; the
+        /// players who see the chunks get what changed, and the chunks are saved again. They stay
+        /// loaded until it is done. Nothing tells the end; `light` shows it.
+        ///
+        /// The chunks around them keep their light: name them too when it is wrong as well.
+        /// Blocks may change meanwhile. Works in every `CHUNK_LOAD`, for its chunk.
+        ///
+        /// [`status::NOT_LOADED`] when one of them is not loaded, [`status::LIMIT`] when more than
+        /// [`chunk_limits::MAX_RELIGHT`] would wait (one that waits already counts
+        /// once) or the list is longer,
+        /// [`status::INVALID_ARGUMENT`] for one outside the world's coordinate limits,
+        /// [`status::UNSUPPORTED`] when the server's light engine cannot do it. Nothing is
+        /// computed then.
+        fn relight(ctx: Ctx, world: WorldHandle, chunks: Items<i64>) [write(world)];
     }
 }
 

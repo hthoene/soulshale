@@ -6781,6 +6781,17 @@ static SoulStatus conf_call_Chunks_holds(ConfCall *c, const void *table) {
     return conf_done(c, t->holds(conf_ctx(c), a1, out));
 }
 
+static SoulStatus conf_call_Chunks_relight(ConfCall *c, const void *table) {
+    const SoulChunks *t = (const SoulChunks *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    SoulItems_i64 a2;
+    { int64_t *e3 = (int64_t *)conf_alloc(c, 1 * sizeof *e3);
+    e3[0] = (int64_t)conf_int(c, sizeof(int64_t));
+    a2.ptr = e3; a2.len = conf_count(c, 1); }
+    return conf_done(c, t->relight(conf_ctx(c), a1, a2));
+}
+
 static SoulStatus conf_call_Items_create(ConfCall *c, const void *table) {
     const SoulItems *t = (const SoulItems *)table;
     SoulKey a1;
@@ -10643,6 +10654,7 @@ static const ConfFunction conf_functions[] = {
     {12, "on_disk_since", offsetof(SoulChunks, on_disk_since), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_on_disk_since},
     {12, "save_from_first_change", offsetof(SoulChunks, save_from_first_change), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_save_from_first_change},
     {12, "holds", offsetof(SoulChunks, holds), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_LIST_OUT | CONF_F_SUBJECT_WORLD, conf_call_Chunks_holds},
+    {12, "relight", offsetof(SoulChunks, relight), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_relight},
     {13, "create", offsetof(SoulItems, create), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Items_create},
     {13, "from_snbt", offsetof(SoulItems, from_snbt), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Items_from_snbt},
     {13, "to_snbt", offsetof(SoulItems, to_snbt), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STACK_IN | CONF_F_STR_OUT, conf_call_Items_to_snbt},

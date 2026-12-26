@@ -92,6 +92,7 @@ pub use view::ChunkView;
 use view::full_blocks_in;
 pub use waste::{ChunkWaste, RELOAD_WINDOW_TICKS};
 mod access;
+pub use access::{MAX_RELIGHT_CHUNKS, RelightRefused};
 mod checkpoint;
 mod completion;
 mod reads;

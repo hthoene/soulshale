@@ -656,6 +656,31 @@ Two single updates without a marked block are only in the C interface so far (`s
 changed there, and `blocks.neighbor_changed` updates one block. They are Vanilla's
 `updateNeighborsAt` and `neighborChanged`.
 
+### Repairing light
+
+Worlds from other programs can have wrong light, and it stays until a block changes nearby.
+`relight_chunks` (`soulshale.chunks` 1.19) computes the light of loaded chunks anew from the blocks,
+whatever light they have:
+
+```rust
+// In a task on the world.
+ctx.world(world).relight_chunks(&[(x >> 4, z >> 4)])?;
+```
+
+- **In the background:** the call only queues the chunks and does not hold up the tick. Players get the
+  sections whose light changed, and the chunks are saved again. They stay loaded until it is done.
+  Nothing tells the end; `World::light` shows it.
+- **The chunks around keep their light.** Name them too when it is wrong as well.
+- **Blocks may change meanwhile.** The light follows them, near the named chunks as soon as those are
+  done.
+- **Limit:** 1,024 chunks of a world wait at once, for all plugins together. For a larger area try again
+  a few ticks later with the next chunks when the answer is `Limit`. `NotLoaded` means that one of
+  the chunks is not loaded: hold them first. Nothing is queued in both cases.
+- **A stop** waits for the light for a short time. What is missing then is computed when the chunks load
+  again.
+
+WebAssembly plugins get this with a later version of their layer.
+
 ### Reading chunks on other threads
 
 Work that reads many chunks (rendering, indexing, exports) belongs on the plugin's own threads,

@@ -897,6 +897,27 @@ impl<'c> WorldMut<'c> {
         raw::chunks::save_from_first_change(self.ctx, self.world, x, z)
     }
 
+    /// Computes the light of loaded chunks (x and z) anew from their blocks and those around them,
+    /// whatever light they have, to repair wrong light (`soulshale.chunks` 1.19). It runs in the
+    /// background; players get what changed, and the chunks are saved again. The chunks around keep
+    /// their light: name them too when it is wrong as well. Blocks may change meanwhile. Nothing
+    /// tells the end.
+    ///
+    /// For a large area wait with the next chunks while the answer is
+    /// [`ErrorCode::Limit`](crate::ErrorCode::Limit). Works in every
+    /// [`ChunkLoad`](crate::event::ChunkLoad), for its chunk.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) when one of them is not loaded,
+    /// [`ErrorCode::Limit`](crate::ErrorCode::Limit) when more than
+    /// [`MAX_RELIGHT`](abi::chunks::chunk_limits::MAX_RELIGHT) of the world would wait,
+    /// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) from an older server. Nothing is
+    /// computed then.
+    pub fn relight_chunks(&self, chunks: &[(i32, i32)]) -> Result<()> {
+        raw::chunks::relight(self.ctx, self.world, &pack_chunks(chunks))
+    }
+
     /// Captures a chunk for reading on another thread ([`ChunkCapture::read`]): a loaded one
     /// as it is now with its current block entities (the blocks are a shared copy, only the
     /// block entities are copied here), any other as it was last saved.

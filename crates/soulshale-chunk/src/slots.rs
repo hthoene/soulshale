@@ -1333,6 +1333,12 @@ pub trait LightEngine: Send + Sync {
         self.relight(changes, area)
     }
 
+    /// The light of single chunks from the blocks alone, to repair wrong light; `None` (the
+    /// default) if the engine has no way to compute it: it is not repaired then.
+    fn light_from_blocks(&self) -> Option<&dyn LightFromBlocks> {
+        None
+    }
+
     /// Whether changing a block from `old` to `new` can change any light level. The runtime
     /// only recomputes the light around changes where this is `true` (the default).
     fn changes_light(&self, old: BlockStateId, new: BlockStateId) -> bool {
@@ -1343,6 +1349,15 @@ pub trait LightEngine: Send + Sync {
     /// Frees the buffers the engine reuses from job to job. Called when no chunk job has run
     /// for a while and when the server is empty; light results must not change.
     fn release_memory(&self) {}
+}
+
+/// Lights a chunk whose stored light is not trusted ([`LightEngine::light_from_blocks`]).
+pub trait LightFromBlocks {
+    /// The light the lit chunk at `center` has when it and the lit chunks around it are lit
+    /// anew, whatever light they hold. `area` holds the chunks within 2 of it as far as they are
+    /// loaded; the light sources of those that are not lit yet are left out: their light step
+    /// adds them. `None` if `area` does not hold the chunk.
+    fn light_chunk(&self, center: ChunkPos, area: &Neighbours<'_>) -> Option<ChunkLight>;
 }
 
 /// Creates the light engine of each world.

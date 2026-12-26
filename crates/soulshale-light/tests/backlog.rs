@@ -3,6 +3,8 @@
 //! the light is that of the blocks, however few or many of a section changed and whenever.
 
 mod common;
+#[path = "backlog/whole.rs"]
+mod whole;
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -13,8 +15,8 @@ use soulshale_base::{BlockMask, BlockPos, ChunkPos, SectionPos};
 use soulshale_chunk::SectionWrite;
 use soulshale_chunk::light::{ChunkLight, LightNibbles};
 use soulshale_chunk::slots::{
-    ChunkStatus, ChunkStore, FlatGenerator, LightEngine, MemoryStore, Neighbours, ProtoChunk,
-    WorldInfo,
+    ChunkStatus, ChunkStore, FlatGenerator, LightEngine, LightFromBlocks, MemoryStore, Neighbours,
+    ProtoChunk, WorldInfo,
 };
 use soulshale_data::block::ids;
 use soulshale_light::BfsLightEngine;
@@ -80,6 +82,10 @@ impl LightEngine for Counted {
     ) -> Vec<(ChunkPos, ChunkLight)> {
         self.1.fetch_max(changes.len(), Ordering::Relaxed);
         self.0.relight_part(changes, area)
+    }
+
+    fn light_from_blocks(&self) -> Option<&dyn LightFromBlocks> {
+        self.0.light_from_blocks()
     }
 
     fn changes_light(&self, old: u16, new: u16) -> bool {

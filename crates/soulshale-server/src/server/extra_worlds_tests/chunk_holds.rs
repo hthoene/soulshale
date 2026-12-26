@@ -156,6 +156,47 @@ fn copies_of_held_chunks(server: &mut Server, world: World) {
     panic!("holds are left: {:?}", held(server));
 }
 
+/// `WorldMut::relight_chunks`: refused lists change nothing, and wrong light of a loaded chunk is
+/// computed anew. The plugin holds the chunk 0, 0.
+fn relit_chunks(server: &mut Server, world: World) {
+    let id = WorldId(u16::try_from(world.0.index).unwrap());
+    let pos = soulshale_base::ChunkPos::new(0, 0);
+    let light = move |server: &mut Server| {
+        on(server, id, move |w| {
+            let chunk = w.level().chunks.chunk(pos).unwrap();
+            chunk.chunk.light().clone()
+        })
+    };
+    let before = light(server);
+    on(server, id, move |w| {
+        let spoiled = w.level_mut().chunks.modify_chunk(pos, |chunk| {
+            let dark = soulshale_chunk::light::LightNibbles::Uniform(3);
+            chunk.chunk.light_mut().sky_mut().fill(dark.clone());
+            chunk.chunk.light_mut().block_mut().fill(dark);
+        });
+        assert!(spoiled.is_some());
+    });
+    let ask = |server: &mut Server, chunks: Vec<(i32, i32)>| {
+        let (out, answer) = std::sync::mpsc::channel();
+        holds_after(server, world, move |ctx| {
+            let answer = ctx.world(world.0).relight_chunks(&chunks);
+            out.send(answer.map_err(|e| e.code())).unwrap();
+        });
+        answer.try_recv().unwrap()
+    };
+    let unloaded = ask(server, vec![(0, 0), (999, 999)]);
+    assert_eq!(unloaded, Err(ErrorCode::NotLoaded));
+    let outside = ask(server, vec![(1_875_000, 0)]);
+    assert_eq!(outside, Err(ErrorCode::InvalidArgument));
+    let many = ask(server, (0..1025).map(|x| (x, 0)).collect());
+    assert_eq!(many, Err(ErrorCode::Limit));
+    assert_ne!(light(server), before);
+    assert_eq!(ask(server, vec![(0, 0)]), Ok(()));
+    step_until(server, "the light is right again", |server| {
+        light(server) == before
+    });
+}
+
 #[test]
 fn plugins_read_what_keeps_a_world_loaded() {
     let name = "plugins_read_what_keeps_a_world_loaded";
@@ -206,6 +247,7 @@ fn plugins_read_what_keeps_a_world_loaded() {
         [plugin(1)],
         "the hold is left"
     );
+    relit_chunks(&mut server, world);
 
     // Forced, kept and a portal, in the order of the kinds.
     on(&mut server, id, |w| {

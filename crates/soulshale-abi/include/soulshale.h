@@ -18742,7 +18742,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 18
+#define SOUL_CHUNKS_MINOR 19
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -19136,6 +19136,24 @@ struct SoulChunks {
      * world's level.
      */
     SoulStatus (*holds)(SoulContext *ctx, SoulWorldHandle world, const SoulListSink_ChunkHold *out);
+    /**
+     * Since 1.19. Computes the light of loaded chunks (packed as `Chunks::force_loaded`
+     * packs them) anew from their blocks and those around them, whatever light they hold, to
+     * repair wrong light. It runs in the background like the light of changed blocks; the
+     * players who see the chunks get what changed, and the chunks are saved again. They stay
+     * loaded until it is done. Nothing tells the end; `light` shows it.
+     *
+     * The chunks around them keep their light: name them too when it is wrong as well.
+     * Blocks may change meanwhile. Works in every `CHUNK_LOAD`, for its chunk.
+     *
+     * `status::NOT_LOADED` when one of them is not loaded, `status::LIMIT` when more than
+     * `chunk_limits::MAX_RELIGHT` would wait (one that waits already counts
+     * once) or the list is longer,
+     * `status::INVALID_ARGUMENT` for one outside the world's coordinate limits,
+     * `status::UNSUPPORTED` when the server's light engine cannot do it. Nothing is
+     * computed then.
+     */
+    SoulStatus (*relight)(SoulContext *ctx, SoulWorldHandle world, SoulItems_i64 chunks);
 };
 
 /**
@@ -23785,6 +23803,7 @@ struct SoulInterop {
 #define SOUL_CHUNK_LIMITS_MAX_UPDATE_BLOCKS 65536u
 #define SOUL_CHUNK_LIMITS_MAX_ON_DISK_BATCH 1024u
 #define SOUL_CHUNK_LIMITS_MAX_SHARED_CAPTURES 1024u
+#define SOUL_CHUNK_LIMITS_MAX_RELIGHT 1024u
 
 /**
  * Since 1.9. What `update_blocks` runs.

@@ -43,8 +43,8 @@ use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::ChunkLight;
 use soulshale_chunk::slots::{
     Apart, ApartPopulators, ChunkCodec, ChunkGenerator, ChunkStatus, CustomBiomes, Decoded,
-    FeatureSteps, LayoutError, LightEngine, Neighbours, ProtoChunk, RecordMeta, StructureHook,
-    StructureLayout, TerrainHook, TerrainSteps, WorldInfo,
+    FeatureSteps, LayoutError, LightEngine, LightFromBlocks, Neighbours, ProtoChunk, RecordMeta,
+    StructureHook, StructureLayout, TerrainHook, TerrainSteps, WorldInfo,
 };
 use soulshale_server::{Compute, ComputePool};
 use soulshale_world::area::ChunkArea;
@@ -260,6 +260,10 @@ impl LightEngine for TimedLight {
         area: &Neighbours<'_>,
     ) -> Vec<(ChunkPos, ChunkLight)> {
         self.0.relight_part(changes, area)
+    }
+
+    fn light_from_blocks(&self) -> Option<&dyn LightFromBlocks> {
+        self.0.light_from_blocks()
     }
 
     fn changes_light(&self, old: u16, new: u16) -> bool {

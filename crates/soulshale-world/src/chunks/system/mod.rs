@@ -391,8 +391,8 @@ pub(super) struct ChunkSystem {
     /// Chunks whose level left [`MAX_LEVEL`].
     unload_candidates: FxHashSet<ChunkPos>,
     /// The chunks whose changes the light updates in flight handle (none: no update in
-    /// flight), with the [`RelightQueue::since`] of the changes. Light updates do not count against the job budget of loading and generation.
-    pub(super) relighting: FxHashMap<ChunkPos, u64>,
+    /// flight). Light updates do not count against the job budget of loading and generation.
+    pub(super) relighting: FxHashMap<ChunkPos, light::Running>,
     /// The chunks whose changes light updates handled since the world last took its light
     /// changes: their light may not be broadcast yet.
     pub(super) just_relit: FxHashMap<ChunkPos, u64>,
@@ -402,12 +402,12 @@ pub(super) struct ChunkSystem {
     relight_jobs: Vec<light::Changed>,
     /// The owner waits for the light ([`Self::wait_for_light`]).
     light_waited: bool,
-    /// A large edit is updated in parts (`LightEngine::relight_part`), until no change
-    /// is left.
+    /// A large edit, or changes while chunks are lit from the blocks alone, are updated in parts
+    /// (`LightEngine::relight_part`), until no change is left.
     light_parts: bool,
-    /// How many light updates a save still waits for, per changed chunk
-    /// ([`ChunkSystem::await_light`]).
-    awaited_light: FxHashMap<ChunkPos, u8>,
+    /// How many light updates a save still waits for, per chunk and whether it is lit from the
+    /// blocks alone ([`ChunkSystem::await_light`]).
+    awaited_light: FxHashMap<(ChunkPos, bool), u8>,
     /// The most chunks the next light update takes (at most `max_relights`): halved when most
     /// of an update was thrown away, doubled when none was ([`Self::apply_relit`]).
     relight_cap: usize,
@@ -857,7 +857,12 @@ impl ChunkSystem {
             return None;
         }
         light::around(pos)
-            .flat_map(|center| [queue.since(center), self.relighting.get(&center).copied()])
+            .flat_map(|center| {
+                [
+                    queue.since(center),
+                    self.relighting.get(&center).map(|run| run.since),
+                ]
+            })
             .flatten()
             .min()
     }
@@ -1047,6 +1052,11 @@ impl ChunkSystem {
         self.loads.shrink_to_fit();
         self.queued.shrink_to_fit();
         self.unload_candidates.shrink_to_fit();
+    }
+
+    /// Whether the light engine can light chunks from the blocks alone.
+    pub(super) fn lights_from_blocks(&self) -> bool {
+        self.slots.light.light_from_blocks().is_some()
     }
 
     /// The light computations after block changes.

@@ -9,6 +9,10 @@ use soulshale_base::{BlockMask, BlockPos, ChunkPos, SectionPos, jcast};
 /// per change.
 const MASK: usize = 64;
 
+/// How many changed blocks a chunk to light from its blocks alone counts as
+/// ([`RelightQueue::add_whole`]): four of them fill a light update.
+pub(super) const WHOLE: usize = 1 << 16;
+
 /// The changed blocks of one chunk whose light is to update: a list while they are few, a mask
 /// for every section with many. Neither order nor repeats matter for the light.
 #[derive(Debug)]
@@ -219,21 +223,49 @@ fn is_full(list: &Vec<BlockPos>) -> bool {
     list.len() >= MASK && list.len() == list.capacity()
 }
 
-/// Changed blocks whose light is still to update, per chunk. A chunk has an entry only while it
-/// has such blocks: it stays loaded as long ([`super::system::ChunkSystem::relight_reaches`]).
+/// What a light update does for one chunk.
+#[derive(Debug)]
+pub(super) enum Relight {
+    /// The light of these changed blocks is updated.
+    Changes(RelightBlocks),
+    /// The light of the chunk is computed from the blocks alone, whatever light it has.
+    Whole,
+}
+
+impl Relight {
+    /// How much work it is, in changed blocks.
+    pub(super) fn weight(&self) -> usize {
+        match self {
+            Self::Changes(blocks) => blocks.len(),
+            Self::Whole => WHOLE,
+        }
+    }
+
+    pub(super) fn is_whole(&self) -> bool {
+        matches!(self, Self::Whole)
+    }
+}
+
+/// Changed blocks whose light is still to update, per chunk, and chunks to light from their
+/// blocks alone. A chunk has an entry only while it has such work: it stays loaded as long ([`super::system::ChunkSystem::relight_reaches`]).
 #[derive(Debug, Default)]
 pub(super) struct RelightQueue {
     chunks: FxHashMap<ChunkPos, Waiting>,
-    /// The changes of all chunks.
+    /// The changes of all chunks ([`Relight::weight`]).
     blocks: usize,
+    /// The chunks to light from their blocks alone.
+    wholes: usize,
     /// How often the world took its light changes ([`super::Chunks::take_light_changes`]).
     pub(super) round: u64,
 }
 
-/// The waiting changes of a chunk.
+/// The waiting work of a chunk.
 #[derive(Debug)]
 struct Waiting {
+    /// Its changed blocks.
     blocks: RelightBlocks,
+    /// Its light is computed from the blocks alone first.
+    whole: bool,
     /// The [`RelightQueue::round`] of the first of them.
     since: u64,
 }
@@ -242,6 +274,7 @@ impl Waiting {
     fn new(since: u64) -> Self {
         Self {
             blocks: RelightBlocks::default(),
+            whole: false,
             since,
         }
     }
@@ -252,7 +285,7 @@ impl RelightQueue {
         self.chunks.is_empty()
     }
 
-    /// How many changes wait, in all chunks.
+    /// How many changes wait, in all chunks; a whole chunk counts as [`WHOLE`].
     pub(super) fn blocks(&self) -> usize {
         self.blocks
     }
@@ -260,6 +293,35 @@ impl RelightQueue {
     /// How many chunks have changes.
     pub(super) fn len(&self) -> usize {
         self.chunks.len()
+    }
+
+    /// How many chunks wait to be lit from their blocks alone.
+    pub(super) fn wholes(&self) -> usize {
+        self.wholes
+    }
+
+    /// Whether `chunk` waits to be lit from its blocks alone.
+    pub(super) fn is_whole(&self, chunk: ChunkPos) -> bool {
+        let waiting = self.chunks.get(&chunk);
+        waiting.is_some_and(|waiting| waiting.whole)
+    }
+
+    /// The chunks with changed blocks.
+    pub(super) fn changed(&self) -> impl Iterator<Item = ChunkPos> + '_ {
+        let changed = self.chunks.iter().filter(|(_, w)| w.blocks.len() > 0);
+        changed.map(|(&pos, _)| pos)
+    }
+
+    /// Lights `chunk` from the blocks alone, whatever light it has.
+    pub(super) fn add_whole(&mut self, chunk: ChunkPos) {
+        let round = self.round;
+        let waiting = self.chunks.entry(chunk);
+        let waiting = waiting.or_insert_with(|| Waiting::new(round));
+        if !waiting.whole {
+            waiting.whole = true;
+            self.wholes += 1;
+            self.blocks += WHOLE;
+        }
     }
 
     pub(super) fn contains(&self, chunk: ChunkPos) -> bool {
@@ -321,12 +383,14 @@ impl RelightQueue {
 
     /// Adds the changes [`Self::take`] gave, the first of them of round `since`, to those that
     /// came since.
-    pub(super) fn give_back(&mut self, chunk: ChunkPos, blocks: RelightBlocks, since: u64) {
-        if blocks.len() > 0 {
-            self.change(chunk, |waiting| waiting.append(blocks));
-            if let Some(waiting) = self.chunks.get_mut(&chunk) {
-                waiting.since = waiting.since.min(since);
-            }
+    pub(super) fn give_back(&mut self, chunk: ChunkPos, relight: Relight, since: u64) {
+        match relight {
+            Relight::Changes(blocks) if blocks.len() == 0 => return,
+            Relight::Changes(blocks) => self.change(chunk, |waiting| waiting.append(blocks)),
+            Relight::Whole => self.add_whole(chunk),
+        }
+        if let Some(waiting) = self.chunks.get_mut(&chunk) {
+            waiting.since = waiting.since.min(since);
         }
     }
 
@@ -341,18 +405,31 @@ impl RelightQueue {
         self.blocks = self.blocks - before + waiting.len();
     }
 
-    /// Takes the changes of `chunk` out.
-    pub(super) fn take(&mut self, chunk: ChunkPos) -> Option<RelightBlocks> {
-        let blocks = self.chunks.remove(&chunk)?.blocks;
-        self.blocks -= blocks.len();
-        Some(blocks)
+    /// Takes the next work of `chunk` out: first the whole chunk, then its changed blocks.
+    pub(super) fn take(&mut self, chunk: ChunkPos) -> Option<Relight> {
+        let waiting = self.chunks.get_mut(&chunk)?;
+        let relight = if mem::take(&mut waiting.whole) {
+            self.wholes -= 1;
+            if waiting.blocks.len() == 0 {
+                self.chunks.remove(&chunk);
+            }
+            Relight::Whole
+        } else {
+            Relight::Changes(self.chunks.remove(&chunk)?.blocks)
+        };
+        self.blocks -= relight.weight();
+        Some(relight)
     }
 
-    /// How many changes `chunk` has.
-    pub(super) fn blocks_of(&self, chunk: ChunkPos) -> usize {
-        self.chunks
-            .get(&chunk)
-            .map_or(0, |waiting| waiting.blocks.len())
+    /// The [`Relight::weight`] of the next work of `chunk`.
+    pub(super) fn next_weight(&self, chunk: ChunkPos) -> usize {
+        self.chunks.get(&chunk).map_or(0, |waiting| {
+            if waiting.whole {
+                WHOLE
+            } else {
+                waiting.blocks.len()
+            }
+        })
     }
 }
 
@@ -398,7 +475,7 @@ mod tests {
             .unwrap_or_default();
         assert_eq!(&blocks.iter().copied().collect::<BTreeSet<_>>(), expected);
         assert_eq!(queue.blocks(), blocks.len());
-        assert_eq!(queue.blocks_of(CHUNK), blocks.len());
+        assert_eq!(queue.next_weight(CHUNK), blocks.len());
         assert_eq!(queue.contains(CHUNK), !expected.is_empty());
     }
 
@@ -449,7 +526,7 @@ mod tests {
         let mut queue = RelightQueue::default();
         queue.add(CHUNK, Vec::new());
         queue.add_section(section(0), &BlockMask::EMPTY, 0);
-        queue.give_back(CHUNK, RelightBlocks::default(), 0);
+        queue.give_back(CHUNK, Relight::Changes(RelightBlocks::default()), 0);
         assert!(queue.is_empty());
         check(&queue, &BTreeSet::new());
     }
@@ -486,6 +563,30 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_chunk_counts_once_and_comes_back() {
+        let mut queue = RelightQueue::default();
+        let block = section(0).origin();
+        queue.add_whole(CHUNK);
+        queue.add_whole(CHUNK);
+        queue.push(CHUNK, block);
+        assert_eq!((queue.blocks(), queue.wholes()), (WHOLE + 1, 1));
+        assert_eq!(queue.next_weight(CHUNK), WHOLE);
+        assert!(queue.take(CHUNK).unwrap().is_whole());
+        assert!(!queue.is_whole(CHUNK));
+        assert_eq!((queue.blocks(), queue.wholes()), (1, 0));
+        // Asked for again while it was out.
+        queue.add_whole(CHUNK);
+        queue.give_back(CHUNK, Relight::Whole, 0);
+        assert_eq!((queue.blocks(), queue.wholes()), (WHOLE + 1, 1));
+        assert!(queue.take(CHUNK).unwrap().is_whole());
+        let Some(Relight::Changes(blocks)) = queue.take(CHUNK) else {
+            panic!("the changed block is gone");
+        };
+        assert_eq!(positions(&blocks), [block]);
+        assert!(queue.is_empty() && queue.blocks() == 0);
+    }
+
+    #[test]
     fn random_changes_are_all_kept() {
         let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
         let mut random = |below: usize| {
@@ -497,7 +598,7 @@ mod tests {
         for _ in 0..50 {
             let mut queue = RelightQueue::default();
             let mut expected = BTreeSet::new();
-            let mut taken: Option<RelightBlocks> = None;
+            let mut taken: Option<Relight> = None;
             for _ in 0..40 {
                 let at = section(i32::try_from(random(6)).unwrap() - 4);
                 let count = [1, 5, 63, 64, 300][random(5)];

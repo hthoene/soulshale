@@ -165,6 +165,9 @@ version shows its section.
 
   More in [Generating chunks apart from a
   world](docs/plugins-worlds.md#generating-chunks-apart-from-a-world).
+- **Plugins can repair wrong light**, for example in worlds from other programs:
+  `WorldMut::relight_chunks` (plugin ABI `soulshale.chunks` 1.19) computes the light of loaded chunks
+  anew in the background. More in [Repairing light](docs/plugins-worlds.md#repairing-light).
 
 ### Events and SDK for plugins
 
