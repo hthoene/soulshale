@@ -260,6 +260,9 @@ until you enable it.
 
 - At the start the console names the native and WebAssembly plugins that are off and the command that
   turns them on.
+- The server waits until the plugin's `disable` is done; nothing else runs meanwhile. After 10
+  seconds the console names the plugin. If its `disable` never ends, `max-tick-time` in
+  `server.properties` (60 seconds) ends the server.
 - `/wasm disable` only pauses a WebAssembly plugin until the next start.
 - WebAssembly plugins cannot manage plugins, whatever they are allowed to run: no
   `/soulshale plugins enable|disable`, no `/wasm`, no settings under `[plugins]`.
