@@ -157,6 +157,10 @@ impl Handover for Services {
         }
     }
 
+    fn is_away(&self, index: u32) -> bool {
+        self.slot(index).is_some_and(|slot| slot.handover.is_away())
+    }
+
     fn published(&self, subject: &Subject, visitor: &mut dyn FnMut(&mut dyn World)) {
         let Subject::World(world) = *subject else {
             return;

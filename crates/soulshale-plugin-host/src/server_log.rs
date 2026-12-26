@@ -9,7 +9,7 @@
 //! logged on the delivering thread while its handler ran ([`hear`]), so a handler that logs does
 //! not hear itself.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, Weak};
 use std::thread::Thread;
@@ -19,8 +19,8 @@ use soulshale_abi::events::{self as ev, event, log_flag};
 use soulshale_abi::{self as abi, status};
 use soulshale_platform::time::{self, Duration};
 
-use crate::api::Error;
 use crate::api::events::convert::Conv;
+use crate::api::{Caller, Error};
 use crate::events::bus::{self, record};
 use crate::lockcheck::CheckedMutex;
 use crate::{Inner, Plugin};
@@ -47,6 +47,52 @@ thread_local! {
     static WRITER: Cell<Option<Writer>> = const { Cell::new(None) };
     /// The plugin whose handler gets console lines on this thread.
     static HEARING: Cell<Option<u32>> = const { Cell::new(None) };
+    /// What the terminal shows in place of the message this thread logs next ([`show`]).
+    static SHOWN: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// `server.show_on_console`: logs `log` as a message of the caller while [`take_shown`] has
+/// `text` for the terminal. A logger that does not ask for it writes `log` everywhere, so no
+/// reader gets `text` by mistake.
+///
+/// # Errors
+/// `log` has nothing to read in it, or the logger leaves out lines at `INFO`.
+pub fn show(caller: &Caller<'_>, text: &str, log: &str) -> crate::api::Result<()> {
+    if !readable(log) {
+        return Err(Error::invalid("the text for the log is empty"));
+    }
+    if !log::log_enabled!(target: "soulshale::plugin", log::Level::Info) {
+        return Err(Error::new(
+            status::UNSUPPORTED,
+            "the console leaves out lines at INFO",
+        ));
+    }
+    let id = caller.id();
+    // The name is there in any case, also for plugins that name their own messages.
+    let _writer = caller.plugin().map(|p| writing(p, true));
+    SHOWN.set(Some(format!("[{id}] {text}")));
+    log::info!(target: "soulshale::plugin", "[{id}] {log}");
+    SHOWN.set(None);
+    Ok(())
+}
+
+/// The text for the terminal in place of the record the logger got just now, for the logger:
+/// everything else that keeps or passes on lines gets the record.
+pub fn take_shown() -> Option<String> {
+    SHOWN.try_with(RefCell::take).ok().flatten()
+}
+
+/// Whether anything of `text` is left to read without its `§` codes.
+fn readable(text: &str) -> bool {
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '§' {
+            chars.next();
+        } else if !c.is_whitespace() && !c.is_control() {
+            return true;
+        }
+    }
+    false
 }
 
 /// A console line for the plugins.

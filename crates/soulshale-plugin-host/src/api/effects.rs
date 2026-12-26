@@ -569,6 +569,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "uptime",
             "pause_when_empty",
             "planned_restart",
+            "show_on_console",
             "idle_timeout",
             "default_game_mode",
         ],

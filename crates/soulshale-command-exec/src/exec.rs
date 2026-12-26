@@ -289,10 +289,10 @@ pub fn teleport_local(
             );
             return Ok(());
         }
-        apply_teleport(level, id, pos, relatives, y_rot, x_rot, how);
+        teleport_stack(level, id, pos, relatives, y_rot, x_rot, how);
     } else {
         let (pos, yaw, pitch) = (place.vec(), place.yaw, place.pitch);
-        apply_teleport(level, id, pos, relatives, yaw, pitch, how);
+        teleport_stack(level, id, pos, relatives, yaw, pitch, how);
     }
     Ok(())
 }
@@ -364,6 +364,7 @@ pub fn teleport_entity(
     teleport_stack(level, id, pos, relatives, y_rot, x_rot, how)
 }
 
+/// [`apply_teleport`] with what rides `id`, unless it is a player (`ServerPlayer.teleport`).
 fn teleport_stack(
     level: &mut Level,
     id: soulshale_world::entity::EntityId,
@@ -374,7 +375,11 @@ fn teleport_stack(
     how: Teleport,
 ) -> bool {
     let data = level.game_data_arc().cloned();
-    for p in level.entities.passengers_of(id).to_vec() {
+    let riders = match level.entities.player(id) {
+        Some(_) => Vec::new(),
+        None => level.entities.passengers_of(id).to_vec(),
+    };
+    for p in riders {
         soulshale_game::riding::position_rider(data.as_deref(), &mut level.entities, id, p);
         let store = &level.entities.store;
         let (Some(vehicle), Some(rider)) = (store.get(id), store.get(p)) else {
@@ -869,8 +874,8 @@ fn teleport_to_remote(
 }
 
 /// Moves a target of another world than the command's to `world` at once
-/// (`Entity.teleportTo(level, ...)`), when it is not a player and both levels are at hand:
-/// whether it did.
+/// (`Entity.teleportTo(level, ...)`), when it is not a player, nothing rides it and both levels
+/// are at hand: whether it did.
 fn move_now(
     env: &mut super::Env<'_>,
     target: &Target,
@@ -880,7 +885,9 @@ fn move_now(
 ) -> bool {
     // The destination must take the entity once it left its world: a level in use now (the
     // command runs inside a plugin call on it) moves it on the destination's thread instead.
-    if target.is_player() || target.world == world || env.in_level(world, |_| ()).is_none() {
+    // What rides it needs both worlds whole (`move_to_world`).
+    let free = !target.is_player() && target.world != world && !super::select::ridden(env, target);
+    if !free || env.in_level(world, |_| ()).is_none() {
         return false;
     }
     let frame = env.frame;

@@ -68,6 +68,8 @@ pub(crate) struct Departure {
     route: Route,
     /// An entity besides players: its whole passenger stack moves in the step.
     vehicle: bool,
+    /// Every player on the vehicle goes with it or nothing moves (`entities.move_to`).
+    together: bool,
     /// The motion is dropped (`TeleportCommand.performTeleport`, plugin teleports).
     still: bool,
     /// The bed or anchor in another world is gone: `target` is the world of the default spawn.
@@ -106,6 +108,13 @@ impl Departure {
             // A handler moved an End portal's exit: [`Route::Command`].
             _ => teleport_cause::END_PORTAL,
         })
+    }
+
+    /// The departure of a vehicle a command teleports: who may not go stays alone.
+    pub(super) fn by_command(mut self, cause: u32) -> Self {
+        self.together = false;
+        self.cause = Some(cause);
+        self
     }
 
     /// The motion is dropped on arrival.
@@ -203,6 +212,7 @@ impl ServerWorld {
             generation: self.frame.global.world.dimensions.generation(target),
             route,
             vehicle: false,
+            together: false,
             still: false,
             missing: false,
             asked: false,
@@ -221,6 +231,7 @@ impl ServerWorld {
     ) -> Departure {
         Departure {
             vehicle: true,
+            together: matches!(route, Route::Passenger(_)),
             ..self.departure(id, target, route)
         }
     }
@@ -248,6 +259,13 @@ impl ServerWorld {
     pub(crate) fn add_departure(&mut self, departure: Departure) {
         self.departures.retain(|d| d.uuid != departure.uuid);
         self.departures.push(departure);
+    }
+
+    /// Whether something that carries `id` waits to leave with all on it.
+    pub(super) fn vehicle_departs(&self, id: EntityId) -> bool {
+        let entities = &self.level.entities;
+        std::iter::successors(entities.vehicle_of(id), |&v| entities.vehicle_of(v))
+            .any(|v| self.departures.iter().any(|d| d.vehicle && d.id == v))
     }
 
     /// Takes the departures for the server's travel step.
@@ -636,7 +654,8 @@ fn ask_respawn(
 /// The step of an entity besides players: its landing, then the vehicle, its
 /// other passengers and its players leave together and arrive together
 /// (`teleportCrossDimension`). One that a plugin sends (`entities.move_to`) moves with every
-/// player on it or not at all: their teleport events come before anything changes.
+/// player on it or not at all: their teleport events come before anything changes. One that a
+/// command sends leaves behind who may not go, as through a portal.
 fn step_vehicle(
     global: &Global,
     mut pair: Pair<'_>,
@@ -655,7 +674,7 @@ fn step_vehicle(
     let sent = matches!(departure.route, Route::Passenger(_));
     // Before an exit portal is built for it.
     if let Some(uuid) = uuid_in_use(&mut pair, id) {
-        if !sent {
+        if !departure.together {
             log::warn!("Entity {uuid:032x} stays in its world: its UUID is in use in the other");
         }
         return None;
@@ -675,11 +694,14 @@ fn step_vehicle(
         }
     }
     let cause = departure.cause();
+    let together = departure.together;
     let route = departure.route;
     let mut asked = Vec::new();
     if sent {
         // What cannot be stored cannot go (an NPC, a fishing hook).
         pair.source().level.save_entity(id)?;
+    }
+    if together {
         let target = pair.target().id;
         let agreed = pair.in_source(global, |s| {
             let agreed = s.riders_agree(id, target, &landing, &mut asked);
@@ -698,6 +720,8 @@ fn step_vehicle(
         if uuid_in_use(&mut pair, id).is_some() {
             return None;
         }
+    }
+    if sent {
         pair.in_source(global, |s| s.get_off(id));
     }
     move_stack(global, &mut pair, id, route, landing, cause, &asked);

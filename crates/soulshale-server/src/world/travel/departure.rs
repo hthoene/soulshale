@@ -638,8 +638,9 @@ impl ServerWorld {
     }
 
     /// `Entity.teleportTo(level, ...)` of `/tp` and `/teleport` into another world: a player
-    /// travels like through a portal, another entity moves as its saved data (without its
-    /// passengers) and is added there. `rotation` `None` keeps the entity's own. The motion is
+    /// travels like through a portal, another entity moves as its saved data and is added there,
+    /// one with passengers leaves with them ([`Departure`](super::step::Departure)) once the
+    /// chunks there are loaded. `rotation` `None` keeps the entity's own. The motion is
     /// dropped, like `TeleportCommand.performTeleport` does. A player fires the plugins'
     /// teleport event with `cause` first (`None`: it already did); a handler may send it
     /// elsewhere, another world too.
@@ -701,6 +702,10 @@ impl ServerWorld {
                 keep_rotation &= (place.yaw, place.pitch) == (y_rot, x_rot);
                 (pos, y_rot, x_rot) = (place.vec(), place.yaw, place.pitch);
             }
+            // Its vehicle was sent off just before: `stopRiding`, it goes by itself.
+            if self.vehicle_departs(id) {
+                self.get_off(id);
+            }
             // `ServerPlayer.teleportTo`: `resetFlyingTicks`, the motion dropped (in the step).
             let route = Route::Command {
                 pos,
@@ -714,6 +719,13 @@ impl ServerWorld {
             };
             let departure = self.departure(id, target, route).drop_motion();
             self.depart(global, departure);
+            return;
+        }
+        if !self.level.entities.passengers_of(id).is_empty() && self.may_move(id) {
+            let route = Route::Passenger(Landing::of_plugin(pos, (y_rot, x_rot), 0));
+            let cause = cause.unwrap_or(soulshale_abi::events::teleport_cause::COMMAND);
+            let departure = self.vehicle_departure(id, target, route).by_command(cause);
+            self.add_departure(departure);
             return;
         }
         let Some(nbt) = Self::take_entity(&mut self.level, id, pos, y_rot, x_rot) else {

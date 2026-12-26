@@ -168,7 +168,7 @@ output_by_pointer!(ServerResources);
 
 interface! {
     /// The server as a whole.
-    pub interface Server = "soulshale.server" (1, 18), export soulshale_server {
+    pub interface Server = "soulshale.server" (1, 19), export soulshale_server {
         /// Tick statistics and player counts.
         fn stats(plugin: PluginId) -> ServerStats [global];
         /// Replaces the server list's message of the day. [`status::INVALID_ARGUMENT`], and the
@@ -324,6 +324,16 @@ interface! {
         /// What [`Server::schedule_restart`] and [`Server::cancel_restart`] ask for shows once
         /// it applies, with the next tick.
         fn planned_restart(plugin: PluginId) -> Each<PlannedRestart> [global];
+        /// Since 1.19. Shows `text` to whoever sits at the server's console and writes `log`
+        /// everywhere else the console's lines go: `logs/latest.log`, `SERVER_LOG`, the control
+        /// socket. Both are lines at level `INFO` with the plugin's id in front, and control
+        /// characters are escaped as in every message. The console gets `text` also when its
+        /// output goes into a pipe or a file, where something else may record it (Docker, systemd,
+        /// a panel). A program that runs the server inside itself (`embed`) only gets `log`.
+        /// [`status::INVALID_ARGUMENT`] when `log` has nothing to read in it,
+        /// [`status::UNSUPPORTED`] when the console leaves out lines at `INFO`; nothing is shown
+        /// or written then.
+        fn show_on_console(plugin: PluginId, text: Str, log: Str) [global];
     }
 }
 

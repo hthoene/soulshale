@@ -1065,6 +1065,14 @@ pub fn find_uuid(entities: &Entities, uuid: u128) -> Option<EntityId> {
     (!entities.unadded.contains(&id)).then_some(id)
 }
 
+/// Whether something rides `target`, as far as its world is at hand.
+pub(crate) fn ridden(env: &Env<'_>, target: &Target) -> bool {
+    env.level_ref(target.world).is_some_and(|level| {
+        let entities = &level.entities;
+        find_uuid(entities, target.uuid).is_some_and(|id| !entities.passengers_of(id).is_empty())
+    })
+}
+
 /// `EntityArgument.getEntities`/`getPlayers`: at least one, with the selector permission.
 pub fn many(
     env: &Env<'_>,

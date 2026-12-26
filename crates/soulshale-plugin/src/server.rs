@@ -122,6 +122,23 @@ pub fn planned_restart() -> Result<Option<PlannedRestart>> {
     Ok(found)
 }
 
+/// Shows `text` to whoever sits at the server's console, and writes `log` everywhere else the
+/// console's lines go: `logs/latest.log`, [`event::ServerLog`](crate::event::ServerLog) of other
+/// plugins and the control socket. For what should not stay in a file that people pass on, such as
+/// a player's balance. Both lines start with the plugin's id. From any thread, once the server runs
+/// (not in `load`).
+///
+/// Under Docker, systemd and many panels something else records what the console shows, `text`
+/// too. A program that runs the server inside itself only gets `log`.
+///
+/// # Errors
+/// [`ErrorCode::InvalidArgument`] when `log` has nothing to read in it,
+/// [`ErrorCode::Unsupported`] when the console leaves out lines at `INFO` (`SOULSHALE_LOG`).
+/// Nothing is shown or written then.
+pub fn show_on_console(text: &str, log: &str) -> Result<()> {
+    raw::server::show_on_console(text, log)
+}
+
 /// The text of the server list as it is now: what a plugin last set with [`set_motd`], else the
 /// configured one. From any thread.
 pub fn motd() -> Result<Text> {
