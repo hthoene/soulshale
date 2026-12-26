@@ -12,8 +12,9 @@
 //! from [`register`], in Minecraft's language file format: a JSON object of keys and patterns,
 //! `%s` for the next argument, `%1$s` for the first, `%%` for a percent sign. A player of
 //! `de_at` gets the pattern of `de_at`, else of `de`, else of the default locale
-//! ([`set_default_locale`], `en_us` unless set), else of `en_us`. WebAssembly plugins have no
-//! package: register the files with [`register`] and `include_str!`.
+//! ([`set_default_locale`], `en_us` unless set), else of `en_us`. English locales such as
+//! `en_gb` get `en_us` before the default locale. WebAssembly plugins have no package:
+//! register the files with [`register`] and `include_str!`.
 //!
 //! Minecraft's own texts are there in English only: [`vanilla`] gives the one of a key, [`plain`]
 //! turns a whole text into words.
@@ -44,7 +45,8 @@ pub fn register(locale: &str, json: &str) -> Result<()> {
     raw::translations::add(locale, json.as_bytes())
 }
 
-/// The locale tried after the player's locale and its language (`en_us` unless set).
+/// The locale tried after the player's locale and its language (`en_us` unless set). Players of
+/// `en_gb` and other English locales get the texts of `en_us` before it.
 pub fn set_default_locale(locale: &str) -> Result<()> {
     raw::translations::set_default_locale(locale)
 }

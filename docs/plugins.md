@@ -187,7 +187,8 @@ with any other `%`, or one that names a missing argument, is shown as written (a
 does). Send the key as a translatable text: `Component::translatable("myplugin.greeting")
 .args([name])` (MiniMessage: `<lang:myplugin.greeting>`). Each player gets the
 pattern of their client's language, else of its language alone, else of the plugin's default
-locale (`translations::set_default_locale`, `en_us` unless set), else of `en_us`; plugins are
+locale (`translations::set_default_locale`, `en_us` unless set), else of `en_us`. Players with
+another English, such as `en_gb`, get the plugin's `en_us` texts before its default locale. Plugins are
 asked in load order, the first that has the key wins. The texts keep their colours, clicks and
 hovers; arguments and children may be translatable texts too.
 

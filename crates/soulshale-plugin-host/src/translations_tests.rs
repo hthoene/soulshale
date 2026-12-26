@@ -295,6 +295,36 @@ fn a_forgotten_plugin_leaves_no_patterns() {
 }
 
 #[test]
+fn every_english_gets_en_us_before_the_default_locale() {
+    let t = translations();
+    t.register(1, "en_us", br#"{"k": "Hello"}"#).unwrap();
+    t.register(1, "de", br#"{"k": "Hallo"}"#).unwrap();
+    t.set_default(1, "de").unwrap();
+    let check = |expected: &[(&str, &str)]| {
+        for (asked, found) in expected {
+            let shown = t.catalog().pattern("k", asked).map(|p| p.raw().to_owned());
+            assert_eq!(shown.as_deref(), Some(*found), "{asked}");
+        }
+    };
+    check(&[
+        ("en_us", "Hello"),
+        ("de_at", "Hallo"),
+        ("en_gb", "Hello"),
+        ("en_au", "Hello"),
+        ("en_ca", "Hello"),
+        ("en_nz", "Hello"),
+        ("en", "Hello"),
+        ("fr_fr", "Hallo"),
+    ]);
+
+    // The plugin's own `en` and `en_gb` go first.
+    t.register(1, "en", br#"{"k": "Hi"}"#).unwrap();
+    check(&[("en_gb", "Hi"), ("en_us", "Hello")]);
+    t.register(1, "en_gb", br#"{"k": "Good day"}"#).unwrap();
+    check(&[("en_gb", "Good day"), ("en_au", "Hi")]);
+}
+
+#[test]
 fn packages_bring_their_lang_folder() {
     let dir = std::env::temp_dir().join(format!("soulshale-lang-{}", std::process::id()));
     let lang = dir.join("lang");

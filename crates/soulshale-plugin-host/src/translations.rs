@@ -175,12 +175,15 @@ impl Own {
     }
 
     /// Adventure's `TranslationRegistry.translate`: the locale, its language, the default
-    /// locale, `en_us`.
+    /// locale, `en_us`. Unlike there, English locales ask `en_us` before the default: that is
+    /// the name of Minecraft's English file, so a plugin has no `en`.
     fn lookup<'s: 'l, 'l>(&'s self, locale: &'l str, key: &str) -> Option<(&'l str, &'s Pattern)> {
         let language = locale.split_once('_').map(|(l, _)| l);
+        let english = language.unwrap_or(locale) == "en";
         [
             Some(locale),
             language,
+            english.then_some(FALLBACK),
             Some(self.default.as_deref().unwrap_or(FALLBACK)),
             Some(FALLBACK),
         ]

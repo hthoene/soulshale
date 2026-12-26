@@ -9,8 +9,8 @@
 //! Patterns are those of Minecraft's language files: `%s` takes the next argument, `%1$s` the
 //! first, `%%` is a percent sign; a pattern with any other `%` is shown as it is. A key's
 //! pattern for a locale is looked up per plugin, in load order: the locale (`de_at`), its
-//! language alone (`de`), the plugin's default locale, `en_us`; the first plugin that has one
-//! wins.
+//! language alone (`de`), the plugin's default locale, `en_us`; English locales ask `en_us`
+//! before the default. The first plugin that has one wins.
 //!
 //! Since 1.1 plugins also read what the server has for its own console: Minecraft's English
 //! texts ([`Translations::vanilla`]) and a whole text without its formatting
