@@ -602,6 +602,14 @@ impl Entities {
         } else {
             kinds.tags.insert(id, tags);
         }
+        self.tags_changed(id);
+    }
+
+    /// The commands of the other worlds see a player's tags in its presence.
+    fn tags_changed(&self, id: EntityId) {
+        if let Some(player) = self.player(id) {
+            player.connection.presence.set_tags(self.tags_of(id));
+        }
     }
 
     /// The plugins' persistent data of an entity (`BukkitValues`), if it has any.
@@ -710,6 +718,7 @@ impl Entities {
             return false;
         }
         tags.push(tag.to_owned());
+        self.tags_changed(id);
         true
     }
 
@@ -726,6 +735,9 @@ impl Entities {
         let removed = tags.len() != before;
         if tags.is_empty() {
             kinds.tags.remove(&id);
+        }
+        if removed {
+            self.tags_changed(id);
         }
         removed
     }

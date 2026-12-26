@@ -99,6 +99,7 @@ pub(super) fn teleport(
         destination,
         pos,
         Some((to.yaw, to.pitch)),
+        0,
         Some(soulshale_abi::events::teleport_cause::PLUGIN),
     );
     Ok(())

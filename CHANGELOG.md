@@ -356,6 +356,28 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   [Minecraft's texts in English](docs/plugins.md#minecrafts-texts-in-english).
 - **Plugins can tell whether one of their texts is in a player's language.** `translations::find`
   (`soulshale.translations` 1.2) gives the text and the language it was found in.
+- **Data packs reach players and mobs in every dimension.** With `parallel-dimensions = true` (the
+  default), functions that run every tick, on load or with `/schedule` left out the players in the
+  Nether, the End and other worlds in lines such as `execute as @a at @s run ...`. Selectors such as
+  `@a[tag=...]`, `nbt`, `level`, `predicate` and `advancements` treated them wrongly, so `give
+  @a[tag=!paid] ...` could reach the wrong players, and mobs there were not found. Now each line acts
+  on all of them, at their place and in their world, and the next line sees the result, as in
+  Vanilla. Command blocks, commands of players, advancements and plugins see the tags and levels of
+  players in other worlds now, but still leave some things out:
+  [Commands and other dimensions](docs/configuration.md#commands-and-other-dimensions).
+- **`/tp` into another dimension keeps the momentum** of a player or mob along the axes given with
+  `~`, as in Vanilla.
+- **Attackers count across dimensions.** `/loot ... kill` uses the Looting of a player or mob in
+  another dimension than the victim, and `/damage ... by` pushes the victim away from it and names it
+  in the death message.
+- **Plugins can find the place where a player respawns without loading chunks**
+  (`respawn_position_loaded`, plugin ABI `soulshale.worlds` 1.30). `respawn_position` loads the chunks
+  there, and the tick waits for them. Now a plugin can request them first and then ask.
+- **Riders come along when a command teleports their vehicle to another dimension**, as in Vanilla.
+  After `/execute in minecraft:the_nether run tp <boat> ...` a boat, horse or minecart was in the
+  Nether and everyone on it stayed behind. Now they arrive together and still ride. Within a
+  dimension `/tp` and `/spreadplayers` move the riders at once too, and `/spreadplayers` takes a mob
+  off what it rides.
 
 ### Fixes
 
@@ -784,9 +806,6 @@ The complete list follows.
 - **New worlds can have a bonus chest**, as in Vanilla: start with `soulshale run --bonusChest` when
   the world is created. Plugins set it with `NewWorld::bonus_chest` (plugin ABI `soulshale.worlds`
   1.25). Before, the server never placed one.
-- **Plugins can find the place where a player respawns without loading chunks**
-  (`respawn_position_loaded`, plugin ABI `soulshale.worlds` 1.30). `respawn_position` loads the chunks
-  there, and the tick waits for them. Now a plugin can request them first and then ask.
 - **Plugins can ask who leads an animal.** Mobs and boats have the entity property `LEASH_HOLDER`
   (`leash_holder`, plugin ABI `soulshale.entities` 1.34): the player, the entity or the knot on the
   fence that holds the leash.
@@ -1081,11 +1100,6 @@ The complete list follows.
 
 ### Fixes
 
-- **Riders come along when a command teleports their vehicle to another dimension**, as in Vanilla.
-  After `/execute in minecraft:the_nether run tp <boat> ...` a boat, horse or minecart was in the
-  Nether and everyone on it stayed behind. Now they arrive together and still ride. Within a
-  dimension `/tp` and `/spreadplayers` move the riders at once too, and `/spreadplayers` takes a mob
-  off what it rides.
 - **Effect clouds show and keep their `custom_particle`**, as in Vanilla, with every particle and its
   options. After `/summon area_effect_cloud ~ ~ ~ {custom_particle:{type:"minecraft:flame"}}` or a
   plugin's `AreaEffectCloud.setParticle` they showed the colour of their potion, and the particle was

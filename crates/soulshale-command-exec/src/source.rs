@@ -339,6 +339,8 @@ pub struct CommandSource {
     pub callback: Callback,
     /// What the command read elsewhere before it came to its world.
     pub read: Option<Arc<crate::handover::Read>>,
+    /// The attacker of a `/loot ... kill` that goes on in another world than this entity's.
+    pub killer: Option<Arc<crate::loot_cmd::Killer>>,
     /// Console sources of parity scenarios: the messages as `msg <network JSON>` and (by
     /// [`Callback::Record`]) the results, collected instead of logged.
     pub feedback: Option<Arc<std::sync::Mutex<Vec<String>>>>,
@@ -822,6 +824,7 @@ impl CommandSource {
             sandboxed: false,
             callback: Callback::Empty,
             read: None,
+            killer: None,
             feedback: None,
             game: None,
             tags: None,

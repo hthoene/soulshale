@@ -11,6 +11,7 @@ use soulshale_abi::events::{self as ev, event};
 use soulshale_abi::interop::interop_status;
 use soulshale_abi::{self as abi, Status, status};
 
+use crate::held::Held;
 use crate::{Inner, PluginHost};
 
 pub(crate) mod bus;
@@ -775,7 +776,7 @@ struct SlotText {
 /// Collects the last text set through a text out record.
 pub(crate) struct TextSlot {
     record: abi::TextOut,
-    text: Box<SlotText>,
+    text: Held<SlotText>,
 }
 
 impl TextSlot {
@@ -790,11 +791,11 @@ impl TextSlot {
     }
 
     fn with(display: bool) -> TextSlot {
-        let mut text = Box::new(SlotText {
+        let text = Held::new(SlotText {
             display,
             ..SlotText::default()
         });
-        let state = std::ptr::from_mut::<SlotText>(&mut *text).cast();
+        let state = text.as_ptr().cast();
         TextSlot {
             record: abi::TextOut {
                 size: abi::size_of::<abi::TextOut>(),
@@ -827,7 +828,7 @@ impl TextSlot {
 
     /// The text and whether it is a whole chat line.
     fn take_line(self) -> (Option<NewText>, bool) {
-        let TextSlot { text, .. } = self;
+        let text = self.text.into_inner();
         (text.text, text.line)
     }
 

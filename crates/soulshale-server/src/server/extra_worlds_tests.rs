@@ -1297,7 +1297,7 @@ fn other_worlds_run_on_the_advanced_time_before_the_overworld_ticks() {
     };
     let nether = worlds[1].as_mut().expect("the Nether is loaded");
     let mut outbox = Vec::new();
-    let mut ctx = TickContext::new(
+    let mut ctx = crate::world::TickContext::new(
         nether.id(),
         server.tick_count + 1,
         time,

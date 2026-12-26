@@ -42,6 +42,31 @@ pub fn check(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The section on commands with `parallel-dimensions`, after the extra worlds.
+const COMMANDS: &str = r"
+### Commands and other dimensions
+
+As in Vanilla, `@a`, `@e` and a UUID also mean the players and mobs of other dimensions, unless the selector has `x`, `y`, `z`, `dx`, `dy`, `dz` or `distance`. With `parallel-dimensions = false` this is so for every command. With `parallel-dimensions = true` it depends on what starts the command:
+
+| Started by | What it reaches in other dimensions |
+|---|---|
+| Tick functions (`#minecraft:tick`), load functions (`#minecraft:load`), functions of `/schedule`, the console | Everything, as in Vanilla. Every selector option works, and each line sees what the lines before it did. |
+| Command blocks, commands of players, functions of advancements, commands of plugins | Not everything, see below. |
+
+The commands of the second row run while the other dimensions tick, and cannot look into them:
+
+| In another dimension | What these commands do |
+|---|---|
+| Lines with `execute as @a at @s` or `execute at @a` | Leave out the players there. |
+| `execute in` | Runs at the end of the tick. The next line does not see the result yet. |
+| `tag` of players | Up to date, with the `tag` commands the same function has already run. |
+| `level`, `x_rotation` and `y_rotation` of players | As at the end of the last tick. |
+| `nbt`, `predicate` and `advancements` of players | The player never matches, also not with `nbt=!{...}`. |
+| Mobs and other entities | Not found. |
+
+If a data pack needs one of these, let the command block or the advancement start the function with `/schedule function <name> 1t`: it then runs in the next tick and reaches everything. It runs without the player or block that started it, so mark the player with a tag first.
+";
+
 /// The section on `[attributes.max]`, after the extra worlds.
 fn attribute_maxima() -> String {
     let mut out = String::from(
@@ -300,7 +325,7 @@ pub fn render() -> String {
          | `seed` | (empty) | text | The seed of a new world, like `level-seed`; empty for a random one. |\n\
          | `generate-structures` | `true` | `true`, `false` | Whether a new world gets structures. |\n",
     );
-    out.push_str(&attribute_maxima());
+    out.push_str(&(COMMANDS.to_owned() + &attribute_maxima()));
     out.push_str(STAND_IN_BLOCKS);
     out.push_str(VERSION_PACKS);
     out
