@@ -194,20 +194,32 @@ impl LentWorlds<'_> {
     /// Hands the cut of [`LentWorlds::begin_group`] to the writer, which publishes it once its
     /// records are encoded and tells `done`. Until then the fence keeps later records out of it.
     /// `first`: a dimension whose files come first, and who is told once they are written.
+    /// `done` gets whether the cut is on the disk, and whether as a whole: it goes on without what
+    /// cannot be saved.
     pub(crate) fn publish_group(
         &mut self,
         begun: &[WorldId],
         first: Option<soulshale_storage::journal::First>,
-        done: impl FnOnce(bool) + Send + 'static,
+        done: impl FnOnce(bool, bool) + Send + 'static,
     ) {
         let fence = Arc::clone(&self.server.factory.save_fence);
         fence.hold();
-        let drained = Arc::clone(&fence);
-        self.global.world.level.writer().publish_when(
+        let (drained, encoded) = (Arc::clone(&fence), Arc::clone(&fence));
+        let writer = self.global.world.level.writer();
+        let health = writer.health().clone();
+        let taken = crate::server::save::Taken::now(&self.global, begun);
+        writer.publish_when(
             move || drained.drained(),
             move || fence.release(),
             first,
-            done,
+            move |ok| {
+                let encoded = !encoded.take_failed();
+                let whole = ok && encoded && health.unwritten() == 0;
+                if whole {
+                    taken.is_saved();
+                }
+                done(ok, whole);
+            },
         );
         self.finish_group(begun);
     }
@@ -246,7 +258,7 @@ impl LentWorlds<'_> {
                 let _ = told.send(ok);
             }),
         });
-        self.publish_group(&begun, first, move |ok| {
+        self.publish_group(&begun, first, move |ok, _| {
             let _ = send.send(ok);
         });
         self.wait_for_fence();
@@ -419,6 +431,7 @@ impl LentWorlds<'_> {
         if flush && !unloading {
             self.check_joint()?;
         }
+        let taken = crate::server::save::Taken::now(&global, &[id]);
         let world = self.world(id.index()).ok_or_else(not_loaded)?;
         let data_errors = world.data.writes.failures();
         let level_errors = level.level_writes.failures();
@@ -466,6 +479,9 @@ impl LentWorlds<'_> {
                 status::ERROR,
                 "not all of its changes could be saved; the log has the cause",
             ));
+        }
+        if flush && level.writer().journal().is_none() {
+            taken.is_saved();
         }
         Ok(())
     }

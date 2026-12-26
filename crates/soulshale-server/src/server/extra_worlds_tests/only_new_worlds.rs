@@ -49,6 +49,7 @@ fn record(name: &str, flags: u32) -> WorldCreate {
         spawn_yaw: 0.0,
         generator_settings: Str::EMPTY,
         replaces: Str::EMPTY,
+        spawn_pitch: 0.0,
     }
 }
 

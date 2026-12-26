@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use soulshale_abi::worlds::{
     BiomeHit, BiomeSearch, BorderInfo, ClockInfo, DragonFightInfo, ExplosionSpec, FeatureBlock,
-    FeatureSpec, MoveQuery, MoveResult, PoiHit, RayHit, RaySpec, StructureHit, WeatherInfo,
-    WorldCreate, WorldInfo, collide_flag, distance_limits, environment, explode_flag, feature_flag,
-    lightning_flag, move_flag, query_limits, raytrace_flag, weather, world_create_flag, world_flag,
-    world_prop,
+    FeatureSpec, GeneratorEntry, MoveQuery, MoveResult, PoiHit, RayHit, RaySpec, StructureHit,
+    WeatherInfo, WorldCreate, WorldInfo, collide_flag, distance_limits, environment, explode_flag,
+    feature_flag, lightning_flag, move_flag, query_limits, raytrace_flag, weather,
+    world_create_flag, world_flag, world_prop,
 };
 use soulshale_abi::{
     Aabb, BlockPos as AbiPos, Key, Location, Str, Uuid, Value, Vec3, WorldHandle, status,
@@ -335,6 +335,28 @@ impl WorldsGlobal for Services {
             .tick_left(id)
             .filter(|_| dimensions.is_loaded(id))
             .map(|clock| clock.recent() as f64 / 1e6)
+            .ok_or_else(|| Error::not_found("the world is not loaded"))
+    }
+
+    fn generators(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&GeneratorEntry)) -> Result<()> {
+        for (name, plugin) in global(self)?.plugin().plugins.generators() {
+            let name = format!("plugin:{name}");
+            out(&GeneratorEntry {
+                size: soulshale_abi::size_of::<GeneratorEntry>(),
+                plugin: Str::new(&plugin),
+                name: Str::new(&name),
+            });
+        }
+        Ok(())
+    }
+
+    fn last_save(&self, _caller: &Caller<'_>, world: WorldHandle) -> Result<i64> {
+        let global = global(self)?;
+        let id = current(&*global, world)?;
+        let dimensions = &global.parts().world.dimensions;
+        dimensions
+            .last_save(id)
+            .filter(|_| dimensions.is_loaded(id))
             .ok_or_else(|| Error::not_found("the world is not loaded"))
     }
 

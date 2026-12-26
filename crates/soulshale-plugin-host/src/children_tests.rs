@@ -542,6 +542,13 @@ fn a_generator_goes_with_its_child() {
         named.map(|g| g.plugin().to_owned())
     };
     assert_eq!(owner().as_deref(), Some("plots"));
+    // The list leaves a disabled one out, whose worlds keep their generator.
+    let listed = || hosted.host.generators();
+    let own = ("plots".to_owned(), "plots".to_owned());
+    assert_eq!(listed(), [own]);
+    let disabled = soulshale_abi::hosting::child_state::DISABLED;
+    let set = inner.set_child_state(&hosted.layer, child.abi_id, disabled);
+    assert!(set.is_ok() && listed().is_empty());
     assert!(inner.remove_child(&hosted.layer, child.abi_id).is_ok());
     let _again = hosted.child("plots");
     assert_eq!(owner(), None);

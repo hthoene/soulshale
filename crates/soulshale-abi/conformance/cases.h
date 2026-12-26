@@ -477,6 +477,7 @@ static void conf_push_EntityInfo(void *state, const SoulEntityInfo *item) { conf
 static void conf_push_FeatureBlock(void *state, const SoulFeatureBlock *item) { conf_pushed(state, item); }
 static void conf_push_FoundPattern(void *state, const SoulFoundPattern *item) { conf_pushed(state, item); }
 static void conf_push_GameInfo(void *state, const SoulGameInfo *item) { conf_pushed(state, item); }
+static void conf_push_GeneratorEntry(void *state, const SoulGeneratorEntry *item) { conf_pushed(state, item); }
 static void conf_push_GoalInfo(void *state, const SoulGoalInfo *item) { conf_pushed(state, item); }
 static void conf_push_ItemStack(void *state, const SoulItemStack *item) { conf_pushed(state, item); }
 static void conf_push_KnownPlayer(void *state, const SoulKnownPlayer *item) { conf_pushed(state, item); }
@@ -1748,6 +1749,7 @@ static void conf_fill_WorldCreate(ConfCall *c, SoulWorldCreate *r) {
     r->spawn_yaw = (float)conf_float(c);
     r->generator_settings = conf_str(c);
     r->replaces = conf_str(c);
+    r->spawn_pitch = (float)conf_float(c);
 }
 
 /* One case per function. */
@@ -5656,6 +5658,23 @@ static SoulStatus conf_call_Worlds_tick_time(ConfCall *c, const void *table) {
     double *out = &o.v;
     conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
     return conf_done(c, t->tick_time(c->plugin, a1, out));
+}
+
+static SoulStatus conf_call_Worlds_generators(ConfCall *c, const void *table) {
+    const SoulWorlds *t = (const SoulWorlds *)table;
+    SoulListSink_GeneratorEntry sink = {(uint32_t)sizeof sink, c, conf_push_GeneratorEntry};
+    const SoulListSink_GeneratorEntry *out = &sink;
+    return conf_done(c, t->generators(c->plugin, out));
+}
+
+static SoulStatus conf_call_Worlds_last_save(ConfCall *c, const void *table) {
+    const SoulWorlds *t = (const SoulWorlds *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    struct { int64_t v; uint8_t canary[CONF_CANARY]; } o;
+    int64_t *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->last_save(c->plugin, a1, out));
 }
 
 static SoulStatus conf_call_Blocks_parse_state(ConfCall *c, const void *table) {
@@ -10470,6 +10489,8 @@ static const ConfFunction conf_functions[] = {
     {10, "move_world", offsetof(SoulWorlds, move_world), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Worlds_move_world},
     {10, "respawn_position_loaded", offsetof(SoulWorlds, respawn_position_loaded), CONF_TIER_CORE, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Worlds_respawn_position_loaded},
     {10, "tick_time", offsetof(SoulWorlds, tick_time), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_WORLD_IN, conf_call_Worlds_tick_time},
+    {10, "generators", offsetof(SoulWorlds, generators), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Worlds_generators},
+    {10, "last_save", offsetof(SoulWorlds, last_save), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_WORLD_IN, conf_call_Worlds_last_save},
     {11, "parse_state", offsetof(SoulBlocks, parse_state), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Blocks_parse_state},
     {11, "state_text", offsetof(SoulBlocks, state_text), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_OUT, conf_call_Blocks_state_text},
     {11, "state_type", offsetof(SoulBlocks, state_type), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Blocks_state_type},

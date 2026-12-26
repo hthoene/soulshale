@@ -344,6 +344,21 @@ decl! {
             /// or `server` for the server's own. Empty: only a generator that is missing, since
             /// no plugin registered it, is replaced.
             pub replaces: Str,
+            /// Since 1.34. The spawn's pitch in degrees with [`world_create_flag::SPAWN`]: -90 looks
+            /// up, 90 down, and what is beyond counts as the nearer of them.
+            pub spawn_pitch: f32,
+        }
+        /// Since 1.34. A generator a plugin registered by name (`generators`).
+        pub struct GeneratorEntry {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The id of the plugin that registered it.
+            pub plugin: Str,
+            /// Its full name as [`WorldCreate::generator`] takes it: `plugin:<name>`, to which
+            /// `:<id>` may be added. The Open Bukkit Layer's is `plugin:bukkit`, which makes a world
+            /// only with the name of a Bukkit plugin that has a generator:
+            /// `plugin:bukkit:<Plugin>[:<id>]`, for short `bukkit:<Plugin>[:<id>]`.
+            pub name: Str,
         }
         /// What `info` tells about a world.
         pub struct WorldInfo {
@@ -611,7 +626,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 33), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 34), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
@@ -924,6 +939,22 @@ interface! {
         ///
         /// [`status::NOT_FOUND`] for a world that is not loaded.
         fn tick_time(plugin: PluginId, world: WorldHandle) -> f64 [global];
+        /// Since 1.34. The generators plugins registered by name (`slots.register_generator`), in
+        /// the order they came. Those of a disabled plugin are not in it. A plugin that loads later
+        /// can add more: ask in `enable` or later.
+        fn generators(plugin: PluginId) -> Each<GeneratorEntry> [global];
+        /// Since 1.34. The time of the last save of the loaded world `world` that is on the disk as a
+        /// whole, in milliseconds since the Unix epoch; 0 for none since the world was loaded. What
+        /// its chunks and entities were at that time survives a crash of the server.
+        ///
+        /// It is the time the save took the world, not the one its last file was written. A save
+        /// that still runs or failed does not count, nor one that had to leave out a chunk of any
+        /// world. The server also saves on its own, as `storage.commit-interval` says, but only
+        /// when something changed: an old time does not mean that changes are missing. The players
+        /// are saved separately (`PLAYERS_SAVED`).
+        ///
+        /// [`status::NOT_FOUND`] for a world that is not loaded.
+        fn last_save(plugin: PluginId, world: WorldHandle) -> i64 [global];
     }
 }
 

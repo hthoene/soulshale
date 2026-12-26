@@ -30,9 +30,9 @@ pub(super) struct NewSpawn {
     pub(super) key: String,
     /// Its `level.dat`, written with the spawn into `folder`.
     pub(super) level_data: soulshale_storage::level_dat::LevelData,
-    /// The spawn its creator gave (position, yaw): taken instead of the search, which
+    /// The spawn its creator gave (position, yaw and pitch): taken instead of the search, which
     /// generates chunks (Bukkit's `getFixedSpawnLocation`, #700).
-    pub(super) fixed: Option<([f64; 3], f32)>,
+    pub(super) fixed: Option<([f64; 3], [f32; 2])>,
     /// A world in a dimension folder: its spawn also goes into Paper's `level_overrides.dat`,
     /// with these entries where the file has none.
     pub(super) paper_defaults: Option<soulshale_nbt::Compound>,
@@ -182,8 +182,8 @@ impl WorldPrep {
         let _owned = crate::plugins::own_worlds(global, std::iter::once(&*world));
         let mut saved = self.saved_spawn;
         if let Some(new) = self.spawn {
-            let (pos, yaw) = if let Some(([x, y, z], yaw)) = new.fixed {
-                (soulshale_base::BlockPos::containing(x, y, z), yaw)
+            let (pos, [yaw, pitch]) = if let Some(([x, y, z], turn)) = new.fixed {
+                (soulshale_base::BlockPos::containing(x, y, z), turn)
             } else {
                 let pos = world.search_dimension_spawn(
                     new.has_ceiling,
@@ -191,7 +191,7 @@ impl WorldPrep {
                     new.plugin_generator,
                 );
                 world.place_bonus_chest(global, pos);
-                (pos, 0.0)
+                (pos, [0.0; 2])
             };
             world.players.level.spawn = (
                 soulshale_base::Vec3::new(
@@ -206,7 +206,7 @@ impl WorldPrep {
                 dimension: new.key,
                 pos: [pos.x, pos.y, pos.z],
                 yaw,
-                pitch: 0.0,
+                pitch: pitch.clamp(-90.0, 90.0),
             };
             world
                 .level()

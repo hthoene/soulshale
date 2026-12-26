@@ -12,6 +12,7 @@ use soulshale_plugin_host::GlobalWorlds;
 use soulshale_world::chunks::SaveFence;
 
 use crate::global::Global;
+use crate::world::WorldId;
 
 /// Vanilla's autosave period in seconds of game time.
 const AUTOSAVE_SECONDS: f32 = 300.0;
@@ -82,6 +83,36 @@ fn written(ok: bool) -> Result<(), NotSaved> {
     if ok { Ok(()) } else { Err(NotSaved::Failed) }
 }
 
+/// The worlds a save took and when, for [`soulshale_server_state::dimensions::Dimensions::last_save`].
+pub(super) struct Taken {
+    dimensions: crate::dimensions::Dimensions,
+    worlds: Vec<(WorldId, u32)>,
+    millis: i64,
+}
+
+impl Taken {
+    /// A save takes `worlds` now.
+    pub(super) fn now(global: &Global, worlds: &[WorldId]) -> Self {
+        let dimensions = global.world.dimensions.clone();
+        let worlds = worlds.iter();
+        let worlds = worlds.filter_map(|&id| Some((id, dimensions.generation(id)?)));
+        Taken {
+            worlds: worlds.collect(),
+            millis: soulshale_platform::time::wall()
+                .duration_since(soulshale_platform::time::UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX)),
+            dimensions,
+        }
+    }
+
+    /// All of it is on the disk.
+    pub(super) fn is_saved(&self) {
+        for &(world, generation) in &self.worlds {
+            self.dimensions.saved(world, generation, self.millis);
+        }
+    }
+}
+
 struct SaveDone {
     remaining: AtomicUsize,
     failed: AtomicBool,
@@ -90,6 +121,8 @@ struct SaveDone {
     group: Option<ServerHandle>,
     then: Mutex<Option<AfterSave>>,
     events: crate::events::Events,
+    /// The worlds it saves as a whole itself; `None` where a joint cut does.
+    taken: Option<Taken>,
 }
 
 impl SaveDone {
@@ -122,6 +155,11 @@ impl SaveDone {
         let saved = drained.and_then(|()| {
             written(!self.failed.load(Ordering::Relaxed) && self.writer.health().unwritten() == 0)
         });
+        if saved.is_ok()
+            && let Some(taken) = &self.taken
+        {
+            taken.is_saved();
+        }
         let then = self
             .then
             .lock()
@@ -170,9 +208,10 @@ impl Server {
         self.global.systems.game.save(&self.global.world.level);
         self.global.world.level.save();
         let loaded = self.loaded_worlds();
+        let joint = self.global.world.level.writer().journal().is_some();
         let done = Arc::new(SaveDone {
-            group: (!skip_chunks && self.global.world.level.writer().journal().is_some())
-                .then(|| self.handle()),
+            group: (!skip_chunks && joint).then(|| self.handle()),
+            taken: (!skip_chunks && !joint).then(|| Taken::now(&self.global, &loaded)),
             remaining: AtomicUsize::new(loaded.len()),
             failed: AtomicBool::new(false),
             writer: self.global.world.level.writer().clone(),
@@ -252,7 +291,6 @@ impl Server {
         let writer = self.global.world.level.writer().clone();
         let global = Arc::clone(&self.global);
         let players = self.player_store.clone();
-        let fence = Arc::clone(&self.factory.save_fence);
         let may_wait = self.waiting_saves.for_commands < COMMAND_WAIT;
         let mut worlds = LentWorlds::new(self);
         // The world threads have run the commands sent to them before.
@@ -285,18 +323,12 @@ impl Server {
             at_cut(&mut worlds);
         }
         let answer = asked.map(|number| {
-            let health = writer.health().clone();
             let points = Arc::clone(writer.save_points());
-            move |ok: bool| {
-                // The cut goes on without what cannot be saved.
-                let encoded = !fence.take_failed();
-                let whole = encoded && health.unwritten() == 0 && !players.any_waits();
-                points.ended(number, ok && whole);
-            }
+            move |whole: bool| points.ended(number, whole && !players.any_waits())
         });
-        worlds.publish_group(&begun, None, move |ok| {
+        worlds.publish_group(&begun, None, move |ok, whole| {
             if let Some(answer) = answer {
-                answer(ok);
+                answer(whole);
             }
             for save in waiting {
                 (save.done)(written(ok));
