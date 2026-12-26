@@ -122,7 +122,17 @@ fn copy(from: &Path, to: &Path) {
         if from.is_dir() {
             copy(&from, &to);
         } else {
-            fs::copy(&from, &to).unwrap();
+            match fs::copy(&from, &to) {
+                // The running server replaces a small file: its new and its previous version.
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::NotFound
+                        && from
+                            .extension()
+                            .is_some_and(|ext| ext == "tmp" || ext == "dat_old") => {}
+                copied => {
+                    copied.unwrap_or_else(|e| panic!("{}: {e}", from.display()));
+                }
+            }
         }
     }
 }
