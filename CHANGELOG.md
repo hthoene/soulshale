@@ -413,6 +413,12 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   its time.
 - **`/save-all flush` waits less for light.** Only the chunks whose light is still being computed wait
   for it, all others are saved at once.
+- **A broken data pack no longer stays enabled when two reloads overlap.** If both failed, the broken
+  pack stayed in `level.dat` and the next start stopped. Now the server goes back to the packs it
+  loaded last.
+- **Structures of a data pack stay available after a failed reload.** When the zip file of a pack had
+  changed and the reload failed, structures the server had not read yet were gone until the next
+  start.
 
 ## 0.1.0-beta.40
 
