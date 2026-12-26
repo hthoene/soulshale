@@ -1,129 +1,137 @@
-//! `soulshale.backups` for plugins: read-only inspection of local backups ([`BackupPorts`],
+//! `soulshale.backups` for plugins: the server's backups, only to read ([`BackupPorts`],
 //! implemented by the server).
 
 use soulshale_abi::Str;
-use soulshale_abi::backups::{BackupFile, BackupInfo, BackupRoot, backup_limits};
+use soulshale_abi::backups::BackupInfo;
+use soulshale_abi::status;
 use soulshale_plugin_host::api::{BackupsGlobal, Caller, Error, Result};
 
 use super::Services;
 
-/// Owned metadata for a single local backup.
+/// The command that shows the backups: where it is blocked, plugins do not get them either.
+const LIST_COMMAND: &str = "soulshale backup list";
+
+/// A backup as plugins see it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BackupItem {
-    /// Exact backup file name.
+pub struct StoredBackup {
+    /// What opens it.
     pub id: String,
-    /// UTC timestamp (`YYYY-MM-DD_HH-MM-SS`).
-    pub stamp: String,
-    /// Optional label.
+    /// Its name, empty without one.
     pub label: String,
-    /// One of `soulshale_abi::backups::backup_format`.
+    /// A `backup_format`.
     pub format: u32,
-    /// Logical size (incremental) or archive size (zip).
+    /// When it was made, Unix seconds.
+    pub created: u64,
+    /// Bytes of the worlds in it (incremental) or of the archive.
     pub bytes: u64,
-    /// Bytes added by this backup.
+    /// Bytes it added to the backup folder.
     pub added_bytes: u64,
-    /// Modification time in Unix seconds (`0` when unavailable).
-    pub modified_secs: u64,
 }
 
-/// Owned metadata for a declared backup root.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BackupRootInfo {
-    /// Prefix of file paths inside the backup.
-    pub top: String,
-    /// Folder relative to the server directory (`/`-separated).
-    pub rel: String,
+/// What of a chunk is read ([`BackupPorts::read`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChunkPart {
+    /// The chunk itself.
+    Terrain,
+    /// Its entities.
+    Entities,
 }
 
-/// Owned metadata for a file inside a backup.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BackupFileInfo {
-    /// Validated `/`-separated path inside the backup.
-    pub path: String,
-    /// Uncompressed file size in bytes.
-    pub bytes: u64,
-    /// Modification time in Unix nanoseconds (`0` when unavailable).
-    pub modified_ns: u64,
+/// The server's backups. Everything but `close` and `plugin_disabled` reads the disk.
+pub trait BackupPorts {
+    /// The backups, newest first.
+    fn list(&self) -> Result<Vec<StoredBackup>>;
+    /// Opens a backup for `plugin` (`None`: the server); its handle.
+    fn open(&self, plugin: Option<u32>, id: &str) -> Result<u64>;
+    /// Closes a backup of `plugin`.
+    fn close(&self, plugin: Option<u32>, backup: u64) -> Result<()>;
+    /// The NBT of a chunk in a backup `plugin` has open; `None` when it is not in it.
+    fn read(
+        &self,
+        plugin: Option<u32>,
+        backup: u64,
+        part: ChunkPart,
+        dimension: &str,
+        chunk: (i32, i32),
+    ) -> Result<Option<Vec<u8>>>;
+    /// Closes the backups of a disabled plugin.
+    fn plugin_disabled(&self, plugin: u32);
 }
 
-/// Read-only access to the server's local backups, implemented by the server.
-pub trait BackupPorts: Send + Sync {
-    /// Lists backups for the server's primary level, newest first.
-    fn list(&self) -> Result<Vec<BackupItem>>;
-    /// Lists declared roots of backup `id`.
-    fn roots(&self, id: &str) -> Result<Vec<BackupRootInfo>>;
-    /// Lists validated files of backup `id` matching optional path-segment `prefix`.
-    fn files(&self, id: &str, prefix: &str) -> Result<Vec<BackupFileInfo>>;
-    /// Reads at most `max_len` bytes starting at `offset` from `path` in backup `id`.
-    fn read_file(&self, id: &str, path: &str, offset: u64, max_len: usize) -> Result<Vec<u8>>;
+fn may_read_disk(caller: Caller<'_>) -> Result<()> {
+    if caller.may_wait() {
+        return Ok(());
+    }
+    Err(Error::new(
+        status::WRONG_OWNER,
+        "a backup is not read inside a callback: use a background task",
+    ))
+}
+
+impl Services {
+    fn read_backup(
+        &self,
+        caller: Caller<'_>,
+        backup: u64,
+        part: ChunkPart,
+        dimension: &str,
+        chunk: (i32, i32),
+    ) -> Result<Vec<u8>> {
+        may_read_disk(caller)?;
+        let frame = self.live()?;
+        let backups = frame.backups();
+        let nbt = backups.read(caller.plugin_number(), backup, part, dimension, chunk)?;
+        Ok(nbt.unwrap_or_default())
+    }
 }
 
 impl BackupsGlobal for Services {
-    fn list(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&BackupInfo)) -> Result<()> {
-        for item in self.live()?.backups().list()? {
+    fn list(&self, caller: &Caller<'_>, out: &mut dyn FnMut(&BackupInfo)) -> Result<()> {
+        may_read_disk(*caller)?;
+        self.not_blocked(*caller, LIST_COMMAND)?;
+        for backup in self.live()?.backups().list()? {
             out(&BackupInfo {
                 size: soulshale_abi::size_of::<BackupInfo>(),
-                format: item.format,
-                bytes: item.bytes,
-                added_bytes: item.added_bytes,
-                modified_secs: item.modified_secs,
-                id: Str::new(&item.id),
-                stamp: Str::new(&item.stamp),
-                label: Str::new(&item.label),
+                format: backup.format,
+                created: backup.created,
+                bytes: backup.bytes,
+                added_bytes: backup.added_bytes,
+                id: Str::new(&backup.id),
+                label: Str::new(&backup.label),
             });
         }
         Ok(())
     }
 
-    fn roots(
-        &self,
-        _caller: &Caller<'_>,
-        id: &str,
-        out: &mut dyn FnMut(&BackupRoot),
-    ) -> Result<()> {
-        for root in self.live()?.backups().roots(id)? {
-            out(&BackupRoot {
-                size: soulshale_abi::size_of::<BackupRoot>(),
-                top: Str::new(&root.top),
-                rel: Str::new(&root.rel),
-            });
-        }
-        Ok(())
+    fn open(&self, caller: &Caller<'_>, id: &str) -> Result<u64> {
+        may_read_disk(*caller)?;
+        self.not_blocked(*caller, LIST_COMMAND)?;
+        self.live()?.backups().open(caller.plugin_number(), id)
     }
 
-    fn files(
-        &self,
-        _caller: &Caller<'_>,
-        id: &str,
-        prefix: &str,
-        out: &mut dyn FnMut(&BackupFile),
-    ) -> Result<()> {
-        for file in self.live()?.backups().files(id, prefix)? {
-            out(&BackupFile {
-                size: soulshale_abi::size_of::<BackupFile>(),
-                bytes: file.bytes,
-                modified_ns: file.modified_ns,
-                path: Str::new(&file.path),
-            });
-        }
-        Ok(())
+    fn close(&self, caller: &Caller<'_>, backup: u64) -> Result<()> {
+        self.live()?.backups().close(caller.plugin_number(), backup)
     }
 
-    fn read_file(
+    fn chunk_nbt(
         &self,
-        _caller: &Caller<'_>,
-        id: &str,
-        path: &str,
-        offset: u64,
-        max_len: u32,
+        caller: &Caller<'_>,
+        backup: u64,
+        dimension: &str,
+        x: i32,
+        z: i32,
     ) -> Result<Vec<u8>> {
-        if max_len > backup_limits::MAX_READ_BYTES {
-            return Err(Error::invalid(format!(
-                "requested {max_len} bytes exceeds limit {}",
-                backup_limits::MAX_READ_BYTES
-            )));
-        }
-        let max_len = usize::try_from(max_len).map_err(|_| Error::invalid("max_len too large"))?;
-        self.live()?.backups().read_file(id, path, offset, max_len)
+        self.read_backup(*caller, backup, ChunkPart::Terrain, dimension, (x, z))
+    }
+
+    fn entities_nbt(
+        &self,
+        caller: &Caller<'_>,
+        backup: u64,
+        dimension: &str,
+        x: i32,
+        z: i32,
+    ) -> Result<Vec<u8>> {
+        self.read_backup(*caller, backup, ChunkPart::Entities, dimension, (x, z))
     }
 }

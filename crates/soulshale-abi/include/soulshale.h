@@ -431,8 +431,6 @@ typedef struct SoulTrimRemoved SoulTrimRemoved;
 typedef struct SoulTrimRestored SoulTrimRestored;
 typedef struct SoulTrimRun SoulTrimRun;
 typedef struct SoulBackupInfo SoulBackupInfo;
-typedef struct SoulBackupRoot SoulBackupRoot;
-typedef struct SoulBackupFile SoulBackupFile;
 typedef struct SoulPlaceholderSpec SoulPlaceholderSpec;
 typedef struct SoulEconomySpec SoulEconomySpec;
 typedef struct SoulEconomyResult SoulEconomyResult;
@@ -717,13 +715,7 @@ typedef struct SoulListSink_AreaUpdate { uint32_t size; void *state; void (*push
 typedef struct SoulListSink_AttributeModifier { uint32_t size; void *state; void (*push)(void *state, const SoulAttributeModifier *item); } SoulListSink_AttributeModifier;
 
 /** Receives a list one element after another. */
-typedef struct SoulListSink_BackupFile { uint32_t size; void *state; void (*push)(void *state, const SoulBackupFile *item); } SoulListSink_BackupFile;
-
-/** Receives a list one element after another. */
 typedef struct SoulListSink_BackupInfo { uint32_t size; void *state; void (*push)(void *state, const SoulBackupInfo *item); } SoulListSink_BackupInfo;
-
-/** Receives a list one element after another. */
-typedef struct SoulListSink_BackupRoot { uint32_t size; void *state; void (*push)(void *state, const SoulBackupRoot *item); } SoulListSink_BackupRoot;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_BedrockPlayer { uint32_t size; void *state; void (*push)(void *state, const SoulBedrockPlayer *item); } SoulListSink_BedrockPlayer;
@@ -14611,7 +14603,7 @@ struct SoulTrimRun {
 };
 
 /**
- * Metadata for a backup in the server's backup directory (`Backups::list`).
+ * A backup of the server (`Backups::list`).
  */
 struct SoulBackupInfo {
     /**
@@ -14619,73 +14611,31 @@ struct SoulBackupInfo {
      */
     uint32_t size;
     /**
-     * One of `backup_format`.
+     * One of `backup_format`; later versions may add others.
      */
     uint32_t format;
     /**
-     * Logical size of the backed-up files (incremental) or archive size (zip).
+     * When it was made, in seconds since 1970.
+     */
+    uint64_t created;
+    /**
+     * Bytes of the worlds in it; of the archive for `backup_format::ZIP`.
      */
     uint64_t bytes;
     /**
-     * Bytes this backup added to the folder (archive size or newly stored objects).
+     * Bytes it added to the backup folder.
      */
     uint64_t added_bytes;
     /**
-     * Modification time in Unix seconds (`0` when unavailable).
-     */
-    uint64_t modified_secs;
-    /**
-     * Exact backup file name (`<level>-<stamp>[-<label>].zip|.manifest`).
+     * What `Backups::open` takes. Unique among the backups there are; its form is no
+     * promise.
      */
     SoulStr id;
     /**
-     * UTC timestamp (`YYYY-MM-DD_HH-MM-SS`).
-     */
-    SoulStr stamp;
-    /**
-     * Optional label (empty for unnamed backups).
+     * The name it was given; empty for one without a name, which the server deletes when
+     * there are enough newer ones (`backup.keep`).
      */
     SoulStr label;
-};
-
-/**
- * A declared root folder inside a backup (`Backups::roots`).
- */
-struct SoulBackupRoot {
-    /**
-     * Size of this record in bytes.
-     */
-    uint32_t size;
-    /**
-     * Prefix of file paths inside the backup.
-     */
-    SoulStr top;
-    /**
-     * Folder relative to the server directory (`/`-separated).
-     */
-    SoulStr rel;
-};
-
-/**
- * Metadata for a single file inside a backup (`Backups::files`).
- */
-struct SoulBackupFile {
-    /**
-     * Size of this record in bytes.
-     */
-    uint32_t size;
-    /**
-     * Uncompressed file size in bytes.
-     */
-    uint64_t bytes;
-    /**
-     * Modification time in Unix nanoseconds (`0` when unavailable, e.g. zip entries).
-     */
-    uint64_t modified_ns;
-    /**
-     * Validated `/`-separated path inside the backup.
-     */
-    SoulStr path;
 };
 
 /**
@@ -20764,11 +20714,12 @@ struct SoulTrim {
 };
 
 /**
- * Read-only inspection of the server's local backups.
+ * The server's backups, only to read. A plugin gets chunks, never the files of a backup, and
+ * changes nothing.
  *
- * Every function is `[global]` and may block on disk I/O (reading manifests, zip headers,
- * or decompressing zstd objects): call from a plugin background thread, not a world tick
- * callback. Works even when `backup.interval` is unset.
+ * Every function but `Backups::close` reads the disk and works only where a plugin may
+ * wait: in a background task or on a thread of its own. Inside any other call into a plugin
+ * it answers `status::WRONG_OWNER`. None of them holds up a world.
  */
 /* Tier: extension. */
 #define SOUL_BACKUPS_NAME "soulshale.backups"
@@ -20779,30 +20730,45 @@ struct SoulBackups {
     uint16_t major;
     uint16_t minor;
     /**
-     * Lists backups for the server's primary level, newest first (empty if the backup
-     * directory does not exist).
+     * The backups of the server's worlds, newest first, as `/soulshale backup list` shows
+     * them. `status::DENIED` where the server's owner blocked that command, as for
+     * `Backups::open`.
      */
     SoulStatus (*list)(SoulPluginId plugin, const SoulListSink_BackupInfo *out);
     /**
-     * Lists the declared roots of backup `id`, sorted by `top`. Fails with
-     * `status::INVALID_ARGUMENT` for invalid ids or `status::NOT_FOUND` when missing.
+     * Opens the backup `id` (`BackupInfo::id`) and writes its handle. The server does not
+     * delete an open backup. It is open until `Backups::close`, the end of the plugin, or
+     * `backup_limits::IDLE_SECONDS` without a call on it. `status::NOT_FOUND` for an
+     * unknown one, `status::LIMIT` with `backup_limits::OPEN` open, `status::ERROR` for a
+     * damaged one.
      */
-    SoulStatus (*roots)(SoulPluginId plugin, SoulStr id, const SoulListSink_BackupRoot *out);
+    SoulStatus (*open)(SoulPluginId plugin, SoulStr id, uint64_t *out);
     /**
-     * Lists validated files in backup `id` matching optional path-segment `prefix` (empty
-     * lists all files), sorted by path. Fails with `status::INVALID_ARGUMENT` for invalid
-     * ids or unsafe prefixes, or `status::NOT_FOUND` when missing.
+     * Closes a backup, from any thread. A call on it that still runs is not cut off.
+     * `status::NOT_FOUND` when it is not open (any more).
      */
-    SoulStatus (*files)(SoulPluginId plugin, SoulStr id, SoulStr prefix, const SoulListSink_BackupFile *out);
+    SoulStatus (*close)(SoulPluginId plugin, uint64_t backup);
     /**
-     * Reads at most `max_len` bytes (must not exceed `backup_limits::MAX_READ_BYTES`;
-     * larger values fail with `status::INVALID_ARGUMENT`) starting at `offset` from `path`
-     * inside backup `id`. Uncompressed incremental objects seek directly; compressed zstd and
-     * zip entries reject offsets above 256 MiB with `status::INVALID_ARGUMENT`. Fails with
-     * `status::INVALID_ARGUMENT` for invalid ids, unsafe or out-of-root paths, or oversized
-     * `max_len`; `status::NOT_FOUND` when the backup or file does not exist.
+     * The chunk at `x`, `z` of the world `dimension` (its key, e.g. `minecraft:overworld`) as
+     * it is in the backup: Vanilla's chunk NBT, as a region file holds it (a named root with
+     * an empty name, uncompressed), brought to the server's version. Empty for a chunk that
+     * is not in the backup, because it was not generated then.
+     *
+     * The world has to be loaded. `status::NOT_FOUND` when it is not, when the backup does
+     * not hold it, and when the backup is not open (any more). `status::ERROR` when the
+     * chunk cannot be read, e.g. a damaged one or with too little free disk space: it is never
+     * taken for one that is not there.
+     *
+     * The first chunk of a region (32 by 32 chunks) takes longest, so read chunk after chunk
+     * of one region. Calls on the same handle wait for each other.
      */
-    SoulStatus (*read_file)(SoulPluginId plugin, SoulStr id, SoulStr path, uint64_t offset, uint32_t max_len, const SoulByteSink *out);
+    SoulStatus (*chunk_nbt)(SoulPluginId plugin, uint64_t backup, SoulStr dimension, int32_t x, int32_t z, const SoulByteSink *out);
+    /**
+     * The entities of a chunk, like `Backups::chunk_nbt`: NBT with `DataVersion`, `Position`
+     * and the list `Entities`. Empty where none were saved. They have the UUIDs they had, so
+     * one that is still in the world has to go before its copy comes, or it is there twice.
+     */
+    SoulStatus (*entities_nbt)(SoulPluginId plugin, uint64_t backup, SoulStr dimension, int32_t x, int32_t z, const SoulByteSink *out);
 };
 
 /**
@@ -24022,15 +23988,16 @@ struct SoulInterop {
 #define SOUL_TRIM_FORMAT_SOULSHALE 1u
 
 /**
- * Storage format of a backup (`BackupInfo::format`).
+ * How a backup is stored (`BackupInfo::format`). Both are read alike.
  */
 #define SOUL_BACKUP_FORMAT_INCREMENTAL 0u
 #define SOUL_BACKUP_FORMAT_ZIP 1u
 
 /**
- * Limits enforced by `soulshale.backups`.
+ * Limits of open backups (`Backups::open`).
  */
-#define SOUL_BACKUP_LIMITS_MAX_READ_BYTES 16777216u
+#define SOUL_BACKUP_LIMITS_OPEN 4u
+#define SOUL_BACKUP_LIMITS_IDLE_SECONDS 600u
 
 /**
  * The order of providers of a contract, as Bukkit's `ServicePriority`: the highest

@@ -188,7 +188,11 @@ impl Server {
             self.backup_due
                 .plan(Duration::from_secs(u64::from(minutes) * 60), newest);
         }
-        self.frame.operator.backups.set_location(backups, level);
+        soulshale_storage::backup::clear_unpacked(&backups);
+        let operator = &self.frame.operator.backups;
+        let upgrade_old = self.config.server.storage.upgrade_old_worlds;
+        operator.open.set_upgrade_old(upgrade_old);
+        operator.set_location(backups, level);
     }
 
     /// Ticks until the next autosave round.
@@ -291,15 +295,16 @@ impl Server {
                 log::info!("Backing up level '{level_name}'");
                 let mut create = || {
                     add_own_folders(&frame, &base, &level_name, &settings, &mut sources)?;
-                    soulshale_storage::backup::write_backup(
+                    soulshale_storage::backup::create_backup(
                         &level_name,
                         label.as_deref(),
                         &base,
                         &sources,
                         &settings,
+                        &frame.operator.backups.open.readers,
                     )
                 };
-                let written = if let Some(j) = writer.journal() {
+                if let Some(j) = writer.journal() {
                     j.backup(create)
                 } else {
                     log::warn!(
@@ -308,15 +313,6 @@ impl Server {
                          up the stopped server"
                     );
                     create()
-                };
-                // Cleanup only touches the backup folder, so run it outside `journal.publishing`.
-                match written {
-                    Ok(path) => {
-                        let _guard = frame.operator.backups.write_guard();
-                        soulshale_storage::backup::cleanup_backups(&base, &level_name, &settings)
-                            .map(|()| path)
-                    }
-                    Err(e) => Err(e),
                 }
                 .map_err(|e| e.to_string())
             };

@@ -677,6 +677,9 @@ someone used its worlds since the last backup, and a sleeping one wakes up for t
 - `"zip"`: one self-contained zip archive `<level>-<date>_<time>[-<name>].zip` per backup with
   every file, readable by any zip tool.
 
+The date and time (UTC) are those of the backup's start. When there is already a backup of the same
+second, the new one gets the next second, so no backup replaces another.
+
 `/soulshale backup list` shows each backup with the size of the world it holds; its hover shows
 what it added to the folder, and the header the size of the whole folder.
 

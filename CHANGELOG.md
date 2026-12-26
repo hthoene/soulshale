@@ -53,6 +53,11 @@ version shows its section.
   meanwhile, the plugin gets an answer at once. Java plugins that search for a structure on a thread
   of their own no longer hold up the world either. More in
   [Search for structures and biomes](docs/plugins-worlds.md#search-for-structures-and-biomes).
+- **Plugins can read single chunks out of the server's backups** while it runs, for example to bring
+  back an area without restoring the whole world (`backups::list`, `backups::open`, plugin ABI
+  `soulshale.backups` 1.0). They get the chunk and its entities from incremental and zip backups, but
+  no files and no player data, and they cannot change a backup. More in
+  [Reading backups](docs/plugins-worlds.md#reading-backups).
 - A plugin can no longer read, change or free the chunk captures, containers and structure templates
   of another plugin with a handle that is not its own.
 - **Worlds of plugin generators can take less space:** a generator can say that none of its chunks
@@ -344,6 +349,11 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   [Minecraft's texts in English](docs/plugins.md#minecrafts-texts-in-english).
 - **Plugins can tell whether one of their texts is in a player's language.** `translations::find`
   (`soulshale.translations` 1.2) gives the text and the language it was found in.
+
+### Fixes
+
+- **Two backups in the same second no longer replace each other.** The second one gets the next second as
+  its time.
 
 ## Unreleased
 

@@ -53,6 +53,7 @@
 
 pub mod area;
 pub mod audio;
+pub mod backups;
 mod block_entity;
 pub mod bossbar;
 pub mod calls;

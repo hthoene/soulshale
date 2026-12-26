@@ -222,6 +222,8 @@ pub struct SwrFile {
     /// Until the same index is successfully synced no pending record may be reused.
     publishing: bool,
     committed_end: u64,
+    /// Whether records that cannot be read are copied aside ([`crate::unreadable::keep_raw`]).
+    keeps_damaged: bool,
 }
 
 impl SwrFile {
@@ -256,6 +258,7 @@ impl SwrFile {
             dirty: false,
             publishing: false,
             committed_end: DATA_START,
+            keeps_damaged: true,
         };
         let mut head = vec![0u8; DATA_START as usize];
         if length < DATA_START {
@@ -377,6 +380,11 @@ impl SwrFile {
     /// The file name (`r.<x>.<z>.swr`).
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Copies no record aside that cannot be read: the file is a copy itself.
+    pub(crate) fn keep_no_damaged(&mut self) {
+        self.keeps_damaged = false;
     }
 
     /// Whether a chunk is stored.
@@ -696,7 +704,7 @@ impl SwrFile {
                         if checksum(record) == entry.meta.checksum {
                             Ok((entry.meta, record.to_vec()))
                         } else {
-                            if !ahead {
+                            if !ahead && self.keeps_damaged {
                                 crate::unreadable::keep_raw(
                                     &self.dir,
                                     crate::region::chunk_at(region, slot),

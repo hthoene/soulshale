@@ -1,91 +1,87 @@
-//! `soulshale.backups`: read-only access to the server's local backups (list backups, inspect
-//! declared roots and files, and read bounded byte ranges).
+//! `soulshale.backups`: reading chunks out of the server's backups while it runs, e.g. to bring an
+//! area back.
 
 use super::prelude::*;
 
 decl! {
     types {}
     consts {
-        /// Storage format of a backup ([`BackupInfo::format`]).
+        /// How a backup is stored ([`BackupInfo::format`]). Both are read alike.
         pub mod backup_format: u32 {
-            /// Incremental manifest plus content-addressed objects in `objects/`.
+            /// Files that did not change are stored once for all backups.
             INCREMENTAL = 0,
-            /// Self-contained zip archive.
+            /// A zip archive with every file.
             ZIP = 1,
         }
-        /// Limits enforced by `soulshale.backups`.
+        /// Limits of open backups ([`Backups::open`]).
         pub mod backup_limits: u32 {
-            /// Maximum bytes returned by a single [`Backups::read_file`] call (16 MiB).
-            MAX_READ_BYTES = 16_777_216,
+            /// Backups a plugin has open at once, the same one twice counted twice.
+            OPEN = 4,
+            /// Seconds without a call after which the server closes a backup itself.
+            IDLE_SECONDS = 600,
         }
     }
     structs {
-        /// Metadata for a backup in the server's backup directory ([`Backups::list`]).
+        /// A backup of the server ([`Backups::list`]).
         pub struct BackupInfo {
             /// Size of this record in bytes.
             pub size: u32,
-            /// One of [`backup_format`].
+            /// One of [`backup_format`]; later versions may add others.
             pub format: u32,
-            /// Logical size of the backed-up files (incremental) or archive size (zip).
+            /// When it was made, in seconds since 1970.
+            pub created: u64,
+            /// Bytes of the worlds in it; of the archive for [`backup_format::ZIP`].
             pub bytes: u64,
-            /// Bytes this backup added to the folder (archive size or newly stored objects).
+            /// Bytes it added to the backup folder.
             pub added_bytes: u64,
-            /// Modification time in Unix seconds (`0` when unavailable).
-            pub modified_secs: u64,
-            /// Exact backup file name (`<level>-<stamp>[-<label>].zip|.manifest`).
+            /// What [`Backups::open`] takes. Unique among the backups there are; its form is no
+            /// promise.
             pub id: Str,
-            /// UTC timestamp (`YYYY-MM-DD_HH-MM-SS`).
-            pub stamp: Str,
-            /// Optional label (empty for unnamed backups).
+            /// The name it was given; empty for one without a name, which the server deletes when
+            /// there are enough newer ones (`backup.keep`).
             pub label: Str,
-        }
-        /// A declared root folder inside a backup ([`Backups::roots`]).
-        pub struct BackupRoot {
-            /// Size of this record in bytes.
-            pub size: u32,
-            /// Prefix of file paths inside the backup.
-            pub top: Str,
-            /// Folder relative to the server directory (`/`-separated).
-            pub rel: Str,
-        }
-        /// Metadata for a single file inside a backup ([`Backups::files`]).
-        pub struct BackupFile {
-            /// Size of this record in bytes.
-            pub size: u32,
-            /// Uncompressed file size in bytes.
-            pub bytes: u64,
-            /// Modification time in Unix nanoseconds (`0` when unavailable, e.g. zip entries).
-            pub modified_ns: u64,
-            /// Validated `/`-separated path inside the backup.
-            pub path: Str,
         }
     }
 }
 
 interface! {
-    /// Read-only inspection of the server's local backups.
+    /// The server's backups, only to read. A plugin gets chunks, never the files of a backup, and
+    /// changes nothing.
     ///
-    /// Every function is `[global]` and may block on disk I/O (reading manifests, zip headers,
-    /// or decompressing zstd objects): call from a plugin background thread, not a world tick
-    /// callback. Works even when `backup.interval` is unset.
+    /// Every function but [`Backups::close`] reads the disk and works only where a plugin may
+    /// wait: in a background task or on a thread of its own. Inside any other call into a plugin
+    /// it answers [`status::WRONG_OWNER`]. None of them holds up a world.
     pub interface Backups = "soulshale.backups" (1, 0), export soulshale_backups {
-        /// Lists backups for the server's primary level, newest first (empty if the backup
-        /// directory does not exist).
+        /// The backups of the server's worlds, newest first, as `/soulshale backup list` shows
+        /// them. [`status::DENIED`] where the server's owner blocked that command, as for
+        /// [`Backups::open`].
         fn list(plugin: PluginId) -> Each<BackupInfo> [global];
-        /// Lists the declared roots of backup `id`, sorted by `top`. Fails with
-        /// [`status::INVALID_ARGUMENT`] for invalid ids or [`status::NOT_FOUND`] when missing.
-        fn roots(plugin: PluginId, id: Str) -> Each<BackupRoot> [global];
-        /// Lists validated files in backup `id` matching optional path-segment `prefix` (empty
-        /// lists all files), sorted by path. Fails with [`status::INVALID_ARGUMENT`] for invalid
-        /// ids or unsafe prefixes, or [`status::NOT_FOUND`] when missing.
-        fn files(plugin: PluginId, id: Str, prefix: Str) -> Each<BackupFile> [global];
-        /// Reads at most `max_len` bytes (must not exceed [`backup_limits::MAX_READ_BYTES`];
-        /// larger values fail with [`status::INVALID_ARGUMENT`]) starting at `offset` from `path`
-        /// inside backup `id`. Uncompressed incremental objects seek directly; compressed zstd and
-        /// zip entries reject offsets above 256 MiB with [`status::INVALID_ARGUMENT`]. Fails with
-        /// [`status::INVALID_ARGUMENT`] for invalid ids, unsafe or out-of-root paths, or oversized
-        /// `max_len`; [`status::NOT_FOUND`] when the backup or file does not exist.
-        fn read_file(plugin: PluginId, id: Str, path: Str, offset: u64, max_len: u32) -> Bytes [global];
+        /// Opens the backup `id` ([`BackupInfo::id`]) and writes its handle. The server does not
+        /// delete an open backup. It is open until [`Backups::close`], the end of the plugin, or
+        /// [`backup_limits::IDLE_SECONDS`] without a call on it. [`status::NOT_FOUND`] for an
+        /// unknown one, [`status::LIMIT`] with [`backup_limits::OPEN`] open, [`status::ERROR`] for a
+        /// damaged one.
+        fn open(plugin: PluginId, id: Str) -> u64 [global];
+        /// Closes a backup, from any thread. A call on it that still runs is not cut off.
+        /// [`status::NOT_FOUND`] when it is not open (any more).
+        fn close(plugin: PluginId, backup: u64) [global];
+        /// The chunk at `x`, `z` of the world `dimension` (its key, e.g. `minecraft:overworld`) as
+        /// it is in the backup: Vanilla's chunk NBT, as a region file holds it (a named root with
+        /// an empty name, uncompressed), brought to the server's version. Empty for a chunk that
+        /// is not in the backup, because it was not generated then.
+        ///
+        /// The world has to be loaded. [`status::NOT_FOUND`] when it is not, when the backup does
+        /// not hold it, and when the backup is not open (any more). [`status::ERROR`] when the
+        /// chunk cannot be read, e.g. a damaged one or with too little free disk space: it is never
+        /// taken for one that is not there.
+        ///
+        /// The first chunk of a region (32 by 32 chunks) takes longest, so read chunk after chunk
+        /// of one region. Calls on the same handle wait for each other.
+        fn chunk_nbt(plugin: PluginId, backup: u64, dimension: Str, x: i32, z: i32) -> Bytes [global];
+        /// The entities of a chunk, like [`Backups::chunk_nbt`]: NBT with `DataVersion`, `Position`
+        /// and the list `Entities`. Empty where none were saved. They have the UUIDs they had, so
+        /// one that is still in the world has to go before its copy comes, or it is there twice.
+        fn entities_nbt(plugin: PluginId, backup: u64, dimension: Str, x: i32, z: i32) -> Bytes [global];
     }
 }
 

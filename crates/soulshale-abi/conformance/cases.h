@@ -464,6 +464,7 @@ static void conf_push_AdvancementInfo(void *state, const SoulAdvancementInfo *it
 static void conf_push_ApiInfo(void *state, const SoulApiInfo *item) { conf_pushed(state, item); }
 static void conf_push_AreaUpdate(void *state, const SoulAreaUpdate *item) { conf_pushed(state, item); }
 static void conf_push_AttributeModifier(void *state, const SoulAttributeModifier *item) { conf_pushed(state, item); }
+static void conf_push_BackupInfo(void *state, const SoulBackupInfo *item) { conf_pushed(state, item); }
 static void conf_push_BedrockPlayer(void *state, const SoulBedrockPlayer *item) { conf_pushed(state, item); }
 static void conf_push_BossBarInfo(void *state, const SoulBossBarInfo *item) { conf_pushed(state, item); }
 static void conf_push_ClientInfo(void *state, const SoulClientInfo *item) { conf_pushed(state, item); }
@@ -9391,6 +9392,58 @@ static SoulStatus conf_call_Trim_remove_chosen(ConfCall *c, const void *table) {
     return conf_done(c, t->remove_chosen(c->plugin, a1, a2, a3, a4, out));
 }
 
+static SoulStatus conf_call_Backups_list(ConfCall *c, const void *table) {
+    const SoulBackups *t = (const SoulBackups *)table;
+    SoulListSink_BackupInfo sink = {(uint32_t)sizeof sink, c, conf_push_BackupInfo};
+    const SoulListSink_BackupInfo *out = &sink;
+    return conf_done(c, t->list(c->plugin, out));
+}
+
+static SoulStatus conf_call_Backups_open(ConfCall *c, const void *table) {
+    const SoulBackups *t = (const SoulBackups *)table;
+    SoulStr a1;
+    a1 = conf_str(c);
+    struct { uint64_t v; uint8_t canary[CONF_CANARY]; } o;
+    uint64_t *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->open(c->plugin, a1, out));
+}
+
+static SoulStatus conf_call_Backups_close(ConfCall *c, const void *table) {
+    const SoulBackups *t = (const SoulBackups *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    return conf_done(c, t->close(c->plugin, a1));
+}
+
+static SoulStatus conf_call_Backups_chunk_nbt(ConfCall *c, const void *table) {
+    const SoulBackups *t = (const SoulBackups *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    SoulStr a2;
+    a2 = conf_str(c);
+    int32_t a3;
+    a3 = (int32_t)conf_int(c, sizeof(int32_t));
+    int32_t a4;
+    a4 = (int32_t)conf_int(c, sizeof(int32_t));
+    const SoulByteSink *out = conf_bytesink(c);
+    return conf_done(c, t->chunk_nbt(c->plugin, a1, a2, a3, a4, out));
+}
+
+static SoulStatus conf_call_Backups_entities_nbt(ConfCall *c, const void *table) {
+    const SoulBackups *t = (const SoulBackups *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    SoulStr a2;
+    a2 = conf_str(c);
+    int32_t a3;
+    a3 = (int32_t)conf_int(c, sizeof(int32_t));
+    int32_t a4;
+    a4 = (int32_t)conf_int(c, sizeof(int32_t));
+    const SoulByteSink *out = conf_bytesink(c);
+    return conf_done(c, t->entities_nbt(c->plugin, a1, a2, a3, a4, out));
+}
+
 static SoulStatus conf_call_Services_placeholder_register(ConfCall *c, const void *table) {
     const SoulServices *t = (const SoulServices *)table;
     const SoulPlaceholderSpec *a1;
@@ -10011,6 +10064,7 @@ static const ConfInterface conf_interfaces[] = {
     {"soulshale.client", SOUL_CLIENT_MAJOR, SOUL_CLIENT_MINOR, sizeof(SoulClient), CONF_TIER_COMMON},
     {"soulshale.structures", SOUL_STRUCTURES_MAJOR, SOUL_STRUCTURES_MINOR, sizeof(SoulStructures), CONF_TIER_COMMON},
     {"soulshale.trim", SOUL_TRIM_MAJOR, SOUL_TRIM_MINOR, sizeof(SoulTrim), CONF_TIER_EXTENSION},
+    {"soulshale.backups", SOUL_BACKUPS_MAJOR, SOUL_BACKUPS_MINOR, sizeof(SoulBackups), CONF_TIER_EXTENSION},
     {"soulshale.services", SOUL_SERVICES_MAJOR, SOUL_SERVICES_MINOR, sizeof(SoulServices), CONF_TIER_COMMON},
     {"soulshale.audio", SOUL_AUDIO_MAJOR, SOUL_AUDIO_MINOR, sizeof(SoulAudio), CONF_TIER_EXTENSION},
     {"soulshale.fakeplayers", SOUL_FAKE_PLAYERS_MAJOR, SOUL_FAKE_PLAYERS_MINOR, sizeof(SoulFakePlayers), CONF_TIER_COMMON},
@@ -10734,64 +10788,69 @@ static const ConfFunction conf_functions[] = {
     {30, "backup", offsetof(SoulTrim, backup), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Trim_backup},
     {30, "busy", offsetof(SoulTrim, busy), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, 0, conf_call_Trim_busy},
     {30, "remove_chosen", offsetof(SoulTrim, remove_chosen), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_WORLD_IN, conf_call_Trim_remove_chosen},
-    {31, "placeholder_register", offsetof(SoulServices, placeholder_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_placeholder_register},
-    {31, "placeholder_unregister", offsetof(SoulServices, placeholder_unregister), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_placeholder_unregister},
-    {31, "placeholder_resolve", offsetof(SoulServices, placeholder_resolve), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Services_placeholder_resolve},
-    {31, "placeholder_value", offsetof(SoulServices, placeholder_value), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Services_placeholder_value},
-    {31, "economy_register", offsetof(SoulServices, economy_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_register},
-    {31, "economy_unregister", offsetof(SoulServices, economy_unregister), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_unregister},
-    {31, "economy_has_account", offsetof(SoulServices, economy_has_account), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_has_account},
-    {31, "economy_create_account", offsetof(SoulServices, economy_create_account), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_create_account},
-    {31, "economy_balance", offsetof(SoulServices, economy_balance), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_economy_balance},
-    {31, "economy_change", offsetof(SoulServices, economy_change), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_economy_change},
-    {31, "economy_text", offsetof(SoulServices, economy_text), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Services_economy_text},
-    {31, "economy_digits", offsetof(SoulServices, economy_digits), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_digits},
-    {31, "groups_register", offsetof(SoulServices, groups_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_groups_register},
-    {31, "groups_unregister", offsetof(SoulServices, groups_unregister), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_groups_unregister},
-    {31, "groups_list", offsetof(SoulServices, groups_list), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_LIST_OUT, conf_call_Services_groups_list},
-    {31, "groups_value", offsetof(SoulServices, groups_value), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Services_groups_value},
-    {31, "groups_listen", offsetof(SoulServices, groups_listen), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_groups_listen},
-    {31, "groups_changed", offsetof(SoulServices, groups_changed), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_groups_changed},
-    {31, "protection_register", offsetof(SoulServices, protection_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_protection_register},
-    {31, "protection_unregister", offsetof(SoulServices, protection_unregister), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_protection_unregister},
-    {31, "may", offsetof(SoulServices, may), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_may},
-    {31, "providers", offsetof(SoulServices, providers), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_LIST_OUT, conf_call_Services_providers},
-    {31, "protection_area_register", offsetof(SoulServices, protection_area_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_protection_area_register},
-    {31, "may_area", offsetof(SoulServices, may_area), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_may_area},
-    {31, "economy_payments_register", offsetof(SoulServices, economy_payments_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_payments_register},
-    {31, "economy_change_once", offsetof(SoulServices, economy_change_once), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_economy_change_once},
-    {31, "economy_payment", offsetof(SoulServices, economy_payment), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_economy_payment},
-    {32, "provider_register", offsetof(SoulAudio, provider_register), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_provider_register},
-    {32, "provider_unregister", offsetof(SoulAudio, provider_unregister), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_provider_unregister},
-    {32, "distance", offsetof(SoulAudio, distance), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_distance},
-    {32, "open", offsetof(SoulAudio, open), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_open},
-    {32, "update", offsetof(SoulAudio, update), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_update},
-    {32, "target", offsetof(SoulAudio, target), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_target},
-    {32, "frame", offsetof(SoulAudio, frame), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_frame},
-    {32, "close", offsetof(SoulAudio, close), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_close},
-    {32, "codec_open", offsetof(SoulAudio, codec_open), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_codec_open},
-    {32, "codec", offsetof(SoulAudio, codec), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_BYTES_OUT, conf_call_Audio_codec},
-    {32, "category", offsetof(SoulAudio, category), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_category},
-    {32, "category_remove", offsetof(SoulAudio, category_remove), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Audio_category_remove},
-    {32, "voice_state", offsetof(SoulAudio, voice_state), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_voice_state},
-    {33, "place", offsetof(SoulFakePlayers, place), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_CTX, conf_call_FakePlayers_place},
-    {33, "remove", offsetof(SoulFakePlayers, remove), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_CTX, conf_call_FakePlayers_remove},
-    {33, "take_packet", offsetof(SoulFakePlayers, take_packet), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_CTX | CONF_F_BYTES_OUT, conf_call_FakePlayers_take_packet},
-    {34, "add", offsetof(SoulTranslations, add), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Translations_add},
-    {34, "set_default_locale", offsetof(SoulTranslations, set_default_locale), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Translations_set_default_locale},
-    {34, "clear", offsetof(SoulTranslations, clear), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Translations_clear},
-    {34, "pattern", offsetof(SoulTranslations, pattern), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Translations_pattern},
-    {34, "vanilla", offsetof(SoulTranslations, vanilla), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Translations_vanilla},
-    {34, "plain", offsetof(SoulTranslations, plain), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Translations_plain},
-    {34, "find", offsetof(SoulTranslations, find), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_LIST_OUT, conf_call_Translations_find},
-    {35, "offer", offsetof(SoulInterop, offer), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_offer},
-    {35, "withdraw", offsetof(SoulInterop, withdraw), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_withdraw},
-    {35, "find", offsetof(SoulInterop, find), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Interop_find},
-    {35, "call", offsetof(SoulInterop, call), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_BYTES_OUT, conf_call_Interop_call},
-    {35, "call_later", offsetof(SoulInterop, call_later), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_call_later},
-    {35, "answer", offsetof(SoulInterop, answer), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_answer},
-    {35, "apis", offsetof(SoulInterop, apis), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_LIST_OUT, conf_call_Interop_apis},
-    {35, "no_wait", offsetof(SoulInterop, no_wait), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_no_wait},
-    {35, "must_not_wait", offsetof(SoulInterop, must_not_wait), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_must_not_wait},
+    {31, "list", offsetof(SoulBackups, list), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Backups_list},
+    {31, "open", offsetof(SoulBackups, open), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Backups_open},
+    {31, "close", offsetof(SoulBackups, close), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, 0, conf_call_Backups_close},
+    {31, "chunk_nbt", offsetof(SoulBackups, chunk_nbt), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_BYTES_OUT, conf_call_Backups_chunk_nbt},
+    {31, "entities_nbt", offsetof(SoulBackups, entities_nbt), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_BYTES_OUT, conf_call_Backups_entities_nbt},
+    {32, "placeholder_register", offsetof(SoulServices, placeholder_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_placeholder_register},
+    {32, "placeholder_unregister", offsetof(SoulServices, placeholder_unregister), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_placeholder_unregister},
+    {32, "placeholder_resolve", offsetof(SoulServices, placeholder_resolve), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Services_placeholder_resolve},
+    {32, "placeholder_value", offsetof(SoulServices, placeholder_value), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Services_placeholder_value},
+    {32, "economy_register", offsetof(SoulServices, economy_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_register},
+    {32, "economy_unregister", offsetof(SoulServices, economy_unregister), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_unregister},
+    {32, "economy_has_account", offsetof(SoulServices, economy_has_account), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_has_account},
+    {32, "economy_create_account", offsetof(SoulServices, economy_create_account), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_create_account},
+    {32, "economy_balance", offsetof(SoulServices, economy_balance), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_economy_balance},
+    {32, "economy_change", offsetof(SoulServices, economy_change), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_economy_change},
+    {32, "economy_text", offsetof(SoulServices, economy_text), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Services_economy_text},
+    {32, "economy_digits", offsetof(SoulServices, economy_digits), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_digits},
+    {32, "groups_register", offsetof(SoulServices, groups_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_groups_register},
+    {32, "groups_unregister", offsetof(SoulServices, groups_unregister), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_groups_unregister},
+    {32, "groups_list", offsetof(SoulServices, groups_list), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_LIST_OUT, conf_call_Services_groups_list},
+    {32, "groups_value", offsetof(SoulServices, groups_value), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Services_groups_value},
+    {32, "groups_listen", offsetof(SoulServices, groups_listen), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_groups_listen},
+    {32, "groups_changed", offsetof(SoulServices, groups_changed), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_groups_changed},
+    {32, "protection_register", offsetof(SoulServices, protection_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_protection_register},
+    {32, "protection_unregister", offsetof(SoulServices, protection_unregister), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_protection_unregister},
+    {32, "may", offsetof(SoulServices, may), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_may},
+    {32, "providers", offsetof(SoulServices, providers), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_LIST_OUT, conf_call_Services_providers},
+    {32, "protection_area_register", offsetof(SoulServices, protection_area_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_protection_area_register},
+    {32, "may_area", offsetof(SoulServices, may_area), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_may_area},
+    {32, "economy_payments_register", offsetof(SoulServices, economy_payments_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_payments_register},
+    {32, "economy_change_once", offsetof(SoulServices, economy_change_once), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_economy_change_once},
+    {32, "economy_payment", offsetof(SoulServices, economy_payment), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_economy_payment},
+    {33, "provider_register", offsetof(SoulAudio, provider_register), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_provider_register},
+    {33, "provider_unregister", offsetof(SoulAudio, provider_unregister), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_provider_unregister},
+    {33, "distance", offsetof(SoulAudio, distance), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_distance},
+    {33, "open", offsetof(SoulAudio, open), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_open},
+    {33, "update", offsetof(SoulAudio, update), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_update},
+    {33, "target", offsetof(SoulAudio, target), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_target},
+    {33, "frame", offsetof(SoulAudio, frame), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_frame},
+    {33, "close", offsetof(SoulAudio, close), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_close},
+    {33, "codec_open", offsetof(SoulAudio, codec_open), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_codec_open},
+    {33, "codec", offsetof(SoulAudio, codec), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_BYTES_OUT, conf_call_Audio_codec},
+    {33, "category", offsetof(SoulAudio, category), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_category},
+    {33, "category_remove", offsetof(SoulAudio, category_remove), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Audio_category_remove},
+    {33, "voice_state", offsetof(SoulAudio, voice_state), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_voice_state},
+    {34, "place", offsetof(SoulFakePlayers, place), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_CTX, conf_call_FakePlayers_place},
+    {34, "remove", offsetof(SoulFakePlayers, remove), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_CTX, conf_call_FakePlayers_remove},
+    {34, "take_packet", offsetof(SoulFakePlayers, take_packet), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_CTX | CONF_F_BYTES_OUT, conf_call_FakePlayers_take_packet},
+    {35, "add", offsetof(SoulTranslations, add), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Translations_add},
+    {35, "set_default_locale", offsetof(SoulTranslations, set_default_locale), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Translations_set_default_locale},
+    {35, "clear", offsetof(SoulTranslations, clear), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Translations_clear},
+    {35, "pattern", offsetof(SoulTranslations, pattern), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Translations_pattern},
+    {35, "vanilla", offsetof(SoulTranslations, vanilla), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Translations_vanilla},
+    {35, "plain", offsetof(SoulTranslations, plain), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Translations_plain},
+    {35, "find", offsetof(SoulTranslations, find), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_LIST_OUT, conf_call_Translations_find},
+    {36, "offer", offsetof(SoulInterop, offer), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_offer},
+    {36, "withdraw", offsetof(SoulInterop, withdraw), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_withdraw},
+    {36, "find", offsetof(SoulInterop, find), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Interop_find},
+    {36, "call", offsetof(SoulInterop, call), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_BYTES_OUT, conf_call_Interop_call},
+    {36, "call_later", offsetof(SoulInterop, call_later), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_call_later},
+    {36, "answer", offsetof(SoulInterop, answer), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_answer},
+    {36, "apis", offsetof(SoulInterop, apis), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_LIST_OUT, conf_call_Interop_apis},
+    {36, "no_wait", offsetof(SoulInterop, no_wait), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_no_wait},
+    {36, "must_not_wait", offsetof(SoulInterop, must_not_wait), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Interop_must_not_wait},
 };
 #define CONF_FUNCTIONS ((int)(sizeof conf_functions / sizeof conf_functions[0]))

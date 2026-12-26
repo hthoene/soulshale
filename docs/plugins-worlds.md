@@ -1239,6 +1239,55 @@ scheduler::run_concurrent(move || {
 - **The result can be larger than the chunk**, up to 35 MiB from 4 MiB in our measurements. A
   WebAssembly plugin has 64 MiB of memory by default, and the chunk and the result both count.
 
+## Reading backups
+
+A plugin can read single chunks out of the server's [backups](worlds.md#backups) while the server
+runs, for example to bring back a built-over area. Nothing has to be restored for it, and the plugin
+cannot change a backup (`soulshale.backups` 1.0).
+
+```rust
+use soulshale_plugin::{backups, nbt::Compound, scheduler};
+
+scheduler::run_concurrent(|| {
+    let read = || -> Result<()> {
+        for backup in backups::list()? {               // newest first
+            soulshale_plugin::info!("{} {:?}", backup.id, backup.label);
+        }
+        let backup = backups::open(&id)?;
+        if let Some(nbt) = backup.chunk_nbt("minecraft:overworld", 4, -2)? {
+            let chunk = Compound::from_bytes(&nbt)?;   // sections, block_entities, ...
+        }
+        let entities = backup.entities_nbt("minecraft:overworld", 4, -2)?;
+        Ok(())
+    };                                                 // `backup` is closed here
+    // ...
+})?;
+```
+
+- **What you get:** Vanilla's chunk NBT of the server's version, the same for incremental and zip
+  backups and for both [world formats](worlds.md). Chunks of an older version are upgraded first;
+  those from before 1.20 only with `storage.upgrade-old-worlds`, as in the world itself.
+- **`None` or an error:** `None` means that the chunk was not generated then (or had no entities). A
+  chunk that is there and cannot be read, for example from a damaged backup, is always an error.
+- **Which worlds:** those that are loaded now. For another one, or one the backup does not have, the
+  answer is `NotFound`.
+- **Only in a background task** (`scheduler::run_concurrent`) or on a thread of your own. Inside an event
+  or a command the answer is `WrongOwner`: reading would hold up the tick.
+- **Read region by region.** The first chunk of a region (32 by 32 chunks) unpacks the region's file, the
+  next ones come from it. An open backup keeps up to 8 such files, about 1 GiB at most, in the backup folder;
+  they are gone when it is closed. With less than 512 MiB of free disk space left over nothing is unpacked, and
+  the call fails.
+- **An open backup is not deleted** by `backup.keep`. So close it (drop `OpenBackup`) when you are done. The
+  server closes it when the plugin stops or no chunk was read for 10 minutes. A plugin has at most 4
+  open at once.
+- **Nothing twice:** entities in a backup have the UUIDs they had, and containers are as full as they
+  were. Remove what is in the world now before you put the old state there, or items and animals exist
+  twice.
+- **What you do not get:** the files of a backup, its folder and the data of players.
+
+`commands.blocked` with `soulshale backup list` also keeps plugins from listing and opening backups.
+WebAssembly plugins need the capability `backups.read`.
+
 ## Maps
 
 `raw::maps` reads and changes a map by its id (scale, centre, dimension, tracking, lock),

@@ -170,7 +170,7 @@ mod worlds;
 #[cfg(test)]
 mod write_behind_tests;
 
-pub use backups::{BackupFileInfo, BackupItem, BackupPorts, BackupRootInfo};
+pub use backups::{BackupPorts, ChunkPart, StoredBackup};
 pub use bedrock_forms::BedrockForms;
 pub use chunk_requests::{between_ticks, tick_chunk_runtime};
 pub use chunk_state::PluginTickets;

@@ -323,6 +323,7 @@ impl api::WorldHandles for Server {
 
 impl api::AdvancementsGlobal for Server {}
 impl api::AiGlobal for Server {}
+impl api::BackupsGlobal for Server {}
 impl api::BedrockGlobal for Server {}
 impl api::BlocksGlobal for Server {}
 impl api::BossBarsGlobal for Server {}

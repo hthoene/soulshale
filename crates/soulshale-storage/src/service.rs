@@ -379,6 +379,14 @@ impl OpenFile {
         }
     }
 
+    /// Copies no record aside that cannot be read: the file is a copy itself.
+    pub(crate) fn keep_no_damaged(&mut self) {
+        match self {
+            OpenFile::Anvil(file) => file.keep_no_damaged(),
+            OpenFile::Own(file) => file.keep_no_damaged(),
+        }
+    }
+
     /// The slots that hold a record, from the header or index in memory.
     fn present(&self, base: ChunkPos) -> [u64; 16] {
         let mut bits = [0_u64; 16];

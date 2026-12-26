@@ -142,7 +142,7 @@ impl Server {
         }
     }
 
-    pub(crate) fn services(&self) -> crate::plugins::Services {
+    fn services(&self) -> crate::plugins::Services {
         crate::plugins::services(
             &self.frame,
             &self.compute,
@@ -685,6 +685,8 @@ fn save_all_reports_level_dat_failure_and_recovery() {
 #[path = "extra_worlds_tests/world_save.rs"]
 mod world_save;
 
+#[path = "extra_worlds_tests/read_backups.rs"]
+mod read_backups;
 #[path = "extra_worlds_tests/save_moment.rs"]
 mod save_moment;
 
