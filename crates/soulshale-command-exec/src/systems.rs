@@ -667,6 +667,15 @@ impl GameSystems {
         }
     }
 
+    /// Whether the server tick that brings the game time to `now` runs functions: those of
+    /// `#minecraft:tick`, the load functions after a (re)load, or scheduled ones.
+    pub fn functions_due(&self, now: i64) -> bool {
+        let tick = names::enchantment_effect_component_type::TICK;
+        self.post_reload.load(Ordering::Acquire)
+            || self.scheduled().is_due(now)
+            || self.functions().tag(tick).is_some_and(|f| !f.is_empty())
+    }
+
     /// Whether the load functions are due; clears the flag.
     pub fn take_post_reload(&self) -> bool {
         self.post_reload.swap(false, Ordering::AcqRel)

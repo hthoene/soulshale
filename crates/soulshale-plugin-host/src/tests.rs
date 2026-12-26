@@ -1,6 +1,8 @@
 //! Plugin host tests: hosted plugin records, plugin listing and permissions.
 
 use super::*;
+use crate::list::PluginState;
+use crate::switch::TargetKind;
 
 fn record(name: &'static str, authors: &'static str) -> abi::hosting::HostedPlugin {
     abi::hosting::HostedPlugin {
@@ -30,6 +32,9 @@ fn hosted_plugins_are_copied_and_checked() {
     assert_eq!(
         entries,
         vec![PluginEntry {
+            id: "Essentials".into(),
+            kind: TargetKind::Hosted,
+            state: PluginState::Running,
             group: Some("Bukkit".into()),
             name: "Essentials".into(),
             version: "1.2".into(),
@@ -38,6 +43,7 @@ fn hosted_plugins_are_copied_and_checked() {
             website: String::new(),
             enabled: true,
             reason: String::new(),
+            file: String::new(),
         }]
     );
     assert_eq!(copy(&[]), Some(Vec::new()));
@@ -153,6 +159,27 @@ fn a_background_task_that_keeps_the_serial_lock_is_told() {
     drop(held);
     assert!(thread.join().expect("the wait ended"));
     assert!(!lock.told());
+}
+
+#[test]
+fn a_call_that_is_given_up_leaves_the_held_lock() {
+    let lock = SerialLock::default();
+    let given_up = AtomicBool::new(false);
+    let held = lock.lock_now().expect("free");
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| {
+            lock.lock_unless(|| given_up.load(Ordering::SeqCst))
+                .is_some()
+        });
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(!waiting.is_finished(), "it waits");
+        given_up.store(true, Ordering::SeqCst);
+        assert!(!waiting.join().expect("no panic"), "the lock is still held");
+        given_up.store(false, Ordering::SeqCst);
+        let waiting = scope.spawn(|| lock.lock_unless(|| false).is_some());
+        drop(held);
+        assert!(waiting.join().expect("no panic"));
+    });
 }
 
 #[test]

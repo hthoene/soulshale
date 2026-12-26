@@ -8,7 +8,10 @@
 /// console commands, packets fed in as a client's).
 pub(crate) const CHANGES: &[(&str, &[&str])] = &[
     ("Advancements", &["load", "remove"]),
-    ("Chunks", &["write_queued", "request", "release"]),
+    (
+        "Chunks",
+        &["write_queued", "write_as_queued", "request", "release"],
+    ),
     ("Entities", &["move_now"]),
     (
         "Commands",
@@ -174,13 +177,24 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "providers",
             "protection_area_register",
             "may_area",
+            "economy_payments_register",
+            "economy_change_once",
+            "economy_payment",
         ],
     ),
     ("Advancements", &["list", "info", "toast"]),
     ("FakePlayers", &["take_packet"]),
     (
         "Translations",
-        &["add", "set_default_locale", "clear", "pattern"],
+        &[
+            "add",
+            "set_default_locale",
+            "clear",
+            "pattern",
+            "vanilla",
+            "plain",
+            "find",
+        ],
     ),
     ("Bedrock", &["player", "send_form"]),
     (
@@ -209,6 +223,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "read_queued",
             "capture_queued",
             "capture_read",
+            "capture_share",
             "release_capture",
         ],
     ),
@@ -278,6 +293,10 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "permission_states",
             "taken_commands",
             "permissions_changed",
+            "open_sender",
+            "close_sender",
+            "sender_name",
+            "sender_has_permission",
         ],
     ),
     (
@@ -344,6 +363,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "open_identity",
             "close_identity",
             "set_child_rights",
+            "set_join_gate",
         ],
     ),
     // What the called function writes counts itself.
@@ -413,6 +433,9 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "find_service",
             "keep_awake",
             "plugin_id",
+            "all_plugins",
+            "set_plugin_enabled",
+            "load_plugin",
         ],
     ),
     ("Maps", &["info", "holders"]),
@@ -481,7 +504,9 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "hidden_from",
             "told_by_others",
             "client_mods",
+            "locale",
             "data_on_disk",
+            "save_soon",
             "compass_target",
             "set_compass_target",
             "reset_compass_target",
@@ -542,8 +567,12 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "ban_entries",
             "utc_offset",
             "uptime",
+            "pause_when_empty",
+            "planned_restart",
+            "show_on_console",
             "idle_timeout",
             "default_game_mode",
+            "report",
         ],
     ),
     (
@@ -553,6 +582,10 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
     (
         "Structures",
         &["load", "save", "find", "info", "release", "place_release"],
+    ),
+    (
+        "Backups",
+        &["list", "open", "close", "chunk_nbt", "entities_nbt"],
     ),
     (
         "Trim",
@@ -576,6 +609,21 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "Worldgen",
+        &[
+            "area_open",
+            "area_generate",
+            "area_read",
+            "area_updates",
+            "area_entities",
+            "area_release",
+            "area_feature",
+            "structure_start",
+            "area_structure",
+            "structure_release",
+        ],
+    ),
+    (
         "Worlds",
         &[
             "list",
@@ -585,8 +633,11 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "unload",
             "unload_now",
             "delete_world",
+            "snapshot",
+            "move_world",
             "save_now",
             "tick_time_left",
+            "tick_time",
             "time",
             "weather",
             "game_rule",

@@ -634,3 +634,35 @@ impl EventKind for GrowthBlocks {
     const KIND: u32 = abi::events::event::GROWTH_BLOCKS;
     type Event<'a> = GrowthBlocksEvent<'a>;
 }
+
+///  Since 1.88. A plugin changed blocks, biomes or block entity data in bulk
+///  (`BlocksEditedEvent`): fired by the server
+///  inside each call of `write`, `write_queued`, `write_as` and `write_as_queued` of
+///  `soulshale.chunks` and of `set_box` and `set_box_as` of `soulshale.blocks` that
+///  changed something, also when the call then fails. Not cancellable. Runs on the
+///  world's owner, read-only: block writes of a handler wait until the call is
+///  over or for the world's next apply point, and bulk writes are `crate::status::WRONG_OWNER`.
+#[derive(Debug)]
+pub enum BlocksEdited {}
+
+impl EventKind for BlocksEdited {
+    const KIND: u32 = abi::events::event::BLOCKS_EDITED;
+    type Event<'a> = BlocksEditedEvent<'a>;
+}
+
+///  Since 1.94. A single block is about to change its state, or to break, because a
+///  block beside it changed: a fence connects, a torch loses its wall, a portal its
+///  frame (`BlockShapeEvent`). Only when its state
+///  would really change, once per change, after the `BLOCK_PHYSICS` of the changed
+///  block and only when that was not cancelled. Cancellable: this block stays as it
+///  is and drops nothing, the others follow as always. Not for blocks that react to
+///  a neighbour update (rails, redstone power, doors that open), fall or break in a
+///  scheduled tick (sand, sugar cane), or are moved by a piston. Runs on the world's
+///  owner, read-only but for the plugin data of chunks: other writes of a handler wait.
+#[derive(Debug)]
+pub enum BlockShape {}
+
+impl EventKind for BlockShape {
+    const KIND: u32 = abi::events::event::BLOCK_SHAPE;
+    type Event<'a> = BlockShapeEvent<'a>;
+}

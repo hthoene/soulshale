@@ -6,7 +6,7 @@
 )]
 
 use soulshale_abi::events::kick_cause;
-use soulshale_base::Vec3;
+use soulshale_base::{Vec3, math::wrap_degrees_f};
 use soulshale_command::coords::Coordinates;
 use soulshale_command::error::CommandError;
 use soulshale_command::values::GameMode as ArgGameMode;
@@ -232,18 +232,6 @@ pub fn in_spawnable_bounds(pos: Vec3) -> bool {
         && (-20_000_000.0..20_000_000.0).contains(&y)
 }
 
-/// `Mth.wrapDegrees`.
-fn wrap_degrees(v: f32) -> f32 {
-    let w = v % 360.0;
-    if w >= 180.0 {
-        w - 360.0
-    } else if w < -180.0 {
-        w + 360.0
-    } else {
-        w
-    }
-}
-
 /// `TeleportCommand.performTeleport` for an entity in this world. Players fire the plugins'
 /// teleport event with `cause` (`soulshale_abi::events::teleport_cause`): cancelled, they stay; a
 /// destination in another world sends them there.
@@ -285,14 +273,15 @@ pub fn teleport_local(
                 world,
                 place.vec(),
                 Some((place.yaw, place.pitch)),
+                0,
                 None,
             );
             return Ok(());
         }
-        apply_teleport(level, id, pos, relatives, y_rot, x_rot, how);
+        teleport_stack(level, id, pos, relatives, y_rot, x_rot, how);
     } else {
         let (pos, yaw, pitch) = (place.vec(), place.yaw, place.pitch);
-        apply_teleport(level, id, pos, relatives, yaw, pitch, how);
+        teleport_stack(level, id, pos, relatives, yaw, pitch, how);
     }
     Ok(())
 }
@@ -364,6 +353,7 @@ pub fn teleport_entity(
     teleport_stack(level, id, pos, relatives, y_rot, x_rot, how)
 }
 
+/// [`apply_teleport`] with what rides `id`, unless it is a player (`ServerPlayer.teleport`).
 fn teleport_stack(
     level: &mut Level,
     id: soulshale_world::entity::EntityId,
@@ -374,7 +364,11 @@ fn teleport_stack(
     how: Teleport,
 ) -> bool {
     let data = level.game_data_arc().cloned();
-    for p in level.entities.passengers_of(id).to_vec() {
+    let riders = match level.entities.player(id) {
+        Some(_) => Vec::new(),
+        None => level.entities.passengers_of(id).to_vec(),
+    };
+    for p in riders {
         soulshale_game::riding::position_rider(data.as_deref(), &mut level.entities, id, p);
         let store = &level.entities.store;
         let (Some(vehicle), Some(rider)) = (store.get(id), store.get(p)) else {
@@ -472,7 +466,7 @@ fn apply_teleport(
     // Only the command wraps them (`TeleportCommand.performTeleport`); `Entity.setXRot` limits
     // the pitch.
     let (y, x) = if how == Teleport::Command {
-        (wrap_degrees(y), wrap_degrees(x))
+        (wrap_degrees_f(y), wrap_degrees_f(x))
     } else if relatives & relative::X_ROT != 0 {
         (y, x)
     } else {
@@ -736,7 +730,7 @@ pub fn teleport(
                         ));
                     }
                     let world = env.world;
-                    if !move_now(env, target, world, pos, Some((y_rot, x_rot))) {
+                    if !move_now(env, target, world, pos, Some((y_rot, x_rot)), 0) {
                         move_to_world(
                             global,
                             env.frame,
@@ -744,6 +738,7 @@ pub fn teleport(
                             world,
                             pos,
                             Some((y_rot, x_rot)),
+                            0,
                             Some(soulshale_abi::events::teleport_cause::COMMAND),
                         );
                     }
@@ -774,7 +769,7 @@ pub fn teleport(
                             vec![],
                         ));
                     }
-                    if !move_now(env, target, source.world, pos, rot) {
+                    if !move_now(env, target, source.world, pos, rot, bits) {
                         move_to_world(
                             global,
                             env.frame,
@@ -782,6 +777,7 @@ pub fn teleport(
                             source.world,
                             pos,
                             rot,
+                            bits,
                             Some(soulshale_abi::events::teleport_cause::COMMAND),
                         );
                     }
@@ -859,6 +855,7 @@ fn teleport_to_remote(
                 world,
                 pos,
                 Some((rot.y_rot, rot.x_rot)),
+                0,
                 Some(soulshale_abi::events::teleport_cause::COMMAND),
             );
         }
@@ -869,18 +866,21 @@ fn teleport_to_remote(
 }
 
 /// Moves a target of another world than the command's to `world` at once
-/// (`Entity.teleportTo(level, ...)`), when it is not a player and both levels are at hand:
-/// whether it did.
+/// (`Entity.teleportTo(level, ...)`), when it is not a player, nothing rides it and both levels
+/// are at hand: whether it did.
 fn move_now(
     env: &mut super::Env<'_>,
     target: &Target,
     world: WorldId,
     pos: Vec3,
     rotation: Option<(f32, f32)>,
+    relatives: i32,
 ) -> bool {
     // The destination must take the entity once it left its world: a level in use now (the
     // command runs inside a plugin call on it) moves it on the destination's thread instead.
-    if target.is_player() || target.world == world || env.in_level(world, |_| ()).is_none() {
+    // What rides it needs both worlds whole (`move_to_world`).
+    let free = !target.is_player() && target.world != world && !super::select::ridden(env, target);
+    if !free || env.in_level(world, |_| ()).is_none() {
         return false;
     }
     let frame = env.frame;
@@ -892,8 +892,9 @@ fn move_now(
             level,
             id,
             pos,
-            soulshale_base::math::wrap_degrees_f(y_rot),
-            soulshale_base::math::wrap_degrees_f(x_rot),
+            wrap_degrees_f(y_rot),
+            wrap_degrees_f(x_rot),
+            relatives,
         )
     });
     let Some(taken) = taken else {
@@ -919,7 +920,8 @@ fn move_now(
 
 /// Moves a target of another world than the command's to `world` on the target's world
 /// thread (`Entity.teleportTo(level, ...)`). A player fires the plugins' teleport event with
-/// `cause` there (`None`: it already did).
+/// `cause` there (`None`: it already did). `relatives`: the axes along which it keeps its motion.
+#[allow(clippy::too_many_arguments, reason = "the parts of one teleport")]
 pub fn move_to_world(
     global: &Parts<'_>,
     frame: &dyn crate::CommandFrame,
@@ -927,6 +929,7 @@ pub fn move_to_world(
     world: WorldId,
     pos: Vec3,
     rotation: Option<(f32, f32)>,
+    relatives: i32,
     cause: Option<u32>,
 ) {
     let dims = global.world.dimensions.clone();
@@ -934,7 +937,7 @@ pub fn move_to_world(
     let uuid = target.uuid;
     frame.run_in_world(target.world, move |w| {
         if dims.is_loaded(world) && dims.generation(world) == generation {
-            w.teleport_to_world(uuid, world, pos, rotation, cause);
+            w.teleport_to_world(uuid, world, pos, rotation, relatives, cause);
         }
     });
 }

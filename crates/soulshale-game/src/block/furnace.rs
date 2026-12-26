@@ -469,7 +469,7 @@ fn burn_event(
     let mut ev = crate::hooks::Event {
         pos,
         state: Some(state),
-        item: crate::hooks::item_snbt(fuel),
+        item: crate::hooks::event_item(fuel),
         value: i64::from(burn_time),
         ..crate::hooks::Event::new(crate::hooks::EventKind::FurnaceBurn)
     };
@@ -493,8 +493,8 @@ fn smelt_event(
     let mut ev = crate::hooks::Event {
         pos,
         state: Some(state),
-        other_item: crate::hooks::item_snbt(input),
-        item: crate::hooks::item_snbt(&recipe.result),
+        other_item: crate::hooks::event_item(input),
+        item: crate::hooks::event_item(&recipe.result),
         key: recipe.id.clone(),
         ..crate::hooks::Event::new(crate::hooks::EventKind::FurnaceSmelt)
     };
@@ -502,7 +502,7 @@ fn smelt_event(
     if ev.cancelled {
         return None;
     }
-    let changed = ev.item_out.as_deref().and_then(crate::hooks::parse_item);
+    let changed = ev.new_item();
     Some(changed.unwrap_or_else(|| recipe.result.clone()))
 }
 

@@ -14,12 +14,15 @@ const ARENA: WorldCreator<'static> = WorldCreator {
     name: "arena",
     environment: environment::NORMAL,
     generator: "void",
+    generator_settings: "",
     seed: Some(7),
     structures: false,
     bonus_chest: false,
     dimension_type: "",
     spawn: None,
     base: "",
+    replaces: None,
+    only_new: false,
 };
 
 fn stone() -> u32 {
@@ -171,6 +174,12 @@ impl Plugin for Listener {
             TOLD.lock().unwrap().push(told);
             Ok(())
         })?;
+        load.on::<event::ServerBackupFinish>().handle(|_, _, e| {
+            assert_eq!(e.ok(), e.reason().is_empty());
+            let told = ("backup", e.path().to_owned(), e.reason().to_owned());
+            TOLD.lock().unwrap().push(told);
+            Ok(())
+        })?;
         load.on::<event::WorldUnload>().handle(|_, _, e| {
             e.cancel();
             Ok(())
@@ -237,6 +246,41 @@ fn plugins_learn_why_worlds_do_not_load_or_unload() {
     let again = open_in(&services, "arena", 0, environment::NORMAL).unwrap();
     assert_eq!(again.index, arena.index);
     server.step_until_loaded(WorldId(u16::try_from(again.index).unwrap()));
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn plugins_learn_why_a_backup_failed() {
+    if !own_process::is_own(module_path!(), "plugins_learn_why_a_backup_failed") {
+        return;
+    }
+    let (dir, mut server) = start("failed-backups", "backup.directory = \"copies\"\n");
+    let host = server.global.plugin.plugins.clone();
+    let manifest = "id = \"listener\"\nname = \"listener\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"listener\"\n";
+    host.load_linked(manifest, entry).expect("the plugin loads");
+    host.enable_linked("listener", &mut lent::LentWorlds::new(&mut server));
+    drop(std::panic::take_hook());
+    let mut backup = || {
+        assert!(server.start_backup(None));
+        let end = Instant::now() + WAIT;
+        while (TOLD.lock().unwrap().is_empty() || server.backup_running()) && Instant::now() < end {
+            server.step_once();
+        }
+        let told = std::mem::take(&mut *TOLD.lock().unwrap());
+        assert_eq!(told.len(), 1, "{told:?}");
+        told.into_iter().next().unwrap()
+    };
+
+    // A file is where the backup folder belongs.
+    fs::write(dir.join("copies"), "").unwrap();
+    let (_, path, reason) = backup();
+    assert_eq!(path, "");
+    assert!(reason.contains("os error"), "{reason}");
+    fs::remove_file(dir.join("copies")).unwrap();
+    let (_, path, reason) = backup();
+    assert!(path.contains("copies"), "{path}");
+    assert_eq!(reason, "");
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

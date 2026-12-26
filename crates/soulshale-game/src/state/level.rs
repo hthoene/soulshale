@@ -264,6 +264,8 @@ pub struct Level {
     /// The world's noise generator, for commands that ask it (`/locate`); `None` for other
     /// generators.
     pub generation: Option<Generation>,
+    /// Plans features on copies of the world's chunks; `None` without data packs.
+    pub feature_planner: Option<std::sync::Arc<soulshale_worldgen::slot::FeaturePlanner>>,
     /// The animals of freshly generated chunks; `None` without spawn settings.
     pub generation_spawns: Option<crate::state::level::generation::GenerationSpawns>,
     /// Reused buffers of the piston code.

@@ -30,6 +30,16 @@ pub trait ServerHost: api::Server {
     ) -> Result<(), soulshale_abi::Status> {
         Err(soulshale_abi::status::UNSUPPORTED)
     }
+    /// Turns a plugin on or off or loads one for the plugin `caller` as `/soulshale plugins`
+    /// does, in the next global phase; `reply` gets the end, unless this fails.
+    fn change_plugin(
+        &self,
+        _caller: &api::Caller<'_>,
+        _change: crate::Change<'_>,
+        _reply: crate::ChangeReply,
+    ) -> api::Result<()> {
+        Err(api::Error::unsupported())
+    }
     /// Ends the holds of requests ([`crate::ChunkRequest::hold`]) by their tokens, in order after
     /// the requests queued before; `unload`: a chunk nothing else keeps unloads at once instead
     /// of after the unload delay. Tokens that hold nothing are skipped.

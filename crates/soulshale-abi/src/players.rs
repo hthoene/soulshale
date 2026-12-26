@@ -436,6 +436,25 @@ decl! {
             /// times from its saved data. Present when `size` covers it.
             pub last_seen: i64,
         }
+        /// Since 1.34. A player's respawn point (`respawn_point`, `set_respawn_point`), as its
+        /// data keeps it.
+        pub struct RespawnPoint {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The dimension key of its world ([`WorldInfo::dimension`](crate::worlds::WorldInfo),
+            /// e.g. `minecraft:overworld`). A point that is read may name a world that is not
+            /// loaded, or none any more.
+            pub dimension: Str,
+            /// Its block: the bed, the respawn anchor or where the player stands.
+            pub pos: BlockPos,
+            /// The yaw there, -180 to 180.
+            pub yaw: f32,
+            /// The pitch there, -90 to 90.
+            pub pitch: f32,
+            /// The player respawns there also without a bed or respawn anchor, as `/spawnpoint`
+            /// sets it.
+            pub forced: Bool,
+        }
     }
 }
 
@@ -443,7 +462,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 33), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 36), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -785,6 +804,60 @@ interface! {
         /// an area protection when somebody leaves the area: `set_entity_hidden` with 0 would
         /// show the player also somebody whom another plugin hides by default.
         fn clear_entity_hidden(ctx: Ctx, player: Uuid, entity: Uuid) [write(player)];
+        /// Since 1.34. The player's respawn point (Bukkit's `Player.getRespawnLocation`, without
+        /// a look at the place): one element, none for a player without one. Loads no chunk;
+        /// `worlds.respawn_position` tells whether the bed or anchor is still there.
+        fn respawn_point(ctx: Ctx, player: Uuid) -> Each<RespawnPoint> [read(player)];
+        /// Since 1.34. Sets the player's respawn point (Bukkit's `Player.setRespawnLocation`),
+        /// in any loaded world. The place is taken as it is and no chunk is loaded: without
+        /// `forced` a bed or charged respawn anchor has to be there when the player respawns.
+        /// The yaw is wrapped to -180 to 180, the pitch cut to -90 to 90.
+        ///
+        /// Plugins get `PLAYER_SPAWN_CHANGE` first
+        /// ([`spawn_change_cause::OTHER`](crate::events::spawn_change_cause)), and may refuse or
+        /// move the point; the player is told only when one of them wants it.
+        /// [`status::INVALID_ARGUMENT`] when one refused it, and for a place that is not finite
+        /// or beyond 30 million blocks; [`status::NOT_FOUND`] for a world that is not loaded and
+        /// a player not in this world.
+        fn set_respawn_point(ctx: Ctx, player: Uuid, point: In<RespawnPoint>) [write(player)];
+        /// Since 1.34. Clears the player's respawn point, also one in a world that is gone: it
+        /// respawns at the server's spawn. Plugins get `PLAYER_SPAWN_CHANGE` first, as for
+        /// `set_respawn_point` and with `spawn_cleared`; nothing happens without a point.
+        fn clear_respawn_point(ctx: Ctx, player: Uuid) [write(player)];
+        /// Since 1.35. The language of an online player's client as it last reported it, in the
+        /// form [`Translations::pattern`](crate::translations::Translations::pattern) takes
+        /// (`en_us`, `de_at`; Paper's `Player.locale`). Empty for a player whose client reported
+        /// none, such as a fake player.
+        fn locale(plugin: PluginId, player: Uuid) -> Str [global];
+        /// Since 1.36. Saves the player soon, without waiting, for a plugin that must know that
+        /// a change is on disk (a payment in items). Returns a number: once the event
+        /// [`PLAYERS_SAVED`](crate::events::event::PLAYERS_SAVED) has it or a higher one in
+        /// `upto`, the player as it was at the call, or newer, survives a kill of the server.
+        ///
+        /// Always all worlds and players are saved together, as they are at one moment, so an
+        /// item that went from a chest to the player is in one of them. The save begins after
+        /// the tick and at most once a second for all plugins; calls in between share the next
+        /// one and may get the same number. It works after `/save-off` too. When the disk
+        /// refuses the write no event comes: the server tries again in growing steps up to 32
+        /// seconds, and a later number answers for this one. Statistics, advancements and the
+        /// saved data of worlds are not part of it.
+        ///
+        /// From any thread. What a plugin changed on the player's or chest's world before the
+        /// call is saved with it, not what still waits for its turn in another world or in a
+        /// task. A player that just left is saved as it left; the call does not check that the
+        /// player exists. On another thread than the server's the event may come before the
+        /// call returns: keep the highest `upto` and compare with it as well.
+        ///
+        /// With a `player-data` store of a plugin there is no save at one moment: every world
+        /// and player is saved on its own, and the event comes once the worlds are written and
+        /// the store took the players. A kill before it can then leave an item twice or not at all.
+        ///
+        /// The numbers count from 1 at each start of the server and mean nothing after it. If
+        /// the server stops or is killed before the event, the plugin sees none: a stop saves
+        /// everything, after a kill the change may be there or not. So keep a note of your own
+        /// before the change, a mark with the player (its persistent data), and compare both
+        /// at the next start.
+        fn save_soon(plugin: PluginId, player: Uuid) -> u64 [global];
     }
 }
 

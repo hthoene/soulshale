@@ -1,19 +1,22 @@
-//! A stop that a plugin's `disable` holds up ([`HeldUp`]): the server's thread is inside the
-//! plugin, so another one saves the worlds and, in the end, ends the process.
+//! A stop that a plugin's `disable` holds up ([`HeldUp`]), or a `disable` that never returns while
+//! the server runs ([`Stuck`]): the server's thread is inside the plugin, so another one saves the
+//! worlds and, in the end, ends the process.
 //!
 //! It takes every world for itself first ([`soulshale_handover::Slot::call`]): the ones the
 //! server's thread has, which are open while the plugin runs its own code, and the ones on their
-//! own threads. So the save is one point in time, as an autosave is, and an item that moves
-//! between two worlds is in it once. After the last save it keeps them: nothing the plugin still
-//! does changes a world.
+//! own threads. Only with all of them it saves the first. So the save is one point in time, as an
+//! autosave is, and an item that moves between two worlds is in it once. After the last save it
+//! keeps them: nothing the plugin still does changes a world.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Weak};
 
 use soulshale_handover::Refused;
 use soulshale_platform::time::Duration;
-use soulshale_plugin_host::{HeldUp, StopLimits};
+use soulshale_plugin_host::api::World;
+use soulshale_plugin_host::{HeldUp, StopLimits, StuckDisable};
+use soulshale_protocol::text::style;
 use soulshale_storage::player_data::PlayerDataStore;
 use soulshale_world::chunks::SaveFence;
 
@@ -21,6 +24,8 @@ use super::super::{Server, save::tell_unsaved};
 use super::{tell_end, write_the_rest};
 use crate::frame::Frame;
 use crate::global::Global;
+use crate::server::console::StopAsked;
+use crate::watchdog::WatchState;
 use crate::world::WorldId;
 
 /// When a stop saves and ends without a plugin.
@@ -51,6 +56,9 @@ enum Step {
     Saved(bool),
 }
 
+/// Runs its argument on every world the save has taken.
+type EachWorld<'a> = dyn FnMut(&mut dyn FnMut(&mut dyn World)) + 'a;
+
 /// What a save needs of the server, whose thread is stuck.
 #[derive(Clone)]
 struct Saver {
@@ -80,13 +88,13 @@ pub(super) fn held_up(server: &Server) -> impl FnMut(HeldUp) + Send + use<> {
                 log::warn!("Not everything could be saved now");
             }
         }
-        HeldUp::End => saver.end(),
+        HeldUp::End => saver.end(0),
     }
 }
 
 impl Saver {
-    /// The end of the stop without the server's thread.
-    fn end(&self) {
+    /// The end of the server without its thread, with at least the exit code `least`.
+    fn end(&self, least: u8) {
         let message = crate::operator::restart::kick_message(&self.frame).unwrap_or_else(|| {
             soulshale_protocol::text::Component::translatable(
                 "multiplayer.disconnect.server_shutdown",
@@ -99,7 +107,7 @@ impl Saver {
         let saved = !self.crashed && self.save(true);
         tell_end(&self.global, saved, &[]);
         let restart = &self.frame.operator.restart;
-        let code = restart.exit_code();
+        let code = restart.exit_code().max(least);
         restart.end(if saved { code } else { code.max(1) });
     }
 
@@ -111,7 +119,7 @@ impl Saver {
         let (saver, given_up) = (self.clone(), Arc::clone(&late));
         let thread = soulshale_platform::thread::named("Stop save".to_owned()).spawn(move || {
             let ids: Vec<WorldId> = saver.global.world.dimensions.worlds().collect();
-            saver.save_from(&ids, true, last, &given_up, &tell);
+            saver.save_from(&ids, last, &given_up, &tell, &mut |_| {});
         });
         if let Err(e) = thread {
             log::error!("Cannot start the thread that saves: {e}");
@@ -136,18 +144,25 @@ impl Saver {
         false
     }
 
-    /// Takes the worlds `ids`, one inside the other, and saves each; then the rest, with all of
-    /// them held. `complete`: the ones around are saved.
+    /// Takes the worlds `ids`, one inside the other, then saves all and the rest with them held.
+    /// `taken`: runs its argument on each of the ones around.
     fn save_from(
         &self,
         ids: &[WorldId],
-        complete: bool,
         last: bool,
         given_up: &AtomicBool,
         tell: &Sender<Step>,
+        taken: &mut EachWorld<'_>,
     ) {
         let Some((&id, rest)) = ids.split_first() else {
-            let saved = self.save_rest(complete, last);
+            let (mut complete, mut worlds) = (true, 0);
+            taken(&mut |world| {
+                complete &= world.save_held(last);
+                worlds += 1;
+            });
+            // One that is gone meanwhile was saved as it went.
+            let open = self.global.world.dimensions.worlds().count();
+            let saved = self.save_rest(complete && worlds >= open, last);
             let _ = tell.send(Step::Saved(saved));
             if last {
                 // Until the process ends.
@@ -158,24 +173,26 @@ impl Saver {
             return;
         };
         let Some(slot) = crate::plugins::world_slot(&self.global, id) else {
-            return self.save_from(rest, false, last, given_up, tell);
+            return self.save_from(rest, last, given_up, tell, taken);
         };
         // Once: each refused try would start the wait anew.
         let _ = tell.send(Step::Waits);
         loop {
-            let taken = slot.handover.call(true, |world, _| {
+            let call = slot.handover.call(true, |world, _| {
                 if given_up.load(Ordering::Relaxed) {
                     return;
                 }
                 let _ = tell.send(Step::Holds);
-                let complete = world.save_held(last) && complete;
-                self.save_from(rest, complete, last, given_up, tell);
+                self.save_from(rest, last, given_up, tell, &mut |each| {
+                    taken(each);
+                    each(world);
+                });
             });
-            match taken {
+            match call {
                 // The plugin's code kept the world from this thread for long.
                 Err(Refused::Kept) if !given_up.load(Ordering::Relaxed) => {}
                 Err(Refused::Closed) => {
-                    return self.save_from(rest, complete, last, given_up, tell);
+                    return self.save_from(rest, last, given_up, tell, taken);
                 }
                 Ok(()) | Err(_) => return,
             }
@@ -203,7 +220,83 @@ impl Saver {
     }
 }
 
+/// What the running server does while a plugin's `disable` keeps its thread. The plugin host has
+/// it and the server has that host: no owner of either here.
+struct Stuck {
+    global: Weak<Global>,
+    frame: Weak<Frame>,
+    players: PlayerDataStore,
+    fence: Arc<SaveFence>,
+    watch: Arc<WatchState>,
+    stop: StopAsked,
+    /// `max-tick-time`.
+    limit: Option<Duration>,
+}
+
+impl StuckDisable for Stuck {
+    fn begins(&self) {
+        self.watch.plugin_disable.store(true, Ordering::Release);
+    }
+
+    fn ended(&self) {
+        if let Some(global) = self.global.upgrade()
+            && self.watch.progress.load(Ordering::Relaxed) != 0
+        {
+            let now = global.ticking.clock.now();
+            self.watch.progress.store(now, Ordering::Relaxed);
+        }
+        self.watch.plugin_disable.store(false, Ordering::Release);
+    }
+
+    fn tell(&self) -> Duration {
+        LIMITS.tell
+    }
+
+    fn limit(&self) -> Option<Duration> {
+        self.limit
+    }
+
+    fn stop_asked(&self) -> bool {
+        self.stop.get()
+    }
+
+    fn end(&self) {
+        let (Some(global), Some(frame)) = (self.global.upgrade(), self.frame.upgrade()) else {
+            return;
+        };
+        log::info!("{}", style::console(style::WARNING, "Stopping server"));
+        // As at the begin of a stop.
+        frame.operator.copies.stop();
+        global.plugin.plugins.stopping();
+        global.world.level.writer().health().stop();
+        let saver = Saver {
+            global,
+            frame,
+            players: self.players.clone(),
+            fence: Arc::clone(&self.fence),
+            crashed: false,
+        };
+        // Nobody asked for the end: a service manager starts the server again, as after a hang.
+        saver.end(u8::from(!self.stop.get()));
+    }
+}
+
 impl Server {
+    /// Has a plugin whose `disable` never returns while the server runs end it with a save.
+    pub(in crate::server) fn watch_disables(&self) {
+        let limit = u64::try_from(self.config.properties.max_tick_time).ok();
+        let stuck = Stuck {
+            global: Arc::downgrade(&self.global),
+            frame: Arc::downgrade(&self.frame),
+            players: self.player_store.clone(),
+            fence: Arc::clone(&self.factory.save_fence),
+            watch: Arc::clone(&self.watch),
+            stop: self.stop_asked.clone(),
+            limit: limit.filter(|&ms| ms > 0).map(Duration::from_millis),
+        };
+        self.global.plugin.plugins.on_stuck_disable(Box::new(stuck));
+    }
+
     /// What ends the process, with its exit code, when the server's thread cannot return from
     /// [`Server::run`]: a plugin's `disable` never does. Called on another thread, once the
     /// worlds are saved. Default: the process exits.

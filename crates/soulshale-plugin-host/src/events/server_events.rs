@@ -261,6 +261,20 @@ impl PluginHost {
         );
     }
 
+    /// Every save `players.save_soon` announced up to the number `upto` is on disk
+    /// (`PLAYERS_SAVED`). Runs on the global owner.
+    pub fn players_saved(&self, upto: u64) {
+        let kind = event::PLAYERS_SAVED;
+        self.inner.fire_kind(
+            kind,
+            None,
+            false,
+            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                record!(h, c, kind, ev::PlayersSavedEvent { upto });
+            },
+        );
+    }
+
     /// Notes a cookie request a plugin sent to `player`'s client; false when too many are
     /// open (the request is then not sent).
     pub fn cookie_requested(&self, player: u128, key: &str) -> bool {
@@ -363,8 +377,8 @@ impl crate::Plugin {
 impl crate::Inner {
     /// Tells the plugins for which plugin events the first armed handler of another plugin
     /// came or the last one went since the last call (`HANDLERS_CHANGED`). Runs on the global
-    /// owner, once per tick.
-    pub(crate) fn tell_handler_changes(&self) {
+    /// owner, once per tick; the handlers reach its `worlds`.
+    pub(crate) fn tell_handler_changes(&self, worlds: &mut dyn crate::GlobalWorlds) {
         let kind = event::HANDLERS_CHANGED;
         let Some(slot) = bus::Slot::of(kind) else {
             return;
@@ -393,32 +407,43 @@ impl crate::Inner {
                     })
                     .cloned()
                     .collect();
-                self.fire_list(
-                    &to,
-                    kind,
-                    bus::Scope::Local(None),
-                    None,
-                    false,
-                    &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
-                        record!(
-                            h,
-                            c,
-                            kind,
-                            ev::HandlersEvent {
-                                kind: subject,
-                                handled: u32::from(handled),
-                                name: abi::Str::new(&name)
-                            }
-                        );
-                    },
-                );
+                if to.is_empty() {
+                    continue;
+                }
+                worlds.hold(&mut || {
+                    self.fire_list(
+                        &to,
+                        kind,
+                        bus::Scope::Local(None),
+                        None,
+                        false,
+                        &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                            record!(
+                                h,
+                                c,
+                                kind,
+                                ev::HandlersEvent {
+                                    kind: subject,
+                                    handled: u32::from(handled),
+                                    name: abi::Str::new(&name)
+                                }
+                            );
+                        },
+                    );
+                });
             }
         }
     }
 
     /// A plugin was enabled or is about to be disabled (`PLUGIN_ENABLE`, `PLUGIN_DISABLE`), to
-    /// every other plugin. Runs on the calling thread (the global owner).
-    pub(crate) fn plugin_state(&self, plugin: &crate::Plugin, enabled: bool) {
+    /// every other plugin. Runs on the calling thread (the global owner), whose `worlds` the
+    /// handlers reach.
+    pub(crate) fn plugin_state(
+        &self,
+        plugin: &crate::Plugin,
+        enabled: bool,
+        worlds: &mut dyn crate::GlobalWorlds,
+    ) {
         let kind = if enabled {
             event::PLUGIN_ENABLE
         } else {
@@ -431,23 +456,25 @@ impl crate::Inner {
             return;
         }
         let version = plugin.manifest.version.as_str();
-        self.fire(
-            slot,
-            kind,
-            None,
-            Some(plugin.local),
-            false,
-            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
-                record!(
-                    h,
-                    c,
-                    kind,
-                    ev::PluginStateEvent {
-                        plugin: abi::Str::new(plugin.id()),
-                        version: abi::Str::new(version)
-                    }
-                );
-            },
-        );
+        worlds.hold(&mut || {
+            self.fire(
+                slot,
+                kind,
+                None,
+                Some(plugin.local),
+                false,
+                &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                    record!(
+                        h,
+                        c,
+                        kind,
+                        ev::PluginStateEvent {
+                            plugin: abi::Str::new(plugin.id()),
+                            version: abi::Str::new(version)
+                        }
+                    );
+                },
+            );
+        });
     }
 }

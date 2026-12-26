@@ -3,16 +3,16 @@
 //! of [`gen_stage::AFTER_SURFACE`] and after its features step those of
 //! [`gen_stage::AFTER_FEATURES`] change the generated chunks' blocks, in registration order. They
 //! run after the own parts of a plugin's generator too, and whether or not it runs built-in ones
-//! (as Bukkit's `World.getPopulators`). Without populators nothing is wrapped. They run on the
-//! generation threads.
+//! (as Bukkit's `World.getPopulators`). Without populators for the world nothing is wrapped. They
+//! run on the generation threads.
 
 use std::sync::Arc;
 
 use soulshale_abi::slots::gen_stage;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{
-    ChunkGenerator, ChunkStatus, CustomBiomes, FeatureSteps, Neighbours, ProtoChunk, StructureHook,
-    TerrainHook, TerrainSteps, WorldInfo,
+    Apart, ChunkGenerator, ChunkStatus, CustomBiomes, FeatureSteps, LayoutError, Neighbours,
+    ProtoChunk, StructureHook, StructureLayout, TerrainHook, TerrainSteps, WorldInfo,
 };
 use soulshale_data::block::BlockState;
 use soulshale_plugin_host::PluginPopulator;
@@ -23,29 +23,38 @@ mod tests;
 /// Chunks per call of a populator: each brings a dense array of its blocks.
 const BATCH: usize = 4;
 
-/// `generator` of `world`, running `populators` after its stages; `generator` itself when there
-/// are none. Not for the built-in generator below a plugin's: the plugin's own parts would run
-/// after the populators.
+/// `generator` of `world`, whose folder and UUID are `name`, running those of `populators` that
+/// apply to it after its stages; `generator` itself when none does. Not for the built-in generator
+/// below a plugin's: the plugin's own parts would run after the populators.
 pub fn with_populators(
     generator: Arc<dyn ChunkGenerator>,
     world: &WorldInfo,
-    populators: Vec<PluginPopulator>,
+    name: (&str, u128),
+    mut populators: Vec<PluginPopulator>,
 ) -> Arc<dyn ChunkGenerator> {
+    let asked = super::chunk_generator::generator_world(world, name, "");
+    populators.retain(|p| p.applies(&asked));
     if populators.is_empty() {
         return generator;
     }
     Arc::new(Populating {
         inner: generator,
-        populators,
+        populators: populators.into(),
         world: world.clone(),
+        name: (name.0.to_owned(), name.1),
+        for_area: false,
     })
 }
 
 /// A world's generator with the populators after its steps.
 struct Populating {
     inner: Arc<dyn ChunkGenerator>,
-    populators: Vec<PluginPopulator>,
+    populators: Arc<[PluginPopulator]>,
     world: WorldInfo,
+    /// The world's folder and UUID.
+    name: (String, u128),
+    /// It is [apart](ChunkGenerator::detached) from the world.
+    for_area: bool,
 }
 
 #[deny(
@@ -116,10 +125,45 @@ impl ChunkGenerator for Populating {
         self.inner.generates_groups() && !self.runs_at(gen_stage::AFTER_FEATURES)
     }
 
+    /// A populator may write into the chunks around its own.
+    fn chunks_stand_alone(&self) -> bool {
+        false
+    }
+
     /// The inner generator's: populators are filled in for every world (Vanilla's too), whose
     /// work keeps the workers' priority.
     fn runs_plugin_code(&self) -> bool {
         self.inner.runs_plugin_code()
+    }
+
+    fn calls_plugins(&self) -> bool {
+        true
+    }
+
+    fn own_tables_apart(&self) -> bool {
+        self.inner.own_tables_apart()
+    }
+
+    fn detached(&self, apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
+        Ok(Arc::new(Populating {
+            inner: self.inner.detached(apart)?,
+            populators: Arc::clone(&self.populators),
+            world: WorldInfo {
+                seed: apart.seed.unwrap_or(self.world.seed),
+                ..self.world.clone()
+            },
+            name: self.name.clone(),
+            for_area: true,
+        }))
+    }
+
+    fn lay_out(
+        &self,
+        structure: &str,
+        chunk: ChunkPos,
+        plugin: &str,
+    ) -> Result<StructureLayout, LayoutError> {
+        self.inner.lay_out(structure, chunk, plugin)
     }
 
     fn plugins_write_blocks(&self) -> bool {
@@ -201,9 +245,10 @@ impl Populating {
                 ([t.pos.x, t.pos.z], blocks)
             })
             .collect();
-        let world = super::chunk_generator::generator_world(&self.world, ("", 0), "");
+        let name = (self.name.0.as_str(), self.name.1);
+        let world = super::chunk_generator::generator_world(&self.world, name, "");
         for populator in self.populators.iter().filter(|p| p.stage() == stage) {
-            populator.populate(&world, &mut chunks);
+            populator.populate(&world, &mut chunks, self.for_area);
         }
         // `Chunk::set_block` leaves unchanged blocks alone.
         for (target, (_, after)) in targets.iter_mut().zip(&chunks) {

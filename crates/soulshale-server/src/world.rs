@@ -55,6 +55,7 @@ mod entity_phase;
 mod entry;
 mod fake_players;
 pub(crate) mod idle;
+pub(crate) use idle::LentOthers;
 mod initial_spawn;
 mod joining;
 mod joint_input;
@@ -172,9 +173,8 @@ pub struct ServerWorld {
     updates: WorldUpdates,
     /// The centre chunk of every player with tickets.
     player_tickets: FxHashMap<EntityId, ChunkPos>,
-    /// Joins waiting for the chunks around their spawn (`PrepareSpawnTask`), with the ticket
-    /// that loads them.
-    spawn_waiting: Vec<(TicketId, ChunkPos, crate::players::Arrival)>,
+    /// Joins waiting for the chunks around their spawn (`PrepareSpawnTask`) or a busy plugin.
+    spawn_waiting: Vec<joining::WaitingJoin>,
     /// Spawn tickets of logins still configuring.
     spawn_prepared: Vec<PreparedSpawn>,
     /// The players' chunk ticket and simulation ticket at each centre chunk with the number
@@ -238,6 +238,8 @@ pub struct ServerWorld {
     pub(crate) phase: Arc<crate::watchdog::WorldPhase>,
     /// Time spent on input already handled while all worlds were idle.
     input_time: Option<Duration>,
+    /// The overworld already ran this tick's functions ([`ServerWorld::functions_ahead`]).
+    functions_ran: bool,
     /// When the joint input phase started the world's input, between its two parts.
     input_started: Option<soulshale_platform::time::Instant>,
     /// The short ticks left before the next whole one while the world is at rest ([`rest`]).
@@ -431,6 +433,7 @@ impl ServerWorld {
             pregen: None,
             phase: Arc::default(),
             input_time: None,
+            functions_ran: false,
             rested_ticks: 0,
             input_started: None,
             noted: riders::Noted::default(),
@@ -654,13 +657,10 @@ impl ServerWorld {
                 ticket
             }
         };
-        self.spawn_waiting.push((ticket, chunk, arrival));
+        self.spawn_waiting
+            .push(joining::WaitingJoin::new(ticket, chunk, arrival));
         self.update_urgent_spawns();
-        if !global
-            .plugin
-            .plugins
-            .wants(soulshale_abi::events::event::PLAYER_JOIN)
-        {
+        if !joint_input::joins_in_joint_phase(global) {
             self.place_ready_spawns(global, frame);
         }
     }
@@ -829,11 +829,7 @@ impl ServerWorld {
             }
             (soulshale_platform::time::now(), elapsed)
         } else {
-            self.phase.start();
-            let started = self.tick_network_in(ctx);
-            self.tick_actions(ctx);
-            self.plugin_phase_end(ctx);
-            (started, Duration::ZERO)
+            (self.tick_input(ctx), Duration::ZERO)
         };
         self.tick_level_state(ctx);
         self.plugin_phase_end(ctx);
@@ -910,12 +906,7 @@ impl ServerWorld {
         self.check_tracked();
         // Joins whose spawn chunks became full this tick are placed now (Vanilla: between ticks).
         self.expire_prepared_spawns(ctx.global, ctx.tick);
-        if !ctx
-            .global
-            .plugin
-            .plugins
-            .wants(soulshale_abi::events::event::PLAYER_JOIN)
-        {
+        if !joint_input::joins_in_joint_phase(ctx.global) {
             self.place_ready_spawns(ctx.global, ctx.frame);
         }
         self.publish_player_values(ctx);
@@ -949,7 +940,8 @@ impl ServerWorld {
         self.pump_until(ctx);
         self.note_rest(global);
         if let Some(left) = self.tick_left(global) {
-            left.ended(clock.now());
+            let input = u64::try_from(input.as_nanos()).unwrap_or(u64::MAX);
+            left.ended(clock.now(), input, self.is_resting());
         }
     }
 
@@ -1196,6 +1188,14 @@ impl ServerWorld {
     /// Frees what this world can build again (`release-when-empty`), the generator unless kept.
     pub(crate) fn release_memory(&mut self, keep_generator: bool) {
         self.level.chunks.release_memory(keep_generator);
+        if let Some(planner) = self
+            .level
+            .feature_planner
+            .as_ref()
+            .filter(|_| !keep_generator)
+        {
+            planner.release();
+        }
         self.packets.release_memory();
         self.level.entities.shrink_to_fit();
         self.survival.tracker.release_memory();
@@ -1462,30 +1462,6 @@ impl<'a> TickContext<'a> {
         if let Some(op) = op {
             self.outbox.push((target, Box::new(op)));
         }
-    }
-}
-
-/// The other worlds' levels as commands, command blocks and the console reach them: each lent
-/// for one access at a time, on the overworld's time.
-pub(crate) struct LentOthers<'i, 'a>(pub(crate) &'i idle::IdleWorlds<'a>, pub(crate) &'i Global);
-
-impl soulshale_command_exec::LevelSource for LentOthers<'_, '_> {
-    fn with_levels(&self, f: &mut dyn FnMut(soulshale_command_exec::OtherLevels<'_>)) {
-        f(soulshale_command_exec::OtherLevels::new(self));
-    }
-}
-
-impl soulshale_command_exec::LevelSlots for LentOthers<'_, '_> {
-    fn has(&self, index: usize) -> bool {
-        self.0.has(index)
-    }
-
-    fn level(&self, index: usize) -> Option<std::cell::RefMut<'_, Level>> {
-        self.0.level(index, self.1.world.level.game_time())
-    }
-
-    fn world_count(&self) -> usize {
-        self.0.len()
     }
 }
 

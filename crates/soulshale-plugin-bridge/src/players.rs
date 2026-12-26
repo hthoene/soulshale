@@ -7,8 +7,9 @@ use std::sync::Arc;
 
 use soulshale_abi::players::{
     BlockChange, ChatSpec, ClientInfo, ClientMod, EquipmentItem, KnownPlayer, ParticleSpec,
-    PlayTimes, PlayerInfo, PlayerPosition, PlayerState, ResourcePackSpec, SignSpec, SoundSpec,
-    TitleSpec, client_edition, client_flag, input_key, player_flag, position_flag, sound_source,
+    PlayTimes, PlayerInfo, PlayerPosition, PlayerState, ResourcePackSpec, RespawnPoint, SignSpec,
+    SoundSpec, TitleSpec, client_edition, client_flag, input_key, player_flag, position_flag,
+    sound_source,
 };
 use soulshale_abi::{
     Aabb, BlockPos as AbiPos, ItemStack as Handle, Location, Str, Uuid as AbiUuid, Vec3 as AbiVec3,
@@ -232,6 +233,13 @@ impl PlayersGlobal for Services {
             }
         }
         Ok(())
+    }
+
+    fn locale(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<String> {
+        self.entry(player)?;
+        let global = self.live()?;
+        let locale = global.plugin().plugins.player_locale(player.to_u128());
+        Ok(locale.map(String::from).unwrap_or_default())
     }
 
     fn item_use_hand(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<i32> {
@@ -621,7 +629,7 @@ impl PlayersGlobal for Services {
             }
             let frame = w.plugin_frame();
             if dest != w.id() {
-                w.teleport_to_world(player, dest, pos, Some(rotation), Some(cause));
+                w.teleport_to_world(player, dest, pos, Some(rotation), 0, Some(cause));
                 return;
             }
             let entities = w.entities();
@@ -662,6 +670,17 @@ impl PlayersGlobal for Services {
 
     fn data_on_disk(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<bool> {
         Ok(self.player_store.on_disk(player.to_u128()))
+    }
+
+    fn save_soon(&self, _caller: &Caller<'_>, _player: AbiUuid) -> Result<u64> {
+        Ok(self
+            .live()?
+            .parts()
+            .world
+            .level
+            .writer()
+            .save_points()
+            .ask())
     }
 
     fn known(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&KnownPlayer)) -> Result<()> {
@@ -1222,6 +1241,14 @@ macro_rules! players_read {
                 statistic(self, player.to_u128(), name)
             }
 
+            fn respawn_point(
+                &self,
+                player: AbiUuid,
+                out: &mut dyn FnMut(&RespawnPoint),
+            ) -> Result<()> {
+                super::spawn_change::respawn_point(self, player.to_u128(), out)
+            }
+
             fn records(&self, player: AbiUuid) -> Result<String> {
                 records(self, player.to_u128())
             }
@@ -1300,6 +1327,14 @@ impl PlayersWrite for PluginWorld<'_> {
 
     fn clear_entity_hidden(&mut self, player: AbiUuid, entity: AbiUuid) -> Result<()> {
         set_entity_hidden(self, player.to_u128(), entity.to_u128(), None)
+    }
+
+    fn set_respawn_point(&mut self, player: AbiUuid, point: &RespawnPoint) -> Result<()> {
+        super::spawn_change::set_respawn_point(self, player.to_u128(), point)
+    }
+
+    fn clear_respawn_point(&mut self, player: AbiUuid) -> Result<()> {
+        super::spawn_change::clear_respawn_point(self, player.to_u128())
     }
 
     fn load_data(&mut self, player: AbiUuid) -> Result<()> {

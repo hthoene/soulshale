@@ -9,6 +9,7 @@ pub mod clock;
 pub mod dimensions;
 pub mod host;
 pub mod level;
+pub mod logins;
 pub mod parts;
 pub mod player_list;
 pub mod tick_left;

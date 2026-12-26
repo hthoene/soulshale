@@ -346,7 +346,9 @@ somewhere.
   clicks, number keys and double clicks towards them ([Menus](plugins-items.md#menus)). Never
   give back items on close without checking that they are still in the menu.
 - **Economy:** grant only after the `Outcome` of `Economy::withdraw` says done
-  ([Standard contracts](plugins-providers.md#standard-contracts)).
+  ([Standard contracts](plugins-providers.md#standard-contracts)). For purchases that must survive a
+  crash use `withdraw_once` with a number you wrote down before
+  ([Payments with a number](plugins-providers.md#payments-with-a-number)).
 - **Drops:** change an event's drops with its setter (`e.set_drops(..)`); do not also spawn them.
   Take all of a broken block's with `e.set_drops(&[])`, not only through `e.add()`: what another
   plugin, native or Java, added has no entry there.
@@ -505,20 +507,40 @@ services for addons; `AGENTS.md` from the [template](plugin-agents-template.md);
 | Task | How | Example |
 |---|---|---|
 | Command with permissions | `Command::literal(..).requires("node").then(Command::argument(..))`, `load.permission(node, default)`; suggestions with `.suggests(..)`, `req.set_start(offset)` for the last word, `.suggests_async(..)` off the tick; at runtime `ctx.command(..)`, `ctx.remove_command(name)` | [`examples/commands`](../examples/commands), [Commands](plugins-commands.md) |
+| Command for programs (an agent, a web panel) | `.programs()` on the first literal, `Sender::Program(program)`, `program.has_permission(..)`; which commands: [below](#commands-for-programs) | [Commands for programs](plugins-commands.md#commands-for-programs) |
 | Menu or shop | `Menu::chest(rows, title)`, `ctx.player(uuid).open(&menu)`, `event::InventoryClick` with `LockedSlots`; take before give | [`examples/shop-menu`](../examples/shop-menu), [Menus](plugins-items.md#menus) |
 | Protected region | Cancel `event::BlockBreak`, `BlockPlace`, filter `ExplosionBlocks` (or `EntityExplode`, before the damage) and `GrowthBlocks` blocks; also answer the protection contract (`register_protection`, `register_area_protection` for boxes) so other plugins respect it | [`examples/protect`](../examples/protect) |
 | Save data | Persistent data on entities, players, items; files in `data_dir()` written off the tick | [`examples/shop-menu`](../examples/shop-menu) (player data), [Items](plugins-items.md) |
 | Periodic task | `scheduler::every(owner, delay, period, ..)` on the owner of what it touches; `Owner::Global` for messages | [Scheduler](plugins-scheduler.md) |
 | Edit many blocks | Boxes of blocks, chunk captures | [`examples/world-edit`](../examples/world-edit), [Worlds](plugins-worlds.md) |
+| Log or roll back what plugins edit | Concurrent plugin, `event::BlocksEdited` with `nested()`; share the captures, compare off the tick | [Bulk edits](plugins-events.md#bulk-edits) |
 | NPC with AI | `Goal`, `navigate`, `set_target` | [`examples/npc`](../examples/npc), [AI](plugins-worlds.md#ai) |
 | Packets, plugin channels | `network::listen` (runs on network threads, no plugin state: share with `Arc`), client views | [`examples/packets`](../examples/packets), [Packets](plugins-packets.md) |
 | Anti-cheat check | Concurrent plugin, `OwnerLocal`, the server's movement state | [`examples/anticheat`](../examples/anticheat) |
 | Chunk generator | `slots::generator(name, replace, ..)`; worlds choose it with `generator = "plugin:<name>"`; `replace = true` (the generator of worlds without one) also needs `provides = ["chunk-generator"]` (native only) | [`examples/generator`](../examples/generator), [Providers](plugins-providers.md#chunk-generators) |
 | Custom music disc or sound | A `jukebox_song` in the plugin's data pack, the `minecraft:jukebox_playable` component, the audio in a resource pack; `Player::sound` without a jukebox | [Custom music discs](plugins-items.md#custom-music-discs) |
 | Functions for other plugins | Standard contracts, else `load.offer(..)` with `.open(..)` or `.restricted(..)`; between native plugins also `provide_service` | [`examples/shop-api`](../examples/shop-api), [`examples/service`](../examples/service), [Functions other plugins call](plugins-calls.md) |
-| Tools for AI agents | `load.offer("<plugin id>:tools", (1, 1))` with an open `describe`; which tools to offer: [below](#tools-for-ai-agents) | [Functions for AI agents](plugins-calls.md#functions-for-ai-agents) |
+| Tools for AI agents | `load.offer_tools()` with `Tool::read`, `Tool::change` or `Tool::danger` (0.1.0-beta.41, SDK 2.2.0; before: `load.offer("<plugin id>:tools", (1, 4))` with an open `describe`, and [limits](plugins-calls.md#limits) refused by hand); which tools to offer: [below](#tools-for-ai-agents) | [`examples/shop-api`](../examples/shop-api), [Functions for AI agents](plugins-calls.md#functions-for-ai-agents) |
 | Call another plugin | `PluginApi::new("id", (1, 0))`, `call`, `call_later`; handle `Busy`, `Denied` and `Unclear` | [`examples/shop-client`](../examples/shop-client) |
+| Roll back an area from a backup | `backups::list()`, `backups::open(..)`, `chunk_nbt(..)` and `entities_nbt(..)` in `scheduler::run_concurrent`; one region after the other, drop `OpenBackup` when done | [Reading backups](plugins-worlds.md#reading-backups) |
+| Control panel, plugin manager | `plugins::all()`, `plugins::set_enabled(..)`, `plugins::load(..)`; the end comes to `done` after your call; not for WebAssembly plugins | [Managing other plugins](plugins-concepts.md#managing-other-plugins) |
 | C plugin | `soulshale.h`, `soulshale_plugin_abi` | [`examples/c-plugin`](../examples/c-plugin) |
+
+### Commands for programs
+
+A program that runs commands (an AI agent, a web panel, a chat bridge) reaches a plugin's command only
+when the command allows it with `.programs()` (native plugins, commands 1.16; in C the flag
+`SOUL_COMMAND_FLAG_PROGRAMS`). Decide it for each command:
+
+- **Set it** when the command makes sense without a player, takes the player or place as an argument and
+  answers with text through `inv.reply`, also when it refuses. Add an argument or a text answer where only
+  that is missing: `/balance <player>` beside `/balance`.
+- **Leave it out** when the command only opens a menu, acts on whoever runs it, or takes everything that
+  is no player for the console.
+- **Check `program.has_permission(node)`** for what the command checks for players. The program also needs
+  `soulshale.program.<command>`, which the owner gives; name it in the README.
+
+Details: [Commands for programs](plugins-commands.md#commands-for-programs).
 
 ### Tools for AI agents
 
@@ -527,6 +549,11 @@ agents help on their server. A plugin that connects AI agents finds every API na
 by itself. Offer it from the first version on; how it works, with a complete example:
 [Functions for AI agents](plugins-calls.md#functions-for-ai-agents). The plugin must also work when nobody
 reads the tools: keep the command or menu for people.
+
+In Rust use `load.offer_tools()` (0.1.0-beta.41, SDK 2.2.0, native and WebAssembly): it writes `describe`,
+makes each tool open or restricted by its class, and ends `load` with an error for a broken description.
+It does not check requests against `input`: do that in the tool. A call with a limit (a player, an area, a
+number of blocks) that the tool does not name with `Tool::heeds` is refused before the tool runs.
 
 **Choose good tools:**
 
@@ -540,6 +567,10 @@ reads the tools: keep the command or menu for people.
   restricted. Before something is destroyed, answer `ask`, so that a person decides.
 - **Text written by players** (chat, signs, names they choose): `"foreign": true`, in fields of its own,
   never mixed into your own sentences.
+- **Limits:** name with `.heeds([..])` only what the tool really looks at: `Bound::Player`, `Bound::Area`,
+  `Bound::Blocks`. A tool that changes blocks should keep to all three
+  ([Limits](plugins-calls.md#limits)).
+- **A field that names a world** stands at the top of `input` with `"format": "world"`.
 
 **Never offer:**
 
@@ -549,9 +580,11 @@ reads the tools: keep the command or menu for people.
 
 ```rust
 // Bad: an agent can do everything, and players' text can talk it into it.
-.restricted("run", |shop, ctx, call| shop.run_console(ctx, call.get("line")?))
+.tool(Tool::danger("run", ".."), |shop, ctx, call| shop.run_console(ctx, call.get("line")?))
 // Good: one clear action, checked, that tells what has changed.
-.restricted("set_price", |shop, ctx, call| shop.set_price(ctx, call.get("item")?, call.get("price")?))
+.tool(Tool::change("set_price", ".."), |shop, ctx, call| {
+    shop.set_price(ctx, call.get("item")?, call.get("price")?)
+})
 ```
 
 ## 10. Before publishing

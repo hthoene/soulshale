@@ -1,5 +1,5 @@
 use crate::event::{Death, Dying, Event, FishCatch, GoalAction, GoalMob, PhysicsEntry, codes};
-use crate::event::{EventKind, item_snbt};
+use crate::event::{EventKind, event_item};
 use crate::state::callback::{World, WorldTypes};
 use soulshale_base::BlockPos;
 use soulshale_data::block::BlockState;
@@ -751,7 +751,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
             source: catch.caught,
             flags: catch.hand,
             value: i64::from(catch.experience),
-            item: catch.item.as_ref().map(item_snbt).unwrap_or_default(),
+            item: catch.item.as_ref().map(event_item).unwrap_or_default(),
             ..Event::new(EventKind::PlayerFish)
         };
         self.event(world, &mut ev);

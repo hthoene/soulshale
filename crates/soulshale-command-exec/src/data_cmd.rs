@@ -500,24 +500,23 @@ pub fn run_tag(
             let mut tracker = Tracker::<&select::Target>::default();
             let global = env.global;
             for target in &targets {
-                let changed = match target.entity {
-                    Some(id) if add => env.level.entities.add_tag(id, &name),
-                    Some(id) => env.level.entities.remove_tag(id, &name),
-                    None => {
-                        let (uuid, name) = (target.uuid, name.clone());
-                        env.frame.run_in_world(target.world, move |world| {
-                            let entities = world.entities_mut();
-                            if let Some(id) = select::find_uuid(entities, uuid) {
-                                if add {
-                                    entities.add_tag(id, &name);
-                                } else {
-                                    entities.remove_tag(id, &name);
-                                }
-                            }
-                        });
-                        true
+                let change = move |level: &mut soulshale_game::level::Level, id, name: &str| {
+                    if add {
+                        level.entities.add_tag(id, name)
+                    } else {
+                        level.entities.remove_tag(id, name)
                     }
                 };
+                let changed = env.in_target(target, |level, id| change(level, id, &name));
+                let changed = changed.unwrap_or_else(|| {
+                    let sent = target.seen().map(|s| s.send_tag(add, &name));
+                    let name = name.clone();
+                    super::items::on_player(env, target, move |level, id| {
+                        change(level, id, &name);
+                        drop(sent);
+                    });
+                    true
+                });
                 tracker.track(&target, i32::from(changed));
             }
             let key = if add { "add" } else { "remove" };

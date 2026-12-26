@@ -87,7 +87,7 @@ fn cancelled(
         uuid,
         |e| {
             e.other = arrow;
-            e.item = crate::hooks::item_snbt(&item);
+            e.item = crate::hooks::event_item(&item);
         },
     );
     *players = level.entities.lend_players();

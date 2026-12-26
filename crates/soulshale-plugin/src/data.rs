@@ -300,7 +300,8 @@ pub fn set_attribute_max(attribute: Key, max: f64) -> Result<()> {
     raw::data::set_attribute_max(attribute.raw(), max)
 }
 
-/// The loaded plugins: (id, version).
+/// The running native and WebAssembly plugins: (id, version). [`plugins::all`](crate::plugins::all)
+/// also has Java plugins and those that do not run.
 pub fn plugins() -> Result<Vec<(String, String)>> {
     let mut out = Vec::new();
     raw::lifecycle::plugins(&mut |e: &abi::lifecycle::PluginEntry| {

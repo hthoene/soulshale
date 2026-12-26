@@ -407,6 +407,7 @@ fn a_populator_runs_while_its_plugin_waits_for_the_chunk() {
         stage: gen_stage::AFTER_FEATURES,
         user: std::ptr::from_ref(&populated).cast_mut().cast(),
         populate,
+        applies: None,
     };
     let list = &host.inner.populators;
     list.lock()
@@ -423,7 +424,7 @@ fn a_populator_runs_while_its_plugin_waits_for_the_chunk() {
         uid: 0,
         id: "",
     };
-    let run = || populators[0].populate(&world, &mut [([0, 0], Vec::new())]);
+    let run = || populators[0].populate(&world, &mut [([0, 0], Vec::new())], false);
     plugin.call("a handler", || {
         assert!(std::thread::scope(|s| s.spawn(run).join()).expect("no panic"));
         assert!(run());

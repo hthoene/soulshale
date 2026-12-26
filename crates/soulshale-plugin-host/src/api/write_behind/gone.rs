@@ -388,7 +388,8 @@ impl WriteBehind {
             return false;
         }
         let copies = world.copies(write, &mut carried);
-        !copies.names.is_empty() || copies.touched.iter().any(|aspect| self.changed(aspect))
+        !copies.names.is_empty()
+            || (copies.touched.into_iter()).any(|aspect| self.changed(&aspect.resolved(world)))
     }
 }
 

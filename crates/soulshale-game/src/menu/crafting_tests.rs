@@ -11,7 +11,7 @@ use super::container::{MenuKind, Storage};
 use super::tests::{SURVIVAL, install_data, level_with, open, request, stack};
 use super::{MenuSlots, click};
 use crate::advancements::award::Award;
-use crate::hooks::{Event, EventKind, GameHooks, HookWorld, LentMenu, parse_item};
+use crate::hooks::{Event, EventKind, GameHooks, HookWorld, LentMenu};
 use crate::inventory::{Drop, PlayerInventory};
 use crate::item::ItemStack;
 use crate::player::acting::OwnMenu;
@@ -30,7 +30,7 @@ impl GameHooks for Crafts {
 
     fn event_lent(&self, _: HookWorld<'_>, event: &mut Event, _: u128, lent: &mut dyn LentMenu) {
         let mut seen = self.seen.lock().expect("seen");
-        seen.push(parse_item(&event.item).expect("item"));
+        seen.extend_from_slice(&event.item);
         if seen.len() == 1 {
             (self.write)(lent);
         }

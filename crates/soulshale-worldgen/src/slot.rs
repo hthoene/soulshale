@@ -25,10 +25,13 @@ use soulshale_nbt::{Budget, Compound, List, Tag};
 
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{
-    self, BlockEntityData, ChunkGenerator, ChunkStatus, FeatureSteps, GenerationState, Neighbours,
-    Retrogen, SavedTick, TerrainChunk, TerrainHook, TerrainSteps, WorldInfo,
+    self, Apart, BlockEntityData, ChunkGenerator, ChunkStatus, FeatureSteps, GenerationState,
+    LayoutError, Neighbours, Retrogen, SavedTick, StructureLayout, TerrainHook, TerrainSteps,
+    WorldInfo,
 };
-use soulshale_chunk::{Biomes, Chunk, Heightmap, HeightmapKind, PalettedContainer, Section};
+use soulshale_chunk::{
+    Biomes, Chunk, DensePool, Heightmap, HeightmapKind, PalettedContainer, Section,
+};
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_data::registry::BLOCK_ENTITY_TYPE;
 use soulshale_platform::thread::lock_within;
@@ -44,11 +47,21 @@ use crate::structure::start::ChunkStarts;
 use crate::structure::{NeighbourStarts, ReferencedStarts, StructureId, StructureRegistry};
 use crate::{NeighbourBiomes, ProtoChunk, TerrainGenerator, TerrainJob};
 
+mod detached;
+mod hook;
+use hook::HookChunk;
 mod in_flight;
 use in_flight::{InFlight, Job};
 mod kept_starts;
 use kept_starts::KeptStarts;
+mod plan;
+pub(crate) use plan::ParsedFeatures;
+pub use plan::{
+    FeaturePlan, FeaturePlanner, FeatureRequest, PlanError, PlannerWorld, prepare as prepare_plans,
+};
 mod retrogen;
+mod structure;
+pub use structure::LaidStructure;
 
 /// How long a thread at the normal priority waits for another one that builds the generator
 /// before it builds one itself: longer than a build takes, unless the builder is a worker at the
@@ -308,6 +321,12 @@ impl SharedTerrain {
         *lock(&self.0.memo_file) = None;
     }
 
+    /// Whether the world stopped ([`Self::stop_searches`]): a search that found nothing may have
+    /// ended early.
+    pub fn stopped(&self) -> bool {
+        self.0.control.stopped()
+    }
+
     /// Whether a generation step ended without a ring position it needed
     /// ([`Self::stop_searches`]).
     pub fn search_given_up(&self) -> bool {
@@ -437,6 +456,13 @@ pub struct VanillaChunkGenerator {
     structure_hook: std::sync::OnceLock<Arc<dyn slots::StructureHook>>,
     /// The jobs running and their chunk copies.
     in_flight: InFlight,
+    /// The dense blocks of a generator [apart](ChunkGenerator::detached) from the world; `None`:
+    /// the terrain generator's own.
+    dense: Option<Arc<DensePool>>,
+    /// The pool those apart from this one share while there are any.
+    apart_dense: Mutex<std::sync::Weak<DensePool>>,
+    /// Other tables than the world's ([`Self::with_other_tables`]).
+    others: Option<detached::OtherTables>,
 }
 
 impl VanillaChunkGenerator {
@@ -451,6 +477,9 @@ impl VanillaChunkGenerator {
             original_mobs: std::sync::OnceLock::new(),
             structure_hook: std::sync::OnceLock::new(),
             in_flight: InFlight::default(),
+            dense: None,
+            apart_dense: Mutex::default(),
+            others: None,
         }
     }
 
@@ -496,14 +525,18 @@ impl FarBlocks for FarNeighbours<'_, '_> {
                 proto.block(pos.x, pos.y, pos.z)
             });
         }
-        let chunk = chunk_at(self.targets, self.neighbours, at)?;
-        let (x, z) = ((pos.x & 15).cast_unsigned(), (pos.z & 15).cast_unsigned());
-        Some(match chunk.chunk.block(x, pos.y, z) {
-            Some(state) => BlockState(state),
-            // Outside the build height: `LevelChunk` answers air, `ProtoChunk` void air.
-            None if chunk.status == ChunkStatus::Full => BlockState::AIR,
-            None => crate::proto::void_air(),
-        })
+        chunk_at(self.targets, self.neighbours, at).map(|chunk| stored_block(chunk, pos))
+    }
+}
+
+/// The block at `pos`, which lies in `chunk`.
+fn stored_block(chunk: &slots::ProtoChunk, pos: BlockPos) -> BlockState {
+    let (x, z) = ((pos.x & 15).cast_unsigned(), (pos.z & 15).cast_unsigned());
+    match chunk.chunk.block(x, pos.y, z) {
+        Some(state) => BlockState(state),
+        // Outside the build height: `LevelChunk` answers air, `ProtoChunk` void air.
+        None if chunk.status == ChunkStatus::Full => BlockState::AIR,
+        None => crate::proto::void_air(),
     }
 }
 
@@ -539,6 +572,14 @@ fn extra(chunk: &slots::ProtoChunk) -> Compound {
             _ => None,
         })
         .unwrap_or_default()
+}
+
+/// Replaces the stored tags of a chunk ([`extra`]).
+fn set_extra(chunk: &mut slots::ProtoChunk, tags: &Compound) {
+    let mut bytes = Vec::new();
+    if soulshale_nbt::write::write_network_compound(tags, &mut bytes).is_ok() {
+        chunk.extra = Some(bytes.into());
+    }
 }
 
 /// The runtime's chunk as a proto chunk: its sections plus the generation state it carries, or
@@ -858,10 +899,7 @@ impl VanillaChunkGenerator {
                 .collect();
             tags.insert("entities", Tag::List(List(entities)));
         }
-        let mut bytes = Vec::new();
-        if soulshale_nbt::write::write_network_compound(&tags, &mut bytes).is_ok() {
-            chunk.extra = Some(bytes.into());
-        }
+        set_extra(chunk, &tags);
         put(chunk, proto);
     }
 
@@ -1106,6 +1144,15 @@ impl ChunkGenerator for VanillaChunkGenerator {
         self.terrain.set_custom_biomes(biomes);
     }
 
+    fn lay_out(
+        &self,
+        structure: &str,
+        chunk: ChunkPos,
+        _plugin: &str,
+    ) -> Result<StructureLayout, LayoutError> {
+        structure::lay_out(&self.terrain, &self.world, structure, chunk)
+    }
+
     fn structure_pieces(
         &self,
         center: ChunkPos,
@@ -1171,105 +1218,9 @@ impl ChunkGenerator for VanillaChunkGenerator {
     fn generates_groups(&self) -> bool {
         true
     }
-}
 
-/// A chunk of the terrain step as the slot's hook sees it.
-struct HookChunk<'a>(&'a mut ProtoChunk);
-
-impl TerrainChunk for HookChunk<'_> {
-    fn pos(&self) -> ChunkPos {
-        self.0.pos()
-    }
-
-    fn read_blocks(&self, out: &mut [u32]) {
-        // The terrain stage's column blocks: copied layer by layer, no lookup per block.
-        if let Some((states, height)) = self.0.terrain_columns() {
-            let air = u32::from(BlockState::AIR.0);
-            for (y, layer) in out.chunks_mut(256).enumerate() {
-                for (column, slot) in layer.iter_mut().enumerate() {
-                    *slot = if y < height {
-                        u32::from(states[column * height + y])
-                    } else {
-                        air
-                    };
-                }
-            }
-            return;
-        }
-        let (min_y, base) = (self.0.min_y(), self.0.pos());
-        let (bx, bz) = (base.x << 4, base.z << 4);
-        for (i, slot) in out.iter_mut().enumerate() {
-            let (x, z, y) = (
-                jcast::len(i % 16),
-                jcast::len((i / 16) % 16),
-                jcast::len(i / 256),
-            );
-            *slot = u32::from(self.0.block(bx + x, min_y + y, bz + z).0);
-        }
-    }
-
-    fn write_blocks(&mut self, blocks: &[u32]) {
-        // The terrain stage's column blocks: only the entries that differ are set (a hook
-        // changes few of them).
-        let Some((states, height)) = self.0.terrain_columns() else {
-            for (i, &state) in blocks.iter().enumerate() {
-                self.write_block(i, state);
-            }
-            return;
-        };
-        let mut changed = Vec::new();
-        for (y, layer) in blocks.as_chunks::<256>().0.iter().take(height).enumerate() {
-            let columns = states.chunks_exact(height);
-            for (column, (&state, old)) in layer.iter().zip(columns).enumerate() {
-                if state != u32::from(old[y]) {
-                    changed.push((y << 8) | column);
-                }
-            }
-        }
-        for i in changed {
-            self.write_block(i, blocks[i]);
-        }
-    }
-
-    fn read_biomes(&self, out: &mut [u32]) {
-        let (qmin, base) = (self.0.min_y() >> 2, self.0.pos());
-        let (qx0, qz0) = (base.x << 2, base.z << 2);
-        for (i, slot) in out.iter_mut().enumerate() {
-            let (x, z, y) = (
-                jcast::len(i % 4),
-                jcast::len((i / 4) % 4),
-                jcast::len(i / 16),
-            );
-            *slot = u32::from(self.0.noise_biome(qx0 + x, qmin + y, qz0 + z));
-        }
-    }
-
-    fn mark_post_processing(&mut self, pos: BlockPos) {
-        self.0.mark_post_processing(pos.x, pos.y, pos.z);
-    }
-}
-
-impl HookChunk<'_> {
-    /// Sets entry `i` of a hook's blocks (`TerrainChunk::write_blocks`) to `state` unless it is
-    /// no valid state or already there.
-    fn write_block(&mut self, i: usize, state: u32) {
-        let Ok(id) = u16::try_from(state) else {
-            return;
-        };
-        let state = BlockState(id);
-        if !state.is_valid() {
-            return;
-        }
-        let (min_y, base) = (self.0.min_y(), self.0.pos());
-        let (x, z, y) = (
-            jcast::len(i % 16),
-            jcast::len((i / 16) % 16),
-            jcast::len(i / 256),
-        );
-        let (x, y, z) = ((base.x << 4) + x, min_y + y, (base.z << 4) + z);
-        if self.0.block(x, y, z) != state {
-            self.0.set_block(x, y, z, state);
-        }
+    fn detached(&self, apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
+        self.apart(apart)
     }
 }
 
@@ -1304,14 +1255,13 @@ impl VanillaChunkGenerator {
         let old: Vec<_> = (targets.iter().zip(&mut batch))
             .map(|(target, job)| target.retrogen.is_some().then(|| terrain.split_below(job)))
             .collect();
+        let pool = self.dense.as_ref().unwrap_or(terrain.dense_pool());
         match hook {
-            None => self.terrain.get().generate_terrain(&mut batch),
+            None => terrain.generate_terrain_in(pool, &mut batch),
             Some((steps, hook)) => {
-                self.terrain
-                    .get()
-                    .generate_terrain_steps(&mut batch, steps, &mut |step, chunk| {
-                        hook(step, &mut HookChunk(chunk));
-                    });
+                terrain.generate_terrain_steps_in(pool, &mut batch, steps, &mut |step, chunk| {
+                    hook(step, &mut HookChunk(chunk));
+                });
             }
         }
         for ((target, mut job), old) in targets.iter_mut().zip(batch).zip(old) {

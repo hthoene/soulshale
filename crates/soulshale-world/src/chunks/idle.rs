@@ -7,7 +7,7 @@ use std::sync::Arc;
 use soulshale_base::ChunkPos;
 
 use super::cold::Slot;
-use super::{Chunks, FULL_LEVEL, MAX_LEVEL, TicketShape};
+use super::{Chunks, FULL_LEVEL, MAX_LEVEL, Saving, TicketShape};
 
 /// Ticks without a chunk job after which the slots' job buffers are freed (30 s), and again
 /// every such interval while no job runs.
@@ -80,7 +80,7 @@ impl Chunks {
         if holder.level <= MAX_LEVEL {
             return false;
         }
-        if !save && !holder.unsaveable {
+        if !save && holder.saving != Saving::Never {
             holder.dirty = false;
         }
         holder.unload_at = Some(holder.unload_at.map_or(at, |due| due.min(at)));
@@ -98,6 +98,16 @@ impl Chunks {
         if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
             holder.unload_held = holder.unload_held.max(until);
         }
+    }
+
+    /// The accessible chunks that no ticket keeps full any more since a player left them, before the
+    /// ticket changes count ([`Chunks::tick`]): a ticket added now keeps them so.
+    pub fn left_by_players(&self) -> Vec<ChunkPos> {
+        let mut left = self.player_left.clone();
+        left.retain(|&pos| self.level(pos) > FULL_LEVEL && self.is_accessible(pos));
+        left.sort_unstable_by_key(|c| (c.x, c.z));
+        left.dedup();
+        left
     }
 
     /// The ticks the chunk runtime ran ([`Chunks::tick`]).

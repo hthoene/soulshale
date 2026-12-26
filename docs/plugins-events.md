@@ -35,6 +35,8 @@ load.on::<event::BlockBreak>()
   1.84), and nothing is logged.
 - **Later**: through the C ABI (`events.subscribe`, `soulshale.events` 1.14) a handler can also
   be added while the plugin is enabled, from any thread; the next event of its kind reaches it.
+  The Rust SDK does it for events of other plugins:
+  [`ctx.on_plugin_event`](plugins-calls.md#tell-other-plugins-that-something-happened).
 - **Resting**: `Subscription::set_armed` (`events.set_armed`, `soulshale.events` 1.40) rests a
   handler by what `handle` returned and arms it again, at any time. While every handler of a kind rests, the server builds no event
   of it, as if nobody had subscribed; a layer that subscribes for listeners of its own rests
@@ -46,6 +48,9 @@ load.on::<event::BlockBreak>()
   while the chunk is in memory. For an entity a plugin made that is at least 10 seconds after a
   player left, and longer within 11 chunks of a loaded chunk: a plugin that takes its hologram away just
   after the last player left does not find it again when the chunk loads.
+  To change such an entity, `entities.open_unloaded` (1.36) puts it back into the world with its
+  passengers for a few calls and `entities.close_unloaded` stores it again; the Rust SDK has
+  `change_unloaded` for both.
 
 The smaller actions of entities share one record (`ActionEvent`, the kind `GAMEPLAY_ACTION`
 and a few own kinds for frequent ones); `event::action` has one kind per action
@@ -59,8 +64,10 @@ spawn, drops, targets, explosions, taming, breeding, portals, ...), projectiles,
 blocks (break, place, drops, growth, fluids, fire, pistons, signs, dispensers, ...),
 inventories (open, click, drag, close, crafting, anvils, furnaces, hoppers, enchanting,
 brewing), worlds (chunks, saves, weather, time, portals, loading and unloading, since events 1.80
-also why that failed with `event::WorldLoadFailed` and `event::WorldUnloadFailed`,
-pregeneration) and the server's operator tools (restarts, backups, since events 1.74 the whitelist
+also why that failed with `event::WorldLoadFailed` and `event::WorldUnloadFailed`, since 1.90
+the end of a world's copy with `event::WorldSnapshotFinish`, pregeneration) and the server's
+operator tools (restarts, backups, since events 1.89 also why one failed with
+`event::ServerBackupFinish`, since 1.74 the whitelist
 turned on or off with `event::WhitelistToggle`, since 1.78 who is put on it or taken off with the
 cancellable `event::WhitelistChange`;
 they can also be used through `soulshale.server` 1.2) and the [voice chat plugin](voice.md)
@@ -190,6 +197,77 @@ load.on::<event::VehicleSteer>().handle(|this, _ctx, e| {
   left it: `from` goes on where the `to` of `PlayersMoved` ended. `vehicle` and `root` (the lowest one)
   are nil for who got off in this tick. Who changed worlds is not in it.
 
+## Entities that enter another block
+
+`EntitiesMoved` (events 1.99) lists the entities of a world that are in another block than a tick
+before: mobs, items, minecarts, arrows and everything else, in one call per world and tick. Use it to
+notice who leaves a plot or region, or to count entities per area.
+
+```rust
+load.on::<event::EntitiesMoved>().handle(|this, ctx, e| {
+    for m in e.moves() {
+        if this.plot_at(m.from) != this.plot_at(m.to) {
+            this.left_plot(ctx, m.entity)?; // m.kind is its type
+        }
+    }
+    Ok(())
+})?;
+```
+
+- **Each entity once per tick**, with the block its feet were in and the one they are in now. These can
+  be far apart: a fast arrow, a piston, a ride on a minecart and a teleport inside the world all count.
+  An entity that moves inside its block, or is back in it at the end of the tick, is not listed.
+- **It comes after the move** and cannot be cancelled. The handler may change the world, so it can
+  remove an entity or put it back.
+- **Not listed:** players (`PlayersMoved`, and `PlayersCarried` while they ride), and entities that come
+  or go: spawns, deaths, chunks that load or unload, and changes of world (`EntityWorldChange`). A new
+  entity is compared with the block it was added in.
+- **The first tick only takes notes.** After the first handler was added, or all of them rested, the list
+  starts one tick later. While nobody listens, nothing is noted and nothing is compared.
+
+To refuse the step of a mob, use `EntityMove`: it comes for each moving mob on its own and can be
+cancelled.
+
+## Items that hoppers and droppers move
+
+`InventoryMoveItem` comes before a hopper, hopper minecart, dropper, crafter or copper golem moves an
+item, and since events 1.102 before a jukebox swaps its disc with the chest above. `e.set_item(..)`
+puts another stack in its place. What the source gives for it:
+
+| Source | Gives |
+| --- | --- |
+| Hopper, or the container a hopper takes from | One item, whatever you set. |
+| Dropper | One item with `set_item` of the Rust SDK since events 1.100. With `e.set_takes_own(false)` after it, or without `takes_own` in other languages, the dropper **keeps its item**, so there is one more. |
+| Crafter | Its ingredients, whatever you set. |
+| Copper golem, jukebox | Its item cannot be changed. |
+
+- **Set no item** (`e.set_item(&[])`), and the moved one is gone. Cancel the event to leave it where it is.
+- **No room for what you set:** the source keeps its own item unchanged. A crafter drops the stack.
+- **More items than fit:** a hopper keeps the rest if it is the same item, else the rest is gone. A
+  dropper keeps its own item and the rest is gone.
+- **Several handlers:** what the last one says counts, for the stack and for `takes_own`.
+- **A jukebox asks twice:** for the disc out of the chest (`pushed` is false), then for its own one into
+  the chest. Cancel either, and both discs stay where they are.
+
+Java plugins see what Paper does: a dropper gives its item for one changed in place (`getItem()`), and
+keeps it after `setItem` with another one.
+
+## Kicks
+
+`PlayerKick` comes before the server kicks a player, and `cause` says why (`kick_cause`). A handler can
+replace the reason, and cancelling keeps the player, with three things to know:
+
+- **A bad packet never counts.** When a client broke the rules, for example with an impossible move or an
+  invalid chat signature, and you keep the player, the server goes on with the packets after it.
+- **One kick cannot be cancelled**: `TOO_MANY_PENDING_CHATS`. The server would have to remember ever more
+  chat messages.
+- **Cancelling does not solve the problem.** A client that does not answer the keep-alive (`TIMEOUT`)
+  is asked about again every second. After `DUPLICATE_LOGIN` the new login waits for the old player to
+  leave and gives up after 30 seconds.
+
+There is no event when a connection is lost or silent, sends too much or something unreadable, and when
+the server stops.
+
 ## When a handler panics
 
 A handler that returns an error changes nothing: the error is logged and the event goes on, like an
@@ -286,6 +364,16 @@ what players see, `e.set_line(..)` the whole line with the name in it. The last 
 `e.set_renderer(ctx, render)` sets a renderer like Paper's `ChatRenderer`: after the handlers the
 server calls it once per player who sees the message and once for the console, and each line it
 returns goes to that viewer as the whole line. The message stays signed in every case.
+`e.set_unlogged(true)` (events 1.101) keeps the message out of the server's log, for example for a
+private channel; players still get it.
+
+`e.signature()` (events 1.93) is the message's signature, empty when it is unsigned. Keep it to
+delete the message later: `raw::players::delete_chat(player, signature)` removes it from that
+player's chat, so call it for every player who got it. Do so after the event, since the message is
+sent only then. The signature stays the same when a plugin replaces the text; `e.timestamp()` and
+`e.salt()` are the time and the random number the client signed with it. Messages of clients
+without chat signing have none, and with `profile = "vanilla"` a line that a plugin sets or renders
+goes out as a system message, which cannot be deleted.
 
 ```rust
 fn line(_ctx: &Ctx<'_>, msg: &ChatRender<'_>) -> Option<Text> {
@@ -379,6 +467,37 @@ load.on::<event::BlockPhysics>().batched().handle(|this, _ctx, e| {
   the rest.
 - Set the priority and `ignore_cancelled` before `.batched()`.
 
+## Keep a single block as it is
+
+When a block changes, the blocks beside it follow: a fence connects, a torch without its wall breaks,
+a Nether portal without its frame goes out. `event::BlockShape` (events 1.94) asks for each block that
+would really change, so a plugin can keep one of them while the others follow as always:
+
+```rust
+load.on::<event::BlockShape>().nested().handle(|this, _ctx, e| {
+    // A portal of ours has no frame and stays when a stone beside it is set or removed.
+    if this.is_own_portal(e.pos()) {
+        e.cancel();
+    }
+    Ok(())
+})?;
+```
+
+- `e.state()` is the block now, `e.new_state()` what it becomes (air when it breaks), `e.source()` and
+  `e.source_state()` the block it follows.
+- `nested()` is needed for changes your own plugin makes while it handles something else.
+- **Cancelled**, the block stays and drops nothing. The next change beside it asks again.
+- **Double blocks** are asked half by half. A half that is kept stands alone when the other one is
+  gone. The item belongs to one half, so nothing drops twice.
+- It comes after `event::BlockPhysics` of the changed block, and only when no plugin cancelled that
+  one, because then no neighbour follows.
+- The world is read-only in the handler, except for the plugin data of chunks: other writes wait.
+- **Not covered** is what does not follow the shape of a neighbour: redstone power, rails and doors that
+  open (`event::BlockPhysics`), sand that falls, sugar cane or cactus that breaks a tick later
+  (`event::BlockDestroy`), water that flows, and blocks a piston moves.
+- Without a plugin that listens it costs nothing. Listen only if you need it, as big builds change
+  many shapes.
+
 ## Where players appear
 
 Two events decide where a player appears before anybody sees it there and before its client gets
@@ -412,12 +531,38 @@ at its usual place. A player that a handler kicks respawns first and leaves then
 through the exit portal without the credits is no respawn for the client: `event::PlayerTeleport`
 and `event::PlayerChangeWorld` follow instead of `event::PlayerRespawn`.
 
+## Logins that end before the join
+
+A plugin that prepares something in `event::PlayerPreLogin`, such as a player's data or world, can
+let go of it in `event::PlayerConnectionClose`. Since events 1.98 it comes for every login that passed
+`PlayerPreLogin`, also when the player never joins: the client goes away while it is configured or loads
+resource packs, or the server or a plugin refuses it.
+
+```rust
+load.on::<event::PlayerConnectionClose>().handle(|this, _, e| {
+    if !e.joined() {
+        this.release_prepared(e.player());
+    }
+    Ok(())
+})?;
+```
+
+- **Once per login.** `e.joined()` tells whether the player joined with it.
+- **Without `joined` the player can still be online** through another connection: a second login of a
+  player in the game may break off as well. Do not take the event as the end of the player then.
+- **A login refused in `PlayerPreLogin` has none:** it did not pass. A handler that prepares something
+  there runs last (`Priority::MONITOR`) and looks whether the event is cancelled.
+- When the server stops, the plugins are turned off before the connections end: clean up in `disable`.
+- A player the server sends back to its configuration leaves the game (`event::PlayerLeave`), but its
+  connection goes on. The event comes when that ends.
+
 ## Setting a respawn point
 
 `event::PlayerSpawnChange` asks before a player's respawn point is set. Since events 1.81 it also
 comes for `/spawnpoint`, once per player, and says more:
 
-- `e.spawn_cause()` (`spawn_change_cause`): a bed, a respawn anchor or the command.
+- `e.spawn_cause()` (`spawn_change_cause`): a bed, a respawn anchor, the command or a plugin
+  (`OTHER`).
 - `e.spawn()` is the new point. `e.set_spawn(..)` moves it, also to another loaded world; a place
   that does not exist is ignored with a warning in the log.
 - `e.spawn_forced()`: the player respawns there also without a bed or anchor (`/spawnpoint`).
@@ -426,10 +571,14 @@ comes for `/spawnpoint`, once per player, and says more:
 
 - `e.spawn_cleared()` (events 1.87): the player respawns, but the bed or anchor of its point is
   missing (`spawn_change_cause::RESPAWN`). The point is about to be cleared and `e.spawn()` is the old
-  one. Call `e.set_spawn_cleared(false)` with `e.set_spawn(..)` to set another point instead.
+  one. The same comes with `OTHER` when a plugin clears the point. Call `e.set_spawn_cleared(false)`
+  with `e.set_spawn(..)` to set another point instead.
 
 A cancelled event keeps the old point. The command counts only the players whose point was set.
-A plugin that sets the point itself gets no event for it.
+
+`ctx.player(p)` has `respawn_point()`, `set_respawn_point(..)` and `clear_respawn_point()` (since
+`soulshale.players` 1.34). They load no chunk, and setting or clearing asks all plugins with this
+event. A point set through `merge_nbt` still comes without an event.
 
 ## Setting up a world before its first chunk
 
@@ -438,6 +587,195 @@ it is built and before it has a chunk (Paper's `WorldInitEvent`). The handler ru
 spawn limits and flags, distances and the world border set there hold from the first chunk on. A
 new world's spawn is searched afterwards and replaces one set here. `event::WorldLoad` follows when
 the world is loaded.
+
+## Bulk edits
+
+`event::BlocksEdited` (events 1.88) tells of blocks that a plugin changed in bulk, with each chunk
+as it was before. It is made for logs, rollbacks and maps. The server fires it inside the call, once
+the call has changed something:
+
+| Reports | Does not report |
+|---|---|
+| `write_chunk`, `write_chunk_queued` (`chunks.write`, `write_queued`, `write_as`, `write_as_queued`) | single blocks (`set_block`, `destroy`, ...) and single block entities |
+| `set_blocks`, `set_blocks_as` (`blocks.set_box`, `set_box_as`) | `set_biome`, structure templates (`structures.place`, `place_part`) |
+| | `update_blocks` (`chunks.update_blocks`) and what it sets off |
+| | what players, commands and the game itself change, and what an edit sets off (updates in other blocks, drops) |
+
+```rust
+use soulshale_plugin::chunk::{ChunkRead, ChunkSections};
+
+load.on::<event::BlocksEdited>().nested().handle(|this, ctx, e| {
+    let world = ctx.world(e.world());
+    for chunk in e.edited() {
+        let sections = || chunk.sections().iter().copied();
+        let read = ChunkRead::new().block_entities();
+        let mut now = ChunkSections::new();
+        world.read_chunk(chunk.x(), chunk.z(), sections(), read, &mut now)?;
+        // The old state is a capture: it goes to the plugin's own thread, which compares.
+        this.log(e.plugin(), e.edit(), e.label(), chunk.before().share()?, now);
+    }
+    Ok(())
+})?;
+```
+
+**What it says**
+
+- `plugin()` is the id of the plugin that made the call, set by the server. Edits of Paper plugins
+  come through the Open Bukkit Layer and have its id, `openbukkit`.
+- `edit()`, `claimed_player()`, `cause()`, `of()` and `label()` are what that plugin says about the
+  edit ([how it names one](plugins-worlds.md#large-edits)). The server checks none of them: a log
+  should show the player as named by the plugin, not as a fact. A call that names nothing reports too,
+  with empty values.
+- `edited()` has the chunks in which blocks, biomes or block entity data changed. `sections()` of a
+  chunk are those the call wrote, also those it wrote only block entity data in; compare them to see
+  which blocks differ. A call that fails after its first change reports as well.
+- One call is one event for one world. An edit of more than 1024 chunks in one call comes in several
+  events, and an edit in several calls as several events with the same `edit()`.
+- `number()` counts the events of this kind in the world, from 1 when it loads. A jump means that the
+  handler missed some.
+
+**Miss nothing**
+
+- Write the listener as a [concurrent plugin](plugins-concepts.md) (`export_plugin!(concurrent MyPlugin)`).
+  An event for a serialized plugin whose lock cannot be had without a deadlock is dropped, and the
+  plugin sees only the jump in `number()`. The subscription flag `CONCURRENT` of the C ABI does not
+  change that: it has no effect for events of a world.
+- Subscribe with `nested()`, or the handler does not hear of the plugin's own edits (it always hears
+  of its `write_chunk_queued`, which runs on the world's thread).
+
+**In the handler**
+
+- The world is as the edit left it, and read-only. Single block writes wait until the
+  edit's call is over, or the world's step when the edit is made in an event. Bulk writes answer `WRONG_OWNER`: make them in a task on the world.
+- A handler runs inside the edit, so its time is taken from the editing plugin and the tick. Share
+  the captures and do the work on another thread.
+- `chunk.before()` is valid only in the handler. `read` reads it at once, and `share` keeps it as a
+  capture of the plugin's own ([reading captures](plugins-worlds.md#reading-chunks-on-other-threads)).
+- `chunk.before()` has the block entities of `chunk.sections()`; those of other sections may be
+  missing, so compare only these sections. It is no whole chunk to restore: `nbt()` of a shared one
+  answers `UNSUPPORTED`.
+- All captures of a call stay in memory until its events are done. A plugin may hold 1024 shared ones
+  (`chunk_limits::MAX_SHARED_CAPTURES`), then `share` answers `LIMIT`: read the chunk in the handler
+  instead. Captures of 1024 chunks with 24 replaced sections each hold about 200 MB of old blocks
+  (8 KiB per section), and their block entities on top.
+
+**A rollback can duplicate items.** The event and the captures move no items, but writing old block
+entities back creates their items again. Two cases are easy to miss:
+
+- somebody took items out of a container after the edit, and the rollback puts them back in,
+- the edit had `updates()`, so the containers it replaced dropped their contents, and the undo
+  restores them as well.
+
+Without a handler the event costs one check per call: nothing is captured or counted. With
+one, each call copies the block entities of the sections it writes. So an editor sets many blocks in
+one call: a call per block is slow in a section full of chests.
+
+## The console's lines
+
+`event::ServerLog` (events 1.96) brings the lines of the console, for example to tell a team of errors
+or to wait for the next warning:
+
+```rust
+load.on::<event::ServerLog>().handle(|this, _ctx, e| {
+    for line in e.lines() {
+        if line.level() <= log_level::WARN && !line.is_command() && !line.has_address() {
+            this.report(line.plugin(), line.text());
+        }
+    }
+    Ok(())
+})?;
+```
+
+- **Batches:** they come at most every 100 ms, in no tick and with no world, on a thread of the server
+  that serves the plugins one after the other. A handler that takes long delays only the next batches,
+  of every plugin. The other calls of a `serialized` plugin wait for it, as for every handler.
+- **Bounds:** a batch has at most 1,000 lines and 256 KiB of text. A quarter of both is kept for
+  warnings and errors. `e.dropped()` counts the lines that did not fit. A text longer than 8 KiB is cut
+  (`is_cut()`). A thread that logs never waits for a plugin.
+- **Not your own lines:** a plugin does not get what it logs itself, from any thread, nor what is
+  logged on the delivering thread while its handler runs. `line.seq()` has a gap where lines are
+  missing.
+- **Never log or run a command for each line.** The server does not know when a line on another thread
+  comes from what your handler did, or when two plugins answer each other's lines. Then only the bounds
+  hold the lines back.
+- **What is in them:** the text as the console shows it, without time, thread, level and colours. With
+  `log-ips=false` the addresses are left out. Otherwise `has_address()` marks lines with an IP
+  address. `is_command()` marks the server's lines about issued commands, which may hold what players
+  typed. Both help to leave lines out, but guarantee nothing: plugins log what they like. Think of that
+  before you send lines to another service.
+- **Whose line:** `line.plugin()` is the id of the plugin that logged it, empty for the server. Lines of
+  Java plugins come from `openbukkit`, with `[Name]` in the text.
+- **Earlier lines** are in `logs/latest.log`. A line may reach the handler before it is in the file.
+
+While no handler is armed the logger looks at one flag and copies nothing.
+
+### Show something only on the console
+
+What a plugin logs also stands in `logs/latest.log`, a file that people pass on when they ask for help.
+`server::show_on_console` (`soulshale.server` 1.19) shows one text on the console and writes another one
+to the log:
+
+```rust
+server::show_on_console(
+    &format!("{name} would have {balance} coins. Type 'yes' to go on."),
+    "Asked at the console about a change of a balance.",
+)?;
+```
+
+- **The text for the log is required.** The log shows it with your plugin's id, so nobody is shown
+  something without a trace. Empty text, or only spaces and colour codes, is an error.
+- **Only the console gets the first text.** The log file, `event::ServerLog` of other plugins and the
+  control socket get the second one.
+- **Others may record the console.** Docker (`docker logs`), systemd (`journalctl`) and many panels keep
+  everything the console shows, the first text too. The same goes for output you send to a file yourself.
+  Never show passwords or keys this way.
+- Line breaks and control characters are handled as in every message of a plugin. The lines have the
+  level `INFO`: when `SOULSHALE_LOG` leaves it out, the call answers `Unsupported` and shows nothing.
+- It works from any thread once the server runs, not in `load`. A program that runs the server inside
+  itself only gets the text for the log.
+
+## Know when a player is saved
+
+A shop that takes items may only pay once they are gone from the disk as well. Otherwise a crash gives
+them back, and the money stays. `Player::save_soon` (players 1.36) saves soon without holding up the
+game, and `event::PlayersSaved` (events 1.97) tells when it is done:
+
+```rust
+// The items go, and a mark is set in the player's persistent data. Then:
+let number = player.save_soon()?;
+this.waiting.lock().insert(number, sale);
+
+// In `load`:
+load.on::<event::PlayersSaved>().handle(|this, _ctx, e| {
+    // Every sale up to this number is on disk.
+    this.pay_up_to(e.upto());
+    Ok(())
+})?;
+```
+
+- **Compare with `>=`.** The event tells the newest number that is done, and numbers may be left out.
+  Every plugin gets the event, also for the calls of others.
+- **All worlds and players are saved together,** as they are at one moment. An item that went from a
+  chest to the player is in one of the two, never in both.
+- **At most once a second** for all plugins together. Calls in between share the next save, so a call
+  per sale is fine. While nobody calls it, it costs nothing.
+- **`/save-off`** does not stop it.
+- **When the disk refuses the write,** no event comes. The server tries again, at first after two
+  seconds and later every 32, and a later number answers for this one.
+- **From a thread of your own** the event may come before `save_soon` returns. Keep the highest `upto`
+  and compare a new number with it as well.
+- **Not included:** statistics, advancements, the saved data of worlds, and changes that still wait
+  for their turn in another world or in a task.
+
+**After a stop or a crash** the numbers start again from 1, and no event comes for the old ones. A
+stop saves everything. After a crash the sale may be on disk or not. So write a note to your own file
+before the sale and set a mark with it in the player's persistent data. At the next start, or when the
+player joins, compare both.
+
+If a plugin stores the players ([player data store](plugins-providers.md#player-data-store)), there is
+no save at one moment. Every world and player is saved on its own, and the event comes once the worlds
+are written and the store took the players. A crash before the event can then leave an item twice or
+not at all; after the event it is in one place.
 
 ## Click callbacks
 

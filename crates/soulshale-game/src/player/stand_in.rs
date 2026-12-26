@@ -71,7 +71,7 @@ fn stands_of(
     let entities = &mut *level.entities;
     let whole = |a: &Acting| {
         a.inventory.is_some()
-            && !a.menu_out
+            && a.menu_out.is_none()
             && a.stats.is_some()
             && a.recipe_book.is_some()
             && a.advancements.is_some()

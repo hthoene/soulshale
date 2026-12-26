@@ -23,7 +23,6 @@ use soulshale_protocol::packets::play::serverbound::{
     ClientCommandAction, MoveFlags, PlayerAction, SeenAdvancementsAction,
 };
 use soulshale_protocol::sets::ServerboundPlay;
-use soulshale_protocol::text::Component;
 
 use super::chat::{ChatInbox, ChatSettings};
 use super::chunks::PlayerChunks;
@@ -31,6 +30,7 @@ use super::movement::{Body, Kick, MoveContext, MoveRequest, Movement};
 use super::play::{Digging, PlayContext};
 use super::sink::PacketSink;
 use super::{ClientInformation, MainHand};
+use crate::hooks::codes::kick_cause;
 use crate::hooks::codes::menu_flag;
 use crate::inventory::PlayerInventory;
 use crate::item::ItemStack;
@@ -160,8 +160,9 @@ pub enum Handled {
     Ok,
     /// The connection is gone; the player leaves.
     Disconnected,
-    /// The player must be kicked with this reason; the player leaves.
-    Kick(Box<Component>),
+    /// The player must be kicked. It leaves, unless plugins hear of the kick
+    /// ([`Kick::cause`]) and keep it: the packets after the bad one wait in the queue.
+    Kick(Kick),
     /// A plugin sends the player back to configuration ([`PacketSink::reconfigure_requested`]);
     /// the player leaves, its connection stays.
     ///
@@ -392,9 +393,9 @@ impl Connection {
                 return Ok(());
             }
             guard::Verdict::Kick => {
-                return Err(Kick(Box::new(Component::text(
+                return Err(Kick::illegal_action(
                     "You dropped your items too quickly (Hacking?)",
-                ))));
+                ));
             }
         }
         let loaded = self.movement.has_client_loaded();
@@ -956,7 +957,7 @@ impl Connection {
                     .level()
                     .is_some_and(|l| !l.settings.writing.book_fits(&p.pages))
                 {
-                    return Err(Kick(Box::new(Component::text("Book too large!"))));
+                    return Err(Kick::illegal_action("Book too large!"));
                 }
                 // `handleEditBook`: a hotbar slot or the off hand.
                 let slot = usize::try_from(p.slot)
@@ -1110,10 +1111,7 @@ impl Connection {
                 let mut mask = 0u32;
                 for id in p.subscriptions.0 {
                     if !(0..debug_subscription::COUNT).contains(&id) {
-                        return Err(Kick(Box::new(Component::translatable(
-                            "multiplayer.disconnect.invalid_packet",
-                            vec![],
-                        ))));
+                        return Err(Kick::invalid_packet());
                     }
                     mask |= 1u32.checked_shl(id.unsigned_abs()).unwrap_or(0);
                 }
@@ -1121,10 +1119,7 @@ impl Connection {
             }
             // The server never asks the client to reconfigure yet.
             ServerboundPlay::ConfigurationAcknowledged(_) => {
-                return Err(Kick(Box::new(Component::translatable(
-                    "multiplayer.disconnect.invalid_packet",
-                    vec![],
-                ))));
+                return Err(Kick::invalid_packet());
             }
             // Payloads of other namespaces may be plugin messages; Vanilla ignores them.
             // Bukkit's `PlayerResourcePackStatusEvent` (the network task answered the status).
@@ -1427,10 +1422,10 @@ fn resource_pack_status(action: soulshale_protocol::packets::common::ResourcePac
 }
 
 fn chat_validation_failed() -> Kick {
-    Kick(Box::new(Component::translatable(
+    Kick::translatable(
         "multiplayer.disconnect.chat_validation_failed",
-        vec![],
-    )))
+        kick_cause::CHAT_VALIDATION,
+    )
 }
 
 /// The bundle sounds of a click (`Entity.playSound` of the player: everyone around but the

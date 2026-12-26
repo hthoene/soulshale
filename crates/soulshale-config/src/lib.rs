@@ -576,7 +576,8 @@ impl Config {
         if write {
             let secrets: Vec<&str> = ServerRules::RULES
                 .iter()
-                .filter(|r| r.secret)
+                // `network.tls-key` names the file of the key, which is checked itself.
+                .filter(|r| r.secret && r.key != "network.tls-key")
                 .filter(|r| {
                     r.key
                         .split('.')

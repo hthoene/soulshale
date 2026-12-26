@@ -1,5 +1,7 @@
 //! `WorldGenRegion`: the 3×3 chunks a feature stage step may read and write.
 
+use std::cell::Cell;
+
 use soulshale_base::jcast;
 use soulshale_base::random::PositionalRandomFactory;
 use soulshale_base::{BlockPos, ChunkPos};
@@ -119,14 +121,58 @@ pub trait FarBlocks {
 /// How far (chessboard distance in chunks) a features step reads ([`FarBlocks`]).
 pub const FAR_RADIUS: i32 = 8;
 
+/// A rectangle of chunks.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ChunkRect {
+    /// The chunk with the lowest X and Z.
+    pub(crate) min: ChunkPos,
+    /// Chunks along X.
+    pub(crate) width: u32,
+    /// Chunks along Z.
+    pub(crate) depth: u32,
+}
+
+impl ChunkRect {
+    /// The square of the chunks up to `radius` away from `center`.
+    fn around(center: ChunkPos, radius: i32) -> Self {
+        let side = (2 * radius + 1).cast_unsigned();
+        Self {
+            min: ChunkPos::new(center.x - radius, center.z - radius),
+            width: side,
+            depth: side,
+        }
+    }
+
+    /// The place of a chunk in a row-major list (z outer, x inner), `None` outside.
+    #[inline]
+    fn slot(&self, chunk_x: i32, chunk_z: i32) -> Option<usize> {
+        let column = chunk_x.wrapping_sub(self.min.x).cast_unsigned();
+        let row = chunk_z.wrapping_sub(self.min.z).cast_unsigned();
+        (column < self.width && row < self.depth).then(|| (row * self.width + column) as usize)
+    }
+
+    /// Its chunks in the order of [`Self::slot`].
+    pub(crate) fn iter(self) -> impl Iterator<Item = ChunkPos> {
+        let Self { min, width, depth } = self;
+        let row = move |z| (0..width).map(move |x| (x, z));
+        (0..depth).flat_map(row).map(move |(x, z)| {
+            ChunkPos::new(
+                min.x.wrapping_add_unsigned(x),
+                min.z.wrapping_add_unsigned(z),
+            )
+        })
+    }
+}
+
 /// The chunks around a centre chunk during the features stage, with Vanilla's
 /// `WorldGenRegion` semantics: reads anywhere in the region, writes within the write radius,
 /// `VOID_AIR` outside the build height.
 pub struct WorldGenRegion<'a> {
     center: ChunkPos,
-    radius: i32,
-    write_radius: i32,
-    /// Chunks row-major (`dz` outer, `dx` inner) over `-radius..=radius`.
+    /// The chunks it holds, and those it may write into.
+    held: ChunkRect,
+    writable: ChunkRect,
+    /// The chunks of `held`.
     chunks: Vec<&'a mut ProtoChunk>,
     seed: i64,
     sea_level: i32,
@@ -160,6 +206,11 @@ pub struct WorldGenRegion<'a> {
     live_changes: Vec<(BlockPos, BlockState)>,
     /// The chunks up to [`FAR_RADIUS`] away, for reads.
     far: Option<&'a dyn FarBlocks>,
+    /// How far from the centre chunk they may be asked for.
+    far_radius: i32,
+    /// Whether a chunk that is not there was asked for, where that is no panic
+    /// ([`Self::allow_missing_chunks`]).
+    missed: Option<Cell<bool>>,
     /// The writes of the structure part being placed, recorded for the plugins' transformers
     /// ([`Self::record_structure_writes`]).
     structure_writes: Option<StructureWrites>,
@@ -181,8 +232,37 @@ impl<'a> WorldGenRegion<'a> {
     ) -> Self {
         let side = jcast::index(2 * radius + 1);
         assert_eq!(chunks.len(), side * side, "region needs (2r+1)² chunks");
+        let center = chunks[chunks.len() / 2].pos();
+        let held = ChunkRect::around(center, radius);
+        let writable = ChunkRect::around(center, write_radius);
+        Self::over(chunks, center, (held, writable), random_state, sea_level)
+    }
+
+    /// A region over the chunks of a rectangle that may write anywhere in it and asks its
+    /// [far blocks](Self::set_far_blocks) at any distance: for a whole structure at once, around
+    /// `center`.
+    pub(crate) fn wide(
+        chunks: Vec<&'a mut ProtoChunk>,
+        held: ChunkRect,
+        center: ChunkPos,
+        random_state: &RandomState,
+        sea_level: i32,
+    ) -> Self {
+        let all = held.width as usize * held.depth as usize;
+        assert_eq!(chunks.len(), all, "region needs every chunk");
+        let mut region = Self::over(chunks, center, (held, held), random_state, sea_level);
+        region.far_radius = i32::MAX;
+        region
+    }
+
+    fn over(
+        chunks: Vec<&'a mut ProtoChunk>,
+        center: ChunkPos,
+        (held, writable): (ChunkRect, ChunkRect),
+        random_state: &RandomState,
+        sea_level: i32,
+    ) -> Self {
         let middle = &chunks[chunks.len() / 2];
-        let center = middle.pos();
         let (min_y, height) = (middle.min_y(), middle.height());
         let seed = random_state.seed();
         let random = random_state
@@ -190,8 +270,8 @@ impl<'a> WorldGenRegion<'a> {
             .at(center.min_block_x(), 0, center.min_block_z());
         Self {
             center,
-            radius,
-            write_radius,
+            held,
+            writable,
             chunks,
             seed,
             sea_level,
@@ -212,6 +292,8 @@ impl<'a> WorldGenRegion<'a> {
             live: None,
             live_changes: Vec::new(),
             far: None,
+            far_radius: FAR_RADIUS,
+            missed: None,
             structure_writes: None,
             read_only: 0,
             read_only_writes: Vec::new(),
@@ -268,6 +350,18 @@ impl<'a> WorldGenRegion<'a> {
     /// Lets block and height reads beyond the region go to `far` (see [`FarBlocks`]).
     pub fn set_far_blocks(&mut self, far: Option<&'a dyn FarBlocks>) {
         self.far = far;
+    }
+
+    /// From now on asking for a chunk that is not there is noted instead of a panic: such a
+    /// block is void air, and anything else is answered by the centre chunk. What was made is of
+    /// no use once [`Self::missed_chunk`].
+    pub fn allow_missing_chunks(&mut self) {
+        self.missed = Some(Cell::new(false));
+    }
+
+    /// Whether a chunk that is not there was asked for since [`Self::allow_missing_chunks`].
+    pub fn missed_chunk(&self) -> bool {
+        self.missed.as_ref().is_some_and(Cell::get)
     }
 
     /// Whether every block write must be reported: to the live world, the record or the plugins'
@@ -507,23 +601,25 @@ impl<'a> WorldGenRegion<'a> {
     fn index(&self, chunk_x: i32, chunk_z: i32) -> usize {
         match self.slot(chunk_x, chunk_z) {
             Some(index) => index,
-            None => self.unavailable(chunk_x, chunk_z),
+            None => self.missing(chunk_x, chunk_z),
         }
+    }
+
+    /// The slot that answers for a chunk outside the region.
+    #[cold]
+    #[inline(never)]
+    fn missing(&self, chunk_x: i32, chunk_z: i32) -> usize {
+        let Some(missed) = &self.missed else {
+            self.unavailable(chunk_x, chunk_z);
+        };
+        missed.set(true);
+        self.chunks.len() / 2
     }
 
     /// The index of chunk `(chunk_x, chunk_z)` in [`Self::chunks`], `None` outside the region.
     #[inline]
     fn slot(&self, chunk_x: i32, chunk_z: i32) -> Option<usize> {
-        let side = (2 * self.radius + 1).cast_unsigned();
-        let column = (chunk_x
-            .wrapping_sub(self.center.x)
-            .wrapping_add(self.radius))
-        .cast_unsigned();
-        let row = (chunk_z
-            .wrapping_sub(self.center.z)
-            .wrapping_add(self.radius))
-        .cast_unsigned();
-        (column < side && row < side).then(|| (row * side + column) as usize)
+        self.held.slot(chunk_x, chunk_z)
     }
 
     /// A block of a chunk outside the region: the live world's, else one of [`FarBlocks`]; like
@@ -540,13 +636,12 @@ impl<'a> WorldGenRegion<'a> {
             .abs()
             .max((chunk_z - self.center.z).abs());
         // A recorded placement (`/place`) has the whole level around it.
-        let reached = self.journal.is_some() || distance <= FAR_RADIUS;
-        match self.far.filter(|_| reached) {
-            Some(far) => far
-                .far_block(pos)
-                .unwrap_or_else(|| self.unavailable(chunk_x, chunk_z)),
-            None => self.unavailable(chunk_x, chunk_z),
-        }
+        let reached = self.journal.is_some() || distance <= self.far_radius;
+        let far = self.far.filter(|_| reached);
+        far.and_then(|far| far.far_block(pos)).unwrap_or_else(|| {
+            self.missing(chunk_x, chunk_z);
+            void_air()
+        })
     }
 
     /// `getHeight(type, x, z)` of a chunk outside the region: what `ProtoChunk.getHeight` primes
@@ -578,17 +673,15 @@ impl<'a> WorldGenRegion<'a> {
 
     /// `hasChunk(x, z)`.
     pub fn has_chunk(&self, chunk_x: i32, chunk_z: i32) -> bool {
-        (chunk_x - self.center.x).abs() <= self.radius
-            && (chunk_z - self.center.z).abs() <= self.radius
+        self.slot(chunk_x, chunk_z).is_some()
     }
 
     /// The slot ([`Self::chunk_at`]) of chunk `(chunk_x, chunk_z)` if blocks may be written
     /// there (`ensureCanWrite`, within [`Self::write_heights`]), for loops that touch many blocks
     /// of few chunks.
     pub(crate) fn writable_chunk(&self, chunk_x: i32, chunk_z: i32) -> Option<usize> {
-        ((chunk_x - self.center.x).abs() <= self.write_radius
-            && (chunk_z - self.center.z).abs() <= self.write_radius)
-            .then(|| self.index(chunk_x, chunk_z))
+        self.writable.slot(chunk_x, chunk_z)?;
+        Some(self.index(chunk_x, chunk_z))
     }
 
     /// The chunk in a slot of [`Self::writable_chunk`].
@@ -723,8 +816,7 @@ impl<'a> WorldGenRegion<'a> {
 
     /// `isWithinWriteZone(pos)`.
     pub fn is_within_write_zone(&self, pos: BlockPos) -> bool {
-        ((pos.x >> 4) - self.center.x).abs() <= self.write_radius
-            && ((pos.z >> 4) - self.center.z).abs() <= self.write_radius
+        self.writable.slot(pos.x >> 4, pos.z >> 4).is_some()
     }
 
     /// `ensureCanWrite(pos)`.
@@ -1058,7 +1150,7 @@ impl std::fmt::Debug for WorldGenRegion<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WorldGenRegion")
             .field("center", &self.center)
-            .field("radius", &self.radius)
+            .field("held", &self.held)
             .finish_non_exhaustive()
     }
 }

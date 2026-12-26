@@ -24,6 +24,7 @@ use soulshale_chunk::store::{ChunkCodec, ChunkStore};
 use soulshale_config::{Config, WorldRules};
 use soulshale_datapack::LoadedPacks;
 use soulshale_game::level::Level;
+use soulshale_plugin_host::api::{Error as ApiError, Result as ApiResult};
 use soulshale_server_state::world_values::OwnValues;
 use soulshale_storage::saved_data::SavedDataStore;
 use soulshale_storage::upgrade::Upgrades;
@@ -36,6 +37,7 @@ use soulshale_world::chunks::{
     ChunkSettings, ChunkSlots, Chunks, Executor, PlayerArea, SaveSettings,
 };
 use soulshale_world::tracking::{CrowdSettings, EntityTrackerProvider, TrackerSettings};
+use soulshale_worldgen::slot::{FeaturePlanner, PlannerWorld};
 
 use crate::dimensions::Environment;
 use crate::global::Global;
@@ -43,15 +45,21 @@ use crate::players::WorldPlayers;
 use crate::server::StartError;
 use crate::world::{ServerWorld, WorldId};
 use crate::world_setup::WorldGen;
+use crate::world_setup::flat_settings::OwnSettings;
 
+pub(crate) mod copying;
 mod deleting;
 mod hidden_folders;
+mod moving;
 mod old_plugin_folders;
 mod own_folders;
 pub(crate) mod world_uid;
 
-pub(crate) use deleting::{clear_deleted, delete};
+pub(crate) use deleting::{clear_deleted, delete, refuse_fixed};
 pub(crate) use hidden_folders::uncover_own_folder_worlds;
+#[cfg(test)]
+pub(crate) use moving::stop_move_after;
+pub(crate) use moving::{finish_move, move_world};
 pub(crate) use old_plugin_folders::adopt_old_plugin_world;
 pub(crate) use own_folders::own_folder_worlds;
 
@@ -97,10 +105,12 @@ pub(crate) struct WorldSpec {
     /// The folder and name.
     pub(crate) name: String,
     pub(crate) environment: Environment,
-    /// `normal`, `flat`, `void`, `amplified`, `large_biomes`, a dimension key whose
-    /// generator it takes, or a named plugin generator (`plugin:<name>[:<id>]`,
+    /// `normal`, `flat`, `void`, `amplified`, `large_biomes`, `single_biome_surface`, a
+    /// dimension key whose generator it takes, or a named plugin generator (`plugin:<name>[:<id>]`,
     /// `bukkit:<Plugin>[:<id>]`).
     pub(crate) generator: String,
+    /// The generator's settings (JSON) for a new world; empty for its preset's.
+    pub(crate) generator_settings: String,
     /// `None`: a random one.
     pub(crate) seed: Option<i64>,
     pub(crate) generate_structures: bool,
@@ -113,28 +123,42 @@ pub(crate) struct WorldSpec {
     /// The world type (`flat`, `amplified`, `large_biomes`) a plugin generator's built-in
     /// parts are, as Bukkit's `WorldCreator.type` on Paper; empty for `normal`.
     pub(crate) base: String,
+    /// The generator `generator`, a plugin's, takes an existing world over from; empty for a
+    /// missing one. `None`: the world keeps its own.
+    pub(crate) replaces: Option<String>,
+    /// It is refused when there is anything under its name.
+    pub(crate) only_new: bool,
+    /// Holds the name of an `only_new` world for this creation alone ([`WorldSpec::hold_new`]).
+    pub(crate) held: Option<Arc<crate::dimensions::Reserved>>,
 }
 
 impl WorldSpec {
     /// A world a plugin creates (`world_create`, `world_open`).
-    pub(crate) fn from_creator(
-        world: &soulshale_plugin_host::WorldCreator<'_>,
-    ) -> Result<Self, soulshale_abi::Status> {
+    pub(crate) fn from_creator(world: &soulshale_plugin_host::WorldCreator<'_>) -> ApiResult<Self> {
         let environment = match world.environment {
             soulshale_abi::worlds::environment::NORMAL => Environment::Normal,
             soulshale_abi::worlds::environment::NETHER => Environment::Nether,
             soulshale_abi::worlds::environment::THE_END => Environment::TheEnd,
-            _ => return Err(soulshale_abi::status::INVALID_ARGUMENT),
+            _ => return Err(ApiError::code(soulshale_abi::status::INVALID_ARGUMENT)),
         };
         let generator = if world.generator.is_empty() {
             "normal"
         } else {
             world.generator
         };
+        if world.replaces.is_some()
+            && !matches!(soulshale_config::plugin_generator(generator), Some(Ok(_)))
+        {
+            return Err(ApiError::invalid(format!(
+                "only a plugin's generator (plugin:<name>[:<id>] or bukkit:<Plugin>[:<id>]) takes \
+                 a world over, not {generator}"
+            )));
+        }
         Ok(WorldSpec {
             name: world.name.to_owned(),
             environment,
             generator: generator.to_owned(),
+            generator_settings: world.generator_settings.to_owned(),
             seed: world.seed,
             generate_structures: world.structures,
             bonus_chest: world.bonus_chest,
@@ -145,7 +169,54 @@ impl WorldSpec {
                 yaw.is_finite() && soulshale_plugin_bridge::valid_position(*pos)
             }),
             base: world.base.to_owned(),
+            replaces: world.replaces.map(str::to_owned),
+            only_new: world.only_new,
+            held: None,
         })
+    }
+
+    /// For a world that must be new: takes its key for this creation alone and refuses what is
+    /// there already, before anything reads, moves or repairs the files of its name.
+    pub(crate) fn hold_new(
+        &mut self,
+        dims: &crate::dimensions::Dimensions,
+        dir: &Path,
+        level_name: &str,
+        key: &str,
+    ) -> ApiResult<()> {
+        if !self.only_new {
+            return Ok(());
+        }
+        let held = dims.reserve_new(key).map_err(deleting::denied)?;
+        moving::check_free(dir, &dir.join(level_name), (&self.name, key), false)?;
+        self.held = Some(Arc::new(held));
+        Ok(())
+    }
+
+    /// Reserves its key ([`crate::dimensions::Dimensions::reserve`]).
+    pub(crate) fn reserve(
+        &self,
+        dims: &crate::dimensions::Dimensions,
+        key: &str,
+    ) -> Result<crate::dimensions::Reserved, String> {
+        match &self.held {
+            Some(held) => Ok(held.again()),
+            None => dims.reserve(key),
+        }
+    }
+
+    /// Refuses to take over a world whose files are in use.
+    pub(crate) fn refuse_open(&self) -> ApiResult<()> {
+        if self.replaces.is_none() {
+            return Ok(());
+        }
+        Err(ApiError::new(
+            soulshale_abi::status::DENIED,
+            format!(
+                "the generator of {} can only be replaced while the world is not loaded",
+                self.name
+            ),
+        ))
     }
 
     /// A world of `[extra-worlds.<name>]`.
@@ -155,12 +226,16 @@ impl WorldSpec {
             environment: Environment::parse(&world.environment)
                 .ok_or_else(|| format!("unknown environment {:?}", world.environment))?,
             generator: world.generator.clone(),
+            generator_settings: String::new(),
             seed: crate::world_setup::parse_seed(&world.seed),
             generate_structures: world.generate_structures,
             bonus_chest: false,
             dimension_type: None,
             spawn: None,
             base: String::new(),
+            replaces: None,
+            only_new: false,
+            held: None,
         })
     }
 
@@ -184,6 +259,29 @@ impl WorldSpec {
             .unwrap_or(self.environment.name())
     }
 
+    /// The world type of its built-in generator or built-in parts. A plugin generator:
+    /// `world_gen_settings.dat` keeps the built-in generator of its world type, which its
+    /// built-in parts are, so Vanilla and other servers open the world (Bukkit keeps its plugin
+    /// generator in bukkit.yml).
+    fn base_type(&self) -> &str {
+        match self.generator.as_str() {
+            g if soulshale_config::plugin_generator(g).is_some() => match self.base.as_str() {
+                t @ ("flat" | "amplified" | "large_biomes") => t,
+                _ => "normal",
+            },
+            g => g,
+        }
+    }
+
+    /// What `generator_settings` replace in the generator's preset, checked: nothing is left
+    /// out, as it would be of the server's own `generator-settings`.
+    pub(crate) fn own_settings(
+        &self,
+        packs: Option<&LoadedPacks>,
+    ) -> Result<Option<OwnSettings>, String> {
+        crate::world_setup::flat_settings::own(self.base_type(), &self.generator_settings, packs)
+    }
+
     /// The generator JSON of the new world (`None`: the classic flat layers, only without
     /// data packs). `saved` has the dimensions of the default world.
     pub(crate) fn generator_json(
@@ -199,21 +297,14 @@ impl WorldSpec {
             let json: serde_json::Value = serde_json::from_str(entry.json.get()).ok()?;
             json.get("dimensions")?.get(kind)?.get("generator").cloned()
         };
-        // A plugin generator: `world_gen_settings.dat` keeps the built-in generator of its world
-        // type, which its built-in parts are, so Vanilla and other servers open the world
-        // (Bukkit keeps its plugin generator in bukkit.yml).
-        let base = match self.generator.as_str() {
-            g if soulshale_config::plugin_generator(g).is_some() => match self.base.as_str() {
-                t @ ("flat" | "amplified" | "large_biomes") => t,
-                _ => "normal",
-            },
-            g => g,
-        };
+        let own = self.own_settings(packs)?;
+        let base = self.base_type();
         let plugin = base != self.generator.as_str();
         let mut generator = match base {
             "normal" | "" => preset(names::worldgen::world_preset::NORMAL),
             "amplified" => preset(names::worldgen::world_preset::AMPLIFIED),
             "large_biomes" => preset(names::worldgen::world_preset::LARGE_BIOMES),
+            "single_biome_surface" => preset(names::worldgen::world_preset::SINGLE_BIOME_SURFACE),
             "flat" => {
                 let flat = packs
                     .and_then(|p| p.registry(names::registry::WORLDGEN_WORLD_PRESET))
@@ -244,6 +335,15 @@ impl WorldSpec {
             ),
             other => return Err(format!("unknown generator {other:?}")),
         };
+        match own {
+            Some(OwnSettings::Generator(own)) => generator = Some(own),
+            Some(OwnSettings::BiomeSource(source)) => {
+                if let Some(json) = generator.as_mut() {
+                    json["biome_source"] = source;
+                }
+            }
+            None => {}
+        }
         // Paper's custom generator takes the structure sets of a normal world, whatever the
         // flat preset overrides.
         if plugin
@@ -487,6 +587,13 @@ impl WorldFactory {
         generator.set_structure_hook(Arc::new(crate::plugins::structure_hook::Hook(
             global.plugin.plugins.structure_hook(u32::from(id.0)),
         )));
+        let everything = Arc::downgrade(global);
+        let empty = move || (everything.upgrade()).is_none_or(|g| g.roster.players.count() == 0);
+        let planner = self.feature_planner(global, place.world_gen, dimension, &info);
+        let areas = crate::plugins::areas::WorldAreas::new(Arc::clone(&generator), seed, empty)
+            .with_planner(planner.clone());
+        let plugins = &global.plugin.plugins;
+        plugins.set_area_source(u32::from(id.0), Arc::new(areas));
         let slots = ChunkSlots {
             store,
             codec,
@@ -513,6 +620,7 @@ impl WorldFactory {
             seed,
         );
         level.set_game_data(Some(global.world.game()));
+        level.feature_planner = planner;
         if let Some(parity) = &self.parity_seeds {
             level.seeds.share_parity(Arc::clone(parity));
         } else {
@@ -578,6 +686,39 @@ impl WorldFactory {
             .set_simulation_distance(id, simulation);
         world.restore_tickets(saved_tickets);
         Ok(world)
+    }
+
+    /// Plans features on copies of a new world's chunks: with the tables of its built-in generator,
+    /// if it has one. `None` without data packs.
+    fn feature_planner(
+        &self,
+        global: &Global,
+        world_gen: &WorldGen,
+        dimension: &str,
+        info: &soulshale_chunk::slots::WorldInfo,
+    ) -> Option<Arc<FeaturePlanner>> {
+        let packs = self.packs.as_ref()?;
+        let terrain = (self.terrains.lock())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(dimension)
+            .map(|generation| generation.shared.clone());
+        let planner = match terrain {
+            Some(terrain) => FeaturePlanner::for_generator(Arc::clone(packs), terrain),
+            None => FeaturePlanner::without_generator(
+                Arc::clone(packs),
+                PlannerWorld {
+                    biomes: Arc::clone(self.biomes.as_ref()?),
+                    templates: Arc::clone(&global.world.templates),
+                    seed: info.seed,
+                    legacy_random: world_gen.legacy_random_source_of(Some(packs), dimension),
+                    min_y: info.min_y,
+                    height: i32::try_from(info.height).ok()?,
+                    sea_level: world_gen.sea_level_of(Some(packs), dimension),
+                    has_sky_light: info.has_sky_light,
+                },
+            ),
+        };
+        Some(Arc::new(planner))
     }
 
     /// The chunk runtime's tuning of the world `index` with `rules`.
@@ -824,8 +965,8 @@ impl WorldFolder {
     }
 }
 
-/// Gives the generator of a new world the start values of its structures' mobs, before the first
-/// chunk.
+/// Gives the generator of a new world, and the planner of its features, the start values of the
+/// mobs they place, before the first chunk.
 fn structure_mobs(
     level: &mut Level,
     global: &Global,
@@ -834,8 +975,10 @@ fn structure_mobs(
     let facts = crate::mobs::dimension_facts(global, dimension);
     crate::mobs::update_level_facts(level, &facts);
     let mobs = soulshale_game::mob::GeneratedMobs::new(level, dimension);
-    let shared = &level.generation.as_ref()?.shared;
-    shared.set_structure_mobs(Arc::clone(&mobs) as _);
+    level
+        .feature_planner
+        .as_ref()?
+        .set_structure_mobs(Arc::clone(&mobs) as _);
     Some(mobs)
 }
 
@@ -1028,12 +1171,7 @@ impl ExtraSpawn {
         level: &crate::level::LevelState,
         values: &soulshale_game::level::WorldValues,
     ) {
-        let spawn = soulshale_storage::level_dat::Spawn {
-            dimension: dimension.to_owned(),
-            pos: at.pos.map(soulshale_base::math::floor),
-            yaw: at.yaw,
-            pitch: at.pitch,
-        };
+        let spawn = spawn_at(at, dimension);
         let folder = self.folder.path.clone();
         let defaults = self
             .folder
@@ -1064,6 +1202,19 @@ impl ExtraSpawn {
             },
         );
         self.submitted = at;
+    }
+}
+
+/// The spawn `at` of the world `dimension` as `level.dat` keeps it.
+pub(crate) fn spawn_at(
+    at: soulshale_game::hooks::Place,
+    dimension: &str,
+) -> soulshale_storage::level_dat::Spawn {
+    soulshale_storage::level_dat::Spawn {
+        dimension: dimension.to_owned(),
+        pos: at.pos.map(soulshale_base::math::floor),
+        yaw: at.yaw,
+        pitch: at.pitch,
     }
 }
 

@@ -96,8 +96,12 @@ impl Connection {
         true
     }
 
-    /// Kicks the player with the packets of the next tick, before it handles any of them.
+    /// Kicks the player with the packets of the next tick, before it handles any of them. The
+    /// plugins heard of the kick already.
     pub fn kick_next_tick(&mut self, reason: Box<soulshale_protocol::text::Component>) {
-        self.kick_ahead = Some(crate::player::movement::Kick(reason));
+        self.kick_ahead = Some(crate::player::movement::Kick {
+            reason,
+            cause: None,
+        });
     }
 }

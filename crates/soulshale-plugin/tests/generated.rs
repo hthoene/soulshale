@@ -134,7 +134,7 @@ fn kinds() -> Vec<(&'static str, String, &'static [&'static str])> {
     clippy::panic,
     reason = "a test: a field type without a view must fail it"
 )]
-fn field(out: &mut String, f: &FieldLayout) {
+fn field(out: &mut String, record: &str, f: &FieldLayout) {
     let name = ident(f.name);
     let ty = f.ty.replace(' ', "");
     if f.name == "header" {
@@ -148,7 +148,15 @@ fn field(out: &mut String, f: &FieldLayout) {
             ),
             "*constItemsOut" => (
                 "items: &[abi::ItemStack]",
-                format!("self.lent.set_items(self.raw.{name}, items);"),
+                // A plugin that changes what a dropper moves does not double it by accident.
+                format!(
+                    "{}self.lent.set_items(self.raw.{name}, items);",
+                    if record == "ItemMoveEvent" {
+                        "self.raw.takes_own = 1;\n        "
+                    } else {
+                        ""
+                    }
+                ),
             ),
             _ => return,
         };
@@ -233,6 +241,12 @@ fn field(out: &mut String, f: &FieldLayout) {
                 "    pub fn {name}(&self) -> Vec<&'a str> {{\n        self.lent.strs(self.raw.{name})\n    }}\n"
             );
         }
+        "Items<LogLine>" => {
+            let _ = writeln!(
+                out,
+                "    pub fn {name}(&self) -> impl ExactSizeIterator<Item = crate::event::LogLine<'a>> + use<'a> {{\n        self.lent.log_lines(self.raw.{name})\n    }}\n"
+            );
+        }
         t if t.starts_with("Items<") => {
             let inner = element_ty(&t["Items<".len()..t.len() - 1]);
             let _ = writeln!(
@@ -303,7 +317,7 @@ fn record(out: &mut String, s: &StructLayout, kinds: &[String]) {
         s.name
     );
     for f in s.fields {
-        field(out, f);
+        field(out, s.name, f);
     }
     while out.ends_with("\n\n") {
         out.pop();
@@ -312,7 +326,7 @@ fn record(out: &mut String, s: &StructLayout, kinds: &[String]) {
 }
 
 /// The file of the records of an event area (the kind's high byte). Large areas are split so no
-/// file grows past the line limit: the later player events (from `PLAYER_ADVANCEMENT_DONE` on, and
+/// file grows past the line limit: the later player events (from `PLAYER_DEATH` on, and
 /// those after the voice events, from `TAB_COMPLETE` on), the
 /// block mechanics (from `NOTE_PLAY` on) and reactions (from `BLOCK_PHYSICS` on), the containers (from `PREPARE_RESULT` on), the
 /// gameplay events (from `ENTITY_EXHAUSTION` on), the vehicle events and the areas after the
@@ -320,7 +334,7 @@ fn record(out: &mut String, s: &StructLayout, kinds: &[String]) {
 fn area_file(kind: i64) -> &'static str {
     match kind >> 8 {
         1 if kind >= 0x138 => "player_later",
-        1 if kind >= 0x120 => "player_actions",
+        1 if kind >= 0x11C => "player_actions",
         1 => "player",
         2 if kind >= 0x214 => "gameplay",
         2 | 3 => "entity",

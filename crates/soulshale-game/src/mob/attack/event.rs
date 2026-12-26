@@ -5,7 +5,7 @@ use soulshale_data::{entity::ids, names};
 use soulshale_protocol::packets::play::serverbound::Hand;
 use soulshale_world::entity::EntityId;
 
-use crate::hooks::{Event, EventKind, GameHooks, codes, item_snbt};
+use crate::hooks::{Event, EventKind, GameHooks, codes, event_item};
 use crate::state::{Entities, Level};
 
 /// `!Player.cannotAttack(target)` without its effects: paintings, item frames, cushions and
@@ -50,7 +50,7 @@ pub fn attack_allowed(
         other: te.uuid(),
         other_type: te.kind().name().to_owned(),
         key: crate::item::item_id(&stack).name().to_owned(),
-        item: item_snbt(&stack),
+        item: event_item(&stack),
         cause: match hand {
             Hand::MainHand => codes::hand::MAIN,
             Hand::OffHand => codes::hand::OFF,

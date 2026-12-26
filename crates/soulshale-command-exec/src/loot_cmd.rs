@@ -23,6 +23,7 @@ use super::select;
 use super::source::CommandSource;
 use super::tracker::Tracker;
 use soulshale_game::loot::RollLoot as _;
+use std::sync::Arc;
 
 fn missing(name: &str) -> CommandError {
     CommandError::new(
@@ -578,6 +579,33 @@ fn kill_table(target: &select::Target) -> String {
     format!("{ns}:entities/{path}")
 }
 
+/// The entity a `/loot ... kill` runs as, as its drops depend on it (`ATTACKING_ENTITY`), in
+/// whichever world it is.
+#[derive(Debug)]
+pub struct Killer {
+    uuid: u128,
+    player: bool,
+    facts: soulshale_gamedata::predicate::EntityFacts,
+    equipment: Vec<(soulshale_game::item::EquipmentSlot, ItemStack)>,
+}
+
+/// The attacker of `loot ... kill`: what the line took along, else read in its world when that is
+/// at hand.
+pub(crate) fn killer(source: &CommandSource, env: &Env<'_>) -> Option<Arc<Killer>> {
+    let own = source.entity.as_ref()?;
+    if let Some(taken) = source.killer.as_ref().filter(|k| k.uuid == own.uuid) {
+        return Some(Arc::clone(taken));
+    }
+    let level = env.level_ref(own.world)?;
+    let id = select::find_uuid(&level.entities, own.uuid)?;
+    Some(Arc::new(Killer {
+        uuid: own.uuid,
+        player: own.is_player(),
+        facts: soulshale_game::mob::attack_facts(level.game_data(), &level.entities, id)?,
+        equipment: soulshale_game::mob::attack_equipment(&level.entities, id),
+    }))
+}
+
 /// The drops of `loot ... kill`, with the entity table id.
 pub(crate) fn kill_drops(
     target: &select::Target,
@@ -585,6 +613,7 @@ pub(crate) fn kill_drops(
     env: &mut Env<'_>,
 ) -> Result<(Vec<ItemStack>, Option<String>), CommandError> {
     let this = own_local(source, env);
+    let killer = killer(source, env);
     let table = kill_table(target);
     let data = env.global.world.game();
     let Some(id) = target.entity.filter(|_| data.loot.contains(&table)) else {
@@ -601,21 +630,16 @@ pub(crate) fn kill_drops(
             vec![ErrArg::Component(Box::new(target.display(env.global)))],
         ));
     };
-    let killer =
-        this.and_then(|k| soulshale_game::mob::attack_facts(env.level.game_data(), ents, k));
-    let player = this
-        .filter(|&k| ents.player(k).is_some())
-        .and_then(|k| soulshale_game::mob::attack_facts(env.level.game_data(), ents, k));
+    let facts = killer.as_ref().map(|k| k.facts);
+    let player = killer.as_ref().filter(|k| k.player).map(|k| k.facts);
     let types = &env.global.world.level.damage_types;
     // `ATTACKING_ENTITY` is the command's entity: its Looting counts.
-    let killer_equipment = this
-        .map(|k| soulshale_game::mob::attack_equipment(ents, k))
-        .unwrap_or_default();
-    let killer_level = |name: &str| data.equipment_enchantment_level(&killer_equipment, name);
+    let equipment = killer.as_ref().map_or(&[][..], |k| &k.equipment);
+    let killer_level = |name: &str| data.equipment_enchantment_level(equipment, name);
     let entity = EntityLootContext {
         this: this_facts,
-        attacker: killer,
-        direct_attacker: killer,
+        attacker: facts,
+        direct_attacker: facts,
         last_damage_player: player,
         source: Some(soulshale_gamedata::predicate::SourceFacts {
             kind: types.magic,

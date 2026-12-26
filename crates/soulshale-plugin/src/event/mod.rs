@@ -30,6 +30,7 @@ use soulshale_abi::{self as abi, EventHeader};
 mod batched;
 mod chat;
 mod click;
+mod log_line;
 mod packs;
 #[rustfmt::skip]
 pub mod action;
@@ -48,6 +49,7 @@ pub use chat::{ChatRender, ChatRenderFn};
 pub use kinds::*;
 pub use kinds_block::*;
 pub use kinds_world::*;
+pub use log_line::LogLine;
 pub use packs::ResourcePack;
 pub use records::*;
 pub use structures::EntityChange;
@@ -157,6 +159,15 @@ impl Lent {
     pub(crate) fn items<'a, T>(&self, items: abi::Items<T>) -> &'a [T] {
         // SAFETY: as `str`.
         unsafe { items.as_slice() }
+    }
+
+    /// The console lines of the lent record.
+    pub(crate) fn log_lines<'a>(
+        &self,
+        lines: abi::Items<abi::events::LogLine>,
+    ) -> impl ExactSizeIterator<Item = LogLine<'a>> + use<'a> {
+        // SAFETY: as `str`.
+        unsafe { crate::raw::records(lines) }.map(|line| LogLine::new(&Lent(()), line))
     }
 
     /// A changeable list of the lent record; only the view of the record uses it.

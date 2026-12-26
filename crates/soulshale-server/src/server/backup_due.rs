@@ -154,9 +154,12 @@ impl Server {
         self.backup_due.owed = true;
     }
 
-    /// Starts the automatic backup once it is due and no world is being opened or converted; while the server is `paused` only if the
-    /// worlds were used since the last one.
+    /// Closes the backups plugins forgot, and starts the automatic one once it is due and no world
+    /// is being opened or converted; while the server is `paused` only if the worlds were used
+    /// since the last one.
     pub(super) fn tick_backups(&mut self, paused: bool) {
+        let open = &self.frame.operator.backups.open;
+        open.close_idle(soulshale_platform::time::now());
         if self.opens_worlds() {
             return;
         }

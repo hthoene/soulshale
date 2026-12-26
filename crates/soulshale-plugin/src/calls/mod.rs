@@ -70,10 +70,15 @@
 //! order, which the other plugin remembers: then you can ask what became of it.
 //!
 //! A refusal that belongs to the matter ("not enough money") is no error: put it in the answer.
+//!
+//! # AI agents
+//!
+//! [`tools`] offers functions so that an AI agent on the server understands them.
 
 mod cbor;
 mod data;
 mod offer;
+pub mod tools;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -89,7 +94,7 @@ pub use data::{Data, FromData};
 pub use offer::{Answer, ApiHandle, ApiOffer, Call};
 
 use crate::ctx::{Ctx, Owner};
-use crate::entry::{Handover, Mode, drop_box, guard, report};
+use crate::entry::{Handover, Mode, drop_box, guard, is_plugin, report};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::Event as _;
 use crate::load::{Load, Subscription};
@@ -109,7 +114,7 @@ pub enum PluginKind {
 }
 
 impl PluginKind {
-    fn from_raw(kind: u32) -> PluginKind {
+    pub(crate) fn from_raw(kind: u32) -> PluginKind {
         match kind {
             plugin_kind::SANDBOXED => PluginKind::Sandboxed,
             plugin_kind::HOSTED => PluginKind::Hosted,
@@ -413,7 +418,7 @@ pub fn apis() -> Result<Vec<ApiInfo>> {
         // SAFETY: the host's record and its strings are valid during the push.
         let (name, plugin) = unsafe { (str(api.name), str(api.plugin)) };
         // SAFETY: as above.
-        let functions = unsafe { records(api.functions) }
+        let functions = unsafe { raw::records(api.functions) }
             .map(|f| FunctionInfo {
                 // SAFETY: as above.
                 name: unsafe { str(f.name) }.to_owned(),
@@ -429,24 +434,6 @@ pub fn apis() -> Result<Vec<ApiInfo>> {
         });
     })?;
     Ok(out)
-}
-
-/// The functions of a listed API: a newer server's records are longer, and lie as far apart as
-/// their size says.
-///
-/// # Safety
-/// The list is one of the host's, valid for `'a`.
-unsafe fn records<'a>(
-    items: abi::Items<abi::interop::FunctionInfo>,
-) -> impl Iterator<Item = &'a abi::interop::FunctionInfo> {
-    let step = if items.len == 0 {
-        0
-    } else {
-        // SAFETY: there is a record, and each begins with its size.
-        unsafe { items.ptr.cast::<u32>().read() as usize }
-    };
-    // SAFETY: the records lie `step` bytes apart.
-    (0..items.len).map(move |i| unsafe { &*items.ptr.byte_add(i * step) })
 }
 
 /// An event another plugin published ([`Ctx::publish`](crate::Ctx::publish)).
@@ -493,6 +480,57 @@ impl Ctx<'_> {
         self.publish_raw(name, &data.into().encode()?)
     }
 
+    /// Listens to an event another plugin publishes while the plugin runs, for one it finds then,
+    /// with [`calls::apis`](crate::calls::apis) or
+    /// [`PluginApiAdded`](crate::event::PluginApiAdded). The same rules as for
+    /// [`Load::on_plugin_event`] hold. Works in every callback of the enabled plugin, also in
+    /// `enable` and in the handler of such an event. The types are those of the plugin:
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::prelude::*;
+    /// # use soulshale_plugin::{Serialized, Subscription};
+    /// # struct P { sold: u32, heard: Option<Subscription> }
+    /// # impl Plugin for P { fn load(_: &mut Load<Self>) -> Result<Self> { Err(Error::msg("")) } }
+    /// # impl P { fn listen(&mut self, ctx: &Ctx<'_>) -> Result<()> {
+    /// let heard = ctx.on_plugin_event::<Self, Serialized, _>("shop:sold", |me, _ctx, e| {
+    ///     me.sold += e.get::<u32>("count")?;
+    ///     Ok(())
+    /// })?;
+    /// self.heard = Some(heard);
+    /// # Ok(()) } }
+    /// ```
+    ///
+    /// In a [`ConcurrentPlugin`](crate::ConcurrentPlugin) the second type is
+    /// [`Concurrent`](crate::Concurrent).
+    ///
+    /// The handler stays until [`Subscription::cancel`] or until this plugin is turned off or
+    /// reloaded, also when the [`Subscription`] is dropped: keep it to end the handler, and
+    /// subscribe once, since every call adds a handler. The other plugin may come, go and be
+    /// reloaded meanwhile.
+    ///
+    /// # Errors
+    /// [`ErrorCode::InvalidArgument`] for other types than the plugin's,
+    /// [`ErrorCode::WrongPhase`] when the plugin is not enabled, else what the server answers to
+    /// the subscription.
+    pub fn on_plugin_event<P, M, F>(&self, name: &str, handler: F) -> Result<Subscription>
+    where
+        P: Send + 'static,
+        M: Mode<P>,
+        F: Fn(M::This<'_>, &Ctx<'_>, &mut PluginEvent<'_, '_>) -> Result<()>
+            + Send
+            + Sync
+            + 'static,
+    {
+        if !is_plugin::<P, M>() {
+            return Err(Error::new(
+                ErrorCode::InvalidArgument,
+                "the handler is not one of this plugin's type: `on_plugin_event::<Self, \
+                 Serialized, _>(..)`, in a concurrent plugin `<Self, Concurrent, _>`",
+            ));
+        }
+        Load::<P, M>::new().on_plugin_event(name, handler)
+    }
+
     /// [`Ctx::publish`] with bytes in a format of your own. Plugins listen to it with
     /// [`Load::on_custom`] and [`On::genuine`](crate::On::genuine), and nobody else can fire it for
     /// them: `load.on_custom("shop:sold")?.genuine().handle(|me, _ctx, e| me.read(e.data()))`.
@@ -510,6 +548,7 @@ impl<P: Send + 'static, M: Mode<P>> Load<P, M> {
     /// `load.on_plugin_event("shop:sold", |me, _ctx, e| me.count(e.get("item")?))`. Only events the
     /// plugin named before the `:` really published arrive, and none that a call of this plugin
     /// caused: its handler is still running then, and the answer of the call says what happened.
+    /// [`Ctx::on_plugin_event`] does it later, for a plugin that is found while the server runs.
     ///
     /// # Errors
     /// What the server answers to the subscription.

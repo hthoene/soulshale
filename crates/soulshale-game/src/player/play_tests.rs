@@ -855,7 +855,7 @@ fn pending_teleport_keeps_block_and_stack_unchanged() {
 
 #[test]
 fn creative_slot_reads_live_inventory_before_cancellation() {
-    use crate::hooks::{Event, EventKind, GameHooks, HookWorld, item_snbt};
+    use crate::hooks::{Event, EventKind, GameHooks, HookWorld, event_item};
     use soulshale_data::item::ids::{DIAMOND, STONE};
 
     struct Listener;
@@ -867,12 +867,12 @@ fn creative_slot_reads_live_inventory_before_cancellation() {
         fn event(&self, world: HookWorld<'_>, event: &mut Event) {
             let (player, inventory) = world.player.expect("acting player's inventory");
             assert_eq!(player, event.entity);
-            if event.item == item_snbt(&ItemStack::new(DIAMOND.0, 3)) {
+            if event.item == event_item(&ItemStack::new(DIAMOND.0, 3)) {
                 assert_eq!(event.value, 36);
                 assert!(inventory.items[0].is_empty());
                 return;
             }
-            assert_eq!(event.item, item_snbt(&ItemStack::new(STONE.0, 7)));
+            assert_eq!(event.item, event_item(&ItemStack::new(STONE.0, 7)));
             assert_eq!(inventory.items[0], ItemStack::new(DIAMOND.0, 3));
             event.cancelled = true;
         }

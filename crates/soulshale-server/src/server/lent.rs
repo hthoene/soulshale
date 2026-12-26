@@ -19,6 +19,7 @@ pub(in crate::server) mod input;
 mod joint_input;
 mod persistence;
 pub(in crate::server) use persistence::Unloads;
+pub(crate) mod snapshot;
 
 use super::{Route, Server, ServerMsg, WorldMsg, Worlds};
 use crate::global::Global;
@@ -234,13 +235,26 @@ impl<'a> LentWorlds<'a> {
     /// Opens an extra world now; its `WORLD_LOAD` event waits for the next global phase (the
     /// plugin that opens it is in a call).
     fn open_now(&mut self, creator: &WorldCreator<'_>, create: bool) -> ApiResult<u32> {
-        let spec = crate::worlds::WorldSpec::from_creator(creator)?;
+        let mut spec = crate::worlds::WorldSpec::from_creator(creator)?;
         let key = crate::worlds::dimension_key(&spec.name).map_err(Error::invalid)?;
+        spec.hold_new(
+            &self.global.world.dimensions,
+            &self.server.dir,
+            &self.server.config.properties.level_name,
+            &key,
+        )?;
+        if self.server.has_open(&key) {
+            spec.refuse_open()?;
+        }
         if let Some(id) = self.global.world.dimensions.world_or_leaving(&key) {
             // Before its folder is read: its thread still writes there.
             self.server.settle_leaving(id);
         }
-        if !create {
+        // The settings of a new world are refused before it gets a folder.
+        let known = self.server.preparing.contains_key(&key)
+            || (self.global.world.dimensions.world(&key))
+                .is_some_and(|w| self.global.world.dimensions.is_loaded(w));
+        if !create || !(known || spec.generator_settings.is_empty()) {
             let dir = &self.server.dir;
             let saved = crate::worlds::settled_folder(
                 &self.global.world.dimensions,
@@ -252,10 +266,20 @@ impl<'a> LentWorlds<'a> {
             .and_then(|folder| crate::worlds::saved_world(&folder.path, &key, spec.environment))
             .map_err(|e| {
                 log::warn!("Cannot load the world {}: {e}", spec.name);
-                Error::invalid(e.to_string())
+                Error::invalid(crate::operator::events::world_error(
+                    self.server,
+                    &e.to_string(),
+                ))
             })?;
             if saved.is_none() {
-                return Err(Error::not_found(format!("there is no world {}", spec.name)));
+                if !create {
+                    return Err(Error::not_found(format!("there is no world {}", spec.name)));
+                }
+                spec.own_settings(self.server.factory.packs.as_deref())
+                    .map_err(|e| {
+                        log::warn!("Cannot create the world {}: {e}", spec.name);
+                        Error::invalid(e)
+                    })?;
             }
         }
         if let Some(id) = self.global.world.dimensions.world(&key)
@@ -277,7 +301,8 @@ impl<'a> LentWorlds<'a> {
         soulshale_handover::withdraw();
         let id = self.open_holding_lent(&spec, create).map_err(|e| {
             log::error!("Cannot load the world {}: {e}", spec.name);
-            Error::new(status::ERROR, e.to_string())
+            let why = crate::operator::events::world_error(self.server, &e.to_string());
+            Error::new(status::ERROR, why)
         })?;
         if !was_loaded {
             let generation = self.global.world.dimensions.generation(id);
@@ -384,6 +409,13 @@ impl LentWorlds<'_> {
         Some((overworld, others))
     }
 
+    /// Whether this thread has every loaded world, once the threads lent them: one that crashed
+    /// is missing, also before the server knows of it.
+    pub(super) fn has_all(&mut self) -> bool {
+        let loaded = self.server.loaded_worlds();
+        loaded.iter().all(|id| self.world(id.index()).is_some())
+    }
+
     /// Runs `f` with the world of `entity` and the one `to` names, another one.
     fn move_to_world(
         &mut self,
@@ -419,6 +451,25 @@ impl GlobalWorlds for LentWorlds<'_> {
                 self.attach_plugins();
             }
         }
+    }
+
+    fn settle(&mut self) {
+        let level = &self.global.world.level;
+        let travelling = level.writer().journal().is_some_and(|j| j.in_transit());
+        // The worlds' threads did what was sent to them before they lent their world.
+        if travelling && matches!(self.server.worlds, Worlds::Sequential(_)) {
+            let queued: Vec<_> =
+                std::iter::from_fn(|| self.server.receiver.try_recv().ok()).collect();
+            for msg in queued {
+                match msg {
+                    ServerMsg::WorldTask(id, task) => {
+                        self.visit_world(id.index(), task);
+                    }
+                    other => self.server.global_queue.push_back(other),
+                }
+            }
+        }
+        self.run_held_commands();
     }
 
     fn with_world(
@@ -681,6 +732,7 @@ impl LentWorlds<'_> {
     pub(super) fn menu_clicks(&mut self) {
         use soulshale_abi::events::event;
         use soulshale_game::menu::shared_click;
+        use soulshale_plugin_bridge::Lent;
         while let Ok((index, player)) = self.server.menu_clicks.try_recv() {
             self.lend();
             let Some(world) = self.world(index as usize) else {
@@ -690,6 +742,9 @@ impl LentWorlds<'_> {
             let mut cursor = None;
             let closing = matches!(&action, Some(a) if a.kind == soulshale_game::hooks::EventKind::InventoryClose);
             let allowed = action.is_some_and(|action| {
+                let stacks = Arc::clone(&self.global.plugin.item_stacks);
+                let item = Lent::new(&stacks, &action.item);
+                let other_item = Lent::new(&stacks, &action.other_item);
                 let mut e = soulshale_plugin_host::GameEvent {
                     kind: match action.kind {
                         soulshale_game::hooks::EventKind::InventoryDrag => event::INVENTORY_DRAG,
@@ -700,8 +755,8 @@ impl LentWorlds<'_> {
                     world: index,
                     entity: player,
                     key: &action.key,
-                    item: &action.item,
-                    other_item: &action.other_item,
+                    item: &item,
+                    other_item: &other_item,
                     text: &action.text,
                     amount: action.amount,
                     value: action.value,
@@ -712,10 +767,8 @@ impl LentWorlds<'_> {
                 };
                 let host = self.global.plugin.plugins.clone();
                 let allowed = host.menu_event(self, &mut e) && !e.cancelled;
-                cursor = e
-                    .item_out
-                    .as_deref()
-                    .and_then(soulshale_game::hooks::parse_item);
+                let new = e.item_out.map(|new| stacks.take_new(new));
+                cursor = new.map(|mut new| new.pop().unwrap_or_default());
                 allowed
             });
             self.idle(|worlds| {

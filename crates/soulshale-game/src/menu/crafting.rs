@@ -29,7 +29,7 @@ pub(crate) fn item_crafted<L: LentMenu>(
     }
     let mut ev = Event {
         entity: player,
-        item: crate::hooks::item_snbt(stack),
+        item: crate::hooks::event_item(stack),
         ..Event::new(EventKind::ItemCrafted)
     };
     hooks.event_lent(HookWorld::NONE, &mut ev, player, lent);

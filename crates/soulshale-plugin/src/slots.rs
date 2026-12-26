@@ -61,6 +61,11 @@ impl<'a> GenWorldView<'a> {
         // SAFETY: the host's list is valid during the call.
         unsafe { crate::event::strs(self.raw.biomes) }
     }
+
+    /// The world's UUID (`WorldInfo::uid`).
+    pub fn uid(&self) -> Uuid {
+        self.raw.uid
+    }
 }
 
 /// A chunk (or a 3×3 area in the populate step) being generated.
@@ -70,6 +75,18 @@ pub struct GenChunkView<'a> {
 }
 
 impl<'a> GenChunkView<'a> {
+    /// Views of the chunks of a call.
+    ///
+    /// # Safety
+    ///
+    /// `chunks` are the host's, valid for `'a`.
+    unsafe fn all(chunks: abi::Items<GenChunk>) -> Vec<Self> {
+        // SAFETY: the caller's.
+        unsafe { raw::records(chunks) }
+            .map(|raw| GenChunkView { raw })
+            .collect()
+    }
+
     /// Chunk X (the centre of an area).
     pub fn x(&self) -> i32 {
         self.raw.x
@@ -188,7 +205,7 @@ impl<'a> GenBlockEntityView<'a> {
 /// block entities its areas already hold. Valid only during the call.
 #[derive(Debug)]
 pub struct Population<'a> {
-    existing: &'a [GenBlockEntity],
+    existing: abi::Items<GenBlockEntity>,
     sink: Option<&'a abi::ByteSink>,
     block_entities: bool,
 }
@@ -197,7 +214,8 @@ impl<'a> Population<'a> {
     /// The block entities the areas hold; empty unless registered with
     /// [`Generator::existing_block_entities`].
     pub fn existing(&self) -> impl ExactSizeIterator<Item = GenBlockEntityView<'a>> + use<'a> {
-        self.existing.iter().map(|raw| GenBlockEntityView { raw })
+        // SAFETY: the host's records are valid during the call.
+        unsafe { raw::records(self.existing) }.map(|raw| GenBlockEntityView { raw })
     }
 
     /// Adds an entity: SNBT with its `id` and an absolute `Pos` inside an area of the call
@@ -416,6 +434,15 @@ impl<'a> Generator<'a> {
         self.population()
     }
 
+    /// No chunk of it reaches into another one: each step writes only its own chunk, and always the
+    /// same. The server then does not save the unfinished chunks at the edge of the generated
+    /// area (`soulshale.slots` 1.18; older servers save them). Without effect with the built-in
+    /// decorations or structures and in a world with a populator.
+    pub fn standalone_chunks(mut self) -> Self {
+        self.flags |= generator_flag::STANDALONE_CHUNKS;
+        self
+    }
+
     /// [`ChunkGenerator::populate`] also reads the block entities its areas hold
     /// ([`Population::existing`]); the server then copies them out for every call.
     pub fn existing_block_entities(mut self) -> Self {
@@ -452,6 +479,20 @@ impl<'a> Generator<'a> {
     /// The spawn search of a new world starts where [`ChunkGenerator::spawn`] says.
     pub fn spawn(mut self) -> Self {
         self.spawn = true;
+        self
+    }
+
+    /// Lets plugins generate chunks of its worlds apart from them ([`crate::area`]).
+    ///
+    /// Its instances are then also called for chunks that never enter the world, on threads of
+    /// other plugins, and again for chunks the world has. So what it makes must depend on
+    /// nothing but the seed and the position, and it must not count, note or announce the
+    /// chunks it is called for. A failure in one of these calls ends that area, not the world;
+    /// one in the functions the built-in parts ask ([`ChunkGenerator::biomes_at`],
+    /// [`ChunkGenerator::densities`], [`ChunkGenerator::feature_factors`]) also ends the other
+    /// areas of the world, which use the same answers.
+    pub fn areas(mut self) -> Self {
+        self.flags |= generator_flag::AREAS;
         self
     }
 
@@ -567,11 +608,9 @@ unsafe extern "C" fn run_step(
 ) -> Status {
     guard(|| {
         // SAFETY: `instance` is a boxed instance; the chunks are valid for the call.
-        let (i, chunks) = unsafe { (&*instance.cast::<Instance>(), chunks.as_slice()) };
-        let mut views: Vec<GenChunkView<'_>> =
-            chunks.iter().map(|raw| GenChunkView { raw }).collect();
+        let (i, mut views) = unsafe { (&*instance.cast::<Instance>(), GenChunkView::all(chunks)) };
         let result = if step == abi::slots::gen_step::POPULATE {
-            i.populate(&mut views, &[], None)
+            i.populate(&mut views, abi::Items::EMPTY, None)
         } else {
             i.generator.step(step, &mut views)
         };
@@ -753,16 +792,13 @@ unsafe extern "C" fn populate_with_data(
     guard(|| {
         // SAFETY: `instance` is a boxed instance; the records and the sink are valid for the
         // call.
-        let (i, chunks, blocks, sink) = unsafe {
+        let (i, mut views, sink) = unsafe {
             (
                 &*instance.cast::<Instance>(),
-                chunks.as_slice(),
-                blocks.as_slice(),
+                GenChunkView::all(chunks),
                 entities.as_ref(),
             )
         };
-        let mut views: Vec<GenChunkView<'_>> =
-            chunks.iter().map(|raw| GenChunkView { raw }).collect();
         match i.populate(&mut views, blocks, sink) {
             Ok(()) => status::OK,
             Err(e) => e.status(),
@@ -774,7 +810,7 @@ impl Instance {
     fn populate(
         &self,
         chunks: &mut [GenChunkView<'_>],
-        existing: &[GenBlockEntity],
+        existing: abi::Items<GenBlockEntity>,
         sink: Option<&abi::ByteSink>,
     ) -> Result<()> {
         let mut population = Population {
@@ -1047,46 +1083,133 @@ pub fn density_function(
 
 type Populate = dyn Fn(&GenWorldView<'_>, &mut [GenChunkView<'_>]) -> Result<()> + Send + Sync;
 
+type PopulatorFilter = dyn Fn(&GenWorldView<'_>) -> bool + Send + Sync;
+
+/// What the functions of a registered populator get.
+struct PopulatorState {
+    populate: Box<Populate>,
+    filter: Option<Box<PopulatorFilter>>,
+}
+
+/// A chunk populator to register, for every world or for those [`Populator::when`] chooses.
+///
+/// ```no_run
+/// # use soulshale_plugin::{abi::slots::gen_stage, prelude::*, slots::Populator};
+/// # fn f() -> Result<()> {
+/// Populator::at(gen_stage::AFTER_FEATURES)
+///     .when(|world| world.name() == "plots")
+///     .register(|_world, _chunks| Ok(()))?;
+/// # Ok(()) }
+/// ```
+#[must_use = "a populator does nothing until `register` registers it"]
+pub struct Populator {
+    stage: u32,
+    filter: Option<Box<PopulatorFilter>>,
+}
+
+impl std::fmt::Debug for Populator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Populator")
+            .field("stage", &self.stage)
+            .field("filtered", &self.filter.is_some())
+            .finish()
+    }
+}
+
+impl Populator {
+    /// One that runs after `stage` ([`abi::slots::gen_stage`]).
+    pub fn at(stage: u32) -> Self {
+        Populator {
+            stage,
+            filter: None,
+        }
+    }
+
+    /// It runs only in the worlds `f` answers `true` for (`soulshale.slots` 1.19). `f` is asked
+    /// once each time a world loads, before its first chunk ([`GenWorldView::biomes`] is empty
+    /// then); when it panics the populator does not run in that world. The other worlds generate
+    /// as if there were no populator.
+    pub fn when(mut self, f: impl Fn(&GenWorldView<'_>) -> bool + Send + Sync + 'static) -> Self {
+        self.filter = Some(Box::new(f));
+        self
+    }
+
+    /// Registers it (`load` only); `f` changes the blocks of new chunks.
+    pub fn register(
+        self,
+        f: impl Fn(&GenWorldView<'_>, &mut [GenChunkView<'_>]) -> Result<()> + Send + Sync + 'static,
+    ) -> Result<()> {
+        unsafe extern "C" fn populate(
+            user: *mut c_void,
+            world: *const GenWorld,
+            chunks: abi::Items<GenChunk>,
+        ) -> Status {
+            guard(|| {
+                // SAFETY: `user` is the populator state; the records are valid for the call.
+                let (state, world, mut views) = unsafe {
+                    (
+                        &*user.cast::<PopulatorState>(),
+                        world.as_ref(),
+                        GenChunkView::all(chunks),
+                    )
+                };
+                let Some(world) = world else {
+                    return status::INVALID_ARGUMENT;
+                };
+                match (state.populate)(&GenWorldView { raw: world }, &mut views) {
+                    Ok(()) => status::OK,
+                    Err(e) => e.status(),
+                }
+            })
+        }
+        unsafe extern "C" fn applies(
+            user: *mut c_void,
+            world: *const GenWorld,
+            out: *mut u32,
+        ) -> Status {
+            guard(|| {
+                // SAFETY: `user` is the populator state; `world` and `out` are valid for the call.
+                let (state, world, out) = unsafe {
+                    (
+                        &*user.cast::<PopulatorState>(),
+                        world.as_ref(),
+                        out.as_mut(),
+                    )
+                };
+                let (Some(world), Some(out)) = (world, out) else {
+                    return status::INVALID_ARGUMENT;
+                };
+                if let Some(filter) = &state.filter {
+                    *out = u32::from(filter(&GenWorldView { raw: world }));
+                }
+                status::OK
+            })
+        }
+        let has_filter = self.filter.is_some();
+        let user: *mut PopulatorState = Box::into_raw(Box::new(PopulatorState {
+            populate: Box::new(f),
+            filter: self.filter,
+        }));
+        let spec = PopulatorSpec {
+            size: soulshale_abi::size_of::<PopulatorSpec>(),
+            stage: self.stage,
+            user: user.cast(),
+            populate,
+            applies: has_filter.then_some(applies),
+        };
+        // SAFETY: the functions match `user`, which is never freed.
+        unsafe { raw::slots::populator(&spec) }
+    }
+}
+
 /// Provides a populator that runs after a stage of every world's generation
 /// ([`abi::slots::gen_stage`]), in worlds of plugin generators after the generator's own parts.
+/// [`Populator`] is one for chosen worlds.
 pub fn populator(
     stage: u32,
     f: impl Fn(&GenWorldView<'_>, &mut [GenChunkView<'_>]) -> Result<()> + Send + Sync + 'static,
 ) -> Result<()> {
-    unsafe extern "C" fn populate(
-        user: *mut c_void,
-        world: *const GenWorld,
-        chunks: abi::Items<GenChunk>,
-    ) -> Status {
-        guard(|| {
-            // SAFETY: `user` is the populator; the records are valid for the call.
-            let (f, world, chunks) = unsafe {
-                (
-                    &*user.cast::<Box<Populate>>(),
-                    world.as_ref(),
-                    chunks.as_slice(),
-                )
-            };
-            let Some(world) = world else {
-                return status::INVALID_ARGUMENT;
-            };
-            let mut views: Vec<GenChunkView<'_>> =
-                chunks.iter().map(|raw| GenChunkView { raw }).collect();
-            match f(&GenWorldView { raw: world }, &mut views) {
-                Ok(()) => status::OK,
-                Err(e) => e.status(),
-            }
-        })
-    }
-    let user: *mut Box<Populate> = Box::into_raw(Box::new(Box::new(f)));
-    let spec = PopulatorSpec {
-        size: soulshale_abi::size_of::<PopulatorSpec>(),
-        stage,
-        user: user.cast(),
-        populate,
-    };
-    // SAFETY: the functions match `user`, which is never freed.
-    unsafe { raw::slots::populator(&spec) }
+    Populator::at(stage).register(f)
 }
 
 /// A permission provider's answer.
@@ -1101,7 +1224,7 @@ pub enum Permission {
 }
 
 impl Permission {
-    fn raw(self) -> u32 {
+    pub(crate) fn raw(self) -> u32 {
         match self {
             Permission::Allow => abi::commands::permission::ALLOW,
             Permission::Deny => abi::commands::permission::DENY,

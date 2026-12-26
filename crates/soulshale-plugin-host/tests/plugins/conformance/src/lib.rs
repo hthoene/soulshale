@@ -581,6 +581,21 @@ mod maps {
     }
 }
 
+mod backups {
+    use super::*;
+    use soulshale_abi::backups::*;
+
+    #[allow(unused_variables, reason = "interfaces without context functions")]
+    pub(super) fn call(
+        root: &HostRoot,
+        plugin: PluginId,
+        ctx: Ctx,
+        out: &mut Vec<(&'static str, Status)>,
+    ) {
+        soulshale_abi::soulshale_backups!(call_all { root, plugin, ctx, out; });
+    }
+}
+
 mod trim {
     use super::*;
     use soulshale_abi::trim::*;
@@ -628,7 +643,9 @@ mod structures {
 
 mod worldgen {
     use super::*;
+    use soulshale_abi::chunks::ChunkData;
     use soulshale_abi::worldgen::*;
+    use soulshale_abi::worlds::FeatureBlock;
 
     #[allow(unused_variables, reason = "interfaces without context functions")]
     pub(super) fn call(
@@ -681,6 +698,7 @@ fn run(phase: &str, ctx: Ctx) {
     client::call(root, plugin, ctx, &mut out);
     structures::call(root, plugin, ctx, &mut out);
     trim::call(root, plugin, ctx, &mut out);
+    backups::call(root, plugin, ctx, &mut out);
     let mut results = RESULTS.lock().unwrap_or_else(PoisonError::into_inner);
     for (name, status) in &out {
         let _ = writeln!(results, "{phase} {name} {status}");

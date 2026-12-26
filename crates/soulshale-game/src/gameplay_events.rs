@@ -5,7 +5,7 @@
 
 use crate::hooks::EventKind;
 use crate::hooks::stat_events::StatEventsExt as _;
-use crate::hooks::{Event, GameHooks, HookWorld, Place, item_snbt};
+use crate::hooks::{Event, GameHooks, HookWorld, Place, event_item};
 use crate::item::ItemStack;
 use soulshale_data::names;
 
@@ -117,7 +117,7 @@ pub fn item_damage(
     let mut ev = Event {
         entity: o.uuid,
         entity_type: o.kind.to_owned(),
-        item: item_snbt(stack),
+        item: event_item(stack),
         value: i64::from(damage),
         extra: i64::from(original),
         ..Event::new(EventKind::ItemDamage)
@@ -200,7 +200,7 @@ pub fn item_break(owner: ItemOwner<'_>, stack: &ItemStack) {
     let mut ev = Event {
         entity: owner.uuid,
         entity_type: owner.kind.to_owned(),
-        item: item_snbt(&worn),
+        item: event_item(&worn),
         ..Event::new(EventKind::ItemBreak)
     };
     owner.hooks.event(owner.world, &mut ev);
@@ -227,7 +227,7 @@ pub fn item_mend(
         entity: player,
         entity_type: names::entity_type::PLAYER.to_owned(),
         other: orb,
-        item: item_snbt(stack),
+        item: event_item(stack),
         cause: slot,
         value: i64::from(repair),
         extra: i64::from(experience),

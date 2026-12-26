@@ -53,7 +53,7 @@ fn safe_rel(path: &str) -> io::Result<PathBuf> {
 }
 
 /// The roots of the backup `backup` with their target folders below `base`.
-fn targets(backup: &Path, base: &Path) -> io::Result<BTreeMap<String, PathBuf>> {
+pub(super) fn targets(backup: &Path, base: &Path) -> io::Result<BTreeMap<String, PathBuf>> {
     let roots: Vec<Root> = match format_of(&backup.to_string_lossy()) {
         Format::Incremental => store::read(backup)?.roots,
         Format::Zip => {
@@ -104,7 +104,7 @@ pub fn folders(backup: &Path) -> io::Result<Vec<PathBuf>> {
 }
 
 /// The target of the file `path` of a backup with these `targets`.
-fn target(targets: &BTreeMap<String, PathBuf>, path: &str) -> io::Result<PathBuf> {
+pub(super) fn target(targets: &BTreeMap<String, PathBuf>, path: &str) -> io::Result<PathBuf> {
     targets
         .iter()
         .filter_map(|(top, dir)| Some((top, dir, path.strip_prefix(top)?.strip_prefix('/')?)))

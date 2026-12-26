@@ -117,7 +117,7 @@ fn close_quietly(
     // `ChestMenu.removed` etc.: one viewer less.
     for pos in menu.viewed().into_iter().flatten() {
         if detached::can_stop(&menu, level, pos) {
-            crate::hooks::acting::with_inventory(inv, level, true, |level| {
+            crate::hooks::acting::with_inventory(inv, level, Some(menu.out()), |level| {
                 blocks::stop_open(level, pos, who.spectator, menu.opener);
             });
         }
@@ -129,7 +129,7 @@ fn close_quietly(
         && !who.spectator
     {
         let at = level.entities.store.get(id).map(|e| e.pos());
-        crate::hooks::acting::with_inventory(inv, level, true, |level| {
+        crate::hooks::acting::with_inventory(inv, level, Some(menu.out()), |level| {
             level.game_event(
                 crate::game_events::events().container_close,
                 at.unwrap_or_else(|| crate::game_events::center(menu.pos)),

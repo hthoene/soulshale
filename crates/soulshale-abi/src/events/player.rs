@@ -58,10 +58,44 @@ decl! {
             SPAM = 8,
             /// Since 1.78. Floating for too long in a vehicle (before: `FLYING`).
             FLYING_VEHICLE = 9,
+            /// Since 1.91. No answer to the server's keep-alive in time, from a client that still sends, or an answer to none.
+            TIMEOUT = 10,
+            /// Since 1.91. Declined a required resource pack.
+            RESOURCE_PACK = 11,
+            /// Since 1.91. The same account logged in again. Cancelling keeps this player; the new login waits
+            /// for it to leave, at most 30 seconds.
+            DUPLICATE_LOGIN = 12,
+            /// Since 1.91. A move with impossible numbers.
+            INVALID_PLAYER_MOVEMENT = 13,
+            /// Since 1.91. A vehicle's move with impossible numbers.
+            INVALID_VEHICLE_MOVEMENT = 14,
+            /// Since 1.91. Something a Vanilla client never does (a book too large, items dropped too fast).
+            ILLEGAL_ACTION = 15,
+            /// Since 1.91. Illegal characters in a chat message or command.
+            ILLEGAL_CHARACTERS = 16,
+            /// Since 1.91. A signed chat message or its acknowledgements do not fit.
+            CHAT_VALIDATION = 17,
+            /// Since 1.91. The key of the client's chat session expired.
+            EXPIRED_PUBLIC_KEY = 18,
+            /// Since 1.91. The key of the client's chat session is not signed by Mojang.
+            INVALID_PUBLIC_KEY = 19,
+            /// Since 1.91. An answer to a cookie request nobody made.
+            INVALID_COOKIE = 20,
+            /// Since 1.91. A list of the client's mods that cannot be read or is too long.
+            INVALID_PAYLOAD = 21,
+            /// Since 1.91. Too many chat messages the client did not acknowledge. Cancelling has no
+            /// effect: the server would have to remember ever more of them.
+            TOO_MANY_PENDING_CHATS = 22,
+            /// Since 1.100. The player attacked itself. With Paper or Spigot plugins on the server
+            /// also when it used itself, as on Paper.
+            SELF_INTERACTION = 23,
+            /// Since 1.100. The player attacked something that cannot be attacked: an item, an
+            /// experience orb, an arrow or a trident.
+            INVALID_ENTITY_ATTACKED = 24,
         }
         /// Since 1.81. What sets a player's respawn point ([`PlayerBlockEvent::spawn_cause`]).
         pub mod spawn_change_cause: u32 {
-            /// None of the others.
+            /// None of the others: a plugin (`players.set_respawn_point`, `clear_respawn_point`).
             OTHER = 0,
             /// The player uses a bed.
             BED = 1,
@@ -356,6 +390,22 @@ decl! {
             /// it renders goes to that viewer like [`chat_format::CHAT_LINE`] (the message
             /// stays signed). `user` must stay valid until the plugin is disabled.
             pub renderer_out: *const ChatRendererOut,
+            /// Since 1.93. `PLAYER_CHAT`: the message's 256-byte signature, for
+            /// [`Players::delete_chat`](crate::players::Players) once the message was sent;
+            /// empty for an unsigned message and for commands. It signs what the player wrote
+            /// and stays with the message when a handler replaces `text`. Nobody gets a
+            /// cancelled message, so there is nothing to delete then.
+            pub signature: Bytes,
+            /// Since 1.93. When the client signed the message, in milliseconds since 1970;
+            /// 0 when `signature` is empty. Part of what `signature` signs, like `salt`.
+            pub timestamp: i64,
+            /// Since 1.93. The client's random number in the signature, may be negative; 0 when
+            /// `signature` is empty.
+            pub salt: i64,
+            /// Since 1.101. Changeable. `PLAYER_CHAT`: whether the server leaves the message out
+            /// of its log; a renderer is not asked for the console's line then. 0 at first. It
+            /// has no effect on what players see.
+            pub unlogged: Bool,
         }
         /// Since 1.36. Where a `PLAYER_CHAT` handler sets the message's renderer.
         pub struct ChatRendererOut {
@@ -540,7 +590,7 @@ decl! {
         }
         /// `PLAYER_KICK`.
         pub struct KickEvent {
-            /// Header; cancellable.
+            /// Header; cancellable, except where [`kick_cause`] says otherwise.
             pub header: EventHeader,
             /// The player.
             pub player: Uuid,

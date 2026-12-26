@@ -9,6 +9,9 @@
 //! Every backup is a complete snapshot: [`restore`] puts it back, [`export`] writes an
 //! incremental one as a zip archive, and [`remote`] mirrors the backups to S3-compatible storage.
 
+mod reading;
+#[cfg(test)]
+mod reading_tests;
 pub mod remote;
 mod restore;
 mod store;
@@ -23,6 +26,7 @@ use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
+pub use reading::{OpenBackup, Readers, StoredWorld, clear_unpacked};
 pub use restore::{
     PENDING_RESTORE, RestoreStats, UNFINISHED_RESTORE, apply_pending, cancel_pending, export,
     folders, pending, restore, schedule,
@@ -84,6 +88,19 @@ pub struct BackupEntry {
 }
 
 impl BackupEntry {
+    /// The name of the file.
+    pub fn file_name(&self) -> String {
+        self.path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    /// When it was made, from its stamp: Unix seconds.
+    pub fn made_at(&self) -> u64 {
+        stamp_seconds(&self.stamp)
+    }
+
     /// The stamp with the label, e.g. `2026-12-05_15-00-00 [before-update]`.
     pub fn display(&self) -> String {
         match &self.label {
@@ -265,13 +282,15 @@ fn zip_comment<'a>(roots: impl Iterator<Item = &'a Root> + Clone) -> Option<Stri
 /// `base`) into `<directory>/<name>-<UTC date and time>[-<label>]` in the
 /// configured format, then deletes the oldest unnamed backups of `name` beyond `keep` and the
 /// objects no backup needs any more; named backups (with a label) and the one whose restore is
-/// scheduled in `base` are never deleted. Returns the backup's file.
+/// scheduled in `base` are never deleted, nor are those `readers` has open. Returns the backup's
+/// file.
 pub fn create_backup(
     name: &str,
     label: Option<&str>,
     base: &Path,
     sources: &[PathBuf],
     settings: &BackupSettings,
+    readers: &Readers,
 ) -> io::Result<PathBuf> {
     let path = write_backup(name, label, base, sources, settings)?;
     prune(
@@ -279,6 +298,7 @@ pub fn create_backup(
         name,
         settings.keep,
         pending(base).as_deref(),
+        readers,
     )?;
     if (settings.format == Format::Incremental || store::has_objects(&settings.directory))
         && let Err(e) = store::collect_garbage(&settings.directory)
@@ -303,16 +323,13 @@ fn write_backup(
         ));
     }
     fs::create_dir_all(&settings.directory)?;
-    let now = soulshale_platform::time::wall()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let (y, mo, d, h, mi, s) = utc(now);
+    let stamp = free_stamp(&settings.directory, name)?;
     let label = label.map(|l| format!("-{l}")).unwrap_or_default();
     let suffix = match settings.format {
         Format::Zip => ".zip",
         Format::Incremental => MANIFEST,
     };
-    let file_name = format!("{name}-{y:04}-{mo:02}-{d:02}_{h:02}-{mi:02}-{s:02}{label}{suffix}");
+    let file_name = format!("{name}-{stamp}{label}{suffix}");
     let path = settings.directory.join(&file_name);
     let tmp = settings.directory.join(format!("{file_name}.tmp"));
     let skip = fs::canonicalize(&settings.directory).ok();
@@ -338,6 +355,26 @@ fn write_backup(
     }
     fs::rename(&tmp, &path)?;
     Ok(path)
+}
+
+/// The stamp of a new backup of `name` in `dir`: now, but later than that of every other backup of
+/// `name`. Two in the same second would replace each other, and the rotation goes by the stamps.
+/// One from a clock that was more than a day ahead does not count.
+fn free_stamp(dir: &Path, name: &str) -> io::Result<String> {
+    let now = soulshale_platform::time::wall()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let latest = now.saturating_add(86_400);
+    let mut secs = now;
+    for entry in fs::read_dir(dir)? {
+        let file = entry?.file_name().to_string_lossy().into_owned();
+        let taken = archive_parts(&file, name).map(|(stamp, _)| stamp_seconds(stamp));
+        if let Some(taken) = taken.filter(|&t| t <= latest) {
+            secs = secs.max(taken.saturating_add(1));
+        }
+    }
+    let (y, mo, d, h, mi, s) = utc(secs);
+    Ok(format!("{y:04}-{mo:02}-{d:02}_{h:02}-{mi:02}-{s:02}"))
 }
 
 fn write_zip(
@@ -479,8 +516,15 @@ fn zip_options(level: u8, len: u64, modified: Option<SystemTime>) -> SimpleFileO
 }
 
 /// Deletes the oldest unnamed backups `<name>-<stamp>.zip|.manifest` in `dir` so that `keep`
-/// remain (0: all remain) besides the file `scheduled`, which the next start restores.
-fn prune(dir: &Path, name: &str, keep: u32, scheduled: Option<&str>) -> io::Result<()> {
+/// remain (0: all remain) besides the file `scheduled`, which the next start restores. One that
+/// is open stays until a later backup.
+fn prune(
+    dir: &Path,
+    name: &str,
+    keep: u32,
+    scheduled: Option<&str>,
+    readers: &Readers,
+) -> io::Result<()> {
     if keep == 0 {
         return Ok(());
     }
@@ -495,10 +539,34 @@ fn prune(dir: &Path, name: &str, keep: u32, scheduled: Option<&str>) -> io::Resu
         .len()
         .saturating_sub(usize::try_from(keep).unwrap_or(usize::MAX));
     for old in backups.into_iter().take(excess) {
-        log::info!("Deleting old backup {}", old.display());
-        fs::remove_file(old)?;
+        if readers.delete_unread(&old)? {
+            log::info!("Deleted old backup {}", old.display());
+        }
     }
     Ok(())
+}
+
+/// Unix time of the stamp of a backup.
+fn stamp_seconds(stamp: &str) -> u64 {
+    let mut numbers = stamp.split(['-', '_']).map(|n| n.parse().unwrap_or(0));
+    let mut next = || numbers.next().unwrap_or(0);
+    unix_seconds([next(), next(), next(), next(), next(), next()])
+}
+
+/// Unix time of a year, month, day, hour, minute and second (UTC), the inverse of [`utc`]; 0
+/// before 1970.
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "a stamp has four digits for the year and two for the others"
+)]
+fn unix_seconds([year, month, day, hour, minute, second]: [i64; 6]) -> u64 {
+    // Howard Hinnant's `days_from_civil`.
+    let year = year - i64::from(month <= 2);
+    let era = year.div_euclid(400);
+    let yoe = year.rem_euclid(400);
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    u64::try_from(days * 86_400 + hour * 3600 + minute * 60 + second).unwrap_or(0)
 }
 
 /// Year, month, day, hour, minute, second (UTC) of Unix time `secs`.

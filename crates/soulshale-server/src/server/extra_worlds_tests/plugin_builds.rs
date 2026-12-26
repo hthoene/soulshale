@@ -276,7 +276,7 @@ fn a_new_build_finds_nothing_of_the_old_one() {
     // Queued: the old build is gone when the world takes it.
     server.run_console_command("shoplate");
     NEW.store(true, Ordering::Relaxed);
-    host.reload_linked("shop", entry)
+    host.reload_linked("shop", entry, &mut lent::LentWorlds::new(&mut server))
         .expect("the new build runs");
     drop(std::panic::take_hook());
     let found = FOUND.lock().unwrap().take();

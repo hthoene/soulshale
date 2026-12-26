@@ -18,8 +18,9 @@ use soulshale_abi::network as net;
 use soulshale_abi::players::ClickCallbackSpec;
 use soulshale_abi::scheduler::TaskSpec;
 use soulshale_abi::services::{
-    EconomyResult, EconomySpec, GroupsListener, GroupsSpec, PlaceholderSpec, ProtectionAreaAnswer,
-    ProtectionAreaQuery, ProtectionAreaSpec, ProtectionQuery, ProtectionSpec, service_priority,
+    EconomyPayment, EconomyPaymentsSpec, EconomyResult, EconomySpec, GroupsListener, GroupsSpec,
+    PlaceholderSpec, ProtectionAreaAnswer, ProtectionAreaQuery, ProtectionAreaSpec,
+    ProtectionQuery, ProtectionSpec, service_priority,
 };
 use soulshale_abi::{
     self as abi, BlockPos, Bool, ByteSink, Bytes, Ctx, Items, ListSink, Status, Str, TextOut, Uuid,
@@ -146,6 +147,14 @@ extern "C" fn change(
     _: f64,
     _: *mut EconomyResult,
 ) -> Status {
+    status::OK
+}
+
+extern "C" fn pay(_: *mut c_void, _: *const EconomyPayment, _: *mut EconomyResult) -> Status {
+    status::OK
+}
+
+extern "C" fn payment(_: *mut c_void, _: Uuid, _: *mut u32) -> Status {
     status::OK
 }
 
@@ -376,6 +385,14 @@ fn register(host: &PluginHost, plugin: &Arc<Plugin>) -> Registered {
         text,
     })
     .expect("an economy");
+    on.economy_payments_register(&EconomyPaymentsSpec {
+        size: size_of::<EconomyPaymentsSpec>(),
+        user: r.user("payments with a number"),
+        drop,
+        pay,
+        state: payment,
+    })
+    .expect("payments with a number");
     on.groups_register(&GroupsSpec {
         size: size_of::<GroupsSpec>(),
         priority,
@@ -643,7 +660,12 @@ fn package(shop: &Plugin) -> loader::Package {
 #[test]
 fn a_reload_leaves_nothing_of_the_old_build() {
     let (host, shop, registered, server) = shop("reload");
-    let replaced = host.replace(&shop, &package(&shop), entry::Entry::child(0));
+    let replaced = host.replace(
+        &shop,
+        &package(&shop),
+        entry::Entry::child(0),
+        &mut NoWorlds,
+    );
     assert_eq!(replaced, Ok(()));
     assert!(host.plugins().iter().any(|p| p == "shop"));
     assert_clean(&host, &shop, &registered, &server);
@@ -652,7 +674,12 @@ fn a_reload_leaves_nothing_of_the_old_build() {
 #[test]
 fn a_failed_reload_leaves_nothing_of_either_build() {
     let (host, shop, registered, server) = shop("failed-reload");
-    let replaced = host.replace(&shop, &package(&shop), entry::Entry::failing());
+    let replaced = host.replace(
+        &shop,
+        &package(&shop),
+        entry::Entry::failing(),
+        &mut NoWorlds,
+    );
     assert!(replaced.is_err_and(|e| e.contains("load failed")));
     assert!(!host.plugins().iter().any(|p| p == "shop"));
     assert_clean(&host, &shop, &registered, &server);

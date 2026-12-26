@@ -522,6 +522,7 @@ pub fn difficulty_set(
             extra: i64::from(previous.id()),
             flags: 1,
             player,
+            source: source.program_id().into(),
             ..soulshale_game::hooks::Event::new(soulshale_game::hooks::EventKind::DifficultyChange)
         };
         source.frame.fire_event(source.world, level, &mut ev);
@@ -825,9 +826,8 @@ fn move_entity(env: &mut Env<'_>, target: &Target, pos: Vec3) -> Result<(), Comm
             soulshale_abi::events::teleport_cause::COMMAND,
         );
     }
-    let entities = &mut env.level.entities;
-    if let Some(mut entity) = entities.store.get_mut(id) {
-        entity.set_pos(pos);
+    if let Some(rot) = env.level.entities.store.get(id).map(|e| e.rot()) {
+        exec::teleport_entity(env.level, id, pos, rot.y_rot, rot.x_rot, 0, false);
     }
     Ok(())
 }

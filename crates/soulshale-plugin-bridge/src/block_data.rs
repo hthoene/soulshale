@@ -208,5 +208,7 @@ pub(super) fn update_state(
         .iter()
         .map(|&name| super::field_str(spec, name))
         .collect::<Result<Vec<_>>>()?;
-    Ok(level.update_block_state(pos, state, flags, &fields, &remove))
+    level
+        .update_block_state(pos, state, flags, &fields, &remove)
+        .map_err(Error::invalid)
 }

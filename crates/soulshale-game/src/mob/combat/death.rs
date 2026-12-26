@@ -304,7 +304,7 @@ pub(super) fn die(
                 .or(source.remote.map(|r| r.uuid))
                 .unwrap_or(0),
             key: env.types.get(source.kind).id.clone(),
-            item: crate::hooks::items_snbt(&drops),
+            item: crate::hooks::event_items(&drops),
             value: i64::from(experience),
             to: crate::hooks::Place::at(pos),
             ..crate::hooks::Event::new(crate::hooks::EventKind::EntityDrops)

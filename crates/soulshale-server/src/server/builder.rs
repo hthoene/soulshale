@@ -331,7 +331,7 @@ impl ServerBuilder {
             layout,
             compute: &compute,
         };
-        let vanilla = (&self.vanilla_pack, vanilla, &plugins, self.world_flags);
+        let vanilla = (vanilla, &plugins, self.world_flags);
         let (prepared, services_keys) = setup::prepare(env, vanilla, self.network, &mut phases)?;
         let (on_disk, dimensions, format_plan) = settle_dimensions(env, &prepared)?;
         let chat = chat_settings(&config, services_keys);
@@ -875,7 +875,7 @@ struct GlobalParts<'a> {
     chat: soulshale_game::player::ChatSettings,
     chat_types: crate::global::ChatTypes,
     registries: &'a std::collections::BTreeMap<String, Vec<String>>,
-    language: soulshale_protocol::text::Language,
+    language: Arc<soulshale_protocol::text::Language>,
     dimensions: &'a crate::dimensions::Dimensions,
     seed: i64,
     packs: Option<&'a Arc<LoadedPacks>>,
@@ -955,6 +955,7 @@ fn new_global(
     let global = Arc::new_cyclic(|this| Global {
         roster: crate::global::Roster {
             players: PlayerList::new(max_players),
+            logins: soulshale_server_state::logins::Logins::default(),
             access: crate::access::Access::load(
                 dir,
                 env.writer.clone(),
@@ -991,7 +992,7 @@ fn new_global(
             answers: Arc::default(),
             blocked: blocked.clone(),
         },
-        ticking: crate::global::Ticking::new(clock),
+        ticking: crate::global::Ticking::new(clock, config.properties.pause_when_empty_seconds),
         diagnostics: crate::global::ServerDiagnostics {
             stats: crate::diagnostics::Diagnostics::new(phases.started),
             session: crate::session_recording::Recorder::new(
@@ -1024,9 +1025,8 @@ fn new_global(
             )),
             server_icon,
             language: {
-                let language = Arc::new(parts.language);
-                soulshale_game::player::install_language(Arc::clone(&language));
-                language
+                soulshale_game::player::install_language(Arc::clone(&parts.language));
+                parts.language
             },
             plugins: parts.plugins.clone(),
             broadcast_console_to_ops: config.properties.broadcast_console_to_ops,
@@ -1050,7 +1050,8 @@ fn new_global(
             .set_tags(crate::packs::registry_tags(packs));
     }
     let services = crate::plugins::services(&frame, env.compute, config, dir, env.player_store);
-    global.plugin.plugins.set_server(Arc::new(services));
+    let memory_limit = env.budget.limits().memory;
+    crate::plugins::connect(&global, services, env.compute, memory_limit);
     phases.lap("registry tags");
     global.systems.game.set_spawn(parts.level_setup.spawn.0);
     if let Some(table) = parts.spawn_table {
@@ -1129,6 +1130,7 @@ fn start_net(
             soulshale_net::Hooks {
                 status: Some(crate::plugins::server_ping::hook(&plugin_frame)),
                 configure: Some(crate::plugins::player_configure::hook(&plugin_frame)),
+                kick: Some(crate::plugins::asked_kicks::hook(&plugin_frame)),
             },
         ),
         // One core: the writers frame and compress after the tick, not in the middle of it.
@@ -1413,6 +1415,7 @@ impl Server {
             ticks_until_autosave: 0,
             pending_world_saves: soulshale_base::hash::FxHashMap::default(),
             waiting_saves: super::save::WaitingSaves::default(),
+            asked_saves: super::save::AskedSaves::default(),
             average_tick_nanos: 0.0,
             last_tick_nanos: 0,
             tick_log: open_tick_log(),
@@ -1429,6 +1432,7 @@ impl Server {
             pre_logins: None,
             layout: parts.layout,
             player_store: parts.player_store,
+            stop_asked: super::console::StopAsked::default(),
             factory: parts.factory,
             extra_locks: soulshale_base::hash::FxHashMap::default(),
             preparing: soulshale_base::hash::FxHashMap::default(),
@@ -1479,6 +1483,7 @@ impl Server {
         self.open_extra_worlds();
         // Plugins may ask for the time left in the tick while they are enabled.
         soulshale_server_state::tick_left::enter_server_thread();
+        self.watch_disables();
         let global = Arc::clone(&self.global);
         global
             .plugin

@@ -103,7 +103,8 @@ impl EventKind for FurnaceExtract {
 }
 
 ///  A hopper, hopper minecart or dropper moves an item, since 1.72 also a crafter what it
-///  crafted, since 1.75 also a copper golem (`ItemMoveEvent`); cancellable.
+///  crafted, since 1.75 also a copper golem, since 1.102 also a jukebox that swaps its disc
+///  with the chest above (`ItemMoveEvent`); cancellable.
 #[derive(Debug)]
 pub enum InventoryMoveItem {}
 
@@ -729,6 +730,17 @@ impl EventKind for WorldUnloadFailed {
     type Event<'a> = WorldFailedEvent<'a>;
 }
 
+///  Since 1.90. A copy a plugin asked for with `worlds.snapshot` is complete, or failed
+///  (`WorldSnapshotEvent`). Not when the server
+///  stops meanwhile. Runs on the global owner.
+#[derive(Debug)]
+pub enum WorldSnapshotFinish {}
+
+impl EventKind for WorldSnapshotFinish {
+    const KIND: u32 = abi::events::event::WORLD_SNAPSHOT_FINISH;
+    type Event<'a> = WorldSnapshotEvent<'a>;
+}
+
 ///  Since 1.7. A raid is about to start (`RaidEvent`); cancellable.
 #[derive(Debug)]
 pub enum RaidTrigger {}
@@ -970,4 +982,39 @@ pub enum WhitelistChange {}
 impl EventKind for WhitelistChange {
     const KIND: u32 = abi::events::event::WHITELIST_CHANGE;
     type Event<'a> = WhitelistChangeEvent<'a>;
+}
+
+///  Since 1.96. The lines the console got (`ServerLogEvent`),
+///  in batches at most every 100 ms; not cancellable. Runs on no owner and in no tick,
+///  on a thread of the server that serves the plugins one after the other: handlers may
+///  wait, which holds up only the batches of all listeners. The bounds of a batch are
+///  1,000 lines and 256 KiB, a quarter of both only for warnings and errors; what does
+///  not fit is counted, and no thread that logs waits. A plugin gets no line it logged
+///  itself, from any thread, and none that was logged on the delivering thread while
+///  its handler ran. Lines the server logs on other threads because of what a handler
+///  did, and plugins that answer each other's lines, are held back only by the bounds:
+///  never log or run a command for each line. While every handler of a plugin rests
+///  (`Events::set_armed`) the plugin gets no batch.
+///  `Events::subscribe` answers
+///  `crate::status::ERROR` when the thread cannot start.
+#[derive(Debug)]
+pub enum ServerLog {}
+
+impl EventKind for ServerLog {
+    const KIND: u32 = abi::events::event::SERVER_LOG;
+    type Event<'a> = ServerLogEvent<'a>;
+}
+
+///  Since 1.97. A save plugins asked for with
+///  `Players::save_soon` is on disk
+///  (`PlayersSavedEvent`); not cancellable. Every
+///  plugin gets it, also for the calls of others. Runs on the global owner between the
+///  ticks, soon after the save was written. None comes for a save that failed, and
+///  none at the server's stop.
+#[derive(Debug)]
+pub enum PlayersSaved {}
+
+impl EventKind for PlayersSaved {
+    const KIND: u32 = abi::events::event::PLAYERS_SAVED;
+    type Event<'a> = PlayersSavedEvent<'a>;
 }

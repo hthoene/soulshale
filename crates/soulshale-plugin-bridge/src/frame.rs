@@ -49,6 +49,8 @@ pub struct PluginParts {
     /// A player's input (a chat message, a command, a join, a kick) waits for the joint input
     /// phase, which the next tick has then.
     pub input_waiting: std::sync::atomic::AtomicBool,
+    /// Kicks that wait for their event.
+    pub kicks: crate::asked_kicks::AskedKicks,
     /// The slots of the loaded worlds (their queued plugin writes), by world id.
     pub worlds: crate::world_slots::WorldSlots,
     /// The registry tags as `/reload` replaces them: hook views read them (a structure search).
@@ -77,6 +79,7 @@ impl PluginParts {
             plugins_disabled: std::sync::atomic::AtomicU64::new(0),
             joint_input: std::sync::atomic::AtomicU16::new(0),
             input_waiting: std::sync::atomic::AtomicBool::new(false),
+            kicks: crate::asked_kicks::AskedKicks::default(),
             worlds: crate::world_slots::WorldSlots::default(),
             tags,
         }
@@ -215,6 +218,26 @@ pub trait PluginFrame: CommandFrame {
         level_name: &str,
     ) -> soulshale_plugin_host::api::Result<()>;
 
+    /// Copies the loaded world `world` to a new world `name` in the server folder `dir` with the
+    /// default world `level_name`: saved in the next global phase, written in the background.
+    fn snapshot_world(
+        &self,
+        world: WorldId,
+        name: &str,
+        dir: &Path,
+        level_name: &str,
+    ) -> soulshale_plugin_host::api::Result<()>;
+
+    /// Gives the extra world of the first of `names`, which is not loaded, the second one, in the
+    /// server folder `dir` with the default world `level_name` for `plugin`.
+    fn move_world(
+        &self,
+        names: (&str, &str),
+        plugin: &str,
+        dir: &Path,
+        level_name: &str,
+    ) -> soulshale_plugin_host::api::Result<()>;
+
     /// [`PluginPorts::restore_saved`] on the level of a step, where the world has no point in time
     /// to save: `WouldBlock`, with a joint save requested, unless the player's items are on disk
     /// as they are.
@@ -271,11 +294,20 @@ pub trait PluginFrame: CommandFrame {
 
     // --- Operator tools (`/soulshale`) ---
 
+    /// Turns a plugin on or off or loads one for the plugin `caller`, in the next global phase
+    /// and as `/soulshale plugins` does; `reply` gets the end unless this fails.
+    fn change_plugin(
+        &self,
+        change: soulshale_plugin_host::Change<'_>,
+        caller: &str,
+        reply: soulshale_plugin_host::ChangeReply,
+    ) -> soulshale_plugin_host::api::Result<()>;
+
     /// Schedules a restart in `seconds`; false when the server does not run.
     fn schedule_restart(&self, seconds: u64, reason: String) -> bool;
 
-    /// Whether a restart is scheduled.
-    fn restart_scheduled(&self) -> bool;
+    /// The scheduled restart, also while the server stops for it.
+    fn planned_restart(&self) -> Option<RestartPlan>;
 
     /// Cancels a scheduled restart; false when the server does not run.
     fn cancel_restart(&self) -> bool;
@@ -294,11 +326,25 @@ pub trait PluginFrame: CommandFrame {
     /// Cancels the pregeneration of `world`; whether one ran.
     fn cancel_pregen(&self, world: WorldId) -> bool;
 
-    /// Sets `pause-when-empty-seconds`; false when the server does not run.
-    fn set_pause_when_empty(&self, seconds: i32) -> bool;
-
     /// The world storage of trims (`soulshale.trim`).
     fn trim(&self) -> &dyn crate::TrimPorts;
+
+    /// The server's backups, only to read (`soulshale.backups`).
+    fn backups(&self) -> &dyn crate::BackupPorts;
+
+    /// The latest performance report of a `report_kind` as JSON (`soulshale.server`'s `report`).
+    fn report(&self, kind: u32) -> soulshale_plugin_host::api::Result<String>;
+}
+
+/// A scheduled restart ([`PluginFrame::planned_restart`]).
+#[derive(Clone, Debug)]
+pub struct RestartPlan {
+    /// Whole seconds left (rounded up); 0 once it runs.
+    pub seconds: u64,
+    /// The server stops for it.
+    pub running: bool,
+    /// The reason (empty for none).
+    pub reason: String,
 }
 
 impl std::fmt::Debug for dyn PluginFrame {
@@ -354,6 +400,12 @@ pub trait PluginLevel: LevelPorts {
 pub trait PluginPorts: WorldPorts + PluginLevel {
     /// The chunk tickets plugins hold in this world.
     fn plugin_tickets(&mut self) -> &mut crate::PluginTickets;
+
+    /// [`Self::plugin_tickets`], to read.
+    fn held_by_plugins(&self) -> &crate::PluginTickets;
+
+    /// How many chunks this world loads for what comes, or just came, from another place.
+    fn held_by_travel(&self) -> usize;
 
     /// Places a player a plugin made without a client in this world now
     /// ([`soulshale_plugin_host::api::FakePlayersWorld::place_fake`]).

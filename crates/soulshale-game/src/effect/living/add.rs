@@ -317,6 +317,15 @@ pub fn remove_detached_by(
     remove_bare(level, ents, id, Some(effect), cause)
 }
 
+/// `removeAllEffects(DEATH)` of an entity about to be removed.
+pub(crate) fn clear_removed(
+    level: Option<&crate::state::Level>,
+    ents: &mut Entities,
+    id: EntityId,
+) {
+    remove_bare(level, ents, id, None, active::effect_cause::DEATH);
+}
+
 fn remove_bare(
     level: Option<&crate::state::Level>,
     ents: &mut Entities,

@@ -67,8 +67,9 @@ impl CommandFrame for Frame {
         pos: Vec3,
         y_rot: f32,
         x_rot: f32,
+        relatives: i32,
     ) -> Option<Compound> {
-        let nbt = ServerWorld::take_entity(level, id, pos, y_rot, x_rot)?;
+        let nbt = ServerWorld::take_entity(level, id, pos, y_rot, x_rot, relatives)?;
         self.link_inventory(level);
         Some(nbt)
     }
@@ -199,9 +200,10 @@ impl CommandFrame for Frame {
         &self,
         sender: u32,
         from: (&str, u64),
+        typed: bool,
         command: &'a str,
     ) -> Option<(Cow<'a, str>, bool)> {
-        crate::plugins::server_command(self, sender, from, command)
+        crate::plugins::server_command(self, sender, from, typed, command)
     }
 
     fn block_command<'a>(
@@ -517,6 +519,7 @@ impl WorldPorts for ServerWorld {
         world: WorldId,
         pos: Vec3,
         rotation: Option<(f32, f32)>,
+        relatives: i32,
         cause: Option<u32>,
     ) {
         let frame = Arc::clone(ServerWorld::frame(self));
@@ -528,7 +531,19 @@ impl WorldPorts for ServerWorld {
             world,
             pos,
             rotation,
+            relatives,
             cause,
         );
+    }
+
+    fn send_stack(
+        &mut self,
+        uuid: u128,
+        world: WorldId,
+        pos: Vec3,
+        rotation: (f32, f32),
+        relatives: i32,
+    ) -> bool {
+        ServerWorld::send_stack(self, uuid, world, pos, rotation, relatives)
     }
 }

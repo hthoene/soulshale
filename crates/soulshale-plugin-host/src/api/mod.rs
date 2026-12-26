@@ -26,6 +26,7 @@ pub mod ai;
 mod at_load;
 pub use at_load::AT_LOAD;
 pub mod audio;
+pub mod backups;
 pub mod bedrock;
 pub mod blocks;
 pub mod bossbars;
@@ -36,6 +37,7 @@ pub mod data;
 pub mod entities;
 pub mod events;
 pub mod fakeplayers;
+pub(crate) mod flag_tags;
 pub mod hosting;
 pub mod interop;
 pub mod inventories;
@@ -65,6 +67,7 @@ pub mod write_behind;
 
 pub use advancements::{AdvancementsGlobal, AdvancementsRead};
 pub use ai::{AiGlobal, AiRead, AiWrite};
+pub use backups::BackupsGlobal;
 pub use bedrock::BedrockGlobal;
 pub use blocks::{BlocksGlobal, BlocksRead, BlocksWrite};
 pub use bossbars::{BossBarsGlobal, BossBarsRead, BossBarsWrite};
@@ -89,8 +92,11 @@ pub use scheduler::SchedulerGlobal;
 pub use scoreboard::ScoreboardGlobal;
 pub use server::ServerGlobal;
 pub use structures::{StructuresGlobal, StructuresRead, StructuresWrite};
+pub use translations::TranslationsGlobal;
 pub use trim::TrimGlobal;
-pub use worldgen::{StructureDecision, StructureHook, StructurePart, StructureTransformers};
+pub use worldgen::{
+    StructureDecision, StructureHook, StructurePart, StructureTransformers, WorldgenRead,
+};
 pub use worlds::{WorldsGlobal, WorldsRead, WorldsWrite};
 
 /// Why a host function failed: a status code and a message for `last_error`.
@@ -312,7 +318,9 @@ impl From<&abi::inventories::Holder> for Subject {
     fn from(holder: &abi::inventories::Holder) -> Subject {
         use abi::inventories::holder;
         match holder.kind {
-            holder::ENTITY | holder::MENU | holder::OWN_MENU => Subject::Entity(holder.entity),
+            holder::ENTITY | holder::MENU | holder::OWN_MENU | holder::PLAYER => {
+                Subject::Entity(holder.entity)
+            }
             holder::BLOCK | holder::BLOCK_ENTITY => Subject::Block(holder.world, holder.pos),
             _ => Subject::Any,
         }
@@ -418,6 +426,20 @@ pub trait Owned {
     fn stack_stamp(&self, _stack: abi::ItemStack) -> Option<u64> {
         None
     }
+    /// A new handle of a stack of `count` of the item of id `item` without component changes, for
+    /// a reader of a slot that a queued write by item and count changes.
+    fn content_stack(&self, _item: u32, _count: i32) -> Result<abi::ItemStack> {
+        Err(Error::unsupported())
+    }
+    /// The item id and the count of a stack; `None` when this world cannot tell.
+    fn stack_content(&self, _stack: abi::ItemStack) -> Option<(u32, i32)> {
+        None
+    }
+    /// The slot of a player that the slot `slot` of the open menu of `player` shows, as `/item`
+    /// numbers it; `None` for a slot of the menu's own or of a block.
+    fn menu_place(&self, _player: Uuid, _slot: u32) -> Option<(u128, u32)> {
+        None
+    }
     /// What a write takes with `take`: the items, blocks and the entity type an entity is or
     /// carries now, which the game may turn it into, or the items of slots, by name; `None` when
     /// this world cannot tell (a mob: its loot is not known).
@@ -505,14 +527,14 @@ super_traits! {
     Server: Send, Sync, AdvancementsGlobal, AiGlobal, BedrockGlobal, BlocksGlobal, BossBarsGlobal,
         ChunksGlobal, ClientGlobal, CommandsGlobal, DataGlobal, EntitiesGlobal, HostingGlobal, InventoriesGlobal, ItemsGlobal, MenuStorageGlobal,
         MapsGlobal, NetworkGlobal, PlayersGlobal, RecipesGlobal, SchedulerGlobal, ScoreboardGlobal,
-        ServerGlobal, StructuresGlobal, TrimGlobal, WorldsGlobal, WorldHandles
+        ServerGlobal, BackupsGlobal, StructuresGlobal, TranslationsGlobal, TrimGlobal, WorldsGlobal, WorldHandles
 }
 
 super_traits! {
     /// The `[read]` functions of every interface, answered by a world (or a read-only view of
     /// it while it ticks).
     WorldRead: Owned, AdvancementsRead, AiRead, BlocksRead, BossBarsRead, ChunksRead, EntitiesRead, InventoriesRead, MenuTargetsRead,
-        LootRead, PlayersRead, RaidsRead, RecipesRead, StructuresRead, WorldsRead
+        LootRead, PlayersRead, RaidsRead, RecipesRead, StructuresRead, WorldgenRead, WorldsRead
 }
 
 super_traits! {
@@ -532,6 +554,18 @@ pub fn calling_plugin_id() -> Option<String> {
 /// such a call.
 pub fn calling_plugin_number() -> Option<u32> {
     crate::context::calling_plugin()
+}
+
+/// Whether the plugin `caller` may use a handle that `owner` holds: its own ones, and between a
+/// hosting plugin and its child also each other's, as a child's lifecycle runs in the context of its
+/// hosting plugin, which keeps the handles of its children apart. `None` is the server.
+pub fn may_use_handle(caller: Option<u32>, owner: Option<u32>) -> bool {
+    let hosts = |parent: u32, child: u32| {
+        crate::Inner::resolve_stopped(child)
+            .and_then(|(_, plugin)| plugin.parent.as_ref().map(|p| p.abi_id == parent))
+            .unwrap_or(false)
+    };
+    caller == owner || matches!((caller, owner), (Some(a), Some(b)) if hosts(a, b) || hosts(b, a))
 }
 
 /// The build of the plugin of [`calling_plugin_id`].

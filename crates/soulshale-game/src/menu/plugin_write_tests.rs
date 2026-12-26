@@ -1222,7 +1222,7 @@ impl GameHooks for SlotEvents {
     }
 
     fn event(&self, _: HookWorld<'_>, ev: &mut Event) {
-        let empty = ev.other_item == crate::hooks::item_snbt(&crate::item::ItemStack::EMPTY);
+        let empty = ev.other_item == crate::hooks::event_item(&crate::item::ItemStack::EMPTY);
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

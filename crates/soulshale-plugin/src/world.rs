@@ -128,6 +128,36 @@ impl World {
         raw::worlds::delete_world(name)
     }
 
+    /// Copies this loaded world to the new extra world `name` while it ticks on with its players:
+    /// one single point in time of its chunks, entities and data. Returns at once;
+    /// [`WorldSnapshotFinish`](crate::event::WorldSnapshotFinish) tells that the copy is complete,
+    /// so that [`World::create`] can open it, or why there is none. `Denied`, with the reason,
+    /// when there is a world `name` and while a backup runs; `Unsupported` while a plugin stores
+    /// the chunks or the players' data. Since `soulshale.worlds` 1.26.
+    pub fn snapshot(&self, name: &str) -> Result<()> {
+        raw::worlds::snapshot(self.0, name)
+    }
+
+    /// Gives an extra world that is not loaded another name, for example to keep it instead of
+    /// deleting it: `World::move_to("arena", "arena-kept")`, and back with the names swapped. Both
+    /// are names as for [`World::create`], which also opens it under the new one. Its UUID, its
+    /// generator and what `/trim undo` can put back stay. The places of players, maps, lodestone
+    /// compasses and the server's configuration keep the old name.
+    ///
+    /// `Denied`, with the reason, where [`World::delete`] refuses one of the names and when there
+    /// is something called `to` already. It waits for the disk a few times: call it in
+    /// [`scheduler::run_async`](crate::scheduler::run_async). Since `soulshale.worlds` 1.27.
+    pub fn move_to(name: &str, to: &str) -> Result<()> {
+        raw::worlds::move_world(name, to)
+    }
+
+    /// How long its ticks take: the mean milliseconds of its last 100 ticks, 0 while it rests with
+    /// nobody and nothing in it. Never waits for the world. Worlds can tick at the same time, so
+    /// the values do not add up to the server's `mspt`. Since `soulshale.worlds` 1.31.
+    pub fn tick_time(&self) -> Result<f64> {
+        raw::worlds::tick_time(self.0)
+    }
+
     /// Its time of day in ticks.
     pub fn time(&self) -> Result<i64> {
         raw::worlds::time(self.0)
@@ -355,7 +385,14 @@ impl<'c> WorldMut<'c> {
 
     /// Sets a block together with the data of its block entity (a chest with its items, a sign
     /// with its text) before neighbours are updated; whether it did. `data` replaces the entries
-    /// it names. A container that stood there does not drop its contents.
+    /// it names. A container that stood there does not drop its contents, they are replaced.
+    ///
+    /// `id`, `x`, `y` and `z` in `data` are ignored: data read from a block can be written back as
+    /// they are. What an entry leaves out gets its default (a sign with only its lines is black).
+    /// Data the block would not keep, such as an unknown entry or two stacks in one slot, fail with
+    /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) and a message that names
+    /// the entry; nothing is set then. `false`: the position is above or
+    /// below the world.
     pub fn set_block_with_data(
         &self,
         pos: BlockPos,
@@ -387,6 +424,7 @@ impl<'c> WorldMut<'c> {
     ) -> Result<abi::commands::CommandResult> {
         use abi::commands::sender as kind;
         let none = Uuid::from_u128(0);
+        let mut answer = 0;
         let (kind, entity, pos) = match sender {
             crate::command::Sender::Console => (
                 kind::CONSOLE,
@@ -416,6 +454,15 @@ impl<'c> WorldMut<'c> {
                 },
             ),
             crate::command::Sender::CommandBlock(_, pos) => (kind::COMMAND_BLOCK, none, pos),
+            crate::command::Sender::Program(program) => {
+                answer = program.id();
+                let pos = Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                };
+                (kind::PROGRAM, none, pos)
+            }
             crate::command::Sender::Unknown(_) => {
                 return Err(crate::Error::new(
                     crate::ErrorCode::InvalidArgument,
@@ -429,7 +476,8 @@ impl<'c> WorldMut<'c> {
             entity,
             world: self.world,
             pos,
-            answer: 0,
+            answer,
+            typed: abi::commands::typed::UNKNOWN,
         };
         raw::commands::run(self.ctx, self.world, &sender, line)
     }
@@ -443,7 +491,7 @@ impl<'c> WorldMut<'c> {
     }
 
     /// Sets the states of a box (order as [`WorldMut::blocks`]); how many changed. Positions
-    /// outside loaded chunks are skipped.
+    /// outside loaded chunks are skipped. [`WorldMut::set_blocks_as`] names the edit.
     pub fn set_blocks(&self, area: BlockBox, states: &[abi::BlockState]) -> Result<u64> {
         raw::blocks::set_box(
             self.ctx,
@@ -570,6 +618,21 @@ impl<'c> WorldMut<'c> {
         raw::entities::remove_unloaded(self.ctx, self.world, entity)
     }
 
+    /// Runs `change` with such an entity in the world, though its chunk is not loaded, and stores
+    /// it again as it is then. `None` when it was not there.
+    pub fn change_unloaded<R>(
+        &self,
+        entity: Uuid,
+        change: impl FnOnce(&Self) -> R,
+    ) -> Result<Option<R>> {
+        if !raw::entities::open_unloaded(self.ctx, self.world, entity)? {
+            return Ok(None);
+        }
+        let result = change(self);
+        raw::entities::close_unloaded(self.ctx, self.world, entity)?;
+        Ok(Some(result))
+    }
+
     /// Entities within a radius (`kind` [`Key::NONE`] for every type).
     pub fn entities_near(&self, center: Vec3, radius: f64, kind: Key) -> Result<Vec<Uuid>> {
         raw::values(|out| {
@@ -590,6 +653,16 @@ impl<'c> WorldMut<'c> {
     /// Sets its spawn point.
     pub fn set_spawn_point(&self, to: &Location) -> Result<()> {
         raw::worlds::set_spawn(self.ctx, self.world, to)
+    }
+
+    /// Where a player with the respawn point `at` (its block, yaw and pitch) respawns: beside
+    /// its bed or charged respawn anchor, or there if the point is `forced`, as `/spawnpoint`
+    /// sets it. [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) when nobody can respawn
+    /// there. Loads no chunk: [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) while one
+    /// within 2 blocks (x and z) is missing, so ask in the task of [`World::request_chunk`].
+    /// `raw::worlds::respawn_position` loads them and waits for it.
+    pub fn respawn_position_loaded(&self, at: &Location, forced: bool) -> Result<Location> {
+        raw::worlds::respawn_position_loaded(self.ctx, self.world, at, forced)
     }
 
     /// Its border.
@@ -654,6 +727,26 @@ impl<'c> WorldMut<'c> {
         raw::chunks::set_force_loaded(self.ctx, self.world, x, z, loaded)
     }
 
+    /// What keeps chunks of this world loaded besides its players: force-loaded chunks, each
+    /// plugin by its id, chunks kept for a time, and portals and ender pearls. Loads nothing.
+    /// Since `soulshale.chunks` 1.17.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::WrongOwner`](crate::ErrorCode::WrongOwner) in an event or a command that lends
+    /// only the world's level: ask in a task.
+    pub fn chunk_holds(&self) -> Result<Vec<HeldChunks>> {
+        let mut out = Vec::new();
+        raw::chunks::holds(self.ctx, self.world, &mut |hold| {
+            out.push(HeldChunks {
+                kind: hold.kind,
+                plugin: Some(crate::text::string(hold.plugin)).filter(|id| !id.is_empty()),
+                chunks: hold.chunks,
+            });
+        })?;
+        Ok(out)
+    }
+
     /// Whether each of `chunks` (x and z, loaded or not) is on disk with everything that changed
     /// in it so far, its blocks, block entities and entities, so it survives a kill of the
     /// server. Answers at once and saves nothing. Before a plugin deletes data of its own that
@@ -667,6 +760,30 @@ impl<'c> WorldMut<'c> {
         Ok(out.into_iter().map(|on_disk| on_disk != 0).collect())
     }
 
+    /// A mark of this moment for [`chunks_on_disk_since`](Self::chunks_on_disk_since), for this
+    /// world until it unloads (`soulshale.chunks` 1.15).
+    pub fn save_mark(&self) -> Result<SaveMark> {
+        raw::chunks::save_mark(self.ctx, self.world).map(SaveMark)
+    }
+
+    /// Whether each of `chunks` (x and z, loaded or not) is on disk as it was at `mark` or later,
+    /// so it survives a kill of the server. Unlike [`chunks_on_disk`](Self::chunks_on_disk) it also
+    /// gets `true` for a chunk that changes all the time, such as one with a redstone clock. A
+    /// plugin takes the mark after its own change and asks every few seconds until all are `true`.
+    /// Answers at once and saves nothing. At most
+    /// [`abi::chunks::chunk_limits::MAX_ON_DISK_BATCH`] chunks per call.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for a mark of another world
+    /// or from before this one loaded.
+    pub fn chunks_on_disk_since(&self, mark: SaveMark, chunks: &[(i32, i32)]) -> Result<Vec<bool>> {
+        let mut out = vec![0; chunks.len()];
+        let packed = pack_chunks(chunks);
+        raw::chunks::on_disk_since(self.ctx, self.world, mark.0, &packed, &mut out)?;
+        Ok(out.into_iter().map(|on_disk| on_disk != 0).collect())
+    }
+
     /// Whether a loaded chunk is saved (`soulshale.chunks` 1.11): with `false` nothing writes it any
     /// more, neither autosave, `/save-all`, its unload, the world's unload nor the server's stop,
     /// for terrain that its generator makes again at any time. It ends when the chunk unloads, not
@@ -677,7 +794,8 @@ impl<'c> WorldMut<'c> {
     /// `Ok(false)`, and no change: the chunk was saved before or may be right now, and its old
     /// record would bring back what players took from it since. Mark new chunks in the
     /// [`ChunkLoad`](crate::event::ChunkLoad) that generated them
-    /// ([`ChunkEvent::generated`](crate::event::ChunkEvent::generated)).
+    /// ([`ChunkEvent::generated`](crate::event::ChunkEvent::generated)), also in one that cannot
+    /// write blocks: what changed before the call is lost too.
     ///
     /// # Errors
     ///
@@ -692,6 +810,25 @@ impl<'c> WorldMut<'c> {
     /// Another call sets the time anew, for all plugins together; 0 or unloading the chunk ends it.
     pub fn keep_chunk_loaded(&self, x: i32, z: i32, ticks: u32) -> Result<()> {
         raw::chunks::keep_loaded(self.ctx, self.world, x, z, ticks)
+    }
+
+    /// Leaves a loaded chunk out of the saves until something in it changes
+    /// (`soulshale.chunks` 1.16), for terrain that its generator makes again at any time. From the
+    /// first change on it is saved as always, whole and in the same save as the change: a block, a
+    /// container, an entity in the chunk, what a plugin writes. Only light does not count. Call it in
+    /// the [`ChunkLoad`](crate::event::ChunkLoad) that generated the chunk, before writing there; it
+    /// works in each, also in one that cannot write blocks. Not for generators whose terrain reaches into
+    /// neighbouring chunks: a tree can be cut at the border of a saved chunk after an update.
+    ///
+    /// `Ok(false)`, and no change: as with [`set_chunk_persistent`](Self::set_chunk_persistent), or
+    /// anything in the chunk changed since it was generated, also in the same tick, or it started
+    /// with animals or was generated before this tick. It is saved as always then.
+    ///
+    /// # Errors
+    ///
+    /// As [`set_chunk_persistent`](Self::set_chunk_persistent).
+    pub fn save_chunk_from_first_change(&self, x: i32, z: i32) -> Result<bool> {
+        raw::chunks::save_from_first_change(self.ctx, self.world, x, z)
     }
 
     /// Captures a chunk for reading on another thread ([`ChunkCapture::read`]): a loaded one
@@ -765,6 +902,18 @@ fn generate_flag(generate: bool) -> u32 {
     }
 }
 
+/// What keeps chunks of a world loaded ([`WorldMut::chunk_holds`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldChunks {
+    /// The kind, from [`abi::chunks::chunk_hold`].
+    pub kind: u32,
+    /// The id of the plugin that holds them; `None` for the other kinds: the server does not know
+    /// who forced a chunk or keeps it for a time.
+    pub plugin: Option<String>,
+    /// How many chunks it asks for, without the ones around them that load with them.
+    pub chunks: u64,
+}
+
 /// Keeps a chunk loaded without letting it tick ([`World::hold_chunk`]) until it is dropped, on
 /// any thread. Dropped before the request ended, the request goes on without a hold.
 #[derive(Debug)]
@@ -787,6 +936,11 @@ impl Drop for ChunkHold {
     }
 }
 
+/// A moment of a world ([`World::save_mark`]) for [`World::chunks_on_disk_since`]. It is worth
+/// nothing after the world unloaded or the server stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SaveMark(u64);
+
 /// A captured chunk ([`WorldMut::capture_chunk`], [`World::capture_chunks`]): read its sections
 /// on any thread, as often as needed, with [`ChunkCapture::read`], or complete it with
 /// [`ChunkCapture::nbt`]; dropped, it is freed, at the latest when the plugin is disabled.
@@ -794,6 +948,11 @@ impl Drop for ChunkHold {
 pub struct ChunkCapture(u64);
 
 impl ChunkCapture {
+    /// The capture of a handle the plugin got for itself.
+    pub(crate) fn own(handle: u64) -> ChunkCapture {
+        ChunkCapture(handle)
+    }
+
     /// The capture's handle for [`raw::chunks::capture_read`]; [`ChunkCapture::read`] is the safe
     /// call. It is valid while `self` lives.
     pub fn handle(&self) -> u64 {

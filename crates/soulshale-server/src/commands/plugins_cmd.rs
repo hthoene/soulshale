@@ -230,7 +230,7 @@ mod tests {
             authors: Vec::new(),
             website: String::new(),
             enabled,
-            reason: String::new(),
+            ..PluginEntry::default()
         }
     }
 

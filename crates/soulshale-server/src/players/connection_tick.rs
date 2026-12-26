@@ -11,6 +11,16 @@ use crate::compute::Compute;
 use crate::global::Global;
 use crate::player_list::{PlayerEntry, Uuid};
 
+/// The end of the connection of a player who was in the game.
+pub(crate) fn closed(entry: &PlayerEntry) -> crate::plugins::ClosedConnection<'_> {
+    crate::plugins::ClosedConnection {
+        player: entry.uuid.0,
+        name: &entry.name,
+        ip: &entry.ip,
+        joined: true,
+    }
+}
+
 impl crate::world::ServerWorld {
     /// The start of the players' connection tick ([`WorldPlayers::tick_connections`]): the
     /// command suggestions they asked for, then the players who left leave the player list
@@ -36,7 +46,7 @@ impl crate::world::ServerWorld {
     ) {
         for entry in self.unlist_left(global, frame) {
             crate::plugins::holding(global, self, || {
-                crate::plugins::connection_close(&**frame, &entry, None);
+                crate::plugins::connection_close(&**frame, &closed(&entry), None);
             });
         }
         let players = &global.roster.players;
@@ -63,6 +73,10 @@ impl crate::world::ServerWorld {
             crate::client_views::left(&**frame, uuid, reconfigured);
             global.systems.game.bossbars().player_disconnected(uuid);
             let listed = global.roster.players.listed_at(Uuid(uuid));
+            if reconfigured {
+                let logins = &global.roster.logins;
+                (global.roster.players).with(Uuid(uuid), |entry| logins.reconfigures(entry));
+            }
             if let Some(entry) = global.roster.players.remove(Uuid(uuid)) {
                 self.players.unlisted.push((uuid, listed));
                 if !reconfigured {
@@ -187,15 +201,13 @@ impl WorldPlayers {
         world: crate::world::WorldId,
         floating: Vec<EntityId>,
     ) {
-        use soulshale_game::player::{Kick, float_tick};
+        use soulshale_game::player::float_tick;
         for id in floating {
             let tick = float_tick(level, id);
             let Some(player) = level.entities.player_mut(id) else {
                 continue;
             };
-            let Some(Kick(reason)) =
-                tick.and_then(|t| player.connection.movement.floating.tick(&t))
-            else {
+            let Some(kick) = tick.and_then(|t| player.connection.movement.floating.tick(&t)) else {
                 continue;
             };
             let Some(uuid) = level.entities.store.get(id).map(|e| e.uuid()) else {
@@ -207,7 +219,7 @@ impl WorldPlayers {
                 soulshale_abi::events::kick_cause::FLYING
             };
             if let Some(reason) =
-                frame.player_kick((world, Some(&mut *level)), uuid, *reason, cause)
+                frame.player_kick((world, Some(&mut *level)), uuid, *kick.reason, cause)
             {
                 if global
                     .plugin

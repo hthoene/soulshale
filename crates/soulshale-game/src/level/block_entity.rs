@@ -398,6 +398,11 @@ impl BlockEntities {
             .flat_map(|entries| entries.iter().map(|(&pos, e)| (pos, &e.entity)))
     }
 
+    /// How many live block entities a chunk has.
+    pub fn len_in_chunk(&self, chunk: ChunkPos) -> usize {
+        self.chunks.get(&chunk).map_or(0, FxHashMap::len)
+    }
+
     /// Marks a chunk whose block entity data changed (written back on save).
     pub fn touch(&mut self, chunk: ChunkPos) {
         self.touched.insert(chunk);
@@ -1131,7 +1136,9 @@ impl Level {
     /// The chunk runtime's tick (`Chunks::tick`) with the block entities of chunks that unload
     /// written back first and those of chunks that became live loaded.
     pub fn tick_chunk_runtime(&mut self) {
+        self.close_all_unloaded();
         self.hold_unloaded();
+        let ended = self.linger();
         let mut chunks = std::mem::take(&mut self.chunk_scratch);
         chunks.clear();
         self.chunks.unloading_next_tick(&mut chunks);
@@ -1151,6 +1158,7 @@ impl Level {
         chunks.clear();
         self.finish_promotions(&mut chunks, crate::hooks::LentWrites::World);
         self.apply_visibility();
+        self.end_linger(&ended);
         self.chunk_scratch = chunks;
     }
 
@@ -1237,9 +1245,11 @@ impl Level {
     ///
     /// [`Chunks::apply_tickets_between_ticks`]: soulshale_world::chunks::Chunks::apply_tickets_between_ticks
     pub fn apply_tickets_between_ticks(&mut self) {
+        let ended = self.linger();
         self.chunks.apply_tickets_between_ticks();
         self.finish_promotions(&mut Vec::new(), crate::hooks::LentWrites::World);
         self.apply_visibility();
+        self.end_linger(&ended);
         self.post_process();
     }
 
@@ -1316,6 +1326,7 @@ impl Level {
         }
         self.write_all_entities(fork);
         self.write_all_poi();
+        self.note_written_back();
     }
 
     /// The full ones of `chunks` as they are now, with their live block entities, entities and

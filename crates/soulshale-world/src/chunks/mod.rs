@@ -66,6 +66,7 @@ mod refused_tests;
 mod relight_queue;
 mod revisits;
 mod save;
+mod save_marks;
 mod save_pipeline;
 mod scheduled;
 mod settings;
@@ -73,6 +74,8 @@ pub mod simulation;
 mod spawn_counter;
 #[cfg(test)]
 mod stall_tests;
+#[cfg(test)]
+mod standalone_tests;
 #[cfg(test)]
 mod step_tests;
 mod system;
@@ -296,9 +299,11 @@ struct Holder {
     /// The store has the chunk as a full one, or a save of it as one was captured: from then on
     /// it cannot stop being saved ([`Chunks::set_persistent`]).
     full_stored: bool,
-    /// No save takes the chunk ([`Chunks::set_persistent`]). The three marks of what changed are
-    /// set meanwhile, so no change queues it for a save round.
-    unsaveable: bool,
+    /// Whether saves take the chunk.
+    saving: Saving,
+    /// Generated in this run, and nothing in it changed since but what the next generation makes
+    /// again ([`Holder::touch_made_again`]). The three marks cannot tell: a new chunk has them set.
+    as_generated: bool,
     /// The stored entities were upgraded by the data fixers when the chunk loaded. Like
     /// Vanilla, which reads an entities record only once its chunk is visible, the upgraded
     /// record is written once the game writes the chunk's entities back
@@ -341,42 +346,89 @@ struct Holder {
     unpromoted: bool,
 }
 
+/// Whether saves take a full chunk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Saving {
+    #[default]
+    Always,
+    /// None does ([`Chunks::set_persistent`]). The three marks of what changed are set
+    /// meanwhile, so no change queues the chunk for a save round.
+    Never,
+    /// Not before the first change ([`Chunks::save_from_first_change`]). The three marks are
+    /// clear until then, so nothing has to ask for this.
+    FromFirstChange,
+}
+
 impl Holder {
     /// Marks the chunk changed; the first change since the last save queues it for the next
     /// save round.
     fn touch(&mut self, pos: ChunkPos, changed: &mut Vec<ChunkPos>) {
+        self.as_generated = false;
+        self.mark(pos, changed);
+    }
+
+    fn mark(&mut self, pos: ChunkPos, changed: &mut Vec<ChunkPos>) {
         if !self.dirty {
             if !self.entities_dirty && !self.poi_dirty {
                 changed.push(pos);
             }
             self.dirty = true;
+            self.note_first_change();
         }
+    }
+
+    /// [`Holder::touch`] for what the next generation of the chunk makes again: its light, also
+    /// from the chunks around it, and the marks its post-processing used up. No first change.
+    fn touch_made_again(&mut self, pos: ChunkPos, changed: &mut Vec<ChunkPos>) {
+        if self.saving != Saving::FromFirstChange {
+            self.mark(pos, changed);
+        }
+    }
+
+    /// The first change of a chunk that waited for it: the store has nothing of the chunk, so
+    /// the next save takes all of it.
+    fn note_first_change(&mut self) {
+        if self.saving == Saving::FromFirstChange {
+            self.saving = Saving::Always;
+            self.dirty = true;
+            self.entities_dirty = true;
+            self.poi_dirty = true;
+        }
+    }
+
+    /// Whether no save takes the chunk as it is now, whatever its marks say.
+    fn skipped(&self) -> bool {
+        matches!(self.saving, Saving::Never | Saving::FromFirstChange)
     }
 
     /// Marks the chunk's entities changed, like [`Holder::touch`].
     fn touch_entities(&mut self, pos: ChunkPos, changed: &mut Vec<ChunkPos>) {
+        self.as_generated = false;
         if !self.entities_dirty {
             if !self.dirty && !self.poi_dirty {
                 changed.push(pos);
             }
             self.entities_dirty = true;
+            self.note_first_change();
         }
     }
 
     /// Marks the chunk's POI changed, like [`Holder::touch`].
     fn touch_poi(&mut self, pos: ChunkPos, changed: &mut Vec<ChunkPos>) {
+        self.as_generated = false;
         if !self.poi_dirty {
             if !self.dirty && !self.entities_dirty {
                 changed.push(pos);
             }
             self.poi_dirty = true;
+            self.note_first_change();
         }
     }
 
     /// Whether anything is unsaved. A chunk that is not to be saved never is: save rounds and
     /// unloads ask this first.
     fn unsaved(&self) -> bool {
-        !self.unsaveable && (self.dirty || self.entities_dirty || self.poi_dirty)
+        self.saving != Saving::Never && (self.dirty || self.entities_dirty || self.poi_dirty)
     }
 }
 
@@ -495,6 +547,8 @@ struct Snapshot {
     entities: bool,
     /// Write the POI record (delete it if there is none).
     poi: bool,
+    /// The moment it stands for ([`save_marks::SaveMarks::moment`]); 0 for none.
+    moment: u32,
 }
 
 /// The stored entities and POI of a loaded chunk.
@@ -569,6 +623,8 @@ pub struct Chunks {
     generation_tickets: FxHashMap<ChunkPos, u8>,
     next_ticket: u64,
     level_changes: Vec<LevelChange>,
+    /// The chunks a player's ticket left full level with in [`Chunks::level_changes`].
+    player_left: Vec<ChunkPos>,
     /// What runs while no job is in flight ([`idle`]).
     idle: idle::Idle,
     /// The chunks below full: loading, generation and light ([`system`]). Taken out while it
@@ -580,6 +636,8 @@ pub struct Chunks {
     inbox: Mutex<Receiver<Completion>>,
     /// Encoding, submitting and committing saves.
     save: save_pipeline::SavePipeline,
+    /// Marks of moments to ask the saves for ([`Chunks::save_mark`]).
+    marks: save_marks::SaveMarks,
     /// Chunks changed since they were last captured, in change order.
     changed: Vec<ChunkPos>,
     /// Chunk versions the world thread replaced or let go, freed by a job
@@ -815,12 +873,14 @@ impl Chunks {
             generation_tickets: FxHashMap::default(),
             next_ticket: 0,
             level_changes: Vec::new(),
+            player_left: Vec::new(),
             idle: idle::Idle::default(),
             system: Some(Box::new(system)),
             done_tx,
             done_rx: Mutex::new(done_rx),
             inbox: Mutex::new(inbox),
             save,
+            marks: save_marks::SaveMarks::new(),
             changed: Vec::new(),
             dead: Dead::default(),
             unload_candidates: FxHashSet::default(),

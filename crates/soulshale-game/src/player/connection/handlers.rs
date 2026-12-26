@@ -9,6 +9,7 @@ use super::{
     clone_item, play_bundle_sounds,
 };
 use crate::block::technical;
+use crate::hooks::codes::kick_cause;
 use crate::inventory::{ClickContext, Drop, PlayerInventory};
 use crate::menu::MenuSlots;
 use crate::sink::PacketSink;
@@ -122,8 +123,8 @@ impl Connection {
                 if !spectator
                     && !play
                         .player_event(crate::hooks::EventKind::PlayerSwapHands, |play, e| {
-                            e.item = crate::hooks::item_snbt(play.inventory.selected_item());
-                            e.other_item = crate::hooks::item_snbt(&play.inventory.offhand);
+                            e.item = crate::hooks::event_item(play.inventory.selected_item());
+                            e.other_item = crate::hooks::event_item(&play.inventory.offhand);
                         })
                         .is_some_and(|e| e.cancelled)
                 {
@@ -439,10 +440,10 @@ impl Connection {
             });
         if updated == Some(false) {
             log::warn!("A player tried to set invalid beacon effects");
-            return Err(Kick(Box::new(Component::translatable(
+            return Err(Kick::translatable(
                 "multiplayer.disconnect.generic",
-                vec![],
-            ))));
+                kick_cause::ILLEGAL_ACTION,
+            ));
         }
         Ok(())
     }
@@ -733,10 +734,10 @@ impl Connection {
     /// player hides chat. Returns whether the request goes on.
     pub(super) fn accept_chat(&self, message: &str, is_command: bool) -> Result<bool, Kick> {
         if is_chat_message_illegal(message) {
-            return Err(Kick(Box::new(Component::translatable(
+            return Err(Kick::translatable(
                 "multiplayer.disconnect.illegal_characters",
-                vec![],
-            ))));
+                kick_cause::ILLEGAL_CHARACTERS,
+            ));
         }
         if !is_command && self.chat.inbox().visibility == ChatVisibility::Hidden {
             self.sink.send(&SystemChat {
@@ -765,10 +766,10 @@ impl Connection {
             return Ok(());
         }
         if old.is_some_and(|o| data.expires_at < o.expires_at) {
-            return Err(Kick(Box::new(Component::translatable(
+            return Err(Kick::translatable(
                 "multiplayer.disconnect.expired_public_key",
-                vec![],
-            ))));
+                kick_cause::EXPIRED_PUBLIC_KEY,
+            ));
         }
         if chat.settings.keys.is_empty() {
             self.movement.warnings.warn(

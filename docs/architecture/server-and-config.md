@@ -148,7 +148,9 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
 - **Parallel mode** (`performance.tick.parallel-dimensions`, on in the `balanced`, `spigot` and
   `performance` profiles): every world has a thread that owns it, ticks on command and runs
   the world's tasks between ticks. `in_world` is queued and runs after the world phase,
-  before the target's next tick. A panicking world thread stops the server.
+  before the target's next tick. The data pack functions of the tick run before, on the server
+  thread with every world lent (`server/functions_ahead.rs`). A panicking world thread stops the
+  server once the other worlds have ended their tick (`world_thread::Ticking`).
 - `ServerHandle` (any thread): `stop`, `console`, `run_global`, `run_in_world`.
 
 ## Autosave, shutdown, watchdog
@@ -174,6 +176,11 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   publishes the checksummed log before applying targets and retires it after all commits.
   Startup repeats interrupted installs before opening storage. Backups exclude staging
   files and share the publication lock.
+- Plugins ask for a joint save with `players.save_soon`. `SavePoints` (`soulshale-storage`, with the
+  `FileWriter`) hands out the number of the next one, without a lock. The global owner starts it after
+  a tick, at most once a second, or answers with a cut that comes anyway. The number is taken before the
+  cut captures anything, and counts as done only once the writer installed the group and nothing is left
+  out or unwritten; else the next cut answers for it. The global owner then fires `PLAYERS_SAVED`.
 - One record that fails holds nothing else back. A target that cannot be written keeps its records
   in the redo log, which is rewritten to hold only those; the next group takes them over and tries
   again, later each time. A chunk that cannot be encoded is left out of the group and stays in

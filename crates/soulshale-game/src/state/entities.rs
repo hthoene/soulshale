@@ -238,6 +238,9 @@ pub struct Entities {
     /// The entities whose removal began and whose own exit event runs now: removing one of them
     /// again does nothing.
     pub(crate) removing: Vec<EntityId>,
+    /// The entities removed now whose effects' events run: a handler that removes one of them
+    /// again takes it out at once.
+    pub(crate) ending_effects: Vec<EntityId>,
     /// What waits for [`crate::level::Level::post_dismounts`].
     pub(crate) left_behind: Vec<LeftBehind>,
     /// The source of the game event being posted when it may be gone, with its UUID.
@@ -376,9 +379,17 @@ impl Entities {
     }
 
     /// Whether the acting player's inventory here misses its open menu, which its event's site
-    /// holds: its cursor and slots cannot be read.
+    /// holds: its slots cannot be read.
     pub fn menu_out(&self) -> bool {
-        self.acting.as_deref().is_some_and(|a| a.menu_out)
+        self.acting.as_deref().is_some_and(|a| a.menu_out.is_some())
+    }
+
+    /// The open menu that the inventory of the acting player `player` here misses
+    /// ([`Self::menu_out`]).
+    pub fn menu_out_of(&self, player: u128) -> Option<&crate::state::acting::MenuOut> {
+        let acting = self.acting.as_deref()?.find(|a| a.uuid == player)?;
+        acting.inventory.as_ref()?;
+        acting.menu_out.as_ref()
     }
 
     /// Whether this is the empty set a level has while a step holds its entities

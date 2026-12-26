@@ -74,6 +74,8 @@ mod load_tests;
 #[cfg(test)]
 mod physics_batch_tests;
 #[cfg(test)]
+mod shape_event_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
 mod upgrade_data_tests;
@@ -463,6 +465,7 @@ impl Level {
             border: border::WorldBorder::default(),
             forced: forced::ForcedChunks::default(),
             generation: None,
+            feature_planner: None,
             generation_spawns: None,
             pistons: crate::block::piston::Scratch::default(),
             handling_tick: false,

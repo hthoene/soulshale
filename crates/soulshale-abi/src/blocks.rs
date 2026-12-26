@@ -1,6 +1,7 @@
 //! `soulshale.blocks`: blocks of a world on their owner: states, boxes of states, block
 //! entities, biomes and light.
 
+pub use super::events::EditSource;
 use super::prelude::*;
 
 decl! {
@@ -256,7 +257,7 @@ interface! {
     /// Blocks on their owner. States are numeric ([`BlockState`]); `parse_state` and
     /// `state_text` convert them from and to text. Block arrays over a [`BlockBox`] are indexed
     /// `((y - min.y) * size_z + (z - min.z)) * size_x + (x - min.x)`.
-    pub interface Blocks = "soulshale.blocks" (1, 19), export soulshale_blocks {
+    pub interface Blocks = "soulshale.blocks" (1, 20), export soulshale_blocks {
         /// The state of a text (`minecraft:stone`, `minecraft:oak_log[axis=x]`).
         /// Also in `load`.
         fn parse_state(plugin: PluginId, text: Str) -> BlockState [global];
@@ -394,7 +395,12 @@ interface! {
         /// empty name).
         fn merge_entity_nbt_bytes(ctx: Ctx, world: WorldHandle, pos: BlockPos, nbt: Bytes) [write(world, pos)];
         /// Since 1.12. Commit state and block entity together before physics. False for
-        /// a type or identity mismatch. A later physics change does not undo success.
+        /// a type or identity mismatch and outside the world's height. A later physics change does not
+        /// undo success. `id`, `x`, `y` and `z` in the data are ignored, so data that were read
+        /// can be written back. [`status::INVALID_ARGUMENT`] with a message that names the entry,
+        /// and nothing set, for data the block would not keep as given; what an entry leaves out
+        /// gets its default (a sign with only its lines). Servers before `soulshale.events` 1.93
+        /// answer false for both.
         fn update_state(ctx: Ctx, world: WorldHandle, pos: BlockPos, spec: In<BlockUpdate>) -> Bool [write(world, pos)];
         /// Since 1.14. The outline (selection) boxes of a state at `pos` without an entity
         /// (`getShape`, Bukkit's `Block.getBoundingBox`), relative to the block's corner: the
@@ -436,6 +442,11 @@ interface! {
         /// stands there when its turn comes; `moved` tells it that a piston moved `source` (only
         /// with a `state`). Order and chunks as for `update_neighbors`.
         fn neighbor_changed(ctx: Ctx, world: WorldHandle, pos: BlockPos, source: BlockState, state: BlockState, moved: Bool) [write(world, pos)];
+        /// Since 1.20. `set_box` that names its edit for the plugins that hear of it
+        /// ([`BLOCKS_EDITED`](crate::events::event::BLOCKS_EDITED), which `set_box` fires too).
+        /// [`status::INVALID_ARGUMENT`] for an unknown [`EditSource::cause`] or a label that is
+        /// too long or has control characters; nothing is set then.
+        fn set_box_as(ctx: Ctx, world: WorldHandle, area: BlockBox, states: Items<BlockState>, mode: u32, source: In<EditSource>) -> u64 [write(world)];
     }
 }
 

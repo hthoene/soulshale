@@ -231,6 +231,7 @@ plain_types! {
         In services::ProtectionAreaQuery,
         In services::ProtectionQuery,
         In structures::PlaceSpec,
+        In worldgen::AreaSpec,
         In worlds::BorderInfo,
         In worlds::Broadcast,
         In worlds::ClockInfo,
@@ -319,11 +320,12 @@ macro_rules! kept_condition {
 conditions! {
     [$]
     kept {
-        ApiSpec AudioSpec ChunkRequestSpec ClickCallbackSpec CommandSpec ContextGoalSpec
-        DensityFunctionSpec EconomySpec GeneratorSpec GoalSpec GroupsListener GroupsSpec HangReport
-        HttpSpec PacketSpec PermissionFn PermissionWithLocationFn PlaceholderSpec PlayerDataSpec
-        PopulatorSpec ProtectionAreaSpec ProtectionSpec RegistryModifierSpec ReplySpec
-        StructureTransformer SubscribeSpec TaskSpec TransactionSpec
+        ApiSpec AudioSpec ChangeSpec ChunkRequestSpec ClickCallbackSpec CommandSpec ContextGoalSpec
+        DensityFunctionSpec EconomyPaymentsSpec EconomySpec GeneratorSpec GoalSpec GroupsListener
+        GroupsSpec HangReport HttpSpec JoinGate PacketSpec PermissionFn PermissionWithLocationFn
+        PlaceholderSpec PlayerDataSpec PopulatorSpec ProgramSender ProtectionAreaSpec
+        ProtectionSpec RegistryModifierSpec ReplySpec StructureTransformer SubscribeSpec TaskSpec
+        TransactionSpec
     }
 }
 

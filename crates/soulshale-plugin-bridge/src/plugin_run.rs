@@ -12,6 +12,7 @@ use soulshale_command_exec::engine::{self, Accumulator, Callback};
 use soulshale_command_exec::syntax::CommandId;
 use soulshale_command_exec::{CommandSource, Env, SourceKind, select, send_error};
 
+use soulshale_plugin_host::ProgramLine;
 use soulshale_server_state::WorldId;
 
 use crate::{PluginFrame, PluginLevel};
@@ -25,7 +26,7 @@ thread_local! {
 }
 
 /// Who runs the line.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Sender {
     /// The console: level 4 at the world spawn.
     Console,
@@ -38,6 +39,8 @@ pub enum Sender {
     Entity(u128),
     /// A command block at a position: level 2.
     Block(soulshale_base::Vec3),
+    /// A program this line runs for: at the world spawn, with its own rights.
+    Program(ProgramLine),
 }
 
 /// How a line ended.
@@ -58,6 +61,8 @@ pub struct Outcome {
 pub enum Refused {
     /// The sender is not in the world.
     NoSender,
+    /// The program's sender is closed.
+    Closed,
     /// Nested deeper than [`MAX_DEPTH`].
     TooDeep,
 }
@@ -67,7 +72,7 @@ pub enum Refused {
 pub fn run(
     world: &mut dyn PluginLevel,
     global: &dyn PluginFrame,
-    sender: Sender,
+    sender: &Sender,
     line: &str,
 ) -> Result<Outcome, Refused> {
     let depth = DEPTH.get();
@@ -79,6 +84,11 @@ pub fn run(
     add_late_plugin_commands(global);
     let mut source = source(&*world, global, sender).ok_or(Refused::NoSender)?;
     source.sandboxed = soulshale_plugin_host::api::calling_sandboxed();
+    if let Sender::Program(program) = sender
+        && !program.start()
+    {
+        return Err(Refused::Closed);
+    }
     DEPTH.set(depth + 1);
     let outcome = run_as(world, global, &source, line);
     DEPTH.set(depth);
@@ -90,7 +100,7 @@ pub fn run(
 pub fn parses(
     global: &dyn PluginFrame,
     world: WorldId,
-    sender: Sender,
+    sender: &Sender,
     line: &str,
 ) -> Option<Outcome> {
     add_late_plugin_commands(global);
@@ -108,17 +118,18 @@ pub fn parses(
 fn absent_source(
     global: &dyn PluginFrame,
     world: WorldId,
-    sender: Sender,
+    sender: &Sender,
 ) -> Option<CommandSource> {
     let parts = global.parts();
     let (kind, level) = match sender {
         Sender::Console => (SourceKind::Console, 4),
-        Sender::Remote(answer) => {
+        Sender::Program(program) => (SourceKind::Program(program.clone()), program.level()),
+        &Sender::Remote(answer) => {
             let out = parts.systems.answers.running(answer).unwrap_or_default();
             let level = out.level();
             (SourceKind::Rcon(out), level)
         }
-        Sender::Player(uuid) => {
+        &Sender::Player(uuid) => {
             let players = &parts.roster.players;
             let (name, sink) = players.with(crate::player_list::Uuid(uuid), |entry| {
                 (entry.name.clone(), entry.sink.clone())
@@ -207,7 +218,7 @@ pub fn add_late_plugin_commands(global: &dyn PluginFrame) {
 fn source(
     world: &dyn PluginLevel,
     global: &dyn PluginFrame,
-    sender: Sender,
+    sender: &Sender,
 ) -> Option<CommandSource> {
     let id = world.id();
     let entities = world.entities();
@@ -222,10 +233,11 @@ fn source(
         ))
     };
     match sender {
-        Sender::Console | Sender::Remote(_) => {
+        Sender::Console | Sender::Remote(_) | Sender::Program(_) => {
             let (kind, level) = match sender {
+                Sender::Program(program) => (SourceKind::Program(program.clone()), program.level()),
                 Sender::Remote(answer) => {
-                    let out = global.parts().systems.answers.running(answer);
+                    let out = global.parts().systems.answers.running(*answer);
                     let out = out.unwrap_or_default();
                     let level = out.level();
                     (SourceKind::Rcon(out), level)
@@ -242,14 +254,14 @@ fn source(
                 None,
             ))
         }
-        Sender::Player(uuid) => soulshale_command_exec::player_source(
+        &Sender::Player(uuid) => soulshale_command_exec::player_source(
             entities,
             &global.parts(),
             global,
             entities.store.by_uuid(uuid)?,
             id,
         ),
-        Sender::Entity(uuid) => {
+        &Sender::Entity(uuid) => {
             let (pos, rot, entity) = at_entity(uuid)?;
             Some(CommandSource::new(
                 global.plugin_arc(),
@@ -261,7 +273,7 @@ fn source(
                 Some(entity),
             ))
         }
-        Sender::Block(pos) => Some(CommandSource::new(
+        &Sender::Block(pos) => Some(CommandSource::new(
             global.plugin_arc(),
             SourceKind::CommandBlock(Arc::new(soulshale_command_exec::source::BlockOutput::new(
                 false,
@@ -296,6 +308,11 @@ fn run_as(
         &Callback::Count(Arc::clone(&successes)),
         &Callback::Accumulate(Arc::clone(&sum)),
     );
+    if let SourceKind::Program(program) = &source.kind {
+        // What goes on in another world counts there, and `DONE` waits for it.
+        let (successes, sum) = (Arc::clone(&successes), Arc::clone(&sum));
+        program.count_with(move || (successes.load(Ordering::Relaxed), sum.sum()));
+    }
     let source = source.with_callback(Callback::chain(&source.callback, &callback));
     let id = world.id();
     let (level, frame) = world.level_and_frame();

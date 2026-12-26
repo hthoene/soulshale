@@ -353,12 +353,17 @@ impl ChunkSystem {
             } => {
                 self.in_flight -= weight;
                 self.step_jobs -= 1;
-                self.patch_finished(patches, port);
+                if !self.chunks_stand_alone {
+                    self.patch_finished(patches, port);
+                }
                 for mut target in targets {
                     target.reach(status);
                     let pos = target.pos;
                     self.count_unneeded(pos);
                     self.put_back(pos, Arc::new(target), port);
+                    if status == ChunkStatus::InitializeLight {
+                        self.gather_light_of_before(pos, port);
+                    }
                     if let Some(holder) = self.protos.get_mut(&pos) {
                         holder.job_done();
                         holder.unneeded = None;
@@ -538,6 +543,8 @@ impl ChunkSystem {
     /// Blocks a features job wrote into finished chunks: below full (lit again from a stored
     /// full chunk) they go in here, into full chunks through the world. One that another job
     /// holds (its own light steps) gets them when that job is done: the job puts its copy back.
+    /// Not where the chunks stand alone: an unfinished chunk is made there again and again, and
+    /// what it wrote into a finished one would come back over what players did there.
     fn patch_finished(&mut self, patches: Vec<finished::Patch>, port: &mut impl LivePort) {
         for (pos, blocks) in patches {
             let Some(holder) = self.protos.get_mut(&pos) else {

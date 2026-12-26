@@ -250,6 +250,15 @@ impl<'a> BackupEvent<'a> {
     pub fn ok(&self) -> bool {
         self.raw.ok != 0
     }
+
+    ///  Since 1.89. Why it failed, in English (`SERVER_BACKUP_FINISH`); empty when it
+    ///  worked. Paths are relative to the server folder; others and the access data of
+    ///  `backup.remote` are left out, the log has the whole error. A backup that was
+    ///  cancelled or skipped fires no such event. Read it only when the header's size
+    ///  covers it.
+    pub fn reason(&self) -> &'a str {
+        self.lent.str(self.raw.reason)
+    }
 }
 
 ///  `SERVER_LIST_PING`. Since 1.30. Clients read at most 32,767 characters (UTF-16
@@ -696,5 +705,85 @@ impl<'a> WhitelistChangeEvent<'a> {
     ///  Whether it is added (else removed).
     pub fn add(&self) -> bool {
         self.raw.add != 0
+    }
+}
+
+///  `SERVER_LOG`. Since 1.96.
+///
+/// The record of [`ServerLog`](super::super::ServerLog).
+#[derive(Debug)]
+pub struct ServerLogEvent<'a> {
+    raw: &'a mut abi::events::ServerLogEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for ServerLogEvent<'a> {
+    type Raw = abi::events::ServerLogEvent;
+
+    fn wrap(raw: &'a mut abi::events::ServerLogEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ServerLogEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ServerLogEvent {
+        self.raw
+    }
+
+    ///  The lines since the last batch, the oldest first, `size` bytes apart. A line may
+    ///  arrive before it is in `logs/latest.log`.
+    pub fn lines(&self) -> impl ExactSizeIterator<Item = crate::event::LogLine<'a>> + use<'a> {
+        self.lent.log_lines(self.raw.lines)
+    }
+
+    ///  How many lines for this plugin did not fit since its last batch.
+    pub fn dropped(&self) -> u32 {
+        self.raw.dropped
+    }
+}
+
+///  `PLAYERS_SAVED`. Since 1.97.
+///
+/// The record of [`PlayersSaved`](super::super::PlayersSaved).
+#[derive(Debug)]
+pub struct PlayersSavedEvent<'a> {
+    raw: &'a mut abi::events::PlayersSavedEvent,
+}
+
+impl<'a> Event<'a> for PlayersSavedEvent<'a> {
+    type Raw = abi::events::PlayersSavedEvent;
+
+    fn wrap(raw: &'a mut abi::events::PlayersSavedEvent, _lent: crate::event::Lent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> PlayersSavedEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::PlayersSavedEvent {
+        self.raw
+    }
+
+    ///  Every number `players.save_soon` returned up to this one is done: that state or a
+    ///  newer one is on disk. Numbers may be left out, so compare with `>=`.
+    pub fn upto(&self) -> u64 {
+        self.raw.upto
     }
 }

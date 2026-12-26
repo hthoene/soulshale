@@ -496,6 +496,7 @@ pub fn game_rule_set(
         let key = qualify(info.name).into_owned();
         let mut ev = soulshale_game::hooks::Event {
             player,
+            source: source.program_id().into(),
             key,
             text: rule.serialize(value),
             ..soulshale_game::hooks::Event::new(soulshale_game::hooks::EventKind::GameRuleChange)

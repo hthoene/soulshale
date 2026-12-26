@@ -75,6 +75,8 @@ const NOT_REGISTRY_NAMES: &[(&str, &str)] = &[
     ("minecraft:world_border", "saved data"),
     ("minecraft:world_clocks", "saved data"),
     ("minecraft:world_gen_settings", "saved data"),
+    // Commands.
+    ("minecraft:stop", "a command with its namespace"),
     // Attribute modifier ids.
     ("minecraft:baby", "attribute modifier"),
     ("minecraft:covered", "attribute modifier"),

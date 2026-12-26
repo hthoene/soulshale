@@ -187,20 +187,36 @@ with any other `%`, or one that names a missing argument, is shown as written (a
 does). Send the key as a translatable text: `Component::translatable("myplugin.greeting")
 .args([name])` (MiniMessage: `<lang:myplugin.greeting>`). Each player gets the
 pattern of their client's language, else of its language alone, else of the plugin's default
-locale (`translations::set_default_locale`, `en_us` unless set), else of `en_us`; plugins are
+locale (`translations::set_default_locale`, `en_us` unless set), else of `en_us`. Players with
+another English, such as `en_gb`, get the plugin's `en_us` texts before its default locale. Plugins are
 asked in load order, the first that has the key wins. The texts keep their colours, clicks and
 hovers; arguments and children may be translatable texts too.
 
 Rendered are the texts of chat and system messages, the action bar, titles, boss bars,
 scoreboards and teams, the tab list, menu titles, death messages, kicks and entity names.
 Item names and lore stay as they are, as on Paper: for those, take the pattern with
-`translations::pattern(key, locale)`. Keys of Minecraft and keys no plugin has reach the client
+`translations::pattern(key, locale)`, or with `translations::find`, which also tells the locale the text
+is from. `Player::locale` gives the language of a player's client. Keys of Minecraft and keys no plugin has reach the client
 unchanged, and while no plugin has a pattern the server does no work for it at all.
 
 The files are read when the plugin loads (and again on a reload or restart). At runtime,
 `soulshale_plugin::translations::register(locale, json)` adds patterns (a WebAssembly plugin,
 which has no package, registers its files this way with `include_str!`), and `clear` removes
-them all. The C ABI is `soulshale.translations` 1.0. See the `hello` example.
+them all. The C ABI is `soulshale.translations` 1.2. See the `hello` example.
+
+### Minecraft's texts in English
+
+`translations::vanilla(key)` gives Minecraft's own text of a key, for example to find an item by the
+name players see: `translations::vanilla("block.minecraft.iron_block")`. It is the text of the
+language file with its placeholders (`%s`). `translations::plain(text)` turns a whole text into words
+as the server's console shows it, without colours and with Minecraft's and the plugins' keys
+translated, for a log or a search.
+
+**Both are in English only,** whatever language a player uses: the server has no other one. For a
+text in the player's own language send `Component::translatable(key)`. `vanilla` also answers in
+`load`; there it waits until the server has the file, which it downloads at its first start. A key
+Minecraft does not have is `NotFound`. `plain` answers once the server runs, cuts its result at
+32 KiB and refuses texts of more than 256 KiB.
 
 ## Development and operation
 
@@ -245,6 +261,14 @@ until you enable it.
 
 - At the start the console names the native and WebAssembly plugins that are off and the command that
   turns them on.
+- The server waits until the plugin's `disable` is done; nothing else runs meanwhile. After 10
+  seconds the console names the plugin. After `max-tick-time` in `server.properties` (60 seconds)
+  the server **saves worlds and players and stops** without the plugin, with exit code 1, so that a
+  service manager starts it again. The same goes for `/soulshale plugins reload`, where each plugin
+  has this time, and for the development reload.
+- `stop` on the console, by RCON or as a signal (Ctrl-C, `docker stop`) works while the server waits: it
+  saves and stops as soon as the plugin has had 10 seconds. With `max-tick-time=-1` the server waits
+  until you do that.
 - `/wasm disable` only pauses a WebAssembly plugin until the next start.
 - WebAssembly plugins cannot manage plugins, whatever they are allowed to run: no
   `/soulshale plugins enable|disable`, no `/wasm`, no settings under `[plugins]`.
@@ -253,6 +277,8 @@ until you enable it.
 - The data pack of a native plugin stays on when the plugin is turned off (`/datapack disable`), and
   one that was off at the start loads its pack at the next start.
 - If the list cannot be read, the server starts with all plugins and the console says so.
+- Native plugins can list, turn on, turn off and load plugins too:
+  [Managing other plugins](plugins-concepts.md#managing-other-plugins).
 
 Some native plugins stay on while the server runs. The answer names the reason:
 

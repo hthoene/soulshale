@@ -126,7 +126,7 @@ fn bow_event_has_the_draw_and_not_the_speed() {
     use soulshale_data::item::ids;
     use std::sync::Mutex;
 
-    struct Forces(Mutex<Vec<(f64, String)>>);
+    struct Forces(Mutex<Vec<(f64, crate::hooks::EventItems)>>);
     impl GameHooks for Forces {
         fn wants(&self, kind: EventKind) -> bool {
             kind == EventKind::EntityShootBow
@@ -193,7 +193,8 @@ fn bow_event_has_the_draw_and_not_the_speed() {
             panic!("one shot: {forces:?}");
         };
         assert_eq!(*force, f64::from(bow_power(ticks)));
-        assert!(ammo.contains("count:1"), "one of the stack: {ammo}");
+        let counts: Vec<i32> = ammo.iter().map(|s| s.count).collect();
+        assert_eq!(counts, [1], "one of the stack");
         let ents = &level.entities;
         let arrow = ents.store.ids().find(|&id| ents.arrow(id).is_some());
         let flown = arrow.and_then(|id| ents.store.get(id)).expect("arrow");

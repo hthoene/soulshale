@@ -226,7 +226,8 @@ impl ContainerView<'_> {
     /// Runs `f` with the player's inventory in the level next to its living data, where the
     /// handlers of the events `f` fires read it; this menu itself stays out of it.
     pub(super) fn lend_level<R>(&mut self, f: impl FnOnce(&mut Level) -> R) -> R {
-        crate::hooks::acting::with_inventory(self.inv, self.level, true, f)
+        let menu = Some(self.menu.out());
+        crate::hooks::acting::with_inventory(self.inv, self.level, menu, f)
     }
 
     /// The player's experience ([`Self::xp`], or in the level: [`Self::acting`]).
@@ -632,7 +633,7 @@ impl ContainerView<'_> {
                     entity: player,
                     pos,
                     state: Some(self.level.block(pos)),
-                    item: crate::hooks::item_snbt(&ItemStack::new(item, count)),
+                    item: crate::hooks::event_item(&ItemStack::new(item, count)),
                     value: i64::from(reward),
                     ..crate::hooks::Event::new(kind)
                 };
@@ -762,7 +763,7 @@ fn unpack_loot(
         spectator_cant_open(sink);
         return false;
     }
-    crate::hooks::acting::with_inventory(inv, level, false, |level| {
+    crate::hooks::acting::with_inventory(inv, level, None, |level| {
         for p in blocks_of(storage).into_iter().flatten() {
             chest_loot::unpack(level, p, looter);
         }
@@ -882,6 +883,30 @@ impl ContainerMenu {
     pub(crate) fn is_none(&self) -> bool {
         self.state.container_id < 0
     }
+
+    /// What handlers read of it while it is out of the inventory.
+    pub(crate) fn out(&self) -> crate::state::acting::MenuOut {
+        crate::state::acting::MenuOut {
+            kind: self.kind.name(),
+            carried: self.state.carried.clone(),
+        }
+    }
+
+    /// The slot of a player that the menu slot `slot` shows: whose (`None`: the viewer's), whether
+    /// of its ender chest, and its index there. `None` for a slot of the menu's own, of a block or
+    /// of an entity, and of a player in another world.
+    pub fn shown_slot(&self, slot: usize) -> Option<(Option<EntityId>, bool, usize)> {
+        let i = match self.source(slot)? {
+            Source::Inv(i) => return Some((None, false, i)),
+            Source::Container(i) if !detached::independent(self, i) => i,
+            _ => return None,
+        };
+        match self.storage {
+            Storage::Ender(_) => Some((None, true, i)),
+            Storage::Player(id, ender) if self.remote.is_none() => Some((Some(id), ender, i)),
+            _ => None,
+        }
+    }
 }
 
 /// What stands for a menu that is elsewhere: it has no slots and no carried stack.
@@ -997,7 +1022,7 @@ fn open_with(
     };
     // The menu's constructor counts the viewer (`container.startOpen`).
     for pos in menu.viewed().into_iter().flatten() {
-        crate::hooks::acting::with_inventory(inv, level, true, |level| {
+        crate::hooks::acting::with_inventory(inv, level, Some(menu.out()), |level| {
             blocks::start_open(level, pos, who.spectator, menu.opener);
         });
     }

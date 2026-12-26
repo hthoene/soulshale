@@ -315,6 +315,7 @@ pub(crate) fn start_rcon(
         Box::new(move |line, reply| {
             // Between the ticks with every world at hand, like the console.
             let out = crate::commands::RconOutput::new(address.clone(), id);
+            handle.note_stop(&line);
             handle.run_global(move |server| server.run_remote_command(line, out, reply));
         })
     });
