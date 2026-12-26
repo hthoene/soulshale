@@ -5,7 +5,7 @@ const holder::BLOCK_ENTITY: u32 = 3
 const holder::CONTAINER: u32 = 4
 const holder::MENU: u32 = 5
 const holder::OWN_MENU: u32 = 6
-const holder::ENDER_CHEST: u32 = 7
+const holder::PLAYER: u32 = 7
 const give_effect::LEFT_OVER: u32 = 1
 const give_effect::ADVANCES: u32 = 2
 struct Holder size=56 align=8
@@ -96,4 +96,4 @@ struct Inventories size=352 align=8
   set_container_max_stack(plugin:PluginId,container:u64,max:u32) [global] @320
   give_outcome(ctx:Ctx,player:Uuid,stacks:Items<ItemStack>)->u32 [read(player)] @328
   change_slot(ctx:Ctx,holder:Uuid,slot:Str,stack:ItemStack) [write(holder)] @336
-  menu_open(ctx:Ctx,player:Uuid)->Bool [read(player)] @344
+  open_menu_type(ctx:Ctx,player:Uuid)->Str [read(player)] @344

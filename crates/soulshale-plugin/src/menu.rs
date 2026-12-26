@@ -9,9 +9,9 @@ use soulshale_abi::inventories::{
 use soulshale_abi::menu_targets::menu_owner;
 use soulshale_abi::{self as abi, BlockPos, Uuid, WorldHandle};
 
-use crate::container::{Container, holder_record, read_slots};
+use crate::container::{Container, holder_record, read_slots, read_slots_from};
 use crate::ctx::Ctx;
-use crate::error::{ErrorCode, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::event::{ClickEvent, DragEvent, Event as _};
 use crate::item::ItemStack;
 use crate::key::Key;
@@ -275,12 +275,6 @@ impl<'c> OpenMenu<'c> {
         OpenMenu { ctx, player }
     }
 
-    /// Whether a container menu is open (not only the player's own inventory)
-    /// (`soulshale.inventories` 1.16).
-    pub fn is_open(&self) -> Result<bool> {
-        raw::inventories::menu_open(self.ctx, self.player)
-    }
-
     /// Its number of slots, the player's inventory below included.
     pub fn size(&self) -> Result<u32> {
         raw::inventories::holder_size(self.ctx, &self.holder())
@@ -395,7 +389,8 @@ impl<'c> OpenMenu<'c> {
     }
 }
 
-/// A player's ender chest (`soulshale.inventories` 1.16 `holder::ENDER_CHEST`).
+/// The ender chest of an online player, whose 27 slots one call reads or writes
+/// (`soulshale.inventories` 1.16 `holder::PLAYER`).
 #[derive(Clone, Copy, Debug)]
 pub struct EnderChest<'c> {
     ctx: &'c Ctx<'c>,
@@ -403,32 +398,46 @@ pub struct EnderChest<'c> {
 }
 
 impl<'c> EnderChest<'c> {
+    /// Its first slot among the player's.
+    const FIRST: u32 = 46;
+    const SIZE: u32 = 27;
+
     pub(crate) fn new(ctx: &'c Ctx<'c>, player: Uuid) -> Self {
         EnderChest { ctx, player }
     }
 
     /// Its number of slots (27).
-    pub fn size(&self) -> Result<u32> {
-        raw::inventories::holder_size(self.ctx, &self.holder())
+    pub fn size(&self) -> u32 {
+        Self::SIZE
     }
 
     /// Copies of all its stacks in one call.
     pub fn contents(&self) -> Result<Vec<ItemStack>> {
-        read_slots(self.ctx, &self.holder(), self.size()?)
+        read_slots_from(self.ctx, &self.holder(), Self::FIRST, Self::SIZE)
     }
 
-    /// Puts copies of `stacks` into the slots from `first` on in one call.
+    /// Puts copies of `stacks` into the slots from `first` on in one call; nothing is written when
+    /// they go beyond the last slot. The stacks that were there are gone: read them before.
     pub fn set_contents<'s>(
         &self,
         first: u32,
         stacks: impl IntoIterator<Item = &'s ItemStack>,
     ) -> Result<()> {
         let handles: Vec<abi::ItemStack> = stacks.into_iter().map(ItemStack::handle).collect();
-        raw::inventories::set_slots(self.ctx, &self.holder(), first, &handles)
+        let end = u32::try_from(handles.len())
+            .ok()
+            .and_then(|n| first.checked_add(n));
+        if end.is_none_or(|end| end > Self::SIZE) {
+            return Err(Error::new(
+                ErrorCode::InvalidArgument,
+                "the slots go beyond the ender chest",
+            ));
+        }
+        raw::inventories::set_slots(self.ctx, &self.holder(), Self::FIRST + first, &handles)
     }
 
     fn holder(&self) -> abi::inventories::Holder {
-        holder_record(holder::ENDER_CHEST, self.player, 0)
+        holder_record(holder::PLAYER, self.player, 0)
     }
 }
 

@@ -315,8 +315,8 @@ fn player_stamps_name_changed_slots() {
     let stone = |n| ItemStack::new(soulshale_data::item::ids::STONE.0, n);
     let mut inventory = soulshale_game::inventory::PlayerInventory::default();
     let stamps = |inventory: &soulshale_game::inventory::PlayerInventory| {
-        let mut out = [0; crate::inventories::STAMPED];
-        crate::inventories::stamp_player(inventory, |_| None, &mut out).expect("stamps");
+        let mut out = [0; crate::player_slots::SLOTS];
+        crate::player_slots::stamp_player(&inventory.into(), &mut out).expect("stamps");
         out
     };
     let empty = stamps(&inventory);
@@ -331,8 +331,8 @@ fn player_stamps_name_changed_slots() {
     assert_eq!(changed, [5, 40, 41, 43, 72]);
     assert_eq!(now[5], now[40]);
     assert_ne!(now[5], now[41]);
-    let mut long = [0; crate::inventories::STAMPED + 1];
-    assert!(crate::inventories::stamp_player(&inventory, |_| None, &mut long).is_err());
+    let mut long = [0; crate::player_slots::SLOTS + 1];
+    assert!(crate::player_slots::stamp_player(&(&inventory).into(), &mut long).is_err());
 }
 
 /// Different stacks made to share a hash without a key have different stamps.
@@ -356,7 +356,7 @@ fn stamps_tell_crafted_stacks_apart() {
         let mut inventory = soulshale_game::inventory::PlayerInventory::default();
         *inventory.get_mut(0).expect("slot") = stack.clone();
         let mut slot = [0; 1];
-        crate::inventories::stamp_player(&inventory, |_| None, &mut slot).expect("stamps");
+        crate::player_slots::stamp_player(&(&inventory).into(), &mut slot).expect("stamps");
         (slot, crate::owners::item_stamp(stack))
     };
     let seen = stamps(&one);

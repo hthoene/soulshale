@@ -295,7 +295,7 @@ impl Probe<'_> {
 
     fn slots(&mut self, holder: &Holder, first: u32, count: usize) {
         let slots = (first..).take(count);
-        let touched = slots.map(|slot| Aspect::HolderSlot(holder.into(), slot));
+        let touched = slots.map(|slot| Aspect::numbered(holder, slot));
         self.copies.touched.extend(touched);
     }
 
@@ -443,7 +443,7 @@ impl api::BlocksWrite for Probe<'_> {
 
 impl api::InventoriesWrite for Probe<'_> {
     fn set_slot(&mut self, holder: Uuid, slot: &str, stack: ItemStack) -> Result<()> {
-        let aspect = Aspect::Slot(holder.to_u128(), slot.to_owned());
+        let aspect = Aspect::named(holder.to_u128(), slot);
         self.copies.touched.push(aspect);
         self.stack(stack);
         self.refused()

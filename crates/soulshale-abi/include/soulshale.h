@@ -11933,7 +11933,7 @@ struct SoulHolder {
      */
     uint32_t kind;
     /**
-     * The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`, `ENDER_CHEST`).
+     * The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`, `PLAYER`).
      */
     SoulUuid entity;
     /**
@@ -19115,9 +19115,9 @@ struct SoulInventories {
      * slot are equal stacks, so a plugin that keeps a copy of them reads only the slots
      * whose stamp changed. `out[0..41]` are the slots of the inventory (`container.0` to
      * `35`, the armour from the feet up, the off hand), then the cursor, the 4 slots of the
-     * crafting grid and the 27 of the ender chest; `out` may be shorter. 0 for a slot that
-     * a queued write changes (read it with `slot`). `status::INVALID_ARGUMENT` for a
-     * longer `out`.
+     * crafting grid and the 27 of the ender chest (`holder::PLAYER`); `out` may be shorter.
+     * 0 for a slot that a queued write changes (read it with `slot`).
+     * `status::INVALID_ARGUMENT` for a longer `out`.
      */
     SoulStatus (*player_stamps)(SoulContext *ctx, SoulUuid player, SoulItemsMut_u64 out);
     /**
@@ -19158,10 +19158,11 @@ struct SoulInventories {
      */
     SoulStatus (*change_slot)(SoulContext *ctx, SoulUuid holder, SoulStr slot, SoulItemStack stack);
     /**
-     * Since 1.16. Whether the player has a container menu open (not only its own inventory);
-     * `status::NOT_FOUND` for a player not in this world.
+     * Since 1.16. The type of the menu the player has open, as `INVENTORY_OPEN` names it (such as
+     * `minecraft:generic_9x3`); empty without one. A client does not tell that it opened its own
+     * inventory, so that counts as none. `status::NOT_FOUND` for a player not in this world.
      */
-    SoulStatus (*menu_open)(SoulContext *ctx, SoulUuid player, SoulBool *out);
+    SoulStatus (*open_menu_type)(SoulContext *ctx, SoulUuid player, SoulStrBuf *out);
 };
 
 /**
@@ -23302,7 +23303,7 @@ struct SoulInterop {
 #define SOUL_HOLDER_CONTAINER 4u
 #define SOUL_HOLDER_MENU 5u
 #define SOUL_HOLDER_OWN_MENU 6u
-#define SOUL_HOLDER_ENDER_CHEST 7u
+#define SOUL_HOLDER_PLAYER 7u
 
 /**
  * Since 1.13. What giving stacks to a player would do (`give_outcome`), as bits.

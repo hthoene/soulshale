@@ -756,9 +756,39 @@ impl<'c> PlayerMut<'c> {
         crate::menu::OpenMenu::new(self.ctx, self.uuid)
     }
 
-    /// Its ender chest: bulk reads and writes of all 27 slots (`soulshale.inventories` 1.16).
+    /// Its ender chest, whose 27 slots one call reads or writes (`soulshale.inventories` 1.16).
     pub fn ender_chest(&self) -> crate::menu::EnderChest<'c> {
         crate::menu::EnderChest::new(self.ctx, self.uuid)
+    }
+
+    /// Copies of the stacks of all its 73 slots in one call: 0 to 35 the hotbar and the inventory,
+    /// 36 to 39 the armour from the feet up, 40 the off hand, 41 the cursor, 42 to 45 the crafting
+    /// grid, 46 to 72 the ender chest (`soulshale.inventories` 1.16).
+    pub fn all_slots(&self) -> Result<Vec<ItemStack>> {
+        crate::container::read_slots(self.ctx, &self.slot_holder(), 73)
+    }
+
+    /// Puts copies of `stacks` into the slots [`all_slots`](Self::all_slots) reads, from `first` on,
+    /// in one call: all of them or, with an error, none.
+    pub fn set_all_slots<'s>(
+        &self,
+        first: u32,
+        stacks: impl IntoIterator<Item = &'s ItemStack>,
+    ) -> Result<()> {
+        let handles: Vec<abi::ItemStack> = stacks.into_iter().map(ItemStack::handle).collect();
+        raw::inventories::set_slots(self.ctx, &self.slot_holder(), first, &handles)
+    }
+
+    fn slot_holder(&self) -> abi::inventories::Holder {
+        crate::container::holder_record(abi::inventories::holder::PLAYER, self.uuid, 0)
+    }
+
+    /// The type of its open menu, such as `minecraft:generic_9x3`; `None` without one. A client
+    /// does not tell that it opened its own inventory, so that counts as none
+    /// (`soulshale.inventories` 1.16).
+    pub fn open_menu_type(&self) -> Result<Option<String>> {
+        let menu_type = raw::inventories::open_menu_type(self.ctx, self.uuid)?;
+        Ok((!menu_type.is_empty()).then_some(menu_type))
     }
 }
 

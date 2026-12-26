@@ -19,13 +19,10 @@ use soulshale_plugin_host::api::{Error, Result};
 use soulshale_world::entity::EntityId;
 
 use super::items::Stacks;
-use super::{PluginWorld, ReadWorld, inventories};
+use super::player_slots::PlayerSlots;
+use super::{PluginWorld, ReadWorld, inventories, player_slots};
 use soulshale_command_exec::items::{self as slot_items, EntitySlot};
 
-/// A player's inventory as Vanilla's `Inventory` numbers it: 36 items, 4 armour, the offhand.
-const PLAYER_SLOTS: usize = 41;
-/// A player's ender chest slots.
-pub(super) const ENDER_CHEST_SLOTS: usize = 27;
 /// The most offers of a merchant a plugin sets.
 const MAX_OFFERS: usize = 1024;
 
@@ -94,7 +91,7 @@ pub(super) fn size(w: &impl ReadWorld, stacks: &Stacks, h: &Holder) -> Result<us
         holder::ENTITY => {
             let entities = w.entities()?;
             match entity(entities, h.entity)? {
-                EntityHolder::Player(_) => PLAYER_SLOTS,
+                EntityHolder::Player(_) => player_slots::INVENTORY,
                 EntityHolder::Container(id) => entity_items(entities, id).len(),
             }
         }
@@ -104,9 +101,9 @@ pub(super) fn size(w: &impl ReadWorld, stacks: &Stacks, h: &Holder) -> Result<us
         holder::MENU => menu::open_menu_size(w.entities()?, player(w.entities()?, h.entity)?)
             .ok_or_else(|| Error::not_found("no such player in this world"))?,
         holder::OWN_MENU => own_menu(w.entities()?, h)?.slot_count(),
-        holder::ENDER_CHEST => {
-            player(w.entities()?, h.entity)?;
-            ENDER_CHEST_SLOTS
+        holder::PLAYER => {
+            player_slots::inventory(w.entities()?, h.entity)?;
+            player_slots::SLOTS
         }
         _ => return Err(Error::invalid("unknown holder kind")),
     })
@@ -177,12 +174,9 @@ pub(super) fn read(
             let inventory = own_menu(w.entities()?, h)?;
             slots.map(|i| inventory.item(i).clone()).collect()
         }
-        holder::ENDER_CHEST => {
-            let entities = w.entities()?;
-            let id = player(entities, h.entity)?;
-            slots
-                .map(|i| slot_items::slot_get(entities, id, EntitySlot::EnderChest(i)))
-                .collect()
+        holder::PLAYER => {
+            let (_, inventory) = player_slots::inventory(w.entities()?, h.entity)?;
+            PlayerSlots::from(inventory).stacks(slots)?
         }
         _ => {
             let (level, entities) = (w.level()?, w.entities()?);
@@ -372,16 +366,7 @@ pub(super) fn write(
                 ContainerRef::Entity(id).set_slots(w.0.level_mut(), slots.start, new);
             }
         },
-        holder::ENDER_CHEST => {
-            let id = player(w.0.entities(), h.entity)?;
-            if !slots.is_empty() {
-                w.link_inventory();
-            }
-            let level = w.0.level_mut();
-            for (i, stack) in slots.zip(new) {
-                slot_items::slot_put(level, id, EntitySlot::EnderChest(i), stack, false);
-            }
-        }
+        holder::PLAYER => player_slots::write(w, h.entity, slots.start, new)?,
         holder::CONTAINER => {
             let shared = stacks.containers.called(h.container)?;
             for (i, mut stack) in slots.zip(new) {
@@ -411,55 +396,6 @@ pub(super) fn write(
                 inventories::set_menu_stack(w, h.entity.to_u128(), slot, stack)?;
             }
         }
-    }
-    Ok(())
-}
-
-/// Whether `uuid` currently has a container menu open (not only its own inventory).
-pub(super) fn menu_open(w: &impl ReadWorld, uuid: Uuid) -> Result<bool> {
-    player(w.entities()?, uuid)?;
-    Ok(w.open_menu(uuid.to_u128()).is_some())
-}
-
-/// Writes `new` into `inventory`'s ender chest starting at `start`.
-pub(super) fn write_ender_chest(
-    inventory: &mut PlayerInventory,
-    stacks: &Stacks,
-    world: u32,
-    start: usize,
-    new: Vec<ItemStack>,
-) -> Result<()> {
-    let end = start.saturating_add(new.len());
-    if end > ENDER_CHEST_SLOTS {
-        return Err(Error::invalid("the slots go beyond the holder"));
-    }
-    if !new.is_empty() {
-        stacks.link_inventory(world);
-    }
-    for (i, stack) in (start..end).zip(new) {
-        slot_items::player_slot_set(inventory, EntitySlot::EnderChest(i), stack, false);
-    }
-    Ok(())
-}
-
-/// Writes `new` into another player's ender chest slots held by a live lent menu.
-pub(super) fn write_ender_storage(
-    slots: &mut dyn MenuSlots,
-    data: Option<&soulshale_gamedata::GameData>,
-    stacks: &Stacks,
-    world: u32,
-    start: usize,
-    new: Vec<ItemStack>,
-) -> Result<()> {
-    let end = start.saturating_add(new.len());
-    if end > ENDER_CHEST_SLOTS {
-        return Err(Error::invalid("the slots go beyond the holder"));
-    }
-    if !new.is_empty() {
-        stacks.link_inventory(world);
-    }
-    for (i, stack) in (start..end).zip(new) {
-        slots.container_set_item(data, i, stack);
     }
     Ok(())
 }
@@ -716,83 +652,6 @@ fn slot_contents_carry_plain_stacks_without_handles() {
 }
 
 #[test]
-fn ender_chest_holder_and_menu_open() {
-    use soulshale_base::Vec3;
-    use soulshale_data::item::ids::{DIAMOND, EMERALD};
-    use soulshale_game::hooks::{DamageWorld, HookWorld};
-    use soulshale_game::player::PlayerData;
-    use soulshale_plugin_host::api::{InventoriesRead, InventoriesWrite};
-    use soulshale_protocol::text::Component;
-    use soulshale_world::entity::Rotation;
-
-    let mut level = crate::test_level::flat_level();
-    let ids = std::sync::Arc::clone(level.network_ids_arc());
-    let player_id = level.entities.spawn_player(
-        &ids,
-        42,
-        Vec3::ZERO,
-        Rotation::default(),
-        PlayerData::placeholder(),
-    );
-    let uuid = Uuid::from_u128(42);
-    let absent = Uuid::from_u128(99);
-    let ender = Holder {
-        size: soulshale_abi::size_of::<Holder>(),
-        kind: holder::ENDER_CHEST,
-        entity: uuid,
-        pos: soulshale_abi::BlockPos { x: 0, y: 0, z: 0 },
-        world: soulshale_abi::WorldHandle {
-            index: 0,
-            generation: 0,
-        },
-        container: 0,
-    };
-    let stacks = Stacks::default();
-    let diamond = stacks
-        .insert(ItemStack::new(DIAMOND.0, 4))
-        .expect("diamond");
-    let emerald = stacks
-        .insert(ItemStack::new(EMERALD.0, 7))
-        .expect("emerald");
-
-    {
-        let mut view = crate::LevelView::new(HookWorld::NONE, 0, 0, &stacks);
-        view.damage = Some(DamageWorld::Split(None, &mut *level.entities));
-        assert_eq!(view.holder_size(&ender), Ok(27));
-        view.set_slots(&ender, 0, &[diamond]).expect("write slot 0");
-        view.set_slots(&ender, 26, &[emerald])
-            .expect("write slot 26");
-        let mut out = [item_stack::EMPTY; 27];
-        view.slots(&ender, 0, &mut out).expect("read all 27");
-        assert_eq!(
-            stacks.get(out[0]).expect("s0"),
-            ItemStack::new(DIAMOND.0, 4)
-        );
-        assert_eq!(
-            stacks.get(out[26]).expect("s26"),
-            ItemStack::new(EMERALD.0, 7)
-        );
-        assert_eq!(view.menu_open(uuid), Ok(false));
-        assert_eq!(
-            view.menu_open(absent).map_err(|e| e.code),
-            Err(status::NOT_FOUND)
-        );
-    }
-
-    menu::open_plugin(
-        &mut level,
-        player_id,
-        menu::MenuKind::Hopper,
-        Component::text("Hopper"),
-        vec![],
-    )
-    .expect("open menu");
-    let mut view = crate::LevelView::new(HookWorld::NONE, 0, 0, &stacks);
-    view.damage = Some(DamageWorld::Split(None, &mut *level.entities));
-    assert_eq!(view.menu_open(uuid), Ok(true));
-}
-
-#[test]
 fn pick_writes_only_the_pickers_cursor_and_crafting_inputs() {
     use soulshale_base::Vec3;
     use soulshale_data::item::ids::{COAL, DIAMOND};
@@ -857,209 +716,4 @@ fn pick_writes_only_the_pickers_cursor_and_crafting_inputs() {
     view.picker = Some(2);
     assert!(view.set_menu_cursor(other, cursor).is_err());
     assert!(view.set_menu_slot(other, 1, input).is_err());
-}
-
-#[test]
-fn ender_chest_lent_storage_and_menu_open_without_entities() {
-    use soulshale_data::item::ids::{DIAMOND, EMERALD, GOLD_INGOT};
-    use soulshale_game::hooks::{HookWorld, LentMenu};
-    use soulshale_plugin_host::api::{InventoriesRead, InventoriesWrite};
-
-    struct FakeSlots {
-        inventory: PlayerInventory,
-        state: menu::MenuState,
-        items: Vec<ItemStack>,
-    }
-    impl MenuSlots for FakeSlots {
-        fn state(&mut self) -> &mut menu::MenuState {
-            &mut self.state
-        }
-        fn state_ref(&self) -> &menu::MenuState {
-            &self.state
-        }
-        fn slot_count(&self) -> usize {
-            self.items.len()
-        }
-        fn item(&self, slot: usize) -> &ItemStack {
-            self.items.get(slot).unwrap_or(&ItemStack::EMPTY)
-        }
-        fn item_mut(&mut self, slot: usize) -> Option<&mut ItemStack> {
-            self.items.get_mut(slot)
-        }
-        fn set_item(
-            &mut self,
-            _data: Option<&soulshale_gamedata::GameData>,
-            slot: usize,
-            stack: ItemStack,
-        ) {
-            if let Some(cell) = self.items.get_mut(slot) {
-                *cell = stack;
-            }
-        }
-        fn quick_move(
-            &mut self,
-            _data: Option<&soulshale_gamedata::GameData>,
-            _slot: usize,
-            _ctx: soulshale_game::inventory::ClickContext,
-            _drops: &mut Vec<soulshale_game::inventory::Drop>,
-        ) -> ItemStack {
-            ItemStack::EMPTY
-        }
-        fn inventory(&mut self) -> &mut PlayerInventory {
-            &mut self.inventory
-        }
-        fn inventory_ref(&self) -> &PlayerInventory {
-            &self.inventory
-        }
-    }
-    struct FakeLent {
-        slots: FakeSlots,
-        owner: u128,
-    }
-    impl LentMenu for FakeLent {
-        fn inventory(&self) -> &PlayerInventory {
-            &self.slots.inventory
-        }
-        fn inventory_mut(&mut self) -> &mut PlayerInventory {
-            &mut self.slots.inventory
-        }
-        fn slots(&self) -> &dyn MenuSlots {
-            &self.slots
-        }
-        fn slots_mut(&mut self) -> &mut dyn MenuSlots {
-            &mut self.slots
-        }
-        fn storage_owner(&self) -> Option<(u128, bool)> {
-            Some((self.owner, true))
-        }
-    }
-
-    let viewer = 10;
-    let owner = 20;
-    let inventory = PlayerInventory::default();
-    let mut items = vec![ItemStack::EMPTY; 63];
-    items[0] = ItemStack::new(DIAMOND.0, 3);
-    items[26] = ItemStack::new(EMERALD.0, 9);
-    let mut lent = FakeLent {
-        slots: FakeSlots {
-            state: inventory.state_ref().clone(),
-            inventory,
-            items,
-        },
-        owner,
-    };
-    let stacks = Stacks::default();
-    let gold = stacks
-        .insert(ItemStack::new(GOLD_INGOT.0, 5))
-        .expect("gold");
-    let ender = Holder {
-        size: soulshale_abi::size_of::<Holder>(),
-        kind: holder::ENDER_CHEST,
-        entity: Uuid::from_u128(owner),
-        pos: soulshale_abi::BlockPos { x: 0, y: 0, z: 0 },
-        world: soulshale_abi::WorldHandle {
-            index: 0,
-            generation: 0,
-        },
-        container: 0,
-    };
-    let mut view = crate::LevelView::new(HookWorld::NONE, 0, 0, &stacks);
-    view.lent = Some((viewer, &mut lent));
-    assert_eq!(view.holder_size(&ender), Ok(27));
-    let mut out = [item_stack::EMPTY; 27];
-    view.slots(&ender, 0, &mut out).expect("read lent storage");
-    assert_eq!(
-        stacks.get(out[0]).expect("s0"),
-        ItemStack::new(DIAMOND.0, 3)
-    );
-    assert_eq!(
-        stacks.get(out[26]).expect("s26"),
-        ItemStack::new(EMERALD.0, 9)
-    );
-    assert_eq!(
-        view.slots(&ender, 27, &mut out[..1]).map_err(|e| e.code),
-        Err(status::INVALID_ARGUMENT)
-    );
-    view.set_slots(&ender, 5, &[gold])
-        .expect("write lent storage");
-    let mut one = [item_stack::EMPTY; 1];
-    view.slots(&ender, 5, &mut one).expect("read written slot");
-    assert_eq!(
-        stacks.get(one[0]).expect("s5"),
-        ItemStack::new(GOLD_INGOT.0, 5)
-    );
-    // Regression: menu_open works for lent viewer even without entities().
-    assert_eq!(view.menu_open(Uuid::from_u128(viewer)), Ok(false));
-    assert_eq!(
-        view.menu_open(Uuid::from_u128(999)).map_err(|e| e.code),
-        Err(status::WRONG_OWNER)
-    );
-}
-
-#[test]
-fn plugin_world_ender_chest_bounds_and_absent_player() {
-    use soulshale_base::Vec3;
-    use soulshale_data::item::ids::DIAMOND;
-    use soulshale_game::hooks::{DamageWorld, HookWorld};
-    use soulshale_game::player::PlayerData;
-    use soulshale_plugin_host::api::InventoriesRead;
-    use soulshale_world::entity::Rotation;
-
-    let mut level = crate::test_level::flat_level();
-    let ids = std::sync::Arc::clone(level.network_ids_arc());
-    let player_id = level.entities.spawn_player(
-        &ids,
-        77,
-        Vec3::ZERO,
-        Rotation::default(),
-        PlayerData::placeholder(),
-    );
-    slot_items::slot_put(
-        &mut level,
-        player_id,
-        EntitySlot::EnderChest(3),
-        ItemStack::new(DIAMOND.0, 2),
-        false,
-    );
-    let stacks = Stacks::default();
-    let mut view = crate::LevelView::new(HookWorld::NONE, 0, 0, &stacks);
-    view.damage = Some(DamageWorld::Split(None, &mut *level.entities));
-    let ender = Holder {
-        size: soulshale_abi::size_of::<Holder>(),
-        kind: holder::ENDER_CHEST,
-        entity: Uuid::from_u128(77),
-        pos: soulshale_abi::BlockPos { x: 0, y: 0, z: 0 },
-        world: soulshale_abi::WorldHandle {
-            index: 0,
-            generation: 0,
-        },
-        container: 0,
-    };
-    let absent = Holder {
-        entity: Uuid::from_u128(88),
-        ..ender
-    };
-    assert_eq!(size(&view, &stacks, &ender), Ok(27));
-    assert_eq!(
-        size(&view, &stacks, &absent).map_err(|e| e.code),
-        Err(status::NOT_FOUND)
-    );
-    assert_eq!(
-        read(&view, &stacks, &ender, 3, 1).expect("read"),
-        vec![ItemStack::new(DIAMOND.0, 2)]
-    );
-    assert_eq!(
-        read(&view, &stacks, &ender, 27, 1).map_err(|e| e.code),
-        Err(status::INVALID_ARGUMENT)
-    );
-    assert_eq!(menu_open(&view, Uuid::from_u128(77)), Ok(false));
-    assert_eq!(
-        menu_open(&view, Uuid::from_u128(88)).map_err(|e| e.code),
-        Err(status::NOT_FOUND)
-    );
-    let mut out = [item_stack::EMPTY; 1];
-    assert_eq!(
-        view.slots(&absent, 0, &mut out).map_err(|e| e.code),
-        Err(status::NOT_FOUND)
-    );
 }

@@ -240,11 +240,26 @@ Since `soulshale.inventories` 1.6 one `Holder` record names whatever holds slots
   decorated pots.
 - `CONTAINER`: a container of `create_container`, from any context.
 - `MENU`: a player's open menu, slots numbered as `menu_slot` numbers them.
+- `PLAYER` (since 1.16): all 73 slots of an online player: 0–40 as `ENTITY`, 41 the cursor, 42–45 the
+  crafting grid of its own inventory, 46–72 the ender chest. `player_stamps` numbers them the same.
+  In Rust: `player.all_slots()` and `player.set_all_slots(…)`, and `player.ender_chest()` for
+  the ender chest alone.
 
 `set_slots` writes a block container as a hopper does: `setItem` per slot (a chest with a loot
 table rolls it first, a stack is cut to its maximum size), then one `setChanged`, so comparators
 read the container again and the chunk saves it. `slots` gives new stack handles the plugin
-releases. During an event only the acting player's inventory and open menu can be written.
+releases. During an event the acting player's inventory and open menu are written at once, and so
+are the slots of another player that this menu shows. Other writes wait until the world is free, and
+reads see them already, by whatever name they ask for the slot. If the game changes such a slot
+meanwhile, the write and what moves the same items are dropped, so nothing exists twice.
+
+A write to the crafting grid computes its result again. Writing slots 41 to 45 of a player whose
+action is not the running one waits too, or answers `WRONG_OWNER` where nothing can wait.
+
+Since 1.16 `open_menu_type` gives the type of the menu a player has open, as the event
+`INVENTORY_OPEN` names it (`minecraft:generic_9x3`), or an empty text (in Rust
+`player.open_menu_type()`). Clients do not tell the server that they opened their own inventory,
+so that counts as no menu.
 
 Since 1.7 `holder_max_stack` and `set_holder_max_stack` read and set the most items of one slot
 of a chest, barrel, shulker box, dispenser or dropper (`BLOCK`, `BLOCK_ENTITY`; Bukkit's

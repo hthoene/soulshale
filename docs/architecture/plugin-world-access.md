@@ -259,6 +259,11 @@ flowchart TD
   item the game had already used up. Sites where the rest of the step consumes subjects that
   plugins commonly take (item pickup, dispensing, death drops, entity interaction) move to L
   with re-validation. That keeps the guard a safety net that should rarely fire.
+- **One slot, many names.** `/item` names, the holders `ENTITY`, `PLAYER` and `OWN_MENU` and the slots
+  of an open menu can mean the same slot of a player. `Aspect::Slot` compares by the entity and the
+  slot's `/item` number (`write_behind::places`), so a read by one name sees a write by another, and
+  two writes to one slot are known as such. The main hand is the selected slot when the write is made.
+  Slots of a block keep the holder they were named by.
 - **A slot the game changed.** Its write is dropped, and of the callback's other writes, before
   and after it, only those that move the same items (`write_behind::refused`): one that hands out
   what the slot held, as the game may have used it, and one that takes away what the dropped write

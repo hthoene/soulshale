@@ -134,7 +134,8 @@ pub use key::Key;
 pub use load::{Load, On, PermissionDefault, Priority, Subscription, has_handlers};
 pub use map_canvas::{MapCanvas, MapCursor};
 pub use menu::{
-    LockedSlots, Menu, MenuTarget, Offer, OpenMenu, merchant_offers, set_merchant_offers,
+    EnderChest, LockedSlots, Menu, MenuTarget, Offer, OpenMenu, merchant_offers,
+    set_merchant_offers,
 };
 pub use metadata::{BlockMeta, EntityMeta};
 pub use new_world::NewWorld;

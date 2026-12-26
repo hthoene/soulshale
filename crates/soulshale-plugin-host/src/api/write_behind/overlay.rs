@@ -17,50 +17,8 @@ use super::edits::{self, EntityEdit};
 pub(crate) use super::edits::{
     entity_attribute, entity_effects, entity_modifiers, entity_name, entity_nbt, entity_nbt_bytes,
 };
+use super::places::{HolderKey, Slot};
 use crate::api::{self, Error, Result, Subject, WorldRead};
-
-/// A holder of item slots as a key.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct HolderKey {
-    kind: u32,
-    entity: u128,
-    pos: (i32, i32, i32),
-    container: u64,
-}
-
-impl HolderKey {
-    /// Whether it is the inventory of `entity`.
-    pub(super) fn is_entity(&self, entity: Uuid) -> bool {
-        self.kind == abi::inventories::holder::ENTITY && self.entity == entity.to_u128()
-    }
-
-    /// The holder in the world `world`.
-    fn holder(&self, world: WorldHandle) -> Holder {
-        Holder {
-            size: abi::size_of::<Holder>(),
-            kind: self.kind,
-            entity: Uuid::from_u128(self.entity),
-            pos: BlockPos {
-                x: self.pos.0,
-                y: self.pos.1,
-                z: self.pos.2,
-            },
-            world,
-            container: self.container,
-        }
-    }
-}
-
-impl From<&Holder> for HolderKey {
-    fn from(h: &Holder) -> HolderKey {
-        HolderKey {
-            kind: h.kind,
-            entity: h.entity.to_u128(),
-            pos: (h.pos.x, h.pos.y, h.pos.z),
-            container: h.container,
-        }
-    }
-}
 
 /// A part of a subject one write changes and reads read.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -77,10 +35,8 @@ pub enum Aspect {
     Block(i32, i32, i32),
     /// A persistent data entry of a block entity.
     BlockData((i32, i32, i32), String),
-    /// A named inventory slot of an entity.
-    Slot(u128, String),
-    /// A numbered slot of a holder.
-    HolderSlot(HolderKey, u32),
+    /// A slot of an entity or another holder ([`Aspect::named`], [`Aspect::numbered`]).
+    Slot(Slot),
     /// What a mob targets.
     Target(u128),
     /// The edits of an entity's name, data, attributes and effects ([`super::edits`]): each
@@ -94,26 +50,15 @@ impl Aspect {
     /// The slot of the world `world` it is; `None` for anything else.
     pub(super) fn slot(&self, world: WorldHandle) -> Option<super::Take> {
         match self {
-            Aspect::Slot(entity, name) => {
-                Some(super::Take::Slot(Uuid::from_u128(*entity), name.clone()))
-            }
-            Aspect::HolderSlot(key, slot) => Some(super::Take::Slots(key.holder(world), *slot, 1)),
+            Aspect::Slot(slot) => Some(slot.take(world)),
             _ => None,
         }
     }
 
-    /// The entity whose slot it is; `None` for a slot of a block or a menu.
+    /// The entity whose slot it is; `None` for a slot of a block or a menu's own.
     pub(super) fn slot_owner(&self) -> Option<u128> {
         match self {
-            Aspect::Slot(entity, _) => Some(*entity),
-            Aspect::HolderSlot(key, _)
-                if matches!(
-                    key.kind,
-                    abi::inventories::holder::ENTITY | abi::inventories::holder::ENDER_CHEST
-                ) =>
-            {
-                Some(key.entity)
-            }
+            Aspect::Slot(slot) => slot.owner(),
             _ => None,
         }
     }
@@ -184,7 +129,7 @@ impl Overlay {
         self.values.iter().filter_map(move |(aspect, (seen, seq))| {
             let ours = match aspect {
                 Aspect::Prop(e, _) | Aspect::Location(e) | Aspect::Velocity(e) => *e == entity,
-                Aspect::Slot(e, slot) => *e == entity && edits::equipment(slot).is_some(),
+                Aspect::Slot(slot) => slot.owner() == Some(entity) && slot.equipment().is_some(),
                 _ => false,
             };
             ours.then_some((aspect, seen, *seq))
@@ -285,13 +230,28 @@ macro_rules! seen {
     ($args:ident, InventoriesWrite set_slot ($holder:ident, $slot:ident, $stack:ident)) => {
         $args.stack($stack).map(|s| {
             vec![(
-                $crate::api::write_behind::Aspect::Slot($holder.to_u128(), $slot.to_owned()),
+                $crate::api::write_behind::Aspect::named($holder.to_u128(), $slot),
                 $crate::api::write_behind::Seen::Stack(s),
             )]
         })
     };
     ($args:ident, InventoriesWrite change_slot $p:tt) => {
         $crate::api::write_behind::overlay::seen!($args, InventoriesWrite set_slot $p)
+    };
+    ($args:ident, InventoriesWrite set_menu_cursor ($player:ident, $stack:ident)) => {{
+        let cursor = $crate::api::write_behind::CURSOR;
+        $crate::api::write_behind::overlay::seen!($args, InventoriesWrite set_slot ($player, cursor, $stack))
+    }};
+    ($args:ident, InventoriesWrite set_menu_slot ($player:ident, $slot:ident, $stack:ident)) => {
+        $args.stack($stack).map(|s| {
+            vec![(
+                $crate::api::write_behind::Aspect::numbered(
+                    &$crate::api::write_behind::menu_of($player),
+                    $slot,
+                ),
+                $crate::api::write_behind::Seen::Stack(s),
+            )]
+        })
     };
     ($args:ident, InventoriesWrite set_slots ($holder:ident, $first:ident, $stacks:ident)) => {
         $crate::api::write_behind::overlay::seen_of_slots(&$args, $holder, $first, $stacks)
@@ -371,7 +331,7 @@ pub fn seen_of_slots(
         .zip(stacks)
         .map(|(i, s)| {
             Ok((
-                Aspect::HolderSlot(key.clone(), i),
+                Aspect::numbered(key.clone(), i),
                 Seen::Stack(args.stack(*s)?),
             ))
         })
@@ -390,7 +350,7 @@ pub fn seen_of_contents(
         .zip(contents)
         .map(|(i, c)| {
             Ok((
-                Aspect::HolderSlot(key.clone(), i),
+                Aspect::numbered(key.clone(), i),
                 Seen::Content(c.item, c.count, args.stack(c.stack)?),
             ))
         })
@@ -588,11 +548,63 @@ pub(crate) fn slot(
     holder: Uuid,
     name: &str,
 ) -> Option<Result<abi::ItemStack>> {
-    let aspect = || Aspect::Slot(holder.to_u128(), name.to_owned());
-    answer(view, Subject::Entity(holder), aspect, |seen| match seen {
-        Seen::Stack(s) => s.copy_for_reader(),
-        _ => Err(Error::unsupported()),
+    let aspect = || Aspect::named(holder.to_u128(), name).resolved(view);
+    answer(view, Subject::Entity(holder), aspect, |seen| {
+        reader_stack(view, seen)
     })
+}
+
+/// `inventories.menu_cursor`: a queued write of the cursor first.
+pub(crate) fn cursor(view: &dyn WorldRead, player: Uuid) -> Option<Result<abi::ItemStack>> {
+    slot(view, player, super::CURSOR)
+}
+
+/// `inventories.menu_slot`: a queued write of the slot first.
+pub(crate) fn menu_slot(
+    view: &dyn WorldRead,
+    player: Uuid,
+    slot: u32,
+) -> Option<Result<abi::ItemStack>> {
+    let aspect = || Aspect::numbered(&super::menu_of(player), slot).resolved(view);
+    answer(view, Subject::Entity(player), aspect, |seen| {
+        reader_stack(view, seen)
+    })
+}
+
+/// The stack of a slot a queued write changes, for a reader, who releases it.
+fn reader_stack(view: &dyn WorldRead, seen: &Seen) -> Result<abi::ItemStack> {
+    match seen {
+        Seen::Stack(s) => s.copy_for_reader(),
+        Seen::Content(item, count, s)
+            if s.handle() == abi::item_stack::EMPTY && *item != 0 && *count > 0 =>
+        {
+            view.content_stack(*item, *count)
+        }
+        Seen::Content(_, _, s) => s.copy_for_reader(),
+        _ => Err(Error::unsupported()),
+    }
+}
+
+/// The slots of `holder` from `first` on that queued writes change, by their place in `out`:
+/// `patch` gets what the write puts there.
+fn patch_holder<T>(
+    view: &dyn WorldRead,
+    holder: &Holder,
+    first: u32,
+    out: &mut [T],
+    patch: impl Fn(&Seen, &mut T) -> Result<()>,
+) -> Result<()> {
+    let key = HolderKey::from(holder);
+    with_overlay(view, Subject::from(holder), |behind| {
+        for (i, slot) in (first..).zip(out.iter_mut()) {
+            let aspect = Aspect::numbered(key.clone(), i).resolved(view);
+            if let Some(Err(e)) = behind.seen(&aspect, |seen| patch(seen, slot)) {
+                return Some(Err(e));
+            }
+        }
+        Some(Ok(()))
+    })
+    .unwrap_or(Ok(()))
 }
 
 /// `inventories.slots` after the world answered: the slots queued writes changed are replaced
@@ -603,21 +615,16 @@ pub(crate) fn patch_slots(
     first: u32,
     out: &mut [abi::ItemStack],
 ) -> Result<()> {
-    let key = HolderKey::from(holder);
-    with_overlay(view, Subject::from(holder), |behind| {
-        for (i, slot) in (first..).zip(out.iter_mut()) {
-            let aspect = Aspect::HolderSlot(key.clone(), i);
-            let patched = behind.seen(&aspect, |seen| match seen {
-                Seen::Stack(s) | Seen::Content(_, _, s) => s.replace_reader(slot),
-                _ => Err(Error::unsupported()),
-            });
-            if let Some(Err(e)) = patched {
-                return Some(Err(e));
-            }
+    patch_holder(view, holder, first, out, |seen, slot| match seen {
+        Seen::Stack(s) => s.replace_reader(slot),
+        Seen::Content(_, _, s) => {
+            let new = reader_stack(view, seen)?;
+            s.release_reader(slot);
+            *slot = new;
+            Ok(())
         }
-        Some(Ok(()))
+        _ => Err(Error::unsupported()),
     })
-    .unwrap_or(Ok(()))
 }
 
 /// `inventories.slot_contents` after the world answered, as [`patch_slots`].
@@ -627,62 +634,33 @@ pub(crate) fn patch_contents(
     first: u32,
     out: &mut [abi::inventories::SlotContent],
 ) -> Result<()> {
-    let key = HolderKey::from(holder);
-    with_overlay(view, Subject::from(holder), |behind| {
-        for (i, slot) in (first..).zip(out.iter_mut()) {
-            let aspect = Aspect::HolderSlot(key.clone(), i);
-            let patched = behind.seen(&aspect, |seen| match seen {
-                Seen::Content(item, count, s) => {
-                    s.replace_reader(&mut slot.stack)?;
-                    slot.item = *item;
-                    slot.count = *count;
-                    Ok(())
-                }
-                Seen::Stack(s) => s.replace_reader(&mut slot.stack),
-                _ => Err(Error::unsupported()),
-            });
-            if let Some(Err(e)) = patched {
-                return Some(Err(e));
+    patch_holder(view, holder, first, out, |seen, slot| {
+        let (item, count, s) = match seen {
+            Seen::Content(item, count, s) if s.handle() == abi::item_stack::EMPTY => {
+                (*item, *count, s)
             }
-        }
-        Some(Ok(()))
+            Seen::Content(_, _, s) | Seen::Stack(s) => {
+                let (item, count) = match s.handle() {
+                    abi::item_stack::EMPTY => (0, 0),
+                    stack => view.stack_content(stack).unwrap_or((slot.item, slot.count)),
+                };
+                (item, count, s)
+            }
+            _ => return Err(Error::unsupported()),
+        };
+        s.replace_reader(&mut slot.stack)?;
+        slot.item = item;
+        slot.count = count;
+        Ok(())
     })
-    .unwrap_or(Ok(()))
 }
 
 /// `inventories.player_stamps` after the world answered: 0 for the slots queued writes changed.
 pub(crate) fn patch_stamps(view: &dyn WorldRead, player: Uuid, out: &mut [u64]) -> Result<()> {
-    use std::fmt::Write as _;
+    let key = HolderKey::player(player);
     with_overlay(view, Subject::Entity(player), |behind| {
-        let holder = HolderKey {
-            kind: abi::inventories::holder::ENTITY,
-            entity: player.to_u128(),
-            pos: (0, 0, 0),
-            container: 0,
-        };
-        let ender = HolderKey {
-            kind: abi::inventories::holder::ENDER_CHEST,
-            ..holder.clone()
-        };
-        let mut named = Aspect::Slot(holder.entity, String::new());
         for (i, stamp) in (0u32..).zip(out.iter_mut()) {
-            if let Aspect::Slot(_, name) = &mut named {
-                name.clear();
-                let _ = match i {
-                    0..36 => write!(name, "container.{i}"),
-                    36 => name.write_str("armor.feet"),
-                    37 => name.write_str("armor.legs"),
-                    38 => name.write_str("armor.chest"),
-                    39 => name.write_str("armor.head"),
-                    40 => name.write_str("weapon.offhand"),
-                    41 => name.write_str("player.cursor"),
-                    42..46 => write!(name, "player.crafting.{}", i - 42),
-                    _ => write!(name, "enderchest.{}", i - 46),
-                };
-            }
-            let numbered = (i <= 40 && behind.changed(&Aspect::HolderSlot(holder.clone(), i)))
-                || (i >= 46 && behind.changed(&Aspect::HolderSlot(ender.clone(), i - 46)));
-            if numbered || behind.changed(&named) {
+            if behind.changed(&Aspect::numbered(key.clone(), i)) {
                 *stamp = 0;
             }
         }
@@ -716,7 +694,7 @@ pub(crate) fn aspect_stamp(world: &dyn api::World, aspect: &Aspect) -> Option<u6
                 .ok()
                 .map(u64::from)
         }
-        Aspect::Slot(..) | Aspect::HolderSlot(..) => world.stamp(&aspect.slot(world.handle())?),
+        Aspect::Slot(_) => world.stamp(&aspect.slot(world.handle())?),
         Aspect::Target(mob) => {
             let target = api::AiRead::target(read, Uuid::from_u128(*mob));
             Some(hash(target.map_or(0, Uuid::to_u128)))
