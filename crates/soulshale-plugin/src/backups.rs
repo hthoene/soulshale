@@ -30,8 +30,6 @@
 //! `soulshale.backups` 1.0; an older server answers
 //! [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported).
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
 use soulshale_abi::backups::{BackupInfo, backup_format};
 
 use crate::error::Result;
@@ -49,8 +47,8 @@ pub struct Backup {
     pub label: Option<String>,
     /// How it is stored.
     pub format: BackupFormat,
-    /// When it was made.
-    pub created: SystemTime,
+    /// When it was made, in seconds since 1970.
+    pub created: u64,
     /// Bytes of the worlds in it; of the archive for [`BackupFormat::Zip`].
     pub bytes: u64,
     /// Bytes it added to the backup folder.
@@ -86,7 +84,7 @@ pub fn list() -> Result<Vec<Backup>> {
                 backup_format::ZIP => BackupFormat::Zip,
                 _ => BackupFormat::Unknown,
             },
-            created: UNIX_EPOCH + Duration::from_secs(b.created),
+            created: b.created,
             bytes: b.bytes,
             added_bytes: b.added_bytes,
         });
