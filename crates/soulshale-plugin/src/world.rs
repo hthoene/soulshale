@@ -727,6 +727,26 @@ impl<'c> WorldMut<'c> {
         raw::chunks::set_force_loaded(self.ctx, self.world, x, z, loaded)
     }
 
+    /// What keeps chunks of this world loaded besides its players: force-loaded chunks, each
+    /// plugin by its id, chunks kept for a time, and portals and ender pearls. Loads nothing.
+    /// Since `soulshale.chunks` 1.17.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::WrongOwner`](crate::ErrorCode::WrongOwner) in an event or a command that lends
+    /// only the world's level: ask in a task.
+    pub fn chunk_holds(&self) -> Result<Vec<HeldChunks>> {
+        let mut out = Vec::new();
+        raw::chunks::holds(self.ctx, self.world, &mut |hold| {
+            out.push(HeldChunks {
+                kind: hold.kind,
+                plugin: Some(crate::text::string(hold.plugin)).filter(|id| !id.is_empty()),
+                chunks: hold.chunks,
+            });
+        })?;
+        Ok(out)
+    }
+
     /// Whether each of `chunks` (x and z, loaded or not) is on disk with everything that changed
     /// in it so far, its blocks, block entities and entities, so it survives a kill of the
     /// server. Answers at once and saves nothing. Before a plugin deletes data of its own that
@@ -879,6 +899,18 @@ fn generate_flag(generate: bool) -> u32 {
     } else {
         0
     }
+}
+
+/// What keeps chunks of a world loaded ([`WorldMut::chunk_holds`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldChunks {
+    /// The kind, from [`abi::chunks::chunk_hold`].
+    pub kind: u32,
+    /// The id of the plugin that holds them; `None` for the other kinds: the server does not know
+    /// who forced a chunk or keeps it for a time.
+    pub plugin: Option<String>,
+    /// How many chunks it asks for, without the ones around them that load with them.
+    pub chunks: u64,
 }
 
 /// Keeps a chunk loaded without letting it tick ([`World::hold_chunk`]) until it is dropped, on

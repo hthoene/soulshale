@@ -349,6 +349,7 @@ typedef struct SoulChunkSection SoulChunkSection;
 typedef struct SoulChunkData SoulChunkData;
 typedef struct SoulChunkRequestSpec SoulChunkRequestSpec;
 typedef struct SoulStructureRef SoulStructureRef;
+typedef struct SoulChunkHold SoulChunkHold;
 typedef struct SoulSectionMask SoulSectionMask;
 typedef struct SoulHolder SoulHolder;
 typedef struct SoulMerchantOffer SoulMerchantOffer;
@@ -722,6 +723,9 @@ typedef struct SoulListSink_BedrockPlayer { uint32_t size; void *state; void (*p
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_BossBarInfo { uint32_t size; void *state; void (*push)(void *state, const SoulBossBarInfo *item); } SoulListSink_BossBarInfo;
+
+/** Receives a list one element after another. */
+typedef struct SoulListSink_ChunkHold { uint32_t size; void *state; void (*push)(void *state, const SoulChunkHold *item); } SoulListSink_ChunkHold;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_ClientInfo { uint32_t size; void *state; void (*push)(void *state, const SoulClientInfo *item); } SoulListSink_ClientInfo;
@@ -11974,6 +11978,29 @@ struct SoulStructureRef {
 };
 
 /**
+ * Since 1.17. What keeps chunks of a world loaded (`holds`).
+ */
+struct SoulChunkHold {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The kind, from `chunk_hold`.
+     */
+    uint32_t kind;
+    /**
+     * The id of the plugin for `chunk_hold::PLUGIN`, else empty.
+     */
+    SoulStr plugin;
+    /**
+     * How many chunks it asks for, each counted once. The chunks around them that load
+     * with them are not counted.
+     */
+    uint64_t chunks;
+};
+
+/**
  * Since 1.9. The blocks of one section that `update_blocks` updates.
  */
 struct SoulSectionMask {
@@ -18503,7 +18530,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 16
+#define SOUL_CHUNKS_MINOR 17
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -18880,6 +18907,21 @@ struct SoulChunks {
      * the border. `status::NOT_LOADED` for a chunk that is not loaded.
      */
     SoulStatus (*save_from_first_change)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulBool *out);
+    /**
+     * Since 1.17. What keeps chunks of the world loaded besides its players: at most one entry
+     * each for `chunk_hold::FORCED`, `chunk_hold::KEPT` and `chunk_hold::TRAVEL`, and one
+     * for each plugin (`chunk_hold::PLUGIN`), in the order of their ids. What holds nothing
+     * has no entry. A chunk that several of them hold counts for each. Loads nothing.
+     *
+     * Only `chunk_hold::PLUGIN` has a name: the server does not know who forced a chunk or
+     * called `keep_loaded`. Not in the answer: the chunks around players and around the spawn
+     * of players who are joining, and what the game itself loads for a moment. Chunks also
+     * stay for the world's unload delay after the last hold is gone.
+     *
+     * Ask in a task. `status::WRONG_OWNER` in an event or a command that lends only the
+     * world's level.
+     */
+    SoulStatus (*holds)(SoulContext *ctx, SoulWorldHandle world, const SoulListSink_ChunkHold *out);
 };
 
 /**
@@ -23487,6 +23529,14 @@ struct SoulInterop {
  */
 #define SOUL_BLOCK_UPDATE_FLAG_SHAPES 1u
 #define SOUL_BLOCK_UPDATE_FLAG_NEIGHBORS 2u
+
+/**
+ * Since 1.17. What keeps chunks of a world loaded (`ChunkHold::kind`).
+ */
+#define SOUL_CHUNK_HOLD_FORCED 1u
+#define SOUL_CHUNK_HOLD_PLUGIN 2u
+#define SOUL_CHUNK_HOLD_KEPT 3u
+#define SOUL_CHUNK_HOLD_TRAVEL 4u
 
 /**
  * Options of `request`.

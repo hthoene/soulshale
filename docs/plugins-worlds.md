@@ -313,6 +313,24 @@ if let Some(hold) = edits.remove(&(x, z)) {
 Other languages set `chunk_request_flag::HOLD` in `chunks.request` and end the hold with
 `chunks.release` and the id that `request` wrote.
 
+### What keeps a world loaded
+
+`ctx.world(world).chunk_holds()` (since `soulshale.chunks` 1.17) tells what keeps chunks of a world
+loaded besides its players, for example to name the plugin that keeps an empty world busy. Each entry
+has a kind of `chunk_hold` and the number of chunks it asks for:
+
+| Kind | What | `plugin` |
+|---|---|---|
+| `FORCED` | `/forceload` and `set_force_loaded` | None: the server does not know who it was |
+| `PLUGIN` | The tickets, holds and open requests of one plugin | Its id |
+| `KEPT` | `keep_chunk_loaded` | None: all plugins share it |
+| `TRAVEL` | Portals, ender pearls and whoever is on the way here | None |
+
+- The count has every chunk once and leaves out the chunks around it that load with it. A chunk that
+  two plugins hold counts for both.
+- It loads nothing. Ask in a task: events and commands that have only the world's blocks and entities
+  at hand get `ErrorCode::WrongOwner`.
+
 ### Chunks that are not saved
 
 Terrain that its generator makes again at any time, such as the empty plots of a plot world, needs no

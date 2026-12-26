@@ -97,3 +97,7 @@ fn short_ticks_move_the_clocks_as_whole_ticks_do() {
 // Here because the list of `extra_worlds_tests.rs` is full.
 #[path = "broken_logins.rs"]
 mod broken_logins;
+
+// Here because the list of `extra_worlds_tests.rs` is full.
+#[path = "chunk_holds.rs"]
+mod chunk_holds;
