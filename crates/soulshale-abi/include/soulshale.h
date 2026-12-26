@@ -7013,7 +7013,8 @@ struct SoulItemMoveEvent {
     /**
      * The stack moved. Since 1.53 changeable: write another stack, which the host
      * copies and puts into the target. A hopper gives one item for it; a dropper keeps
-     * its item then. Not changeable for a copper golem.
+     * its item then, so there is one item more, unless `takes_own` says otherwise. Not
+     * changeable for a copper golem.
      * Later handlers read what earlier ones set.
      */
     SoulItemStack item;
@@ -7042,6 +7043,14 @@ struct SoulItemMoveEvent {
      * call, or an empty one for no item. The effect is that of another stack in `item`.
      */
     const SoulItemsOut *item_out;
+    /**
+     * Since 1.100. Changeable. Whether a dropper gives one item for another stack in
+     * `item`, as a hopper always does: the other stack is its own item changed. It gives
+     * nothing when that stack does not fit whole, and with no item in `item` its own is
+     * gone. 0 at first: the dropper keeps its item. Without another stack, and for all
+     * other sources, it has no effect. The Rust SDK's `set_item` sets it.
+     */
+    SoulBool takes_own;
 };
 
 /**
@@ -15864,7 +15873,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 99
+#define SOUL_EVENTS_MINOR 100
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -21853,6 +21862,8 @@ struct SoulInterop {
 #define SOUL_KICK_CAUSE_INVALID_COOKIE 20u
 #define SOUL_KICK_CAUSE_INVALID_PAYLOAD 21u
 #define SOUL_KICK_CAUSE_TOO_MANY_PENDING_CHATS 22u
+#define SOUL_KICK_CAUSE_SELF_INTERACTION 23u
+#define SOUL_KICK_CAUSE_INVALID_ENTITY_ATTACKED 24u
 
 /**
  * Since 1.81. What sets a player's respawn point (`PlayerBlockEvent::spawn_cause`).

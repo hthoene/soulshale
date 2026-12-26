@@ -134,7 +134,7 @@ fn kinds() -> Vec<(&'static str, String, &'static [&'static str])> {
     clippy::panic,
     reason = "a test: a field type without a view must fail it"
 )]
-fn field(out: &mut String, f: &FieldLayout) {
+fn field(out: &mut String, record: &str, f: &FieldLayout) {
     let name = ident(f.name);
     let ty = f.ty.replace(' ', "");
     if f.name == "header" {
@@ -148,7 +148,15 @@ fn field(out: &mut String, f: &FieldLayout) {
             ),
             "*constItemsOut" => (
                 "items: &[abi::ItemStack]",
-                format!("self.lent.set_items(self.raw.{name}, items);"),
+                // A plugin that changes what a dropper moves does not double it by accident.
+                format!(
+                    "{}self.lent.set_items(self.raw.{name}, items);",
+                    if record == "ItemMoveEvent" {
+                        "self.raw.takes_own = 1;\n        "
+                    } else {
+                        ""
+                    }
+                ),
             ),
             _ => return,
         };
@@ -309,7 +317,7 @@ fn record(out: &mut String, s: &StructLayout, kinds: &[String]) {
         s.name
     );
     for f in s.fields {
-        field(out, f);
+        field(out, s.name, f);
     }
     while out.ends_with("\n\n") {
         out.pop();

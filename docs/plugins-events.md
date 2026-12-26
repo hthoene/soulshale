@@ -224,6 +224,27 @@ load.on::<event::EntitiesMoved>().handle(|this, ctx, e| {
 To refuse the step of a mob, use `EntityMove`: it comes for each moving mob on its own and can be
 cancelled.
 
+## Items that hoppers and droppers move
+
+`InventoryMoveItem` comes before a hopper, hopper minecart, dropper, crafter or copper golem moves an
+item. `e.set_item(..)` puts another stack in its place. What the source gives for it:
+
+| Source | Gives |
+| --- | --- |
+| Hopper, or the container a hopper takes from | One item, whatever you set. |
+| Dropper | One item with `set_item` of the Rust SDK since events 1.100. With `e.set_takes_own(false)` after it, or without `takes_own` in other languages, the dropper **keeps its item**, so there is one more. |
+| Crafter | Its ingredients, whatever you set. |
+| Copper golem | Its item cannot be changed. |
+
+- **Set no item** (`e.set_item(&[])`), and the moved one is gone. Cancel the event to leave it where it is.
+- **No room for what you set:** the source keeps its own item unchanged. A crafter drops the stack.
+- **More items than fit:** a hopper keeps the rest if it is the same item, else the rest is gone. A
+  dropper keeps its own item and the rest is gone.
+- **Several handlers:** what the last one says counts, for the stack and for `takes_own`.
+
+Java plugins see what Paper does: a dropper gives its item for one changed in place (`getItem()`), and
+keeps it after `setItem` with another one.
+
 ## Kicks
 
 `PlayerKick` comes before the server kicks a player, and `cause` says why (`kick_cause`). A handler can

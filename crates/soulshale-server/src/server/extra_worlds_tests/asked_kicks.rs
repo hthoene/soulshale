@@ -16,7 +16,7 @@ use soulshale_protocol::chat::{ChatTypeBound, MessageSignature};
 use soulshale_protocol::client::{ClientError, TestClient};
 use soulshale_protocol::packets::handshake::Intent;
 use soulshale_protocol::packets::play::serverbound::{
-    ChatCommand, MoveFlags, MovePlayerPos, SetCarriedItem,
+    Attack, ChatCommand, Hand, MoveFlags, MovePlayerPos, PlayerLoaded, SetCarriedItem,
 };
 use soulshale_protocol::sets::{ClientboundPlay, ServerboundPlay};
 use soulshale_protocol::text::Component;
@@ -226,6 +226,7 @@ fn plugins_hear_of_kicks_the_server_decides() {
     drop(third);
 
     broken_rules(&mut server);
+    invalid_attacks(&mut server);
 
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
@@ -291,4 +292,63 @@ fn broken_rules(server: &mut Server) {
     assert!(players.send_chat(crate::player_list::Uuid(3), &message, &chat_type, 0));
     until(server, "Carol leaves", |s| !s.holds_player(WorldId(0), 3));
     assert_eq!(heard(), [(kick_cause::TOO_MANY_PENDING_CHATS, true)]);
+}
+
+/// Attacks on the player itself and on an item: Vanilla's kick. What only Paper kicks for does so
+/// only with its plugins.
+fn invalid_attacks(server: &mut Server) {
+    KEEP.store(true, Ordering::Relaxed);
+    let dora = server.join_unread("Dora", 4, None, 2);
+    server.step_until_held(WorldId(0), 4);
+    let itself = on(server, WorldId(0), |w| {
+        let id = w.entities().player_by_uuid(4).unwrap();
+        let network_id = w.entities().store.get(id).unwrap().network_id().0;
+        let interact = soulshale_game::player::EntityAction::Interact {
+            entity: network_id,
+            hand: Hand::MainHand,
+            location: soulshale_base::Vec3::ZERO,
+            sneaking: false,
+        };
+        let refused = |paper| {
+            let (level, entities) = (w.level(), w.entities());
+            crate::mobs::refused(level, entities, id, &interact, paper).map(|(_, cause)| cause)
+        };
+        assert_eq!(refused(false), None);
+        assert_eq!(refused(true), Some(kick_cause::SELF_INTERACTION));
+        network_id
+    });
+    let send = |packet| assert!(dora.try_send(Inbound { seq: 0, packet }));
+    let attack = |entity_id| ServerboundPlay::Attack(Attack { entity_id });
+    send(ServerboundPlay::PlayerLoaded(PlayerLoaded));
+    send(attack(itself));
+    until(server, "the attack on itself is heard", |_| {
+        !HEARD.lock().unwrap().is_empty()
+    });
+    assert_eq!(heard(), [(kick_cause::SELF_INTERACTION, true)]);
+    send(attack(item_at_dora(server, 98)));
+    until(server, "the attack on an item is heard", |_| {
+        !HEARD.lock().unwrap().is_empty()
+    });
+    assert_eq!(heard(), [(kick_cause::INVALID_ENTITY_ATTACKED, true)]);
+    assert!(server.holds_player(WorldId(0), 4));
+
+    KEEP.store(false, Ordering::Relaxed);
+    send(attack(item_at_dora(server, 99)));
+    until(server, "Dora leaves", |s| !s.holds_player(WorldId(0), 4));
+    assert_eq!(heard(), [(kick_cause::INVALID_ENTITY_ATTACKED, true)]);
+}
+
+/// The network id of a new item at Dora, which falls out of reach soon.
+fn item_at_dora(server: &mut Server, uuid: u128) -> i32 {
+    on(server, WorldId(0), |w| {
+        let id = w.entities().player_by_uuid(4).unwrap();
+        let pos = w.entities().store.get(id).unwrap().pos();
+        let network_id = w.level().network_ids_arc().next();
+        let stone = ItemStack::new(items::STONE.0, 1);
+        let data = soulshale_game::item_entity::ItemData::new(stone, 32767, None, 0);
+        let none = soulshale_base::Vec3::ZERO;
+        w.entities_mut()
+            .spawn_item(None, network_id, uuid, pos, none, 0.0, data);
+        network_id.0
+    })
 }

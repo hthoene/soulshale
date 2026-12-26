@@ -1,4 +1,4 @@
-abi 1.99
+abi 1.100
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -325,6 +325,8 @@ const kick_cause::INVALID_PUBLIC_KEY: u32 = 19
 const kick_cause::INVALID_COOKIE: u32 = 20
 const kick_cause::INVALID_PAYLOAD: u32 = 21
 const kick_cause::TOO_MANY_PENDING_CHATS: u32 = 22
+const kick_cause::SELF_INTERACTION: u32 = 23
+const kick_cause::INVALID_ENTITY_ATTACKED: u32 = 24
 const spawn_change_cause::OTHER: u32 = 0
 const spawn_change_cause::BED: u32 = 1
 const spawn_change_cause::RESPAWN_ANCHOR: u32 = 2
@@ -1778,7 +1780,7 @@ struct BlockExpEvent size=56 align=8
   pos: BlockPos @20
   player: Uuid @32
   experience: i32 @48
-struct ItemMoveEvent size=160 align=8
+struct ItemMoveEvent size=168 align=8
   header: EventHeader @0
   world: WorldHandle @12
   from: Vec3 @24
@@ -1790,6 +1792,7 @@ struct ItemMoveEvent size=160 align=8
   from_entity: Uuid @120
   to_entity: Uuid @136
   item_out: *constItemsOut @152
+  takes_own: Bool @160
 struct EnchantEvent size=96 align=8
   header: EventHeader @0
   player: Uuid @16

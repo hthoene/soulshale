@@ -86,6 +86,12 @@ decl! {
             /// Since 1.91. Too many chat messages the client did not acknowledge. Cancelling has no
             /// effect: the server would have to remember ever more of them.
             TOO_MANY_PENDING_CHATS = 22,
+            /// Since 1.100. The player attacked itself. With Paper or Spigot plugins on the server
+            /// also when it used itself, as on Paper.
+            SELF_INTERACTION = 23,
+            /// Since 1.100. The player attacked something that cannot be attacked: an item, an
+            /// experience orb, an arrow or a trident.
+            INVALID_ENTITY_ATTACKED = 24,
         }
         /// Since 1.81. What sets a player's respawn point ([`PlayerBlockEvent::spawn_cause`]).
         pub mod spawn_change_cause: u32 {

@@ -71,7 +71,7 @@ pub struct Movement {
     /// travel ([`Self::take_stuck`]).
     pub stuck: Vec3,
     /// The warnings the player's packets cause (Vanilla logs every one).
-    pub(crate) warnings: soulshale_base::log_limit::LogLimit,
+    pub warnings: soulshale_base::log_limit::LogLimit,
     /// Move packets the client may still send in real time (`movement.too-fast-lag-compensation`):
     /// one per 50 ms since `lag_clock`, at most [`LAG_BURST_PACKETS`].
     pub(crate) lag_allowance: u32,

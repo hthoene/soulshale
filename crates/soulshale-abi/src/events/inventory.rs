@@ -347,7 +347,8 @@ decl! {
             pub minecart: Uuid,
             /// The stack moved. Since 1.53 changeable: write another stack, which the host
             /// copies and puts into the target. A hopper gives one item for it; a dropper keeps
-            /// its item then. Not changeable for a copper golem.
+            /// its item then, so there is one item more, unless `takes_own` says otherwise. Not
+            /// changeable for a copper golem.
             /// Later handlers read what earlier ones set.
             pub item: ItemStack,
             /// Since 1.72. Whether the source moves it (a hopper, dropper or crafter that puts it
@@ -365,6 +366,12 @@ decl! {
             /// Since 1.85. Replaces `item`: a list of one stack, which the host copies during the
             /// call, or an empty one for no item. The effect is that of another stack in `item`.
             pub item_out: *const ItemsOut,
+            /// Since 1.100. Changeable. Whether a dropper gives one item for another stack in
+            /// `item`, as a hopper always does: the other stack is its own item changed. It gives
+            /// nothing when that stack does not fit whole, and with no item in `item` its own is
+            /// gone. 0 at first: the dropper keeps its item. Without another stack, and for all
+            /// other sources, it has no effect. The Rust SDK's `set_item` sets it.
+            pub takes_own: Bool,
         }
         /// `ENCHANT_ITEM`.
         pub struct EnchantEvent {

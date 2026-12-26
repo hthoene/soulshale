@@ -1295,7 +1295,8 @@ fn furnace(
                     entity: u(e.other),
                     from_entity: u(from_entity),
                     to_entity: u(to_entity),
-                    item_out: slot.record()
+                    item_out: slot.record(),
+                    takes_own: 0
                 },
                 later | r,
                 _ | {
@@ -1307,6 +1308,7 @@ fn furnace(
             // Only another stack counts: hoppers fire this too often to compare stacks.
             if r.item != item {
                 e.item_out = conv.copy(r.item).map(|new| vec![new]);
+                e.flags = u32::from(r.takes_own != 0);
             }
         }
         k::ENCHANT_ITEM => {

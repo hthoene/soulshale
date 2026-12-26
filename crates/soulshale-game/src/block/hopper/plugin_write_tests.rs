@@ -170,6 +170,61 @@ fn a_changed_item_arrives_in_place_of_the_moved_one() {
     assert_eq!(stacks(&level, BELOW), [logs(2)]);
 }
 
+/// A dropper whose own item a plugin changed gives it once: it arrives changed or, where it finds
+/// no room, stays unchanged; an emptied one is gone, a cancelled one stays.
+#[test]
+fn a_droppers_own_changed_item_is_there_once() {
+    struct Change(ItemStack, bool);
+
+    impl GameHooks for Change {
+        fn wants(&self, kind: EventKind) -> bool {
+            kind == EventKind::InventoryMoveItem
+        }
+        fn event_level(&self, _: &mut LentLevel<'_>, event: &mut Event) {
+            event.item_out = Some(vec![self.0.clone()]);
+            event.flags = 1;
+            event.cancelled = self.1;
+        }
+    }
+
+    let logs = |n| ItemStack::new(items::OAK_LOG.0, n);
+    let stone = |n| ItemStack::new(items::STONE.0, n);
+    // The changed item, cancelled, room for stones in a chest without a free slot; then what the
+    // dropper and the chest hold.
+    for (changed, cancelled, room, dropper, chest) in [
+        (logs(1), false, None, 4, 1),
+        (logs(1), true, None, 5, 0),
+        (logs(1), false, Some(2), 5, 27 * 64 - 2),
+        (ItemStack::EMPTY, false, None, 4, 0),
+        (logs(5), false, None, 4, 5),
+        // Five instead of one, of which two fit: never more than the plugin made.
+        (stone(5), false, Some(2), 5, 27 * 64),
+    ] {
+        let mut level = flat_level();
+        place(&mut level, BELOW, ids::CHEST);
+        let facing_down = ids::DROPPER.default_state().with(FACING, Direction::Down);
+        level.set_block(HOPPER, facing_down.expect("state"), update::ALL);
+        put(&mut level, HOPPER, 0, 5);
+        if let Some(room) = room {
+            for slot in 0..27 {
+                put(
+                    &mut level,
+                    BELOW,
+                    slot,
+                    if slot == 0 { 64 - room } else { 64 },
+                );
+            }
+        }
+        level.set_hooks(Arc::new(Change(changed.clone(), cancelled)));
+        assert!(crate::block::dispenser::dispense_from(&mut level, HOPPER));
+        assert_eq!(
+            (count(&level, HOPPER), count(&level, BELOW)),
+            (dropper, chest),
+            "{changed:?}, cancelled {cancelled}, room {room:?}"
+        );
+    }
+}
+
 /// More of the same item than fits: what is left stays in the hopper, and nothing is made or
 /// lost when nothing fits.
 #[test]

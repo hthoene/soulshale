@@ -202,6 +202,13 @@ version shows its section.
   invalid chat signature or an unexpected cookie. A plugin can cancel these and keep the player, as on
   Paper; the bad packet is ignored. Only a client that never acknowledges chat messages leaves in any
   case.
+- **Attacks that no normal client can make kick the player, as in Vanilla:** on itself, on an item, an
+  experience orb, an arrow or a trident. Before, the server ignored them. Plugins hear of the kick and
+  can cancel it (`SELF_INTERACTION`, `INVALID_ENTITY_ATTACKED`).
+- **Plugins can say whether a dropper gives its own item for the one they set**
+  (`ItemMoveEvent::takes_own`, plugin ABI `soulshale.events` 1.100). In the Rust SDK `set_item` now does
+  that, so a plugin built anew no longer doubles the item by accident. More in
+  [Items that hoppers and droppers move](docs/plugins-events.md#items-that-hoppers-and-droppers-move).
 
 ### Programs, players and other plugins
 

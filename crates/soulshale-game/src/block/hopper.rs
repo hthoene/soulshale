@@ -348,12 +348,20 @@ pub(super) fn move_event(
     minecart: Option<soulshale_world::entity::EntityId>,
     pushes: bool,
 ) -> Option<ItemStack> {
-    let (moved, cancelled) = ask_move(level, from, to, stack.with_count(1), minecart, pushes);
-    (!cancelled).then_some(moved)
+    let asked = ask_move(level, from, to, stack.with_count(1), minecart, pushes);
+    (!asked.cancelled).then_some(asked.stack)
 }
 
-/// [`move_event`] about the whole stack `moved`: what the handlers left of it, and whether they
-/// cancelled the move.
+/// What the handlers of `INVENTORY_MOVE_ITEM` left.
+pub(super) struct AskedMove {
+    /// The stack to put into the target.
+    pub stack: ItemStack,
+    pub cancelled: bool,
+    /// Whether another stack is the source's own item changed, which a dropper gives for it.
+    pub takes_own: bool,
+}
+
+/// [`move_event`] about the whole stack `moved`.
 pub(super) fn ask_move(
     level: &mut Level,
     from: ContainerRef,
@@ -361,9 +369,13 @@ pub(super) fn ask_move(
     moved: ItemStack,
     minecart: Option<soulshale_world::entity::EntityId>,
     pushes: bool,
-) -> (ItemStack, bool) {
+) -> AskedMove {
     let Some(hooks) = level.hooks_for(EventKind::InventoryMoveItem) else {
-        return (moved, false);
+        return AskedMove {
+            stack: moved,
+            cancelled: false,
+            takes_own: false,
+        };
     };
     let entity_of = |c: ContainerRef| match c {
         ContainerRef::Entity(id) => level.entities.store.get(id).map_or(0, |e| e.uuid()),
@@ -391,12 +403,16 @@ pub(super) fn ask_move(
         ..crate::hooks::Event::new(EventKind::InventoryMoveItem)
     };
     hooks.event_level(&mut crate::hooks::LentLevel::of(level), &mut ev);
-    let goes = match (ev.item_out, ev.item) {
+    let stack = match (ev.item_out, ev.item) {
         (Some(new), _) => new.into_iter().next_back().unwrap_or_default(),
         (None, crate::hooks::EventItems::One(moved)) => moved,
         (None, _) => ItemStack::EMPTY,
     };
-    (goes, ev.cancelled)
+    AskedMove {
+        stack,
+        cancelled: ev.cancelled,
+        takes_own: ev.flags != 0,
+    }
 }
 
 /// After [`move_event`]: whether the move may go on with what it read before the event.
