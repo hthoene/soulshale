@@ -15,6 +15,8 @@ use soulshale_storage::backup::{BackupSettings, Format};
 
 use super::{Server, StartError};
 
+pub(crate) use super::lent::snapshot;
+
 /// Gets the archive of a backup or why it failed.
 pub(crate) type BackupDone = Box<dyn FnOnce(Result<PathBuf, String>) + Send>;
 
@@ -186,7 +188,11 @@ impl Server {
             self.backup_due
                 .plan(Duration::from_secs(u64::from(minutes) * 60), newest);
         }
-        self.frame.operator.backups.set_location(backups, level);
+        soulshale_storage::backup::clear_unpacked(&backups);
+        let operator = &self.frame.operator.backups;
+        let upgrade_old = self.config.server.storage.upgrade_old_worlds;
+        operator.open.set_upgrade_old(upgrade_old);
+        operator.set_location(backups, level);
     }
 
     /// Ticks until the next autosave round.
@@ -303,6 +309,7 @@ impl Server {
                         &base,
                         &sources,
                         &settings,
+                        &frame.operator.backups.open.readers,
                     )
                 };
                 if let Some(j) = writer.journal() {

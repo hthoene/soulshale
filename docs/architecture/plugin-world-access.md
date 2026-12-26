@@ -259,6 +259,11 @@ flowchart TD
   item the game had already used up. Sites where the rest of the step consumes subjects that
   plugins commonly take (item pickup, dispensing, death drops, entity interaction) move to L
   with re-validation. That keeps the guard a safety net that should rarely fire.
+- **One slot, many names.** `/item` names, the holders `ENTITY`, `PLAYER` and `OWN_MENU` and the slots
+  of an open menu can mean the same slot of a player. `Aspect::Slot` compares by the entity and the
+  slot's `/item` number (`write_behind::places`), so a read by one name sees a write by another, and
+  two writes to one slot are known as such. The main hand is the selected slot when the write is made.
+  Slots of a block keep the holder they were named by.
 - **A slot the game changed.** Its write is dropped, and of the callback's other writes, before
   and after it, only those that move the same items (`write_behind::refused`): one that hands out
   what the slot held, as the game may have used it, and one that takes away what the dropped write
@@ -369,9 +374,14 @@ flowchart TD
   the plugins' chunk requests and waits holding nothing; B's workers load or generate it while B
   ticks on, as Paper's off-main `getChunk` waits while its main thread ticks. Only then is B
   lent for the call itself, which finds the chunk loaded.
-- **Searches on B's generator.** A biome search (`worlds.locate_biome`) reads only B's
-  generator, build heights and registry tags, which B publishes in its slot: a caller outside B
-  searches there without B being lent, as Paper searches on the calling thread.
+- **Searches on B's generator.** A search for a biome or structure (`worlds.locate_biome`,
+  `locate_structure`) reads only B's generator, build heights and registry tags, which B publishes
+  in its slot: a caller outside B searches there without B being lent, as Paper searches on the
+  calling thread. A structure search needs B when it marks what it finds (`skip_known`) or a plugin
+  listens to `STRUCTURES_LOCATE`, whose handlers read B. Callers without a world take one of a few
+  places first (`soulshale_plugin_host::searches`), so searches leave cores to the chunk workers;
+  only where the generation calls no plugin, so nobody waits for a search that waits for a
+  plugin's lock. B's stop does not wait for a search: it ends at `SearchControl::stopped`.
 - **Waiting always serves (deadlock freedom).** An owner never blocks without serving: every
   blocking wait of a world owner goes through one helper, `owner_wait`. That covers the
   serialized plugin lock, compute-pool joins, synchronous chunk loads, the phase barrier, H

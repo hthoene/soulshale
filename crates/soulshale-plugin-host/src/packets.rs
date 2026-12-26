@@ -1429,6 +1429,11 @@ impl PluginHost {
         self.inner.packets.sent_commands.has(player, command)
     }
 
+    /// The language the client of an online player reported (`en_us`), `None` for none.
+    pub fn player_locale(&self, player: u128) -> Option<Box<str>> {
+        self.inner.packets.translations.reported_locale(player)
+    }
+
     /// A player left: its transactions will not be answered. One load without a handler.
     pub fn player_gone(&self, player: u128) {
         self.inner.packets.transactions.forget_player(player);

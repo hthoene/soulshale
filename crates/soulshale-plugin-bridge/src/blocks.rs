@@ -13,14 +13,14 @@ use soulshale_base::Direction;
 use soulshale_data::names;
 use soulshale_game::level::update;
 use soulshale_nbt::Tag;
-use soulshale_plugin_host::SetMode;
 use soulshale_plugin_host::api::{
     BlocksGlobal, BlocksRead, BlocksWrite, Caller, Error, Result, keys,
 };
+use soulshale_plugin_host::{EditSource, SetMode};
 
 use super::{
     Constants, LevelView, LevelWrite, PluginWorld, ReadWorld, Services, biomes_light, block_data,
-    block_spawn, neighbor_updates, parse_state, state_text,
+    block_spawn, bulk_edits, neighbor_updates, parse_state, state_text,
 };
 
 /// A block state id from a plugin, if it is one.
@@ -120,6 +120,34 @@ fn checked_box(area: BlockBox) -> Result<(soulshale_plugin_host::BlockBox, usize
         max: [max.x, max.y, max.z],
     };
     Ok((area, volume))
+}
+
+/// Sets the states of a box and tells the plugins that listen of it.
+fn set_box(
+    w: &mut impl LevelWrite,
+    area: BlockBox,
+    states: &[BlockState],
+    mode: u32,
+    source: &EditSource<'_>,
+) -> Result<u64> {
+    let (area, volume) = checked_box(area)?;
+    let flags = mode_flags(mode)?;
+    if states.len() != volume {
+        return Err(Error::invalid("the states do not match the box's volume"));
+    }
+    if states
+        .iter()
+        .any(|&s| s != block_state::NONE && plugin_state(s).is_none())
+    {
+        return Err(Error::invalid("unknown block state id"));
+    }
+    let mut edited = w.reports_edits().then(Vec::new);
+    let states = states.iter().map(|&s| plugin_state(s));
+    let changed = bulk_edits::set_box(w.level_mut()?, area, states, flags, edited.as_mut());
+    if let Some(edited) = edited {
+        w.report_edit(source, &edited);
+    }
+    Ok(changed)
 }
 
 pub(super) fn not_loaded() -> Error {
@@ -722,29 +750,20 @@ macro_rules! blocks_write {
                 states: &[BlockState],
                 mode: u32,
             ) -> Result<u64> {
-                let (area, volume) = checked_box(area)?;
-                let flags = mode_flags(mode)?;
-                if states.len() != volume {
-                    return Err(Error::invalid("the states do not match the box's volume"));
-                }
-                if states
-                    .iter()
-                    .any(|&s| s != block_state::NONE && plugin_state(s).is_none())
-                {
-                    return Err(Error::invalid("unknown block state id"));
-                }
-                let level = self.level_mut()?;
-                let mut changed = 0;
-                for ([x, y, z], &state) in area.positions().zip(states) {
-                    let pos = soulshale_base::BlockPos::new(x, y, z);
-                    if let Some(state) = plugin_state(state)
-                        && level.is_loaded(pos)
-                        && level.set_block(pos, state, flags)
-                    {
-                        changed += 1;
-                    }
-                }
-                Ok(changed)
+                set_box(self, area, states, mode, &EditSource::NONE)
+            }
+
+            fn set_box_as(
+                &mut self,
+                _world: WorldHandle,
+                area: BlockBox,
+                states: &[BlockState],
+                mode: u32,
+                source: &soulshale_abi::blocks::EditSource,
+            ) -> Result<u64> {
+                // SAFETY: the record comes from the plugin's call, its label valid for it.
+                let source = unsafe { EditSource::of(source) }?;
+                set_box(self, area, states, mode, &source)
             }
 
             fn set_data(
@@ -1174,23 +1193,31 @@ mod tests {
                 nbt: soulshale_abi::Bytes::new(&bytes),
                 remove: soulshale_abi::Items::new(&[]),
             };
-            v.update_state(world, pos, &spec).expect("update")
+            v.update_state(world, pos, &spec)
+                .map_err(|e| e.message().to_owned())
         };
-        assert!(!write(&mut view, 0, 0, 0, set_mode::UPDATE));
-        assert!(!write(&mut view, 27, 1, 0, set_mode::UPDATE));
+        let lost = "minecraft:chest does not keep `Items` as given";
+        assert_eq!(write(&mut view, 0, 0, 0, set_mode::UPDATE), Ok(false));
+        assert_eq!(
+            write(&mut view, 27, 1, 0, set_mode::UPDATE),
+            Err(lost.into())
+        );
         assert_eq!(view.level().expect("level").block(at), before);
-        assert!(write(&mut view, 0, 1, 0, set_mode::NO_PHYSICS));
+        assert_eq!(write(&mut view, 0, 1, 0, set_mode::NO_PHYSICS), Ok(true));
         let level = view.level().expect("level");
         let id = level.block_entity_identity(at).expect("identity");
         let saved = level.block_entity_nbt(at).expect("chest");
         assert!(saved.get("PublicBukkitValues").is_some());
-        assert!(!write(&mut view, 2, 1, id + 1, set_mode::UPDATE));
-        assert!(!write(&mut view, 30, 1, id, set_mode::UPDATE));
+        assert_eq!(write(&mut view, 2, 1, id + 1, set_mode::UPDATE), Ok(false));
+        assert_eq!(
+            write(&mut view, 30, 1, id, set_mode::UPDATE),
+            Err(lost.into())
+        );
         assert_eq!(
             view.level().expect("level").block_entity_nbt(at).as_ref(),
             Some(&saved)
         );
-        assert!(write(&mut view, 2, 0, id, set_mode::UPDATE));
+        assert_eq!(write(&mut view, 2, 0, id, set_mode::UPDATE), Ok(true));
         let level = view.level().expect("level");
         assert_eq!(level.block_entity_identity(at), Some(id));
         assert_ne!(level.block_entity_nbt(at).as_ref(), Some(&saved));
@@ -1386,7 +1413,7 @@ mod tests {
         .expect("snbt");
         let mut dropped = |at: soulshale_base::BlockPos, mode: u32| {
             level.set_block(at, chest.default_state(), set_flags(SetMode::Update));
-            assert_eq!(block_spawn::merge_into(&mut level, at, &nbt), Ok(()));
+            assert_eq!(block_spawn::merge_into(&mut level, at, &nbt), Ok(true));
             let flags = mode_flags(mode).expect("mode");
             assert!(level.set_block(at, air.default_state(), flags));
             let around = soulshale_base::Aabb::new(

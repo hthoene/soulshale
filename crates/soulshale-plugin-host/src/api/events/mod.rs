@@ -87,6 +87,9 @@ impl EventsHost for crate::api::HostCall<'_> {
                 "this server never fires that event",
             ));
         }
+        if spec.kind == event::SERVER_LOG {
+            self.inner.events.log.start(self.inner)?;
+        }
         self.inner.events.add(self.plugin, spec)
     }
 

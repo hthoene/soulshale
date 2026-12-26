@@ -119,7 +119,15 @@ fn zip_backup_archives_the_world_and_prunes() {
         .join("world-1999-01-01_00-00-00-keep_me.zip");
     fs::write(&kept, b"").unwrap();
     let sources = std::slice::from_ref(&world);
-    let archive = create_backup("world", None, &root, sources, &settings).unwrap();
+    let archive = create_backup(
+        "world",
+        None,
+        &root,
+        sources,
+        &settings,
+        &Readers::default(),
+    )
+    .unwrap();
     let mut zip = zip::ZipArchive::new(File::open(&archive).unwrap()).unwrap();
     let mut names: Vec<_> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
     names.sort();
@@ -143,13 +151,31 @@ fn zip_backup_archives_the_world_and_prunes() {
     assert_eq!(left.len(), 3, "{left:?}");
     assert!(left.contains(&archive.file_name().unwrap().to_owned()));
     assert!(kept.exists());
-    let second = create_backup("world", Some("before-update"), &root, sources, &settings).unwrap();
+    let second = create_backup(
+        "world",
+        Some("before-update"),
+        &root,
+        sources,
+        &settings,
+        &Readers::default(),
+    )
+    .unwrap();
     let file = second.file_name().unwrap().to_str().unwrap();
     assert_eq!(
         archive_parts(file, "world").unwrap().1,
         Some("before-update")
     );
-    assert!(create_backup("world", Some("../x"), &root, &[], &settings).is_err());
+    assert!(
+        create_backup(
+            "world",
+            Some("../x"),
+            &root,
+            &[],
+            &settings,
+            &Readers::default()
+        )
+        .is_err()
+    );
     // A zip backup restores into a new folder like an incremental one.
     let copy = root.join("copy");
     restore(&archive, &copy, false).unwrap();
@@ -182,7 +208,15 @@ fn incremental_backups_store_unchanged_files_once_and_restore() {
     };
     let sources = std::slice::from_ref(&world);
     let first_state = files(&world);
-    let first = create_backup("world", None, &root, sources, &settings).unwrap();
+    let first = create_backup(
+        "world",
+        None,
+        &root,
+        sources,
+        &settings,
+        &Readers::default(),
+    )
+    .unwrap();
     assert_eq!(objects(&settings.directory), 4);
     // One region changes, one file is new, one is gone; the rest stays.
     fs::write(regions.join("r.0.0.mca"), region(3, 300_000)).unwrap();
@@ -191,7 +225,15 @@ fn incremental_backups_store_unchanged_files_once_and_restore() {
     fs::remove_file(world.join("playerdata/a.dat")).unwrap();
     // The backups are a second apart, so the second gets its own name.
     std::thread::sleep(Duration::from_millis(1100));
-    let second = create_backup("world", None, &root, sources, &settings).unwrap();
+    let second = create_backup(
+        "world",
+        None,
+        &root,
+        sources,
+        &settings,
+        &Readers::default(),
+    )
+    .unwrap();
     // Three new objects; the unchanged region and the removed player stay stored once.
     assert_eq!(objects(&settings.directory), 7);
     let list = list(&settings.directory, "world");
@@ -238,7 +280,15 @@ fn incremental_backups_store_unchanged_files_once_and_restore() {
         ..settings
     };
     std::thread::sleep(Duration::from_millis(1100));
-    let third = create_backup("world", None, &root, sources, &settings).unwrap();
+    let third = create_backup(
+        "world",
+        None,
+        &root,
+        sources,
+        &settings,
+        &Readers::default(),
+    )
+    .unwrap();
     assert!(!first.exists() && !second.exists() && third.exists());
     assert_eq!(objects(&settings.directory), 4);
     fs::remove_dir_all(root.join("r2")).unwrap();
@@ -266,6 +316,7 @@ fn scheduled_restore_keeps_the_replaced_world() {
         &root,
         std::slice::from_ref(&world),
         &settings,
+        &Readers::default(),
     )
     .unwrap();
     let before = files(&world);
@@ -327,7 +378,15 @@ fn a_damaged_backup_changes_nothing() {
         fs::write(world.join("level.dat"), region(1, 50_000)).unwrap();
         let settings = settings_in(&root, format);
         let sources = std::slice::from_ref(&world);
-        let backup = create_backup("world", None, &root, sources, &settings).unwrap();
+        let backup = create_backup(
+            "world",
+            None,
+            &root,
+            sources,
+            &settings,
+            &Readers::default(),
+        )
+        .unwrap();
         fs::write(world.join("level.dat"), b"new").unwrap();
         let before = files(&world);
         if format == Format::Zip {
@@ -362,7 +421,15 @@ fn an_interrupted_restore_is_marked_and_done_again() {
     fs::write(world.join("level.dat"), b"old").unwrap();
     let settings = settings_in(&root, Format::Incremental);
     let sources = std::slice::from_ref(&world);
-    let backup = create_backup("world", None, &root, sources, &settings).unwrap();
+    let backup = create_backup(
+        "world",
+        None,
+        &root,
+        sources,
+        &settings,
+        &Readers::default(),
+    )
+    .unwrap();
     let file = backup.file_name().unwrap().to_string_lossy().into_owned();
     schedule(&root, &file).unwrap();
     let mark = world.join(UNFINISHED_RESTORE);
@@ -382,19 +449,43 @@ fn the_scheduled_backup_is_not_rotated_away() {
     fs::write(world.join("level.dat"), b"old").unwrap();
     let settings = settings_in(&root, Format::Incremental);
     let sources = std::slice::from_ref(&world);
-    let first = create_backup("world", None, &root, sources, &settings).unwrap();
+    let first = create_backup(
+        "world",
+        None,
+        &root,
+        sources,
+        &settings,
+        &Readers::default(),
+    )
+    .unwrap();
     let old = settings
         .directory
         .join("world-2000-01-01_00-00-00.manifest");
     fs::rename(first, &old).unwrap();
     schedule(&root, "world-2000-01-01_00-00-00.manifest").unwrap();
     fs::write(world.join("level.dat"), b"new").unwrap();
-    create_backup("world", None, &root, sources, &settings).unwrap();
+    create_backup(
+        "world",
+        None,
+        &root,
+        sources,
+        &settings,
+        &Readers::default(),
+    )
+    .unwrap();
     assert!(old.exists());
     apply_pending(&root, "world", &settings).unwrap().unwrap();
     assert_eq!(fs::read(world.join("level.dat")).unwrap(), b"old");
     // Not scheduled any more: the next backup rotates it away.
-    create_backup("world", None, &root, sources, &settings).unwrap();
+    create_backup(
+        "world",
+        None,
+        &root,
+        sources,
+        &settings,
+        &Readers::default(),
+    )
+    .unwrap();
     assert!(!old.exists());
     fs::remove_dir_all(&root).unwrap();
 }
@@ -413,7 +504,8 @@ fn folders_with_the_same_name_do_not_mix() {
         fs::create_dir_all(root.join("caves")).unwrap();
         fs::write(root.join("caves/mine.txt"), b"mine").unwrap();
         let settings = settings_in(&root, format);
-        let backup = create_backup("world", None, &root, &dirs, &settings).unwrap();
+        let backup =
+            create_backup("world", None, &root, &dirs, &settings, &Readers::default()).unwrap();
         for dir in &dirs {
             fs::write(dir.join("r.0.0.mca"), b"changed").unwrap();
         }
@@ -558,6 +650,7 @@ fn remote_mirrors_the_backup_folder() {
         &root,
         std::slice::from_ref(&world),
         &settings,
+        &Readers::default(),
     )
     .unwrap();
     // Parts of 10 kB: the region goes up in five parts.
@@ -587,6 +680,7 @@ fn remote_mirrors_the_backup_folder() {
         &root,
         std::slice::from_ref(&world),
         &settings,
+        &Readers::default(),
     )
     .unwrap();
     let stats = remote::sync_parts(&settings.directory, &remote, &stop, 10_000).unwrap();

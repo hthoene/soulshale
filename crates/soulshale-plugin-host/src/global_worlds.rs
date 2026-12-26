@@ -121,6 +121,11 @@ pub trait GlobalWorlds {
         false
     }
 
+    /// Before a plugin's `disable`, which may never return: what is on its way between two worlds
+    /// arrives and waiting commands run where that needs no waiting (after
+    /// [`GlobalWorlds::lend`]), so that a save during the call has them.
+    fn settle(&mut self) {}
+
     /// Runs `f` while this thread holds the worlds lent to it: the waits inside `f` lend them
     /// to the threads that wait for them ([`Handover::hold`]).
     fn hold(&mut self, f: &mut dyn FnMut()) {

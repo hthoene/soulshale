@@ -4,9 +4,9 @@ use soulshale_abi::advancements::ToastSpec;
 use soulshale_abi::client::server_link;
 use soulshale_abi::players::{
     ChatSpec, ClientInfo, ClientMod, ParticleSpec, PlayerInfo, PlayerPosition, PlayerState,
-    ResourcePackSpec, SoundSpec, TitleSpec,
+    ResourcePackSpec, RespawnPoint as RawRespawnPoint, SoundSpec, TitleSpec,
 };
-use soulshale_abi::{self as abi, Location, Uuid, Vec3};
+use soulshale_abi::{self as abi, BlockPos, Location, Uuid, Vec3};
 
 use crate::ctx::Ctx;
 use crate::entity::EntityMut;
@@ -46,6 +46,21 @@ pub struct ClientDetails {
     pub virtual_host: String,
     /// `virtual_host` with the host exactly as the client sent it; empty when unknown.
     pub handshake_host: String,
+}
+
+/// Where a player respawns ([`PlayerMut::respawn_point`]), as its data keeps it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RespawnPoint {
+    /// The dimension key of its world ([`World::dimension`](crate::World::dimension)).
+    pub dimension: String,
+    /// Its block: the bed, the respawn anchor or where the player stands.
+    pub pos: BlockPos,
+    /// The yaw there.
+    pub yaw: f32,
+    /// The pitch there.
+    pub pitch: f32,
+    /// The player respawns there also without a bed or respawn anchor.
+    pub forced: bool,
 }
 
 impl ClientDetails {
@@ -174,6 +189,27 @@ impl Player {
         let mut mods = Vec::new();
         self.client_mods(|m| mods.push(ModDetails::read(m)))?;
         Ok(mods)
+    }
+
+    /// The language of its client as it last reported it (`en_us`, `de_at`), in the form
+    /// [`translations::pattern`](crate::translations::pattern) takes; `None` when it reported
+    /// none, such as a fake player. From any thread.
+    /// [`PlayerLocaleChange`](crate::event::PlayerLocaleChange) tells of a change.
+    pub fn locale(&self) -> Result<Option<String>> {
+        raw::players::locale(self.0).map(|locale| (!locale.is_empty()).then_some(locale))
+    }
+
+    /// Saves it soon, without waiting, for a change that must not be lost or undone (a payment in
+    /// items). Once [`PlayersSaved`](crate::event::PlayersSaved) has the returned number or a
+    /// higher one in `upto`, the player as it was at the call, or newer, survives a kill of the
+    /// server. All worlds and players are saved together at one moment, at most once a second for
+    /// all plugins, so an item taken from a chest is in one place. When the disk refuses the
+    /// write the server tries again and the number stays open.
+    ///
+    /// The numbers mean nothing after a restart. From any thread; on one of your own the event
+    /// may come before this returns, so keep the highest `upto` as well.
+    pub fn save_soon(&self) -> Result<u64> {
+        raw::players::save_soon(self.0)
     }
 
     /// Its client: edition, protocol, version, brand, address, as the record of the plugin ABI,
@@ -618,6 +654,58 @@ impl<'c> PlayerMut<'c> {
         raw::players::set_statistic(self.ctx, self.uuid, name, value)
     }
 
+    /// Its respawn point, also one in a world that is not loaded; `None` without one. Loads no
+    /// chunk. Since `soulshale.players` 1.34, as the calls that set and clear it.
+    pub fn respawn_point(&self) -> Result<Option<RespawnPoint>> {
+        let mut found = None;
+        raw::players::respawn_point(self.ctx, self.uuid, &mut |at| {
+            found = Some(RespawnPoint {
+                dimension: string(at.dimension),
+                pos: at.pos,
+                yaw: at.yaw,
+                pitch: at.pitch,
+                forced: at.forced != 0,
+            });
+        })?;
+        Ok(found)
+    }
+
+    /// Sets its respawn point, in any loaded world and without loading a chunk. Plugins are asked
+    /// first ([`event::PlayerSpawnChange`](crate::event::PlayerSpawnChange)): when one refuses
+    /// it, this is an error and the old point stays.
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::{PlayerMut, RespawnPoint, World, prelude::*};
+    /// # fn f(player: &PlayerMut<'_>, arena: World, pos: BlockPos) -> Result<()> {
+    /// let before = player.respawn_point()?;
+    /// player.set_respawn_point(&RespawnPoint {
+    ///     dimension: arena.dimension()?,
+    ///     pos,
+    ///     yaw: 90.0,
+    ///     pitch: 0.0,
+    ///     forced: true,
+    /// })?;
+    /// # Ok(()) }
+    /// ```
+    pub fn set_respawn_point(&self, point: &RespawnPoint) -> Result<()> {
+        let point = RawRespawnPoint {
+            size: abi::size_of::<RawRespawnPoint>(),
+            dimension: abi::Str::new(&point.dimension),
+            pos: point.pos,
+            yaw: point.yaw,
+            pitch: point.pitch,
+            forced: point.forced.into(),
+        };
+        // SAFETY: the dimension in the record is borrowed for the call.
+        unsafe { raw::players::set_respawn_point(self.ctx, self.uuid, &point) }
+    }
+
+    /// Clears its respawn point, also one in a world that is gone; asks the plugins as
+    /// [`set_respawn_point`](Self::set_respawn_point) does.
+    pub fn clear_respawn_point(&self) -> Result<()> {
+        raw::players::clear_respawn_point(self.ctx, self.uuid)
+    }
+
     /// Every statistic and obtained advancement criterion in one call, as a JSON object:
     /// `{"stats": {"minecraft.custom:minecraft.jump": 12}, "advancements":
     /// {"minecraft:story/root": {"crafting_table": 1766456000000}}}` (epoch milliseconds).
@@ -636,6 +724,9 @@ impl<'c> PlayerMut<'c> {
     }
 
     /// Gives it a copy of a stack (dropped when the inventory is full).
+    ///
+    /// A dead player loses it at the respawn, unless it keeps its inventory: check `health()` first
+    /// or wait for [`PlayerRespawn`](crate::event::PlayerRespawn).
     pub fn give(&self, stack: &ItemStack) -> Result<()> {
         raw::inventories::give(self.ctx, self.uuid, stack.handle())
     }
@@ -663,6 +754,41 @@ impl<'c> PlayerMut<'c> {
     /// Its open menu: cursor, title, data slots, anvil and merchant.
     pub fn menu(&self) -> crate::menu::OpenMenu<'c> {
         crate::menu::OpenMenu::new(self.ctx, self.uuid)
+    }
+
+    /// Its ender chest, whose 27 slots one call reads or writes (`soulshale.inventories` 1.16).
+    pub fn ender_chest(&self) -> crate::menu::EnderChest<'c> {
+        crate::menu::EnderChest::new(self.ctx, self.uuid)
+    }
+
+    /// Copies of the stacks of all its 73 slots in one call: 0 to 35 the hotbar and the inventory,
+    /// 36 to 39 the armour from the feet up, 40 the off hand, 41 the cursor, 42 to 45 the crafting
+    /// grid, 46 to 72 the ender chest (`soulshale.inventories` 1.16).
+    pub fn all_slots(&self) -> Result<Vec<ItemStack>> {
+        crate::container::read_slots(self.ctx, &self.slot_holder(), 73)
+    }
+
+    /// Puts copies of `stacks` into the slots [`all_slots`](Self::all_slots) reads, from `first` on,
+    /// in one call: all of them or, with an error, none.
+    pub fn set_all_slots<'s>(
+        &self,
+        first: u32,
+        stacks: impl IntoIterator<Item = &'s ItemStack>,
+    ) -> Result<()> {
+        let handles: Vec<abi::ItemStack> = stacks.into_iter().map(ItemStack::handle).collect();
+        raw::inventories::set_slots(self.ctx, &self.slot_holder(), first, &handles)
+    }
+
+    fn slot_holder(&self) -> abi::inventories::Holder {
+        crate::container::holder_record(abi::inventories::holder::PLAYER, self.uuid, 0)
+    }
+
+    /// The type of its open menu, such as `minecraft:generic_9x3`; `None` without one. A client
+    /// does not tell that it opened its own inventory, so that counts as none
+    /// (`soulshale.inventories` 1.16).
+    pub fn open_menu_type(&self) -> Result<Option<String>> {
+        let menu_type = raw::inventories::open_menu_type(self.ctx, self.uuid)?;
+        Ok((!menu_type.is_empty()).then_some(menu_type))
     }
 }
 

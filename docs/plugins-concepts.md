@@ -63,6 +63,49 @@ An operator can turn the plugin on again: the server then loads a fresh copy of 
 `load` and `enable` run as at a start, with new statics. Players who are online do not join again:
 look them up in `enable`.
 
+### Managing other plugins
+
+A native plugin can do what `/soulshale plugins` does, for example for a control panel:
+
+```rust
+use soulshale_plugin::plugins::{self, ChangeResult, PluginState};
+
+for plugin in plugins::all()? {
+    if plugin.state == PluginState::Failed {
+        soulshale_plugin::warn!("{} does not run: {}", plugin.name, plugin.reason);
+    }
+}
+plugins::set_enabled("wasm:shop", false, |_ctx, end| {
+    match end.result {
+        ChangeResult::Off => soulshale_plugin::info!("The shop is off. {}", end.text),
+        _ => soulshale_plugin::warn!("The shop stays on: {}", end.text),
+    }
+    Ok(())
+})?;
+```
+
+| Function | What it does |
+|---|---|
+| `plugins::all()` | Every native, WebAssembly and Java plugin: id, name, version, kind, state (running, disabled, failed, starts with the next start, starting), the reason it does not run, and its file in `plugins/` |
+| `plugins::set_enabled(plugin, on, done)` | Turns a plugin on or off, also after a restart |
+| `plugins::load(file, done)` | Loads a new Java plugin from `plugins/`; new native plugins load at the next start |
+
+- **It happens after your call.** The server does it between two ticks, and `done` gets the end: off,
+  on, at the next start, or the reason why not.
+- **The rules of the command hold.** An error comes at once when a plugin turns itself off, when
+  `commands.blocked` has the command, or when the plugin is unknown. A native plugin that others need
+  stays on; a Java plugin takes the ones that need it along.
+- While a plugin is being turned on or off, a second change of it fails.
+- If you turn off a [required plugin](plugins.md#required-plugins), only operators can join. The text
+  of the end says so.
+- `plugins::load` takes only the name of a jar, no folder, and checks `plugins.openbukkit.pins` like
+  the command.
+- WebAssembly plugins cannot do this.
+
+It needs `soulshale.lifecycle` 1.3. For WebAssembly and Java plugins it also needs the versions of
+their layers made for this server version; an older layer still does what the command asks, but a
+plugin gets an error that asks for an update.
+
 ### When the server stops
 
 The server calls each plugin's `disable`, the last loaded first, and saves the worlds after the last

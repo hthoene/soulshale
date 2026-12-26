@@ -109,6 +109,10 @@ fn change_player(frame: &dyn crate::CommandFrame, world: WorldId, uuid: u128, f:
         let (level, frame) = w.level_and_frame();
         if let Some(id) = select::find_uuid(&level.entities, uuid) {
             f(level, id);
+            if let Some(player) = level.entities.player(id) {
+                let presence = &player.connection.presence;
+                presence.set_level(player.survival.xp.level);
+            }
         } else if let Some(now) = moved_on(&frame.parts(), world, uuid) {
             change_player(frame, now, uuid, f);
         }

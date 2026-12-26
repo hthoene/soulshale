@@ -67,7 +67,9 @@ fn a_capture_belongs_to_its_plugin_and_goes_with_it() {
     assert!(held_capture(one.abi_id, u64::MAX).is_none());
 
     // Completed or released, the handle is gone.
-    assert!(take_capture(mine).is_some());
+    assert!(take_capture(other.abi_id, mine).is_err(), "not the other's");
+    assert!(take_capture(one.abi_id, mine).unwrap().is_some());
+    assert!(take_capture(one.abi_id, mine).unwrap().is_none());
     assert!(held_capture(one.abi_id, mine).is_none());
     assert_eq!(Arc::strong_count(&shared), 3);
 

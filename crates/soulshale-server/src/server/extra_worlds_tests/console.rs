@@ -2,6 +2,10 @@ use super::*;
 
 #[path = "items_across_worlds.rs"]
 mod items_across_worlds;
+#[path = "later_replies.rs"]
+mod later_replies;
+#[path = "log_lines.rs"]
+mod log_lines;
 
 /// Vanilla runs console input after the levels ticked (`tickConnection`): the tick ends with the
 /// rain time `weather rain` gave, the weather cycle counts it down only from the next tick on.
@@ -321,6 +325,7 @@ fn plugin_commands_answer_the_remote_console() {
             z: 0.,
         },
         answer: out.id(),
+        typed: soulshale_abi::commands::typed::UNKNOWN,
     };
     let line = "time query gametime";
     let ran = world.run(from.world, &from, line).unwrap();
@@ -337,6 +342,16 @@ fn plugin_commands_answer_the_remote_console() {
     for line in blocked {
         let ran = world.run(from.world, &from, line).unwrap();
         assert_eq!((ran.parsed, ran.successes), (0, 0), "{line}");
+    }
+    // A program is no console, nor is a sender of a later version.
+    for (kind, answer) in [(sender::CONSOLE, 1 << 62 | 1), (99, 0)] {
+        let from = Sender {
+            kind,
+            answer,
+            ..from
+        };
+        let refused = world.run(from.world, &from, line).unwrap_err();
+        assert_eq!(refused.code, status::INVALID_ARGUMENT);
     }
     let caller = Caller::server();
     services.answer(&caller, out.id(), "Done\n").unwrap();

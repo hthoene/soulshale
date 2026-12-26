@@ -35,6 +35,10 @@ pub struct GeneratorRecord {
     pub generator: String,
     /// `engine`: how the built-in noise generator computes (`exact`).
     pub engine: String,
+    /// `replaced`: what made chunks of the world before `generator` did: the generator a plugin
+    /// took it over from (`server` for the server's own), or `unknown` for a world from before the
+    /// choice was stored. Empty when nothing else did, or the server's owner switched it.
+    pub replaced: String,
 }
 
 /// The world spawn (`LevelData.RespawnData`).
@@ -196,6 +200,7 @@ impl LevelData {
         Some(GeneratorRecord {
             generator: text("generator").to_owned(),
             engine: text("engine").to_owned(),
+            replaced: text("replaced").to_owned(),
         })
     }
 
@@ -216,9 +221,59 @@ impl LevelData {
         };
         entry.insert("generator", record.generator.as_str());
         entry.insert("engine", record.engine.as_str());
+        if record.replaced.is_empty() {
+            entry.remove("replaced");
+        } else {
+            entry.insert("replaced", record.replaced.as_str());
+        }
         generators.insert(dimension, entry);
         own.insert(GENERATORS, generators);
         self.other.insert(SOULSHALE, own);
+    }
+
+    /// Gives what the `level.dat` of `world_dir` and its previous version say about the dimension
+    /// `from`, its generator choice and the spawn, to `to`. A damaged file stays as it is.
+    pub fn rename_dimension(world_dir: &Path, from: &str, to: &str) -> io::Result<()> {
+        for name in ["level.dat", "level.dat_old"] {
+            let path = world_dir.join(name);
+            let mut root = match files::read_gzip_nbt(&path) {
+                Ok(Some(root)) => root,
+                Ok(None) => continue,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::InvalidData
+                            | io::ErrorKind::InvalidInput
+                            | io::ErrorKind::UnexpectedEof
+                    ) =>
+                {
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            let Some(Tag::Compound(data)) = root.get_mut("Data") else {
+                continue;
+            };
+            let mut changed = false;
+            if let Some(Tag::Compound(own)) = data.get_mut(SOULSHALE)
+                && let Some(Tag::Compound(generators)) = own.get_mut(GENERATORS)
+                && let Some(record) = generators.remove(from)
+            {
+                generators.insert(to, record);
+                changed = true;
+            }
+            if let Some(Tag::Compound(spawn)) = data.get_mut("spawn")
+                && spawn.get("dimension").and_then(Tag::as_str) == Some(from)
+            {
+                spawn.insert("dimension", to);
+                changed = true;
+            }
+            if changed {
+                files::write_gzip_nbt(&path, &root, false)?;
+                files::sync_parent(&path)?;
+            }
+        }
+        Ok(())
     }
 
     /// Whether Soulshale was the last to save it: other servers drop `Data.soulshale`.
@@ -513,6 +568,7 @@ mod tests {
         let terra = GeneratorRecord {
             generator: "plugin:terra:overworld".to_owned(),
             engine: "exact".to_owned(),
+            replaced: "bukkit:Terra".to_owned(),
         };
         level.set_generator("minecraft:overworld", &terra);
         let again = LevelData::from_nbt(level.to_nbt());

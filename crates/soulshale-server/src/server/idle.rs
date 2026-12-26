@@ -20,9 +20,11 @@ pub(super) const START_RELEASE_TICKS: u64 = 40;
 const HINT_HOLD_TICKS: u64 = 5 * 60 * 20;
 
 impl Server {
-    /// A plugin's `Server.setPauseWhenEmptyTime`: `pause-when-empty-seconds` until restart.
+    /// As a plugin's `server.set_pause_when_empty`.
+    #[cfg(test)]
     pub(crate) fn set_pause_when_empty(&mut self, seconds: i32) {
-        self.config.properties.pause_when_empty_seconds = seconds;
+        let pause = &self.global.ticking.pause_when_empty;
+        pause.store(seconds, Ordering::Relaxed);
     }
 
     /// Marks the empty server as paused; the first tick of every pause saves. That is not always
@@ -279,8 +281,8 @@ impl Server {
         let Some(after) = self.sleep.after else {
             return;
         };
-        // Checked once a second from the due tick on: a running backup or pregeneration job
-        // holds the sleep back until it ended.
+        // Checked once a second from the due tick on: a running backup, copy of a world or
+        // pregeneration job holds the sleep back until it ended.
         if self.empty_ticks < pause_ticks.max(after) || !self.empty_ticks.is_multiple_of(20) {
             return;
         }
@@ -304,6 +306,7 @@ impl Server {
             .backup
             .as_ref()
             .is_some_and(|backup| !backup.is_finished())
+            || self.global.world.dimensions.copies_worlds()
             || self
                 .frame
                 .operator

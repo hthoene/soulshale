@@ -105,6 +105,23 @@ impl HostingHost for HostCall<'_> {
         let child = self.inner.child_of(self.plugin, child)?;
         self.inner.set_child_rights(&child, rights)
     }
+
+    fn set_join_gate(&self, child: PluginId, gate: Option<&JoinGate>) -> Result<()> {
+        let child = self.inner.child_of(self.plugin, child)?;
+        let gate = match gate {
+            None => None,
+            Some(g) => {
+                if usize::try_from(g.size).unwrap_or(0) < size_of::<JoinGate>() {
+                    return Err(Error::invalid("the join gate record is too small"));
+                }
+                Some((
+                    g.ready,
+                    crate::user::UserData::contained(self.plugin, g.user, g.drop),
+                ))
+            }
+        };
+        self.inner.join_gates.set(&child, gate)
+    }
 }
 
 /// Checks and copies a hosting plugin's records of the plugins it hosts; `None` when one is
@@ -130,7 +147,15 @@ pub(crate) unsafe fn copy_hosted(records: &[HostedPlugin]) -> Option<Vec<crate::
             return None;
         }
         let authors = text(raw.authors, LONG)?;
+        let enabled = raw.enabled != 0;
         entries.push(crate::PluginEntry {
+            id: name.clone(),
+            kind: crate::TargetKind::Hosted,
+            state: if enabled {
+                crate::PluginState::Running
+            } else {
+                crate::PluginState::Disabled
+            },
             group: Some(text(raw.group, SHORT)?).filter(|g| !g.is_empty()),
             name,
             version: text(raw.version, SHORT)?,
@@ -141,8 +166,9 @@ pub(crate) unsafe fn copy_hosted(records: &[HostedPlugin]) -> Option<Vec<crate::
                 .map(str::to_owned)
                 .collect(),
             website: text(raw.website, SHORT)?,
-            enabled: raw.enabled != 0,
+            enabled,
             reason: String::new(),
+            file: String::new(),
         });
     }
     Some(entries)

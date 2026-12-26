@@ -60,6 +60,8 @@ use settings::{settings, spawn_intervals, spawn_limits};
 mod entity_action;
 pub(crate) use entity_action::PlayerActions;
 pub use entity_action::player_entity_action;
+#[cfg(test)]
+pub(crate) use entity_action::refused;
 
 use environment::{EnvMemo, environment, environment_with};
 

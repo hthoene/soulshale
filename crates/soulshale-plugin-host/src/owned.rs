@@ -42,9 +42,12 @@ impl Inner {
             service_users,
             channels,
             tasks,
+            areas,
+            join_gates,
             // The server's part; it ends the grants too (`PluginHost::drop_plugin_grants`).
             server: _,
             grants: _,
+            programs,
             // The callers'.
             commands: _,
             registry_modifiers: _,
@@ -56,6 +59,7 @@ impl Inner {
             data_packs: _,
             deferred_packs: _,
             // No plugin's own.
+            searches: _,
             announced_permissions: _,
             index: _,
             dir: _,
@@ -71,6 +75,8 @@ impl Inner {
             off: _,
             packages: _,
             switches: _,
+            managed: _, // `finish_managed`
+            stuck_disable: _,
             required: _,
             generator_failures: _,
             tick: _,
@@ -83,8 +89,10 @@ impl Inner {
             // Before the server drops its part: a queued write that applies meanwhile either sees
             // it or registers what the server drops then.
             plugin.tag.stop();
+            programs.drop_plugin(&plugin);
             hang_report::remove_plugin(plugin.abi_id);
             crate::api::chunks::drop_captures(plugin.abi_id);
+            areas.drop_plugin(plugin.abi_id);
             plugin.keeps_awake.store(false, Ordering::Relaxed);
             if let Some(server) = self.server() {
                 server.plugin_disabled(plugin.id(), plugin.abi_id);
@@ -94,6 +102,7 @@ impl Inner {
         packets.forget_plugin(local);
         tasks.drop_plugin(self, local);
         clicks.drop_plugin(local);
+        join_gates.remove_plugin(local);
         services
             .write()
             .unwrap_or_else(PoisonError::into_inner)

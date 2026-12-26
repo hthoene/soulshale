@@ -13,6 +13,17 @@ decl! {
             /// A plugin.
             PLUGIN = 1,
         }
+        /// Since 1.96. What a console line is ([`LogLine::flags`]). A help to leave lines out, not
+        /// a guarantee: plugins log what they like.
+        pub mod log_flag: u32 {
+            /// The server's own line about a command somebody issued.
+            COMMAND = 1,
+            /// The text holds an IP address, as `log-ips=false` would find it. Never with that
+            /// setting, which leaves the addresses out of the text.
+            ADDRESS = 2,
+            /// The text was longer than 8 KiB and is cut.
+            CUT = 4,
+        }
     }
     structs {
         /// Since 1.9. `SERVER_MAINTENANCE`, which never fires (no maintenance mode any more).
@@ -41,6 +52,12 @@ decl! {
             pub path: Str,
             /// Whether the archive was written (`SERVER_BACKUP_FINISH`).
             pub ok: Bool,
+            /// Since 1.89. Why it failed, in English (`SERVER_BACKUP_FINISH`); empty when it
+            /// worked. Paths are relative to the server folder; others and the access data of
+            /// `backup.remote` are left out, the log has the whole error. A backup that was
+            /// cancelled or skipped fires no such event. Read it only when the header's size
+            /// covers it.
+            pub reason: Str,
         }
         /// Since 1.9. `WORLD_PREGEN_START` and `WORLD_PREGEN_FINISH`.
         pub struct PregenEvent {
@@ -166,6 +183,44 @@ decl! {
             pub name: Str,
             /// Whether it is added (else removed).
             pub add: Bool,
+        }
+        /// A console line of [`ServerLogEvent::lines`]. Since 1.96.
+        pub struct LogLine {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// One of [`log_level`](crate::log_level).
+            pub level: u32,
+            /// Bits of [`log_flag`].
+            pub flags: u32,
+            /// When it was logged, in milliseconds since 1970 (UTC).
+            pub time: i64,
+            /// Counts the lines while a handler is armed. A gap means lines this plugin does not
+            /// get: they did not fit, or are its own.
+            pub seq: u64,
+            /// The id of the plugin that logged it, empty for the server. The lines of Java
+            /// plugins come from `openbukkit`, with `[Name]` in the text.
+            pub plugin: Str,
+            /// The text as the console shows it, without time, thread, level, `[id]` and colours;
+            /// may hold line breaks.
+            pub text: Str,
+        }
+        /// `SERVER_LOG`. Since 1.96.
+        pub struct ServerLogEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The lines since the last batch, the oldest first, `size` bytes apart. A line may
+            /// arrive before it is in `logs/latest.log`.
+            pub lines: Items<LogLine>,
+            /// How many lines for this plugin did not fit since its last batch.
+            pub dropped: u32,
+        }
+        /// `PLAYERS_SAVED`. Since 1.97.
+        pub struct PlayersSavedEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// Every number `players.save_soon` returned up to this one is done: that state or a
+            /// newer one is on disk. Numbers may be left out, so compare with `>=`.
+            pub upto: u64,
         }
         /// `RESOURCES_RELOADED`. Since 1.30.
         pub struct ReloadEvent {

@@ -5,7 +5,7 @@
 //! The tiers say what plugins can expect: [`Tier::Core`] is what a host serves for plugins to
 //! start at all, [`Tier::Common`] the rest of the Vanilla game, [`Tier::Extension`] what only
 //! some servers have (Soulshale's operator tools, Bedrock players, child processes, chunk
-//! captures). The C header and the host guide show them; the conformance plugin reports a
+//! captures, areas). The C header and the host guide show them; the conformance plugin reports a
 //! server's answers per tier.
 
 /// How much of the plugin API a function belongs to.
@@ -51,11 +51,16 @@ const EXTENSION: &[&str] = &[
     "soulshale.hosting",
     "soulshale.bedrock",
     "soulshale.trim",
+    "soulshale.backups",
     "soulshale.audio",
 ];
 
 /// The functions of [`Tier::Extension`] in interfaces of the other tiers.
 const EXTENSION_FUNCTIONS: &[(&str, &[&str])] = &[
+    (
+        "soulshale.lifecycle",
+        &["all_plugins", "set_plugin_enabled", "load_plugin"],
+    ),
     (
         "soulshale.server",
         &[
@@ -81,10 +86,28 @@ const EXTENSION_FUNCTIONS: &[(&str, &[&str])] = &[
             "capture_nbt",
             "capture_queued",
             "capture_read",
+            "capture_share",
             "release_capture",
             "read_queued",
             "write_queued",
+            "write_as_queued",
             "packet_data",
+        ],
+    ),
+    (
+        "soulshale.worldgen",
+        &[
+            "area_open",
+            "area_generate",
+            "area_read",
+            "area_updates",
+            "area_entities",
+            "area_release",
+            "area_copy",
+            "area_feature",
+            "structure_start",
+            "area_structure",
+            "structure_release",
         ],
     ),
 ];

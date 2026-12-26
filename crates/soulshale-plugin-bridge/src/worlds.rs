@@ -54,42 +54,8 @@ fn valid_pos(v: Vec3) -> bool {
 
 /// The world a plugin's record describes, checked.
 fn creator(spec: &WorldCreate) -> Result<(WorldCreator<'_>, bool)> {
-    if (spec.size as usize) < std::mem::offset_of!(WorldCreate, dimension_type)
-        || spec.environment > environment::THE_END
-    {
-        return Err(Error::invalid("invalid world record"));
-    }
-    // SAFETY: the plugin's strings are valid for the call; the dimension type only when the
-    // record (since 1.7) has it.
-    let (name, generator, dimension_type) = unsafe {
-        (
-            str_of(spec.name),
-            str_of(spec.generator),
-            if (spec.size as usize) < std::mem::offset_of!(WorldCreate, spawn) {
-                Some("")
-            } else {
-                str_of(spec.dimension_type)
-            },
-        )
-    };
-    let (Some(name), Some(generator), Some(dimension_type)) = (name, generator, dimension_type)
-    else {
-        return Err(Error::invalid("a world name is not UTF-8"));
-    };
-    let creator = WorldCreator {
-        name,
-        environment: spec.environment,
-        generator,
-        seed: (spec.flags & world_create_flag::SEED != 0).then_some(spec.seed),
-        structures: spec.flags & world_create_flag::NO_STRUCTURES == 0,
-        bonus_chest: spec.flags & world_create_flag::BONUS_CHEST != 0,
-        dimension_type,
-        // since 1.9
-        spawn: (spec.size as usize >= size_of::<WorldCreate>()
-            && spec.flags & world_create_flag::SPAWN != 0)
-            .then_some(([spec.spawn.x, spec.spawn.y, spec.spawn.z], spec.spawn_yaw)),
-        base: WorldCreator::base_of(spec.flags),
-    };
+    // SAFETY: the plugin's strings are valid for the call.
+    let creator = unsafe { WorldCreator::of_record(spec) }?;
     Ok((creator, spec.flags & world_create_flag::EXISTING == 0))
 }
 
@@ -344,6 +310,32 @@ impl WorldsGlobal for Services {
     fn delete_world(&self, caller: &Caller<'_>, name: &str) -> Result<()> {
         self.live()?
             .delete_world(name, caller.id(), &self.dir, &self.level_name)
+    }
+
+    fn snapshot(&self, _caller: &Caller<'_>, world: WorldHandle, name: &str) -> Result<()> {
+        let global = global(self)?;
+        let id = current(&*global, world)?;
+        global.snapshot_world(id, name, &self.dir, &self.level_name)
+    }
+
+    fn move_world(&self, caller: &Caller<'_>, name: &str, to: &str) -> Result<()> {
+        self.live()?
+            .move_world((name, to), caller.id(), &self.dir, &self.level_name)
+    }
+
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "tick durations stay far below 2^52 nanoseconds"
+    )]
+    fn tick_time(&self, _caller: &Caller<'_>, world: WorldHandle) -> Result<f64> {
+        let global = global(self)?;
+        let id = current(&*global, world)?;
+        let dimensions = &global.parts().world.dimensions;
+        dimensions
+            .tick_left(id)
+            .filter(|_| dimensions.is_loaded(id))
+            .map(|clock| clock.recent() as f64 / 1e6)
+            .ok_or_else(|| Error::not_found("the world is not loaded"))
     }
 
     fn time(&self, _caller: &Caller<'_>, world: WorldHandle) -> Result<i64> {
@@ -704,6 +696,15 @@ macro_rules! world_reads {
         fn bonus_chest(&self, _world: WorldHandle) -> Result<bool> {
             world_extras::bonus_chest(self)
         }
+
+        fn respawn_position_loaded(
+            &self,
+            world: WorldHandle,
+            at: &Location,
+            forced: bool,
+        ) -> Result<Location> {
+            super::world_props::respawn_position_loaded(self.level()?, world, at, forced)
+        }
     };
 }
 
@@ -1000,7 +1001,14 @@ impl WorldsWrite for LevelView<'_> {
             return super::world_props::respawn_position(level, world, at, forced);
         }
         let level = self.level().map_err(Error::code)?;
-        super::world_props::respawn_position_loaded(level, world, at, forced)
+        super::world_props::respawn_position_loaded(level, world, at, forced).map_err(|e| {
+            // Loading them needs the world.
+            if e.code == status::NOT_LOADED {
+                Error::wrong_owner()
+            } else {
+                e
+            }
+        })
     }
 
     /// The rod search reads the level; the search around (without `rod_only`) may draw from

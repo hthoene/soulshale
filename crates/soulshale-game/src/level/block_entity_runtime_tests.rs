@@ -111,3 +111,41 @@ fn loading_block_entity_data_keeps_runtime_state() {
         Some(E::CreakingHeart(h)) if h.output_signal == 9 && h.emitter == 3 && h.ticker == 17));
     assert!(matches!(level.block_entities.get(chest), Some(E::Container(c)) if c.openers == 2));
 }
+
+/// A plugin's block update takes data as they were read, with `id` and position, at the same
+/// place without adding items and at another one; a sign with only its lines gets the defaults.
+/// Data the block would lose are named and change nothing.
+#[test]
+fn a_block_update_takes_data_as_they_were_read() {
+    let mut level = flat_level();
+    let [chest, copy, sign] = [0, 2, 4].map(|x| BlockPos::new(x, -60, 8));
+    let data = |text: &str| match soulshale_nbt::snbt::parse(text) {
+        Ok(soulshale_nbt::Tag::Compound(c)) => c,
+        other => panic!("{other:?}"),
+    };
+    let mut set = |pos, block: soulshale_data::block::BlockId, data: &_| {
+        level
+            .update_block_state(pos, block.default_state(), update::ALL, data, &[])
+            .map(|_| level.block_entity_nbt(pos).expect("its data"))
+    };
+    let items = data(r#"{Items:[{Slot:3b,id:"minecraft:diamond",count:5}]}"#);
+    let read = set(chest, ids::CHEST, &items).expect("filled");
+    assert!(read.get("id").is_some() && read.get("x").is_some());
+    assert_eq!(set(chest, ids::CHEST, &read).as_ref(), Ok(&read));
+    let copied = set(copy, ids::CHEST, &read).expect("copied");
+    assert_eq!(copied.get("Items"), read.get("Items"));
+    assert_ne!(copied.get("x"), read.get("x"));
+
+    let lines = data(r#"{front_text:{messages:[{text:"a"},"b","",""],has_glowing_text:1}}"#);
+    let written = set(sign, ids::OAK_SIGN, &lines).expect("a sign");
+    let front = written.get("front_text").and_then(|t| t.as_compound());
+    let front = front.expect("a side");
+    let four = data(r#"{messages:["a","b","",""],color:"black",has_glowing_text:1b}"#);
+    for (key, value) in four.iter() {
+        assert_eq!(front.get(key), Some(value), "{key}");
+    }
+    let short = data(r#"{front_text:{messages:["a"]}}"#);
+    let refused = "minecraft:oak_sign does not keep `front_text` as given";
+    assert_eq!(set(sign, ids::OAK_SIGN, &short), Err(refused.into()));
+    assert_eq!(set(sign, ids::OAK_SIGN, &data("{}")), Ok(written));
+}

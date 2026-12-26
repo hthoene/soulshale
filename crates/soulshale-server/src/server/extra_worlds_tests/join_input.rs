@@ -11,6 +11,9 @@ use soulshale_protocol::{Inbound, InboundSender};
 
 use super::*;
 
+#[path = "waiting_joins.rs"]
+mod waiting_joins;
+
 const PLAYER: u128 = 0x2531;
 static KICK: AtomicBool = AtomicBool::new(false);
 static LOG: Mutex<Vec<&str>> = Mutex::new(Vec::new());
@@ -55,7 +58,7 @@ extern "C" fn entry() -> *const abi::PluginInfo {
 
 /// A connection nobody reads, which a kick closes.
 #[derive(Default)]
-struct Line(AtomicBool);
+pub(super) struct Line(AtomicBool);
 
 impl soulshale_game::player::PacketSink for Line {
     fn send_body(&self, _: Vec<u8>) -> bool {

@@ -44,8 +44,8 @@ pub struct Settings {
     /// tree has them without plugins: they decide which names the plugins' commands get.
     pub server_commands: Vec<String>,
     /// Answers the functions that need no running server, also in `load`: the server's version,
-    /// memory and CPU use, its rules and the static facts of blocks, items, entity types and
-    /// attributes. `None`: the server answers them once it runs
+    /// memory and CPU use, its rules, Minecraft's English texts and the static facts of blocks,
+    /// items, entity types and attributes. `None`: the server answers them once it runs
     /// ([`PluginHost::set_server`](crate::PluginHost::set_server)), `load` gets `WRONG_PHASE`.
     pub constants: Option<Constants>,
 }

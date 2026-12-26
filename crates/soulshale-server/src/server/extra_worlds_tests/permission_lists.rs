@@ -46,7 +46,7 @@ fn a_list_of_nodes_is_granted_with_one_tree_and_one_event() {
     let host = server.global.plugin.plugins.clone();
     let manifest = "id = \"presets\"\nname = \"presets\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"presets\"\n";
     host.load_linked(manifest, entry).expect("the plugin loads");
-    host.reload_linked("presets", entry)
+    host.reload_linked("presets", entry, &mut lent::LentWorlds::new(&mut server))
         .expect("the plugin runs");
     // The SDK's hook logs panics in the plugin's name: this test's own would not be seen.
     drop(std::panic::take_hook());

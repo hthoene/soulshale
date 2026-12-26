@@ -423,10 +423,10 @@ fn offer(level: &mut Level, pos: BlockPos, direction: Direction, stack: ItemStac
     let singly = matches!(block, Some(BlockEntity::Crafter(_)))
         || stack.count > container_max.min(item::max_stack_size(&stack));
     let from = ContainerRef::Block(pos);
-    let (stack, cancelled) = super::hopper::ask_move(level, from, into, stack, None, true);
+    let asked = super::hopper::ask_move(level, from, into, stack, None, true);
     Ejected {
-        stack,
-        into: (!cancelled && into.is_present(level)).then_some(into),
+        stack: asked.stack,
+        into: (!asked.cancelled && into.is_present(level)).then_some(into),
         singly,
     }
 }

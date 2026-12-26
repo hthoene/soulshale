@@ -12,12 +12,13 @@
 //!   `cause` the hand, `to` the clicked point.
 //! - `PLAYER_RECIPE_BOOK_SETTINGS`: `entity` the player, `cause` the book, `flags` 1 open,
 //!   2 filtering.
-//! - `PLAYER_CONNECTION_CLOSE`: `entity` the player, `key` its name, `text` its address.
+//! - `PLAYER_CONNECTION_CLOSE`: `entity` the player, `key` its name, `text` its address, `flags` 1
+//!   when it had joined.
 //! - `PLAYER_SPAWN_LOCATION`: `entity` the player, `key` its name, `flags` new player, `to`
 //!   the location (in and out), `cause` 1 when the Java layer set it last (out).
 //! - `SERVER_COMMAND`: `cause` the sender, `key` the RCON client's address (empty for the
-//!   console), `value` the id of its answer, `text` the command (a changed one goes back as
-//!   the text).
+//!   console), `value` the id of its answer, `flags` 1 when it was typed at the server console,
+//!   `text` the command (a changed one goes back as the text and is not typed).
 //! - `BLOCK_COMMAND`: `text` the command (a changed one goes back as the text), `to` the
 //!   command block's block or the minecart's place, `entity` the minecart (0 for a block).
 //! - `UNKNOWN_COMMAND`: `entity` the player (0 for the console), `key` the command, `text` the
@@ -29,6 +30,7 @@ use soulshale_abi::events::{self as ev, event};
 use soulshale_abi::{Str, Uuid, Vec3};
 
 use super::convert::{Conv, from_location};
+use crate::commands::typed_code;
 use crate::events::bus::{Handlers, record};
 use crate::events::{GameEvent, TextSlot};
 
@@ -104,6 +106,27 @@ fn unknown_command(
     );
 }
 
+/// `PLAYER_USE_UNKNOWN_ENTITY`.
+fn unknown_entity(e: &GameEvent<'_>, c: &mut bool, h: Handlers<'_>) {
+    let point = Vec3 {
+        x: e.to.pos[0],
+        y: e.to.pos[1],
+        z: e.to.pos[2],
+    };
+    record!(
+        h,
+        c,
+        event::PLAYER_USE_UNKNOWN_ENTITY,
+        ev::UnknownEntityEvent {
+            player: Uuid::from_u128(e.entity),
+            entity_id: i32::try_from(e.value).unwrap_or(0),
+            attack: e.flags & 1,
+            hand: e.cause,
+            point
+        }
+    );
+}
+
 /// Builds the record of `e.kind`, runs `h` on it and takes back the handlers' changes.
 pub(crate) fn fire(
     e: &mut GameEvent<'_>,
@@ -166,25 +189,7 @@ pub(crate) fn fire(
                 }
             );
         }
-        event::PLAYER_USE_UNKNOWN_ENTITY => {
-            let point = Vec3 {
-                x: e.to.pos[0],
-                y: e.to.pos[1],
-                z: e.to.pos[2],
-            };
-            record!(
-                h,
-                c,
-                event::PLAYER_USE_UNKNOWN_ENTITY,
-                ev::UnknownEntityEvent {
-                    player,
-                    entity_id: i32::try_from(e.value).unwrap_or(0),
-                    attack: e.flags & 1,
-                    hand: e.cause,
-                    point
-                }
-            );
-        }
+        event::PLAYER_USE_UNKNOWN_ENTITY => unknown_entity(e, c, h),
         event::PLAYER_RECIPE_BOOK_SETTINGS => {
             record!(
                 h,
@@ -206,7 +211,8 @@ pub(crate) fn fire(
                 ev::ConnectionCloseEvent {
                     player,
                     name: Str::new(e.key),
-                    address: Str::new(e.text)
+                    address: Str::new(e.text),
+                    joined: e.flags & 1
                 }
             );
         }
@@ -248,11 +254,14 @@ pub(crate) fn fire(
                     command: Str::new(e.text),
                     command_out: text.out(),
                     address: Str::new(e.key),
-                    answer: e.value.cast_unsigned()
+                    answer: e.value.cast_unsigned(),
+                    typed: typed_code(e.flags & 1 != 0)
                 },
                 later | r,
                 _ | {
-                    conv.set_text(&mut r.command, text);
+                    if conv.set_text(&mut r.command, text) {
+                        r.typed = typed_code(false);
+                    }
                 }
             );
         }

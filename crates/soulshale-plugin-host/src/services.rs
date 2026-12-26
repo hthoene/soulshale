@@ -9,8 +9,8 @@ use std::sync::{Arc, PoisonError};
 use soulshale_abi::audio::AudioSpec;
 use soulshale_abi::interop::interop_status;
 use soulshale_abi::services::{
-    EconomySpec, GroupsListener, GroupsSpec, PlaceholderSpec, ProtectionAreaSpec, ProtectionSpec,
-    service_priority,
+    EconomyPaymentsSpec, EconomySpec, GroupsListener, GroupsSpec, PlaceholderSpec,
+    ProtectionAreaSpec, ProtectionSpec, service_priority,
 };
 use soulshale_abi::status;
 
@@ -139,6 +139,19 @@ impl<S: Clone> List<S> {
             })
     }
 
+    /// The provider of the plugin with this id.
+    pub(crate) fn of_plugin(&self, inner: &Inner, id: &str) -> Option<Called<S>> {
+        let list = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        list.iter().find_map(|p| {
+            let plugin = inner.plugin(p.plugin)?;
+            (plugin.id() == id).then(|| Called {
+                plugin,
+                spec: p.spec.0.clone(),
+                user: Arc::clone(&p.user),
+            })
+        })
+    }
+
     /// The provider of registration `seq`, while it is registered and its plugin exists.
     pub(crate) fn by_seq(&self, inner: &Inner, seq: u64) -> Option<Called<S>> {
         let list = self.0.read().unwrap_or_else(PoisonError::into_inner);
@@ -186,6 +199,20 @@ impl<S: Clone> List<S> {
     }
 }
 
+/// An economy provider with its payments with a number.
+#[derive(Clone)]
+pub(crate) struct Economy {
+    pub(crate) spec: EconomySpec,
+    pub(crate) payments: Option<Payments>,
+}
+
+/// The payments with a number of an economy provider (`economy_payments_register`).
+#[derive(Clone)]
+pub(crate) struct Payments {
+    pub(crate) spec: EconomyPaymentsSpec,
+    pub(crate) user: Arc<UserData>,
+}
+
 /// A protection provider with its area answers.
 #[derive(Clone)]
 pub(crate) struct Protection {
@@ -211,7 +238,7 @@ pub(crate) struct Listener {
 pub(crate) struct Services {
     seq: AtomicU64,
     pub(crate) placeholders: List<PlaceholderSpec>,
-    pub(crate) economy: List<EconomySpec>,
+    pub(crate) economy: List<Economy>,
     pub(crate) groups: List<GroupsSpec>,
     pub(crate) protection: List<Protection>,
     pub(crate) listeners: CheckedRwLock<Vec<Listener>>,
@@ -274,11 +301,23 @@ impl Services {
             plugin,
             spec.priority,
             String::new(),
-            spec,
+            Economy {
+                spec,
+                payments: None,
+            },
             spec.user,
             spec.drop,
         );
         self.economy.add(p);
+    }
+
+    /// Adds payments with a number to the plugin's economy provider; `false` without one, the
+    /// data of the spec stays the plugin's then.
+    pub(crate) fn add_economy_payments(&self, plugin: &Plugin, spec: EconomyPaymentsSpec) -> bool {
+        self.economy.change(plugin.local, |economy| {
+            let user = Arc::new(UserData::contained(plugin, spec.user, spec.drop));
+            economy.payments.replace(Payments { spec, user })
+        })
     }
 
     pub(crate) fn add_groups(&self, plugin: &Plugin, spec: GroupsSpec) {

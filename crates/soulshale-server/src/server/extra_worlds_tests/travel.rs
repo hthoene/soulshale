@@ -29,6 +29,12 @@ impl GameHooks for Teleports {
     }
 }
 
+#[path = "vehicle_moves.rs"]
+mod vehicle_moves;
+
+#[path = "arrival_events.rs"]
+mod arrival_events;
+
 const UUID: u128 = 0x1885;
 
 /// Runs `f` on the world `id`, lent between ticks.
@@ -75,7 +81,7 @@ fn ready(
     (inbound, end, at)
 }
 
-fn end_portal(server: &mut Server, at: soulshale_base::BlockPos) {
+pub(super) fn end_portal(server: &mut Server, at: soulshale_base::BlockPos) {
     let portal = soulshale_data::block::ids::END_PORTAL.default_state();
     on(server, WorldId(0), |w| {
         w.level_mut()

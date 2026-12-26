@@ -126,6 +126,35 @@ pub(crate) unsafe fn in_arg<'a, T>(p: *const T) -> Result<&'a T> {
     unsafe { p.as_ref() }.ok_or_else(|| Error::invalid("a record pointer is null"))
 }
 
+/// An `In<T>` parameter whose record got more fields since its first release, when it was `first`
+/// bytes long. A plugin built before passes a shorter one, which no `&T` may point to: this is a
+/// copy, where the fields it lacks are zero.
+///
+/// # Safety
+/// `p` is null or points to a record that begins with its size and has as many readable bytes. A
+/// `T` that is zero from `first` on is valid.
+pub(crate) unsafe fn grown_arg<T: Copy>(p: *const T, first: usize) -> Result<T> {
+    if p.is_null() {
+        return Err(Error::invalid("a record pointer is null"));
+    }
+    // SAFETY: guaranteed by the caller.
+    let size = unsafe { p.cast::<u32>().read() } as usize;
+    if size < first {
+        return Err(Error::invalid("a record is too small"));
+    }
+    let mut whole = std::mem::MaybeUninit::<T>::zeroed();
+    // SAFETY: both have that many bytes; every field is the plugin's or zero, which the caller
+    // says is valid.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            p.cast::<u8>(),
+            whole.as_mut_ptr().cast::<u8>(),
+            size.min(size_of::<T>()),
+        );
+        Ok(whole.assume_init())
+    }
+}
+
 /// An `InOut<T>` parameter.
 ///
 /// # Safety
@@ -256,6 +285,29 @@ macro_rules! conv {
     (Bool, $p:ident) => {
         Ok::<_, $crate::api::Error>($p != 0)
     };
+    // The records that grew, with the first field each got later. All fields from there on may be
+    // zero. Not `GenChunk`: a plugin passes the host's own record back, which is known by its
+    // address.
+    (In<AccessEntry>, $p:ident) => { $crate::api::generate::conv!(@grown AccessEntry, expires, $p) };
+    (In<ActionSpec>, $p:ident) => { $crate::api::generate::conv!(@grown ActionSpec, data, $p) };
+    (In<BlockActionSpec>, $p:ident) => { $crate::api::generate::conv!(@grown BlockActionSpec, data, $p) };
+    (In<CallRequest>, $p:ident) => { $crate::api::generate::conv!(@grown CallRequest, flags, $p) };
+    (In<ChildPlugin>, $p:ident) => { $crate::api::generate::conv!(@grown ChildPlugin, flags, $p) };
+    (In<CommandSpec>, $p:ident) => { $crate::api::generate::conv!(@grown CommandSpec, flags, $p) };
+    (In<GeneratorSpec>, $p:ident) => { $crate::api::generate::conv!(@grown GeneratorSpec, biomes, $p) };
+    (In<MenuSpec>, $p:ident) => { $crate::api::generate::conv!(@grown MenuSpec, container, $p) };
+    (In<PacketSpec>, $p:ident) => { $crate::api::generate::conv!(@grown PacketSpec, filter, $p) };
+    (In<PopulatorSpec>, $p:ident) => { $crate::api::generate::conv!(@grown PopulatorSpec, applies, $p) };
+    (In<ProtectionQuery>, $p:ident) => { $crate::api::generate::conv!(@grown ProtectionQuery, state, $p) };
+    (In<Recipe>, $p:ident) => { $crate::api::generate::conv!(@grown Recipe, incomplete, $p) };
+    (In<Sender>, $p:ident) => { $crate::api::generate::conv!(@grown Sender, answer, $p) };
+    (In<TaskSpec>, $p:ident) => { $crate::api::generate::conv!(@grown TaskSpec, flags, $p) };
+    (In<WorldCreate>, $p:ident) => { $crate::api::generate::conv!(@grown WorldCreate, dimension_type, $p) };
+    (@grown $t:ident, $later:ident, $p:ident) => {
+        // SAFETY: the plugin's arguments are valid for the call (the contract of the ABI), and the
+        // later fields are numbers, strings, lists and optional functions.
+        unsafe { $crate::api::generate::grown_arg::<$t>($p, std::mem::offset_of!($t, $later)) }
+    };
     (In<$t:ident>, $p:ident) => {
         // SAFETY: the plugin's arguments are valid for the call (the contract of the ABI).
         unsafe { $crate::api::generate::in_arg($p) }
@@ -284,6 +336,16 @@ macro_rules! conv {
     };
     ($t:ident<$a:ident>, $p:ident) => {
         Ok::<_, $crate::api::Error>($p)
+    };
+}
+
+/// Lends the `value` [`conv!`] gave as the Rust type of the parameter.
+macro_rules! lent {
+    (In<$t:ident>, $value:ident) => {
+        std::borrow::Borrow::<$t>::borrow(&$value)
+    };
+    ($t:ident $(<$a:ident>)?, $value:ident) => {
+        $value
     };
 }
 
@@ -481,7 +543,8 @@ macro_rules! shim {
                 $(
                     #[allow(unused_unsafe, reason = "only some conversions read pointers")]
                     // SAFETY: the plugin's arguments are valid for the call.
-                    let $p = $crate::api::generate::conv!($pt $(< $pa >)?, $p)?;
+                    let value = $crate::api::generate::conv!($pt $(< $pa >)?, $p)?;
+                    let $p = $crate::api::generate::lent!($pt $(< $pa >)?, value);
                 )*
                 $crate::api::generate::shim!(@owner [$g $r $w $h] [$($owner)*] $first out $f ($($p),*) [$($rty $(< $rarg >)?)?] { $([$pt $(< $pa >)?])* })
             })
@@ -542,13 +605,30 @@ macro_rules! shim {
             $crate::api::generate::shim!(@call [<dyn $crate::api::WorldRead as WorldsRead>::locate_biome] (world) $out ($world, $search) $ret)
         })
     };
+    // So does a structure search that marks nothing.
+    (@owner [$g:ident $r:ident WorldsWrite $h:ident] [write ($s:ident)] $first:ident $out:ident locate_structure ($world:ident,$from:ident,$structure:ident,$radius:ident,$skip_known:ident) $ret:tt $types:tt) => {
+        $crate::api::worlds::locate_structure_beside($first, $world, $from, $structure, $radius, $skip_known)
+            .and_then(|hit| $crate::api::generate::Deliver::deliver(hit, $out))
+    };
     // A chunk load from a thread without a world waits for the chunk without the world first.
     (@owner [$g:ident $r:ident ChunksWrite $h:ident] [write ($s:ident)] $first:ident $out:ident load ($world:ident,$x:ident,$z:ident) [] $types:tt) => {{
         $crate::api::chunks::await_off_owner($first, $world, $x, $z);
         $crate::api::generate::shim!(@write_or_queue ChunksWrite ($s) $first load ($world, $x, $z) $types)
     }};
     (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident get ($entity:ident,$prop:ident) $ret:tt $types:tt) => {
-        $crate::api::generate::shim!(@overlaid $first $out (entity_prop $entity, $prop) EntitiesRead ($s) get ($entity, $prop) $ret)
+        {
+            let mut found = None;
+            $crate::api::read($first, $crate::api::Subject::Entity($entity), |world| {
+                found = Some(match $crate::api::write_behind::overlay::entity_prop(world, $entity, $prop) {
+                    Some(seen) => seen,
+                    None => <dyn $crate::api::WorldRead as EntitiesRead>::get(world, $entity, $prop),
+                }?);
+                Ok(())
+            })?;
+            let mut value = found.ok_or_else($crate::api::Error::unsupported)?;
+            $crate::api::flag_tags::as_asked($first, &[$prop], std::slice::from_mut(&mut value));
+            $crate::api::generate::Deliver::deliver(value, $out)
+        }
     };
     (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident location ($entity:ident) $ret:tt $types:tt) => {
         $crate::api::generate::shim!(@overlaid $first $out (entity_location $entity) EntitiesRead ($s) location ($entity) $ret)
@@ -596,6 +676,7 @@ macro_rules! shim {
             <dyn $crate::api::WorldRead as EntitiesRead>::get_many(world, $entity, $props, &mut *$values)?;
             $crate::api::write_behind::overlay::patch_props(world, $entity, $props, $values)
         })
+        .map(|()| $crate::api::flag_tags::as_asked($first, $props, $values))
     };
     (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident data_keys ($entity:ident) $ret:tt $types:tt) => {
         $crate::api::generate::each($out, |sink| {
@@ -618,6 +699,9 @@ macro_rules! shim {
     };
     (@owner [$g:ident InventoriesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident slot ($holder:ident,$slot:ident) $ret:tt $types:tt) => {
         $crate::api::generate::shim!(@overlaid $first $out (slot $holder, $slot) InventoriesRead ($s) slot ($holder, $slot) $ret)
+    };
+    (@owner [$g:ident InventoriesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident menu_slot ($player:ident,$slot:ident) $ret:tt $types:tt) => {
+        $crate::api::generate::shim!(@overlaid $first $out (menu_slot $player, $slot) InventoriesRead ($s) menu_slot ($player, $slot) $ret)
     };
     (@owner [$g:ident InventoriesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident menu_cursor ($player:ident) $ret:tt $types:tt) => {
         $crate::api::generate::shim!(@overlaid $first $out (cursor $player) InventoriesRead ($s) menu_cursor ($player) $ret)
@@ -713,6 +797,12 @@ macro_rules! shim {
             |answer| $crate::api::generate::Deliver::deliver(answer, $out),
         )
     };
+    // Never queued, as `write`: it takes an `InOut` record. So its other record is not copied.
+    (@owner [$g:ident $r:ident ChunksWrite $h:ident] [write ($s:ident)] $first:ident $out:ident write_as ($($p:ident),*) [] $types:tt) => {
+        $crate::api::write($first, $crate::api::Subject::from($s), |world| {
+            <dyn $crate::api::World as ChunksWrite>::write_as(world, $($p),*)
+        })
+    };
     (@owner [$g:ident $r:ident $w:ident $h:ident] [write ($($s:ident),+)] $first:ident $out:ident $f:ident ($($p:ident),*) [] $types:tt) => {
         $crate::api::generate::shim!(@write_or_queue $w ($($s),+) $first $f ($($p),*) $types)
     };
@@ -787,4 +877,4 @@ macro_rules! first_ty {
     };
 }
 
-pub(crate) use {conv, first_ty, host_interface, host_method, method, shim, split, traits};
+pub(crate) use {conv, first_ty, host_interface, host_method, lent, method, shim, split, traits};

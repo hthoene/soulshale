@@ -12,6 +12,7 @@ use soulshale_data::block::{BlockId, BlockState, ids};
 use super::Level;
 use super::redstone_memo::Known;
 use super::update;
+use crate::block::hook_events;
 use crate::hooks::{MAX_PHYSICS_BATCH, PhysicsEntry};
 
 /// `NeighborUpdater.UPDATE_ORDER`.
@@ -437,7 +438,7 @@ impl Level {
         if whole {
             self.updater.own_passed = Some(!last.cancelled);
         } else if !last.cancelled
-            && !crate::block::hook_events::dropped_since(self, dropped, last.pos, last.state)
+            && !hook_events::dropped_since(self, dropped, last.pos, last.state)
             && let Some(f) = self.behaviours.get(last.state.block()).neighbor_changed
         {
             f(self, last.state, last.pos, source, false);
@@ -571,7 +572,10 @@ impl Level {
                     }
                     let new =
                         self.update_shape(current, pos, direction, neighbour_pos, neighbour_state);
-                    self.update_or_destroy(current, new, pos, flags, limit);
+                    let source = (neighbour_pos, neighbour_state);
+                    if hook_events::shape_follows(self, pos, (current, new), source) {
+                        self.update_or_destroy(current, new, pos, flags, limit);
+                    }
                 }
             }
             Some(Step::Neighbor {
@@ -612,7 +616,7 @@ impl Level {
                     }
                     None => self.block_loading(pos),
                 };
-                if !crate::block::hook_events::physics(self, pos, state, source, from) {
+                if !hook_events::physics(self, pos, state, source, from) {
                     return;
                 }
                 match self.behaviours.get(state.block()).neighbor_changed {
@@ -626,7 +630,7 @@ impl Level {
                 pos,
                 source,
                 moved,
-            }) if crate::block::hook_events::physics(self, pos, state, source, pos) => {
+            }) if hook_events::physics(self, pos, state, source, pos) => {
                 self.handle_neighbor_changed(state, pos, source, moved);
             }
             Some(Step::Full { .. }) | None => {}

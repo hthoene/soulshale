@@ -1,6 +1,7 @@
 //! `soulshale.chunks`: chunks of a world: how far they are loaded, loading and keeping them,
 //! snapshots for other threads and whole-section batches for world editors.
 
+pub use super::events::EditSource;
 use super::prelude::*;
 use super::scheduler::TaskFn;
 
@@ -46,6 +47,8 @@ decl! {
             MAX_UPDATE_BLOCKS = 65536,
             /// Since 1.10. The most chunks one `on_disk` call answers for.
             MAX_ON_DISK_BATCH = 1024,
+            /// Since 1.14. The most captures of `capture_share` a plugin holds at a time.
+            MAX_SHARED_CAPTURES = 1024,
         }
         /// Since 1.9. What `update_blocks` runs.
         pub mod block_update_flag: u32 {
@@ -56,6 +59,18 @@ decl! {
             /// Every marked block and its six neighbours get a neighbour update
             /// (`neighborChanged`): redstone, pistons and rails without support react.
             NEIGHBORS = 2,
+        }
+        /// Since 1.17. What keeps chunks of a world loaded ([`ChunkHold::kind`]).
+        pub mod chunk_hold: u32 {
+            /// Force-loaded chunks (`/forceload`, `set_force_loaded`), whoever did it.
+            FORCED = 1,
+            /// The tickets (`set_ticket`), holds and open requests (`request`) of one plugin.
+            PLUGIN = 2,
+            /// Chunks kept for a time (`keep_loaded`), whichever plugin asked.
+            KEPT = 3,
+            /// Players, entities and ender pearls that come, or just came, through a portal or
+            /// from elsewhere.
+            TRAVEL = 4,
         }
         /// Options of `request`.
         pub mod chunk_request_flag: u32 {
@@ -142,6 +157,18 @@ decl! {
             /// The highest corner of the box around its pieces (inclusive).
             pub max: BlockPos,
         }
+        /// Since 1.17. What keeps chunks of a world loaded (`holds`).
+        pub struct ChunkHold {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The kind, from [`chunk_hold`].
+            pub kind: u32,
+            /// The id of the plugin for [`chunk_hold::PLUGIN`], else empty.
+            pub plugin: Str,
+            /// How many chunks it asks for, each counted once. The chunks around them that load
+            /// with them are not counted.
+            pub chunks: u64,
+        }
         /// Since 1.9. The blocks of one section that `update_blocks` updates.
         pub struct SectionMask {
             /// Size of this record in bytes.
@@ -157,7 +184,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 13), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 17), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -175,7 +202,7 @@ interface! {
         fn capture(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u64 [read(world)];
         /// Completes a capture: the chunk as Vanilla's chunk NBT, as a region file holds it (a
         /// named root with an empty name, uncompressed); [`status::NOT_FOUND`] for a chunk
-        /// that was never saved or an unknown handle. Frees the handle, also on failure. From
+        /// that was never saved, an unknown handle or another plugin's. Frees the handle, also on failure. From
         /// any thread but a world's owner: it may wait for storage.
         fn capture_nbt(plugin: PluginId, capture: u64) -> Bytes [global];
         /// Reads whole sections of a chunk ([`ChunkData`]: blocks as palette and indices,
@@ -256,7 +283,8 @@ interface! {
         /// coordinate limits or `out` of another length; [`status::WRONG_OWNER`] from a
         /// callback, as `read_queued`. Nothing is captured when it fails.
         fn capture_queued(plugin: PluginId, world: WorldHandle, chunks: Items<i64>, out: ItemsMut<u64>) [host];
-        /// Since 1.4. Frees a capture without completing it; nothing for an unknown handle.
+        /// Since 1.4. Frees a capture without completing it; nothing for an unknown handle,
+        /// [`status::NOT_FOUND`] for another plugin's.
         fn release_capture(plugin: PluginId, capture: u64) [host];
         /// Since 1.6. The chunk part of Vanilla's `level_chunk_with_light` packet of a loaded
         /// chunk (`ClientboundLevelChunkPacketData`): heightmaps, section data and block
@@ -365,7 +393,8 @@ interface! {
         /// Answers 1 when the chunk is as asked. Answers 0, and changes nothing, for a chunk that
         /// was saved before, finished or with entities, or may be while an earlier save of it is
         /// written: its old record would bring back what players took from it since. So mark a
-        /// chunk in the `CHUNK_LOAD` that generated it. Chunks at the edge of the generated
+        /// chunk in the `CHUNK_LOAD` that generated it; that works in each, also in one that cannot
+        /// write blocks. What changed before the call is lost too. Chunks at the edge of the generated
         /// area that are not finished are saved as always; finished later, they can be marked.
         /// [`status::NOT_LOADED`] for a chunk that is not loaded.
         fn set_persistent(ctx: Ctx, world: WorldHandle, x: i32, z: i32, persistent: Bool) -> Bool [write(world)];
@@ -382,6 +411,87 @@ interface! {
         /// `unload`, after which the chunk unloads when nothing else keeps it. It is not saved. To
         /// have the chunk at once, `load` it first.
         fn keep_loaded(ctx: Ctx, world: WorldHandle, x: i32, z: i32, ticks: u32) [write(world)];
+        /// Since 1.14. `write` that names its edit for the plugins that hear of it
+        /// ([`BLOCKS_EDITED`](crate::events::event::BLOCKS_EDITED), which `write` fires too).
+        /// [`status::INVALID_ARGUMENT`] for an unknown [`EditSource::cause`] or a label that is
+        /// too long or has control characters; nothing is written then.
+        /// [`status::WRONG_OWNER`] in a read-only context, as `write`.
+        fn write_as(ctx: Ctx, world: WorldHandle, data: InOut<ChunkData>, source: In<EditSource>) [write(world)];
+        /// Since 1.14. `write_queued` that names its edit, as `write_as`.
+        fn write_as_queued(plugin: PluginId, world: WorldHandle, data: InOut<ChunkData>, source: In<EditSource>) [host];
+        /// Since 1.14. Another handle of a capture, the calling plugin's own: of one an event
+        /// lends its handler ([`EditedChunk::before`](crate::events::EditedChunk::before)), to
+        /// keep it, or of one the plugin holds. Both show the same chunk, nothing is copied.
+        /// Free it like any capture, with `release_capture`; `capture_nbt` answers
+        /// [`status::UNSUPPORTED`] for one that an event lent, which is no whole chunk.
+        /// [`status::LIMIT`] while the plugin holds
+        /// [`chunk_limits::MAX_SHARED_CAPTURES`] of them, [`status::NOT_FOUND`] for an unknown
+        /// handle, one of another plugin and a lent one after its handler.
+        fn capture_share(plugin: PluginId, capture: u64) -> u64 [host];
+        /// Since 1.15. A mark of this moment for [`Chunks::on_disk_since`]: everything that
+        /// changed in the world up to this call counts, also what a plugin wrote before it in
+        /// the same task. The mark is for this world alone and ends when it unloads, so also
+        /// with the server; it needs no release. Marks can be equal. The first one of a world
+        /// makes its saves note their chunks, until then they do not.
+        fn save_mark(ctx: Ctx, world: WorldHandle) -> u64 [read(world)];
+        /// Since 1.15. Whether each of `chunks` is on disk as it was at `mark`
+        /// ([`Chunks::save_mark`]) or later, so that a server killed now starts with it. For
+        /// chunks that change all the time (a redstone clock, a hopper), for which
+        /// [`Chunks::on_disk`] is hardly ever non-zero: here changes after the mark do not matter.
+        /// Take a mark after the change that must not get lost, then ask every few seconds until
+        /// all are non-zero.
+        ///
+        /// Non-zero also when [`Chunks::on_disk`] is, so for a chunk without any change. What
+        /// counts as in the chunk, what "on disk" means, the packing, the limits and the errors are
+        /// those of [`Chunks::on_disk`]. 0 until a save that began after the mark is on disk: a
+        /// save under way at the mark may have taken the chunk before it. 0 for a chunk that is
+        /// left out of the saves ([`Chunks::set_persistent`]), and for one that cannot be saved
+        /// until a later save has it; the others do not wait for it. What was non-zero for a mark
+        /// stays true, but the answer can be 0 again for a moment while the chunk unloads or a
+        /// chunk that shares its region file is written.
+        ///
+        /// [`status::INVALID_ARGUMENT`] also for a mark that is not of this world, or of before it
+        /// loaded: the marks of an earlier run tell nothing.
+        fn on_disk_since(ctx: Ctx, world: WorldHandle, mark: u64, chunks: Items<i64>, out: ItemsMut<Bool>) [read(world)];
+        /// Since 1.16. Leaves a loaded chunk out of the saves like [`Chunks::set_persistent`] with
+        /// 0, but only until something in it changes. For terrain that its generator makes again
+        /// at any time: only chunks that differ from it take space on the disk, and nothing that
+        /// happens in one is lost. With the first change the chunk is saved as always, whole, in
+        /// the same save as the change.
+        ///
+        /// A change is everything but light, which comes also from the chunks around it, and the
+        /// marks of the generator for blocks that settle after it (the blocks that change then do
+        /// count): a block or biome, a container, an entity that is in the chunk when it is saved
+        /// or unloads, POI, a scheduled tick, what a plugin writes. Not the time players spent in
+        /// it. Call it in the `CHUNK_LOAD` that generated the chunk, before anything is written
+        /// there; it works in each, also in one that cannot write blocks.
+        ///
+        /// Answers 1 when the chunk is as asked. Answers 0, and changes nothing, where
+        /// [`Chunks::set_persistent`] does, for a chunk in which anything changed since it was
+        /// generated, also in the same tick, for one that started with animals (a new one would
+        /// have others), and for one that was generated before this tick. Such a chunk is saved as
+        /// always, so no change is lost. It ends with the first
+        /// change, with [`Chunks::set_persistent`] and when the chunk unloads. [`Chunks::on_disk`]
+        /// is non-zero while nothing changed: a server that starts again has the same chunk.
+        ///
+        /// Only for a generator whose terrain does not reach into neighbouring chunks. Of a tree
+        /// that stands in two chunks, a saved one keeps its half as it is, and the other half
+        /// comes from the generator as it is then: after a new version of it the tree is cut at
+        /// the border. [`status::NOT_LOADED`] for a chunk that is not loaded.
+        fn save_from_first_change(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> Bool [write(world)];
+        /// Since 1.17. What keeps chunks of the world loaded besides its players: at most one entry
+        /// each for [`chunk_hold::FORCED`], [`chunk_hold::KEPT`] and [`chunk_hold::TRAVEL`], and one
+        /// for each plugin ([`chunk_hold::PLUGIN`]), in the order of their ids. What holds nothing
+        /// has no entry. A chunk that several of them hold counts for each. Loads nothing.
+        ///
+        /// Only [`chunk_hold::PLUGIN`] has a name: the server does not know who forced a chunk or
+        /// called `keep_loaded`. Not in the answer: the chunks around players and around the spawn
+        /// of players who are joining, and what the game itself loads for a moment. Chunks also
+        /// stay for the world's unload delay after the last hold is gone.
+        ///
+        /// Ask in a task. [`status::WRONG_OWNER`] in an event or a command that lends only the
+        /// world's level.
+        fn holds(ctx: Ctx, world: WorldHandle) -> Each<ChunkHold> [read(world)];
     }
 }
 

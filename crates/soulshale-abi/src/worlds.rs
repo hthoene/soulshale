@@ -158,6 +158,28 @@ decl! {
             /// Since 1.25. A new world gets a bonus chest near its spawn, as Bukkit's
             /// `WorldCreator.bonusChest`; none with `SPAWN`.
             BONUS_CHEST = 128,
+            /// Since 1.32. `generator`, which has to be a plugin's (else
+            /// [`status::INVALID_ARGUMENT`]), takes a world its folder holds over from the
+            /// generator stored for it: from the one [`WorldCreate::replaces`] names, or from a
+            /// missing one. The world does not open with any other, and the reason names it.
+            /// [`status::DENIED`] for a world that is loaded, loading or still unloading.
+            ///
+            /// The saved chunks stay as they are, new ones come from `generator`. It is stored
+            /// once it was made for the world: when that fails, nothing about the world has
+            /// changed. `trim` lets no plugin remove chunks of such a world, since `generator`
+            /// did not make all of them.
+            REPLACE_GENERATOR = 256,
+            /// Since 1.33. Only creates: [`status::DENIED`], with the reason, when there is anything
+            /// under the name, and nothing there is read, moved or changed: a world that is loaded,
+            /// loading or unloading, a saved one, or a folder without a (finished) world, also an
+            /// empty one and one of another case. Of several calls at the same moment one creates
+            /// the world; until its files are written, every other call for the name fails. Not
+            /// with [`EXISTING`] or [`REPLACE_GENERATOR`] ([`status::INVALID_ARGUMENT`]).
+            ///
+            /// When the new world cannot be loaded after the call (`WORLD_LOAD_FAILED`), its folder
+            /// stays and counts from then on. Servers before 1.33 ignore the flag and load what is
+            /// there: check the interface's `minor`.
+            ONLY_NEW = 512,
         }
         /// Flags of [`WorldInfo`].
         pub mod world_flag: u32 {
@@ -281,9 +303,10 @@ decl! {
             pub name: Str,
             /// One of [`environment`] (not `CUSTOM`).
             pub environment: u32,
-            /// `normal`, `flat`, `void`, `amplified`, `large_biomes`, the key of a dimension
-            /// whose generator it takes, or a named plugin generator (`plugin:<name>[:<id>]`);
-            /// empty for `normal`.
+            /// `normal`, `flat`, `void`, `amplified`, `large_biomes`, since 1.28
+            /// `single_biome_surface` (Vanilla's preset: plains in the overworld), the key of a
+            /// dimension whose generator it takes, or a named plugin generator
+            /// (`plugin:<name>[:<id>]`); empty for `normal`.
             pub generator: Str,
             /// The seed with [`world_create_flag::SEED`].
             pub seed: i64,
@@ -298,6 +321,29 @@ decl! {
             pub spawn: Vec3,
             /// Since 1.9. The spawn's yaw in degrees with [`world_create_flag::SPAWN`].
             pub spawn_yaw: f32,
+            /// Since 1.28. The settings of a new world's `generator`, a JSON object; empty or
+            /// `{}` for those of its preset.
+            ///
+            /// With `flat` (also [`world_create_flag::FLAT_BASE`]) they are Vanilla's
+            /// `generator-settings` (Bukkit's `WorldCreator.generatorSettings`): `layers` from
+            /// the bottom up (`[{"block": "minecraft:stone", "height": 3}]`, 4064 blocks at
+            /// most), and optionally `biome` (else plains), `features`, `lakes` and
+            /// `structure_overrides` (structure sets; without it every set of the biome). With
+            /// `single_biome_surface` they are `{"biome": "minecraft:desert"}`: the terrain of
+            /// `environment` with this biome everywhere. As on Paper, a plugin generator leaves
+            /// `structure_overrides` out.
+            ///
+            /// Any mistake in them is [`status::INVALID_ARGUMENT`] with the reason before a file
+            /// is written: no JSON object or more than 1 MiB, an unknown field, block, biome or
+            /// structure set, a wrong type or height, or a generator without settings. The world
+            /// keeps them in its `world_gen_settings.dat` as Vanilla does. A world created before
+            /// keeps its own; they are not read then.
+            pub generator_settings: Str,
+            /// Since 1.32. With [`world_create_flag::REPLACE_GENERATOR`] the generator the world
+            /// has until now, as it is stored: `bukkit:<Plugin>[:<id>]`, `plugin:<name>[:<id>]`,
+            /// or `server` for the server's own. Empty: only a generator that is missing, since
+            /// no plugin registered it, is replaced.
+            pub replaces: Str,
         }
         /// What `info` tells about a world.
         pub struct WorldInfo {
@@ -565,7 +611,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 25), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 33), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
@@ -697,7 +743,18 @@ interface! {
         /// structures found before and marks the one found (an explorer map's search).
         /// [`status::NOT_FOUND`] when there is none, the world generates no structures or the
         /// structure is unknown. Since 1.15 `structure` may name several, separated by spaces:
-        /// one search for all of them (one `STRUCTURES_LOCATE` event).
+        /// one search for all of them (one `STRUCTURES_LOCATE` event). It reads what the
+        /// generator gives, not the stored chunks. In a world whose climate a plugin computes it
+        /// is [`status::NOT_FOUND`] too while the strongholds are still searched for.
+        ///
+        /// Since 1.29, without `skip_known`, in a callback that does not have the world and on a
+        /// thread of the plugin, it runs on the calling thread and the world ticks on. Not while
+        /// a plugin listens to `STRUCTURES_LOCATE`: the search then holds up the world as in
+        /// a callback of the world. [`status::NOT_LOADED`] when the world is unloaded
+        /// during the search, which ends it.
+        ///
+        /// At most half as many searches as the server has chunk workers run at once in worlds
+        /// whose generation calls no plugin; a caller that has no world waits for its turn.
         fn locate_structure(ctx: Ctx, world: WorldHandle, from: BlockPos, structure: Str, radius: i32, skip_known: Bool) -> StructureHit [write(world)];
         /// Since 1.5. The state of the world's dragon fight; [`status::NOT_FOUND`] in a world
         /// without one.
@@ -708,7 +765,10 @@ interface! {
         /// Since 1.6. The nearest of the biomes of `search` around its start, as `/locate biome`
         /// finds it (`BiomeSource.findClosestBiome3d`; Paper's `locateNearestBiome`).
         /// [`status::NOT_FOUND`] when there is none in reach or the world has no generator;
-        /// [`status::INVALID_ARGUMENT`] for a start beyond the world's 30 million blocks.
+        /// [`status::INVALID_ARGUMENT`] for a start beyond the world's 30 million blocks. In a
+        /// callback that does not have the world and on a thread of the plugin it runs on the
+        /// calling thread and the world ticks on; since 1.29 with the limit and the
+        /// [`status::NOT_LOADED`] of `locate_structure`.
         fn locate_biome(ctx: Ctx, world: WorldHandle, search: In<BiomeSearch>) -> BiomeHit [read(world)];
         /// Since 1.8. A property of the world ([`world_prop`]).
         fn prop(ctx: Ctx, world: WorldHandle, prop: u32) -> Value [read(world)];
@@ -769,7 +829,8 @@ interface! {
         /// The feature's `origin` must lie in the middle chunk of the area; outside it, or for
         /// an invalid area, the call answers [`status::INVALID_ARGUMENT`]. Beyond the area the
         /// feature finds air and sets nothing. [`status::NOT_FOUND`] for another feature than
-        /// those of `place_feature`.
+        /// those of `place_feature`. Any feature, on chunks of a world and with its block
+        /// entities and entities: `area_feature` of `soulshale.worldgen`.
         fn plan_feature(plugin: PluginId, spec: In<FeatureSpec>, min: BlockPos, states: Items<u32>) -> Each<FeatureBlock> [global];
         /// Since 1.19. Exclusive global callbacks only. Saves this generation. What changed in
         /// the other worlds and the players' data is written with it, so that a crash leaves no
@@ -812,6 +873,57 @@ interface! {
         /// dimensions, for a world of the server's configuration ([`world_flag::CONFIGURED`]) and
         /// for a folder with links or another world in it.
         fn delete_world(plugin: PluginId, name: Str) [global];
+        /// Since 1.26. Copies the loaded world `world`, any one, to the new extra world `name` (as
+        /// `create` takes it) while the worlds tick on and players are in it. The copy shows one
+        /// single point in time between two ticks: chunks, entities, points of interest and the
+        /// world's own data. It gets a UUID of its own, has no players, and is not loaded:
+        /// `create` opens it.
+        ///
+        /// The call returns at once. The event `WORLD_SNAPSHOT_FINISH` (events 1.90) tells that
+        /// the copy is complete, or why there is none. An error, a stop or a crash leaves no part
+        /// of it under `name`. Until the event no world unloads (`unload` answers as during a
+        /// backup) and a save with `flush` waits for the copy.
+        ///
+        /// [`status::INVALID_ARGUMENT`] for an invalid name, [`status::NOT_FOUND`] for a world
+        /// that is not loaded. [`status::DENIED`], with the reason in the error, for the name of
+        /// a world that is there, loaded or not, and while a backup reads the worlds.
+        /// [`status::UNSUPPORTED`] while a plugin stores the chunks or the players' data itself.
+        fn snapshot(plugin: PluginId, world: WorldHandle, name: Str) [global];
+        /// Since 1.27. Gives an extra world that is not loaded the name `to`; both are names as
+        /// `create` takes them. It stays an ordinary world, which `create` opens under the new
+        /// name; the way back is the same call with the names swapped. It keeps its folder's
+        /// place (one of its own, or in the default world), its UUID, its generator and the undo
+        /// stores of its trims. Handles of the world are refused afterwards and the name `name`
+        /// is free. After an error it is there as before; after a crash the next start finishes
+        /// the move, so that it is whole under exactly one of the names.
+        ///
+        /// What names the world elsewhere keeps the old name: rules of the server's
+        /// configuration, the places and respawn points of players, maps, lodestone compasses.
+        ///
+        /// It waits for the disk a few times: call it from a background task.
+        ///
+        /// [`status::NOT_FOUND`] when no folder holds the world `name`. [`status::DENIED`], with
+        /// the reason in the error, where `delete_world` refuses one of the two names, when there
+        /// is something at `to` in either place a world can lie, for a world in a folder of its
+        /// own and a `to` with a namespace, and for a world that could not be opened either.
+        /// [`status::INVALID_ARGUMENT`] when both names are the same world.
+        fn move_world(plugin: PluginId, name: Str, to: Str) [global];
+        /// Since 1.30. `respawn_position` without loading a chunk, so it never waits: the same
+        /// answers while the chunks within 2 blocks (x and z) of the block of `at` are
+        /// loaded, [`status::NOT_LOADED`] while one of them is not. Request those first
+        /// (`chunks.request`).
+        fn respawn_position_loaded(ctx: Ctx, world: WorldHandle, at: In<Location>, forced: Bool) -> Location [read(world)];
+        /// Since 1.31. How long the ticks of the loaded world `world` take: the mean milliseconds
+        /// of its last 100 ticks, or of those since it last rested or was loaded. 0 before the
+        /// first of them and while it rests, with nobody and nothing in it. Never waits for the
+        /// world's tick.
+        ///
+        /// Worlds can tick at the same time (`performance.tick.parallel-dimensions`) and the
+        /// server works outside of them too, so the values do not add up to `mspt` of the server's
+        /// information. While the server is paused they stay as they were.
+        ///
+        /// [`status::NOT_FOUND`] for a world that is not loaded.
+        fn tick_time(plugin: PluginId, world: WorldHandle) -> f64 [global];
     }
 }
 

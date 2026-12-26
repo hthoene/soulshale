@@ -3,6 +3,52 @@
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
 
+/// How long after its arrival a join waits for a busy plugin at most (`hosting.set_join_gate`).
+/// No keepalive goes out before the first play packet, and the client gives up after 30 seconds.
+const GATE_LIMIT: Duration = Duration::from_secs(10);
+
+/// A player on the way into this world: in no world yet, so nothing reaches or saves it.
+pub(super) struct WaitingJoin {
+    /// Loads the chunks around `center`.
+    ticket: TicketId,
+    center: ChunkPos,
+    arrival: crate::players::Arrival,
+    since: soulshale_platform::time::Instant,
+    /// Its chunks are ready and it waits for a plugin.
+    gated: bool,
+}
+
+impl WaitingJoin {
+    pub(super) fn new(
+        ticket: TicketId,
+        center: ChunkPos,
+        arrival: crate::players::Arrival,
+    ) -> Self {
+        WaitingJoin {
+            ticket,
+            center,
+            arrival,
+            since: soulshale_platform::time::now(),
+            gated: false,
+        }
+    }
+
+    /// Whether the client left while the join waited for a plugin.
+    fn left(&self) -> bool {
+        self.gated && (self.arrival.sink.is_closed() || self.arrival.inbound.peek().ended())
+    }
+}
+
+/// What becomes of a join that waits no longer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Placing {
+    Now,
+    /// Its spawn chunks cannot be read.
+    Blocked,
+    /// The client left.
+    Left,
+}
+
 impl ServerWorld {
     /// Paper's `Player.saveData`: commit the live data file of an online player in this world.
     /// What the player holds may come from another world on ways the journal knows nothing of (a
@@ -118,7 +164,7 @@ impl ServerWorld {
         let centers = self
             .spawn_waiting
             .iter()
-            .map(|(_, center, _)| *center)
+            .map(|join| join.center)
             .chain(self.spawn_prepared.iter().map(|p| p.chunk));
         for center in centers {
             if areas.len() >= MAX_FOCUS {
@@ -179,7 +225,8 @@ impl ServerWorld {
     }
 
     /// Places the waiting joins whose spawn chunks are full, once the advancements are not
-    /// being read in the background: the world's thread waits for neither.
+    /// being read in the background and the plugins can take the join event: the world's thread
+    /// waits for none of them.
     pub(super) fn place_ready_spawns(
         &mut self,
         global: &Global,
@@ -188,12 +235,8 @@ impl ServerWorld {
         if self.spawn_waiting.is_empty() {
             return;
         }
-        // Join events run in the joint input phase, which the ticks have while a join waits.
-        if global
-            .plugin
-            .plugins
-            .wants(soulshale_abi::events::event::PLAYER_JOIN)
-        {
+        // The events of a join run in the joint input phase, which the ticks have while one waits.
+        if super::joint_input::joins_in_joint_phase(global) {
             wait_for_joint_input(global);
             if !self.players.in_joint() {
                 return;
@@ -202,10 +245,19 @@ impl ServerWorld {
         if !global.systems.game.advancements_ready() {
             return;
         }
+        let plugins = &global.plugin.plugins;
+        let heard = plugins.hears_joins();
         let radius = i32::from(PREPARE_CHUNK_RADIUS);
         let chunks = &self.level.chunks;
         let mut finished = Vec::new();
-        for (ticket, center, arrival) in std::mem::take(&mut self.spawn_waiting) {
+        // The same answer for every join of this tick.
+        let mut free = None;
+        for mut join in std::mem::take(&mut self.spawn_waiting) {
+            if join.left() {
+                finished.push((join, Placing::Left));
+                continue;
+            }
+            let center = join.center;
             let mut ready = true;
             let blocked = (-radius..=radius).any(|dz| {
                 (-radius..=radius).any(|dx| {
@@ -214,35 +266,54 @@ impl ServerWorld {
                     !ready && chunks.blocked_by_refusal(pos)
                 })
             });
-            if ready || blocked {
-                finished.push((ticket, arrival, blocked));
+            if blocked {
+                finished.push((join, Placing::Blocked));
+                continue;
+            }
+            if ready && heard {
+                let free = *free.get_or_insert_with(|| plugins.joins_ready());
+                join.gated = !free;
+                ready = free || join.since.elapsed() >= GATE_LIMIT;
+            }
+            if ready {
+                finished.push((join, Placing::Now));
             } else {
-                self.spawn_waiting.push((ticket, center, arrival));
+                self.spawn_waiting.push(join);
             }
         }
         if !finished.is_empty() {
             self.update_urgent_spawns();
         }
-        for (ticket, arrival, blocked) in finished {
-            if blocked {
-                let uuid = crate::player_list::Uuid(arrival.uuid);
-                log::warn!(
-                    "Cannot place {} in {}: unreadable spawn chunks",
-                    arrival.profile.name,
-                    self.dimension()
-                );
-                arrival.sink.kick(soulshale_protocol::text::Component::text(
-                    "Your spawn area cannot be read. Please contact the server administrator.",
-                ));
-                if let Some(entry) = global.roster.players.remove(uuid) {
-                    crate::plugins::holding(global, self, || {
-                        crate::plugins::connection_close(&**frame, &entry, None);
-                    });
-                }
-            } else {
+        for (join, placing) in finished {
+            let WaitingJoin {
+                ticket, arrival, ..
+            } = join;
+            if placing == Placing::Now {
                 self.place_player(global, frame, arrival);
+            } else {
+                let uuid = crate::player_list::Uuid(arrival.uuid);
+                if placing == Placing::Blocked {
+                    log::warn!(
+                        "Cannot place {} in {}: unreadable spawn chunks",
+                        arrival.profile.name,
+                        self.dimension()
+                    );
+                    arrival.sink.kick(soulshale_protocol::text::Component::text(
+                        "Your spawn area cannot be read. Please contact the server administrator.",
+                    ));
+                }
+                // It never came into the world: `Logins` tells the end of its connection.
+                global.roster.players.remove(uuid);
             }
             self.level.chunks.remove_ticket(ticket);
+        }
+    }
+
+    /// The joins that wait for a plugin have waited as long as they may.
+    #[cfg(test)]
+    pub(crate) fn end_join_waits(&mut self) {
+        for join in &mut self.spawn_waiting {
+            join.since = join.since.checked_sub(GATE_LIMIT).unwrap_or(join.since);
         }
     }
 
@@ -304,6 +375,9 @@ impl ServerWorld {
         frame: &std::sync::Arc<crate::frame::Frame>,
         arrival: crate::players::Arrival,
     ) {
+        if let Some(connection) = &arrival.details {
+            global.roster.logins.arrived(connection);
+        }
         let weather = self.survival.join_weather();
         let (uuid, name) = (arrival.uuid, arrival.profile.name.clone());
         let back = arrival.resumed().is_some();
@@ -352,6 +426,10 @@ impl ServerWorld {
         );
         if let Some(soulshale_nbt::Tag::List(items)) = menu {
             self.recover_menu(uuid, &items);
+        }
+        // `addNewPlayer`: before the join event.
+        if let Some(id) = self.level.entities.player_by_uuid(uuid) {
+            soulshale_game::gameplay_actions::player_enters_world(&mut self.level, id);
         }
         // `PrepareSpawnTask`: the player rides back in.
         if let Some(vehicle) = vehicle

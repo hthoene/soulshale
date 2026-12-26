@@ -46,6 +46,7 @@ pub mod old_world;
 pub mod own_codec;
 pub mod player_data;
 pub mod region;
+pub mod save_points;
 pub mod saved_data;
 pub mod service;
 mod set_aside;
@@ -58,6 +59,7 @@ pub use soulshale_datafix as datafix;
 
 #[cfg(test)]
 mod datafix_tests;
+pub mod world_copy;
 pub mod world_fix;
 pub mod writer;
 

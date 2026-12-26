@@ -390,7 +390,7 @@ impl ContainerView<'_> {
         };
         let mut ev = crate::hooks::Event {
             entity: self.menu.player,
-            item: crate::hooks::item_snbt(&self.local(2)),
+            item: crate::hooks::event_item(&self.local(2)),
             value: i64::from(self.menu.data.first().copied().unwrap_or(0)),
             text: self.menu.item_name.clone().unwrap_or_default(),
             ..crate::hooks::Event::new(EventKind::AnvilPrepare)
@@ -398,7 +398,7 @@ impl ContainerView<'_> {
         // As the other prepare events: the handlers read the anvil's view (its inputs).
         let player = self.menu.player;
         hooks.event_lent(crate::hooks::HookWorld::NONE, &mut ev, player, self);
-        if let Some(result) = ev.item_out.as_deref().and_then(crate::hooks::parse_item) {
+        if let Some(result) = ev.new_item() {
             self.set_local(2, result);
         }
         self.set_data(0, i32::try_from(ev.value.clamp(0, MAX_COST)).unwrap_or(0));
@@ -1293,7 +1293,7 @@ impl ContainerView<'_> {
         let mut ev = crate::hooks::Event {
             entity: self.menu.player,
             pos: self.menu.pos,
-            item: crate::hooks::item_snbt(&item),
+            item: crate::hooks::event_item(&item),
             value: i64::from(cost),
             extra: i64::from(button),
             text: soulshale_nbt::snbt::to_string(&soulshale_nbt::Tag::Compound(chosen)),
@@ -1307,7 +1307,7 @@ impl ContainerView<'_> {
         if before != [self.local(0), self.local(1)] {
             return (self.local(0), None);
         }
-        let changed = ev.item_out.as_deref().and_then(crate::hooks::parse_item);
+        let changed = ev.new_item();
         let item = changed.unwrap_or(item);
         let level = self.experience().map_or(0, |x| x.level);
         if ev.cancelled || (ev.value > i64::from(level) && !self.menu.state.creative) {

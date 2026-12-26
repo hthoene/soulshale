@@ -13,6 +13,24 @@ use crate::api::{EntitiesRead, keys};
 
 const MOB: Uuid = Uuid::from_u128(7);
 
+/// A set flag.
+const FLAG: abi::Value = abi::Value {
+    tag: abi::value_tag::BOOL,
+    i: 1,
+    f: 0.0,
+    v: abi::Vec3 {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    },
+    uuid: Uuid::NIL,
+    key: abi::key::NONE,
+    text: abi::Str {
+        ptr: std::ptr::null(),
+        len: 0,
+    },
+};
+
 /// The data of every stack of the test server.
 pub(super) fn helmet() -> Vec<u8> {
     let mut out = Vec::new();
@@ -40,6 +58,23 @@ impl Owned for Mob<'_> {
 }
 
 impl EntitiesRead for Mob<'_> {
+    fn get(&self, _: Uuid, p: u32) -> Result<abi::Value> {
+        Ok(match p {
+            prop::ANGER_END | prop::PLAYER_SELECTED_SLOT => abi::Value {
+                tag: abi::value_tag::INT,
+                ..FLAG
+            },
+            _ => FLAG,
+        })
+    }
+
+    fn get_many(&self, e: Uuid, props: &[u32], out: &mut [abi::Value]) -> Result<()> {
+        for (&p, value) in props.iter().zip(out) {
+            *value = self.get(e, p)?;
+        }
+        Ok(())
+    }
+
     fn name(&self, _: Uuid) -> Result<String> {
         Ok("\"Old\"".to_owned())
     }
@@ -178,7 +213,7 @@ fn equipment_shows_in_the_data_before_it_applies() {
         let args = CallArgs::new(Arc::new(Server::default()));
         let set = |slot: &str, stack: abi::ItemStack| {
             let stack = args.stack(stack).expect("a stack");
-            let aspect = Aspect::Slot(MOB.to_u128(), slot.to_owned());
+            let aspect = Aspect::named(MOB.to_u128(), slot);
             wait(mob, vec![(aspect, Seen::Stack(stack))]).expect("queued");
         };
         set("armor.head", 5);
@@ -301,4 +336,144 @@ fn a_sink_of_queued_data_may_call_the_server() {
         assert_eq!(handed, 1);
         assert!(mob.0.seen(&aspect("t:more"), |_| ()).is_some());
     });
+}
+
+/// Through the interface's table, as a plugin calls it.
+#[test]
+#[allow(clippy::cast_possible_truncation, reason = "the value is 1")]
+fn plugins_built_before_get_later_tags_as_floats() {
+    use abi::entities::Entities;
+    use abi::value_tag::{BOOL, FLOAT, INT};
+
+    const PROPS: [u32; 3] = [prop::TAMED, prop::SILENT, prop::ANGER_END];
+    let since = crate::api::flag_tags::SINCE;
+    let host = PluginHost::empty();
+    for (minor, tamed, anger) in [
+        (0, FLOAT, FLOAT),
+        (since - 1, FLOAT, FLOAT),
+        (since, BOOL, INT),
+    ] {
+        let plugin = plugin_named(&host, "flags", None);
+        let found = crate::api::root::find(&plugin, Entities::NAME, 1, minor);
+        let (_, table) = found.expect("the interface");
+        // SAFETY: the host's own table of that name, which lives as long as the process.
+        let table = unsafe { &*table.cast::<Entities>() };
+        let behind = WriteBehind::new(Arc::new(AtomicBool::new(false)));
+        let mut mob = Mob(&behind);
+        let mut ctx = CallCtx::new(Some(&mut mob), &plugin);
+        let raw = ctx.as_raw();
+        let mut many = [abi::Value { tag: 99, ..FLAG }; 3];
+        let props = abi::Items {
+            ptr: PROPS.as_ptr(),
+            len: 3,
+        };
+        let out = abi::ItemsMut {
+            ptr: many.as_mut_ptr(),
+            len: 3,
+        };
+        // SAFETY: a live context, and as many values as properties.
+        let status = unsafe { (table.get_many)(raw, MOB, props, out) };
+        assert_eq!(status, status::OK);
+        let single = PROPS.map(|p| {
+            let mut one = abi::Value { tag: 99, ..FLAG };
+            // SAFETY: a live context and a value to write.
+            let status = unsafe { (table.get)(raw, MOB, p, &raw mut one) };
+            assert_eq!(status, status::OK);
+            one
+        });
+        for values in [many, single] {
+            assert_eq!(values.map(|v| v.tag), [tamed, BOOL, anger], "1.{minor}");
+            for v in values {
+                let is = if v.tag == FLOAT { v.f as i64 } else { v.i };
+                assert_eq!(is, 1, "1.{minor}");
+            }
+        }
+    }
+}
+
+/// Every name of a slot of a player reads what waits under any other of its names, so no reader
+/// finds an item a plugin already took. Of a player's selected slot (1) and its main hand too.
+#[test]
+fn a_waiting_slot_reads_the_same_by_all_its_names() {
+    use soulshale_abi::BlockPos;
+    use soulshale_abi::inventories::{Holder, SlotContent, holder};
+
+    const OLD: abi::ItemStack = 9;
+    let holder = |kind| Holder {
+        size: abi::size_of::<Holder>(),
+        kind,
+        entity: MOB,
+        pos: BlockPos { x: 0, y: 0, z: 0 },
+        world: WORLD,
+        container: 0,
+    };
+    let names = [
+        ("enderchest.3", vec![(holder::PLAYER, 49)]),
+        ("player.cursor", vec![(holder::PLAYER, 41)]),
+        (
+            "player.crafting.2",
+            vec![(holder::PLAYER, 44), (holder::OWN_MENU, 3)],
+        ),
+        (
+            "armor.head",
+            vec![
+                (holder::PLAYER, 39),
+                (holder::ENTITY, 39),
+                (holder::OWN_MENU, 5),
+            ],
+        ),
+        (
+            "weapon.mainhand",
+            vec![
+                (holder::PLAYER, 1),
+                (holder::ENTITY, 1),
+                (holder::OWN_MENU, 37),
+            ],
+        ),
+        (
+            "inventory.0",
+            vec![
+                (holder::PLAYER, 9),
+                (holder::ENTITY, 9),
+                (holder::OWN_MENU, 9),
+            ],
+        ),
+    ];
+    for (name, numbers) in names {
+        for by_name in [true, false] {
+            in_a_call(|mob| {
+                let args = CallArgs::new(Arc::new(Server::default()));
+                let (kind, slot) = numbers[0];
+                let aspect = if by_name {
+                    Aspect::named(MOB.to_u128(), name)
+                } else {
+                    Aspect::numbered(&holder(kind), slot)
+                };
+                let empty = args.stack(abi::item_stack::EMPTY).expect("a stack");
+                wait(mob, vec![(aspect, Seen::Content(0, 0, empty))]).expect("queued");
+                let named = overlay::slot(mob, MOB, name).expect("changed");
+                assert_eq!(named.ok(), Some(abi::item_stack::EMPTY), "{name}");
+                for &(kind, slot) in &numbers {
+                    let holder = holder(kind);
+                    // The slot before it, itself and the one after it.
+                    let mut stacks = [OLD; 3];
+                    overlay::patch_slots(mob, &holder, slot - 1, &mut stacks).expect("slots");
+                    let only = [OLD, abi::item_stack::EMPTY, OLD];
+                    assert_eq!(stacks, only, "{name} as {kind}/{slot}");
+                    let mut contents = [SlotContent {
+                        item: 1,
+                        count: 2,
+                        stack: OLD,
+                    }; 3];
+                    overlay::patch_contents(mob, &holder, slot - 1, &mut contents)
+                        .expect("contents");
+                    let read = contents.map(|c| (c.item, c.count, c.stack));
+                    let old = (1, 2, OLD);
+                    let only = [old, (0, 0, abi::item_stack::EMPTY), old];
+                    assert_eq!(read, only, "{name} as {kind}/{slot}");
+                }
+                assert_eq!(overlay::cursor(mob, MOB).is_some(), name == "player.cursor");
+            });
+        }
+    }
 }

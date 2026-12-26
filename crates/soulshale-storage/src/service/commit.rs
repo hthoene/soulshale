@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 
 use soulshale_base::ChunkPos;
-use soulshale_chunk::store::Stream;
+use soulshale_chunk::store::{Stream, Token};
 
 use super::{FileKey, RegionStore, StoreInner, Work, lock, region};
 
@@ -33,20 +33,26 @@ impl RegionStore {
 }
 
 impl StoreInner {
-    /// [`soulshale_chunk::store::ChunkStore::on_disk`] of the region files: no write of the
-    /// chunk waits, failed or was refused, none would be, and its files are committed.
-    pub(super) fn on_disk(&self, pos: ChunkPos) -> bool {
+    /// Whether a write of the chunk was refused, or would be.
+    pub(super) fn refuses(&self, pos: ChunkPos) -> bool {
+        self.blocked.refused(pos) || self.check(pos).is_err()
+    }
+
+    /// [`soulshale_chunk::store::ChunkStore::unsaved_since`] of the region files: a write of the
+    /// chunk waits or failed, or its files are not committed (then the oldest batch in them
+    /// counts, also one of another chunk).
+    pub(super) fn unsaved_since(&self, pos: ChunkPos) -> Option<Token> {
         let (x, z) = pos.region();
         let slot = region::slot(pos);
-        !self.blocked.refused(pos)
-            && self.check(pos).is_ok()
-            && Stream::ALL.into_iter().all(|stream| {
-                let key = (stream, x, z);
-                lock(&self.shard(key).state)
-                    .files
-                    .get(&key)
-                    .is_none_or(|file| !file.dirty && !file.writes.contains_key(&slot))
-            })
+        let oldest = |stream| {
+            let key = (stream, x, z);
+            let state = lock(&self.shard(key).state);
+            let file = state.files.get(&key)?;
+            let dirty = file.dirty.then(|| file.dirty_since.unwrap_or(Token(0)));
+            let waits = file.writes.get(&slot).map(|write| write.since);
+            waits.into_iter().chain(dirty).min()
+        };
+        Stream::ALL.into_iter().filter_map(oldest).min()
     }
 
     pub(super) fn run_commit(self: &Arc<Self>, upto: u64) -> io::Result<()> {
@@ -143,7 +149,7 @@ impl StoreInner {
                     .get_mut(&fk)
                     .expect("a busy file stays in the table");
                 file.busy = false;
-                file.dirty = !ok;
+                file.synced(ok);
                 file.region = Some(region);
                 let requeue =
                     (file.has_work() && file.queued.is_none()).then(|| file.best_priority());

@@ -22,7 +22,7 @@ impl GameHooks for OnMove {
     }
 
     fn event(&self, _: HookWorld<'_>, event: &mut Event) {
-        let seen = (event.other, event.stack.clone(), event.value);
+        let seen = (event.other, event.item.first().cloned(), event.value);
         self.seen.lock().unwrap().push(seen);
         event.cancelled = self.cancel;
     }

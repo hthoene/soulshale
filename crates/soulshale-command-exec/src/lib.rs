@@ -82,7 +82,7 @@ pub use data::{apply_entity_nbt, entity_nbt};
 pub use entities_cmd::{dismount, hurt_any, kill_any, mount, mount_refusal};
 pub use exec::permission_event;
 pub use execute::{SPAWN_CANCELLED, spawn_prepared, summon_for};
-pub use locate::{plugin_locate, plugin_locate_biome_in};
+pub use locate::{plugin_locate, plugin_locate_biome_in, plugin_locate_in};
 pub use others::{LevelRead, LevelSlots, OtherLevels};
 pub use particle::particle;
 pub use player_data::add_experience;
@@ -702,7 +702,9 @@ fn command_failed(
 ) {
     use crate::UnknownCommand as Message;
     let kind = soulshale_abi::events::event::UNKNOWN_COMMAND;
-    if !source.frame.wants_event(kind) || !unknown() {
+    // The event has no form for a program: without a player it means the console.
+    let program = matches!(source.kind, SourceKind::Program(_));
+    if program || !source.frame.wants_event(kind) || !unknown() {
         send_error(source, global, error, command);
         return;
     }
@@ -721,11 +723,12 @@ fn command_failed(
 }
 
 /// Bukkit's `ServerCommandEvent` and `RemoteServerCommandEvent` for a command of the console
-/// or RCON: the command line that runs and whether a sandboxed plugin put it there, `None` when
-/// a plugin cancelled it.
+/// or RCON: the command line that runs (borrowed unless a handler set one) and whether a sandboxed
+/// plugin put it there, `None` when a plugin cancelled it.
 fn server_command_event<'a>(
     frame: &dyn crate::CommandFrame,
     kind: &SourceKind,
+    attended: bool,
     command: &'a str,
 ) -> Option<(std::borrow::Cow<'a, str>, bool)> {
     use soulshale_abi::events::command_sender;
@@ -734,7 +737,8 @@ fn server_command_event<'a>(
         SourceKind::Rcon(out) => (command_sender::RCON, out.address(), out.id()),
         _ => return Some((std::borrow::Cow::Borrowed(command), false)),
     };
-    frame.server_command(sender, (address, answer), command)
+    let typed = kind.typed(attended);
+    frame.server_command(sender, (address, answer), typed, command)
 }
 
 /// `handleMessageDecodeFailure`: logged and shown to the sender in red.
@@ -897,6 +901,7 @@ pub fn finish_player_command(
     };
     let parse = commands.parse(&command, &source);
     log::info!(
+        target: soulshale_plugin_host::server_log::COMMAND_TARGET,
         "{} issued server command: /{}",
         ready.name,
         logged_command(&command)
@@ -1257,10 +1262,14 @@ fn run_server_command_at(
         return;
     }
     let mut fired = None;
-    world.idle(&mut |frame| fired = Some(server_command_event(frame, &kind, command)));
+    world.idle(&mut |frame| {
+        fired = Some(server_command_event(frame, &kind, by.attended, command));
+    });
     let Some((command, replaced)) = fired.flatten() else {
         return;
     };
+    // Nobody typed a line that a handler set.
+    let attended = by.attended && matches!(command, std::borrow::Cow::Borrowed(_));
     let command = command.as_ref();
     let level = match &kind {
         SourceKind::Rcon(out) => out.level(),
@@ -1275,7 +1284,7 @@ fn run_server_command_at(
         (0.0, 0.0),
         None,
     );
-    source.attended = by.attended;
+    source.attended = attended;
     source.sandboxed = by.sandboxed || replaced;
     source.feedback = feedback;
     if let Some(out) = &source.feedback {

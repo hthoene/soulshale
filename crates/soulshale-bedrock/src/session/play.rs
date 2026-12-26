@@ -277,6 +277,20 @@ impl Session {
         if self.try_stab() {
             return;
         }
+        // No Java client can aim at these: the server would kick for them.
+        let kind = self.world.as_ref().and_then(|w| w.entities.get(&java));
+        if kind.is_some_and(|e| {
+            [
+                "minecraft:item",
+                "minecraft:experience_orb",
+                "minecraft:arrow",
+                "minecraft:spectral_arrow",
+                "minecraft:trident",
+            ]
+            .contains(&java_type_name(e.java_type))
+        }) {
+            return;
+        }
         self.reset_attack_strength();
         let mut body = Vec::with_capacity(8);
         soulshale_protocol::codec::write_varint(

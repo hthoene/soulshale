@@ -44,13 +44,14 @@ mod protection;
 mod reload;
 mod riders;
 pub(crate) use arrival::SpawnAt;
+pub(crate) use connection_tick::closed;
 pub(crate) use joint::JointInput;
 pub(crate) use memory_connection::MemoryConnection;
 pub(crate) use menus::{close_menu_of_dead, drop_menus_on_leave};
 pub(crate) use tick::{Leave, Leaving};
 
 mod joining;
-pub(crate) use joining::{idling, send_player_list};
+pub(crate) use joining::{idling, kick_asking, send_player_list};
 mod joint;
 mod record;
 mod tick;

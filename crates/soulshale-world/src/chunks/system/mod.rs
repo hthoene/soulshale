@@ -79,8 +79,8 @@ pub(super) trait LivePort {
     fn set_light(&mut self, pos: ChunkPos, light: ChunkLight, change: Option<&LightChange>);
     /// Sections of a full chunk whose light changed because a neighbour's light did.
     fn note_light(&mut self, pos: ChunkPos, change: &LightChange);
-    /// A full chunk changed since it was last saved; nothing if the world has none there.
-    fn touch(&mut self, pos: ChunkPos);
+    /// The light of a full chunk is to be saved again; nothing if the world has none there.
+    fn touch_light(&mut self, pos: ChunkPos);
     /// The chunk changed since it was last saved ([`super::Chunks::changed`]).
     fn note_changed(&mut self, pos: ChunkPos);
     /// A chunk passed the spawn step as a generated chunk.
@@ -123,6 +123,12 @@ pub(super) struct SaveState {
     /// The stored entities were upgraded when the chunk loaded ([`super::Holder`]'s
     /// `entities_upgraded`): written once the game writes the entities back.
     pub(super) entities_upgraded: bool,
+}
+
+impl SaveState {
+    fn changed(self) -> bool {
+        self.dirty || self.entities_dirty || self.poi_dirty
+    }
 }
 
 /// One chunk of the system: loading or generating, below full.
@@ -176,6 +182,10 @@ pub(super) struct ProtoHolder {
     /// A stored stream could not be loaded: the holder keeps an empty
     /// placeholder that takes no step and is never saved, so the record stays as it is.
     pub(super) refused: bool,
+    /// The generator makes the chunk again alone ([`ChunkGenerator::chunks_stand_alone`]).
+    ///
+    /// [`ChunkGenerator::chunks_stand_alone`]: soulshale_chunk::slots::ChunkGenerator::chunks_stand_alone
+    pub(super) stands_alone: bool,
 }
 
 impl ProtoHolder {
@@ -227,55 +237,65 @@ impl ProtoHolder {
     /// Marks the chunk changed; the first change since the last save queues it for the next
     /// save round.
     pub(super) fn touch(&mut self, pos: ChunkPos, port: &mut impl LivePort) {
-        let s = &mut self.saved;
-        if !s.dirty {
-            if !s.entities_dirty && !s.poi_dirty {
-                port.note_changed(pos);
-            }
-            s.dirty = true;
+        if !self.saved.dirty {
+            self.mark(pos, port, |s| s.dirty = true);
         }
     }
 
     /// Marks the chunk's entities changed, like [`ProtoHolder::touch`].
     pub(super) fn touch_entities(&mut self, pos: ChunkPos, port: &mut impl LivePort) {
-        let s = &mut self.saved;
-        if !s.entities_dirty {
-            if !s.dirty && !s.poi_dirty {
-                port.note_changed(pos);
-            }
-            s.entities_dirty = true;
+        if !self.saved.entities_dirty {
+            self.mark(pos, port, |s| s.entities_dirty = true);
         }
     }
 
     /// Marks the chunk's POI changed, like [`ProtoHolder::touch`].
     pub(super) fn touch_poi(&mut self, pos: ChunkPos, port: &mut impl LivePort) {
-        let s = &mut self.saved;
-        if !s.poi_dirty {
-            if !s.dirty && !s.entities_dirty {
-                port.note_changed(pos);
-            }
-            s.poi_dirty = true;
+        if !self.saved.poi_dirty {
+            self.mark(pos, port, |s| s.poi_dirty = true);
+        }
+    }
+
+    /// Sets a mark of what changed, and queues the chunk if there is something to save now.
+    fn mark(&mut self, pos: ChunkPos, port: &mut impl LivePort, set: impl FnOnce(&mut SaveState)) {
+        let queued = self.unsaved();
+        set(&mut self.saved);
+        if !queued && self.unsaved() {
+            port.note_changed(pos);
         }
     }
 
     /// Whether anything is unsaved. A refused chunk never is: both save paths (rounds and
-    /// unloads) ask this first, so nothing is ever written over its record.
+    /// unloads) ask this first, so nothing is ever written over its record. Nor is one that is
+    /// made again when it is needed.
     pub(super) fn unsaved(&self) -> bool {
-        !self.refused && (self.saved.dirty || self.saved.entities_dirty || self.saved.poi_dirty)
+        !self.refused && self.saved.changed() && !self.made_again()
+    }
+
+    /// Whether the chunk has nothing but blocks of a generator whose chunks stand alone.
+    fn made_again(&self) -> bool {
+        let SaveState {
+            entities_dirty,
+            full_stored,
+            poi_dirty,
+            ..
+        } = self.saved;
+        self.stands_alone
+            && !(entities_dirty || poi_dirty || full_stored)
+            && self.generation_alone()
+    }
+
+    /// Whether the chunk is below full and was not full before a relight.
+    fn generation_alone(&self) -> bool {
+        let unfinished = |status| status < ChunkStatus::Full;
+        self.status().is_some_and(unfinished) && self.relit_from.is_none_or(unfinished)
     }
 
     /// Whether this unsaved chunk holds generation alone: it is stored below full and was not
     /// full before a relight. A full one (loaded, from a save being encoded, lit again) may
     /// hold what players left there.
     pub(super) fn unsaved_generation(&self) -> bool {
-        self.unsaved()
-            && self
-                .chunk
-                .as_ref()
-                .is_some_and(|chunk| chunk.status < ChunkStatus::Full)
-            && self
-                .relit_from
-                .is_none_or(|stored| stored < ChunkStatus::Full)
+        self.unsaved() && self.generation_alone()
     }
 }
 
@@ -316,6 +336,8 @@ pub(super) struct ChunkSystem {
     info: WorldInfo,
     settings: ChunkSettings,
     slots: ChunkSlots,
+    /// The answer of the world's generator ([`ProtoHolder::stands_alone`]).
+    chunks_stand_alone: bool,
     /// The chunks below full.
     pub(super) protos: FxHashMap<ChunkPos, ProtoHolder>,
     /// Chunks to check, ordered by [`CheckKey`]; full chunks of the world too (their
@@ -413,6 +435,7 @@ impl ChunkSystem {
         ChunkSystem {
             info,
             settings,
+            chunks_stand_alone: slots.generator.chunks_stand_alone(),
             slots,
             protos: FxHashMap::default(),
             check: BTreeSet::new(),
@@ -601,7 +624,10 @@ impl ChunkSystem {
             if ticket > super::MAX_TICKET_LEVEL && !self.protos.contains_key(&pos) {
                 return;
             }
-            let holder = self.protos.entry(pos).or_default();
+            let holder = self.protos.entry(pos).or_insert_with(|| ProtoHolder {
+                stands_alone: self.chunks_stand_alone,
+                ..ProtoHolder::default()
+            });
             // A step beyond what the chunk needs now is skipped if it did not start (#798).
             if let Some(unneeded) = &holder.unneeded {
                 let beyond = holder.planned > required_status(new);
@@ -785,6 +811,7 @@ impl ChunkSystem {
                         && (holder.saved.entities_stored || !chunk.entities.is_empty()),
                     poi: holder.saved.poi_dirty,
                     blocks: holder.saved.dirty,
+                    moment: 0,
                     chunk,
                 });
             }
@@ -876,15 +903,16 @@ impl ChunkSystem {
             blocks,
             entities,
             poi,
+            moment: 0,
         })
     }
 
-    /// Marks a loaded chunk changed since it was last saved, here or in the world.
+    /// Marks a loaded chunk, here or in the world, for another save with its light.
     pub(super) fn note_unsaved(&mut self, pos: ChunkPos, port: &mut impl LivePort) {
         match self.protos.get_mut(&pos) {
             Some(holder) if holder.chunk.is_some() => holder.touch(pos, port),
             Some(_) => {}
-            None => port.touch(pos),
+            None => port.touch_light(pos),
         }
     }
 

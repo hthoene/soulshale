@@ -11,6 +11,9 @@ use soulshale_game::hooks::{
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::{BlocksRead, BlocksWrite, ChunksRead, ChunksWrite, Result, World};
 
+mod first_change;
+mod save_marks;
+
 /// A void world: no mob or block changes on its own.
 const LOBBY: &str = "[extra-worlds.lobby]\ngenerator = \"void\"\n";
 /// The chunks the test changes, in regions of their own.

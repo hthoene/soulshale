@@ -372,6 +372,25 @@ fn write_marker_of(level_dir: &Path, data_version: i32, older: &[i32]) -> io::Re
     files::write_atomic(&marker_path(level_dir), text.as_bytes(), false)
 }
 
+/// Gives the copy `to` of the world in `from` its marker and the id tables its records need; an
+/// Anvil world has neither.
+pub fn copy_marker(from: &Path, to: &Path) -> io::Result<()> {
+    if journal::journal_path(from).exists() {
+        return Err(io::Error::other("its files are only partly converted"));
+    }
+    let Some(marker) = read_marker(from)? else {
+        return Ok(());
+    };
+    let versions = marker.older.iter().chain([&marker.data_version]);
+    let tables = versions.map(|&v| (id_table_path(from, v), id_table_path(to, v)));
+    fs::create_dir_all(to.join("soulshale"))?;
+    for (from, to) in tables.chain([(marker_path(from), marker_path(to))]) {
+        fs::copy(&from, &to)
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", from.display())))?;
+    }
+    sync_hint(to, WorldFormat::Soulshale)
+}
+
 /// The older data versions whose records an own-format world may still have.
 pub fn older_data_versions(level_dir: &Path) -> io::Result<Vec<i32>> {
     let Some(marker) = read_marker(level_dir)? else {

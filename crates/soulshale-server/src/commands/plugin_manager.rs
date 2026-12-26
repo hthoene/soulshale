@@ -1,14 +1,14 @@
 //! `soulshale plugins` (#568): the plugins with their state and version, and the manager of
 //! the plugins a plugin hosts (the Open Bukkit Layer's Java plugins): `reload` loads all of
 //! them anew while players stay online, `reload <plugin>` and `load <file>` act on one.
-//! `enable` and `disable` act on one plugin of any kind ([`super::plugin_switch`]). The hosting plugin does the single operations and answers the sender
-//! itself; reloading all restarts it (`PluginHost::restart`).
+//! `enable` and `disable` act on one plugin of any kind. [`super::plugin_switch`] does the single
+//! operations; reloading all restarts the hosting plugin (`PluginHost::restart`).
 
 use soulshale_command::Arg as ErrArg;
 use soulshale_command::Parsed;
 use soulshale_command::error::CommandError;
 use soulshale_command_exec::syntax::{CommandId, SoulshaleOp};
-use soulshale_plugin_host::{PluginEntry, RestartDone, manager_op};
+use soulshale_plugin_host::{PluginEntry, PluginState, RestartDone, manager_op};
 use soulshale_protocol::text::{Arg, Component, style};
 
 use super::source::CommandSource;
@@ -56,91 +56,19 @@ pub(crate) fn run(
             Some(plugin) => (manager_op::RELOAD, plugin),
             None => return reload_all(source, frame),
         },
-        SoulshaleOp::PluginsEnable | SoulshaleOp::PluginsDisable => {
-            let on = matches!(op, SoulshaleOp::PluginsEnable);
-            return super::plugin_switch::run(
-                on,
-                &name("plugin").unwrap_or_default(),
-                source,
-                frame,
-            );
-        }
+        SoulshaleOp::PluginsEnable => (manager_op::ENABLE, name("plugin").unwrap_or_default()),
+        SoulshaleOp::PluginsDisable => (manager_op::DISABLE, name("plugin").unwrap_or_default()),
         _ => match name("file") {
             Some(file) => (manager_op::LOAD, file),
             None => return Ok(load_choices(source, global)),
         },
     };
-    if code == manager_op::LOAD && native_library(&target) {
-        return Err(err(
-            "native",
-            "Native plugins load when the server starts, restart it to load %s.",
-            vec![value(target)],
-        ));
-    }
-    manage(code, target, source, frame)
-}
-
-/// Hands an operation on the hosted plugin (or jar file) `target` to the plugin manager.
-pub(super) fn manage(
-    code: u32,
-    target: String,
-    source: &CommandSource,
-    frame: &crate::frame::Frame,
-) -> Result<i32, CommandError> {
-    let global = &*frame.global;
-    if global.plugin.plugins.plugin_manager().is_none() {
-        return Err(CommandError::new(
-            "%s",
-            vec![ErrArg::Component(Box::new(no_manager()))],
-        ));
-    }
-    source.answer(&global.parts(), [started(code, &target)]);
-    if code == manager_op::DISABLE {
-        global
-            .plugin
-            .plugins
-            .manage(code, &target, &source.plugin_sender())
-            .map_err(|e| err("unavailable", UNAVAILABLE, vec![Arg::String(e)]))?;
-        return Ok(1);
-    }
-    // What loads jars from disk checks `plugins.openbukkit.pins` first, with the server's settings.
-    let handle = frame
-        .handle
-        .get()
-        .ok_or_else(|| err("not_running", "The server is not running.", vec![]))?;
-    let source = source.clone();
-    handle.run_global(move |server: &mut Server| {
-        let managed = server.hosted_jars_pinned().and_then(|()| {
-            server
-                .global()
-                .plugin
-                .plugins
-                .manage(code, &target, &source.plugin_sender())
-        });
-        if let Err(e) = managed {
-            source.refuse(
-                &source.global(),
-                t("unavailable", UNAVAILABLE, vec![Arg::String(e)]),
-            );
-        }
-    });
-    Ok(1)
-}
-
-const UNAVAILABLE: &str = "The plugins cannot be managed now: %s";
-
-/// Whether `file` names a native plugin library, which loads only at the start.
-fn native_library(file: &str) -> bool {
-    std::path::Path::new(file).extension().is_some_and(|e| {
-        ["so", "dll", "dylib"]
-            .iter()
-            .any(|n| e.eq_ignore_ascii_case(n))
-    })
+    super::plugin_switch::run(code, &target, source, frame)
 }
 
 /// Why nothing can load or reload a plugin while the server runs: no installed
 /// plugin hosts plugins.
-fn no_manager() -> Component {
+pub(super) fn no_manager() -> Component {
     super::soulshale_cmd::hinted(
         t(
             "no_manager",
@@ -220,7 +148,7 @@ const PER_PAGE: usize = 10;
 /// `soulshale plugins [list [<page>]]`: a line per plugin, native ones first, then the hosted
 /// ones by group, each with version and state.
 fn list(source: &CommandSource, global: &Global, page: usize) -> i32 {
-    let entries = global.plugin.plugins.list();
+    let entries = global.plugin.plugins.overview();
     let managed = global.plugin.plugins.plugin_manager().is_some();
     source.answer(&global.parts(), list_lines(&entries, managed, page));
     i32::try_from(entries.len()).unwrap_or(i32::MAX)
@@ -247,12 +175,18 @@ fn list_lines(entries: &[PluginEntry], managed: bool, page: usize) -> Vec<Compon
         )));
     }
     for entry in shown {
-        let state = if entry.enabled && !entry.reason.is_empty() {
-            style::error(t("failing", "enabled, failing", vec![]))
-        } else if entry.enabled {
-            style::text(t("enabled", "enabled", vec![]))
-        } else {
-            style::error(t("disabled", "disabled", vec![]))
+        let failing = entry.enabled && !entry.reason.is_empty();
+        let state = match entry.state {
+            PluginState::Running if failing => {
+                style::error(t("failing", "enabled, failing", vec![]))
+            }
+            PluginState::Running => style::text(t("enabled", "enabled", vec![])),
+            PluginState::Disabled => style::error(t("disabled", "disabled", vec![])),
+            PluginState::Failed => style::error(t("failed.state", "failed", vec![])),
+            PluginState::NextStart => {
+                style::text(t("next_start.state", "waits for a restart", vec![]))
+            }
+            PluginState::Starting => style::text(t("starting", "starting", vec![])),
         };
         let mut hover = entry.name.clone();
         if !entry.description.is_empty() {
@@ -264,12 +198,12 @@ fn list_lines(entries: &[PluginEntry], managed: bool, page: usize) -> Vec<Compon
             hover.push_str(&entry.authors.join(", "));
         }
         if !entry.reason.is_empty() {
-            hover.push_str(if entry.enabled {
-                "\nFailed: "
-            } else {
-                "\nDisabled: "
-            });
+            hover.push_str("\nWhy: ");
             hover.push_str(&entry.reason);
+        }
+        if !entry.file.is_empty() {
+            hover.push_str("\nFile: plugins/");
+            hover.push_str(&entry.file);
         }
         lines.push(style::hover(
             style::joined([
@@ -457,7 +391,7 @@ mod tests {
             authors: Vec::new(),
             website: String::new(),
             enabled,
-            reason: String::new(),
+            ..PluginEntry::default()
         }
     }
 
@@ -532,7 +466,5 @@ mod tests {
             english(&started(manager_op::DISABLE, "Chunky")),
             "Disabling Chunky."
         );
-        assert!(native_library("hello.DLL") && native_library("libhello.so"));
-        assert!(!native_library("Chunky.jar"));
     }
 }

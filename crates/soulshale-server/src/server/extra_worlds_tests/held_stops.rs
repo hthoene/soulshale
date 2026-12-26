@@ -6,6 +6,8 @@ use std::sync::mpsc;
 
 use soulshale_block::StateExt;
 use soulshale_data::block::ids::GLASS;
+use soulshale_data::item::ids::DIAMOND;
+use soulshale_game::item::ItemStack;
 use soulshale_plugin::slots::{PlayerDataStore, PlayerDataWorldView, PlayerRecord};
 use soulshale_plugin::{BlockState, Concurrent, ConcurrentPlugin, Ctx, Load, Result, Uuid, abi};
 use soulshale_plugin_host::GlobalWorlds as _;
@@ -17,7 +19,7 @@ use super::*;
 mod joined_workers;
 
 const PLAYER: u128 = 0x2578;
-const GLASS_AT: soulshale_base::BlockPos = soulshale_base::BlockPos::new(24, 100, 8);
+pub(super) const GLASS_AT: soulshale_base::BlockPos = soulshale_base::BlockPos::new(24, 100, 8);
 
 /// Changes the world in its `disable`, which then never returns.
 struct Stuck<const EXCLUSIVE: bool>;
@@ -95,7 +97,7 @@ fn manifest(id: &str) -> String {
     )
 }
 
-fn on_overworld<T>(server: &mut Server, run: impl FnOnce(&mut ServerWorld) -> T) -> T {
+pub(super) fn on_overworld<T>(server: &mut Server, run: impl FnOnce(&mut ServerWorld) -> T) -> T {
     let mut worlds = lent::LentWorlds::new(server);
     worlds.lend();
     let world = worlds.world(0).unwrap();
@@ -103,15 +105,17 @@ fn on_overworld<T>(server: &mut Server, run: impl FnOnce(&mut ServerWorld) -> T)
     run(world)
 }
 
-/// A player with 7 levels no save has seen yet.
-fn play(server: &mut Server) {
+/// A player with 7 levels and 5 diamonds no save has seen yet.
+pub(super) fn play(server: &mut Server) {
     // Kept open: the player stays until the server stops.
     std::mem::forget(server.join_unread("Player", PLAYER, None, 2));
     let deadline = Instant::now() + WAIT;
     let levels = |world: &mut ServerWorld| {
         let entities = &mut world.level_mut().entities;
         let id = entities.player_by_uuid(PLAYER)?;
-        entities.player_mut(id)?.survival.xp.level = 7;
+        let player = entities.player_mut(id)?;
+        player.survival.xp.level = 7;
+        player.inventory.set(0, ItemStack::new(DIAMOND.0, 5));
         Some(())
     };
     while on_overworld(server, levels).is_none() {
@@ -125,9 +129,15 @@ fn saved_level(files: &Path) -> Option<i64> {
     data.get("XpLevel")?.as_i64()
 }
 
+fn saved_diamonds(files: &Path) -> bool {
+    let data = PlayerFiles::new(files).read_data(PLAYER).unwrap();
+    let inventory = format!("{:?}", data.as_ref().and_then(|data| data.get("Inventory")));
+    inventory.matches("minecraft:diamond").count() == 1
+}
+
 /// Whether the glass is in the world's files. The stopped server's thread still has the folder
 /// locked, so a copy of it is opened.
-fn glass_is_saved(dir: &Path) -> bool {
+pub(super) fn glass_is_saved(dir: &Path) -> bool {
     fn copy(from: &Path, to: &Path) {
         fs::create_dir_all(to).unwrap();
         for entry in fs::read_dir(from).unwrap().map(std::result::Result::unwrap) {
@@ -190,6 +200,65 @@ fn a_stop_saves_the_worlds_lent_to_a_disable_that_never_returns() {
     if own_process::is_own(module_path!(), name) {
         let toml = "[performance.tick]\nparallel-dimensions = true\n";
         saved_without::<true>("stuck-exclusive-disable", toml);
+    }
+}
+
+/// `/soulshale plugins disable` of a plugin that never returns: the server saves and ends with
+/// `code`. `stop`: asked for meanwhile, long before the limit.
+fn saved_while_running(name: &'static str, toml: &'static str, stop: bool, code: u8) {
+    let dir = new_dir(name);
+    let (end, ended) = mpsc::channel();
+    let (handle, handed) = mpsc::channel();
+    let folder = dir.clone();
+    let thread = soulshale_platform::thread::named("Server thread".to_owned());
+    let stuck = thread
+        .spawn(move || {
+            write_config(&folder, toml);
+            if !stop {
+                let file = folder.join("server.properties");
+                let properties = fs::read_to_string(&file).unwrap();
+                let limit = format!("max-tick-time={}", 2 * WAIT.as_millis());
+                fs::write(&file, properties.replace(&limit, "max-tick-time=2000")).unwrap();
+            }
+            let mut server = start_with(&folder, true, |_| {}).expect("server starts");
+            let host = server.global.plugin.plugins.clone();
+            host.load_linked(&manifest("stuck"), stuck::<true>)
+                .expect("the plugin loads");
+            host.enable_linked("stuck", &mut lent::LentWorlds::new(&mut server));
+            drop(std::panic::take_hook());
+            play(&mut server);
+            server.end_with(move |code| end.send(code).unwrap());
+            handle.send(server.handle()).unwrap();
+            let _ = server.turn_plugin_off("stuck", Box::new(|_| {}));
+        })
+        .expect("the server's thread starts");
+    let handle = handed.recv_timeout(WAIT).expect("the server runs");
+    if stop {
+        handle.console("stop".to_owned());
+    }
+    let ended = ended.recv_timeout(WAIT).expect("the server ends");
+    assert!(!stuck.is_finished(), "the plugin let the server go on");
+    assert_eq!(ended, code);
+    assert_eq!(saved_level(&dir.join("world")), Some(7));
+    assert!(saved_diamonds(&dir.join("world")), "the inventory");
+    assert!(glass_is_saved(&dir), "what the plugin changed in `disable`");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_running_server_saves_without_a_plugin_whose_disable_never_returns() {
+    let name = "a_running_server_saves_without_a_plugin_whose_disable_never_returns";
+    if own_process::is_own(module_path!(), name) {
+        saved_while_running("stuck-running", "", false, 1);
+    }
+}
+
+#[test]
+fn a_stop_ends_a_running_server_that_waits_for_a_disable() {
+    let name = "a_stop_ends_a_running_server_that_waits_for_a_disable";
+    if own_process::is_own(module_path!(), name) {
+        let toml = "[performance.tick]\nparallel-dimensions = true\n";
+        saved_while_running("stuck-running-stop", toml, true, 0);
     }
 }
 

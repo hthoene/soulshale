@@ -734,12 +734,14 @@ pub mod maps {
 pub mod worldgen {
     //! `soulshale.worldgen` ([`soulshale_abi::worldgen`]).
 
+    use soulshale_abi::chunks::ChunkData;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
     use soulshale_abi::worldgen::*;
+    use soulshale_abi::worlds::FeatureBlock;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
@@ -1048,4 +1050,33 @@ pub mod interop {
     };
 
     soulshale_abi::soulshale_interop!(crate::raw::generate::sdk_interface { interop; });
+}
+
+pub mod backups {
+    //! `soulshale.backups` ([`soulshale_abi::backups`]).
+
+    #[allow(
+        unused_imports,
+        clippy::wildcard_imports,
+        reason = "the definition names some of them"
+    )]
+    use soulshale_abi::backups::*;
+    #[allow(
+        unused_imports,
+        clippy::wildcard_imports,
+        reason = "the documentation of the definition links to them"
+    )]
+    use soulshale_abi::*;
+    #[allow(
+        unused_imports,
+        clippy::wildcard_imports,
+        reason = "the definition names some of them"
+    )]
+    use soulshale_abi::{
+        Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
+        ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
+        Value, Vec3, WorldHandle,
+    };
+
+    soulshale_abi::soulshale_backups!(crate::raw::generate::sdk_interface { backups; });
 }

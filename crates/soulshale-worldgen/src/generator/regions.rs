@@ -13,7 +13,7 @@ use crate::Error;
 use crate::carver::CarverRules;
 use crate::feature::WorldGenRegion;
 use crate::feature::mobs::StructureMobs;
-use crate::feature::region::FarBlocks;
+use crate::feature::region::{ChunkRect, FarBlocks};
 use crate::proto::ProtoChunk;
 use crate::structure::{PieceContext, ReferencedStarts};
 use crate::template::BoundingBox;
@@ -73,13 +73,24 @@ impl TerrainGenerator {
     /// A `WorldGenRegion` over `chunks` (`2 * radius + 1` square, row-major, `dz` outer) that
     /// may write anywhere in it, set up for this dimension.
     pub fn region<'a>(&self, chunks: Vec<&'a mut ProtoChunk>, radius: i32) -> WorldGenRegion<'a> {
-        let mut region = WorldGenRegion::new(
-            chunks,
-            radius,
-            radius,
-            &self.random_state,
-            self.settings.sea_level,
-        );
+        let sea_level = self.settings.sea_level;
+        let region = WorldGenRegion::new(chunks, radius, radius, &self.random_state, sea_level);
+        self.set_up(region)
+    }
+
+    /// [`Self::region`] over a rectangle, around `center` ([`WorldGenRegion::wide`]).
+    pub(crate) fn wide_region<'a>(
+        &self,
+        chunks: Vec<&'a mut ProtoChunk>,
+        held: ChunkRect,
+        center: ChunkPos,
+    ) -> WorldGenRegion<'a> {
+        let sea_level = self.settings.sea_level;
+        let region = WorldGenRegion::wide(chunks, held, center, &self.random_state, sea_level);
+        self.set_up(region)
+    }
+
+    fn set_up<'a>(&self, mut region: WorldGenRegion<'a>) -> WorldGenRegion<'a> {
         region.set_generation_context(self.features.env.context);
         region.set_has_sky_light(self.has_sky_light);
         region

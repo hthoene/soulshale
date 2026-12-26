@@ -106,6 +106,25 @@ also takes a data pack's recipe away until the server stops. `ctx.player(uuid).d
 true)` puts one into a player's recipe book. Recipes that never change are simpler in the
 [plugin's data pack](plugins.md#plugin-data-packs).
 
+`Recipe::get(key)` reads a loaded recipe, also one of a data pack or of another plugin, and
+`Recipe::all` lists the keys:
+
+```rust
+let recipe = Recipe::get("minecraft:lodestone")?;
+for (symbol, ingredient) in recipe.symbols() {
+    for choice in ingredient.choices() {
+        // Choice::Item("minecraft:chiseled_stone_bricks"), ...
+    }
+}
+```
+
+The recipe is a copy: `rows` and `symbols` of a shaped recipe, `ingredients` of the other kinds,
+`result`, `cooking_ticks` and `experience_given`. It is what the server loaded, so a tag reads as
+its items. Some recipes follow rules a `Recipe` cannot hold: special ones (fireworks, repairing, copying
+a book or a map) and brewing that asks for a certain potion. They fail with `ErrorCode::Unsupported`,
+a key without a recipe with `ErrorCode::NotFound`. So no part of a recipe that was read is missing. `with_key` gives a recipe another key, for example to change a
+copy and add it.
+
 ## Inventories
 
 On the owner of a player or entity (`ctx.player(uuid)`, `ctx.entity(uuid)`):
@@ -113,6 +132,9 @@ On the owner of a player or entity (`ctx.player(uuid)`, `ctx.entity(uuid)`):
 - `slot("weapon.mainhand")`, `set_slot(..)` with the slot names of `/item`
   (`armor.head`, `container.5`, `enderchest.0`, ...).
 - `give(&stack)` gives a copy (dropped when the inventory is full).
+- What you put into the inventory of a dead player is gone after the respawn, unless the player keeps
+  its inventory (`keep_inventory`): check that `health()` is above 0, or wait for
+  `event::PlayerRespawn`. On a server with Java plugins it stays, as on Paper.
 
 ## Menus
 
@@ -218,11 +240,26 @@ Since `soulshale.inventories` 1.6 one `Holder` record names whatever holds slots
   decorated pots.
 - `CONTAINER`: a container of `create_container`, from any context.
 - `MENU`: a player's open menu, slots numbered as `menu_slot` numbers them.
+- `PLAYER` (since 1.16): all 73 slots of an online player: 0–40 as `ENTITY`, 41 the cursor, 42–45 the
+  crafting grid of its own inventory, 46–72 the ender chest. `player_stamps` numbers them the same.
+  In Rust: `player.all_slots()` and `player.set_all_slots(…)`, and `player.ender_chest()` for
+  the ender chest alone.
 
 `set_slots` writes a block container as a hopper does: `setItem` per slot (a chest with a loot
 table rolls it first, a stack is cut to its maximum size), then one `setChanged`, so comparators
 read the container again and the chunk saves it. `slots` gives new stack handles the plugin
-releases. During an event only the acting player's inventory and open menu can be written.
+releases. During an event the acting player's inventory and open menu are written at once, and so
+are the slots of another player that this menu shows. Other writes wait until the world is free, and
+reads see them already, by whatever name they ask for the slot. If the game changes such a slot
+meanwhile, the write and what moves the same items are dropped, so nothing exists twice.
+
+A write to the crafting grid computes its result again. Writing slots 41 to 45 of a player whose
+action is not the running one waits too, or answers `WRONG_OWNER` where nothing can wait.
+
+Since 1.16 `open_menu_type` gives the type of the menu a player has open, as the event
+`INVENTORY_OPEN` names it (`minecraft:generic_9x3`), or an empty text (in Rust
+`player.open_menu_type()`). Clients do not tell the server that they opened their own inventory,
+so that counts as no menu.
 
 Since 1.7 `holder_max_stack` and `set_holder_max_stack` read and set the most items of one slot
 of a chest, barrel, shulker box, dispenser or dropper (`BLOCK`, `BLOCK_ENTITY`; Bukkit's
@@ -331,6 +368,8 @@ fn version_placeholder() -> Result<String> {
 | Server list text | `server::motd` | `server::set_motd` | The configured `motd` |
 | Time zone: offset from UTC at a time | `server::utc_offset` | | The system's time zone |
 | How long the server has been running | `server::uptime` | | |
+| Seconds without players until the server pauses | `raw::server::pause_when_empty` | `raw::server::set_pause_when_empty` | `pause-when-empty-seconds` |
+| The planned restart: time left and reason | `server::planned_restart` | `raw::server::schedule_restart`, `raw::server::cancel_restart` | |
 | Minecraft version, protocol number, software name and version | `server::version` | | |
 
 - The two names are independent: setting one does not change the other. Neither contains the
@@ -343,6 +382,12 @@ fn version_placeholder() -> Result<String> {
   plugin can start a new log file at local midnight. It answers once the server runs, not in `load`.
 - `server::uptime` counts from the start of the server, not of the plugin, and does not jump when the
   system time is changed (`soulshale.server` 1.15). It also answers in `load`.
+- `raw::server::pause_when_empty` is the value in force, also when another plugin set it: read it
+  before you change it to put it back later (`soulshale.server` 1.16). 0 or less means never.
+- `server::planned_restart` tells a restart by whoever planned it: a plugin, `/soulshale restart`,
+  `restart.schedule` or a scheduled task (`soulshale.server` 1.16). It is `None` when none is planned
+  and after one was cancelled. While the server stops for the restart it stays there with `running`,
+  and nothing cancels it any more. A restart you schedule or cancel shows with the next tick.
 - `server::version` describes the server; the version of a player's client is in
   `Player::client_details`.
 
@@ -378,6 +423,7 @@ fn status() -> Result<String> {
 | Average milliseconds per tick (MSPT) and ticks per second over the last 100 ticks | `server::stats`: `mspt`, `tps` |
 | Mean, median, minimum, maximum and percentiles over up to 6000 ticks | `raw::server::tick_window` |
 | Memory and CPU use of the server process | `server::resources` |
+| What costs tick time and what the memory is made of | `server::report`, see [Performance reports as data](#performance-reports-as-data) |
 
 `server::resources` has four values:
 
@@ -398,6 +444,48 @@ fn status() -> Result<String> {
 - Bukkit plugins use Java's own ways: `Runtime` for the Java heap and
   `com.sun.management.OperatingSystemMXBean` for the CPU.
 
+### Performance reports as data
+
+`server::report(kind)` (`soulshale.server` 1.20) gives the reports of `/soulshale lag`,
+`/soulshale profile` and `/soulshale memory` as JSON, so that a plugin does not have to read their
+text:
+
+```rust
+use soulshale_plugin::server::{self, report_kind};
+
+/// The parts of the server's memory as JSON; `None` until the server gathered them.
+fn memory() -> Option<String> {
+    server::report(report_kind::MEMORY).ok()
+}
+```
+
+| Kind | Report |
+|---|---|
+| `LAG` | The last finished `/soulshale lag` |
+| `PROFILE` | The last finished `/soulshale profile` |
+| `MEMORY` | The parts of the memory, gathered at most every ten seconds |
+
+- A call never waits, so it may be made anywhere, also in a callback. Without a report it fails with
+  `NotFound`.
+- The first call for the memory finds none: it has the server gather the report. Ask again a moment
+  later. When the report is over ten seconds old, a call returns it and has a new one gathered.
+- Plugins cannot start a lag measurement or a profile with it, only read the last one.
+- `uptime_millis` is the server's uptime (`raw::server::uptime`) when the report was made. It shows
+  how old a report is and whether it is a new one.
+
+Every report has `schema` (1), `kind` and `uptime_millis`. New fields can come without a new
+`schema`, so ignore what you do not know. A time or a share is a number with decimals, sizes are bytes.
+
+| Report | Fields |
+|---|---|
+| `LAG` | `seconds`, `ticks`, `mspt`, `tps` and `rankings` with the rows of `chunks`, `entities`, `blocks`, `worlds` and `plugins`, the most time first, at most 100 of each |
+| `PROFILE` | `seconds`, `ticks`, `mspt`, `tps`, the rows of `phases`, `unattributed`, `entity_types`, `chunks`, `plugins`, `block_work` and `spawning`, and the counts `sync_loads`, `relights` and `waste` |
+| `MEMORY` | The figures of the process (`process_rss_bytes`, `memory_limit_bytes`, `program_bytes`, `other_bytes` …), `network`, the parts of each world in `worlds` and their sums in `totals`. `null`: the system does not tell the value |
+
+A row has `name`, `millis_per_tick`, `percent` (of the server's tick time) and `count`. The row of a
+chunk also has `chunk` with `dimension`, `x` and `z`, a row of `LAG` also has `details`, the lines the
+command shows on hover.
+
 ## Known players
 
 Since `soulshale.players` 1.15, `known` lists every player with saved data in the default world
@@ -407,6 +495,41 @@ for an online one, else its last login the user cache keeps (a month), 0 when un
 `find_known` finds one player by name the same way (Bukkit's `getOfflinePlayerIfCached`):
 online players first, then the user cache, operator, whitelist and ban lists, without a request
 to Mojang. The Rust SDK has both as `OfflinePlayer::all` and `OfflinePlayer::find`.
+
+## Bans, whitelist and operators
+
+```rust
+use soulshale_plugin::server::{self, Ban};
+use soulshale_plugin::{Result, Uuid};
+
+/// Bans a player for an hour; `now` in milliseconds since the Unix epoch.
+fn ban_for_an_hour(player: Uuid, name: &str, now: i64) -> Result<()> {
+    server::ban(player, name, &Ban::new("griefing").until(now + 3_600_000).by("Alex"))
+}
+```
+
+| What | Players | IP addresses |
+|---|---|---|
+| Ban | `server::ban`, `OfflinePlayer::ban` | `server::ban_ip` |
+| Lift a ban | `OfflinePlayer::pardon` | `server::pardon_ip` |
+| Is banned now | `OfflinePlayer::is_banned` | `server::is_ip_banned` |
+| May join: not banned, let in by the whitelist | `OfflinePlayer::may_join` | |
+| Whitelist: add, remove | `server::add_to_whitelist`, `OfflinePlayer::set_whitelisted` | |
+| Whitelist: switch on or off | `server::set_whitelist_on`, `server::whitelist_on` | |
+| Operators: add, remove | `server::add_operator`, `OfflinePlayer::set_op` | |
+
+- A ban ends by itself: from its end on the player can join without anybody lifting it. The server
+  keeps the end in whole seconds, rounded up, in `banned-players.json` and `banned-ips.json`, as
+  Vanilla does. The entry stays in the file until the list is written the next time.
+- The functions in `server` take the name for a player who was never here, as the server cannot know
+  it. An empty name means the one the server knows.
+- `OfflinePlayer::may_join` answers for an absent player too. It does not cover bans of IP addresses,
+  the player limit, maintenance and plugins that refuse a login. WebAssembly plugins need no right for
+  it, nor for `server::whitelist_on`.
+- They do what the commands do: a banned player is kicked, and with `enforce-whitelist` also who is not
+  whitelisted any more. `access_write` in `raw::server` changes only the list and kicks nobody.
+- In C and other languages: `expires` and `source` of `AccessEntry`, `soulshale.server` 1.17. A smaller
+  record is a ban for good by `Server`. `created` (1.18) is the date of the ban; 0 means now.
 
 ## Profiles and skins
 

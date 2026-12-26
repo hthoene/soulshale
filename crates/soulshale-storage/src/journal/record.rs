@@ -1,7 +1,8 @@
 //! Append payloads while the group is open. Only the last version of each key enters
 //! the index. Its digest covers keys, lengths, checksums and offsets, including deletes.
 use super::{
-    Arc, ChunkPos, File, FxHashMap, Path, PathBuf, RecordMeta, Stream, WorldFormat, files, fs, io,
+    Arc, ChunkPos, File, FxHashMap, Path, PathBuf, RecordMeta, Stream, Token, WorldFormat, files,
+    fs, io,
 };
 use sha2::{Digest, Sha256};
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
@@ -27,6 +28,8 @@ pub(super) struct Blob {
     pub len: u32,
     pub hash: [u8; 32],
     pub meta: RecordMeta,
+    /// The batch that submitted this version; 0 when read from a log.
+    pub token: Token,
 }
 
 impl Blob {
@@ -156,7 +159,7 @@ impl Log {
         }
         let mut log = Self::create(path)?;
         for (key, b) in entries {
-            log.put(key.clone(), b.meta, &b.read()?)?;
+            log.put(key.clone(), b.meta, &b.read()?, b.token)?;
         }
         Ok(log)
     }
@@ -173,7 +176,13 @@ impl Log {
         wanted <= self.end
     }
 
-    pub fn put(&mut self, key: Key, meta: RecordMeta, bytes: &[u8]) -> io::Result<Blob> {
+    pub fn put(
+        &mut self,
+        key: Key,
+        meta: RecordMeta,
+        bytes: &[u8],
+        token: Token,
+    ) -> io::Result<Blob> {
         if bytes.len() as u64 > files::MAX_FILE {
             return Err(invalid());
         }
@@ -183,6 +192,7 @@ impl Log {
             len: u32::try_from(bytes.len()).map_err(|_| invalid())?,
             hash: Sha256::digest(bytes).into(),
             meta,
+            token,
         };
         fs::write_all_at(&self.file, bytes, self.end)?;
         self.end = self.end.saturating_add(u64::from(blob.len));
@@ -276,6 +286,7 @@ impl Log {
                     status: take::<1>(&mut r)?[0],
                     flags: take::<1>(&mut r)?[0],
                 },
+                token: Token(0),
             };
             b.read()?;
             if entries.insert(key, b).is_some() {

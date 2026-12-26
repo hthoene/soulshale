@@ -906,7 +906,7 @@ fn finish_drops(
                 player: ctx.actor.uuid,
                 pos,
                 state: Some(state),
-                item: crate::hooks::items_snbt(drops.stacks.iter()),
+                item: crate::hooks::event_items(drops.stacks.iter()),
                 value: i64::from(xp),
                 ..Event::new(EventKind::BlockDrop)
             },

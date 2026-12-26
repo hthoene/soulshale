@@ -24,6 +24,14 @@ pub fn clean_line(line: &str) -> String {
         .to_owned()
 }
 
+/// Whether a log record is left out of the console and the log file. What the TLS library says
+/// below an error is: anybody who connects can cause it without a login, with a text of their own
+/// of up to 64 KiB (the host name they ask for). A connection that fails gives an error to the
+/// code that uses it.
+pub fn left_out(record: &log::Metadata<'_>) -> bool {
+    record.level() > log::Level::Error && record.target().starts_with("rustls")
+}
+
 /// What an IP address in a console line becomes.
 pub const HIDDEN_IP: &str = "<ip hidden>";
 
@@ -111,6 +119,7 @@ impl ServerHandle {
                 if line.is_empty() {
                     return reply(error("empty command"));
                 }
+                self.note_stop(&line);
                 self.run_global(move |server| server.control_run(line, admin, colors, reply));
             }
             "suggest" => {
@@ -360,6 +369,17 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strangers_cannot_write_to_the_log_through_the_tls_library() {
+        let left_out = |level, target| {
+            let record = log::Metadata::builder().level(level).target(target).build();
+            super::left_out(&record)
+        };
+        assert!(left_out(log::Level::Warn, "rustls::msgs::handshake"));
+        assert!(!left_out(log::Level::Error, "rustls::common_state"));
+        assert!(!left_out(log::Level::Warn, "soulshale_net::http"));
+    }
 
     #[test]
     fn cleans_lines() {

@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use soulshale_abi::server::report_kind;
 use soulshale_abi::{Status, status};
 use soulshale_game::boss_bar::BossBar;
 use soulshale_game::level::{Level, VoidDamage};
@@ -18,9 +19,11 @@ use soulshale_storage::saved_data::SavedDataStore;
 use soulshale_world::entity::EntityId;
 
 use super::Frame;
+use crate::diagnostics::memory_report;
 use crate::dimensions::Closing;
 use crate::mobs::WorldMobs;
 use crate::players::PlayerWalk;
+use crate::profiler::json;
 use crate::server::Server;
 use crate::survival::WorldSurvival;
 use crate::world::{ServerWorld, WorldId};
@@ -28,7 +31,7 @@ use crate::world::{ServerWorld, WorldId};
 impl Frame {
     /// Runs `task` on the server thread with the next tick; false when the server does not
     /// run.
-    fn on_server(&self, task: impl FnOnce(&mut Server) + Send + 'static) -> bool {
+    pub(crate) fn on_server(&self, task: impl FnOnce(&mut Server) + Send + 'static) -> bool {
         let Some(handle) = self.handle.get() else {
             return false;
         };
@@ -151,24 +154,24 @@ impl PluginFrame for Frame {
         dir: &Path,
         level_name: &str,
     ) -> ApiResult<u32> {
-        let spec = crate::worlds::WorldSpec::from_creator(creator)?;
+        let mut spec = crate::worlds::WorldSpec::from_creator(creator)?;
         let global = &self.global;
         let key = crate::worlds::dimension_key(&spec.name).map_err(Error::invalid)?;
+        spec.hold_new(&global.world.dimensions, dir, level_name, &key)?;
         let refused = |e: &dyn std::fmt::Display| {
             log::warn!("Cannot load the world {}: {e}", spec.name);
             Error::invalid(e.to_string())
         };
         if let Some(world) = global.world.dimensions.world_or_leaving(&key) {
+            spec.refuse_open()?;
             if global.world.dimensions.closing(world).is_some() {
                 self.on_server(move |server| server.open_requested(&spec, create, &key));
             }
             return Ok(u32::from(world.0));
         }
         // Until it is open: nobody deletes it, and no other world gets its slot.
-        let reserved = global
-            .world
-            .dimensions
-            .reserve(&key)
+        let reserved = spec
+            .reserve(&global.world.dimensions, &key)
             .map_err(|e| refused(&e))?;
         let dims = &global.world.dimensions;
         let mut folder = crate::worlds::settled_folder(dims, dir, level_name, &spec.name, &key)
@@ -180,10 +183,11 @@ impl PluginFrame for Frame {
             None if !create => {
                 return Err(Error::not_found(format!("there is no world {}", spec.name)));
             }
-            None => spec
-                .kind(global.systems.packs.loaded().map(|p| &**p))
-                .map_err(|e| refused(&e))?
-                .to_owned(),
+            None => {
+                let packs = global.systems.packs.loaded().map(|p| &**p);
+                spec.own_settings(packs).map_err(|e| refused(&e))?;
+                spec.kind(packs).map_err(|e| refused(&e))?.to_owned()
+            }
         };
         let seed = saved.as_ref().map_or(0, |s| s.world_gen.seed);
         let world = global
@@ -229,6 +233,59 @@ impl PluginFrame for Frame {
         level_name: &str,
     ) -> ApiResult<()> {
         crate::worlds::delete(&self.global, dir, level_name, name, plugin)
+    }
+
+    fn snapshot_world(
+        &self,
+        world: WorldId,
+        name: &str,
+        dir: &Path,
+        level_name: &str,
+    ) -> ApiResult<()> {
+        let denied = |why: String| Error::new(soulshale_abi::status::DENIED, why);
+        let global = &self.global;
+        let dims = &global.world.dimensions;
+        let target = crate::worlds::copying::Target {
+            name: name.to_owned(),
+            key: crate::worlds::dimension_key(name).map_err(Error::invalid)?,
+            level_dir: dir.join(level_name),
+        };
+        if global.world.level.writer().journal().is_none() {
+            return Err(Error::new(
+                soulshale_abi::status::UNSUPPORTED,
+                "a plugin stores the chunks or the players",
+            ));
+        }
+        if !dims.is_loaded(world) || dims.closing(world).is_some() {
+            return Err(Error::not_found("the world is not loaded"));
+        }
+        if self.operator.backups.status().0.is_some() {
+            return Err(denied("a backup is running, try again later".into()));
+        }
+        crate::worlds::refuse_fixed(dims, level_name, name, &target.key)?;
+        let claim = dims.begin_copy(&target.key).map_err(denied)?;
+        target.check_free(dir)?;
+        let request = crate::server::backup::snapshot::Request {
+            world,
+            generation: dims.generation(world),
+            target,
+            claim,
+        };
+        if self.on_server(move |server| server.snapshot_world(request)) {
+            Ok(())
+        } else {
+            Err(Error::wrong_phase())
+        }
+    }
+
+    fn move_world(
+        &self,
+        names: (&str, &str),
+        plugin: &str,
+        dir: &Path,
+        level_name: &str,
+    ) -> ApiResult<()> {
+        crate::worlds::move_world(&self.global, dir, level_name, names, plugin)
     }
 
     fn plugin_key_dir(&self, level_dir: &Path, key: &str) -> Option<PathBuf> {
@@ -300,14 +357,23 @@ impl PluginFrame for Frame {
         crate::plugin_recipes::changed(&self.global, &self.shared());
     }
 
+    fn change_plugin(
+        &self,
+        change: soulshale_plugin_host::Change<'_>,
+        caller: &str,
+        reply: soulshale_plugin_host::ChangeReply,
+    ) -> ApiResult<()> {
+        crate::operator::plugin_change::for_plugin(self, change, caller, reply)
+    }
+
     fn schedule_restart(&self, seconds: u64, reason: String) -> bool {
         self.on_server(move |server| {
             crate::operator::restart::schedule(server, seconds, &reason);
         })
     }
 
-    fn restart_scheduled(&self) -> bool {
-        self.operator.restart.plan().is_some()
+    fn planned_restart(&self) -> Option<soulshale_plugin_bridge::RestartPlan> {
+        self.operator.restart.planned()
     }
 
     fn cancel_restart(&self) -> bool {
@@ -358,10 +424,6 @@ impl PluginFrame for Frame {
         self.operator.pregen.cancel(Some(world)) > 0
     }
 
-    fn set_pause_when_empty(&self, seconds: i32) -> bool {
-        self.on_server(move |server| server.set_pause_when_empty(seconds))
-    }
-
     fn restore_saved_in_step(
         &self,
         level: &mut Level,
@@ -379,6 +441,31 @@ impl PluginFrame for Frame {
 
     fn trim(&self) -> &dyn soulshale_plugin_bridge::TrimPorts {
         self
+    }
+
+    fn backups(&self) -> &dyn soulshale_plugin_bridge::BackupPorts {
+        self
+    }
+
+    fn report(&self, kind: u32) -> ApiResult<String> {
+        let stats = &self.global.diagnostics.stats;
+        match kind {
+            report_kind::LAG => stats.lag.get().map(|(at, r)| json::lag_json(at, &r)),
+            report_kind::PROFILE => stats
+                .profile
+                .get()
+                .map(|(at, r)| json::profile_json(at, &r)),
+            report_kind::MEMORY => {
+                let handle = self.handle.get().ok_or_else(Error::wrong_phase)?;
+                let (latest, due) = stats.memory.ask(soulshale_platform::time::now());
+                if let Some(gathering) = due {
+                    handle.run_global(move |server| memory_report::gather(server, gathering));
+                }
+                latest
+            }
+            _ => return Err(Error::invalid("unknown report kind")),
+        }
+        .ok_or_else(|| Error::not_found("there is no such report yet"))
     }
 }
 
@@ -403,6 +490,14 @@ impl PluginLevel for ServerWorld {
 impl PluginPorts for ServerWorld {
     fn plugin_tickets(&mut self) -> &mut PluginTickets {
         &mut self.plugin_tickets
+    }
+
+    fn held_by_plugins(&self) -> &PluginTickets {
+        &self.plugin_tickets
+    }
+
+    fn held_by_travel(&self) -> usize {
+        self.travel_chunks().len()
     }
 
     fn place_fake(

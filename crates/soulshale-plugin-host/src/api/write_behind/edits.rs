@@ -11,6 +11,7 @@ use soulshale_nbt::{Budget, Compound, List, Tag};
 
 use super::keep::KeptText;
 use super::overlay::{Aspect, Overlay, Seen, with_overlay};
+use super::places::Slot;
 use crate::api::{EntitiesRead, Error, Result, Subject, WorldRead, keys, persistent};
 
 /// A queued write to an entity.
@@ -217,27 +218,12 @@ fn changes_data(overlay: &Overlay, entity: u128) -> bool {
     !overlay.edits.get(entity).is_empty() || overlay.of_entity(entity).next().is_some()
 }
 
-/// The key under which an entity saves the stack of its equipment slot `slot`; `None` for any
-/// other slot.
-pub(super) fn equipment(slot: &str) -> Option<&'static str> {
-    Some(match slot {
-        "weapon.mainhand" => "mainhand",
-        "weapon.offhand" => "offhand",
-        "armor.head" => "head",
-        "armor.chest" => "chest",
-        "armor.legs" => "legs",
-        "armor.feet" => "feet",
-        "armor.body" => "body",
-        "saddle" => "saddle",
-        _ => return None,
-    })
-}
-
 /// Puts a stack a queued write sets where the entity saves its equipment.
-fn set_equipment(data: &mut Compound, slot: &str, stack: &super::keep::KeptStack) {
+fn set_equipment(data: &mut Compound, slot: &Slot, stack: &super::keep::KeptStack) {
     // A player saves what it holds in its inventory.
-    let Some(key) =
-        equipment(slot).filter(|key| *key != "mainhand" || data.get("SelectedItemSlot").is_none())
+    let Some(key) = slot
+        .equipment()
+        .filter(|key| *key != "mainhand" || data.get("SelectedItemSlot").is_none())
     else {
         return;
     };
@@ -268,7 +254,7 @@ fn set_value(data: &mut Compound, aspect: &Aspect, seen: &Seen) {
         (Aspect::Prop(_, p), Seen::Value(kept)) => {
             set_property(data, *p, &super::keep::Keep::lend(kept));
         }
-        (Aspect::Slot(_, slot), Seen::Stack(stack)) => set_equipment(data, slot, stack),
+        (Aspect::Slot(slot), Seen::Stack(stack)) => set_equipment(data, slot, stack),
         (Aspect::Velocity(_), Seen::Vec3(v)) => data.insert("Motion", doubles(*v)),
         (Aspect::Location(_), Seen::Location(l)) => {
             data.insert("Pos", doubles(l.pos));

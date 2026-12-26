@@ -5,6 +5,7 @@ use soulshale_base::{BlockMask, SectionPos};
 
 use super::neighbors::is_plain;
 use super::{Level, UPDATE_LIMIT, update};
+use crate::block::hook_events;
 use crate::block::transform::update_from_neighbour_shapes;
 
 /// How a block takes its new shape; the block is all that changes, so plugins may write in its
@@ -26,6 +27,7 @@ impl Level {
             // A plugin asked on the way (a plant that has to go) may have written the block: what
             // it was is not written back over that and drops nothing.
             if self.block(pos) == state
+                && hook_events::shape_follows(self, pos, (state, shape), (pos, state))
                 && self.update_or_destroy(state, shape, pos, SHAPE_FLAGS, UPDATE_LIMIT)
             {
                 changed += 1;

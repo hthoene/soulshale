@@ -173,9 +173,19 @@ decl! {
             chunk_z: i32,
             out: *mut u32,
         ) -> Status;
+        /// Since 1.19. Whether a chunk populator runs in `world`: writes 0 to `out` (prefilled
+        /// with 1) to leave it out, which then costs that world nothing. Asked once each time the
+        /// world loads, before its first chunk, with an empty `biomes`. After a failure the
+        /// populator does not run there, and the console says so.
+        pub type PopulatorAppliesFn = unsafe extern "C" fn(
+            user: *mut c_void,
+            world: *const GenWorld,
+            out: *mut u32,
+        ) -> Status;
     }
     consts {
-        /// When a chunk populator runs ([`PopulatorSpec::stage`]), in every world: also in one of
+        /// When a chunk populator runs ([`PopulatorSpec::stage`]), in every world it
+        /// [`applies`](PopulatorSpec::applies) to: also in one of
         /// a plugin generator, after the generator's own parts of the stage and whichever built-in
         /// parts it runs.
         pub mod gen_stage: u32 {
@@ -233,6 +243,22 @@ decl! {
             /// compound containing id and absolute integer x, y, z inside that area.
             /// The final block must have the given block entity type.
             BLOCK_ENTITIES = 2,
+            /// Since 1.17. The generator can also make chunks that never enter its world, for
+            /// areas plugins open (`soulshale.worldgen`, `area_open`): its instance of the world
+            /// is called for them as for the world's own chunks, on more threads and for chunks
+            /// the world has. Without it, areas of its worlds are refused. A call that fails for
+            /// an area ends that area and, when it is `biomes`, `feature_factors` or a density
+            /// function, the others of the world that use the same answers. The world goes on.
+            AREAS = 4,
+            /// Since 1.18. No chunk of the generator reaches into another one: each step writes
+            /// only its own chunk and makes the same of it whenever it runs, whatever the chunks
+            /// around it hold. The server then does not save the unfinished chunks at the edge of
+            /// the generated area, which are made again when they are needed; finished ones are
+            /// saved as always. What such a generator still writes into a finished chunk beside its own
+            /// is dropped: a tree across the border is cut there.
+            /// Without effect where the built-in `DECORATIONS` or `STRUCTURES` run, and in a world
+            /// with a populator ([`Slots::populator`]). Older servers save these chunks.
+            STANDALONE_CHUNKS = 8,
         }
         /// Since 1.8. The axes a density function's value depends on
         /// ([`DensityInstance::axes`]).
@@ -527,10 +553,12 @@ decl! {
             pub size: u32,
             /// One of [`gen_stage`].
             pub stage: u32,
-            /// Passed to `populate`; never freed.
+            /// Passed to `populate` and `applies`; never freed.
             pub user: *mut c_void,
             /// Populates a batch of chunks.
             pub populate: PopulateFn,
+            /// Since 1.19. Chooses the worlds it runs in; null for every world.
+            pub applies: Option<PopulatorAppliesFn>,
         }
         /// Since 1.2. The world whose players a player data store keeps (one per server).
         pub struct PlayerDataWorld {
@@ -564,7 +592,7 @@ decl! {
 
 interface! {
     /// Providers of replaceable systems.
-    pub interface Slots = "soulshale.slots" (1, 16), export soulshale_slots {
+    pub interface Slots = "soulshale.slots" (1, 19), export soulshale_slots {
         /// Adds a chunk generator (`load` only); [`status::ERROR`] when the name or the slot is
         /// taken.
         fn generator(plugin: PluginId, spec: In<GeneratorSpec>) [host];

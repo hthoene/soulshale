@@ -37,6 +37,7 @@ mod ticks;
 use memory::memory;
 #[cfg(test)]
 use memory::memory_impl;
+pub(crate) use memory::{rest, tick_history_bytes};
 use ticks::{mspt_lines, tick_lines, tps_line, windows};
 
 /// Default length of `profile`.
@@ -270,16 +271,62 @@ pub(super) fn world_arg(
 
 /// What the server adds to the worlds' snapshots.
 #[derive(Debug, Clone)]
-struct ServerFacts {
-    memory_limit: Option<u64>,
+pub(crate) struct ServerFacts {
+    pub(crate) memory_limit: Option<u64>,
     cores: f64,
-    plugins: usize,
+    pub(crate) plugins: usize,
     /// Whether the Open Bukkit Layer (a JVM inside the process) is enabled.
-    jvm: bool,
+    pub(crate) jvm: bool,
     /// What the allocator holds, as far as it tells.
-    allocator: crate::budget::AllocatorMemory,
+    pub(crate) allocator: crate::budget::AllocatorMemory,
     /// What the open connections hold; `None` without a network.
-    net: Option<soulshale_net::NetMemory>,
+    pub(crate) net: Option<soulshale_net::NetMemory>,
+}
+
+#[cfg(test)]
+impl ServerFacts {
+    pub(crate) fn for_test() -> Self {
+        ServerFacts {
+            memory_limit: Some(1 << 30),
+            cores: 2.0,
+            plugins: 3,
+            jvm: true,
+            allocator: crate::budget::AllocatorMemory::default(),
+            net: None,
+        }
+    }
+}
+
+/// Collects server-wide figures for diagnostics commands and the plugin memory report.
+pub(crate) fn server_facts(server: &Server, memory: bool) -> ServerFacts {
+    let limits = *server.limits();
+    ServerFacts {
+        memory_limit: limits.memory,
+        cores: limits.cpu,
+        plugins: server.global().plugin.plugins.list().len(),
+        jvm: server
+            .global()
+            .plugin
+            .plugins
+            .plugins()
+            .iter()
+            .any(|id| id == crate::plugins::OPENBUKKIT_ID),
+        allocator: if memory {
+            server.allocator_memory()
+        } else {
+            crate::budget::AllocatorMemory::default()
+        },
+        net: memory
+            .then(|| {
+                server
+                    .global()
+                    .edge
+                    .connections
+                    .get()
+                    .map(soulshale_net::Connections::memory)
+            })
+            .flatten(),
+    }
 }
 
 /// A byte figure, or `unknown` where the system did not tell it.
@@ -302,36 +349,8 @@ fn on_server(
     let handle = frame.handle.get().ok_or_else(not_running)?;
     let source = source.clone();
     handle.run_global(move |server: &mut Server| {
-        let limits = *server.limits();
         // Only `soulshale memory` asks the allocator and walks the connections.
-        let memory = matches!(detail, Detail::Memory);
-        let facts = ServerFacts {
-            memory_limit: limits.memory,
-            cores: limits.cpu,
-            plugins: server.global().plugin.plugins.list().len(),
-            jvm: server
-                .global()
-                .plugin
-                .plugins
-                .plugins()
-                .iter()
-                .any(|id| id == crate::plugins::OPENBUKKIT_ID),
-            allocator: if memory {
-                server.allocator_memory()
-            } else {
-                crate::budget::AllocatorMemory::default()
-            },
-            net: memory
-                .then(|| {
-                    server
-                        .global()
-                        .edge
-                        .connections
-                        .get()
-                        .map(soulshale_net::Connections::memory)
-                })
-                .flatten(),
-        };
+        let facts = server_facts(server, matches!(detail, Detail::Memory));
         let only_name =
             only.and_then(|w| server.global().world.dimensions.name(w).map(str::to_owned));
         let global = std::sync::Arc::clone(server.global_arc());
@@ -780,7 +799,11 @@ pub(crate) fn profile_finished(
     finished: &Finished,
     worlds: &[(String, WorldProfile)],
 ) {
-    let report = crate::profiler::report(finished, worlds);
+    let report = std::sync::Arc::new(crate::profiler::report(finished, worlds));
+    let stats = &global.diagnostics.stats;
+    stats
+        .profile
+        .set(stats.uptime_millis(), std::sync::Arc::clone(&report));
     let text = crate::profiler::report_text(&report, &global.edge.version);
     let name = format!(
         "profile-{}.txt",
@@ -1007,7 +1030,28 @@ fn reload_lines(result: &Result<crate::server::ReloadReport, String>) -> Vec<Com
         &report.on_load,
     );
     keys("reload.restart", "Apply after a restart", &report.restart);
+    match &report.https {
+        Some(Ok(())) => lines.push(style::text(t(
+            "reload.https",
+            "The certificate for HTTPS was read again.",
+            vec![],
+        ))),
+        Some(Err(e)) => lines.extend(https_failed(e)),
+        None => {}
+    }
     lines
+}
+
+/// The certificate for HTTPS could not be used.
+pub(super) fn https_failed(why: &str) -> Vec<Component> {
+    vec![
+        style::error(t(
+            "reload.https_failed",
+            "The certificate for HTTPS was not loaded, the old one stays.",
+            vec![],
+        )),
+        style::text(Component::text(why.to_owned())),
+    ]
 }
 
 /// `soulshale.toml` could not be read again.
@@ -1190,14 +1234,7 @@ mod tests {
     }
 
     fn facts() -> ServerFacts {
-        ServerFacts {
-            memory_limit: Some(1 << 30),
-            cores: 2.0,
-            plugins: 3,
-            jvm: true,
-            allocator: crate::budget::AllocatorMemory::default(),
-            net: None,
-        }
+        ServerFacts::for_test()
     }
 
     #[test]
@@ -1301,6 +1338,7 @@ mod tests {
             applied: vec!["performance.tick.max-relights".into()],
             restart: vec!["network.threads".into()],
             on_load: vec!["minecraft:plots/generation.switch".into()],
+            https: None,
         };
         let lines: Vec<String> = reload_lines(&Ok(report)).iter().map(english).collect();
         assert_eq!(

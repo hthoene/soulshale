@@ -1,6 +1,25 @@
 use soulshale_base::Vec3;
 use std::sync::{Arc, Mutex};
 
+/// A player's command tags as the commands of the other worlds see them.
+#[derive(Debug, Default)]
+pub(crate) struct SeenTags {
+    /// The tags it has in its world.
+    pub(crate) tags: Vec<String>,
+    /// The `/tag` commands of other worlds on their way to it, in their order: their number,
+    /// whether they add, and the tag.
+    pub(crate) sent: Vec<(u64, bool, String)>,
+    pub(crate) next: u64,
+}
+
+/// A `/tag` command on its way to a player of another world ([`Presence::send_tag`]): it counts
+/// for the other worlds until this is dropped.
+#[derive(Debug)]
+pub struct SentTag {
+    pub(crate) presence: Arc<Presence>,
+    pub(crate) number: u64,
+}
+
 /// An online player as another world sees it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RemotePlayer {
@@ -80,6 +99,10 @@ pub struct Presence {
     pub(crate) lives: std::sync::atomic::AtomicU32,
     /// The player travels between worlds: no world has it until it lands.
     pub(crate) transit: std::sync::atomic::AtomicBool,
+    /// Written when they change, not every tick.
+    pub(crate) tags: Mutex<SeenTags>,
+    /// `experienceLevel` at the end of its world's last tick.
+    pub(crate) level: std::sync::atomic::AtomicI32,
 }
 
 #[derive(Debug)]

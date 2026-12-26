@@ -99,9 +99,41 @@ pub(super) fn teleport(
         destination,
         pos,
         Some((to.yaw, to.pitch)),
+        0,
         Some(soulshale_abi::events::teleport_cause::PLUGIN),
     );
     Ok(())
+}
+
+/// `entities.move_to`: queues the way of an entity and its riders into another world.
+pub(super) fn move_to(
+    w: &mut PluginWorld<'_>,
+    entity: u128,
+    to: &soulshale_abi::Location,
+    relatives: i32,
+) -> std::result::Result<(), Error> {
+    let pos = soulshale_base::Vec3::new(to.pos.x, to.pos.y, to.pos.z);
+    let finite = to.yaw.is_finite() && to.pitch.is_finite();
+    if !finite || !exec::in_spawnable_bounds(pos) {
+        return Err(Error::invalid("the location is out of range"));
+    }
+    let id = any_entity(w.0.entities(), entity).map_err(Error::code)?;
+    if w.0.entities().player(id).is_some() {
+        return Err(Error::invalid("players move with players.move_to"));
+    }
+    let parts = w.1.parts();
+    let target = exec::plugin_world(&parts, to.world.index)
+        .filter(|&t| parts.world.dimensions.generation(t) == Some(to.world.generation))
+        .ok_or_else(|| Error::not_found("the world is not loaded"))?;
+    let world = w.0.ports_mut()?;
+    if target == world.id() {
+        return Err(Error::invalid("the entity is in that world"));
+    }
+    if world.send_stack(entity, target, pos, (to.yaw, to.pitch), relatives) {
+        Ok(())
+    } else {
+        Err(Error::code(status::DENIED))
+    }
 }
 
 /// [`teleport`] within the world of an event: a player, or with `released`
@@ -645,4 +677,14 @@ pub(super) fn spawn_in_play(
     soulshale_command_exec::execute::summon_in_level(level, kind, pos, nbt)
         .map_err(|e| spawn_error(&e, "the spawn was refused"))
         .inspect(|&uuid| keep_fast_motion(&mut level.entities, uuid, nbt))
+}
+
+/// A plugin's velocity, bounded as [`soulshale_game::mob::plugin_motion`] says.
+pub(super) fn checked_velocity(
+    velocity: soulshale_abi::Vec3,
+) -> std::result::Result<[f64; 3], Error> {
+    let v = super::player_props::position(super::entities::vec3(velocity))
+        .map_err(|_| Error::invalid("a velocity is not a finite number"))?;
+    let v = soulshale_game::mob::plugin_motion(v);
+    Ok([v.x, v.y, v.z])
 }

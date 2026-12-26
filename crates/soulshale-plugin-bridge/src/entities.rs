@@ -29,6 +29,8 @@ use super::{
 };
 use soulshale_game::entities::Entities;
 
+use super::prop_tags::tagged;
+
 /// The largest radius of `near` in blocks.
 const MAX_RADIUS: f64 = 1024.0;
 
@@ -60,7 +62,7 @@ fn to_vec3([x, y, z]: [f64; 3]) -> Vec3 {
 }
 
 /// The key of an entity type by its registry index.
-fn type_key(kind: u32) -> Key {
+pub fn type_key(kind: u32) -> Key {
     static KEYS: OnceLock<Box<[Key]>> = OnceLock::new();
     let all = KEYS.get_or_init(|| {
         ENTITY_TYPES
@@ -90,90 +92,6 @@ pub(super) fn parse_snbt(text: &str) -> Result<Compound> {
 /// Whether a property is one of the player-only ones `player_props` handles.
 fn player_prop(p: u32) -> bool {
     (prop::PLAYER_FOOD..=prop::PLAYER_WEATHER).contains(&p)
-}
-
-/// The value type ([`value_tag`]) of a property.
-fn prop_tag(p: u32) -> u32 {
-    match p {
-        prop::NO_GRAVITY
-        | prop::SILENT
-        | prop::GLOWING
-        | prop::INVULNERABLE
-        | prop::NO_AI
-        | prop::PERSISTENT
-        | prop::CUSTOM_NAME_VISIBLE
-        | prop::INVISIBLE
-        | prop::ON_GROUND
-        | prop::SNEAKING
-        | prop::SPRINTING
-        | prop::NPC_AI
-        | prop::NAVIGATING
-        | prop::JUMP
-        | prop::NPC_LISTED
-        | prop::PLAYER_FLYING
-        | prop::PLAYER_MAY_FLY
-        | prop::PLAYER_SLEEPING_IGNORED
-        | prop::PLAYER_TIME_FIXED
-        | prop::VISIBLE_BY_DEFAULT
-        | prop::READY_TO_SHEAR
-        | prop::COLLIDABLE
-        | prop::AWARE
-        | prop::MOB_PICKUP
-        | prop::ARMOR_STAND_TICKS
-        | prop::ARMOR_STAND_MOVES
-        | prop::MINECART_SLOW_WHEN_EMPTY
-        | prop::SAVED => value_tag::BOOL,
-        prop::FIRE_TICKS
-        | prop::FREEZE_TICKS
-        | prop::AIR
-        | prop::AGE
-        | prop::TICKS_LIVED
-        | prop::PORTAL_COOLDOWN
-        | prop::NETWORK_ID
-        | prop::POSE
-        | prop::ITEM_USE_HAND
-        | prop::ITEM_USE_REMAINING
-        | prop::ITEM_USE_START
-        | prop::ITEM_USE_END
-        | prop::NO_DAMAGE_TICKS
-        | prop::MAX_NO_DAMAGE_TICKS
-        | prop::PLAYER_FOOD
-        | prop::PLAYER_XP_LEVEL
-        | prop::PLAYER_XP_TOTAL
-        | prop::PLAYER_GAME_MODE
-        | prop::PLAYER_SELECTED_SLOT
-        | prop::PLAYER_TIME
-        | prop::PLAYER_WEATHER
-        | prop::INCENDIARY
-        | prop::MAX_AIR
-        | prop::MAX_DOMESTICATION
-        | prop::PLAYER_SATURATED_REGEN_RATE
-        | prop::PLAYER_UNSATURATED_REGEN_RATE
-        | prop::PLAYER_STARVATION_RATE => value_tag::INT,
-        _ => value_tag::FLOAT,
-    }
-}
-
-/// A property's value as a tagged value.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "integer properties are whole numbers far inside i64"
-)]
-pub(super) fn tagged(p: u32, v: f64) -> Value {
-    let tag = prop_tag(p);
-    Value {
-        tag,
-        i: if tag == value_tag::FLOAT { 0 } else { v as i64 },
-        f: v,
-        v: Vec3 {
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-        },
-        uuid: Uuid::NIL,
-        key: key::NONE,
-        text: Str::new(""),
-    }
 }
 
 /// A tagged value as the number properties take, also Infinity or NaN.
@@ -328,17 +246,11 @@ fn in_box(
     Ok(())
 }
 
-/// Players, mobs and vehicles are indexed by their network id, the others are looked through.
 fn by_network_id(w: &impl ReadWorld, id: i32) -> Result<Uuid> {
     let entities = w.entities()?;
-    let store = &entities.store;
     entities
-        .by_network_id(id)
-        .and_then(|e| store.get(e))
-        .or_else(|| {
-            let mut all = store.ids().filter_map(|e| store.get(e));
-            all.find(|e| e.network_id().0 == id && !entities.unadded.contains(&e.id()))
-        })
+        .any_by_network_id(id)
+        .and_then(|e| entities.store.get(e))
         .map(|e| Uuid::from_u128(e.uuid()))
         .ok_or_else(|| Error::not_found("no entity has this network id"))
 }
@@ -692,14 +604,6 @@ fn drop_data(spec: &SpawnSpec) -> Result<([f64; 3], Compound)> {
     Ok((pos, nbt))
 }
 
-/// A plugin's velocity, bounded as [`soulshale_game::mob::plugin_motion`] says.
-fn checked_velocity(velocity: Vec3) -> Result<[f64; 3]> {
-    let v = super::player_props::position(vec3(velocity))
-        .map_err(|_| Error::invalid("a velocity is not a finite number"))?;
-    let v = soulshale_game::mob::plugin_motion(v);
-    Ok([v.x, v.y, v.z])
-}
-
 /// The packet's relative bits of `teleport_with`'s `flags`, and whether a rider stays on its
 /// vehicle.
 fn teleport_bits(flags: u32) -> Result<(i32, bool)> {
@@ -743,8 +647,12 @@ impl EntitiesWrite for PluginWorld<'_> {
         entity_ops::teleport(self, entity.to_u128(), to, bits).map_err(err)
     }
 
+    fn move_to(&mut self, entity: Uuid, to: &Location, flags: u32) -> Result<()> {
+        entity_ops::move_to(self, entity.to_u128(), to, teleport_relatives(flags)?)
+    }
+
     fn set_velocity(&mut self, entity: Uuid, velocity: Vec3) -> Result<()> {
-        let v = checked_velocity(velocity)?;
+        let v = entity_ops::checked_velocity(velocity)?;
         entity_ops::set_velocity(self, entity.to_u128(), v).map_err(err)
     }
 
@@ -797,6 +705,15 @@ impl EntitiesWrite for PluginWorld<'_> {
 
     fn remove_unloaded(&mut self, _world: WorldHandle, entity: Uuid) -> Result<bool> {
         Ok(self.0.level_mut().remove_unloaded(entity.to_u128()))
+    }
+
+    fn open_unloaded(&mut self, _world: WorldHandle, entity: Uuid) -> Result<bool> {
+        Ok(self.0.level_mut().open_unloaded(entity.to_u128()))
+    }
+
+    fn close_unloaded(&mut self, _world: WorldHandle, entity: Uuid) -> Result<()> {
+        self.0.level_mut().close_unloaded(entity.to_u128());
+        Ok(())
     }
 
     fn set(&mut self, entity: Uuid, p: u32, value: &Value) -> Result<()> {
@@ -1039,6 +956,14 @@ impl EntitiesWrite for LevelView<'_> {
         self.standing(|w| EntitiesWrite::remove_unloaded(w, world, entity))
     }
 
+    fn open_unloaded(&mut self, world: WorldHandle, entity: Uuid) -> Result<bool> {
+        self.standing(|w| EntitiesWrite::open_unloaded(w, world, entity))
+    }
+
+    fn close_unloaded(&mut self, world: WorldHandle, entity: Uuid) -> Result<()> {
+        self.standing(|w| EntitiesWrite::close_unloaded(w, world, entity))
+    }
+
     fn act(&mut self, entity: Uuid, spec: &ActionSpec) -> Result<Value> {
         let mut done = None;
         self.on_standing(&mut |w| done = Some(EntitiesWrite::act(w, entity, spec)));
@@ -1107,7 +1032,7 @@ impl EntitiesWrite for LevelView<'_> {
     }
 
     fn set_velocity(&mut self, entity: Uuid, velocity: Vec3) -> Result<()> {
-        let v = checked_velocity(velocity)?;
+        let v = entity_ops::checked_velocity(velocity)?;
         entity_ops::set_entity_velocity(self.event_entities()?, entity.to_u128(), v).map_err(err)
     }
 

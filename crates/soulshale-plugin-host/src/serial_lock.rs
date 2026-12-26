@@ -14,6 +14,10 @@ use crate::{crash, scheduler};
 /// How long the server waits for a plugin's lock before the console names what keeps it.
 const REPORT_AFTER: Duration = Duration::from_secs(5);
 
+/// How long a call waits for the lock of a plugin in its `disable` ([`SerialLock::mark_last`]).
+/// What `disable` waits for in the host is served within milliseconds.
+const LAST_WAIT: Duration = Duration::from_secs(1);
+
 /// A token of the current thread, never 0 and unique among threads (for [`SerialLock`]).
 fn thread_token() -> u64 {
     soulshale_handover::thread_token().get()
@@ -49,6 +53,8 @@ pub(crate) struct SerialLock {
     tag: Option<&'static crash::Tag>,
     /// [`thread_token`] of the thread that holds it for a background task, else 0.
     background: AtomicU64,
+    /// Whether the call that holds it is the plugin's `disable`.
+    last: AtomicBool,
     /// Whether the console was told of the call that keeps it ([`LongWait`]).
     told: AtomicBool,
 }
@@ -87,7 +93,8 @@ pub(crate) enum Lock<'a> {
     Held(SerialGuard<'a>),
     /// The holder waits for this thread: hand the call to it ([`SerialLock::help`]).
     Help(Waker),
-    /// The holder keeps it past [`SerialLock::give_up_at`]: the call does not run.
+    /// The holder keeps it past [`SerialLock::give_up_at`], or it is the plugin's `disable`: the
+    /// call does not run.
     GivenUp,
 }
 
@@ -122,6 +129,14 @@ impl SerialLock {
     pub(crate) fn mark_background(&self) -> BackgroundTask<'_> {
         self.background.store(thread_token(), Ordering::Release);
         BackgroundTask(self)
+    }
+
+    /// This thread, which holds the lock, runs the plugin's `disable` until the value drops. That
+    /// may join a thread of the plugin whose call waits for the lock, which the host cannot see:
+    /// waits end without the lock after [`LAST_WAIT`], as the plugin takes no calls after it.
+    pub(crate) fn mark_last(&self) -> LastCall<'_> {
+        self.last.store(true, Ordering::Release);
+        LastCall(self)
     }
 
     /// Whether the console was told of the call that keeps it.
@@ -173,6 +188,30 @@ impl SerialLock {
         let mut waited = None;
         held.hold(&mut || waited = self.wait_or_refuse());
         waited
+    }
+
+    /// Locks it for a call that is dropped once `given_up` says so: `None` then, however long
+    /// another thread holds the lock.
+    pub(crate) fn lock_unless(&self, given_up: impl Fn() -> bool) -> Option<SerialGuard<'_>> {
+        loop {
+            if given_up() {
+                return None;
+            }
+            if let Some(guard) = self.lock_now() {
+                return Some(guard);
+            }
+            let holder = self.holder.load(Ordering::Acquire);
+            let ready = || {
+                if given_up() {
+                    return Some(None);
+                }
+                self.try_take(holder).map(Some)
+            };
+            let by = ThreadToken::from_raw(holder);
+            if let Try::Got(guard) = owner_wait_for(Wait::PluginLock, by, ready)? {
+                return Some(guard);
+            }
+        }
     }
 
     /// Locks it if this thread holds it already or it is free.
@@ -340,6 +379,15 @@ impl Drop for BackgroundTask<'_> {
     }
 }
 
+/// See [`SerialLock::mark_last`].
+pub(crate) struct LastCall<'a>(&'a SerialLock);
+
+impl Drop for LastCall<'_> {
+    fn drop(&mut self) {
+        self.0.last.store(false, Ordering::Release);
+    }
+}
+
 /// A wait for the call of the thread `holder`. The first one over [`REPORT_AFTER`] tells the
 /// console, unless a background task waits, which holds up nobody.
 struct LongWait<'a> {
@@ -362,6 +410,12 @@ impl<'a> LongWait<'a> {
     /// [`SerialLock::try_take`], which the wait asks at least every second.
     fn try_take(&mut self) -> Option<Try<'a>> {
         let tried = self.lock.try_take(self.holder);
+        if tried.is_none()
+            && self.lock.last.load(Ordering::Acquire)
+            && self.since.elapsed() >= LAST_WAIT
+        {
+            return Some(Try::GivenUp);
+        }
         if tried.is_none() && !self.told && self.since.elapsed() >= REPORT_AFTER {
             self.told = true;
             if !self.lock.told.swap(true, Ordering::AcqRel) {

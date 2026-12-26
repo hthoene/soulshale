@@ -34,7 +34,13 @@ impl GameHooks for Guard {
             self.asked.lock().unwrap().push((event.other, event.flags));
             event.cancelled = Some(event.other) == self.spared;
         } else if event.flags >> 24 == action::PIERCING_ATTACK {
-            assert!(event.item.contains("iron_spear"), "{}", event.item);
+            assert!(
+                crate::item::item_id(&event.item[0])
+                    .name()
+                    .contains("iron_spear"),
+                "{:?}",
+                event.item
+            );
             *self.jabs.lock().unwrap() += 1;
             event.cancelled = self.no_jab;
         }

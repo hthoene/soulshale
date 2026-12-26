@@ -19,6 +19,9 @@ use crate::{Inner, Plugin, entry, off};
 /// Why a crashed child does not run.
 const CRASHED: &str = "it crashed";
 
+/// Why a child its hosting plugin disabled does not run.
+pub(crate) const PAUSED: &str = "it is disabled";
+
 /// The longest name, version, group or website of a child.
 const MAX_SHORT: usize = 256;
 /// The longest description or author list of a child.
@@ -179,7 +182,7 @@ impl Inner {
             child_state::DISABLED => (
                 false,
                 false,
-                child.stopped_by().or_else(|| Some("it is disabled".into())),
+                child.stopped_by().or_else(|| Some(PAUSED.into())),
             ),
             child_state::CRASHED => (false, true, Some(CRASHED.into())),
             _ => return Err(Error::invalid("unknown child state")),
@@ -244,9 +247,11 @@ impl Inner {
         self.forget(plugin.local);
         plugin.removed.store(true, Ordering::SeqCst);
         // Again after the flag: a report set meanwhile got in before `set` saw it, and so did
-        // a chunk captured meanwhile.
+        // a join gate, a chunk captured or an area opened meanwhile.
         crate::hang_report::remove_plugin(plugin.abi_id);
+        self.join_gates.remove_plugin(plugin.local);
         crate::api::chunks::drop_captures(plugin.abi_id);
+        self.areas.drop_plugin(plugin.abi_id);
     }
 }
 
