@@ -1131,6 +1131,7 @@ fn open_menu(
         infinite: ctx.actor.creative(),
         disconnected: false,
         dead: false,
+        drops_all: false,
         enchantment_seed: ctx.survival.as_deref().map_or(0, |s| s.xp.seed),
         luck: ctx.actor.luck,
     };
