@@ -1,4 +1,4 @@
-abi 1.19
+abi 1.20
 type CommandFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,invocation:*constCommandInvocation,result:*muti32,)->Status
 type SuggestFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constSuggestRequest,sink:*constListSink<Str>,)->Status
 type ProgramPermissionFn = unsafeextern"C"fn(user:*mutc_void,node:Str)->u32

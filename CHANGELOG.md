@@ -139,6 +139,11 @@ version shows its section.
   stopped the server. Such calls now fail at once with `WrongOwner` and change nothing. Threads of the
   plugin's own, `run_concurrent` and concurrent plugins work as before. More in
   [Trimming chunks](docs/plugins-worlds.md#trimming-chunks).
+- **Plugins can remove chosen chunks and put them back without waiting** (`trims::remove_chosen` and
+  `trims::restore`, plugin ABI `soulshale.trim` 1.3). The server does the work and tells the plugin how
+  it ended, so this works from a command or an event too. Listing and reading trims no longer holds up
+  a world, and a trim cannot be deleted while chunks are removed into it or put back from it. More in
+  [Removing chosen chunks without waiting](docs/plugins-worlds.md#removing-chosen-chunks-without-waiting).
 - **Plugins can tell what keeps a world loaded** (`WorldMut::chunk_holds`, plugin ABI
   `soulshale.chunks` 1.17): force-loaded chunks, each plugin with its name, chunks kept for a time, and
   portals and ender pearls, with the number of chunks. More in
@@ -420,6 +425,9 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 - **A WebAssembly plugin can keep permissions granted to any number of players.** It may have 1,024
   granted permissions at once for each player. Before, the limit was 4,096 for all players together,
   so a plugin with 100 permissions per player reached it at about 40 players.
+- **A command of a busy WebAssembly plugin says so.** While a background task keeps the plugin busy, the
+  sender reads that the plugin is busy and to try again in a moment, instead of an error (plugin ABI
+  `soulshale.commands` 1.20). WebAssembly plugins get this with the next version of their layer.
 
 ### Web pages of plugins
 

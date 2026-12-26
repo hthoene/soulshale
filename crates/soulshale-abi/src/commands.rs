@@ -4,7 +4,10 @@ use super::prelude::*;
 
 decl! {
     types {
-        /// Runs a command; `result` receives the command's result value.
+        /// Runs a command; `result` receives the command's result value. Since 1.20 a plugin that
+        /// another one hosts (WebAssembly) may answer
+        /// [`interop_status::BUSY`](crate::interop::interop_status::BUSY) when it did nothing: the
+        /// server tells the sender to try again, in place of Vanilla's general error.
         pub type CommandFn = unsafe extern "C" fn(
             user: *mut c_void,
             ctx: Ctx,
@@ -497,12 +500,14 @@ output_by_pointer!(CommandResult);
 
 interface! {
     /// Command trees, running commands and permissions.
-    pub interface Commands = "soulshale.commands" (1, 19), export soulshale_commands {
+    pub interface Commands = "soulshale.commands" (1, 20), export soulshale_commands {
         /// Adds a command tree, also after `load`: the server adds the trees registered during
         /// a tick at its next tick and sends every player its command tree again. A top-level
         /// name of a server command replaces it, also `stop` and `op` (the server's stays as
         /// `minecraft:<name>`); one of an earlier plugin stays with that plugin. Neither is an
-        /// error: [`Commands::taken_commands`] lists the names the plugin did not get.
+        /// error: [`Commands::taken_commands`] lists the names the plugin did not get. A plugin
+        /// that runs in a sandbox (WebAssembly) replaces no command of the server: its command is
+        /// then only there as `<plugin>:<name>`, and `taken_commands` lists the name.
         /// [`Commands::remove`] removes a tree; adding one of the name again afterwards replaces
         /// it.
         fn add(plugin: PluginId, spec: In<CommandSpec>) [host];

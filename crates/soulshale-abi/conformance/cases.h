@@ -456,6 +456,12 @@ static SoulStatus conf_cb_TransformEntityFn(void *user, SoulStr data, const Soul
     conf_callback(user, "TransformEntityFn");
     return SOUL_STATUS_OK;
 }
+static SoulStatus conf_cb_TrimDoneFn(void *user, SoulContext *ctx, const SoulTrimDone *done) {
+    (void)ctx;
+    (void)done;
+    conf_callback(user, "TrimDoneFn");
+    return SOUL_STATUS_OK;
+}
 
 /* List sinks. */
 static void conf_push_Aabb(void *state, const SoulAabb *item) { conf_pushed(state, item); }
@@ -629,6 +635,7 @@ static void conf_fill_TeamSpec(ConfCall *c, SoulTeamSpec *r);
 static void conf_fill_TitleSpec(ConfCall *c, SoulTitleSpec *r);
 static void conf_fill_ToastSpec(ConfCall *c, SoulToastSpec *r);
 static void conf_fill_TransactionSpec(ConfCall *c, SoulTransactionSpec *r);
+static void conf_fill_TrimJobSpec(ConfCall *c, SoulTrimJobSpec *r);
 static void conf_fill_Value(ConfCall *c, SoulValue *r);
 static void conf_fill_WorldCreate(ConfCall *c, SoulWorldCreate *r);
 static void conf_fill_Aabb(ConfCall *c, SoulAabb *r) {
@@ -1732,6 +1739,13 @@ static void conf_fill_TransactionSpec(ConfCall *c, SoulTransactionSpec *r) {
     memset(r, 0, sizeof *r);
     r->size = (uint32_t)sizeof *r;
     r->run = conf_cb_TransactionFn;
+    r->drop = conf_drop;
+    r->user = conf_user(c);
+}
+static void conf_fill_TrimJobSpec(ConfCall *c, SoulTrimJobSpec *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->done = conf_cb_TrimDoneFn;
     r->drop = conf_drop;
     r->user = conf_user(c);
 }
@@ -9474,6 +9488,38 @@ static SoulStatus conf_call_Trim_remove_chosen(ConfCall *c, const void *table) {
     return conf_done(c, t->remove_chosen(c->plugin, a1, a2, a3, a4, out));
 }
 
+static SoulStatus conf_call_Trim_begin_remove_chosen(ConfCall *c, const void *table) {
+    const SoulTrim *t = (const SoulTrim *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    SoulStr a2;
+    a2 = conf_str(c);
+    SoulBytes a3;
+    a3 = conf_bytes(c);
+    SoulItems_i64 a4;
+    { int64_t *e7 = (int64_t *)conf_alloc(c, 1 * sizeof *e7);
+    e7[0] = (int64_t)conf_int(c, sizeof(int64_t));
+    a4.ptr = e7; a4.len = conf_count(c, 1); }
+    const SoulTrimJobSpec *a5;
+    { SoulTrimJobSpec *p11 = (SoulTrimJobSpec *)conf_alloc(c, sizeof *p11);
+    conf_fill_TrimJobSpec(c, &(*p11));
+    a5 = p11; }
+    return conf_done(c, t->begin_remove_chosen(c->plugin, a1, a2, a3, a4, a5));
+}
+
+static SoulStatus conf_call_Trim_begin_restore(ConfCall *c, const void *table) {
+    const SoulTrim *t = (const SoulTrim *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    SoulStr a2;
+    a2 = conf_str(c);
+    const SoulTrimJobSpec *a3;
+    { SoulTrimJobSpec *p5 = (SoulTrimJobSpec *)conf_alloc(c, sizeof *p5);
+    conf_fill_TrimJobSpec(c, &(*p5));
+    a3 = p5; }
+    return conf_done(c, t->begin_restore(c->plugin, a1, a2, a3));
+}
+
 static SoulStatus conf_call_Backups_list(ConfCall *c, const void *table) {
     const SoulBackups *t = (const SoulBackups *)table;
     SoulListSink_BackupInfo sink = {(uint32_t)sizeof sink, c, conf_push_BackupInfo};
@@ -10889,6 +10935,8 @@ static const ConfFunction conf_functions[] = {
     {30, "backup", offsetof(SoulTrim, backup), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Trim_backup},
     {30, "busy", offsetof(SoulTrim, busy), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, 0, conf_call_Trim_busy},
     {30, "remove_chosen", offsetof(SoulTrim, remove_chosen), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_WORLD_IN, conf_call_Trim_remove_chosen},
+    {30, "begin_remove_chosen", offsetof(SoulTrim, begin_remove_chosen), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_WORLD_IN, conf_call_Trim_begin_remove_chosen},
+    {30, "begin_restore", offsetof(SoulTrim, begin_restore), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_WORLD_IN, conf_call_Trim_begin_restore},
     {31, "list", offsetof(SoulBackups, list), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Backups_list},
     {31, "open", offsetof(SoulBackups, open), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Backups_open},
     {31, "close", offsetof(SoulBackups, close), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, 0, conf_call_Backups_close},

@@ -1124,6 +1124,12 @@ mod background_task_tests;
 #[path = "extra_worlds_tests/trims_with_a_lock_tests.rs"]
 mod trims_with_a_lock_tests;
 
+#[path = "extra_worlds_tests/trim_jobs_tests.rs"]
+mod trim_jobs_tests;
+
+#[path = "extra_worlds_tests/busy_commands_tests.rs"]
+mod busy_commands_tests;
+
 #[path = "extra_worlds_tests/structure_event_tests.rs"]
 mod structure_event_tests;
 

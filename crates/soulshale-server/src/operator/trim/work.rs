@@ -1,4 +1,4 @@
-//! What a trim call needs from the world thread: the world's store and facts, a guard that asks
+//! What a trim call needs from the world thread: where players are, a guard that asks
 //! the world thread which chunks are free, and the unloading of chosen chunks.
 
 use std::path::Path;
@@ -7,24 +7,12 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use soulshale_base::ChunkPos;
-use soulshale_protocol::types::Uuid;
 use soulshale_storage::trim::run::{Change, Owned};
-use soulshale_storage::trim::{Guard, Keep, Target};
-use soulshale_world::chunks::ChunkCapture;
+use soulshale_storage::trim::{Guard, Keep};
 
 use crate::frame::Frame;
 use crate::global::Global;
 use crate::world::{ServerWorld, WorldId};
-
-/// What the world thread tells a trim besides its store.
-pub(super) struct Facts {
-    /// The world's UUID.
-    pub(super) uuid: Uuid,
-    /// The world's view distance in chunks.
-    pub(super) view_distance: i32,
-    /// The chunks of the players in it now.
-    pub(super) players: Vec<ChunkPos>,
-}
 
 /// Chunks of a player in `w`.
 fn player_chunks(w: &ServerWorld) -> Vec<ChunkPos> {
@@ -41,41 +29,11 @@ fn player_chunks(w: &ServerWorld) -> Vec<ChunkPos> {
         .collect()
 }
 
-/// The world's store, codec and facts, from the world thread; `None` if the world is gone.
-pub(super) fn target(frame: &Frame, world: WorldId) -> Option<(Target, Facts)> {
-    let watch = frame.operator.trim.watch(world)?;
-    let name = frame
-        .global
-        .world
-        .dimensions
-        .name_or_overworld(world)
-        .to_owned();
+/// The chunks of the players in a world now, from the world thread; `None` if the world is gone.
+pub(super) fn players(frame: &Frame, world: WorldId) -> Option<Vec<ChunkPos>> {
     let (tx, rx) = mpsc::channel();
     let queued = frame.run_in_world(world, move |w| {
-        // A chunk far outside the world is never in memory: its capture names the store.
-        let far = ChunkPos::new(i32::MAX / 2, i32::MAX / 2);
-        if let ChunkCapture::Stored {
-            store,
-            codec,
-            dimension,
-            ..
-        } = w.chunks().capture_for_reader(far)
-        {
-            let facts = Facts {
-                uuid: Uuid(w.level().settings.uid),
-                view_distance: w.chunks().settings().view_distance,
-                players: player_chunks(w),
-            };
-            let target = Target {
-                store,
-                watch,
-                codec,
-                dimension,
-                name,
-                dir: w.data.dir().to_owned(),
-            };
-            let _ = tx.send((target, facts));
-        }
+        let _ = tx.send(player_chunks(w));
     });
     if !queued {
         return None;

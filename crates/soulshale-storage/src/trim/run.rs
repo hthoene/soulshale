@@ -607,6 +607,13 @@ fn remove_judged(
     run: &RunDir,
     (guard, unsettled): (&dyn Guard, &mut Vec<Unsettled>),
 ) -> io::Result<Option<Removed>> {
+    // Deleted since the caller looked, which a file written now would bring back in part.
+    if !run.path.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "the trim was deleted",
+        ));
+    }
     let mut entries = Vec::new();
     let mut candidates = Vec::new();
     let mut kept = Vec::with_capacity(positions.len());

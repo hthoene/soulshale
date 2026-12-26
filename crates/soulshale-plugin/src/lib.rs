@@ -101,6 +101,7 @@ pub mod services;
 pub mod slots;
 mod text;
 pub mod translations;
+pub mod trims;
 mod value;
 pub mod view;
 mod world;

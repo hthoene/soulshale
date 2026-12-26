@@ -293,6 +293,7 @@ After a plugin took the name of a server command:
 - Functions of data packs still run the server's command, as on Paper. Nobody has to change a data
   pack because of a plugin.
 - `commands.blocked` blocks both commands.
+- A WebAssembly plugin never takes the name of a server command. No capability changes that.
 - Paper's `/version` stays as `/bukkit:version`, because `/minecraft:version` is Vanilla's.
 
 The plugin that loads first gets a name. `depends` and `soft-depends` in `plugin.toml` change the

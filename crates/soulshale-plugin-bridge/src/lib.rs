@@ -194,7 +194,7 @@ pub use player_events::{
 };
 pub use populators::with_populators;
 pub use state_text::{parse_state, state_text};
-pub use trim::{StoredRun, TrimPorts};
+pub use trim::{StoredRun, TrimPorts, TrimTo};
 pub use world_hooks::WorldHooks;
 
 /// Loads the plugins of `dir/plugins` with the `plugins.*` settings, with the packet tap the

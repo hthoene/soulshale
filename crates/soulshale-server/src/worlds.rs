@@ -584,7 +584,14 @@ impl WorldFactory {
         // Trims (#715) watch what the world writes while they work. After the generator is known:
         // they leave a plugin's worlds alone.
         let (store, watch) = soulshale_storage::trim::WatchedStore::wrap(store);
-        crate::operator::trim::open(frame, (id, dimension), &*store, watch, place.format);
+        let opened = crate::operator::trim::Opened {
+            store: Arc::clone(&store),
+            watch,
+            codec: Arc::clone(&codec),
+            format: place.format,
+            dir: info.dir.clone(),
+        };
+        crate::operator::trim::open(frame, (id, dimension), opened);
         // Plugins' structure events (`STRUCTURE_GENERATE`) of this world.
         let compute = self.compute.clone();
         generator.set_structure_hook(Arc::new(crate::plugins::structure_hook::Hook::new(

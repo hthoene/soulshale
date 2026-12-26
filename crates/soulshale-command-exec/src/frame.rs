@@ -264,8 +264,7 @@ pub trait CommandFrame: Send + Sync + 'static {
         false
     }
 
-    /// Runs the plugin command `command` of `source` with the command's world lent whole: its
-    /// result, `None` when it failed.
+    /// Runs the plugin command `command` of `source` with the command's world lent whole.
     fn plugin_command(
         &self,
         env: &mut crate::Env<'_>,
@@ -273,7 +272,7 @@ pub trait CommandFrame: Send + Sync + 'static {
         command: u64,
         input: &str,
         args: &[soulshale_plugin_host::Arg],
-    ) -> Option<i32>;
+    ) -> soulshale_plugin_host::CommandEnd;
 
     /// Whether a player has a plugin permission node (`operator`: whether it is an operator).
     fn has_permission(
