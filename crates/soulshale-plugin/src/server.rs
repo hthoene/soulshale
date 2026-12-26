@@ -280,7 +280,8 @@ pub fn is_ip_banned(ip: &str) -> Result<bool> {
     raw::server::access_get(access_list::IP_BAN, Uuid::NIL, ip)
 }
 
-/// Whether the whitelist is on.
+/// Whether the whitelist is on. Whether it lets a player in:
+/// [`OfflinePlayer::may_join`](crate::OfflinePlayer::may_join).
 pub fn whitelist_on() -> Result<bool> {
     raw::server::access_get(access_list::WHITELIST_ON, Uuid::NIL, "")
 }

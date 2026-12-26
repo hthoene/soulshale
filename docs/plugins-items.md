@@ -513,6 +513,7 @@ fn ban_for_an_hour(player: Uuid, name: &str, now: i64) -> Result<()> {
 | Ban | `server::ban`, `OfflinePlayer::ban` | `server::ban_ip` |
 | Lift a ban | `OfflinePlayer::pardon` | `server::pardon_ip` |
 | Is banned now | `OfflinePlayer::is_banned` | `server::is_ip_banned` |
+| May join: not banned, let in by the whitelist | `OfflinePlayer::may_join` | |
 | Whitelist: add, remove | `server::add_to_whitelist`, `OfflinePlayer::set_whitelisted` | |
 | Whitelist: switch on or off | `server::set_whitelist_on`, `server::whitelist_on` | |
 | Operators: add, remove | `server::add_operator`, `OfflinePlayer::set_op` | |
@@ -522,6 +523,9 @@ fn ban_for_an_hour(player: Uuid, name: &str, now: i64) -> Result<()> {
   Vanilla does. The entry stays in the file until the list is written the next time.
 - The functions in `server` take the name for a player who was never here, as the server cannot know
   it. An empty name means the one the server knows.
+- `OfflinePlayer::may_join` answers for an absent player too. It does not cover bans of IP addresses,
+  the player limit, maintenance and plugins that refuse a login. WebAssembly plugins need no right for
+  it, nor for `server::whitelist_on`.
 - They do what the commands do: a banned player is kicked, and with `enforce-whitelist` also who is not
   whitelisted any more. `access_write` in `raw::server` changes only the list and kicks nobody.
 - In C and other languages: `expires` and `source` of `AccessEntry`, `soulshale.server` 1.17. A smaller

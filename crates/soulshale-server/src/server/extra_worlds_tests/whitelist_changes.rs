@@ -265,6 +265,35 @@ fn the_sdk_bans_and_lists_by_name(server: &mut Server) {
     assert!(access.ops().iter().any(|o| o.name == "Emil"));
 }
 
+/// `OfflinePlayer::may_join` answers what the login decides.
+fn the_sdk_tells_who_may_join(server: &mut Server) {
+    use soulshale_plugin::OfflinePlayer;
+    use soulshale_plugin::server::{self as sdk, Ban};
+    // Nobody, listed, operator, banned operator, listed with a ban that is over.
+    let players = [20, 21, 22, 23, 24];
+    server.fire_global(|_| {
+        let id = Uuid::from_u128;
+        sdk::add_to_whitelist(id(21), "Listed").unwrap();
+        sdk::add_operator(id(22), "Operator").unwrap();
+        sdk::add_operator(id(23), "Banned").unwrap();
+        sdk::ban(id(23), "Banned", &Ban::default()).unwrap();
+        sdk::add_to_whitelist(id(24), "Over").unwrap();
+        sdk::ban(id(24), "Over", &Ban::default().until(1_000)).unwrap();
+    });
+    for (on, expected) in [
+        (false, [true, true, true, false, true]),
+        (true, [false, true, true, false, true]),
+    ] {
+        let mut told = [false; 5];
+        server.fire_global(|_| {
+            sdk::set_whitelist_on(on).unwrap();
+            told = players.map(|p| OfflinePlayer::of(Uuid::from_u128(p)).may_join().unwrap());
+        });
+        let login = players.map(|p| server.can_player_login(p, "127.0.0.1", false).0 == ALLOWED);
+        assert_eq!((told, login), (expected, expected), "whitelist on: {on}");
+    }
+}
+
 #[test]
 fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
     if !own_process::is_own(
@@ -405,6 +434,7 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
     assert!(heard.contains(&spam), "{heard:?}");
 
     the_sdk_bans_and_lists_by_name(&mut server);
+    the_sdk_tells_who_may_join(&mut server);
 
     set(server_setting::MAX_PLAYERS, 7).unwrap();
     set(server_setting::IDLE_TIMEOUT, -5).unwrap();

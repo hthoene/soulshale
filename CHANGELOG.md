@@ -331,6 +331,9 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   name of a player who was never here. A plugin that asks whether somebody is banned gets "no" once
   the ban is over. More in
   [Bans, whitelist and operators](docs/plugins-items.md#bans-whitelist-and-operators).
+- **Plugins can ask whether a player who is not online could join**: not banned, and let in by the
+  whitelist (`OfflinePlayer::may_join` in the Rust SDK). `server::whitelist_on` tells whether the
+  whitelist is on.
 - An IP address a plugin bans in another spelling, such as `2001:DB8::1`, now also kicks the players who
   are online with it.
 - `/ban` and `/ban-ip` ban again who has a ban that is over, instead of answering that nothing changed.
