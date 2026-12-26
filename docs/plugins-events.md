@@ -195,7 +195,9 @@ load.on::<event::VehicleSteer>().handle(|this, _ctx, e| {
   whole world: when it moves or removes the vehicle or takes the rider off, that counts at once and
   the step is dropped.
 - `PlayersCarried` lists who rode at the start or the end of the tick and is not where the tick's packets
-  left it: `from` goes on where the `to` of `PlayersMoved` ended. `vehicle` and `root` (the lowest one)
+  left it: `from` goes on where the `to` of `PlayersMoved` ended. Who was
+  taken along when a command or plugin teleported the vehicle inside the world is in it once as well, with
+  the place before that as `from`, also when it came before the tick or its packets. `vehicle` and `root` (the lowest one)
   are nil for who got off in this tick. Who changed worlds is not in it.
 
 ## Entities that enter another block

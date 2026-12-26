@@ -250,6 +250,8 @@ pub struct Level {
     /// Players `pushEntitiesUp` moved while their data was out of the level (during packet
     /// handling) and how far up; [`crate::block::contact::push_up_deferred`] teleports them.
     pub pushed_up_players: Vec<(soulshale_world::entity::EntityId, f64)>,
+    /// The players that teleports of their vehicles took along.
+    pub carried: crate::state::ridden::Carried,
     /// Tracking effects of commands and plugins outside the world's delivery: the world
     /// sends them to the entities' trackers with its next one.
     pub tracking_effects: Vec<crate::output::Effect>,

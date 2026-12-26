@@ -463,6 +463,7 @@ impl Level {
             tree_features: None,
             block_entities: BlockEntities::default(),
             pushed_up_players: Vec::new(),
+            carried: crate::state::ridden::Carried::default(),
             own_spawn: crate::state::level::OwnSpawn::default(),
             dragon_fight: crate::state::mob::boss::dragon::fight::FightSlot::default(),
             border: border::WorldBorder::default(),

@@ -7,7 +7,7 @@ const RIDER: u128 = 0xb02;
 const CART: &str = "minecraft:minecart";
 const BOAT: &str = "minecraft:oak_boat";
 
-/// Notes who was carried, and each step of a steered vehicle, with the seat after getting on; it refuses steps to X above 6, and
+/// Notes who moved and who was carried, and each step of a steered vehicle, with the seat after getting on; it refuses steps to X above 6, and
 /// for one to X below 3 it takes the rider off and puts the vehicle to X 9.5.
 const PLUGIN: &str = r#"
 #include <stdio.h>
@@ -49,6 +49,11 @@ static SoulStatus on_event(void *user, SoulContext *ctx, SoulEventHeader *header
             SoulStatus put = entities->teleport(ctx, e->vehicle, &away);
             fprintf(seen, "sent away %d %d\n", (int)off, (int)put);
         }
+    } else if (header->kind == SOUL_EVENT_PLAYERS_MOVED) {
+        SoulPlayersMovedEvent *e = (SoulPlayersMovedEvent *)header;
+        for (size_t i = 0; i < e->moves.len; i++) {
+            fprintf(seen, "moved %.2f %.2f\n", e->moves.ptr[i].from.x, e->moves.ptr[i].to.x);
+        }
     } else {
         SoulPlayersCarriedEvent *e = (SoulPlayersCarriedEvent *)header;
         for (size_t i = 0; i < e->moves.len; i++) {
@@ -71,8 +76,9 @@ static SoulStatus load(const SoulHostRoot *host, SoulPluginId plugin) {
     if (events == NULL || entities == NULL) {
         return SOUL_STATUS_UNSUPPORTED;
     }
-    const uint32_t kinds[] = { SOUL_EVENT_VEHICLE_STEER, SOUL_EVENT_PLAYERS_CARRIED };
-    for (int i = 0; i < 2; i++) {
+    const uint32_t kinds[] = { SOUL_EVENT_VEHICLE_STEER, SOUL_EVENT_PLAYERS_CARRIED,
+        SOUL_EVENT_PLAYERS_MOVED };
+    for (int i = 0; i < 3; i++) {
         SoulSubscribeSpec spec = { sizeof(SoulSubscribeSpec), kinds[i], 0, 0, on_event, NULL, NULL };
         uint64_t handler = 0;
         SoulStatus status = events->subscribe(plugin, &spec, &handler);
@@ -213,6 +219,71 @@ fn a_native_plugin_follows_a_rider_and_stops_its_boat() {
         rider.set_flags(soulshale_world::entity::EntityFlags::CROUCHING, true);
     });
     assert!(seen(&mut server).ends_with(" off\n"));
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Whoever teleports a ridden vehicle, its rider is in the list once, from where it was, and its
+/// own teleports and what happens in the next tick are not.
+#[test]
+fn a_teleported_vehicle_names_its_rider_once() {
+    let dir = std::env::temp_dir().join(format!("soulshale-carried-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    if !respawn::install(&dir, PLUGIN) {
+        return;
+    }
+    let mut server = start_in(&dir, "");
+    let inbound = server.join_unread("Rider", RIDER, None, 2);
+    server.step_until_held(WorldId(0), RIDER);
+    let read = || {
+        let seen = fs::read_to_string(dir.join("seen.txt")).unwrap_or_default();
+        let _ = fs::remove_file(dir.join("seen.txt"));
+        seen
+    };
+    let seen = |server: &mut Server| {
+        server.step_once();
+        read()
+    };
+    let cart = "@e[type=minecraft:minecart,limit=1]";
+    for line in [
+        "op Rider",
+        "tp Rider 2.5 100 2.5",
+        "summon minecraft:minecart 3.5 100 2.5 {NoGravity:1b}",
+        &format!("ride Rider mount {cart}"),
+    ] {
+        server.run_console_command(line);
+    }
+    seen(&mut server);
+    assert_eq!(seen(&mut server), "", "at rest");
+
+    // From the console, before the tick.
+    server.run_console_command(&format!("tp {cart} 5.5 100 2.5"));
+    assert_eq!(seen(&mut server), "carried 3.50 5.50 on\n");
+    assert_eq!(seen(&mut server), "", "only once");
+    server.run_console_command(&format!("tp {cart} 6.5 100 2.5"));
+    server.run_console_command(&format!("tp {cart} 7.5 100 2.5"));
+    assert_eq!(seen(&mut server), "carried 5.50 7.50 on\n");
+
+    // By a plugin.
+    on(&mut server, WorldId(0), |w| {
+        let level = w.level_mut();
+        let id = first(&level.entities, CART);
+        let to = soulshale_base::Vec3::new(4.5, 100.0, 2.5);
+        assert!(soulshale_command_exec::exec::teleport_entity(
+            level, id, to, 0.0, 0.0, 0, false
+        ));
+    });
+    assert_eq!(seen(&mut server), "carried 7.50 4.50 on\n");
+
+    // Typed by the rider: among the tick's packets, but no step of its own.
+    player_commands::types(&mut server, &inbound, &format!("tp {cart} 3.5 100 2.5"));
+    assert_eq!(read(), "carried 4.50 3.50 on\n");
+    assert_eq!(seen(&mut server), "", "only once");
+
+    // Who is teleported itself after that has the event of that.
+    server.run_console_command(&format!("tp {cart} 5.5 100 2.5"));
+    server.run_console_command("tp Rider 8.5 100 2.5");
+    assert_eq!(seen(&mut server), "");
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
