@@ -978,6 +978,12 @@ pub(crate) fn load_http_tls(
     let key = dir.join(key);
     let tls = soulshale_net::http::tls::HttpTls::load_pem(&dir.join(cert), &key)?;
     soulshale_config::warn_if_world_readable(&key, "the private key for HTTPS");
+    let now = soulshale_platform::time::wall()
+        .duration_since(soulshale_platform::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    if let Some(ending) = tls.ending(now) {
+        log::warn!("{ending}");
+    }
     Ok(Some(tls))
 }
 

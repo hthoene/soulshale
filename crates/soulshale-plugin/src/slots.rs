@@ -75,6 +75,18 @@ pub struct GenChunkView<'a> {
 }
 
 impl<'a> GenChunkView<'a> {
+    /// Views of the chunks of a call.
+    ///
+    /// # Safety
+    ///
+    /// `chunks` are the host's, valid for `'a`.
+    unsafe fn all(chunks: abi::Items<GenChunk>) -> Vec<Self> {
+        // SAFETY: the caller's.
+        unsafe { raw::records(chunks) }
+            .map(|raw| GenChunkView { raw })
+            .collect()
+    }
+
     /// Chunk X (the centre of an area).
     pub fn x(&self) -> i32 {
         self.raw.x
@@ -193,7 +205,7 @@ impl<'a> GenBlockEntityView<'a> {
 /// block entities its areas already hold. Valid only during the call.
 #[derive(Debug)]
 pub struct Population<'a> {
-    existing: &'a [GenBlockEntity],
+    existing: abi::Items<GenBlockEntity>,
     sink: Option<&'a abi::ByteSink>,
     block_entities: bool,
 }
@@ -202,7 +214,8 @@ impl<'a> Population<'a> {
     /// The block entities the areas hold; empty unless registered with
     /// [`Generator::existing_block_entities`].
     pub fn existing(&self) -> impl ExactSizeIterator<Item = GenBlockEntityView<'a>> + use<'a> {
-        self.existing.iter().map(|raw| GenBlockEntityView { raw })
+        // SAFETY: the host's records are valid during the call.
+        unsafe { raw::records(self.existing) }.map(|raw| GenBlockEntityView { raw })
     }
 
     /// Adds an entity: SNBT with its `id` and an absolute `Pos` inside an area of the call
@@ -595,11 +608,9 @@ unsafe extern "C" fn run_step(
 ) -> Status {
     guard(|| {
         // SAFETY: `instance` is a boxed instance; the chunks are valid for the call.
-        let (i, chunks) = unsafe { (&*instance.cast::<Instance>(), chunks.as_slice()) };
-        let mut views: Vec<GenChunkView<'_>> =
-            chunks.iter().map(|raw| GenChunkView { raw }).collect();
+        let (i, mut views) = unsafe { (&*instance.cast::<Instance>(), GenChunkView::all(chunks)) };
         let result = if step == abi::slots::gen_step::POPULATE {
-            i.populate(&mut views, &[], None)
+            i.populate(&mut views, abi::Items::EMPTY, None)
         } else {
             i.generator.step(step, &mut views)
         };
@@ -781,16 +792,13 @@ unsafe extern "C" fn populate_with_data(
     guard(|| {
         // SAFETY: `instance` is a boxed instance; the records and the sink are valid for the
         // call.
-        let (i, chunks, blocks, sink) = unsafe {
+        let (i, mut views, sink) = unsafe {
             (
                 &*instance.cast::<Instance>(),
-                chunks.as_slice(),
-                blocks.as_slice(),
+                GenChunkView::all(chunks),
                 entities.as_ref(),
             )
         };
-        let mut views: Vec<GenChunkView<'_>> =
-            chunks.iter().map(|raw| GenChunkView { raw }).collect();
         match i.populate(&mut views, blocks, sink) {
             Ok(()) => status::OK,
             Err(e) => e.status(),
@@ -802,7 +810,7 @@ impl Instance {
     fn populate(
         &self,
         chunks: &mut [GenChunkView<'_>],
-        existing: &[GenBlockEntity],
+        existing: abi::Items<GenBlockEntity>,
         sink: Option<&abi::ByteSink>,
     ) -> Result<()> {
         let mut population = Population {
@@ -1138,18 +1146,16 @@ impl Populator {
         ) -> Status {
             guard(|| {
                 // SAFETY: `user` is the populator state; the records are valid for the call.
-                let (state, world, chunks) = unsafe {
+                let (state, world, mut views) = unsafe {
                     (
                         &*user.cast::<PopulatorState>(),
                         world.as_ref(),
-                        chunks.as_slice(),
+                        GenChunkView::all(chunks),
                     )
                 };
                 let Some(world) = world else {
                     return status::INVALID_ARGUMENT;
                 };
-                let mut views: Vec<GenChunkView<'_>> =
-                    chunks.iter().map(|raw| GenChunkView { raw }).collect();
                 match (state.populate)(&GenWorldView { raw: world }, &mut views) {
                     Ok(()) => status::OK,
                     Err(e) => e.status(),

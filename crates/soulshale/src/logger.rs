@@ -61,7 +61,9 @@ static HIDE_IPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 impl Log for ConsoleLogger {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
         // The line editor's own records would print through itself while it waits for them.
-        metadata.level() <= self.level && !metadata.target().starts_with("rustyline")
+        metadata.level() <= self.level
+            && !metadata.target().starts_with("rustyline")
+            && !soulshale_server::control::left_out(metadata)
     }
 
     fn log(&self, record: &Record<'_>) {

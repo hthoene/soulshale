@@ -10,23 +10,30 @@
 use std::io::Read;
 use std::path::Path;
 use std::sync::{Arc, PoisonError, RwLock};
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_rustls::rustls::pki_types::pem::PemObject;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio_rustls::rustls::{self, ServerConfig};
 use tokio_rustls::server::TlsStream;
+use x509_cert::der::Decode as _;
+use x509_cert::time::Time;
 
 /// Bytes of a certificate or key file at most.
 pub const MAX_PEM_BYTES: u64 = 1 << 20;
 /// Encrypted bytes a connection keeps that the client has not taken yet: what it has to take
 /// within the idle time anyway, so the last of them are not cut off either.
 const MAX_UNSENT: usize = super::MIN_WINDOW_BYTES;
+/// How long before its end a certificate is worth a warning ([`HttpTls::ending`]).
+const ENDS_SOON: Duration = Duration::from_hours(14 * 24);
 
 /// A certificate with its key, ready for handshakes.
 #[derive(Clone)]
 pub struct HttpTls {
     acceptor: tokio_rustls::TlsAcceptor,
+    /// When the server's own certificate (the first of the chain) ends.
+    pub(crate) ends: Option<Time>,
 }
 
 impl std::fmt::Debug for HttpTls {
@@ -114,6 +121,10 @@ impl HttpTls {
         let key = PrivateKeyDer::from_pem_slice(key_pem).map_err(|_| {
             "the file of network.tls-key holds no PEM private key without a password".to_owned()
         })?;
+        let ends = certs
+            .first()
+            .and_then(|own| x509_cert::Certificate::from_der(own).ok())
+            .map(|own| own.tbs_certificate().validity().not_after);
         let mut config = ServerConfig::builder_with_provider(provider())
             .with_safe_default_protocol_versions()
             .map_err(|e| format!("TLS configuration failed: {e}"))?
@@ -125,7 +136,24 @@ impl HttpTls {
         config.alpn_protocols = vec![b"http/1.1".to_vec()];
         Ok(Self {
             acceptor: tokio_rustls::TlsAcceptor::from(Arc::new(config)),
+            ends,
         })
+    }
+
+    /// What to tell the operator when the certificate is over at `now` (since the Unix epoch) or
+    /// ends within two weeks.
+    pub fn ending(&self, now: Duration) -> Option<String> {
+        let ends = self.ends?;
+        let left = ends.to_unix_duration().checked_sub(now);
+        let verb = match left {
+            None => "ended",
+            Some(left) if left <= ENDS_SOON => "ends",
+            Some(_) => return None,
+        };
+        Some(format!(
+            "The certificate for HTTPS (network.tls-cert) {verb} on {ends}: browsers refuse it \
+             after that. Renew it, then run /soulshale reload config"
+        ))
     }
 
     /// Completes the handshake on a connection of the game port.

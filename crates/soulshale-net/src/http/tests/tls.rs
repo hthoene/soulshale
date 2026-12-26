@@ -1,5 +1,6 @@
 //! HTTPS on the game port ([`crate::http::tls`]).
 
+use std::io::{Read as _, Write as _};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +10,7 @@ use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls;
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 
-use super::{ANSWER, HEAD, Recorder, exchange, start_with_tls, wait_for};
+use super::{ANSWER, HEAD, Recorder, STATUS, exchange, start_with_tls, wait_for};
 use crate::Network;
 use crate::config::HttpSender;
 use crate::http::HttpPlugins;
@@ -293,21 +294,55 @@ fn a_tls_connection_counts_before_its_handshake() {
     network.shutdown();
 }
 
-/// Handshakes over the limit of a second have to wait.
-#[test]
-fn handshakes_are_limited_per_second() {
-    let handshakes = crate::http::Handshakes::default();
+/// Handshakes start one after another, never many at once.
+#[tokio::test]
+async fn handshakes_are_spaced() {
+    let handshakes = crate::http::Handshakes::new();
     let started = std::time::Instant::now();
-    let mut allowed = 0;
-    while allowed <= crate::http::HANDSHAKES_PER_SECOND
-        && started.elapsed() < Duration::from_secs(10)
-    {
-        if handshakes.start() {
-            allowed += 1;
-        }
+    for _ in 0..11 {
+        handshakes.turn().await;
     }
-    assert_eq!(allowed, crate::http::HANDSHAKES_PER_SECOND + 1);
-    assert!(started.elapsed() >= Duration::from_millis(900));
+    assert!(started.elapsed() >= crate::http::HANDSHAKE_GAP * 10);
+}
+
+/// A handshake that stalls holds no place of a Java connection: with room for one, the server
+/// list still answers before the handshake times out.
+#[test]
+fn a_stalled_handshake_leaves_room_for_players() {
+    let (tls, _connector) = test_tls_pair();
+    let (network, _plugins, _recorder) = start_tls(true, tls, None, 1);
+    let mut stalled = std::net::TcpStream::connect(network.local_addr()).expect("connect");
+    stalled.write_all(&[0x16, 0x03, 0x01]).expect("send");
+    let started = std::time::Instant::now();
+    let answered = || {
+        let mut client = std::net::TcpStream::connect(network.local_addr()).expect("connect");
+        client
+            .set_read_timeout(Some(Duration::from_millis(100)))
+            .expect("timeout");
+        let _ = client.write_all(STATUS);
+        client.read(&mut [0u8; 16]).is_ok_and(|n| n > 0)
+    };
+    // The first tries may come before the server looked at the stalled one.
+    while !answered() {
+        assert!(started.elapsed() < Duration::from_millis(400));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(started.elapsed() < Duration::from_millis(450));
+    network.shutdown();
+}
+
+/// The operator hears of a certificate that is over or ends within two weeks.
+#[test]
+fn a_certificate_that_ends_is_told() {
+    let (tls, _) = test_tls_pair();
+    // The end rcgen gives: 4096-01-01.
+    let end = tls.ends.expect("an end").to_unix_duration();
+    let at = |days: u64| tls.ending(end.saturating_sub(Duration::from_hours(days * 24)));
+    assert_eq!(at(15), None);
+    let soon = at(13).expect("a warning");
+    assert!(soon.contains("ends on 4096-01-01"), "{soon}");
+    let over = tls.ending(end + Duration::from_secs(1)).expect("a warning");
+    assert!(over.contains("ended on 4096-01-01"), "{over}");
 }
 
 /// A certificate set later is what the connections from then on get.

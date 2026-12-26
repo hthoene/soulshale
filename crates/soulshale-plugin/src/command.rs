@@ -741,26 +741,8 @@ trait Args {
     fn raw_sender(&self) -> *const cmd::Sender;
 
     fn find(&self, name: &str) -> Option<&cmd::CommandArg> {
-        let items = self.raw_args();
-        // They are `size` bytes apart (a newer host's records are longer); none when the host's
-        // records are shorter than this SDK's.
-        let stride = if items.len == 0 {
-            0
-        } else {
-            // SAFETY: the host's array of `len` records is valid for the call.
-            unsafe { (*items.ptr).size as usize }
-        };
-        let len = if stride >= size_of::<cmd::CommandArg>()
-            && stride.is_multiple_of(align_of::<cmd::CommandArg>())
-        {
-            items.len
-        } else {
-            0
-        };
-        (0..len)
-            // SAFETY: element `i` starts `i * stride` bytes in; it and its name are valid for
-            // the call.
-            .map(|i| unsafe { &*items.ptr.byte_add(i * stride) })
+        // SAFETY: the host's array is valid for the call.
+        unsafe { raw::records(self.raw_args()) }
             // SAFETY: the host's names are valid for the call.
             .find(|a| unsafe { str(a.name) } == name)
     }

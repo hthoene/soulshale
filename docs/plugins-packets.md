@@ -196,6 +196,7 @@ let scheme = if e.is_tls() { "https" } else { "http" };
   TLS 1.2 and 1.3 with HTTP/1.1.
 - **Renewing:** `/soulshale reload config` reads both files again. When they cannot be used, the old
   certificate stays and the command says why. At the start, the server refuses files it cannot use.
+  Both times the console warns when the certificate has ended or ends within 14 days.
 - Links are followed. Usually only `root` may read certbot's files, so copy them in a hook after
   each renewal (`/etc/letsencrypt/renewal-hooks/deploy/soulshale.sh`, for a server that runs as the
   user `minecraft`):
@@ -207,7 +208,7 @@ let scheme = if e.is_tls() { "https" } else { "http" };
   ```
 
 - An encrypted connection counts among the taken ones above from its first byte. The server starts
-  at most 100 handshakes per second; more wait their turn.
+  one handshake every 10 ms at most; more wait their turn.
 - An encrypted connection no handler takes is closed. HTTPS does not work through the tunnel.
 
 ## Anti-cheat checks

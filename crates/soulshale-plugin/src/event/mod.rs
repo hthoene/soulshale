@@ -161,25 +161,13 @@ impl Lent {
         unsafe { items.as_slice() }
     }
 
-    /// The console lines of the lent record. They begin with their size and lie that far apart: a
-    /// newer server's are longer. None when they are shorter than this SDK's.
+    /// The console lines of the lent record.
     pub(crate) fn log_lines<'a>(
         &self,
         lines: abi::Items<abi::events::LogLine>,
     ) -> impl ExactSizeIterator<Item = LogLine<'a>> + use<'a> {
-        let first = abi::Items {
-            ptr: lines.ptr.cast::<u32>(),
-            len: usize::from(lines.len != 0),
-        };
-        let step = self.items(first).first().map_or(0, |size| *size as usize);
-        let fits = step >= size_of::<abi::events::LogLine>()
-            && step.is_multiple_of(align_of::<abi::events::LogLine>());
-        let count = if fits { lines.len } else { 0 };
-        (0..count).map(move |i| {
-            // SAFETY: as `str`; line `i` lies `i * step` bytes in, whole.
-            let line = unsafe { &*lines.ptr.byte_add(i * step) };
-            LogLine::new(&Lent(()), line)
-        })
+        // SAFETY: as `str`.
+        unsafe { crate::raw::records(lines) }.map(|line| LogLine::new(&Lent(()), line))
     }
 
     /// A changeable list of the lent record; only the view of the record uses it.

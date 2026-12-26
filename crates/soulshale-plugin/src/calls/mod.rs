@@ -418,7 +418,7 @@ pub fn apis() -> Result<Vec<ApiInfo>> {
         // SAFETY: the host's record and its strings are valid during the push.
         let (name, plugin) = unsafe { (str(api.name), str(api.plugin)) };
         // SAFETY: as above.
-        let functions = unsafe { records(api.functions) }
+        let functions = unsafe { raw::records(api.functions) }
             .map(|f| FunctionInfo {
                 // SAFETY: as above.
                 name: unsafe { str(f.name) }.to_owned(),
@@ -434,24 +434,6 @@ pub fn apis() -> Result<Vec<ApiInfo>> {
         });
     })?;
     Ok(out)
-}
-
-/// The functions of a listed API: a newer server's records are longer, and lie as far apart as
-/// their size says.
-///
-/// # Safety
-/// The list is one of the host's, valid for `'a`.
-unsafe fn records<'a>(
-    items: abi::Items<abi::interop::FunctionInfo>,
-) -> impl Iterator<Item = &'a abi::interop::FunctionInfo> {
-    let step = if items.len == 0 {
-        0
-    } else {
-        // SAFETY: there is a record, and each begins with its size.
-        unsafe { items.ptr.cast::<u32>().read() as usize }
-    };
-    // SAFETY: the records lie `step` bytes apart.
-    (0..items.len).map(move |i| unsafe { &*items.ptr.byte_add(i * step) })
 }
 
 /// An event another plugin published ([`Ctx::publish`](crate::Ctx::publish)).
