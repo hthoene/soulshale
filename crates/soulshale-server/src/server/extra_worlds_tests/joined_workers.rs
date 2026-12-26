@@ -8,7 +8,9 @@ use std::thread::JoinHandle;
 use soulshale_block::StateExt;
 use soulshale_data::block::ids::{AIR, GLASS, STONE};
 use soulshale_plugin::chunk::{ChunkRead, ChunkSection, ChunkSections, ChunkWrite};
-use soulshale_plugin::{BlockState, Concurrent, ConcurrentPlugin, Ctx, Load, Result, World, abi};
+use soulshale_plugin::{
+    BlockState, Concurrent, ConcurrentPlugin, Ctx, Load, Plugin, Result, World, abi, event,
+};
 
 use super::*;
 
@@ -102,6 +104,33 @@ extern "C" fn editor() -> *const abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsConcurrent<Editor>>()
 }
 
+/// [`Editor`] as a serialized plugin that hears of its own edits: the handler needs the lock
+/// `disable` holds.
+struct Listener(Editor);
+
+impl Plugin for Listener {
+    fn load(load: &mut Load<Self>) -> Result<Self> {
+        load.on::<event::BlocksEdited>()
+            .nested()
+            .handle(|_, _, _| Ok(()))?;
+        Ok(Self(Editor {
+            threads: Mutex::default(),
+        }))
+    }
+
+    fn enable(&mut self, ctx: &Ctx<'_>) -> Result<()> {
+        ConcurrentPlugin::enable(&self.0, ctx)
+    }
+
+    fn disable(&mut self, ctx: &Ctx<'_>) -> Result<()> {
+        ConcurrentPlugin::disable(&self.0, ctx)
+    }
+}
+
+extern "C" fn listener() -> *const abi::PluginInfo {
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Listener>>()
+}
+
 fn block(server: &mut Server, at: soulshale_base::BlockPos) -> soulshale_data::block::BlockState {
     let mut worlds = lent::LentWorlds::new(server);
     worlds.lend();
@@ -111,14 +140,22 @@ fn block(server: &mut Server, at: soulshale_base::BlockPos) -> soulshale_data::b
 }
 
 fn check(name: &str, toml: &str, stop: bool) {
+    check_plugin(name, toml, stop, ("concurrent", editor));
+}
+
+type Entry = extern "C" fn() -> *const abi::PluginInfo;
+
+fn check_plugin(name: &str, toml: &str, stop: bool, (threading, entry): (&str, Entry)) {
     let dir = new_dir(name);
     let mut server = start_in(&dir, toml);
     // The server's hook would end the process without the message of a failed check.
     drop(std::panic::take_hook());
     let host = server.global.plugin.plugins.clone();
-    let manifest = "id = \"editor\"\nname = \"editor\"\nversion = \"1.0.0\"\napi = \"1.0\"\n\
-                    library = \"editor\"\nthreading = \"concurrent\"\n";
-    host.load_linked(manifest, editor)
+    let manifest = format!(
+        "id = \"editor\"\nname = \"editor\"\nversion = \"1.0.0\"\napi = \"1.0\"\n\
+         library = \"editor\"\nthreading = \"{threading}\"\n"
+    );
+    host.load_linked(&manifest, entry)
         .expect("the plugin loads");
     host.enable_linked("editor", &mut lent::LentWorlds::new(&mut server));
     assert!(block(&mut server, LOADED).is(AIR));
@@ -143,13 +180,16 @@ fn check(name: &str, toml: &str, stop: bool) {
         server = start_in(&dir, toml);
         drop(std::panic::take_hook());
     } else {
-        let off = host.turn_off(
-            "editor",
-            &mut lent::LentWorlds::new(&mut server),
-            Box::new(|_| {}),
-        );
+        let mut worlds = lent::LentWorlds::new(&mut server);
+        // A restarted plugin takes calls until its `disable` is over.
+        if threading == "serialized" {
+            assert_eq!(host.restart("editor", &mut worlds), Ok(()));
+        } else {
+            let off = host.turn_off("editor", &mut worlds, Box::new(|_| {}));
+            assert_eq!(off, Ok(None));
+        }
+        drop(worlds);
         ended.send(()).unwrap();
-        assert_eq!(off, Ok(None));
         // What the calls left in the world's queue does not run again.
         for _ in 0..5 {
             server.step_once();
@@ -199,5 +239,13 @@ fn a_parallel_live_disable_serves_the_threads_it_waits_for() {
     let name = "a_parallel_live_disable_serves_the_threads_it_waits_for";
     if own_process::is_own(module_path!(), name) {
         check(name, PARALLEL, false);
+    }
+}
+
+#[test]
+fn a_restart_ends_though_an_edit_of_a_joined_thread_waits_for_the_plugin() {
+    let name = "a_restart_ends_though_an_edit_of_a_joined_thread_waits_for_the_plugin";
+    if own_process::is_own(module_path!(), name) {
+        check_plugin(name, SEQUENTIAL, false, ("serialized", listener));
     }
 }
