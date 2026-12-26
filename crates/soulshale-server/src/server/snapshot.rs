@@ -14,7 +14,7 @@ use std::thread::JoinHandle;
 use soulshale_command_exec::NotSaved;
 use soulshale_platform::fs;
 use soulshale_plugin_host::GlobalWorlds as _;
-use soulshale_storage::world_copy::{self, Pace, Progress};
+use soulshale_storage::world_copy::{self, KEEP_FREE, Pace, Progress};
 use soulshale_storage::{deleted, writer::FileWriter};
 
 use super::LentWorlds;
@@ -22,9 +22,6 @@ use crate::dimensions::Copying;
 use crate::server::Server;
 use crate::world::{ServerWorld, WorldId};
 use crate::worlds::copying::{Source, Target};
-
-/// Disk space a copy leaves to the server, in bytes.
-const KEEP_FREE: u64 = 1 << 30;
 
 /// The running copies of worlds.
 #[derive(Debug, Default)]

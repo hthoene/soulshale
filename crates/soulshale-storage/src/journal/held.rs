@@ -6,22 +6,32 @@
 //! then, or was read already: it changes freely. If a file cannot be copied aside (a full disk),
 //! the copy fails and the save goes on.
 use super::{Arc, FxHashMap, Mutex, Path, PathBuf, fs, io, lock};
+use crate::world_copy::KEEP_FREE;
 use soulshale_platform::time::SystemTime;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, MutexGuard, PoisonError, RwLock};
 
-/// Disk space that files copied aside leave to the save they were copied for, in bytes.
-const KEEP_FREE: u64 = 64 << 20;
-
 /// The lists of the running copies. The [`Journal`](super::Journal) owns them.
-#[derive(Default)]
 pub(crate) struct Copies {
     /// Whether there is one: all a save asks while nothing is copied.
     any: AtomicBool,
     running: Mutex<Vec<Arc<Held>>>,
     /// Held for reading by [`Copies::change`]: no list is made between its question and the change.
     changing: RwLock<()>,
+    /// Disk space that files copied aside leave free, in bytes ([`KEEP_FREE`]).
+    pub(super) keep_free: AtomicU64,
+}
+
+impl Default for Copies {
+    fn default() -> Self {
+        Copies {
+            any: AtomicBool::default(),
+            running: Mutex::default(),
+            changing: RwLock::default(),
+            keep_free: AtomicU64::new(KEEP_FREE),
+        }
+    }
 }
 
 thread_local! {
@@ -109,6 +119,7 @@ impl Copies {
         }
         let held = Arc::new(Held {
             aside,
+            keep_free: self.keep_free.load(Ordering::Relaxed),
             next: AtomicU64::new(0),
             wanted: AtomicUsize::new(0),
             state: Mutex::new(State {
@@ -162,6 +173,7 @@ struct State {
 
 struct Held {
     aside: PathBuf,
+    keep_free: u64,
     next: AtomicU64,
     /// The saves that wait for a file which is [`Place::Busy`].
     wanted: AtomicUsize,
@@ -240,7 +252,7 @@ impl Held {
         };
         fs::create_dir_all(&self.aside)?;
         let free = fs::free_space(&self.aside).unwrap_or(u64::MAX);
-        if free < meta.len().saturating_add(KEEP_FREE) {
+        if free < meta.len().saturating_add(self.keep_free) {
             return Err(io::Error::new(
                 io::ErrorKind::StorageFull,
                 format!("only {} MiB are free", free >> 20),

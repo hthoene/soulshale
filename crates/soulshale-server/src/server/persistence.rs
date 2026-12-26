@@ -351,6 +351,18 @@ impl LentWorlds<'_> {
         Err(denied(why))
     }
 
+    /// Refuses what would wait for the file writer on this thread while a world is copied: the
+    /// writer first copies aside each file it changes.
+    pub(super) fn writer_is_free(&self) -> ApiResult<()> {
+        if self.global.world.dimensions.copies_worlds() {
+            return Err(denied(
+                "another world is being copied: unload it with a save and without waiting, or \
+                 try again after the copy",
+            ));
+        }
+        Ok(())
+    }
+
     /// Whether the joint cut of [`LentWorlds::save_checked`] took everything of the closing world
     /// `id` with it. Then nothing writes into its folder any more, and nobody has to wait until the
     /// writer is done with the other worlds and the players.
@@ -504,6 +516,7 @@ impl LentWorlds<'_> {
 
     pub(super) fn unload_checked(&mut self, handle: WorldHandle, save: bool) -> ApiResult<()> {
         let id = self.removable(handle)?;
+        self.writer_is_free()?;
         let queue = self.global.plugin.plugins.close_world_queue(handle.index);
         let _queue = queue.map_err(|_| denied("tasks of plugins wait for the world"))?;
         let mut closing = Closing::begin(&self.server.routes, id)?;

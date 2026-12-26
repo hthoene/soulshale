@@ -302,6 +302,68 @@ fn a_failed_or_dropped_backup_lets_saves_go() {
     }
 }
 
+/// Files copied aside leave the disk space free that the rest of a backup does; without it the
+/// backup ends and the save goes on.
+#[test]
+fn files_copied_aside_leave_disk_space_free() {
+    let world = World::new("space", WorldFormat::Soulshale);
+    let copies = world.writer.journal().unwrap().copies().clone();
+    let keep_free = copies.keep_free.swap(u64::MAX, Ordering::Relaxed);
+    assert_eq!(keep_free, crate::world_copy::KEEP_FREE);
+    world.put(&[0], 1);
+    assert!(world.save());
+    let settings = world.settings(Format::Incremental);
+    let (_, held) = world.list(&settings);
+    world.put(&[0], 2);
+    assert!(world.save());
+    let failed = held.take(&world.region(0)).unwrap_err().to_string();
+    assert!(failed.contains("MiB are free"), "{failed}");
+    let kept = fs::read_dir(Files::aside(&settings)).unwrap().count();
+    assert_eq!(kept, 0);
+    drop(held);
+    assert_eq!(world.found(&world.base).0, [Some(2), None, None, None]);
+    world.end();
+}
+
+/// A state that waited for its player file takes its place while a backup runs: the backup has
+/// both files as they were, so the player's items are in it, and in the world, exactly once.
+#[test]
+fn a_waiting_player_state_moves_during_a_backup() {
+    let world = World::new("waiting", WorldFormat::Soulshale);
+    world.put(&[0], 1);
+    assert!(world.save());
+    let data = world.level.join("players/data");
+    let file = data.join(format!("{}.dat", crate::player_data::uuid_string(1)));
+    let waiting = files::with_suffix(&file, ".waiting");
+    // The newer state waits, and cannot be moved at the start: a folder is in its place.
+    let newer = world.base.join("newer");
+    PlayerFiles::new(&newer).write_data(1, &state(2)).unwrap();
+    let newer = newer.join("players/data").join(file.file_name().unwrap());
+    fs::create_dir(&waiting).unwrap();
+    world.players.create_data_dir().unwrap();
+    fs::remove_dir(&waiting).unwrap();
+    fs::copy(newer, &waiting).unwrap();
+
+    let settings = world.settings(Format::Incremental);
+    let (files, held) = world.list(&settings);
+    assert_eq!(world.players.read_data(1).unwrap(), Some(state(2)));
+    assert!(!waiting.exists());
+    let backup = create(&world, (&files, held), &settings);
+    let to = world.base.join("restored");
+    fs::create_dir_all(&to).unwrap();
+    backup::restore(&backup, &to, false).unwrap();
+    let restored = PlayerFiles::new(&to.join("world"));
+    let place = |file: &Path| to.join(file.strip_prefix(&world.base).unwrap());
+    let read = |file: &Path| files::read_gzip_nbt(&place(file)).unwrap();
+    assert_eq!(read(&file), Some(state(1)));
+    assert_eq!(read(&waiting), Some(state(2)));
+    restored.create_data_dir().unwrap();
+    assert_eq!(restored.read_data(1).unwrap(), Some(state(2)));
+    assert!(!place(&waiting).exists());
+    assert_eq!(world.players.read_data(1).unwrap(), Some(state(2)));
+    world.end();
+}
+
 /// A value set aside that other threads replace, more than once, is in a backup and in a copy of
 /// the world as its record at the start needs it.
 #[test]

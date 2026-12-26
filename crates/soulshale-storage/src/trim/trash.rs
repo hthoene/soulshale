@@ -198,7 +198,14 @@ impl RunDir {
             };
             let path = parent.join(id);
             match fs::create_dir(&path) {
-                Ok(()) => return Ok(RunDir { path }),
+                Ok(()) => {
+                    // What it keeps is removed from the world: a power cut must not take it.
+                    crate::files::sync_directory(&path)?;
+                    for folder in [&path, &parent, root] {
+                        crate::files::sync_parent(folder)?;
+                    }
+                    return Ok(RunDir { path });
+                }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e),
             }

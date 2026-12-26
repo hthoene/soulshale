@@ -494,6 +494,7 @@ impl GlobalWorlds for LentWorlds<'_> {
             && self.global.world.dimensions.generation(id) == Some(world.generation)
             && !self.global.world.dimensions.is_loaded(id)
         {
+            self.writer_is_free()?;
             // It was asked to go before: the caller finds its files written.
             self.server.settle_leaving(id);
             if !self.global.world.dimensions.is_loaded(id) {

@@ -64,6 +64,9 @@ impl Progress {
     }
 }
 
+/// Disk space that a backup or a copy of a running world leaves to the server, in bytes.
+pub const KEEP_FREE: u64 = 1 << 30;
+
 /// How fast a copy may be.
 #[derive(Debug)]
 pub struct Pace {

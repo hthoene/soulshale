@@ -142,9 +142,11 @@ load.on::<event::WorldSnapshotFinish>().handle(|_, _, e| {
 - **No half copies:** after an error, a stop or a crash there is no world of that name, and you can
   copy again. The event does not come when the server stops.
 - **When it starts:** at once, or when the worlds that are being unloaded have left.
-- **While it copies** the copied world cannot be unloaded, other worlds can. Saves go on, `save(true)`
-  too: a save waits at most for the files it changes itself. While a backup runs, `snapshot` is refused
-  with `Denied`.
+- **While it copies** the copied world cannot be unloaded, other worlds can with `unload(true)`. Without a
+  save, or with a call that returns only when the world is gone (`worlds.unload_now`, Bukkit's
+  `unloadWorld`), the tick would wait for the disk: that is refused until the copy is done. Saves go
+  on, `save(true)` too: a save waits at most for the files it changes itself. While a backup runs,
+  `snapshot` is refused with `Denied`.
 - **How fast:** `snapshot_limited(name, bytes_per_second)` (`soulshale.worlds` 1.35) leaves the disk
   to others: `world.snapshot_limited("arena_copy", 20 << 20)?` copies at most 20 MiB a second on
   average. The lowest limit is 1 MiB. No save waits for the limit: what a save is about to change is
@@ -678,6 +680,8 @@ ctx.world(world).relight_chunks(&[(x >> 4, z >> 4)])?;
   the chunks is not loaded: hold them first. Nothing is queued in both cases.
 - **A stop** waits for the light for a short time. What is missing then is computed when the chunks load
   again.
+- **After a kill or crash of the server** the chunks that still waited keep the light of their last
+  save: ask again.
 
 WebAssembly plugins get this with a later version of their layer.
 

@@ -208,6 +208,9 @@ fn read_file(path: &Path) -> io::Result<Option<Compound>> {
 fn adopt(path: &Path) -> io::Result<()> {
     use soulshale_platform::fs;
     let from = waiting_path(path);
+    // For the file writer; other threads asked before.
+    crate::journal::held::before_change(path);
+    crate::journal::held::before_change(&from);
     let saved_at = |path: &Path| -> io::Result<i64> {
         let time = fs::metadata(path)?.modified()?;
         let time = time.duration_since(soulshale_platform::time::UNIX_EPOCH);
@@ -351,7 +354,12 @@ impl PlayerRecordStore for PlayerFiles {
     /// The player's record with the items that were set aside when it was written.
     fn read_data(&self, uuid: u128) -> io::Result<Option<Compound>> {
         if self.waiting().left.contains(&uuid) {
-            adopt(&self.path(uuid))?;
+            let path = self.path(uuid);
+            match &self.journal {
+                // A backup that started before has both files as they were.
+                Some(j) => (j.copies()).change(&[&path, &waiting_path(&path)], || adopt(&path))?,
+                None => adopt(&path)?,
+            }
             self.waiting().left.remove(&uuid);
         }
         let Some(mut data) = self.read_record(uuid)? else {

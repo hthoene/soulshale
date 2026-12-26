@@ -85,6 +85,14 @@ fn saves_go_on(format: Option<&str>) {
     assert!(saved(&mut server), "saves wait for the whole copy");
     assert_eq!(after_kill(&dir, &toml), [2; 3], "a kill during the copy");
     if format.is_none() {
+        // Waiting for its files would hold up the tick; without waiting it goes.
+        let mut worlds = lent::LentWorlds::new(&mut server);
+        worlds.lend();
+        for save in [true, false] {
+            let refused = worlds.unload_now(other, save).unwrap_err();
+            assert_eq!(refused.code, status::DENIED, "{refused:?}");
+        }
+        drop(worlds);
         let services = server.services();
         for world in [gone, other] {
             services.unload(&Caller::server(), world, true).unwrap();

@@ -901,7 +901,7 @@ impl<'c> WorldMut<'c> {
     /// whatever light they have, to repair wrong light (`soulshale.chunks` 1.19). It runs in the
     /// background; players get what changed, and the chunks are saved again. The chunks around keep
     /// their light: name them too when it is wrong as well. Blocks may change meanwhile. Nothing
-    /// tells the end.
+    /// tells the end. A request that still waits is lost when the server is killed: ask again.
     ///
     /// For a large area wait with the next chunks while the answer is
     /// [`ErrorCode::Limit`](crate::ErrorCode::Limit). Works in every
