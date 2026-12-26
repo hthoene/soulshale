@@ -403,12 +403,9 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 - **Events with items cost less while a plugin listens to them.** Drops, picked up items, furnaces,
   dispensers, inventory clicks and wear hand the item to the plugin as it is. Before, the server wrote
   it as text and read it again for each event. Plugins work as before.
-- **More plugins leave the handling of walking players on several threads.** A plugin that listened to
-  joins and also to world borders, permissions, saves, backups, furnaces, brewing or another
-  plugin's API made one thread handle every step of every player. These events never come of a
-  step, so they no longer do that.
-- **Potion clouds that change cost a little less:** the server no longer sets up new memory for each
-  one to find out what its viewers have to hear.
+- **Plugins that listen to the entities of loaded chunks** (`EntitiesLoad`, `EntitiesUnload`) leave the
+  handling of walking players on several threads. Before, one thread handled every step of every
+  player as soon as a plugin listened to one of them.
 
 ### Fixes
 
