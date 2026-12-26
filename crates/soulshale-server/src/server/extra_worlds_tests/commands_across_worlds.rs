@@ -11,6 +11,7 @@ use super::*;
 
 mod attackers_across_worlds;
 mod chains_across_worlds;
+mod commands_that_select;
 mod payments_across_worlds;
 mod selectors_across_worlds;
 mod targets_across_worlds;

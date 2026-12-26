@@ -12,9 +12,11 @@
 )]
 
 use soulshale_base::{Aabb, Vec3};
-use soulshale_command::Source as _;
+use soulshale_command::argument::ParseCtx;
 use soulshale_command::error::CommandError;
+use soulshale_command::reader::StringReader;
 use soulshale_command::selector::{AdvancementCheck, EntitySelector, Filter, Order};
+use soulshale_command::{ArgValue, ArgumentType, Source as _};
 use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_data::names;
 use soulshale_game::entities::Entities;
@@ -1189,6 +1191,39 @@ pub fn optional(
     Ok(select(selector, source, env))
 }
 
+/// The error of a source that may not use selectors.
+pub const NOT_ALLOWED: &str = "argument.entity.selector.not_allowed";
+
+/// Whom `text`, one name, UUID or selector, selects as an argument of several players or
+/// entities would; possibly nobody. A text longer than a command line may be does not parse. No
+/// plugin code runs meanwhile.
+pub fn text(
+    env: &Env<'_>,
+    source: &CommandSource,
+    text: &str,
+    players_only: bool,
+) -> Result<Vec<Target>, CommandError> {
+    let commands = env.global.systems.commands();
+    let limits = commands.limits();
+    let mut reader = StringReader::new(text);
+    let unknown = |reader: &StringReader<'_>| {
+        CommandError::new("command.unknown.argument", vec![]).at(reader)
+    };
+    if text.len() > limits.max_command_length {
+        return Err(unknown(&reader));
+    }
+    let ty = ArgumentType::Entity {
+        single: false,
+        players_only,
+    };
+    match ty.parse(&mut reader, ParseCtx { source, limits })? {
+        ArgValue::Entity(selector) if !reader.can_read() => {
+            optional_unnamed(env, source, &selector)
+        }
+        _ => Err(unknown(&reader)),
+    }
+}
+
 /// [`optional`] without the names of non-players ([`select_unnamed`]); [`with_names`] makes
 /// them when a target is shown.
 pub fn optional_unnamed(
@@ -1214,10 +1249,7 @@ pub fn with_names<'t>(target: &'t Target, env: &Env<'_>) -> std::borrow::Cow<'t,
 
 fn check_permission(source: &CommandSource, selector: &EntitySelector) -> Result<(), CommandError> {
     if selector.uses_selector && !source.allows_selectors() {
-        return Err(CommandError::new(
-            "argument.entity.selector.not_allowed",
-            vec![],
-        ));
+        return Err(CommandError::new(NOT_ALLOWED, vec![]));
     }
     Ok(())
 }

@@ -260,6 +260,27 @@ impl CommandsHost for HostCall<'_> {
             .programs
             .has_permission(self.plugin, sender, node)
     }
+
+    fn select(
+        &self,
+        ctx: &mut crate::context::CallCtx<'_, '_>,
+        kind: u32,
+        text: &str,
+        out: &mut dyn FnMut(&Uuid),
+    ) -> Result<()> {
+        let players = match kind {
+            arg::PLAYERS => true,
+            arg::ENTITIES => false,
+            _ => return Err(Error::invalid("only players and entities are selected")),
+        };
+        let world = ctx.world.as_deref_mut().filter(|_| ctx.command);
+        let world = world
+            .ok_or_else(|| Error::new(status::WRONG_PHASE, "only a running command selects"))?;
+        for found in world.select(players, text)? {
+            out(&Uuid::from_u128(found));
+        }
+        Ok(())
+    }
 }
 
 /// Unused: keeps the status module named for the definition's documentation.

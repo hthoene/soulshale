@@ -168,6 +168,10 @@ impl Owned for PluginWorld<'_> {
         owns(self, self.handle(), subject)
     }
 
+    fn level_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self.0.level_mut())
+    }
+
     fn save_held(&mut self, last: bool) -> bool {
         self.0.ports_mut().is_ok_and(|world| world.save_held(last))
     }
@@ -453,6 +457,14 @@ impl Owned for LevelView<'_> {
 
     fn lends_whole(&self) -> bool {
         self.command.is_some()
+    }
+
+    fn select(
+        &mut self,
+        players: bool,
+        text: &str,
+    ) -> soulshale_plugin_host::api::Result<Vec<u128>> {
+        self.select_for_command(players, text)
     }
 
     fn lend_whole(

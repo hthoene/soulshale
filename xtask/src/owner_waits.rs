@@ -35,6 +35,16 @@ const BLOCKING: [&str; 5] = [
 /// Raw blocking calls that cannot close a wait cycle: (file, code of the line, reason).
 const ALLOWED: &[(&str, &str, &str)] = &[
     (
+        "crates/soulshale-command-exec/src/packs.rs",
+        "previous.recv()",
+        "the thread of a reload owns no world; it waits for the reload started before it",
+    ),
+    (
+        "crates/soulshale-server/src/server/extra_worlds_tests/failed_reloads.rs",
+        "end.recv_timeout(WAIT)",
+        "a test waits for the reload threads, which wait for no world",
+    ),
+    (
         "crates/soulshale-server/src/compute.rs",
         "self.state.done.listen()",
         "a fork-join's own event with a short timeout; it serves through a PollingWait",

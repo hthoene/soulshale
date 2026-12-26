@@ -2470,6 +2470,17 @@ static SoulStatus conf_call_Commands_sender_has_permission(ConfCall *c, const vo
     return conf_done(c, t->sender_has_permission(c->plugin, a1, a2, out));
 }
 
+static SoulStatus conf_call_Commands_select(ConfCall *c, const void *table) {
+    const SoulCommands *t = (const SoulCommands *)table;
+    uint32_t a1;
+    a1 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    SoulStr a2;
+    a2 = conf_str(c);
+    SoulListSink_Uuid sink = {(uint32_t)sizeof sink, c, conf_push_Uuid};
+    const SoulListSink_Uuid *out = &sink;
+    return conf_done(c, t->select(conf_ctx(c), a1, a2, out));
+}
+
 static SoulStatus conf_call_Players_online(ConfCall *c, const void *table) {
     const SoulPlayers *t = (const SoulPlayers *)table;
     SoulListSink_Uuid sink = {(uint32_t)sizeof sink, c, conf_push_Uuid};
@@ -10178,6 +10189,7 @@ static const ConfFunction conf_functions[] = {
     {3, "close_sender", offsetof(SoulCommands, close_sender), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Commands_close_sender},
     {3, "sender_name", offsetof(SoulCommands, sender_name), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_OUT, conf_call_Commands_sender_name},
     {3, "sender_has_permission", offsetof(SoulCommands, sender_has_permission), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Commands_sender_has_permission},
+    {3, "select", offsetof(SoulCommands, select), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_CTX | CONF_F_STR_IN | CONF_F_LIST_OUT, conf_call_Commands_select},
     {4, "online", offsetof(SoulPlayers, online), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Players_online},
     {4, "find", offsetof(SoulPlayers, find), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Players_find},
     {4, "name", offsetof(SoulPlayers, name), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_OUT, conf_call_Players_name},

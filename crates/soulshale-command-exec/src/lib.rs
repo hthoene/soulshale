@@ -83,7 +83,7 @@ pub use entities_cmd::{dismount, hurt_any, kill_any, mount, mount_refusal};
 pub use exec::permission_event;
 pub use execute::{SPAWN_CANCELLED, spawn_prepared, summon_for};
 pub use locate::{plugin_locate, plugin_locate_biome_in, plugin_locate_in};
-pub use others::{LevelRead, LevelSlots, OtherLevels};
+pub use others::{LeftLevels, LevelRead, LevelSlots, OtherLevels};
 pub use particle::particle;
 pub use player_data::add_experience;
 pub use select::{find_uuid, local as local_target};
@@ -255,11 +255,7 @@ impl Env<'_> {
         let Some(mut level) = self.others.level(world.index()) else {
             return f(self);
         };
-        let left = others::LeftLevels {
-            left: self.world,
-            level: std::cell::RefCell::new(&mut *self.level),
-            rest: self.others,
-        };
+        let left = LeftLevels::new(self.world, &mut *self.level, self.others);
         let mut env = Env {
             level: &mut level,
             global: self.global,
