@@ -71,7 +71,8 @@
 # `thread::Inbox`: threads at the idle priority must never hold a lock a tick thread waits for
 # (priority inversion), and std offers neither a futex nor a lock-free list.
 # 99: + `thread::leave_idle`: std has no call for the scheduling class of another thread.
-"crates/soulshale-platform" = 99
+# 100: + `File` clones for world copies: std has no call for `FICLONE`.
+"crates/soulshale-platform" = 100
 # 125: + the SDK's player data store (`slots::player_data`): its five C callbacks and the
 # reads of the host's records and sinks in them.
 # 134: + the generator's optional biome lookup and population (`slots::Generator`): their
@@ -149,7 +150,8 @@
 # 443: + `raw::records` reads every list whose records begin with their size, in one place instead of
 # three, now also the chunks and block entities of generators; with its test.
 # 444: + the texts of a backup in the list of them (`backups.rs`), read during the push.
-"crates/soulshale-plugin" = 444
+# 445: + `slots::generator_ids`: its list of strings is borrowed for the call.
+"crates/soulshale-plugin" = 445
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
@@ -241,7 +243,8 @@
 # 395: + the owner of the state lent to handlers (`held.rs`): the two reads of its value and the
 # two ways to free it (a `Box` ends the pointers taken from it when it moves), and the two writes
 # through a lent pointer in its test.
-"crates/soulshale-plugin-host" = 395
+# 396: + reading the strings of the list a plugin gives `slots.generator_ids`.
+"crates/soulshale-plugin-host" = 396
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an
