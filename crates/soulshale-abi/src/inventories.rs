@@ -29,6 +29,8 @@ decl! {
             /// menu is open over it: 0 the crafting result, 1 to 4 its grid, 5 to 8 the armour from
             /// head to feet, 9 to 44 the inventory with the hotbar last, 45 the offhand.
             OWN_MENU = 6,
+            /// Since 1.16. The ender chest of the player `Holder::entity`: its 27 slots (0 to 26).
+            ENDER_CHEST = 7,
         }
         /// Since 1.13. What giving stacks to a player would do (`give_outcome`), as bits.
         pub mod give_effect: u32 {
@@ -46,7 +48,7 @@ decl! {
             pub size: u32,
             /// One of [`holder`].
             pub kind: u32,
-            /// The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`).
+            /// The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`, `ENDER_CHEST`).
             pub entity: Uuid,
             /// The block (`BLOCK`, `BLOCK_ENTITY`).
             pub pos: BlockPos,
@@ -176,7 +178,7 @@ interface! {
     /// Items of entities and menus. Slots of entities are named as `/item` names them
     /// (`container.0`, `weapon.mainhand`, `armor.head`, `enderchest.3`, ...); slots of menus
     /// are numbered as click events report them.
-    pub interface Inventories = "soulshale.inventories" (1, 15), export soulshale_inventories {
+    pub interface Inventories = "soulshale.inventories" (1, 16), export soulshale_inventories {
         /// A copy of the stack in a slot of an entity (the empty stack for an empty slot).
         fn slot(ctx: Ctx, holder: Uuid, slot: Str) -> ItemStack [read(holder)];
         /// Puts a copy of a stack into a slot of an entity ([`item_stack::EMPTY`] clears it).
@@ -346,6 +348,9 @@ interface! {
         /// eats, shoots with or wears the changed stack. `set_slot` puts another stack there,
         /// which such a use leaves alone. For a dead player as `set_slot`.
         fn change_slot(ctx: Ctx, holder: Uuid, slot: Str, stack: ItemStack) [write(holder)];
+        /// Since 1.16. Whether the player has a container menu open (not only its own inventory);
+        /// [`status::NOT_FOUND`] for a player not in this world.
+        fn menu_open(ctx: Ctx, player: Uuid) -> Bool [read(player)];
     }
 }
 

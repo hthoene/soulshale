@@ -316,7 +316,9 @@ impl From<&abi::inventories::Holder> for Subject {
     fn from(holder: &abi::inventories::Holder) -> Subject {
         use abi::inventories::holder;
         match holder.kind {
-            holder::ENTITY | holder::MENU | holder::OWN_MENU => Subject::Entity(holder.entity),
+            holder::ENTITY | holder::MENU | holder::OWN_MENU | holder::ENDER_CHEST => {
+                Subject::Entity(holder.entity)
+            }
             holder::BLOCK | holder::BLOCK_ENTITY => Subject::Block(holder.world, holder.pos),
             _ => Subject::Any,
         }

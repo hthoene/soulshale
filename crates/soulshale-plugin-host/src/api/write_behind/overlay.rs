@@ -106,7 +106,12 @@ impl Aspect {
     pub(super) fn slot_owner(&self) -> Option<u128> {
         match self {
             Aspect::Slot(entity, _) => Some(*entity),
-            Aspect::HolderSlot(key, _) if key.kind == abi::inventories::holder::ENTITY => {
+            Aspect::HolderSlot(key, _)
+                if matches!(
+                    key.kind,
+                    abi::inventories::holder::ENTITY | abi::inventories::holder::ENDER_CHEST
+                ) =>
+            {
                 Some(key.entity)
             }
             _ => None,
@@ -655,6 +660,10 @@ pub(crate) fn patch_stamps(view: &dyn WorldRead, player: Uuid, out: &mut [u64]) 
             pos: (0, 0, 0),
             container: 0,
         };
+        let ender = HolderKey {
+            kind: abi::inventories::holder::ENDER_CHEST,
+            ..holder.clone()
+        };
         let mut named = Aspect::Slot(holder.entity, String::new());
         for (i, stamp) in (0u32..).zip(out.iter_mut()) {
             if let Aspect::Slot(_, name) = &mut named {
@@ -671,7 +680,8 @@ pub(crate) fn patch_stamps(view: &dyn WorldRead, player: Uuid, out: &mut [u64]) 
                     _ => write!(name, "enderchest.{}", i - 46),
                 };
             }
-            let numbered = i <= 40 && behind.changed(&Aspect::HolderSlot(holder.clone(), i));
+            let numbered = (i <= 40 && behind.changed(&Aspect::HolderSlot(holder.clone(), i)))
+                || (i >= 46 && behind.changed(&Aspect::HolderSlot(ender.clone(), i - 46)));
             if numbered || behind.changed(&named) {
                 *stamp = 0;
             }
