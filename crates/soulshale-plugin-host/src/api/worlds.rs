@@ -112,6 +112,7 @@ impl crate::WorldCreator<'_> {
                 ""
             },
             base: Self::base_of(spec.flags),
+            replace_generator: flag(world_create_flag::REPLACE_GENERATOR),
         })
     }
 

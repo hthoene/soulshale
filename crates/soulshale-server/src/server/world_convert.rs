@@ -31,6 +31,7 @@ pub(super) struct Opening {
     pub(super) generator: String,
     pub(super) spawn: Option<([f64; 3], f32)>,
     pub(super) new_world: bool,
+    pub(super) replace_generator: bool,
     /// Nobody deletes its files until it is open.
     pub(super) reserved: Reserved,
     pub(super) lock: WorldLock,

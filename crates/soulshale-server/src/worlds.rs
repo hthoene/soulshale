@@ -122,6 +122,9 @@ pub(crate) struct WorldSpec {
     /// The world type (`flat`, `amplified`, `large_biomes`) a plugin generator's built-in
     /// parts are, as Bukkit's `WorldCreator.type` on Paper; empty for `normal`.
     pub(crate) base: String,
+    /// When opening an existing, unloaded world, replace its stored generator in `level.dat`
+    /// with `generator` (must be a plugin generator).
+    pub(crate) replace_generator: bool,
 }
 
 impl WorldSpec {
@@ -155,6 +158,7 @@ impl WorldSpec {
                 yaw.is_finite() && soulshale_plugin_bridge::valid_position(*pos)
             }),
             base: world.base.to_owned(),
+            replace_generator: world.replace_generator,
         })
     }
 
@@ -172,6 +176,7 @@ impl WorldSpec {
             dimension_type: None,
             spawn: None,
             base: String::new(),
+            replace_generator: false,
         })
     }
 
@@ -1281,4 +1286,19 @@ pub(crate) fn saved_world(
         world_gen: saved.renamed(&files, key),
         files,
     }))
+}
+
+/// Validates that `spec.generator` is a valid plugin generator when `spec.replace_generator` is set.
+pub(crate) fn validate_replace_generator(spec: &WorldSpec) -> Result<(), &'static str> {
+    if spec.replace_generator
+        && !matches!(
+            soulshale_config::plugin_generator(&spec.generator),
+            Some(Ok(_))
+        )
+    {
+        return Err(
+            "REPLACE_GENERATOR requires a valid plugin generator (plugin:<name>[:<id>] or bukkit:<Plugin>[:<id>])",
+        );
+    }
+    Ok(())
 }

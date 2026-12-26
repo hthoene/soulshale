@@ -289,7 +289,7 @@ fn populators_run_after_the_parts_a_named_generator_chose() {
             .filter(|b| ![AFTER_SURFACE, AFTER_FEATURES].contains(b))
             .collect();
         check(&format!("{name} without populators"), &generator, &without);
-        let populating = with_populators(generator, &world, host.chunk_populators());
+        let populating = with_populators(generator, &world, ("world", 1), host.chunk_populators());
         check(name, &populating, expected);
     }
     assert_eq!(host.generator_failures().len(), 0);
@@ -302,7 +302,7 @@ fn populators_run_after_the_built_in_steps() {
         let mut populators = host.chunk_populators();
         populators.retain(|p| stages.contains(&p.stage()));
         let generator = BuiltInProvider.create(&world).expect("a generator");
-        with_populators(generator, &world, populators)
+        with_populators(generator, &world, ("world", 1), populators)
     };
     let both = with(&[gen_stage::AFTER_SURFACE, gen_stage::AFTER_FEATURES]);
     let all = [

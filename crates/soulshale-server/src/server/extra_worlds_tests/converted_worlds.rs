@@ -21,6 +21,7 @@ const ARENA: WorldCreator<'static> = WorldCreator {
     dimension_type: "",
     spawn: None,
     base: "",
+    replace_generator: false,
 };
 
 fn stone() -> u32 {
@@ -312,6 +313,270 @@ fn a_world_opens_at_once_while_its_generator_is_made() {
         assert!(server.converting.is_empty() && server.preparing.is_empty());
         assert!(dims.is_loaded(id) && dims.generation(id) == generation);
     }
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+struct TakeoverGen;
+
+impl soulshale_plugin::slots::ChunkGenerator for TakeoverGen {
+    fn steps(&self) -> soulshale_abi::slots::GenStepMask {
+        soulshale_abi::slots::GenStepMask {
+            size: soulshale_plugin::record_size::<soulshale_abi::slots::GenStepMask>(),
+            built_in: 0,
+            plugin: soulshale_abi::slots::gen_step::NOISE,
+        }
+    }
+
+    fn step(
+        &self,
+        _step: u32,
+        _chunks: &mut [soulshale_plugin::slots::GenChunkView<'_>],
+    ) -> soulshale_plugin::Result<()> {
+        Ok(())
+    }
+}
+
+struct TakeoverPlugin;
+
+impl Plugin for TakeoverPlugin {
+    fn load(_load: &mut Load<Self>) -> soulshale_plugin::Result<Self> {
+        soulshale_plugin::slots::Generator::named("takeover")
+            .register(|_| Ok(Box::new(TakeoverGen)))?;
+        Ok(TakeoverPlugin)
+    }
+}
+
+extern "C" fn takeover_entry() -> *const soulshale_plugin::abi::PluginInfo {
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<TakeoverPlugin>>()
+}
+
+const TAKEOVER_MANIFEST: &str = "id = \"takeover\"\nname = \"takeover\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"takeover\"\nprovides = [\"chunk-generator\"]\n";
+
+fn read_generator_name(folder: &std::path::Path) -> Option<String> {
+    soulshale_storage::level_dat::LevelData::read(folder)
+        .expect("read level.dat")
+        .expect("level.dat")
+        .generator("minecraft:switchme")
+        .map(|g| g.generator)
+}
+
+fn unload_world_index(worlds: &mut lent::LentWorlds<'_>, idx: u32) {
+    let mut handle = None;
+    worlds.with_world(idx, &mut |w| {
+        handle = Some(w.handle());
+        status::OK
+    });
+    worlds
+        .unload_now(handle.expect("handle"), true)
+        .expect("unload");
+}
+
+fn seed_switchme_and_check_refusals(
+    server: &mut Server,
+    base: &WorldCreator<'_>,
+    folder: &std::path::Path,
+) {
+    let mut worlds = lent::LentWorlds::new(server);
+    worlds.lend();
+    let idx = worlds.open_world(base, true).expect("create switchme");
+    worlds.with_world(idx, &mut |w| {
+        let world = w.handle();
+        ChunksWrite::load(w, world, 0, 0).expect("load chunk");
+        BlocksWrite::set(w, world, AT, stone(), 0).expect("place marker");
+        status::OK
+    });
+    assert_eq!(
+        worlds
+            .open_world(
+                &WorldCreator {
+                    generator: "plugin:takeover:one",
+                    replace_generator: true,
+                    ..*base
+                },
+                false
+            )
+            .expect_err("loaded world must refuse replace")
+            .code,
+        status::INVALID_ARGUMENT
+    );
+    assert_eq!(
+        worlds
+            .open_world(
+                &WorldCreator {
+                    generator: "flat",
+                    replace_generator: true,
+                    ..*base
+                },
+                false
+            )
+            .expect_err("non-plugin generator must fail")
+            .code,
+        status::INVALID_ARGUMENT
+    );
+    assert_eq!(
+        worlds
+            .open_world(
+                &WorldCreator {
+                    generator: "plugin:",
+                    replace_generator: true,
+                    ..*base
+                },
+                false
+            )
+            .expect_err("malformed plugin generator must fail")
+            .code,
+        status::INVALID_ARGUMENT
+    );
+    unload_world_index(&mut worlds, idx);
+    assert_eq!(read_generator_name(folder).as_deref(), Some(""));
+    // Without replace_generator, opening keeps the stored generator.
+    let reopened = worlds
+        .open_world(
+            &WorldCreator {
+                generator: "plugin:takeover:one",
+                replace_generator: false,
+                ..*base
+            },
+            false,
+        )
+        .expect("reopen without flag");
+    unload_world_index(&mut worlds, reopened);
+    assert_eq!(read_generator_name(folder).as_deref(), Some(""));
+}
+
+#[test]
+fn replace_generator_switches_existing_unloaded_world() {
+    let name = "replace_generator_switches_existing_unloaded_world";
+    if !own_process::is_own(module_path!(), name) {
+        return;
+    }
+
+    let dir = new_dir("replace-gen");
+    write_config(&dir, "");
+    let mut server = start_with(&dir, true, |b| {
+        b.linked = Some((TAKEOVER_MANIFEST, takeover_entry));
+    })
+    .expect("server starts with takeover generator");
+    let host = server.global.plugin.plugins.clone();
+    drop(std::panic::take_hook());
+    assert!(
+        host.named_generator("takeover").is_some(),
+        "takeover generator must be registered"
+    );
+    let base = WorldCreator {
+        name: "switchme",
+        environment: environment::NORMAL,
+        generator: "void",
+        seed: Some(11),
+        structures: false,
+        bonus_chest: false,
+        dimension_type: "",
+        spawn: Some(([0.0, 80.0, 0.0], 0.0)),
+        base: "",
+        replace_generator: false,
+    };
+    let folder = dir.join("world/dimensions/minecraft/switchme");
+    seed_switchme_and_check_refusals(&mut server, &base, &folder);
+    let bg_bad = crate::worlds::WorldSpec::from_creator(&WorldCreator {
+        generator: "flat",
+        replace_generator: true,
+        ..base
+    })
+    .expect("spec");
+    assert!(
+        server.open_world_in_background(&bg_bad, false).is_err(),
+        "open_world_in_background must reject non-plugin REPLACE_GENERATOR"
+    );
+    let settings_path = folder.join("data/minecraft/world_gen_settings.dat");
+    let settings_before = fs::read(&settings_path).expect("read world_gen_settings.dat before");
+    let before = soulshale_storage::level_dat::LevelData::read(&folder)
+        .expect("read level.dat")
+        .expect("level.dat")
+        .generator("minecraft:switchme");
+    // Missing plugin generator must fail without overwriting level.dat.
+    {
+        let mut worlds = lent::LentWorlds::new(&mut server);
+        worlds.lend();
+        assert!(
+            worlds
+                .open_world(
+                    &WorldCreator {
+                        generator: "plugin:missing:one",
+                        replace_generator: true,
+                        ..base
+                    },
+                    false
+                )
+                .is_err()
+        );
+    }
+    assert_eq!(
+        soulshale_storage::level_dat::LevelData::read(&folder)
+            .expect("read level.dat")
+            .expect("level.dat")
+            .generator("minecraft:switchme"),
+        before
+    );
+    // Registered plugin generator takes over, preserves existing chunk, and persists.
+    let replaced_idx = {
+        let mut worlds = lent::LentWorlds::new(&mut server);
+        worlds.lend();
+        worlds
+            .open_world(
+                &WorldCreator {
+                    generator: "plugin:takeover:one",
+                    replace_generator: true,
+                    ..base
+                },
+                false,
+            )
+            .expect("replace with takeover generator")
+    };
+    assert!(
+        has_stone(&mut server, replaced_idx),
+        "existing chunk preserved"
+    );
+    assert_eq!(
+        read_generator_name(&folder).as_deref(),
+        Some("plugin:takeover:one")
+    );
+    assert_eq!(
+        fs::read(&settings_path).expect("read world_gen_settings.dat after"),
+        settings_before,
+        "world_gen_settings.dat must remain untouched"
+    );
+    // Loaded world must also refuse open_world_in_background with replace_generator.
+    let bg_loaded = crate::worlds::WorldSpec::from_creator(&WorldCreator {
+        generator: "plugin:takeover:two",
+        replace_generator: true,
+        ..base
+    })
+    .expect("spec");
+    assert!(
+        server.open_world_in_background(&bg_loaded, false).is_err(),
+        "open_world_in_background must refuse loaded world replace"
+    );
+    // Unload and reopen without replace_generator: plugin:takeover:one persists.
+    {
+        let mut worlds = lent::LentWorlds::new(&mut server);
+        worlds.lend();
+        unload_world_index(&mut worlds, replaced_idx);
+        let _reopened = worlds
+            .open_world(
+                &WorldCreator {
+                    generator: "void",
+                    replace_generator: false,
+                    ..base
+                },
+                false,
+            )
+            .expect("reopen persisted");
+    }
+    assert_eq!(
+        read_generator_name(&folder).as_deref(),
+        Some("plugin:takeover:one")
+    );
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

@@ -1427,6 +1427,7 @@ static void conf_fill_PopulatorSpec(ConfCall *c, SoulPopulatorSpec *r) {
     r->stage = (uint32_t)conf_uint(c, sizeof(uint32_t));
     r->user = conf_user(c);
     r->populate = conf_cb_PopulateFn;
+    r->applies = conf_cb_PopulatorAppliesFn;
 }
 static void conf_fill_ProgramSender(ConfCall *c, SoulProgramSender *r) {
     memset(r, 0, sizeof *r);

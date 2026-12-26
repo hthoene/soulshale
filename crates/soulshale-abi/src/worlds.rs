@@ -158,6 +158,13 @@ decl! {
             /// Since 1.25. A new world gets a bonus chest near its spawn, as Bukkit's
             /// `WorldCreator.bonusChest`; none with `SPAWN`.
             BONUS_CHEST = 128,
+            /// Since 1.26. When opening an existing, unloaded world, replace its stored generator
+            /// in `level.dat` with `generator` (which must be a valid plugin generator:
+            /// `plugin:<name>[:<id>]` or `bukkit:<Plugin>[:<id>]`). Existing chunks and
+            /// `world_gen_settings.dat` are untouched, and `level.dat` is updated only after the
+            /// new generator instantiates cleanly. Fails with [`status::INVALID_ARGUMENT`] for
+            /// non-plugin generators or already-loaded worlds.
+            REPLACE_GENERATOR = 256,
         }
         /// Flags of [`WorldInfo`].
         pub mod world_flag: u32 {
@@ -584,7 +591,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 31), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 32), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];

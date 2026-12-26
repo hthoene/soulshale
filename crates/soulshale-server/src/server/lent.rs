@@ -237,6 +237,21 @@ impl<'a> LentWorlds<'a> {
     fn open_now(&mut self, creator: &WorldCreator<'_>, create: bool) -> ApiResult<u32> {
         let spec = crate::worlds::WorldSpec::from_creator(creator)?;
         let key = crate::worlds::dimension_key(&spec.name).map_err(Error::invalid)?;
+        crate::worlds::validate_replace_generator(&spec).map_err(Error::invalid)?;
+        if spec.replace_generator
+            && (self
+                .global
+                .world
+                .dimensions
+                .world_or_leaving(&key)
+                .is_some()
+                || self.server.preparing.contains_key(&key))
+        {
+            return Err(Error::invalid(format!(
+                "unload world {} before replacing its generator",
+                spec.name
+            )));
+        }
         if let Some(id) = self.global.world.dimensions.world_or_leaving(&key) {
             // Before its folder is read: its thread still writes there.
             self.server.settle_leaving(id);
