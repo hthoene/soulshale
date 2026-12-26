@@ -89,6 +89,12 @@ version shows its section.
   which player an edit is for (`ChunkWrite::source`, `set_blocks_as`, plugin ABI `soulshale.chunks`
   1.14 and `soulshale.blocks` 1.20). The server does not check that player. More in
   [Bulk edits](docs/plugins-events.md#bulk-edits).
+- **CoreProtect records what native plugins change in many blocks at once,** with the player the plugin
+  names (with the Open Bukkit Layer of this version). A rollback brings chests back empty; shulker
+  boxes keep their items.
+- **WorldGuard answers world editing plugins for a whole area at once** (`services::may_area`, with the
+  Open Bukkit Layer of this version). Before, it was asked block by block. More in
+  [Protection of areas](docs/plugins-providers.md#protection-of-areas).
 - **Plugins can keep a single block as it is when a block beside it changes.** `event::BlockShape`
   (plugin ABI `soulshale.events` 1.94) asks for each block that would connect, change or break. A
   portal without a frame can stay while the fence next to it connects as always. Before, a plugin could
@@ -1758,12 +1764,9 @@ The complete list follows.
   [Reading chunks on other threads](docs/plugins-worlds.md#reading-chunks-on-other-threads).
 - World editing plugins can ask protection plugins about a whole area at once, off the tick, and learn
   which blocks in it are protected (`services::may_area`, plugin ABI `soulshale.services` 1.2). A
-  protection plugin answers it quickly with `services::register_area_protection`, and so does
-  WorldGuard with the Open Bukkit Layer of this version. One that does not is asked block by block as
-  before. More in [Protection of areas](docs/plugins-providers.md#protection-of-areas).
-- CoreProtect records what native plugins change in many blocks at once, with the player the plugin
-  names (Open Bukkit Layer of this version). A rollback brings chests back empty; shulker boxes keep
-  their items.
+  protection plugin answers it quickly with `services::register_area_protection`. One that does not,
+  for example WorldGuard through the Open Bukkit Layer, is asked block by block as before. More in
+  [Protection of areas](docs/plugins-providers.md#protection-of-areas).
 - Plugins place large structure templates in parts, so the world no longer has to wait for the whole
   template (`place_begin` and `place_part`, plugin ABI `soulshale.structures` 1.1). The result is the
   same as in one go. More in [Structure templates](docs/plugins-worlds.md#structure-templates).
