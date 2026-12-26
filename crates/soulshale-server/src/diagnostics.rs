@@ -26,6 +26,8 @@ pub(crate) struct Diagnostics {
     pub(crate) profiler: Profiler,
     /// The report of the last `/soulshale lag`, for its pages.
     pub(crate) lag: Mutex<Option<Arc<LagReport>>>,
+    /// The report of the last `/soulshale profile`, for plugins reading it as data.
+    pub(crate) profile: Mutex<Option<Arc<crate::profiler::Report>>>,
     /// When the server started.
     pub(crate) started: Instant,
     /// The CPU time of the process at the last `/soulshale status`.
@@ -37,6 +39,7 @@ impl Diagnostics {
         Diagnostics {
             profiler: Profiler::default(),
             lag: Mutex::new(None),
+            profile: Mutex::new(None),
             started,
             cpu: Mutex::new(None),
         }

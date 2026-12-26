@@ -439,6 +439,94 @@ impl PluginFrame for Frame {
     fn trim(&self) -> &dyn soulshale_plugin_bridge::TrimPorts {
         self
     }
+
+    fn report(&self, kind: u32, may_wait: bool) -> ApiResult<String> {
+        use soulshale_abi::server::report_kind;
+        match kind {
+            report_kind::LAG => {
+                let report = self
+                    .global
+                    .diagnostics
+                    .stats
+                    .lag
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone()
+                    .ok_or_else(|| Error::not_found("there is no lag report yet"))?;
+                Ok(crate::profiler::json::lag_json(&report))
+            }
+            report_kind::PROFILE => {
+                let report = self
+                    .global
+                    .diagnostics
+                    .stats
+                    .profile
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone()
+                    .ok_or_else(|| Error::not_found("there is no profile report yet"))?;
+                Ok(crate::profiler::json::profile_json(&report))
+            }
+            report_kind::MEMORY => self.memory_report(may_wait),
+            _ => Err(Error::invalid("unknown report kind")),
+        }
+    }
+}
+
+impl Frame {
+    /// Collects a live memory breakdown across the server and its worlds as JSON.
+    fn memory_report(&self, may_wait: bool) -> ApiResult<String> {
+        use soulshale_platform::time::{Duration, now};
+        use std::sync::mpsc;
+
+        if !may_wait {
+            return Err(Error::new(
+                status::WRONG_PHASE,
+                "memory report waits for the server and worlds; call from a plugin thread or concurrent background task",
+            ));
+        }
+        if self.operator.trim.stopping() {
+            return Err(Error::wrong_phase());
+        }
+        let Some(handle) = self.handle.get() else {
+            return Err(Error::wrong_phase());
+        };
+        let (tx, rx) = mpsc::sync_channel(1);
+        handle.run_global(move |server: &mut Server| {
+            let facts = crate::commands::server_facts(server, true);
+            server.gather_worlds(
+                |w| {
+                    Some(crate::diagnostics::snapshot(
+                        w,
+                        crate::diagnostics::Detail::Memory,
+                    ))
+                },
+                move |snapshots| {
+                    let worlds: Vec<_> = snapshots.into_iter().flatten().collect();
+                    let data = crate::commands::memory_data(
+                        &facts,
+                        &worlds,
+                        soulshale_platform::limits::process(),
+                        soulshale_platform::limits::huge_page_memory(),
+                    );
+                    let _ = tx.send(crate::profiler::json::memory_json(&data));
+                },
+            );
+        });
+        let deadline = now() + Duration::from_secs(5);
+        loop {
+            match rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(json) => return Ok(json),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::wrong_phase()),
+                Err(mpsc::RecvTimeoutError::Timeout)
+                    if self.operator.trim.stopping() || now() >= deadline =>
+                {
+                    return Err(Error::wrong_phase());
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
 }
 
 impl PluginLevel for ServerWorld {

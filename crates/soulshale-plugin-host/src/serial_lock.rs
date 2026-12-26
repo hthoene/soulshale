@@ -1,7 +1,18 @@
 //! The re-entrant lock of a serialized plugin, whose wait never closes a cycle.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering, fence};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+
+thread_local! {
+    /// Number of non-nested [`SerialLock`] guards currently held by this thread.
+    static HELD_LOCKS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Whether this thread currently holds any plugin's [`SerialLock`].
+pub(crate) fn held_by_this_thread() -> bool {
+    HELD_LOCKS.get() > 0
+}
 
 use soulshale_handover::{
     LockWait, ThreadToken, Wait, Waker, offer_help, owner_wait_for, owner_wait_or_help,
@@ -73,6 +84,15 @@ struct Waiters {
 pub(crate) struct SerialGuard<'a> {
     lock: &'a SerialLock,
     got: Got,
+}
+
+impl<'a> SerialGuard<'a> {
+    fn new(lock: &'a SerialLock, got: Got) -> Self {
+        if got != Got::Nested {
+            HELD_LOCKS.set(HELD_LOCKS.get() + 1);
+        }
+        SerialGuard { lock, got }
+    }
 }
 
 /// How a call got the lock.
@@ -224,7 +244,7 @@ impl SerialLock {
             Err(holder) if holder == me => Got::Nested,
             Err(_) => return None,
         };
-        Some(SerialGuard { lock: self, got })
+        Some(SerialGuard::new(self, got))
     }
 
     /// Takes the lock for the thread `me` if it is free; `Err` with its holder otherwise.
@@ -332,7 +352,7 @@ impl SerialLock {
                 return None;
             }
         };
-        Some(Try::Got(SerialGuard { lock: self, got }))
+        Some(Try::Got(SerialGuard::new(self, got)))
     }
 
     /// Whether the time to wait for it is over ([`SerialLock::give_up_at`]).
@@ -470,10 +490,8 @@ impl<'a> Next<'a> {
         let lock = self.0;
         drop(self);
         // Nobody hands it over any more.
-        (lock.holder.load(Ordering::Acquire) == thread_token()).then_some(SerialGuard {
-            lock,
-            got: Got::Handed,
-        })
+        (lock.holder.load(Ordering::Acquire) == thread_token())
+            .then(|| SerialGuard::new(lock, Got::Handed))
     }
 }
 
@@ -508,6 +526,7 @@ enum Waited<'a> {
 impl Drop for SerialGuard<'_> {
     fn drop(&mut self) {
         if self.got != Got::Nested {
+            HELD_LOCKS.set(HELD_LOCKS.get().saturating_sub(1));
             self.lock.unlock(self.got == Got::Free);
         }
     }

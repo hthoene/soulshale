@@ -13,6 +13,7 @@
     reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
 )]
 
+pub(crate) mod json;
 pub(crate) mod lag;
 
 use soulshale_platform::time::{Duration, Instant};

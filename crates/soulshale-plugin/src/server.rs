@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+pub use soulshale_abi::server::report_kind;
 use soulshale_abi::server::{AccessEntry, ServerResources, ServerStats, access_list};
 use soulshale_abi::{Str, Uuid};
 
@@ -57,6 +58,20 @@ impl From<ServerResources> for Resources {
 /// is there a moment after the first call, the CPU use a second later.
 pub fn resources() -> Result<Resources> {
     raw::server::resources().map(Resources::from)
+}
+
+/// Reads a structured performance report (`"schema": 1`, `"kind"`) as JSON, selected by
+/// [`report_kind`].
+///
+/// [`report_kind::LAG`] and [`report_kind::PROFILE`] return the last finished `/soulshale lag`
+/// or `/soulshale profile` report from any thread, or [`ErrorCode::NotFound`] before one has
+/// finished ([`ErrorCode::WrongPhase`] while the server is not running). [`report_kind::MEMORY`]
+/// gathers a live breakdown matching `/soulshale memory` and must be called from a plugin's own
+/// thread or a concurrent background task (`scheduler::run_concurrent` / `every_concurrent`); it
+/// returns [`ErrorCode::WrongPhase`] inside a callback, inside a `serialized` plugin's locked
+/// background task, while stopping, or after the 5 s collection timeout.
+pub fn report(kind: u32) -> Result<String> {
+    raw::server::report(kind)
 }
 
 /// The Minecraft version and the software a server runs ([`version`]).
