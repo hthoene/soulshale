@@ -557,7 +557,7 @@ if may_area(Some(player), AreaAction::Edit, world, column, None)? == AreaAnswer:
 **Never ask for a mask on a tick.** A provider without area answers is asked for every block: with a
 mask of the largest size (131,072 blocks, a chunk column 512 blocks high) and `Edit` that is up to
 262,144 calls of the provider. Without a mask it is asked for boxes of up to 4096 blocks, above that
-the answer is `Mixed`. WorldGuard through the Open Bukkit Layer answers this way.
+the answer is `Mixed`. WorldGuard through the Open Bukkit Layer has area answers.
 
 A provider answers for boxes with `register_area_protection`: `check_area` gets the box, always for
 `Place` or `Break`, and says `Abstain`, `Allow` or `Deny` for all of it, or `Mixed` with the parts in
