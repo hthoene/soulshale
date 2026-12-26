@@ -24,4 +24,6 @@ mod update_cmd;
 
 pub(crate) use lag_cmd::lag_finished;
 pub(crate) use operator::handle as handle_admin;
-pub(crate) use soulshale_cmd::{MemoryData, memory_data, profile_finished, server_facts};
+pub(crate) use soulshale_cmd::{
+    ServerFacts, profile_finished, rest, server_facts, tick_history_bytes,
+};

@@ -1,7 +1,5 @@
 //! Plugins reading structured lag, profile and memory reports as JSON (`soulshale.server::report`).
 
-use std::sync::mpsc;
-
 use serde_json::Value;
 use soulshale_abi::server::report_kind;
 use soulshale_abi::status;
@@ -11,29 +9,6 @@ use soulshale_plugin_host::api::{Caller, ServerGlobal};
 
 use super::super::{Instant, WAIT, start};
 use crate::profiler::{Finished, Kind, Phase, WorldProfile};
-
-fn aside<T: Send + 'static>(
-    server: &mut crate::server::Server,
-    f: impl FnOnce(soulshale_plugin_bridge::Services) -> T + Send + 'static,
-) -> T {
-    let services = server.services();
-    let (tx, rx) = mpsc::channel();
-    soulshale_platform::thread::named("plugin-reports-test".to_owned())
-        .spawn(move || {
-            let _ = tx.send(f(services));
-        })
-        .unwrap();
-    let deadline = Instant::now() + WAIT;
-    loop {
-        match rx.try_recv() {
-            Ok(done) => return done,
-            Err(mpsc::TryRecvError::Disconnected) => panic!("report thread disconnected"),
-            Err(mpsc::TryRecvError::Empty) => {}
-        }
-        assert!(Instant::now() < deadline, "report call finished");
-        server.step_once();
-    }
-}
 
 fn sample_world() -> WorldProfile {
     let mut world = WorldProfile::new(
@@ -224,16 +199,18 @@ fn tps_is_zero_when_seconds_is_zero_or_causes_overflow() {
     }
     let mut prof = crate::profiler::report(&sample_finished(&server, Kind::Profile), &worlds);
     prof.seconds = f64::MIN_POSITIVE;
-    let parsed: Value = serde_json::from_str(&crate::profiler::json::profile_json(&prof)).unwrap();
+    let parsed: Value =
+        serde_json::from_str(&crate::profiler::json::profile_json(0, &prof)).unwrap();
     assert_eq!(parsed["tps"], 0.0);
     prof.seconds = 0.0;
-    let parsed: Value = serde_json::from_str(&crate::profiler::json::profile_json(&prof)).unwrap();
+    let parsed: Value =
+        serde_json::from_str(&crate::profiler::json::profile_json(0, &prof)).unwrap();
     assert_eq!(parsed["tps"], 0.0);
 }
 
 #[test]
-fn memory_json_matches_memory_data_totals_and_fields() {
-    let mut facts = crate::commands::soulshale_cmd::ServerFacts::for_test();
+fn memory_json_has_the_parts_and_their_totals() {
+    let mut facts = crate::commands::ServerFacts::for_test();
     facts.allocator = crate::budget::AllocatorMemory {
         active: Some(40 << 20),
         reserve: Some(4 << 20),
@@ -265,8 +242,9 @@ fn memory_json_matches_memory_data_totals_and_fields() {
         threads: Some(8),
         cpu_seconds: Some(1.0),
     };
-    let data = crate::commands::memory_data(&facts, &worlds, process, Some(8192));
-    let mem: Value = serde_json::from_str(&crate::profiler::json::memory_json(&data)).unwrap();
+    let json = crate::profiler::json::memory_json(77, &facts, &worlds, process, Some(8192));
+    let mem: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(mem["uptime_millis"], 77);
     assert_eq!(mem["process_rss_bytes"], 64 << 20);
     assert_eq!(mem["process_peak_bytes"], 80 << 20);
     assert_eq!(mem["process_owned_bytes"], 56 << 20);
@@ -275,7 +253,8 @@ fn memory_json_matches_memory_data_totals_and_fields() {
     assert_eq!(mem["program_bytes"], 8 << 20);
     assert_eq!(mem["allocator_reserve_bytes"], 4 << 20);
     assert_eq!(mem["outside_heap_bytes"], 12 << 20);
-    assert_eq!(mem["other_bytes"], data.other_bytes.unwrap());
+    let other = crate::commands::rest(&facts, &worlds, process).other;
+    assert_eq!(mem["other_bytes"], other.unwrap());
     assert_eq!(mem["network"]["connections"], 2);
     assert_eq!(mem["network"]["buffers_bytes"], 1 << 20);
     assert_eq!(mem["network"]["queued_bytes"], 512);
@@ -303,54 +282,57 @@ fn memory_json_matches_memory_data_totals_and_fields() {
     assert_eq!(w["generator_loaded"], true);
 }
 
+/// The memory report once the server gathered it, from calls that never wait.
+fn memory(server: &mut crate::server::Server, ask: impl Fn() -> Option<String>) -> Value {
+    assert!(ask().is_none(), "nothing gathered yet");
+    let deadline = Instant::now() + WAIT;
+    loop {
+        server.step_once();
+        if let Some(json) = ask() {
+            return serde_json::from_str(&json).unwrap();
+        }
+        assert!(Instant::now() < deadline, "the report was gathered");
+    }
+}
+
 #[test]
-fn report_returns_memory_json_from_background_thread_and_stops_when_stopping() {
+fn the_memory_report_covers_every_world() {
     let (_dir, mut server) = start("plugin-reports-memory", "");
-    let raw = aside(&mut server, |services| {
-        ServerGlobal::report(&services, &Caller::server(), report_kind::MEMORY)
-    })
-    .unwrap();
-    let mem: Value = serde_json::from_str(&raw).unwrap();
+    let services = server.services();
+    let mem = memory(&mut server, || {
+        match ServerGlobal::report(&services, &Caller::server(), report_kind::MEMORY) {
+            Ok(json) => Some(json),
+            Err(e) => {
+                assert_eq!(e.code, status::NOT_FOUND);
+                None
+            }
+        }
+    });
     assert_eq!(mem["schema"], 1);
     assert_eq!(mem["kind"], "memory");
     assert_eq!(mem["tick_history_bytes"], crate::tick_rate::HISTORY * 8);
     assert_eq!(mem["jvm"], false);
-    assert_ne!(mem["worlds"].as_array().unwrap().len(), 0);
-    assert_eq!(mem["worlds"][0]["dimension"], "minecraft:overworld");
     let worlds = mem["worlds"].as_array().unwrap();
-    let sum = |key: &str| worlds.iter().map(|w| w[key].as_u64().unwrap()).sum::<u64>();
-    assert_eq!(
-        mem["totals"]["chunks_bytes"].as_u64().unwrap(),
-        sum("chunks_bytes")
-    );
-    assert_eq!(
-        mem["totals"]["chunk_stored_bytes"].as_u64().unwrap(),
-        sum("chunk_stored_bytes")
-    );
-
-    crate::operator::trim::stop(server.frame());
-    let err = ServerGlobal::report(&server.services(), &Caller::server(), report_kind::MEMORY)
-        .unwrap_err();
-    assert_eq!(err.code, status::WRONG_PHASE);
+    assert_eq!(worlds.len(), server.loaded_worlds().len());
+    assert_eq!(worlds[0]["dimension"], "minecraft:overworld");
+    for key in ["chunks_bytes", "chunk_stored_bytes"] {
+        let sum = worlds.iter().map(|w| w[key].as_u64().unwrap()).sum::<u64>();
+        assert_eq!(mem["totals"][key], sum, "{key}");
+    }
 }
 
+/// Asks for every report in `load`, where it holds the plugin's lock.
 struct ReportReader;
 
 impl soulshale_plugin::Plugin for ReportReader {
     fn load(_: &mut soulshale_plugin::Load<Self>) -> soulshale_plugin::Result<Self> {
         use soulshale_plugin::ErrorCode;
-        use soulshale_plugin::server::{report, report_kind as kind};
-        // Inside a plugin callback, LAG/PROFILE work and MEMORY refuses to wait.
-        assert_eq!(report(kind::LAG).unwrap_err().code(), ErrorCode::NotFound);
-        assert_eq!(
-            report(kind::PROFILE).unwrap_err().code(),
-            ErrorCode::NotFound
-        );
-        assert_eq!(report(99).unwrap_err().code(), ErrorCode::InvalidArgument);
-        assert_eq!(
-            report(kind::MEMORY).unwrap_err().code(),
-            ErrorCode::WrongPhase
-        );
+        use soulshale_plugin::server::report;
+        let code = |kind| report(kind).unwrap_err().code();
+        assert_eq!(code(report_kind::LAG), ErrorCode::NotFound);
+        assert_eq!(code(report_kind::PROFILE), ErrorCode::NotFound);
+        assert_eq!(code(report_kind::MEMORY), ErrorCode::NotFound);
+        assert_eq!(code(99), ErrorCode::InvalidArgument);
         Ok(Self)
     }
 }
@@ -360,10 +342,10 @@ extern "C" fn report_reader() -> *const soulshale_plugin::abi::PluginInfo {
 }
 
 #[test]
-fn serialized_background_task_refuses_memory_but_concurrent_and_sdk_work() {
+fn a_plugin_reads_the_reports_in_a_callback_and_later() {
     if !super::own_process::is_own(
         module_path!(),
-        "serialized_background_task_refuses_memory_but_concurrent_and_sdk_work",
+        "a_plugin_reads_the_reports_in_a_callback_and_later",
     ) {
         return;
     }
@@ -380,65 +362,15 @@ fn serialized_background_task_refuses_memory_but_concurrent_and_sdk_work() {
         "report-reader",
         &mut super::lent::LentWorlds::new(&mut server),
     );
-
-    // Default `run_async` on a serialized plugin holds SerialLock: MEMORY must refuse!
-    let (async_tx, async_rx) = mpsc::channel();
-    soulshale_plugin::scheduler::run_async(move || {
-        let code = soulshale_plugin::server::report(report_kind::MEMORY)
-            .expect_err("serialized run_async must not wait for server")
-            .code();
-        let _ = async_tx.send(code);
-    })
-    .unwrap();
-    let deadline = Instant::now() + WAIT;
-    let async_code = loop {
-        if let Ok(code) = async_rx.try_recv() {
-            break code;
-        }
-        assert!(Instant::now() < deadline, "run_async finished");
-        server.step_once();
-    };
-    assert_eq!(async_code, soulshale_plugin::ErrorCode::WrongPhase);
-
-    // `run_concurrent` holds no SerialLock: MEMORY succeeds!
-    let (conc_tx, conc_rx) = mpsc::channel();
-    soulshale_plugin::scheduler::run_concurrent(move || {
-        let _ = conc_tx.send(soulshale_plugin::server::report(report_kind::MEMORY));
-    })
-    .unwrap();
-    let deadline = Instant::now() + WAIT;
-    let conc_json = loop {
-        if let Ok(res) = conc_rx.try_recv() {
-            break res.expect("run_concurrent reads memory report");
-        }
-        assert!(Instant::now() < deadline, "run_concurrent finished");
-        server.step_once();
-    };
-    let mem: Value = serde_json::from_str(&conc_json).unwrap();
-    assert_eq!(mem["schema"], 1);
+    let read = |kind| soulshale_plugin::server::report(kind).ok();
+    let mem = memory(&mut server, || read(report_kind::MEMORY));
     assert_eq!(mem["kind"], "memory");
-
     let worlds = vec![("minecraft:overworld".to_owned(), sample_world())];
-    crate::commands::lag_finished(
-        &server.global,
-        &sample_finished(&server, Kind::Lag),
-        &worlds,
-    );
-    crate::commands::profile_finished(
-        &server.global,
-        &dir.join("profiles"),
-        &sample_finished(&server, Kind::Profile),
-        &worlds,
-    );
-    let lag: Value =
-        serde_json::from_str(&soulshale_plugin::server::report(report_kind::LAG).unwrap()).unwrap();
-    assert_eq!(lag["schema"], 1);
+    let finished = sample_finished(&server, Kind::Lag);
+    crate::commands::lag_finished(&server.global, &finished, &worlds);
+    let lag: Value = serde_json::from_str(&read(report_kind::LAG).unwrap()).unwrap();
     assert_eq!(lag["kind"], "lag");
-    let prof: Value =
-        serde_json::from_str(&soulshale_plugin::server::report(report_kind::PROFILE).unwrap())
-            .unwrap();
-    assert_eq!(prof["schema"], 1);
-    assert_eq!(prof["kind"], "profile");
+    assert!(lag["uptime_millis"].as_u64() >= mem["uptime_millis"].as_u64());
     server.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }

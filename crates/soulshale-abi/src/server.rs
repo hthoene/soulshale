@@ -48,13 +48,13 @@ decl! {
             /// the world and not in `server.properties`.
             DEFAULT_GAME_MODE = 4,
         }
-        /// Since 1.20. Performance reports returned as JSON by [`Server::report`].
+        /// Since 1.20. The performance reports of [`Server::report`].
         pub mod report_kind: u32 {
             /// The last finished `/soulshale lag` report.
             LAG = 0,
             /// The last finished `/soulshale profile` report.
             PROFILE = 1,
-            /// A live breakdown matching `/soulshale memory`.
+            /// What `/soulshale memory` shows.
             MEMORY = 2,
         }
     }
@@ -343,18 +343,16 @@ interface! {
         /// [`status::UNSUPPORTED`] when the console leaves out lines at `INFO`; nothing is shown
         /// or written then.
         fn show_on_console(plugin: PluginId, text: Str, log: Str) [global];
-        /// Since 1.20. A server performance report as a JSON object (`"schema": 1`, `"kind"`),
-        /// selected by [`report_kind`].
+        /// Since 1.20. The latest performance report of a [`report_kind`] as a JSON object:
+        /// `schema` (1 now; new fields do not raise it), `kind`, `uptime_millis` (what
+        /// [`Server::uptime`] was when it was made) and the figures the command shows.
         ///
-        /// `LAG` and `PROFILE` return the last finished `/soulshale lag` or
-        /// `/soulshale profile` report from any thread, or [`status::NOT_FOUND`] before one has
-        /// finished (or [`status::WRONG_PHASE`] while the server is not running). `MEMORY` gathers
-        /// a live breakdown matching `/soulshale memory` across the server and its worlds and must
-        /// be called from a plugin's own thread or a concurrent background task (`run_concurrent`
-        /// / `every_concurrent`); it returns [`status::WRONG_PHASE`] inside a callback, inside a
-        /// `serialized` plugin's locked background task, while the server is stopping or not
-        /// running, or if the 5 s collection timeout expires. [`status::INVALID_ARGUMENT`] for an
-        /// unknown kind.
+        /// Never waits, so it may be called anywhere. `LAG` and `PROFILE` are the last finished
+        /// measurement, which a command starts. `MEMORY` returns what was gathered last and, when
+        /// that is over ten seconds old, has the server gather it anew: the first call of any
+        /// plugin finds none, one a moment later does. [`status::NOT_FOUND`] while there is no
+        /// report, [`status::INVALID_ARGUMENT`] for an unknown kind, [`status::WRONG_PHASE`]
+        /// while the server does not run.
         fn report(plugin: PluginId, kind: u32) -> Str [global];
     }
 }

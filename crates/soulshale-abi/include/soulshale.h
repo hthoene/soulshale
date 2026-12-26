@@ -16700,7 +16700,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 19
+#define SOUL_SERVER_MINOR 20
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -16967,6 +16967,19 @@ struct SoulServer {
      * or written then.
      */
     SoulStatus (*show_on_console)(SoulPluginId plugin, SoulStr text, SoulStr log);
+    /**
+     * Since 1.20. The latest performance report of a `report_kind` as a JSON object:
+     * `schema` (1 now; new fields do not raise it), `kind`, `uptime_millis` (what
+     * `Server::uptime` was when it was made) and the figures the command shows.
+     *
+     * Never waits, so it may be called anywhere. `LAG` and `PROFILE` are the last finished
+     * measurement, which a command starts. `MEMORY` returns what was gathered last and, when
+     * that is over ten seconds old, has the server gather it anew: the first call of any
+     * plugin finds none, one a moment later does. `status::NOT_FOUND` while there is no
+     * report, `status::INVALID_ARGUMENT` for an unknown kind, `status::WRONG_PHASE`
+     * while the server does not run.
+     */
+    SoulStatus (*report)(SoulPluginId plugin, uint32_t kind, SoulStrBuf *out);
 };
 
 /**
@@ -22405,6 +22418,13 @@ struct SoulInterop {
 #define SOUL_SERVER_SETTING_IDLE_TIMEOUT 2u
 #define SOUL_SERVER_SETTING_MAX_PLAYERS 3u
 #define SOUL_SERVER_SETTING_DEFAULT_GAME_MODE 4u
+
+/**
+ * Since 1.20. The performance reports of `Server::report`.
+ */
+#define SOUL_REPORT_KIND_LAG 0u
+#define SOUL_REPORT_KIND_PROFILE 1u
+#define SOUL_REPORT_KIND_MEMORY 2u
 
 /**
  * Properties of entities for `get` and `set` (players too; the `PLAYER_*` ones only

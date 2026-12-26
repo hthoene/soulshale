@@ -408,6 +408,7 @@ fn status() -> Result<String> {
 | Average milliseconds per tick (MSPT) and ticks per second over the last 100 ticks | `server::stats`: `mspt`, `tps` |
 | Mean, median, minimum, maximum and percentiles over up to 6000 ticks | `raw::server::tick_window` |
 | Memory and CPU use of the server process | `server::resources` |
+| What costs tick time and what the memory is made of | `server::report`, see [Performance reports as data](#performance-reports-as-data) |
 
 `server::resources` has four values:
 
@@ -427,6 +428,48 @@ fn status() -> Result<String> {
 - In C and other languages: `resources` of `soulshale.server` 1.12, with -1 for `None`.
 - Bukkit plugins use Java's own ways: `Runtime` for the Java heap and
   `com.sun.management.OperatingSystemMXBean` for the CPU.
+
+### Performance reports as data
+
+`server::report(kind)` (`soulshale.server` 1.20) gives the reports of `/soulshale lag`,
+`/soulshale profile` and `/soulshale memory` as JSON, so that a plugin does not have to read their
+text:
+
+```rust
+use soulshale_plugin::server::{self, report_kind};
+
+/// The parts of the server's memory as JSON; `None` until the server gathered them.
+fn memory() -> Option<String> {
+    server::report(report_kind::MEMORY).ok()
+}
+```
+
+| Kind | Report |
+|---|---|
+| `LAG` | The last finished `/soulshale lag` |
+| `PROFILE` | The last finished `/soulshale profile` |
+| `MEMORY` | The parts of the memory, gathered at most every ten seconds |
+
+- A call never waits, so it may be made anywhere, also in a callback. Without a report it fails with
+  `NotFound`.
+- The first call for the memory finds none: it has the server gather the report. Ask again a moment
+  later. When the report is over ten seconds old, a call returns it and has a new one gathered.
+- Plugins cannot start a lag measurement or a profile with it, only read the last one.
+- `uptime_millis` is the server's uptime (`raw::server::uptime`) when the report was made. It shows
+  how old a report is and whether it is a new one.
+
+Every report has `schema` (1), `kind` and `uptime_millis`. New fields can come without a new
+`schema`, so ignore what you do not know. A time or a share is a number with decimals, sizes are bytes.
+
+| Report | Fields |
+|---|---|
+| `LAG` | `seconds`, `ticks`, `mspt`, `tps` and `rankings` with the rows of `chunks`, `entities`, `blocks`, `worlds` and `plugins`, the most time first, at most 100 of each |
+| `PROFILE` | `seconds`, `ticks`, `mspt`, `tps`, the rows of `phases`, `unattributed`, `entity_types`, `chunks`, `plugins`, `block_work` and `spawning`, and the counts `sync_loads`, `relights` and `waste` |
+| `MEMORY` | The figures of the process (`process_rss_bytes`, `memory_limit_bytes`, `program_bytes`, `other_bytes` …), `network`, the parts of each world in `worlds` and their sums in `totals`. `null`: the system does not tell the value |
+
+A row has `name`, `millis_per_tick`, `percent` (of the server's tick time) and `count`. The row of a
+chunk also has `chunk` with `dimension`, `x` and `z`, a row of `LAG` also has `details`, the lines the
+command shows on hover.
 
 ## Known players
 

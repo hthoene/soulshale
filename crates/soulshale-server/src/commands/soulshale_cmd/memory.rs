@@ -26,179 +26,6 @@ pub(super) fn memory(
     )
 }
 
-/// Computed memory breakdown shared by `/soulshale memory` and the plugin memory report.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct MemoryData {
-    pub(crate) process_rss_bytes: Option<u64>,
-    pub(crate) process_peak_bytes: Option<u64>,
-    pub(crate) process_owned_bytes: Option<u64>,
-    pub(crate) memory_limit_bytes: Option<u64>,
-    pub(crate) huge_pages_bytes: Option<u64>,
-    pub(crate) allocator_active_bytes: Option<u64>,
-    pub(crate) allocator_reserve_bytes: Option<u64>,
-    pub(crate) program_bytes: Option<u64>,
-    pub(crate) outside_heap_bytes: Option<u64>,
-    pub(crate) other_bytes: Option<u64>,
-    pub(crate) plugins: usize,
-    pub(crate) jvm: bool,
-    pub(crate) tick_history_bytes: u64,
-    pub(crate) chunks_bytes: u64,
-    pub(crate) chunk_stored_bytes: u64,
-    pub(crate) entities_bytes: u64,
-    pub(crate) block_entities_bytes: u64,
-    pub(crate) chunk_packets_bytes: u64,
-    pub(crate) generation_state_bytes: u64,
-    pub(crate) generation_jobs_bytes: u64,
-    pub(crate) network: Option<NetworkMemoryData>,
-    pub(crate) worlds: Vec<WorldMemoryData>,
-}
-
-/// Network buffer figures in [`MemoryData`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct NetworkMemoryData {
-    pub(crate) connections: usize,
-    pub(crate) buffers_bytes: u64,
-    pub(crate) queued_bytes: u64,
-}
-
-/// Per-world memory breakdown in [`MemoryData`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct WorldMemoryData {
-    pub(crate) dimension: String,
-    pub(crate) chunks_bytes: u64,
-    pub(crate) chunk_stored_bytes: u64,
-    pub(crate) entities_bytes: u64,
-    pub(crate) block_entities_bytes: u64,
-    pub(crate) chunk_packets_bytes: u64,
-    pub(crate) generation_state_bytes: u64,
-    pub(crate) generation_jobs_bytes: u64,
-    pub(crate) generation_jobs: usize,
-    pub(crate) generator_loaded: bool,
-}
-
-/// Computes the shared memory breakdown from server facts, world snapshots, and OS stats.
-pub(crate) fn memory_data(
-    facts: &ServerFacts,
-    worlds: &[WorldSnapshot],
-    process: soulshale_platform::limits::ProcessStats,
-    huge_pages: Option<u64>,
-) -> MemoryData {
-    let mut chunks_bytes = 0u64;
-    let mut chunk_stored_bytes = 0u64;
-    let mut entities_bytes = 0u64;
-    let mut block_entities_bytes = 0u64;
-    let mut chunk_packets_bytes = 0u64;
-    let mut generation_state_bytes = 0u64;
-    let mut generation_jobs_bytes = 0u64;
-    let mut world_rows = Vec::with_capacity(worlds.len());
-    for w in worlds {
-        let (
-            chunks,
-            stored,
-            entities,
-            block_entities,
-            packets,
-            gen_state,
-            gen_jobs,
-            jobs,
-            generator_loaded,
-        ) = w
-            .memory
-            .as_ref()
-            .map_or((0, 0, 0, 0, 0, 0, 0, 0, false), |m| {
-                (
-                    m.chunks as u64,
-                    m.chunk_stored as u64,
-                    m.entities as u64,
-                    m.block_entities as u64,
-                    m.packets as u64,
-                    m.generation_state as u64,
-                    m.generation as u64,
-                    m.generation_jobs,
-                    m.generator,
-                )
-            });
-        chunks_bytes += chunks;
-        chunk_stored_bytes += stored;
-        entities_bytes += entities;
-        block_entities_bytes += block_entities;
-        chunk_packets_bytes += packets;
-        generation_state_bytes += gen_state;
-        generation_jobs_bytes += gen_jobs;
-        world_rows.push(WorldMemoryData {
-            dimension: w.dimension.clone(),
-            chunks_bytes: chunks,
-            chunk_stored_bytes: stored,
-            entities_bytes: entities,
-            block_entities_bytes: block_entities,
-            chunk_packets_bytes: packets,
-            generation_state_bytes: gen_state,
-            generation_jobs_bytes: gen_jobs,
-            generation_jobs: jobs,
-            generator_loaded,
-        });
-    }
-    let tick_history_bytes = (crate::tick_rate::HISTORY * 8) as u64;
-    let network = facts.net.map(|net| NetworkMemoryData {
-        connections: net.connections,
-        buffers_bytes: net.buffers as u64,
-        queued_bytes: net.queued as u64,
-    });
-    let counted = chunks_bytes
-        + chunk_stored_bytes
-        + entities_bytes
-        + block_entities_bytes
-        + chunk_packets_bytes
-        + tick_history_bytes
-        + generation_state_bytes
-        + generation_jobs_bytes
-        + network.map_or(0, |n| n.buffers_bytes);
-    let program_bytes = process
-        .rss
-        .zip(process.owned)
-        .map(|(rss, owned)| rss.saturating_sub(owned));
-    let allocator_reserve_bytes = facts.allocator.reserve;
-    let outside_heap_bytes = facts
-        .allocator
-        .active
-        .zip(process.owned)
-        .map(|(active, owned)| {
-            owned.saturating_sub(active.saturating_add(allocator_reserve_bytes.unwrap_or(0)))
-        });
-    let known = counted
-        + program_bytes.unwrap_or(0)
-        + allocator_reserve_bytes.unwrap_or(0)
-        + outside_heap_bytes.unwrap_or(0);
-    let other_bytes = match (facts.allocator.active, outside_heap_bytes) {
-        (Some(active), Some(_)) => Some(active.saturating_sub(counted)),
-        _ => process.rss.map(|rss| rss.saturating_sub(known)),
-    };
-    MemoryData {
-        process_rss_bytes: process.rss,
-        process_peak_bytes: process.peak,
-        process_owned_bytes: process.owned,
-        memory_limit_bytes: facts.memory_limit,
-        huge_pages_bytes: huge_pages,
-        allocator_active_bytes: facts.allocator.active,
-        allocator_reserve_bytes,
-        program_bytes,
-        outside_heap_bytes,
-        other_bytes,
-        plugins: facts.plugins,
-        jvm: facts.jvm,
-        tick_history_bytes,
-        chunks_bytes,
-        chunk_stored_bytes,
-        entities_bytes,
-        block_entities_bytes,
-        chunk_packets_bytes,
-        generation_state_bytes,
-        generation_jobs_bytes,
-        network,
-        worlds: world_rows,
-    }
-}
-
 /// The lines of `soulshale memory`: the parts the server counts (world data, cached chunk
 /// packets, network buffers), the program's file pages, the allocator's reserve and what lies
 /// outside the allocator's pages where the system and the allocator tell them, and the rest of
@@ -209,12 +36,8 @@ pub(super) fn memory_impl(
     process: soulshale_platform::limits::ProcessStats,
     huge_pages: Option<u64>,
 ) -> Vec<Component> {
-    let data = memory_data(facts, worlds, process, huge_pages);
-    let mut hover = vec![format!(
-        "Peak: {}",
-        bytes_or_unknown(data.process_peak_bytes)
-    )];
-    if let Some(huge) = data.huge_pages_bytes.filter(|&h| h > 0) {
+    let mut hover = vec![format!("Peak: {}", bytes_or_unknown(process.peak))];
+    if let Some(huge) = huge_pages.filter(|&h| h > 0) {
         hover.push(format!(
             "In transparent huge pages: {}\nSetting: performance.memory.huge-pages",
             diagnostics::bytes(huge)
@@ -227,8 +50,8 @@ pub(super) fn memory_impl(
                 "memory.process",
                 "Process: %s of %s",
                 vec![
-                    value(bytes_or_unknown(data.process_rss_bytes)),
-                    value(limit_text(data.memory_limit_bytes)),
+                    value(bytes_or_unknown(process.rss)),
+                    value(limit_text(facts.memory_limit)),
                 ],
             )),
             &hover,
@@ -262,11 +85,12 @@ pub(super) fn memory_impl(
             &net_hover(net),
         ));
     }
+    let rest = rest(facts, worlds, process);
     let system_parts = [
         (
             "memory.program",
             "Program",
-            data.program_bytes,
+            rest.program,
             "Code and constant tables, read from the program file:\n\
              the system drops them when memory runs short\n\
              and reads them again when they are used",
@@ -274,14 +98,14 @@ pub(super) fn memory_impl(
         (
             "memory.reserve",
             "Allocator reserve",
-            data.allocator_reserve_bytes,
+            facts.allocator.reserve,
             "Freed memory the allocator keeps for reuse:\n\
              it goes back to the system about a second after it was freed",
         ),
         (
             "memory.outside_heap",
             "Outside the heap",
-            data.outside_heap_bytes,
+            rest.outside_heap,
             "Memory outside the allocator's pages: the threads' stacks,\n\
              the allocator's own tables and what libraries map themselves\n\
              (such as the Open Bukkit Layer's JVM)",
@@ -296,11 +120,63 @@ pub(super) fn memory_impl(
         field(
             "memory.other",
             "Other",
-            style::value(bytes_or_unknown(data.other_bytes)),
+            style::value(bytes_or_unknown(rest.other)),
         ),
-        &other_hover(facts, worlds, data.outside_heap_bytes.is_none()),
+        &other_hover(facts, worlds, rest.outside_heap.is_none()),
     ));
     lines
+}
+
+/// The memory of the tick history.
+pub(crate) fn tick_history_bytes() -> u64 {
+    (crate::tick_rate::HISTORY * 8) as u64
+}
+
+/// The memory outside the parts the server counts itself, as far as the system and the allocator
+/// tell it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Rest {
+    /// The program's code and constant tables: resident memory the process does not own.
+    pub(crate) program: Option<u64>,
+    /// What the process owns beyond the allocator's pages: thread stacks, the allocator's own
+    /// tables, memory other libraries map themselves.
+    pub(crate) outside_heap: Option<u64>,
+    /// With the allocator's pages known, what of them the counted parts leave; else what of the
+    /// resident memory they leave.
+    pub(crate) other: Option<u64>,
+}
+
+/// See [`Rest`].
+pub(crate) fn rest(
+    facts: &ServerFacts,
+    worlds: &[WorldSnapshot],
+    process: soulshale_platform::limits::ProcessStats,
+) -> Rest {
+    let counted = diagnostics::WorldMemory::total(worlds).bytes()
+        + tick_history_bytes()
+        + facts.net.map_or(0, |net| net.buffers as u64);
+    let program = process
+        .rss
+        .zip(process.owned)
+        .map(|(rss, owned)| rss.saturating_sub(owned));
+    let reserve = facts.allocator.reserve.unwrap_or(0);
+    let outside_heap = facts
+        .allocator
+        .active
+        .zip(process.owned)
+        .map(|(active, owned)| owned.saturating_sub(active + reserve));
+    let other = match facts.allocator.active {
+        Some(active) if outside_heap.is_some() => Some(active.saturating_sub(counted)),
+        _ => {
+            let known = counted + program.unwrap_or(0) + reserve;
+            process.rss.map(|rss| rss.saturating_sub(known))
+        }
+    };
+    Rest {
+        program,
+        outside_heap,
+        other,
+    }
 }
 
 /// What chunk generation holds: the state chunks being generated keep between their steps,
@@ -399,7 +275,7 @@ fn world_parts(worlds: &[WorldSnapshot]) -> [WorldPart; 5] {
             "memory.tick_history",
             "Tick history",
             "",
-            vec![(String::new(), (crate::tick_rate::HISTORY * 8) as u64)],
+            vec![(String::new(), tick_history_bytes())],
         ),
     ]
 }

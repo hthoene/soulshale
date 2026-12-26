@@ -37,7 +37,7 @@ mod ticks;
 use memory::memory;
 #[cfg(test)]
 use memory::memory_impl;
-pub(crate) use memory::{MemoryData, memory_data};
+pub(crate) use memory::{rest, tick_history_bytes};
 use ticks::{mspt_lines, tick_lines, tps_line, windows};
 
 /// Default length of `profile`.
@@ -800,12 +800,10 @@ pub(crate) fn profile_finished(
     worlds: &[(String, WorldProfile)],
 ) {
     let report = std::sync::Arc::new(crate::profiler::report(finished, worlds));
-    *global
-        .diagnostics
-        .stats
+    let stats = &global.diagnostics.stats;
+    stats
         .profile
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::sync::Arc::clone(&report));
+        .set(stats.uptime_millis(), std::sync::Arc::clone(&report));
     let text = crate::profiler::report_text(&report, &global.edge.version);
     let name = format!(
         "profile-{}.txt",
@@ -1215,14 +1213,7 @@ mod tests {
     }
 
     fn facts() -> ServerFacts {
-        ServerFacts {
-            memory_limit: Some(1 << 30),
-            cores: 2.0,
-            plugins: 3,
-            jvm: true,
-            allocator: crate::budget::AllocatorMemory::default(),
-            net: None,
-        }
+        ServerFacts::for_test()
     }
 
     #[test]

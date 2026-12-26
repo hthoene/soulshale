@@ -1,15 +1,21 @@
-//! JSON serialization for `/soulshale lag`, `/soulshale profile`, and `/soulshale memory`
-//! reports exposed to plugins via `soulshale.server::report`.
+//! The reports of `/soulshale lag`, `/soulshale profile` and `/soulshale memory` as JSON for
+//! plugins (`soulshale.server`'s `report`), described in `docs/plugins-items.md`: a new field
+//! keeps the schema, a changed or removed one raises it.
 
 use serde_json::{Value, json};
 use soulshale_base::ChunkPos;
+use soulshale_platform::limits::ProcessStats;
 
 use super::lag::{LagReport, LagRow, View};
 use super::{Report, Row};
-use crate::commands::MemoryData;
+use crate::commands::{ServerFacts, rest, tick_history_bytes};
+use crate::diagnostics::{WorldMemory, WorldSnapshot};
 
 /// Version of the JSON report schema.
 const SCHEMA_VERSION: u32 = 1;
+/// The most rows of a ranking of the lag report: the one of the chunks has every chunk with an
+/// entity or a block entity.
+const LAG_ROWS: usize = 100;
 
 fn chunk_json(chunk: Option<&(String, ChunkPos)>) -> Option<Value> {
     chunk.map(|(dimension, pos)| json!({ "dimension": dimension, "x": pos.x, "z": pos.z }))
@@ -47,18 +53,19 @@ fn rows_json(rows: &[Row]) -> Vec<Value> {
 }
 
 fn lag_rows_json(rows: &[LagRow]) -> Vec<Value> {
-    rows.iter().map(lag_row_json).collect()
+    rows.iter().take(LAG_ROWS).map(lag_row_json).collect()
 }
 
 fn finite_or_zero(value: f64) -> f64 {
     if value.is_finite() { value } else { 0.0 }
 }
 
-/// Serializes a finished [`LagReport`] as a schema-versioned JSON string.
-pub(crate) fn lag_json(report: &LagReport) -> String {
+/// A [`LagReport`] that finished at this uptime.
+pub(crate) fn lag_json(uptime_millis: u64, report: &LagReport) -> String {
     json!({
         "schema": SCHEMA_VERSION,
         "kind": "lag",
+        "uptime_millis": uptime_millis,
         "seconds": finite_or_zero(report.seconds),
         "ticks": report.ticks,
         "mspt": finite_or_zero(report.mspt),
@@ -74,8 +81,8 @@ pub(crate) fn lag_json(report: &LagReport) -> String {
     .to_string()
 }
 
-/// Serializes a finished profile [`Report`] as a schema-versioned JSON string.
-pub(crate) fn profile_json(report: &Report) -> String {
+/// A profile [`Report`] that finished at this uptime.
+pub(crate) fn profile_json(uptime_millis: u64, report: &Report) -> String {
     let tps = if report.seconds > 0.0 {
         finite_or_zero(report.ticks as f64 / report.seconds)
     } else {
@@ -85,6 +92,7 @@ pub(crate) fn profile_json(report: &Report) -> String {
     json!({
         "schema": SCHEMA_VERSION,
         "kind": "profile",
+        "uptime_millis": uptime_millis,
         "seconds": finite_or_zero(report.seconds),
         "ticks": report.ticks,
         "mspt": finite_or_zero(report.mspt),
@@ -118,60 +126,66 @@ pub(crate) fn profile_json(report: &Report) -> String {
     .to_string()
 }
 
-/// Serializes a [`MemoryData`] snapshot as a schema-versioned JSON string.
-pub(crate) fn memory_json(data: &MemoryData) -> String {
-    let network = data.network.map(|n| {
+fn world_memory_json(m: &WorldMemory) -> Value {
+    json!({
+        "chunks_bytes": m.chunks,
+        "chunk_stored_bytes": m.chunk_stored,
+        "entities_bytes": m.entities,
+        "block_entities_bytes": m.block_entities,
+        "chunk_packets_bytes": m.packets,
+        "generation_state_bytes": m.generation_state,
+        "generation_jobs_bytes": m.generation,
+        "generation_jobs": m.generation_jobs,
+        "generator_loaded": m.generator,
+    })
+}
+
+/// The parts of the memory, gathered at this uptime.
+pub(crate) fn memory_json(
+    uptime_millis: u64,
+    facts: &ServerFacts,
+    worlds: &[WorldSnapshot],
+    process: ProcessStats,
+    huge_pages: Option<u64>,
+) -> String {
+    let rest = rest(facts, worlds, process);
+    let network = facts.net.map(|n| {
         json!({
             "connections": n.connections,
-            "buffers_bytes": n.buffers_bytes,
-            "queued_bytes": n.queued_bytes,
+            "buffers_bytes": n.buffers,
+            "queued_bytes": n.queued,
         })
     });
-    let worlds: Vec<Value> = data
-        .worlds
+    let rows: Vec<Value> = worlds
         .iter()
         .map(|w| {
-            json!({
-                "dimension": w.dimension,
-                "chunks_bytes": w.chunks_bytes,
-                "chunk_stored_bytes": w.chunk_stored_bytes,
-                "entities_bytes": w.entities_bytes,
-                "block_entities_bytes": w.block_entities_bytes,
-                "chunk_packets_bytes": w.chunk_packets_bytes,
-                "generation_state_bytes": w.generation_state_bytes,
-                "generation_jobs_bytes": w.generation_jobs_bytes,
-                "generation_jobs": w.generation_jobs,
-                "generator_loaded": w.generator_loaded,
-            })
+            let mut row = world_memory_json(&w.memory.unwrap_or_default());
+            if let Some(map) = row.as_object_mut() {
+                map.insert("dimension".to_owned(), json!(w.dimension));
+            }
+            row
         })
         .collect();
     json!({
         "schema": SCHEMA_VERSION,
         "kind": "memory",
-        "process_rss_bytes": data.process_rss_bytes,
-        "process_peak_bytes": data.process_peak_bytes,
-        "process_owned_bytes": data.process_owned_bytes,
-        "memory_limit_bytes": data.memory_limit_bytes,
-        "huge_pages_bytes": data.huge_pages_bytes,
-        "allocator_active_bytes": data.allocator_active_bytes,
-        "allocator_reserve_bytes": data.allocator_reserve_bytes,
-        "program_bytes": data.program_bytes,
-        "outside_heap_bytes": data.outside_heap_bytes,
-        "other_bytes": data.other_bytes,
-        "plugins": data.plugins,
-        "jvm": data.jvm,
-        "tick_history_bytes": data.tick_history_bytes,
+        "uptime_millis": uptime_millis,
+        "process_rss_bytes": process.rss,
+        "process_peak_bytes": process.peak,
+        "process_owned_bytes": process.owned,
+        "memory_limit_bytes": facts.memory_limit,
+        "huge_pages_bytes": huge_pages,
+        "allocator_active_bytes": facts.allocator.active,
+        "allocator_reserve_bytes": facts.allocator.reserve,
+        "program_bytes": rest.program,
+        "outside_heap_bytes": rest.outside_heap,
+        "other_bytes": rest.other,
+        "plugins": facts.plugins,
+        "jvm": facts.jvm,
+        "tick_history_bytes": tick_history_bytes(),
         "network": network,
-        "totals": {
-            "chunks_bytes": data.chunks_bytes,
-            "chunk_stored_bytes": data.chunk_stored_bytes,
-            "entities_bytes": data.entities_bytes,
-            "block_entities_bytes": data.block_entities_bytes,
-            "chunk_packets_bytes": data.chunk_packets_bytes,
-            "generation_state_bytes": data.generation_state_bytes,
-            "generation_jobs_bytes": data.generation_jobs_bytes,
-        },
-        "worlds": worlds,
+        "totals": world_memory_json(&WorldMemory::total(worlds)),
+        "worlds": rows,
     })
     .to_string()
 }

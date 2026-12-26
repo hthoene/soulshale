@@ -60,16 +60,14 @@ pub fn resources() -> Result<Resources> {
     raw::server::resources().map(Resources::from)
 }
 
-/// Reads a structured performance report (`"schema": 1`, `"kind"`) as JSON, selected by
-/// [`report_kind`].
+/// The latest performance report of a [`report_kind`] as JSON: the figures of `/soulshale lag`,
+/// `/soulshale profile` or `/soulshale memory`, with `schema`, `kind` and `uptime_millis`, the
+/// uptime of the server when it was made.
 ///
-/// [`report_kind::LAG`] and [`report_kind::PROFILE`] return the last finished `/soulshale lag`
-/// or `/soulshale profile` report from any thread, or [`ErrorCode::NotFound`] before one has
-/// finished ([`ErrorCode::WrongPhase`] while the server is not running). [`report_kind::MEMORY`]
-/// gathers a live breakdown matching `/soulshale memory` and must be called from a plugin's own
-/// thread or a concurrent background task (`scheduler::run_concurrent` / `every_concurrent`); it
-/// returns [`ErrorCode::WrongPhase`] inside a callback, inside a `serialized` plugin's locked
-/// background task, while stopping, or after the 5 s collection timeout.
+/// Never waits. [`report_kind::LAG`] and [`report_kind::PROFILE`] are the last finished
+/// measurement. [`report_kind::MEMORY`] is what was gathered last; when that is over ten seconds
+/// old, the call has it gathered anew for the next one. [`ErrorCode::NotFound`] while there is no
+/// report, as for the first call for the memory: ask again a moment later.
 pub fn report(kind: u32) -> Result<String> {
     raw::server::report(kind)
 }
