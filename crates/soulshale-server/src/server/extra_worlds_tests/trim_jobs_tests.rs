@@ -176,8 +176,13 @@ fn a_job_removes_chunks_of_several_regions_and_puts_them_back() {
 
 /// The files of the trims with their sizes.
 fn trims(dir: &Path) -> Vec<(PathBuf, u64)> {
+    files(dir.join(DIR))
+}
+
+/// The files below `folder` with their sizes.
+fn files(folder: PathBuf) -> Vec<(PathBuf, u64)> {
     let mut out = Vec::new();
-    let mut folders = vec![dir.join(DIR)];
+    let mut folders = vec![folder];
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(folder).into_iter().flatten() {
             let entry = entry.unwrap();
@@ -242,6 +247,51 @@ fn a_kill_during_a_job_loses_and_doubles_nothing() {
         let _ = fs::remove_dir_all(&image);
     }
     assert!(in_doubt > 0, "killed between a trim and the world too");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Chunks are removed while a backup still has to read their files: nobody waits for the backup, a
+/// kill meanwhile finds each chunk once, and the backup has them as they were when it listed the files.
+#[test]
+fn a_job_during_a_backup_changes_only_the_world() {
+    // The backup comes to this file before that of the chest; no server opens it.
+    const HELD: &str = "r.-98.-98.swr";
+    let toml = "[storage]\nworld-format = \"soulshale\"\n";
+    let (dir, mut server) = start("trim-job-backup", toml);
+    chest_to_remove(&mut server);
+    let home = server.global.world.dimensions.dir(HOME).unwrap();
+    fs::write(home.join("region").join(HELD), "held").unwrap();
+    let gate = soulshale_storage::region::gate(HELD);
+    assert!(server.start_backup(None).is_ok());
+    let deadline = Instant::now() + WAIT;
+    while files(dir.join("backups")).is_empty() {
+        assert!(Instant::now() < deadline, "the backup starts");
+        server.step_once();
+    }
+    let end = remove(&server, &[CHOSEN, OTHER]);
+    let end = ended(&mut server, &end);
+    assert_eq!((&end.failed, end.changed, end.gone), (&None, 2, false));
+    assert!(server.backup_running(), "the job waited for the backup");
+
+    let image = killed(&dir, "image");
+    let mut after_kill = start_in(&image, toml);
+    check_once(&mut after_kill, "a kill during the backup");
+    after_kill.shutdown();
+    let _ = fs::remove_dir_all(&image);
+
+    drop(gate);
+    let deadline = Instant::now() + WAIT;
+    while server.backup_running() {
+        assert!(Instant::now() < deadline, "the backup ends");
+        server.step_once();
+    }
+    check_once(&mut server, "after the backup");
+    server.shutdown();
+    let backups = soulshale_storage::backup::resolve(&dir.join("backups"), "world", "latest");
+    soulshale_storage::backup::schedule(&dir, &backups.unwrap().file_name()).unwrap();
+    let mut server = start_in(&dir, toml);
+    assert!(chest(&mut server).contains("diamond"), "of its moment");
+    server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
 
