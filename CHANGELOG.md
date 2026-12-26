@@ -58,6 +58,13 @@ version shows its section.
 
 ### Events and SDK for plugins
 
+- **Plugins hear when a login ends before the player joins**, such as a client that goes away while it
+  loads resource packs. `event::PlayerConnectionClose` (plugin ABI `soulshale.events` 1.98) now comes
+  once for every login that passed `event::PlayerPreLogin`, as on Paper, and `joined` tells whether the
+  player joined. More in
+  [Logins that end before the join](docs/plugins-events.md#logins-that-end-before-the-join).
+- **Changed for native plugins:** `event::PlayerConnectionClose` also comes for players who never
+  joined. The same player can still be online through another connection: look at `joined` first.
 - **Block logs and map plugins hear of the blocks other plugins change in bulk.**
   `event::BlocksEdited` (plugin ABI `soulshale.events` 1.88) says which plugin made the edit and what
   each chunk was before. World editing plugins can name their edits for it, also undo and redo, and say

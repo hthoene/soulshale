@@ -767,6 +767,7 @@ impl Server {
         if self.holds_joins() {
             return;
         }
+        self.close_logins();
         self.take_logins();
         for (joined, since) in std::mem::take(&mut self.dupe_waiting) {
             self.accept_waiting(joined, since);
@@ -953,6 +954,9 @@ impl Server {
             .unwrap_or(WorldId(0));
         if !crate::players::list_arrival(&self.global.roster.players, &arrival, world, from) {
             return;
+        }
+        if let Some(connection) = &arrival.details {
+            self.global.roster.logins.arrived(connection);
         }
         let global = Arc::clone(&self.global);
         self.run_in_world(

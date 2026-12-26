@@ -12,7 +12,8 @@
 //!   `cause` the hand, `to` the clicked point.
 //! - `PLAYER_RECIPE_BOOK_SETTINGS`: `entity` the player, `cause` the book, `flags` 1 open,
 //!   2 filtering.
-//! - `PLAYER_CONNECTION_CLOSE`: `entity` the player, `key` its name, `text` its address.
+//! - `PLAYER_CONNECTION_CLOSE`: `entity` the player, `key` its name, `text` its address, `flags` 1
+//!   when it had joined.
 //! - `PLAYER_SPAWN_LOCATION`: `entity` the player, `key` its name, `flags` new player, `to`
 //!   the location (in and out), `cause` 1 when the Java layer set it last (out).
 //! - `SERVER_COMMAND`: `cause` the sender, `key` the RCON client's address (empty for the
@@ -210,7 +211,8 @@ pub(crate) fn fire(
                 ev::ConnectionCloseEvent {
                     player,
                     name: Str::new(e.key),
-                    address: Str::new(e.text)
+                    address: Str::new(e.text),
+                    joined: e.flags & 1
                 }
             );
         }

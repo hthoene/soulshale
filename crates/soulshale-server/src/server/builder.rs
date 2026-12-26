@@ -932,6 +932,7 @@ fn new_global(
     let global = Arc::new_cyclic(|this| Global {
         roster: crate::global::Roster {
             players: PlayerList::new(max_players),
+            logins: soulshale_server_state::logins::Logins::default(),
             access: crate::access::Access::load(
                 dir,
                 env.writer.clone(),

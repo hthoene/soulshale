@@ -16,6 +16,8 @@ use crate::player_list::PlayerList;
 pub struct Roster {
     /// Online players.
     pub players: PlayerList,
+    /// The logins on their way into the game.
+    pub logins: crate::logins::Logins,
     /// Operators and whitelist.
     pub access: Access,
     /// Network entity ids of all worlds.
