@@ -1189,6 +1189,38 @@ pub fn optional(
     Ok(select(selector, source, env))
 }
 
+/// The error of a source that may not use selectors.
+pub const NOT_ALLOWED: &str = "argument.entity.selector.not_allowed";
+
+/// Whom `text`, one name, UUID or selector, selects as an argument of several players or
+/// entities would; possibly nobody.
+pub fn text(
+    env: &Env<'_>,
+    source: &CommandSource,
+    text: &str,
+    players_only: bool,
+) -> Result<Vec<Target>, CommandError> {
+    use soulshale_command::argument::ParseCtx;
+    use soulshale_command::reader::StringReader;
+    use soulshale_command::{ArgValue, ArgumentType};
+    let mut reader = StringReader::new(text);
+    let ty = ArgumentType::Entity {
+        single: false,
+        players_only,
+    };
+    let parsed = {
+        let commands = env.global.systems.commands();
+        let limits = commands.limits();
+        ty.parse(&mut reader, ParseCtx { source, limits })?
+    };
+    match parsed {
+        ArgValue::Entity(selector) if !reader.can_read() => {
+            optional_unnamed(env, source, &selector)
+        }
+        _ => Err(CommandError::new("command.unknown.argument", vec![]).at(&reader)),
+    }
+}
+
 /// [`optional`] without the names of non-players ([`select_unnamed`]); [`with_names`] makes
 /// them when a target is shown.
 pub fn optional_unnamed(
@@ -1214,10 +1246,7 @@ pub fn with_names<'t>(target: &'t Target, env: &Env<'_>) -> std::borrow::Cow<'t,
 
 fn check_permission(source: &CommandSource, selector: &EntitySelector) -> Result<(), CommandError> {
     if selector.uses_selector && !source.allows_selectors() {
-        return Err(CommandError::new(
-            "argument.entity.selector.not_allowed",
-            vec![],
-        ));
+        return Err(CommandError::new(NOT_ALLOWED, vec![]));
     }
     Ok(())
 }

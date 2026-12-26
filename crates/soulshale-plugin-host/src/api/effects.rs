@@ -297,6 +297,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "close_sender",
             "sender_name",
             "sender_has_permission",
+            "select",
         ],
     ),
     (

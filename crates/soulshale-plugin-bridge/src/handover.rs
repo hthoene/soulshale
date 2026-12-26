@@ -3,6 +3,8 @@
 //! and the world's owner lends the world at its next safe point
 //! (`docs/architecture/plugin-world-access.md`).
 
+use soulshale_command_exec::{LeftLevels, OtherLevels};
+use soulshale_game::level::Level;
 use soulshale_handover::Refused;
 use soulshale_plugin_host::api::write_behind::WriteBehind;
 use soulshale_plugin_host::api::{Subject, World};
@@ -291,6 +293,51 @@ fn open_again(slots: &[std::sync::Arc<WorldSlot>], f: &mut dyn FnMut()) {
     });
     if opened.is_err() && !ran {
         open_again(rest, f);
+    }
+}
+
+/// Runs `f` with the levels `others` of the other worlds a command of this thread has at hand,
+/// also those that are open while the plugin's code runs: they are taken back until `f` returns.
+/// A world some other call uses stays out, as for the command itself.
+pub(crate) fn with_open_levels(
+    frame: &dyn crate::PluginFrame,
+    others: OtherLevels<'_>,
+    f: &mut dyn FnMut(OtherLevels<'_>),
+) {
+    let open: Vec<_> = (0..others.world_count())
+        .filter(|&index| others.has(index) && others.level(index).is_none())
+        .filter_map(|index| {
+            let id = WorldId(u16::try_from(index).ok()?);
+            Some((id, slot_in(frame, u32::from(id.0))?))
+        })
+        .filter(|(_, slot)| slot.handover.is_free_here())
+        .collect();
+    take_levels(&open, others, f);
+}
+
+/// Runs `f` with the levels `others` and those of the worlds `open`.
+fn take_levels(
+    open: &[(WorldId, std::sync::Arc<WorldSlot>)],
+    others: OtherLevels<'_>,
+    f: &mut dyn FnMut(OtherLevels<'_>),
+) {
+    let Some(((id, slot), rest)) = open.split_first() else {
+        return f(others);
+    };
+    let mut ran = false;
+    let _ = slot.handover.call(true, |world, _| {
+        if slot.writes.is_pending() {
+            slot.writes.apply(world, true, None);
+        }
+        let level = world.level_mut().and_then(|l| l.downcast_mut::<Level>());
+        if let Some(level) = level {
+            ran = true;
+            let levels = LeftLevels::new(*id, level, others);
+            take_levels(rest, OtherLevels::new(&levels), f);
+        }
+    });
+    if !ran {
+        take_levels(rest, others, f);
     }
 }
 

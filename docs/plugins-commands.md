@@ -62,6 +62,35 @@ load.command(
   world's tick the line waits until the end of that step, and its result only tells whether the
   command exists and parses. A world the context does not own answers `WRONG_OWNER`.
 
+## Select players from text
+
+A command whose arguments cannot be declared, for example because an optional list of players comes
+first, takes its line as text (`GreedyString`). It asks for the players itself (commands 1.18):
+
+```rust
+for entry in target_list(list) { // "Kim,@a[distance=..5]"
+    let players = ctx.select_players(entry)?;
+    if players.is_empty() {
+        return Err(Error::msg(format!("{entry}: no player found")));
+    }
+    // ...
+}
+```
+
+- `ctx.select_players` and `ctx.select_entities` take one name or selector (`select_entities` a UUID
+  too) and find what an argument of the type `Players` or `Entities` would find there: as who and from
+  where the command runs, also after `execute as`, `at` and `positioned`, and with the sender's rights.
+- **Nobody found** is an empty list, not an error. A selector of a sender who may not use them is
+  `Denied`, a text that does not parse `InvalidArgument`.
+- `target_list` splits a list at its commas, but not inside brackets or quotes. Ask for each entry
+  alone, so you know which one found nobody.
+- **Hidden players are found too**, as with declared arguments. When the sender must not learn of
+  them, check `Player::can_see` and answer as if nobody was found.
+- Players are found in every world. Other entities of other worlds are found only when the command has
+  these worlds at hand, which is never the case with `parallel-dimensions = true`.
+- It works only inside the handler of a command, with the context of that handler. Everywhere else,
+  such as in an event or a task, it answers `WrongPhase`.
+
 ## Only from the console
 
 RCON clients, scheduled tasks and other plugins run commands as the console too. A command that
