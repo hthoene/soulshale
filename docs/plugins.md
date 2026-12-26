@@ -47,8 +47,11 @@ plugin and as a [WebAssembly plugin](#webassembly-plugins), from the same code.
 1. Install [Rust](https://rustup.rs), [git](https://git-scm.com) and the tool:
 
    ```sh
-   cargo install --locked --git https://github.com/hthoene/soulshale-wasm soulshale-wasm-pack
+   cargo install --locked --git https://github.com/hthoene/soulshale-wasm --tag v0.1.4 soulshale-wasm-pack
    ```
+
+   `--tag` names the tool that fits this Soulshale version. When you update your server, run the
+   command from this page again.
 
 2. Create the plugin and build it. The folder's name becomes the plugin's id:
 
@@ -216,7 +219,9 @@ Minecraft does not have is `NotFound`. `plain` answers once the server runs, cut
 
 ## Development and operation
 
-- **Reload while developing:** with `plugins.development = true`, the console command
+- **Reload while developing:** `soulshale.toml` already has a `[plugins]` section with the line
+  `#development = false`. Change this line to `development = true` and restart the server. Do not add
+  a second `[plugins]`: the server then stops with `duplicate key`. Now the console command
   `soulshale plugin reload <id>` loads a new build at runtime. The old build stays in memory;
   `Plugin::save_state` and `restore_state` move the state across. New and changed commands work at
   once. Everything else the old build registered (listeners, tasks, recipes, granted permissions,
@@ -255,6 +260,9 @@ until you enable it.
 
 - At the start the console names the native and WebAssembly plugins that are off and the command that
   turns them on.
+- The server waits until the plugin's `disable` is done; nothing else runs meanwhile. After 10
+  seconds the console names the plugin. If its `disable` never ends, `max-tick-time` in
+  `server.properties` (60 seconds) ends the server.
 - `/wasm disable` only pauses a WebAssembly plugin until the next start.
 - WebAssembly plugins cannot manage plugins, whatever they are allowed to run: no
   `/soulshale plugins enable|disable`, no `/wasm`, no settings under `[plugins]`.
@@ -328,7 +336,11 @@ WebAssembly (WASM) plugins for Soulshale. To get a plugin listed:
 2. Add the topic **`soulshale-plugin`** to the repository (the gear next to "About" on the
    repository page).
 3. Give the repository a short description of what the plugin does. It is shown in the directory.
-4. Optional: add a file `soulshale-plugin.toml` to the main folder of the repository. It sets the
+4. Make a [GitHub release](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
+   and attach the `.soul` and the `.wasm` file. The directory takes the version, the downloads and the
+   platforms from it. Take the files your GitHub workflow built: its `.soul` runs on every system.
+   Make a new release for each new version.
+5. Optional: add a file `soulshale-plugin.toml` to the main folder of the repository. It sets the
    name, description, authors, links and image the directory shows:
 
    ```toml
@@ -348,7 +360,7 @@ WebAssembly (WASM) plugins for Soulshale. To get a plugin listed:
    Try your file and image at [soulshale.org/plugins/check](https://soulshale.org/plugins/check).
    It is not the `plugin.toml` of the package, which the server reads.
 
-Nothing else is needed: there is no form and no account to create. The directory finds the
+That is all: there is no form and no account to create. The directory finds the
 repository by its topic, a moderator reviews it and assigns a category, and it appears in the
 directory. This takes up to 48 hours. If it is not listed after 48 hours, ask on
 [Discord](https://discord.gg/yb9GuaCCjr).

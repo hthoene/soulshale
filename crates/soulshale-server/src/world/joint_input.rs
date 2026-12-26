@@ -134,6 +134,23 @@ pub(super) fn joins_in_joint_phase(global: &Global) -> bool {
     global.plugin.plugins.hears_joins()
 }
 
+/// Whether the players' input of this tick can fire an event plugins listen to although it runs in
+/// each world's own step: its handlers read the other players all the same.
+pub(crate) fn hears_input_in_step(global: &Global) -> bool {
+    let plugins = &global.plugin.plugins;
+    heard_in_step(|kind| plugins.wants(kind), || plugins.wanted_kinds())
+}
+
+/// [`hears_input_in_step`] for these listeners: one of an event that input fires, none of
+/// [`INPUT_EVENTS`]. With one of those the packets that fire a heard event wait for the joint
+/// input phase.
+fn heard_in_step<I: Iterator<Item = u32>>(
+    wants: impl Fn(u32) -> bool,
+    kinds: impl FnOnce() -> I,
+) -> bool {
+    !INPUT_EVENTS.into_iter().any(wants) && kinds().any(|kind| sources(kind) != 0)
+}
+
 /// The next tick has the joint input phase in every world: input waits for it.
 pub(crate) fn wait_for_joint_input(global: &Global) {
     global.plugin.input_waiting.store(true, Ordering::Release);
@@ -520,6 +537,26 @@ mod tests {
         assert!(new.is_empty(), "events without a place: {new:#x?}");
         let placed: Vec<_> = ANY_INPUT.iter().filter(|k| !any.contains(k)).collect();
         assert!(placed.is_empty(), "events with two places: {placed:#x?}");
+    }
+
+    /// The handlers of every event that input can fire find the other players in the world: the
+    /// input waits for the joint phase, or the step leaves them there. Nothing else costs that.
+    #[test]
+    fn handlers_of_every_input_event_find_the_other_players() {
+        let mut in_step = 0;
+        for kind in soulshale_abi::meta::EVENT_RECORDS.iter().map(|r| r.kind) {
+            for heard in [vec![kind], vec![event::PLAYER_LEAVE, kind]] {
+                let wants = |k| heard.contains(&k);
+                let fires = sources(kind);
+                let joint = listened_classes(wants, || heard.iter().copied());
+                let step = heard_in_step(wants, || heard.iter().copied());
+                assert!(step || joint & fires == fires, "{kind:#x}");
+                assert!(!step || fires != 0, "{kind:#x}");
+                in_step += usize::from(step);
+            }
+        }
+        assert!(in_step > 0);
+        assert!(!heard_in_step(|_| false, std::iter::empty));
     }
 
     /// What handling a step fires itself never counts as harmless.

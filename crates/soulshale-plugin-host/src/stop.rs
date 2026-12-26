@@ -5,8 +5,13 @@
 //! server save again and again while they go on, and once one plugin made no progress for long the
 //! server ends without it. Until then nothing is cut off: a plugin may write its data for as long
 //! as it needs within that limit, and the plugins of a hosting plugin have it each.
+//!
+//! While the server runs, a `disable` that does not return is only named
+//! ([`Plugin::tell_while_disabled`]). It runs on the server's thread with every world open to it,
+//! and a thread cannot be taken out of a plugin's code: nothing can tick beside it.
 
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use soulshale_abi::Status;
@@ -21,6 +26,13 @@ const LOCK_WAIT: Duration = Duration::from_secs(10);
 
 /// The same once one plugin did not come free: the worlds still wait to be saved.
 const LOCK_WAIT_NEXT: Duration = Duration::from_secs(1);
+
+/// How long a `disable` in the running server takes before the console names the plugin.
+const TELL: Duration = if cfg!(test) {
+    Duration::from_millis(100)
+} else {
+    Duration::from_secs(10)
+};
 
 /// What the server has to do while a plugin's `disable` holds up its stop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,6 +175,41 @@ impl Watch {
 }
 
 impl Plugin {
+    /// Names the plugin, or the one it hosts that is being disabled, in the console once that
+    /// takes long, on a thread that ends when the value drops.
+    pub(crate) fn tell_while_disabled(&self) -> Option<Sender<()>> {
+        let (inner, _) = Inner::resolve_stopped(self.abi_id)?;
+        let (local, id) = (self.local, self.id().to_owned());
+        let (runs, ended) = mpsc::channel::<()>();
+        let watch = move || {
+            // How many plugins it still hosts, since when, and whether that was told.
+            let mut last = (inner.being_disabled(local, &id).1, now(), false);
+            let step = TELL.min(Duration::from_secs(1));
+            while ended.recv_timeout(step) == Err(RecvTimeoutError::Timeout) {
+                let (name, hosted) = inner.being_disabled(local, &id);
+                if hosted != last.0 {
+                    last = (hosted, now(), false);
+                }
+                let lasts = now().saturating_duration_since(last.1);
+                if lasts >= TELL && !last.2 {
+                    last.2 = true;
+                    log::warn!(
+                        "{name} is still being disabled after {} s. The server stands still \
+                         until that ends",
+                        lasts.as_secs()
+                    );
+                }
+            }
+        };
+        match soulshale_platform::thread::named("Disable watch".to_owned()).spawn(watch) {
+            Ok(_) => Some(runs),
+            Err(e) => {
+                log::warn!("Cannot watch the plugin's `disable`: {e}");
+                None
+            }
+        }
+    }
+
     /// Its `disable` as the server stops: left out when another call of a serialized plugin, a
     /// background task that never returns for example, keeps its lock for `wait`. Whether it was
     /// not left out.
@@ -323,5 +370,83 @@ impl PluginHost {
         self.inner.clear_later_calls();
         self.inner.tasks.clear(&self.inner);
         self.inner.join_gates.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, reason = "a test: a failed step fails it")]
+
+    use std::path::PathBuf;
+
+    use soulshale_abi::{self as abi, status};
+
+    use super::*;
+    use crate::NoWorlds;
+    use crate::entry::Entry;
+    use crate::interop::tests::{running, serialized};
+
+    /// The warnings of this process.
+    struct Console(Mutex<Vec<String>>);
+
+    static CONSOLE: Console = Console(Mutex::new(Vec::new()));
+
+    impl Console {
+        fn says(&self, text: &str) -> bool {
+            let lines = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            lines.iter().any(|line| line.contains(text))
+        }
+    }
+
+    impl log::Log for Console {
+        fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+            true
+        }
+
+        fn log(&self, record: &log::Record<'_>) {
+            let mut lines = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            lines.push(record.args().to_string());
+        }
+
+        fn flush(&self) {}
+    }
+
+    const NAMED: &str = "Plugin guard is still being disabled";
+
+    /// A `disable` that ends only once the console named the plugin.
+    extern "C" fn hangs(_: abi::Ctx) -> Status {
+        let since = now();
+        while !CONSOLE.says(NAMED) {
+            if since.elapsed() > Duration::from_secs(20) {
+                return status::ERROR;
+            }
+            soulshale_platform::thread::sleep(Duration::from_millis(5));
+        }
+        status::OK
+    }
+
+    extern "C" fn quick(_: abi::Ctx) -> Status {
+        status::OK
+    }
+
+    /// While the server runs, the console names a plugin whose `disable` it waits for.
+    #[test]
+    fn the_console_names_a_plugin_that_keeps_the_running_server_waiting() {
+        log::set_logger(&CONSOLE).expect("no other logger");
+        log::set_max_level(log::LevelFilter::Warn);
+        let host = running();
+        let listed = serialized(&host, "guard");
+        let package = crate::loader::Package {
+            path: PathBuf::new(),
+            manifest: listed.manifest.clone(),
+            library: PathBuf::new(),
+            sha256: String::new(),
+        };
+        let mut slow = Entry::with_lifecycle(quick);
+        slow.disable = hangs;
+        assert_eq!(host.replace(&listed, &package, slow, &mut NoWorlds), Ok(()));
+        assert!(!CONSOLE.says(NAMED), "a quick `disable` is not told");
+        assert_eq!(host.restart("guard", &mut NoWorlds), Ok(()));
+        assert!(CONSOLE.says(NAMED));
     }
 }
