@@ -52,6 +52,10 @@ version shows its section.
   reaches into another (`slots::Generator::standalone_chunks`, plugin ABI `soulshale.slots` 1.18).
   The unfinished chunks around the visited area are then no longer saved. More in
   [Chunk generators](docs/plugins-providers.md#chunk-generators).
+- **Plugins can tell what keeps a world loaded** (`WorldMut::chunk_holds`, plugin ABI
+  `soulshale.chunks` 1.17): force-loaded chunks, each plugin with its name, chunks kept for a time, and
+  portals and ender pearls, with the number of chunks. More in
+  [What keeps a world loaded](docs/plugins-worlds.md#what-keeps-a-world-loaded).
 
 ### Events and SDK for plugins
 

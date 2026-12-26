@@ -440,6 +440,10 @@ pub trait ReadWorld {
         let entities = self.entities().ok()?;
         soulshale_game::menu::open_container(entities, entities.player_by_uuid(player)?)
     }
+    /// What the server keeps beside the level; `WRONG_OWNER` where only the level is lent.
+    fn server_world(&self) -> Result<&dyn PluginPorts, i32> {
+        Err(soulshale_abi::status::WRONG_OWNER)
+    }
     /// The global state when this world reaches it (not during a hook of its level).
     fn global(&self) -> Option<&dyn PluginFrame> {
         None

@@ -460,6 +460,7 @@ static void conf_push_AreaUpdate(void *state, const SoulAreaUpdate *item) { conf
 static void conf_push_AttributeModifier(void *state, const SoulAttributeModifier *item) { conf_pushed(state, item); }
 static void conf_push_BedrockPlayer(void *state, const SoulBedrockPlayer *item) { conf_pushed(state, item); }
 static void conf_push_BossBarInfo(void *state, const SoulBossBarInfo *item) { conf_pushed(state, item); }
+static void conf_push_ChunkHold(void *state, const SoulChunkHold *item) { conf_pushed(state, item); }
 static void conf_push_ClientInfo(void *state, const SoulClientInfo *item) { conf_pushed(state, item); }
 static void conf_push_ClientMod(void *state, const SoulClientMod *item) { conf_pushed(state, item); }
 static void conf_push_CriterionProgress(void *state, const SoulCriterionProgress *item) { conf_pushed(state, item); }
@@ -6663,6 +6664,15 @@ static SoulStatus conf_call_Chunks_save_from_first_change(ConfCall *c, const voi
     return conf_done(c, t->save_from_first_change(conf_ctx(c), a1, a2, a3, out));
 }
 
+static SoulStatus conf_call_Chunks_holds(ConfCall *c, const void *table) {
+    const SoulChunks *t = (const SoulChunks *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    SoulListSink_ChunkHold sink = {(uint32_t)sizeof sink, c, conf_push_ChunkHold};
+    const SoulListSink_ChunkHold *out = &sink;
+    return conf_done(c, t->holds(conf_ctx(c), a1, out));
+}
+
 static SoulStatus conf_call_Items_create(ConfCall *c, const void *table) {
     const SoulItems *t = (const SoulItems *)table;
     SoulKey a1;
@@ -10396,6 +10406,7 @@ static const ConfFunction conf_functions[] = {
     {12, "save_mark", offsetof(SoulChunks, save_mark), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_save_mark},
     {12, "on_disk_since", offsetof(SoulChunks, on_disk_since), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_on_disk_since},
     {12, "save_from_first_change", offsetof(SoulChunks, save_from_first_change), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Chunks_save_from_first_change},
+    {12, "holds", offsetof(SoulChunks, holds), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_LIST_OUT | CONF_F_SUBJECT_WORLD, conf_call_Chunks_holds},
     {13, "create", offsetof(SoulItems, create), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Items_create},
     {13, "from_snbt", offsetof(SoulItems, from_snbt), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Items_from_snbt},
     {13, "to_snbt", offsetof(SoulItems, to_snbt), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STACK_IN | CONF_F_STR_OUT, conf_call_Items_to_snbt},

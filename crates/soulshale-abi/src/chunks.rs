@@ -60,6 +60,18 @@ decl! {
             /// (`neighborChanged`): redstone, pistons and rails without support react.
             NEIGHBORS = 2,
         }
+        /// Since 1.17. What keeps chunks of a world loaded ([`ChunkHold::kind`]).
+        pub mod chunk_hold: u32 {
+            /// Force-loaded chunks (`/forceload`, `set_force_loaded`), whoever did it.
+            FORCED = 1,
+            /// The tickets (`set_ticket`), holds and open requests (`request`) of one plugin.
+            PLUGIN = 2,
+            /// Chunks kept for a time (`keep_loaded`), whichever plugin asked.
+            KEPT = 3,
+            /// Players, entities and ender pearls that come, or just came, through a portal or
+            /// from elsewhere.
+            TRAVEL = 4,
+        }
         /// Options of `request`.
         pub mod chunk_request_flag: u32 {
             /// Generates the chunk when it never was; without it a chunk that was never
@@ -145,6 +157,18 @@ decl! {
             /// The highest corner of the box around its pieces (inclusive).
             pub max: BlockPos,
         }
+        /// Since 1.17. What keeps chunks of a world loaded (`holds`).
+        pub struct ChunkHold {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The kind, from [`chunk_hold`].
+            pub kind: u32,
+            /// The id of the plugin for [`chunk_hold::PLUGIN`], else empty.
+            pub plugin: Str,
+            /// How many chunks it asks for, each counted once. The chunks around them that load
+            /// with them are not counted.
+            pub chunks: u64,
+        }
         /// Since 1.9. The blocks of one section that `update_blocks` updates.
         pub struct SectionMask {
             /// Size of this record in bytes.
@@ -160,7 +184,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 16), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 17), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -452,6 +476,19 @@ interface! {
         /// comes from the generator as it is then: after a new version of it the tree is cut at
         /// the border. [`status::NOT_LOADED`] for a chunk that is not loaded.
         fn save_from_first_change(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> Bool [write(world)];
+        /// Since 1.17. What keeps chunks of the world loaded besides its players: at most one entry
+        /// each for [`chunk_hold::FORCED`], [`chunk_hold::KEPT`] and [`chunk_hold::TRAVEL`], and one
+        /// for each plugin ([`chunk_hold::PLUGIN`]), in the order of their ids. What holds nothing
+        /// has no entry. A chunk that several of them hold counts for each. Loads nothing.
+        ///
+        /// Only [`chunk_hold::PLUGIN`] has a name: the server does not know who forced a chunk or
+        /// called `keep_loaded`. Not in the answer: the chunks around players and around the spawn
+        /// of players who are joining, and what the game itself loads for a moment. Chunks also
+        /// stay for the world's unload delay after the last hold is gone.
+        ///
+        /// Ask in a task. [`status::WRONG_OWNER`] in an event or a command that lends only the
+        /// world's level.
+        fn holds(ctx: Ctx, world: WorldHandle) -> Each<ChunkHold> [read(world)];
     }
 }
 

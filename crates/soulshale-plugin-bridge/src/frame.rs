@@ -395,6 +395,12 @@ pub trait PluginPorts: WorldPorts + PluginLevel {
     /// The chunk tickets plugins hold in this world.
     fn plugin_tickets(&mut self) -> &mut crate::PluginTickets;
 
+    /// [`Self::plugin_tickets`], to read.
+    fn held_by_plugins(&self) -> &crate::PluginTickets;
+
+    /// How many chunks this world loads for what comes, or just came, from another place.
+    fn held_by_travel(&self) -> usize;
+
     /// Places a player a plugin made without a client in this world now
     /// ([`soulshale_plugin_host::api::FakePlayersWorld::place_fake`]).
     fn place_fake(

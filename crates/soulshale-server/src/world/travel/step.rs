@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use soulshale_abi::events::event;
+use soulshale_base::hash::FxHashSet;
 use soulshale_base::{ChunkPos, Vec3};
 use soulshale_config::GameMode;
 use soulshale_game::menu::remote::park;
@@ -135,6 +136,21 @@ pub(crate) struct TravelArea {
     /// The target's tick the step last asked for it: an area no step asks for any more (its
     /// departure went another way, its world unloaded) goes after one tick.
     asked: u64,
+}
+
+impl ServerWorld {
+    /// The chunks loaded for what comes, or just came, from another place: the portal and ender
+    /// pearl tickets, and what waits for its destination here. Without the chunks around them.
+    pub(crate) fn travel_chunks(&self) -> FxHashSet<ChunkPos> {
+        let gateways = self.gateway_waits.iter().flat_map(|w| &w.tickets);
+        let entities = self.entity_arrivals.iter().filter_map(|w| w.area.as_ref());
+        (self.portal_tickets.iter().map(|t| t.pos))
+            .chain(self.pearl_tickets.keys().copied())
+            .chain(self.travel_areas.iter().map(|a| a.center))
+            .chain(entities.map(|&(center, ..)| center))
+            .chain(gateways.map(|&(pos, _)| pos))
+            .collect()
+    }
 }
 
 /// The worlds of a step: the one the player leaves and the one it goes to, or one for both.
