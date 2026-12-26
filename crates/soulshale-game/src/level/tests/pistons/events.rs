@@ -63,10 +63,11 @@ fn retract(
         .collect();
     let seen = hooks.seen(crate::hooks::EventKind::BlockPiston);
     assert_eq!(seen.len(), 2, "one event each: {seen:?}");
-    let mut named: Vec<_> = crate::hooks::parse_positions(&seen[1].1).collect();
-    named.sort_by_key(|p| (p.x, p.y, p.z));
-    let text = |list: &[BlockPos]| crate::hooks::positions_text(list.iter());
-    (text(&named), text(&moved), level)
+    let mut named: Vec<_> = seen[1].1.split(';').collect();
+    let numbers = |p: &&str| -> Vec<i32> { p.split(',').map(|n| n.parse().unwrap()).collect() };
+    named.sort_by_key(numbers);
+    let moved = super::super::hook_reads::positions_text(moved.into_iter());
+    (named.join(";"), moved, level)
 }
 
 #[test]

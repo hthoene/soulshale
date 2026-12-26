@@ -425,6 +425,23 @@ impl<'c> WorldMut<'c> {
         raw::blocks::get(self.ctx, self.world, pos).map(BlockState)
     }
 
+    /// The block states at many scattered positions, one for each of `positions` in their order:
+    /// what [`block`](Self::block) gives there, in one call that is much cheaper than many (since
+    /// `soulshale.worlds` 1.36). [`BlockState::NONE`] outside loaded chunks, where `block` fails
+    /// with [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded); the others are read all the
+    /// same. At most [`abi::worlds::query_limits::MAX_STATES_AT`] positions per call. For a whole
+    /// box: [`blocks`](Self::blocks).
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::WrongOwner`](crate::ErrorCode::WrongOwner) where `block` fails with it, for the
+    /// whole call; [`ErrorCode::Limit`](crate::ErrorCode::Limit) for too many positions.
+    pub fn blocks_at(&self, positions: &[BlockPos]) -> Result<Vec<BlockState>> {
+        let mut out = vec![abi::block_state::NONE; positions.len()];
+        raw::worlds::states_at(self.ctx, self.world, positions, &mut out)?;
+        Ok(out.into_iter().map(BlockState).collect())
+    }
+
     /// Sets a block with Vanilla's updates; whether it changed. Fails with
     /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) outside loaded chunks.
     pub fn set_block(&self, pos: BlockPos, state: BlockState) -> Result<bool> {

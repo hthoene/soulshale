@@ -16,7 +16,56 @@ fn around(pos: ChunkPos) -> impl Iterator<Item = ChunkPos> {
     (-1..=1).flat_map(move |dz| (-1..=1).map(move |dx| ChunkPos::new(pos.x + dx, pos.z + dz)))
 }
 
+/// Reads of many scattered blocks ([`Chunks::block_reader`]) with one map lookup per chunk while
+/// the blocks lie within 4 x 4 chunks, in any order.
+#[derive(Debug)]
+pub struct BlockReader<'a> {
+    chunks: &'a Chunks,
+    recent: [Option<(ChunkPos, Option<&'a ProtoChunk>)>; 16],
+}
+
+impl BlockReader<'_> {
+    /// [`Chunks::accessible_block`].
+    #[inline]
+    pub fn block(&mut self, pos: BlockPos) -> Option<BlockStateId> {
+        let chunk_pos = pos.chunk();
+        let slot = ((chunk_pos.x & 3) | (chunk_pos.z & 3) << 2).cast_unsigned() as usize;
+        let chunk = match self.recent[slot] {
+            Some((at, chunk)) if at == chunk_pos => chunk,
+            _ => {
+                let chunk = self.chunks.read_accessible(chunk_pos);
+                self.recent[slot] = Some((chunk_pos, chunk));
+                chunk
+            }
+        };
+        holders::chunk_block(&chunk?.chunk, pos)
+    }
+}
+
 impl Chunks {
+    /// A reader of many scattered blocks.
+    pub fn block_reader(&self) -> BlockReader<'_> {
+        BlockReader {
+            chunks: self,
+            recent: [None; 16],
+        }
+    }
+
+    /// The chunk of a read ([`Chunks::accessible_block`]); `None` if it is not accessible.
+    #[inline]
+    fn read_accessible(&self, chunk_pos: ChunkPos) -> Option<&ProtoChunk> {
+        let holder = self.holders.get(&chunk_pos)?;
+        if !holder.accessible {
+            return None;
+        }
+        let chunk = holder.chunk.as_ref()?;
+        if holder.level <= FULL_LEVEL {
+            self.holders.stamp(holder);
+            self.note_read(chunk_pos);
+        }
+        Some(chunk)
+    }
+
     /// A full chunk.
     #[inline]
     pub fn chunk(&self, pos: ChunkPos) -> Option<&Arc<ProtoChunk>> {
@@ -117,17 +166,7 @@ impl Chunks {
     /// lookup; `None` if the chunk is not accessible or `pos` is outside the build height.
     #[inline]
     pub fn accessible_block(&self, pos: BlockPos) -> Option<BlockStateId> {
-        let chunk_pos = pos.chunk();
-        let holder = self.holders.get(&chunk_pos)?;
-        if !holder.accessible {
-            return None;
-        }
-        let chunk = holder.chunk.as_ref()?;
-        if holder.level <= FULL_LEVEL {
-            self.holders.stamp(holder);
-            self.note_read(chunk_pos);
-        }
-        holders::chunk_block(&chunk.chunk, pos)
+        holders::chunk_block(&self.read_accessible(pos.chunk())?.chunk, pos)
     }
 
     /// [`Chunks::accessible_block`] of all 4096 blocks of a section, in section index order

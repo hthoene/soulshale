@@ -47,6 +47,27 @@ fn current(global: &dyn PluginFrame, world: WorldHandle) -> Result<WorldId> {
         .ok_or_else(|| Error::not_found("no such world (or it was unloaded since)"))
 }
 
+/// `worlds.states_at`: `blocks.get` at each of `positions`, none where it is not loaded.
+fn states_at(
+    w: &impl ReadWorld,
+    positions: &[AbiPos],
+    out: &mut [soulshale_abi::BlockState],
+) -> Result<()> {
+    if positions.len() > query_limits::MAX_STATES_AT as usize {
+        return Err(Error::new(status::LIMIT, "too many positions for one call"));
+    }
+    if out.len() != positions.len() {
+        return Err(Error::invalid("the call needs one state per position"));
+    }
+    let positions = positions
+        .iter()
+        .map(|p| soulshale_base::BlockPos::new(p.x, p.y, p.z));
+    for (out, state) in out.iter_mut().zip(w.level()?.loaded_blocks(positions)) {
+        *out = state.map_or(soulshale_abi::block_state::NONE, |s| u32::from(s.0));
+    }
+    Ok(())
+}
+
 /// Whether a position is finite and inside the world's coordinate limits.
 fn valid_pos(v: Vec3) -> bool {
     super::bounds::valid_position([v.x, v.y, v.z])
@@ -718,6 +739,15 @@ macro_rules! world_reads {
             out: &mut dyn FnMut(&Aabb),
         ) -> Result<()> {
             collision_boxes(self, area, flags, out)
+        }
+
+        fn states_at(
+            &self,
+            _world: WorldHandle,
+            positions: &[AbiPos],
+            out: &mut [soulshale_abi::BlockState],
+        ) -> Result<()> {
+            states_at(self, positions, out)
         }
 
         fn box_check(&self, _world: WorldHandle, area: Aabb, flags: u32) -> Result<u32> {

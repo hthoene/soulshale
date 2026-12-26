@@ -5720,6 +5720,20 @@ static SoulStatus conf_call_Worlds_snapshot_progress(ConfCall *c, const void *ta
     return conf_done(c, t->snapshot_progress(c->plugin, a1, out));
 }
 
+static SoulStatus conf_call_Worlds_states_at(ConfCall *c, const void *table) {
+    const SoulWorlds *t = (const SoulWorlds *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    SoulItems_BlockPos a2;
+    { SoulBlockPos *e3 = (SoulBlockPos *)conf_alloc(c, 1 * sizeof *e3);
+    e3[0] = conf_pos(c);
+    a2.ptr = e3; a2.len = conf_count(c, 1); }
+    SoulItemsMut_BlockState a3;
+    { SoulBlockState *e7 = (SoulBlockState *)conf_alloc(c, 4 * sizeof *e7);
+    a3.ptr = e7; a3.len = conf_count(c, 4); }
+    return conf_done(c, t->states_at(conf_ctx(c), a1, a2, a3));
+}
+
 static SoulStatus conf_call_Blocks_parse_state(ConfCall *c, const void *table) {
     const SoulBlocks *t = (const SoulBlocks *)table;
     SoulStr a1;
@@ -10561,6 +10575,7 @@ static const ConfFunction conf_functions[] = {
     {10, "last_save", offsetof(SoulWorlds, last_save), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_WORLD_IN, conf_call_Worlds_last_save},
     {10, "snapshot_limited", offsetof(SoulWorlds, snapshot_limited), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_WORLD_IN, conf_call_Worlds_snapshot_limited},
     {10, "snapshot_progress", offsetof(SoulWorlds, snapshot_progress), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Worlds_snapshot_progress},
+    {10, "states_at", offsetof(SoulWorlds, states_at), CONF_TIER_CORE, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Worlds_states_at},
     {11, "parse_state", offsetof(SoulBlocks, parse_state), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Blocks_parse_state},
     {11, "state_text", offsetof(SoulBlocks, state_text), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_OUT, conf_call_Blocks_state_text},
     {11, "state_type", offsetof(SoulBlocks, state_type), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Blocks_state_type},

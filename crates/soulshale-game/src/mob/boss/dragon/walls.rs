@@ -9,7 +9,7 @@ use soulshale_world::entity::EntityId;
 
 use crate::block::{break_hooks, drops, tnt};
 use crate::hooks::codes::{explode_flag, explosion_effect};
-use crate::hooks::{Event, EventKind, LentLevel, MAX_EXPLOSION_RADIUS, Place};
+use crate::hooks::{Event, EventKind, LentLevel, MAX_EXPLOSION_RADIUS, Place, PlannedBlock};
 use crate::item::ItemStack;
 use crate::level::explosion::BlastBlocks;
 use crate::mob::{Tick, WorldAction};
@@ -115,16 +115,15 @@ fn break_part(level: &mut Level, dragon: EntityId, mut blocks: Vec<BlockPos>, ef
             pos: BlockPos::containing(at.x, at.y, at.z),
             to: Place::at(at),
             flags: explode_flag::BREAK_BLOCKS,
-            text: crate::hooks::positions_text(blocks.iter()),
+            blocks: PlannedBlock::at(blocks.iter().copied()),
             ..Event::new(EventKind::EntityExplode)
         };
         hooks.event_level(&mut LentLevel::of(level), &mut ev);
         if ev.cancelled || ev.flags & explode_flag::BREAK_BLOCKS == 0 {
             return;
         }
-        if let Some(text) = &ev.text_out {
-            let left: FxHashSet<BlockPos> = crate::hooks::parse_positions(text.as_str()).collect();
-            blocks.retain(|p| left.contains(p));
+        if let Some(left) = ev.left_blocks() {
+            blocks = left.collect();
         }
         if ev.amount.is_finite() {
             #[allow(clippy::cast_possible_truncation, reason = "an explosion radius")]

@@ -236,8 +236,10 @@ fn base_trigger_event(
             state: Some(state),
             cause: u32::from(extending),
             value: direction as i64,
-            text: crate::hooks::positions_text(moved.to_push.iter().chain(&moved.to_destroy)),
-            // The first `extra` positions move, the others break.
+            blocks: crate::hooks::PlannedBlock::at(
+                moved.to_push.iter().chain(&moved.to_destroy).copied(),
+            ),
+            // The first `extra` blocks move, the others break.
             extra: i64::try_from(moved.to_push.len()).unwrap_or(i64::MAX),
             ..crate::hooks::Event::new(crate::hooks::EventKind::BlockPiston)
         };

@@ -53,12 +53,7 @@ impl GameHooks for Plugin {
     }
 
     fn event(&self, world: HookWorld<'_>, event: &mut Event) {
-        let number = |n: &str| n.parse::<i32>().unwrap();
-        let blocks = event.text.split(';').map(|entry| {
-            let n: Vec<i32> = entry.split(',').map(number).collect();
-            let state = BlockState(n[3].try_into().unwrap());
-            (BlockPos::new(n[0], n[1], n[2]), state)
-        });
+        let blocks = event.blocks.iter().map(|b| (b.pos, b.state));
         self.asked.lock().unwrap().push(Asked {
             pos: event.pos,
             entity: event.entity,

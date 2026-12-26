@@ -19,7 +19,7 @@ pub use crate::event::{
     Death, DeathSound, Dying, Event, EventItems, EventKind, FishCatch, GoalAction, GoalMob,
     LevelFate, MAX_DROPS, MAX_EXPERIENCE, MAX_EXPLOSION_RADIUS, MAX_PHYSICS_BATCH, NewText,
     PhysicsEntry, Place, PlannedBlock, drops_out, event_item, event_items, experience_value,
-    ids_text, parse_ids, parse_positions, positions_text,
+    ids_text, parse_ids,
 };
 
 use crate::state::Entities;

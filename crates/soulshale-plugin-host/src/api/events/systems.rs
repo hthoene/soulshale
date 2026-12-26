@@ -10,7 +10,6 @@ use soulshale_abi::events::event as s;
 use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Uuid, Vec3};
 
 use super::convert::{Conv, NO_PLACE, from_location};
-use super::text::{positions, positions_text};
 use crate::events::bus::{Handlers, record};
 use crate::events::{GameEvent, NewText, PlannedBlocks, TextSlot};
 
@@ -593,8 +592,8 @@ fn block(
             e.value = i64::from(r.fuse);
         }
         s::SPONGE_ABSORB => {
-            let blocks = positions(e.text);
-            let mut keep: Vec<Bool> = vec![1; blocks.len()];
+            let mut none = PlannedBlocks::default();
+            let planned = e.blocks.as_deref_mut().unwrap_or(&mut none);
             record!(
                 h,
                 c,
@@ -602,17 +601,14 @@ fn block(
                 ev::SpongeAbsorbEvent {
                     world,
                     pos: at,
-                    blocks: Items::new(&blocks),
+                    blocks: Items::new(&planned.blocks),
                     keep: ItemsMut {
-                        ptr: keep.as_mut_ptr(),
-                        len: keep.len()
+                        ptr: planned.keep.as_mut_ptr(),
+                        len: planned.keep.len()
                     }
                 }
             );
-            if keep.contains(&0) {
-                let kept = blocks.iter().zip(&keep).filter(|&(_, &k)| k != 0);
-                text.set(NewText::Plain(positions_text(kept.map(|(b, _)| *b))));
-            }
+            super::game::note_left_out(planned);
         }
         s::GROWTH_BLOCKS => growth_blocks(e, c, conv, h),
         _ => return block_changes(e, kind, c, conv, h),

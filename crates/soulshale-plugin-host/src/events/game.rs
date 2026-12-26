@@ -70,18 +70,18 @@ pub struct GameEvent<'a> {
     pub text_sandboxed: bool,
     /// A list of entities (UUIDs), for the kinds about many.
     pub entities: &'a [u128],
-    /// The blocks about to change, for `GROWTH_BLOCKS`; the handlers' changes come back in it.
+    /// The blocks of the kinds about many; the handlers' changes come back in it.
     pub blocks: Option<&'a mut PlannedBlocks>,
 }
 
-/// The blocks about to change, one entry per block in each list.
+/// The blocks of an event, one entry per block in each list.
 #[derive(Debug, Default)]
 pub struct PlannedBlocks {
     /// Where.
     pub blocks: Vec<soulshale_abi::BlockPos>,
-    /// The states they get; changeable. Not checked.
+    /// The states they get, for the kinds that name them; changeable. Not checked.
     pub states: Vec<soulshale_abi::BlockState>,
-    /// 0 leaves a block as it is.
+    /// 0 leaves a block as it is, for the kinds that ask about single ones.
     pub keep: Vec<soulshale_abi::Bool>,
 }
 

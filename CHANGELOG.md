@@ -57,8 +57,13 @@ version shows its section.
   2,048 different block states keeps every block when a chunk from before Minecraft 1.18 is upgraded.
   Before, such a chunk could not be loaded, and plugins got it with its blocks mixed up. In worlds
   that were already upgraded these chunks load again, with every block in its place.
+- **Large explosions take less time when a plugin checks their blocks**, for example to protect builds.
+  The same goes for pistons, sponges and new portals that plugins listen to.
 ### Worlds and chunks for plugins
 
+- **Plugins can read many scattered blocks in one call**, such as those of an explosion
+  (`WorldMut::blocks_at`, plugin ABI `soulshale.worlds` 1.36). It is much cheaper than one call for
+  each block.
 - **Plugins can copy a running world while players are in it.** `World::snapshot`
   (`soulshale.worlds` 1.26) copies any loaded world to a new one in the background, for example to
   reset an arena or to try something out. The copy shows a single moment of the world.

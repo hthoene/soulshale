@@ -59,6 +59,14 @@ fn a_world_waiting_for_the_lock_queues_writes_and_counts_what_it_cannot_serve() 
         });
         assert!(read.is_ok());
         assert_eq!(state, Some(7));
+        // So has a read of many blocks, which leaves the others as the world answered.
+        let mut states = [1, 1];
+        let read = read_on_owner(&mut ctx, &Subject::World(OTHER), |w| {
+            let asked = [BlockPos { x: 2, ..pos }, pos];
+            overlay::patch_states(w, OTHER, &asked, &mut states)
+        });
+        assert!(read.is_ok());
+        assert_eq!(states, [1, 7]);
         // The owner leaves the lend of its view and is back in its wait for the lock: a request
         // it saw while still lending would be declined as a wait cycle instead.
         let seen = checks.load(Ordering::Acquire);

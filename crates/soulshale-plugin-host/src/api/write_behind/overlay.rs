@@ -542,6 +542,29 @@ pub(crate) fn block(
     )
 }
 
+/// `worlds.states_at` after the world answered: the blocks queued writes changed are replaced in
+/// `out`.
+pub(crate) fn patch_states(
+    view: &dyn WorldRead,
+    world: WorldHandle,
+    positions: &[BlockPos],
+    out: &mut [abi::BlockState],
+) -> Result<()> {
+    let patched = with_overlay(view, Subject::World(world), |behind| {
+        behind.overlay(|overlay| {
+            for (pos, out) in positions.iter().zip(out) {
+                match overlay.get(&Aspect::block(*pos)) {
+                    None => {}
+                    Some(Seen::Block(state)) => *out = *state,
+                    Some(_) => return Some(Err(Error::unsupported())),
+                }
+            }
+            None
+        })
+    });
+    patched.unwrap_or(Ok(()))
+}
+
 /// `inventories.slot`: a queued slot write first.
 pub(crate) fn slot(
     view: &dyn WorldRead,

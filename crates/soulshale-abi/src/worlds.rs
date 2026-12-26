@@ -288,6 +288,8 @@ decl! {
             MAX_EXTENT = 64,
             /// Since 1.10. The largest radius `poi` searches in, in blocks.
             MAX_POI_RADIUS = 256,
+            /// Since 1.36. The most positions one `states_at` call reads.
+            MAX_STATES_AT = 65536,
         }
     }
     structs {
@@ -639,7 +641,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 35), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 36), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
@@ -977,6 +979,19 @@ interface! {
         /// none runs: before the call, and from the moment `create` can open it. `done` equal to
         /// `total` can last a while: the files are then being written out.
         fn snapshot_progress(plugin: PluginId, name: Str) -> SnapshotProgress [global];
+        /// Since 1.36. The block states at many scattered positions, in any order: `out` gets for
+        /// each of `positions` what `blocks.get` answers there, much cheaper than one call each. A
+        /// position above or below the world in a loaded chunk is `minecraft:void_air`. Where
+        /// `blocks.get` fails with [`status::NOT_LOADED`] (the chunk is not loaded, or the position
+        /// is outside the world's coordinate limits) it is
+        /// [`block_state::NONE`](crate::blocks::block_state::NONE), and the others are read. Loads
+        /// nothing. Whole boxes: `blocks.get_box`.
+        ///
+        /// [`status::WRONG_OWNER`] and [`status::NOT_FOUND`] for the whole call as in `blocks.get`,
+        /// for a world the callback does not own and one that is not loaded. [`status::LIMIT`] for
+        /// more than [`query_limits::MAX_STATES_AT`] positions, [`status::INVALID_ARGUMENT`] for
+        /// `out` of another length; nothing is written then.
+        fn states_at(ctx: Ctx, world: WorldHandle, positions: Items<BlockPos>, out: ItemsMut<BlockState>) [read(world)];
     }
 }
 
