@@ -59,6 +59,21 @@ decl! {
             /// Every marked block and its six neighbours get a neighbour update
             /// (`neighborChanged`): redstone, pistons and rails without support react.
             NEIGHBORS = 2,
+            /// Since 1.18, only together with [`block_update_flag::SHAPES`] and without
+            /// [`block_update_flag::NEIGHBORS`]. What breaks in the pass, and what breaks as its
+            /// shape follows a block that broke, drops no items and no experience. For ground
+            /// that was just written, not where players built.
+            ///
+            /// A block with a block entity drops as always: its drops can hold what was in it
+            /// (shulker boxes, beehives, banners), and containers drop their contents. So does what
+            /// breaks later in a tick of its own (cactus, sugar cane, falling sand, leaves) or by
+            /// a neighbour update a breaking block sends (rails, redstone wire, repeaters,
+            /// comparators). The pass goes on beyond the marked blocks: a torch or a vine a
+            /// player hung on a block that breaks is gone without its item.
+            ///
+            /// `BLOCK_DESTROY` fires with `drops` false for what drops nothing; a handler may set
+            /// it. What handlers break themselves drops as always.
+            NO_DROPS = 4,
         }
         /// Since 1.17. What keeps chunks of a world loaded ([`ChunkHold::kind`]).
         pub mod chunk_hold: u32 {
@@ -184,7 +199,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (1, 17), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (1, 18), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -342,7 +357,7 @@ interface! {
         /// not loaded. Updates can run on further than that and load chunks as they do in
         /// Vanilla: hold the 3x3 chunks around it. [`status::LIMIT`] for more than
         /// [`chunk_limits::MAX_UPDATE_BLOCKS`] marked blocks. [`status::INVALID_ARGUMENT`] for an
-        /// unknown flag, a mask without 64 words, a section named twice or outside the world's
+        /// unknown flag or combination of flags, a mask without 64 words, a section named twice or outside the world's
         /// height. Nothing runs when it fails. Events answer as for `write`.
         fn update_blocks(ctx: Ctx, world: WorldHandle, x: i32, z: i32, sections: Items<SectionMask>, flags: u32) -> u64 [write(world)];
         /// Since 1.10. Whether each of `chunks` (packed as [`Chunks::force_loaded`] packs them)

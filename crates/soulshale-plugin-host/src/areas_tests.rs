@@ -38,6 +38,7 @@ struct Mock {
 
 struct MockArea {
     done: u32,
+    calls_plugins: bool,
     gate: Option<CheckedMutex<(Sender<()>, Receiver<Then>)>>,
     alive: Arc<AtomicU32>,
 }
@@ -80,6 +81,8 @@ impl AreaSource for Mock {
         self.alive.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(MockArea {
             done: 0,
+            // Its populator is another plugin's.
+            calls_plugins: self.calls_plugins && request.populators != AreaPopulators::None,
             gate: self
                 .gate
                 .lock()
@@ -118,6 +121,10 @@ impl AreaSource for Mock {
 }
 
 impl Area for MockArea {
+    fn calls_plugins(&self) -> bool {
+        self.calls_plugins
+    }
+
     fn advance(&mut self) -> Result<()> {
         if let Some(mut gate) = self.gate.take() {
             let (began, open) = gate.get_mut();
@@ -238,6 +245,7 @@ impl Test {
                 size: [spec.width, spec.depth],
                 seed: None,
                 structures: true,
+                populators: AreaPopulators::All,
             })
         };
         let opened = self.areas().open_copy(&self.plugin, WORLD, spec, copy);
@@ -614,13 +622,25 @@ fn a_failed_step_ends_its_area_alone() {
 
 #[test]
 fn a_callback_cannot_generate_what_calls_plugins() {
-    for calls_plugins in [false, true] {
+    // Which areas do is a matter of the area, not of its world.
+    let (none, not_own) = (area_flag::NO_POPULATORS, area_flag::NO_OWN_POPULATORS);
+    for (world_calls, flags, calls_plugins) in [
+        (false, 0, false),
+        (true, 0, true),
+        (true, not_own, true),
+        (true, none, false),
+        (true, none | not_own, false),
+    ] {
         let mock = Mock {
-            calls_plugins,
+            calls_plugins: world_calls,
             ..Mock::default()
         };
         let test = Test::with(mock);
-        let area = test.open(&chunks(1, 1)).expect("an area");
+        let spec = AreaSpec {
+            flags,
+            ..chunks(1, 1)
+        };
+        let area = test.open(&spec).expect("an area");
         let callback = crate::crash::enter(test.plugin.tag, false).expect("a callback");
         let expected = if calls_plugins {
             Err(status::WRONG_OWNER)
@@ -650,7 +670,12 @@ fn a_disabled_plugin_opens_nothing() {
 fn a_copy_is_finished_and_counts_as_an_area() {
     let test = Test::new();
     let with = |flags, spec| test.copy(&AreaSpec { flags, ..spec });
-    for flags in [area_flag::SEED, area_flag::NO_STRUCTURES, 8] {
+    for flags in [
+        area_flag::SEED,
+        area_flag::NO_STRUCTURES,
+        area_flag::NO_POPULATORS,
+        area_flag::NO_OWN_POPULATORS,
+    ] {
         let copied = with(flags, chunks(1, 1));
         assert_eq!(copied, Err(status::INVALID_ARGUMENT), "{flags}");
     }
@@ -777,6 +802,7 @@ fn a_start_belongs_to_its_world() {
         size: [1, 1],
         seed: None,
         structures: true,
+        populators: AreaPopulators::All,
     };
     let copy = || test.mock.open(&request);
     let area = test.areas().open_copy(&test.plugin, world, &spec, copy);

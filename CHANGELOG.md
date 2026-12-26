@@ -153,9 +153,23 @@ version shows its section.
   `soulshale.chunks` 1.17): force-loaded chunks, each plugin with its name, chunks kept for a time, and
   portals and ender pearls, with the number of chunks. More in
   [What keeps a world loaded](docs/plugins-worlds.md#what-keeps-a-world-loaded).
+- **Plugins that build roads or plots into a landscape get the original ground back more easily:**
+  - An area can be generated without chunk populators, or only without the plugin's own
+    (`AreaOptions::without_populators`, `without_own_populators`, plugin ABI `soulshale.worldgen`
+    1.4). In a world with a built-in generator such an area can be generated in every callback.
+  - `BlockUpdates::ShapesWithoutDrops` (plugin ABI `soulshale.chunks` 1.18) updates restored ground
+    without items lying around. Containers and other blocks with contents still drop.
+  - A populator can change biomes (`slots::Populator::biomes`, plugin ABI `soulshale.slots` 1.21).
+  - `World::load_area` copies chunks that are not loaded, all at one moment. `Area::feature_raw`,
+    `Area::structure_raw` and `Area::entities_nbt` give NBT without decoding it.
+
+  More in [Generating chunks apart from a
+  world](docs/plugins-worlds.md#generating-chunks-apart-from-a-world).
 
 ### Events and SDK for plugins
 
+- **The console names the event when a plugin is called again inside its own call**, instead of only
+  saying that an event handler was dropped.
 - **Permission plugins can say that they do not know** whether somebody set a node, for example for a
   player who is offline (`Permission::Unknown`, plugin ABI `soulshale.commands` 1.19). Checks go by the
   node's default as before, so nobody gets more or fewer rights. A plugin that needs the difference

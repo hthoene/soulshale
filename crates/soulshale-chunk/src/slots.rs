@@ -717,8 +717,21 @@ pub struct Apart<'a> {
     pub structures: bool,
     /// The plugin it works for, named in the log when another plugin's step fails.
     pub plugin: &'a str,
+    /// Which chunk populators of plugins run.
+    pub populators: ApartPopulators<'a>,
     /// Tables of its own instead of the world's ([`ChunkGenerator::own_tables_apart`]).
     pub own: Option<&'a OwnTables>,
+}
+
+/// The chunk populators a generator [`Apart`] from its world runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApartPopulators<'a> {
+    /// Those of the world.
+    All,
+    /// Those of the world without the ones of the plugin with this id.
+    NotOf(&'a str),
+    /// None.
+    None,
 }
 
 /// What the tables of a generator [`Apart`] from its world ask a plugin for, when they are not

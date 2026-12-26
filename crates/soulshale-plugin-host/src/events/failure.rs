@@ -8,7 +8,8 @@ use soulshale_abi::events::event;
 use soulshale_abi::{self as abi, status};
 use soulshale_platform::time::{self, Duration, Instant};
 
-use crate::Plugin;
+use crate::crash::Refused;
+use crate::{Inner, Plugin};
 
 /// What a handler answered that could not run, though its event needs an answer: the lock's
 /// holder should have run it nested in the plugin's own call, but the plugin's state is in use
@@ -70,6 +71,42 @@ fn name(kind: u32) -> &'static str {
 pub(crate) type Panics = Vec<(u32, Instant, u32)>;
 
 impl Plugin {
+    /// What the console is told of a refused call: of an event `kind` with its name, else
+    /// (`u32::MAX`) of `what`.
+    pub(crate) fn refusal(&self, why: Refused, what: &str, kind: u32) -> String {
+        let id = self.id();
+        let (what, once) = if kind == u32::MAX {
+            (what.to_owned(), "logged once")
+        } else {
+            (
+                format!("its handler of {}", self.event_name(kind)),
+                "logged once for this event",
+            )
+        };
+        match why {
+            Refused::TooDeep => format!(
+                "Plugin {id} was called {} calls deep ({what}); the call is dropped ({once})",
+                abi::limits::MAX_CALL_DEPTH
+            ),
+            Refused::Reentered => format!(
+                "Plugin {id} was called again while in a call ({what}); the call is dropped ({once})"
+            ),
+            Refused::InUse => format!(
+                "Plugin {id} could not be asked ({what}): its own call that runs waits for this \
+                 one; an event is cancelled if it can be ({once})"
+            ),
+        }
+    }
+
+    /// The name of an event kind, a plugin's own event with the name it was registered with.
+    fn event_name(&self, kind: u32) -> String {
+        let custom = kind.checked_sub(event::FIRST_CUSTOM).and_then(|index| {
+            let (inner, _) = Inner::resolve(self.abi_id)?;
+            inner.events.custom_name(usize::try_from(index).ok()?)
+        });
+        custom.unwrap_or_else(|| name(kind).to_owned())
+    }
+
     /// Whether a panic in an event handler leaves it enabled: native plugins. The plugin that
     /// hosts a child decides itself what becomes of one that failed.
     pub(crate) fn survives_events(&self) -> bool {

@@ -47,8 +47,9 @@ pub(in crate::chunk_batch) fn update_blocks(
     }
     let mut changed = 0;
     if flags & block_update_flag::SHAPES != 0 {
+        let drops = flags & block_update_flag::NO_DROPS == 0;
         for (y, mask) in marked {
-            changed += level.update_marked_shapes(SectionPos::new(pos.x, *y, pos.z), mask);
+            changed += level.update_marked_shapes(SectionPos::new(pos.x, *y, pos.z), mask, drops);
         }
     }
     if flags & block_update_flag::NEIGHBORS != 0 {

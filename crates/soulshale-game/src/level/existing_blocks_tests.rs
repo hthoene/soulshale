@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use soulshale_base::{BlockMask, BlockPos, Direction};
 use soulshale_block::{PosExt, StateExt};
 use soulshale_data::block::property::{
-    CHEST_TYPE, DOUBLE_BLOCK_HALF, EXTENDED, FACING, LIT, POWERED,
+    CHEST_TYPE, DOUBLE_BLOCK_HALF, EXTENDED, FACING, LAYERS, LIT, POWERED,
 };
 use soulshale_data::block::values::{ChestType, DoubleBlockHalf};
 use soulshale_data::block::{BlockId, BlockState, ids};
@@ -28,6 +28,7 @@ const EAST: BlockPos = BlockPos::new(16, -50, 8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pass {
     Shapes,
+    ShapesWithoutDrops,
     Neighbors,
 }
 
@@ -64,7 +65,10 @@ fn run(level: &mut Level, pass: Pass, blocks: &[BlockPos]) -> usize {
         let mut mask = BlockMask::EMPTY;
         mask.insert(BlockMask::index(pos));
         match pass {
-            Pass::Shapes => changed += level.update_marked_shapes(pos.section(), &mask),
+            Pass::Shapes => changed += level.update_marked_shapes(pos.section(), &mask, true),
+            Pass::ShapesWithoutDrops => {
+                changed += level.update_marked_shapes(pos.section(), &mask, false);
+            }
             Pass::Neighbors => level.update_marked_neighbors(pos.section(), &mask),
         }
     }
@@ -191,6 +195,187 @@ fn a_block_that_cannot_stay_drops_once() {
     }
 }
 
+/// The stacks lying around with all their data, in a fixed order.
+fn stacks(level: &Level) -> Vec<String> {
+    let ids = level.entities.store.ids();
+    let items = ids.filter_map(|id| level.entities.item(id));
+    let mut all: Vec<_> = items.map(|item| format!("{:?}", item.stack)).collect();
+    all.sort();
+    all
+}
+
+/// What [`Pass::Shapes`] and [`Pass::ShapesWithoutDrops`] of `marked` leave behind: the blocks at
+/// `gone` are gone with both.
+fn both_passes(
+    blocks: &[(BlockPos, BlockState)],
+    data: &[(BlockPos, &str)],
+    marked: &[BlockPos],
+    gone: &[BlockPos],
+) -> [Vec<String>; 2] {
+    [Pass::Shapes, Pass::ShapesWithoutDrops].map(|pass| {
+        let mut level = level_with(blocks);
+        for (pos, nbt) in data {
+            let nbt = soulshale_nbt::snbt::parse_compound(nbt).unwrap();
+            assert!(level.load_block_entity_nbt(*pos, &nbt));
+        }
+        run(&mut level, pass, marked);
+        for pos in gone {
+            assert!(
+                level.block(*pos).is_air(),
+                "{pass:?} {:?}",
+                level.block(*pos)
+            );
+        }
+        let first = stacks(&level);
+        run(&mut level, pass, marked);
+        run(&mut level, Pass::Neighbors, marked);
+        assert_eq!(stacks(&level), first, "nothing drops twice");
+        first
+    })
+}
+
+/// A full block that needs one below, so that others can stand on it and hang on it.
+fn snow() -> BlockState {
+    ids::SNOW.default_state().set(LAYERS, 8)
+}
+
+/// Without drops nothing drops, also not what hung on a block that broke, in the next chunk too.
+#[test]
+fn what_breaks_without_drops_drops_nothing() {
+    let above = WEST.above();
+    let carpet = ids::WHITE_CARPET.default_state();
+    let torch = ids::WALL_TORCH.default_state().set(FACING, Direction::East);
+    let door = |half| ids::OAK_DOOR.default_state().set(DOUBLE_BLOCK_HALF, half);
+    let cases: [(&str, Blocks, usize); 4] = [
+        ("torch", vec![(WEST, ids::TORCH.default_state())], 1),
+        ("carpets", vec![(WEST, carpet), (above, carpet)], 2),
+        ("across the border", vec![(WEST, snow()), (EAST, torch)], 1),
+        (
+            "door",
+            vec![
+                (WEST, door(DoubleBlockHalf::Lower)),
+                (above, door(DoubleBlockHalf::Upper)),
+            ],
+            1,
+        ),
+    ];
+    for (name, blocks, drops) in cases {
+        let gone: Vec<_> = blocks.iter().map(|(pos, _)| *pos).collect();
+        let [with, without] = both_passes(&blocks, &[], &[WEST], &gone);
+        assert_eq!((with.len(), without.len()), (drops, 0), "{name}");
+    }
+}
+
+/// Neighbour updates know nothing of the pass: what they break drops as always, once.
+#[test]
+fn a_rail_on_a_block_that_breaks_without_drops_drops_once() {
+    let above = WEST.above();
+    let blocks = [(WEST, snow()), (above, ids::RAIL.default_state())];
+    let [with, without] = both_passes(&blocks, &[], &[WEST], &[WEST, above]);
+    assert_eq!(with.len(), 1);
+    assert_eq!(without, with);
+}
+
+/// A block with a block entity drops the same with both passes, with all that is in it.
+#[test]
+fn blocks_with_a_block_entity_drop_their_contents_without_drops_too() {
+    let above = WEST.above();
+    let banner = "{id:\"minecraft:banner\",x:15,y:-50,z:8,\
+                  CustomName:\"Flag\"}";
+    let [with, without] = both_passes(
+        &[(WEST, ids::WHITE_BANNER.default_state())],
+        &[(WEST, banner)],
+        &[WEST],
+        &[WEST],
+    );
+    assert_eq!(with.len(), 1);
+    assert!(!with[0].contains("patch: None"), "its name: {with:?}");
+    assert_eq!(without, with);
+
+    // One that hung on a block that broke.
+    let blocks = [(WEST, snow()), (above, ids::BELL.default_state())];
+    let [with, without] = both_passes(&blocks, &[], &[WEST], &[WEST, above]);
+    assert_eq!(with.len(), 1);
+    assert_eq!(without, with);
+
+    // No shape breaks these in Vanilla: the step itself. A shulker box keeps its contents, a chest
+    // drops them beside it.
+    for (block, id, drops) in [
+        (ids::SHULKER_BOX, "minecraft:shulker_box", 1),
+        (ids::CHEST, "minecraft:chest", 2),
+    ] {
+        let state = block.default_state();
+        let nbt = format!(
+            "{{id:\"{id}\",x:15,y:-50,z:8,Items:[{{id:\"minecraft:diamond\",count:3,Slot:0b}}]}}"
+        );
+        let nbt = soulshale_nbt::snbt::parse_compound(&nbt).unwrap();
+        let [with, without] = [0, update::NO_LOOT].map(|flag| {
+            let mut level = level_with(&[(WEST, state)]);
+            assert!(level.load_block_entity_nbt(WEST, &nbt));
+            let flags = update::CLIENTS | flag;
+            assert!(level.update_or_destroy(state, BlockState::AIR, WEST, flags, 512));
+            assert!(level.block_entity_nbt(WEST).is_none());
+            stacks(&level)
+        });
+        assert_eq!(with.len(), drops, "{with:?}");
+        // The three diamonds: a stack of their own, or in the item's components.
+        let holds = |stack: &&String| stack.contains("count: 3") || stack.contains("Some(");
+        assert_eq!(with.iter().filter(holds).count(), 1, "{with:?}");
+        assert_eq!(without, with);
+    }
+}
+
+/// Sand starts to fall in the pass and lands on a torch in a later tick: it drops as always.
+#[test]
+fn what_falls_later_drops_as_always() {
+    for pass in [Pass::Shapes, Pass::ShapesWithoutDrops] {
+        let floor = WEST.offset(0, -4, 0);
+        let mut level = level_with(&[
+            (WEST, ids::SAND.default_state()),
+            (floor.below(), ids::STONE.default_state()),
+            (floor, ids::TORCH.default_state()),
+        ]);
+        run(&mut level, pass, &[WEST]);
+        for _ in 0..60 {
+            tick(&mut level);
+        }
+        assert!(level.block(WEST).is_air() && level.block(floor).is(ids::TORCH));
+        assert_eq!(items(&level), 1, "{pass:?}");
+    }
+}
+
+/// Counts the blocks that break with and without drops, and lets a torch drop all the same.
+struct Breaks {
+    drops: bool,
+    seen: Mutex<Vec<bool>>,
+}
+
+impl GameHooks for Breaks {
+    fn wants(&self, kind: EventKind) -> bool {
+        kind == EventKind::BlockDestroy
+    }
+
+    fn event(&self, _: HookWorld<'_>, event: &mut Event) {
+        self.seen.lock().unwrap().push(event.flags & 1 != 0);
+        event.flags |= u32::from(self.drops);
+    }
+}
+
+#[test]
+fn plugins_hear_that_nothing_drops_and_may_change_it() {
+    for drops in [false, true] {
+        let mut level = level_with(&[(WEST, ids::TORCH.default_state())]);
+        let hooks = Arc::new(Breaks {
+            drops,
+            seen: Mutex::default(),
+        });
+        level.set_hooks(hooks.clone());
+        assert_eq!(run(&mut level, Pass::ShapesWithoutDrops, &[WEST]), 1);
+        assert_eq!(*hooks.seen.lock().unwrap(), [false]);
+        assert_eq!(items(&level), i32::from(drops));
+    }
+}
+
 #[test]
 fn blocks_start_to_react() {
     let side = WEST.relative(Direction::North);
@@ -304,6 +489,7 @@ fn a_block_its_handler_takes_is_neither_copied_nor_lost() {
     for (block, pass) in [
         // Has to go, asked before; connects, told after.
         (ids::DANDELION, Pass::Shapes),
+        (ids::DANDELION, Pass::ShapesWithoutDrops),
         (fence, Pass::Shapes),
         (fence, Pass::Neighbors),
         (ids::RAIL, Pass::Neighbors),
@@ -418,7 +604,7 @@ fn section_updates_bench() {
                     level.set_hooks(Arc::new(Listener { batches }));
                 }
                 let started = std::time::Instant::now();
-                changed = level.update_marked_shapes(section, &all);
+                changed = level.update_marked_shapes(section, &all, true);
                 let shaped = std::time::Instant::now();
                 level.update_marked_neighbors(section, &all);
                 let times = [shaped - started, shaped.elapsed()];

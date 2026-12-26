@@ -192,8 +192,19 @@ decl! {
             /// After the terrain, surface, bedrock and carvers, before the features.
             AFTER_SURFACE = 1,
             /// After the features (trees, ores, structures' pieces) and a plugin generator's
-            /// [`gen_step::POPULATE`].
+            /// [`gen_step::POPULATE`]. Neighbouring chunks that place their features later still
+            /// write into the chunk: leaves, ores, dungeon chests. In `CHUNK_LOAD` with
+            /// `generated` all of them have placed theirs: correct there what must not be covered.
             AFTER_FEATURES = 2,
+        }
+        /// Since 1.21. Bits of [`PopulatorSpec::flags`].
+        pub mod populator_flag: u32 {
+            /// The records have the chunk's biomes ([`GenChunk::biomes`], ids of
+            /// [`GenWorld::biomes`]), and changes are kept; without it both are empty. Only with
+            /// [`gen_stage::AFTER_FEATURES`]: earlier the features of the chunk would depend on
+            /// when it was last saved. The chunk's features are those of its old biomes; its
+            /// first animals, the weather and all later spawning follow the new ones.
+            BIOMES = 1,
         }
         /// The generation steps of a plugin generator ([`GenStepMask`]): flags of the masks and
         /// the ids `run_step` gets. In each step the built-in part runs first, then the
@@ -548,6 +559,10 @@ decl! {
         /// A chunk populator: runs on generated chunks after a stage of the built-in
         /// generation, from many threads at once, also while the plugin is in another call (the
         /// lock of a `serialized` plugin is not taken: its holder may wait for the chunk).
+        ///
+        /// For chunks of an area (`worldgen.area_open`) it runs on the thread that calls
+        /// `area_generate`, inside that call. For chunks of the world it runs on any generation
+        /// thread, on many at once, also on one that waits for the chunk.
         pub struct PopulatorSpec {
             /// Size of this record in bytes.
             pub size: u32,
@@ -559,6 +574,8 @@ decl! {
             pub populate: PopulateFn,
             /// Since 1.19. Chooses the worlds it runs in; null for every world.
             pub applies: Option<PopulatorAppliesFn>,
+            /// Since 1.21. Bits of [`populator_flag`].
+            pub flags: u32,
         }
         /// Since 1.2. The world whose players a player data store keeps (one per server).
         pub struct PlayerDataWorld {
@@ -592,11 +609,13 @@ decl! {
 
 interface! {
     /// Providers of replaceable systems.
-    pub interface Slots = "soulshale.slots" (1, 20), export soulshale_slots {
+    pub interface Slots = "soulshale.slots" (1, 21), export soulshale_slots {
         /// Adds a chunk generator (`load` only); [`status::ERROR`] when the name or the slot is
         /// taken.
         fn generator(plugin: PluginId, spec: In<GeneratorSpec>) [host];
         /// Adds a chunk populator (`load` only; several per server, in load order).
+        /// [`status::INVALID_ARGUMENT`] for an unknown stage or flag and for
+        /// [`populator_flag::BIOMES`] with [`gen_stage::AFTER_SURFACE`].
         fn populator(plugin: PluginId, spec: In<PopulatorSpec>) [host];
         /// Becomes the permission provider (`load` only; one per server).
         fn permissions(plugin: PluginId, provider: PermissionFn, user: Ptr) [host];

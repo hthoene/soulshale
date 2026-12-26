@@ -16,7 +16,14 @@ impl Level {
     /// `Block.updateFromNeighbourShapes` and `Block.updateOrDestroy` of the `marked` blocks of
     /// `section`, in the order of their index. How many of them changed or broke, without the
     /// blocks their change updated. The chunks of the blocks and of their neighbours are loaded.
-    pub fn update_marked_shapes(&mut self, section: SectionPos, marked: &BlockMask) -> usize {
+    /// Without `drops` what breaks drops nothing ([`update::NO_LOOT`]).
+    pub fn update_marked_shapes(
+        &mut self,
+        section: SectionPos,
+        marked: &BlockMask,
+        drops: bool,
+    ) -> usize {
+        let flags = SHAPE_FLAGS | if drops { 0 } else { update::NO_LOOT };
         let mut changed = 0;
         for pos in marked.positions(section) {
             let state = self.block(pos);
@@ -28,7 +35,7 @@ impl Level {
             // it was is not written back over that and drops nothing.
             if self.block(pos) == state
                 && hook_events::shape_follows(self, pos, (state, shape), (pos, state))
-                && self.update_or_destroy(state, shape, pos, SHAPE_FLAGS, UPDATE_LIMIT)
+                && self.update_or_destroy(state, shape, pos, flags, UPDATE_LIMIT)
             {
                 changed += 1;
             }

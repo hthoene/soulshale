@@ -577,8 +577,13 @@ pub unsafe fn marked_blocks(
     flags: u32,
 ) -> crate::api::Result<Vec<MarkedSection>> {
     use crate::api::Error;
-    if flags & !(block_update_flag::SHAPES | block_update_flag::NEIGHBORS) != 0 {
-        return Err(Error::invalid("unknown block update flags"));
+    let without_drops = block_update_flag::SHAPES | block_update_flag::NO_DROPS;
+    if flags != without_drops
+        && flags & !(block_update_flag::SHAPES | block_update_flag::NEIGHBORS) != 0
+    {
+        return Err(Error::invalid(
+            "unknown block update flags, or NO_DROPS with others than SHAPES",
+        ));
     }
     if sections.len() > MAX_SECTIONS {
         return Err(Error::invalid("too many sections"));

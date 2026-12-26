@@ -857,9 +857,21 @@ impl PluginHost {
 
 /// A chunk populator of a plugin ([`PopulatorSpec`]): runs on generated chunks
 /// after a stage of a world's generation. Thread-safe by the provider's contract.
+#[derive(Clone)]
 pub struct PluginPopulator {
     plugin: Arc<Plugin>,
     spec: Shared<PopulatorSpec>,
+}
+
+/// A generated chunk as a populator gets it.
+#[derive(Debug, Default)]
+pub struct PopulatedChunk {
+    /// Its position (x, z).
+    pub pos: [i32; 2],
+    /// Its block state ids (`((y - min_y) * 16 + z) * 16 + x`).
+    pub blocks: Vec<u32>,
+    /// The biome ids of its 4³ cells in the same order; empty when no populator asks for them.
+    pub biomes: Vec<u32>,
 }
 
 impl std::fmt::Debug for PluginPopulator {
@@ -900,6 +912,16 @@ impl PluginPopulator {
         self.plugin.id()
     }
 
+    /// The id of the native plugin it belongs to: its own, or of the one that hosts it.
+    pub fn native_plugin(&self) -> &str {
+        self.plugin.native_id()
+    }
+
+    /// Whether it sees and changes biomes ([`slots::populator_flag::BIOMES`]).
+    pub fn wants_biomes(&self) -> bool {
+        self.spec.flags & slots::populator_flag::BIOMES != 0
+    }
+
     /// Whether it runs in `world` ([`PopulatorSpec::applies`]). Not when the plugin fails to
     /// answer: a populator must not write into a world it may not be meant for.
     pub fn applies(&self, world: &GeneratorWorld<'_>) -> bool {
@@ -927,14 +949,14 @@ impl PluginPopulator {
         runs != 0
     }
 
-    /// Populates chunks: `chunks` holds per chunk its position (x, z) and its block state ids
-    /// (`((y - min_y) * 16 + z) * 16 + x`), changed in place. Returns `false` when the plugin
+    /// Populates `chunks`, whose blocks and, if it [asks](Self::wants_biomes), biomes are changed
+    /// in place. Returns `false` when the plugin
     /// failed or is disabled (the chunks keep what it wrote before). `for_area`: the chunks are
     /// an area's ([`crate::areas`]), not the world's.
     pub fn populate(
         &self,
         world: &GeneratorWorld<'_>,
-        chunks: &mut [([i32; 2], Vec<u32>)],
+        chunks: &mut [PopulatedChunk],
         for_area: bool,
     ) -> bool {
         if chunks.is_empty() {
@@ -944,23 +966,36 @@ impl PluginPopulator {
             // What it writes is not Vanilla's: a change for session recordings.
             self.plugin.writes.fetch_add(1, Ordering::Relaxed);
         }
-        let info = gen_world(world, &[]);
+        let with_biomes = self.wants_biomes();
+        let names: Vec<abi::Str> = if with_biomes {
+            world.biomes.iter().map(|b| abi::Str::new(b)).collect()
+        } else {
+            Vec::new()
+        };
+        let info = gen_world(world, &names);
         let records: Vec<GenChunk> = chunks
             .iter_mut()
-            .map(|([x, z], blocks)| GenChunk {
+            .map(|chunk| GenChunk {
                 size: abi::size_of::<GenChunk>(),
-                x: *x,
-                z: *z,
+                x: chunk.pos[0],
+                z: chunk.pos[1],
                 radius: 0,
                 min_y: world.min_y,
                 height: world.height,
                 blocks: ItemsMut {
-                    ptr: blocks.as_mut_ptr(),
-                    len: blocks.len(),
+                    ptr: chunk.blocks.as_mut_ptr(),
+                    len: chunk.blocks.len(),
                 },
-                biomes: ItemsMut {
-                    ptr: std::ptr::null_mut(),
-                    len: 0,
+                biomes: if with_biomes {
+                    ItemsMut {
+                        ptr: chunk.biomes.as_mut_ptr(),
+                        len: chunk.biomes.len(),
+                    }
+                } else {
+                    ItemsMut {
+                        ptr: std::ptr::null_mut(),
+                        len: 0,
+                    }
                 },
                 structures: Items::EMPTY,
             })
@@ -1214,6 +1249,7 @@ mod tests {
         };
         let old = read(shorter.size).unwrap();
         assert_eq!((old.stage, old.applies.is_none()), (shorter.stage, true));
+        assert_eq!(old.flags, 0);
         assert!(read(shorter.size - 1).is_err());
 
         let host = PluginHost::empty();

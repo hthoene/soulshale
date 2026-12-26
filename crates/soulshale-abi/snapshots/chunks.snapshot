@@ -1,4 +1,4 @@
-abi 1.17
+abi 1.18
 const chunk_state::UNLOADED: u32 = 0
 const chunk_state::FULL: u32 = 1
 const chunk_state::BLOCK_TICKING: u32 = 2
@@ -13,6 +13,7 @@ const chunk_limits::MAX_ON_DISK_BATCH: u32 = 1024
 const chunk_limits::MAX_SHARED_CAPTURES: u32 = 1024
 const block_update_flag::SHAPES: u32 = 1
 const block_update_flag::NEIGHBORS: u32 = 2
+const block_update_flag::NO_DROPS: u32 = 4
 const chunk_hold::FORCED: u32 = 1
 const chunk_hold::PLUGIN: u32 = 2
 const chunk_hold::KEPT: u32 = 3

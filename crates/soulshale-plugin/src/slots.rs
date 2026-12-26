@@ -6,7 +6,7 @@ use std::ffi::c_void;
 use soulshale_abi::slots::{
     DensityFunctionSpec, DensityInstance, GenBlockEntity, GenCarverRule, GenChunk, GenDensity,
     GenFeatureRule, GenStepMask, GenWorld, GeneratorSpec, PlayerDataSpec, PlayerDataWorld,
-    PopulatorSpec, density_axis, density_flag, generator_flag, player_record,
+    PopulatorSpec, density_axis, density_flag, generator_flag, player_record, populator_flag,
 };
 use soulshale_abi::{self as abi, BlockPos, Status, Uuid, status};
 
@@ -122,7 +122,8 @@ impl<'a> GenChunkView<'a> {
         self.parts().0
     }
 
-    /// The numeric biome ids of the 4×4×4 cells.
+    /// The numeric biome ids of the 4×4×4 cells; empty in a populator without
+    /// [`Populator::biomes`].
     pub fn biomes(&mut self) -> &mut [u32] {
         self.parts().1
     }
@@ -1120,6 +1121,7 @@ struct PopulatorState {
 pub struct Populator {
     stage: u32,
     filter: Option<Box<PopulatorFilter>>,
+    biomes: bool,
 }
 
 impl std::fmt::Debug for Populator {
@@ -1127,6 +1129,7 @@ impl std::fmt::Debug for Populator {
         f.debug_struct("Populator")
             .field("stage", &self.stage)
             .field("filtered", &self.filter.is_some())
+            .field("biomes", &self.biomes)
             .finish()
     }
 }
@@ -1137,7 +1140,19 @@ impl Populator {
         Populator {
             stage,
             filter: None,
+            biomes: false,
         }
+    }
+
+    /// It gets the biomes of its chunks too, in [`GenChunkView::biomes`] as indices into
+    /// [`GenWorldView::biomes`], and its changes are kept (`soulshale.slots` 1.21). Only after
+    /// [`AFTER_FEATURES`](abi::slots::gen_stage::AFTER_FEATURES), else [`Self::register`] fails.
+    ///
+    /// Plants of the old biome are there already. The first animals, the weather and all later
+    /// spawning follow the new one.
+    pub fn biomes(mut self) -> Self {
+        self.biomes = true;
+        self
     }
 
     /// It runs only in the worlds `f` answers `true` for (`soulshale.slots` 1.19). `f` is asked
@@ -1150,6 +1165,10 @@ impl Populator {
     }
 
     /// Registers it (`load` only); `f` changes the blocks of new chunks.
+    ///
+    /// For chunks of an area ([`crate::area`]) `f` runs on the thread that calls
+    /// [`Area::generate`](crate::area::Area::generate), inside that call. For chunks of the world it
+    /// runs on any generation thread, on many at once.
     pub fn register(
         self,
         f: impl Fn(&GenWorldView<'_>, &mut [GenChunkView<'_>]) -> Result<()> + Send + Sync + 'static,
@@ -1211,6 +1230,11 @@ impl Populator {
             user: user.cast(),
             populate,
             applies: has_filter.then_some(applies),
+            flags: if self.biomes {
+                populator_flag::BIOMES
+            } else {
+                0
+            },
         };
         // SAFETY: the functions match `user`, which is never freed.
         unsafe { raw::slots::populator(&spec) }

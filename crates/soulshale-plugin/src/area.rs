@@ -125,6 +125,7 @@
 
 use std::time::Duration;
 
+mod held;
 mod structure;
 
 pub use structure::StructureStart;
@@ -132,6 +133,7 @@ pub use structure::StructureStart;
 use soulshale_abi::worldgen::{
     self as abi, area_feature_flag, area_flag, area_limits, area_update,
 };
+use soulshale_abi::worlds::FeatureBlock;
 use soulshale_abi::{self, BlockPos, Str};
 
 use crate::chunk::{ChunkRead, ChunkSections};
@@ -179,6 +181,8 @@ impl AreaChunks {
 pub struct AreaOptions {
     seed: Option<i64>,
     without_structures: bool,
+    without_populators: bool,
+    without_own_populators: bool,
 }
 
 impl AreaOptions {
@@ -187,6 +191,8 @@ impl AreaOptions {
         AreaOptions {
             seed: None,
             without_structures: false,
+            without_populators: false,
+            without_own_populators: false,
         }
     }
 
@@ -202,6 +208,27 @@ impl AreaOptions {
     #[must_use]
     pub const fn without_structures(mut self) -> AreaOptions {
         self.without_structures = true;
+        self
+    }
+
+    /// No chunk populators ([`Populator`](crate::slots::Populator)), whichever plugin's: the bare
+    /// generator (`soulshale.worldgen` 1.4). Where that is a built-in one, no plugin is called and
+    /// [`Area::generate`] works in every callback. A plugin generator's own steps still run.
+    ///
+    /// The area is the ground as it generates without them, not the world minus what they made:
+    /// features placed after a populator saw its blocks in the world.
+    #[must_use]
+    pub const fn without_populators(mut self) -> AreaOptions {
+        self.without_populators = true;
+        self
+    }
+
+    /// Without this plugin's own chunk populators, those of other plugins run
+    /// (`soulshale.worldgen` 1.4): the ground a plugin finds, for example to bring it back. See
+    /// [`AreaOptions::without_populators`].
+    #[must_use]
+    pub const fn without_own_populators(mut self) -> AreaOptions {
+        self.without_own_populators = true;
         self
     }
 }
@@ -289,6 +316,57 @@ pub struct Placement {
     pub entities: Vec<Compound>,
 }
 
+/// A [`Placement`] whose NBT is still binary, for plugins that keep or send it as it is
+/// ([`Area::feature_raw`], [`Area::structure_raw`]).
+#[derive(Clone, Debug, Default)]
+#[non_exhaustive]
+pub struct RawPlacement {
+    /// As [`Placement::blocks`].
+    pub blocks: Vec<(BlockPos, BlockState)>,
+    /// A compound with the list `block_entities`, each as in [`Placement::block_entities`];
+    /// may be empty when nothing was placed.
+    pub block_entities: Vec<u8>,
+    /// A compound with the list `entities`, each as in [`Placement::entities`]; may be empty when
+    /// nothing was placed.
+    pub entities: Vec<u8>,
+}
+
+impl RawPlacement {
+    /// The same with its NBT decoded.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Other`](crate::ErrorCode::Other) when the bytes were changed and are no NBT.
+    pub fn decode(self) -> Result<Placement> {
+        Ok(Placement {
+            blocks: self.blocks,
+            block_entities: compounds(&self.block_entities, "block_entities")?,
+            entities: compounds(&self.entities, "entities")?,
+        })
+    }
+
+    /// Runs `call` with where the block entities and the entities go.
+    fn collect(
+        call: impl FnOnce(Sinks, &mut dyn FnMut(&FeatureBlock)) -> Result<()>,
+    ) -> Result<RawPlacement> {
+        let mut raw = RawPlacement::default();
+        let blocks = &mut raw.blocks;
+        raw::with_sink(&mut raw.block_entities, |block_entities_out| {
+            raw::with_sink(&mut raw.entities, |entities_out| {
+                let block = &mut |b: &FeatureBlock| blocks.push((b.pos, BlockState(b.state)));
+                call((block_entities_out, entities_out), block)
+            })
+        })?;
+        Ok(raw)
+    }
+}
+
+/// Where the block entities and the entities of a plan go; null to skip.
+type Sinks = (
+    *const soulshale_abi::ByteSink,
+    *const soulshale_abi::ByteSink,
+);
+
 /// How far an area is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AreaProgress {
@@ -344,6 +422,13 @@ impl World {
         if options.without_structures {
             flags |= area_flag::NO_STRUCTURES;
         }
+        if options.without_populators || options.without_own_populators {
+            flags |= if options.without_populators {
+                area_flag::NO_POPULATORS
+            } else {
+                area_flag::NO_OWN_POPULATORS
+            };
+        }
         raw::worldgen::area_open(
             self.0,
             &chunks.spec(flags, options.seed.unwrap_or_default()),
@@ -365,7 +450,8 @@ impl WorldMut<'_> {
     /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) when one of the chunks is not
     /// loaded. [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 400 chunks, for more than
     /// 4096 block entities with [`AreaCopy::block_entities`]: copy fewer chunks at once.
-    /// [`ErrorCode::Busy`](crate::ErrorCode::Busy) as [`World::open_area`].
+    /// [`ErrorCode::Busy`](crate::ErrorCode::Busy) as [`World::open_area`]. [`World::load_area`]
+    /// loads the chunks first and keeps them until they are copied.
     pub fn copy_area(&self, chunks: AreaChunks, copy: AreaCopy) -> Result<Area> {
         let flags = if copy.block_entities {
             area_flag::BLOCK_ENTITIES
@@ -386,14 +472,17 @@ impl Area {
     /// far the area is; call it until that is [finished](AreaProgress::finished).
     ///
     /// It can take up to one step longer, mostly a few milliseconds. While as many calls work
-    /// as the server lets (half its chunk workers), it waits for its turn within `time`.
+    /// as the server lets (half its chunk workers), it waits for its turn within `time`. The
+    /// generator's steps and the chunk populators run on the calling thread, inside this call.
     ///
     /// # Errors
     ///
     /// [`ErrorCode::WrongOwner`](crate::ErrorCode::WrongOwner) in a callback,
-    /// [`crate::scheduler::run_async`] included, when the world's generation calls plugins (a
-    /// plugin's generator, chunk populators): use a thread of your own there. So a WebAssembly
-    /// plugin, which has none, cannot generate areas of such a world.
+    /// [`crate::scheduler::run_async`] included, when this area's generation calls plugins (a
+    /// plugin's generator, chunk populators). The area is unchanged then: go on with it on a
+    /// thread of your own. In a world with a built-in generator
+    /// [`AreaOptions::without_populators`] avoids it. A WebAssembly plugin has no threads, so it
+    /// generates areas only where no plugin is called.
     /// [`ErrorCode::Other`](crate::ErrorCode::Other) once generating failed: the area stays
     /// without chunks. [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) when its world was
     /// unloaded.
@@ -447,7 +536,12 @@ impl Area {
     /// item frames: each with its `id` and `Pos` and without a `UUID`. The animals a new chunk
     /// gets are not among them. Fails as [`Area::read_chunk`].
     pub fn entities(&self, x: i32, z: i32) -> Result<Vec<Compound>> {
-        compounds(&raw::worldgen::area_entities(self.0, x, z)?, "entities")
+        compounds(&self.entities_nbt(x, z)?, "entities")
+    }
+
+    /// [`Area::entities`] as binary NBT: a compound with the list `entities`.
+    pub fn entities_nbt(&self, x: i32, z: i32) -> Result<Vec<u8>> {
+        raw::worldgen::area_entities(self.0, x, z)
     }
 
     /// Runs `feature` at `origin` with the random of `seed`, on the calling thread, and gives
@@ -477,30 +571,32 @@ impl Area {
         origin: BlockPos,
         seed: i64,
     ) -> Result<Placement> {
-        let mut blocks = Vec::new();
-        let (mut block_entities, mut entities) = (Vec::new(), Vec::new());
-        raw::with_sink(&mut block_entities, |block_entities_out| {
-            raw::with_sink(&mut entities, |entities_out| {
-                let spec = abi::AreaFeature {
-                    size: soulshale_abi::size_of::<abi::AreaFeature>(),
-                    flags: feature.flags,
-                    feature: Str::new(feature.key),
-                    origin,
-                    seed,
-                    block_entities_out,
-                    entities_out,
-                };
-                let block = &mut |b: &soulshale_abi::worlds::FeatureBlock| {
-                    blocks.push((b.pos, BlockState(b.state)));
-                };
-                // SAFETY: every pointer in the record is borrowed for the call.
-                unsafe { raw::worldgen::area_feature(self.0, &spec, block) }
-            })
-        })?;
-        Ok(Placement {
-            blocks,
-            block_entities: compounds(&block_entities, "block_entities")?,
-            entities: compounds(&entities, "entities")?,
+        self.feature_raw(feature, origin, seed)?.decode()
+    }
+
+    /// [`Area::feature`] without decoding the NBT of what it placed.
+    ///
+    /// # Errors
+    ///
+    /// As [`Area::feature`].
+    pub fn feature_raw(
+        &mut self,
+        feature: &Feature<'_>,
+        origin: BlockPos,
+        seed: i64,
+    ) -> Result<RawPlacement> {
+        RawPlacement::collect(|(block_entities_out, entities_out), block| {
+            let spec = abi::AreaFeature {
+                size: soulshale_abi::size_of::<abi::AreaFeature>(),
+                flags: feature.flags,
+                feature: Str::new(feature.key),
+                origin,
+                seed,
+                block_entities_out,
+                entities_out,
+            };
+            // SAFETY: every pointer in the record is borrowed for the call.
+            unsafe { raw::worldgen::area_feature(self.0, &spec, block) }
         })
     }
 }

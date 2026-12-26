@@ -259,6 +259,14 @@ impl Inner {
         ) {
             return Err(Error::invalid("invalid populator"));
         }
+        if spec.flags & !populator_flag::BIOMES != 0 {
+            return Err(Error::invalid("unknown populator flags"));
+        }
+        if spec.flags & populator_flag::BIOMES != 0 && spec.stage != gen_stage::AFTER_FEATURES {
+            return Err(Error::invalid(
+                "a populator changes biomes only after the features",
+            ));
+        }
         self.populators
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

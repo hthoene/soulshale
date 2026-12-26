@@ -13421,6 +13421,10 @@ struct SoulGenDensity {
  * A chunk populator: runs on generated chunks after a stage of the built-in
  * generation, from many threads at once, also while the plugin is in another call (the
  * lock of a `serialized` plugin is not taken: its holder may wait for the chunk).
+ *
+ * For chunks of an area (`worldgen.area_open`) it runs on the thread that calls
+ * `area_generate`, inside that call. For chunks of the world it runs on any generation
+ * thread, on many at once, also on one that waits for the chunk.
  */
 struct SoulPopulatorSpec {
     /**
@@ -13443,6 +13447,10 @@ struct SoulPopulatorSpec {
      * Since 1.19. Chooses the worlds it runs in; null for every world.
      */
     SoulPopulatorAppliesFn applies;
+    /**
+     * Since 1.21. Bits of `populator_flag`.
+     */
+    uint32_t flags;
 };
 
 /**
@@ -18734,7 +18742,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 17
+#define SOUL_CHUNKS_MINOR 18
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -18953,7 +18961,7 @@ struct SoulChunks {
      * not loaded. Updates can run on further than that and load chunks as they do in
      * Vanilla: hold the 3x3 chunks around it. `status::LIMIT` for more than
      * `chunk_limits::MAX_UPDATE_BLOCKS` marked blocks. `status::INVALID_ARGUMENT` for an
-     * unknown flag, a mask without 64 words, a section named twice or outside the world's
+     * unknown flag or combination of flags, a mask without 64 words, a section named twice or outside the world's
      * height. Nothing runs when it fails. Events answer as for `write`.
      */
     SoulStatus (*update_blocks)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulItems_SectionMask sections, uint32_t flags, uint64_t *out);
@@ -19961,7 +19969,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 20
+#define SOUL_SLOTS_MINOR 21
 struct SoulSlots {
     uint32_t size;
     uint16_t major;
@@ -19973,6 +19981,8 @@ struct SoulSlots {
     SoulStatus (*generator)(SoulPluginId plugin, const SoulGeneratorSpec *spec);
     /**
      * Adds a chunk populator (`load` only; several per server, in load order).
+     * `status::INVALID_ARGUMENT` for an unknown stage or flag and for
+     * `populator_flag::BIOMES` with `gen_stage::AFTER_SURFACE`.
      */
     SoulStatus (*populator)(SoulPluginId plugin, const SoulPopulatorSpec *spec);
     /**
@@ -20281,7 +20291,10 @@ struct SoulMaps {
  *
  * Since 1.2 an area can also be a copy of loaded chunks (`area_copy`), and features can be
  * planned on either kind (`area_feature`); since 1.3 structures too (`structure_start`,
- * `area_structure`).
+ * `area_structure`). Since 1.4 an area can leave out chunk populators
+ * (`area_flag::NO_POPULATORS`, `area_flag::NO_OWN_POPULATORS`): it is the ground as it
+ * generates without them, not the world minus what they made, as features placed after a
+ * populator saw its blocks in the world.
  *
  * The answers of the functions for areas and structure starts mean the same in each of them, so that a plugin can
  * tell people what to do:
@@ -20302,7 +20315,7 @@ struct SoulMaps {
 /* Tier: common. */
 #define SOUL_WORLDGEN_NAME "soulshale.worldgen"
 #define SOUL_WORLDGEN_MAJOR 1
-#define SOUL_WORLDGEN_MINOR 3
+#define SOUL_WORLDGEN_MINOR 4
 struct SoulWorldgen {
     uint32_t size;
     uint16_t major;
@@ -20339,10 +20352,14 @@ struct SoulWorldgen {
      * many calls work as may (`area_limits`), it waits for a place within `max_ms`; its
      * progress is then unchanged if none got free.
      *
+     * The generator's steps and the chunk populators run on the calling thread, inside this
+     * call.
+     *
      * `area_status::BUSY` while another thread works on the area.
-     * `status::WRONG_OWNER` in a plugin callback, background tasks included, when the
-     * world's generation calls plugins (a plugin's generator, chunk populators): use a
-     * thread of the plugin's own there. `status::ERROR` once a step failed: the area has
+     * `status::WRONG_OWNER` in a plugin callback, background tasks included, when this
+     * area's generation calls plugins (a plugin's generator, chunk populators): the area is
+     * unchanged then, go on with it on a thread of the plugin's own. In a world with a
+     * built-in generator `area_flag::NO_POPULATORS` avoids it. `status::ERROR` once a step failed: the area has
      * lost its chunks and can only be released. `status::NOT_FOUND` also when the area
      * was released or its world unloaded meanwhile.
      */
@@ -23774,6 +23791,7 @@ struct SoulInterop {
  */
 #define SOUL_BLOCK_UPDATE_FLAG_SHAPES 1u
 #define SOUL_BLOCK_UPDATE_FLAG_NEIGHBORS 2u
+#define SOUL_BLOCK_UPDATE_FLAG_NO_DROPS 4u
 
 /**
  * Since 1.17. What keeps chunks of a world loaded (`ChunkHold::kind`).
@@ -23959,6 +23977,11 @@ struct SoulInterop {
 #define SOUL_GEN_STAGE_AFTER_FEATURES 2u
 
 /**
+ * Since 1.21. Bits of `PopulatorSpec::flags`.
+ */
+#define SOUL_POPULATOR_FLAG_BIOMES 1u
+
+/**
  * The generation steps of a plugin generator (`GenStepMask`): flags of the masks and
  * the ids `run_step` gets. In each step the built-in part runs first, then the
  * plugin's.
@@ -24068,6 +24091,8 @@ struct SoulInterop {
 #define SOUL_AREA_FLAG_SEED 1u
 #define SOUL_AREA_FLAG_NO_STRUCTURES 2u
 #define SOUL_AREA_FLAG_BLOCK_ENTITIES 4u
+#define SOUL_AREA_FLAG_NO_POPULATORS 8u
+#define SOUL_AREA_FLAG_NO_OWN_POPULATORS 16u
 
 /**
  * Since 1.2. Bits of `AreaFeature::flags`.

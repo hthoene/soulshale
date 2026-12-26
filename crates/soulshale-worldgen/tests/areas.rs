@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::ChunkLight;
 use soulshale_chunk::slots::{
-    Apart, ChunkGenerator, LightEngine, Neighbours, NullCodec, NullStore, OwnTables, ProtoChunk,
-    WorldInfo,
+    Apart, ApartPopulators, ChunkGenerator, LightEngine, Neighbours, NullCodec, NullStore,
+    OwnTables, ProtoChunk, WorldInfo,
 };
 use soulshale_world::area::ChunkArea;
 use soulshale_world::chunks::{ChunkSettings, ChunkSlots, Chunks, InlineExecutor};
@@ -110,6 +110,7 @@ const APART: Apart<'static> = Apart {
     seed: None,
     structures: true,
     plugin: "test",
+    populators: ApartPopulators::All,
     own: None,
 };
 

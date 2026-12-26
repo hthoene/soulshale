@@ -232,7 +232,13 @@ your plugin runs, even in a `serialized` plugin: the handler may be waiting for 
 They also run for chunks a plugin generates
 [apart from a world](plugins-worlds.md#generating-chunks-apart-from-a-world), so a populator can be
 called for a chunk that never enters the world, and again for one that is there already. For those
-chunks a `serialized` plugin's populator does wait until no other code of the plugin runs.
+chunks a `serialized` plugin's populator does wait until no other code of the plugin runs. The
+plugin that opens an area can also leave populators out (`AreaOptions::without_populators`,
+`without_own_populators`).
+
+**On which thread:** for chunks of an area, populators and a generator's steps run on the thread that
+calls `Area::generate`, inside that call. For chunks of the world they run on any generation thread,
+on many at once, also on one that waits for the chunk.
 Declare `provides = ["chunk-generator"]` in `plugin.toml`.
 
 `slots::Populator` registers one for chosen worlds only (`soulshale.slots` 1.19):
@@ -246,6 +252,30 @@ Populator::at(gen_stage::AFTER_FEATURES)
 `when` is asked once each time a world loads, before its first chunk, with the world's name,
 dimension, UUID and seed. All other worlds generate exactly as without the populator, and as fast.
 If the question fails, the populator does not run in that world, and the console says so.
+
+**Decorations of neighbours come later.** A neighbouring chunk that places its decorations after your
+populator ran still writes into your chunk: leaves, ores, dungeon chests. When `ChunkLoad` comes with
+`generated()` set, all neighbours have placed theirs. Correct there what must not be covered, such as
+a road: read only the sections it is in and write them with `write_chunk`. This comes once per chunk.
+(After a kill of the server, a neighbour that was not on disk yet can still place ores in the stone,
+as in Vanilla.) It does not come for chunks of an area: change what you read from the area instead.
+
+**Biomes:** a populator with `.biomes()` gets the biomes of its chunks in `chunk.biomes()`, as indices
+into `world.biomes()`, and its changes are kept (`soulshale.slots` 1.21). Only after
+`gen_stage::AFTER_FEATURES`:
+
+```rust
+Populator::at(gen_stage::AFTER_FEATURES).biomes().register(|world, chunks| {
+    let plains = world.biomes().iter().position(|b| *b == "minecraft:plains").unwrap_or(0) as u32;
+    for chunk in chunks {
+        chunk.biomes().fill(plains); // one entry per 4×4×4 blocks
+    }
+    Ok(())
+})?;
+```
+
+The plants of the old biome are there already; remove those that do not fit. The first animals, the
+weather and everything that spawns later follow the new biome.
 
 A chest, a sign or another block with a block entity that a generator or populator writes gets a new,
 empty one. To fill it, use `Population::block_entity`, or furnish the chunk when it is there: a

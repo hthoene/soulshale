@@ -310,27 +310,31 @@ impl Level {
 
     /// `destroyBlock(pos, drop, breaker)`.
     pub fn destroy_block(&mut self, pos: BlockPos, drop: bool, breaker: Option<EntityId>) -> bool {
-        self.destroy_block_depth(pos, drop, breaker, UPDATE_LIMIT)
+        self.destroy_block_depth(pos, drop, breaker, 0, UPDATE_LIMIT)
     }
 
     /// `destroyBlock(pos, drop, breaker, updateLimit)`: break particles and sound, drops, then
-    /// the block becomes the fluid it holds.
-    pub fn destroy_block_depth(
+    /// the block becomes the fluid it holds. Of `flags` only [`update::NO_LOOT`] counts.
+    fn destroy_block_depth(
         &mut self,
         pos: BlockPos,
         drop: bool,
         breaker: Option<EntityId>,
+        flags: u32,
         limit: i32,
     ) -> bool {
         let state = self.block(pos);
         if state.is_air() {
             return false;
         }
+        let no_loot = flags & update::NO_LOOT;
+        let drop =
+            drop && (no_loot == 0 || state.has(soulshale_data::block::flags::HAS_BLOCK_ENTITY));
         let fluid = self.fluid(pos).block_state();
         if !block::hook_events::destroy(self, pos, state, fluid, drop, breaker) {
             return false;
         }
-        let destroyed = self.set_block_depth(pos, fluid, update::ALL, limit);
+        let destroyed = self.set_block_depth(pos, fluid, update::ALL | no_loot, limit);
         if destroyed {
             let context = game_event::GameEventContext::with_state(breaker, state);
             self.game_event_block(game_event::events().block_destroy, pos, context);
@@ -467,7 +471,8 @@ impl Level {
         if new == old {
             false
         } else if new.is_air() {
-            self.destroy_block_depth(pos, flags & update::SUPPRESS_DROPS == 0, None, limit)
+            let drop = flags & update::SUPPRESS_DROPS == 0;
+            self.destroy_block_depth(pos, drop, None, flags, limit)
         } else {
             self.set_block_depth(pos, new, flags & !update::SUPPRESS_DROPS, limit)
         }

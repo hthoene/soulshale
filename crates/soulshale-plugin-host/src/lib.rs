@@ -102,7 +102,7 @@ pub use events::{
 };
 pub use generator::{
     ForArea, GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, Marks,
-    MissingGeneratorGuard, PluginPopulator,
+    MissingGeneratorGuard, PluginPopulator, PopulatedChunk,
 };
 pub use global_worlds::GlobalWorlds;
 pub use goals::PluginGoal;
@@ -365,6 +365,13 @@ impl Plugin {
         &self.manifest.id
     }
 
+    /// The id of the native plugin it is: its own, or of the one that hosts it.
+    pub(crate) fn native_id(&self) -> &str {
+        self.parent
+            .as_ref()
+            .map_or_else(|| self.id(), |host| host.native_id())
+    }
+
     /// Whether the plugin takes calls: it is enabled, and so is its hosting plugin.
     fn takes_calls(&self) -> bool {
         self.enabled.load(Ordering::SeqCst)
@@ -502,24 +509,7 @@ impl Plugin {
             .unwrap_or_else(PoisonError::into_inner)
             .insert((why, kind));
         if first {
-            match why {
-                crash::Refused::TooDeep => log::warn!(
-                    "Plugin {} was called {} calls deep ({what}); the call is dropped \
-                     (logged once)",
-                    self.id(),
-                    abi::limits::MAX_CALL_DEPTH
-                ),
-                crash::Refused::Reentered => log::warn!(
-                    "Plugin {} was called again while in a call ({what}); the call is \
-                     dropped (logged once)",
-                    self.id()
-                ),
-                crash::Refused::InUse => log::warn!(
-                    "Plugin {} could not be asked ({what}): its own call that runs waits for \
-                     this one; an event is cancelled if it can be (logged once)",
-                    self.id()
-                ),
-            }
+            log::warn!("{}", self.refusal(why, what, kind));
         }
         status::WRONG_PHASE
     }
