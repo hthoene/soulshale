@@ -166,13 +166,15 @@ manifest](https://github.com/hthoene/soulshale-wasm/blob/main/docs/wasm-plugins.
 Rust, native and WASM from one project (the default for a new plugin):
 
 ```sh
-cargo install --locked --git https://github.com/hthoene/soulshale-wasm soulshale-wasm-pack   # the soulshale-wasm tool
+cargo install --locked --git https://github.com/hthoene/soulshale-wasm --tag v0.1.4 soulshale-wasm-pack   # the soulshale-wasm tool
 soulshale-wasm new my-plugin                  # once; the folder's name is the id
 cd my-plugin
 soulshale-wasm build                          # dist/my-plugin.soul and dist/my-plugin.wasm
 cp dist/my-plugin.soul <server>/plugins/      # or dist/my-plugin.wasm into plugins/wasm/, never both
 ```
 
+- `--tag` names the tool that fits this Soulshale version; keep it. A tool from another version can
+  build a `.wasm` the server refuses.
 - `build --native` and `build --wasm` build one of them; `-- <arguments>` go to Cargo.
 - The local `.soul` holds the library of this system only (`build` prints which). The project's
   GitHub workflow makes one `.soul` for all five systems; release that one.
@@ -197,8 +199,9 @@ cp plugin.toml target/release/libmy_plugin.so <server>/plugins/my-plugin/
 The server loads every plugin in `plugins/` at startup; for release, package one library per
 platform in a `.soul` zip ([Packages](plugins.md#packages-and-plugintoml)). Build with
 `panic = "unwind"` (the default); the server refuses other builds. While developing, set
-`plugins.development = true` and run `soulshale plugin reload <id>` in the console to load a new
-build without a restart ([Development and operation](plugins.md#development-and-operation)).
+`plugins.development = true` (uncomment `#development = false` in the `[plugins]` section
+`soulshale.toml` already has; a second `[plugins]` stops the server with `duplicate key`) and run
+`soulshale plugin reload <id>` in the console to load a new build without a restart ([Development and operation](plugins.md#development-and-operation)).
 
 `/wasm reload <id>` loads a new file, `/wasm info <id>` shows its memory, calls and time. C, Go,
 C# and Java: see [For plugin authors](https://github.com/hthoene/soulshale-wasm/blob/main/docs/wasm-plugins.md#for-plugin-authors).
