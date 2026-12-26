@@ -80,6 +80,13 @@ impl LivePort for Chunks {
         }
         self.ready.became_full(pos);
         self.promote(pos);
+        // Noted right before the chunk is handed over. Its own stored ticks, which `promote` marks
+        // it for, are no change.
+        if self.generated_full.last() == Some(&pos)
+            && let Some(holder) = self.holders.map_mut().get_mut(&pos)
+        {
+            holder.as_generated = true;
+        }
         if level > super::FULL_LEVEL {
             // Not accessible: no visibility change notes it.
             self.note_cold(pos);

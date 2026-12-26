@@ -309,6 +309,9 @@ struct Holder {
     full_stored: bool,
     /// Whether saves take the chunk.
     saving: Saving,
+    /// Generated in this run, and nothing in it changed since but what the next generation makes
+    /// again ([`Holder::touch_made_again`]). The three marks cannot tell: a new chunk has them set.
+    as_generated: bool,
     /// The stored entities were upgraded by the data fixers when the chunk loaded. Like
     /// Vanilla, which reads an entities record only once its chunk is visible, the upgraded
     /// record is written once the game writes the chunk's entities back
@@ -362,15 +365,17 @@ enum Saving {
     /// Not before the first change ([`Chunks::save_from_first_change`]). The three marks are
     /// clear until then, so nothing has to ask for this.
     FromFirstChange,
-    /// Always, since that change or because of the mobs of its generation
-    /// ([`Chunks::note_generated_mobs`]): it cannot wait for a first change any more.
-    Changed,
 }
 
 impl Holder {
     /// Marks the chunk changed; the first change since the last save queues it for the next
     /// save round.
     fn touch(&mut self, pos: ChunkPos, changed: &mut Vec<ChunkPos>) {
+        self.as_generated = false;
+        self.mark(pos, changed);
+    }
+
+    fn mark(&mut self, pos: ChunkPos, changed: &mut Vec<ChunkPos>) {
         if !self.dirty {
             if !self.entities_dirty && !self.poi_dirty {
                 changed.push(pos);
@@ -384,7 +389,7 @@ impl Holder {
     /// from the chunks around it, and the marks its post-processing used up. No first change.
     fn touch_made_again(&mut self, pos: ChunkPos, changed: &mut Vec<ChunkPos>) {
         if self.saving != Saving::FromFirstChange {
-            self.touch(pos, changed);
+            self.mark(pos, changed);
         }
     }
 
@@ -392,7 +397,7 @@ impl Holder {
     /// the next save takes all of it.
     fn note_first_change(&mut self) {
         if self.saving == Saving::FromFirstChange {
-            self.saving = Saving::Changed;
+            self.saving = Saving::Always;
             self.dirty = true;
             self.entities_dirty = true;
             self.poi_dirty = true;
@@ -406,6 +411,7 @@ impl Holder {
 
     /// Marks the chunk's entities changed, like [`Holder::touch`].
     fn touch_entities(&mut self, pos: ChunkPos, changed: &mut Vec<ChunkPos>) {
+        self.as_generated = false;
         if !self.entities_dirty {
             if !self.dirty && !self.poi_dirty {
                 changed.push(pos);
@@ -417,6 +423,7 @@ impl Holder {
 
     /// Marks the chunk's POI changed, like [`Holder::touch`].
     fn touch_poi(&mut self, pos: ChunkPos, changed: &mut Vec<ChunkPos>) {
+        self.as_generated = false;
         if !self.poi_dirty {
             if !self.dirty && !self.entities_dirty {
                 changed.push(pos);

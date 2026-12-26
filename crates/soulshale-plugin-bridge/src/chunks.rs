@@ -52,8 +52,7 @@ fn save_from_first_change(
 ) -> Result<bool> {
     valid_chunk(x, z)?;
     level
-        .chunks
-        .save_from_first_change(soulshale_base::ChunkPos::new(x, z))
+        .save_chunk_from_first_change(soulshale_base::ChunkPos::new(x, z))
         .ok_or_else(|| Error::new(status::NOT_LOADED, "the chunk is not loaded"))
 }
 
@@ -569,7 +568,8 @@ impl ChunksWrite for LevelView<'_> {
         Err(Error::wrong_owner())
     }
 
-    /// Where the event lends the level (a chunk's load event).
+    /// Wherever the event lends the level, also for plugin data alone (the load event of a chunk
+    /// that a running action loads): it changes nothing the action reads.
     fn set_persistent(
         &mut self,
         _world: WorldHandle,
@@ -577,11 +577,16 @@ impl ChunksWrite for LevelView<'_> {
         z: i32,
         persistent: bool,
     ) -> Result<bool> {
-        set_persistent(super::LevelWrite::level_mut(self)?, x, z, persistent)
+        set_persistent(
+            super::ChunkDataWrite::plugin_data_level(self)?,
+            x,
+            z,
+            persistent,
+        )
     }
 
     fn save_from_first_change(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
-        save_from_first_change(super::LevelWrite::level_mut(self)?, x, z)
+        save_from_first_change(super::ChunkDataWrite::plugin_data_level(self)?, x, z)
     }
 
     fn read(&mut self, _world: WorldHandle, data: &mut ChunkData) -> Result<()> {

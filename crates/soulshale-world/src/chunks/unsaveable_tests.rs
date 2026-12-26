@@ -93,6 +93,13 @@ pub(super) fn furnish(chunks: &mut Chunks, pos: ChunkPos) {
     chunks.set_stored_poi(pos, Some(nbt(&poi)));
 }
 
+/// [`furnish`] as if the generator had done it.
+fn generate_furnished(chunks: &mut Chunks, pos: ChunkPos) {
+    furnish(chunks, pos);
+    let holder = chunks.holders.map_mut().get_mut(&pos).expect("loaded");
+    holder.as_generated = true;
+}
+
 fn block(chunks: &Chunks, pos: ChunkPos) -> Option<u16> {
     chunks.block(BlockPos::new(pos.x << 4, 3, pos.z << 4))
 }
@@ -310,8 +317,10 @@ fn save_in_every_way(chunks: &mut Chunks) {
 fn a_chunk_without_a_change_is_not_saved() {
     let (mut chunks, store) = stored_world();
     let plot = load(&mut chunks, PLOT);
-    // What was there before the call does not count, nor what comes back with the next load.
-    furnish(&mut chunks, PLOT);
+    // Its light and post-processing before the call are no change either.
+    generate_furnished(&mut chunks, PLOT);
+    super::system::LivePort::touch_light(&mut chunks, PLOT);
+    chunks.take_post_processing_of(PLOT);
     assert_eq!(chunks.save_from_first_change(PLOT), Some(true));
     assert_eq!(chunks.save_from_first_change(PLOT), Some(true), "again");
     assert_eq!(chunks.save_from_first_change(ROAD), None);
@@ -326,7 +335,7 @@ fn a_chunk_without_a_change_is_not_saved() {
 
     // The other calls end it.
     let plot = load(&mut chunks, PLOT);
-    furnish(&mut chunks, PLOT);
+    generate_furnished(&mut chunks, PLOT);
     for persistent in [false, true] {
         assert_eq!(chunks.save_from_first_change(PLOT), Some(true));
         assert_eq!(chunks.set_persistent(PLOT, persistent), Some(true));
@@ -350,6 +359,27 @@ fn only_a_chunk_generated_now_can_wait_for_a_change() {
     assert!(records(&store, PLOT)[0]);
 }
 
+/// What changed since the generation is saved, also from before the call in the same tick and while
+/// the chunk was not to be saved.
+#[test]
+fn a_change_before_the_call_is_not_forgotten() {
+    for unsaveable in [false, true] {
+        let (mut chunks, store) = stored_world();
+        let plot = load(&mut chunks, PLOT);
+        if unsaveable {
+            assert_eq!(chunks.set_persistent(PLOT, false), Some(true));
+        }
+        chunks.set_block(BlockPos::new(1, 3, 1), DIRT);
+        assert_eq!(chunks.save_from_first_change(PLOT), Some(false));
+        if unsaveable {
+            assert_eq!(chunks.set_persistent(PLOT, true), Some(true));
+        }
+        unload(&mut chunks, PLOT, plot);
+        chunks.save_all(true);
+        assert!(records(&store, PLOT)[0]);
+    }
+}
+
 /// Whatever changes first: the next save has all of the chunk, and it stays saved.
 #[test]
 fn the_first_change_saves_the_whole_chunk() {
@@ -369,7 +399,7 @@ fn the_first_change_saves_the_whole_chunk() {
         for at_unload in [false, true] {
             let (mut chunks, store) = stored_world();
             let plot = load(&mut chunks, PLOT);
-            furnish(&mut chunks, PLOT);
+            generate_furnished(&mut chunks, PLOT);
             assert_eq!(chunks.save_from_first_change(PLOT), Some(true));
             save_in_every_way(&mut chunks);
             assert_eq!(records(&store, PLOT), [false; 3], "{name}");

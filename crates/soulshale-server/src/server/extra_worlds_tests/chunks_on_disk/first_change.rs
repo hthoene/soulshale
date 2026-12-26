@@ -161,3 +161,35 @@ fn only_changed_chunks_are_saved_and_with_all_that_changed() {
         let _ = fs::remove_dir_all(dir);
     }
 }
+
+/// A command generates a chunk and the next one changes it before a plugin's task asks, all in one
+/// tick: the change stays.
+#[test]
+fn a_change_in_the_tick_of_the_generation_is_saved() {
+    let toml = format!("[storage]\nworld-format = \"anvil\"\n\n{LOBBY}");
+    let (dir, mut server) = start("first-change-same-tick", &toml);
+    server.set_pause_when_empty(0);
+    let item = "{Item:{id:\"minecraft:diamond\",count:3},NoGravity:1b}";
+    let changes = [
+        (LIT, None),
+        (BLOCK, Some(format!("setblock {} glass", at(BLOCK)))),
+        (ITEM, Some(format!("summon item {} {item}", at(ITEM)))),
+    ];
+    for (chunk, change) in &changes {
+        let corner = format!("{} {}", chunk.x * 16, chunk.z * 16);
+        run(&mut server, &format!("forceload add {corner}"));
+        if let Some(change) = change {
+            run(&mut server, change);
+        }
+        let waits = plugin(&mut server, |w, world| {
+            ChunksWrite::save_from_first_change(w, world, chunk.x, chunk.z).unwrap()
+        });
+        assert_eq!(waits, change.is_none(), "{chunk:?}");
+    }
+    save_flushed(&mut server);
+    for (chunk, change) in &changes {
+        assert_eq!(stored(&dir, *chunk), change.is_some(), "{chunk:?}");
+    }
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

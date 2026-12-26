@@ -370,9 +370,11 @@ ctx.world(world).set_chunk_persistent(x, z, true)?;
 - **Unfinished chunks at the edge of the generated area** are saved as always, except those of a generator with
   [`standalone_chunks`](plugins-providers.md#chunk-generators). When they are finished
   later, their `ChunkLoad` comes and they can be marked.
-- **In a few `ChunkLoad` events the call fails with `ErrorCode::WrongOwner`:** when the game loads the
-  chunk in the middle of an action, it lends the world for reading only. Mark the chunk in a task
-  then.
+- **What happened before the call is lost too**, unlike with
+  [`save_chunk_from_first_change`](#chunks-that-are-saved-from-their-first-change-on). Mark a chunk in
+  the `ChunkLoad` that generated it. This works in every `ChunkLoad`, also when a command generated the
+  chunk and the event cannot write blocks. In a later task, even one with delay 0, players and commands
+  may have changed the chunk already.
 - `ChunksSaved` does not name such chunks, `chunks_on_disk` answers `false` for them while they are
   loaded, and a map or an index finds no record of them.
 
@@ -397,13 +399,16 @@ load.on::<event::ChunkLoad>().handle(|_, ctx, e| {
   who caused it.
 - **Light does not count**, because it is computed again; neither does the time players spent in the
   chunk (`InhabitedTime`). A chest or a mob that the generator itself puts there does.
-- **Only what changes after the call counts.** Call it in the `ChunkLoad` that generated the chunk,
-  before you write there. It has to be set again in each `ChunkLoad`.
-- It answers `false` in the same cases as `set_chunk_persistent`, and when the chunk changed since an
-  earlier call. `set_chunk_persistent` ends it: `true` saves the chunk at once, `false` never.
-- **It also answers `false` when the chunk was generated before this tick**, because what players did
-  there since would be lost, and when it started with animals. Such a chunk is saved as always. A plugin
-  that starts later gets this answer for the chunks that are loaded already.
+- **Call it in the `ChunkLoad` that generated the chunk, before you write there.** This works in every
+  `ChunkLoad`, also when a command generated the chunk and the event cannot write blocks. It has to be
+  set again in each `ChunkLoad`.
+- **It answers `false` when anything in the chunk changed since it was generated**, also in the same
+  tick and also by your own plugin, and in the same cases as `set_chunk_persistent`. The chunk is saved
+  as always then, so no change is lost. `set_chunk_persistent` ends it: `true` saves the chunk at once,
+  `false` never.
+- **It also answers `false` when the chunk was generated before this tick**, and when it started with
+  animals. Such a chunk is saved as always. A plugin that starts later gets this answer for the chunks
+  that are loaded already.
 - `chunks_on_disk` answers `true` while nothing changed: the next start has the same chunk.
 - **Only for terrain that does not reach into neighbouring chunks.** A saved chunk keeps its half of a
   tree. The other half comes from the generator as it is at that time, so after an update of the

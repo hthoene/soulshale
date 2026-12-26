@@ -794,7 +794,8 @@ impl<'c> WorldMut<'c> {
     /// `Ok(false)`, and no change: the chunk was saved before or may be right now, and its old
     /// record would bring back what players took from it since. Mark new chunks in the
     /// [`ChunkLoad`](crate::event::ChunkLoad) that generated them
-    /// ([`ChunkEvent::generated`](crate::event::ChunkEvent::generated)).
+    /// ([`ChunkEvent::generated`](crate::event::ChunkEvent::generated)), also in one that cannot
+    /// write blocks: what changed before the call is lost too.
     ///
     /// # Errors
     ///
@@ -814,14 +815,14 @@ impl<'c> WorldMut<'c> {
     /// Leaves a loaded chunk out of the saves until something in it changes
     /// (`soulshale.chunks` 1.16), for terrain that its generator makes again at any time. From the
     /// first change on it is saved as always, whole and in the same save as the change: a block, a
-    /// container, an entity in the chunk, what a plugin writes. Only light does not count, and what
-    /// changed before the call. So call it in the [`ChunkLoad`](crate::event::ChunkLoad) that
-    /// generated the chunk, before writing there. Not for generators whose terrain reaches into
+    /// container, an entity in the chunk, what a plugin writes. Only light does not count. Call it in
+    /// the [`ChunkLoad`](crate::event::ChunkLoad) that generated the chunk, before writing there; it
+    /// works in each, also in one that cannot write blocks. Not for generators whose terrain reaches into
     /// neighbouring chunks: a tree can be cut at the border of a saved chunk after an update.
     ///
     /// `Ok(false)`, and no change: as with [`set_chunk_persistent`](Self::set_chunk_persistent), or
-    /// the chunk changed since an earlier call, started with animals or was generated before this
-    /// tick.
+    /// anything in the chunk changed since it was generated, also in the same tick, or it started
+    /// with animals or was generated before this tick. It is saved as always then.
     ///
     /// # Errors
     ///
