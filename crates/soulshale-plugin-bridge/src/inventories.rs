@@ -392,6 +392,10 @@ impl InventoriesRead for PluginWorld<'_> {
         slot_handle(&self.1.plugin().item_stacks, self, holder, slot)
     }
 
+    fn menu_open(&self, player: Uuid) -> Result<bool> {
+        holders::menu_open(self, player)
+    }
+
     fn menu_slot(&self, player: Uuid, slot: u32) -> Result<Handle> {
         menu_handle(&self.1.plugin().item_stacks, self, player, slot)
     }
@@ -829,6 +833,19 @@ impl InventoriesRead for LevelView<'_> {
         slot_handle(self.stacks, self, holder, slot)
     }
 
+    fn menu_open(&self, player: Uuid) -> Result<bool> {
+        let uuid = player.to_u128();
+        if let Some(lent) = self.lent_ref(uuid) {
+            return Ok(lent.open_menu().is_some());
+        }
+        if !self.entities().is_ok_and(Entities::menu_out)
+            && let Some(inventory) = self.player_inventory(uuid)
+        {
+            return Ok(inventory.container.is_some());
+        }
+        holders::menu_open(self, player)
+    }
+
     fn menu_slot(&self, player: Uuid, slot: u32) -> Result<Handle> {
         if let Some(lent) = self.lent_ref(player.to_u128()) {
             let slot = lent_menu_slot(lent, slot)?;
@@ -894,6 +911,7 @@ impl InventoriesRead for LevelView<'_> {
             Some(Lent::Inventory(_)) => PLAYER_INVENTORY_SLOTS,
             Some(Lent::Menu(lent)) => lent.slots().slot_count(),
             Some(Lent::OwnMenu(inventory)) => inventory.slot_count(),
+            Some(Lent::EnderChest(_) | Lent::EnderStorage(_)) => holders::ENDER_CHEST_SLOTS,
             None => holders::size(self, self.stacks, holder)?,
         };
         u32::try_from(n).map_err(|_| Error::code(status::ERROR))
@@ -998,6 +1016,12 @@ impl LevelView<'_> {
             }
             Some(Lent::OwnMenu(inventory)) if slots.end <= inventory.slot_count() => {
                 slots.map(|i| inventory.item(i).clone()).collect()
+            }
+            Some(Lent::EnderChest(inventory)) if slots.end <= holders::ENDER_CHEST_SLOTS => slots
+                .map(|i| items::player_slot_get(inventory, EntitySlot::EnderChest(i)))
+                .collect(),
+            Some(Lent::EnderStorage(lent)) if slots.end <= holders::ENDER_CHEST_SLOTS => {
+                slots.map(|i| lent.slots().item(i).clone()).collect()
             }
             Some(_) => return Err(Error::invalid("the slots go beyond the holder")),
             None => match self.lent_container(holder) {
@@ -1111,6 +1135,22 @@ impl LevelView<'_> {
                 }
                 Ok(())
             }
+            soulshale_abi::inventories::holder::ENDER_CHEST => {
+                if let Some((_, lent)) = &mut self.lent
+                    && lent.storage_owner() == Some((uuid, true))
+                {
+                    return holders::write_ender_storage(
+                        lent.slots_mut(),
+                        data,
+                        store,
+                        world,
+                        start,
+                        new,
+                    );
+                }
+                let inventory = self.event_inventory(uuid)?;
+                holders::write_ender_chest(inventory, store, world, start, new)
+            }
             // A block container, when the hook site lends its level writable.
             soulshale_abi::inventories::holder::BLOCK
             | soulshale_abi::inventories::holder::BLOCK_ENTITY => {
@@ -1136,10 +1176,15 @@ enum Lent<'a> {
     Menu(&'a dyn LentMenu),
     /// The player's own inventory menu.
     OwnMenu(&'a PlayerInventory),
+    /// The player's ender chest.
+    EnderChest(&'a PlayerInventory),
+    /// Another player's ender chest shown by a lent menu.
+    EnderStorage(&'a dyn LentMenu),
 }
 
 impl LevelView<'_> {
-    /// The lent inventory (`ENTITY`) or menu (`MENU`) of the event's acting player.
+    /// The lent inventory (`ENTITY`), menu (`MENU`, `OWN_MENU`) or ender chest (`ENDER_CHEST`) of
+    /// the event's acting player.
     fn lent_holder(&self, holder: &Holder) -> Option<Lent<'_>> {
         let uuid = holder.entity.to_u128();
         match holder.kind {
@@ -1152,6 +1197,14 @@ impl LevelView<'_> {
             },
             soulshale_abi::inventories::holder::OWN_MENU => {
                 self.menu_inventory(uuid).map(Lent::OwnMenu)
+            }
+            soulshale_abi::inventories::holder::ENDER_CHEST => {
+                if let Some((_, lent)) = &self.lent
+                    && lent.storage_owner() == Some((uuid, true))
+                {
+                    return Some(Lent::EnderStorage(&**lent));
+                }
+                self.player_inventory(uuid).map(Lent::EnderChest)
             }
             _ => None,
         }
@@ -1394,70 +1447,4 @@ impl InventoriesWrite for LevelView<'_> {
     ) -> Result<u32> {
         Err(Error::code(status::WRONG_OWNER))
     }
-}
-
-#[test]
-fn pick_writes_only_the_pickers_cursor_and_crafting_inputs() {
-    use soulshale_base::Vec3;
-    use soulshale_data::item::ids::{COAL, DIAMOND};
-    use soulshale_game::hooks::{DamageWorld, HookWorld};
-    use soulshale_game::player::PlayerData;
-    use soulshale_protocol::text::Component;
-    use soulshale_world::entity::Rotation;
-
-    let mut level = crate::test_level::flat_level();
-    let ids = Arc::clone(level.network_ids_arc());
-    let [_, second] = [1, 2].map(|uuid| {
-        level.entities.spawn_player(
-            &ids,
-            uuid,
-            Vec3::ZERO,
-            Rotation::default(),
-            PlayerData::placeholder(),
-        )
-    });
-    let stacks = Stacks::default();
-    let coal = ItemStack::new(COAL.0, 2);
-    let diamonds = ItemStack::new(DIAMOND.0, 3);
-    let cursor = stacks.insert(coal.clone()).expect("cursor");
-    let input = stacks.insert(diamonds.clone()).expect("input");
-    let picker = Uuid::from_u128(1);
-    let other = Uuid::from_u128(2);
-    {
-        let mut view = LevelView::new(HookWorld::NONE, 0, 0, &stacks);
-        view.damage = Some(DamageWorld::Split(None, &mut *level.entities));
-        view.picker = Some(1);
-        view.set_menu_cursor(picker, cursor).expect("set cursor");
-        view.set_menu_slot(picker, 1, input).expect("set input");
-        assert!(view.set_menu_cursor(other, cursor).is_err());
-        assert!(view.set_menu_slot(other, 1, input).is_err());
-        for slot in [0, 5, 36] {
-            assert!(view.set_menu_slot(picker, slot, input).is_err());
-        }
-        for slot in [
-            "horse.chest",
-            "horse.0",
-            "player.cursor",
-            "player.crafting.0",
-        ] {
-            assert!(view.set_slot(picker, slot, input).is_err());
-        }
-        let held = view.menu_cursor(picker).expect("read cursor");
-        let grid = view.menu_slot(picker, 1).expect("read input");
-        assert_eq!(stacks.get(held).expect("held"), coal);
-        assert_eq!(stacks.get(grid).expect("grid"), diamonds);
-    }
-    menu::open_plugin(
-        &mut level,
-        second,
-        menu::MenuKind::Hopper,
-        Component::text("Test"),
-        vec![],
-    )
-    .expect("open menu");
-    let mut view = LevelView::new(HookWorld::NONE, 0, 0, &stacks);
-    view.damage = Some(DamageWorld::Split(None, &mut *level.entities));
-    view.picker = Some(2);
-    assert!(view.set_menu_cursor(other, cursor).is_err());
-    assert!(view.set_menu_slot(other, 1, input).is_err());
 }

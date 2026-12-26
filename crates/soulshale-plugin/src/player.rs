@@ -664,6 +664,11 @@ impl<'c> PlayerMut<'c> {
     pub fn menu(&self) -> crate::menu::OpenMenu<'c> {
         crate::menu::OpenMenu::new(self.ctx, self.uuid)
     }
+
+    /// Its ender chest: bulk reads and writes of all 27 slots (`soulshale.inventories` 1.16).
+    pub fn ender_chest(&self) -> crate::menu::EnderChest<'c> {
+        crate::menu::EnderChest::new(self.ctx, self.uuid)
+    }
 }
 
 #[cfg(test)]

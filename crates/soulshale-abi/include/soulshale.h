@@ -11287,7 +11287,7 @@ struct SoulHolder {
      */
     uint32_t kind;
     /**
-     * The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`).
+     * The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`, `ENDER_CHEST`).
      */
     SoulUuid entity;
     /**
@@ -17563,7 +17563,7 @@ struct SoulItems {
 /* Tier: common. */
 #define SOUL_INVENTORIES_NAME "soulshale.inventories"
 #define SOUL_INVENTORIES_MAJOR 1
-#define SOUL_INVENTORIES_MINOR 15
+#define SOUL_INVENTORIES_MINOR 16
 struct SoulInventories {
     uint32_t size;
     uint16_t major;
@@ -17817,6 +17817,11 @@ struct SoulInventories {
      * which such a use leaves alone.
      */
     SoulStatus (*change_slot)(SoulContext *ctx, SoulUuid holder, SoulStr slot, SoulItemStack stack);
+    /**
+     * Since 1.16. Whether the player has a container menu open (not only its own inventory);
+     * `status::NOT_FOUND` for a player not in this world.
+     */
+    SoulStatus (*menu_open)(SoulContext *ctx, SoulUuid player, SoulBool *out);
 };
 
 /**
@@ -21606,6 +21611,7 @@ struct SoulInterop {
 #define SOUL_HOLDER_CONTAINER 4u
 #define SOUL_HOLDER_MENU 5u
 #define SOUL_HOLDER_OWN_MENU 6u
+#define SOUL_HOLDER_ENDER_CHEST 7u
 
 /**
  * Since 1.13. What giving stacks to a player would do (`give_outcome`), as bits.

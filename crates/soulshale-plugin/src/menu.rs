@@ -275,6 +275,12 @@ impl<'c> OpenMenu<'c> {
         OpenMenu { ctx, player }
     }
 
+    /// Whether a container menu is open (not only the player's own inventory)
+    /// (`soulshale.inventories` 1.16).
+    pub fn is_open(&self) -> Result<bool> {
+        raw::inventories::menu_open(self.ctx, self.player)
+    }
+
     /// Its number of slots, the player's inventory below included.
     pub fn size(&self) -> Result<u32> {
         raw::inventories::holder_size(self.ctx, &self.holder())
@@ -386,6 +392,43 @@ impl<'c> OpenMenu<'c> {
 
     fn holder(&self) -> abi::inventories::Holder {
         holder_record(holder::MENU, self.player, 0)
+    }
+}
+
+/// A player's ender chest (`soulshale.inventories` 1.16 `holder::ENDER_CHEST`).
+#[derive(Clone, Copy, Debug)]
+pub struct EnderChest<'c> {
+    ctx: &'c Ctx<'c>,
+    player: Uuid,
+}
+
+impl<'c> EnderChest<'c> {
+    pub(crate) fn new(ctx: &'c Ctx<'c>, player: Uuid) -> Self {
+        EnderChest { ctx, player }
+    }
+
+    /// Its number of slots (27).
+    pub fn size(&self) -> Result<u32> {
+        raw::inventories::holder_size(self.ctx, &self.holder())
+    }
+
+    /// Copies of all its stacks in one call.
+    pub fn contents(&self) -> Result<Vec<ItemStack>> {
+        read_slots(self.ctx, &self.holder(), self.size()?)
+    }
+
+    /// Puts copies of `stacks` into the slots from `first` on in one call.
+    pub fn set_contents<'s>(
+        &self,
+        first: u32,
+        stacks: impl IntoIterator<Item = &'s ItemStack>,
+    ) -> Result<()> {
+        let handles: Vec<abi::ItemStack> = stacks.into_iter().map(ItemStack::handle).collect();
+        raw::inventories::set_slots(self.ctx, &self.holder(), first, &handles)
+    }
+
+    fn holder(&self) -> abi::inventories::Holder {
+        holder_record(holder::ENDER_CHEST, self.player, 0)
     }
 }
 
