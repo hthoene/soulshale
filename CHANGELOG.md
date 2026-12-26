@@ -5,26 +5,6 @@ version shows its section.
 
 ## Unreleased
 
-**The most important changes**
-
-**Before you update**
-
-- **Make a backup of your worlds.** World files now end in `.swr` instead of `.vwr`. The server
-  renames them by itself at the first start. Afterwards, 0.1.0-beta.39 and older cannot open the
-  world any more: the only way back is your backup. Tools that look for `.vwr` files need the new
-  ending. More in [Worlds with `.vwr` files](docs/worlds.md#worlds-with-vwr-files).
-
-**Java plugins**
-
-**For plugin developers**
-
-The complete list follows.
-
-### Fixes
-
-- Items a plugin drops right after it removed an entity in an event (a projectile that hit, a potion,
-  TNT, falling sand, a destroyed minecart) are no longer lost.
-
 ## 0.1.0-beta.40
 
 - Bundles the Open Bukkit Layer 0.1.55 and the WebAssembly plugin layer 0.1.5.
