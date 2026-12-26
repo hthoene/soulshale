@@ -550,7 +550,7 @@ impl WorldPlayers {
         level: &Level,
         global: Option<&Global>,
         id: EntityId,
-    ) -> Option<(u128, impl FnOnce(&mut SavedPlayer) + Send + use<>)> {
+    ) -> Option<(u128, impl FnOnce(&mut SavedPlayer) + Clone + Send + use<>)> {
         super::record::data_change(self.level.dimension.as_str(), level, global, id, None)
     }
 

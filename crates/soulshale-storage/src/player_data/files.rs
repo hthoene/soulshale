@@ -5,14 +5,15 @@
 use soulshale_data::names;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use soulshale_base::hash::FxHashSet;
 use soulshale_nbt::Compound;
 use soulshale_nbt::write::stored_compound_len;
 
 use super::{
-    DamagedRecord, JsonFile, PlayerDataStoreProvider, PlayerDataWorld, PlayerRecordStore,
-    uuid_string,
+    DamagedRecord, JsonFile, PlayTimes, PlayerData, PlayerDataStoreProvider, PlayerDataWorld,
+    PlayerRecordStore, RecordId, uuid_string,
 };
 use crate::files;
 use crate::set_aside::{self, MAX_VALUES, SetAside};
@@ -38,7 +39,25 @@ pub struct PlayerFiles {
     /// Most a record holds; the largest items above it go to `aside`.
     limit: usize,
     aside: Arc<SetAside>,
+    waiting: Arc<Mutex<WaitingFiles>>,
 }
+
+/// The players that have a [`waiting_path`] file.
+#[derive(Debug, Default)]
+struct WaitingFiles {
+    /// Written by this process: the service holds the same state and more.
+    own: FxHashSet<u128>,
+    /// Of an earlier one, and not in the place of the player's file yet.
+    left: FxHashSet<u128>,
+}
+
+/// The state of a player whose file `path` cannot be read (`<uuid>.dat.waiting`). It is written
+/// and deleted in the same save point as the worlds, so while it is there it is the newest one.
+pub(crate) fn waiting_path(path: &Path) -> PathBuf {
+    files::with_suffix(path, WAITING)
+}
+
+const WAITING: &str = ".waiting";
 
 impl PlayerFiles {
     /// The files in `<level_dir>/players`.
@@ -49,6 +68,7 @@ impl PlayerFiles {
             dir,
             journal: None,
             limit: MAX_VALUES,
+            waiting: Arc::default(),
         }
     }
 
@@ -68,9 +88,80 @@ impl PlayerFiles {
     }
 
     /// Creates `<world>/players/data` as Vanilla's `PlayerDataStorage` does when the server
-    /// starts: plugins look for the player files there before anyone joined.
+    /// starts: plugins look for the player files there before anyone joined. States a killed
+    /// server left there take the place of their files.
     pub fn create_data_dir(&self) -> io::Result<()> {
-        soulshale_platform::fs::create_dir_all(self.data_dir())
+        soulshale_platform::fs::create_dir_all(self.data_dir())?;
+        self.adopt_waiting()
+    }
+
+    fn waiting(&self) -> MutexGuard<'_, WaitingFiles> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts every state that waited for an unreadable file when the server was killed in the
+    /// place of that file. One that cannot be moved stays, and its player cannot join until it
+    /// can.
+    pub(crate) fn adopt_waiting(&self) -> io::Result<()> {
+        for uuid in self.listed(&[&format!(".dat{WAITING}")])? {
+            if self.waiting().own.contains(&uuid) {
+                continue;
+            }
+            if let Err(e) = adopt(&self.path(uuid)) {
+                log::error!(
+                    "The last state of player {} cannot take the place of its file, the player \
+                     cannot join until it can: {e}",
+                    uuid_string(uuid)
+                );
+                self.waiting().left.insert(uuid);
+            }
+        }
+        Ok(())
+    }
+
+    /// The players with a file `<uuid><ending>` in the data folder; none without the folder.
+    fn listed(&self, endings: &[&str]) -> io::Result<Vec<u128>> {
+        let mut out = Vec::new();
+        let entries = match soulshale_platform::fs::read_dir(self.data_dir()) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(out),
+            Err(e) => return Err(e),
+        };
+        for entry in entries {
+            let name = entry?.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            let Some(stem) = endings.iter().find_map(|ending| name.strip_suffix(ending)) else {
+                continue;
+            };
+            if stem.len() == 36
+                && let Ok(uuid) = u128::from_str_radix(&stem.replace('-', ""), 16)
+                && uuid_string(uuid) == stem
+            {
+                out.push(uuid);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Deletes a record, and the folders around it once they are empty.
+    pub(super) fn forget(&self, id: RecordId) {
+        let path = match id.1 {
+            None => self.path(id.0),
+            Some(kind) => self.json_path(kind, id.0),
+        };
+        let _ = soulshale_platform::fs::remove_file(files::with_suffix(&path, "_old"));
+        let _ = soulshale_platform::fs::remove_file(&path);
+        for folder in path.ancestors().skip(1).take(3) {
+            if soulshale_platform::fs::remove_dir(folder).is_err() {
+                break;
+            }
+        }
+    }
+
+    pub(super) fn dir(&self) -> &Path {
+        &self.dir
     }
 
     fn data_dir(&self) -> PathBuf {
@@ -109,7 +200,101 @@ fn read_file(path: &Path) -> io::Result<Option<Compound>> {
     }
 }
 
+/// Puts the waiting state of the player file `path` in its place, which is kept aside. A file that
+/// was saved after that state (by a server that does not know it) stays instead. A kill between
+/// two steps leaves the state where the next call finds it.
+fn adopt(path: &Path) -> io::Result<()> {
+    use soulshale_platform::fs;
+    let from = waiting_path(path);
+    let saved_at = |path: &Path| -> io::Result<i64> {
+        let time = fs::metadata(path)?.modified()?;
+        let time = time.duration_since(soulshale_platform::time::UNIX_EPOCH);
+        Ok(time.map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX)))
+    };
+    match read_file(&from) {
+        Ok(Some(_)) => {}
+        Ok(None) => return Ok(()),
+        // A copy is kept: the player's file is all there is.
+        Err(e) if DamagedRecord::is(&e) => {
+            log::error!("{} is damaged and not used: {e}", from.display());
+            return fs::remove_file(&from);
+        }
+        Err(e) => return Err(e),
+    }
+    let aside = |why: &str| files::with_suffix(path, &format!(".{why}-{}", super::now_millis()));
+    let kept = match read_file(path) {
+        Ok(None) => None,
+        Ok(Some(data)) => {
+            let seen = match PlayTimes::saved(&PlayerData::from_nbt(data)).last_seen {
+                0 => saved_at(path)?,
+                seen => seen,
+            };
+            let aside = aside("replaced");
+            if seen > saved_at(&from)? {
+                fs::rename(&from, &aside)?;
+                log::warn!(
+                    "{} was saved after the state that waited for it, and stays; that state is \
+                     kept as {}",
+                    path.display(),
+                    aside.display()
+                );
+                return files::sync_parent(path);
+            }
+            Some(aside)
+        }
+        Err(_) => Some(aside("unreadable")),
+    };
+    if let Some(kept) = &kept {
+        match fs::rename(path, kept) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => files::sync_parent(path)?,
+        }
+    }
+    fs::rename(&from, path)?;
+    files::sync_parent(path)?;
+    match kept {
+        Some(kept) => log::warn!(
+            "{} could not be read when the player was saved last: the player's last state is in \
+             its place now, the file is kept as {}",
+            path.display(),
+            kept.display()
+        ),
+        None => log::warn!("{} is the player's last state again", path.display()),
+    }
+    Ok(())
+}
+
 impl PlayerFiles {
+    /// The record in its compressed form; the largest items above the limit are set aside.
+    fn encode(&self, uuid: u128, data: &Compound) -> io::Result<Vec<u8>> {
+        let mut size = stored_compound_len(data);
+        let mut split = None;
+        if size > self.limit {
+            let rest = split.insert(data.clone());
+            if let Some(aside) = set_aside::split(rest, self.limit) {
+                let mut nbt = Vec::new();
+                soulshale_nbt::write::write_stored_compound(&aside, &mut nbt)
+                    .map_err(io::Error::other)?;
+                let name = uuid_string(uuid);
+                let what = format!("A part of the items of player {name}");
+                let hash = self.aside.write(&name, &what, &nbt)?;
+                rest.insert(set_aside::MARK, set_aside::mark(hash));
+            }
+            size = stored_compound_len(rest);
+        }
+        let mut raw = Vec::with_capacity(size.saturating_add(16));
+        soulshale_nbt::write::write_named("", split.as_ref().unwrap_or(data), &mut raw)
+            .map_err(io::Error::other)?;
+        crate::Compression::Gzip.compress(&raw)
+    }
+
+    /// Writes the waiting state straight into its file.
+    fn put_waiting(&self, uuid: u128, bytes: &[u8]) -> io::Result<()> {
+        let path = waiting_path(&self.path(uuid));
+        files::write_atomic(&path, bytes, false)?;
+        files::sync_parent(&path)
+    }
+
     /// `<uuid>.dat`, or `<uuid>.dat_old` when that is missing or damaged, like Vanilla. A file
     /// that could not be read for another reason (the disk) is an error even when the other
     /// one is fine, so the next save never links an unread file over a good one.
@@ -149,9 +334,19 @@ impl PlayerFiles {
     }
 }
 
+fn dimension(data: &Compound) -> &str {
+    data.get("Dimension")
+        .and_then(soulshale_nbt::Tag::as_str)
+        .unwrap_or(names::dimension::OVERWORLD)
+}
+
 impl PlayerRecordStore for PlayerFiles {
     /// The player's record with the items that were set aside when it was written.
     fn read_data(&self, uuid: u128) -> io::Result<Option<Compound>> {
+        if self.waiting().left.contains(&uuid) {
+            adopt(&self.path(uuid))?;
+            self.waiting().left.remove(&uuid);
+        }
         let Some(mut data) = self.read_record(uuid)? else {
             return Ok(None);
         };
@@ -169,34 +364,63 @@ impl PlayerRecordStore for PlayerFiles {
         Ok(Some(data))
     }
 
-    /// Like Vanilla: atomically, the previous file kept as `<uuid>.dat_old`.
+    /// Like Vanilla: atomically, the previous file kept as `<uuid>.dat_old`. A state that waited
+    /// for the file goes in the same save point.
     fn write_data(&self, uuid: u128, data: &Compound) -> io::Result<()> {
-        let mut size = stored_compound_len(data);
-        let mut split = None;
-        if size > self.limit {
-            let rest = split.insert(data.clone());
-            if let Some(aside) = set_aside::split(rest, self.limit) {
-                let mut nbt = Vec::new();
-                soulshale_nbt::write::write_stored_compound(&aside, &mut nbt)
-                    .map_err(io::Error::other)?;
-                let name = uuid_string(uuid);
-                let what = format!("A part of the items of player {name}");
-                let hash = self.aside.write(&name, &what, &nbt)?;
-                rest.insert(set_aside::MARK, set_aside::mark(hash));
-            }
-            size = stored_compound_len(rest);
-        }
-        let data = split.as_ref().unwrap_or(data);
+        let bytes = self.encode(uuid, data)?;
+        let waited = self.waiting().own.contains(&uuid);
+        let path = self.path(uuid);
         if let Some(j) = &self.journal {
-            let mut raw = Vec::with_capacity(size.saturating_add(16));
-            soulshale_nbt::write::write_named("", data, &mut raw).map_err(io::Error::other)?;
-            let dimension = data
-                .get("Dimension")
-                .and_then(soulshale_nbt::Tag::as_str)
-                .unwrap_or(names::dimension::OVERWORLD);
-            return j.stage_player(uuid, dimension, &crate::Compression::Gzip.compress(&raw)?);
+            let dimension = dimension(data);
+            j.stage_player(uuid, dimension, &bytes)?;
+            if waited {
+                j.stage_waiting(uuid, dimension, None)?;
+            }
+        } else {
+            if waited {
+                // It counts until it is deleted, so it is never older than the file.
+                self.put_waiting(uuid, &bytes)?;
+            }
+            files::write_atomic(&path, &bytes, true)?;
+            if waited {
+                files::sync_parent(&path)?;
+                soulshale_platform::fs::remove_file(waiting_path(&path))?;
+            }
         }
-        files::write_gzip_nbt(&self.path(uuid), data, true)
+        if waited {
+            self.waiting().own.remove(&uuid);
+            log::info!("{} can be read again", path.display());
+        }
+        Ok(())
+    }
+
+    fn older_data(&self, uuid: u128) -> Option<Compound> {
+        let path = self.path(uuid);
+        let older = if self.waiting().left.contains(&uuid) {
+            waiting_path(&path)
+        } else {
+            files::with_suffix(&path, "_old")
+        };
+        let mut data = read_file(&older).ok()??;
+        data.remove(set_aside::MARK);
+        Some(data)
+    }
+
+    fn write_waiting(&self, uuid: u128, data: &Compound) -> io::Result<()> {
+        let bytes = self.encode(uuid, data)?;
+        match &self.journal {
+            Some(j) => j.stage_waiting(uuid, dimension(data), Some(&bytes))?,
+            None => self.put_waiting(uuid, &bytes)?,
+        }
+        if self.waiting().own.insert(uuid) {
+            let path = self.path(uuid);
+            log::warn!(
+                "{} cannot be read: the player's newer state is kept in {} until it can",
+                path.display(),
+                waiting_path(&path).display()
+            );
+        }
+        Ok(())
     }
 
     fn replace_unreadable(
@@ -215,33 +439,12 @@ impl PlayerRecordStore for PlayerFiles {
         if let Ok(data) = direct.read_data(uuid) {
             return direct.write_data(uuid, &merge(data));
         }
-        let path = self.path(uuid);
-        let mut base = read_file(&files::with_suffix(&path, "_old")).unwrap_or_default();
-        if let Some(base) = &mut base {
-            base.remove(set_aside::MARK);
-        }
-        let data = merge(base);
-        let aside = files::with_suffix(&path, &format!(".unreadable-{}", super::now_millis()));
-        let moved = match soulshale_platform::fs::rename(&path, &aside) {
-            Ok(()) => true,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => false,
-            Err(e) => return Err(e),
-        };
-        if let Err(e) = direct.write_data(uuid, &data) {
-            if moved {
-                soulshale_platform::fs::rename(&aside, &path)?;
-            }
-            return Err(e);
-        }
-        if moved {
-            log::warn!(
-                "{} could not be read until the end: the player's last state is saved in its \
-                 place, the file is kept as {}",
-                path.display(),
-                aside.display()
-            );
-        }
-        files::sync_parent(&path)
+        direct.write_waiting(uuid, &merge(self.older_data(uuid)))?;
+        adopt(&self.path(uuid))?;
+        let mut waiting = self.waiting();
+        waiting.own.remove(&uuid);
+        waiting.left.remove(&uuid);
+        Ok(())
     }
 
     fn on_disk(&self, uuid: u128) -> bool {
@@ -275,29 +478,7 @@ impl PlayerRecordStore for PlayerFiles {
     /// listing alone; none when the folder does not exist yet.
     fn known(&self) -> io::Result<Vec<u128>> {
         let mut out = self.journal.as_ref().map_or_else(Vec::new, |j| j.known());
-        let entries = match soulshale_platform::fs::read_dir(self.data_dir()) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(out),
-            Err(e) => return Err(e),
-        };
-        for entry in entries {
-            let name = entry?.file_name();
-            let Some(name) = name.to_str() else {
-                continue;
-            };
-            let Some(stem) = name
-                .strip_suffix(".dat")
-                .or_else(|| name.strip_suffix(".dat_old"))
-            else {
-                continue;
-            };
-            if stem.len() == 36
-                && let Ok(uuid) = u128::from_str_radix(&stem.replace('-', ""), 16)
-                && uuid_string(uuid) == stem
-            {
-                out.push(uuid);
-            }
-        }
+        out.extend(self.listed(&[".dat", ".dat_old"])?);
         out.sort_unstable();
         out.dedup();
         Ok(out)

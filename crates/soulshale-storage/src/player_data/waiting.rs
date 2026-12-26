@@ -1,15 +1,19 @@
 //! The changes of players' data on their way into a record. A change is applied to the record
 //! read right before it is written, so a record that cannot be read holds its changes back:
 //! they wait here, in order, and all of them go into the record together once it is readable.
+//! Meanwhile the whole state they make of an older version is kept on the disk
+//! ([`PlayerRecordStore::write_waiting`], or [`Aside`] for a plugin's store), for a kill.
 
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use soulshale_base::hash::FxHashMap;
+use std::path::Path;
+
+use soulshale_base::hash::{FxHashMap, FxHashSet};
 
 use super::{
-    DamagedRecord, PlayerData, PlayerFiles, PlayerRecordStore, ReloadPoint, ReloadPoints, Unsaved,
-    UnsavedRecord, read_previous, save_record, uuid_string, write_record,
+    DamagedRecord, PlayerData, PlayerFiles, PlayerRecordStore, RecordId, ReloadPoint, ReloadPoints,
+    Unsaved, UnsavedRecord, read_previous, save_record, uuid_string, write_record,
 };
 use crate::writer::FileWriter;
 
@@ -30,7 +34,77 @@ pub(super) struct Change {
     pub covers: Covers,
     /// A save for recovery only: the player's reload point stays.
     pub recovery: bool,
-    pub apply: Box<dyn FnOnce(&mut PlayerData) + Send>,
+    pub apply: Box<dyn Apply>,
+}
+
+/// Changes a player's data. It can be copied, as the changes that wait are applied to an older
+/// version for the disk before they go into the record.
+pub(super) trait Apply: Send {
+    fn apply(self: Box<Self>, data: &mut PlayerData);
+    fn copy(&self) -> Box<dyn Apply>;
+}
+
+impl<F: FnOnce(&mut PlayerData) + Clone + Send + 'static> Apply for F {
+    fn apply(self: Box<Self>, data: &mut PlayerData) {
+        self(data);
+    }
+    fn copy(&self) -> Box<dyn Apply> {
+        Box::new(self.clone())
+    }
+}
+
+/// The changes of one player that wait for its record.
+#[derive(Default)]
+struct Waiting {
+    changes: Vec<Change>,
+    /// What the state on the disk starts from, once it was read: always the same version, as
+    /// every change is applied to it again.
+    older: Option<PlayerData>,
+    /// The state with all changes is on the disk, or the writer has it.
+    sheltered: bool,
+}
+
+/// The files of the records a plugin's store did not confirm. The server never reads them.
+pub(super) struct Aside {
+    pub files: PlayerFiles,
+    kept: Mutex<FxHashSet<RecordId>>,
+}
+
+impl Aside {
+    pub(super) fn new(folder: &Path) -> Aside {
+        Aside {
+            files: PlayerFiles::new(folder),
+            kept: Mutex::default(),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, FxHashSet<RecordId>> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Writes a record at once: the server may be killed before the store takes it.
+    pub(super) fn keep(&self, id: RecordId, record: &UnsavedRecord) {
+        let player = uuid_string(id.0);
+        let folder = self.files.dir().display();
+        match write_record(&self.files, id, record) {
+            Ok(()) => {
+                if self.lock().insert(id) {
+                    log::warn!(
+                        "The player data store did not confirm a record of player {player}: it is \
+                         kept in {folder} until it does. The server never reads it from there"
+                    );
+                }
+            }
+            Err(e) => log::error!("A record of player {player} cannot be kept in {folder}: {e}"),
+        }
+    }
+
+    /// The store has this record or a newer one.
+    pub(super) fn confirmed(&self, id: RecordId) {
+        if self.lock().remove(&id) {
+            self.files.forget(id);
+        }
+    }
 }
 
 impl Change {
@@ -56,7 +130,9 @@ pub(super) struct Merger {
     pub reload: Arc<Mutex<ReloadPoints>>,
     /// The changes per player. An entry stays until its changes are in a record that is
     /// written or kept.
-    waiting: Arc<Mutex<FxHashMap<u128, Vec<Change>>>>,
+    waiting: Arc<Mutex<FxHashMap<u128, Waiting>>>,
+    /// Where the records go that a plugin's store does not take.
+    pub aside: Option<Arc<Aside>>,
 }
 
 impl Merger {
@@ -67,10 +143,11 @@ impl Merger {
             unsaved: Arc::default(),
             reload: Arc::default(),
             waiting: Arc::default(),
+            aside: None,
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, FxHashMap<u128, Vec<Change>>> {
+    fn lock(&self) -> MutexGuard<'_, FxHashMap<u128, Waiting>> {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -88,9 +165,10 @@ impl Merger {
     pub(super) fn save(&self, uuid: u128, change: Change) {
         {
             let mut waiting = self.lock();
-            let changes = waiting.entry(uuid).or_default();
-            changes.retain(|old| !change.replaces(old));
-            changes.push(change);
+            let entry = waiting.entry(uuid).or_default();
+            entry.changes.retain(|old| !change.replaces(old));
+            entry.changes.push(change);
+            entry.sheltered = false;
         }
         let result = match &self.writer {
             Some(writer) => {
@@ -121,8 +199,12 @@ impl Merger {
         let (saved, damaged) = match read_previous(self.records.as_ref(), &self.unsaved, uuid) {
             Ok(saved) => (saved, None),
             Err(e) if DamagedRecord::is(&e) => (None, Some(e)),
-            Err(e) => return Err(e),
+            Err(e) => {
+                self.shelter(uuid);
+                return Err(e);
+            }
         };
+        let kept = (self.lock().get(&uuid)).is_some_and(|entry| entry.older.is_some());
         let changes = self.take(uuid);
         match damaged {
             // The player starts anew: a record of single entries would be taken for all of it.
@@ -136,8 +218,8 @@ impl Merger {
             _ => {
                 let before = changes.iter().all(|c| c.recovery).then(|| saved.clone());
                 let data = self.apply(uuid, saved, changes);
-                // Its newest record holds the same.
-                if before.flatten().as_ref() != Some(&data) {
+                // Its newest record holds the same. A state kept on the disk goes with a write.
+                if kept || before.flatten().as_ref() != Some(&data) {
                     self.write(uuid, &data);
                 }
             }
@@ -146,11 +228,65 @@ impl Merger {
         Ok(())
     }
 
+    /// The record of `uuid` cannot be read: keeps the whole state of the player on the disk, with
+    /// the group of the worlds that is open now. Single entries alone make no whole state.
+    fn shelter(&self, uuid: u128) {
+        let Some(writer) = &self.writer else {
+            return;
+        };
+        let (changes, older) = match self.lock().get(&uuid) {
+            Some(entry)
+                if !entry.sheltered && entry.changes.iter().any(|c| c.covers != Covers::Part) =>
+            {
+                let copies: Vec<_> = entry.changes.iter().map(|c| c.apply.copy()).collect();
+                (copies, entry.older.clone())
+            }
+            _ => return,
+        };
+        let older = older.unwrap_or_else(|| {
+            let older = self.records.older_data(uuid);
+            older.map(PlayerData::from_nbt).unwrap_or_default()
+        });
+        let mut data = older.clone();
+        for change in changes {
+            change.apply(&mut data);
+        }
+        if let Some(entry) = self.lock().get_mut(&uuid) {
+            entry.older = Some(older);
+            entry.sheltered = true;
+        }
+        let data = data.to_nbt();
+        if let Some(aside) = &self.aside {
+            aside.keep((uuid, None), &UnsavedRecord::Data(Arc::new(data)));
+            return;
+        }
+        let merger = self.clone();
+        let name = uuid_string(uuid);
+        let key = format!("player data {name} (waiting for its file)");
+        let written = writer.stage_or_keep(key, move || {
+            // Its record was written meanwhile.
+            if !merger.waits(uuid) {
+                return Ok(());
+            }
+            match merger.records.write_waiting(uuid, &data) {
+                Err(e) if e.kind() == io::ErrorKind::Unsupported => {
+                    log::warn!("The newer state of player {name} is in memory only");
+                    Ok(())
+                }
+                result => result,
+            }
+        });
+        if let Err(e) = written {
+            log::error!(
+                "The newer state of player {} is in memory only: {e}",
+                uuid_string(uuid)
+            );
+        }
+    }
+
     fn write(&self, uuid: u128, data: &PlayerData) {
         let written = save_record(
-            self.writer.as_ref(),
-            Arc::clone(&self.records),
-            &self.unsaved,
+            self,
             (uuid, None),
             UnsavedRecord::Data(Arc::new(data.to_nbt())),
         );
@@ -166,7 +302,7 @@ impl Merger {
     fn take(&self, uuid: u128) -> Vec<Change> {
         self.lock()
             .get_mut(&uuid)
-            .map(std::mem::take)
+            .map(|entry| std::mem::take(&mut entry.changes))
             .unwrap_or_default()
     }
 
@@ -186,7 +322,7 @@ impl Merger {
                     points.remove(&uuid);
                 }
             }
-            (change.apply)(saved.get_or_insert_default());
+            change.apply.apply(saved.get_or_insert_default());
         }
         saved.unwrap_or_default()
     }
@@ -228,7 +364,7 @@ impl Merger {
         for uuid in players {
             let changes = self.take(uuid);
             if changes.iter().all(|c| c.covers == Covers::Part) {
-                self.lock().insert(uuid, changes);
+                self.put_back(uuid, changes);
                 continue;
             }
             let mut changes = Some(changes);
@@ -257,12 +393,18 @@ impl Merger {
                 left.map(|data| Change {
                     covers: Covers::Record,
                     recovery: false,
-                    apply: Box::new(move |to| *to = data),
+                    apply: Box::new(move |to: &mut PlayerData| *to = data),
                 })
                 .into_iter()
                 .collect()
             });
-            self.lock().insert(uuid, left);
+            self.put_back(uuid, left);
+        }
+    }
+
+    fn put_back(&self, uuid: u128, changes: Vec<Change>) {
+        if let Some(entry) = self.lock().get_mut(&uuid) {
+            entry.changes = changes;
         }
     }
 }
@@ -292,6 +434,9 @@ mod tests {
             self.files.read_data(uuid)
         }
         fn write_data(&self, uuid: u128, data: &Compound) -> io::Result<()> {
+            if self.blocked.load(Ordering::SeqCst) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
             self.writes.fetch_add(1, Ordering::SeqCst);
             self.files.write_data(uuid, data)
         }
@@ -315,7 +460,7 @@ mod tests {
         dir
     }
 
-    fn set(key: &'static str, value: i32) -> impl FnOnce(&mut PlayerData) + Send + 'static {
+    fn set(key: &'static str, value: i32) -> impl FnOnce(&mut PlayerData) + Clone + Send + 'static {
         move |data| {
             data.other.insert(key, value);
         }
@@ -388,7 +533,10 @@ mod tests {
             data.other.remove("pearls");
         });
         writer.flush();
-        assert_eq!(store.merger.lock().get(&7).map(Vec::len), Some(1));
+        assert_eq!(
+            store.merger.lock().get(&7).map(|w| w.changes.len()),
+            Some(1)
+        );
         let pearl = |n: i32| {
             move |data: &mut PlayerData| {
                 let mut list = match data.other.remove("pearls") {
@@ -432,6 +580,36 @@ mod tests {
                 .unwrap(),
             MenuReturn::Committed
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A plugin's store does not answer: what it lacks is in files at once, for a kill, and gone
+    /// once the store has it.
+    #[test]
+    fn a_store_that_fails_leaves_the_state_in_files() {
+        let dir = temp("aside");
+        let flaky = Arc::new(Flaky {
+            files: PlayerFiles::new(&dir.join("store")),
+            blocked: true.into(),
+            writes: 0.into(),
+        });
+        let writer = FileWriter::start().unwrap();
+        let aside = dir.join("unconfirmed");
+        let store = PlayerDataStore::new(Arc::clone(&flaky) as Arc<dyn PlayerRecordStore>)
+            .with_writer(writer.clone())
+            .with_aside(&aside);
+        let kept = || PlayerFiles::new(&aside).read_data(7).unwrap();
+        store.save_live(7, true, set("diamonds", 15));
+        store.update(7, set("pearls", 1));
+        writer.flush();
+        let data = PlayerData::from_nbt(kept().unwrap());
+        assert_eq!(
+            (int(&data, "diamonds"), int(&data, "pearls")),
+            (Some(15), Some(1))
+        );
+        flaky.blocked.store(false, Ordering::SeqCst);
+        store.load(7).unwrap().unwrap();
+        assert!(!aside.exists(), "the store has it");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

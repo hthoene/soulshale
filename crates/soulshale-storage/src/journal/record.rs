@@ -48,6 +48,9 @@ impl Blob {
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub(super) enum Key {
     Player(u128),
+    /// The state of a player whose file cannot be read (`<uuid>.dat.waiting`); an empty one
+    /// deletes it. A server that does not know it refuses the log.
+    Waiting(u128),
     Region(Arc<Path>, WorldFormat, Stream, ChunkPos),
 }
 
@@ -56,6 +59,10 @@ impl Key {
         match self {
             Self::Player(uuid) => {
                 out.push(0);
+                out.extend(uuid.to_le_bytes());
+            }
+            Self::Waiting(uuid) => {
+                out.push(3);
                 out.extend(uuid.to_le_bytes());
             }
             Self::Region(dir, format, stream, pos) => {
@@ -81,6 +88,7 @@ impl Key {
             0 => return Ok(Self::Player(u128::from_le_bytes(take(r)?))),
             1 => WorldFormat::Anvil,
             2 => WorldFormat::Soulshale,
+            3 => return Ok(Self::Waiting(u128::from_le_bytes(take(r)?))),
             _ => return Err(invalid()),
         };
         let stream = match take(r)? {

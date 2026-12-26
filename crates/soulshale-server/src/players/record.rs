@@ -74,7 +74,7 @@ pub(super) fn data_change(
     global: Option<&Global>,
     id: EntityId,
     inventory: Option<&PlayerInventory>,
-) -> Option<(u128, impl FnOnce(&mut SavedPlayer) + Send + use<>)> {
+) -> Option<(u128, impl FnOnce(&mut SavedPlayer) + Clone + Send + use<>)> {
     let entities = &level.entities;
     let entity = entities.store.get(id)?;
     let player = entities.player(id)?;

@@ -74,7 +74,7 @@ impl Group {
         let mut gone = self.gone.clone();
         gone.extend(own.iter().filter_map(|key| match key {
             Key::Region(dir, ..) => Some(dir.clone()),
-            Key::Player(_) => None,
+            Key::Player(_) | Key::Waiting(_) => None,
         }));
         if let Err(e) = note(at, log, &gone) {
             log::debug!("Cannot let go of {dimension}: {e}");
