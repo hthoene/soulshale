@@ -67,12 +67,14 @@ impl Chunks {
 
     /// Leaves the full chunk at `pos` out of the saves until something in it changes, for
     /// terrain that is made again. From then on it is saved as always, with everything in it. What
-    /// counts as a change is everything but its light and the marks its post-processing uses up;
-    /// what changed before the call does not. `Some(false)`, and no change: as with
-    /// [`Chunks::set_persistent`], where something changed since an earlier call or mobs of the
-    /// generation joined ([`Chunks::note_generated_mobs`]), and for a chunk not
-    /// [`Chunks::generated_now`], in which something may have changed unnoticed. `None`: no full
-    /// chunk is loaded there.
+    /// counts as a change is everything but its light and the marks its post-processing uses up.
+    /// `Some(false)`, and no change: as with [`Chunks::set_persistent`], where something changed
+    /// since the chunk was generated, also in the same tick, or mobs of the generation joined
+    /// ([`Chunks::note_generated_mobs`]), and for a chunk not [`Chunks::generated_now`]. `None`: no
+    /// full chunk is loaded there.
+    ///
+    /// Live entities, block entities and POI the game did not write back yet are not seen here:
+    /// they count once they are.
     pub fn save_from_first_change(&mut self, pos: ChunkPos) -> Option<bool> {
         self.set_saving(pos, Saving::FromFirstChange)
     }
@@ -82,13 +84,11 @@ impl Chunks {
     /// the chunk would have new ones beside them. They count as its first change, also for a later
     /// [`Chunks::save_from_first_change`].
     pub fn note_generated_mobs(&mut self, pos: ChunkPos) {
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
-            return;
-        };
-        match holder.saving {
-            Saving::Always => holder.saving = Saving::Changed,
-            Saving::FromFirstChange => holder.touch_entities(pos, &mut self.changed),
-            Saving::Never | Saving::Changed => {}
+        if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+            holder.as_generated = false;
+            if holder.saving == Saving::FromFirstChange {
+                holder.touch_entities(pos, &mut self.changed);
+            }
         }
     }
 
@@ -98,20 +98,19 @@ impl Chunks {
                 .is_some_and(|c| c.highest_generated() == ChunkStatus::Full);
         let new = self.generated_now(pos);
         let holder = self.holders.map_mut().get_mut(&pos)?;
-        let had = holder.saving;
-        let as_always = matches!(had, Saving::Always | Saving::Changed);
-        match saving {
-            _ if had == saving => return Some(true),
-            Saving::Always if as_always => return Some(true),
-            Saving::FromFirstChange if had == Saving::Changed || (as_always && !new) => {
-                return Some(false);
+        if holder.saving == saving {
+            return Some(true);
+        }
+        let stored = refused || holder.full_stored || holder.entities_stored;
+        let possible = match saving {
+            Saving::Always => true,
+            Saving::Never => !stored,
+            Saving::FromFirstChange => {
+                !stored && holder.as_generated && (new || holder.saving == Saving::Never)
             }
-            Saving::Never | Saving::FromFirstChange
-                if refused || holder.full_stored || holder.entities_stored =>
-            {
-                return Some(false);
-            }
-            _ => {}
+        };
+        if !possible {
+            return Some(false);
         }
         holder.saving = saving;
         let marked = saving != Saving::FromFirstChange;

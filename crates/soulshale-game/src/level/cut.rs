@@ -106,6 +106,21 @@ impl Level {
         on_disk
     }
 
+    /// [`Chunks::save_from_first_change`], which sees no live entities, block entities and POI: a
+    /// chunk with an entity in it, or with a block entity or POI not written back yet, is refused.
+    ///
+    /// [`Chunks::save_from_first_change`]: soulshale_world::chunks::Chunks::save_from_first_change
+    pub fn save_chunk_from_first_change(&mut self, chunk: ChunkPos) -> Option<bool> {
+        let changed = self.block_entities.unwritten(chunk)
+            || self.entities.poi.is_dirty(chunk)
+            || !self.chunks.stored_entities(chunk).is_empty()
+            || self.unloading_roots(chunk).next().is_some();
+        if changed && self.chunks.is_loaded_full(chunk) {
+            return Some(false);
+        }
+        self.chunks.save_from_first_change(chunk)
+    }
+
     /// Whether a mark of `chunk` can mean a record to write. An entity that crossed a hidden chunk
     /// and left it leaves a mark, but nothing to write: the stored entities are as they were.
     fn has_entity_records(&self, chunk: ChunkPos) -> bool {
